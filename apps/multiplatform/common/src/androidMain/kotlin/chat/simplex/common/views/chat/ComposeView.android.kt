@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
 import chat.simplex.common.helpers.toURI
@@ -41,6 +42,21 @@ actual fun AttachmentSelection(
   val galleryVideoLauncher = rememberLauncherForActivityResult(contract = PickMultipleVideosFromGallery()) { processPickedMedia(it.map { it.toURI() }, null) }
   val galleryVideoLauncherFallback = rememberGetMultipleContentsLauncher { processPickedMedia(it.map { it.toURI() }, null) }
   val filesLauncher = rememberGetContentLauncher { processPickedFile(it?.toURI(), null) }
+  val videoNoteRecorder: () -> Unit = {
+    ModalManager.fullscreen.showCustomModal(animated = false) { close ->
+      VideoNoteRecorder(close) { uri, preview, duration ->
+        composeState.setVideoNote(uri, preview, duration)
+        close()
+      }
+    }
+  }
+  val videoNotePermissionsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+    if (grants.values.all { it }) {
+      videoNoteRecorder()
+    } else {
+      showToast(generalGetString(MR.strings.toast_permission_denied))
+    }
+  }
   LaunchedEffect(attachmentOption.value) {
     when (attachmentOption.value) {
       AttachmentOption.CameraPhoto -> {
@@ -51,6 +67,15 @@ actual fun AttachmentSelection(
           else -> {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
           }
+        }
+        attachmentOption.value = null
+      }
+      AttachmentOption.VideoNote -> {
+        val permissions = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        if (permissions.all { ContextCompat.checkSelfPermission(androidAppContext, it) == PackageManager.PERMISSION_GRANTED }) {
+          videoNoteRecorder()
+        } else {
+          videoNotePermissionsLauncher.launch(permissions.toTypedArray())
         }
         attachmentOption.value = null
       }

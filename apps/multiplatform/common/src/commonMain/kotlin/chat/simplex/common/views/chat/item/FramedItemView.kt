@@ -411,7 +411,7 @@ fun FramedItemView(
                 is MsgContent.MCVideo -> {
                   val provider = imageProvider ?: return@PriorityLayout
                   Box(Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID).then(mediaModifier)) {
-                    CIVideoView(image = mc.image, mc.duration, file = ci.file, provider, showMenu, smallView = false, receiveFile = receiveFile)
+                    CIVideoView(image = mc.image, mc.duration, file = ci.file, provider, showMenu, smallView = false, videoNote = mc.videoNote, receiveFile = receiveFile)
                   }
                   if (mc.text == "" && !ci.meta.isLive) {
                     if (!terminal) metaColor = Color.White

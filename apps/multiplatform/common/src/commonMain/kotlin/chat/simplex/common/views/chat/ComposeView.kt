@@ -411,6 +411,10 @@ suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text:
   }
 }
 
+fun MutableState<ComposeState>.setVideoNote(uri: URI, preview: String, duration: Int) {
+  value = value.copy(preview = ComposePreview.MediaPreview(listOf(preview), listOf(UploadContent.Video(uri, duration, videoNote = true))))
+}
+
 fun sanitizeMessage(
   text: String,
   parsedMsg: List<FormattedText>,
@@ -929,7 +933,7 @@ fun ComposeView(
             if (file != null) {
               files.add(file)
               if (it is UploadContent.Video) {
-                msgs.add(MsgContent.MCVideo(if (preview.content.lastIndex == index) msgText else "", preview.images[index], it.duration))
+                msgs.add(MsgContent.MCVideo(if (it.videoNote) "" else if (preview.content.lastIndex == index) msgText else "", preview.images[index], it.duration, it.videoNote))
               } else {
                 msgs.add(MsgContent.MCImage(if (preview.content.lastIndex == index) msgText else "", preview.images[index]))
               }

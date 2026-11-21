@@ -49,6 +49,20 @@ On desktop, you can also paste images and files, or drag them into the chat.
 Files can be up to 1 GB, or larger with a [supporter
 badge](./supporter-badges.md).
 
+### Sending video messages
+
+On Android, you can record and send a round video message from the camera:
+
+- Tap 📎 (paperclip) button and choose "Video message".
+- Allow SimpleX Chat to use the camera and the microphone if prompted.
+- Tap the record button to start recording, and tap it again to stop. A video
+  message can be up to 60 seconds.
+- The recording appears in the message field, where you can cancel it and record
+  again before sending.
+
+Video messages are shown as circles in the chat. Clients that do not support
+them show such a video as a regular one.
+
 ### Sending voice messages
 
 <img src="./images/send-messages-chat.png" alt="A chat with the message field, the paperclip on the left, and the microphone and lightning buttons on the right" width="288">

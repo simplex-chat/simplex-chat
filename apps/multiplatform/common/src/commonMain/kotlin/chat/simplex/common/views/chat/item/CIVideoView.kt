@@ -2,12 +2,14 @@ package chat.simplex.common.views.chat.item
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.*
@@ -35,6 +37,7 @@ fun CIVideoView(
   imageProvider: () -> ImageGalleryProvider,
   showMenu: MutableState<Boolean>,
   smallView: Boolean = false,
+  videoNote: Boolean = false,
   receiveFile: (Long) -> Unit
 ) {
   val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
@@ -42,19 +45,23 @@ fun CIVideoView(
   Box(
     Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID)
       .then(
-        if (!smallView) {
-          val tall = isTallMedia(preview.width, preview.height)
-          val fixed = fixedMediaWidth(tall)
-          val w = fixed ?: DEFAULT_MAX_IMAGE_WIDTH
-          // Size the media box from the preview aspect ratio (as CIImageView does), else the unprepared player surface
-          // expands to PriorityLayout's max height and shows as a black strip; height tracks the clamped width (#7223).
-          Modifier.mediaWidth(fixed, tall).layout { measurable, constraints ->
-            val width = constraints.maxWidth.coerceAtMost(w.roundToPx().coerceAtLeast(0))
-            val height = (width * (preview.height.toFloat() / preview.width.toFloat()).coerceAtMost(2.33f)).roundToInt().coerceAtMost(constraints.maxHeight)
-            val placeable = measurable.measure(Constraints.fixed(width, height))
-            layout(width, height) { placeable.place(0, 0) }
+        when {
+          videoNote -> if (smallView) Modifier.fillMaxSize().clip(CircleShape) else Modifier.size(VIDEO_NOTE_SIZE).clip(CircleShape)
+          !smallView -> {
+            val tall = isTallMedia(preview.width, preview.height)
+            val fixed = fixedMediaWidth(tall)
+            val w = fixed ?: DEFAULT_MAX_IMAGE_WIDTH
+            // Size the media box from the preview aspect ratio (as CIImageView does), else the unprepared player surface
+            // expands to PriorityLayout's max height and shows as a black strip; height tracks the clamped width (#7223).
+            Modifier.mediaWidth(fixed, tall).layout { measurable, constraints ->
+              val width = constraints.maxWidth.coerceAtMost(w.roundToPx().coerceAtLeast(0))
+              val height = (width * (preview.height.toFloat() / preview.width.toFloat()).coerceAtMost(2.33f)).roundToInt().coerceAtMost(constraints.maxHeight)
+              val placeable = measurable.measure(Constraints.fixed(width, height))
+              layout(width, height) { placeable.place(0, 0) }
+            }
           }
-        } else Modifier
+          else -> Modifier
+        }
       )
       .desktopModifyBlurredState(blurred, showMenu),
     contentAlignment = Alignment.TopEnd
@@ -87,13 +94,13 @@ fun CIVideoView(
       val uriDecrypted = remember(filePath) { mutableStateOf(if (file.fileSource?.cryptoArgs == null) uri else file.fileSource.decryptedGet()) }
       val decrypted = uriDecrypted.value
       if (decrypted != null && smallView) {
-        SmallVideoView(decrypted, file, preview, duration * 1000L, autoPlay, blurred, sizeMultiplier, openFullscreen = openFullscreen)
+        SmallVideoView(decrypted, file, preview, duration * 1000L, autoPlay, blurred, sizeMultiplier, openFullscreen = openFullscreen, videoNote = videoNote)
       } else if (decrypted != null) {
-        VideoView(decrypted, file, preview, duration * 1000L, autoPlay, showMenu, blurred, openFullscreen = openFullscreen)
+        VideoView(decrypted, file, preview, duration * 1000L, autoPlay, showMenu, blurred, openFullscreen = openFullscreen, videoNote = videoNote)
       } else if (smallView) {
-        SmallVideoViewEncrypted(uriDecrypted, file, preview, autoPlay, showMenu, blurred, sizeMultiplier, openFullscreen = openFullscreen)
+        SmallVideoViewEncrypted(uriDecrypted, file, preview, autoPlay, showMenu, blurred, sizeMultiplier, openFullscreen = openFullscreen, videoNote = videoNote)
       } else {
-        VideoViewEncrypted(uriDecrypted, file, preview, duration * 1000L, autoPlay, showMenu, blurred, openFullscreen = openFullscreen)
+        VideoViewEncrypted(uriDecrypted, file, preview, duration * 1000L, autoPlay, showMenu, blurred, openFullscreen = openFullscreen, videoNote = videoNote)
       }
     } else {
       Box {
@@ -124,10 +131,11 @@ fun CIVideoView(
           }
         },
           smallView = smallView,
+          videoNote = videoNote,
           onLongClick = {
             showMenu.value = true
           })
-        if (file != null && !smallView) {
+        if (file != null && !smallView && !videoNote) {
           DurationProgress(file, remember { mutableStateOf(false) }, remember { mutableStateOf(duration * 1000L) }, remember { mutableStateOf(0L) }/*, soundEnabled*/)
         }
         if (showDownloadButton(file?.fileStatus) && !blurred.value && file != null) {
@@ -156,6 +164,7 @@ private fun VideoViewEncrypted(
   showMenu: MutableState<Boolean>,
   blurred: MutableState<Boolean>,
   openFullscreen: () -> Unit,
+  videoNote: Boolean = false,
 ) {
   var decryptionInProgress by rememberSaveable(file.fileName) { mutableStateOf(false) }
   val onLongClick = { showMenu.value = true }
@@ -174,13 +183,15 @@ private fun VideoViewEncrypted(
     if (autoPlay.value) play()
   }
   Box {
-    VideoPreviewImageView(defaultPreview, smallView = false, blurred = blurred, if (decryptionInProgress) {{}} else openFullscreen, onLongClick)
+    VideoPreviewImageView(defaultPreview, smallView = false, blurred = blurred, if (decryptionInProgress) {{}} else openFullscreen, onLongClick, videoNote = videoNote)
     if (decryptionInProgress) {
       VideoDecryptionProgress(1f, onLongClick = onLongClick)
     } else if (!blurred.value) {
       PlayButton(false, 1f, onLongClick = onLongClick, onClick = play)
     }
-    DurationProgress(file, remember { mutableStateOf(false) }, remember { mutableStateOf(defaultDuration) }, remember { mutableStateOf(0L) })
+    if (!videoNote) {
+      DurationProgress(file, remember { mutableStateOf(false) }, remember { mutableStateOf(defaultDuration) }, remember { mutableStateOf(0L) })
+    }
   }
 }
 
@@ -194,6 +205,7 @@ private fun SmallVideoViewEncrypted(
   blurred: MutableState<Boolean>,
   sizeMultiplier: Float,
   openFullscreen: () -> Unit,
+  videoNote: Boolean = false,
 ) {
   var decryptionInProgress by rememberSaveable(file.fileName) { mutableStateOf(false) }
   val onLongClick = { showMenu.value = true }
@@ -212,7 +224,7 @@ private fun SmallVideoViewEncrypted(
     if (autoPlay.value) play()
   }
   Box {
-    VideoPreviewImageView(defaultPreview, smallView = true, blurred = blurred, onClick = if (decryptionInProgress) {{}} else openFullscreen, onLongClick = onLongClick)
+    VideoPreviewImageView(defaultPreview, smallView = true, blurred = blurred, onClick = if (decryptionInProgress) {{}} else openFullscreen, onLongClick = onLongClick, videoNote = videoNote)
     if (decryptionInProgress) {
       VideoDecryptionProgress(sizeMultiplier, onLongClick = onLongClick)
     } else if (!file.showStatusIconInSmallView && !blurHidesMedia(true, blurred)) {
@@ -230,7 +242,8 @@ private fun SmallVideoView(
   autoPlay: MutableState<Boolean>,
   blurred: MutableState<Boolean>,
   sizeMultiplier: Float,
-  openFullscreen: () -> Unit
+  openFullscreen: () -> Unit,
+  videoNote: Boolean = false
 ) {
   val player = remember(uri) { VideoPlayerHolder.getOrCreate(uri, true, defaultPreview, defaultDuration, true) }
   val preview by remember { player.preview }
@@ -241,12 +254,12 @@ private fun SmallVideoView(
     val fullWidth = remember(preview) { videoViewFullWidth(windowWidth) }
     PlayerView(
       player,
-      Modifier.mediaContentWidth(fixedMediaWidth(isTallMedia(preview.width, preview.height), fullWidth)),
+      if (videoNote) Modifier.fillMaxSize() else Modifier.mediaContentWidth(fixedMediaWidth(isTallMedia(preview.width, preview.height), fullWidth)),
       onClick = openFullscreen,
       onLongClick = {},
       {}
     )
-    VideoPreviewImageView(preview, smallView = true, blurred = blurred, onClick = openFullscreen, onLongClick = {})
+    VideoPreviewImageView(preview, smallView = true, blurred = blurred, onClick = openFullscreen, onLongClick = {}, videoNote = videoNote)
     if (!file.showStatusIconInSmallView && !blurHidesMedia(true, blurred)) {
       PlayButton(brokenVideo, sizeMultiplier, onLongClick = {}, onClick = openFullscreen)
     }
@@ -265,7 +278,8 @@ private fun VideoView(
   autoPlay: MutableState<Boolean>,
   showMenu: MutableState<Boolean>,
   blurred: MutableState<Boolean>,
-  openFullscreen: () -> Unit
+  openFullscreen: () -> Unit,
+  videoNote: Boolean = false
 ) {
   val player = remember(uri) { VideoPlayerHolder.getOrCreate(uri, false, defaultPreview, defaultDuration, true) }
   val videoPlaying = remember(uri.path) { player.videoPlaying }
@@ -301,18 +315,20 @@ private fun VideoView(
     val fullWidth = remember(preview) { videoViewFullWidth(windowWidth) }
     PlayerView(
       player,
-      Modifier.mediaContentWidth(fixedMediaWidth(isTallMedia(preview.width, preview.height), fullWidth)),
+      if (videoNote) Modifier.fillMaxSize() else Modifier.mediaContentWidth(fixedMediaWidth(isTallMedia(preview.width, preview.height), fullWidth)),
       onClick = openFullscreen,
       onLongClick = onLongClick,
       stop
     )
     if (showPreview.value) {
-      VideoPreviewImageView(preview, smallView = false, blurred = blurred, openFullscreen, onLongClick)
+      VideoPreviewImageView(preview, smallView = false, blurred = blurred, openFullscreen, onLongClick, videoNote = videoNote)
       if (!autoPlay.value && !blurred.value) {
         PlayButton(brokenVideo, onLongClick = onLongClick, onClick = play)
       }
     }
-    DurationProgress(file, videoPlaying, duration, progress/*, soundEnabled*/)
+    if (!videoNote) {
+      DurationProgress(file, videoPlaying, duration, progress/*, soundEnabled*/)
+    }
   }
 }
 
@@ -420,22 +436,22 @@ fun VideoPreviewImageView(
   smallView: Boolean,
   blurred: MutableState<Boolean>,
   onClick: () -> Unit,
-  onLongClick: () -> Unit
+  onLongClick: () -> Unit,
+  videoNote: Boolean = false
 ) {
   val windowWidth = LocalWindowWidth()
   val fullWidth = remember(preview) { videoViewFullWidth(windowWidth) }
   Image(
     preview,
     contentDescription = stringResource(MR.strings.video_descr),
-    modifier = Modifier
-      .mediaContentWidth(fixedMediaWidth(isTallMedia(preview.width, preview.height), fullWidth))
+    modifier = (if (videoNote) Modifier.fillMaxSize() else Modifier.mediaContentWidth(fixedMediaWidth(isTallMedia(preview.width, preview.height), fullWidth)))
       .combinedClickable(
         onLongClick = onLongClick,
         onClick = onClick
       )
       .onRightClick(onLongClick)
       .privacyBlur(!smallView, preview, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = onLongClick),
-    contentScale = if (smallView) ContentScale.Crop else ContentScale.FillWidth,
+    contentScale = if (smallView || videoNote) ContentScale.Crop else ContentScale.FillWidth,
   )
 }
 
@@ -590,3 +606,5 @@ private fun videoViewFullWidth(windowWidth: Dp): Dp {
   val approximatePadding = 100.dp
   return minOf(DEFAULT_MAX_IMAGE_WIDTH, windowWidth - approximatePadding)
 }
+
+private val VIDEO_NOTE_SIZE = 200.dp

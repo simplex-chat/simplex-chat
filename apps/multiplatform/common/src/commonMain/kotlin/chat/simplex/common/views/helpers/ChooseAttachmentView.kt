@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 
 sealed class AttachmentOption {
   object CameraPhoto: AttachmentOption()
+  object VideoNote: AttachmentOption()
   object GalleryImage: AttachmentOption()
   object GalleryVideo: AttachmentOption()
   object File: AttachmentOption()

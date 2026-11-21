@@ -5,11 +5,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
@@ -34,7 +37,23 @@ fun ComposeImageView(media: ComposePreview.MediaPreview, cancelImages: () -> Uni
     ) {
       itemsIndexed(media.images) { index, item ->
         val content = media.content[index]
-        if (content is UploadContent.Video) {
+        if (content is UploadContent.Video && content.videoNote) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.size(60.dp).clip(CircleShape)) {
+            val imageBitmap = base64ToBitmap(item)
+            Image(
+              imageBitmap,
+              "preview video note",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize()
+            )
+            Icon(
+              painterResource(MR.images.ic_videocam_filled),
+              "preview video note",
+              Modifier.size(20.dp),
+              tint = Color.White
+            )
+          }
+        } else if (content is UploadContent.Video) {
           Box(contentAlignment = Alignment.Center) {
             val imageBitmap = base64ToBitmap(item)
             Image(

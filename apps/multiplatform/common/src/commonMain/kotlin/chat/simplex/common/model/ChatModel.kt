@@ -5041,7 +5041,7 @@ sealed class MsgContent {
   @Serializable(with = MsgContentSerializer::class) class MCText(override val text: String): MsgContent()
   @Serializable(with = MsgContentSerializer::class) class MCLink(override val text: String, val preview: LinkPreview): MsgContent()
   @Serializable(with = MsgContentSerializer::class) class MCImage(override val text: String, val image: String): MsgContent()
-  @Serializable(with = MsgContentSerializer::class) class MCVideo(override val text: String, val image: String, val duration: Int): MsgContent()
+  @Serializable(with = MsgContentSerializer::class) class MCVideo(override val text: String, val image: String, val duration: Int, val videoNote: Boolean = false): MsgContent()
   @Serializable(with = MsgContentSerializer::class) class MCVoice(override val text: String, val duration: Int): MsgContent()
   @Serializable(with = MsgContentSerializer::class) class MCFile(override val text: String): MsgContent()
   @Serializable(with = MsgContentSerializer::class) class MCReport(override val text: String, val reason: ReportReason): MsgContent()
@@ -5153,7 +5153,8 @@ object MsgContentSerializer : KSerializer<MsgContent> {
           "video" -> {
             val image = json["image"]?.jsonPrimitive?.content ?: "unknown message format"
             val duration = json["duration"]?.jsonPrimitive?.intOrNull ?: 0
-            MsgContent.MCVideo(text, image, duration)
+            val videoNote = json["videoNote"]?.jsonPrimitive?.booleanOrNull ?: false
+            MsgContent.MCVideo(text, image, duration, videoNote)
           }
           "voice" -> {
             val duration = json["duration"]?.jsonPrimitive?.intOrNull ?: 0
@@ -5205,6 +5206,7 @@ object MsgContentSerializer : KSerializer<MsgContent> {
           put("text", value.text)
           put("image", value.image)
           put("duration", value.duration)
+          if (value.videoNote) put("videoNote", true)
         }
       is MsgContent.MCVoice ->
         buildJsonObject {

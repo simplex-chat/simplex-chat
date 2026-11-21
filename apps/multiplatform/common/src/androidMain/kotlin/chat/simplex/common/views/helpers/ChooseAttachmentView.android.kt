@@ -11,15 +11,19 @@ import dev.icerock.moko.resources.compose.stringResource
 
 @Composable
 actual fun ChooseAttachmentButtons(attachmentOption: MutableState<AttachmentOption?>, hide: () -> Unit) {
-  ActionButton(Modifier.fillMaxWidth(0.25f), null, stringResource(MR.strings.use_camera_button), icon = painterResource(MR.images.ic_camera_enhance)) {
+  ActionButton(Modifier.fillMaxWidth(0.2f), null, stringResource(MR.strings.use_camera_button), icon = painterResource(MR.images.ic_camera_enhance)) {
     attachmentOption.value = AttachmentOption.CameraPhoto
     hide()
   }
-  ActionButton(Modifier.fillMaxWidth(0.33f), null, stringResource(MR.strings.gallery_image_button), icon = painterResource(MR.images.ic_add_photo)) {
+  ActionButton(Modifier.fillMaxWidth(0.2f), null, stringResource(MR.strings.video_message_button), icon = painterResource(MR.images.ic_videocam_filled)) {
+    attachmentOption.value = AttachmentOption.VideoNote
+    hide()
+  }
+  ActionButton(Modifier.fillMaxWidth(0.25f), null, stringResource(MR.strings.gallery_image_button), icon = painterResource(MR.images.ic_add_photo)) {
     attachmentOption.value = AttachmentOption.GalleryImage
     hide()
   }
-  ActionButton(Modifier.fillMaxWidth(0.50f), null, stringResource(MR.strings.gallery_video_button), icon = painterResource(MR.images.ic_smart_display)) {
+  ActionButton(Modifier.fillMaxWidth(0.33f), null, stringResource(MR.strings.gallery_video_button), icon = painterResource(MR.images.ic_smart_display)) {
     attachmentOption.value = AttachmentOption.GalleryVideo
     hide()
   }

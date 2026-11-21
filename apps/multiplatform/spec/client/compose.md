@@ -170,7 +170,7 @@ Used within `MediaPreview` to track the source type:
 
 - `SimpleImage(uri: URI)` -- still image
 - `AnimatedImage(uri: URI)` -- GIF or animated WebP
-- `Video(uri: URI, duration: Int)` -- video with duration in seconds
+- `Video(uri: URI, duration: Int, videoNote: Boolean = false)` -- video with duration in seconds; `videoNote` marks a round video message recorded with the camera
 
 ---
 
@@ -290,6 +290,7 @@ The `AttachmentSelection` composable (line ~263 in `ComposeView.kt`) is an `expe
 
 **Android:**
 - Camera launcher (image capture)
+- Video message recorder (`VideoNoteRecorder`): records a round video from the camera, up to 60 seconds, and sets `MediaPreview` with `Video(videoNote = true)`
 - Gallery launcher (image/video picker, multi-select)
 - File picker (any file type)
 
@@ -303,6 +304,7 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 | Option | Result |
 |---|---|
 | Camera (Android) | Launches camera intent; result processed as `SimpleImage` |
+| Video message (Android) | Opens `VideoNoteRecorder`; the recording is sent as a round video message |
 | Gallery | Launches media picker; results processed via `processPickedMedia` |
 | File | Launches file picker; result processed via `processPickedFile` |
 

@@ -850,6 +850,12 @@
   <string name="choose_file_title">Choose a file</string>
   <string name="gallery_image_button">Image</string>
   <string name="gallery_video_button">Video</string>
+  <string name="video_message_button">Video message</string>
+  <string name="video_message_recording">Recording video message</string>
+  <string name="video_message_start_recording">Tap to record a video message, up to 60 seconds</string>
+  <string name="video_message_too_short">Video message is too short</string>
+  <string name="video_message_recording_failed">Could not record a video message</string>
+  <string name="video_message_flip_camera">Flip camera</string>
 
   <!-- help - ChatHelpView.kt -->
   <string name="thank_you_for_installing_simplex">Thank you for installing SimpleX Chat!</string>

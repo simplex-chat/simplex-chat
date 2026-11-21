@@ -124,6 +124,7 @@ kotlin {
         implementation("androidx.camera:camera-camera2:${cameraXVersion}")
         implementation("androidx.camera:camera-lifecycle:${cameraXVersion}")
         implementation("androidx.camera:camera-view:${cameraXVersion}")
+        implementation("androidx.camera:camera-video:${cameraXVersion}")
 
         // Calls lifecycle listener
         implementation("androidx.lifecycle:lifecycle-process:2.8.4")
