@@ -745,7 +745,7 @@ data MsgContent
   = MCText {text :: Text}
   | MCLink {text :: Text, preview :: LinkPreview}
   | MCImage {text :: Text, image :: ImageData}
-  | MCVideo {text :: Text, image :: ImageData, duration :: Int}
+  | MCVideo {text :: Text, image :: ImageData, duration :: Int, videoNote :: Bool}
   | MCVoice {text :: Text, duration :: Int}
   | MCFile {text :: Text}
   | MCReport {text :: Text, reason :: ReportReason}
@@ -771,7 +771,11 @@ msgContentText = \case
   MCText t -> t
   MCLink {text} -> text
   MCImage {text} -> text
-  MCVideo {text} -> text
+  MCVideo {text, duration, videoNote} ->
+    if videoNote then noteText else text
+    where
+      noteText = if T.null text then msg else msg <> "; " <> text
+      msg = "video message " <> durationText duration
   MCVoice {text, duration} ->
     if T.null text then msg else msg <> "; " <> text
     where
@@ -796,6 +800,7 @@ msgContentHasText :: MsgContent -> Bool
 msgContentHasText =
   not . T.null . \case
     MCVoice {text} -> text
+    MCVideo {text, videoNote} | videoNote -> text
     mc -> msgContentText mc
 
 isVoice :: MsgContent -> Bool
@@ -872,7 +877,8 @@ instance FromJSON MsgContent where
         text <- v .: "text"
         image <- v .: "image"
         duration <- v .: "duration"
-        pure MCVideo {text, image, duration}
+        videoNote <- fromMaybe False <$> v .:? "videoNote"
+        pure MCVideo {text, image, duration, videoNote}
       MCVoice_ -> do
         text <- v .: "text"
         duration <- v .: "duration"
@@ -905,7 +911,8 @@ instance ToJSON MsgContent where
     MCText t -> J.object ["type" .= MCText_, "text" .= t]
     MCLink {text, preview} -> J.object ["type" .= MCLink_, "text" .= text, "preview" .= preview]
     MCImage {text, image} -> J.object ["type" .= MCImage_, "text" .= text, "image" .= image]
-    MCVideo {text, image, duration} -> J.object ["type" .= MCVideo_, "text" .= text, "image" .= image, "duration" .= duration]
+    MCVideo {text, image, duration, videoNote} ->
+      J.object $ ("videoNote" .=? if videoNote then Just True else Nothing) ["type" .= MCVideo_, "text" .= text, "image" .= image, "duration" .= duration]
     MCVoice {text, duration} -> J.object ["type" .= MCVoice_, "text" .= text, "duration" .= duration]
     MCFile t -> J.object ["type" .= MCFile_, "text" .= t]
     MCReport {text, reason} -> J.object ["type" .= MCReport_, "text" .= text, "reason" .= reason]
@@ -915,7 +922,8 @@ instance ToJSON MsgContent where
     MCText t -> J.pairs $ "type" .= MCText_ <> "text" .= t
     MCLink {text, preview} -> J.pairs $ "type" .= MCLink_ <> "text" .= text <> "preview" .= preview
     MCImage {text, image} -> J.pairs $ "type" .= MCImage_ <> "text" .= text <> "image" .= image
-    MCVideo {text, image, duration} -> J.pairs $ "type" .= MCVideo_ <> "text" .= text <> "image" .= image <> "duration" .= duration
+    MCVideo {text, image, duration, videoNote} ->
+      J.pairs $ "type" .= MCVideo_ <> "text" .= text <> "image" .= image <> "duration" .= duration <> maybe mempty ("videoNote" .=) (if videoNote then Just True else Nothing)
     MCVoice {text, duration} -> J.pairs $ "type" .= MCVoice_ <> "text" .= text <> "duration" .= duration
     MCFile t -> J.pairs $ "type" .= MCFile_ <> "text" .= t
     MCReport {text, reason} -> J.pairs $ "type" .= MCReport_ <> "text" .= text <> "reason" .= reason

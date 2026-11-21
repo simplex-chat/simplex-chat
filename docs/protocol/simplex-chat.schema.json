@@ -156,6 +156,9 @@
             "text": {"type": "string", "metadata": {"comment": "can be empty"}},
             "image": {"ref": "base64url"},
             "duration": {"type": "integer"}
+          },
+          "optionalProperties": {
+            "videoNote": {"type": "boolean", "metadata": {"comment": "present and true for a round video message recorded in the app"}}
           }
         },
         "voice": {

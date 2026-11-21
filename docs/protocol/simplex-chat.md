@@ -176,7 +176,7 @@ Message content can be one of four types:
 - `text` - no file attachment is expected for this format, `text` property MUST be non-empty.
 - `file` - attached file is required, `text` property MAY be empty.
 - `image` - attached file is required, `text` property MAY be empty.
-- `video` - attached file is required, `text` property MAY be empty.
+- `video` - attached file is required, `text` property MAY be empty. Optional `videoNote` property, when `true`, marks a round video message recorded in the app; clients that do not support it show the video as a regular one.
 - `voice` - attached file is required, `text` property MAY be empty.
 - `link` - no file attachment is expected, `text` property MUST be non-empty. `preview` property contains information about link preview.
 

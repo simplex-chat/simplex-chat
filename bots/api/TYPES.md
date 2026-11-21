@@ -3350,6 +3350,7 @@ Video:
 - text: string
 - image: string
 - duration: int
+- videoNote: bool
 
 Voice:
 - type: "voice"

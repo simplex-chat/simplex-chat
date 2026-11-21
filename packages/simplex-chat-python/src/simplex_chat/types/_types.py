@@ -2541,6 +2541,7 @@ class MsgContent_video(TypedDict):
     text: str
     image: str
     duration: int  # int
+    videoNote: bool
 
 class MsgContent_voice(TypedDict):
     type: Literal["voice"]

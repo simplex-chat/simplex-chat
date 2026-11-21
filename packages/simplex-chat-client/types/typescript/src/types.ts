@@ -3637,6 +3637,7 @@ export namespace MsgContent {
     text: string
     image: string
     duration: number // int
+    videoNote: boolean
   }
 
   export interface Voice extends Interface {
