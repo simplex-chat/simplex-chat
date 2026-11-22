@@ -519,6 +519,7 @@ data ChatMsgEvent (e :: MsgEncoding) where
   XGrpMemInv :: MemberId -> IntroInvitation -> ChatMsgEvent 'Json
   XGrpMemFwd :: MemberInfo -> IntroInvitation -> ChatMsgEvent 'Json
   XGrpMemInfo :: MemberId -> Profile -> ChatMsgEvent 'Json
+  XGrpMemJoin :: MemberId -> Profile -> ChatMsgEvent 'Json
   XGrpMemRole :: MemberId -> GroupMemberRole -> Maybe MemberKey -> Maybe VersionRoster -> ChatMsgEvent 'Json
   XGrpMemRestrict :: MemberId -> MemberRestrictions -> ChatMsgEvent 'Json
   XGrpMemCon :: MemberId -> ChatMsgEvent 'Json
@@ -1200,6 +1201,7 @@ data CMEventTag (e :: MsgEncoding) where
   XGrpMemInv_ :: CMEventTag 'Json
   XGrpMemFwd_ :: CMEventTag 'Json
   XGrpMemInfo_ :: CMEventTag 'Json
+  XGrpMemJoin_ :: CMEventTag 'Json
   XGrpMemRole_ :: CMEventTag 'Json
   XGrpMemRestrict_ :: CMEventTag 'Json
   XGrpMemCon_ :: CMEventTag 'Json
@@ -1263,6 +1265,7 @@ instance MsgEncodingI e => StrEncoding (CMEventTag e) where
     XGrpMemInv_ -> "x.grp.mem.inv"
     XGrpMemFwd_ -> "x.grp.mem.fwd"
     XGrpMemInfo_ -> "x.grp.mem.info"
+    XGrpMemJoin_ -> "x.grp.mem.join"
     XGrpMemRole_ -> "x.grp.mem.role"
     XGrpMemRestrict_ -> "x.grp.mem.restrict"
     XGrpMemCon_ -> "x.grp.mem.con"
@@ -1327,6 +1330,7 @@ instance StrEncoding ACMEventTag where
         "x.grp.mem.inv" -> XGrpMemInv_
         "x.grp.mem.fwd" -> XGrpMemFwd_
         "x.grp.mem.info" -> XGrpMemInfo_
+        "x.grp.mem.join" -> XGrpMemJoin_
         "x.grp.mem.role" -> XGrpMemRole_
         "x.grp.mem.restrict" -> XGrpMemRestrict_
         "x.grp.mem.con" -> XGrpMemCon_
@@ -1387,6 +1391,7 @@ toCMEventTag msg = case msg of
   XGrpMemInv _ _ -> XGrpMemInv_
   XGrpMemFwd _ _ -> XGrpMemFwd_
   XGrpMemInfo _ _ -> XGrpMemInfo_
+  XGrpMemJoin _ _ -> XGrpMemJoin_
   XGrpMemRole {} -> XGrpMemRole_
   XGrpMemRestrict _ _ -> XGrpMemRestrict_
   XGrpMemCon _ -> XGrpMemCon_
@@ -1577,6 +1582,7 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
       XGrpMemInv_ -> XGrpMemInv <$> p "memberId" <*> p "memberIntro"
       XGrpMemFwd_ -> XGrpMemFwd <$> p "memberInfo" <*> p "memberIntro"
       XGrpMemInfo_ -> XGrpMemInfo <$> p "memberId" <*> p "profile"
+      XGrpMemJoin_ -> XGrpMemJoin <$> p "memberId" <*> p "profile"
       XGrpMemRole_ -> XGrpMemRole <$> p "memberId" <*> p "role" <*> opt "memberKey" <*> opt "rosterVersion"
       XGrpMemRestrict_ -> XGrpMemRestrict <$> p "memberId" <*> p "memberRestrictions"
       XGrpMemCon_ -> XGrpMemCon <$> p "memberId"
@@ -1653,6 +1659,7 @@ chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case en
       XGrpMemInv memId memIntro -> o ["memberId" .= memId, "memberIntro" .= memIntro]
       XGrpMemFwd memInfo memIntro -> o ["memberInfo" .= memInfo, "memberIntro" .= memIntro]
       XGrpMemInfo memId profile -> o ["memberId" .= memId, "profile" .= profile]
+      XGrpMemJoin memId profile -> o ["memberId" .= memId, "profile" .= profile]
       XGrpMemRole memId role memberKey rosterVersion -> o $ ("memberKey" .=? memberKey) $ ("rosterVersion" .=? rosterVersion) ["memberId" .= memId, "role" .= role]
       XGrpMemRestrict memId memRestrictions -> o ["memberId" .= memId, "memberRestrictions" .= memRestrictions]
       XGrpMemCon memId -> o ["memberId" .= memId]
@@ -1742,6 +1749,21 @@ $(JQ.deriveJSON defaultJSON ''PublicGroupData)
 
 $(JQ.deriveJSON defaultJSON ''GroupShortLinkData)
 
+-- | User data of a group member link: a one-time invitation link that belongs to a group.
+-- The host assigns the invited member's id in advance; the invitee joins the invitation
+-- with x.grp.mem.join and can send to the host before the host's client accepts it.
+data GroupInvLinkData = GroupInvLinkData
+  { groupProfile :: GroupProfile,
+    hostMemberId :: MemberId,
+    hostRole :: GroupMemberRole,
+    hostProfile :: Profile,
+    invitedMemberId :: MemberId,
+    invitedRole :: GroupMemberRole
+  }
+  deriving (Show)
+
+$(JQ.deriveJSON defaultJSON ''GroupInvLinkData)
+
 data RelayShortLinkData = RelayShortLinkData
   { relayProfile :: Profile
   }
@@ -1775,6 +1797,7 @@ data ShortLinkData
   | SLDGroup GroupShortLinkData
   | SLDRelayLink RelayShortLinkData
   | SLDRelayAddress RelayAddressLinkData
+  | SLDGroupInv GroupInvLinkData
   deriving (Show)
 
 shortLinkContactData :: ShortLinkData -> Maybe ContactShortLinkData

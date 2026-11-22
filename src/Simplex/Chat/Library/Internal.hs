@@ -1738,7 +1738,7 @@ getShortLinkConnReq' nm user l = do
 
 shortLinkDataP :: ConnShortLink m -> J.Value -> JT.Parser (Maybe ShortLinkData)
 shortLinkDataP l v = case l of
-  CSLInvitation {} -> optionalData $ contact <|> group notChannel
+  CSLInvitation {} -> optionalData $ contact <|> groupInv <|> group notChannel
   CSLContact _ ct _ _ -> case ct of
     CCTContact -> optionalData $ contact <|> relayAddress
     CCTGroup -> optionalData $ group notChannel <|> relayLink
@@ -1750,6 +1750,8 @@ shortLinkDataP l v = case l of
     contact = SLDContact <$> J.parseJSON v
     relayLink = SLDRelayLink <$> J.parseJSON v
     relayAddress = SLDRelayAddress <$> J.parseJSON v
+    -- group member link data also parses as GroupShortLinkData, so it is tried first
+    groupInv = SLDGroupInv <$> J.parseJSON v
     group ok = SLDGroup <$> mfilter (\GroupShortLinkData {groupProfile = GroupProfile {publicGroup}} -> ok publicGroup) (J.parseJSON v)
     notChannel = maybe True (\PublicGroupProfile {groupType} -> groupType /= GTChannel)
 
@@ -1773,7 +1775,14 @@ encodeShortLinkData d =
    in UserLinkData s'
 
 decodeLinkUserData :: J.FromJSON a => ConnLinkData c -> IO (Maybe a)
-decodeLinkUserData cData
+decodeLinkUserData = decodeLinkUserData_ True
+
+-- | decodes link data that may be of another type, without logging a decoding failure
+tryDecodeLinkUserData :: J.FromJSON a => ConnLinkData c -> IO (Maybe a)
+tryDecodeLinkUserData = decodeLinkUserData_ False
+
+decodeLinkUserData_ :: J.FromJSON a => Bool -> ConnLinkData c -> IO (Maybe a)
+decodeLinkUserData_ logErrors cData
   | B.null s = pure Nothing
   | B.head s == 'X' = case limitDecompress' maxDecompressedMsgLength $ B.drop 1 s of
       Left e -> Nothing <$ logError ("Error decompressing link data: " <> tshow e)
@@ -1782,7 +1791,7 @@ decodeLinkUserData cData
   where
     decode s' = case J.eitherDecodeStrict s' of
       Right d -> pure $ Just d
-      Left e -> Nothing <$ logError ("Error decoding link data: " <> tshow e)
+      Left e -> Nothing <$ when logErrors (logError ("Error decoding link data: " <> tshow e))
     s = linkUserData' cData
 
 shortenShortLink' :: ConnShortLink m -> CM (ConnShortLink m)
@@ -2003,7 +2012,8 @@ getGroupRecipients cxt user gInfo@GroupInfo {membership} scopeInfo modsCompatVer
       withFastStore' $ \db -> getGroupRelayMembers db cxt user gInfo
   | otherwise = case scopeInfo of
       Nothing -> do
-        unless (memberCurrent membership && memberActive membership) $ throwChatError $ CECommandError "not current member"
+        -- GSMemJoining (group member link) sends to the host before the host confirms; it is not counted as current
+        unless ((memberCurrent membership || memberStatus membership == GSMemJoining) && memberActive membership) $ throwChatError $ CECommandError "not current member"
         ms <- withFastStore' $ \db -> getGroupMembers db cxt user gInfo
         pure $ filter memberCurrent ms
       Just (GCSIMemberSupport Nothing) -> do
