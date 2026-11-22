@@ -17,9 +17,10 @@ import ChatTests.DBUtils
 import ChatTests.Profiles (addTestBadge, futureDate, invalidLink, issueTestBadge, setLinkType, setTestGroupLinkData, testBadgeKeys)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
+import qualified System.Timeout
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO, writeTVar)
-import Control.Monad (forM_, void, when)
+import Control.Monad (forM_, replicateM, void, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
 import Data.Bifunctor (second)
@@ -28,7 +29,7 @@ import qualified Data.ByteString.Char8 as B
 import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Time (UTCTime (..), fromGregorian, getCurrentTime)
 import Data.Int (Int64)
-import Data.List (find, intercalate, isInfixOf, isSubsequenceOf, isSuffixOf)
+import Data.List (find, intercalate, isInfixOf, isPrefixOf, isSubsequenceOf, isSuffixOf, sort)
 import qualified Data.Map.Strict as M
 import qualified Data.Text as T
 import Simplex.Chat.Badges (FileSizeLimits (..))
@@ -160,6 +161,9 @@ chatGroupTests = do
     it "accept member - host approval, then moderators review" testGLinkApproveThenReviewMember
     it "delete pending approval member" testGLinkDeletePendingApprovalMember
     it "admin that joined via link introduces member for moderator review" testGLinkReviewIntroduce
+  describe "group member links" $ do
+    it "invitee writes before the host accepts, host offline" testMemberLinkInviteeWritesFirst
+    it "member link is single use; a deleted group refuses the join" testMemberLinkSingleUse
   describe "group link connection plan" $ do
     it "ok to connect; known group" testPlanGroupLinkKnown
     it "own group link" testPlanGroupLinkOwn
@@ -15663,3 +15667,110 @@ testGroupLinkContentFilter =
       cath ##> "/_get content types #1"
       cath <## "Chat content types: link, text"
       cath #$> ("/_get chat #1 content=link count=100", chat, [(0, "https://simplex.chat"), (0, "check out https://example.com")])
+
+-- | Group member link: a one-time invitation that belongs to a group.
+-- The host goes offline after creating it; the invitee joins and writes straight away;
+-- when the host comes back it accepts the join and receives the early messages in order,
+-- and the history it sends to the invitee contains its own items only.
+testMemberLinkInviteeWritesFirst :: HasCallStack => TestParams -> IO ()
+testMemberLinkInviteeWritesFirst ps = do
+  (shortLink, fullLink) <- withNewTestChat ps "alice" aliceProfile $ \alice -> do
+    alice ##> "/g team"
+    alice <## "group #team is created"
+    alice <## "to add members use /a team <name> or /create link #team"
+    alice #> "#team hello from host"
+    alice ##> "/_create member link #1"
+    alice <## "member link for #team is created"
+    getInvitations alice
+  withNewTestChat ps "bob" bobProfile $ \bob -> do
+    bob ##> ("/_connect plan 1 " <> shortLink)
+    bob <## "invitation link: member link to group team: ok to prepare"
+    gld <- getTermLine bob
+    bob ##> ("/_prepare member link 1 " <> fullLink <> " " <> shortLink <> " " <> gld)
+    bob <## "#team: group is prepared"
+    bob ##> ("/_connect plan 1 " <> shortLink)
+    bob <## "group link: connecting to group #team"
+    bob ##> "/_connect group #1"
+    bob <## "#team: connection started"
+    bob #> "#team early 1"
+    bob #> "#team early 2"
+    threadDelay 500000
+    bobRest1 <- getRemaining bob
+    bobRest1 `shouldBe` []
+  withTestChat ps "alice" $ \alice ->
+    withTestChat ps "bob" $ \bob -> do
+      -- the host accepts asynchronously, so "joined" can come between the early messages;
+      -- the early messages themselves must arrive in order
+      concurrentlyN_
+        [ do
+            ls <- map (\l -> fromMaybe l (dropTime_ l)) <$> replicateM 5 (getTermLine alice)
+            sort ls
+              `shouldBe` sort
+                [ "subscribed 1 connections on server localhost",
+                  "#team: alice added bob (Bob) to the group (connecting...)",
+                  "#team bob> early 1",
+                  "#team bob> early 2",
+                  "#team: bob joined the group"
+                ]
+            filter ("#team bob> " `isPrefixOf`) ls `shouldBe` ["#team bob> early 1", "#team bob> early 2"],
+          do
+            bob <## "subscribed 1 connections on server localhost"
+            bob <## "#team: you joined the group"
+            -- history has the host's items only, the invitee's early messages are not echoed back
+            bob <# "#team alice> hello from host [>>]"
+        ]
+      alice #> "#team welcome"
+      bob <# "#team alice> welcome"
+      bob #> "#team thanks"
+      alice <# "#team bob> thanks"
+      threadDelay 500000
+      bobRest <- getRemaining bob
+      aliceRest <- getRemaining alice
+      (bobRest, aliceRest) `shouldBe` ([], [])
+  where
+    getRemaining cc = System.Timeout.timeout 100000 (getTermLine cc) >>= maybe (pure []) (\l -> (l :) <$> getRemaining cc)
+
+-- | Group member link: a second joiner on a used link is refused by the server (the first joiner secured the queue),
+-- and a link whose group the host deleted before anyone joined refuses the join too.
+testMemberLinkSingleUse :: HasCallStack => TestParams -> IO ()
+testMemberLinkSingleUse = testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
+  alice ##> "/g team"
+  alice <## "group #team is created"
+  alice <## "to add members use /a team <name> or /create link #team"
+  alice ##> "/_create member link #1"
+  alice <## "member link for #team is created"
+  (shortLink, fullLink) <- getInvitations alice
+  let joinVia cc = do
+        cc ##> ("/_connect plan 1 " <> shortLink)
+        cc <## "invitation link: member link to group team: ok to prepare"
+        gld <- getTermLine cc
+        cc ##> ("/_prepare member link 1 " <> fullLink <> " " <> shortLink <> " " <> gld)
+        cc <## "#team: group is prepared"
+        cc ##> "/_connect group #1"
+  joinVia bob
+  bob <## "#team: connection started"
+  concurrentlyN_
+    [ do
+        alice <## "#team: alice added bob (Bob) to the group (connecting...)"
+        alice <## "#team: bob joined the group",
+      bob <## "#team: you joined the group"
+    ]
+  -- the used link is burned: the plan already fails on the server
+  cath ##> ("/_connect plan 1 " <> shortLink)
+  cath <##. "error: connection authorization failed"
+  -- a link whose group is deleted before anyone joined
+  alice ##> "/g club"
+  alice <## "group #club is created"
+  alice <## "to add members use /a club <name> or /create link #club"
+  alice ##> "/_create member link #2"
+  alice <## "member link for #club is created"
+  (shortLink2, fullLink2) <- getInvitations alice
+  cath ##> ("/_connect plan 1 " <> shortLink2)
+  cath <## "invitation link: member link to group club: ok to prepare"
+  gld2 <- getTermLine cath
+  alice ##> "/d #club"
+  alice <## "#club: you deleted the group (signed)"
+  cath ##> ("/_prepare member link 1 " <> fullLink2 <> " " <> shortLink2 <> " " <> gld2)
+  cath <## "#club: group is prepared"
+  cath ##> "/_connect group #1"
+  cath <##. "error: connection authorization failed"

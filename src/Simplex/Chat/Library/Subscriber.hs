@@ -815,6 +815,17 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     allowAgentConnectionAsync user conn' confId (Just g) $ XGrpMemInfo (memberId' membership) membershipProfile
                     forM_ memProfile_ $ \memProfile -> processMemberProfileUpdate gInfo m' signedMsg_ memProfile Nothing
                 | otherwise -> messageError "x.grp.acpt: memberId is different from expected"
+              -- group member link: the invitee joined the one-time invitation and may already be sending;
+              -- its messages follow this confirmation and are processed as messages from this member
+              XGrpMemJoin memId profile
+                | sameMemberId memId m && memberStatus m == GSMemInvited && isNothing (memberContactId m) -> do
+                    m' <- withStore $ \db -> do
+                      m' <- updateMemberProfile db cxt user m Nothing profile
+                      liftIO $ updateGroupMemberStatus db userId m' GSMemAccepted
+                      pure m' {memberStatus = GSMemAccepted}
+                    allowAgentConnectionAsync user conn' confId (Just g) XOk
+                    toView $ CEvtJoinedGroupMemberConnecting user gInfo membership m'
+                | otherwise -> messageError "x.grp.mem.join: unexpected member"
               XGrpRelayAcpt relayLink relayCap
                 | memberRole' membership == GROwner && isRelay m -> do
                     withStore' $ \db -> do
@@ -837,7 +848,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     toView $ CEvtGroupRelayUpdated user gInfo m' relay'
                     toViewTE $ TERelayRejected user gInfo reason
                 | otherwise -> messageError "x.grp.relay.reject: only owner should receive relay rejection"
-              _ -> messageError "CONF from invited member must have x.grp.acpt"
+              _ -> messageError "CONF from invited member must have x.grp.acpt or x.grp.mem.join"
           GCHostMember ->
             case chatMsgEvent of
               XGrpLinkInv glInv@GroupLinkInvitation {groupProfile = GroupProfile {publicGroup = rcvPG}}

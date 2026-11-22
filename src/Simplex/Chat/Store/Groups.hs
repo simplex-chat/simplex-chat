@@ -91,6 +91,9 @@ module Simplex.Chat.Store.Groups
     getGroupInvitation,
     createNewContactMember,
     createNewMemberViaGroup,
+    createMemberLinkMember,
+    createPreparedMemberLinkGroup,
+    getGroupViaInvShortLinkToConnect,
     createGroupRelayRecord,
     getGroupRelayById,
     getGroupRelayByGMId,
@@ -249,7 +252,7 @@ import Simplex.Chat.Types.MemberRelations (IntroductionDirection (..), MemberRel
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme
-import Simplex.Messaging.Agent.Protocol (ConfirmationId, ConnId, CreatedConnLink (..), InvitationId, OwnerAuth (..), SimplexDomain, SimplexNameInfo (..), SimplexNameType (..), UserId)
+import Simplex.Messaging.Agent.Protocol (ConfirmationId, ConnId, ConnectionModeI, CreatedConnLink (..), InvitationId, OwnerAuth (..), SimplexDomain, SimplexNameInfo (..), SimplexNameType (..), UserId)
 import Simplex.Messaging.Agent.Store.AgentStore (firstRow, fromOnlyBI, maybeFirstRow)
 import qualified Simplex.FileTransfer.Description as FD
 import Simplex.Messaging.Encoding (smpDecode, smpEncode)
@@ -903,7 +906,7 @@ createGroupViaLink'
   business
   membershipStatus = do
     currentTs <- liftIO getCurrentTime
-    (groupId, _groupLDN) <- createGroup_ db userId groupProfile Nothing business False Nothing Nothing (Just (snd memberKeys)) currentTs
+    (groupId, _groupLDN) <- createGroup_ db userId groupProfile noPreparedLink business False Nothing Nothing (Just (snd memberKeys)) currentTs
     hostMemberId <- insertHost_ currentTs groupId
     liftIO $ DB.execute db "UPDATE connections SET conn_type = ?, group_member_id = ?, updated_at = ? WHERE connection_id = ?" (ConnMember, hostMemberId, currentTs, connId)
     -- using IBUnknown since host is created without contact
@@ -929,7 +932,7 @@ createGroupViaLink'
             )
           insertedRowId db
 
-createGroup_ :: DB.Connection -> UserId -> GroupProfile -> Maybe (CreatedLinkContact, Maybe SharedMsgId) -> Maybe BusinessChatInfo -> Bool -> Maybe RelayStatus -> Maybe Int64 -> Maybe C.PrivateKeyEd25519 -> UTCTime -> ExceptT StoreError IO (GroupId, Text)
+createGroup_ :: ConnectionModeI m => DB.Connection -> UserId -> GroupProfile -> Maybe (CreatedConnLink m, Maybe SharedMsgId) -> Maybe BusinessChatInfo -> Bool -> Maybe RelayStatus -> Maybe Int64 -> Maybe C.PrivateKeyEd25519 -> UTCTime -> ExceptT StoreError IO (GroupId, Text)
 createGroup_ db userId groupProfile prepared business useRelays relayOwnStatus publicMemberCount_ memberPrivKey_ currentTs = ExceptT $ do
   let GroupProfile {displayName, fullName, shortDescr, description, image, publicGroup, groupPreferences, memberAdmission, chatLayout} = groupProfile
       (groupType_, groupLink_, publicGroupId_) = case publicGroup of
@@ -962,6 +965,74 @@ createGroup_ db userId groupProfile prepared business useRelays relayOwnStatus p
         ((profileId, localDisplayName, userId, BI True, currentTs, currentTs, currentTs, currentTs) :. toPreparedGroupRow prepared :. businessChatInfoRow business :. (BI useRelays, relayOwnStatus, publicMemberCount_, memberPrivKey_))
       groupId <- insertedRowId db
       pure (groupId, localDisplayName)
+
+noPreparedLink :: Maybe (CreatedLinkContact, Maybe SharedMsgId)
+noPreparedLink = Nothing
+
+-- | Group member link, invitee side: a prepared group whose link to connect is the host's one-time invitation.
+-- The user's member id is the one the host assigned in advance, and the host member is created with its real id and profile.
+createPreparedMemberLinkGroup :: DB.Connection -> StoreCxt -> User -> GroupInvLinkData -> CreatedLinkInvitation -> ExceptT StoreError IO (GroupInfo, GroupMember)
+createPreparedMemberLinkGroup db cxt user@User {userId, userContactId} GroupInvLinkData {groupProfile, hostMemberId, hostRole, hostProfile, invitedMemberId, invitedRole} connLinkToConnect = do
+  currentTs <- liftIO getCurrentTime
+  (memberPubKey, memberPrivKey) <- atomically $ C.generateKeyPair (drg cxt)
+  (groupId, _groupLDN) <- createGroup_ db userId groupProfile (Just (connLinkToConnect, Nothing)) Nothing False Nothing Nothing (Just memberPrivKey) currentTs
+  hostGMId <- insertHost_ currentTs groupId
+  void $ createContactMemberInv_ db user groupId (Just hostGMId) user (MemberIdRole invitedMemberId invitedRole) GCUserMember GSMemUnknown IBUnknown Nothing (Just memberPubKey) currentTs (vr cxt)
+  hostMember <- getGroupMember db cxt user groupId hostGMId
+  g <- getGroupInfo db cxt user groupId
+  pure (g, hostMember)
+  where
+    insertHost_ currentTs groupId = do
+      (localDisplayName, profileId, _, _) <- createNewMemberProfile_ db cxt user hostProfile Nothing currentTs
+      indexInGroup <- getUpdateNextIndexInGroup_ db groupId
+      liftIO $ do
+        DB.execute
+          db
+          [sql|
+            INSERT INTO group_members
+              ( group_id, index_in_group, member_id, member_role, member_category, member_status, member_relations_vector, invited_by,
+                user_id, local_display_name, contact_id, contact_profile_id, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          |]
+          ( (groupId, indexInGroup, hostMemberId, hostRole, GCHostMember, GSMemAccepted, Binary B.empty, fromInvitedBy userContactId IBUnknown)
+              :. (userId, localDisplayName, Nothing :: (Maybe Int64), profileId, currentTs, currentTs)
+          )
+        insertedRowId db
+
+-- | Group member link, host side: the invited member, tied to the one-time invitation connection.
+-- The member has no contact; its profile is a placeholder until x.grp.mem.join brings the real one.
+createMemberLinkMember :: DB.Connection -> StoreCxt -> User -> GroupInfo -> MemberId -> GroupMemberRole -> ConnId -> ConnReqInvitation -> SubscriptionMode -> ExceptT StoreError IO GroupMember
+createMemberLinkMember db cxt user@User {userId, userContactId} GroupInfo {groupId, membership} memberId memberRole agentConnId connRequest subMode = do
+  currentTs <- liftIO getCurrentTime
+  (localDisplayName, profileId, _, _) <- createNewMemberProfile_ db cxt user (profileFromName "member") Nothing currentTs
+  indexInGroup <- getUpdateNextIndexInGroup_ db groupId
+  groupMemberId <- liftIO $ do
+    DB.execute
+      db
+      [sql|
+        INSERT INTO group_members
+          ( group_id, index_in_group, member_id, member_role, member_category, member_status, member_relations_vector, invited_by, invited_by_group_member_id,
+            user_id, local_display_name, contact_id, contact_profile_id, sent_inv_queue_info, created_at, updated_at,
+            peer_chat_min_version, peer_chat_max_version)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      |]
+      ( (groupId, indexInGroup, memberId, memberRole, GCInviteeMember, GSMemInvited, Binary B.empty, fromInvitedBy userContactId IBUser, groupMemberId' membership)
+          :. (userId, localDisplayName, Nothing :: Maybe Int64, profileId, connRequest, currentTs, currentTs)
+          :. (minV, maxV)
+      )
+    gmId <- insertedRowId db
+    void $ createMemberConnection_ db userId gmId agentConnId (maxVersion $ vr cxt) (vr cxt) Nothing 0 currentTs subMode
+    pure gmId
+  getGroupMember db cxt user groupId groupMemberId
+  where
+    VersionRange minV maxV = vr cxt
+
+-- | Group member link, invitee side: the prepared group that connects via this invitation short link.
+getGroupViaInvShortLinkToConnect :: DB.Connection -> StoreCxt -> User -> ShortLinkInvitation -> ExceptT StoreError IO (Maybe GroupInfo)
+getGroupViaInvShortLinkToConnect db cxt user@User {userId} shortLink =
+  liftIO (maybeFirstRow fromOnly $ DB.query db "SELECT group_id FROM groups WHERE user_id = ? AND conn_short_link_to_connect = ?" (userId, shortLink)) >>= \case
+    Just (gId :: Int64) -> Just <$> getGroupInfo db cxt user gId
+    _ -> pure Nothing
 
 setGroupInvitationChatItemId :: DB.Connection -> User -> GroupId -> ChatItemId -> IO ()
 setGroupInvitationChatItemId db User {userId} groupId chatItemId = do
@@ -1974,7 +2045,7 @@ createRelayRequestGroup db cxt user@User {userId} GroupRelayInvitation {fromMemb
           chatLayout = Nothing
         }
   (_, memberPrivKey) <- atomically $ C.generateKeyPair (drg cxt)
-  (groupId, _groupLDN) <- createGroup_ db userId placeholderProfile Nothing Nothing True (Just relayStatus) Nothing (Just memberPrivKey) currentTs
+  (groupId, _groupLDN) <- createGroup_ db userId placeholderProfile noPreparedLink Nothing True (Just relayStatus) Nothing (Just memberPrivKey) currentTs
   -- Store relay request data for recovery
   liftIO $ setRelayRequestData_ groupId currentTs
   ownerMemberId <- insertOwner_ currentTs groupId

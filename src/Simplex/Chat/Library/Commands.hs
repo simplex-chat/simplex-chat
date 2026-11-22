@@ -2302,6 +2302,11 @@ processChatCommand cxt nm = \case
           Just (AChatItem SCTGroup dir _ ci) -> Chat cInfo [CChatItem dir ci] emptyChatStats {unreadCount = 1, minUnreadItemId = chatItemId' ci}
           _ -> Chat cInfo [] emptyChatStats
     pure $ CRNewPreparedChat user $ AChat SCTGroup chat
+  APIPrepareMemberLinkGroup userId ccLink gld -> withUserId userId $ \user -> do
+    (gInfo, hostMember) <- withStore $ \db -> createPreparedMemberLinkGroup db cxt user gld ccLink
+    void $ createChatItem user (CDGroupSnd gInfo Nothing) False CIChatBanner Nothing Nothing (Just epochStart)
+    void $ createGroupFeatureItems_ user (CDGroupRcv gInfo Nothing hostMember) True CIRcvGroupFeature gInfo
+    pure $ CRNewPreparedChat user $ AChat SCTGroup $ Chat (GroupChat gInfo Nothing) [] emptyChatStats
   APIChangePreparedContactUser contactId newUserId -> withUser $ \user -> do
     ct@Contact {preparedContact} <- withFastStore $ \db -> getContact db cxt user contactId
     when (isNothing preparedContact) $ throwCmdError "contact doesn't have link to connect"
@@ -2379,7 +2384,38 @@ processChatCommand cxt nm = \case
     g@(GIK gInfo _) <- withFastStore $ \db -> getGroupInfoKeys db cxt user groupId
     case gInfo of
       GroupInfo {preparedGroup = Nothing} -> throwCmdError "group doesn't have link to connect"
-      GroupInfo {useRelays = BoolDef True, preparedGroup = Just PreparedGroup {connLinkToConnect}} -> do
+      GroupInfo {preparedGroup = Just PreparedGroup {connLinkToConnect = ACCL SCMInvitation (CCLink cReq _)}, membership} -> do
+        -- group member link: join the host's one-time invitation; the user can send to the host straight away
+        when incognito $ throwCmdError "incognito is not supported for member links"
+        let User {userId} = user
+        when (isJust msgContent_) $ throwCmdError "member link join sends no message, send it after connecting"
+        hostMember <- withFastStore $ \db -> getHostMember db cxt user groupId
+        subMode <- chatReadVar subscriptionMode
+        let chatV = initialChatVersion
+        (conn, getPresHeader) <- case memberConn hostMember of
+          Just conn -> pure (conn, connPresHeader conn) -- retrying join after error
+          Nothing -> do
+            (agentConnId, binding) <- withAgent $ \a -> prepareConnectionToJoin a (aUserId user) True cReq PQSupportOff
+            conn <- withFastStore' $ \db -> createMemberConnection db userId hostMember agentConnId chatV (vr cxt) subMode
+            pure (conn, pure $ Just $ directPresHeader binding)
+        let GroupMember {memberId = membershipMemId} = membership
+        profileToSend <- presentUserBadgeWith user Nothing getPresHeader $ userProfileInGroup user gInfo Nothing
+        dm <- encodeConnInfo $ XGrpMemJoin membershipMemId profileToSend
+        sqSecured <-
+          withAgent (\a -> joinConnection a nm (aUserId user) (aConnId conn) True cReq dm PQSupportOff subMode) `catchAllErrors` \e -> do
+            gInfo' <- withFastStore $ \db -> getGroupInfo db cxt user groupId
+            toView $ CEvtChatInfoUpdated user (AChatInfo SCTGroup $ GroupChat gInfo' Nothing)
+            throwError e
+        let newStatus = if sqSecured then ConnSndReady else ConnJoined
+        gInfo' <- withFastStore $ \db -> do
+          liftIO $ do
+            let Connection {connStatus = curStatus} = conn
+            void $ updateConnectionStatusFromTo db conn curStatus newStatus
+            updateGroupMemberStatus db userId membership GSMemJoining
+            setPreparedGroupStartedConnection db groupId
+          getGroupInfo db cxt user groupId
+        pure $ CRStartedConnectionToGroup user gInfo' Nothing []
+      GroupInfo {useRelays = BoolDef True, preparedGroup = Just PreparedGroup {connLinkToConnect = ACCL SCMContact connLinkToConnect}} -> do
         checkLinkNotice $ connFullLink connLinkToConnect
         sLnk <- case connShortLink' connLinkToConnect of
           Just sl -> pure sl
@@ -2440,7 +2476,7 @@ processChatCommand cxt nm = \case
               deleteAgentConnectionAsync $ aConnId conn
               withStore' $ \db -> deleteConnectionRecord db user (dbConnId conn)
             createRelayConnectionAsync user gInfo' relayMember relayLink
-      GroupInfo {preparedGroup = Just PreparedGroup {connLinkToConnect, welcomeSharedMsgId, requestSharedMsgId}} -> do
+      GroupInfo {preparedGroup = Just PreparedGroup {connLinkToConnect = ACCL SCMContact connLinkToConnect, welcomeSharedMsgId, requestSharedMsgId}} -> do
         hostMember <- withFastStore $ \db -> getHostMember db cxt user groupId
         msg_ <- forM msgContent_ $ \mc -> case requestSharedMsgId of
           Just smId -> pure (smId, mc)
@@ -3454,6 +3490,24 @@ processChatCommand cxt nm = \case
     gVar <- asks random
     gLink <- withFastStore $ \db -> createGroupLink db gVar user gInfo connId ccLink' groupLinkId mRole subMode
     pure $ CRGroupLinkCreated user gInfo gLink
+  APICreateMemberLink groupId -> withUser $ \user -> withGroupLock "createMemberLink" groupId $ do
+    gInfo@GroupInfo {groupProfile, membership} <- withFastStore $ \db -> getGroupInfo db cxt user groupId
+    assertUserGroupRole gInfo GRAdmin
+    when (useRelays' gInfo) $ throwCmdError "member links are not supported in groups with relays"
+    -- [incognito] forbid to invite if user joined the group using an incognito profile
+    when (incognitoMembership gInfo) $ throwChatError CEGroupIncognitoCantInvite
+    subMode <- chatReadVar subscriptionMode
+    invitedMemberId <- MemberId <$> drgRandomBytes 12
+    let GroupMember {memberId = hostMemberId, memberRole = hostRole} = membership
+    hostProfile <- presentUserBadge user Nothing Nothing $ redactedMemberProfile gInfo membership $ fromLocalProfile $ memberProfile membership
+    -- the link data fits one image: the group profile keeps it, the host profile goes without
+    let gld = GroupInvLinkData {groupProfile, hostMemberId, hostRole, hostProfile = (hostProfile :: Profile) {image = Nothing}, invitedMemberId, invitedRole = GRMember}
+        userLinkData = UserInvLinkData $ encodeShortLinkData gld
+    -- TODO [certs rcv]
+    (connId, ccLink) <- withAgent $ \a -> createConnection a nm (aUserId user) True False SCMInvitation (Just userLinkData) Nothing IKPQOff True subMode
+    ccLink'@(CCLink cReq _) <- shortenCreatedLink ccLink
+    m <- withFastStore $ \db -> createMemberLinkMember db cxt user gInfo invitedMemberId GRMember connId cReq subMode
+    pure $ CRMemberLinkCreated user gInfo m ccLink'
   APIGroupLinkMemberRole groupId mRole' -> withUser $ \user -> withGroupLock "groupLinkMemberRole" groupId $ do
     gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
     gLnk@GroupLink {acceptMemberRole} <- withFastStore $ \db -> getGroupLink db user gInfo
@@ -4600,16 +4654,29 @@ processChatCommand cxt nm = \case
           Just (createdLink, p) -> pure (createdLink, Nothing, Nothing, p)
           Nothing -> do
             (FixedLinkData {rootKey}, _, cReq, sLinkData_) <- getShortLinkConnReq nm user l'
-            contactSLinkData_ <- mapM (linkDataBadge $ linkPresHeader l') $ shortLinkContactData =<< sLinkData_
             let ov = verifyLinkOwner rootKey [] l sig_
-            invitationReqAndPlan cReq (Just l') contactSLinkData_ ov
+            case sLinkData_ of
+              -- group member link: prepared with /_prepare member link, joined with /_connect group
+              Just (SLDGroupInv gld) -> pure (ACCL SCMInvitation (CCLink cReq (Just l')), Nothing, Nothing, CPInvitationLink (ILPGroupMemberLink gld ov))
+              _ -> do
+                contactSLinkData_ <- mapM (linkDataBadge $ linkPresHeader l') $ shortLinkContactData =<< sLinkData_
+                invitationReqAndPlan cReq (Just l') contactSLinkData_ ov
       where
         knownLinkPlans l' = withFastStore $ \db -> do
           let inv cReq = ACCL SCMInvitation $ CCLink cReq (Just l')
           liftIO (getConnectionEntityViaShortLink db cxt user l') >>= \case
             Just (cReq, ent) -> pure $ Just (inv cReq, invitationEntityPlan Nothing Nothing ent)
             -- deleted contact is returned as known, as invitation link cannot be re-used too connect anyway
-            Nothing -> bimap inv (CPInvitationLink . ILPKnown) <$$> getContactViaShortLinkToConnect db cxt user l'
+            Nothing ->
+              getContactViaShortLinkToConnect db cxt user l' >>= \case
+                Just r -> pure $ Just $ bimap inv (CPInvitationLink . ILPKnown) r
+                Nothing -> (memberLinkGroupPlan inv =<<) <$> getGroupViaInvShortLinkToConnect db cxt user l'
+        memberLinkGroupPlan :: (ConnReqInvitation -> ACreatedConnLink) -> GroupInfo -> Maybe (ACreatedConnLink, ConnectionPlan)
+        memberLinkGroupPlan inv g@GroupInfo {membership, preparedGroup} = case preparedGroup of
+          Just PreparedGroup {connLinkToConnect = ACCL SCMInvitation (CCLink cReq _)}
+            | memberActive membership || memberRemoved membership -> Just (inv cReq, CPGroupLink (GLPKnown g False Nothing (ListDef [])) Nothing)
+            | otherwise -> Just (inv cReq, CPGroupLink (GLPConnectingProhibit (Just g)) Nothing)
+          _ -> Nothing
         invitationReqAndPlan cReq sLnk_ cld ov = do
           plan <- invitationRequestPlan user cReq cld ov `catchAllErrors` (pure . CPError)
           pure (ACCL SCMInvitation (CCLink cReq sLnk_), Nothing, Nothing,  plan)
@@ -7119,6 +7186,7 @@ chatCommandP =
       "/show welcome " *> char_ '#' *> (ShowGroupDescription <$> displayNameP),
       "/_public group access #" *> (APISetPublicGroupAccess <$> A.decimal <* A.space <*> jsonP),
       "/_create link #" *> (APICreateGroupLink <$> A.decimal <*> (memberRole <|> pure GRMember)),
+      "/_create member link #" *> (APICreateMemberLink <$> A.decimal),
       "/_set link role #" *> (APIGroupLinkMemberRole <$> A.decimal <*> memberRole),
       "/_delete link #" *> (APIDeleteGroupLink <$> A.decimal),
       "/_get link #" *> (APIGetGroupLink <$> A.decimal),
@@ -7136,6 +7204,7 @@ chatCommandP =
       "/contacts" $> ListContacts,
       "/_connect plan " *> (APIConnectPlan <$> A.decimal <* A.space <*> ((Just <$> strP) <|> A.takeTill (== ' ') $> Nothing) <*> ((" resolve=" *> planResolveModeP) <|> pure PRMUnknown) <*> optional (" sig=" *> jsonP)),
       "/_prepare contact " *> (APIPrepareContact <$> A.decimal <* A.space <*> connLinkP <*> optional (" domain=" *> (StrJSON <$> strP)) <* A.space <*> jsonP),
+      "/_prepare member link " *> (APIPrepareMemberLinkGroup <$> A.decimal <* A.space <*> invLinkP <* A.space <*> jsonP),
       "/_prepare group " *> (APIPrepareGroup <$> A.decimal <* A.space <*> connLinkP' <*> (" direct=" *> onOffP <|> pure True) <*> optional (" domain=" *> (StrJSON <$> strP)) <* A.space <*> jsonP),
       "/_set contact user @" *> (APIChangePreparedContactUser <$> A.decimal <* A.space <*> A.decimal),
       "/_set group user #" *> (APIChangePreparedGroupUser <$> A.decimal <* A.space <*> A.decimal),
@@ -7275,6 +7344,10 @@ chatCommandP =
       cReq <- strP
       sLink_ <- optional (A.space *> strP)
       pure $ CCLink cReq sLink_
+    invLinkP = do
+      cReq <- strP
+      sLink_ <- optional (A.space *> strP)
+      pure (CCLink cReq sLink_ :: CreatedLinkInvitation)
     connLinkP_ =
       ((Just <$> connLinkP) <|> A.takeTill (== ' ') $> Nothing)
     incognitoP = (A.space *> ("incognito" <|> "i")) $> True <|> pure False

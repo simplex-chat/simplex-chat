@@ -3796,10 +3796,11 @@ getGroupHistoryItems db user@User {userId} g@GroupInfo {groupId} m count = do
               AND i.user_id = ? AND i.group_id = ?
               AND i.include_in_history = 1
               AND i.item_deleted = 0
+              AND (i.group_member_id IS NULL OR i.group_member_id != ?)
             ORDER BY i.item_ts DESC, i.chat_item_id DESC
             LIMIT ?
           |]
-          (groupMemberId' m, userId, groupId, count)
+          (groupMemberId' m, userId, groupId, groupMemberId' m, count)
     toItem :: (ChatItemId, Maybe ChatBinding, Maybe ByteString, Maybe ByteString, Maybe GroupMemberId) -> (ChatItemId, (Maybe SignedMsg, Maybe GroupMemberId))
     toItem (ciId, cb_, sigs_, body_, signedByGMId_) =
       (ciId, (SignedMsg <$> cb_ <*> (sigs_ >>= eitherToMaybe . smpDecode) <*> body_, signedByGMId_))
