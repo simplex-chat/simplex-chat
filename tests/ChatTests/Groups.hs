@@ -29,7 +29,7 @@ import qualified Data.ByteString.Char8 as B
 import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Time (UTCTime (..), fromGregorian, getCurrentTime)
 import Data.Int (Int64)
-import Data.List (find, intercalate, isInfixOf, isPrefixOf, isSubsequenceOf, isSuffixOf, sort)
+import Data.List (find, intercalate, isInfixOf, isPrefixOf, isSubsequenceOf, isSuffixOf, sort, stripPrefix)
 import qualified Data.Map.Strict as M
 import qualified Data.Text as T
 import Simplex.Chat.Badges (FileSizeLimits (..))
@@ -164,6 +164,7 @@ chatGroupTests = do
   describe "group member links" $ do
     it "invitee writes before the host accepts, host offline" testMemberLinkInviteeWritesFirst
     it "member link is single use; a deleted group refuses the join" testMemberLinkSingleUse
+    it "member link in a group of three: the existing member gets the early messages" testMemberLinkGroupOfThree
   describe "group link connection plan" $ do
     it "ok to connect; known group" testPlanGroupLinkKnown
     it "own group link" testPlanGroupLinkOwn
@@ -15774,3 +15775,61 @@ testMemberLinkSingleUse = testChat3 aliceProfile bobProfile cathProfile $ \alice
   cath <## "#club: group is prepared"
   cath ##> "/_connect group #1"
   cath <##. "error: connection authorization failed"
+
+-- | Group member link in a group with more members: the host is offline while
+-- cath joins through a member link and writes twice. When the host returns, the
+-- existing member bob gets both early messages once each, in order, with cath's
+-- server times (the same item time as the host's), and cath gets no echo.
+testMemberLinkGroupOfThree :: HasCallStack => TestParams -> IO ()
+testMemberLinkGroupOfThree ps = do
+  (shortLink, fullLink) <- withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChat ps "bob" bobProfile $ \bob -> do
+      createGroup2 "team" alice bob
+      alice ##> "/_create member link #1"
+      alice <## "member link for #team is created"
+      getInvitations alice
+  withNewTestChat ps "cath" cathProfile $ \cath -> do
+    cath ##> ("/_connect plan 1 " <> shortLink)
+    cath <## "invitation link: member link to group team: ok to prepare"
+    gld <- getTermLine cath
+    cath ##> ("/_prepare member link 1 " <> fullLink <> " " <> shortLink <> " " <> gld)
+    cath <## "#team: group is prepared"
+    cath ##> "/_connect group #1"
+    cath <## "#team: connection started"
+    cath #> "#team early 1"
+    cath #> "#team early 2"
+  -- the host's receive time must differ from cath's server time
+  threadDelay 2000000
+  withTestChat ps "alice" $ \alice ->
+    withTestChat ps "bob" $ \bob ->
+      withTestChat ps "cath" $ \cath -> do
+        -- joining, introductions and the bob-cath connection settle on their own
+        aliceLs <- drain alice
+        bobLs <- drain bob
+        cathLs <- drain cath
+        aliceLs `shouldContain` ["#team: cath joined the group"]
+        ("alice", textsFrom "cath" aliceLs) `shouldBe` ("alice", ["#team cath> early 1", "#team cath> early 2"])
+        ("bob", textsFrom "cath" bobLs) `shouldBe` ("bob", ["#team cath> early 1", "#team cath> early 2"])
+        filter ("early" `isInfixOf`) cathLs `shouldBe` []
+        forM_ ["early 1", "early 2"] $ \t -> do
+          aliceTs <- sentAt alice t
+          bobTs <- sentAt bob t
+          bobTs `shouldBe` aliceTs
+        -- after the join, messages flow between all three
+        cath #> "#team live"
+        alice <# "#team cath> live"
+        bobLive <- unfwd . untime <$> getTermLine bob
+        bobLive `shouldBe` "#team cath> live"
+  where
+    -- every line until the client has been quiet for 3 seconds
+    drain cc = map untime <$> getUntilQuiet cc
+    getUntilQuiet cc = System.Timeout.timeout 3000000 (getTermLine cc) >>= maybe (pure []) (\l -> (l :) <$> getUntilQuiet cc)
+    untime l = fromMaybe l (dropTime_ l)
+    unfwd l = if " [>>]" `isSuffixOf` l then take (length l - 5) l else l
+    textsFrom name = map unfwd . filter (("#team " <> name <> "> ") `isPrefixOf`)
+    sentAt cc t = do
+      cc ##> ("/item info #team " <> t)
+      l <- getTermLine cc
+      _ <- getUntilQuiet' cc
+      maybe (fail $ "no item info for " <> show t <> ": " <> l) pure (stripPrefix "sent at: " l)
+    getUntilQuiet' cc = System.Timeout.timeout 500000 (getTermLine cc) >>= maybe (pure []) (\l -> (l :) <$> getUntilQuiet' cc)

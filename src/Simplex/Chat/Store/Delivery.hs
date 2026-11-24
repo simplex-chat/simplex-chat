@@ -10,6 +10,7 @@
 
 module Simplex.Chat.Store.Delivery
   ( createMsgDeliveryTask,
+    releaseHeldDeliveryTasks,
     deleteGroupDeliveryTasks,
     deleteGroupDeliveryJobs,
     getPendingDeliveryTaskScopes,
@@ -77,8 +78,8 @@ toJobScope_ = \case
   (DWSMemberSupport, Nothing, Nothing, Just supportGMId) -> Just $ DJSMemberSupport {supportGMId}
   _ -> Nothing
 
-createMsgDeliveryTask :: DB.Connection -> GroupInfo -> GroupMember -> NewMessageDeliveryTask -> IO ()
-createMsgDeliveryTask db gInfo sender newTask = do
+createMsgDeliveryTask :: DB.Connection -> GroupInfo -> GroupMember -> DeliveryTaskStatus -> NewMessageDeliveryTask -> IO ()
+createMsgDeliveryTask db gInfo sender status newTask = do
   currentTs <- getCurrentTime
   DB.execute
     db
@@ -90,10 +91,26 @@ createMsgDeliveryTask db gInfo sender newTask = do
         created_at, updated_at
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
     |]
-    ((Only groupId) :. jobScopeRow_ jobScope :. (groupMemberId' sender, messageId, BI sentAsGroup, DTSNew, currentTs, currentTs))
+    ((Only groupId) :. jobScopeRow_ jobScope :. (groupMemberId' sender, messageId, BI sentAsGroup, status, currentTs, currentTs))
   where
     GroupInfo {groupId} = gInfo
     NewMessageDeliveryTask {messageId, taskContext = DeliveryTaskContext {jobScope, sentAsGroup}} = newTask
+
+-- | Makes the sender's held tasks (see DTSHeld) available to the task worker; returns the worker scopes to wake.
+releaseHeldDeliveryTasks :: DB.Connection -> GroupInfo -> GroupMember -> IO [DeliveryWorkerScope]
+releaseHeldDeliveryTasks db GroupInfo {groupId} sender = do
+  currentTs <- getCurrentTime
+  scopes <-
+    map fromOnly
+      <$> DB.query
+        db
+        "SELECT DISTINCT worker_scope FROM delivery_tasks WHERE group_id = ? AND sender_group_member_id = ? AND task_status = ?"
+        (groupId, groupMemberId' sender, DTSHeld)
+  DB.execute
+    db
+    "UPDATE delivery_tasks SET task_status = ?, updated_at = ? WHERE group_id = ? AND sender_group_member_id = ? AND task_status = ?"
+    (DTSNew, currentTs, groupId, groupMemberId' sender, DTSHeld)
+  pure scopes
 
 deleteGroupDeliveryTasks :: DB.Connection -> GroupInfo -> IO ()
 deleteGroupDeliveryTasks db GroupInfo {groupId} =
