@@ -163,6 +163,7 @@ chatGroupTests = do
     it "admin that joined via link introduces member for moderator review" testGLinkReviewIntroduce
   describe "group member links" $ do
     it "invitee writes before the host accepts, host offline" testMemberLinkInviteeWritesFirst
+    it "history off: early messages arrive, no history, no errors" testMemberLinkHistoryOff
     it "member link is single use; a deleted group refuses the join" testMemberLinkSingleUse
     it "member link in a group of three: the existing member gets the early messages" testMemberLinkGroupOfThree
   describe "group link connection plan" $ do
@@ -15731,6 +15732,59 @@ testMemberLinkInviteeWritesFirst ps = do
   where
     getRemaining cc = System.Timeout.timeout 100000 (getTermLine cc) >>= maybe (pure []) (\l -> (l :) <$> getRemaining cc)
 
+-- | Group member link with history off: the early messages arrive, nothing is sent as history and no error events follow;
+-- history only decides whether the invitee catches up on items written before the join.
+testMemberLinkHistoryOff :: HasCallStack => TestParams -> IO ()
+testMemberLinkHistoryOff ps = do
+  (shortLink, fullLink) <- withNewTestChat ps "alice" aliceProfile $ \alice -> do
+    alice ##> "/g team"
+    alice <## "group #team is created"
+    alice <## "to add members use /a team <name> or /create link #team"
+    alice ##> "/set history #team off"
+    alice <## "updated group preferences:"
+    alice <## "Recent history: off"
+    alice #> "#team hello from host"
+    alice ##> "/_create member link #1"
+    alice <## "member link for #team is created"
+    getInvitations alice
+  withNewTestChat ps "bob" bobProfile $ \bob -> do
+    bob ##> ("/_connect plan 1 " <> shortLink)
+    bob <## "invitation link: member link to group team: ok to prepare"
+    gld <- getTermLine bob
+    bob ##> ("/_prepare member link 1 " <> fullLink <> " " <> shortLink <> " " <> gld)
+    bob <## "#team: group is prepared"
+    bob ##> "/_connect group #1"
+    bob <## "#team: connection started"
+    bob #> "#team early 1"
+    bob #> "#team early 2"
+  withTestChat ps "alice" $ \alice ->
+    withTestChat ps "bob" $ \bob -> do
+      concurrentlyN_
+        [ do
+            ls <- map (\l -> fromMaybe l (dropTime_ l)) <$> replicateM 5 (getTermLine alice)
+            sort ls
+              `shouldBe` sort
+                [ "subscribed 1 connections on server localhost",
+                  "#team: alice added bob (Bob) to the group (connecting...)",
+                  "#team bob> early 1",
+                  "#team bob> early 2",
+                  "#team: bob joined the group"
+                ]
+            filter ("#team bob> " `isPrefixOf`) ls `shouldBe` ["#team bob> early 1", "#team bob> early 2"],
+          do
+            bob <## "subscribed 1 connections on server localhost"
+            bob <## "#team: you joined the group"
+        ]
+      alice #> "#team welcome"
+      bob <# "#team alice> welcome"
+      threadDelay 500000
+      bobRest <- getRemaining bob
+      aliceRest <- getRemaining alice
+      -- no history ("hello from host" never reaches bob), no echo, no error events
+      (bobRest, aliceRest) `shouldBe` ([], [])
+  where
+    getRemaining cc = System.Timeout.timeout 100000 (getTermLine cc) >>= maybe (pure []) (\l -> (l :) <$> getRemaining cc)
+
 -- | Group member link: a second joiner on a used link is refused by the server (the first joiner secured the queue),
 -- and a link whose group the host deleted before anyone joined refuses the join too.
 testMemberLinkSingleUse :: HasCallStack => TestParams -> IO ()
@@ -15808,8 +15862,8 @@ testMemberLinkGroupOfThree ps = do
         bobLs <- drain bob
         cathLs <- drain cath
         aliceLs `shouldContain` ["#team: cath joined the group"]
-        ("alice", textsFrom "cath" aliceLs) `shouldBe` ("alice", ["#team cath> early 1", "#team cath> early 2"])
-        ("bob", textsFrom "cath" bobLs) `shouldBe` ("bob", ["#team cath> early 1", "#team cath> early 2"])
+        ("alice" :: String, textsFrom "cath" aliceLs) `shouldBe` ("alice", ["#team cath> early 1", "#team cath> early 2"])
+        ("bob" :: String, textsFrom "cath" bobLs) `shouldBe` ("bob", ["#team cath> early 1", "#team cath> early 2"])
         filter ("early" `isInfixOf`) cathLs `shouldBe` []
         forM_ ["early 1", "early 2"] $ \t -> do
           aliceTs <- sentAt alice t
