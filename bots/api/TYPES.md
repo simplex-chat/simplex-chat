@@ -115,6 +115,7 @@ This file is generated automatically.
 - [GroupFeature](#groupfeature)
 - [GroupFeatureEnabled](#groupfeatureenabled)
 - [GroupInfo](#groupinfo)
+- [GroupInvLinkData](#groupinvlinkdata)
 - [GroupLink](#grouplink)
 - [GroupLinkOwner](#grouplinkowner)
 - [GroupLinkPlan](#grouplinkplan)
@@ -2794,6 +2795,19 @@ MemberSupport:
 
 ---
 
+## GroupInvLinkData
+
+**Record type**:
+- groupProfile: [GroupProfile](#groupprofile)
+- hostMemberId: string
+- hostRole: [GroupMemberRole](#groupmemberrole)
+- hostProfile: [Profile](#profile)
+- invitedMemberId: string
+- invitedRole: [GroupMemberRole](#groupmemberrole)
+
+
+---
+
 ## GroupLink
 
 **Record type**:
@@ -2954,6 +2968,7 @@ LinkNotice:
 - "introduced"
 - "intro-inv"
 - "accepted"
+- "joining"
 - "announced"
 - "connected"
 - "complete"
@@ -3178,6 +3193,11 @@ Connecting:
 Known:
 - type: "known"
 - contact: [Contact](#contact)
+
+GroupMemberLink:
+- type: "groupMemberLink"
+- groupInvLinkData: [GroupInvLinkData](#groupinvlinkdata)
+- ownerVerification: [OwnerVerification](#ownerverification)?
 
 
 ---
