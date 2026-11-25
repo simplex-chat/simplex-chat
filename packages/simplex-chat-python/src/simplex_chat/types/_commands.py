@@ -513,6 +513,18 @@ def APIGetGroupLink_cmd_string(self: APIGetGroupLink) -> str:
 APIGetGroupLink_Response = CR.GroupLink | CR.ChatCmdError
 
 
+# Create group member link: a 1-time invitation link to the group for one member. The member can send messages before the host is online.
+# Network usage: interactive.
+class APICreateMemberLink(TypedDict):
+    groupId: int  # int64
+
+
+def APICreateMemberLink_cmd_string(self: APICreateMemberLink) -> str:
+    return '/_create member link #' + str(self['groupId'])
+
+APICreateMemberLink_Response = CR.MemberLinkCreated | CR.ChatCmdError
+
+
 # Connection commands
 # These commands may be used to create connections. Most bots do not need to use them - bot users will connect via bot address with auto-accept enabled.
 
@@ -609,6 +621,20 @@ def APIPrepareGroup_cmd_string(self: APIPrepareGroup) -> str:
     return '/_prepare group ' + str(self['userId']) + ' ' + T.CreatedConnLink_cmd_string(self['connLinkContact']) + (' direct=off' if not self['direct'] else '') + ((' domain=' + self.get('verifiedDomain')) if self.get('verifiedDomain') is not None else '') + ' ' + json.dumps(self['groupSLinkData'])
 
 APIPrepareGroup_Response = CR.NewPreparedChat | CR.ChatCmdError
+
+
+# Prepare group chat from group member link data before connecting. Connect with APIConnectPreparedGroup.
+# Network usage: no.
+class APIPrepareMemberLinkGroup(TypedDict):
+    userId: int  # int64
+    connLinkInvitation: "T.CreatedConnLink"
+    groupInvLinkData: "T.GroupInvLinkData"
+
+
+def APIPrepareMemberLinkGroup_cmd_string(self: APIPrepareMemberLinkGroup) -> str:
+    return '/_prepare member link ' + str(self['userId']) + ' ' + T.CreatedConnLink_cmd_string(self['connLinkInvitation']) + ' ' + json.dumps(self['groupInvLinkData'])
+
+APIPrepareMemberLinkGroup_Response = CR.NewPreparedChat | CR.ChatCmdError
 
 
 # Connect to prepared contact.

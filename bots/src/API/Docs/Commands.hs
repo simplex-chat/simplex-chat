@@ -143,7 +143,8 @@ chatCommandsDocsData =
       [ ("APICreateGroupLink", [], "Create group link.", ["CRGroupLinkCreated", "CRChatCmdError"], [], Just UNInteractive, "/_create link #" <> Param "groupId" <> " " <> Param "memberRole"),
         ("APIGroupLinkMemberRole", [], "Set member role for group link.", ["CRGroupLink", "CRChatCmdError"], [], Nothing, "/_set link role #" <> Param "groupId" <> " " <> Param "memberRole"),
         ("APIDeleteGroupLink", [], "Delete group link.", ["CRGroupLinkDeleted", "CRChatCmdError"], [], Just UNBackground, "/_delete link #" <> Param "groupId"),
-        ("APIGetGroupLink", [], "Get group link.", ["CRGroupLink", "CRChatCmdError"], [], Nothing, "/_get link #" <> Param "groupId")
+        ("APIGetGroupLink", [], "Get group link.", ["CRGroupLink", "CRChatCmdError"], [], Nothing, "/_get link #" <> Param "groupId"),
+        ("APICreateMemberLink", [], "Create group member link: a 1-time invitation link to the group for one member. The member can send messages before the host is online.", ["CRMemberLinkCreated", "CRChatCmdError"], [], Just UNInteractive, "/_create member link #" <> Param "groupId")
       ]
     ),
     ( "Connection commands",
@@ -155,6 +156,7 @@ chatCommandsDocsData =
         ("Connect", [], "Connect via SimpleX link or name as string in the active user profile.", ["CRSentConfirmation", "CRContactAlreadyExists", "CRSentInvitation", "CRConnectionPlan", "CRSentInvitationToContact", "CRStartedConnectionToContact", "CRStartedConnectionToGroup", "CRChatCmdError"], [], Just UNInteractive, "/connect" <> Optional "" (" " <> Param "$0") "connTarget_"),
         ("APIPrepareContact", [], "Prepare contact chat from link data before connecting.", ["CRNewPreparedChat", "CRChatCmdError"], [], Nothing, "/_prepare contact " <> Param "userId" <> " " <> Param "connLink" <> Optional "" (" domain=" <> Param "$0") "verifiedDomain" <> " " <> Json "contactSLinkData"),
         ("APIPrepareGroup", [], "Prepare group chat from link data before connecting.", ["CRNewPreparedChat", "CRChatCmdError"], [], Nothing, "/_prepare group " <> Param "userId" <> " " <> Param "connLinkContact" <> OnOffParam "direct" "direct" (Just True) <> Optional "" (" domain=" <> Param "$0") "verifiedDomain" <> " " <> Json "groupSLinkData"),
+        ("APIPrepareMemberLinkGroup", [], "Prepare group chat from group member link data before connecting. Connect with APIConnectPreparedGroup.", ["CRNewPreparedChat", "CRChatCmdError"], [], Nothing, "/_prepare member link " <> Param "userId" <> " " <> Param "connLinkInvitation" <> " " <> Json "groupInvLinkData"),
         ("APIConnectPreparedContact", [], "Connect to prepared contact.", ["CRStartedConnectionToContact", "CRContactAlreadyExists", "CRChatCmdError"], [], Just UNInteractive, "/_connect contact @" <> Param "contactId" <> OnOffParam "incognito" "incognito" (Just False) <> Optional "" (" json " <> Json "$0") "msgContent_"),
         ("APIConnectPreparedGroup", [], "Connect to prepared group.", ["CRStartedConnectionToGroup", "CRChatCmdError"], [], Just UNInteractive, "/_connect group #" <> Param "groupId" <> OnOffParam "incognito" "incognito" (Just False) <> Optional "" (" " <> Param "$0") "ownerContact" <> Optional "" (" json " <> Json "$0") "msgContent_"),
         ("APIConnectContactViaAddress", [], "Connect to existing contact via address in its profile.", ["CRSentInvitationToContact", "CRChatCmdError"], [], Just UNInteractive, "/_connect contact " <> Param "userId" <> OnOffParam "incognito" "incognito" (Just False) <> " " <> Param "contactId"),

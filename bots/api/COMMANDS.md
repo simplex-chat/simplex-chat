@@ -48,6 +48,7 @@ This file is generated automatically.
 - [APIGroupLinkMemberRole](#apigrouplinkmemberrole)
 - [APIDeleteGroupLink](#apideletegrouplink)
 - [APIGetGroupLink](#apigetgrouplink)
+- [APICreateMemberLink](#apicreatememberlink)
 
 [Connection commands](#connection-commands)
 - [APIAddContact](#apiaddcontact)
@@ -56,6 +57,7 @@ This file is generated automatically.
 - [Connect](#connect)
 - [APIPrepareContact](#apipreparecontact)
 - [APIPrepareGroup](#apipreparegroup)
+- [APIPrepareMemberLinkGroup](#apipreparememberlinkgroup)
 - [APIConnectPreparedContact](#apiconnectpreparedcontact)
 - [APIConnectPreparedGroup](#apiconnectpreparedgroup)
 - [APIConnectContactViaAddress](#apiconnectcontactviaaddress)
@@ -1633,6 +1635,45 @@ ChatCmdError: Command error (only used in WebSockets API).
 ---
 
 
+### APICreateMemberLink
+
+Create group member link: a 1-time invitation link to the group for one member. The member can send messages before the host is online.
+
+*Network usage*: interactive.
+
+**Parameters**:
+- groupId: int64
+
+**Syntax**:
+
+```
+/_create member link #<groupId>
+```
+
+```javascript
+'/_create member link #' + groupId // JavaScript
+```
+
+```python
+'/_create member link #' + str(groupId) # Python
+```
+
+**Responses**:
+
+MemberLinkCreated: Group member link created..
+- type: "memberLinkCreated"
+- user: [User](./TYPES.md#user)
+- groupInfo: [GroupInfo](./TYPES.md#groupinfo)
+- member: [GroupMember](./TYPES.md#groupmember)
+- connLinkInvitation: [CreatedConnLink](./TYPES.md#createdconnlink)
+
+ChatCmdError: Command error (only used in WebSockets API).
+- type: "chatCmdError"
+- chatError: [ChatError](./TYPES.md#chaterror)
+
+---
+
+
 ## Connection commands
 
 These commands may be used to create connections. Most bots do not need to use them - bot users will connect via bot address with auto-accept enabled.
@@ -1913,6 +1954,45 @@ Prepare group chat from link data before connecting.
 
 ```python
 '/_prepare group ' + str(userId) + ' ' + CreatedConnLink_cmd_string(connLinkContact) + (' direct=off' if not direct else '') + ((' domain=' + verifiedDomain) if verifiedDomain is not None else '') + ' ' + json.dumps(groupSLinkData) # Python
+```
+
+**Responses**:
+
+NewPreparedChat: Prepared chat.
+- type: "newPreparedChat"
+- user: [User](./TYPES.md#user)
+- chat: [AChat](./TYPES.md#achat)
+
+ChatCmdError: Command error (only used in WebSockets API).
+- type: "chatCmdError"
+- chatError: [ChatError](./TYPES.md#chaterror)
+
+---
+
+
+### APIPrepareMemberLinkGroup
+
+Prepare group chat from group member link data before connecting. Connect with APIConnectPreparedGroup.
+
+*Network usage*: no.
+
+**Parameters**:
+- userId: int64
+- connLinkInvitation: [CreatedConnLink](./TYPES.md#createdconnlink)
+- groupInvLinkData: [GroupInvLinkData](./TYPES.md#groupinvlinkdata)
+
+**Syntax**:
+
+```
+/_prepare member link <userId> <str(connLinkInvitation)> <json(groupInvLinkData)>
+```
+
+```javascript
+'/_prepare member link ' + userId + ' ' + CreatedConnLink.cmdString(connLinkInvitation) + ' ' + JSON.stringify(groupInvLinkData) // JavaScript
+```
+
+```python
+'/_prepare member link ' + str(userId) + ' ' + CreatedConnLink_cmd_string(connLinkInvitation) + ' ' + json.dumps(groupInvLinkData) # Python
 ```
 
 **Responses**:
