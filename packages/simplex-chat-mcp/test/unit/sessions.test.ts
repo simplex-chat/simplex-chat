@@ -2421,6 +2421,17 @@ describe("session channel", () => {
     expect([found, beyond].map(result => result!.structuredContent)).toEqual([{messages: [{item: 41, from: "Alice", time: "2026-10-17T10:00:00Z", text: "The build log is in build/out.txt"}]}, {messages: []}])
   })
 
+  it("continues a search with the matches older than before, past more matching step lines than limit, and refuses an item that the chat does not have", async () => {
+    const chat = new FakeChat()
+    const {session} = await channel(chat)
+    chat.chats.get("#20")!.items.push(item(41, "The build log is in build/out.txt", from(invitedAlice)), ...Array.from({length: 30}, (_, i) => item(42 + i, `!- 📖 Read build log ${i}!`, {type: "groupSnd"})))
+    const items = (result: CallToolResult | undefined) => (result!.structuredContent as {messages: {item: number}[]}).messages.map(({item}) => item)
+    const first = items(await session.call("search", {text: "build log"}, signal().call))
+    const next = items(await session.call("search", {text: "build log", before: first[0]}, signal().call))
+    const missing = textOf(await session.call("search", {text: "build log", before: 999}, signal().call))
+    expect([first, next, missing]).toEqual([Array.from({length: 20}, (_, i) => 52 + i), Array.from({length: 11}, (_, i) => 41 + i), "before: #20 has no item 999."])
+  })
+
   it("sends a text by reply, alone or as a reply to a message of the group, and refuses an item that the group does not have, an event and a deleted message", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
@@ -2577,6 +2588,20 @@ describe("session channel", () => {
       await session.turn({id: id1, answer: `The bot's address is ${link}`})
       expect(groupPosts(chat)).toEqual([{type: "text", text: `Claude's answer was not posted: ${off("SimpleX links")}\n!- Done!`}])
       expect(priorities(chat)).toEqual([[1]])
+    })
+
+    it("quotes a member's prompt in the refusal of an answer posted without an opening message only when another message follows the prompt in the group", async () => {
+      const chat = new FakeChat()
+      const {session} = await channel(chat)
+      refuseInGroup(chat)
+      const items = chat.chats.get("#20")!.items
+      items.push(item(70, "Where is the bot?", from(invitedAlice)))
+      await ownerPrompt(session, 70, "Where is the bot?")
+      await session.turn({id: id1, answer: `The bot's address is ${link}`})
+      items.push(item(71, "And the group?", from(invitedAlice)), item(900, "!- 🔍 Search the group!", {type: "groupSnd"}))
+      await ownerPrompt(session, 71, "And the group?")
+      await session.turn({id: id1, answer: `The group's address is ${link}`})
+      expect(answers(chat).map(([{text, quotedItemId}]) => [text.split(":")[0], quotedItemId])).toEqual([["Claude's answer was not posted", undefined], ["Claude's answer was not posted", 71]])
     })
 
     it("posts one refusal for an answer that the preference refuses, streamed or not, in the turn's opening message when the refused post would fill it, and does not post the answer again", async () => {

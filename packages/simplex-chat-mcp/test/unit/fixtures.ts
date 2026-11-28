@@ -364,6 +364,7 @@ export class FakeChat {
             ? items.slice(-Number(last[1]))
             : []
     if (around && chatItems.length === 0) throw storeError(ref)
+    if (before && !data.items.some(({meta}) => meta.itemId === Number(before[1]))) throw storeError(ref)
     return structuredClone({type: "apiChat", chat: {chatInfo: data.chatInfo, chatItems, chatStats: chatStats(data.items)}}) as unknown as ChatResponse
   }
 }
