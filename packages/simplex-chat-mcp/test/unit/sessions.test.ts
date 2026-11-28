@@ -1625,6 +1625,7 @@ describe("session channel", () => {
     const note = '✅ Background command "Build" completed (exit code 0)'
     await ownerPrompt(session, 42, "Fix the build")
     await session.turn({id: id1, at: 1, prompt: tag(42, "Fix the build"), typed: false})
+    await until(() => posted.length === 1)
     await session.turn({id: id1, at: 2, prompt: "Also lint it", typed: true, midTurn: true})
     await session.turn({id: id1, at: 3, prompt: "/compact", typed: true})
     await session.turn({id: id1, at: 4, prompt: "<task-notification>\n<task-id>b1</task-id>\n</task-notification>", typed: false, note})
