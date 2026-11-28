@@ -526,7 +526,7 @@ The message is sent at once, and the result has its item; the group's preference
     properties: {
       file: {type: "string", minLength: 1, description: "Path of the file on this computer."},
       text: {type: "string", minLength: 1, maxLength: 12000, description: "Message text, or the caption of file; required without file."},
-      reply_to_text: {type: "string", minLength: 1, maxLength: 12000, description: "A part of the text of an earlier message of this group; the message replies to the newest message that contains it, with the case of Latin letters ignored."},
+      reply_to_text: {type: "string", minLength: 1, maxLength: 12000, description: "A part of the text of an earlier message of this group, which the question about it does not contain; the message replies to the newest message that contains it, with the case of Latin letters ignored."},
     },
     additionalProperties: false,
   },
