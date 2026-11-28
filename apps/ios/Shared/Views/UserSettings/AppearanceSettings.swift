@@ -281,9 +281,9 @@ struct AppearanceSettings: View {
         if let type, case WallpaperType.image = type {
             if case WallpaperType.image = theme.wallpaper.type, themeUserDestination?.1 != nil {
                 showImageImporter = true
-            } else if currentColors(type).wallpaper.type.image == nil {
+            } else if !currentColors(type).wallpaper.type.hasImage {
                 showImageImporter = true
-            } else if currentColors(type).wallpaper.type.image != nil, case WallpaperType.image = theme.wallpaper.type, themeUserDestination == nil {
+            } else if currentColors(type).wallpaper.type.hasImage, case WallpaperType.image = theme.wallpaper.type, themeUserDestination == nil {
                 showImageImporter = true
             } else if themeUserDestination == nil {
                 onTypeChange(currentColors(type).wallpaper.type)
@@ -412,8 +412,8 @@ struct ChatThemePreview: View {
             .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
 
-        if !terminal, let wallpaperType, let wallpaperImage = wallpaperType.image, let backgroundColor, let tintColor {
-            view.modifier(ChatViewBackground(image: wallpaperImage, imageType: wallpaperType, background: backgroundColor, tint: tintColor))
+        if !terminal, let wallpaperType, wallpaperType.hasImage, let backgroundColor, let tintColor {
+            view.modifier(ChatViewBackground(imageType: wallpaperType, background: backgroundColor, tint: tintColor))
         } else {
             view.background(terminal ? backgroundColor ?? themeBackgroundColor : themeBackgroundColor)
         }
@@ -498,11 +498,11 @@ struct WallpaperPresetSelector: View {
         let appWallpaper = overrides.wallpaper
         let backgroundColor = appWallpaper.background
         let tintColor = appWallpaper.tint
-        let wallpaperImage = appWallpaper.type.image
-        let checked = if let type, case WallpaperType.image = type, wallpaperImage != nil { true } else { false }
+        let hasImage = appWallpaper.type.hasImage
+        let checked = if let type, case WallpaperType.image = type, hasImage { true } else { false }
         let borderColor = if let type, case WallpaperType.image = type { theme.colors.primary.opacity(0.8) } else { theme.colors.onBackground.opacity(0.1) }
         return ZStack {
-            if checked || wallpaperImage != nil {
+            if checked || hasImage {
                 ChatThemePreview(
                     base: baseTheme,
                     wallpaperType: checked ? type : appWallpaper.type,
@@ -1117,7 +1117,7 @@ struct WallpaperImporter: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(isPresented: $showImageImporter) {
             // LALAL TODO: limit by 5 mb
-            LibraryMediaListPicker(addMedia: { onChooseImage($0.uiImage) }, selectionLimit: 1, filter: .images, finishedPreprocessing: { }) { itemsSelected in
+            LibraryMediaListPicker(addMedia: { onChooseImage(wallpaperImage($0)) }, selectionLimit: 1, filter: .images, finishedPreprocessing: { }) { itemsSelected in
                 await MainActor.run {
                     showImageImporter = false
                 }
@@ -1153,6 +1153,15 @@ struct WallpaperImporter: ViewModifier {
         //                }
         //            }
         //        }
+    }
+
+    private func wallpaperImage(_ content: UploadContent) -> UIImage {
+        if case let .imageFile(_, url) = content,
+           let image = decodeImage(ImageRequest(.pickedFile(url), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION)).image {
+            image
+        } else {
+            content.uiImage
+        }
     }
 }
 

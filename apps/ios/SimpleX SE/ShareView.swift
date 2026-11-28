@@ -147,27 +147,31 @@ struct ShareView: View {
         }
     }
 
-    @ViewBuilder private func imagePreview(_ imgStr: String) -> some View {
-        if let img = imageFromBase64(imgStr) {
-            previewArea {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(minHeight: 40, maxHeight: 60)
+    private func imagePreview(_ imgStr: String) -> some View {
+        Base64Image(imgStr) { img in
+            if let img {
+                previewArea {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(minHeight: 40, maxHeight: 60)
+                }
+            } else {
+                EmptyView()
             }
-        } else {
-            EmptyView()
         }
     }
 
     private func linkPreview(_ linkPreview: LinkPreview) -> some View {
         previewArea {
             HStack(alignment: .center, spacing: 8) {
-                if let uiImage = imageFromBase64(linkPreview.image) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: 80, maxHeight: 60)
+                Base64Image(linkPreview.image) { uiImage in
+                    if let uiImage {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(maxWidth: 80, maxHeight: 60)
+                    }
                 }
                 VStack(alignment: .center, spacing: 4) {
                     Text(linkPreview.title)

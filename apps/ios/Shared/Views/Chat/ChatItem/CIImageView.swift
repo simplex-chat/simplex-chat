@@ -13,6 +13,7 @@ import SimpleXChat
 // Spec: spec/client/chat-view.md#CIImageView
 struct CIImageView: View {
     @EnvironmentObject var m: ChatModel
+    @Environment(\.displayScale) private var displayScale
     let chatItem: ChatItem
     var scrollToItem: ((ChatItem.ID) -> Void)? = nil
     var preview: UIImage?
@@ -22,31 +23,43 @@ struct CIImageView: View {
     @Binding var showFullScreenImage: Bool
     @State private var blurred: Bool = UserDefaults.standard.integer(forKey: DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS) > 0
 
+    private enum Picture {
+        case preview(UIImage)
+        case decoded(UIImage)
+        case animated(UIImage, ImageRequest)
+        case failed(UIImage)
+
+        var image: UIImage {
+            switch self {
+            case let .preview(image): image
+            case let .decoded(image): image
+            case let .animated(image, _): image
+            case let .failed(image): image
+            }
+        }
+    }
+
     var body: some View {
         let file = chatItem.file
         VStack(alignment: .center, spacing: 6) {
-            if let uiImage = getLoadedImage(file) {
-                Group { if smallView { smallViewImageView(uiImage) } else { imageView(uiImage) } }
-                .fullScreenCover(isPresented: $showFullScreenImage) {
-                    FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: uiImage, showView: $showFullScreenImage)
-                }
-                .if(!smallView) { view in
-                    view.modifier(PrivacyBlur(blurred: $blurred))
-                }
-                .if(!blurred) { v in
-                    v.simultaneousGesture(TapGesture().onEnded { showFullScreenImage = true })
-                }
-                .onChange(of: m.activeCallViewIsCollapsed) { _ in
-                    showFullScreenImage = false
-                }
-            } else if let preview {
-                Group {
-                    if smallView {
-                        smallViewImageView(preview)
-                    } else {
-                        imageView(preview).modifier(PrivacyBlur(blurred: $blurred))
+            if let request = loadedImageRequest(file, maxSize: imageSize, scale: displayScale) {
+                DecodedImageView(request) { decoded in
+                    switch decoded {
+                    case let .still(uiImage): loadedImageView(.decoded(uiImage))
+                    case let .animated(uiImage): loadedImageView(.animated(uiImage, request))
+                    case .unsupported, .refused:
+                        if let preview {
+                            pictureView(.failed(preview))
+                                .simultaneousGesture(TapGesture().onEnded {
+                                    AlertManager.shared.showAlertMsg(title: "Image cannot be shown")
+                                })
+                        }
+                    case nil:
+                        if let preview { pictureView(.preview(preview)) }
                     }
                 }
+            } else if let preview {
+                pictureView(.preview(preview))
                     .simultaneousGesture(TapGesture().onEnded {
                         if let file = file {
                             switch file.fileStatus {
@@ -97,38 +110,63 @@ struct CIImageView: View {
         }
     }
 
-    private func imageView(_ img: UIImage) -> some View {
+    private var imageSize: CGSize {
+        smallView ? CGSize(width: maxWidth * 3, height: maxWidth * 3) : CGSize(width: maxWidth, height: maxWidth * 3)
+    }
+
+    private func loadedImageView(_ picture: Picture) -> some View {
+        pictureView(picture)
+            .fullScreenCover(isPresented: $showFullScreenImage) {
+                FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: fullScreenImage(chatItem, picture.image), showView: $showFullScreenImage)
+            }
+            .if(!blurred) { v in
+                v.simultaneousGesture(TapGesture().onEnded { showFullScreenImage = true })
+            }
+            .onChange(of: m.activeCallViewIsCollapsed) { _ in
+                showFullScreenImage = false
+            }
+    }
+
+    @ViewBuilder private func pictureView(_ picture: Picture) -> some View {
+        if smallView {
+            smallViewImageView(picture)
+        } else {
+            imageView(picture).modifier(PrivacyBlur(blurred: $blurred))
+        }
+    }
+
+    @ViewBuilder private func resizableImage(_ picture: Picture) -> some View {
+        if case let .animated(img, request) = picture {
+            AnimatedImageView(request: request, first: img)
+        } else {
+            Image(uiImage: picture.image).resizable()
+        }
+    }
+
+    private func imageView(_ picture: Picture) -> some View {
+        let img = picture.image
         let w = img.size.width <= img.size.height ? maxWidth * 0.75 : maxWidth
         return ZStack(alignment: .topTrailing) {
-            if img.imageData == nil {
-                Image(uiImage: img)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: w, height: w * heightRatio(img.size))
-                        .clipped()
-            } else {
-                SwiftyGif(image: img, contentMode: .scaleAspectFill)
-                        .frame(width: w, height: w * heightRatio(img.size))
-                        .clipped()
-            }
-            if !blurred || !showDownloadButton(chatItem.file?.fileStatus) {
+            resizableImage(picture)
+                .scaledToFill()
+                .frame(width: w, height: w * heightRatio(img.size))
+                .clipped()
+            if case .failed = picture {
+                fileIcon("xmark", 10, 13)
+            } else if !blurred || !showDownloadButton(chatItem.file?.fileStatus) {
                 loadingIndicator()
             }
         }
     }
 
-    private func smallViewImageView(_ img: UIImage) -> some View {
+    private func smallViewImageView(_ picture: Picture) -> some View {
         ZStack(alignment: .topTrailing) {
-            if img.imageData == nil {
-                Image(uiImage: img)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: maxWidth, height: maxWidth)
-            } else {
-                SwiftyGif(image: img, contentMode: .scaleAspectFill)
-                    .frame(width: maxWidth, height: maxWidth)
-            }
-            if chatItem.file?.showStatusIconInSmallView == true {
+            resizableImage(picture)
+                .aspectRatio(contentMode: .fill)
+                .frame(width: maxWidth, height: maxWidth)
+            if case .failed = picture {
+                fileIcon("xmark", 10, 13)
+            } else if chatItem.file?.showStatusIconInSmallView == true {
                 loadingIndicator()
             }
         }

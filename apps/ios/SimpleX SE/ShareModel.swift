@@ -428,24 +428,10 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
         switch type {
             // Prepare Image message
         case .image:
-            // Animated
-            return if ip.hasItemConformingToTypeIdentifier(UTType.gif.identifier) {
-                if let url = try? await inPlaceUrl(type: type),
-                   let data = try? Data(contentsOf: url),
-                   let image = UIImage(data: data),
-                   let cryptoFile = saveFile(data, generateNewFileName("IMG", "gif"), encrypted: privacyEncryptLocalFilesGroupDefault.get()),
-                   let preview = await resizeImageToStrSize(image, maxDataSize: MAX_DATA_SIZE) {
-                    .success(.image(preview: preview, cryptoFile: cryptoFile))
-                } else { .failure(ErrorAlert("Error preparing message")) }
-
-            // Static
-            } else {
-                if let image = await staticImage(),
-                   let cryptoFile = saveImage(image),
-                   let preview = await resizeImageToStrSize(image, maxDataSize: MAX_DATA_SIZE) {
-                    .success(.image(preview: preview, cryptoFile: cryptoFile))
-                } else { .failure(ErrorAlert("Error preparing message")) }
-            }
+            return if let (image, cryptoFile) = await sharedImage(),
+                      let preview = await resizeImageToStrSize(image, maxDataSize: MAX_DATA_SIZE) {
+                .success(.image(preview: preview, cryptoFile: cryptoFile))
+            } else { .failure(ErrorAlert("Error preparing message")) }
 
         // Prepare Movie message
         case .movie:
@@ -522,14 +508,32 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
         return nil
     }
 
-    func staticImage() async -> UIImage? {
-        if let url = try? await inPlaceUrl(type: .image),
-           let downsampledImage = downsampleImage(at: url, to: MAX_DOWNSAMPLE_SIZE) {
-            downsampledImage
-        } else {
-            /// Fallback to loading image directly from `ItemProvider`
-            /// in case loading from disk is not possible. Required for sharing screenshots.
-            try? await ip.loadItem(forTypeIdentifier: UTType.image.identifier) as? UIImage
+    func sharedImage() async -> (UIImage, CryptoFile)? {
+        if let url = try? await inPlaceUrl(type: .image) {
+            return savedImage(url)
+        }
+        /// Fallback to loading image data from `ItemProvider`
+        /// in case loading from disk is not possible. Required for sharing screenshots.
+        guard let data = await imageData() else { return nil }
+        let url = getTempFilesDirectory().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        return (try? data.write(to: url)) != nil ? savedImage(url) : nil
+    }
+
+    func savedImage(_ url: URL) -> (UIImage, CryptoFile)? {
+        switch decodeImage(ImageRequest(.pickedFile(url), maxWidth: Int(MAX_DOWNSAMPLE_SIZE), maxHeight: Int(MAX_DOWNSAMPLE_SIZE))) {
+        case let .still(image): saveImage(image).map { (image, $0) }
+        case let .animated(image): (try? Data(contentsOf: url)).flatMap(saveAnimImage).map { (image, $0) }
+        case .unsupported: downsampleImage(at: url, to: MAX_DOWNSAMPLE_SIZE).flatMap { image in saveImage(image).map { (image, $0) } }
+        case .refused: nil
+        }
+    }
+
+    func imageData() async -> Data? {
+        await withCheckedContinuation { cont in
+            _ = ip.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                cont.resume(returning: data)
+            }
         }
     }
 }

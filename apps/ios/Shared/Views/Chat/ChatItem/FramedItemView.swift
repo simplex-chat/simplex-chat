@@ -293,30 +293,34 @@ struct FramedItemView: View {
         let v = ZStack(alignment: .topTrailing) {
             switch (qi.content) {
             case let .image(_, image):
-                if let uiImage = imageFromBase64(image) {
-                    quotedMsgOrGap(qi)
+                Base64Image(image) { uiImage in
+                    if let uiImage {
+                        quotedMsgOrGap(qi)
+                            .padding(.trailing, terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: 68, height: 68)
+                            .clipped()
+                            .if(terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
+                    } else {
+                        ciQuotedMsgView(qi)
+                    }
+                }
+            case let .video(_, image, _):
+                Base64Image(image) { uiImage in
+                    if let uiImage {
+                        quotedMsgOrGap(qi)
                         .padding(.trailing, terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
-                    Image(uiImage: uiImage)
+                        Image(uiImage: uiImage)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 68, height: 68)
                         .clipped()
                         .if(terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
-                } else {
-                    ciQuotedMsgView(qi)
-                }
-            case let .video(_, image, _):
-                if let uiImage = imageFromBase64(image) {
-                    quotedMsgOrGap(qi)
-                    .padding(.trailing, terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
-                    Image(uiImage: uiImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: 68, height: 68)
-                    .clipped()
-                    .if(terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
-                } else {
-                    ciQuotedMsgView(qi)
+                    } else {
+                        ciQuotedMsgView(qi)
+                    }
                 }
             case .file:
                 ciQuotedMsgView(qi)

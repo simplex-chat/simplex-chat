@@ -9,20 +9,32 @@
 
 import SwiftUI
 import SimpleXChat
-import SwiftyGif
 import AVKit
+
+struct FullScreenImage {
+    let request: ImageRequest
+    let placeholder: UIImage?
+}
+
+func fullImageRequest(_ file: CIFile?) -> ImageRequest? {
+    loadedImageRequest(file, maxSize: CGSize(width: MAX_IMAGE_DIMENSION, height: MAX_IMAGE_DIMENSION), scale: 1)
+}
+
+func fullScreenImage(_ ci: ChatItem, _ placeholder: UIImage?) -> FullScreenImage? {
+    fullImageRequest(ci.file).map { FullScreenImage(request: $0, placeholder: placeholder) }
+}
 
 // Spec: spec/client/chat-view.md#FullScreenMediaView
 struct FullScreenMediaView: View {
     @EnvironmentObject var m: ChatModel
     @State var chatItem: ChatItem
     var scrollToItem: ((ChatItem.ID) -> Void)?
-    @State var image: UIImage?
+    @State var image: FullScreenImage?
     @State var player: AVPlayer? = nil
     @State var url: URL? = nil
     @Binding var showView: Bool
     @State private var showNext = false
-    @State private var nextImage: UIImage?
+    @State private var nextImage: FullScreenImage?
     @State private var nextPlayer: AVPlayer?
     @State private var nextURL: URL?
     @State private var scrolling = false
@@ -78,7 +90,7 @@ struct FullScreenMediaView: View {
                     let previous = t.width > 0
                     scrolling = true
                     if let item = m.nextChatItemData(chatItem.id, previous: previous, map: chatItemImage) {
-                        var img: UIImage?
+                        var img: FullScreenImage?
                         var url: URL?
                         (chatItem, img, url) = item
                         nextImage = img
@@ -116,16 +128,18 @@ struct FullScreenMediaView: View {
         )
     }
 
-    private func imageView(_ img: UIImage) -> some View {
+    private func imageView(_ img: FullScreenImage) -> some View {
         ZStack {
             Color.black
-            if img.imageData == nil {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFit()
-            } else {
-                SwiftyGif(image: img)
+            DecodedImageView(img.request) { decoded in
+                if case let .animated(first) = decoded {
+                    AnimatedImageView(request: img.request, first: first)
                         .scaledToFit()
+                } else if let image = decoded?.image ?? img.placeholder {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                }
             }
         }
         .onTapGesture { showView = false } // this is used in full screen view, onTapGesture works
@@ -135,9 +149,9 @@ struct FullScreenMediaView: View {
         VideoPlayerView(player: player, url: url, showControls: true)
     }
 
-    private func chatItemImage(_ ci: ChatItem) -> (ChatItem, UIImage?, URL?)? {
-        if case .image = ci.content.msgContent,
-           let img = getLoadedImage(ci.file) {
+    private func chatItemImage(_ ci: ChatItem) -> (ChatItem, FullScreenImage?, URL?)? {
+        if case let .image(_, preview) = ci.content.msgContent,
+           let img = fullScreenImage(ci, cachedImageFromBase64(preview)) {
             return (ci, img, nil)
         }
         // Currently, video support in gallery is not enabled

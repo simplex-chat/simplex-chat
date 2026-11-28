@@ -6,64 +6,80 @@
 
 import UIKit
 import SwiftUI
+import SimpleXChat
+
+let MAX_SLOW_FRAME_DEBT = 4
+private let MAX_UNSPECIFIED_FRAME_DURATION_MS = 10
+private let DEFAULT_FRAME_DURATION_MS = 100
+private let MIN_FRAME_DURATION_MS = 20
+private let MAX_FRAME_DECODE_MS = 100
+private let MAX_WAITED_FRAME_DECODE_MS = 1000
+private let SLOW_FRAME_DEBT = 2
 
 // Spec: spec/client/chat-view.md#AnimatedImageView
-class AnimatedImageView: UIView {
-    var image: UIImage? = nil
-    var imageView: UIImageView? = nil
-    var cMode: UIView.ContentMode = .scaleAspectFit
+struct AnimatedImageView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    let request: ImageRequest
+    let first: UIImage
+    @State private var frame: (request: ImageRequest, image: UIImage)?
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("Not implemented")
-    }
-
-    convenience init(image: UIImage, contentMode: UIView.ContentMode) {
-        self.init()
-        self.image = image
-        self.cMode = contentMode
-        imageView = UIImageView(gifImage: image)
-        imageView!.contentMode = contentMode
-        self.addSubview(imageView!)
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        imageView!.frame = bounds
-    }
-
-    func updateImage(_ image: UIImage) {
-        if let subview = self.subviews.first as? UIImageView {
-            if image.imageData != subview.gifImage?.imageData {
-                imageView = UIImageView(gifImage: image)
-                imageView!.contentMode = contentMode
-                self.addSubview(imageView!)
-                subview.removeFromSuperview()
+    var body: some View {
+        Image(uiImage: shownFrame)
+            .resizable()
+            .task(id: scenePhase == .active ? request : nil) {
+                if scenePhase == .active {
+                    await playAnimation(request) { frame = (request, $0) }
+                }
             }
-        }
-        imageView!.frame = bounds
-        self.layoutSubviews()
+    }
+
+    private var shownFrame: UIImage {
+        if let frame, frame.request == request { frame.image } else { first }
     }
 }
 
-struct SwiftyGif: UIViewRepresentable {
-    private let image: UIImage
-    private let contentMode: UIView.ContentMode
+func frameDuration(_ declaredMs: Int) -> Int {
+    declaredMs <= MAX_UNSPECIFIED_FRAME_DURATION_MS ? DEFAULT_FRAME_DURATION_MS : max(declaredMs, MIN_FRAME_DURATION_MS)
+}
 
-    init(image: UIImage, contentMode: UIView.ContentMode = .scaleAspectFit) {
-        self.image = image
-        self.contentMode = contentMode
+func frameWait(_ declaredMs: Int, decodedMs: Int) -> Int {
+    max(frameDuration(declaredMs), decodedMs)
+}
+
+func slowFrameDebt(_ debt: Int, decodedMs: Int) -> Int {
+    max(0, debt + (decodedMs > MAX_FRAME_DECODE_MS ? SLOW_FRAME_DEBT : -1))
+}
+
+private let animationDecoding: OperationQueue = {
+    let queue = OperationQueue()
+    queue.maxConcurrentOperationCount = 2
+    queue.qualityOfService = .userInitiated
+    return queue
+}()
+
+private func decoding<T>(_ decode: @escaping () -> T) async -> T {
+    await withCheckedContinuation { cont in
+        animationDecoding.addOperation { cont.resume(returning: decode()) }
     }
+}
 
-    func makeUIView(context: Context) -> AnimatedImageView {
-        AnimatedImageView(image: image, contentMode: contentMode)
-    }
-
-    func updateUIView(_ imageView: AnimatedImageView, context: Context) {
-        imageView.updateImage(image)
-        imageView.imageView!.startAnimatingGif()
+func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) async {
+    guard case let .opened(frames) = await decoding({ openImage(request) }), frames.frameCount > 1 else { return }
+    var debt = 0
+    var plays = 0
+    while true {
+        for _ in 0 ..< frames.frameCount {
+            if Task.isCancelled { return }
+            let started = DispatchTime.now()
+            guard let frame = await decoding({ frames.nextFrame() }) else { return }
+            let decodedMs = Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)
+            await show(UIImage(cgImage: frame.image))
+            debt = slowFrameDebt(debt, decodedMs: decodedMs)
+            if debt >= MAX_SLOW_FRAME_DEBT || decodedMs > MAX_WAITED_FRAME_DECODE_MS { return }
+            try? await Task.sleep(nanoseconds: UInt64(frameWait(frame.durationMs, decodedMs: decodedMs)) * 1_000_000)
+        }
+        plays += 1
+        if frames.loopCount > 0 && plays >= frames.loopCount { return }
+        await decoding { frames.rewind() }
     }
 }

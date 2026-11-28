@@ -2,7 +2,6 @@
 
 import SwiftUI
 import SimpleXChat
-import SwiftyGif
 import PhotosUI
 
 let MAX_NUMBER_OF_MENTIONS = 3
@@ -300,14 +299,14 @@ func chatItemPreview(chatItem: ChatItem) -> ComposePreview {
 enum UploadContent: Equatable {
     case simpleImage(image: UIImage)
     case imageFile(image: UIImage, url: URL)
-    case animatedImage(image: UIImage)
+    case animatedImage(image: UIImage, data: Data)
     case video(image: UIImage, url: URL, duration: Int)
 
     var uiImage: UIImage {
         switch self {
         case let .simpleImage(image): return image
         case let .imageFile(image, _): return image
-        case let .animatedImage(image): return image
+        case let .animatedImage(image, _): return image
         case let .video(image, _, _): return image
         }
     }
@@ -333,23 +332,42 @@ enum UploadContent: Equatable {
         return .imageFile(image: image, url: tempUrl)
     }
 
-    static func loadFromURL(url: URL) -> UploadContent? {
-        do {
-            let data = try Data(contentsOf: url)
-            if let image = UIImage(data: data) {
-                try image.setGifFromData(data, levelOfIntegrity: 1.0)
-                logger.log("UploadContent: added animated image")
-                return .animatedImage(image: image)
-            } else { return nil }
-        } catch {
-            do {
-                if let image = try UIImage(data: Data(contentsOf: url)) {
-                    logger.log("UploadContent: added simple image")
-                    return .simpleImage(image: image)
-                }
-            } catch {}
+    private static func loadFromURL(url: URL) -> UploadContent? {
+        switch decodeImage(ImageRequest(.pickedFile(url), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)) {
+        case let .still(image):
+            logger.log("UploadContent: added simple image")
+            return .simpleImage(image: image)
+        case let .animated(image):
+            logger.log("UploadContent: added animated image")
+            return (try? Data(contentsOf: url)).map { .animatedImage(image: image, data: $0) }
+        case .unsupported:
+            logger.log("UploadContent: added converted image")
+            return UIImage(contentsOfFile: url.path).map { .simpleImage(image: $0) }
+        case .refused:
+            DispatchQueue.main.async {
+                AlertManager.shared.showAlertMsg(title: "Image cannot be used")
+            }
+            return nil
         }
-        return nil
+    }
+
+    static func loadPastedImages(_ add: @escaping (UploadContent) -> Void) {
+        UIPasteboard.general.itemProviders.forEach { p in
+            if p.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
+                p.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { url, error in
+                    if let url = url, let image = loadImageFileFromURL(url: url) {
+                        add(image)
+                    }
+                }
+            }
+        }
+    }
+
+    static func loadImageData(_ data: Data) -> UploadContent? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard (try? data.write(to: url)) != nil else { return nil }
+        return loadImageFileFromURL(url: url)
     }
 
     static func loadVideoFromURL(url: URL) -> UploadContent? {
@@ -637,15 +655,7 @@ struct ComposeView: View {
             }
             if UIPasteboard.general.hasImages {
                 Button("Paste image") {
-                    UIPasteboard.general.itemProviders.forEach { p in
-                        if p.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
-                            p.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { url, error in
-                                if let url = url, let image = UploadContent.loadFromURL(url: url) {
-                                    chosenMedia.append(image)
-                                }
-                            }
-                        }
-                    }
+                    UploadContent.loadPastedImages { chosenMedia.append($0) }
                 }
             }
             Button("Choose file") {
@@ -1598,8 +1608,8 @@ struct ComposeView: View {
                 (saveImage(image), .image(text: text, image: previewImage))
             case let .imageFile(image, url):
                 (imageCryptoFile(url, image), .image(text: text, image: previewImage))
-            case let .animatedImage(image):
-                (saveAnimImage(image), .image(text: text, image: previewImage))
+            case let .animatedImage(_, data):
+                (saveAnimImage(data), .image(text: text, image: previewImage))
             case let .video(_, url, duration):
                 (moveTempFileFromURL(url), .video(text: text, image: previewImage, duration: duration))
             case .none:

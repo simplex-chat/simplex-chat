@@ -93,7 +93,9 @@ struct GroupProfileView: View {
             }
             if UIPasteboard.general.hasImages {
                 Button("Paste image") {
-                    chosenImage = UIPasteboard.general.image
+                    UploadContent.loadPastedImages { content in
+                        DispatchQueue.main.async { chosenImage = content.uiImage }
+                    }
                 }
             }
         }

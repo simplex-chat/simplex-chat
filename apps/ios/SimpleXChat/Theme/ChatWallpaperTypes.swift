@@ -317,28 +317,33 @@ public enum WallpaperType: Equatable {
     }
 
     public var uiImage: UIImage? {
-        let filename: String
         switch self {
-        case let .preset(f, _): filename = f
-        case let .image(f, _, _): filename = f
-        default: return nil
+        case let .preset(filename, _): filename == "" ? nil : (PresetWallpaper.from(filename) ?? PresetWallpaper.cats).res
+        case let .image(filename, _, _): WallpaperType.cachedImages[filename]
+        case .empty: nil
         }
-        if filename == "" { return nil }
-        if let image = WallpaperType.cachedImages[filename] {
-            return image
-        } else {
-            let res: UIImage?
-            if case let .preset(filename, _) = self {
-                res = (PresetWallpaper.from(filename) ?? PresetWallpaper.cats).res
-            } else {
-                // In case of unintentional image deletion don't crash the app
-                res = UIImage(contentsOfFile: getWallpaperFilePath(filename).path)
-            }
-            if let res {
-                WallpaperType.cachedImages[filename] = res
-            }
-            return res
+    }
+
+    public var hasImage: Bool {
+        switch self {
+        case let .preset(filename, _): filename != ""
+        case let .image(filename, _, _): filename != "" && FileManager.default.fileExists(atPath: getWallpaperFilePath(filename).path)
+        case .empty: false
         }
+    }
+
+    public func loadImage() async -> UIImage? {
+        if let uiImage { return uiImage }
+        guard case let .image(filename, _, _) = self, filename != "" else { return nil }
+        let image = await DecodedImages.shared.decode(WallpaperType.imageRequest(filename)).image
+        if let image {
+            await MainActor.run { WallpaperType.cachedImages[filename] = image }
+        }
+        return image
+    }
+
+    static func imageRequest(_ filename: String) -> ImageRequest {
+        ImageRequest(.file(getWallpaperFilePath(filename), nil), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION)
     }
 
     public func sameType(_ other: WallpaperType?) -> Bool {
