@@ -892,7 +892,7 @@ export class Session {
     const filled = opened === undefined ? undefined : await this.fill(opened, parts[0].text, false, answerLines, undefined, end, parts.length === 1 ? 1 : undefined)
     if (filled === "refused") return
     const posted = filled === "filled" ? (parts.length > 1 ? this.post(parts.slice(1)) : undefined) : this.post(parts, await this.promptQuote(quoted, text))
-    await posted?.catch(error => this.postRefusal(error, answerLines.refused, featureOff, quoted?.meta.itemId, undefined, end))
+    await posted?.catch(async error => this.postRefusal(error, answerLines.refused, featureOff, await this.promptQuote(quoted, text), undefined, end))
   }
 
   // spec: spec/architecture.md#hub-session-step
