@@ -208,7 +208,8 @@
                     "chainAddress": {
                       "address": "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
                       "currency": {
-                        "type": "bitcoin"
+                        "symbol": "₿",
+                        "type": "symbol"
                       },
                       "walletUri": "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
                     },
@@ -243,7 +244,8 @@
                       "address": "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh",
                       "currency": {
                         "amount": "0.0025",
-                        "type": "lightning"
+                        "symbol": "ϟ",
+                        "type": "symbol"
                       },
                       "walletUri": "lightning:lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
                     },
@@ -365,7 +367,8 @@
               "address": "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
               "currency": {
                 "amount": "0.001",
-                "type": "bitcoin"
+                "symbol": "₿",
+                "type": "symbol"
               },
               "walletUri": "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u?amount=0.001&label=SimpleX"
             },
@@ -408,7 +411,8 @@
             "chainAddress": {
               "address": "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
               "currency": {
-                "type": "bitcoin"
+                "symbol": "₿",
+                "type": "symbol"
               },
               "walletUri": "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
             },
@@ -432,7 +436,8 @@
               "address": "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh",
               "currency": {
                 "amount": "0.0025",
-                "type": "lightning"
+                "symbol": "ϟ",
+                "type": "symbol"
               },
               "walletUri": "lightning:lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
             },
@@ -613,7 +618,8 @@
               "address": "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
               "currency": {
                 "amount": "0.001",
-                "type": "bitcoin"
+                "symbol": "₿",
+                "type": "symbol"
               },
               "walletUri": "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u?amount=0.001&label=SimpleX"
             },
@@ -692,7 +698,8 @@
             "chainAddress": {
               "address": "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
               "currency": {
-                "type": "bitcoin"
+                "symbol": "₿",
+                "type": "symbol"
               },
               "walletUri": "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
             },
@@ -709,7 +716,8 @@
             "chainAddress": {
               "address": "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
               "currency": {
-                "type": "bitcoin"
+                "symbol": "₿",
+                "type": "symbol"
               },
               "walletUri": "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
             },
@@ -727,7 +735,8 @@
               "address": "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
               "currency": {
                 "amount": "0.001",
-                "type": "bitcoin"
+                "symbol": "₿",
+                "type": "symbol"
               },
               "walletUri": "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u?amount=0.001&label=SimpleX&message=Thank%20you"
             },
@@ -874,7 +883,8 @@
             "chainAddress": {
               "address": "lnurl1dp68gurn8ghj7um9wfmxjcm99e3k7mf0v9cxj0m385ekvcenxc6r2c35xvukxefcv5mkvv34x5ekzd3ev56nyd3hxqurzepexejxxepnxscrvwfnv9nxzcn9xq6xyefhvgcxxcmyxymnserxfq5fns",
               "currency": {
-                "type": "lightning"
+                "symbol": "ϟ",
+                "type": "symbol"
               },
               "walletUri": "lightning:LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS"
             },
@@ -891,7 +901,8 @@
             "chainAddress": {
               "address": "lno1pgx9getnwss8vetrw3hhyuckyypwa3eyt44h6txtxquqh7lz5djge4afgfjn7k4rgrkuag0jsd5xvxg",
               "currency": {
-                "type": "lightning"
+                "symbol": "ϟ",
+                "type": "symbol"
               },
               "walletUri": "lightning:lno1pgx9getnwss8vetrw3hhyuckyypwa3eyt44h6txtxquqh7lz5djge4afgfjn7k4rgrkuag0jsd5xvxg"
             },
@@ -909,7 +920,8 @@
               "address": "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh",
               "currency": {
                 "amount": "0.0025",
-                "type": "lightning"
+                "symbol": "ϟ",
+                "type": "symbol"
               },
               "walletUri": "lightning:lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
             },

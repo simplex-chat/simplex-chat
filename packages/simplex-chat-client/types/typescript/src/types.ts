@@ -1195,10 +1195,7 @@ export interface ChainAddress {
 }
 // symbol: the currency sign, ₿ for Bitcoin or ϟ for Lightning. amount: in BTC for symbol, in units of the ticker for ticker. chainName: the EVM chain other than Ethereum, or Solana for a Solana token. unknown: the chain or token is outside the core's tables; the amount is omitted.
 
-export type ChainCurrency =
-  | ChainCurrency.Symbol
-  | ChainCurrency.Ticker
-  | ChainCurrency.Unknown
+export type ChainCurrency = ChainCurrency.Symbol | ChainCurrency.Ticker | ChainCurrency.Unknown
 
 export namespace ChainCurrency {
   export type Tag = "symbol" | "ticker" | "unknown"

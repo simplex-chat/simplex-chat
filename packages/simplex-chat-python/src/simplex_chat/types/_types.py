@@ -861,11 +861,7 @@ class ChainCurrency_unknown(TypedDict):
     type: Literal["unknown"]
     unknown: "UnknownCurrency"
 
-ChainCurrency = (
-    ChainCurrency_symbol
-    | ChainCurrency_ticker
-    | ChainCurrency_unknown
-)
+ChainCurrency = ChainCurrency_symbol | ChainCurrency_ticker | ChainCurrency_unknown
 
 ChainCurrency_Tag = Literal["symbol", "ticker", "unknown"]
 
