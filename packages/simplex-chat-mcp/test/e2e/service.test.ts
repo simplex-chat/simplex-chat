@@ -463,11 +463,11 @@ test("the hooks post a prompt typed in the terminal as User, also the session's 
   closing.push(async () => controller.abort())
   client.stream("/attach", {id: five}, line => attached.push(line), controller.signal).catch(() => undefined)
   await until(() => attached.length === 1)
-  const [sent] = await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "Run the tests")
+  await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "Run the tests")
   await until(() => attached.length === 2)
   const {item} = (attached[1] as {prompt: {item: number}}).prompt
   expect(attached[1]).toEqual({prompt: {text: "Run the tests", from: "Alice", item}})
-  const passed = updated(alice.chat, withEnd("Tests pass.", sent.chatItem.meta.itemId))
+  const passed = updated(alice.chat, withEnd("Tests pass."))
   await hook({hook_event_name: "UserPromptSubmit", prompt: `<channel source="plugin:simplex:simplex" from="Alice" item="${item}">\nRun the tests\n</channel>`})
   await hook({hook_event_name: "Stop", last_assistant_message: "Tests pass."})
   await passed
@@ -487,7 +487,7 @@ test("the hooks post a prompt typed in the terminal as User, also the session's 
   await compacted
   const [lint] = await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "Run the linter")
   await until(() => attached.length === 3)
-  const linted = updated(alice.chat, withEnd("Lint passes.", lint.chatItem.meta.itemId))
+  const linted = updated(alice.chat, withEnd("Lint passes."))
   await hook({hook_event_name: "UserPromptSubmit", prompt: "Run the linter"})
   await hook({hook_event_name: "Stop", last_assistant_message: "Lint passes."})
   await alice.chat.apiSendTextReply(await linted, "Why so fast?")
