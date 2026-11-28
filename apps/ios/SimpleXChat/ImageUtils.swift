@@ -22,13 +22,13 @@ public func getLoadedFileSource(_ file: CIFile?) -> CryptoFile? {
 public let MAX_IMAGE_DIMENSION = 4320
 public let MAX_PREVIEW_DIMENSION = 1024
 
-public enum ImageSource: Hashable {
+public enum ImageSource: Hashable, Sendable {
     case file(URL, CryptoFileArgs?)
     case pickedFile(URL)
     case dataURI(String)
 }
 
-public struct ImageRequest: Hashable {
+public struct ImageRequest: Hashable, Sendable {
     public let source: ImageSource
     public let maxWidth: Int
     public let maxHeight: Int
@@ -194,7 +194,7 @@ public func decodeImage(_ request: ImageRequest) -> DecodedImage {
     }
 }
 
-public final class DecodedImages {
+public final class DecodedImages: @unchecked Sendable {
     public static let shared = DecodedImages()
     private let images: NSCache<RequestKey, CachedImage> = {
         let cache = NSCache<RequestKey, CachedImage>()

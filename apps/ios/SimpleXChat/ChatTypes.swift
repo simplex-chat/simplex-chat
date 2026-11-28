@@ -5365,7 +5365,7 @@ public struct CryptoFile: Codable, Hashable {
 }
 
 // Spec: spec/services/files.md#CryptoFileArgs
-public struct CryptoFileArgs: Codable, Hashable {
+public struct CryptoFileArgs: Codable, Hashable, Sendable {
     public var fileKey: String
     public var fileNonce: String
 }

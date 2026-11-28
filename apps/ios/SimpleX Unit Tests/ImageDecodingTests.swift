@@ -308,6 +308,7 @@ final class ImageDecodingTests: XCTestCase {
 private final class ShownImages {
     var images: [UIImage?] = []
 
+    @discardableResult
     func record(_ image: UIImage?) -> some View {
         images.append(image)
         return Color.clear.frame(width: 10, height: 10)
