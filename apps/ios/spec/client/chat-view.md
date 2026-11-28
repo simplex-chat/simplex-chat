@@ -226,6 +226,8 @@ Renders group invitation with accept/reject buttons.
 
 Renders inline images. Tapping opens `FullScreenMediaView` for zooming/panning. Images are compressed to `MAX_IMAGE_SIZE` (255KB) before sending.
 
+The file of a loaded item is decoded by the core in its sandbox, off the main thread, at the size of the bubble ([`DecodedImageView`](../../SimpleXChat/ImageUtils.swift#L276), [`loadedImageRequest`](../../SimpleXChat/ImageUtils.swift#L51)); the sender's preview is shown until the picture is decoded. A picture that the core refuses or does not decode is shown as the preview with the × mark, and a tap shows that it cannot be shown. Decoded pictures are kept in [`DecodedImages`](../../SimpleXChat/ImageUtils.swift#L197), so that a body evaluation decodes nothing.
+
 ### [CIVideoView](../../Shared/Views/Chat/ChatItem/CIVideoView.swift#L16)
 
 **File**: [`Shared/Views/Chat/ChatItem/CIVideoView.swift`](../../Shared/Views/Chat/ChatItem/CIVideoView.swift)
@@ -256,17 +258,17 @@ Sheet with a viewer of Markdown files up to `MAX_MARKDOWN_VIEW_SIZE` (1 MB), for
 
 Renders link preview cards with OpenGraph metadata (title, description, image).
 
-### [AnimatedImageView](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift#L11)
+### [AnimatedImageView](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift#L20)
 
 **File**: [`Shared/Views/Chat/ChatItem/AnimatedImageView.swift`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift)
 
-Renders animated GIF images.
+Plays animations whose frames the core decodes in one session, while the view is shown and the app is active ([`playAnimation`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift#L66)): a frame declared at 10 ms or less is shown for 100 ms, others for at least 20 ms; the wait after a frame is the longer of its duration and its decode time; a frame decoded in more than 100 ms adds 2 to a debt, any other takes 1 from it, and the animation stops on its frame at 4, after a frame decoded in more than 1 s, or after a frame error. The core opens an animation outside its bounds as its first frame.
 
-### [FullScreenMediaView](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L16)
+### [FullScreenMediaView](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L28)
 
 **File**: [`Shared/Views/Chat/ChatItem/FullScreenMediaView.swift`](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift)
 
-Full-screen media viewer with zoom, pan, and share actions. Supports images and videos.
+Full-screen media viewer with zoom, pan, and share actions. Supports images and videos. Each image is decoded by the core at full size ([`fullImageRequest`](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L19)), with the bubble's picture or the preview shown until then.
 
 ---
 
@@ -707,8 +709,8 @@ Sole channel owner cannot leave (only delete). Guard: `members.filter({ $0.wrapp
 | Feature event | [`Shared/Views/Chat/ChatItem/CIChatFeatureView.swift`](../../Shared/Views/Chat/ChatItem/CIChatFeatureView.swift) | [L14](../../Shared/Views/Chat/ChatItem/CIChatFeatureView.swift#L14) |
 | Decryption error | [`Shared/Views/Chat/ChatItem/CIRcvDecryptionError.swift`](../../Shared/Views/Chat/ChatItem/CIRcvDecryptionError.swift) | [L16](../../Shared/Views/Chat/ChatItem/CIRcvDecryptionError.swift#L16) |
 | Integrity error | [`Shared/Views/Chat/ChatItem/IntegrityErrorItemView.swift`](../../Shared/Views/Chat/ChatItem/IntegrityErrorItemView.swift) | [L14](../../Shared/Views/Chat/ChatItem/IntegrityErrorItemView.swift#L14) |
-| Full-screen media | [`Shared/Views/Chat/ChatItem/FullScreenMediaView.swift`](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift) | [L16](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L16) |
-| Animated image | [`Shared/Views/Chat/ChatItem/AnimatedImageView.swift`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift) | [L11](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift#L11) |
+| Full-screen media | [`Shared/Views/Chat/ChatItem/FullScreenMediaView.swift`](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift) | [L28](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L28) |
+| Animated image | [`Shared/Views/Chat/ChatItem/AnimatedImageView.swift`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift) | [L20](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift#L20) |
 | Framed voice | [`Shared/Views/Chat/ChatItem/FramedCIVoiceView.swift`](../../Shared/Views/Chat/ChatItem/FramedCIVoiceView.swift) | [L16](../../Shared/Views/Chat/ChatItem/FramedCIVoiceView.swift#L16) |
 | Member contact | [`Shared/Views/Chat/ChatItem/CIMemberCreatedContactView.swift`](../../Shared/Views/Chat/ChatItem/CIMemberCreatedContactView.swift) | [L14](../../Shared/Views/Chat/ChatItem/CIMemberCreatedContactView.swift#L14) |
 | Terminal layout | [`Shared/Views/Chat/ChatItem/TerminalItemView.swift`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift) | [L4](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L4) |
