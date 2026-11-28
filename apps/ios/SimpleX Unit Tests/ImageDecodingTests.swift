@@ -243,13 +243,16 @@ final class ImageDecodingTests: XCTestCase {
 
     @MainActor
     func testPickedFileInAnotherFormatIsConverted() throws {
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 1
-        let url = try pickedFile(UIGraphicsImageRenderer(size: CGSize(width: 12, height: 8), format: format).pngData { _ in })
+        let url = try pickedFile(pngData(12, 8))
         images.add(.pickedFile(url), .unsupported)
         guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("converted image") }
         defer { removeTempFile(copy) }
         XCTAssertEqual(image.size, CGSize(width: 12, height: 8))
+    }
+
+    func testSharedPictureFileIsDownsampled() throws {
+        let url = try pickedFile(pngData(400, 300))
+        XCTAssertEqual(downsampleImage(at: url, to: 100)?.size, CGSize(width: 100, height: 75))
     }
 
     @MainActor
@@ -326,6 +329,12 @@ final class ImageDecodingTests: XCTestCase {
 
     private func pngDataURI() -> String {
         "data:image/png;base64,\((Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) + Data(UUID().uuidString.utf8)).base64EncodedString())"
+    }
+
+    private func pngData(_ width: Int, _ height: Int) -> Data {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).pngData { _ in }
     }
 
     private func pickedFile(_ data: Data) throws -> URL {
