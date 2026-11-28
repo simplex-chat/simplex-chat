@@ -11,6 +11,7 @@ import chat.simplex.common.platform.transferredPictureFile
 import chat.simplex.common.views.chat.ComposePreview
 import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.processPickedMedia
+import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.UploadContent
 import kotlinx.coroutines.runBlocking
 import java.awt.Color
@@ -39,6 +40,7 @@ class ImageFileTypeTest {
   fun tearDown() {
     chatResizeImageUri = resizeImageUri
     chatResizeImageFileUri = resizeImageFileUri
+    AlertManager.shared.hideAllAlerts()
   }
 
   @Test
