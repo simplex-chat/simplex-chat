@@ -6,9 +6,12 @@ import androidx.compose.ui.unit.IntSize
 import boofcv.io.image.ConvertBufferedImage
 import boofcv.struct.image.GrayU8
 import chat.simplex.common.simplexWindowState
+import chat.simplex.common.views.helpers.MAX_FILE_SIZE_XFTP
+import chat.simplex.common.views.helpers.copyInputStreamToFile
 import chat.simplex.res.*
 import org.jetbrains.skia.ColorType
 import java.awt.RenderingHints
+import java.awt.datatransfer.Transferable
 import java.awt.geom.AffineTransform
 import java.awt.image.AffineTransformOp
 import java.awt.image.BufferedImage
@@ -183,34 +186,21 @@ fun BufferedImage.flip(vertically: Boolean, horizontally: Boolean): BufferedImag
   return AffineTransformOp(tx, AffineTransformOp.TYPE_NEAREST_NEIGHBOR).filter(this, null)
 }
 
-fun BufferedImage.saveInTmpFile(): File? {
-  val formats = arrayOf("jpg", "png")
-  for (format in formats) {
-    val tmpFile = File.createTempFile("image", ".$format", tmpDir)
-    try {
-      // May fail on JPG, using PNG as an alternative
-      val success = ImageIO.write(this, format, tmpFile)
-      if (success) {
-        tmpFile.deleteOnExit()
-        chatModel.filesToDelete.add(tmpFile)
-        return tmpFile
-      } else {
-        tmpFile.delete()
-      }
-    } catch (e: Exception) {
-      Log.e(TAG, e.stackTraceToString())
-      tmpFile.delete()
-      return null
-    }
-  }
-  return null
-}
+private val transferredPictureTypes = listOf("image/png" to "png", "image/jpeg" to "jpg", "image/gif" to "gif", "image/webp" to "webp")
 
-fun BufferedImage.hasAlpha(): Boolean {
-  for (x in 0 until width) {
-    for (y in 0 until height) {
-      if (getRGB(x, y) == 0) return true
-    }
+fun transferredPictureFile(transferable: Transferable): File? {
+  val (flavor, ext) = transferredPictureTypes.firstNotNullOfOrNull { (mimeType, ext) ->
+    transferable.transferDataFlavors.firstOrNull { it.isMimeTypeEqual(mimeType) && InputStream::class.java.isAssignableFrom(it.representationClass) }?.let { it to ext }
+  } ?: return null
+  return try {
+    tmpDir.mkdirs()
+    val tmpFile = File.createTempFile("image", ".$ext", tmpDir)
+    tmpFile.deleteOnExit()
+    chatModel.filesToDelete.add(tmpFile)
+    (transferable.getTransferData(flavor) as InputStream).use { copyInputStreamToFile(it, tmpFile, MAX_FILE_SIZE_XFTP) }
+    tmpFile
+  } catch (e: Exception) {
+    Log.e(TAG, "Unable to read the transferred picture: ${e.stackTraceToString()}")
+    null
   }
-  return false
 }

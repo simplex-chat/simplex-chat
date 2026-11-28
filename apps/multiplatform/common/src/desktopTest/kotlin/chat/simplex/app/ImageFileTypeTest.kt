@@ -7,21 +7,28 @@ import chat.simplex.common.platform.PictureKey
 import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.platform.chatResizeImageFileUri
 import chat.simplex.common.platform.chatResizeImageUri
+import chat.simplex.common.platform.transferredPictureFile
 import chat.simplex.common.views.chat.ComposePreview
 import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.processPickedMedia
 import chat.simplex.common.views.helpers.UploadContent
 import kotlinx.coroutines.runBlocking
 import java.awt.Color
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.Transferable
 import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.nio.file.Path
 import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ImageFileTypeTest {
@@ -91,6 +98,26 @@ class ImageFileTypeTest {
       chatResizeImageFileUri = { _, _ -> "" }
       assertEquals(ComposePreview.NoPreview, pickedMedia(png))
     }
+  }
+
+  @Test
+  fun testTransferredPictureIsTakenAsItsBytes() {
+    val png = encoded("png")
+    val file = assertNotNull(transferredPictureFile(transferable(DataFlavor("image/png; class=java.io.InputStream"), ByteArrayInputStream(png))))
+    assertTrue(file.name.endsWith(".png"))
+    assertContentEquals(png, file.readBytes())
+    file.delete()
+  }
+
+  @Test
+  fun testTransferredPictureWithoutItsBytesIsNotTaken() {
+    assertNull(transferredPictureFile(transferable(DataFlavor.imageFlavor, BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB))))
+  }
+
+  private fun transferable(flavor: DataFlavor, data: Any): Transferable = object : Transferable {
+    override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(flavor)
+    override fun isDataFlavorSupported(other: DataFlavor): Boolean = other == flavor
+    override fun getTransferData(other: DataFlavor): Any = data
   }
 
   private fun pickedMedia(uri: URI): ComposePreview {
