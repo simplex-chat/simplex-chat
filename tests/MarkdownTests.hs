@@ -8,7 +8,10 @@ module MarkdownTests where
 
 import Control.Applicative ((<|>))
 import Control.Exception (evaluate)
-import Control.Monad (forM_)
+import Control.Monad (forM_, join)
+import Data.ByteString.Char8 (ByteString)
+import qualified Data.ByteString.Char8 as B
+import Data.Either (isRight)
 import Data.List (intercalate)
 import Data.List.NonEmpty (NonEmpty)
 import qualified Data.List.NonEmpty as L
@@ -1338,7 +1341,18 @@ parseTime = it "parse time" $ forM_ texts $ \(name, ws) -> do
   segments <- evaluate $ maybe 0 length $ parseMaybeMarkdownList t
   end <- getMonotonicTime
   putStrLn $ "parse time | " <> name <> " | " <> show (round ((end - start) * 1000) :: Int) <> " ms | " <> show segments <> " segments"
+  ws' <- evaluate $ map encodeUtf8 $ take 10000 $ cycle ws
+  _ <- evaluate $ sum $ map B.length ws'
+  guards <- timed $ length $ filter (isJust . bareAddress) ws'
+  validated <- timed $ length $ filter (isJust . join . bareAddress) ws'
+  decoded <- timed $ length $ filter (isRight . (strDecode :: ByteString -> Either String ChainAddress)) ws'
+  putStrLn $ "parse time parts | " <> name <> " | guards " <> guards <> " | validated " <> validated <> " | decoded " <> decoded
   where
+    timed n = do
+      start <- getMonotonicTime
+      count <- evaluate n
+      end <- getMonotonicTime
+      pure $ show (round ((end - start) * 1000) :: Int) <> " ms, " <> show count
     texts :: [(String, [Text])]
     texts =
       [ ("ordinary words", T.words "Thank you for the help with the move, it was a long day and we could not have done it without you. See you on Friday at the usual place."),
