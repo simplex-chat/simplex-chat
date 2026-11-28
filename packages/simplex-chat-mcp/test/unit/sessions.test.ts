@@ -779,9 +779,10 @@ describe("session channel", () => {
     ])
   })
 
-  it("quotes a member's prompt in the opening message of its turn only when another message follows the prompt in the group at the turn's start", async () => {
+  it("quotes a member's prompt in the opening message of its turn only when another message follows the prompt in the group at the turn's start, or when the group's last item can't be read", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
+    const errors = jest.spyOn(process.stderr, "write").mockImplementation(() => true)
     const items = chat.chats.get("#20")!.items
     const openings = () => chat.sent.filter(({live, messages: [{msgContent}]}) => live === true && msgContent.text === "").map(({messages: [{quotedItemId}]}) => quotedItemId)
     items.push(item(70, "Run the unit tests.", from(invitedAlice)))
@@ -792,7 +793,26 @@ describe("session channel", () => {
     await ownerPrompt(session, 71, "Run the linter.")
     await session.turn({id: id1, at: Date.now(), prompt: "Run the linter."})
     await until(() => openings().length === 2)
-    expect(openings()).toEqual([undefined, 71])
+    items.push(item(72, "Run the build.", from(invitedAlice)))
+    chat.responses.set("/_get chat #20 count=1", {type: "cmdOk"})
+    await ownerPrompt(session, 72, "Run the build.")
+    await session.turn({id: id1, at: Date.now(), prompt: "Run the build."})
+    await until(() => openings().length === 3)
+    expect(openings()).toEqual([undefined, 71, 72])
+    expect(errors).toHaveBeenCalledWith("group of session 1: SimpleX error: unexpected response cmdOk\n")
+  })
+
+  it("quotes a member's prompt in an answer posted without an opening message only when another message follows the prompt in the group", async () => {
+    const chat = new FakeChat()
+    const {session} = await channel(chat)
+    const items = chat.chats.get("#20")!.items
+    items.push(item(70, "Status?", from(invitedAlice)))
+    await ownerPrompt(session, 70, "Status?")
+    await session.turn({id: id1, answer: "Green."})
+    items.push(item(71, "And the linter?", from(invitedAlice)), item(900, "!- 💻 Run the linter!", {type: "groupSnd"}))
+    await ownerPrompt(session, 71, "And the linter?")
+    await session.turn({id: id1, answer: "Clean."})
+    expect(answers(chat).map(([{quotedItemId}]) => quotedItemId)).toEqual([undefined, 71])
   })
 
   it("leaves the tool-use and mode cards out of the actions that list returns to the session", async () => {
@@ -1195,14 +1215,20 @@ describe("session channel", () => {
     expect(chat.commands.filter(command => command.startsWith("/freceive"))).toEqual([])
   })
 
-  it("quotes the reacted message in the opening message of a reaction's turn, which the answer fills, Claude's own answer included", async () => {
+  it("quotes the reacted message in the opening message of a reaction's turn, which the answer fills, Claude's own answer included, unless the reacted message is still the group's last item", async () => {
     const chat = new FakeChat()
     const {hub, session} = await channel(chat)
     await hub["onEvent"](reaction(sessionGroup, item(57, "Tests pass.", {type: "groupSnd"}), bob, emoji("👍")))
     await until(() => session["pushed"].length === 1)
     await session.turn({id: id1, prompt: '<channel source="plugin:simplex:simplex" from="Bob" item="57" reply_to="57" reply_to_from="agent">\n> Tests pass.\n👍\n</channel>', typed: false})
     await session.turn({id: id1, answer: "Thanks."})
-    expect(shown(chat)).toEqual([ended("Thanks.", 57)])
+    const linted = item(58, "Lint passes.", {type: "groupSnd"})
+    chat.chats.get("#20")!.items.push(linted)
+    await hub["onEvent"](reaction(sessionGroup, linted, bob, emoji("👍")))
+    await until(() => session["pushed"].length === 1)
+    await session.turn({id: id1, prompt: '<channel source="plugin:simplex:simplex" from="Bob" item="58" reply_to="58" reply_to_from="agent">\n> Lint passes.\n👍\n</channel>', typed: false})
+    await session.turn({id: id1, answer: "Thanks again."})
+    expect(shown(chat)).toEqual([ended("Thanks.", 57), ended("Thanks again.", undefined)])
   })
 
   it("replies that the session is not running to a reaction, quoting the reacted message", async () => {
@@ -2309,17 +2335,18 @@ describe("session channel", () => {
     expect(lines).toEqual([])
   })
 
-  it("sends files to the session group with reply at once, without a card, under the refused-path rules", async () => {
+  it("sends files to the session group with reply at once, without a card, as a reply to a message of the group, under the refused-path rules", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
     chat.members.set(20, [self, invitedAlice, mallory])
     await session.control.load()
+    chat.chats.get("#20")!.items.push(item(41, "Send the build log", from(invitedAlice)))
     const received = join(sessionFolder(root, id1), "files", "group", "8.txt")
     mkdirSync(join(sessionFolder(root, id1), "files", "group"), {recursive: true})
     writeFileSync(received, "log")
     writeFileSync(join(root, "token"), "secret\n")
-    expect((await session.call("reply", {file: received, text: "The log"}, signal().call))!.structuredContent).toEqual({item: 500})
-    expect(chat.sent).toEqual([{chat: [T.ChatType.Group, 20], messages: [{fileSource: {filePath: received}, msgContent: {type: "file", text: "The log"}, mentions: {}}]}])
+    expect((await session.call("reply", {file: received, text: "The log", reply_to: 41}, signal().call))!.structuredContent).toEqual({item: 500})
+    expect(chat.sent).toEqual([{chat: [T.ChatType.Group, 20], messages: [{fileSource: {filePath: received}, msgContent: {type: "file", text: "The log"}, mentions: {}, quotedItemId: 41}]}])
     expect(session.actions.all()).toEqual([])
     expect(textOf(await session.call("reply", {file: join(root, "token")}, signal().call))).toMatch(/ is refused: private keys and the server's own files are not sent\.$/)
   })
@@ -2355,7 +2382,7 @@ describe("session channel", () => {
     expect(chat.sent).toEqual([{chat: [T.ChatType.Group, 20], messages: [{fileSource: {filePath: map}, msgContent: {type: "image", text: "The trail map", image: preview}, mentions: {}}]}])
   })
 
-  it("finds the newest messages that contain a text, past events and deleted messages, in the session group without chat and in a chat of the session, and refuses a chat of another session", async () => {
+  it("finds the newest messages that contain a text, past events and deleted messages, in the session group without chat and in a chat of the session, and refuses a chat of another session, the session group and the Main group", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
     const event = {...item(43, "Alice shared the build log", from(invitedAlice)), content: {type: "rcvGroupEvent", rcvGroupEvent: {type: "memberConnected"}}} as unknown as T.ChatItem
@@ -2368,6 +2395,8 @@ describe("session channel", () => {
       await session.call("search", {text: "build log", limit: 1}, signal().call),
       await session.call("search", {chat: "@4", text: "BUILD"}, signal().call),
       await session.call("search", {chat: "@5", text: "build"}, signal().call),
+      await session.call("search", {chat: "#20", text: "build"}, signal().call),
+      await session.call("search", {chat: "#10", text: "build"}, signal().call),
     ]
     const time = "2026-10-17T10:00:00Z"
     expect(results.map(result => result!.structuredContent ?? textOf(result))).toEqual([
@@ -2375,20 +2404,38 @@ describe("session channel", () => {
       {messages: [{item: 42, from: "agent", time, text: "Where is the Build Log?"}]},
       {chat: "@4", messages: [{item: 51, from: "Bob", time, text: "Bob's build log"}]},
       "No chat @5. list shows the agent's chats.",
+      "No chat #20. list shows the agent's chats.",
+      "No chat #10. list shows the agent's chats.",
     ])
   })
 
-  it("sends a text by reply, alone or as a reply to a message of the group, and refuses an item that the group does not have", async () => {
+  it("finds a message that contains a text past 120 newer matching events, and reads at most 10 pages of matches", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
-    chat.chats.get("#20")!.items.push(item(41, "The build log is in build/out.txt", from(invitedAlice)))
+    const items = chat.chats.get("#20")!.items
+    const joined = (itemId: number) => ({...item(itemId, "Bob joined for the build log", from(bob)), content: {type: "rcvGroupEvent", rcvGroupEvent: {type: "memberConnected"}}}) as unknown as T.ChatItem
+    items.push(item(41, "The build log is in build/out.txt", from(invitedAlice)), ...Array.from({length: 120}, (_, i) => joined(42 + i)))
+    const found = await session.call("search", {text: "build log"}, signal().call)
+    items.push(...Array.from({length: 1000}, (_, i) => joined(162 + i)))
+    const beyond = await session.call("search", {text: "build log"}, signal().call)
+    expect([found, beyond].map(result => result!.structuredContent)).toEqual([{messages: [{item: 41, from: "Alice", time: "2026-10-17T10:00:00Z", text: "The build log is in build/out.txt"}]}, {messages: []}])
+  })
+
+  it("sends a text by reply, alone or as a reply to a message of the group, and refuses an item that the group does not have, an event and a deleted message", async () => {
+    const chat = new FakeChat()
+    const {session} = await channel(chat)
+    const joined = {...item(42, "Bob joined", from(bob)), content: {type: "rcvGroupEvent", rcvGroupEvent: {type: "memberConnected"}}} as unknown as T.ChatItem
+    const deleted = item(43, "The old build log", from(invitedAlice))
+    chat.chats.get("#20")!.items.push(item(41, "The build log is in build/out.txt", from(invitedAlice)), joined, {...deleted, meta: {...deleted.meta, itemDeleted: {type: "deleted"}}} as unknown as T.ChatItem)
     const replies = [
       await session.call("reply", {text: "Here."}, signal().call),
       await session.call("reply", {text: "Here it is.", reply_to: 41}, signal().call),
       await session.call("reply", {text: "Here.", reply_to: 99}, signal().call),
+      await session.call("reply", {text: "Here.", reply_to: 42}, signal().call),
+      await session.call("reply", {text: "Here.", reply_to: 43}, signal().call),
     ]
     expect([replies.map(result => result!.structuredContent ?? textOf(result)), chat.sent.filter(({chat: [, groupId]}) => groupId === 20).map(({messages}) => messages)]).toEqual([
-      [{item: 500}, {item: 501}, "reply_to: #20 has no item 99."],
+      [{item: 500}, {item: 501}, "reply_to: #20 has no item 99.", "reply_to: item 42 in #20 is not a message.", "reply_to: item 43 in #20 is deleted."],
       [[{msgContent: {type: "text", text: "Here."}, mentions: {}}], [{msgContent: {type: "text", text: "Here it is."}, mentions: {}, quotedItemId: 41}]],
     ])
   })
