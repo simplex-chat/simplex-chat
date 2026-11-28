@@ -188,7 +188,7 @@ fun MarkdownText (
   signedFileVerified: Boolean? = null,
   mentions: Map<String, CIMention>? = null,
   userMemberId: String? = null,
-  chainAddressSender: ChainAddressSender? = null,
+  messageSigned: Boolean? = null,
   toggleSecrets: Boolean,
   sendCommandMsg: ((String) -> Unit)? = null,
   style: TextStyle = MaterialTheme.typography.body1.copy(color = messageTextColor(), lineHeight = 22.sp),
@@ -235,7 +235,7 @@ fun MarkdownText (
           MarkdownText(
             text, formattedText, markdownBlocks, sender = if (index == 0) sender else null, meta = if (last) meta else null, chatTTL = chatTTL,
             encrypted = encrypted, signedFileVerified = signedFileVerified,
-            mentions = mentions, userMemberId = userMemberId, chainAddressSender = chainAddressSender, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, style = blockStyle,
+            mentions = mentions, userMemberId = userMemberId, messageSigned = messageSigned, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, style = blockStyle,
             uriHandler = uriHandler, senderBold = senderBold, modifier = blockModifier, linkMode = linkMode, onLinkLongClick = onLinkLongClick,
             showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = if (index == 0) prefix else null,
             selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction
@@ -430,11 +430,11 @@ fun MarkdownText (
               }
             }
             is Format.ChainAddressLink ->
-              if (chainAddressSender == null) {
+              if (messageSigned == null) {
                 append(ft.text)
               } else {
                 hasLinks = true
-                val linkText = ft.format.chainAddress.linkText(ft.format.showText, chainAddressSender.messageSigned)
+                val linkText = ft.format.chainAddress.linkText(ft.format.showText, messageSigned)
                 val ftStyle = if (linkText.warning) Format.linkStyle.copy(color = WarningOrange) else Format.linkStyle
                 withAnnotation(tag = "CHAIN_ADDRESS", annotation = i.toString()) {
                   if (linkText.label != null) withStyle(ftStyle) { append("${linkText.label} ") }
@@ -525,7 +525,7 @@ fun MarkdownText (
               }
               withAnnotation("CHAIN_ADDRESS") { a ->
                 val link = a.item.toIntOrNull()?.let { formattedText.getOrNull(it)?.format } as? Format.ChainAddressLink
-                if (link != null && chainAddressSender != null) showOpenWalletAlert(chainAddressSender, link, uriHandler, clipboard)
+                if (link != null && messageSigned != null) showOpenWalletAlert(link, messageSigned, uriHandler, clipboard)
               }
             }
             if (hasSecrets) {
@@ -753,23 +753,11 @@ fun openBrowserAlert(uri: String, uriHandler: UriHandler) {
   }
 }
 
-class ChainAddressSender(val name: String?, val forwarded: Boolean, val messageSigned: Boolean)
-
-fun chainAddressSender(ci: ChatItem, chatInfo: ChatInfo): ChainAddressSender {
-  val name = when (val dir = ci.chatDir) {
-    is CIDirection.DirectRcv, is CIDirection.ChannelRcv -> chatInfo.displayName
-    is CIDirection.GroupRcv -> dir.groupMember.displayName
-    is CIDirection.DirectSnd, is CIDirection.GroupSnd, is CIDirection.LocalSnd, is CIDirection.LocalRcv -> null
-  }
-  return ChainAddressSender(name, forwarded = ci.meta.itemForwarded != null, messageSigned = ci.messageSigned)
-}
-
-fun showOpenWalletAlert(sender: ChainAddressSender, link: Format.ChainAddressLink, uriHandler: UriHandler, clipboard: ClipboardManager) {
-  val linkText = link.chainAddress.linkText(link.showText, sender.messageSigned)
-  val text = linkText.toAddress?.let { String.format(generalGetString(MR.strings.chain_address_to_address), linkText.shown, it) } ?: linkText.shown
+fun showOpenWalletAlert(link: Format.ChainAddressLink, messageSigned: Boolean, uriHandler: UriHandler, clipboard: ClipboardManager) {
+  val linkText = link.chainAddress.linkText(link.showText, messageSigned)
   AlertManager.shared.showAlertDialogButtonsColumn(
     title = generalGetString(MR.strings.open_in_wallet_question),
-    text = if (sender.name == null) AnnotatedString(text) else formatWithBoldName(generalGetString(if (sender.forwarded) MR.strings.chain_address_alert_text_forwarded else MR.strings.chain_address_alert_text), sender.name, text),
+    text = AnnotatedString(linkText.toAddress?.let { String.format(generalGetString(MR.strings.chain_address_to_address), linkText.shown, it) } ?: linkText.shown),
     buttons = {
       Row(Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING), horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton(onClick = { AlertManager.shared.hideAlert() }) { Text(generalGetString(MR.strings.cancel_verb)) }

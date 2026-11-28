@@ -10,6 +10,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.AnnotatedString
@@ -44,8 +46,6 @@ private const val LABELED_UNKNOWN_CHAIN = "[Donate](ethereum:$ETH@99999)"
 private val pageMessages = listOf("Donations:", "Suggested donation:", "For the coffee:", "If you want to support the project:", "Or this exact amount:", "On Ethereum:", "Cheaper on Arbitrum:", "Other networks:")
 
 private val previewChainAddress = ChainAddress(ChainCurrency.Symbol("₿", "0.0012"), BTC, "bitcoin:$BTC?amount=0.0012")
-
-private val alice = ChainAddressSender("alice", forwarded = false, messageSigned = true)
 
 private val noBreakSpace = Char(0xA0)
 
@@ -117,7 +117,7 @@ class ChainAddressesTest : RecordedApiTest() {
     setContent {
       Column {
         listOf("Donations: $BTC. Cheers", LABELED_UNKNOWN_CHAIN, LABELED_TOKEN).forEach { key ->
-          MarkdownText(key, markdown.getValue(key).formattedText, chainAddressSender = alice, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION)
+          MarkdownText(key, markdown.getValue(key).formattedText, messageSigned = true, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION)
         }
       }
     }
@@ -128,24 +128,23 @@ class ChainAddressesTest : RecordedApiTest() {
   @Test
   fun groupAddressWithoutVerifiedSignatureIsNotSigned() = recorded("chain-addresses/group") {
     val chat = recordedChat("chain-addresses/group", "/_get chat #1 count=2")
-    val senders = chat.chatItems.map { chainAddressSender(it, chat.chatInfo) }
-    assertEquals(listOf(true, false), senders.map { it.messageSigned })
+    assertEquals(listOf(true, false), chat.chatItems.map { it.messageSigned })
     assertEquals(
       listOf("donate ₿\u00A0bc1q2g…\u20605d4u", "thanks, or ⚠\u00A0ltc1q2…\u2060wfdv (not signed)"),
       chat.chatItems.map { item -> itemDisplay(item, SimplexLinkMode.DESCRIPTION)!!.parts.joinToString("") { it.first } }
     )
     setContent {
       Column {
-        chat.chatItems.zip(senders).forEach { (item, sender) ->
-          MarkdownText(item.text, item.formattedText, chainAddressSender = sender, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION)
+        chat.chatItems.forEach { item ->
+          MarkdownText(item.text, item.formattedText, messageSigned = item.messageSigned, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION)
         }
         AlertManager.shared.showInView()
       }
     }
     assertEquals(listOf(listOf<String>(), listOf("⚠\u00A0", "ltc1q2…\u2060wfdv (not signed)")), orangeTexts())
     assertEquals(
-      listOf("alice: ₿\u00A0bc1q2g…\u20605d4u", "alice: ⚠\u00A0ltc1q2…\u2060wfdv (not signed)"),
-      chat.chatItems.zip(senders).flatMap { (item, sender) -> chainLinks(item.formattedText).map { alertMessage(sender, it) } }
+      listOf("₿\u00A0bc1q2g…\u20605d4u", "⚠\u00A0ltc1q2…\u2060wfdv (not signed)"),
+      chat.chatItems.flatMap { item -> chainLinks(item.formattedText).map { alertMessage(it, item.messageSigned) } }
     )
   }
 
@@ -155,7 +154,7 @@ class ChainAddressesTest : RecordedApiTest() {
     setContent {
       Column {
         listOf("Donations: $BTC. Cheers", "On Ethereum: $ETH").forEach { key ->
-          MarkdownText(key, markdown.getValue(key).formattedText, chainAddressSender = alice, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION)
+          MarkdownText(key, markdown.getValue(key).formattedText, messageSigned = true, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION)
         }
       }
     }
@@ -163,70 +162,68 @@ class ChainAddressesTest : RecordedApiTest() {
   }
 
   @Test
-  fun alertNamesSenderLinkAndAddress() = recordedAlerts("chain-addresses/links") {
+  fun alertShowsLinkTextAndAddress() = recordedAlerts("chain-addresses/links") {
     val chat = recordedChat("chain-addresses/links", "/_get chat @2 count=1")
     val item = chat.chatItems.single()
-    val sender = chainAddressSender(item, chat.chatInfo)
     assertEquals(
-      listOf("alice: ₿\u00A0bc1q2g…\u20605d4u", "alice: Donate XMR\u00A08A3ZWA…\u2060Yq1c", "alice: ϟ\u00A00.0025 to lnbc25…${wordJoiner}a3rh"),
-      chainLinks(item.formattedText).map { alertMessage(sender, it) }
+      listOf("₿\u00A0bc1q2g…\u20605d4u", "Donate XMR\u00A08A3ZWA…\u2060Yq1c", "ϟ\u00A00.0025 to lnbc25…${wordJoiner}a3rh"),
+      chainLinks(item.formattedText).map { alertMessage(it, item.messageSigned) }
     )
     val markdown = recordedMarkdown()
-    val forwarded = ChainAddressSender("alice", forwarded = true, messageSigned = true)
     assertEquals(
       listOf(
-        "alice: ₿\u00A00.001 to bc1q2g…\u20605d4u",
-        "alice forwarded: ₿\u00A00.001 to bc1q2g…\u20605d4u",
-        "alice: USDT\u00A010 (Polygon) to 0xD704…\u2060c86a",
-        "alice: ⚠\u00A00xD704…\u2060c86a (unknown chain)",
-        "alice: ϟ\u00A0lnurl1…\u20605fns"
+        "₿\u00A00.001 to bc1q2g…\u20605d4u",
+        "₿\u00A00.001 to bc1q2g…\u20605d4u",
+        "USDT\u00A010 (Polygon) to 0xD704…\u2060c86a",
+        "⚠\u00A00xD704…\u2060c86a (unknown chain)",
+        "ϟ\u00A0lnurl1…\u20605fns"
       ),
       listOf(
-        "<bitcoin:$BTC?amount=0.001&label=SimpleX>" to alice,
-        "<bitcoin:$BTC?amount=0.001&label=SimpleX>" to forwarded,
-        USDT_POLYGON to alice,
-        "ethereum:$ETH@100?value=1e16" to alice,
-        "lightning:$LNURL" to alice
-      ).flatMap { (key, s) -> chainLinks(markdown.getValue(key).formattedText).map { alertMessage(s, it) } }
+        "<bitcoin:$BTC?amount=0.001&label=SimpleX>",
+        "bitcoin:$BTC?amount=0.001&label=SimpleX&message=Thank%20you",
+        USDT_POLYGON,
+        "ethereum:$ETH@100?value=1e16",
+        "lightning:$LNURL"
+      ).flatMap { key -> chainLinks(markdown.getValue(key).formattedText).map { alertMessage(it, messageSigned = true) } }
     )
   }
 
   @Test
-  fun alertOfOwnItemHasNoName() = recordedAlerts("chain-addresses/sent") {
+  fun alertOfOwnItemIsLinkText() = recordedAlerts("chain-addresses/sent") {
     val chat = recordedChat("chain-addresses/sent", "/_get chat @2 count=1")
     val item = chat.chatItems.single()
     assertEquals(
       listOf("₿${noBreakSpace}bc1q2g…${wordJoiner}5d4u", "Donate XMR${noBreakSpace}8A3ZWA…${wordJoiner}Yq1c", "ϟ${noBreakSpace}0.0025 to lnbc25…${wordJoiner}a3rh"),
-      chainLinks(item.formattedText).map { alertMessage(chainAddressSender(item, chat.chatInfo), it) }
+      chainLinks(item.formattedText).map { alertMessage(it, item.messageSigned) }
     )
   }
 
   @Test
-  fun alertOfOwnGroupItemHasNoName() = recordedAlerts("chain-addresses/group-sent") {
+  fun alertOfOwnGroupItemIsLinkText() = recordedAlerts("chain-addresses/group-sent") {
     val chat = recordedChat("chain-addresses/group-sent", "/_get chat #1 count=2")
     assertEquals(
       listOf("₿${noBreakSpace}bc1q2g…${wordJoiner}5d4u", "LTC${noBreakSpace}ltc1q2…${wordJoiner}wfdv"),
-      chat.chatItems.flatMap { item -> chainLinks(item.formattedText).map { alertMessage(chainAddressSender(item, chat.chatInfo), it) } }
+      chat.chatItems.flatMap { item -> chainLinks(item.formattedText).map { alertMessage(it, item.messageSigned) } }
     )
   }
 
   @Test
-  fun alertOfNoteHasNoName() = recordedAlerts("chain-addresses/note") {
+  fun alertOfNoteIsLinkText() = recordedAlerts("chain-addresses/note") {
     val chat = recordedChat("chain-addresses/note", "/_get chat *1 count=1")
     val note = chat.chatItems.single()
     assertEquals(
       listOf("₿${noBreakSpace}bc1q2g…${wordJoiner}5d4u", "₿${noBreakSpace}bc1q2g…${wordJoiner}5d4u"),
-      listOf(note, note.copy(chatDir = CIDirection.LocalRcv())).flatMap { item -> chainLinks(item.formattedText).map { alertMessage(chainAddressSender(item, chat.chatInfo), it) } }
+      listOf(note, note.copy(chatDir = CIDirection.LocalRcv())).flatMap { item -> chainLinks(item.formattedText).map { alertMessage(it, item.messageSigned) } }
     )
   }
 
   @Test
-  fun alertOfChannelPostNamesChannel() = recordedAlerts("chain-addresses/channel") {
+  fun alertOfChannelPostIsLinkText() = recordedAlerts("chain-addresses/channel") {
     val chat = recordedChat("chain-addresses/channel", "/_get chat #1 count=1")
     val post = chat.chatItems.single()
     assertEquals(
-      listOf("team: ₿${noBreakSpace}bc1q2g…${wordJoiner}5d4u"),
-      chainLinks(post.formattedText).map { alertMessage(chainAddressSender(post, chat.chatInfo), it) }
+      listOf("₿${noBreakSpace}bc1q2g…${wordJoiner}5d4u"),
+      chainLinks(post.formattedText).map { alertMessage(it, post.messageSigned) }
     )
   }
 
@@ -236,13 +233,13 @@ class ChainAddressesTest : RecordedApiTest() {
     val wallet = NoWalletApp()
     setContent {
       CompositionLocalProvider(LocalClipboardManager provides clipboard) {
-        MarkdownText(BTC, recordedMarkdown().getValue(BTC).formattedText, chainAddressSender = alice, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION, uriHandler = wallet)
+        MarkdownText(BTC, recordedMarkdown().getValue(BTC).formattedText, messageSigned = true, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION, uriHandler = wallet)
         AlertManager.shared.showInView()
       }
     }
     press("₿\u00A0bc1q2g…\u20605d4u")
     onNodeWithText("Open in wallet?").assertExists()
-    onNodeWithText("alice: ₿\u00A0bc1q2g…\u20605d4u").assertExists()
+    onAllNodesWithText("₿\u00A0bc1q2g…\u20605d4u").assertCountEquals(2)
     press("Open")
     assertEquals(listOf("bitcoin:$BTC"), wallet.opened)
     onNodeWithText("No wallet app").assertExists()
@@ -252,9 +249,9 @@ class ChainAddressesTest : RecordedApiTest() {
     assertEquals(listOf("bitcoin:$BTC"), clipboard.copied)
   }
 
-  private fun ComposeUiTest.alertMessage(sender: ChainAddressSender, link: Format.ChainAddressLink): String {
+  private fun ComposeUiTest.alertMessage(link: Format.ChainAddressLink, messageSigned: Boolean): String {
     val before = shownTexts()
-    showOpenWalletAlert(sender, link, NoWalletApp(), TestClipboard())
+    showOpenWalletAlert(link, messageSigned, NoWalletApp(), TestClipboard())
     waitForIdle()
     val alert = shownTexts().filter { it !in before }
     AlertManager.shared.hideAllAlerts()
@@ -315,7 +312,7 @@ fun ChainAddressMessages() = SimpleXTheme {
 
 @Composable
 fun OpenInWalletAlertPreview() = AlertPreview {
-  showOpenWalletAlert(ChainAddressSender("Tom", forwarded = false, messageSigned = true), Format.ChainAddressLink("Dinner", previewChainAddress), NoWalletApp(), TestClipboard())
+  showOpenWalletAlert(Format.ChainAddressLink("Dinner", ChainAddress(ChainCurrency.Symbol("ϟ", "0.0025"), INVOICE, "lightning:$INVOICE")), true, NoWalletApp(), TestClipboard())
 }
 
 @Composable

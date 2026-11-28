@@ -15,7 +15,7 @@ A payment address or request in a message is plain text. A reader copies it into
 | # | After the change | Before |
 |---|---|---|
 | A1 | a URI of the schemes of section Syntax, `[label](URI)`, `<URI>`, and a bare address or invoice whose format has a checksum, are shown as payment links in chat items and in the chat list; elsewhere, such as in descriptions, welcome messages, quotes and item info, as their text | text |
-| A2 | at a tap, the app shows the alert `Open in wallet?` with the sender of another person's item and the link text, and after an amount, the shortened address; the wallet is opened only from Open | — |
+| A2 | at a tap, the app shows the alert `Open in wallet?` with the link text and, after an amount, the shortened address; the wallet is opened only from Open | — |
 | A3 | at Open, the app hands a normalised URI to the OS; when no app opens it, an alert shows the QR code of the link and offers Copy of the link | — |
 | A4 | an address with a wrong checksum, a testnet address, a wallet-restore URI (`monero-wallet:`), an EIP-681 call other than `transfer`, and a request to several recipients are shown as text | text |
 | A5 | a hyperlink whose label contains a payment address other than its target is refused: the label is shown as text, the target as a bare payment link | text |
@@ -114,7 +114,7 @@ Each donation address of README.md:151-158 was checked by these rules before thi
 ### Behaviours
 
 - The alert `Open in wallet?` has the buttons Cancel and Open; Open passes the wallet URI to the OS.
-- The alert names the sender of another person's link; for a forwarded item, its text starts with `<name> forwarded:`.
+- The alert shows the link without the sender, who is shown in the conversation (items 19125-19131).
 - A hyperlink label with an address-like run other than the addresses of the link is shown as text, and the URI as a bare link (rule L2).
 - An edited item has the edited mark, and its earlier versions are in the item info (Messages.hs:1388-1410).
 - Of `ethereum:` function calls, only `transfer` with `address` and `uint256` is parsed; other calls are text (rule U3).
@@ -664,10 +664,7 @@ Tokens, by the Uniswap token list [S38] and the Solana token list [S39]; an ERC-
 | chat item and chat list, `[label](URI)` | the hyperlink text is the label of section Link text: `[Donate](monero:8A3ZWA…Yq1c)` is `Donate XMR 8A3ZWA…Yq1c`; a hyperlink text that contains an address of the link is not shown: `[bc1q2gy6…505d4u](bitcoin:bc1q2gy6…505d4u)` is `₿ bc1q2g…5d4u` |
 | profile and group descriptions, welcome messages, quotes, item info, the item above the message field | the text as written, as on master |
 | tap in a chat item | alert `Open in wallet?`; the wallet is opened only from Open |
-| alert text | `<name>: <link text>`, then ` to <address>` after an amount, for every currency (item 19093); the link text has the signature state of the item, so a group or channel item without a verified signature shows the warning of section Link text |
-| alert text, forwarded item | `<name> forwarded: <link text>`, then ` to <address>` as above |
-| alert text, the user's own item | `<link text>`, then ` to <address>` as above, without a name: sent direct and group items, items sent as the channel, notes (item 15005) |
-| `<name>` | the display name of: the contact, for a received direct item; the member, for a received group item; the channel, for a received channel item; bold on Android and desktop; plain on iOS, where the alert text is a string (ShareSheet.swift:38-55) |
+| alert text | `<link text>`, then ` to <address>` after an amount, for every currency (item 19093), without the sender's name (items 19125-19131); the link text has the signature state of the item, so a group or channel item without a verified signature shows the warning of section Link text |
 | `<address>` | shortened as in section Link text; the full address is shown by the wallet |
 | buttons | Cancel; Open |
 | no app | alert `No wallet app` with the QR code of `walletUri` and the text `Scan the QR code with a wallet on another device.`, buttons Copy and Cancel; Copy copies `walletUri` (items 15005, 18916, 19085); iOS: `OpenChatAlertViewController` with the QR code in place of the profile image, 200 points (ShareSheet.swift:150); Android and desktop: `showAlertDialogButtonsColumn` with the QR code in `belowTextContent` (AlertManager.kt:73-80) |
@@ -676,30 +673,20 @@ Alert texts of the app tests:
 
 | Item | Text |
 |---|---|
-| from alice, `bc1q2gy6…505d4u` | alice: ₿ bc1q2g…5d4u |
-| from alice, `[Donate](monero:8A3ZWA…Yq1c)` | alice: Donate XMR 8A3ZWA…Yq1c |
-| from alice, `lnbc2500u1pvjlue…fna3rh` | alice: ϟ 0.0025 to lnbc25…a3rh |
-| from alice, `<bitcoin:bc1q2gy6…505d4u?amount=0.001&label=SimpleX>` | alice: ₿ 0.001 to bc1q2g…5d4u |
-| forwarded by alice, the same link | alice forwarded: ₿ 0.001 to bc1q2g…5d4u |
-| from alice, the USDT `transfer` on chain 137 | alice: USDT 10 (Polygon) to 0xD704…c86a |
-| from alice, `ethereum:0xD704…c86a@100?value=1e16` | alice: ⚠ 0xD704…c86a (unknown chain) |
-| from alice, `lightning:LNURL1DP68…XFQ5FNS` | alice: ϟ lnurl1…5fns |
-| from alice in a group, `ltc1q2gy6…snwfdv` without a verified signature | alice: ⚠ ltc1q2…wfdv (not signed) |
-| sent by the user, `bc1q2gy6…505d4u` | ₿ bc1q2g…5d4u |
+| `bc1q2gy6…505d4u` | ₿ bc1q2g…5d4u |
+| `[Donate](monero:8A3ZWA…Yq1c)` | Donate XMR 8A3ZWA…Yq1c |
+| `lnbc2500u1pvjlue…fna3rh` | ϟ 0.0025 to lnbc25…a3rh |
+| `<bitcoin:bc1q2gy6…505d4u?amount=0.001&label=SimpleX>`, also with `&message=Thank%20you` | ₿ 0.001 to bc1q2g…5d4u |
+| the USDT `transfer` on chain 137 | USDT 10 (Polygon) to 0xD704…c86a |
+| `ethereum:0xD704…c86a@100?value=1e16` | ⚠ 0xD704…c86a (unknown chain) |
+| `lightning:LNURL1DP68…XFQ5FNS` | ϟ lnurl1…5fns |
+| in a group, `ltc1q2gy6…snwfdv` without a verified signature | ⚠ ltc1q2…wfdv (not signed) |
 | sent by the user in a group, `ltc1q2gy6…snwfdv` added by an edit | LTC ltc1q2…wfdv |
-| a note of the user, `bc1q2gy6…505d4u` | ₿ bc1q2g…5d4u |
-| a post of the channel team, `bc1q2gy6…505d4u` | team: ₿ bc1q2g…5d4u |
+| sent by the user, a note, a channel post, `bc1q2gy6…505d4u` | ₿ bc1q2g…5d4u |
 
 ```mermaid
 flowchart LR
-  I["tapped item"] --> N{"sender"}
-  N -->|"contact, member, channel"| NM["display name"]
-  N -->|"the user's own item"| LT
-  NM --> F{"forwarded item?"}
-  F -->|yes| P1["name forwarded:"]
-  F -->|no| P2["name:"]
-  P1 --> LT["link text, with the signature state of the item"]
-  P2 --> LT
+  I["tapped item"] --> LT["link text, with the signature state of the item"]
   LT --> A{"an amount, without a warning?"}
   A -->|yes| TO["to the shortened address"]
   A -->|no| E["end"]
@@ -708,7 +695,7 @@ flowchart LR
 ```
 ┌──────────────────────────────────┐
 │         Open in wallet?          │
-│  Tom: ₿ 0.0012 to bc1q2g…5d4u    │
+│ Dinner ϟ 0.0025 to lnbc25…a3rh   │
 ├─────────────────┬────────────────┤
 │     Cancel      │      Open      │
 └─────────────────┴────────────────┘
@@ -721,7 +708,7 @@ sequenceDiagram
   participant O as OS
   participant W as Wallet
   U->>A: tap a payment link
-  A->>U: alert "Open in wallet?" with the sender and the link text
+  A->>U: alert "Open in wallet?" with the link text
   alt Open
     A->>O: open walletUri
     alt an app is registered for the scheme
@@ -744,7 +731,7 @@ sequenceDiagram
 | link text | one function of `ChainAddress`, the shown label and the signature state of the item, section Link text, used by the bubble and the alert; the chain table and the token table of this branch are removed from the app | the same |
 | rendering | a branch in `appendSegments` with an attribute key for the chain address (MsgContentView.swift:595-722) | the annotation `CHAIN_ADDRESS` (TextItemView.kt:336-452); the same text in `segmentDisplayText` (TextItemView.kt:112-134) |
 | tap | the alert is shown from `attributedStringLink` for the key, before the URL branch in which `mailto:` and `tel:` are opened directly (MsgContentView.swift:300-344) | `CHAIN_ADDRESS` is handled in `onClick`, `onHover` and `shouldConsumeEvent` (TextItemView.kt:489-534) |
-| alert | `showAlert(title:message:buttonTitle:buttonAction:cancelButton:)` with Open and Cancel (ShareSheet.swift:38-55) | `AlertManager.shared.showAlertDialogButtonsColumn` with `text: AnnotatedString` (AlertManager.kt:105-124) and a row of Cancel and Open; the text is built by `formatWithBoldName` (Utils.kt:119-124), so the name is bold and the name and the label are shown as literal text, as AlertManager.kt:81 and :135 require for user-controlled text |
+| alert | `showAlert(title:message:buttonTitle:buttonAction:cancelButton:)` with Open and Cancel (ShareSheet.swift:38-55) | `AlertManager.shared.showAlertDialogButtonsColumn` with `text: AnnotatedString` (AlertManager.kt:105-124) and a row of Cancel and Open; the text is an `AnnotatedString`, so the label is shown as literal text, as AlertManager.kt:81 and :135 require for user-controlled text |
 | open | `UIApplication.shared.open(url) { success in … }`; the alert when `success` is false [S18] | `uriHandler.openUri` in `try`; the alert on an exception (TextItemView.kt:729-738) |
 | previews | `linkUri` is unchanged, so a payment link is never previewed (ChatTypes.swift:5883-5889, ComposeView.swift:1929-1939) | the same (ChatModel.kt:5369-5374, ComposeView.kt:472-482) |
 
@@ -829,8 +816,8 @@ Each test that expects a payment link fails on master.
 | tests/ChatTests/Direct.hs | `chain addresses in a received message`: alice sends a bare address, `[Donate](monero:…)` and a bare invoice; `apiFixture` (tests/ChatTests/Utils.hs:1015-1030) records bob's `/_get chat @2 count=1`, whose item has `ChainAddressLink` in `formattedText`, and the markdown of each `ChainCurrency` constructor and `UnknownCurrency` value, to tests/fixtures/api/chain-addresses/links.json, and alice's `/_get chat @2 count=1`, the sent item after its receipt, to tests/fixtures/api/chain-addresses/sent.json, and alice's `/_get chat *1 count=1`, a note with a bare address, to tests/fixtures/api/chain-addresses/note.json; its pattern is in "App test fixtures" (scripts/ci/README.md:51) |
 | tests/APIDocs.hs | the bots API files, generated again with the new types |
 | app tests on tests/fixtures/api/chain-addresses/links.json | `Format.chainAddressLink` is decoded; each `ChainCurrency` constructor is mapped to its link text and alert text; a mocked open failure is followed by the alert `No wallet app`, which shows the QR code of the link and whose Copy copies the link; an address in a profile description is its text |
-| app tests on tests/fixtures/api/chain-addresses/sent.json, group-sent.json and note.json | the alert of the user's own item, in a direct chat, in a group and in notes, has no name; so has the recorded note read as a received note, a direction that the core does not create |
-| app tests on tests/fixtures/api/chain-addresses/channel.json | the alert of a channel post names the channel |
+| app tests on tests/fixtures/api/chain-addresses/sent.json, group-sent.json and note.json | the alert of the user's own item, in a direct chat, in a group and in notes, is its link text, signed; so is the recorded note read as a received note, a direction that the core does not create |
+| app tests on tests/fixtures/api/chain-addresses/channel.json | the alert of a channel post is its link text, signed |
 | tests/ChatTests/Groups.hs | `chain addresses in group messages are signed`: alice sends a bare address to a group without the signing preference; the item is `(signed)` for alice, bob and cath; a plain message after it is not signed; bob's key of alice is removed, and alice's edit that adds a Litecoin address is `(signed)` for alice and cath, in the event and in the stored item, and `(signed, no key to verify)` for bob; `apiFixture` records bob's `/_get chat #1 count=2` to tests/fixtures/api/chain-addresses/group.json, and alice's, after the receipts of both items, to tests/fixtures/api/chain-addresses/group-sent.json |
 | tests/ChatTests/Groups.hs | `should sign as-channel post with a chain address`: the owner alice posts a bare address as the channel without `sign=on`; the post is `(signed)` for alice, the relay bob and the subscriber cath; `apiFixture` records cath's `/_get chat #1 count=1` to tests/fixtures/api/chain-addresses/channel.json |
 | app tests on tests/fixtures/api/chain-addresses/group.json | the chain address of the verified item is a link; that of the unsigned item is the orange link `(not signed)`, and its alert text has the same warning (Q7 c) |

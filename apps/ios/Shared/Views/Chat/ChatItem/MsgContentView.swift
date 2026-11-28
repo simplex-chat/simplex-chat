@@ -39,7 +39,7 @@ struct MsgContentView: View {
     var meta: CIMeta? = nil
     var mentions: [String: CIMention]? = nil
     var userMemberId: String? = nil
-    var chainAddressSender: ChainAddressSender? = nil
+    var messageSigned: Bool? = nil
     var rightToLeft = false
     var prefix: NSAttributedString? = nil
     var stripLink: String? = nil
@@ -137,7 +137,7 @@ struct MsgContentView: View {
             sender: index == 0 ? sender : nil,
             mentions: mentions,
             userMemberId: userMemberId,
-            chainAddressSender: chainAddressSender,
+            messageSigned: messageSigned,
             showSecrets: showSecrets,
             commands: chat.chatInfo.useCommands && chat.chatInfo.sndReady,
             backgroundColor: containerBackground,
@@ -179,7 +179,7 @@ struct MsgContentView: View {
             sender: sender,
             mentions: mentions,
             userMemberId: userMemberId,
-            chainAddressSender: chainAddressSender,
+            messageSigned: messageSigned,
             showSecrets: showSecrets,
             commands: chat.chatInfo.useCommands && chat.chatInfo.sndReady,
             backgroundColor: containerBackground,
@@ -381,44 +381,17 @@ let chainAddressAttrKey = NSAttributedString.Key("chat.simplex.app.chainAddress"
 
 typealias MsgTextResult = (string: NSMutableAttributedString, hasSecrets: Bool, handleTaps: Bool)
 
-struct ChainAddressSender {
-    var name: String?
-    var forwarded: Bool
-    var messageSigned: Bool
-}
-
-func chainAddressSender(_ ci: ChatItem, _ chatInfo: ChatInfo) -> ChainAddressSender {
-    let name: String? = switch ci.chatDir {
-    case .directRcv, .channelRcv: chatInfo.displayName
-    case let .groupRcv(groupMember): groupMember.displayName
-    case .directSnd, .groupSnd, .localSnd, .localRcv: nil
-    }
-    return ChainAddressSender(name: name, forwarded: ci.meta.itemForwarded != nil, messageSigned: ci.messageSigned)
-}
-
 struct ChainAddressTap {
-    var sender: ChainAddressSender
+    var messageSigned: Bool
     var showText: String?
     var chainAddress: ChainAddress
 }
 
 func openWalletAlert(_ tap: ChainAddressTap) -> UIAlertController {
-    let link = tap.chainAddress.linkText(tap.showText, messageSigned: tap.sender.messageSigned)
-    let text = link.toAddress.map { String.localizedStringWithFormat(NSLocalizedString("%@ to %@", comment: "alert message: chain address link text, shortened address"), link.shown, $0) } ?? link.shown
-    let message = if let name = tap.sender.name {
-        String.localizedStringWithFormat(
-            tap.sender.forwarded
-                ? NSLocalizedString("%@ forwarded: %@", comment: "alert message: sender name, chain address")
-                : NSLocalizedString("%@: %@", comment: "alert message: sender name, chain address"),
-            name,
-            text
-        )
-    } else {
-        text
-    }
+    let link = tap.chainAddress.linkText(tap.showText, messageSigned: tap.messageSigned)
     return alertController(
         NSLocalizedString("Open in wallet?", comment: "alert title"),
-        message: message,
+        message: link.toAddress.map { String.localizedStringWithFormat(NSLocalizedString("%@ to %@", comment: "alert message: chain address link text, shortened address"), link.shown, $0) } ?? link.shown,
         actions: [
             cancelAlertAction,
             UIAlertAction(title: NSLocalizedString("Open", comment: "alert button"), style: .default) { _ in openWallet(tap.chainAddress) }
@@ -586,7 +559,7 @@ func messageText(
     preview: Bool = false,
     mentions: [String: CIMention]?,
     userMemberId: String?,
-    chainAddressSender: ChainAddressSender? = nil,
+    messageSigned: Bool? = nil,
     showSecrets: Set<Int>?,
     commands: Bool = false,
     backgroundColor: UIColor,
@@ -775,14 +748,14 @@ func messageText(
                     handleTaps = true
                 }
             case let .chainAddressLink(showText, chainAddress):
-                if let chainAddressSender {
-                    let linkText = chainAddress.linkText(showText, messageSigned: chainAddressSender.messageSigned)
+                if let messageSigned {
+                    let linkText = chainAddress.linkText(showText, messageSigned: messageSigned)
                     attrs = linkAttrs()
                     if linkText.warning {
                         attrs[.foregroundColor] = UIColor.systemOrange
                     }
                     if !preview {
-                        attrs[chainAddressAttrKey] = ChainAddressTap(sender: chainAddressSender, showText: showText, chainAddress: chainAddress)
+                        attrs[chainAddressAttrKey] = ChainAddressTap(messageSigned: messageSigned, showText: showText, chainAddress: chainAddress)
                         handleTaps = true
                     }
                     if let label = linkText.label {

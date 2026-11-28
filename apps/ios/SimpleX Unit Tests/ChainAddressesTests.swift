@@ -10,7 +10,6 @@ private let eth = "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a"
 private let invoice = "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
 private let labeledToken = "[Dinner](ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000)"
 private let labeledUnknownChain = "[Donate](ethereum:\(eth)@99999)"
-private let alice = ChainAddressSender(name: "alice", forwarded: false, messageSigned: true)
 
 final class ChainAddressesTests: RecordedAPITestCase {
     func testLinkTextOfEachCurrency() throws {
@@ -72,8 +71,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
 
     func testNotSignedKeepsLabelAndUnknownReason() throws {
         let markdown = try recordedMarkdown()
-        let unsigned = ChainAddressSender(name: "alice", forwarded: false, messageSigned: false)
-        let drawn = try [labeledToken, "ethereum:\(eth)@100?value=1e16"].map { draw(try XCTUnwrap(markdown[$0]), unsigned).string.string }
+        let drawn = try [labeledToken, "ethereum:\(eth)@100?value=1e16"].map { draw(try XCTUnwrap(markdown[$0]), messageSigned: false).string.string }
         XCTAssertEqual(drawn, ["Dinner ⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (not signed)", "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain, not signed)"])
     }
 
@@ -89,72 +87,69 @@ final class ChainAddressesTests: RecordedAPITestCase {
     func testGroupAddressWithoutVerifiedSignatureIsNotSigned() async throws {
         try recorded("chain-addresses/group")
         let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 2))
-        let drawn = chat.chatItems.map { draw($0.formattedText, chainAddressSender($0, chat.chatInfo)).string }
+        let drawn = chat.chatItems.map { draw($0.formattedText, messageSigned: $0.messageSigned).string }
         XCTAssertEqual(drawn.map(\.string), ["donate ₿\u{00A0}bc1q2g…\u{2060}5d4u", "thanks, or ⚠\u{FE0E}\u{00A0}ltc1q2…\u{2060}wfdv (not signed)"])
         XCTAssertEqual(drawn.map(linkColors), [[uiLinkColor], [.systemOrange]])
-        XCTAssertEqual(drawn.flatMap(taps).map(alertMessage), ["alice: ₿\u{00A0}bc1q2g…\u{2060}5d4u", "alice: ⚠\u{FE0E}\u{00A0}ltc1q2…\u{2060}wfdv (not signed)"])
+        XCTAssertEqual(drawn.flatMap(taps).map(alertMessage), ["₿\u{00A0}bc1q2g…\u{2060}5d4u", "⚠\u{FE0E}\u{00A0}ltc1q2…\u{2060}wfdv (not signed)"])
     }
 
     @MainActor
-    func testAlertNamesSenderLinkAndAddress() async throws {
+    func testAlertShowsLinkTextAndAddress() async throws {
         try recorded("chain-addresses/links")
         let (chat, _) = try await apiGetChat(chatId: "@2", scope: nil, pagination: .last(count: 1))
         let item = try XCTUnwrap(chat.chatItems.first)
-        let r = draw(item.formattedText, chainAddressSender(item, chat.chatInfo))
+        let r = draw(item.formattedText, messageSigned: item.messageSigned)
         XCTAssertTrue(r.handleTaps)
-        XCTAssertEqual(taps(r.string).map(alertMessage), ["alice: ₿\u{00A0}bc1q2g…\u{2060}5d4u", "alice: Donate XMR\u{00A0}8A3ZWA…\u{2060}Yq1c", "alice: ϟ\u{00A0}0.0025 to lnbc25…\u{2060}a3rh"])
+        XCTAssertEqual(taps(r.string).map(alertMessage), ["₿\u{00A0}bc1q2g…\u{2060}5d4u", "Donate XMR\u{00A0}8A3ZWA…\u{2060}Yq1c", "ϟ\u{00A0}0.0025 to lnbc25…\u{2060}a3rh"])
         let markdown = try recordedMarkdown()
-        let forwarded = ChainAddressSender(name: "alice", forwarded: true, messageSigned: true)
         let messages = try [
-            ("<bitcoin:\(btc)?amount=0.001&label=SimpleX>", alice),
-            ("<bitcoin:\(btc)?amount=0.001&label=SimpleX>", forwarded),
-            ("ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000", alice),
-            ("ethereum:\(eth)@100?value=1e16", alice),
-            ("lightning:LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS", alice)
-        ].flatMap { key, sender in taps(draw(try XCTUnwrap(markdown[key]), sender).string).map(alertMessage) }
+            "<bitcoin:\(btc)?amount=0.001&label=SimpleX>",
+            "ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000",
+            "ethereum:\(eth)@100?value=1e16",
+            "lightning:LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS"
+        ].flatMap { key in taps(draw(try XCTUnwrap(markdown[key])).string).map(alertMessage) }
         XCTAssertEqual(messages, [
-            "alice: ₿\u{00A0}0.001 to bc1q2g…\u{2060}5d4u",
-            "alice forwarded: ₿\u{00A0}0.001 to bc1q2g…\u{2060}5d4u",
-            "alice: USDT\u{00A0}10 (Polygon) to 0xD704…\u{2060}c86a",
-            "alice: ⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain)",
-            "alice: ϟ\u{00A0}lnurl1…\u{2060}5fns"
+            "₿\u{00A0}0.001 to bc1q2g…\u{2060}5d4u",
+            "USDT\u{00A0}10 (Polygon) to 0xD704…\u{2060}c86a",
+            "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain)",
+            "ϟ\u{00A0}lnurl1…\u{2060}5fns"
         ])
     }
 
     @MainActor
-    func testAlertOfOwnItemHasNoName() async throws {
+    func testAlertOfOwnItemIsLinkText() async throws {
         try recorded("chain-addresses/sent")
         let (chat, _) = try await apiGetChat(chatId: "@2", scope: nil, pagination: .last(count: 1))
         let item = try XCTUnwrap(chat.chatItems.first)
-        let r = draw(item.formattedText, chainAddressSender(item, chat.chatInfo))
+        let r = draw(item.formattedText, messageSigned: item.messageSigned)
         XCTAssertEqual(taps(r.string).map(alertMessage), ["₿\u{00A0}bc1q2g…\u{2060}5d4u", "Donate XMR\u{00A0}8A3ZWA…\u{2060}Yq1c", "ϟ\u{00A0}0.0025 to lnbc25…\u{2060}a3rh"])
     }
 
     @MainActor
-    func testAlertOfOwnGroupItemHasNoName() async throws {
+    func testAlertOfOwnGroupItemIsLinkText() async throws {
         try recorded("chain-addresses/group-sent")
         let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 2))
-        let drawn = chat.chatItems.map { draw($0.formattedText, chainAddressSender($0, chat.chatInfo)).string }
+        let drawn = chat.chatItems.map { draw($0.formattedText, messageSigned: $0.messageSigned).string }
         XCTAssertEqual(drawn.flatMap(taps).map(alertMessage), ["₿\u{00A0}bc1q2g…\u{2060}5d4u", "LTC\u{00A0}ltc1q2…\u{2060}wfdv"])
     }
 
     @MainActor
-    func testAlertOfNoteHasNoName() async throws {
+    func testAlertOfNoteIsLinkText() async throws {
         try recorded("chain-addresses/note")
         let (chat, _) = try await apiGetChat(chatId: "*1", scope: nil, pagination: .last(count: 1))
         let note = try XCTUnwrap(chat.chatItems.first)
         var received = note
         received.chatDir = .localRcv
-        let drawn = [note, received].map { draw($0.formattedText, chainAddressSender($0, chat.chatInfo)).string }
+        let drawn = [note, received].map { draw($0.formattedText, messageSigned: $0.messageSigned).string }
         XCTAssertEqual(drawn.flatMap(taps).map(alertMessage), ["₿\u{00A0}bc1q2g…\u{2060}5d4u", "₿\u{00A0}bc1q2g…\u{2060}5d4u"])
     }
 
     @MainActor
-    func testAlertOfChannelPostNamesChannel() async throws {
+    func testAlertOfChannelPostIsLinkText() async throws {
         try recorded("chain-addresses/channel")
         let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 1))
         let post = try XCTUnwrap(chat.chatItems.first)
-        XCTAssertEqual(taps(draw(post.formattedText, chainAddressSender(post, chat.chatInfo)).string).map(alertMessage), ["team: ₿\u{00A0}bc1q2g…\u{2060}5d4u"])
+        XCTAssertEqual(taps(draw(post.formattedText, messageSigned: post.messageSigned).string).map(alertMessage), ["₿\u{00A0}bc1q2g…\u{2060}5d4u"])
     }
 
     @MainActor
@@ -162,9 +157,9 @@ final class ChainAddressesTests: RecordedAPITestCase {
         try recorded("chain-addresses/links")
         let (chat, _) = try await apiGetChat(chatId: "@2", scope: nil, pagination: .last(count: 1))
         let item = try XCTUnwrap(chat.chatItems.first)
-        let tap = try XCTUnwrap(taps(draw(item.formattedText, chainAddressSender(item, chat.chatInfo)).string).first)
+        let tap = try XCTUnwrap(taps(draw(item.formattedText, messageSigned: item.messageSigned).string).first)
         getTopViewController()?.present(openWalletAlert(tap), animated: false)
-        try await assertTexts(["Open in wallet?", "alice: ₿\u{00A0}bc1q2g…\u{2060}5d4u", "Cancel", "Open"])
+        try await assertTexts(["Open in wallet?", "₿\u{00A0}bc1q2g…\u{2060}5d4u", "Cancel", "Open"])
         try await press("Open")
         try await assertTexts(["No wallet app", "Scan the QR code with a wallet on another device.", "Cancel", "Copy"])
         XCTAssertTrue(try viewTree(XCTUnwrap(presented()).view).contains { String(describing: type(of: $0)).contains("QRCode") })
@@ -184,8 +179,8 @@ final class ChainAddressesTests: RecordedAPITestCase {
         }
     }
 
-    private func draw(_ formattedText: [FormattedText]?, _ sender: ChainAddressSender = alice) -> MsgTextResult {
-        messageText("", formattedText, sender: nil, mentions: nil, userMemberId: nil, chainAddressSender: sender, showSecrets: nil, backgroundColor: .white)
+    private func draw(_ formattedText: [FormattedText]?, messageSigned: Bool = true) -> MsgTextResult {
+        messageText("", formattedText, sender: nil, mentions: nil, userMemberId: nil, messageSigned: messageSigned, showSecrets: nil, backgroundColor: .white)
     }
 
     private func linkColors(_ s: NSAttributedString) -> [UIColor] {
