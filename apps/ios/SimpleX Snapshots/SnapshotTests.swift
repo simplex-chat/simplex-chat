@@ -1102,7 +1102,7 @@ struct RemoveSubscriberForeverAlert_Previews: PreviewProvider {
 
 private struct AlertControllerPreview: UIViewControllerRepresentable {
     var typedText: String? = nil
-    var alert: () -> UIAlertController
+    var alert: () -> UIViewController
 
     func makeUIViewController(context: Context) -> AlertPresenter {
         AlertPresenter(alert(), typedText: typedText)
@@ -1112,12 +1112,12 @@ private struct AlertControllerPreview: UIViewControllerRepresentable {
 }
 
 private final class AlertPresenter: UIViewController {
-    private let alert: UIAlertController
+    private let alert: UIViewController
 
-    init(_ alert: UIAlertController, typedText: String?) {
+    init(_ alert: UIViewController, typedText: String?) {
         self.alert = alert
         super.init(nibName: nil, bundle: nil)
-        if let typedText, let field = alert.textFields?.first {
+        if let typedText, let field = (alert as? UIAlertController)?.textFields?.first {
             field.text = typedText
             field.sendActions(for: .editingChanged)
         }

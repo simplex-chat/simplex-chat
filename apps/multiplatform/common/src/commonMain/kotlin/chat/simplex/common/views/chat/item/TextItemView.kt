@@ -790,6 +790,7 @@ fun showNoWalletAlert(chainAddress: ChainAddress, clipboard: ClipboardManager) {
   AlertManager.shared.showAlertDialogButtonsColumn(
     title = generalGetString(MR.strings.no_wallet_app),
     text = generalGetString(MR.strings.no_wallet_app_desc),
+    belowTextContent = { QRCode(chainAddress.walletUri, withLogo = false) },
     buttons = {
       Column {
         SectionItemView({
@@ -798,12 +799,6 @@ fun showNoWalletAlert(chainAddress: ChainAddress, clipboard: ClipboardManager) {
           showToast(generalGetString(MR.strings.copied))
         }) {
           Text(generalGetString(MR.strings.copy_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
-        }
-        SectionItemView({
-          AlertManager.shared.hideAlert()
-          ModalManager.end.showModal { QRCode(chainAddress.walletUri, withLogo = false) }
-        }) {
-          Text(generalGetString(MR.strings.qr_code), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
         }
         SectionItemView({
           AlertManager.shared.hideAlert()

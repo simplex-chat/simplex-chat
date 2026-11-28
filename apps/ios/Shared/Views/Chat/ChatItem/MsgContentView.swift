@@ -436,19 +436,18 @@ private func openWallet(_ chainAddress: ChainAddress) {
     }
 }
 
-func noWalletAlert(_ chainAddress: ChainAddress) -> UIAlertController {
-    alertController(
-        NSLocalizedString("No wallet app", comment: "alert title"),
-        message: NSLocalizedString("Copy the link or scan the QR code with a wallet.", comment: "alert message"),
-        actions: [
-            UIAlertAction(title: NSLocalizedString("Copy", comment: "alert button"), style: .default) { _ in
-                UIPasteboard.general.string = chainAddress.walletUri
-            },
-            UIAlertAction(title: NSLocalizedString("QR code", comment: "alert button"), style: .default) { _ in
-                getTopViewController()?.present(UIHostingController(rootView: QRCode(uri: chainAddress.walletUri, withLogo: false).padding()), animated: true)
-            },
-            cancelAlertAction
-        ]
+func noWalletAlert(_ chainAddress: ChainAddress) -> UIViewController {
+    let qrCode = UIHostingController(rootView: QRCode(uri: chainAddress.walletUri, withLogo: false)).view!
+    qrCode.backgroundColor = .clear
+    return OpenChatAlertViewController(
+        profileName: NSLocalizedString("No wallet app", comment: "alert title"),
+        profileFullName: "",
+        profileImage: qrCode,
+        imageSize: 200,
+        information: NSLocalizedString("Scan the QR code with a wallet on another device.", comment: "alert message"),
+        cancelTitle: NSLocalizedString("Cancel", comment: "alert button"),
+        confirmTitle: NSLocalizedString("Copy", comment: "alert button"),
+        onConfirm: { UIPasteboard.general.string = chainAddress.walletUri }
     )
 }
 
