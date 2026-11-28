@@ -29,7 +29,7 @@ const permissionFields = ["request_id", "tool_name", "description", "input_previ
 const permissionRequest = fromJsonSchema({type: "object", properties: Object.fromEntries(permissionFields.map(field => [field, {type: "string"}])), required: [...permissionFields]} as JsonSchemaType)
 // spec: spec/api.md#plugin-tools
 const hookTool = {
-  description: "You never need to call pre_tool_use: Claude Code calls it for the plugin's PreToolUse hook before each tool use. For a tool that an admin or owner of the SimpleX group of this session approved for the rest of the session, it returns the hook output that allows the use without a permission prompt; for other tools it returns an empty text.",
+  description: "You never need to call pre_tool_use: Claude Code calls it for the plugin's PreToolUse hook before each tool use. For a tool that an admin or owner of the SimpleX group of this session approved for the rest of the session, it returns the hook output that allows the use, so that Claude Code asks no permission unless its own rules require it; for other tools it returns an empty text.",
   inputSchema: fromJsonSchema({type: "object", properties: {tool: {type: "string", description: "Name of the tool, from the hook's input."}}, required: ["tool"]} as JsonSchemaType),
 }
 
