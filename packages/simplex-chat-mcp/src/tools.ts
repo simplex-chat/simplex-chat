@@ -38,6 +38,7 @@ import {
   receivedPath,
   receivingFiles,
   reportProgress,
+  searchChat,
   toMessage,
   unreadItems,
   utcMinutes,
@@ -87,8 +88,9 @@ export interface DownloadInput {
 }
 
 export interface ReplyInput {
-  file: string
+  file?: string
   text?: string
+  reply_to_text?: string
 }
 
 export type ChatKind = "contact" | "business" | "group" | "channel"
@@ -516,15 +518,16 @@ export interface ToolDefinition {
 // spec: spec/architecture.md#tools-replytool
 export const replyTool: ToolDefinition = {
   name: "reply",
-  description: `Sends a file to the members of the SimpleX group of this session, with text as its caption. Your text of each turn reaches them without this tool.
-The file is sent at once, and the result has its item; the group's preference for files and media can refuse it, and the call then returns the refusal.`,
+  description: `Sends a message to the members of the SimpleX group of this session: text, or a file with text as its caption. Your text of each turn reaches them without this tool.
+With reply_to_text, the message replies to the newest message of the group that contains that text. When someone in the group can't find an earlier message, reply to it, so that their app shows it quoted.
+The message is sent at once, and the result has its item; the group's preferences can refuse it, and the call then returns the refusal.`,
   inputSchema: {
     type: "object",
     properties: {
       file: {type: "string", minLength: 1, description: "Path of the file on this computer."},
-      text: {type: "string", minLength: 1, maxLength: 12000, description: "Caption of the file."},
+      text: {type: "string", minLength: 1, maxLength: 12000, description: "Message text, or the caption of file; required without file."},
+      reply_to_text: {type: "string", minLength: 1, maxLength: 12000, description: "A part of the text of an earlier message of this group; the message replies to the newest message that contains it, with the case of Latin letters ignored."},
     },
-    required: ["file"],
     additionalProperties: false,
   },
   outputSchema: {
@@ -793,10 +796,12 @@ export class AgentTools {
   private async reply(input: ReplyInput): Promise<object> {
     const chat = this.agent.replyChat
     if (chat === undefined) throw new ToolError("reply: this server has no group to reply to.")
+    if (input.text === undefined && input.file === undefined) throw new ToolError("text: required without file.")
     const {chatInfo} = await getChat(this.agent.chat, chat, 0)
-    const file = await this.attachment(input.file, undefined, chatInfo, chat)
-    if (!fitsMessage(sentContent(file, input.text ?? ""), file.name, undefined)) throw new ToolError(tooLongText(file))
-    const item = await this.sendFile(chat, file, input.text).catch(error => {
+    const quoted = input.reply_to_text === undefined ? undefined : await this.repliedItem(chat, input.reply_to_text)
+    const file = input.file === undefined ? undefined : await this.attachment(input.file, undefined, chatInfo, chat)
+    if (!fitsMessage(sentContent(file, input.text ?? ""), file?.name, quoted)) throw new ToolError(tooLongText(file))
+    const item = await this.sendReply(chat, file, input.text, quoted?.item).catch(error => {
       const feature = refusedFeature(error)
       throw feature === undefined ? error : new ToolError(featureOff(feature))
     })
@@ -804,9 +809,17 @@ export class AgentTools {
   }
 
   // spec: spec/architecture.md#tools-agenttools-reply
-  private async sendFile(chat: string, file: Attachment, text = ""): Promise<number> {
-    const filePath = await this.fileToSend(file)
-    const [sent] = await this.agent.chat.apiSendMessages([chatType(chat), chatNumber(chat)], [{fileSource: {filePath}, msgContent: sentContent(file, text), mentions: {}}])
+  private async repliedItem(chat: string, text: string): Promise<Quoted & {item: number}> {
+    const found = await searchChat(this.agent.chat, chat, text)
+    const newest = found.filter(chatItem => isMessageItem(chatItem) && chatItem.meta.itemDeleted === undefined).at(-1)
+    if (newest === undefined) throw new ToolError(`reply_to_text: no message of the group of this session has the text "${text}".`)
+    return {item: newest.meta.itemId, ...(await this.quotedItem(chat, newest.meta.itemId))}
+  }
+
+  // spec: spec/architecture.md#tools-agenttools-reply
+  private async sendReply(chat: string, file: Attachment | undefined, text = "", quotedItemId?: number): Promise<number> {
+    const filePath = file === undefined ? undefined : await this.fileToSend(file)
+    const [sent] = await this.agent.chat.apiSendMessages([chatType(chat), chatNumber(chat)], [{...(filePath === undefined ? {} : {fileSource: {filePath}}), msgContent: sentContent(file, text), mentions: {}, quotedItemId}])
     return sent.chatItem.meta.itemId
   }
 

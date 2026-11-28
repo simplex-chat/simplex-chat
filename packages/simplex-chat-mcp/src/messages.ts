@@ -1,6 +1,6 @@
 import {existsSync} from "fs"
 import {extname, join} from "path"
-import {T} from "@simplex-chat/types"
+import {CC, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {fileError} from "./log"
 
@@ -351,6 +351,13 @@ export async function receivingFiles(chat: api.ChatApi, ref: string): Promise<nu
 // spec: spec/architecture.md#messages-getchat
 export async function markRead(chat: api.ChatApi, ref: string, itemIds: number[]): Promise<void> {
   if (itemIds.length > 0) await chat.apiChatItemsRead(chatType(ref), chatNumber(ref), itemIds)
+}
+
+// spec: spec/architecture.md#messages-getchat
+export async function searchChat(chat: api.ChatApi, ref: string, search: string): Promise<T.ChatItem[]> {
+  const r = await chat.sendChatCmd(CC.APIGetChat.cmdString({chatRef: {chatType: chatType(ref), chatId: chatNumber(ref)}, chatPagination: {type: "last", count: pageSize}, search}))
+  if (r.type === "apiChat") return r.chat.chatItems
+  throw new api.ChatCommandError("error searching chat", r)
 }
 
 // spec: spec/architecture.md#messages-unreaditems
