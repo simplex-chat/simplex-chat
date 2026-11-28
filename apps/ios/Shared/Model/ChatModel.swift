@@ -467,6 +467,8 @@ final class ChatModel: ObservableObject {
 
     var messageDelivery: Dictionary<Int64, () -> Void> = [:]
 
+    var fileUploads: Dictionary<Int64, () -> Void> = [:]
+
     var filesToDelete: Set<URL> = []
 
     // the banner kind the chat list showed this app session: it keeps the slot until restart, so dismissing it never puts
@@ -590,7 +592,7 @@ final class ChatModel: ObservableObject {
     }
 
     func loadGroupMembers(_ groupInfo: GroupInfo, updateView: @escaping () -> Void = {}) async {
-        let groupMembers = await apiListMembers(groupInfo.groupId)
+        let groupMembers = await apiListMembers(groupInfo.groupId) ?? []
         await MainActor.run {
             if chatId == groupInfo.id {
                 self.groupMembers = groupMembers.map { GMember.init($0) }

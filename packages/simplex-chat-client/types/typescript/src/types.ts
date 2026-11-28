@@ -304,7 +304,7 @@ export namespace BadgeRedeemError {
 
   export interface ServiceError extends Interface {
     type: "serviceError"
-    serviceError: BadgeServiceErrorCode
+    serviceError: StoreServiceErrorCode
   }
 
   export interface InvalidResponse extends Interface {
@@ -319,29 +319,6 @@ export namespace BadgeRedeemError {
   export interface CredentialNotVerified extends Interface {
     type: "credentialNotVerified"
   }
-}
-
-export enum BadgeServiceErrorCode {
-  Bad_request = "bad_request",
-  Unsupported_version = "unsupported_version",
-  Unknown_purchase_key = "unknown_purchase_key",
-  Unknown_offer_id = "unknown_offer_id",
-  Offer_disabled = "offer_disabled",
-  Offer_mismatch = "offer_mismatch",
-  Product_unavailable = "product_unavailable",
-  Payment_not_entitled = "payment_not_entitled",
-  Payment_pending = "payment_pending",
-  Provider_unavailable = "provider_unavailable",
-  Provider_not_configured = "provider_not_configured",
-  Rate_limited = "rate_limited",
-  Code_invalid = "code_invalid",
-  Code_used = "code_used",
-  Code_expired = "code_expired",
-  Receipt_invalid = "receipt_invalid",
-  Receipt_used = "receipt_used",
-  Transfer_limited = "transfer_limited",
-  Test_purchase = "test_purchase",
-  Internal = "internal",
 }
 
 export enum BadgeStatus {
@@ -1233,10 +1210,14 @@ export namespace ChatBotCommand {
   }
 }
 
-export type ChatDeleteMode = ChatDeleteMode.Full | ChatDeleteMode.Entity | ChatDeleteMode.Messages
+export type ChatDeleteMode = 
+  | ChatDeleteMode.Full
+  | ChatDeleteMode.Entity
+  | ChatDeleteMode.Messages
+  | ChatDeleteMode.Archive
 
 export namespace ChatDeleteMode {
-  export type Tag = "full" | "entity" | "messages"
+  export type Tag = "full" | "entity" | "messages" | "archive"
 
   interface Interface {
     type: Tag
@@ -1256,8 +1237,12 @@ export namespace ChatDeleteMode {
     type: "messages"
   }
 
+  export interface Archive extends Interface {
+    type: "archive"
+  }
+
   export function cmdString(self: ChatDeleteMode): string {
-    return self.type + (self.type == 'messages' ? '' : (!self.notify ? ' notify=off' : ''))
+    return self.type + (self.type == 'messages' ? '' : self.type == 'archive' ? '' : (!self.notify ? ' notify=off' : ''))
   }
 }
 
@@ -1313,6 +1298,7 @@ export type ChatErrorType =
   | ChatErrorType.NotResolvedLocally
   | ChatErrorType.UnsupportedConnReq
   | ChatErrorType.ConnReqMessageProhibited
+  | ChatErrorType.LinkNotice
   | ChatErrorType.ContactNotReady
   | ChatErrorType.ContactNotActive
   | ChatErrorType.ContactDisabled
@@ -1393,6 +1379,7 @@ export namespace ChatErrorType {
     | "notResolvedLocally"
     | "unsupportedConnReq"
     | "connReqMessageProhibited"
+    | "linkNotice"
     | "contactNotReady"
     | "contactNotActive"
     | "contactDisabled"
@@ -1562,6 +1549,11 @@ export namespace ChatErrorType {
 
   export interface ConnReqMessageProhibited extends Interface {
     type: "connReqMessageProhibited"
+  }
+
+  export interface LinkNotice extends Interface {
+    type: "linkNotice"
+    expiresAt?: string // ISO-8601 timestamp
   }
 
   export interface ContactNotReady extends Interface {
@@ -2416,6 +2408,7 @@ export type ContactAddressPlan =
   | ContactAddressPlan.ConnectingProhibit
   | ContactAddressPlan.Known
   | ContactAddressPlan.ContactViaAddress
+  | ContactAddressPlan.LinkNotice
 
 export namespace ContactAddressPlan {
   export type Tag = 
@@ -2425,6 +2418,7 @@ export namespace ContactAddressPlan {
     | "connectingProhibit"
     | "known"
     | "contactViaAddress"
+    | "linkNotice"
 
   interface Interface {
     type: Tag
@@ -2457,6 +2451,12 @@ export namespace ContactAddressPlan {
   export interface ContactViaAddress extends Interface {
     type: "contactViaAddress"
     contact: Contact
+  }
+
+  export interface LinkNotice extends Interface {
+    type: "linkNotice"
+    expiresAt?: string // ISO-8601 timestamp
+    contactSLinkData_?: ContactShortLinkData
   }
 }
 
@@ -3076,6 +3076,7 @@ export type GroupLinkPlan =
   | GroupLinkPlan.Known
   | GroupLinkPlan.NoRelays
   | GroupLinkPlan.UpdateRequired
+  | GroupLinkPlan.LinkNotice
 
 export namespace GroupLinkPlan {
   export type Tag = 
@@ -3086,6 +3087,7 @@ export namespace GroupLinkPlan {
     | "known"
     | "noRelays"
     | "updateRequired"
+    | "linkNotice"
 
   interface Interface {
     type: Tag
@@ -3128,6 +3130,11 @@ export namespace GroupLinkPlan {
   export interface UpdateRequired extends Interface {
     type: "updateRequired"
     groupSLinkData_?: GroupShortLinkData
+  }
+
+  export interface LinkNotice extends Interface {
+    type: "linkNotice"
+    expiresAt?: string // ISO-8601 timestamp
   }
 }
 
@@ -3458,6 +3465,11 @@ export namespace LinkContent {
     tag: string
     json: object
   }
+}
+// The app of the removed member or deleted contact does not join or connect via the link for `ttl` seconds, rounded up to a whole hour; a notice without `ttl` does not expire. `ttl` must be positive.
+
+export interface LinkNotice {
+  ttl?: number // int64
 }
 
 export interface LinkOwnerSig {
@@ -5694,6 +5706,29 @@ export namespace StoreError {
     type: "workItemError"
     errContext: string
   }
+}
+
+export enum StoreServiceErrorCode {
+  Bad_request = "bad_request",
+  Unsupported_version = "unsupported_version",
+  Unknown_purchase_key = "unknown_purchase_key",
+  Unknown_offer_id = "unknown_offer_id",
+  Offer_disabled = "offer_disabled",
+  Offer_mismatch = "offer_mismatch",
+  Product_unavailable = "product_unavailable",
+  Payment_not_entitled = "payment_not_entitled",
+  Payment_pending = "payment_pending",
+  Provider_unavailable = "provider_unavailable",
+  Provider_not_configured = "provider_not_configured",
+  Rate_limited = "rate_limited",
+  Code_invalid = "code_invalid",
+  Code_used = "code_used",
+  Code_expired = "code_expired",
+  Receipt_invalid = "receipt_invalid",
+  Receipt_used = "receipt_used",
+  Transfer_limited = "transfer_limited",
+  Test_purchase = "test_purchase",
+  Internal = "internal",
 }
 
 export type SubscriptionStatus = 

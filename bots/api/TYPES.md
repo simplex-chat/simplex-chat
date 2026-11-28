@@ -16,7 +16,6 @@ This file is generated automatically.
 - [BadgeInfo](#badgeinfo)
 - [BadgeProof](#badgeproof)
 - [BadgeRedeemError](#badgeredeemerror)
-- [BadgeServiceErrorCode](#badgeserviceerrorcode)
 - [BadgeStatus](#badgestatus)
 - [BadgeType](#badgetype)
 - [BlockToken](#blocktoken)
@@ -142,6 +141,7 @@ This file is generated automatically.
 - [InvitedBy](#invitedby)
 - [KeepAliveOpts](#keepaliveopts)
 - [LinkContent](#linkcontent)
+- [LinkNotice](#linknotice)
 - [LinkOwnerSig](#linkownersig)
 - [LinkPreview](#linkpreview)
 - [ListEntry](#listentry)
@@ -235,6 +235,7 @@ This file is generated automatically.
 - [SocksMode](#socksmode)
 - [SrvError](#srverror)
 - [StoreError](#storeerror)
+- [StoreServiceErrorCode](#storeserviceerrorcode)
 - [SubscriptionStatus](#subscriptionstatus)
 - [SupportGroupPreference](#supportgrouppreference)
 - [SwitchPhase](#switchphase)
@@ -509,7 +510,7 @@ StorePurchaseOpen:
 
 ServiceError:
 - type: "serviceError"
-- serviceError: [BadgeServiceErrorCode](#badgeserviceerrorcode)
+- serviceError: [StoreServiceErrorCode](#storeserviceerrorcode)
 
 InvalidResponse:
 - type: "invalidResponse"
@@ -520,33 +521,6 @@ UnknownKeyIndex:
 
 CredentialNotVerified:
 - type: "credentialNotVerified"
-
-
----
-
-## BadgeServiceErrorCode
-
-**Enum type**:
-- "bad_request"
-- "unsupported_version"
-- "unknown_purchase_key"
-- "unknown_offer_id"
-- "offer_disabled"
-- "offer_mismatch"
-- "product_unavailable"
-- "payment_not_entitled"
-- "payment_pending"
-- "provider_unavailable"
-- "provider_not_configured"
-- "rate_limited"
-- "code_invalid"
-- "code_used"
-- "code_expired"
-- "receipt_invalid"
-- "receipt_used"
-- "transfer_limited"
-- "test_purchase"
-- "internal"
 
 
 ---
@@ -1231,18 +1205,21 @@ Entity:
 Messages:
 - type: "messages"
 
+Archive:
+- type: "archive"
+
 **Syntax**:
 
 ```
-full|entity|messages[ notify=off]
+full|entity|messages|archive[ notify=off]
 ```
 
 ```javascript
-type + (type == 'messages' ? '' : (!notify ? ' notify=off' : '')) // JavaScript
+type + (type == 'messages' ? '' : type == 'archive' ? '' : (!notify ? ' notify=off' : '')) // JavaScript
 ```
 
 ```python
-str(type) + ('' if str(type) == 'messages' else (' notify=off' if not notify else '')) # Python
+str(type) + ('' if str(type) == 'messages' else '' if str(type) == 'archive' else (' notify=off' if not notify else '')) # Python
 ```
 
 
@@ -1361,6 +1338,10 @@ UnsupportedConnReq:
 
 ConnReqMessageProhibited:
 - type: "connReqMessageProhibited"
+
+LinkNotice:
+- type: "linkNotice"
+- expiresAt: UTCTime?
 
 ContactNotReady:
 - type: "contactNotReady"
@@ -2172,6 +2153,11 @@ ContactViaAddress:
 - type: "contactViaAddress"
 - contact: [Contact](#contact)
 
+LinkNotice:
+- type: "linkNotice"
+- expiresAt: UTCTime?
+- contactSLinkData_: [ContactShortLinkData](#contactshortlinkdata)?
+
 
 ---
 
@@ -2811,6 +2797,10 @@ UpdateRequired:
 - type: "updateRequired"
 - groupSLinkData_: [GroupShortLinkData](#groupshortlinkdata)?
 
+LinkNotice:
+- type: "linkNotice"
+- expiresAt: UTCTime?
+
 
 ---
 
@@ -3180,6 +3170,16 @@ Unknown:
 - type: "unknown"
 - tag: string
 - json: JSONObject
+
+
+---
+
+## LinkNotice
+
+The app of the removed member or deleted contact does not join or connect via the link for `ttl` seconds, rounded up to a whole hour; a notice without `ttl` does not expire. `ttl` must be positive.
+
+**Record type**:
+- ttl: int64?
 
 
 ---
@@ -5024,6 +5024,33 @@ DeliveryJobNotFound:
 WorkItemError:
 - type: "workItemError"
 - errContext: string
+
+
+---
+
+## StoreServiceErrorCode
+
+**Enum type**:
+- "bad_request"
+- "unsupported_version"
+- "unknown_purchase_key"
+- "unknown_offer_id"
+- "offer_disabled"
+- "offer_mismatch"
+- "product_unavailable"
+- "payment_not_entitled"
+- "payment_pending"
+- "provider_unavailable"
+- "provider_not_configured"
+- "rate_limited"
+- "code_invalid"
+- "code_used"
+- "code_expired"
+- "receipt_invalid"
+- "receipt_used"
+- "transfer_limited"
+- "test_purchase"
+- "internal"
 
 
 ---
