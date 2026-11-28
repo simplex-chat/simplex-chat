@@ -156,9 +156,9 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 - Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities
 - Thumbnail is displayed immediately; full-size loaded on demand for XFTP images
 - Pictures are decoded by the core in its sandbox through the C functions `chat_image_*` of [`SimpleX.h`](../../SimpleXChat/SimpleX.h), replaced in unit tests by [`chatImageAPI`](../../SimpleXChat/ImageUtils.swift#L76):
-  - chat files and wallpapers: `chat_image_open_file`, the limits of pictures from others
+  - chat files and website pictures of link previews: `chat_image_open_file`, the limits of pictures from others
   - data URIs of messages, profiles, link previews and Markdown files: `chat_image_open_data_uri`, the same limits
-  - files the user picks, pastes or shares to the app: `chat_image_open_picked_file`, the limits of picked pictures; the platform converts a picked file only in a format the core does not decode ([`UploadContent.loadFromURL`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L335))
+  - files the user picks, pastes or shares to the app, and wallpaper files: `chat_image_open_picked_file`, the limits of picked pictures; the platform converts a picked file only in a format the core does not decode ([`UploadContent.loadFromURL`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L335))
 
 ### Animated Images
 

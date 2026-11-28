@@ -291,7 +291,7 @@ final class ImageDecodingTests: XCTestCase {
     func testWallpaperIsDecodedByTheCore() async throws {
         let filename = "wallpaper-test-\(UUID().uuidString).jpg"
         let wallpaper = WallpaperType.image(filename, nil, nil)
-        let request = ImageRequest(.file(getWallpaperFilePath(filename), nil), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION)
+        let request = ImageRequest(.pickedFile(getWallpaperFilePath(filename)), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION)
         images.add(request.source, .still(60, 40))
         XCTAssertNil(wallpaper.uiImage)
         let loaded = await wallpaper.loadImage()

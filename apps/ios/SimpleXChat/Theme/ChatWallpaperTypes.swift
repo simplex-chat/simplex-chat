@@ -343,7 +343,7 @@ public enum WallpaperType: Equatable {
     }
 
     static func imageRequest(_ filename: String) -> ImageRequest {
-        ImageRequest(.file(getWallpaperFilePath(filename), nil), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION)
+        ImageRequest(.pickedFile(getWallpaperFilePath(filename)), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION)
     }
 
     public func sameType(_ other: WallpaperType?) -> Bool {
