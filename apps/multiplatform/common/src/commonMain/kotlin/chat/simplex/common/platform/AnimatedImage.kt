@@ -53,7 +53,7 @@ private suspend fun playFrames(picture: OpenedPicture, hidden: () -> Boolean, sh
         return
       }
       debt = slowFrameDebt(debt, decodedIn > MAX_FRAME_DECODE_MS)
-      showFrame(bitmap)
+      showFrame(bitmap.rewrapped())
       if (debt >= MAX_SLOW_FRAME_DEBT || !frameCostWithinBounds(decodedIn)) {
         Log.d(TAG, "Animation too expensive to decode, stopping on this frame")
         return
@@ -67,6 +67,8 @@ private suspend fun playFrames(picture: OpenedPicture, hidden: () -> Boolean, sh
 }
 
 internal expect fun windowShowsPictures(): Boolean
+
+internal expect fun ImageBitmap.rewrapped(): ImageBitmap
 
 private suspend fun awaitFramesAreSeen(hidden: () -> Boolean) {
   if (!framesAreSeen(hidden)) snapshotFlow { framesAreSeen(hidden) }.first { it }

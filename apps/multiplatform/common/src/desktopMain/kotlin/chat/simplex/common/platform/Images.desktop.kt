@@ -146,6 +146,8 @@ internal actual fun writeNativeFrame(image: Long, frame: ImageBitmap): Int {
 internal actual fun windowShowsPictures(): Boolean =
   simplexWindowState.windowVisible.value && !simplexWindowState.windowState.isMinimized
 
+internal actual fun ImageBitmap.rewrapped(): ImageBitmap = asSkiaBitmap().asComposeImageBitmap()
+
 internal actual fun <T> withPickedFilePath(uri: URI, open: (String) -> T): T = open(uri.toFile().absolutePath)
 
 actual fun resizeImageFileUri(uri: URI, maxSize: Int): String = chatResizeImageFileUri(uri.toFile().absolutePath, maxSize)

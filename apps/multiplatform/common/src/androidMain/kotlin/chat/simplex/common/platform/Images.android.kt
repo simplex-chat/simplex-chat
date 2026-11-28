@@ -75,6 +75,8 @@ internal actual fun writeNativeFrame(image: Long, frame: ImageBitmap): Int =
 
 internal actual fun windowShowsPictures(): Boolean = true
 
+internal actual fun ImageBitmap.rewrapped(): ImageBitmap = asAndroidBitmap().asImageBitmap()
+
 internal actual fun <T> withPickedFilePath(uri: URI, open: (String) -> T): T =
   (androidAppContext.contentResolver.openFileDescriptor(uri.toUri(), "r") ?: throw FileNotFoundException(uri.toString())).use {
     open("/proc/self/fd/${it.fd}")
