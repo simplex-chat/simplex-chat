@@ -301,7 +301,7 @@ testPngDecoding = do
 testPngRefused :: IO ()
 testPngRefused =
   forM_ inputs $ \(input, err) ->
-    either Just (const Nothing) <$> decodeResizable input `shouldReturn` Just err
+    decodeError input `shouldReturn` Just err
   where
     inputs =
       [ (pngShortImageData, "IDAT stream too short"),
@@ -334,8 +334,8 @@ testPngInterlaced =
 testPngInterlacedMemory :: IO ()
 testPngInterlacedMemory = do
   let header interlace = "\x89PNG\r\n\x1a\n" <> pngChunk "IHDR" (bigEndian 4 16384 <> bigEndian 4 16384 <> B.pack [8, 6, 0, 0, interlace]) <> pngChunk "IDAT" (zlibStored "\0") <> pngChunk "IEND" ""
-  either Just (const Nothing) <$> decodeResizable (header 1) `shouldReturn` Just "image is too large"
-  either Just (const Nothing) <$> decodeResizable (header 0) `shouldReturn` Just "IDAT stream too short"
+  decodeError (header 1) `shouldReturn` Just "image is too large"
+  decodeError (header 0) `shouldReturn` Just "IDAT stream too short"
 
 adam7Png :: Image PixelRGBA8 -> B.ByteString
 adam7Png img@Image {imageWidth = w, imageHeight = h} =
@@ -477,7 +477,7 @@ testWebpRefused = do
       (B.take 4 lossy <> littleEndianInt 4 (B.length lossy - 7) <> B.drop 8 lossy, "invalid WebP container"),
       ("RIFF" <> littleEndianInt 4 24 <> "WAVEfmt " <> B.replicate 16 0, "unsupported image format")
     ]
-    $ \(input, err) -> either Just (const Nothing) <$> decodeResizable input `shouldReturn` Just err
+    $ \(input, err) -> decodeError input `shouldReturn` Just err
 
 webpFixture :: FilePath -> FilePath
 webpFixture file = "tests/fixtures/webp" </> file
@@ -653,6 +653,9 @@ iccProfile colourSpace primaries = header <> bigEndian 4 3 <> B.concat entries <
 
 resizedProfile :: LB.ByteString -> IO ColourProfile
 resizedProfile = fmap (either (const CPNone) snd) . decodeResizable . LB.toStrict
+
+decodeError :: B.ByteString -> IO (Maybe String)
+decodeError = fmap (either Just (const Nothing)) . decodeResizable
 
 uriProfile :: LB.ByteString -> IO ColourProfile
 uriProfile = either (const $ pure CPNone) resizedProfile . LB64.decode . LB.drop 1 . LB.dropWhile (/= ',')
