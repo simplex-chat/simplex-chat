@@ -1193,29 +1193,25 @@ export interface ChainAddress {
   address: string
   walletUri: string
 }
-// amount: in BTC for bitcoin and lightning, in units of the ticker for ticker. chainName: the EVM chain other than Ethereum, or Solana for a Solana token. unknown: the chain or token is outside the core's tables; the amount is omitted.
+// symbol: the currency sign, ₿ for Bitcoin or ϟ for Lightning. amount: in BTC for symbol, in units of the ticker for ticker. invoice: the address is a Lightning invoice, offer or LNURL, not the recipient's address. chainName: the EVM chain other than Ethereum, or Solana for a Solana token. unknown: the chain or token is outside the core's tables; the amount is omitted.
 
-export type ChainCurrency = 
-  | ChainCurrency.Bitcoin
-  | ChainCurrency.Lightning
+export type ChainCurrency =
+  | ChainCurrency.Symbol
   | ChainCurrency.Ticker
   | ChainCurrency.Unknown
 
 export namespace ChainCurrency {
-  export type Tag = "bitcoin" | "lightning" | "ticker" | "unknown"
+  export type Tag = "symbol" | "ticker" | "unknown"
 
   interface Interface {
     type: Tag
   }
 
-  export interface Bitcoin extends Interface {
-    type: "bitcoin"
+  export interface Symbol extends Interface {
+    type: "symbol"
+    symbol: string
     amount?: string
-  }
-
-  export interface Lightning extends Interface {
-    type: "lightning"
-    amount?: string
+    invoice: boolean
   }
 
   export interface Ticker extends Interface {

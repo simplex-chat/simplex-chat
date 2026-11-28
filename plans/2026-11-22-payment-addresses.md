@@ -362,8 +362,7 @@ data ChainAddress = ChainAddress
   }
 
 data ChainCurrency
-  = CYBitcoin {amount :: Maybe Text}
-  | CYLightning {amount :: Maybe Text}
+  = CYSymbol {symbol :: Text, amount :: Maybe Text, invoice :: Bool}
   | CYTicker {ticker :: Text, chainName :: Maybe Text, amount :: Maybe Text}
   | CYUnknown {unknown :: UnknownCurrency}
 
@@ -382,8 +381,8 @@ ChainAddress
   address             the payee: an address, or the Lightning invoice, offer or LNURL
   walletUri           section Wallet URI
 ChainCurrency
-  CYBitcoin           ₿, the amount in BTC
-  CYLightning         ϟ, the amount of the invoice in BTC
+  CYSymbol            the currency sign, ₿ for Bitcoin or ϟ for Lightning, the amount in BTC;
+                        invoice: the address is a Lightning invoice, offer or LNURL, not the recipient's address
   CYTicker            the ticker, the chain name, the amount in units of the ticker
   CYUnknown           a chain or token outside the tables, without an amount
 strP                  a URI of a scheme of section Syntax, or a bare word by section Bare forms
@@ -409,8 +408,9 @@ The core resolves each link into `ChainCurrency` and `address`:
 
 ```
 link                                            currency                                    address
-bitcoin: with an address; F1, F2                CYBitcoin                                   the address
-lightning:; bitcoin: without an address; F3, F4 CYLightning, the amount of the invoice      the invoice, offer or LNURL
+bitcoin: with an address; F1, F2                CYSymbol ₿                                  the address
+lightning:; bitcoin: without an address; F3, F4 CYSymbol ϟ, invoice, the amount of the      the invoice, offer or LNURL
+                                                  invoice
 monero: zcash: litecoin: dogecoin:              CYTicker, the ticker of the scheme          the address
   bitcoincash: flux: zel:; F5-F12, F14
 solana: without spl-token                       CYTicker SOL                                the address
@@ -429,8 +429,8 @@ ethereum: transfer; chain absent or another     CYUnknown UCChainAndToken       
 ```mermaid
 flowchart TD
   P["link parsed and checked"] --> S{"scheme or bare form"}
-  S -->|"bitcoin with an address, F1, F2"| B["CYBitcoin"]
-  S -->|"lightning, bitcoin without an address, F3, F4"| N["CYLightning"]
+  S -->|"bitcoin with an address, F1, F2"| B["CYSymbol ₿"]
+  S -->|"lightning, bitcoin without an address, F3, F4"| N["CYSymbol ϟ, invoice"]
   S -->|"monero, zcash, litecoin, dogecoin, bitcoincash, flux, zel, F5-F12, F14"| T["CYTicker: ticker of the scheme"]
   S -->|solana| SP{"spl-token?"}
   SP -->|no| SOL["CYTicker SOL"]
@@ -445,14 +445,14 @@ flowchart TD
   C -->|"absent or other, transfer"| UCT["CYUnknown UCChainAndToken"]
 ```
 
-- The tables of section Link text are in ChainAddress.hs, the one source of tickers, chain names and token decimals; the apps contain the signs ₿ and ϟ, the shortening of addresses and the localized words of `CYUnknown`.
+- ChainAddress.hs is the one source of the signs ₿ and ϟ and, in the tables of section Link text, of tickers, chain names and token decimals; the apps contain the shortening of addresses and the localized words of `CYUnknown`, and draw `CYSymbol` and `CYTicker` from their fields only (item 19077).
 - Tokens are matched by the EVM contract in its EIP-55 form with its chain, and by the Solana mint as written; an EVM address is decoded in any case and kept in its EIP-55 form.
 - The tables are rows of `evmChains`, a `ChainInfo` by chain ID (the chain name shown in parentheses, the coin ticker and the tokens), and of `solanaTokens`, a `ChainToken` by mint (ticker, decimals); `ChainInfo` and `ChainToken` are the rows of the tables, inside the module (item 12212).
 - Amounts: `1*DIGIT ["." 1*DIGIT]`, the grammar of ZIP-321, as written in the URI for every scheme but `ethereum:`; an `ethereum:` value or `uint256` divided by 10^18 or 10^decimals, as decimal text; a Solana token amount has at most the decimals of its token (rule U1).
 - The parser keeps what it checks inside the module: rule L2 compares the label with the payee, the Lightning alternatives and the token contract, so these are not fields of `ChainAddress`.
 - `address`: bech32, bech32m and CashAddr in lower case, an EVM address in its EIP-55 case, other forms as written; rule L2 compares these forms.
 - JSON: `sumTypeJSON` with the prefix `CY` dropped, `enumJSON` with `UC` dropped, `defaultJSON` for `ChainAddress`, as for `Format` (Markdown.hs:1040-1043); in a core of an earlier version, the constructor is decoded as `Unknown` (Markdown.hs:1042-1043). Example: `{"type":"chainAddressLink","chainAddress":{"currency":{"type":"ticker","ticker":"ETH","chainName":"Arbitrum One","amount":"0.01"},"address":"0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a","walletUri":"ethereum:0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a@42161?value=1e16"}}`; an unknown chain: `"currency":{"type":"unknown","unknown":"chain"}`.
-- Removed: `PaymentRequest`, `PaymentPayee`, `PaymentNetwork`, `LightningPayee`, `PaymentToken`, `AddressChecksum`, and the exports `hasOtherAddress` and `hasRequestAddress`, which `hyperlinkAddress` replaces; `BareForm`, `UriAddress` and the alias `SchemeParser`, which the grammars replace (items 12245, 12274).
+- Removed: `PaymentRequest`, `PaymentPayee`, `PaymentNetwork`, `LightningPayee`, `PaymentToken`, `AddressChecksum`, and the exports `hasOtherAddress` and `hasRequestAddress`, which `hyperlinkAddress` replaces; `BareForm`, `UriAddress` and the alias `SchemeParser`, which the grammars replace (items 12245, 12274); `CYBitcoin` and `CYLightning`, which `CYSymbol` replaces (item 19077).
 - `hasChainAddress :: MarkdownList -> Bool` in Markdown.hs, beside `hasLinks`, for section Groups.
 - Codecs in `ChainAddress.hs`, as folds: Base58 and Base58Check; the Monero block variant, 8 bytes in 11 characters; bech32 and bech32m without a length limit; CashAddr. The BOLT 11 fields `d` and `x` are not read: no field shows them; the LNURL host is read for the onion rule only. Hashes: `sha256Hash` and `keccak256` (simplexmq Crypto.hs:1035-1057); the EIP-55 check of `strP` of `Simplex.Messaging.Eth.Address` (simplexmq Eth/Address.hs:40-48) [S36].
 - Every parser of `ChainAddress.hs` is an attoparsec grammar that reads each byte once; a choice is a case on what was read, the scheme or the prefix, case and length of a word (items 12245, 12259, 19068):
@@ -555,7 +555,7 @@ The text of a payment link in chat items, in the chat list and in the alert, by 
 
 ```
 label           showText of the hyperlink (item 15005); a space after it
-sign or ticker  ₿ for CYBitcoin, ϟ for CYLightning, the ticker for CYTicker; a no-break space after it
+sign or ticker  the symbol of CYSymbol, the ticker of CYTicker; a no-break space after it
 amount          the amount, else the shortened address
                   an address of more than 10 characters: its first 6 and last 4 characters, joined by "…"
 chain           chainName of CYTicker, in parentheses and in italic, after a space
@@ -604,8 +604,7 @@ flowchart LR
   subgraph Apps
     R --> W{"CYUnknown, or a group or channel item without a verified signature?"}
     W -->|no| K{"constructor"}
-    K -->|CYBitcoin| B["label ₿ amount or address"]
-    K -->|CYLightning| N["label ϟ amount or address"]
+    K -->|CYSymbol| B["label symbol amount or address"]
     K -->|CYTicker| T["label ticker amount or address (chain)"]
     W -->|yes| Q["label ⚠ address (reasons), all in orange"]
   end
@@ -614,7 +613,7 @@ flowchart LR
 - Orange: `WarningOrange` (Color.kt:30) on Android and desktop, the system orange on iOS; the label, ⚠, the address and the reasons, in place of the link colour (items 11664, 11667).
 - The reasons are localized strings of each app; the core sends only `UnknownCurrency`, and the signature state is part of the item (section Groups).
 
-Tickers of the schemes, by SLIP-44 [S37]; the apps draw the signs ₿ and ϟ, and the core sends the tickers:
+Signs and tickers of the schemes, the tickers by SLIP-44 [S37]; the core sends both:
 
 | Scheme | Text |
 |---|---|
@@ -667,7 +666,7 @@ Tokens, by the Uniswap token list [S38] and the Solana token list [S39]; an ERC-
 | chat item and chat list, `[label](URI)` | the hyperlink text is the label of section Link text: `[Donate](monero:8A3ZWA…Yq1c)` is `Donate XMR 8A3ZWA…Yq1c`; a hyperlink text that contains an address of the link is not shown: `[bc1q2gy6…505d4u](bitcoin:bc1q2gy6…505d4u)` is `₿ bc1q2g…5d4u` |
 | profile and group descriptions, welcome messages, quotes, item info, the item above the message field | the text as written, as on master |
 | tap in a chat item | alert `Open in wallet?`; the wallet is opened only from Open |
-| alert text | `<name>: <link text>`, then ` to <address>` after an amount of `CYBitcoin` or `CYTicker`; the link text has the signature state of the item, so a group or channel item without a verified signature shows the warning of section Link text |
+| alert text | `<name>: <link text>`, then ` to <address>` after an amount of `CYTicker`, or of `CYSymbol` whose address is not an invoice; the link text has the signature state of the item, so a group or channel item without a verified signature shows the warning of section Link text |
 | alert text, forwarded item | `<name> forwarded: <link text>`, then ` to <address>` as above |
 | alert text, the user's own item | `<link text>`, then ` to <address>` as above, without a name: sent direct and group items, items sent as the channel, notes (item 15005) |
 | `<name>` | the display name of: the contact, for a received direct item; the member, for a received group item; the channel, for a received channel item; bold on Android and desktop; plain on iOS, where the alert text is a string (ShareSheet.swift:38-55) |
@@ -703,7 +702,7 @@ flowchart LR
   F -->|no| P2["name:"]
   P1 --> LT["link text, with the signature state of the item"]
   P2 --> LT
-  LT --> A{"an amount of CYBitcoin or CYTicker, without a warning?"}
+  LT --> A{"an amount of CYTicker, or of CYSymbol without invoice, without a warning?"}
   A -->|yes| TO["to the shortened address"]
   A -->|no| E["end"]
 ```
@@ -814,13 +813,13 @@ Each test that expects a payment link fails on master.
 
 | File | Test |
 |---|---|
-| tests/MarkdownTests.hs | `bc1q2gy6…505d4u` and its upper-case form are parsed as `ChainAddressLink` with `CYBitcoin Nothing`, the address in lower case and `walletUri` `bitcoin:` and the address; the address with its last character changed is text; the BIP-350 Taproot address `bc1p0xlx…zk5jj0` is a link, and the same program with a bech32 checksum, `bc1p0xlx…h2y7hd`, is text |
+| tests/MarkdownTests.hs | `bc1q2gy6…505d4u` and its upper-case form are parsed as `ChainAddressLink` with `CYSymbol "₿" Nothing False`, the address in lower case and `walletUri` `bitcoin:` and the address; the address with its last character changed is text; the BIP-350 Taproot address `bc1p0xlx…zk5jj0` is a link, and the same program with a bech32 checksum, `bc1p0xlx…h2y7hd`, is text |
 | | `BITCOIN:BC1Q2GY6…?AMOUNT=0.001` is parsed with `walletUri` `bitcoin:BC1Q2GY6…?amount=0.001`; `?amount=0.001&pop` with `walletUri` ending `&pop=`; `amount=0.000000001` and `amount=1,000` are text; so are the keys `x%41` and `a:b`; every key that a scheme reads is matched in upper case |
 | | `37116639cErLzxER6tL3a6EH2DbdETwTxd`, a P2SH address made for the test from random bytes, which starts with 8 digits, is one `ChainAddressLink`, also before a final dot; on master it is split by `phoneP` (Markdown.hs:363, 484-494) |
 | | the README.md:151-158 addresses, bare and as URIs: Monero byte 42 as `CYTicker "XMR"`, CashAddr with and without its prefix as `BCH`, EIP-55 as `CYUnknown UCChain`, `t1` and `u1` as `ZEC`, Dogecoin as `DOGE`; `solana:7JCf…ARnu?amount=0.5` as `CYTicker "SOL" Nothing (Just "0.5")`; with the USDC mint of the token table, `CYTicker "USDC" (Just "Solana")`; with another mint, `CYUnknown UCToken` |
 | | `flux:t1fwj…S5Jg?amount=5&message=Thanks` and `zel:t1fwj…S5Jg?amount=5` as `CYTicker "FLUX" Nothing (Just "5")`, with `walletUri` in their own schemes; `flux:za19w5…pj3?amount=1&memo=…`, a Flux Sapling address made for the test from random bytes, and the bare `za19w5…pj3` as `FLUX`; `zel:?action=pay&coin=flux&address=t1fwj…S5Jg&amount=3` as `FLUX`; the bare `t1fwj…S5Jg` as `ZEC`; text (U5, U7): `flux:` with a Zcash `zs1…` or `u1…` address or with a memo and a transparent address, `zcash:za1…`, the `sign` and `getaddress` actions, the coin `bitcoin`, and a `callback`, also as `ACTION` and `CALLBACK` |
 | | `strDecode (strEncode a) == Right a` for each chain address of these tests |
-| | the BOLT 11 example "Please send $3 for a cup of coffee to the same peer, within one minute" [S4]: `CYLightning (Just "0.0025")`; its example "Bech32 checksum is invalid" is text |
+| | the BOLT 11 example "Please send $3 for a cup of coffee to the same peer, within one minute" [S4]: `CYSymbol "ϟ" (Just "0.0025") True`; its example "Bech32 checksum is invalid" is text |
 | | `ethereum:0xD704…c86a@42161?value=1e16`: `CYTicker "ETH" (Just "Arbitrum One") (Just "0.01")`; `@1`: chain name `Nothing`; `@137?value=5e18`: `CYTicker "POL" (Just "Polygon") (Just "5")`; `@99999` and no chain ID: `CYUnknown UCChain`; the USDT `transfer` example on chain 1: `CYTicker "USDT" Nothing (Just "5")` with the payee as `address`; the same with the token contract in lower case: the same value; USDT on chain 137 and on chain 56 (18 decimals): `CYTicker "USDT" (Just "Polygon") (Just "10")`, `CYTicker "USDT" (Just "BNB Smart Chain") (Just "1.5")`; another contract on chain 137: `UCToken`; on chain 99999 and without a chain: `UCChainAndToken`; `/approve?…` and a `transfer` with `value` or `VALUE` are text; the address with the case of one letter changed is text |
 | | `[Donate](monero:8A3Z…q1c)` is parsed as `ChainAddressLink (Just "Donate")`; `[bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4](bitcoin:bc1q2gy6…)`, a valid address of BIP-173 as the label, `[Pay 1Hk7…uKe](bitcoin:…)`, a Base58 word with a wrong checksum as the label, and a one-case EVM address as the label of another EVM address, are parsed as label text and a bare `ChainAddressLink` (L2); `[Donate](bc1q2gy6…)` is parsed as text and a bare `ChainAddressLink`, and `<bc1q2gy6…>` as text (L3); a URI with a message `Pay to 1Hk7…uKe` is text (U8), and so are a Monero `recipient_name` and a Solana `label` with another address |
 | | text: `ThereAreMany32ByteKeysHereButNoneAreChecked`; `0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a` bare; `tb1…`; `monero-wallet:…?spend_key=…`; `monero:A;B?tx_amount=1;2`; `monero:A?tx_description=a;b`; `zcash:t1fwj…?memo=…`; `` `bc1q2gy6…` ``; `alice@getalby.com` as e-mail |

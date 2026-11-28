@@ -564,8 +564,8 @@ chainAddresses = describe "chain addresses" do
     fluxZ `linksTo` ChainAddress (coin "FLUX") fluxZ ("flux:" <> fluxZ)
     doge `linksTo` ChainAddress (coin "DOGE") doge ("dogecoin:" <> doge)
     eth `linksTo` ChainAddress (CYUnknown UCChain) eth ("ethereum:" <> eth)
-    coffee `linksTo` ChainAddress (CYLightning $ Just "0.0025") coffee ("lightning:" <> coffee)
-    lnurlUpper `linksTo` ChainAddress (CYLightning Nothing) (T.toLower lnurlUpper) ("lightning:" <> lnurlUpper)
+    coffee `linksTo` ChainAddress (CYSymbol "ϟ" (Just "0.0025") True) coffee ("lightning:" <> coffee)
+    lnurlUpper `linksTo` ChainAddress (CYSymbol "ϟ" Nothing True) (T.toLower lnurlUpper) ("lightning:" <> lnurlUpper)
   it "text: a wrong checksum, no checksum, a testnet, code, a Lightning Address" do
     isText "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4v"
     isText "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd"
@@ -590,14 +590,14 @@ chainAddresses = describe "chain addresses" do
     isJust (bareAddress $ encodeUtf8 sol) `shouldBe` False
     isJust (bareAddress "ThankYouForTheHelpWithTheMove") `shouldBe` False
   it "URIs" do
-    ("BITCOIN:" <> T.toUpper btc <> "?AMOUNT=0.001") `linksTo` ChainAddress (CYBitcoin $ Just "0.001") btc ("bitcoin:" <> T.toUpper btc <> "?amount=0.001")
+    ("BITCOIN:" <> T.toUpper btc <> "?AMOUNT=0.001") `linksTo` ChainAddress (CYSymbol "₿" (Just "0.001") False) btc ("bitcoin:" <> T.toUpper btc <> "?amount=0.001")
     ("bitcoin:" <> btc <> "?amount=0.001&Label=SimpleX%20Chat&message=Donation&pop=app%3A")
-      `linksTo` ChainAddress (CYBitcoin $ Just "0.001") btc ("bitcoin:" <> btc <> "?amount=0.001&label=SimpleX%20Chat&message=Donation&pop=app%3A")
-    ("bitcoin:" <> btc <> "?amount=0.001&pop") `linksTo` ChainAddress (CYBitcoin $ Just "0.001") btc ("bitcoin:" <> btc <> "?amount=0.001&pop=")
+      `linksTo` ChainAddress (CYSymbol "₿" (Just "0.001") False) btc ("bitcoin:" <> btc <> "?amount=0.001&label=SimpleX%20Chat&message=Donation&pop=app%3A")
+    ("bitcoin:" <> btc <> "?amount=0.001&pop") `linksTo` ChainAddress (CYSymbol "₿" (Just "0.001") False) btc ("bitcoin:" <> btc <> "?amount=0.001&pop=")
     ("bitcoin:" <> btc <> "?lightning=" <> coffee) `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?lightning=" <> coffee)
     ("bitcoin:" <> btc <> "?lightning=" <> coffee <> "&label=" <> coffee) `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?lightning=" <> coffee <> "&label=" <> coffee)
-    ("bitcoin:?lightning=" <> coffee) `linksTo` ChainAddress (CYLightning $ Just "0.0025") coffee ("bitcoin:?lightning=" <> coffee)
-    ("lightning:" <> offerText) `linksTo` ChainAddress (CYLightning Nothing) offerText ("lightning:" <> offerText)
+    ("bitcoin:?lightning=" <> coffee) `linksTo` ChainAddress (CYSymbol "ϟ" (Just "0.0025") True) coffee ("bitcoin:?lightning=" <> coffee)
+    ("lightning:" <> offerText) `linksTo` ChainAddress (CYSymbol "ϟ" Nothing True) offerText ("lightning:" <> offerText)
     ("dogecoin://" <> doge) `linksTo` ChainAddress (coin "DOGE") doge ("dogecoin:" <> doge)
     ("bitcoincash:" <> bch) `linksTo` ChainAddress (coin "BCH") bch ("bitcoincash:" <> bch)
     ("litecoin:" <> ltcM) `linksTo` ChainAddress (coin "LTC") ltcM ("litecoin:" <> ltcM)
@@ -607,8 +607,8 @@ chainAddresses = describe "chain addresses" do
     ("solana:" <> sol <> "?amount=0.5") `linksTo` ChainAddress (CYTicker "SOL" Nothing $ Just "0.5") sol ("solana:" <> sol <> "?amount=0.5")
     ("solana:" <> sol <> "?amount=1.5&spl-token=" <> usdc) `linksTo` ChainAddress (CYTicker "USDC" (Just "Solana") $ Just "1.5") sol ("solana:" <> sol <> "?amount=1.5&spl-token=" <> usdc)
     ("solana:" <> sol <> "?amount=10&spl-token=" <> sol) `linksTo` ChainAddress (CYUnknown UCToken) sol ("solana:" <> sol <> "?amount=10&spl-token=" <> sol)
-    ("bitcoin:?LIGHTNING=" <> coffee) `linksTo` ChainAddress (CYLightning $ Just "0.0025") coffee ("bitcoin:?lightning=" <> coffee)
-    ("bitcoin:?LNO=" <> offerText) `linksTo` ChainAddress (CYLightning Nothing) offerText ("bitcoin:?lno=" <> offerText)
+    ("bitcoin:?LIGHTNING=" <> coffee) `linksTo` ChainAddress (CYSymbol "ϟ" (Just "0.0025") True) coffee ("bitcoin:?lightning=" <> coffee)
+    ("bitcoin:?LNO=" <> offerText) `linksTo` ChainAddress (CYSymbol "ϟ" Nothing True) offerText ("bitcoin:?lno=" <> offerText)
     ("monero:" <> xmr <> "?TX_AMOUNT=0.5") `linksTo` ChainAddress (CYTicker "XMR" Nothing $ Just "0.5") xmr ("monero:" <> xmr <> "?tx_amount=0.5")
     ("zcash:?ADDRESS=" <> zecT <> "&amount=1") `linksTo` ChainAddress (CYTicker "ZEC" Nothing $ Just "1") zecT ("zcash:?address=" <> zecT <> "&amount=1")
     ("solana:" <> sol <> "?AMOUNT=1.5&SPL-TOKEN=" <> usdc) `linksTo` ChainAddress (CYTicker "USDC" (Just "Solana") $ Just "1.5") sol ("solana:" <> sol <> "?amount=1.5&spl-token=" <> usdc)
@@ -702,7 +702,7 @@ chainAddresses = describe "chain addresses" do
     let fts = fromMaybe [] $ parseMaybeMarkdownList $ T.unwords $ replicate 10000 p2sh
     length [() | FormattedText (Just ChainAddressLink {}) _ <- fts] `shouldBe` 10000
   where
-    bitcoin = CYBitcoin Nothing
+    bitcoin = CYSymbol "₿" Nothing False
     btc = "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
     otherBtc = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
     taproot = "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"
