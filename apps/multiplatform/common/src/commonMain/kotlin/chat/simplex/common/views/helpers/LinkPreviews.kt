@@ -41,6 +41,7 @@ import java.util.UUID
 private const val OG_SELECT_QUERY = "meta[property^=og:]"
 private const val ICON_SELECT_QUERY = "link[rel^=icon],link[rel^=apple-touch-icon],link[rel^=shortcut icon]"
 private val IMAGE_SUFFIXES = listOf(".jpg", ".png", ".ico", ".webp", ".gif")
+private const val MAX_LINK_PREVIEW_IMAGE_SIZE: Long = 16 * 1024 * 1024
 
 // Authenticator.setDefault is process-global. The mutex serializes preview fetches
 // so concurrent calls cannot clobber each other's authenticator, and so the
@@ -124,8 +125,10 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
               val conn = URL(imageUri).openConnection(proxy ?: Proxy.NO_PROXY)
               conn.connectTimeout = 20_000
               conn.readTimeout = 20_000
-              val stream = conn.getInputStream()
-              val image = resizeImageToStrSize(stream.use(::loadImageBitmap), maxDataSize = 14000)
+              val image = createTmpFileAndDelete { file ->
+                conn.getInputStream().use { copyInputStreamToFile(it, file, MAX_LINK_PREVIEW_IMAGE_SIZE) }
+                resizeImageFileToStrSize(file.toURI(), maxDataSize = 14000)
+              } ?: throw Exception("Image resize failed")
               //          TODO add once supported in iOS
               //          val description = ogTags.firstOrNull {
               //            it.attr("property") == "og:description"

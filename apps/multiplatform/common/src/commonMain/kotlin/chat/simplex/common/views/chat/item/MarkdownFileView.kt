@@ -23,6 +23,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.*
@@ -337,10 +338,8 @@ private class DataImageTransformer : ImageTransformer {
   }
 
   private fun imageWithinBudget(link: String, width: Int): ImageBitmap? =
-    link.takeIf { it.startsWith(DATA_IMAGE) }
-      ?.substringAfter("base64,")
-      ?.takeIf(::hasImageSignature)
-      ?.let { decodeBase64Image(it, width) }
+    link.takeIf { it.startsWith(DATA_IMAGE) && hasImageSignature(it.substringAfter("base64,")) }
+      ?.let { decodeBase64Image(it, IntSize(width, MAX_PICTURE_SIDE)) }
       ?.takeIf { it.width.toLong() * it.height <= pixels }
       ?.also { pixels -= it.width.toLong() * it.height }
 }

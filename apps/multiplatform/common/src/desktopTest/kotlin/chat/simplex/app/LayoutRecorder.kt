@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.use
-import chat.simplex.common.platform.base64ImageDecoder
+import chat.simplex.common.platform.pictureDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Image
@@ -46,7 +46,7 @@ fun renderScene(direction: LayoutDirection = LayoutDirection.Ltr, width: Int = 4
   }
 
 fun awaitDecodedPictures() {
-  runBlocking(base64ImageDecoder) {}
+  runBlocking(pictureDecoder) {}
   Snapshot.sendApplyNotifications()
 }
 

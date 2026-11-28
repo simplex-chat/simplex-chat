@@ -147,10 +147,16 @@ const val MAX_FILE_SIZE_LOCAL: Long = Long.MAX_VALUE
 
 expect fun getAppFileUri(fileName: String): URI
 
-expect fun clearImageCaches()
+fun clearImageCaches() {
+  decodedPictures.clear()
+}
 
-// https://developer.android.com/training/data-storage/shared/documents-files#bitmap
-expect suspend fun getLoadedImage(file: CIFile?): Pair<ImageBitmap, ByteArray>?
+suspend fun getLoadedImage(file: CIFile?, maxSize: IntSize): PictureResult<LoadedPicture>? {
+  if (chatModel.connectedToRemote() && getLoadedFilePath(file) == null) file?.loadRemoteFile(false)
+  val filePath = getLoadedFilePath(file) ?: return null
+  val key = PictureKey(PictureSource.ChatFile(filePath, file?.fileSource?.cryptoArgs), maxSize)
+  return loadPictureInBackground(key).flatMap { PictureResult.Opened(LoadedPicture(key, it)) }
+}
 
 expect fun getFileName(uri: URI): String?
 
@@ -158,33 +164,17 @@ expect fun getAppFilePath(uri: URI): String?
 
 expect fun getFileSize(uri: URI): Long?
 
-expect fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true): ImageBitmap?
-
-expect fun getBitmapFromByteArray(data: ByteArray, withAlertOnException: Boolean): ImageBitmap?
-
-expect fun getDrawableFromUri(uri: URI, withAlertOnException: Boolean = true): Any?
-
-// Hard ceiling on the decoded raster in pixels, independent of aspect ratio, so an extreme-aspect image within the
-// source cap can't blow up memory. Sized to the full-screen target's area (~18.7 MP -> ~75 MB at 4 bytes/px).
-internal const val MAX_DECODED_PIXELS = 4320 * 4320
-
-// Power-of-two subsampling factor for bounded decoding. First keeps the smaller side at or above maxDimension
-// (mirroring Android's calculateInSampleSize) so portrait images stay sharp instead of being over-subsampled by a
-// larger-side cap; then bounds the total decoded pixels so an extreme aspect ratio can't exceed the memory ceiling.
-internal fun imageSampleSize(width: Int, height: Int, maxDimension: Int): Int {
-  var sampleSize = 1
-  if (height > maxDimension || width > maxDimension) {
-    val halfHeight = height / 2
-    val halfWidth = width / 2
-    while (halfHeight / sampleSize >= maxDimension && halfWidth / sampleSize >= maxDimension) {
-      sampleSize *= 2
+fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true): ImageBitmap? =
+  when (val picture = decodePicture(PictureKey(PictureSource.PickedFile(uri), FULL_SCREEN_PICTURE_SIZE))) {
+    is PictureResult.Opened -> picture.value.bitmap
+    PictureResult.Unsupported -> convertPickedImage(uri, withAlertOnException)
+    PictureResult.Refused -> {
+      if (withAlertOnException) showImageDecodingException()
+      null
     }
   }
-  while ((width / sampleSize) * (height / sampleSize) > minOf(MAX_DECODED_PIXELS, 4 * maxDimension * maxDimension)) {
-    sampleSize *= 2
-  }
-  return sampleSize
-}
+
+expect fun convertPickedImage(uri: URI, withAlertOnException: Boolean): ImageBitmap?
 
 fun getThemeFromUri(uri: URI, withAlertOnException: Boolean = true): ThemeOverrides? {
   uri.inputStream().use {

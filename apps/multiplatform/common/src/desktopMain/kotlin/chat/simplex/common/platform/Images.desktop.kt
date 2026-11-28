@@ -5,10 +5,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import boofcv.io.image.ConvertBufferedImage
 import boofcv.struct.image.GrayU8
-import chat.simplex.common.views.helpers.decodeBoundedBufferedImage
-import chat.simplex.common.views.helpers.imageSampleSize
+import chat.simplex.common.simplexWindowState
 import chat.simplex.res.*
-import org.jetbrains.skia.Image
+import org.jetbrains.skia.ColorType
 import java.awt.RenderingHints
 import java.awt.geom.AffineTransform
 import java.awt.image.AffineTransformOp
@@ -17,84 +16,12 @@ import java.io.*
 import java.net.URI
 import java.util.*
 import javax.imageio.*
-import javax.imageio.stream.ImageInputStream
 import javax.imageio.stream.MemoryCacheImageInputStream
 import javax.imageio.stream.MemoryCacheImageOutputStream
 
 internal actual val errorImageBitmap: ImageBitmap by lazy {
   ImageIO.read(MemoryCacheImageInputStream(ByteArrayInputStream(Base64.getMimeDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAKVJREFUeF7t1kENACEUQ0FQhnVQ9lfGO+xggITQdvbMzArPey+8fa3tAfwAEdABZQspQStgBssEcgAIkSAJkiAJljtEgiRIgmUCSZAESZAESZAEyx0iQRIkwTKBJEiCv5fgvTd1wDmn7QAP4AeIgA4oW0gJWgEzWCZwbQ7gAA7ggLKFOIADOKBMIAeAEAmSIAmSYLlDJEiCJFgmkARJkARJ8N8S/ADTZUewBvnTOQAAAABJRU5ErkJggg==")))).toComposeImageBitmap()
 }
-
-private const val MAX_IMAGE_DIMENSION = 4320
-private const val MAX_PREVIEW_DIMENSION = 512
-private const val MAX_PROGRESSIVE_PASSES = 16
-
-private val receivedImageFormats = setOf("png", "jpeg", "gif")
-
-internal fun receivedImageReader(stream: ImageInputStream): ImageReader =
-  ImageIO.getImageReaders(stream).asSequence().firstOrNull { it.formatName.lowercase() in receivedImageFormats }
-    ?: throw IOException("Unsupported image format")
-
-internal fun receivedImageReadParam(reader: ImageReader, sampleSize: Int): ImageReadParam =
-  reader.defaultReadParam.apply {
-    if (reader.formatName.lowercase() == "jpeg") setSourceProgressivePasses(0, MAX_PROGRESSIVE_PASSES)
-    if (sampleSize > 1) setSourceSubsampling(sampleSize, sampleSize, 0, 0)
-  }
-
-internal fun ByteArray.byteAt(pos: Int): Int = if (pos < size) this[pos].toInt() and 0xFF else 0
-
-actual fun base64ToBitmap(base64ImageString: String): ImageBitmap =
-  try {
-    base64BitmapCache.getOrPut(base64ImageString) {
-      try {
-        readBase64Image(base64ImageString) { reader, sampleSize, _ ->
-          reader.read(0, receivedImageReadParam(reader, sampleSize)).toComposeImageBitmap()
-        } ?: errorImageBitmap
-      } catch (e: Exception) {
-        Log.e(TAG, "base64ToBitmap error: $e")
-        errorImageBitmap
-      }
-    }
-  } catch (e: Error) {
-    Log.e(TAG, "base64ToBitmap error: $e")
-    errorImageBitmap
-  }
-
-actual fun base64BitmapSize(base64ImageString: String): IntSize? =
-  try {
-    readBase64Image(base64ImageString) { _, _, size -> size }
-  } catch (e: Throwable) {
-    null
-  }
-
-private fun <T : Any> readBase64Image(base64ImageString: String, read: (reader: ImageReader, sampleSize: Int, size: IntSize) -> T): T? {
-  val imageString = base64ImageString
-    .removePrefix("data:image/png;base64,")
-    .removePrefix("data:image/jpg;base64,")
-  val bytes = Base64.getMimeDecoder().decode(imageString)
-  if (!isJpegOrPng(bytes)) return null
-  return MemoryCacheImageInputStream(ByteArrayInputStream(bytes)).use { stream ->
-    val reader = receivedImageReader(stream)
-    try {
-      reader.setInput(stream)
-      val width = reader.getWidth(0)
-      val height = reader.getHeight(0)
-      if (width <= 0 || height <= 0 || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || height > width * 256) return null
-      val sampleSize = imageSampleSize(width, height, MAX_PREVIEW_DIMENSION)
-      read(reader, sampleSize, IntSize((width + sampleSize - 1) / sampleSize, (height + sampleSize - 1) / sampleSize))
-    } finally {
-      reader.dispose()
-    }
-  }
-}
-
-actual fun decodeBase64Image(base64: String, width: Int): ImageBitmap? =
-  try {
-    decodeBoundedBufferedImage(Base64.getMimeDecoder().decode(base64), width).toComposeImageBitmap()
-  } catch (e: Throwable) {
-    Log.e(TAG, "decodeBase64Image error: $e")
-    null
-  }
 
 actual fun cropToSquare(image: ImageBitmap): ImageBitmap {
   var xOffset = 0
@@ -201,18 +128,22 @@ actual fun isImage(uri: URI): Boolean {
       path.endsWith(".jpeg")
 }
 
-actual fun isAnimImage(uri: URI, drawable: Any?): Boolean {
-  val path = uri.toFile().path.lowercase()
-  return path.endsWith(".gif") || (path.endsWith(".webp") && isAnimatedWebp(uri))
+internal actual fun writeNativeFrame(image: Long, frame: ImageBitmap): Int {
+  val bitmap = frame.asSkiaBitmap()
+  val format = when (bitmap.colorType) {
+    ColorType.RGBA_8888 -> 0
+    ColorType.BGRA_8888 -> 1
+    else -> return -1
+  }
+  val duration = bitmap.peekPixels()?.use { chatImageNextFramePixels(image, it.addr, it.rowBytes, format) } ?: return -1
+  bitmap.notifyPixelsChanged()
+  return duration
 }
 
-private fun isAnimatedWebp(uri: URI): Boolean =
-  readFileHeader(uri, 21)?.let { header ->
-    ImageFileType.WEBP.matches(header) && String(header, 12, 4, Charsets.US_ASCII) == "VP8X" && (header[20].toInt() and 0x02) != 0
-  } ?: false
+internal actual fun windowShowsPictures(): Boolean =
+  simplexWindowState.windowVisible.value && !simplexWindowState.windowState.isMinimized
 
-actual fun loadImageBitmap(inputStream: InputStream): ImageBitmap =
-  Image.makeFromEncoded(inputStream.readBytes()).toComposeImageBitmap()
+internal actual fun <T> withPickedFilePath(uri: URI, open: (String) -> T): T = open(uri.toFile().absolutePath)
 
 actual fun resizeImageFileUri(uri: URI, maxSize: Int): String = chatResizeImageFileUri(uri.toFile().absolutePath, maxSize)
 

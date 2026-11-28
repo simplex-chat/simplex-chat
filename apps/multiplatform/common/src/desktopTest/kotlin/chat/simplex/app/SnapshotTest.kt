@@ -227,6 +227,7 @@ class SnapshotTest {
     val appBarMaxHeightPx = AppBarHandler.appBarMaxHeightPx
     val index = mutableListOf<Snapshot>()
     val failures = mutableListOf<String>()
+    val core = FakeCoreImages().install()
     try {
       Locale.setDefault(Locale.US)
       TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
@@ -260,6 +261,7 @@ class SnapshotTest {
       }
       File(dir, "index-desktop.json").writeText(indexJson.encodeToString(index))
     } finally {
+      core.restore()
       Locale.setDefault(locale)
       TimeZone.setDefault(timeZone)
       appPrefs.themeOverrides.set(themeOverrides)

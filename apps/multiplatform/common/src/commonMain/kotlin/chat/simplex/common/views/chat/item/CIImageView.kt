@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.IntrinsicMeasurable
@@ -25,6 +26,7 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.model.*
@@ -68,7 +70,7 @@ fun CIImageView(
   }
 
   @Composable
-  fun loadingIndicator() {
+  fun loadingIndicator(failed: Boolean) {
     if (file != null) {
       Box(
         Modifier
@@ -76,7 +78,8 @@ fun CIImageView(
           .size(20.dp),
         contentAlignment = Alignment.Center
       ) {
-        when (file.fileStatus) {
+        if (failed) fileIcon(painterResource(MR.images.ic_close), MR.strings.icon_descr_file)
+        else when (file.fileStatus) {
           is CIFileStatus.SndStored ->
             when (file.fileProtocol) {
               FileProtocol.XFTP -> progressIndicator()
@@ -169,16 +172,12 @@ fun CIImageView(
     }
   }
 
-  suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, ByteArray, String>? {
-    val res = getLoadedImage(file)
-    if (res != null) {
-      val (imageBitmap: ImageBitmap, data: ByteArray) = res
-      val filePath = getLoadedFilePath(file)!!
-      return Triple(imageBitmap, data, filePath)
-    }
-    return null
+  suspend fun imageAndFilePath(file: CIFile?, pictureSize: IntSize): Pair<PictureResult<LoadedPicture>, String>? {
+    val res = getLoadedImage(file, pictureSize) ?: return null
+    return res to getLoadedFilePath(file)!!
   }
 
+  val pictureSize = chatPictureSize()
   val view = LocalMultiplatformView()
   if (file != null) {
     OpenWhenReceivedEffect(file, smallView) {
@@ -207,30 +206,33 @@ fun CIImageView(
       .desktopModifyBlurredState(blurred, showMenu),
     contentAlignment = Alignment.TopEnd
   ) {
-    val res: MutableState<Triple<ImageBitmap, ByteArray, String>?> = remember { mutableStateOf(null) }
+    val res: MutableState<Pair<PictureResult<LoadedPicture>, String>?> = remember { mutableStateOf(null) }
     // Hidden media is not worth reading, decoding at full size and caching.
     val revealed = !blurHidesMedia(!smallView, blurred)
     if (revealed) {
       if (chatModel.connectedToRemote()) {
         LaunchedEffect(file, CIFile.cachedRemoteFileRequests.toList()) {
           withBGApi {
-            if (res.value == null || res.value!!.third != getLoadedFilePath(file)) {
-              res.value = imageAndFilePath(file)
+            if (res.value == null || res.value!!.second != getLoadedFilePath(file)) {
+              res.value = imageAndFilePath(file, pictureSize)
             }
           }
         }
       } else {
         LaunchedEffect(file) {
-          if (res.value == null || res.value!!.third != getLoadedFilePath(file)) {
-            res.value = withContext(Dispatchers.IO) { imageAndFilePath(file) }
+          if (res.value == null || res.value!!.second != getLoadedFilePath(file)) {
+            res.value = withContext(Dispatchers.IO) { imageAndFilePath(file, pictureSize) }
           }
         }
       }
     }
-    val loaded = if (revealed) res.value else null
-    if (loaded != null && file != null) {
-      val (imageBitmap, data, _) = loaded
-      SimpleAndAnimatedImageView(data, imageBitmap, file, imageProvider, smallView, blurred, @Composable { painter, onClick -> ImageView(painter, image, onClick) })
+    val loaded = if (revealed) res.value?.first else null
+    if (loaded is PictureResult.Opened && file != null) {
+      SimpleAndAnimatedImageView(loaded.value, file, imageProvider, smallView, blurred, @Composable { painter, onClick -> ImageView(painter, image, onClick) })
+    } else if (loaded != null) {
+      imageView(preview, onClick = {
+        AlertManager.shared.showAlertMsg(generalGetString(MR.strings.image_decoding_exception_title), generalGetString(MR.strings.image_cannot_be_shown_desc))
+      })
     } else {
       imageView(preview, onClick = {
         if (file != null) {
@@ -272,12 +274,13 @@ fun CIImageView(
         }
       })
     }
+    val failed = loaded != null && loaded !is PictureResult.Opened
     // Do not show download icon when the view is blurred
     if (!smallView && (!showDownloadButton(file?.fileStatus) || !blurred.value)) {
-      loadingIndicator()
+      loadingIndicator(failed)
     } else if (smallView && file?.showStatusIconInSmallView == true) {
       Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-        loadingIndicator()
+        loadingIndicator(failed)
       }
     }
   }
@@ -320,12 +323,28 @@ private fun showDownloadButton(status: CIFileStatus?): Boolean =
   status is CIFileStatus.RcvInvitation || status is CIFileStatus.RcvAborted
 
 @Composable
-expect fun SimpleAndAnimatedImageView(
-  data: ByteArray,
-  imageBitmap: ImageBitmap,
+fun chatPictureSize(): IntSize = with(LocalDensity.current) {
+  IntSize(DEFAULT_MAX_IMAGE_WIDTH.roundToPx(), (DEFAULT_MAX_IMAGE_WIDTH * 2.33f).roundToPx())
+}
+
+@Composable
+fun SimpleAndAnimatedImageView(
+  picture: LoadedPicture,
   file: CIFile?,
   imageProvider: () -> ImageGalleryProvider,
   smallView: Boolean,
   blurred: State<Boolean>,
   ImageView: @Composable (painter: Painter, onClick: () -> Unit) -> Unit
-)
+) {
+  val frame = if (smallView) picture.decoded.bitmap
+  else rememberAnimatedImage(picture) { blurred.value || ModalManager.fullscreen.hasModalsOpen() || ModalManager.center.hasModalsOpen() }
+  val view = LocalMultiplatformView()
+  ImageView(BitmapPainter(frame)) {
+    hideKeyboard(view)
+    if (getLoadedFilePath(file) != null) {
+      ModalManager.fullscreen.showCustomModal(animated = false) { close ->
+        ImageFullScreenView(imageProvider, close)
+      }
+    }
+  }
+}

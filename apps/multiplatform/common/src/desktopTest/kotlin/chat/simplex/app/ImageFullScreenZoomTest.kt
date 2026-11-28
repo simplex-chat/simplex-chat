@@ -34,6 +34,8 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 import kotlin.math.pow
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -41,6 +43,18 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class)
 class ImageFullScreenZoomTest {
+  private lateinit var core: FakeCoreImages
+
+  @BeforeTest
+  fun setUp() {
+    core = FakeCoreImages().install()
+  }
+
+  @AfterTest
+  fun tearDown() {
+    core.restore()
+  }
+
   private fun quadrants(width: Int, height: Int): ByteArray {
     val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
     image.createGraphics().apply {
@@ -58,10 +72,9 @@ class ImageFullScreenZoomTest {
   }
 
   private fun gallery(image: ByteArray, data: () -> ByteArray = { image }) = object : ImageGalleryProvider {
-    private val bitmap = Image.makeFromEncoded(image).toComposeImageBitmap()
     override val initialIndex = 0
     override val totalMediaSize = mutableStateOf(1)
-    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(data(), bitmap) else null
+    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(loadedPicture(data())) else null
     override fun currentPageChanged(index: Int) {}
     override fun scrollToStart() {}
     override fun onDismiss(index: Int) {}

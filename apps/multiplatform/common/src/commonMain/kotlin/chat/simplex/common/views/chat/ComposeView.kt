@@ -366,14 +366,13 @@ suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text:
     val uploadContent: UploadContent? = when {
       isImage(uri) -> {
         // Image
-        val drawable = getDrawableFromUri(uri)
+        val picture = decodePicture(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE))
         // Do not show alert in case it's already shown from the function above
         fun bitmapPreview() = getBitmapFromUri(uri, withAlertOnException = !AlertManager.shared.hasAlertsShown())?.let { resizeImageToStrSize(it, maxDataSize = 14000) }
-        if (isAnimImage(uri, drawable)) {
-          // It's a gif or webp
+        if (picture is PictureResult.Opened && picture.value.info.frameCount > 1) {
           val fileSize = getFileSize(uri)
           if (fileSize != null && fileSize <= maxFileSize) {
-            preview = if (isWebpFile(uri)) resizeImageFileToStrSize(uri, maxDataSize = 14000) ?: bitmapPreview() else bitmapPreview()
+            preview = resizeImageToStrSize(picture.value.bitmap, maxDataSize = 14000)
             UploadContent.AnimatedImage(uri)
           } else {
             showLargeFileAlert(fileSize ?: 0, value.sendIncognito, chatModel.currentUser.value?.profile)

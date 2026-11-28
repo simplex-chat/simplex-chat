@@ -155,8 +155,7 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
           }
           .fillMaxSize()
         if (media is ProviderMedia.Image) {
-          val (data: ByteArray, imageBitmap: ImageBitmap) = media
-          FullScreenImageView(modifier, data, imageBitmap)
+          FullScreenImageView(modifier, media.picture)
         } else if (media is ProviderMedia.Video) {
           val preview = rememberBase64ImagePainter(media.preview).bitmap ?: return@Column
           val uriDecrypted = remember(media.uri.path) { mutableStateOf(if (media.fileSource?.cryptoArgs == null) media.uri else media.fileSource.decryptedGet()) }
@@ -184,7 +183,7 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
 }
 
 @Composable
-expect fun FullScreenImageView(modifier: Modifier, data: ByteArray, imageBitmap: ImageBitmap)
+expect fun FullScreenImageView(modifier: Modifier, picture: LoadedPicture)
 
 @Composable
 private fun VideoViewEncrypted(uriUnencrypted: MutableState<URI?>, fileSource: CryptoFile, defaultPreview: ImageBitmap, close: () -> Unit) {

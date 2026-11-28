@@ -3,16 +3,25 @@ package chat.simplex.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.*
+import chat.simplex.common.platform.FULL_SCREEN_PICTURE_SIZE
+import chat.simplex.common.platform.PictureResult
 import chat.simplex.common.platform.appFilesDir
 import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.simplexWindowState
+import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.chat.item.FramedItemView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.providerForGallery
@@ -35,17 +44,19 @@ class ReceivedPicturesTest {
   private val sendCmd = chatSendCmdRetry
   private val unrecorded = mutableListOf<String>()
   private var receivedFile: File? = null
+  private lateinit var core: FakeCoreImages
 
   @BeforeTest
   fun setUp() {
     simplexWindowState.windowState = WindowState(size = DpSize(SCENE_SIZE.dp, SCENE_SIZE.dp))
-    clearImageCaches()
+    core = FakeCoreImages().install()
   }
 
   @AfterTest
   fun tearDown() {
     receivedFile?.delete()
-    clearImageCaches()
+    core.restore()
+    AlertManager.shared.hideAllAlerts()
     chatSendCmdRetry = sendCmd
     assertEquals(listOf(), unrecorded.toList(), "requests without recorded responses")
   }
@@ -60,12 +71,28 @@ class ReceivedPicturesTest {
   }
 
   @Test
-  fun testReceivedPictureOverThePixelLimitShowsItsPreview() {
+  fun testReceivedPictureOverThePixelLimitShowsItsPreviewAsFailed() {
     val (chat, item) = receivedPicture()
     val preview = scene { PictureItem(chat, item) }.use { it.settled() }
-    receive(item, binaryPng(8193, 8192))
-    runBlocking { getLoadedImage(item.file) }
-    assertContentEquals(preview, scene { PictureItem(chat, item) }.use { it.settled() })
+    receive(item, binaryPng(4321, 4320))
+    val placed = mutableMapOf<String, Placed>()
+    scene { Box(Modifier.record(placed, "item")) { PictureItem(chat, item) } }.use { scene ->
+      assertFalse(preview.contentEquals(scene.settled()))
+      val picture = placed.getValue("item")
+      val center = Offset(picture.x + picture.width / 2f, picture.y + picture.height / 2f)
+      scene.sendPointerEvent(PointerEventType.Press, center, type = PointerType.Touch)
+      scene.sendPointerEvent(PointerEventType.Release, center, type = PointerType.Touch)
+      scene.render()
+      assertTrue(AlertManager.shared.hasAlertsShown())
+    }
+  }
+
+  @Test
+  fun testReceivedFileInAnotherFormatShowsItsPreviewAsFailed() {
+    val (chat, item) = receivedPicture()
+    val preview = scene { PictureItem(chat, item) }.use { it.settled() }
+    receive(item, "not a picture".toByteArray())
+    assertFalse(preview.contentEquals(scene { PictureItem(chat, item) }.use { it.settled() }))
   }
 
   @Test
@@ -75,16 +102,18 @@ class ReceivedPicturesTest {
     scene { ImageFullScreenView({ providerForGallery(chat.chatItems, item.id) {} }, close = {}) }.use { scene ->
       assertTrue(scene.renderUntil { it.centerColor() == Color.RED.rgb })
     }
+    assertTrue(core.opened.any { it.maxSize == FULL_SCREEN_PICTURE_SIZE })
   }
 
   @Test
   fun testPictureThatFailedIsDecodedAgainAfterImageCachesAreCleared() = runBlocking {
     val (_, item) = receivedPicture()
     receive(item, filledPng(160, 90, Color.RED).copyOf(8))
-    assertNull(getLoadedImage(item.file))
+    assertEquals(PictureResult.Refused, getLoadedImage(item.file, CHAT_SIZE))
     receive(item, filledPng(160, 90, Color.RED))
     clearImageCaches()
-    assertEquals(160, getLoadedImage(item.file)?.first?.width)
+    val loaded = getLoadedImage(item.file, CHAT_SIZE)
+    assertTrue(loaded is PictureResult.Opened && loaded.value.decoded.bitmap.width == 160)
   }
 
   @Composable
@@ -163,5 +192,6 @@ class ReceivedPicturesTest {
 
   private companion object {
     const val SCENE_SIZE = 400
+    val CHAT_SIZE = IntSize(1300, 3029)
   }
 }

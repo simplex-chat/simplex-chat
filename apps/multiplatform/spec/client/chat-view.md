@@ -255,16 +255,19 @@ Both layouts: `MarkdownText` draws message text in [`messageTextColor()`](../../
 
 ### Animated Images
 
-`SimpleAndAnimatedImageView` is `expect`/`actual`. Android delegates to coil, which drives the animation
-itself: from Android 11 it decodes GIF and animated WebP with `ImageDecoderDecoder`; on earlier versions it decodes GIF
-with `GifDecoder` and shows an animated WebP as a still image. Desktop decodes frames with Skia's `Codec` in `platform/AnimatedImage.desktop.kt`, where
-`rememberAnimatedImage(data, still, hidden)` returns the frame to draw and falls back to the still image when
-the data is not an animation, exceeds the decode bounds, or fails before showing a frame. Decoding runs off the UI thread
-on two threads of the shared pool, and pauses while the window is minimized or hidden, while the image is behind the
-privacy blur, and while a full screen modal covers the chat. An animation whose frames cost too much to
-decode stops on the frame it reached rather than falling back to the still. The chat list preview (`smallView`) stays a
-still image. Only GIF reaches this path: desktop decodes stills with ImageIO, which has no WebP reader, so a
-received `.webp` renders only as the sender's preview and never opens full screen.
+Pictures of chat items are decoded by the core in its sandbox (`chat_image_open_file`, seam `chatImageOpen` in
+`platform/Core.kt`): `getLoadedImage(file, maxSize)` returns the first frame within the size of the bubble
+(`chatPictureSize`) or of the full screen (`FULL_SCREEN_PICTURE_SIZE`), or the picture's refusal: a picture refused by the
+core or in a format it does not decode is shown as the sender's preview with the mark of a failed file, and a tap shows
+that it cannot be shown. `SimpleAndAnimatedImageView` and `FullScreenImageView` play an animation, a picture with more
+than one frame, with `rememberAnimatedImage(picture, hidden)` in `platform/AnimatedImage.kt`, which opens the picture
+again and returns the frame to draw. Frames are decoded off the UI thread on two threads of the shared pool, at the
+frame clock, and decoding pauses while the window is minimized or hidden, while the image is behind the privacy blur, and
+while a full screen modal covers the chat. A frame declared at 10 ms or less is shown for 100 ms and others for at least
+20 ms; the wait after a frame is the longer of its duration and its decode time. An animation stops on the frame it
+reached when a frame is decoded in more than a second, when its frames cost too much to decode (a debt of 2 for a frame
+decoded in more than 100 ms, less 1 for any other, up to 4), or when a later frame is not decoded. The chat list preview
+(`smallView`) stays a still image.
 
 ### Pictures in Messages
 
@@ -272,13 +275,15 @@ The pictures that messages contain as base64 are drawn by `rememberBase64ImagePa
 previews of images, videos and links, quoted pictures, profile pictures and the pictures of chat links. A picture in
 the cache of decoded pictures is drawn at once, and so is the error picture of a picture that is not a JPEG or PNG
 (`isJpegOrPng`) or whose header cannot be read or exceeds the size limits. For any other picture, the size of the decoded picture is read from its header
-(`base64BitmapSize`), the picture's area has that size and is blank, and the picture is decoded on one background
-thread (`base64ImageDecoder`); the other parts of the item, such as file status icons, are drawn meanwhile. A picture
-whose view leaves the composition before its decoding starts is not decoded. A picture whose header is readable keeps
-the header's size: when its decoding fails, the error picture is drawn at that size. Pictures are decoded with the
-subsampling of `imageSampleSize(width, height, 512)`, at most about one megapixel. The cache holds up to 1000 entries
-and 64 MB of bitmap memory and keys, and keeps the error picture of a picture that cannot be decoded. Android clears
-the cache when the app's UI is hidden or memory is low (`onTrimMemory` at `TRIM_MEMORY_UI_HIDDEN` or above).
+(`base64BitmapSize`, read in Kotlin from the PNG or JPEG header of the data URI), the picture's area has that size and is
+blank, and the picture is decoded by the core in its sandbox (`chat_image_open_data_uri`) on one background thread
+(`pictureDecoder`); the other parts of the item, such as file status icons, are drawn meanwhile. A picture whose view
+leaves the composition before its decoding starts is not decoded. A picture whose header is readable keeps the header's
+size: when its decoding fails, the error picture is drawn at that size. Pictures are decoded within 1024 × 1024
+(`PREVIEW_PICTURE_SIZE`). The cache of decoded pictures (`decodedPictures`), keyed by the picture's source and size,
+also holds the pictures of chat items; it holds up to 1000 entries and 64 MB of bitmap memory and data URIs, and keeps
+the refusal of a picture that cannot be decoded. Android clears the cache when the app's UI is hidden or memory is low
+(`onTrimMemory` at `TRIM_MEMORY_UI_HIDDEN` or above).
 
 Notifications of contact requests and incoming calls decode the contact's picture with `base64ToBitmap` where they are
 created. The Android call service shows the app icon until the picture is decoded on the background thread. The

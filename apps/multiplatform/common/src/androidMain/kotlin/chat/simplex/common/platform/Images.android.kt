@@ -1,13 +1,8 @@
 package chat.simplex.common.platform
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.drawable.AnimatedImageDrawable
-import android.os.Build
-import android.util.Base64
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.scale
@@ -15,65 +10,14 @@ import boofcv.android.ConvertBitmap
 import boofcv.struct.image.GrayU8
 import chat.simplex.common.R
 import chat.simplex.common.helpers.toUri
-import chat.simplex.common.views.helpers.decodeSampledBitmapFromByteArray
 import chat.simplex.common.views.helpers.errorBitmap
 import chat.simplex.common.views.helpers.getFileName
-import chat.simplex.common.views.helpers.imageSampleSize
 import java.io.ByteArrayOutputStream
-import java.io.InputStream
+import java.io.FileNotFoundException
 import java.net.URI
 import kotlin.math.min
 
-private const val MAX_IMAGE_DIMENSION = 4320
-private const val MAX_PREVIEW_DIMENSION = 512
-
-actual fun base64ToBitmap(base64ImageString: String): ImageBitmap =
-  try {
-    base64BitmapCache.getOrPut(base64ImageString) {
-      try {
-        readBase64Image(base64ImageString) { imageBytes, options, _ ->
-          BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, options).asImageBitmap()
-        } ?: errorImageBitmap
-      } catch (e: Exception) {
-        Log.e(TAG, "base64ToBitmap error: $e")
-        errorImageBitmap
-      }
-    }
-  } catch (e: Error) {
-    Log.e(TAG, "base64ToBitmap error: $e")
-    errorImageBitmap
-  }
-
-actual fun base64BitmapSize(base64ImageString: String): IntSize? =
-  try {
-    readBase64Image(base64ImageString) { _, _, size -> size }
-  } catch (e: Exception) {
-    null
-  }
-
 internal actual val errorImageBitmap: ImageBitmap = errorBitmap.asImageBitmap()
-
-private fun <T : Any> readBase64Image(base64ImageString: String, read: (imageBytes: ByteArray, options: BitmapFactory.Options, size: IntSize) -> T): T? {
-  val imageString = base64ImageString
-    .removePrefix("data:image/png;base64,")
-    .removePrefix("data:image/jpg;base64,")
-  val imageBytes = Base64.decode(imageString, Base64.NO_WRAP)
-  if (!isJpegOrPng(imageBytes)) return null
-  val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-  BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, options)
-  if (options.outWidth <= 0 || options.outHeight <= 0 || options.outWidth > MAX_IMAGE_DIMENSION || options.outHeight > MAX_IMAGE_DIMENSION || options.outHeight > options.outWidth * 256) return null
-  options.inJustDecodeBounds = false
-  options.inSampleSize = imageSampleSize(options.outWidth, options.outHeight, MAX_PREVIEW_DIMENSION)
-  return read(imageBytes, options, IntSize(options.outWidth / options.inSampleSize, options.outHeight / options.inSampleSize))
-}
-
-actual fun decodeBase64Image(base64: String, width: Int): ImageBitmap? =
-  try {
-    decodeSampledBitmapFromByteArray(Base64.decode(base64, Base64.DEFAULT), width, width, MAX_IMAGE_DIMENSION).asImageBitmap()
-  } catch (e: Exception) {
-    Log.e(TAG, "decodeBase64Image error: $e")
-    null
-  }
 
 // Inspired by https://github.com/MakeItEasyDev/Jetpack-Compose-Capture-Image-Or-Choose-from-Gallery
 actual fun cropToSquare(image: ImageBitmap): ImageBitmap {
@@ -126,15 +70,15 @@ actual fun ImageBitmap.scale(width: Int, height: Int): ImageBitmap = asAndroidBi
 actual fun isImage(uri: URI): Boolean =
   MimeTypeMap.getSingleton().getMimeTypeFromExtension(getFileName(uri)?.split(".")?.last())?.contains("image/") == true
 
-actual fun isAnimImage(uri: URI, drawable: Any?): Boolean {
-  val isAnimNewApi = Build.VERSION.SDK_INT >= 28 && drawable is AnimatedImageDrawable
-  val isAnimOldApi = Build.VERSION.SDK_INT < 28 &&
-      (getFileName(uri)?.endsWith(".gif") == true || getFileName(uri)?.endsWith(".webp") == true)
-  return isAnimNewApi || isAnimOldApi
-}
+internal actual fun writeNativeFrame(image: Long, frame: ImageBitmap): Int =
+  chatImageNextFrameBitmap(image, frame.asAndroidBitmap(), frame.width, frame.height)
 
-actual fun loadImageBitmap(inputStream: InputStream): ImageBitmap =
-  BitmapFactory.decodeStream(inputStream).asImageBitmap()
+internal actual fun windowShowsPictures(): Boolean = true
+
+internal actual fun <T> withPickedFilePath(uri: URI, open: (String) -> T): T =
+  (androidAppContext.contentResolver.openFileDescriptor(uri.toUri(), "r") ?: throw FileNotFoundException(uri.toString())).use {
+    open("/proc/self/fd/${it.fd}")
+  }
 
 actual fun resizeImageFileUri(uri: URI, maxSize: Int): String =
   imageFileDescriptor(uri)?.let { chatResizeImageFdUri(it, maxSize) } ?: ""

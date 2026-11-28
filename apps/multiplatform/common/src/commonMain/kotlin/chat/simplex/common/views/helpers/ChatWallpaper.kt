@@ -286,7 +286,7 @@ sealed class WallpaperType {
       } else {
         try {
           // In case of unintentional image deletion don't crash the app
-          File(getWallpaperFilePath(filename)).inputStream().use { loadImageBitmap(it) }
+          decodePicture(PictureKey(PictureSource.PickedFile(File(getWallpaperFilePath(filename)).toURI()), FULL_SCREEN_PICTURE_SIZE)).bitmap
         } catch (e: Exception) {
           Log.e(TAG, "Error while loading wallpaper file: ${e.stackTraceToString()}")
           null

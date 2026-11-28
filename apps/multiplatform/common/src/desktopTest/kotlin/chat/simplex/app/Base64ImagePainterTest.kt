@@ -26,14 +26,17 @@ import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.*
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.platform.Base64ImagePainter
+import chat.simplex.common.platform.PREVIEW_PICTURE_SIZE
+import chat.simplex.common.platform.PictureKey
+import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.platform.VideoPlayerHolder
 import chat.simplex.common.platform.appFilesDir
-import chat.simplex.common.platform.base64BitmapCache
 import chat.simplex.common.platform.base64BitmapSize
-import chat.simplex.common.platform.base64ImageDecoder
 import chat.simplex.common.platform.base64ToBitmap
 import chat.simplex.common.platform.byteCount
+import chat.simplex.common.platform.cachedBase64Bitmap
 import chat.simplex.common.platform.errorImageBitmap
+import chat.simplex.common.platform.pictureDecoder
 import chat.simplex.common.platform.rememberBase64ImagePainter
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.SimpleXTheme
@@ -43,7 +46,6 @@ import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.chatlist.ChatPreviewView
 import chat.simplex.common.views.helpers.ProfileImage
-import chat.simplex.common.views.helpers.decodeBoundedBufferedImage
 import chat.simplex.common.views.helpers.getAppFileUri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,19 +55,17 @@ import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 import java.awt.Color
 import java.awt.image.BufferedImage
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
-import java.nio.file.StandardWatchEventKinds
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.CRC32
 import javax.imageio.ImageIO
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -75,9 +75,17 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class Base64ImagePainterTest {
+  private lateinit var core: FakeCoreImages
+
+  @BeforeTest
+  fun setUp() {
+    core = FakeCoreImages().install()
+  }
+
   @AfterTest
   fun clearVideoPlayers() {
     VideoPlayerHolder.players.clear()
+    core.restore()
   }
 
   @Test
@@ -101,11 +109,11 @@ class Base64ImagePainterTest {
       scene { Image(rememberBase64ImagePainter(picture).also { painter = it }, null, Modifier.fillMaxSize()) }.use { scene ->
         assertFalse(scene.render().isRedAt(SCENE_SIZE / 2, SCENE_SIZE / 2))
         assertNull(painter.bitmap)
-        assertEquals(Size(751f, 501f), painter.intrinsicSize)
+        assertEquals(Size(1024f, 683f), painter.intrinsicSize)
         release()
         awaitDecodedPictures()
         assertTrue(scene.renderUntil { it.isRedAt(SCENE_SIZE / 2, SCENE_SIZE / 2) })
-        assertEquals(IntSize(751, 501), assertNotNull(painter.bitmap).run { IntSize(width, height) })
+        assertEquals(IntSize(1024, 683), assertNotNull(painter.bitmap).run { IntSize(width, height) })
       }
     }
   }
@@ -126,10 +134,11 @@ class Base64ImagePainterTest {
 
   @Test
   fun testPictureThatCannotBeDecodedIsNotDecodedAgain() {
-    val picture = Base64.getEncoder().encodeToString(png(31, 29).copyOf(33))
+    val picture = pngDataUri(png(31, 29).copyOf(33))
     assertEquals(IntSize(31, 29), base64BitmapSize(picture))
     assertSame(errorImageBitmap, base64ToBitmap(picture))
-    assertSame(errorImageBitmap, base64BitmapCache[picture])
+    assertSame(errorImageBitmap, cachedBase64Bitmap(picture))
+    assertEquals(1, core.opened.size)
     lateinit var painter: Base64ImagePainter
     whileDecoderIsBusy {
       scene { Image(rememberBase64ImagePainter(picture).also { painter = it }, null, Modifier.fillMaxSize()) }.use { scene ->
@@ -138,11 +147,12 @@ class Base64ImagePainterTest {
         assertEquals(Size(31f, 29f), painter.intrinsicSize)
       }
     }
+    assertEquals(1, core.opened.size)
   }
 
   @Test
   fun testPictureThatFailsToDecodeKeepsTheSizeOfItsHeader() {
-    val picture = Base64.getEncoder().encodeToString(png(37, 23).copyOf(33))
+    val picture = pngDataUri(png(37, 23).copyOf(33))
     lateinit var painter: Base64ImagePainter
     whileDecoderIsBusy { release ->
       scene { Image(rememberBase64ImagePainter(picture).also { painter = it }, null, Modifier.fillMaxSize()) }.use { scene ->
@@ -183,15 +193,27 @@ class Base64ImagePainterTest {
   @Test
   fun testPictureSizeIsReadFromItsHeaderAlone() {
     val header = png(1501, 1001).copyOf(33)
-    assertEquals(IntSize(751, 501), base64BitmapSize(Base64.getEncoder().encodeToString(header)))
+    assertEquals(IntSize(1024, 683), base64BitmapSize(pngDataUri(header)))
+    assertEquals(listOf(), core.opened.toList())
+  }
+
+  @Test
+  fun testJpegPictureSizeIsReadFromItsFrameHeader() {
+    val jpeg = encodeImage(301, 199, "jpg")
+    assertEquals(IntSize(301, 199), base64BitmapSize("data:image/jpg;base64," + Base64.getEncoder().encodeToString(jpeg)))
+    assertEquals(IntSize(301, 199), base64BitmapSize("data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg)))
+    assertNull(base64BitmapSize(Base64.getEncoder().encodeToString(jpeg)))
+    assertNull(base64BitmapSize("data:image/jpg;base64," + Base64.getEncoder().encodeToString(jpeg.copyOf(20))))
   }
 
   @Test
   fun testPicturesAtTheSizeLimitAreDecodedAtPreviewSize() {
-    assertEquals(IntSize(540, 540), base64BitmapSize(base64PngHeader(4320, 4320)))
-    assertEquals(IntSize(1080, 256), base64BitmapSize(base64PngHeader(4320, 1023)))
-    assertEquals(IntSize(4320, 17), base64BitmapSize(base64PngHeader(4320, 17)))
-    assertEquals(IntSize(1025, 1024), base64BitmapSize(base64PngHeader(2049, 2047)))
+    assertEquals(IntSize(1024, 1024), base64BitmapSize(base64PngHeader(4320, 4320)))
+    assertEquals(IntSize(1024, 242), base64BitmapSize(base64PngHeader(4320, 1023)))
+    assertEquals(IntSize(1024, 4), base64BitmapSize(base64PngHeader(4320, 17)))
+    assertEquals(IntSize(1024, 1023), base64BitmapSize(base64PngHeader(2049, 2047)))
+    assertEquals(IntSize(1024, 1024), base64ToBitmap(base64Png(4320, 4320)).run { IntSize(width, height) })
+    assertEquals(listOf(PictureKey(PictureSource.DataUri(base64Png(4320, 4320)), PREVIEW_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -202,37 +224,14 @@ class Base64ImagePainterTest {
   }
 
   @Test
-  fun testReceivedPicturesAreReadWithoutTemporaryFiles() = withTempDir { dir ->
-    val data = png(47, 39)
-    val picture = Base64.getEncoder().encodeToString(data)
-    val cacheDirectory = ImageIO.getCacheDirectory()
-    val useCache = ImageIO.getUseCache()
-    try {
-      ImageIO.setUseCache(true)
-      ImageIO.setCacheDirectory(dir.toFile())
-      dir.fileSystem.newWatchService().use { watcher ->
-        dir.register(watcher, StandardWatchEventKinds.ENTRY_CREATE)
-        assertEquals(IntSize(47, 39), base64BitmapSize(picture))
-        assertEquals(47, base64ToBitmap(picture).width)
-        assertEquals(47, decodeBoundedBufferedImage(data, 1000).width)
-        assertNull(watcher.poll(1, TimeUnit.SECONDS))
-        ImageIO.createImageInputStream(ByteArrayInputStream(data)).close()
-        assertNotNull(watcher.poll(10, TimeUnit.SECONDS))
-      }
-    } finally {
-      ImageIO.setCacheDirectory(cacheDirectory)
-      ImageIO.setUseCache(useCache)
-    }
-  }
-
-  @Test
   fun testPictureIsNotDecodedForAViewThatIsGone() {
     val picture = base64Png(43, 37)
     whileDecoderIsBusy {
       scene { Image(rememberBase64ImagePainter(picture), null, Modifier.fillMaxSize()) }.use { it.render() }
     }
     awaitDecodedPictures()
-    assertNull(base64BitmapCache[picture])
+    assertNull(cachedBase64Bitmap(picture))
+    assertEquals(listOf(), core.opened.toList())
   }
 
   @Test
@@ -485,7 +484,7 @@ class Base64ImagePainterTest {
           val pending = placed.getValue("item")
           release()
           awaitDecodedPictures()
-          assertNotNull(base64BitmapCache[picture])
+          assertNotNull(cachedBase64Bitmap(picture))
           assertTrue(scene.renderUntil { it.hasRedOnRow(20) })
           assertEquals(pending, placed.getValue("item"))
         }
@@ -529,7 +528,7 @@ class Base64ImagePainterTest {
   private fun <T> whileDecoderIsBusy(block: (release: () -> Unit) -> T): T {
     val busy = CountDownLatch(1)
     val released = CountDownLatch(1)
-    CoroutineScope(base64ImageDecoder).launch {
+    CoroutineScope(pictureDecoder).launch {
       busy.countDown()
       released.await()
     }
@@ -576,7 +575,7 @@ class Base64ImagePainterTest {
     val ihdr = ByteBuffer.allocate(17).put("IHDR".toByteArray()).putInt(width).putInt(height).put(byteArrayOf(8, 2, 0, 0, 0)).array()
     val crc = CRC32().apply { update(ihdr) }.value.toInt()
     val header = ByteBuffer.allocate(33).put(png(1, 1).copyOf(8)).putInt(13).put(ihdr).putInt(crc).array()
-    return Base64.getEncoder().encodeToString(header)
+    return pngDataUri(header)
   }
 
   private fun encodeImage(width: Int, height: Int, format: String): ByteArray {
