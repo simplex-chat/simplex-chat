@@ -23,6 +23,8 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
 import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.platform.MAX_PICTURE_SIDE
+import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chat.item.MarkdownFileCopyButton
 import chat.simplex.common.views.chat.item.MarkdownFileView
@@ -33,12 +35,38 @@ import chat.simplex.common.views.helpers.rememberAppBarHandler
 import kotlinx.coroutines.runBlocking
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 @OptIn(ExperimentalTestApi::class)
 class MarkdownFileViewTest {
+  @Test
+  fun dataPictureIsDecodedByTheCoreWithinTheWindowWidth() = runComposeUiTest {
+    val textView = appPrefs.markdownFileTextView.get()
+    appPrefs.markdownFileTextView.set(false)
+    withFakeCoreImages { core ->
+      try {
+        val picture = pngDataUri(ByteArrayOutputStream().also { ImageIO.write(BufferedImage(30, 20, BufferedImage.TYPE_INT_RGB), "png", it) }.toByteArray())
+        val document = runBlocking { markdownDocument("picture\n\n![p]($picture)".toByteArray()) }
+        setContent {
+          CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+            MarkdownFileView("test.md", document)
+          }
+        }
+        waitUntil(timeoutMillis = 10_000) { core.opened.isNotEmpty() }
+        val opened = core.opened.single()
+        assertEquals(PictureSource.DataUri(picture), opened.source)
+        assertEquals(MAX_PICTURE_SIDE, opened.maxSize.height)
+      } finally {
+        appPrefs.markdownFileTextView.set(textView)
+      }
+    }
+  }
+
   @Test
   fun copiedSelectionKeepsLineBreaks() = runComposeUiTest {
     val textView = appPrefs.markdownFileTextView.get()
