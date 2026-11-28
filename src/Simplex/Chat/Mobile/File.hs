@@ -22,7 +22,7 @@ module Simplex.Chat.Mobile.File
     cChatImageNextFrame,
     cChatImageRewind,
     cChatImageClose,
-    ChatImage,
+    DisplayImage,
     ImageInfo (..),
     OpenedImage (..),
     WriteFileResult (..),
@@ -32,7 +32,8 @@ module Simplex.Chat.Mobile.File
   )
 where
 
-import Codec.Picture (DynamicImage, Image (..), PixelRGBA8 (..), pixelMap)
+import Codec.Picture (DynamicImage)
+import qualified Codec.Picture.Sandbox as Sandbox
 import Control.Monad
 import Control.Monad.Except
 import Control.Monad.IO.Class
@@ -46,19 +47,17 @@ import qualified Data.ByteString.Lazy as LB
 import qualified Data.ByteString.Lazy.Char8 as LB'
 import Data.Char (chr)
 import Data.Either (fromLeft)
-import Data.IORef (IORef, atomicModifyIORef', newIORef, writeIORef)
 import Data.Int (Int32)
-import qualified Data.Vector.Storable as VS
 import Data.Word (Word32, Word8)
 import Foreign.C
 import Foreign.Marshal.Alloc (mallocBytes)
-import Foreign.Marshal.Utils (copyBytes, maybePeek)
+import Foreign.Marshal.Utils (maybePeek)
 import Foreign.Ptr
 import Foreign.StablePtr
 import Foreign.Storable (Storable (..))
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile, DisplayImage (..), ImageFormat (..), ImageLimits (..), decodeDisplayImage, decodeResizable, imageFormat, maxDecodeMemoryMB, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri)
+import Simplex.Chat.Image (ColourProfile, DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), closeDisplayImage, decodeResizable, imageFormat, maxDecodeMemoryMB, openDisplayImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, rewindDisplayImage, writeDisplayFrame)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
@@ -220,20 +219,6 @@ cResizeImage encode resize input = do
   r <- runCatchExceptT $ ExceptT . uncurry resize =<< ExceptT (decodeResizable =<< input)
   newCStringFromLazyBS $ either (const "") encode r
 
-data ChatImage = ChatImage
-  { displayImage :: DisplayImage,
-    frameWritten :: IORef Bool
-  }
-
-data ImageInfo = ImageInfo
-  { frameWidth :: Int,
-    frameHeight :: Int,
-    frameCount :: Int,
-    loopCount :: Int,
-    hasAlpha :: Bool
-  }
-  deriving (Eq, Show)
-
 data OpenedImage = OIOpened ImageInfo | OIUnsupported | OIRefused
   deriving (Eq, Show)
 
@@ -253,7 +238,7 @@ instance Storable OpenedImage where
     OIUnsupported -> [0, 0, 0, 0, 0, 1]
     OIRefused -> [0, 0, 0, 0, 0, 2]
 
-cChatImageOpenFile :: CString -> CString -> CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr ChatImage)
+cChatImageOpenFile :: CString -> CString -> CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
 cChatImageOpenFile cPath cKey cNonce = cOpenImage receivedImageLimits $ do
   path <- liftIO $ peekCString cPath
   keys <- liftIO $ (,) <$> maybePeek B.packCString cKey <*> maybePeek B.packCString cNonce
@@ -263,10 +248,10 @@ cChatImageOpenFile cPath cKey cNonce = cOpenImage receivedImageLimits $ do
     _ -> Left "file key or nonce missing"
   readImageFile receivedImageLimits $ CryptoFile path fileArgs
 
-cChatImageOpenPickedFile :: CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr ChatImage)
+cChatImageOpenPickedFile :: CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
 cChatImageOpenPickedFile cPath = cOpenImage pickedImageLimits $ readImageFile pickedImageLimits . CF.plain =<< liftIO (peekCString cPath)
 
-cChatImageOpenDataUri :: CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr ChatImage)
+cChatImageOpenDataUri :: CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
 cChatImageOpenDataUri cUri = cOpenImage receivedImageLimits $ liftEither . parseAll dataUriP =<< liftIO (B.packCString cUri)
   where
     dataUriP = "data:image/" *> A.takeTill (== ';') *> ";base64," *> base64P
@@ -277,55 +262,44 @@ readImageFile limits file = do
   when (size > fromIntegral (memoryLimitMB limits) * 1048576) $ throwError "image file is too large"
   LB.toStrict <$> withExceptT show (CF.readFile file)
 
-cOpenImage :: ImageLimits -> ExceptT String IO ByteString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr ChatImage)
+cOpenImage :: ImageLimits -> ExceptT String IO ByteString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
 cOpenImage limits input maxWidth maxHeight info =
-  runCatchExceptT decode >>= \case
+  runCatchExceptT open >>= \case
     Right image -> do
-      let Image {imageWidth, imageHeight} = premultipliedFrame image
-      poke info $ OIOpened ImageInfo {frameWidth = imageWidth, frameHeight = imageHeight, frameCount = 1, loopCount = 0, hasAlpha = hasTransparency image}
-      newStablePtr . ChatImage image =<< newIORef False
+      poke info $ OIOpened $ displayInfo image
+      newStablePtr image
     Left e -> do
       poke info $ if e == "unsupported image format" then OIUnsupported else OIRefused
       pure $ castPtrToStablePtr nullPtr
   where
-    decode = do
+    open = do
       when (maxWidth < 1 || maxHeight < 1) $ throwError "invalid image size"
-      ExceptT . decodeDisplayImage limits (fromIntegral maxWidth, fromIntegral maxHeight) =<< input
+      ExceptT . openDisplayImage limits (fromIntegral maxWidth, fromIntegral maxHeight) =<< input
 
-cChatImageNextFrame :: StablePtr ChatImage -> Ptr Word8 -> CInt -> CInt -> IO CInt
+cChatImageNextFrame :: StablePtr DisplayImage -> Ptr Word8 -> CInt -> CInt -> IO CInt
 cChatImageNextFrame image pixels rowBytes format
-  | noImage image || pixels == nullPtr = pure (-1)
-  | otherwise = do
-      ChatImage {displayImage, frameWritten} <- deRefStablePtr image
-      let frame = premultipliedFrame displayImage
-      case pixelFormat format of
-        Just inFormat
-          | fromIntegral rowBytes >= 4 * imageWidth frame ->
-              atomicModifyIORef' frameWritten (True,) >>= \case
-                True -> pure (-1)
-                False -> 0 <$ pokeFrame pixels (fromIntegral rowBytes) (inFormat frame)
-        _ -> pure (-1)
+  | noImage image = pure (-1)
+  | otherwise = case pixelFormat format of
+      Just inFormat -> do
+        displayImage <- deRefStablePtr image
+        either (const (-1)) fromIntegral <$> runCatchExceptT (ExceptT $ writeDisplayFrame displayImage inFormat pixels $ fromIntegral rowBytes)
+      Nothing -> pure (-1)
 
-pixelFormat :: CInt -> Maybe (Image PixelRGBA8 -> Image PixelRGBA8)
+pixelFormat :: CInt -> Maybe Sandbox.PixelFormat
 pixelFormat = \case
-  0 -> Just id
-  1 -> Just $ pixelMap $ \(PixelRGBA8 r g b a) -> PixelRGBA8 b g r a
+  0 -> Just Sandbox.PremultipliedRGBA
+  1 -> Just Sandbox.PremultipliedBGRA
   _ -> Nothing
 
-pokeFrame :: Ptr Word8 -> Int -> Image PixelRGBA8 -> IO ()
-pokeFrame pixels rowBytes Image {imageWidth, imageHeight, imageData} =
-  VS.unsafeWith imageData $ \frame -> forM_ [0 .. imageHeight - 1] $ \y ->
-    copyBytes (pixels `plusPtr` (y * rowBytes)) (frame `plusPtr` (y * imageWidth * 4)) (imageWidth * 4)
+cChatImageRewind :: StablePtr DisplayImage -> IO ()
+cChatImageRewind image = unless (noImage image) $ rewindDisplayImage =<< deRefStablePtr image
 
-cChatImageRewind :: StablePtr ChatImage -> IO ()
-cChatImageRewind image = unless (noImage image) $ do
-  ChatImage {frameWritten} <- deRefStablePtr image
-  writeIORef frameWritten False
+cChatImageClose :: StablePtr DisplayImage -> IO ()
+cChatImageClose image = unless (noImage image) $ do
+  closeDisplayImage =<< deRefStablePtr image
+  freeStablePtr image
 
-cChatImageClose :: StablePtr ChatImage -> IO ()
-cChatImageClose image = unless (noImage image) $ freeStablePtr image
-
-noImage :: StablePtr ChatImage -> Bool
+noImage :: StablePtr DisplayImage -> Bool
 noImage = (== nullPtr) . castStablePtrToPtr
 
 runCatchExceptT :: ExceptT String IO a -> IO (Either String a)
