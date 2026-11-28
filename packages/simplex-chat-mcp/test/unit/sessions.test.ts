@@ -779,6 +779,22 @@ describe("session channel", () => {
     ])
   })
 
+  it("quotes a member's prompt in the opening message of its turn only when another message follows the prompt in the group at the turn's start", async () => {
+    const chat = new FakeChat()
+    const {session} = await channel(chat)
+    const items = chat.chats.get("#20")!.items
+    const openings = () => chat.sent.filter(({live, messages: [{msgContent}]}) => live === true && msgContent.text === "").map(({messages: [{quotedItemId}]}) => quotedItemId)
+    items.push(item(70, "Run the unit tests.", from(invitedAlice)))
+    await ownerPrompt(session, 70, "Run the unit tests.")
+    await session.turn({id: id1, at: Date.now(), prompt: "Run the unit tests."})
+    await until(() => openings().length === 1)
+    items.push(item(71, "Run the linter.", from(invitedAlice)), item(900, "!- 💻 Run the tests!", {type: "groupSnd"}))
+    await ownerPrompt(session, 71, "Run the linter.")
+    await session.turn({id: id1, at: Date.now(), prompt: "Run the linter."})
+    await until(() => openings().length === 2)
+    expect(openings()).toEqual([undefined, 71])
+  })
+
   it("leaves the tool-use and mode cards out of the actions that list returns to the session", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
@@ -2336,6 +2352,23 @@ describe("session channel", () => {
     const preview = expect.stringMatching(/^data:image\/png;base64,/)
     expect((await session.call("reply", {file: map, text: "The trail map"}, signal().call))!.structuredContent).toEqual({item: 500})
     expect(chat.sent).toEqual([{chat: [T.ChatType.Group, 20], messages: [{fileSource: {filePath: map}, msgContent: {type: "image", text: "The trail map", image: preview}, mentions: {}}]}])
+  })
+
+  it("sends a text by reply, alone or as a reply to the newest message of the group with a fragment of its text, past a newer event and a deleted message, and refuses a fragment that no message has", async () => {
+    const chat = new FakeChat()
+    const {session} = await channel(chat)
+    const event = {...item(43, "Alice shared the build log", from(invitedAlice)), content: {type: "rcvGroupEvent", rcvGroupEvent: {type: "memberConnected"}}} as unknown as T.ChatItem
+    const deleted = item(44, "The build log is gone", from(invitedAlice))
+    chat.chats.get("#20")!.items.push(item(41, "The build log is in build/out.txt", from(invitedAlice)), item(42, "Where is the Build Log?", {type: "groupSnd"}), event, {...deleted, meta: {...deleted.meta, itemDeleted: {type: "deleted"}}} as unknown as T.ChatItem)
+    const replies = [
+      await session.call("reply", {text: "Here."}, signal().call),
+      await session.call("reply", {text: "Here it is.", reply_to_text: "build log"}, signal().call),
+      await session.call("reply", {text: "Here.", reply_to_text: "deploy key"}, signal().call),
+    ]
+    expect([replies.map(result => result!.structuredContent ?? textOf(result)), chat.sent.filter(({chat: [, groupId]}) => groupId === 20).map(({messages}) => messages)]).toEqual([
+      [{item: 500}, {item: 501}, 'reply_to_text: no message of the group of this session has the text "deploy key".'],
+      [[{msgContent: {type: "text", text: "Here."}, mentions: {}}], [{msgContent: {type: "text", text: "Here it is."}, mentions: {}, quotedItemId: 42}]],
+    ])
   })
 
   it("refuses a reply whose caption is too long for a message with its file's preview, as send does, before its post", async () => {
