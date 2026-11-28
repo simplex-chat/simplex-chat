@@ -132,24 +132,34 @@ final class ImageDecodingTests: XCTestCase {
         let uri = dataURI()
         images.add(.dataURI(uri), FakeImage(status: 0, width: 20, height: 200, frames: [0], decodeMs: 300))
         let scrollView = EndlessScrollView<PictureRow>(frame: .zero)
-        let host = UIHostingController(rootView: ScrollRepresentable(scrollView: scrollView) { (_: Int, _: PictureRow) in
+        let window = try showRow(scrollView) {
             Base64Image(uri) { image in
                 if let image { Image(uiImage: image) }
             }
-        })
-        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = host
-        window.frame = windowScene.screen.bounds
-        window.isHidden = false
+        }
         defer { window.isHidden = true }
-        scrollView.updateItems([PictureRow(id: 1)])
         var rowHeight: CGFloat { scrollView.listState.visibleItems.first?.view.frame.height ?? 0 }
         for _ in 0 ..< 100 where rowHeight < 200 {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertGreaterThanOrEqual(rowHeight, 200)
         XCTAssertEqual(images.requests.count, 1)
+    }
+
+    @MainActor
+    func testAnimationPlaysInAChatRow() async throws {
+        let animation = request()
+        images.add(animation.source, .animation(4, 4, [20, 20, 20], loopCount: 2))
+        let window = try showRow(EndlessScrollView<PictureRow>(frame: .zero)) {
+            DecodedImageView(animation) { decoded in
+                if case let .animated(first) = decoded {
+                    AnimatedImageView(request: animation, first: first).frame(width: 40, height: 40)
+                }
+            }
+        }
+        defer { window.isHidden = true }
+        try await waitFor { self.images.frames == 7 && self.images.openSessions == 0 }
+        XCTAssertEqual(images.rewound, 1)
     }
 
     func testFrameDurations() {
@@ -294,6 +304,18 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertNil(DecodedImages.shared.cached(request))
     }
 
+    @MainActor
+    private func showRow<Content: View>(_ scrollView: EndlessScrollView<PictureRow>, @ViewBuilder _ content: @escaping () -> Content) throws -> UIWindow {
+        let host = UIHostingController(rootView: ScrollRepresentable(scrollView: scrollView) { (_: Int, _: PictureRow) in content() })
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = host
+        window.frame = windowScene.screen.bounds
+        window.isHidden = false
+        scrollView.updateItems([PictureRow(id: 1)])
+        return window
+    }
+
     private func request(maxWidth: Int = 100, maxHeight: Int = 100) -> ImageRequest {
         ImageRequest(.dataURI(dataURI()), maxWidth: maxWidth, maxHeight: maxHeight)
     }
@@ -373,10 +395,12 @@ private final class FakeImages {
     private var openedRequests: [ImageRequest] = []
     private var closedCount = 0
     private var rewoundCount = 0
+    private var frameCount = 0
 
     var requests: [ImageRequest] { locked { openedRequests } }
     var closed: Int { locked { closedCount } }
     var rewound: Int { locked { rewoundCount } }
+    var frames: Int { locked { frameCount } }
     var openSessions: Int { locked { sessions.count } }
 
     func add(_ source: ImageSource, _ image: FakeImage) {
@@ -412,7 +436,10 @@ private final class FakeImages {
         usleep(image.decodeMs * 1000)
         let count = rowBytes / 4 * Int(image.height)
         pixels.withMemoryRebound(to: UInt32.self, capacity: count) { $0.update(repeating: FakeImages.pixelValue, count: count) }
-        locked { sessions[handle]?.frame = frame + 1 }
+        locked {
+            sessions[handle]?.frame = frame + 1
+            frameCount += 1
+        }
         return image.frames[frame]
     }
 
