@@ -7,6 +7,8 @@
 //
 
 import SwiftUI
+import Combine
+import SimpleXChat
 
 struct ScrollRepresentable<Content: View, ScrollItem>: UIViewControllerRepresentable where ScrollItem : Identifiable, ScrollItem: Hashable {
 
@@ -129,10 +131,16 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
     var createCell: (Int, [ScrollItem], inout [UIView]) -> UIView? = { _, _, _ in nil }
     var updateCell: (UIView, Int, [ScrollItem]) -> Void = { cell, _, _ in }
 
+    private var decodedImages: AnyCancellable?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.delegate = self
+        decodedImages = NotificationCenter.default.publisher(for: DecodedImages.decodedForView)
+            .throttle(for: 0.05, scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in
+                if let self { self.updateItems(self.listState.items, true) }
+            }
     }
 
     required init?(coder: NSCoder) { fatalError() }

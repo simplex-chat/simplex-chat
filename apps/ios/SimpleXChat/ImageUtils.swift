@@ -196,6 +196,7 @@ public func decodeImage(_ request: ImageRequest) -> DecodedImage {
 
 public final class DecodedImages: @unchecked Sendable {
     public static let shared = DecodedImages()
+    public static let decodedForView = Notification.Name("chat.simplex.app.DecodedImages.decodedForView")
     private let images: NSCache<RequestKey, CachedImage> = {
         let cache = NSCache<RequestKey, CachedImage>()
         cache.totalCostLimit = 128 * 1024 * 1024
@@ -299,7 +300,10 @@ private final class ImageLoader: ObservableObject {
             loading = request
             Task { @MainActor in
                 let image = await DecodedImages.shared.decode(request)
-                if self.loading == request { self.decoded = (request, image) }
+                if self.loading == request {
+                    self.decoded = (request, image)
+                    NotificationCenter.default.post(name: DecodedImages.decodedForView, object: nil)
+                }
             }
         }
         return nil

@@ -226,7 +226,7 @@ Renders group invitation with accept/reject buttons.
 
 Renders inline images. Tapping opens `FullScreenMediaView` for zooming/panning. Images are compressed to `MAX_IMAGE_SIZE` (255KB) before sending.
 
-The file of a loaded item is decoded by the core in its sandbox, off the main thread, at the size of the bubble ([`DecodedImageView`](../../SimpleXChat/ImageUtils.swift#L276), [`loadedImageRequest`](../../SimpleXChat/ImageUtils.swift#L51)); the sender's preview is shown until the picture is decoded. A picture that the core refuses or does not decode is shown as the preview with the × mark, and a tap shows that it cannot be shown. Decoded pictures are kept in [`DecodedImages`](../../SimpleXChat/ImageUtils.swift#L197), so that a body evaluation decodes nothing.
+The file of a loaded item is decoded by the core in its sandbox, off the main thread, at the size of the bubble ([`DecodedImageView`](../../SimpleXChat/ImageUtils.swift#L277), [`loadedImageRequest`](../../SimpleXChat/ImageUtils.swift#L51)); the sender's preview is shown until the picture is decoded. A picture that the core refuses or does not decode is shown as the preview with the × mark, and a tap shows that it cannot be shown. Decoded pictures are kept in [`DecodedImages`](../../SimpleXChat/ImageUtils.swift#L197), so that a body evaluation decodes nothing.
 
 ### [CIVideoView](../../Shared/Views/Chat/ChatItem/CIVideoView.swift#L16)
 
@@ -405,6 +405,8 @@ bottom padding     newest row: 8pt; above a date separator: terminalLevelStep; o
 `ChatView` passes `olderRow`, the row of the nearest shown older item (`MergedItems.olderShownRow`). `MergedItem.revealed`: true for `.single`, the flag of `.grouped`.
 
 A visible cell is rebuilt when the hash of its merged item changes ([`ListItem.genHash`](../../Shared/Views/Chat/ChatItemsMerger.swift#L284)). The hash of a single item includes whether the older item (`nextItem`) is one-line, so the cell is rebuilt, and `terminalRowGap` computed again, when an edit adds or removes its line break or block markdown. The gap of a grouped row does not depend on the older item's lines: its newest item is a deleted item or an event (`mergeCategory`), which is not one-line. The hash also includes whether the newer item (`prevItem`) has deleted content, as its `mergeCategory` does for marked deleted items, so the time is shown again when the newer item is deleted (`getItemSeparation`).
+
+Visible cells are also rebuilt, at most every 50 ms, after a view receives a picture decoded off the main thread ([`DecodedImages.decodedForView`](../../SimpleXChat/ImageUtils.swift#L199), observed in [`EndlessScrollView`](../../Shared/Views/Chat/EndlessScrollView.swift#L139)), so that a row is measured with its pictures.
 
 ### Items
 

@@ -127,6 +127,31 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(images.requests.count, 1)
     }
 
+    @MainActor
+    func testChatRowIsMeasuredWithItsPicture() async throws {
+        let uri = dataURI()
+        images.add(.dataURI(uri), FakeImage(status: 0, width: 20, height: 200, frames: [0], decodeMs: 50))
+        let scrollView = EndlessScrollView<PictureRow>(frame: .zero)
+        let host = UIHostingController(rootView: ScrollRepresentable(scrollView: scrollView) { (_: Int, _: PictureRow) in
+            Base64Image(uri) { image in
+                if let image { Image(uiImage: image) }
+            }
+        })
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = host
+        window.frame = windowScene.screen.bounds
+        window.isHidden = false
+        defer { window.isHidden = true }
+        scrollView.updateItems([PictureRow(id: 1)])
+        var rowHeight: CGFloat { scrollView.listState.visibleItems.first?.view.frame.height ?? 0 }
+        for _ in 0 ..< 100 where rowHeight < 200 {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertGreaterThanOrEqual(rowHeight, 200)
+        XCTAssertEqual(images.requests.count, 1)
+    }
+
     func testFrameDurations() {
         XCTAssertEqual(frameDuration(0), 100)
         XCTAssertEqual(frameDuration(10), 100)
@@ -313,6 +338,10 @@ private final class ShownImages {
         images.append(image)
         return Color.clear.frame(width: 10, height: 10)
     }
+}
+
+private struct PictureRow: Identifiable, Hashable {
+    let id: Int64
 }
 
 private struct FakeImage {
