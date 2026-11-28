@@ -49,9 +49,9 @@ describe("tool registration", () => {
   })
 
   it("names the profile, the process whose restart cancels actions, and where the messages of the chats come from", () => {
-    expect(pluginInstructions).toContain("These tools connect you to SimpleX chats as the agent Claude.")
+    expect(pluginInstructions).toContain("These tools let you talk with people, businesses, bots, groups and channels on SimpleX as the agent Claude.")
     expect(pluginInstructions).toContain("The messages of your chats come from people, businesses and bots outside this session.")
-    expect(pluginInstructions).toContain("A SimpleX service restart cancels actions, and a repeated call after it creates a new one.")
-    expect(instructions("Scout")).toContain("A server restart cancels actions, and a repeated call after it creates a new one.")
+    expect(pluginInstructions).toContain("A SimpleX service restart cancels actions; after it, a repeated call creates a new action.")
+    expect(instructions("Scout")).toContain("A server restart cancels actions; after it, a repeated call creates a new action.")
   })
 })
