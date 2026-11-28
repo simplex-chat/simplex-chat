@@ -2,7 +2,8 @@
 
 module ImageTests where
 
-import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeGifImage, generateImage, pixelAt)
+import Codec.Picture (DynamicImage (..), GifDelay, GifLooping (..), Image (..), Palette, Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, generateImage, pixelAt)
+import Codec.Picture.Gif (GifDisposalMethod (..), GifEncode (..), GifFrame (..), encodeComplexGifImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
@@ -73,6 +74,9 @@ imageTests = do
     it "should apply EXIF orientation of WebP" testWebpOrientation
     it "should ignore ICCP and EXIF chunks without their VP8X flags" testWebpChunksWithoutFlags
     it "should refuse malformed and oversized WebP" testWebpRefused
+  describe "GIF decoding" $ do
+    it "should decode the first frame of GIF" testGifFirstFrame
+    it "should decode GIF at the display size" testGifDisplaySize
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -307,7 +311,6 @@ testPngRefused =
     inputs =
       [ (pngShortImageData, "IDAT stream too short"),
         (pngSideAbove16384, "image width exceeds user limit"),
-        (LB.toStrict $ encodeGifImage $ generateImage (\_ _ -> 0) 16 16, "unsupported image format"),
         (LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16, "unsupported image format")
       ]
 
@@ -509,6 +512,38 @@ webpChunk fourcc payload = fourcc <> littleEndianInt 4 (B.length payload) <> pay
 
 littleEndianInt :: Int -> Int -> B.ByteString
 littleEndianInt n = B.reverse . bigEndian n
+
+testGifFirstFrame :: IO ()
+testGifFirstFrame = do
+  Right (opaque@(ImageRGBA8 first), CPNone) <- decodeResizable $ gifAnimation (4, 2) LoopingForever [gifFrame (4, 2) 10 $ \_ _ -> 0, gifFrame (4, 2) 10 $ \_ _ -> 1]
+  imageData first `shouldBe` imageData (generateImage (\_ _ -> PixelRGBA8 255 0 0 255) 4 2)
+  Right jpegUri <- resizeImageDataUri 14000 opaque CPNone
+  jpegUri `shouldSatisfy` ("data:image/jpg;base64," `LB.isPrefixOf`)
+  let halfTransparent = (gifFrame (4, 2) 10 $ \x _ -> if x < 2 then 0 else 1) {gfTransparent = Just 1}
+  Right (transparent@(ImageRGBA8 rgba), CPNone) <- decodeResizable $ gifAnimation (4, 2) LoopingForever [halfTransparent, gifFrame (4, 2) 10 $ \_ _ -> 2]
+  imageData rgba `shouldBe` imageData (generateImage (\x _ -> if x < 2 then PixelRGBA8 255 0 0 255 else PixelRGBA8 0 0 0 0) 4 2)
+  Right pngUri <- resizeImageDataUri 14000 transparent CPNone
+  pngUri `shouldSatisfy` ("data:image/png;base64," `LB.isPrefixOf`)
+
+testGifDisplaySize :: IO ()
+testGifDisplaySize =
+  forM_ [((8640, 8), (4320, 4)), ((8, 8640), (4, 4320)), ((4321, 16), (2160, 8))] $ \((w, h), (w', h')) -> do
+    Right (ImageRGBA8 img, CPNone) <- decodeResizable $ gifAnimation (w, h) LoopingNever [gifFrame (w, h) 0 $ \_ _ -> 2]
+    (imageWidth img, imageHeight img) `shouldBe` (w', h')
+    pixelFold (\blue _ _ (PixelRGBA8 r g b a) -> blue && r <= 2 && g <= 2 && b >= 253 && a == 255) True img `shouldBe` True
+
+gifAnimation :: (Int, Int) -> GifLooping -> [GifFrame] -> B.ByteString
+gifAnimation (w, h) looping frames =
+  either error LB.toStrict $ encodeComplexGifImage GifEncode {geWidth = w, geHeight = h, gePalette = Just gifPalette, geBackground = Nothing, geLooping = looping, geFrames = frames}
+
+gifFrame :: (Int, Int) -> GifDelay -> (Int -> Int -> Pixel8) -> GifFrame
+gifFrame (w, h) delay colour = GifFrame {gfXOffset = 0, gfYOffset = 0, gfPalette = Nothing, gfTransparent = Nothing, gfDelay = delay, gfDisposal = DisposalAny, gfPixels = generateImage colour w h}
+
+gifPalette :: Palette
+gifPalette = generateImage (\i _ -> gifColours !! i) (length gifColours) 1
+
+gifColours :: [PixelRGB8]
+gifColours = [PixelRGB8 255 0 0, PixelRGB8 0 255 0, PixelRGB8 0 0 255]
 
 testScaleResearch :: IO ()
 testScaleResearch = do

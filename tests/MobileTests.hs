@@ -12,7 +12,7 @@ module MobileTests (mobileTests) where
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import Codec.Picture (PixelRGB8 (..), PixelRGBA8 (..), encodeGifImage, encodePng, generateImage)
+import Codec.Picture (PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, generateImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
 import Control.Concurrent.Async (forConcurrently)
@@ -561,14 +561,14 @@ testImageOrientationCApi _ = do
 
 testImageStatusCApi :: TestParams -> IO ()
 testImageStatusCApi ps = do
-  let gif = LB.toStrict $ encodeGifImage $ generateImage (\_ _ -> 0) 16 16
-      gifPath = tmpPath ps </> "test.gif"
-  B.writeFile gifPath gif
+  let bmp = LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16
+      bmpPath = tmpPath ps </> "test.bmp"
+  B.writeFile bmpPath bmp
   jpeg <- B.readFile "./tests/fixtures/test.jpg"
   forM_
-    [ openImageFile gifPath 64 64,
-      openPickedFile gifPath 64 64,
-      openDataUri ("data:image/gif;base64," <> B64.encode gif) 64 64,
+    [ openImageFile bmpPath 64 64,
+      openPickedFile bmpPath 64 64,
+      openDataUri ("data:image/bmp;base64," <> B64.encode bmp) 64 64,
       openImageFile "./tests/fixtures/test.pdf" 64 64
     ]
     $ \open -> do

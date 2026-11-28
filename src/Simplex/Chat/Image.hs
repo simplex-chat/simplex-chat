@@ -132,8 +132,9 @@ decodeDisplayImage limits box s = runExceptT $ do
 displayDecodeSize :: (Int, Int) -> Sandbox.ImageHeader -> (Int, Int)
 displayDecodeSize (bw, bh) Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} = case format of
   Sandbox.JPEG -> fromMaybe (width, height) $ find covers [(dctScaled scale width, dctScaled scale height) | scale <- [8, 4, 2]]
-  Sandbox.PNG -> (w, h)
+  Sandbox.PNG -> (w1, h1)
   Sandbox.WebP -> (max w $ webpMinSide width, max h $ webpMinSide height)
+  Sandbox.GIF -> (w1, h1)
   where
     (w1, h1) = sizeWithin (bw, bh) (width, height)
     (w2, h2) = sizeWithin (bh, bw) (width, height)

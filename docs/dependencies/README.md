@@ -4,7 +4,7 @@
 
 [libspng](https://github.com/randy408/libspng): PNG decoding and encoding of resized images ([BSD-2-clause](./licences/apps/libspng/LICENSE) and [libpng-2.0](./licences/apps/libspng/LICENSE-libpng))
 
-[libwebp](https://chromium.googlesource.com/webm/libwebp): WebP decoding of resized images ([BSD-3-clause](./licences/apps/libwebp/COPYING) and [patent grant](./licences/apps/libwebp/PATENTS))
+[libwebp](https://chromium.googlesource.com/webm/libwebp): WebP decoding of images and animations ([BSD-3-clause](./licences/apps/libwebp/COPYING) and [patent grant](./licences/apps/libwebp/PATENTS))
 
 [miniz](https://github.com/richgel999/miniz): zlib compression and decompression for libspng ([MIT](./licences/apps/miniz/LICENSE))
 
@@ -18,9 +18,11 @@
 
 [vlc](https://github.com/videolan/vlc): VLC media player library ([LGPLv2](./licences/apps/vlc/COPYING.LIB))
 
-[wasm2c](https://github.com/WebAssembly/wabt): the runtime of the image decoders compiled to WebAssembly and translated to C, which decode JPEG, PNG and WebP images in a sandbox ([Apache-2.0](./licences/apps/wasm2c/LICENSE))
+[wasm2c](https://github.com/WebAssembly/wabt): the runtime of the image decoders compiled to WebAssembly and translated to C, which decode JPEG, PNG, WebP and GIF images in a sandbox ([Apache-2.0](./licences/apps/wasm2c/LICENSE))
 
 [WebRTC](https://webrtc.googlesource.com/src/): RTC for calls ([BSD-3-clause](./licences/apps/webrtc/LICENSE))
+
+[Wuffs](https://github.com/google/wuffs): GIF decoding of images and animations ([MIT and Apache-2.0](./licences/apps/wuffs/LICENSE))
 
 [Haskell dependencies](./HASKELL.md).
 
