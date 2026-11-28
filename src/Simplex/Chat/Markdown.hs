@@ -37,7 +37,7 @@ import Data.String
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
-import Simplex.Chat.ChainAddress (ChainAddress, bareAddressForm, hyperlinkAddress)
+import Simplex.Chat.ChainAddress (ChainAddress, bareAddress, hyperlinkAddress)
 import Simplex.Chat.Types
 import Simplex.Messaging.Agent.Protocol (AConnectionLink (..), ConnReqUriData (..), ConnShortLink (..), ConnectionLink (..), ConnectionRequestUri (..), ContactConnType (..), SMPQueue (..), SimplexNameInfo (..), simplexConnReqUri, simplexShortLink)
 import Simplex.Messaging.Encoding.String
@@ -502,7 +502,13 @@ markdownP = joinMarkdown <$> A.many' fragmentP
     conc4 s1 s2 s3 s4 = s1 <> s2 <> s3 <> s4
     phoneSep = " " <|> "-" <|> "." <|> ""
     addressWordP :: Parser Markdown
-    addressWordP = wordMD <$> mfilter (\s -> bareAddressForm $ encodeUtf8 $ T.dropEnd (linkEndLength s) s) wordTextP
+    addressWordP = do
+      s <- wordTextP
+      let (s', punct) = T.splitAt (T.length s - linkEndLength s) s
+      case bareAddress $ encodeUtf8 s' of
+        Just (Just a) -> pure $ markdown (ChainAddressLink Nothing a) s' <> unmarked punct
+        Just Nothing -> pure $ unmarked s
+        Nothing -> fail "not a chain address"
     wordP :: Parser Markdown
     wordP = wordMD <$> wordTextP
     wordTextP :: Parser Text

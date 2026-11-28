@@ -1,5 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
@@ -9,7 +10,7 @@ module Simplex.Chat.ChainAddress
   ( ChainAddress (..),
     ChainCurrency (..),
     UnknownCurrency (..),
-    bareAddressForm,
+    bareAddress,
     hyperlinkAddress,
   )
 where
@@ -19,7 +20,6 @@ import Control.Monad (foldM, guard, join, mfilter, void, (<=<))
 import qualified Data.Aeson.TH as JQ
 import Data.Attoparsec.ByteString.Char8 (Parser)
 import qualified Data.Attoparsec.ByteString.Char8 as A
-import Data.Attoparsec.Combinator (lookAhead)
 import Data.Bifunctor (first)
 import Data.Bits (bit, shiftL, shiftR, testBit, xor, (.&.), (.|.))
 import qualified Data.ByteString as BW
@@ -27,12 +27,12 @@ import qualified Data.ByteString.Base64.URL as B64U
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import Data.Char (chr, digitToInt, isAlphaNum, isAscii, isDigit, isHexDigit, isLower, isUpper, toLower, toUpper)
-import Data.Either (isRight)
+import Data.Foldable (asum)
 import Data.Int (Int64)
 import Data.Ix (inRange)
-import Data.List (elemIndex, find, foldl', unfoldr)
+import Data.List (elemIndex, foldl', unfoldr)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, maybeToList)
+import Data.Maybe (catMaybes, isJust, isNothing, maybeToList)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
@@ -64,7 +64,9 @@ data UnknownCurrency = UCChain | UCToken | UCChainAndToken
 
 instance StrEncoding ChainAddress where
   strEncode ChainAddress {walletUri} = encodeUtf8 walletUri
-  strP = fst <$> chainUriP <|> bareAddressP
+  strP = do
+    word <- A.takeWhile1 isAsciiAlphaNum
+    fst <$> (A.char ':' *> schemeUriP word) <|> maybe (fail "not a chain address") pure (join $ bareAddress word)
 
 hyperlinkAddress :: Text -> Text -> Either String (Maybe Text, ChainAddress)
 hyperlinkAddress t l = shownText =<< parseAll chainUriP (encodeUtf8 l)
@@ -74,58 +76,52 @@ hyperlinkAddress t l = shownText =<< parseAll chainUriP (encodeUtf8 l)
       | hasOtherAddress addresses t = Left "other address in hyperlink text"
       | otherwise = Right (mfilter (not . hasAddress addresses) (Just t), a)
 
-bareAddressForm :: ByteString -> Bool
-bareAddressForm = isRight . parseAll bareSchemeP
-
-bareAddressP :: Parser ChainAddress
-bareAddressP = walletAddress <$?> A.match bareSchemeP
-  where
-    walletAddress (word, scheme) = fst <$> parseAll chainUriP (scheme <> ":" <> word)
-
-bareSchemeP :: Parser ByteString
-bareSchemeP =
-  lookAhead (mfilter ((>= 14) . B.length) $ A.takeWhile1 isAsciiAlphaNum)
-    *> A.choice
-      [ "bitcoin" <$ segwitP "bc",
-        "bitcoin" <$ bitcoinBase58P,
-        "lightning" <$ invoiceP,
-        "lightning" <$ lnurlP,
-        "monero" <$ moneroP,
-        "zcash" <$ transparentP,
-        "zcash" <$ saplingP "zs",
-        "zcash" <$ unifiedP,
-        "litecoin" <$ segwitP "ltc",
-        "litecoin" <$ base58CheckP ["L", "M"] ["\48", "\50"],
-        "dogecoin" <$ dogecoinP,
-        "bitcoincash" <$ cashAddrP,
-        "ethereum" <$ mfilter (not . singleCase . B.drop 2) evmWordP,
-        "flux" <$ saplingP "za"
+bareAddress :: ByteString -> Maybe (Maybe ChainAddress)
+bareAddress w =
+  guard (B.length w >= 14)
+    *> asum
+      [ link "bitcoin" (CYBitcoin Nothing) <$$> bitcoinAddress w,
+        (\(a, amount) -> link "lightning" (CYLightning amount) a) <$$> lightningAddress w,
+        link "monero" (coin "XMR") <$$> monero w,
+        link "zcash" (coin "ZEC") . fst <$$> zcashAddress w,
+        link "litecoin" (coin "LTC") <$$> (segwit "ltc" w <|> base58Check ["L", "M"] ["\48", "\50"] w),
+        link "dogecoin" (coin "DOGE") <$$> dogecoin w,
+        link "bitcoincash" (coin "BCH") <$$> cashAddr w,
+        link "ethereum" (CYUnknown UCChain) <$$> (evm w <* guard (not $ singleCase $ B.drop 2 w)),
+        link "flux" (coin "FLUX") <$$> sapling "za" w
       ]
+    <* guard (B.all isAsciiAlphaNum w)
+  where
+    link scheme currency address = ChainAddress currency address $ safeDecodeUtf8 $ scheme <> ":" <> w
+    coin ticker = CYTicker ticker Nothing Nothing
 
 chainUriP :: Parser (ChainAddress, NonEmpty Text)
-chainUriP =
-  lookAhead (A.takeWhile1 (A.inClass "a-zA-Z") *> A.char ':')
-    *> A.choice
-      [ uriP "bitcoin" (bip21Keys <> ["lightning", "lno"]) $ bitcoinLink <$> optional (addressP [segwitP "bc", bitcoinBase58P]),
-        uriP "lightning" [] $ lightningLink <$> addressP [invoiceP, (,Nothing) <$$> lnurlP, (,Nothing) <$$> offerP],
-        uriP "ethereum" ["value", "address", "uint256"] ethereumP,
-        uriP "monero" ["tx_amount", "recipient_name", "tx_description"] $ moneroLink <$> addressP [moneroP],
-        uriP "zcash" zip321Keys $ zip321Link "ZEC" zcashAddressP <$> optional zcashAddressP,
-        uriP "litecoin" bip21Keys $ coinLink "LTC" <$> addressP [segwitP "ltc", base58CheckP ["L", "M", "3"] ["\48", "\50", "\5"]],
-        uriP "dogecoin" bip21Keys $ coinLink "DOGE" <$> addressP [dogecoinP],
-        uriP "bitcoincash" bip21Keys $ coinLink "BCH" <$> addressP [cashAddrP],
-        uriP "solana" ["amount", "spl-token", "label", "message", "memo"] $ solanaLink <$> addressP [solanaKeyP],
-        uriP "flux" fluxKeys $ fluxLink <$> optional fluxAddressP,
-        uriP "zel" fluxKeys $ zelLink <$> optional fluxAddressP
-      ]
+chainUriP = A.takeWhile1 isAsciiAlphaNum <* A.char ':' >>= schemeUriP
+
+schemeUriP :: ByteString -> Parser (ChainAddress, NonEmpty Text)
+schemeUriP s = case scheme of
+  "bitcoin" -> uri (bip21Keys <> ["lightning", "lno"]) $ bitcoinLink <$> optional (addressP bitcoinAddress)
+  "lightning" -> uri [] $ lightningLink <$> addressP (\w -> lightningAddress w <|> (,Nothing) <$$> offer w)
+  "ethereum" -> uri ["value", "address", "uint256"] ethereumP
+  "monero" -> uri ["tx_amount", "recipient_name", "tx_description"] $ moneroLink <$> addressP monero
+  "zcash" -> uri zip321Keys $ zip321Link "ZEC" zcashAddress <$> optional (addressP zcashAddress)
+  "litecoin" -> uri bip21Keys $ coinLink "LTC" <$> addressP (\w -> segwit "ltc" w <|> base58Check ["L", "M", "3"] ["\48", "\50", "\5"] w)
+  "dogecoin" -> uri bip21Keys $ coinLink "DOGE" <$> addressP dogecoin
+  "bitcoincash" -> uri bip21Keys $ coinLink "BCH" <$> addressP cashAddr
+  "solana" -> uri ["amount", "spl-token", "label", "message", "memo"] $ solanaLink <$> addressP solanaKey
+  "flux" -> uri fluxKeys $ fluxLink <$> optional (addressP fluxAddress)
+  "zel" -> uri fluxKeys $ zelLink <$> optional (addressP fluxAddress)
+  _ -> fail "unknown scheme"
   where
+    scheme = B.map toLower s
+    uri = uriP scheme
     bip21Keys = ["amount", "label", "message"]
     zip321Keys = bip21Keys <> ["address", "memo"]
     fluxKeys = zip321Keys <> ["action", "coin", "callback"]
 
 uriP :: ByteString -> [ByteString] -> Parser (QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)) -> Parser (ChainAddress, NonEmpty Text)
 uriP scheme keys pathP = do
-  (path, link) <- A.stringCI scheme *> A.char ':' *> optional (A.string "//") *> A.match pathP
+  (path, link) <- optional (A.string "//") *> A.match pathP
   query <- queryP keys
   first ($ normalizedUri path query) <$> link query
   where
@@ -138,8 +134,13 @@ queryP :: [ByteString] -> Parser QueryStringParams
 queryP keys = QSP QNoEscaping <$> A.option [] (A.char '?' *> paramP `A.sepBy` A.char '&')
   where
     paramP = (,) <$> keyP <*> A.option "" (A.char '=' *> A.takeWhile valueChar)
-    keyP = knownKey <$> mfilter (not . ("req-" `B.isPrefixOf`) . B.map toLower) (A.takeWhile1 keyChar)
-    knownKey k = fromMaybe k $ find (== B.map toLower k) keys
+    keyP = knownKey <$?> A.takeWhile1 keyChar
+    knownKey k
+      | "req-" `B.isPrefixOf` lowerKey = Left "required parameter"
+      | lowerKey `elem` keys = Right lowerKey
+      | otherwise = Right k
+      where
+        lowerKey = B.map toLower k
     keyChar c = isAsciiAlphaNum c || c `B.elem` "-._~"
     valueChar c = keyChar c || c `B.elem` ":/?@!$'()*+,;=%"
 
@@ -166,7 +167,7 @@ chainLink currency addresses@(address :| _) texts
 
 bitcoinLink :: Maybe Text -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
 bitcoinLink address query = do
-  instructions <- (<>) <$> params (addressP [invoiceP, (,Nothing) <$$> lnurlP]) "lightning" query <*> params ((,Nothing) <$> addressP [offerP]) "lno" query
+  instructions <- (<>) <$> params (addressP lightningAddress) "lightning" query <*> params ((,Nothing) <$> addressP offer) "lno" query
   case (address, instructions) of
     (Just a, _) -> bip21Link CYBitcoin (a :| map fst instructions) [] query
     (Nothing, (a, invoiceAmount) : more) -> bip21Link (CYLightning . (<|> invoiceAmount)) (a :| map fst more) [] query
@@ -187,7 +188,7 @@ lightningLink (address, amount) _ = chainLink (CYLightning amount) (address :| [
 
 ethereumP :: Parser (QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text))
 ethereumP = do
-  target <- optional (A.string "pay-") *> addressP [evmP]
+  target <- optional (A.string "pay-") *> addressP evm
   chain <- (>>= (`lookup` evmChains)) <$> optional (A.char '@' *> chainIdP)
   transferLink target chain <$ A.string "/transfer" <|> pure (valueLink target chain)
   where
@@ -202,7 +203,7 @@ valueLink address chain query = do
 transferLink :: Text -> Maybe ChainInfo -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
 transferLink token chain query = do
   guard $ isNothing $ queryParamStr "value" query
-  address <- maybe (fail "no address") pure =<< param (addressP [evmP]) "address" query
+  address <- maybe (fail "no address") pure =<< param (addressP evm) "address" query
   units <- param evmIntegerP "uint256" query
   let currency = case chain of
         Just ChainInfo {chainName, tokens} -> maybe (CYUnknown UCToken) (\ChainToken {ticker, decimals} -> CYTicker ticker chainName $ decimalText decimals <$> units) $ lookup token tokens
@@ -217,10 +218,10 @@ moneroLink address query@(QSP _ q) = do
   message <- textParam "tx_description" query
   chainLink (CYTicker "XMR" Nothing amount) (address :| []) [label, message]
 
-zip321Link :: Text -> Parser (Text, Bool) -> Maybe (Text, Bool) -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
-zip321Link ticker coinAddressP path query@(QSP _ q) = do
+zip321Link :: Text -> (ByteString -> Maybe (Maybe (Text, Bool))) -> Maybe (Text, Bool) -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
+zip321Link ticker coinAddress path query@(QSP _ q) = do
   guard $ not $ any (B.elem '.' . fst) q
-  (address, shielded) <- oneAddress =<< param coinAddressP "address" query
+  (address, shielded) <- oneAddress =<< param (addressP coinAddress) "address" query
   memo <- param memoP "memo" query
   guard $ shielded || isNothing memo
   bip21Link (CYTicker ticker Nothing) (address :| []) [join memo] query
@@ -230,18 +231,12 @@ zip321Link ticker coinAddressP path query@(QSP _ q) = do
       (Nothing, Just a) -> pure a
       _ -> fail "one address required"
 
-zcashAddressP :: Parser (Text, Bool)
-zcashAddressP = (,False) <$> addressP [transparentP] <|> (,True) <$> addressP [saplingP "zs", unifiedP]
-
-fluxAddressP :: Parser (Text, Bool)
-fluxAddressP = (,False) <$> addressP [transparentP] <|> (,True) <$> addressP [saplingP "za"]
-
 fluxLink :: Maybe (Text, Bool) -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
 fluxLink path query = do
   _ <- param (A.stringCI "pay") "action" query
   guard $ isNothing $ queryParamStr "callback" query
-  _ <- param (A.choice $ map A.stringCI ["flux", "zelcash", "zel"]) "coin" query
-  zip321Link "FLUX" fluxAddressP path query
+  _ <- param (mfilter (`elem` ["flux", "zelcash", "zel"]) $ B.map toLower <$> A.takeByteString) "coin" query
+  zip321Link "FLUX" fluxAddress path query
 
 zelLink :: Maybe (Text, Bool) -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
 zelLink path query = do
@@ -250,7 +245,7 @@ zelLink path query = do
 
 solanaLink :: Text -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
 solanaLink address query = do
-  mint <- param (addressP [solanaKeyP]) "spl-token" query
+  mint <- param (addressP solanaKey) "spl-token" query
   currency <- case mint of
     Nothing -> CYTicker "SOL" Nothing <$> amountWith 9
     Just m -> maybe (CYUnknown UCToken <$ amountWith maxBound) (\ChainToken {ticker, decimals} -> CYTicker ticker (Just "Solana") <$> amountWith decimals) $ lookup m solanaTokens
@@ -261,62 +256,68 @@ solanaLink address query = do
   where
     amountWith places = param (amountP places) "amount" query
 
-addressP :: [Parser (Maybe a)] -> Parser a
-addressP forms = maybe (fail "invalid address") pure =<< A.choice forms
+addressP :: (ByteString -> Maybe (Maybe a)) -> Parser a
+addressP form = maybe (fail "invalid address") pure . join . form =<< A.takeWhile1 isAsciiAlphaNum
 
-segwitP :: ByteString -> Parser (Maybe Text)
-segwitP hrp = segwitAddress hrp <$> oneCaseP [hrp <> "1"] (inRange (14, 90))
+bitcoinAddress :: ByteString -> Maybe (Maybe Text)
+bitcoinAddress w = segwit "bc" w <|> base58Check ["1", "3"] ["\0", "\5"] w
 
-bitcoinBase58P :: Parser (Maybe Text)
-bitcoinBase58P = base58CheckP ["1", "3"] ["\0", "\5"]
+lightningAddress :: ByteString -> Maybe (Maybe (Text, Maybe Text))
+lightningAddress w = invoice w <|> (,Nothing) <$$> lnurl w
 
-transparentP :: Parser (Maybe Text)
-transparentP = base58CheckP ["t1", "t3"] ["\x1c\xb8", "\x1c\xbd"]
+zcashAddress :: ByteString -> Maybe (Maybe (Text, Bool))
+zcashAddress w = (,False) <$$> transparent w <|> (,True) <$$> (sapling "zs" w <|> unified w)
 
-dogecoinP :: Parser (Maybe Text)
-dogecoinP = base58CheckP ["D", "9", "A"] ["\30", "\22"]
+fluxAddress :: ByteString -> Maybe (Maybe (Text, Bool))
+fluxAddress w = (,False) <$$> transparent w <|> (,True) <$$> sapling "za" w
 
-base58CheckP :: [ByteString] -> [ByteString] -> Parser (Maybe Text)
-base58CheckP prefixes versions = base58CheckAddress versions <$> wordP prefixes (inRange (25, 36))
+segwit :: ByteString -> ByteString -> Maybe (Maybe Text)
+segwit hrp = oneCaseForm [hrp <> "1"] (inRange (14, 90)) (segwitAddress hrp)
 
-invoiceP :: Parser (Maybe (Text, Maybe Text))
-invoiceP = invoiceAddress <$> oneCaseP ["lnbc"] (>= 37)
+transparent :: ByteString -> Maybe (Maybe Text)
+transparent = base58Check ["t1", "t3"] ["\x1c\xb8", "\x1c\xbd"]
 
-lnurlP :: Parser (Maybe Text)
-lnurlP = lnurlAddress <$> oneCaseP ["lnurl1"] (>= 14)
+dogecoin :: ByteString -> Maybe (Maybe Text)
+dogecoin = base58Check ["D", "9", "A"] ["\30", "\22"]
 
-offerP :: Parser (Maybe Text)
-offerP = offerAddress <$> oneCaseP ["lno1"] (>= 14)
+base58Check :: [ByteString] -> [ByteString] -> ByteString -> Maybe (Maybe Text)
+base58Check prefixes versions = wordForm prefixes (inRange (25, 36)) (base58CheckAddress versions)
 
-moneroP :: Parser (Maybe Text)
-moneroP = moneroAddress ["\18", "\42"] <$> wordP ["4", "8"] (== 95) <|> moneroAddress ["\19"] <$> wordP ["4"] (== 106)
+invoice :: ByteString -> Maybe (Maybe (Text, Maybe Text))
+invoice = oneCaseForm ["lnbc"] (>= 37) invoiceAddress
 
-saplingP :: ByteString -> Parser (Maybe Text)
-saplingP hrp = bech32Address hrp bech32Const (== 43) <$> oneCaseP [hrp <> "1"] (== 78)
+lnurl :: ByteString -> Maybe (Maybe Text)
+lnurl = oneCaseForm ["lnurl1"] (>= 14) lnurlAddress
 
-unifiedP :: Parser (Maybe Text)
-unifiedP = bech32Address "u" bech32mConst (> 0) <$> oneCaseP ["u1"] (>= 14)
+offer :: ByteString -> Maybe (Maybe Text)
+offer = oneCaseForm ["lno1"] (>= 14) offerAddress
 
-cashAddrP :: Parser (Maybe Text)
-cashAddrP = cashAddress <$> oneCaseP ["q", "p"] (== 42)
+monero :: ByteString -> Maybe (Maybe Text)
+monero w = wordForm ["4", "8"] (== 95) (moneroAddress ["\18", "\42"]) w <|> wordForm ["4"] (== 106) (moneroAddress ["\19"]) w
 
-evmP :: Parser (Maybe Text)
-evmP = evmAddress <$> evmWordP
+sapling :: ByteString -> ByteString -> Maybe (Maybe Text)
+sapling hrp = oneCaseForm [hrp <> "1"] (== 78) (bech32Address hrp bech32Const (== 43))
 
-solanaKeyP :: Parser (Maybe Text)
-solanaKeyP = solanaAddress <$> mfilter (\w -> inRange (32, 44) (B.length w) && B.all (`B.elem` base58Chars) w) (A.takeWhile1 isAsciiAlphaNum)
+unified :: ByteString -> Maybe (Maybe Text)
+unified = oneCaseForm ["u1"] (>= 14) (bech32Address "u" bech32mConst (> 0))
 
-wordP :: [ByteString] -> (Int -> Bool) -> Parser ByteString
-wordP prefixes validLength = mfilter (validLength . B.length) $ fst <$> A.match (A.choice (map A.string prefixes) *> A.takeWhile isAsciiAlphaNum)
+cashAddr :: ByteString -> Maybe (Maybe Text)
+cashAddr = oneCaseForm ["q", "p"] (== 42) cashAddress
 
-oneCaseP :: [ByteString] -> (Int -> Bool) -> Parser ByteString
-oneCaseP prefixes = mfilter singleCase . wordP (prefixes <> map (B.map toUpper) prefixes)
+evm :: ByteString -> Maybe (Maybe Text)
+evm w = wordForm ["0x"] (== 42) evmAddress w <* guard (B.all isHexDigit $ B.drop 2 w)
 
-evmWordP :: Parser ByteString
-evmWordP = mfilter (B.all isHexDigit . B.drop 2) $ wordP ["0x"] (== 42)
+solanaKey :: ByteString -> Maybe (Maybe Text)
+solanaKey w = solanaAddress w <$ guard (inRange (32, 44) (B.length w) && B.all (`B.elem` base58Chars) w)
+
+wordForm :: [ByteString] -> (Int -> Bool) -> (ByteString -> a) -> ByteString -> Maybe a
+wordForm prefixes validLength validate w = validate w <$ guard (any (`B.isPrefixOf` w) prefixes && validLength (B.length w))
+
+oneCaseForm :: [ByteString] -> (Int -> Bool) -> (ByteString -> a) -> ByteString -> Maybe a
+oneCaseForm prefixes validLength validate w = wordForm (prefixes <> map (B.map toUpper) prefixes) validLength validate w <* guard (singleCase w)
 
 addressLike :: ByteString -> Bool
-addressLike = isRight . parseAll (void bareSchemeP <|> void solanaKeyP <|> void evmWordP <|> void offerP)
+addressLike w = isJust $ void (bareAddress w) <|> void (solanaKey w) <|> void (evm w) <|> void (offer w)
 
 hasOtherAddress :: NonEmpty Text -> Text -> Bool
 hasOtherAddress addresses = any otherAddress . T.split (not . isAsciiAlphaNum)
@@ -378,7 +379,14 @@ invoiceAddress s = do
 invoiceAmountP :: Parser (Maybe Text)
 invoiceAmountP = A.string "lnbc" *> optional (A.takeWhile1 isDigit >>= btcAmountP)
   where
-    btcAmountP digits = (`decimalText` digitsInteger digits) <$> A.option 0 (3 <$ A.char 'm' <|> 6 <$ A.char 'u' <|> 9 <$ A.char 'n' <|> 12 <$ (guard ("0" `B.isSuffixOf` digits) *> A.char 'p'))
+    btcAmountP digits = (`decimalText` digitsInteger digits) <$> A.option 0 (A.anyChar >>= multiplier)
+      where
+        multiplier = \case
+          'm' -> pure 3
+          'u' -> pure 6
+          'n' -> pure 9
+          'p' | "0" `B.isSuffixOf` digits -> pure 12
+          _ -> fail "invoice amount multiplier"
 
 lnurlAddress :: ByteString -> Maybe Text
 lnurlAddress s = do

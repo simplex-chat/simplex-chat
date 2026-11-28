@@ -371,7 +371,7 @@ data UnknownCurrency = UCChain | UCToken | UCChainAndToken
 
 instance StrEncoding ChainAddress
 
-bareAddressForm :: ByteString -> Bool
+bareAddress :: ByteString -> Maybe (Maybe ChainAddress)
 
 hyperlinkAddress :: Text -> Text -> Either String (Maybe Text, ChainAddress)
 ```
@@ -388,7 +388,7 @@ ChainCurrency
   CYUnknown           a chain or token outside the tables, without an amount
 strP                  a URI of a scheme of section Syntax, or a bare word by section Bare forms
 strEncode             walletUri; strDecode . strEncode = Right
-bareAddressForm       G0 and G1 of section Bare forms, without a validation
+bareAddress           Nothing: G0 or G1 of section Bare forms fails; inside Just, the validation of the selected form
 hyperlinkAddress t l  Left: l is not a valid URI of section Syntax, or t is refused by L2
                       Right: the text to show, Nothing when t == l or t contains an address of the link
 ```
@@ -455,14 +455,13 @@ flowchart TD
 - Removed: `PaymentRequest`, `PaymentPayee`, `PaymentNetwork`, `LightningPayee`, `PaymentToken`, `AddressChecksum`, and the exports `hasOtherAddress` and `hasRequestAddress`, which `hyperlinkAddress` replaces; `BareForm`, `UriAddress` and the alias `SchemeParser`, which the grammars replace (items 12245, 12274).
 - `hasChainAddress :: MarkdownList -> Bool` in Markdown.hs, beside `hasLinks`, for section Groups.
 - Codecs in `ChainAddress.hs`, as folds: Base58 and Base58Check; the Monero block variant, 8 bytes in 11 characters; bech32 and bech32m without a length limit; CashAddr. The BOLT 11 fields `d` and `x` are not read: no field shows them; the LNURL host is read for the onion rule only. Hashes: `sha256Hash` and `keccak256` (simplexmq Crypto.hs:1035-1057); the EIP-55 check of `strP` of `Simplex.Messaging.Eth.Address` (simplexmq Eth/Address.hs:40-48) [S36].
-- Every parser of `ChainAddress.hs` is an attoparsec grammar (items 12245, 12259):
+- Every parser of `ChainAddress.hs` is an attoparsec grammar that reads each byte once; a choice is a case on what was read, the scheme or the prefix, case and length of a word (items 12245, 12259, 19068):
 
 ```
-strP              the URI grammar, or the bare grammar
-URI grammar       letters and ":" at the start, checked once before the alternatives
-                  one alternative per scheme of section Syntax:
-                    the scheme in any case
-                    ":"
+strP              a word of ASCII letters and digits;
+                    followed by ":", the URI grammar with the word as the scheme;
+                    otherwise, the bare grammar of the word
+URI grammar       a case on the scheme in lower case, one branch per scheme of section Syntax:
                     "//" when written
                     the path
                     the query
@@ -481,26 +480,26 @@ parameter         read by its key, parsed by its value grammar:
                   param: one value; a repeated key is rejected
                   params: all values, for lightning and lno
                   queryParamStr: presence only, for value, callback and coin
-form              the grammar of a word: its prefix, case and length, the guards of section Bare forms
-                  its result: the validation of the word, computed only when the address is used
-payee grammar     the first form whose guards hold, then its validation
-bare grammar      G0, then the first of F1-F14 whose guards hold;
-                    the word is parsed as the wallet URI of the scheme of that form
-BOLT 11 HRP       "lnbc", then the amount: digits and a multiplier
-guards only       bareAddressForm
-                  the address-like runs of rule L2
+form              a function of a word: its prefix, case and length, the guards of section Bare forms;
+                    its result: the validation of the word, computed only when the address is used
+payee grammar     a word of ASCII letters and digits, the first form of the scheme whose guards hold, its validation
+bare grammar      bareAddress: G0, the first of F1-F14 whose guards hold, its validation;
+                    the currency of the form, and the wallet URI of its scheme with the word as the path
+BOLT 11 HRP       "lnbc", then the amount: digits and a case on the multiplier
+guards only       the address-like runs of rule L2
 ```
 
 ```mermaid
 flowchart LR
-  S["strP"] --> U["URI grammar: the alternative of the scheme"]
-  S --> B["bare grammar: G0, the guards of F1-F14"]
-  B -->|"the scheme of the form, the word as the path"| U
-  U --> P["payee grammar: the first form whose guards hold, its validation"]
+  S["strP: a word"] -->|"followed by ':'"| U["URI grammar: a case on the scheme"]
+  S -->|otherwise| B["bare grammar: G0, the guards of F1-F14"]
+  U --> P["payee grammar: a word, the first form whose guards hold, its validation"]
   U --> Q["query: parameters by their value grammars"]
+  B --> V["the validation of the selected form"]
   P --> C["ChainAddress"]
   Q --> C
-  B -.->|"guards only"| G["bareAddressForm, rule L2"]
+  V --> C
+  B -.->|"guards only"| G["rule L2"]
 ```
 
 ## Parser changes
@@ -515,7 +514,7 @@ isLink        unchanged: a ChainAddressLink does not make an item a link (Q5 b, 
 markdownText  ChainAddressLink -> the source text (Markdown.hs:965-986)
 ```
 
-- For a word that starts with a digit, `phoneP` is tried before `wordP`, and a Base58 or Monero address that starts with 7 or more digits is split by it (Markdown.hs:363, 484-494). A word that a form selects is taken whole before both, by the guards only; `linkMD` then makes its one validation. A selected digit word is 25 or more letters and digits without separators, and `phoneP` accepts at most 22 (Markdown.hs:489), so no phone number is lost.
+- For a word that starts with a digit, `phoneP` is tried before `wordP`, and a Base58 or Monero address that starts with 7 or more digits is split by it (Markdown.hs:363, 484-494). A word that a form selects is taken whole before both by `bareAddress`, which evaluates the guards and the one validation: a link when the validation holds, text otherwise. A selected digit word is 25 or more letters and digits without separators, and `phoneP` accepts at most 22 (Markdown.hs:489), so no phone number is lost.
 - `<URI>` is parsed by `hyperLinkFormat` with the URI as its label (Markdown.hs:457-460), as now.
 
 ## Wallet URI
@@ -826,7 +825,7 @@ Each test that expects a payment link fails on master.
 | | `[Donate](monero:8A3Z…q1c)` is parsed as `ChainAddressLink (Just "Donate")`; `[bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4](bitcoin:bc1q2gy6…)`, a valid address of BIP-173 as the label, `[Pay 1Hk7…uKe](bitcoin:…)`, a Base58 word with a wrong checksum as the label, and a one-case EVM address as the label of another EVM address, are parsed as label text and a bare `ChainAddressLink` (L2); `[Donate](bc1q2gy6…)` is parsed as text and a bare `ChainAddressLink`, and `<bc1q2gy6…>` as text (L3); a URI with a message `Pay to 1Hk7…uKe` is text (U8), and so are a Monero `recipient_name` and a Solana `label` with another address |
 | | text: `ThereAreMany32ByteKeysHereButNoneAreChecked`; `0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a` bare; `tb1…`; `monero-wallet:…?spend_key=…`; `monero:A;B?tx_amount=1;2`; `monero:A?tx_description=a;b`; `zcash:t1fwj…?memo=…`; `` `bc1q2gy6…` ``; `alice@getalby.com` as e-mail |
 | | `hasLinks` of a chain address link is false (Q5 b); linear time: 10000 words of 34 Base58 characters |
-| | the guards: `bareAddressForm` holds for a word of each form F1-F12 and F14 and for 34 Base58 characters after each of `1`, `3`, `L`, `M`, `D`, `9`, `A`, and these words with one character changed, or with a wrong checksum, are text; it fails for `Bc1q…` in mixed case, a one-case EVM address, a Solana key and a long English word; `LTC1…` in upper case is a Litecoin bech32 address |
+| | the guards: `bareAddress` selects a form for a word of each form F1-F12 and F14 and for 34 Base58 characters after each of `1`, `3`, `L`, `M`, `D`, `9`, `A`, and these words with one character changed, or with a wrong checksum, are text; it selects none for `Bc1q…` in mixed case, a one-case EVM address, a Solana key and a long English word; `LTC1…` in upper case is a Litecoin bech32 address |
 | | `parse time`, section Timing |
 | tests/JSONTests.hs | the JSON of a `bitcoin:` URI with `lightning=`, an `ethereum:` URI with a chain, a token transfer, a transfer on an unknown chain and a hyperlink is decoded to the same value |
 | tests/ChatTests/Direct.hs | `filter chat by link content`: a message with a bare address is not in the Links filter (Q5 b) |

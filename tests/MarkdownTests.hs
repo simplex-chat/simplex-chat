@@ -12,7 +12,7 @@ import Control.Monad (forM_)
 import Data.List (intercalate)
 import Data.List.NonEmpty (NonEmpty)
 import qualified Data.List.NonEmpty as L
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
@@ -580,15 +580,15 @@ chainAddresses = describe "chain addresses" do
     "alice@getalby.com" <==> email "alice@getalby.com"
   it "guards select at most one form for a word" do
     forM_ ([btc, p2sh, coffee, lnurlUpper, xmr, zecT, zecZ, zecU, ltc, ltcM, doge, bch, fluxZ] :: [Text]) $ \w -> do
-      bareAddressForm (encodeUtf8 w) `shouldBe` True
+      isJust (bareAddress $ encodeUtf8 w) `shouldBe` True
       isText $ T.init w <> if T.last w == 'q' then "p" else "q"
     forM_ ("13LMD9A" :: String) $ \c -> do
-      bareAddressForm (encodeUtf8 $ T.cons c base58Tail) `shouldBe` True
+      isJust (bareAddress $ encodeUtf8 $ T.cons c base58Tail) `shouldBe` True
       isText $ T.cons c base58Tail
-    bareAddressForm "Bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u" `shouldBe` False
-    bareAddressForm (encodeUtf8 $ T.toLower eth) `shouldBe` False
-    bareAddressForm (encodeUtf8 sol) `shouldBe` False
-    bareAddressForm "ThankYouForTheHelpWithTheMove" `shouldBe` False
+    isJust (bareAddress "Bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u") `shouldBe` False
+    isJust (bareAddress $ encodeUtf8 $ T.toLower eth) `shouldBe` False
+    isJust (bareAddress $ encodeUtf8 sol) `shouldBe` False
+    isJust (bareAddress "ThankYouForTheHelpWithTheMove") `shouldBe` False
   it "URIs" do
     ("BITCOIN:" <> T.toUpper btc <> "?AMOUNT=0.001") `linksTo` ChainAddress (CYBitcoin $ Just "0.001") btc ("bitcoin:" <> T.toUpper btc <> "?amount=0.001")
     ("bitcoin:" <> btc <> "?amount=0.001&Label=SimpleX%20Chat&message=Donation&pop=app%3A")
