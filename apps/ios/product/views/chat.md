@@ -50,7 +50,7 @@ Each type has a dedicated view in `Shared/Views/Chat/ChatItem/`:
 | Type | View | Description |
 |---|---|---|
 | Text | `MsgContentView` | Rendered with markdown (bold, italic, code, links, mentions) |
-| Image | `CIImageView` | Thumbnail with tap-to-fullscreen via `FullScreenMediaView`; the sender's preview until the picture is decoded; a picture that cannot be shown is the preview with the × mark, and a tap tells so |
+| Image | `CIImageView` | Thumbnail with tap-to-fullscreen via `FullScreenMediaView`; the sender's preview until the picture is decoded; a picture that cannot be shown is the preview with the × mark, and a tap shows an alert that it cannot be shown |
 | Video | `CIVideoView` | Video thumbnail with play button; inline playback |
 | Voice | `CIVoiceView` / `FramedCIVoiceView` | Waveform visualization with playback controls and duration |
 | File | `CIFileView` | File icon, name, size; download/open actions |

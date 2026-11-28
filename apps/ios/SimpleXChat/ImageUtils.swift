@@ -88,7 +88,7 @@ public var chatImageAPI = ChatImageAPI(
     close: { chat_image_close($0) }
 )
 
-public let CHAT_IMAGE_BGRA: Int32 = 1
+private let CHAT_IMAGE_BGRA: Int32 = 1
 
 public struct ImageFrame {
     public let image: CGImage
