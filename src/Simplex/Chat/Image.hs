@@ -11,12 +11,16 @@ module Simplex.Chat.Image
   ( ImageFormat (..),
     ColourProfile (..),
     ImageLimits (memoryLimitMB),
-    DisplayImage (premultipliedFrame, hasTransparency),
+    ImageInfo (..),
+    DisplayImage (displayInfo),
     pickedImageLimits,
     receivedImageLimits,
     imageFormat,
     decodeResizable,
-    decodeDisplayImage,
+    openDisplayImage,
+    writeDisplayFrame,
+    rewindDisplayImage,
+    closeDisplayImage,
     resizeImage,
     resizeImageDataUri,
     cropToSquare,
@@ -31,8 +35,8 @@ import Codec.Picture.JPEGTurbo (encodeRGB)
 import qualified Codec.Picture.STBIR as STBIR
 import qualified Codec.Picture.Sandbox as Sandbox
 import qualified Codec.Picture.Spng as Spng
-import Control.Exception (evaluate)
-import Control.Monad (guard, when, (<=<))
+import Control.Exception (evaluate, finally)
+import Control.Monad (forM, forM_, guard, when, (<=<))
 import Control.Monad.Except (ExceptT (..), liftEither, runExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Data.ByteString (ByteString)
@@ -47,6 +51,8 @@ import Data.Ord (comparing)
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Storable.Mutable as VSM
 import Data.Word (Word8)
+import Foreign.Marshal.Utils (copyBytes)
+import Foreign.Ptr (Ptr, nullPtr, plusPtr)
 import Foreign.Storable (Storable)
 import GHC.Float (double2Float, float2Double, int2Double, int2Float)
 import GHC.Float.RealFracMethods (floorDoubleInt)
@@ -67,10 +73,22 @@ pickedImageLimits = ImageLimits {maxPixels = maxImagePixels, memoryLimitMB = max
 receivedImageLimits :: ImageLimits
 receivedImageLimits = ImageLimits {maxPixels = maxDisplaySide * maxDisplaySide, memoryLimitMB = 128}
 
-data DisplayImage = DisplayImage
-  { premultipliedFrame :: Image PixelRGBA8,
-    hasTransparency :: Bool
+data ImageInfo = ImageInfo
+  { frameWidth :: Int,
+    frameHeight :: Int,
+    frameCount :: Int,
+    loopCount :: Int,
+    hasAlpha :: Bool,
+    frameProfile :: ColourProfile
   }
+  deriving (Eq, Show)
+
+data DisplayImage = DisplayImage
+  { displayInfo :: ImageInfo,
+    displayFrames :: DisplayFrames
+  }
+
+data DisplayFrames = SessionFrames Sandbox.Frames | StillFrame (Image PixelRGBA8)
 
 imageFormat :: DynamicImage -> ImageFormat
 imageFormat = \case
@@ -117,23 +135,74 @@ decodeSizes Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} 
 dctScaled :: Int -> Int -> Int
 dctScaled scale side = (side + scale - 1) `div` scale
 
-decodeDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)
-decodeDisplayImage limits box s = runExceptT $ do
-  (Sandbox.ImageHeader {Sandbox.width, Sandbox.height}, img, Sandbox.Metadata {Sandbox.exif}) <- ExceptT $ Sandbox.decodeImage options s
-  let orientation = exifOrientation exif
-      frame = pixelMap premultiply $ resizeRGBA8 (sizeWithin box $ orientedSize orientation (width, height)) $ convertRGBA8 $ orientImage orientation img
-      hasTransparency = case imageFormat (ImageRGBA8 frame) of
-        IFPng -> True
-        IFJpeg -> False
-  liftIO $ evaluate DisplayImage {premultipliedFrame = frame, hasTransparency}
+openDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)
+openDisplayImage limits box s = runExceptT $ do
+  frames <- ExceptT $ Sandbox.openFrames (decodeOptions limits $ Right . snd . plan) (fst . plan) s
+  let header@Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount, Sandbox.loopCount} = Sandbox.framesHeader frames
+      Sandbox.Metadata {Sandbox.iccProfile, Sandbox.exif} = Sandbox.framesMetadata frames
+      orientation = exifOrientation exif
+      stillSize = sizeWithin box $ orientedSize orientation (width, height)
+      displayImage (w, h) (count, loops) displayFrames =
+        DisplayImage {displayInfo = ImageInfo {frameWidth = w, frameHeight = h, frameCount = count, loopCount = loops, hasAlpha = Sandbox.framesAlpha frames, frameProfile = maybe CPNone colourProfile iccProfile}, displayFrames}
+  case plan header of
+    (Sandbox.Animation, size) -> pure $ displayImage size (frameCount, loopCount) $ SessionFrames frames
+    (Sandbox.Still, size)
+      | orientation == 1 && size == stillSize -> pure $ displayImage size (1, 1) $ SessionFrames frames
+      | otherwise -> do
+          frame <- ExceptT $ readStillFrame frames size `finally` Sandbox.closeFrames frames
+          let still@Image {imageWidth, imageHeight} = resizePremultiplied stillSize $ orientPixels orientation frame
+          liftIO $ evaluate $ displayImage (imageWidth, imageHeight) (1, 1) $ StillFrame still
   where
-    options = decodeOptions limits $ Right . displayDecodeSize box
+    plan = displayPlan box $ B.length s
+
+displayPlan :: (Int, Int) -> Int -> Sandbox.ImageHeader -> (Sandbox.Playback, (Int, Int))
+displayPlan box inputSize header@Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount}
+  | animated = (Sandbox.Animation, sizeWithin box (width, height))
+  | otherwise = (Sandbox.Still, displayDecodeSize box header)
+  where
+    animated =
+      frameCount >= 2
+        && frameCount <= 10000
+        && max width height <= 4096
+        && width * height <= 1920 * 1920
+        && inputSize <= 32 * 1048576
+
+readStillFrame :: Sandbox.Frames -> (Int, Int) -> IO (Either String (Image PixelRGBA8))
+readStillFrame frames (w, h) = do
+  pixels <- VSM.unsafeNew $ w * h * 4
+  written <- VSM.unsafeWith pixels $ \p -> Sandbox.nextFrame frames Sandbox.PremultipliedRGBA p $ w * 4
+  forM written $ \_ -> Image w h <$> VS.unsafeFreeze pixels
+
+writeDisplayFrame :: DisplayImage -> Sandbox.PixelFormat -> Ptr Word8 -> Int -> IO (Either String Int)
+writeDisplayFrame DisplayImage {displayInfo = ImageInfo {frameWidth}, displayFrames} format pixels rowBytes
+  | pixels == nullPtr || rowBytes < 4 * frameWidth = pure $ Left "invalid frame buffer"
+  | otherwise = case displayFrames of
+      SessionFrames frames -> Sandbox.nextFrame frames format pixels rowBytes
+      StillFrame frame -> Right 0 <$ writeRows (formatted frame)
+  where
+    formatted = case format of
+      Sandbox.PremultipliedRGBA -> id
+      Sandbox.PremultipliedBGRA -> pixelMap $ \(PixelRGBA8 r g b a) -> PixelRGBA8 b g r a
+    writeRows Image {imageWidth, imageHeight, imageData} =
+      VS.unsafeWith imageData $ \source -> forM_ [0 .. imageHeight - 1] $ \y ->
+        copyBytes (pixels `plusPtr` (y * rowBytes)) (source `plusPtr` (y * imageWidth * 4)) (imageWidth * 4)
+
+rewindDisplayImage :: DisplayImage -> IO ()
+rewindDisplayImage DisplayImage {displayFrames} = case displayFrames of
+  SessionFrames frames -> Sandbox.rewindFrames frames
+  StillFrame _ -> pure ()
+
+closeDisplayImage :: DisplayImage -> IO ()
+closeDisplayImage DisplayImage {displayFrames} = case displayFrames of
+  SessionFrames frames -> Sandbox.closeFrames frames
+  StillFrame _ -> pure ()
 
 displayDecodeSize :: (Int, Int) -> Sandbox.ImageHeader -> (Int, Int)
 displayDecodeSize (bw, bh) Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} = case format of
   Sandbox.JPEG -> fromMaybe (width, height) $ find covers [(dctScaled scale width, dctScaled scale height) | scale <- [8, 4, 2]]
-  Sandbox.PNG -> (w, h)
+  Sandbox.PNG -> (w1, h1)
   Sandbox.WebP -> (max w $ webpMinSide width, max h $ webpMinSide height)
+  Sandbox.GIF -> (w1, h1)
   where
     (w1, h1) = sizeWithin (bw, bh) (width, height)
     (w2, h2) = sizeWithin (bh, bw) (width, height)
@@ -152,10 +221,10 @@ orientedSize orientation (w, h)
   | orientation >= 5 = (h, w)
   | otherwise = (w, h)
 
-resizeRGBA8 :: (Int, Int) -> Image PixelRGBA8 -> Image PixelRGBA8
-resizeRGBA8 size@(w, h) img
+resizePremultiplied :: (Int, Int) -> Image PixelRGBA8 -> Image PixelRGBA8
+resizePremultiplied size@(w, h) img
   | hasSize size img = img
-  | otherwise = STBIR.resize STBIR.defaultOptions w h img
+  | otherwise = STBIR.resize STBIR.defaultOptions {STBIR.flags = [STBIR.flag_ALPHA_PREMULTIPLIED]} w h img
 
 displaySize :: Int -> Int -> Maybe (Int, (Int, Int))
 displaySize = go 0
@@ -195,18 +264,18 @@ exifOrientation exif = fromMaybe 1 $ do
     ]
 
 orientImage :: Int -> DynamicImage -> DynamicImage
-orientImage orientation = dynamicPixelMap orient
-  where
-    orient :: Pixel a => Image a -> Image a
-    orient img@Image {imageWidth = w, imageHeight = h} = case orientation of
-      2 -> generateImage (\x y -> pixelAt img (w - 1 - x) y) w h
-      3 -> generateImage (\x y -> pixelAt img (w - 1 - x) (h - 1 - y)) w h
-      4 -> generateImage (\x y -> pixelAt img x (h - 1 - y)) w h
-      5 -> generateImage (\x y -> pixelAt img y x) h w
-      6 -> generateImage (\x y -> pixelAt img y (h - 1 - x)) h w
-      7 -> generateImage (\x y -> pixelAt img (w - 1 - y) (h - 1 - x)) h w
-      8 -> generateImage (\x y -> pixelAt img (w - 1 - y) x) h w
-      _ -> img
+orientImage orientation = dynamicPixelMap (orientPixels orientation)
+
+orientPixels :: Pixel a => Int -> Image a -> Image a
+orientPixels orientation img@Image {imageWidth = w, imageHeight = h} = case orientation of
+  2 -> generateImage (\x y -> pixelAt img (w - 1 - x) y) w h
+  3 -> generateImage (\x y -> pixelAt img (w - 1 - x) (h - 1 - y)) w h
+  4 -> generateImage (\x y -> pixelAt img x (h - 1 - y)) w h
+  5 -> generateImage (\x y -> pixelAt img y x) h w
+  6 -> generateImage (\x y -> pixelAt img y (h - 1 - x)) h w
+  7 -> generateImage (\x y -> pixelAt img (w - 1 - y) (h - 1 - x)) h w
+  8 -> generateImage (\x y -> pixelAt img (w - 1 - y) x) h w
+  _ -> img
 
 cropToSquare :: DynamicImage -> DynamicImage
 cropToSquare = dynamicPixelMap crop

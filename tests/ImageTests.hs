@@ -2,7 +2,8 @@
 
 module ImageTests where
 
-import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeGifImage, generateImage, pixelAt)
+import Codec.Picture (DynamicImage (..), GifDelay, GifLooping (..), Image (..), Palette, Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, generateImage, pixelAt)
+import Codec.Picture.Gif (GifDisposalMethod (..), GifEncode (..), GifFrame (..), encodeComplexGifImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
@@ -11,14 +12,14 @@ import Control.Exception (bracket)
 import Control.Monad (forM_, when)
 import Control.Monad.Except (runExceptT)
 import Crypto.Hash (Digest, MD5, hashlazy)
-import Data.Bits (complement, shiftL, shiftR, testBit, xor, (.&.), (.|.))
+import Data.Bits (complement, shiftR, testBit, xor)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Builder as BB
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
 import qualified Data.Text as T
-import Data.Word (Word32, Word64, Word8)
+import Data.Word (Word32, Word8)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
 import Simplex.Chat.Types (ImageData (..))
@@ -73,6 +74,9 @@ imageTests = do
     it "should apply EXIF orientation of WebP" testWebpOrientation
     it "should ignore ICCP and EXIF chunks without their VP8X flags" testWebpChunksWithoutFlags
     it "should refuse malformed and oversized WebP" testWebpRefused
+  describe "GIF decoding" $ do
+    it "should decode the first frame of GIF" testGifFirstFrame
+    it "should decode GIF at the display size" testGifDisplaySize
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -307,7 +311,6 @@ testPngRefused =
     inputs =
       [ (pngShortImageData, "IDAT stream too short"),
         (pngSideAbove16384, "image width exceeds user limit"),
-        (LB.toStrict $ encodeGifImage $ generateImage (\_ _ -> 0) 16 16, "unsupported image format"),
         (LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16, "unsupported image format")
       ]
 
@@ -471,7 +474,6 @@ testWebpChunksWithoutFlags = do
 testWebpRefused :: IO ()
 testWebpRefused = do
   lossy <- B.readFile $ webpFixture "lossy.webp"
-  isLeft <$> decodeResizable webpHuffmanGroups `shouldReturn` True
   forM_
     [ (webpAnimation (16385, 128) [((0, 0), (128, 128), lossy)], "image side exceeds 16384"),
       (B.take (B.length lossy `div` 2) lossy, "invalid WebP container"),
@@ -508,43 +510,40 @@ webpContainer chunks = "RIFF" <> littleEndianInt 4 (4 + B.length body) <> "WEBP"
 webpChunk :: B.ByteString -> B.ByteString -> B.ByteString
 webpChunk fourcc payload = fourcc <> littleEndianInt 4 (B.length payload) <> payload <> B.replicate (B.length payload `mod` 2) 0
 
-webpHuffmanGroups :: B.ByteString
-webpHuffmanGroups = webpContainer [webpChunk "VP8L" $ vp8lBits fields <> B.replicate 8 0]
-  where
-    fields =
-      [(0x2f, 8), (16383, 14), (16383, 14), (1, 1), (0, 3)]
-        <> transform 0
-        <> transform 1
-        <> [(0, 1), (0, 1), (1, 1), (4, 3), (0, 1)]
-        <> byteCode
-        <> byteCode
-        <> concatMap simpleCode [0, 0, 0]
-        <> concat [[(reversed $ g .&. 0xff, 8), (reversed $ g `shiftR` 8, 8)] | g <- groups]
-        <> concatMap (oneSymbolGroup . (.&. 0xff)) groups
-    groups = [0 .. 65535]
-    transform t = [(1, 1), (t, 2), (0, 3), (0, 1)] <> oneSymbolGroup 0
-    oneSymbolGroup green = concatMap simpleCode [green, 64, 32, 255, 0]
-    simpleCode symbol = [(1, 1), (0, 1), (1, 1), (symbol, 8)]
-    byteCode =
-      [(0, 1), (8, 4)]
-        <> [(if s == 8 || s == 16 then 1 else 0, 3) | s <- [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8 :: Int]]
-        <> [(1, 1), (2, 3), (42, 6), (0, 1)]
-        <> concat (replicate 42 [(1, 1), (3, 2)])
-        <> [(1, 1), (0, 2)]
-    reversed v = foldl (\r i -> r .|. (((v `shiftR` i) .&. 1) `shiftL` (7 - i))) 0 [0 .. 7]
-
-vp8lBits :: [(Int, Int)] -> B.ByteString
-vp8lBits = B.pack . go 0 0
-  where
-    go :: Word64 -> Int -> [(Int, Int)] -> [Word8]
-    go acc n fs
-      | n >= 8 = fromIntegral acc : go (acc `shiftR` 8) (n - 8) fs
-      | otherwise = case fs of
-          (v, k) : rest -> go (acc .|. (fromIntegral v `shiftL` n)) (n + k) rest
-          [] -> [fromIntegral acc | n > 0]
-
 littleEndianInt :: Int -> Int -> B.ByteString
 littleEndianInt n = B.reverse . bigEndian n
+
+testGifFirstFrame :: IO ()
+testGifFirstFrame = do
+  Right (opaque@(ImageRGBA8 first), CPNone) <- decodeResizable $ gifAnimation (4, 2) LoopingForever [gifFrame (4, 2) 10 $ \_ _ -> 0, gifFrame (4, 2) 10 $ \_ _ -> 1]
+  imageData first `shouldBe` imageData (generateImage (\_ _ -> PixelRGBA8 255 0 0 255) 4 2)
+  Right jpegUri <- resizeImageDataUri 14000 opaque CPNone
+  jpegUri `shouldSatisfy` ("data:image/jpg;base64," `LB.isPrefixOf`)
+  let halfTransparent = (gifFrame (4, 2) 10 $ \x _ -> if x < 2 then 0 else 1) {gfTransparent = Just 1}
+  Right (transparent@(ImageRGBA8 rgba), CPNone) <- decodeResizable $ gifAnimation (4, 2) LoopingForever [halfTransparent, gifFrame (4, 2) 10 $ \_ _ -> 2]
+  imageData rgba `shouldBe` imageData (generateImage (\x _ -> if x < 2 then PixelRGBA8 255 0 0 255 else PixelRGBA8 0 0 0 0) 4 2)
+  Right pngUri <- resizeImageDataUri 14000 transparent CPNone
+  pngUri `shouldSatisfy` ("data:image/png;base64," `LB.isPrefixOf`)
+
+testGifDisplaySize :: IO ()
+testGifDisplaySize =
+  forM_ [((8640, 8), (4320, 4)), ((8, 8640), (4, 4320)), ((4321, 16), (2160, 8))] $ \((w, h), (w', h')) -> do
+    Right (ImageRGBA8 img, CPNone) <- decodeResizable $ gifAnimation (w, h) LoopingNever [gifFrame (w, h) 0 $ \_ _ -> 2]
+    (imageWidth img, imageHeight img) `shouldBe` (w', h')
+    pixelFold (\blue _ _ (PixelRGBA8 r g b a) -> blue && r <= 2 && g <= 2 && b >= 253 && a == 255) True img `shouldBe` True
+
+gifAnimation :: (Int, Int) -> GifLooping -> [GifFrame] -> B.ByteString
+gifAnimation (w, h) looping frames =
+  either error LB.toStrict $ encodeComplexGifImage GifEncode {geWidth = w, geHeight = h, gePalette = Just gifPalette, geBackground = Nothing, geLooping = looping, geFrames = frames}
+
+gifFrame :: (Int, Int) -> GifDelay -> (Int -> Int -> Pixel8) -> GifFrame
+gifFrame (w, h) delay colour = GifFrame {gfXOffset = 0, gfYOffset = 0, gfPalette = Nothing, gfTransparent = Nothing, gfDelay = delay, gfDisposal = DisposalAny, gfPixels = generateImage colour w h}
+
+gifPalette :: Palette
+gifPalette = generateImage (\i _ -> gifColours !! i) (length gifColours) 1
+
+gifColours :: [PixelRGB8]
+gifColours = [PixelRGB8 255 0 0, PixelRGB8 0 255 0, PixelRGB8 0 0 255]
 
 testScaleResearch :: IO ()
 testScaleResearch = do

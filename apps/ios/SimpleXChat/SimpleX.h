@@ -67,6 +67,7 @@ typedef struct {
   int32_t loop_count;
   int32_t has_alpha;
   int32_t status;
+  int32_t colour_profile;
 } chat_image_info;
 
 extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
