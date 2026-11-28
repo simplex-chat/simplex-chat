@@ -1,5 +1,7 @@
 # WebP images decoded by the core
 
+The decoder of this plan is replaced by the sandbox of [2026-11-28-core-image-sandbox.md](2026-11-28-core-image-sandbox.md); the app changes, fixtures and tests below stay.
+
 A desktop user who picks a WebP image gets the alert "Decoding error", and the image is dropped from the message.
 Link previews made by the core (#8297) fail for a page with a WebP `og:image` and for a link to a WebP image; the apps preview both today.
 Bots get an error from `resizeImage` for WebP input; CLI users get one from `/set profile image file` and `--user-image-file` for a `.webp` file.
