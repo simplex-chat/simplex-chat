@@ -1047,7 +1047,7 @@ struct TerminalChainAddresses_Previews: PreviewProvider {
 }
 
 private let previewChainAddress = ChainAddress(
-    currency: .bitcoin(amount: "0.0012"),
+    currency: .symbol(symbol: "₿", amount: "0.0012", invoice: false),
     address: "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
     walletUri: "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u?amount=0.0012"
 )

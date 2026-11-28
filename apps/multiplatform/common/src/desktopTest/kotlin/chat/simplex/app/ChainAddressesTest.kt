@@ -43,7 +43,7 @@ private const val LABELED_UNKNOWN_CHAIN = "[Donate](ethereum:$ETH@99999)"
 
 private val pageMessages = listOf("Donations:", "Suggested donation:", "For the coffee:", "If you want to support the project:", "Or this exact amount:", "On Ethereum:", "Cheaper on Arbitrum:", "Other networks:")
 
-private val previewChainAddress = ChainAddress(ChainCurrency.Bitcoin("0.0012"), BTC, "bitcoin:$BTC?amount=0.0012")
+private val previewChainAddress = ChainAddress(ChainCurrency.Symbol("₿", "0.0012", invoice = false), BTC, "bitcoin:$BTC?amount=0.0012")
 
 private val alice = ChainAddressSender("alice", forwarded = false, messageSigned = true)
 

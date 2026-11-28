@@ -5472,8 +5472,7 @@ class ChainAddress(val currency: ChainCurrency, val address: String, val walletU
     val c = currency
     if (!messageSigned && c !is ChainCurrency.Unknown) return warning(notSigned)
     return when (c) {
-      is ChainCurrency.Bitcoin -> link("₿", c.amount ?: shortAddress, toAddress = c.amount != null)
-      is ChainCurrency.Lightning -> link("ϟ", c.amount ?: shortAddress, toAddress = false)
+      is ChainCurrency.Symbol -> link(c.symbol, c.amount ?: shortAddress, toAddress = c.amount != null && !c.invoice)
       is ChainCurrency.Ticker -> link(null, "${c.ticker}\u00A0${c.amount ?: shortAddress}", c.chainName, toAddress = c.amount != null)
       is ChainCurrency.Unknown -> warning(listOf(c.unknown.text) + notSigned)
     }
@@ -5482,8 +5481,7 @@ class ChainAddress(val currency: ChainCurrency, val address: String, val walletU
 
 @Serializable
 sealed class ChainCurrency {
-  @Serializable @SerialName("bitcoin") class Bitcoin(val amount: String?): ChainCurrency()
-  @Serializable @SerialName("lightning") class Lightning(val amount: String?): ChainCurrency()
+  @Serializable @SerialName("symbol") class Symbol(val symbol: String, val amount: String?, val invoice: Boolean): ChainCurrency()
   @Serializable @SerialName("ticker") class Ticker(val ticker: String, val chainName: String?, val amount: String?): ChainCurrency()
   @Serializable @SerialName("unknown") class Unknown(val unknown: UnknownCurrency): ChainCurrency()
 }
