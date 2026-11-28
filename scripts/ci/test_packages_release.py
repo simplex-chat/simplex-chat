@@ -492,6 +492,12 @@ class ChangesTest(GitRepoTest):
     def test_vlc_test_change_tests_only_the_vlc_bundles(self):
         self.assertEqual(self.builds("scripts/ci/vlc-test.py"), {"vlc"})
 
+    def test_vlc_media_change_builds_the_core_and_tests_the_vlc_bundles(self):
+        self.assertEqual(self.builds("tests/fixtures/vlc/h264.mp4"), {"haskell", "vlc"})
+
+    def test_vlc_action_change_builds_the_core_and_kotlin_and_tests_the_vlc_bundles(self):
+        self.assertEqual(self.builds(".github/actions/vlc-test/action.yml"), {"haskell", "kotlin", "vlc"})
+
     def test_desktop_player_change_builds_kotlin_and_tests_the_vlc_bundles(self):
         self.assertEqual(self.builds("apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt"), {"kotlin", "vlc"})
 

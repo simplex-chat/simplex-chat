@@ -83,6 +83,8 @@ BUILD_CHANGES = {
     "vlc": [
         "scripts/desktop/*vlc*",
         "scripts/ci/vlc-test.py",
+        "tests/fixtures/vlc/**",
+        ".github/actions/vlc-test/**",
         "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt",
     ],
 }
