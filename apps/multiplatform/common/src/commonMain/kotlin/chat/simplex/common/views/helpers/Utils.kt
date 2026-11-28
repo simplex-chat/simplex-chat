@@ -165,7 +165,7 @@ expect fun getAppFilePath(uri: URI): String?
 expect fun getFileSize(uri: URI): Long?
 
 fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true): ImageBitmap? =
-  when (val picture = decodePicture(PictureKey(PictureSource.PickedFile(uri), FULL_SCREEN_PICTURE_SIZE))) {
+  when (val picture = decodePicture(PictureKey(PictureSource.PickedFile(uri), MAX_PICTURE_SIZE))) {
     is PictureResult.Opened -> picture.value.bitmap
     PictureResult.Unsupported -> convertPickedImage(uri, withAlertOnException)
     PictureResult.Refused -> {

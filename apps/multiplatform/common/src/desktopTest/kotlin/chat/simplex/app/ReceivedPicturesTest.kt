@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.*
-import chat.simplex.common.platform.FULL_SCREEN_PICTURE_SIZE
+import chat.simplex.common.platform.MAX_PICTURE_SIZE
 import chat.simplex.common.platform.PictureResult
 import chat.simplex.common.platform.appFilesDir
 import chat.simplex.common.platform.chatSendCmdRetry
@@ -102,7 +102,7 @@ class ReceivedPicturesTest {
     scene { ImageFullScreenView({ providerForGallery(chat.chatItems, item.id) {} }, close = {}) }.use { scene ->
       assertTrue(scene.renderUntil { it.centerColor() == Color.RED.rgb })
     }
-    assertTrue(core.opened.any { it.maxSize == FULL_SCREEN_PICTURE_SIZE })
+    assertTrue(core.opened.any { it.maxSize == MAX_PICTURE_SIZE })
   }
 
   @Test

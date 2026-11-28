@@ -257,7 +257,7 @@ Both layouts: `MarkdownText` draws message text in [`messageTextColor()`](../../
 
 Pictures of chat items are decoded by the core in its sandbox (`chat_image_open_file`, seam `chatImageOpen` in
 `platform/Core.kt`): `getLoadedImage(file, maxSize)` returns the first frame within the size of the bubble
-(`chatPictureSize`) or of the full screen (`FULL_SCREEN_PICTURE_SIZE`), or the picture's refusal: a picture refused by the
+(`chatPictureSize`) or within 4320 × 4320 in full screen (`MAX_PICTURE_SIZE`), or the picture's refusal: a picture refused by the
 core or in a format it does not decode is shown as the sender's preview with the mark of a failed file, and a tap shows
 that it cannot be shown. `SimpleAndAnimatedImageView` and `FullScreenImageView` play an animation, a picture with more
 than one frame, with `rememberAnimatedImage(picture, hidden)` in `platform/AnimatedImage.kt`, which opens the picture

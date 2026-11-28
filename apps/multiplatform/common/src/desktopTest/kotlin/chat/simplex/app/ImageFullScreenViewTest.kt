@@ -136,7 +136,7 @@ class ImageFullScreenViewTest {
   }
 
   private fun animatedPicture(vararg frames: FakeFrame): LoadedPicture {
-    val key = PictureKey(PictureSource.DataUri("data:image/gif;base64,${UUID.randomUUID()}"), FULL_SCREEN_PICTURE_SIZE)
+    val key = PictureKey(PictureSource.DataUri("data:image/gif;base64,${UUID.randomUUID()}"), MAX_PICTURE_SIZE)
     core.animate(key.source, frames.toList())
     val decoded = decodePicture(key)
     check(decoded is PictureResult.Opened)

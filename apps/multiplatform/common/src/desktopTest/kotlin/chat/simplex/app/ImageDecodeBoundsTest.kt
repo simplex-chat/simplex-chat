@@ -2,7 +2,7 @@ package chat.simplex.app
 
 import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.model.CIFile
-import chat.simplex.common.platform.FULL_SCREEN_PICTURE_SIZE
+import chat.simplex.common.platform.MAX_PICTURE_SIZE
 import chat.simplex.common.platform.LoadedPicture
 import chat.simplex.common.platform.PictureKey
 import chat.simplex.common.platform.PictureResult
@@ -145,7 +145,7 @@ class ImageDecodeBoundsTest {
   fun testPickedImageIsOpenedAsAPickedFile() = withTempDir { dir ->
     val picked = dir.resolve("picked.png").toFile().apply { writeBytes(encodePng(5000, 10)) }
     assertEquals(4320, assertNotNull(getBitmapFromUri(picked.toURI(), withAlertOnException = false)).width)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(picked.toURI()), FULL_SCREEN_PICTURE_SIZE)), core.opened.toList())
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(picked.toURI()), MAX_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -168,7 +168,7 @@ class ImageDecodeBoundsTest {
     try {
       core.opened.clear()
       assertEquals(30, assertNotNull(WallpaperType.Image(fileName, null, null).image).width)
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(getWallpaperFilePath(fileName)).toURI()), FULL_SCREEN_PICTURE_SIZE)), core.opened.toList())
+      assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(getWallpaperFilePath(fileName)).toURI()), MAX_PICTURE_SIZE)), core.opened.toList())
     } finally {
       removeWallpaperFile(fileName)
     }

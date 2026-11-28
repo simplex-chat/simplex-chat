@@ -25,7 +25,6 @@ class FakeFrame(val color: Color, val durationMs: Int, val decodeMs: Long = 0, v
 
 class FakeCoreImages {
   val opened: MutableList<PictureKey> = Collections.synchronizedList(mutableListOf())
-  val closed: MutableList<Long> = Collections.synchronizedList(mutableListOf())
   private val animations = ConcurrentHashMap<PictureSource, Pair<List<FakeFrame>, Int>>()
   private val handles = ConcurrentHashMap<Long, Session>()
   private val nextHandle = AtomicLong(1)
@@ -42,7 +41,7 @@ class FakeCoreImages {
     chatImageOpen = ::openPicture
     chatImageNextFrame = ::writeFrame
     chatImageRewind = { handles[it]?.next = 0 }
-    chatImageClose = { closed += it; handles.remove(it) }
+    chatImageClose = { handles.remove(it) }
     clearImageCaches()
     return this
   }
@@ -143,7 +142,7 @@ fun <T> withFakeCoreImages(block: (FakeCoreImages) -> T): T {
 
 fun pngDataUri(png: ByteArray): String = "data:image/png;base64," + Base64.getEncoder().encodeToString(png)
 
-fun loadedPicture(png: ByteArray, maxSize: IntSize = FULL_SCREEN_PICTURE_SIZE): LoadedPicture {
+fun loadedPicture(png: ByteArray, maxSize: IntSize = MAX_PICTURE_SIZE): LoadedPicture {
   val key = PictureKey(PictureSource.DataUri(pngDataUri(png)), maxSize)
   val decoded = decodePicture(key)
   check(decoded is PictureResult.Opened) { "picture not decoded" }

@@ -56,7 +56,7 @@ private fun openNativePicture(source: PictureSource, maxSize: IntSize, info: Int
 
 const val MAX_PICTURE_SIDE = 4320
 val PREVIEW_PICTURE_SIZE = IntSize(1024, 1024)
-val FULL_SCREEN_PICTURE_SIZE = IntSize(MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
+val MAX_PICTURE_SIZE = IntSize(MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
 
 sealed class PictureSource {
   data class ChatFile(val path: String, val cryptoArgs: CryptoFileArgs?) : PictureSource()
@@ -70,7 +70,7 @@ class PictureInfo(val width: Int, val height: Int, val frameCount: Int, val loop
 
 class DecodedPicture(val bitmap: ImageBitmap, val info: PictureInfo)
 
-class LoadedPicture(val key: PictureKey, val decoded: DecodedPicture)
+data class LoadedPicture(val key: PictureKey, val decoded: DecodedPicture)
 
 sealed class PictureResult<out T> {
   class Opened<out T>(val value: T) : PictureResult<T>()
