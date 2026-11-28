@@ -253,7 +253,7 @@ describe("session server", () => {
     const client = new LineClient(stdin, stdout)
     const initialized = await client.initialize()
     expect(initialized.capabilities.experimental).toEqual({"claude/channel": {}, "claude/channel/permission": {}})
-    expect(initialized.instructions).toContain('Members of the SimpleX group of this session talk to you there: their messages are delivered to you as prompts in <channel source="plugin:simplex:simplex"> tags, with the sender\'s name in from')
+    expect(initialized.instructions).toContain("Members of the SimpleX group of this session talk to you there: their messages are delivered to you as prompts in the simplex channel, each with these attributes: from, the sender's name; item, the message ID; and file, the path of a file they sent.")
     expect(initialized.instructions).toContain("The text of your turn is posted to the group as you write it; reply sends them a file, or a message that quotes one of theirs.")
     const {result} = await client.request("tools/list")
     expect(result.tools.find(({name}: {name: string}) => name === "reply").description).toMatch(/^Use reply to send the members of the SimpleX group of this session what the text of your turn cannot carry[^]*It sends text, or a file from this computer with text as its caption, at once and without approval/)
