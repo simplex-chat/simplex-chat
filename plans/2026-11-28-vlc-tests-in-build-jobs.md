@@ -33,8 +33,8 @@ flowchart LR
 
 - `.github/actions/vlc-test`: inputs `libs`, the directory of the platform's desktop libraries, and `checks`, the commands of vlc-test.py. Steps: prepare-vlc-linux.sh, prepare-vlc-mac.sh or prepare-vlc-windows.sh (in the MSYS2 of build-windows); on Linux, the system libraries of the bundle and PulseAudio; Python 3.12; vlc-test.py with each command.
 - Matrix field `vlc_checks` in each entry of the table, set when `maybe-release.outputs.vlc` is true. The step "Test VLC" runs when it is set, after the tests of the job, also when they fail.
-- Test media: `tests/fixtures/vlc`, made by `vlc-test.py media` and committed. In the vlc globs, outside the core globs.
-- `.github/actions/vlc-test/**`: in the vlc globs.
+- Test media: `tests/fixtures/vlc`, made by `vlc-test.py media` and committed. In the vlc globs, and in the core globs as `tests/**`.
+- `.github/actions/vlc-test/**`: in the vlc globs, and in the core and kotlin globs as `.github/actions/**`.
 - build-linux and build-linux-full also run when only the vlc scope changed; build-macos and build-windows run when the core changed, as before.
 
 ## Runs
