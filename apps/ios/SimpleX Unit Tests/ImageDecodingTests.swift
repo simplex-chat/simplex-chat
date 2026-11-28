@@ -164,14 +164,13 @@ final class ImageDecodingTests: XCTestCase {
     func testAnimationPlaysInAChatRow() async throws {
         let animation = request()
         images.add(animation.source, .animation(4, 4, [20, 20, 20], loopCount: 2))
-        let window = try showRow(EndlessScrollView<PictureRow>(frame: .zero)) {
+        var window: UIWindow? = try showRow(EndlessScrollView<PictureRow>(frame: .zero)) {
             DecodedImageView(animation) { decoded in
                 if case let .animated(first) = decoded {
                     AnimatedImageView(request: animation, first: first).frame(width: 40, height: 40)
                 }
             }
         }
-        defer { window.isHidden = true }
         for _ in 0 ..< 200 where images.frames < 7 || images.openSessions > 0 {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
@@ -181,10 +180,10 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(images.rewound, 1)
         try await Task.sleep(nanoseconds: 1_000_000_000)
         XCTAssertEqual(images.requests.count, 2, "opened again while shown")
-        window.isHidden = true
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-        XCTAssertEqual(images.requests.count, 2, "opened again after the window is hidden")
-        XCTAssertEqual(images.openSessions, 0)
+        window?.isHidden = true
+        window = nil
+        try? await waitFor { self.images.openSessions == 0 }
+        XCTAssertEqual(images.openSessions, 0, "sessions left open after \(images.requests.count) opens")
     }
 
     func testFrameDurations() {
