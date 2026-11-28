@@ -844,13 +844,12 @@ class ChainAddress(TypedDict):
     address: str
     walletUri: str
 
-# symbol: the currency sign, ₿ for Bitcoin or ϟ for Lightning. amount: in BTC for symbol, in units of the ticker for ticker. invoice: the address is a Lightning invoice, offer or LNURL, not the recipient's address. chainName: the EVM chain other than Ethereum, or Solana for a Solana token. unknown: the chain or token is outside the core's tables; the amount is omitted.
+# symbol: the currency sign, ₿ for Bitcoin or ϟ for Lightning. amount: in BTC for symbol, in units of the ticker for ticker. chainName: the EVM chain other than Ethereum, or Solana for a Solana token. unknown: the chain or token is outside the core's tables; the amount is omitted.
 
 class ChainCurrency_symbol(TypedDict):
     type: Literal["symbol"]
     symbol: str
     amount: NotRequired[str]
-    invoice: bool
 
 class ChainCurrency_ticker(TypedDict):
     type: Literal["ticker"]

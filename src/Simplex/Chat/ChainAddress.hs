@@ -53,7 +53,7 @@ data ChainAddress = ChainAddress
   deriving (Eq, Show)
 
 data ChainCurrency
-  = CYSymbol {symbol :: Text, amount :: Maybe Text, invoice :: Bool}
+  = CYSymbol {symbol :: Text, amount :: Maybe Text}
   | CYTicker {ticker :: Text, chainName :: Maybe Text, amount :: Maybe Text}
   | CYUnknown {unknown :: UnknownCurrency}
   deriving (Eq, Show)
@@ -173,10 +173,10 @@ bitcoinLink address query = do
     (Nothing, []) -> fail "no address"
 
 bitcoin :: Maybe Text -> ChainCurrency
-bitcoin amount = CYSymbol {symbol = "₿", amount, invoice = False}
+bitcoin = CYSymbol "₿"
 
 lightning :: Maybe Text -> ChainCurrency
-lightning amount = CYSymbol {symbol = "ϟ", amount, invoice = True}
+lightning = CYSymbol "ϟ"
 
 coinLink :: Text -> Text -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
 coinLink ticker address = bip21Link (CYTicker ticker Nothing) (address :| []) []
@@ -268,7 +268,7 @@ bitcoinAddress :: ByteString -> Maybe (Maybe Text)
 bitcoinAddress w = segwit "bc" w <|> base58Check ["1", "3"] ["\0", "\5"] w
 
 lightningAddress :: ByteString -> Maybe (Maybe (Text, Maybe Text))
-lightningAddress w = lightningInvoice w <|> (,Nothing) <$$> lnurl w
+lightningAddress w = invoice w <|> (,Nothing) <$$> lnurl w
 
 zcashAddress :: ByteString -> Maybe (Maybe (Text, Bool))
 zcashAddress w = (,False) <$$> transparent w <|> (,True) <$$> (sapling "zs" w <|> unified w)
@@ -288,8 +288,8 @@ dogecoin = base58Check ["D", "9", "A"] ["\30", "\22"]
 base58Check :: [ByteString] -> [ByteString] -> ByteString -> Maybe (Maybe Text)
 base58Check prefixes versions = wordForm prefixes (inRange (25, 36)) (base58CheckAddress versions)
 
-lightningInvoice :: ByteString -> Maybe (Maybe (Text, Maybe Text))
-lightningInvoice = oneCaseForm ["lnbc"] (>= 37) invoiceAddress
+invoice :: ByteString -> Maybe (Maybe (Text, Maybe Text))
+invoice = oneCaseForm ["lnbc"] (>= 37) invoiceAddress
 
 lnurl :: ByteString -> Maybe (Maybe Text)
 lnurl = oneCaseForm ["lnurl1"] (>= 14) lnurlAddress

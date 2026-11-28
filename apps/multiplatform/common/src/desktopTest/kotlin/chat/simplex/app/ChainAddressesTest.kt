@@ -43,7 +43,7 @@ private const val LABELED_UNKNOWN_CHAIN = "[Donate](ethereum:$ETH@99999)"
 
 private val pageMessages = listOf("Donations:", "Suggested donation:", "For the coffee:", "If you want to support the project:", "Or this exact amount:", "On Ethereum:", "Cheaper on Arbitrum:", "Other networks:")
 
-private val previewChainAddress = ChainAddress(ChainCurrency.Symbol("₿", "0.0012", invoice = false), BTC, "bitcoin:$BTC?amount=0.0012")
+private val previewChainAddress = ChainAddress(ChainCurrency.Symbol("₿", "0.0012"), BTC, "bitcoin:$BTC?amount=0.0012")
 
 private val alice = ChainAddressSender("alice", forwarded = false, messageSigned = true)
 
@@ -168,7 +168,7 @@ class ChainAddressesTest : RecordedApiTest() {
     val item = chat.chatItems.single()
     val sender = chainAddressSender(item, chat.chatInfo)
     assertEquals(
-      listOf("alice: ₿\u00A0bc1q2g…\u20605d4u", "alice: Donate XMR\u00A08A3ZWA…\u2060Yq1c", "alice: ϟ\u00A00.0025"),
+      listOf("alice: ₿\u00A0bc1q2g…\u20605d4u", "alice: Donate XMR\u00A08A3ZWA…\u2060Yq1c", "alice: ϟ\u00A00.0025 to lnbc25…${wordJoiner}a3rh"),
       chainLinks(item.formattedText).map { alertMessage(sender, it) }
     )
     val markdown = recordedMarkdown()
@@ -196,7 +196,7 @@ class ChainAddressesTest : RecordedApiTest() {
     val chat = recordedChat("chain-addresses/sent", "/_get chat @2 count=1")
     val item = chat.chatItems.single()
     assertEquals(
-      listOf("₿${noBreakSpace}bc1q2g…${wordJoiner}5d4u", "Donate XMR${noBreakSpace}8A3ZWA…${wordJoiner}Yq1c", "ϟ${noBreakSpace}0.0025"),
+      listOf("₿${noBreakSpace}bc1q2g…${wordJoiner}5d4u", "Donate XMR${noBreakSpace}8A3ZWA…${wordJoiner}Yq1c", "ϟ${noBreakSpace}0.0025 to lnbc25…${wordJoiner}a3rh"),
       chainLinks(item.formattedText).map { alertMessage(chainAddressSender(item, chat.chatInfo), it) }
     )
   }

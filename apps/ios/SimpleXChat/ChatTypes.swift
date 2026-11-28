@@ -6093,14 +6093,14 @@ public struct ChainAddress: Decodable, Hashable {
         switch currency {
         case let .unknown(unknown): return warning([unknown.text] + notSigned)
         case _ where !messageSigned: return warning(notSigned)
-        case let .symbol(symbol, amount, invoice): return link(symbol, amount ?? shortAddress, toAddress: amount != nil && !invoice)
+        case let .symbol(symbol, amount): return link(symbol, amount ?? shortAddress, toAddress: amount != nil)
         case let .ticker(ticker, chainName, amount): return link(nil, "\(ticker)\u{00A0}\(amount ?? shortAddress)", chainName: chainName, toAddress: amount != nil)
         }
     }
 }
 
 public enum ChainCurrency: Decodable, Hashable {
-    case symbol(symbol: String, amount: String?, invoice: Bool)
+    case symbol(symbol: String, amount: String?)
     case ticker(ticker: String, chainName: String?, amount: String?)
     case unknown(unknown: UnknownCurrency)
 }

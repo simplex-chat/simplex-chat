@@ -102,7 +102,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
         let item = try XCTUnwrap(chat.chatItems.first)
         let r = draw(item.formattedText, chainAddressSender(item, chat.chatInfo))
         XCTAssertTrue(r.handleTaps)
-        XCTAssertEqual(taps(r.string).map(alertMessage), ["alice: ₿\u{00A0}bc1q2g…\u{2060}5d4u", "alice: Donate XMR\u{00A0}8A3ZWA…\u{2060}Yq1c", "alice: ϟ\u{00A0}0.0025"])
+        XCTAssertEqual(taps(r.string).map(alertMessage), ["alice: ₿\u{00A0}bc1q2g…\u{2060}5d4u", "alice: Donate XMR\u{00A0}8A3ZWA…\u{2060}Yq1c", "alice: ϟ\u{00A0}0.0025 to lnbc25…\u{2060}a3rh"])
         let markdown = try recordedMarkdown()
         let forwarded = ChainAddressSender(name: "alice", forwarded: true, messageSigned: true)
         let messages = try [
@@ -127,7 +127,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
         let (chat, _) = try await apiGetChat(chatId: "@2", scope: nil, pagination: .last(count: 1))
         let item = try XCTUnwrap(chat.chatItems.first)
         let r = draw(item.formattedText, chainAddressSender(item, chat.chatInfo))
-        XCTAssertEqual(taps(r.string).map(alertMessage), ["₿\u{00A0}bc1q2g…\u{2060}5d4u", "Donate XMR\u{00A0}8A3ZWA…\u{2060}Yq1c", "ϟ\u{00A0}0.0025"])
+        XCTAssertEqual(taps(r.string).map(alertMessage), ["₿\u{00A0}bc1q2g…\u{2060}5d4u", "Donate XMR\u{00A0}8A3ZWA…\u{2060}Yq1c", "ϟ\u{00A0}0.0025 to lnbc25…\u{2060}a3rh"])
     }
 
     @MainActor
