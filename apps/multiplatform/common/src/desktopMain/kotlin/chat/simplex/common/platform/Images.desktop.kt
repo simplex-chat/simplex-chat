@@ -190,7 +190,8 @@ fun BufferedImage.flip(vertically: Boolean, horizontally: Boolean): BufferedImag
 
 private val transferredPictureTypes = listOf("image/png" to "png", "image/jpeg" to "jpg", "image/gif" to "gif", "image/webp" to "webp")
 
-fun transferredPictureFile(transferable: Transferable): File? {
+fun transferredPictureFile(transferable: Transferable?): File? {
+  if (transferable == null) return null
   val (flavor, ext) = transferredPictureTypes.firstNotNullOfOrNull { (mimeType, ext) ->
     transferable.transferDataFlavors.firstOrNull { it.isMimeTypeEqual(mimeType) && InputStream::class.java.isAssignableFrom(it.representationClass) }?.let { it to ext }
   } ?: return null
