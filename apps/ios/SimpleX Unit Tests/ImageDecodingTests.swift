@@ -222,8 +222,9 @@ final class ImageDecodingTests: XCTestCase {
         let url = try pickedFile(Data("refused".utf8))
         images.add(.pickedFile(url), .refused)
         XCTAssertNil(UploadContent.loadImageFileFromURL(url: url))
-        try await waitFor { AlertManager.shared.presentAlert }
+        try await waitFor { (getTopViewController() as? UIAlertController)?.title == "Image cannot be used" }
         AlertManager.shared.presentAlert = false
+        try await waitFor { !(getTopViewController() is UIAlertController) }
         AlertManager.shared.alertView = nil
     }
 
