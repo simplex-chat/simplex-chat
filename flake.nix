@@ -72,6 +72,7 @@
 
           ({ lib, ... }: {
             packages.JuicyPixels-spng.package.license = lib.mkForce "BSD-3-Clause AND BSD-2-Clause AND MIT";
+            packages.JuicyPixels-sandbox.package.license = lib.mkForce "BSD-3-Clause AND Apache-2.0 AND MIT AND IJG AND Zlib AND BSD-2-Clause";
           })] ++ extra-modules;
       }; in
       # by defualt we don't need to pass extra-modules.
@@ -496,6 +497,12 @@
                   "chat_resize_image_file"
                   "chat_resize_image_fd_uri"
                   "chat_resize_image_fd"
+                  "chat_image_open_file"
+                  "chat_image_open_picked_file"
+                  "chat_image_open_data_uri"
+                  "chat_image_next_frame"
+                  "chat_image_rewind"
+                  "chat_image_close"
                 ];
                 postInstall = ''
                   set -x
@@ -563,6 +570,7 @@
                   packages.direct-sqlcipher.flags.commoncrypto = true;
                   packages.simplexmq.flags.commoncrypto = true;
                   packages.entropy.flags.DoNotGetEntropy = true;
+                  packages.JuicyPixels-sandbox.flags.grow-memory = true;
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
@@ -580,6 +588,7 @@
                   packages.direct-sqlcipher.flags.commoncrypto = true;
                   packages.simplexmq.flags.commoncrypto = true;
                   packages.entropy.flags.DoNotGetEntropy = true;
+                  packages.JuicyPixels-sandbox.flags.grow-memory = true;
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
@@ -600,6 +609,7 @@
                   packages.direct-sqlcipher.flags.commoncrypto = true;
                   packages.simplexmq.flags.commoncrypto = true;
                   packages.entropy.flags.DoNotGetEntropy = true;
+                  packages.JuicyPixels-sandbox.flags.grow-memory = true;
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
@@ -616,6 +626,7 @@
                   packages.direct-sqlcipher.flags.commoncrypto = true;
                   packages.simplexmq.flags.commoncrypto = true;
                   packages.entropy.flags.DoNotGetEntropy = true;
+                  packages.JuicyPixels-sandbox.flags.grow-memory = true;
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [

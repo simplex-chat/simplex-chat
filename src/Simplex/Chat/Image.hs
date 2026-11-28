@@ -10,8 +10,13 @@
 module Simplex.Chat.Image
   ( ImageFormat (..),
     ColourProfile (..),
+    ImageLimits (memoryLimitMB),
+    DisplayImage (premultipliedFrame, hasTransparency),
+    pickedImageLimits,
+    receivedImageLimits,
     imageFormat,
     decodeResizable,
+    decodeDisplayImage,
     resizeImage,
     resizeImageDataUri,
     cropToSquare,
@@ -22,18 +27,21 @@ module Simplex.Chat.Image
 where
 
 import Codec.Picture (DynamicImage (..), Image (..), Pixel (..), PixelRGB8, PixelRGBA8 (..), convertRGB8, convertRGBA8, dynamicMap, dynamicPixelMap, generateImage, pixelMap)
-import Codec.Picture.JPEGTurbo (DecodeOptions (DecodeOptions), JpegHeader (..), Scale (..), decodeJpeg, encodeRGB, readJpegHeader)
+import Codec.Picture.JPEGTurbo (encodeRGB)
 import qualified Codec.Picture.STBIR as STBIR
+import qualified Codec.Picture.Sandbox as Sandbox
 import qualified Codec.Picture.Spng as Spng
+import Control.Exception (evaluate)
 import Control.Monad (guard, when, (<=<))
-import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
+import Control.Monad.Except (ExceptT (..), liftEither, runExceptT)
+import Control.Monad.IO.Class (liftIO)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.FileEmbed (embedFile)
 import Data.Int (Int32, Int64)
-import Data.List (maximumBy, minimumBy, sortOn)
+import Data.List (find, maximumBy, minimumBy)
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Ord (comparing)
 import qualified Data.Vector.Storable as VS
@@ -47,6 +55,22 @@ data ImageFormat = IFJpeg | IFPng
 
 data ColourProfile = CPNone | CPDisplayP3
   deriving (Eq, Show)
+
+data ImageLimits = ImageLimits
+  { maxPixels :: Int,
+    memoryLimitMB :: Int
+  }
+
+pickedImageLimits :: ImageLimits
+pickedImageLimits = ImageLimits {maxPixels = maxImagePixels, memoryLimitMB = maxDecodeMemoryMB}
+
+receivedImageLimits :: ImageLimits
+receivedImageLimits = ImageLimits {maxPixels = maxDisplaySide * maxDisplaySide, memoryLimitMB = 128}
+
+data DisplayImage = DisplayImage
+  { premultipliedFrame :: Image PixelRGBA8,
+    hasTransparency :: Bool
+  }
 
 imageFormat :: DynamicImage -> ImageFormat
 imageFormat = \case
@@ -68,21 +92,70 @@ imageFormat = \case
 
 decodeResizable :: ByteString -> IO (Either String (DynamicImage, ColourProfile))
 decodeResizable s = runExceptT $ do
-  (img, profile) <- decode
-  pure . (img,) $! maybe CPNone colourProfile profile
+  (header, img, Sandbox.Metadata {Sandbox.iccProfile, Sandbox.exif}) <- ExceptT $ Sandbox.decodeImage options s
+  (_, size) <- liftEither $ decodeSizes header
+  pure . (orientImage (exifOrientation exif) $ resizeToSize size img,) $! maybe CPNone colourProfile iccProfile
   where
-    decode
-      | "\xFF\xD8" `B.isPrefixOf` s = decodeDisplayJpeg s
-      | "\x89PNG\r\n\x1a\n" `B.isPrefixOf` s = ExceptT $ Spng.decodePng (Spng.DecodeOptions $ maxDecodeMemoryMB `div` 2) s
-      | otherwise = throwError "unsupported image format"
+    options = decodeOptions pickedImageLimits $ fmap fst . decodeSizes
 
-decodeDisplayJpeg :: ByteString -> ExceptT String IO (DynamicImage, Maybe ByteString)
-decodeDisplayJpeg s = do
-  JpegHeader {jpegWidth, jpegHeight} <- ExceptT $ readJpegHeader s
-  (halvings, size) <- maybe (throwError "image does not fit") pure $ displaySize jpegWidth jpegHeight
-  (,jpegIccProfile segments) . orientImage (exifOrientation segments) . resizeToSize size <$> ExceptT (decodeJpeg (DecodeOptions (jpegScale halvings) maxJpegPixels maxDecodeMemoryMB) s)
+decodeOptions :: ImageLimits -> (Sandbox.ImageHeader -> Either String (Int, Int)) -> Sandbox.DecodeOptions
+decodeOptions limits outputSize =
+  Sandbox.DecodeOptions
+    { Sandbox.limits = Sandbox.defaultLimits {Sandbox.memoryLimitMB = memoryLimitMB limits},
+      Sandbox.maxPixels = maxPixels limits,
+      Sandbox.outputSize = outputSize
+    }
+
+decodeSizes :: Sandbox.ImageHeader -> Either String ((Int, Int), (Int, Int))
+decodeSizes Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} =
+  maybe imageDoesNotFit (\(halvings, size) -> Right (decoded halvings size, size)) $ displaySize width height
   where
-    segments = jpegSegments $ B.drop 2 s
+    decoded halvings size = case format of
+      Sandbox.JPEG -> let scale = 2 ^ min 3 halvings in (dctScaled scale width, dctScaled scale height)
+      _ -> size
+
+dctScaled :: Int -> Int -> Int
+dctScaled scale side = (side + scale - 1) `div` scale
+
+decodeDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)
+decodeDisplayImage limits box s = runExceptT $ do
+  (Sandbox.ImageHeader {Sandbox.width, Sandbox.height}, img, Sandbox.Metadata {Sandbox.exif}) <- ExceptT $ Sandbox.decodeImage options s
+  let orientation = exifOrientation exif
+      frame = pixelMap premultiply $ resizeRGBA8 (sizeWithin box $ orientedSize orientation (width, height)) $ convertRGBA8 $ orientImage orientation img
+      hasTransparency = case imageFormat (ImageRGBA8 frame) of
+        IFPng -> True
+        IFJpeg -> False
+  liftIO $ evaluate DisplayImage {premultipliedFrame = frame, hasTransparency}
+  where
+    options = decodeOptions limits $ Right . displayDecodeSize box
+
+displayDecodeSize :: (Int, Int) -> Sandbox.ImageHeader -> (Int, Int)
+displayDecodeSize (bw, bh) Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} = case format of
+  Sandbox.JPEG -> fromMaybe (width, height) $ find covers [(dctScaled scale width, dctScaled scale height) | scale <- [8, 4, 2]]
+  Sandbox.PNG -> (w, h)
+  Sandbox.WebP -> (max w $ webpMinSide width, max h $ webpMinSide height)
+  where
+    (w1, h1) = sizeWithin (bw, bh) (width, height)
+    (w2, h2) = sizeWithin (bh, bw) (width, height)
+    (w, h) = (max w1 w2, max h1 h2)
+    covers (w', h') = w' >= w && h' >= h
+    webpMinSide side = (side + 255) `div` 256
+
+sizeWithin :: (Int, Int) -> (Int, Int) -> (Int, Int)
+sizeWithin (bw, bh) (w, h) = (scaled w, scaled h)
+  where
+    scale = minimum [1, fromIntegral bw / fromIntegral w, fromIntegral bh / fromIntegral h] :: Double
+    scaled side = max 1 $ round $ fromIntegral side * scale
+
+orientedSize :: Int -> (Int, Int) -> (Int, Int)
+orientedSize orientation (w, h)
+  | orientation >= 5 = (h, w)
+  | otherwise = (w, h)
+
+resizeRGBA8 :: (Int, Int) -> Image PixelRGBA8 -> Image PixelRGBA8
+resizeRGBA8 size@(w, h) img
+  | hasSize size img = img
+  | otherwise = STBIR.resize STBIR.defaultOptions w h img
 
 displaySize :: Int -> Int -> Maybe (Int, (Int, Int))
 displaySize = go 0
@@ -92,21 +165,14 @@ displaySize = go 0
       | w < 2 || h < 2 = Nothing
       | otherwise = go (n + 1) (scaledSide 2 w) (scaledSide 2 h)
 
-jpegScale :: Int -> Scale
-jpegScale = \case
-  0 -> Full
-  1 -> Half
-  2 -> Quarter
-  _ -> Eighth
-
 resizeToSize :: (Int, Int) -> DynamicImage -> DynamicImage
 resizeToSize size@(w, h) img
   | dynamicMap (hasSize size) img = img
   | otherwise = ImageRGB8 $ STBIR.resize STBIR.defaultOptions w h $ convertRGB8 img
 
-exifOrientation :: [(Word8, ByteString)] -> Int
-exifOrientation segments = fromMaybe 1 $ do
-  tiff <- exifTiff segments
+exifOrientation :: Maybe ByteString -> Int
+exifOrientation exif = fromMaybe 1 $ do
+  tiff <- exif
   order <- case B.take 2 tiff of
     "II" -> Just B.reverse
     "MM" -> Just id
@@ -127,29 +193,6 @@ exifOrientation segments = fromMaybe 1 $ do
         Just v <- [u16 (e + 8)],
         v >= 1 && v <= 8
     ]
-
-exifTiff :: [(Word8, ByteString)] -> Maybe ByteString
-exifTiff segments = listToMaybe [B.drop 6 segment | (0xE1, segment) <- segments, "Exif\0\0" `B.isPrefixOf` segment]
-
-jpegIccProfile :: [(Word8, ByteString)] -> Maybe ByteString
-jpegIccProfile segments = do
-  chunks <- sortOn (\(n, _, _) -> n) <$> mapM iccChunk iccSegments
-  let profile = B.concat [chunk | (_, _, chunk) <- chunks]
-  guard $ [n | (n, _, _) <- chunks] == [1 .. length chunks] && all (\(_, count, _) -> count == length chunks) chunks && not (B.null profile)
-  pure profile
-  where
-    iccSegments = [segment | (0xE2, segment) <- segments, "ICC_PROFILE\0" `B.isPrefixOf` segment]
-    iccChunk segment
-      | B.length segment < 14 = Nothing
-      | otherwise = Just (fromIntegral $ B.index segment 12, fromIntegral $ B.index segment 13, B.drop 14 segment)
-
-jpegSegments :: ByteString -> [(Word8, ByteString)]
-jpegSegments s
-  | B.length s < 4 || B.index s 0 /= 0xFF || marker == 0xDA = []
-  | otherwise = (marker, B.take (len - 2) $ B.drop 4 s) : jpegSegments (B.drop (2 + len) s)
-  where
-    marker = B.index s 1
-    len = fromIntegral (B.index s 2) * 256 + fromIntegral (B.index s 3)
 
 orientImage :: Int -> DynamicImage -> DynamicImage
 orientImage orientation = dynamicPixelMap orient
@@ -312,8 +355,8 @@ maxImageSide = 16384
 maxDisplaySide :: Int
 maxDisplaySide = 4320
 
-maxJpegPixels :: Int
-maxJpegPixels = 2 ^ (28 :: Int)
+maxImagePixels :: Int
+maxImagePixels = 2 ^ (28 :: Int)
 
 maxDecodeMemoryMB :: Int
 #if defined(mobileBuild)
