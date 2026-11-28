@@ -8,9 +8,9 @@
 
 [miniz](https://github.com/richgel999/miniz): zlib compression and decompression for libspng ([MIT](./licences/apps/miniz/LICENSE))
 
-[SIMDe](https://github.com/simd-everywhere/simde): WebAssembly SIMD of the sandboxed image decoders, translated to the SIMD of the device ([MIT](./licences/apps/simde/COPYING))
-
 [mozjpeg](https://github.com/mozilla/mozjpeg): JPEG decoding and encoding of resized images ([IJG and BSD-3-clause](./licences/apps/mozjpeg/LICENSE.md)). This software is based in part on the work of the Independent JPEG Group.
+
+[SIMDe](https://github.com/simd-everywhere/simde): WebAssembly SIMD of the sandboxed image decoders, translated to the SIMD of the device ([MIT](./licences/apps/simde/COPYING))
 
 [SQLCipher](https://github.com/sqlcipher/sqlcipher): Extension of [SQLite](https://sqlite.org) with encryption ([BSD-style](./licences/apps/sqlcipher/LICENSE.md))
 
