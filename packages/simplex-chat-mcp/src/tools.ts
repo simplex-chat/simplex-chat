@@ -849,9 +849,8 @@ export class AgentTools {
     const chat = this.agent.replyChat
     if (chat === undefined) throw new ToolError("reply: this server has no group to reply to.")
     if (input.text === undefined && input.file === undefined) throw new ToolError("text: required without file.")
-    const {chatInfo} = await getChat(this.agent.chat, chat, 0)
     const quoted = input.reply_to === undefined ? undefined : await this.quotedItem(chat, input.reply_to)
-    const file = input.file === undefined ? undefined : await this.attachment(input.file, undefined, chatInfo, chat)
+    const file = input.file === undefined ? undefined : await this.attachment(input.file, undefined, (await getChat(this.agent.chat, chat, 0)).chatInfo, chat)
     if (!fitsMessage(sentContent(file, input.text ?? ""), file?.name, quoted)) throw new ToolError(tooLongText(file))
     const item = await this.sendReply(chat, file, input.text, input.reply_to).catch(error => {
       const feature = refusedFeature(error)
