@@ -156,8 +156,6 @@ struct ShareView: View {
                         .scaledToFit()
                         .frame(minHeight: 40, maxHeight: 60)
                 }
-            } else {
-                EmptyView()
             }
         }
     }
