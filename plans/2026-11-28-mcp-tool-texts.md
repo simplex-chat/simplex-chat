@@ -19,7 +19,7 @@ The tool descriptions, input descriptions and instructions that agents read list
 
 ## Changes
 
-- `src/tools.ts`: `connectDescription` to `leaveDescription`, `searchDescription`, `instructions`, `replyTool`; the descriptions of `target`, `incognito` and `message` of `connect`, of `file` of `send`, and of `file` of `reply`; `from` and `text` of `searchOutput`.
+- `src/tools.ts`: `connectDescription` to `leaveDescription`, `searchDescription`, `instructions`, `replyTool`; the descriptions of `target`, `incognito` and `message` of `connect`, of `item` of `download`, and of `file` of `reply`; `from` and `text` of `searchOutput`.
 - `src/session.ts`: `channelInstructions`, `hookTool`.
 - `spec/api.md` 4.1 and 4.5, `spec/architecture.md` 6.3.
 
