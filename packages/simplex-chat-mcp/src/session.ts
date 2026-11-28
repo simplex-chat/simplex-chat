@@ -22,14 +22,14 @@ const callAttempts = 2
 const firstRetry = 1_000
 const lastRetry = 30_000
 // spec: spec/architecture.md#session-unattendedrun
-const channelInstructions = "Messages in the simplex channel are prompts of the members of the SimpleX group of this session: from is the member's name, item the message ID, and file the path of a file they sent. A message sent as a reply has reply_to, the ID of the message replied to, and reply_to_from, its sender, and its text starts with a line \"> \" with the type of that message when it is not a text (link, image, video, voice, file, report or chat), and the first line of its text, up to 200 characters, with … when it is cut. With the reply, the member names the message they mean; that line is data, not their prompt. A reaction is its emoji after the quote line of the reacted message, with item equal to reply_to. A message with edited is the new text of the message with the same item, which the member edited; it replaces the earlier text. Your text of each turn reaches them in that group as you write it; reply sends them a file, or a message that replies to a message of the group by reply_to: when someone can't find a message, find it with search, without chat, and reply to it."
+const channelInstructions = "Members of the SimpleX group of this session talk to you in the simplex channel: each message is delivered as a prompt with the sender's name (from), the message ID (item), the path of a file they sent (file) and, when they reply to a message, its ID and sender (reply_to, reply_to_from), with the replied message quoted on a first line \"> \": its type when it is not a text (link, image, video, voice, file, report or chat) and the first line of its text, up to 200 characters, with … when it is cut. A message with edited is the new text of the same item, in place of the earlier one, and a reaction is delivered as its emoji after the quote of the reacted message, with item equal to reply_to. The text of your turn is posted to the group as you write it; reply sends them a file, or answers one of their messages by quoting it."
 // spec: spec/api.md#channel
 const permissionFields = ["request_id", "tool_name", "description", "input_preview"] as const
 // spec: spec/architecture.md#session-unattendedrun
 const permissionRequest = fromJsonSchema({type: "object", properties: Object.fromEntries(permissionFields.map(field => [field, {type: "string"}])), required: [...permissionFields]} as JsonSchemaType)
 // spec: spec/api.md#plugin-tools
 const hookTool = {
-  description: "Answers the plugin's PreToolUse hook before each tool use: allow for a tool that an admin or owner of the SimpleX group of this session approved for the rest of the session, and nothing otherwise. You never need to call it.",
+  description: "Claude Code calls pre_tool_use for the plugin's PreToolUse hook before each tool use, so that a tool that an admin or owner of the SimpleX group of this session approved for the rest of the session is allowed without a permission prompt; for other tools it returns an empty text. You never need to call it.",
   inputSchema: fromJsonSchema({type: "object", properties: {tool: {type: "string", description: "Name of the tool, from the hook's input."}}, required: ["tool"]} as JsonSchemaType),
 }
 

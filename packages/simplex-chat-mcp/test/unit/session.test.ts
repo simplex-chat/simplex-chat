@@ -253,10 +253,10 @@ describe("session server", () => {
     const client = new LineClient(stdin, stdout)
     const initialized = await client.initialize()
     expect(initialized.capabilities.experimental).toEqual({"claude/channel": {}, "claude/channel/permission": {}})
-    expect(initialized.instructions).toContain("Messages in the simplex channel are prompts of the members of the SimpleX group of this session: from is the member's name")
-    expect(initialized.instructions).toContain("when someone can't find a message, find it with search, without chat, and reply to it.")
+    expect(initialized.instructions).toContain("Members of the SimpleX group of this session talk to you in the simplex channel: each message is delivered as a prompt with the sender's name (from)")
+    expect(initialized.instructions).toContain("The text of your turn is posted to the group as you write it; reply sends them a file, or answers one of their messages by quoting it.")
     const {result} = await client.request("tools/list")
-    expect(result.tools.find(({name}: {name: string}) => name === "reply").description).toMatch(/^Sends a message to the members of the SimpleX group of this session: text, or a file with text as its caption\.[^]*When someone in the group can't find an earlier message, find it with search, without chat, and reply to it[^]*The message is sent at once/)
+    expect(result.tools.find(({name}: {name: string}) => name === "reply").description).toMatch(/^Use reply to send a file to the members of the SimpleX group of this session, or to answer a particular earlier message by quoting it with reply_to[^]*It sends text, or a file with text as its caption, at once and without approval/)
     const [attachment] = await attached
     const channel = (method: string) => client.notifications.filter(notification => notification.method === method).map(({params}) => params)
     await until(() => channel("notifications/claude/channel").length === 1)

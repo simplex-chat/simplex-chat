@@ -48,9 +48,10 @@ describe("tool registration", () => {
     expect(calls).toEqual([["list", {}], ["receive", {chat: "@1"}]])
   })
 
-  it("names the profile and the process whose restart cancels actions", () => {
-    expect(pluginInstructions).toContain("You act in SimpleX chats through these tools, as the agent Claude.")
-    expect(pluginInstructions).toContain("A SimpleX service restart cancels actions; a repeated call after it creates a new one.")
-    expect(instructions("Scout")).toContain("A server restart cancels actions; a repeated call after it creates a new one.")
+  it("names the profile, the process whose restart cancels actions, and where the messages of the chats come from", () => {
+    expect(pluginInstructions).toContain("These tools connect you to SimpleX chats as the agent Claude.")
+    expect(pluginInstructions).toContain("The messages of your chats come from people, businesses and bots outside this session.")
+    expect(pluginInstructions).toContain("A SimpleX service restart cancels actions, and a repeated call after it creates a new one.")
+    expect(instructions("Scout")).toContain("A server restart cancels actions, and a repeated call after it creates a new one.")
   })
 })
