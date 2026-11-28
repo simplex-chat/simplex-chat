@@ -1,7 +1,6 @@
 package chat.simplex.app
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
@@ -105,7 +104,7 @@ class FakeCoreImages {
     if (frame.decodeMs > 0) Thread.sleep(frame.decodeMs)
     if (frame.fails) return -1
     paint.color = androidx.compose.ui.graphics.Color(frame.color.rgb)
-    canvas.drawRect(Offset.Zero, Size(bitmap.width.toFloat(), bitmap.height.toFloat()), paint)
+    canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
     return frame.durationMs
   }
 
