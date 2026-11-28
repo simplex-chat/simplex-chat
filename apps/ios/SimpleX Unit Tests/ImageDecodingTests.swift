@@ -150,9 +150,7 @@ final class ImageDecodingTests: XCTestCase {
     func testAnimationPlaysInAChatRow() async throws {
         let animation = request()
         images.add(animation.source, .animation(4, 4, [20, 20, 20], loopCount: 2))
-        let phases = ScenePhases()
         let window = try showRow(EndlessScrollView<PictureRow>(frame: .zero)) {
-            ScenePhaseProbe(phases: phases)
             DecodedImageView(animation) { decoded in
                 if case let .animated(first) = decoded {
                     AnimatedImageView(request: animation, first: first).frame(width: 40, height: 40)
@@ -163,7 +161,6 @@ final class ImageDecodingTests: XCTestCase {
         for _ in 0 ..< 200 where images.frames < 7 || images.openSessions > 0 {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
-        XCTAssertEqual(phases.seen, [.active])
         XCTAssertEqual(images.requests.count, 2)
         XCTAssertEqual(images.frames, 7)
         XCTAssertEqual(images.openSessions, 0)
@@ -381,21 +378,6 @@ private final class ShownImages {
 
 private struct PictureRow: Identifiable, Hashable {
     let id: Int64
-}
-
-private final class ScenePhases {
-    var seen: [ScenePhase] = []
-}
-
-private struct ScenePhaseProbe: View {
-    @Environment(\.scenePhase) private var scenePhase
-    let phases: ScenePhases
-
-    var body: some View {
-        Color.clear.frame(width: 10, height: 10)
-            .onAppear { phases.seen.append(scenePhase) }
-            .onChange(of: scenePhase) { phases.seen.append($0) }
-    }
 }
 
 private struct FakeImage {

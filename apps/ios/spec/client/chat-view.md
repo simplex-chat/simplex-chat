@@ -262,7 +262,7 @@ Renders link preview cards with OpenGraph metadata (title, description, image).
 
 **File**: [`Shared/Views/Chat/ChatItem/AnimatedImageView.swift`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift)
 
-Plays animations whose frames the core decodes in one session, while the view is shown and the app is active ([`playAnimation`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift#L66)): a frame declared at 10 ms or less is shown for 100 ms, others for at least 20 ms; the wait after a frame is the longer of its duration and its decode time; a frame decoded in more than 100 ms adds 2 to a debt, any other takes 1 from it, and the animation stops on its frame at 4, after a frame decoded in more than 1 s, or after a frame error. The core opens an animation outside its bounds as its first frame.
+Plays animations whose frames the core decodes in one session, while the view is shown and the app is active, as `AppSheetState.scenePhaseActive` states, because the scene phase in the environment of a chat row is `.background` ([`playAnimation`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift#L66)): a frame declared at 10 ms or less is shown for 100 ms, others for at least 20 ms; the wait after a frame is the longer of its duration and its decode time; a frame decoded in more than 100 ms adds 2 to a debt, any other takes 1 from it, and the animation stops on its frame at 4, after a frame decoded in more than 1 s, or after a frame error. The core opens an animation outside its bounds as its first frame.
 
 ### [FullScreenMediaView](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L28)
 
