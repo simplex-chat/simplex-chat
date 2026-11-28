@@ -254,7 +254,7 @@ describe("session server", () => {
     const initialized = await client.initialize()
     expect(initialized.capabilities.experimental).toEqual({"claude/channel": {}, "claude/channel/permission": {}})
     expect(initialized.instructions).toContain("Members of the SimpleX group of this session talk to you there: their messages are delivered to you as prompts in the simplex channel, each with these attributes: from, the sender's name; item, the message ID; and file, the path of a file they sent.")
-    expect(initialized.instructions).toContain("The text of your turn is posted to the group as you write it; reply sends them a file, or a message that quotes one of theirs.")
+    expect(initialized.instructions).toContain("The text of your turn is posted to the group as you write it; reply sends them a file or a message, which can quote a message of the group by reply_to.")
     const {result} = await client.request("tools/list")
     expect(result.tools.find(({name}: {name: string}) => name === "reply").description).toMatch(/^Use reply to send the members of the SimpleX group of this session what the text of your turn cannot carry[^]*It sends text, or a file from this computer with text as its caption, at once and without approval/)
     const [attachment] = await attached
@@ -282,7 +282,7 @@ describe("session server", () => {
     await startSession({CLAUDE_CODE_SESSION_ID: id, CLAUDE_PROJECT_DIR: "/p/app", SIMPLEX_MCP_HOME: root}, {stdin, stdout, spawnService: noSpawn, version: "0.2.0"})
     const client = new LineClient(stdin, stdout)
     const {instructions} = await client.initialize()
-    expect(instructions).toContain('A reply to a message has that message\'s ID in reply_to, when the group has it, and its sender in reply_to_from, and its text starts with a line "> " that quotes it')
+    expect(instructions).toContain('A reply to a message has that message\'s ID in reply_to, when the group has it, and its sender in reply_to_from, when the group knows it, and its text starts with a line "> " that quotes it')
     expect(instructions).toContain('A message with edited="true" is the new text of the message with the same item, in place of its earlier text.')
     expect(instructions).toContain("A reaction is delivered as its emoji after the quote line of the reacted message, with that message's ID in both item and reply_to.")
     const channel = () => client.notifications.filter(({method}) => method === "notifications/claude/channel").map(({params}) => params)
