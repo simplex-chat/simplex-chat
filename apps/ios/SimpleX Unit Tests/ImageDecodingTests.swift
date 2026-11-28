@@ -130,7 +130,7 @@ final class ImageDecodingTests: XCTestCase {
     @MainActor
     func testChatRowIsMeasuredWithItsPicture() async throws {
         let uri = dataURI()
-        images.add(.dataURI(uri), FakeImage(status: 0, width: 20, height: 200, frames: [0], decodeMs: 50))
+        images.add(.dataURI(uri), FakeImage(status: 0, width: 20, height: 200, frames: [0], decodeMs: 300))
         let scrollView = EndlessScrollView<PictureRow>(frame: .zero)
         let host = UIHostingController(rootView: ScrollRepresentable(scrollView: scrollView) { (_: Int, _: PictureRow) in
             Base64Image(uri) { image in
