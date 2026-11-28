@@ -32,6 +32,7 @@ import {
   isMessageItem,
   isNew,
   markRead,
+  matchingItems,
   missingFile,
   nextChange,
   receivedFileError,
@@ -39,7 +40,6 @@ import {
   receivingFiles,
   replyText,
   reportProgress,
-  searchChat,
   toMessage,
   unreadItems,
   utcMinutes,
@@ -524,7 +524,7 @@ With history N, it also returns the last N messages of the chat before the new o
 
 // spec: spec/architecture.md#tools-instructions
 const searchDescription = `Returns the newest messages of a chat whose text contains text, oldest first, each with its item, sender, time and first line; the case of Latin letters is ignored. Without chat, it searches the SimpleX group of your session.
-It finds messages of the whole chat, also those before your context was compacted. Several messages can match: take the one you mean, and reply to it with its item, by reply_to of send in that chat, or of reply in the group of your session.
+It finds messages among the newest 1000 matching items of the chat, also those before your context was compacted. Several messages can match: take the one you mean, and reply to it with its item, by reply_to of send in that chat, or of reply in the group of your session.
 It needs no approval and marks nothing read.`
 
 // spec: spec/architecture.md#tools-instructions
@@ -1458,7 +1458,7 @@ export class AgentTools {
     const chat = given ?? this.agent.replyChat
     if (chat === undefined) throw new ToolError("chat: required, as this server has no group of its own.")
     const {chatInfo} = given === undefined ? await getChat(this.agent.chat, chat, 0) : await this.knownChat(chat)
-    const found = (await searchChat(this.agent.chat, chat, text)).filter(chatItem => isMessageItem(chatItem) && chatItem.meta.itemDeleted === undefined).slice(-limit)
+    const found = await matchingItems(this.agent.chat, chat, text, limit)
     const messages = await this.toMessages(found.map(chatItem => ({chatInfo, chatItem})))
     return {...defined({chat: given}), messages: messages.map(({item, from, time, text}) => ({item, from, time, text: replyText(text)}))}
   }

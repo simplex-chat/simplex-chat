@@ -7,6 +7,7 @@ import {fileError} from "./log"
 const progressInterval = 60_000
 const maxTimer = 2_147_483_647
 const pageSize = 100
+const searchPages = 10
 const maxCollected = 100
 const prohibitedNameChars = ".,;/\\#@'\"`~"
 export const maxNameLength = 50
@@ -354,8 +355,8 @@ export async function markRead(chat: api.ChatApi, ref: string, itemIds: number[]
 }
 
 // spec: spec/architecture.md#messages-getchat
-export async function searchChat(chat: api.ChatApi, ref: string, search: string): Promise<T.ChatItem[]> {
-  const r = await chat.sendChatCmd(CC.APIGetChat.cmdString({chatRef: {chatType: chatType(ref), chatId: chatNumber(ref)}, chatPagination: {type: "last", count: pageSize}, search}))
+async function searchChat(chat: api.ChatApi, ref: string, search: string, chatPagination: T.ChatPagination): Promise<T.ChatItem[]> {
+  const r = await chat.sendChatCmd(CC.APIGetChat.cmdString({chatRef: {chatType: chatType(ref), chatId: chatNumber(ref)}, chatPagination, search}))
   if (r.type === "apiChat") return r.chat.chatItems
   throw new api.ChatCommandError("error searching chat", r)
 }
@@ -384,6 +385,17 @@ export async function historyItems(chat: api.ChatApi, ref: string, before: numbe
     const page: T.ChatItem[] = (await getChat(chat, ref, pagination)).chatItems
     items.unshift(...page.filter(item => isMessageItem(item) && !isNew(item) && !isLive(item) && item.meta.itemDeleted === undefined))
     if (items.length >= count || page.length < pageSize) return items.slice(-count)
+    pagination = {type: "before", chatItemId: page[0].meta.itemId, count: pageSize}
+  }
+}
+
+// spec: spec/architecture.md#messages-matchingitems
+export async function matchingItems(chat: api.ChatApi, ref: string, search: string, count: number): Promise<T.ChatItem[]> {
+  const items: T.ChatItem[] = []
+  for (let pagination: T.ChatPagination = {type: "last", count: pageSize}, pages = 1; ; pages++) {
+    const page = await searchChat(chat, ref, search, pagination)
+    items.unshift(...page.filter(item => isMessageItem(item) && item.meta.itemDeleted === undefined))
+    if (items.length >= count || page.length < pageSize || pages === searchPages) return items.slice(-count)
     pagination = {type: "before", chatItemId: page[0].meta.itemId, count: pageSize}
   }
 }
