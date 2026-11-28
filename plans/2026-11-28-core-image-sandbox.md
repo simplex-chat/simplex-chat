@@ -50,7 +50,7 @@ flowchart TD
 
 ## Limits of the pictures the core decodes
 
-The core decodes pictures that the user picks, so this change uses that set of D14.
+Only pictures that the user picks are decoded by the callers of this change, so it uses that set of D14; the set for pictures from others is added with its first caller, such as the link previews of #8297.
 
 | Limit | Value |
 |---|---|
