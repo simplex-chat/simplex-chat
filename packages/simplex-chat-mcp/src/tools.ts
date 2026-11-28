@@ -81,6 +81,7 @@ export interface SearchInput {
   text: string
   chat?: string
   limit?: number
+  before?: number
 }
 
 // spec: spec/architecture.md#tools-inputs
@@ -340,6 +341,7 @@ const searchSchema: Schema = {
     text: {type: "string", minLength: 1, maxLength: 12000, description: "A part of the text of the messages to find; the case of Latin letters is ignored."},
     chat: {type: "string", description: "Chat reference from connect or list: @N or #N. Omitted, the SimpleX group of your session, when you have one."},
     limit: {type: "integer", minimum: 1, maximum: 100, description: "Most messages returned, the newest. Default 20."},
+    before: {type: "integer", minimum: 1, description: "Item ID of a message in this chat: only older messages are returned. Pass the item of the oldest message returned to continue the search."},
   },
   required: ["text"],
   additionalProperties: false,
@@ -524,7 +526,8 @@ With history N, it also returns the last N messages of the chat before the new o
 
 // spec: spec/architecture.md#tools-instructions
 const searchDescription = `Returns the newest messages of a chat whose text contains text, oldest first, each with its item, sender, time and first line; the case of Latin letters is ignored. Without chat, it searches the SimpleX group of your session, when you have one.
-It finds messages among the newest 1000 matching items of the chat, also those before your context was compacted. Several messages can match: take the one you mean, and reply to it with its item, by reply_to of send in that chat, or of reply in the group of your session.
+It finds messages among the newest 1000 matching items of the chat, or with before among the newest 1000 older than that item, also those from before your context was compacted. Several messages can match: take the one you mean, and reply to it with its item, by reply_to of send in that chat, or of reply in the group of your session.
+When the message you mean is not among them, call search again with before set to the item of the oldest message returned: it continues with older matches.
 It needs no approval and marks nothing read.`
 
 // spec: spec/architecture.md#tools-instructions
@@ -1453,11 +1456,13 @@ export class AgentTools {
   }
 
   // spec: spec/api.md#tool-search
-  private async search({text, chat: given, limit = searchLimit}: SearchInput): Promise<object> {
+  private async search({text, chat: given, limit = searchLimit, before}: SearchInput): Promise<object> {
     const chat = given ?? this.agent.replyChat
     if (chat === undefined) throw new ToolError("chat: required, as this server has no group of its own.")
     const {chatInfo} = given === undefined ? await getChat(this.agent.chat, chat, 0) : await this.knownChat(chat)
-    const found = await matchingItems(this.agent.chat, chat, text, limit)
+    const found = await matchingItems(this.agent.chat, chat, text, before, limit).catch(error => {
+      throw before !== undefined && isNotFound(error) ? new ToolError(`before: ${chat} has no item ${before}.`) : error
+    })
     const messages = await this.toMessages(found.map(chatItem => ({chatInfo, chatItem})))
     return {...defined({chat: given}), messages: messages.map(({item, from, time, text}) => ({item, from, time, text: replyText(text)}))}
   }

@@ -270,7 +270,7 @@ Hooks are bound in [`startAgent`](../src/serve.ts), where `actions` is created: 
 | <a id="messages-getchat"></a>`getChat`, `receivingFiles`, `markRead` | `/_get chat REF PAGINATION` by `sendChatCmd`, with ` search=TEXT` when a search is given, which the client's `apiGetChat` does not send, and `apiChatItemsRead`, by chat reference; the IDs of a chat's files in status `rcvAccepted`, `rcvTransfer` or `rcvWarning`, paged |
 | <a id="messages-unreaditems"></a>`unreadItems` | unread items of a chat after its `initial` read, paged |
 | <a id="messages-historyitems"></a>`historyItems` | message items of a chat before an item, or at its end, paged; new and live items, and items with `itemDeleted`, left out |
-| <a id="messages-matchingitems"></a>`matchingItems` | the newest message items of a chat whose text contains a given text, up to a count; pages of 100 from the chat's end, each `before` the oldest item read, until the count, the chat's start or 10 pages; items with `itemDeleted` left out |
+| <a id="messages-matchingitems"></a>`matchingItems` | the newest message items of a chat whose text contains a given text, before a given item or at the chat's end, up to a count; pages of 100, each `before` the oldest item read, until the count, the chat's start or 10 pages; items with `itemDeleted` left out |
 | <a id="messages-reportprogress"></a>`reportProgress`, `nextChange`, `awaitResponses` | waits |
 | <a id="messages-duration"></a>`duration` | a time rounded to whole milliseconds: `41 ms`, `2.0 s`, `42 s`, `4 min 12 s`, `1 h 5 min`, for the step lines and the end line of the plugin |
 | <a id="messages-validname"></a>`validName`, `viewName` | display name rules and `@name` form |

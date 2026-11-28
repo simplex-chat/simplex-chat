@@ -410,13 +410,14 @@ Input:
 | `text` | string | 1 to 12000 characters | required | a part of the text of the messages to find |
 | `chat` | string | | the session's group | `@N` or `#N` of the agent; without it, the SimpleX group of the plugin's session, and the tool error `chat: required, as this server has no group of its own.` in `serve` |
 | `limit` | integer | 1 to 100 | 20 | most messages returned |
+| `before` | integer | 1 or more | | item ID of the chat: only older items are searched; the item of the oldest message returned continues a search. An item that the chat does not have gets the tool error `before: CHAT has no item N.` |
 
 Output:
 
 | Field | Value |
 |---|---|
 | `chat` | the chat reference, with the input `chat` |
-| `messages` | the newest `limit` messages, received or sent and not deleted, of the items that the core's search finds in pages of 100, `/_get chat CHAT count=100 search=TEXT` and then `before=ITEM` with the oldest item read, until `limit` messages, the chat's start or 10 pages; in chat order; each with `item`, `from`, `time`, and as `text` the first line of its text, up to 200 characters, with `…` when the text continues, as `reply_to.text` of [1.8](#18-message-file-and-command-objects) |
+| `messages` | the newest `limit` messages, received or sent and not deleted, of the items that the core's search finds in pages of 100, `/_get chat CHAT count=100 search=TEXT`, or `before=BEFORE count=100` with `before`, and then `before=ITEM` with the oldest item read, until `limit` messages, the chat's start or 10 pages; in chat order; each with `item`, `from`, `time`, and as `text` the first line of its text, up to 200 characters, with `…` when the text continues, as `reply_to.text` of [1.8](#18-message-file-and-command-objects) |
 
 The core compares `LOWER(item_text)` with `LIKE '%' || LOWER(TEXT) || '%'`, so the case of Latin letters is ignored, and `%` and `_` in TEXT match any text and any one character; it finds items before a compaction of Claude's context too. The client's `apiGetChat` sends no search, so `getChat` sends the command by `sendChatCmd`. The core of the locked `simplex-chat` 7.1.4, `core-7.1.4.0`, has it: at tag v7.1.4, the `/_get chat` parser of `Commands.hs` takes ` search=`, and `getChatItemIDs` of `Store/Messages.hs` applies it with `last` and `before`.
 

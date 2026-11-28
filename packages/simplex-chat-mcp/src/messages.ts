@@ -386,9 +386,9 @@ export async function historyItems(chat: api.ChatApi, ref: string, before: numbe
 }
 
 // spec: spec/architecture.md#messages-matchingitems
-export async function matchingItems(chat: api.ChatApi, ref: string, search: string, count: number): Promise<T.ChatItem[]> {
+export async function matchingItems(chat: api.ChatApi, ref: string, search: string, before: number | undefined, count: number): Promise<T.ChatItem[]> {
   const items: T.ChatItem[] = []
-  for (let pagination: T.ChatPagination = {type: "last", count: pageSize}, pages = 1; ; pages++) {
+  for (let pagination: T.ChatPagination = before === undefined ? {type: "last", count: pageSize} : {type: "before", chatItemId: before, count: pageSize}, pages = 1; ; pages++) {
     const page: T.ChatItem[] = (await getChat(chat, ref, pagination, search)).chatItems
     items.unshift(...page.filter(item => isMessageItem(item) && item.meta.itemDeleted === undefined))
     if (items.length >= count || page.length < pageSize || pages === searchPages) return items.slice(-count)
