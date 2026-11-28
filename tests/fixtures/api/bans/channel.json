@@ -101,7 +101,7 @@
             "localDisplayName": "alice",
             "memberCategory": "user",
             "memberChatVRange": {
-              "maxVersion": 24,
+              "maxVersion": 23,
               "minVersion": 9
             },
             "memberContactId": 1,
@@ -165,7 +165,7 @@
             "localDisplayName": "cath",
             "memberCategory": "post",
             "memberChatVRange": {
-              "maxVersion": 24,
+              "maxVersion": 23,
               "minVersion": 9
             },
             "memberContactProfileId": 3,
@@ -361,7 +361,7 @@
             "localDisplayName": "alice",
             "memberCategory": "user",
             "memberChatVRange": {
-              "maxVersion": 24,
+              "maxVersion": 23,
               "minVersion": 9
             },
             "memberContactId": 1,
@@ -425,7 +425,7 @@
             "localDisplayName": "cath",
             "memberCategory": "post",
             "memberChatVRange": {
-              "maxVersion": 24,
+              "maxVersion": 23,
               "minVersion": 9
             },
             "memberContactProfileId": 3,
@@ -620,7 +620,7 @@
             "localDisplayName": "alice",
             "memberCategory": "user",
             "memberChatVRange": {
-              "maxVersion": 24,
+              "maxVersion": 23,
               "minVersion": 9
             },
             "memberContactId": 1,
@@ -846,7 +846,7 @@
               "localDisplayName": "alice",
               "memberCategory": "user",
               "memberChatVRange": {
-                "maxVersion": 24,
+                "maxVersion": 23,
                 "minVersion": 9
               },
               "memberContactId": 1,
@@ -901,7 +901,7 @@
               "activeConn": {
                 "agentConnId": "agentConnId",
                 "authErrCounter": 0,
-                "connChatVersion": 24,
+                "connChatVersion": 23,
                 "connId": 2,
                 "connLevel": 0,
                 "connStatus": {
@@ -913,7 +913,7 @@
                 "entityId": 2,
                 "localAlias": "",
                 "peerChatVRange": {
-                  "maxVersion": 24,
+                  "maxVersion": 23,
                   "minVersion": 9
                 },
                 "pqEncryption": false,
@@ -933,7 +933,7 @@
               "localDisplayName": "bob",
               "memberCategory": "invitee",
               "memberChatVRange": {
-                "maxVersion": 24,
+                "maxVersion": 23,
                 "minVersion": 9
               },
               "memberContactProfileId": 2,
@@ -968,7 +968,7 @@
               "localDisplayName": "cath",
               "memberCategory": "post",
               "memberChatVRange": {
-                "maxVersion": 24,
+                "maxVersion": 23,
                 "minVersion": 9
               },
               "memberContactProfileId": 3,
@@ -1001,7 +1001,7 @@
               "localDisplayName": "dan",
               "memberCategory": "post",
               "memberChatVRange": {
-                "maxVersion": 24,
+                "maxVersion": 23,
                 "minVersion": 9
               },
               "memberContactProfileId": 4,
@@ -1196,7 +1196,7 @@
             "localDisplayName": "alice",
             "memberCategory": "user",
             "memberChatVRange": {
-              "maxVersion": 24,
+              "maxVersion": 23,
               "minVersion": 9
             },
             "memberContactId": 1,
@@ -1260,7 +1260,7 @@
             "localDisplayName": "dan",
             "memberCategory": "post",
             "memberChatVRange": {
-              "maxVersion": 24,
+              "maxVersion": 23,
               "minVersion": 9
             },
             "memberContactProfileId": 4,

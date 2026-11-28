@@ -111,7 +111,7 @@
                 "localDisplayName": "cath",
                 "memberCategory": "user",
                 "memberChatVRange": {
-                  "maxVersion": 24,
+                  "maxVersion": 23,
                   "minVersion": 9
                 },
                 "memberContactId": 1,
