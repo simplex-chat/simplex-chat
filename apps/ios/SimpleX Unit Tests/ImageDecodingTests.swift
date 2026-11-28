@@ -80,6 +80,20 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertNil(loadedImageRequest(CIFile.getSample(fileStatus: .rcvInvitation), maxSize: CGSize(width: 1, height: 1), scale: 1))
     }
 
+    func testReceivedPictureRequest() async throws {
+        let commands = try XCTUnwrap(try fixtureJSON("files/received-image") as? [String: [String: Any]])["commands"] ?? [:]
+        let sendCmd = sendSimpleXCmdStr
+        defer { sendSimpleXCmdStr = sendCmd }
+        sendSimpleXCmdStr = { cmd, _, _ in commands[cmd].flatMap { try? JSONSerialization.data(withJSONObject: singleFieldJSON($0)) } }
+        let (chat, _) = try await apiGetChat(chatId: "@2", scope: nil, pagination: .last(count: 1))
+        let file = try XCTUnwrap(chat.chatItems.last?.file)
+        let source = try XCTUnwrap(file.fileSource)
+        XCTAssertEqual(
+            loadedImageRequest(file, maxSize: CGSize(width: 100, height: 300), scale: 2),
+            ImageRequest(.file(getAppFilePath(source.filePath), source.cryptoArgs), maxWidth: 200, maxHeight: 600)
+        )
+    }
+
     func testConcurrentDecodesOpenOneSession() async throws {
         let shared = request()
         images.add(shared.source, FakeImage(status: 0, width: 8, height: 8, frames: [0], decodeMs: 100))
