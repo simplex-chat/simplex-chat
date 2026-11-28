@@ -523,7 +523,7 @@ The returned messages are marked read; more counts the new ones not returned. It
 With history N, it also returns the last N messages of the chat before the new ones, yours included, not marked read; at the start of a session, and after your context was compacted, call receive with history to recall the conversation.`
 
 // spec: spec/architecture.md#tools-instructions
-const searchDescription = `Returns the newest messages of a chat whose text contains text, oldest first, each with its item, sender, time and first line; the case of Latin letters is ignored. Without chat, it searches the SimpleX group of your session.
+const searchDescription = `Returns the newest messages of a chat whose text contains text, oldest first, each with its item, sender, time and first line; the case of Latin letters is ignored. Without chat, it searches the SimpleX group of your session, when you have one.
 It finds messages among the newest 1000 matching items of the chat, also those before your context was compacted. Several messages can match: take the one you mean, and reply to it with its item, by reply_to of send in that chat, or of reply in the group of your session.
 It needs no approval and marks nothing read.`
 
