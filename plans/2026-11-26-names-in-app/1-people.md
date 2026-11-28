@@ -14,7 +14,7 @@ A channel or a business can be reached by its SimpleX name, but a person registe
 |---|---|---|
 | U1 | A person with a SimpleX address or a channel, in a Google Play or App Store build, wants to be found by a short name | Registers a name in the app, paying in the store; the name opens the address or channel and is shown on it |
 | U2 | A person with a code from SimpleX | Registers a name with the code, seeing what the code registers and no price |
-| U3 | A person who bought a name on simplex.domains | Moves the name into the app with its name code, or shows it on the address or channel it opens |
+| U3 | A person who bought a name on simplex.domains | Moves the name into the app with its name code |
 | U4 | A person in an F-Droid, desktop or iOS test build, or in a US store build who pays by card, Bitcoin or Monero | Orders the name in the app and pays for it in the browser, with no code and no move |
 | U5 | A person whose chosen name is registered by someone else first | Chooses another name; the payment or code stays with the order |
 | U6 | A person who registers the first name on a device | Gets a recovery key of 24 words, saves it now or later; the key controls every name the device registers |
@@ -80,7 +80,7 @@ Rules, against which each screen and each request is checked:
 | R13 (P5) | A name is shown as registered only once it resolves to its address or channel, and that address or channel names it (D60). |
 | R14 | Each profile lists its own names; the recovery key is the device's; a hidden profile can't register a name (D46, D67). |
 | R15 (P7) | A restore from the 24 words adds the names found to the active profile; it comes in its own release (D45, D71). |
-| R16 | A name bought on the site is moved into a new account of the device, or shown on the profile as today (D44). |
+| R16 | A name bought on the site comes into the app only by moving into a new account of the device; its links are edited on the site (D44, D72). |
 | R17 | A name may open nothing (D48). |
 | R18 (P1) | A disputed or refunded payment is ended by people, never automatically (D54). |
 | R19 (P2) | Support receives the order reference and the name address, never the key (D24). |

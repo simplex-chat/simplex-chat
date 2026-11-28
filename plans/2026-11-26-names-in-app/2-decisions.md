@@ -298,7 +298,7 @@ Each answer below follows from a picture of the existing UX design, named as its
 - Sources: #7951 section 11, Q6: "Register at once, fine for v1; `PRIVACY.md` states it"; #7951 section 2, non-goals: "Blind-signed codes".
 - Shapes: D63, part 3
 
-### D44 (Q23, Q12). A name bought on simplex.domains is brought in by its name code: moved into the app, or shown on the profile
+### D44 (Q23, Q12). A name bought on simplex.domains is brought in by its name code: moved into the app (D72)
 - Sources: #7951 lane 3: 3·0, the site's "Open in SimpleX", the code filled in; 3·1 "Bring in a name", with "Move into this app" and "Show on your profile"; 3·2 Moving; 3·3 moved. The badge sketch, screen A5: the code leaves the page by link.
 - Shapes: R16, flow 4
 
@@ -458,6 +458,13 @@ Each answer below follows from a picture of the existing UX design, named as its
 - Place: SimpleX channel, item 18086
 - Words: "I think this recovery process belongs in a separate release, so it's correct to keep in separate phase."
 - Shapes: P7, R15
+
+### D72. No Show on your profile in the app
+- Decision: the app offers no way to show a site name on the profile; a site name is brought in by moving it; its links are edited on the site.
+- Date: 2026-11-28
+- Place: SimpleX channel, item 18119
+- Words: "I don't think we need \"show on your profile\" option in the app, it's already on the site, we want user to bring it in, user knows s/he can edit links on site already"
+- Shapes: R16
 
 ### D65. The page keeps nothing of an app order
 - Decision: the page receives no key and lists the app's order nowhere in Your names.
