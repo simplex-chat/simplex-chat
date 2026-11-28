@@ -334,8 +334,11 @@ function itemSender(chatInfo: T.ChatInfo, chatDir: T.CIDirection, self: Sender):
 }
 
 // spec: spec/architecture.md#messages-getchat
-export async function getChat(chat: api.ChatApi, ref: string, pagination: T.ChatPagination | number): Promise<T.AChat> {
-  return chat.apiGetChat(chatType(ref), chatNumber(ref), pagination)
+export async function getChat(chat: api.ChatApi, ref: string, pagination: T.ChatPagination | number, search?: string): Promise<T.AChat> {
+  const chatPagination: T.ChatPagination = typeof pagination === "number" ? {type: "last", count: pagination} : pagination
+  const r = await chat.sendChatCmd(CC.APIGetChat.cmdString({chatRef: {chatType: chatType(ref), chatId: chatNumber(ref)}, chatPagination, search}))
+  if (r.type === "apiChat") return r.chat
+  throw new api.ChatCommandError("error getting chat", r)
 }
 
 // spec: spec/architecture.md#messages-getchat
@@ -352,13 +355,6 @@ export async function receivingFiles(chat: api.ChatApi, ref: string): Promise<nu
 // spec: spec/architecture.md#messages-getchat
 export async function markRead(chat: api.ChatApi, ref: string, itemIds: number[]): Promise<void> {
   if (itemIds.length > 0) await chat.apiChatItemsRead(chatType(ref), chatNumber(ref), itemIds)
-}
-
-// spec: spec/architecture.md#messages-getchat
-async function searchChat(chat: api.ChatApi, ref: string, search: string, chatPagination: T.ChatPagination): Promise<T.ChatItem[]> {
-  const r = await chat.sendChatCmd(CC.APIGetChat.cmdString({chatRef: {chatType: chatType(ref), chatId: chatNumber(ref)}, chatPagination, search}))
-  if (r.type === "apiChat") return r.chat.chatItems
-  throw new api.ChatCommandError("error searching chat", r)
 }
 
 // spec: spec/architecture.md#messages-unreaditems
@@ -393,7 +389,7 @@ export async function historyItems(chat: api.ChatApi, ref: string, before: numbe
 export async function matchingItems(chat: api.ChatApi, ref: string, search: string, count: number): Promise<T.ChatItem[]> {
   const items: T.ChatItem[] = []
   for (let pagination: T.ChatPagination = {type: "last", count: pageSize}, pages = 1; ; pages++) {
-    const page = await searchChat(chat, ref, search, pagination)
+    const page: T.ChatItem[] = (await getChat(chat, ref, pagination, search)).chatItems
     items.unshift(...page.filter(item => isMessageItem(item) && item.meta.itemDeleted === undefined))
     if (items.length >= count || page.length < pageSize || pages === searchPages) return items.slice(-count)
     pagination = {type: "before", chatItemId: page[0].meta.itemId, count: pageSize}

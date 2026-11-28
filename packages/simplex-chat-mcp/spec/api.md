@@ -400,7 +400,7 @@ The link texts of a `connect` card are its description and welcome lines. These 
 
 ### 1.10 `search`
 
-<a id="tool-search"></a>Handler: [`AgentTools.search`](../src/tools.ts). Search: [`matchingItems`, `searchChat`](../src/messages.ts). Schemas: input [`searchSchema`](../src/tools.ts), output [`searchOutput`](../src/tools.ts).
+<a id="tool-search"></a>Handler: [`AgentTools.search`](../src/tools.ts). Search: [`matchingItems`, `getChat`](../src/messages.ts). Schemas: input [`searchSchema`](../src/tools.ts), output [`searchOutput`](../src/tools.ts).
 
 Input:
 
@@ -417,7 +417,7 @@ Output:
 | `chat` | the chat reference, with the input `chat` |
 | `messages` | the newest `limit` messages, received or sent and not deleted, of the items that the core's search finds in pages of 100, `/_get chat CHAT count=100 search=TEXT` and then `before=ITEM` with the oldest item read, until `limit` messages, the chat's start or 10 pages; in chat order; each with `item`, `from`, `time`, and as `text` the first line of its text, up to 200 characters, with `…` when the text continues, as `reply_to.text` of [1.8](#18-message-file-and-command-objects) |
 
-The core compares `LOWER(item_text)` with `LIKE '%' || LOWER(TEXT) || '%'`, so the case of Latin letters is ignored, and `%` and `_` in TEXT match any text and any one character; it finds items before a compaction of Claude's context too. The client's `apiGetChat` sends no search, so `searchChat` sends the command by `sendChatCmd`. The core of the locked `simplex-chat` 7.1.4, `core-7.1.4.0`, has it: v7.1.4 Commands.hs:6755 and Store/Messages.hs:1610.
+The core compares `LOWER(item_text)` with `LIKE '%' || LOWER(TEXT) || '%'`, so the case of Latin letters is ignored, and `%` and `_` in TEXT match any text and any one character; it finds items before a compaction of Claude's context too. The client's `apiGetChat` sends no search, so `getChat` sends the command by `sendChatCmd`. The core of the locked `simplex-chat` 7.1.4, `core-7.1.4.0`, has it: v7.1.4 Commands.hs:6755 and Store/Messages.hs:1610.
 
 A `chat` is checked as for `receive` ([1.4](#14-receive)), with the tool error `No chat CHAT. list shows the agent's chats.`, so the chats of other sessions, the Main group and the session groups are not searched by reference. Messages are searched without an action or an approval, and nothing is marked read. The `item` of a message takes `reply_to` of `send` in that chat, and, from the session's group, `reply_to` of `reply` ([4.1](#41-tools-in-the-plugin)).
 
