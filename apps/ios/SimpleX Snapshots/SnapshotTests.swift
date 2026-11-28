@@ -1154,7 +1154,6 @@ private struct ChatRows: View {
     }
 
     var body: some View {
-        let wallpaperImage = theme.wallpaper.type.image
         let wallpaperType = theme.wallpaper.type
         let backgroundColor = theme.wallpaper.background ?? wallpaperType.defaultBackgroundColor(theme.base, theme.colors.background)
         let tintColor = theme.wallpaper.tint ?? wallpaperType.defaultTintColor(theme.base)
@@ -1169,8 +1168,8 @@ private struct ChatRows: View {
         .background {
             if terminal {
                 backgroundColor
-            } else if let wallpaperImage {
-                Color.clear.modifier(ChatViewBackground(image: wallpaperImage, imageType: wallpaperType, background: backgroundColor, tint: tintColor))
+            } else if wallpaperType.hasImage {
+                Color.clear.modifier(ChatViewBackground(imageType: wallpaperType, background: backgroundColor, tint: tintColor))
             } else {
                 theme.colors.background
             }
