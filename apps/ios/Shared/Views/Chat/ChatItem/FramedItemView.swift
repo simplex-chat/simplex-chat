@@ -292,34 +292,26 @@ struct FramedItemView: View {
         let backgroundColor = chatItemFrameContextColor(chatItem, theme)
         let v = ZStack(alignment: .topTrailing) {
             switch (qi.content) {
-            case let .image(_, image):
-                Base64Image(image) { uiImage in
-                    if let uiImage {
+            case let .image(_, image), let .video(_, image, _):
+                DecodedImageView(base64ImageRequest(image)) { decoded in
+                    switch decoded {
+                    case .unsupported, .refused:
+                        ciQuotedMsgView(qi)
+                    case .still, .animated, nil:
                         quotedMsgOrGap(qi)
                             .padding(.trailing, terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
-                        Image(uiImage: uiImage)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: 68, height: 68)
-                            .clipped()
-                            .if(terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
-                    } else {
-                        ciQuotedMsgView(qi)
-                    }
-                }
-            case let .video(_, image, _):
-                Base64Image(image) { uiImage in
-                    if let uiImage {
-                        quotedMsgOrGap(qi)
-                        .padding(.trailing, terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
-                        Image(uiImage: uiImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+                        Group {
+                            if let uiImage = decoded?.image {
+                                Image(uiImage: uiImage)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fill)
+                            } else {
+                                Color.clear
+                            }
+                        }
                         .frame(width: 68, height: 68)
                         .clipped()
                         .if(terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
-                    } else {
-                        ciQuotedMsgView(qi)
                     }
                 }
             case .file:
