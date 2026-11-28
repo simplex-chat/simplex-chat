@@ -2791,16 +2791,13 @@ updateGroupChatItem db user groupId ci newContent edited live msgId_ = do
   pure ci'
 
 -- overwrite the stored signed bytes and author when a signed edit is applied, so sendHistory forwards the latest signed content
-updateChatItemSignedMsg :: DB.Connection -> Maybe MsgVerified -> Maybe SignedMsg -> Maybe GroupMemberId -> ChatItem 'CTGroup d -> IO (ChatItem 'CTGroup d)
-updateChatItemSignedMsg db msgVerified signedMsg_ signedByGMId_ ci = do
-  DB.execute db "UPDATE chat_items SET msg_signed = ? WHERE chat_item_id = ?" (msgVerified, itemId)
+updateChatItemSignedMsg :: DB.Connection -> ChatItemId -> Maybe SignedMsg -> Maybe GroupMemberId -> IO ()
+updateChatItemSignedMsg db itemId signedMsg_ signedByGMId_ =
   DB.execute
     db
     "UPDATE chat_items SET item_msg_body = ?, item_chat_binding = ?, item_signatures = ?, item_signed_by_group_member_id = ? WHERE chat_item_id = ? AND include_in_history = 1"
     (body_, cb_, sigs_, author_, itemId)
-  pure ci {meta = (meta ci) {msgVerified}}
   where
-    itemId = chatItemId' ci
     (body_, cb_, sigs_, author_) = case signedMsg_ of
       Just SignedMsg {chatBinding, signatures, signedBody} ->
         (Just (DB.Binary signedBody), Just chatBinding, Just (DB.Binary (smpEncode signatures)), signedByGMId_)
@@ -2810,17 +2807,17 @@ updateChatItemSignedMsg db msgVerified signedMsg_ signedByGMId_ ci = do
 -- it should be checked before calling it
 updateGroupChatItem_ :: MsgDirectionI d => DB.Connection -> User -> Int64 -> ChatItem 'CTGroup d -> Maybe MessageId -> IO ()
 updateGroupChatItem_ db User {userId} groupId ChatItem {content, meta} msgId_ = do
-  let CIMeta {itemId, itemText, itemStatus, itemDeleted, itemEdited, itemTimed, itemLive, updatedAt} = meta
+  let CIMeta {itemId, itemText, itemStatus, itemDeleted, itemEdited, itemTimed, itemLive, msgVerified, updatedAt} = meta
       itemDeleted' = isJust itemDeleted
       itemDeletedTs' = itemDeletedTs =<< itemDeleted
   DB.execute
     db
     [sql|
       UPDATE chat_items
-      SET item_content = ?, item_text = ?, item_status = ?, item_deleted = ?, item_deleted_ts = ?, item_edited = ?, item_live = ?, updated_at = ?, timed_ttl = ?, timed_delete_at = ?
+      SET item_content = ?, item_text = ?, item_status = ?, item_deleted = ?, item_deleted_ts = ?, item_edited = ?, item_live = ?, updated_at = ?, timed_ttl = ?, timed_delete_at = ?, msg_signed = ?
       WHERE user_id = ? AND group_id = ? AND chat_item_id = ?
     |]
-    ((content, itemText, itemStatus, BI itemDeleted', itemDeletedTs', BI itemEdited, BI <$> itemLive, updatedAt) :. ciTimedRow itemTimed :. (userId, groupId, itemId))
+    ((content, itemText, itemStatus, BI itemDeleted', itemDeletedTs', BI itemEdited, BI <$> itemLive, updatedAt) :. ciTimedRow itemTimed :. (msgVerified, userId, groupId, itemId))
   forM_ msgId_ $ \msgId -> insertChatItemMessage_ db itemId msgId updatedAt
 
 createGroupCIMentions :: forall d. DB.Connection -> GroupInfo -> ChatItem 'CTGroup d -> Map MemberName CIMention -> IO (ChatItem 'CTGroup d)

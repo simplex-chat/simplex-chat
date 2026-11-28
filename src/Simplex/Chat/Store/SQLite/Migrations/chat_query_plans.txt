@@ -8572,10 +8572,6 @@ Query: UPDATE chat_items SET item_status = ?, updated_at = ? WHERE user_id = ? A
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
 
-Query: UPDATE chat_items SET msg_signed = ? WHERE chat_item_id = ?
-Plan:
-SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
-
 Query: UPDATE chat_items SET timed_delete_at = ? WHERE user_id = ? AND contact_id = ? AND chat_item_id = ?
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
