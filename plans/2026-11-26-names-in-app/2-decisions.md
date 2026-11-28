@@ -290,9 +290,9 @@ Each answer below follows from a picture of the existing UX design, named as its
 - Place: SimpleX channel, items 16434 and 16447
 - Words: "some of the things in the plan follow from UX design - is it not committed/" (item 16434); "but some of the answers follow from pictures - did you process them? or you try to avoid it?" (item 16447)
 
-### D42 (Q5, Q26). One release, with buying, signing with the account keys, and restore from the 24 words
+### D42 (Q5, Q26). One release, with buying and signing with the account keys; restore from the 24 words follows in its own release (D71)
 - Sources: `owner-decisions.md`, Process: "A staged release, a version-dependent UI, or states that members or views see differently are bad UX"; #7951 lane 6, screens 6·1 to 6·3; #7951 `names-life.svg`: "restore it on a new phone from the 24 words".
-- Shapes: P7, R15, flows 1 and 6
+- Shapes: P7, flow 1
 
 ### D43 (Q4). Each payment is linked to its name, as on the names page, and the Privacy Policy states it
 - Sources: #7951 section 11, Q6: "Register at once, fine for v1; `PRIVACY.md` states it"; #7951 section 2, non-goals: "Blind-signed codes".
@@ -440,6 +440,24 @@ Each answer below follows from a picture of the existing UX design, named as its
 - Place: SimpleX channel, item 17954
 - Words: "Flow 5 - how can \"restore purchases\" work? I don't think it can, it requires key, so purchases must be instantly consumable, and there is nothing to restore."
 - Shapes: R5
+
+### D70 (Q32). Four phases into a feature branch
+- Decision: a feature branch from master, the wallet of #7684 restored as its first commit (`ep/names-wallet`), master merged into it as master moves; one pull request per phase, tested on its own.
+  1. Core and service: the wallet, orders signed by accounts, the store service's names commands over SMP, a name registered with a code from the command line.
+  2. The apps with payment in the browser: the welcome screen, search, the recovery key, the checkout, registering, codes, a taken name, Pay in browser, a site name moved in, the two-way check, SimpleX names and the recovery key shown later. Test builds offer Pay in browser in every store; F-Droid and desktop builds are complete with it.
+  3. Store payments: Google Play and App Store purchases verified by the store service, which need production releases.
+  4. Recovery from the 24 words, in its own release (D71).
+- Date: 2026-11-28
+- Place: SimpleX channel, item 18086
+- Words: "I'd swap 2 and 3, as actual payments require production release, while test versions can use web in all stores. Google does allow real payments in test version, but still. also 3 covers foss version that people use a lot. otherwise agreed."; "I am not sure I agree name list is the same list - it seems quite simple, in comparison"
+- Shapes: part 3, order of work
+
+### D71. Recovery comes in its own release
+- Decision: a restore from the 24 words, with 1·4's I already have a key and 5·3's Look for my names, comes in a release after the purchase.
+- Date: 2026-11-28
+- Place: SimpleX channel, item 18086
+- Words: "I think this recovery process belongs in a separate release, so it's correct to keep in separate phase."
+- Shapes: P7, R15
 
 ### D65. The page keeps nothing of an app order
 - Decision: the page receives no key and lists the app's order nowhere in Your names.

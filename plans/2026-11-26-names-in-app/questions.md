@@ -1,35 +1,18 @@
 # SimpleX names in the apps: open questions
 
-Two questions are open: how a restored key finds its names, and the phases of the work. One detail waits for a check, and five details have defaults that apply unless the owner objects. Each entry ends with its sources, for the agents.
-
-```mermaid
-flowchart TD
-  Q32["Q32. In what phases is the work merged?"] -->|"four phases into a feature branch, recommended"| Q31["Q31. How does a restored key find its names?"]
-  Q31 -->|"the store service's find, signed by each account, recommended"| P["Part 3"]
-```
+One question is open: how a restored key finds its names, for the recovery release. One detail waits for a check, and five details have defaults that apply unless the owner objects. Each entry ends with its sources, for the agents.
 
 ## Open
 
-### Q32. In what phases is the work merged?
-
-- Problem: the feature is too large for one pull request; a feature merged in one go did not land before.
-- Proposal: a feature branch from master; the wallet of #7684 comes back as its first commit (`ep/names-wallet`: master and a revert of c194aefb9); master is merged into it as master moves; it merges into master once phase 4 passes (D42, one release).
-  1. Core and service: the wallet, orders signed by accounts, the store service's names commands over SMP, a name registered with a code from the command line, core tests against the service.
-  2. Apps and store payments: the welcome screen, search, the recovery key, the checkout, registering and the name on the address or channel, codes, a taken name, Google Play and App Store purchases verified by the service, the two-way check; app tests on the core's recorded responses.
-  3. The browser and the site: Pay in browser with the page's route for app orders (simplex.domains), a site name moved into the app.
-  4. SimpleX names and restore: the names list, the recovery key shown later, a restore from the 24 words (Q31).
-- Each phase is one pull request into the feature branch, tested on its own.
-- Recommendation: these four phases.
-- Sources: D3, D42; #7951 section 8.
-
 ### Q31. How does a restored key find its names?
 
-- Problem: a restore asks which names each account of the key holds. The SMP name lookup answers by name or by label hash only (`NameQuery`: `NQDomain`, `NQHash`, simplexmq `Protocol.hs`), not by owner.
+- Problem: a restore asks which names each account of the key holds. The chain answers it: the registrar lists an owner's names (`ERC721Enumerable`: `balanceOf`, `tokenOfOwnerByIndex`; `contracts/ethregistrar/BaseRegistrarImplementation.sol` on the contracts' `simplex` branch). The store service reads the chain for it and assumes no orders; its orders serve only free changes of links. The SMP name lookup answers by name or label hash only (`NameQuery`: `NQDomain`, `NQHash`).
 - Options:
-  - a. The store service's find, signed by each account, as the names page finds orders (`POST /api/registration/find`): no protocol change; the service learns that the accounts asked belong to one device.
-  - b. A new lookup by owner over SMP routers, answered from the chain: changes to simplexmq and the resolver; the routers and the resolver see the addresses asked.
-- Recommendation: a; the service already holds each account's orders.
-- Sources: D45; #7951 section 6.10.
+  - a. One request for each account's address: the service links the accounts only by the time the requests arrive.
+  - b. The key's extended public key with the chain: the service derives every address itself, and links the device's names, those registered later included.
+  - c. A privacy setting that chooses between a and b, beside other choices it may govern.
+- Recommendation: a. A restore is rare, so the timing it reveals is brief; b hands the service every future name of the device; c adds a setting for a rare act.
+- Sources: D45, D71; #7951 section 6.10; items 17954, 18086.
 
 ## Details
 
@@ -100,3 +83,4 @@ For the agents: each closed question and the decision that records its answer.
 | Q27 Where names are listed | D46 | #7951 5·1, 5·2 |
 | Q28 The 24 words shown again | D46 | #7951 5·3; section 6.6, 1·4a |
 | Q29 Which profile restored names join | D45 | #7951 6·2, 6·3; `restore.svg` |
+| Q32 The phases of the work | D70 | item 18086 |

@@ -57,7 +57,7 @@ Principles:
 | P4 | People see what they sign: the app signs only terms it shows, for contracts its build fixes (D62). |
 | P5 | A registration is confirmed inside SimpleX, over SMP, never by an outside site (D53, D60). |
 | P6 | The app's requests reach SimpleX's services only over SMP (D63). |
-| P7 | One release, with no screen that depends on a version (D42). |
+| P7 | One release for buying and registering, with no screen that depends on a version; recovery from the 24 words comes in its own release (D42, D71). |
 | P8 | Only people act in texts, and a title says what the person can do (D19, D22). |
 | P9 | App users and page users differ (D55). |
 
@@ -79,7 +79,7 @@ Rules, against which each screen and each request is checked:
 | R12 (P2) | The recovery key is made on the device at its first registration; saving it is optional and reminded until saved; it is shown again only after the device's own check (D46, D51, D66). |
 | R13 (P5) | A name is shown as registered only once it resolves to its address or channel, and that address or channel names it (D60). |
 | R14 | Each profile lists its own names; the recovery key is the device's; a hidden profile can't register a name (D46, D67). |
-| R15 (P7) | A restore from the 24 words is in this release and adds the names found to the active profile (D42, D45). |
+| R15 (P7) | A restore from the 24 words adds the names found to the active profile; it comes in its own release (D45, D71). |
 | R16 | A name bought on the site is moved into a new account of the device, or shown on the profile as today (D44). |
 | R17 | A name may open nothing (D48). |
 | R18 (P1) | A disputed or refunded payment is ended by people, never automatically (D54). |
@@ -121,8 +121,8 @@ flowchart LR
 | Saving the key | Optional, reminded (D66) | A required tick before paying: a step before every first purchase. |
 | Store purchases | Consumed once credited (D69) | Restore purchases: an unfinished purchase belongs to an order signed with a device's key, which another device lacks. |
 | Confirming a registration | The two-way check over SMP (D60) | An explorer link: people sent to an outside site. |
-| Finding a device's names after a restore | Open: Q31 | |
-| Delivery | Open: Q32, phases into a feature branch | One pull request: too large to review and land. |
+| Finding a device's names after a restore | Open: Q31, for the recovery release | |
+| Delivery | Four phases into a feature branch; payment in the browser before store payments; recovery in its own release (D70, D71) | One pull request: too large to review and land. Store payments first: production releases before anyone can pay. |
 
 The specification's diagrams wait for part 3: the badge steps, the system's messages, the order states and the signatures (`images/3-01` to `3-04`).
 
