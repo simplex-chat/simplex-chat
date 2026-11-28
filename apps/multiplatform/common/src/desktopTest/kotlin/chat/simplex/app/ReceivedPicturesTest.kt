@@ -73,26 +73,29 @@ class ReceivedPicturesTest {
   @Test
   fun testReceivedPictureOverThePixelLimitShowsItsPreviewAsFailed() {
     val (chat, item) = receivedPicture()
-    val preview = scene { PictureItem(chat, item) }.use { it.settled() }
+    assertFalse(alertAfterTap(chat, item))
     receive(item, binaryPng(4321, 4320))
-    val placed = mutableMapOf<String, Placed>()
-    scene { Box(Modifier.record(placed, "item")) { PictureItem(chat, item) } }.use { scene ->
-      assertFalse(preview.contentEquals(scene.settled()))
-      val picture = placed.getValue("item")
-      val center = Offset(picture.x + picture.width / 2f, picture.y + picture.height / 2f)
-      scene.sendPointerEvent(PointerEventType.Press, center, type = PointerType.Touch)
-      scene.sendPointerEvent(PointerEventType.Release, center, type = PointerType.Touch)
-      scene.render()
-      assertTrue(AlertManager.shared.hasAlertsShown())
-    }
+    assertTrue(alertAfterTap(chat, item))
   }
 
   @Test
   fun testReceivedFileInAnotherFormatShowsItsPreviewAsFailed() {
     val (chat, item) = receivedPicture()
-    val preview = scene { PictureItem(chat, item) }.use { it.settled() }
     receive(item, "not a picture".toByteArray())
-    assertFalse(preview.contentEquals(scene { PictureItem(chat, item) }.use { it.settled() }))
+    assertTrue(alertAfterTap(chat, item))
+  }
+
+  private fun alertAfterTap(chat: Chat, item: ChatItem): Boolean {
+    val placed = mutableMapOf<String, Placed>()
+    scene { Box(Modifier.record(placed, "item")) { PictureItem(chat, item) } }.use { scene ->
+      scene.settled()
+      val picture = placed.getValue("item")
+      val center = Offset(picture.x + picture.width / 2f, picture.y + picture.height / 2f)
+      scene.sendPointerEvent(PointerEventType.Press, center, type = PointerType.Touch)
+      scene.sendPointerEvent(PointerEventType.Release, center, type = PointerType.Touch)
+      scene.render()
+    }
+    return AlertManager.shared.hasAlertsShown()
   }
 
   @Test
