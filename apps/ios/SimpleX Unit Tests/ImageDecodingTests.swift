@@ -147,6 +147,20 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testChatRowPictureIsRequestedAtTheScreenScale() async throws {
+        let file = CIFile.getSample(fileName: "row.jpg", filePath: "row.jpg", fileStatus: .rcvComplete)
+        let item = ChatItem.getSample(1, .directRcv, .now, "", file: file)
+        let window = try showRow(EndlessScrollView<PictureRow>(frame: .zero)) {
+            CIImageView(chatItem: item, maxWidth: 100, showFullScreenImage: .constant(false))
+                .environmentObject(ChatModel.shared)
+        }
+        defer { window.isHidden = true }
+        try await waitFor { !self.images.requests.isEmpty }
+        let scale = Int(try XCTUnwrap(window.windowScene).screen.scale)
+        XCTAssertEqual(images.requests, [ImageRequest(.file(getAppFilePath("row.jpg"), nil), maxWidth: 100 * scale, maxHeight: 300 * scale)])
+    }
+
+    @MainActor
     func testAnimationPlaysInAChatRow() async throws {
         let animation = request()
         images.add(animation.source, .animation(4, 4, [20, 20, 20], loopCount: 2))
