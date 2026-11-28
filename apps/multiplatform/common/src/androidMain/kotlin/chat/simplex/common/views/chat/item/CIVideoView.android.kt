@@ -20,6 +20,7 @@ actual fun PlayerView(player: VideoPlayer, modifier: Modifier, onClick: () -> Un
     factory = { ctx ->
       StyledPlayerView(ctx).apply {
         useController = false
+        useArtwork = false
         resizeMode = RESIZE_MODE_FIXED_WIDTH
         this.player = player.player
       }

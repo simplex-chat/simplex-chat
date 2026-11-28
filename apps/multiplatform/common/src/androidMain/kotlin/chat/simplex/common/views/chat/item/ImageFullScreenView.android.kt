@@ -41,6 +41,7 @@ actual fun FullScreenVideoView(player: VideoPlayer, modifier: Modifier, close: (
         setShowSubtitleButton(false)
         setShowVrButton(false)
         controllerAutoShow = false
+        useArtwork = false
         findViewById<View>(com.google.android.exoplayer2.R.id.exo_controls_background).setBackgroundColor(Color.Black.copy(alpha = 0.3f).toArgb())
         findViewById<View>(com.google.android.exoplayer2.R.id.exo_settings).isVisible = false
         this.player = player.player
