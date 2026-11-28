@@ -2355,20 +2355,41 @@ describe("session channel", () => {
     expect(chat.sent).toEqual([{chat: [T.ChatType.Group, 20], messages: [{fileSource: {filePath: map}, msgContent: {type: "image", text: "The trail map", image: preview}, mentions: {}}]}])
   })
 
-  it("sends a text by reply, alone or as a reply to the newest message of the group with a fragment of its text, past a newer event and a deleted message, and refuses a fragment that no message has", async () => {
+  it("finds the newest messages that contain a text, past events and deleted messages, in the session group without chat and in a chat of the session, and refuses a chat of another session", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
     const event = {...item(43, "Alice shared the build log", from(invitedAlice)), content: {type: "rcvGroupEvent", rcvGroupEvent: {type: "memberConnected"}}} as unknown as T.ChatItem
     const deleted = item(44, "The build log is gone", from(invitedAlice))
-    chat.chats.get("#20")!.items.push(item(41, "The build log is in build/out.txt", from(invitedAlice)), item(42, "Where is the Build Log?", {type: "groupSnd"}), event, {...deleted, meta: {...deleted.meta, itemDeleted: {type: "deleted"}}} as unknown as T.ChatItem)
+    chat.chats.get("#20")!.items.push(item(41, "The build log is in build/out.txt\nSee line 3.", from(invitedAlice)), item(42, "Where is the Build Log?", {type: "groupSnd"}), event, {...deleted, meta: {...deleted.meta, itemDeleted: {type: "deleted"}}} as unknown as T.ChatItem)
+    chat.chats.set("@4", {chatInfo: ownedContact(4, "Bob", id1), items: [item(51, "Bob's build log")]})
+    chat.chats.set("@5", {chatInfo: ownedContact(5, "Eve", id2), items: [item(52, "Eve's build log")]})
+    const results = [
+      await session.call("search", {text: "build log"}, signal().call),
+      await session.call("search", {text: "build log", limit: 1}, signal().call),
+      await session.call("search", {chat: "@4", text: "BUILD"}, signal().call),
+      await session.call("search", {chat: "@5", text: "build"}, signal().call),
+    ]
+    const time = "2026-10-17T10:00:00Z"
+    expect(results.map(result => result!.structuredContent ?? textOf(result))).toEqual([
+      {messages: [{item: 41, from: "Alice", time, text: "The build log is in build/out.txt…"}, {item: 42, from: "agent", time, text: "Where is the Build Log?"}]},
+      {messages: [{item: 42, from: "agent", time, text: "Where is the Build Log?"}]},
+      {chat: "@4", messages: [{item: 51, from: "Bob", time, text: "Bob's build log"}]},
+      "No chat @5. list shows the agent's chats.",
+    ])
+  })
+
+  it("sends a text by reply, alone or as a reply to a message of the group, and refuses an item that the group does not have", async () => {
+    const chat = new FakeChat()
+    const {session} = await channel(chat)
+    chat.chats.get("#20")!.items.push(item(41, "The build log is in build/out.txt", from(invitedAlice)))
     const replies = [
       await session.call("reply", {text: "Here."}, signal().call),
-      await session.call("reply", {text: "Here it is.", reply_to_text: "build log"}, signal().call),
-      await session.call("reply", {text: "Here.", reply_to_text: "deploy key"}, signal().call),
+      await session.call("reply", {text: "Here it is.", reply_to: 41}, signal().call),
+      await session.call("reply", {text: "Here.", reply_to: 99}, signal().call),
     ]
     expect([replies.map(result => result!.structuredContent ?? textOf(result)), chat.sent.filter(({chat: [, groupId]}) => groupId === 20).map(({messages}) => messages)]).toEqual([
-      [{item: 500}, {item: 501}, 'reply_to_text: no message of the group of this session has the text "deploy key".'],
-      [[{msgContent: {type: "text", text: "Here."}, mentions: {}}], [{msgContent: {type: "text", text: "Here it is."}, mentions: {}, quotedItemId: 42}]],
+      [{item: 500}, {item: 501}, "reply_to: #20 has no item 99."],
+      [[{msgContent: {type: "text", text: "Here."}, mentions: {}}], [{msgContent: {type: "text", text: "Here it is."}, mentions: {}, quotedItemId: 41}]],
     ])
   })
 

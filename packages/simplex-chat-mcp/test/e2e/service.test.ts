@@ -463,7 +463,7 @@ test("the hooks post a prompt typed in the terminal as User, also the session's 
   closing.push(async () => controller.abort())
   client.stream("/attach", {id: five}, line => attached.push(line), controller.signal).catch(() => undefined)
   await until(() => attached.length === 1)
-  await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "Run the tests")
+  const [sent] = await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "Run the tests")
   await until(() => attached.length === 2)
   const {item} = (attached[1] as {prompt: {item: number}}).prompt
   expect(attached[1]).toEqual({prompt: {text: "Run the tests", from: "Alice", item}})
@@ -525,9 +525,9 @@ test("the hooks post a prompt typed in the terminal as User, also the session's 
   const {meta: finalized} = (await ended).chatItem
   expect([finalized.itemLive, finalized.itemEdited]).toEqual([false, false])
 
-  const [summarize] = await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "Summarize")
+  await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "Summarize")
   await until(() => attached.length === 9)
-  const opened = received(alice.chat, message("", "Claude", summarize.chatItem.meta.itemId))
+  const opened = received(alice.chat, message("", "Claude"))
   await hook({hook_event_name: "UserPromptSubmit", prompt: "Summarize"})
   expect((await opened).chatItem.meta.itemLive).toBe(true)
   const display = (index: number, final: boolean, delta: string) => runDisplay({SIMPLEX_MCP_HOME: root}, {session_id: five, hook_event_name: "MessageDisplay", turn_id: "t1", message_id: "m1", index, final, delta})
@@ -547,6 +547,12 @@ test("the hooks post a prompt typed in the terminal as User, also the session's 
   expect(chatItems.filter(({meta}) => meta.itemText.startsWith("Summary:\nAll green."))).toHaveLength(1)
   const fromUser = chatItems.filter(({chatDir, content}) => chatDir.type === "groupRcv" && chatDir.groupMember.memberProfile.displayName === "User" && content.type === "rcvMsgContent")
   expect(fromUser.map(({meta}) => meta.itemText)).toEqual(["Fix the build"])
+
+  const found = await callTool(client, five, "search", {text: "run the TESTS"})
+  expect(found.result.messages.map(({from, text}: {from: string; text: string}) => [from, text])).toEqual([["Alice", "Run the tests"], ["Claude", "!- 💻 Run the tests 2.0 s!"]])
+  const here = received(alice.chat, message("Here.", "Claude", sent.chatItem.meta.itemId))
+  expect((await callTool(client, five, "reply", {text: "Here.", reply_to: found.result.messages[0].item})).result).toEqual({item: expect.any(Number)})
+  await here
 }, 600_000)
 
 test("a session keeps its group for hooks with a new ID from its process, relays tool use to its owners, who approve Bash for the rest of the session, owns a contact and a group that accept after connect returned, asks for mode host, and gets a prompt sent before it attached again after a service start", async () => {
@@ -880,7 +886,7 @@ test("stdio session spawns the service and recovers after the service is killed"
 
   expect(await session.client.initialize()).toMatchObject({serverInfo: {name: "simplex-mcp"}})
   const {result} = await session.client.request("tools/list")
-  expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "download", "list", "leave", "reply", "pre_tool_use"])
+  expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "search", "download", "list", "leave", "reply", "pre_tool_use"])
   const listed = await session.call("list", {})
   expect(listed.isError).toBeUndefined()
   expect(listed.structuredContent.actions).toEqual([])

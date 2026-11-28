@@ -22,7 +22,7 @@ describe("tool registration", () => {
       const client = await connectedServer(mode, async () => undefined)
       expect((await client.initialize()).instructions).toBe(pluginInstructions)
       const {result} = await client.request("tools/list")
-      expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "download", "list", "leave"])
+      expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "search", "download", "list", "leave"])
       const marked = result.tools.filter((tool: any) => tool._meta?.["anthropic/requiresUserInteraction"] === true).map(({name}: {name: string}) => name)
       expect(marked).toEqual(mode === "host" ? ["connect", "send", "download", "leave"] : [])
     }

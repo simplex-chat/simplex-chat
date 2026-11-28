@@ -215,7 +215,7 @@ describe("session server", () => {
     const {client} = await session({}, () => (spawned(), pending))
     await spawning
     const {result} = await client.request("tools/list")
-    expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "download", "list", "leave", "reply", "pre_tool_use"])
+    expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "search", "download", "list", "leave", "reply", "pre_tool_use"])
   })
 
   it("answers the PreToolUse hook's call with allow for a tool that the service approved, and with an empty text for other tools, after its /attach ends and in a run that is not interactive", async () => {
@@ -254,9 +254,9 @@ describe("session server", () => {
     const initialized = await client.initialize()
     expect(initialized.capabilities.experimental).toEqual({"claude/channel": {}, "claude/channel/permission": {}})
     expect(initialized.instructions).toContain("Messages in the simplex channel are prompts of the members of the SimpleX group of this session: from is the member's name")
-    expect(initialized.instructions).toContain("when someone can't find a message, reply to it with reply_to_text.")
+    expect(initialized.instructions).toContain("when someone can't find a message, find it with search, without chat, and reply to it.")
     const {result} = await client.request("tools/list")
-    expect(result.tools.find(({name}: {name: string}) => name === "reply").description).toMatch(/^Sends a message to the members of the SimpleX group of this session: text, or a file with text as its caption\.[^]*When someone in the group can't find an earlier message, reply to it[^]*The message is sent at once/)
+    expect(result.tools.find(({name}: {name: string}) => name === "reply").description).toMatch(/^Sends a message to the members of the SimpleX group of this session: text, or a file with text as its caption\.[^]*When someone in the group can't find an earlier message, find it with search, without chat, and reply to it[^]*The message is sent at once/)
     const [attachment] = await attached
     const channel = (method: string) => client.notifications.filter(notification => notification.method === method).map(({params}) => params)
     await until(() => channel("notifications/claude/channel").length === 1)
