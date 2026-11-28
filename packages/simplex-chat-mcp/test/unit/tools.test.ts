@@ -17,7 +17,7 @@ async function connectedServer(mode: "requests" | "host", handler: (name: ToolNa
 }
 
 describe("tool registration", () => {
-  it("lists the six tools, marking actions for the host in mode host", async () => {
+  it("lists the seven tools, marking actions for the host in mode host", async () => {
     for (const mode of ["requests", "host"] as const) {
       const client = await connectedServer(mode, async () => undefined)
       expect((await client.initialize()).instructions).toBe(pluginInstructions)

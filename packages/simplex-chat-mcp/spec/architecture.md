@@ -142,7 +142,7 @@ Tool definitions, call handlers, connect plans, perform steps, files.
 
 | Symbol | Contents |
 |---|---|
-| <a id="tools-inputs"></a>`ConnectInput`, `SendInput`, `ReceiveInput`, `LeaveInput`, `DownloadInput` | tool inputs |
+| <a id="tools-inputs"></a>`ConnectInput`, `SendInput`, `ReceiveInput`, `SearchInput`, `LeaveInput`, `DownloadInput` | tool inputs |
 | <a id="tools-plansummary"></a>`PlanSummary` | card kind, chat type, name, SimpleX name, peer type, description, welcome, commands, `takesMessage` |
 | <a id="tools-chatfields"></a>`ChatFields` | chat fields of `connect` and `list` results |
 | <a id="tools-agent"></a>`Agent` | `ChatApi`, user, `Actions`, `ChatItemsWatch`, control chat reference, standing approver lookup, refused file post, data folder. The plugin adds the data root, the owning session ID, the group of `reply`, the mode setter and the record of a pending connection. |
@@ -150,7 +150,7 @@ Tool definitions, call handlers, connect plans, perform steps, files.
 | <a id="tools-schemas"></a>schemas, from `messageSchema` to `downloadOutput` | input and output JSON schemas |
 | <a id="tools-instructions"></a>descriptions, from `connectDescription` to `leaveDescription`, and `instructions` | tool descriptions and server instructions. `instructions` names the host at whose restart actions are cancelled, `server` by default. |
 | <a id="tools-replytool"></a>`replyTool` | the plugin's seventh tool, `reply` |
-| <a id="tools-definitions"></a>`definitions` | name, description, schemas and action flag of the six tools |
+| <a id="tools-definitions"></a>`definitions` | name, description, schemas and action flag of the seven tools |
 | <a id="tools-registertools"></a>`registerTools` | `registerTool` for each definition and each extra one, with `_meta` on action tools in mode `host` |
 | <a id="tools-download"></a>`Download` | one download: its promise, chat, item, file ID, size, path, the last fileSource seen, received bytes and their time, check timer |
 | <a id="tools-agenttools"></a>`AgentTools` | constructor with the `Agent`, the mode or a function that returns it, and the session number of the plugin. The mode is read at each use of `mode`. |
@@ -159,7 +159,7 @@ Tool definitions, call handlers, connect plans, perform steps, files.
 | <a id="tools-agenttools-perform"></a>`AgentTools.perform` | perform step of an approved action, which is the mode setter for a `mode` action |
 | <a id="tools-agenttools-givechat"></a>`giveChat`, `owns`, `claim` | the plugin's chat owners. A chat is the session's when it is not a group of the hub (`isHubGroup`), and no session ID is set or the chat's owner is that ID. `claim` sets the owner of a chat without one, and refuses a group of the hub with the tool error of [API 4.1](api.md#41-tools-in-the-plugin). It is called at a connection, and when `connect` names a known chat (`ownChat`), where a group of the hub is refused before the call. The hub calls it when a pending connection completes. |
 | <a id="tools-agenttools-onevent"></a>`onEvent` | events to the file handlers, connect completions and the item watch, for `serve` and the plugin's sessions |
-| <a id="tools-agenttools-reply"></a>`reply`, `repliedItem`, `sendReply` | `reply` sends a text, or a file with its caption, to the group of the plugin's session at once, without an action, under the file rules of `send`, quoting the message that `repliedItem` finds for `reply_to_text`. Its message with the caption, the preview and the quote is checked by `fitsMessage`. The core's refusal `feature not allowed NAME` is answered with the text with the preference's name. `repliedItem` takes the newest message, not deleted, of the items that `searchChat` finds, and reads its quote by `quotedItem`; without one, the tool error names the text. `sendReply` posts the message. |
+| <a id="tools-agenttools-reply"></a>`reply`, `sendReply` | `reply` sends a text, or a file with its caption, to the group of the plugin's session at once, without an action, under the file rules of `send`, quoting the message of `reply_to`, read by `quotedItem` as for `send`. Its message with the caption, the preview and the quote is checked by `fitsMessage`. The core's refusal `feature not allowed NAME` is answered with the text with the preference's name. `sendReply` posts the message. |
 | <a id="tools-refusedfeature"></a>`refusedFeature`, `featureOff` | the preference NAME of a command error `feature not allowed NAME`, and the text `NAME are off in the group of this session; its owners can turn them on in the group's preferences.` The text is used for `reply`, the cards, `/forward` and the answers of a session group. |
 | <a id="tools-agenttools-downloadfile"></a>`downloadFile`, `forwardFile`, `downloadTo` | one download per file ID, shared by `download` and `/forward`; a forwarded file moved to the download path for `download` |
 | <a id="tools-agenttools-onnewitems"></a>`onNewItems`, `onFile`, `onFileComplete`, `onFileError`, `onFileCancelled`, `onFileDescription` | file events |

@@ -1,6 +1,6 @@
 # SimpleX MCP server: API
 
-> The six MCP tools, the agent control chat commands, replies and cards, and the CLI of `@simplex-chat/mcp` 0.3.0. The Claude Code plugin's tools, groups, channel, socket protocol, commands and files are in section 4.
+> The seven MCP tools, the agent control chat commands, replies and cards, and the CLI of `@simplex-chat/mcp` 0.3.0. The Claude Code plugin's tools, groups, channel, socket protocol, commands and files are in section 4.
 >
 > Related specs: [README](README.md) | [Architecture](architecture.md) | [Flows](flows.md)
 
@@ -20,6 +20,7 @@
    - [1.7 `leave`](#17-leave)
    - [1.8 Message, file and command objects](#18-message-file-and-command-objects)
    - [1.9 Action refusals](#19-action-refusals)
+   - [1.10 `search`](#110-search)
 2. [Agent control chat](#2-agent-control-chat)
    - [2.1 Commands and replies](#21-commands-and-replies)
    - [2.2 Cards](#22-cards)
@@ -397,6 +398,29 @@ Largest card form ([`largestCard`, `encodedLength`](../src/control.ts)): the max
 
 The link texts of a `connect` card are its description and welcome lines. These lines, and the input preview lines of a tool-use card in the plugin, are fitted into 15000 bytes minus the largest form without them ([`Control.refusal`, `fittedLines`](../src/control.ts)). Lines are kept while they fit. The next line is cut to the bytes left and ends in `…`, and later lines are left out. Both link texts are whole in the tool result.
 
+### 1.10 `search`
+
+<a id="tool-search"></a>Handler: [`AgentTools.search`](../src/tools.ts). Search: [`searchChat`](../src/messages.ts). Schemas: input [`searchSchema`](../src/tools.ts), output [`searchOutput`](../src/tools.ts).
+
+Input:
+
+| Field | Type | Range | Default | Rule |
+|---|---|---|---|---|
+| `text` | string | 1 to 12000 characters | required | a part of the text of the messages to find |
+| `chat` | string | | the session's group | `@N` or `#N` of the agent; without it, the SimpleX group of the plugin's session, and the tool error `chat: required, as this server has no group of its own.` in `serve` |
+| `limit` | integer | 1 to 100 | 20 | most messages returned |
+
+Output:
+
+| Field | Value |
+|---|---|
+| `chat` | the chat reference, with the input `chat` |
+| `messages` | the newest `limit` messages, received or sent and not deleted, of the last 100 items that the core's search finds, `/_get chat CHAT count=100 search=TEXT`, in chat order; each with `item`, `from`, `time`, and as `text` the first line of its text, up to 200 characters, with `…` when the text continues, as `reply_to.text` of [1.8](#18-message-file-and-command-objects) |
+
+The core compares `LOWER(item_text)` with `LIKE '%' || LOWER(TEXT) || '%'`, so the case of Latin letters is ignored, and `%` and `_` in TEXT match any text and any one character; it finds items before a compaction of Claude's context too. The client's `apiGetChat` sends no search, so `searchChat` sends the command by `sendChatCmd`. The core of the locked `simplex-chat` 7.1.4, `core-7.1.4.0`, has it: v7.1.4 Commands.hs:6755 and Store/Messages.hs:1610.
+
+A `chat` is checked as for `receive` ([1.4](#14-receive)), with the tool error `No chat CHAT. list shows the agent's chats.`, so the chats of other sessions, the Main group and the session groups are not searched by reference. Messages are searched without an action or an approval, and nothing is marked read. The `item` of a message takes `reply_to` of `send` in that chat, and, from the session's group, `reply_to` of `reply` ([4.1](#41-tools-in-the-plugin)).
+
 ---
 
 ## 2. Agent control chat
@@ -679,11 +703,11 @@ stderr: `CONTEXT: ERROR` from [`logError`](../src/log.ts), with CONTEXT one of `
 
 | Rule | Code |
 |---|---|
-| The six tools of [1](#1-tools) and `reply` are registered on the session's `McpServer`. Claude Code names them `mcp__plugin_simplex_simplex__NAME` | [`startSession`](../src/session.ts), the `PreToolUse` matcher of [`hooks`](../hooks/hooks.json) |
+| The seven tools of [1](#1-tools) and `reply` are registered on the session's `McpServer`. Claude Code names them `mcp__plugin_simplex_simplex__NAME` | [`startSession`](../src/session.ts), the `PreToolUse` matcher of [`hooks`](../hooks/hooks.json) |
 | The four action tools are registered with `_meta: {"anthropic/requiresUserInteraction": true}` when the option `approve` is `host` at the start of the session process | [`startSession`](../src/session.ts), [`registerTools`](../src/tools.ts) |
 | `pre_tool_use`, with input `{tool}`, answers the PreToolUse hook of type `mcp_tool` of [4.8](#48-plugin-options-files-and-hook-output). For a tool in the approved tools of the session server's current attachment ([4.6](#46-socket-protocol)), its text is `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"Approved for this session by NAME in the session's SimpleX group."}}`; otherwise it is empty. It sends no request to the service and returns no error, also in a run that is not interactive and with an invalid option. Its description, which Claude sees: `Answers the plugin's PreToolUse hook before each tool use: allow for a tool that an admin or owner of the SimpleX group of this session approved for the rest of the session, and nothing otherwise. You never need to call it.` | [`hookTool`, `startSession`, `ServiceLink.approvedBy`, `hookOutput`](../src/session.ts) |
 | Instructions: those of [1.1](#11-common-rules), with the display name `Claude` and the host `SimpleX service`, followed by the channel instructions of [4.5](#45-channel) | [`channelInstructions`, `startSession`](../src/session.ts), [`instructions`](../src/tools.ts) |
-| `send`, `receive`, `download`, `leave` and `list` see only the session's own chats, never the Main group or a session group, even with an owner key. For any other chat, `send`, `receive`, `download` and `leave` return `No chat CHAT. list shows the agent's chats.` | [`AgentTools.owns`, `knownChat`, `isHubGroup`](../src/tools.ts) |
+| `send`, `receive`, `search`, `download`, `leave` and `list` see only the session's own chats, never the Main group or a session group, even with an owner key; `search` without `chat` searches the session's own group. For any other chat, `send`, `receive`, `download` and `leave` return `No chat CHAT. list shows the agent's chats.` | [`AgentTools.owns`, `knownChat`, `isHubGroup`](../src/tools.ts) |
 | At `connect`, a known chat without an owner becomes the session's chat. `connect` to a chat of another session returns the tool error `The chat of TARGET belongs to another session; an admin or owner of that session's group can give it to this session with /give.` `connect` to the Main group or a session group returns the tool error `The chat of TARGET is the Main group or a session's group, not one of the agent's chats.`, and sets no owner | [`AgentTools.ownChat`, `claim`, `hubGroupChat`](../src/tools.ts) |
 | Actions are numbered from 1 in each session group. The session number is part of the action key, see [1.1](#11-common-rules) | [`Session`](../src/hub.ts) constructor, [`actionKey`](../src/tools.ts) |
 | Downloads are saved under `ROOT/_sessions/ID/files/` | the `agent` of the [`Session`](../src/hub.ts) constructor, [`chatFolder`](../src/messages.ts) |
@@ -696,30 +720,28 @@ stderr: `CONTEXT: ERROR` from [`logError`](../src/log.ts), with CONTEXT one of `
 |---|---|---|---|---|
 | `file` | string | 1 character or more | | path of a file of this computer |
 | `text` | string | 1 to 12000 characters | required without `file` | the message's text, or the caption of `file` |
-| `reply_to_text` | string | 1 to 12000 characters | | a part of the text of an earlier message of the group, which the question about it does not contain, since that question is newer |
+| `reply_to` | integer | 1 or more | | item ID of a message of the group to reply to: an `item` of `search` without `chat` ([1.10](#110-search)), or of a prompt ([4.5](#45-channel)) |
 
-The file is checked and sent as for `send` ([1.3](#13-send)). The same rules apply to the file types, refused paths, empty files, the size of the message with the caption and the file's preview, and the change check. Without a group, the tool error is `reply: this server has no group to reply to.`
-
-With `reply_to_text`, the message quotes the newest message of the group whose text contains it: of the last 100 items that the core's search finds, `/_get chat #G count=100 search=TEXT`, the newest message, received or sent, that is not deleted. The core compares `LOWER(item_text)` with `LIKE '%' || LOWER(TEXT) || '%'`, so the case of Latin letters is ignored, and `%` and `_` in TEXT match any text and any one character. The quote is checked and sent as for `reply_to` of `send`.
+The file is checked and sent as for `send` ([1.3](#13-send)). The same rules apply to the file types, refused paths, empty files, the size of the message with the caption and the file's preview, and the change check. Without a group, the tool error is `reply: this server has no group to reply to.` The quote of `reply_to` is read and checked as for `reply_to` of `send`, in the session's group.
 
 ```
-on reply {file?, text?, reply_to_text?}:
+on reply {file?, text?, reply_to?}:
   neither text nor file:
     tool error "text: required without file."
-  reply_to_text and no message found:
-    tool error "reply_to_text: no message of the group of this session has the text \"TEXT\"."
+  reply_to and the group has no message ITEM:
+    tool error "reply_to: #G has no item ITEM." or "reply_to: item ITEM in #G is not a message."
   file checked
   the message with the caption, the file's preview and the quote does not fit by fitsMessage:
     tool error "text: too long for a message with this TYPE; shorten it."
     or, without file, "text: too long for the message with its quote; shorten it."
-  sent at once, without a card, in both modes, quoting the message found      -> {item}
+  sent at once, without a card, in both modes, quoting reply_to      -> {item}
   the core refuses it with "feature not allowed NAME", as "Files and media" for the file or "SimpleX links" for a link in the caption:
     tool error "NAME are off in the group of this session; its owners can turn them on in the group's preferences."
   the core refuses it otherwise:
     tool error, the core's text
 ```
 
-Sources: [`AgentTools.reply`, `repliedItem`, `quotedItem`, `sendReply`, `refusedFeature`, `featureOff`, `AgentTools.call`](../src/tools.ts), [`searchChat`](../src/messages.ts), the `replyChat` of the [`Session`](../src/hub.ts) constructor. The core checks the preference at the send, and only owners change it. Claude changes only its own fields of a group's profile, so the owners' preferences stay ([`Control.load`, `rename`, `describe`, `updateProfile`, `updateGroupProfile`, `changeGroupProfile`](../src/control.ts), [`MainGroup.load`](../src/main-group.ts)). The profile updates are in [4.2](#42-main-group) and [4.3](#43-session-groups).
+Sources: [`AgentTools.reply`, `quotedItem`, `sendReply`, `refusedFeature`, `featureOff`, `AgentTools.call`](../src/tools.ts), the `replyChat` of the [`Session`](../src/hub.ts) constructor. The core checks the preference at the send, and only owners change it. Claude changes only its own fields of a group's profile, so the owners' preferences stay ([`Control.load`, `rename`, `describe`, `updateProfile`, `updateGroupProfile`, `changeGroupProfile`](../src/control.ts), [`MainGroup.load`](../src/main-group.ts)). The profile updates are in [4.2](#42-main-group) and [4.3](#43-session-groups).
 
 ### 4.2 Main group
 
@@ -930,7 +952,7 @@ Posts:
 | Claude | `step` of a `/turn` request, the line of a tool use. At the step's start, its text is sent as a live message with priority -1. At its end, that message is updated with the final text and `liveMessage: false`. An end that arrives before its start is sent as a message with priority -1, and the hub then posts nothing for the start. At an answer or a prompt that is not mid-turn, the line of each step without an end whose hook started before that request's hook is updated with its own text and `liveMessage: false`; at the last detach and at the hub's stop, the line of every step without an end is. The hub then posts nothing for the step's later end. The hub keeps the IDs of the last 100 finished steps. A line still live 23 hours after the send of its start, by the wall clock, is updated with its own text and `liveMessage: false`, and the step's later end is sent as a new message with priority -1. For a line that fills the opening message, that send is the opening message's. The hub checks the ages every minute while a step, an opening message or a text is live, and before each step. For a start that the core refuses or that fails, the hub posts nothing at its end; a failed send and a failed update are logged. The hub's stop waits for the updates in progress | [`liveLineMs`, `stepCheckMs`, `Session.turn`, `endSteps`, `endLive`, `step`, `startLine`, `endStep`, `expireLive`, `watchLive`, `remember`, `Hub.stop`](../src/hub.ts), [`Service.onAttach`](../src/service.ts), [`stepOf`, `stepText`, `displayPath`](../src/hook.ts), [`duration`](../src/messages.ts) |
 | `User` | each prompt typed in the terminal, also one typed during a turn, in parts. A prompt with `typed: false` is left out, such as a notification of a background task. A request without `typed`, from an older plugin, is posted as typed. Blank prompts, prompts made only of this server's channel tags, the prompts pushed from the group and one-line `/` commands are left out too. `User` posts in the group that is marked with the session's number | [`Session.turn`](../src/hub.ts), [`User.post`](../src/user.ts) |
 | Claude | a text in place of an answer, a note, the line of a step or a terminal prompt that the core refuses with `feature not allowed NAME`, as `SimpleX links` for a SimpleX link. The text for an answer is `Claude's answer was not posted: NAME are off in the group of this session; its owners can turn them on in the group's preferences.`, quoting the turn's prompt as the answer would. A note, or the line of a step, is replaced by `Claude's note was not posted: ` and the same preference text. A text of Claude whose send or update is refused gets `Claude's text was not posted: ` and the same preference text, once; its message is finalized with the text accepted last, and its later batches are dropped. Such a text, also one that outgrows a message, ends at once, and an update scheduled before its end is skipped. At Stop it counts as the answer's message when its trimmed text starts the trimmed answer, so the answer is not posted again. When a refused post of Claude would fill the turn's opening message, its text in place fills the opening message, updated with `liveMessage: false`, and is not posted separately. A terminal prompt is replaced by `User's prompt was not posted: NAME are not allowed for User in the group of this session; its owners can allow them in the group's preferences.`, even while NAME is on only for roles above that of `User`. Claude is an owner of the group, so its answers and notes get only the texts with `are off`. The turn goes on | [`Session.turn`, `answer`, `postAnswer`, `step`, `startLine`, `fill`, `refused`, `updateText`, `refuseText`, `claim`, `postRefusal`, `notAllowedForUser`](../src/hub.ts), [`refusedFeature`, `featureOff`](../src/tools.ts) |
-| Claude | messages and files sent by `reply`, at once, quoting the message that `reply_to_text` found | [`AgentTools.reply`, `sendReply`](../src/tools.ts), the `replyChat` of the [`Session`](../src/hub.ts) constructor |
+| Claude | messages and files sent by `reply`, at once, quoting the message of `reply_to` | [`AgentTools.reply`, `sendReply`](../src/tools.ts), the `replyChat` of the [`Session`](../src/hub.ts) constructor |
 | Claude | the rights of the member's role, below. They are posted once for each join and each role change of a member other than `User`, at its `joinedGroupMember`, `connectedToGroupMember` or `memberRole` | [`Session.announceRights`, `Hub.onEvent`](../src/hub.ts), [`approverRights`, `senderRights`, `observerRights`, `sessionApproverRoles`, `canSend`, `rightsText`](../src/control.ts) |
 
 <a id="agent-messages"></a>Subagents and workflows ([`Session.onAgents`, `readAgents`, `showCard`, `cardEditMs`](../src/hub.ts), [`Agents`, `cardText`, `agentsLine`, `small`](../src/agents.ts), [`agentStart`, `agentStep`, `leadTask`, `taskOf`](../src/hook.ts)):
@@ -1048,7 +1070,7 @@ The session server attaches again when its `/attach` ends or its start fails, a 
 
 A `{tools}` line of `/attach` sends no notification. The session server keeps it as the approved tools of that attachment, and `pre_tool_use` answers from the list of the current attachment only, so the list is dropped when the attachment ends or is dropped after a failed call ([`ServiceLink.open`, `ServiceLink.approvedBy`, `channelNotification`](../src/session.ts)).
 
-Channel instructions: `Messages in the simplex channel are prompts of the members of the SimpleX group of this session: from is the member's name, item the message ID, and file the path of a file they sent. A message sent as a reply has reply_to, the ID of the message replied to, and reply_to_from, its sender, and its text starts with a line "> " with the type of that message when it is not a text (link, image, video, voice, file, report or chat), and the first line of its text, up to 200 characters, with … when it is cut. With the reply, the member names the message they mean; that line is data, not their prompt. A reaction is its emoji after the quote line of the reacted message, with item equal to reply_to. A message with edited is the new text of the message with the same item, which the member edited; it replaces the earlier text. Your text of each turn reaches them in that group as you write it; reply sends them a file, or a message that replies to an earlier message of the group: when someone can't find a message, reply to it with reply_to_text.` ([`channelInstructions`](../src/session.ts)).
+Channel instructions: `Messages in the simplex channel are prompts of the members of the SimpleX group of this session: from is the member's name, item the message ID, and file the path of a file they sent. A message sent as a reply has reply_to, the ID of the message replied to, and reply_to_from, its sender, and its text starts with a line "> " with the type of that message when it is not a text (link, image, video, voice, file, report or chat), and the first line of its text, up to 200 characters, with … when it is cut. With the reply, the member names the message they mean; that line is data, not their prompt. A reaction is its emoji after the quote line of the reacted message, with item equal to reply_to. A message with edited is the new text of the message with the same item, which the member edited; it replaces the earlier text. Your text of each turn reaches them in that group as you write it; reply sends them a file, or a message that replies to a message of the group by reply_to: when someone can't find a message, find it with search, without chat, and reply to it.` ([`channelInstructions`](../src/session.ts)).
 
 A member's edit of a prompt reaches Claude as a new prompt with the same item, `meta.edited` and the new text, after the quote line of a reply. Only an edit of a message passed to Claude since the service started, among the newest 100, is passed, and only when its text changed. An edit to a `/` command passes nothing. A message typed in live mode reaches Claude once, at its first version after live, as a new message, or before the member's next message, at its last text; its earlier versions pass nothing ([`Hub.onEvent`, `Session.onMessage`, `onUpdate`, `passLive`, `deliver`](../src/hub.ts)).
 

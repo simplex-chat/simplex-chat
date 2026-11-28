@@ -128,7 +128,7 @@ describe("MCP", () => {
     expect((await body(response)).result).toMatchObject({protocolVersion: "2025-06-18", serverInfo: {name: "simplex-mcp", version: "0.1.0"}, instructions: "Use the tools."})
   })
 
-  it("lists the six tools with their schemas and caching fields", async () => {
+  it("lists the seven tools with their schemas and caching fields", async () => {
     await start()
     const {result} = await body(await post(modern("tools/list"), modernHeaders("tools/list")))
     expect(result).toMatchObject({ttlMs: 0, cacheScope: "private"})

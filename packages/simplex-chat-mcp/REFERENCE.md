@@ -293,13 +293,14 @@ After `/receive #3 7 all`, the agent's later downloads from #3 are performed at 
 
 ## What the agent sees
 
-Six tools:
+Seven tools:
 
 | Tool | What it does |
 |---|---|
 | `connect` | Joins a contact, bot, business, group or channel by a link or a SimpleX name, as the agent's profile or incognito. Returns the chat, its profile, welcome message, the commands a bot advertises, and the messages so far. |
 | `send` | Sends a message, with a file of this computer when asked, and returns every message received in that chat after it, until none arrives for `idle` seconds (30 by default). A directory bot's search results arrive this way. |
 | `receive` | Returns the chat's unread messages and those that arrive while it waits, waiting for one when asked. With `history`, it also returns up to 50 messages before the new ones, the agent's own included. |
+| `search` | Returns the newest messages of a chat whose text contains a given text, with their item IDs, senders, times and first lines; `reply_to` of `send` takes an item. It needs no approval and marks nothing read. |
 | `download` | Downloads the file of a received message to the data folder and returns its full path. |
 | `list` | Lists the agent's chats with unread counts and `approved: true` for chats approved for all messages, and its actions without a result. |
 | `leave` | Deletes a contact, or leaves a group, business chat or channel, and deletes the chat; the contact or the members are notified. |
@@ -700,7 +701,7 @@ With the channel, a message from a member of a session's group, other than `User
 - Claude marks the turn's empty live message, its texts and answers, the lines of steps, and the lines of Claude Code's own prompts, of summaries of the context and of model and effort switches as silent. The answer's last message, with its line, is important, so a turn alerts once, at its end. When the line completes a live message or the turn's empty live message, the edit marks it important; SimpleX apps alert for such an edit once they support it. A SimpleX app that supports silent messages shows them without an alert; other apps alert for them as for any message.
 - A text too long for one message is posted as several messages, each as long as a message can be, measured as for `send`. The first part of an answer carries the quote. A part without a quote holds up to 14,962 Latin, 7,481 Cyrillic or 4,987 CJK characters. A prompt or an answer over 250,000 characters is cut there and ends with `…`.
 - The `reply` tool sends a message or a file to the group at once, without approval, with its text as the caption of a file, under the file rules of `send`. It returns the message as `item`. A caption too long for a message with the file's preview is refused with `text: too long for a message with this TYPE; shorten it.`
-- With `reply_to_text`, the message of `reply` replies to the newest message of the group whose text contains that text, ignoring the case of Latin letters, so you can tap its quote to go to it. Ask Claude where an earlier message is, as "where did you post the build log?", and Claude replies "here" to that message. Without such a message, Claude gets `reply_to_text: no message of the group of this session has the text "TEXT".`
+- The `search` tool finds the messages of a chat whose text contains a given text, ignoring the case of Latin letters, also those from before Claude's context was summarised, and returns the newest ones, 20 unless Claude asks for up to 100, with their item, sender, time and first line. Without a chat, it searches the session's group. With `reply_to`, the message of `reply` replies to one of them, so you can tap its quote to go to it. Ask Claude where an earlier message is, as "where did you post the build log?", and Claude replies "here" to that message. `search` reads only the chats Claude can read with `receive`, needs no approval and marks nothing read.
 
 ### Group preferences
 
