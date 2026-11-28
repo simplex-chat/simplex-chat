@@ -125,10 +125,11 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
               val conn = URL(imageUri).openConnection(proxy ?: Proxy.NO_PROXY)
               conn.connectTimeout = 20_000
               conn.readTimeout = 20_000
-              val image = createTmpFileAndDelete { file ->
+              val picture = createTmpFileAndDelete { file ->
                 conn.getInputStream().use { copyInputStreamToFile(it, file, MAX_LINK_PREVIEW_IMAGE_SIZE) }
-                resizeImageFileToStrSize(file.toURI(), maxDataSize = 14000)
-              } ?: throw Exception("Image resize failed")
+                decodePicture(PictureKey(PictureSource.ChatFile(file.absolutePath, null), PREVIEW_PICTURE_SIZE)).bitmap
+              } ?: throw Exception("Unable to decode the image")
+              val image = resizeImageToStrSize(picture, maxDataSize = 14000)
               //          TODO add once supported in iOS
               //          val description = ogTags.firstOrNull {
               //            it.attr("property") == "og:description"
