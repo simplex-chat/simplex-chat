@@ -16,7 +16,7 @@ module Simplex.Chat.ChainAddress
 where
 
 import Control.Applicative (optional, (<|>))
-import Control.Monad (foldM, guard, join, mfilter, void, (<=<))
+import Control.Monad (guard, join, mfilter, void, (<=<))
 import qualified Data.Aeson.TH as JQ
 import Data.Attoparsec.ByteString.Char8 (Parser)
 import qualified Data.Attoparsec.ByteString.Char8 as A
@@ -36,7 +36,7 @@ import Data.Maybe (catMaybes, isJust, isNothing, maybeToList)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
-import Data.Word (Word64, Word8)
+import Data.Word (Word64)
 import Simplex.Messaging.Agent.QueryString (QSPEscaping (..), QueryStringParams (..), queryParamStr)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
@@ -357,7 +357,8 @@ solanaTokens =
 
 segwitAddress :: ByteString -> ByteString -> Maybe Text
 segwitAddress hrp s = do
-  (hrp', residue, version : program5) <- bech32 s
+  (hrp', residue, values) <- bech32 s
+  (version, program5) <- BW.uncons values
   program <- fromBase32 program5
   let size = B.length program
   lowerText s
@@ -379,7 +380,7 @@ invoiceAddress :: ByteString -> Maybe (Text, Maybe Text)
 invoiceAddress s = do
   (hrp, residue, values) <- bech32 s
   invoiceAmount <- eitherToMaybe $ parseAll invoiceAmountP hrp
-  (lowerText s, invoiceAmount) <$ guard (residue == bech32Const && length values >= 7 + 104)
+  (lowerText s, invoiceAmount) <$ guard (residue == bech32Const && B.length values >= 7 + 104)
 
 invoiceAmountP :: Parser (Maybe Text)
 invoiceAmountP = A.string "lnbc" *> optional (A.takeWhile1 isDigit >>= btcAmountP)
@@ -405,30 +406,30 @@ offerAddress s = lowerText s <$ guard (B.all (`B.elem` bech32Chars) $ B.drop 4 $
 
 cashAddress :: ByteString -> Maybe Text
 cashAddress s = do
-  values <- traverse bech32Value $ B.unpack $ B.map toLower s
-  payload <- fromBase32 $ take 34 values
+  values <- decodeDigits bech32Table $ B.map toLower s
+  payload <- fromBase32 $ B.take 34 values
   lowerText s
     <$ guard
-      ( polymod 35 cashAddrGenerators (map (.&. 31) (BW.unpack "bitcoincash") <> [0] <> values) == 1
+      ( polymod 35 cashAddrGenerators (BW.map (.&. 31) "bitcoincash" <> "\0" <> values) == 1
           && B.length payload == 21
           && B.take 1 payload `elem` ["\0", "\8"]
       )
 
-bech32 :: ByteString -> Maybe (ByteString, Word64, [Word8])
+bech32 :: ByteString -> Maybe (ByteString, Word64, ByteString)
 bech32 s = do
   hrp <- B.stripSuffix "1" hrpAndSeparator
-  values <- traverse bech32Value $ B.unpack dataPart
-  guard $ length values >= 6
-  pure (hrp, polymod 25 bech32Generators (expandedHrp hrp <> values), take (length values - 6) values)
+  values <- decodeDigits bech32Table dataPart
+  guard $ B.length values >= 6
+  pure (hrp, polymod 25 bech32Generators (expandedHrp hrp <> values), B.take (B.length values - 6) values)
   where
     (hrpAndSeparator, dataPart) = B.breakEnd (== '1') $ B.map toLower s
-    expandedHrp hrp = map (`shiftR` 5) (BW.unpack hrp) <> [0] <> map (.&. 31) (BW.unpack hrp)
-
-bech32Value :: Char -> Maybe Word8
-bech32Value c = fromIntegral <$> B.elemIndex c bech32Chars
+    expandedHrp hrp = BW.map (`shiftR` 5) hrp <> "\0" <> BW.map (.&. 31) hrp
 
 bech32Chars :: ByteString
 bech32Chars = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+bech32Table :: ByteString
+bech32Table = digitTable bech32Chars
 
 bech32Const :: Word64
 bech32Const = 1
@@ -442,15 +443,17 @@ bech32Generators = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]
 cashAddrGenerators :: [Word64]
 cashAddrGenerators = [0x98f2bc8e61, 0x79b76d99e2, 0xf33e5fb3c4, 0xae2eabe2a8, 0x1e4f43e470]
 
-polymod :: Int -> [Word64] -> [Word8] -> Word64
-polymod top generators = foldl' step 1
+polymod :: Int -> [Word64] -> ByteString -> Word64
+polymod top generators = BW.foldl' step 1
   where
-    step c v = foldl' xor ((c .&. (bit top - 1)) `shiftL` 5 `xor` fromIntegral v) [g | (i, g) <- zip [top ..] generators, testBit c i]
+    step c v = foldl' (\acc (i, g) -> if testBit c i then acc `xor` g else acc) ((c .&. mask) `shiftL` 5 `xor` fromIntegral v) indexed
+    indexed = zip [top ..] generators
+    mask = bit top - 1
 
-fromBase32 :: [Word8] -> Maybe ByteString
+fromBase32 :: ByteString -> Maybe ByteString
 fromBase32 values = BW.pack (reverse bytes) <$ guard (pending < 5 && rest == 0)
   where
-    (rest, pending, bytes) = foldl' regroup (0 :: Word64, 0 :: Int, []) values
+    (rest, pending, bytes) = BW.foldl' regroup (0 :: Word64, 0 :: Int, []) values
     regroup (acc, n, out) v
       | n >= 3 = (acc' .&. (bit (n - 3) - 1), n - 3, fromIntegral (acc' `shiftR` (n - 3)) : out)
       | otherwise = (acc', n + 5, out)
@@ -486,10 +489,21 @@ base58Decode s = (\n -> B.replicate (B.length $ B.takeWhile (== '1') s) '\0' <> 
     byteLength = length . takeWhile (> 0) . iterate (`shiftR` 8)
 
 base58Integer :: ByteString -> Maybe Integer
-base58Integer = foldM (\n c -> (n * 58 +) . toInteger <$> B.elemIndex c base58Chars) 0 . B.unpack
+base58Integer = fmap (BW.foldl' (\n d -> n * 58 + toInteger d) 0) . decodeDigits base58Table
 
 base58Chars :: ByteString
 base58Chars = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+base58Table :: ByteString
+base58Table = digitTable base58Chars
+
+digitTable :: ByteString -> ByteString
+digitTable chars = BW.pack [maybe 255 fromIntegral (B.elemIndex (chr i) chars) | i <- [0 .. 255]]
+
+decodeDigits :: ByteString -> ByteString -> Maybe ByteString
+decodeDigits table s = values <$ guard (BW.notElem 255 values)
+  where
+    values = BW.map (BW.index table . fromIntegral) s
 
 integerBytes :: Int -> Integer -> ByteString
 integerBytes size n = BW.pack [fromInteger $ n `shiftR` (8 * i) .&. 255 | i <- [size - 1, size - 2 .. 0]]
