@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.net.URI
 import java.util.Base64
 import java.util.Collections
@@ -128,6 +129,21 @@ enum class ImageFileType(val signatures: List<List<Int?>>) {
 }
 
 fun isJpegOrPng(data: ByteArray): Boolean = ImageFileType.JPEG.matches(data) || ImageFileType.PNG.matches(data)
+
+fun isWebpFile(uri: URI): Boolean = readFileHeader(uri, 12)?.let(ImageFileType.WEBP::matches) ?: false
+
+fun isAnimationFile(uri: URI): Boolean =
+  readFileHeader(uri, 21)?.let { header ->
+    ImageFileType.GIF.matches(header) ||
+      (ImageFileType.WEBP.matches(header) && String(header, 12, 4, Charsets.US_ASCII) == "VP8X" && (header[20].toInt() and 0x02) != 0)
+  } ?: false
+
+fun readFileHeader(uri: URI, size: Int): ByteArray? =
+  try {
+    uri.inputStream()?.use { stream -> ByteArray(size).also { DataInputStream(stream).readFully(it) } }
+  } catch (e: Exception) {
+    null
+  }
 
 private fun ascii(s: String): List<Int?> = s.map { it.code }
 

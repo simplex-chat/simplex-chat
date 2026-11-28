@@ -2,11 +2,13 @@ package chat.simplex.app
 
 import androidx.compose.runtime.mutableStateOf
 import chat.simplex.common.platform.ImageFileType
-import chat.simplex.common.platform.PREVIEW_PICTURE_SIZE
+import chat.simplex.common.platform.MAX_PICTURE_SIZE
 import chat.simplex.common.platform.PictureKey
 import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.platform.chatResizeImageFileUri
 import chat.simplex.common.platform.chatResizeImageUri
+import chat.simplex.common.platform.isAnimationFile
+import chat.simplex.common.platform.isWebpFile
 import chat.simplex.common.platform.transferredPictureFile
 import chat.simplex.common.views.chat.ComposePreview
 import chat.simplex.common.views.chat.ComposeState
@@ -20,6 +22,7 @@ import java.awt.datatransfer.Transferable
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.URI
 import java.nio.file.Path
 import javax.imageio.ImageIO
@@ -27,6 +30,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -64,32 +68,59 @@ class ImageFileTypeTest {
   }
 
   @Test
-  fun testPickedAnimationIsSentAsItsFileWithThePreviewOfItsFirstFrame() = withFakeCoreImages { core ->
+  fun testAnimationsByHeader() = withTempDir { dir ->
+    assertTrue(isAnimationFile(dir.fileUri("animated.webp", animatedWebpHeader)))
+    assertFalse(isAnimationFile(dir.fileUri("still.webp", webpHeader + byteArrayOf(0x0A, 0, 0, 0, 0x10, 0, 0, 0))))
+    assertFalse(isAnimationFile(dir.fileUri("simple.webp", webpHeader.copyOf(12) + "VP8 ".toByteArray() + byteArrayOf(0x0A, 0, 0, 0, 0x12))))
+    assertTrue(isAnimationFile(dir.fileUri("image.png", encoded("gif"))))
+    assertFalse(isAnimationFile(dir.fileUri("image.gif", encoded("png"))))
+  }
+
+  @Test
+  fun testWebpFilesBySignature() = withTempDir { dir ->
+    assertTrue(isWebpFile(dir.fileUri("image.gif", webpHeader)))
+    assertFalse(isWebpFile(dir.fileUri("image.webp", encoded("gif"))))
+    assertFalse(isWebpFile(dir.fileUri("short.webp", webpHeader.copyOf(11))))
+  }
+
+  @Test
+  fun testPickedAnimatedWebpIsSentAsItsFileWithThePreviewOfTheCore() = withFakeCoreImages { core ->
     withTempDir { dir ->
-      val webp = dir.fileUri("image.webp", webpHeader)
-      core.animate(PictureSource.PickedFile(webp), listOf(FakeFrame(Color.GREEN, 20), FakeFrame(Color.YELLOW, 20)))
-      val fileRequests = mutableListOf<String>()
-      val bitmapRequests = mutableListOf<Int>()
-      chatResizeImageFileUri = { path, _ -> fileRequests += path; "file preview" }
-      chatResizeImageUri = { _, maxSize -> bitmapRequests += maxSize; "frame preview" }
+      val webp = dir.fileUri("image.webp", animatedWebpHeader)
+      val fileRequests = mutableListOf<Pair<String, Int>>()
+      chatResizeImageFileUri = { path, maxSize -> fileRequests += path to maxSize; "file preview" }
       val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(webp))
-      assertEquals(listOf(), fileRequests)
+      assertEquals(listOf(File(webp).path to 14000), fileRequests)
+      assertEquals(listOf("file preview"), picked.images)
+      assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(webp)), picked.content)
+      assertEquals(listOf(), core.opened.toList())
+    }
+  }
+
+  @Test
+  fun testPickedGifIsSentAsItsFileWithThePreviewOfItsFirstFrame() = withFakeCoreImages { core ->
+    withTempDir { dir ->
+      val gif = dir.fileUri("image.gif", encoded("gif"))
+      core.animate(PictureSource.PickedFile(gif), listOf(FakeFrame(Color.GREEN, 20), FakeFrame(Color.YELLOW, 20)))
+      val bitmapRequests = mutableListOf<Int>()
+      chatResizeImageUri = { _, maxSize -> bitmapRequests += maxSize; "frame preview" }
+      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(gif))
       assertEquals(listOf(14000), bitmapRequests)
       assertEquals(listOf("frame preview"), picked.images)
-      assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(webp)), picked.content)
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(webp), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+      assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(gif)), picked.content)
+      assertEquals(listOf(PictureKey(PictureSource.PickedFile(gif), MAX_PICTURE_SIZE)), core.opened.toList())
     }
   }
 
   @Test
   fun testPickedStillPictureIsSentAsAnImageWithThePreviewOfTheCore() = withFakeCoreImages { core ->
     withTempDir { dir ->
-      val gif = dir.fileUri("image.gif", encoded("gif"))
+      val png = dir.fileUri("image.png", encoded("png"))
       chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
-      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(gif))
+      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(png))
       assertEquals(listOf("file preview 14000"), picked.images)
-      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(gif)), picked.content)
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(gif), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(png)), picked.content)
+      assertEquals(listOf(), core.opened.toList())
     }
   }
 
@@ -135,6 +166,8 @@ class ImageFileTypeTest {
     ImageIO.write(BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), format, out)
     return out.toByteArray()
   }
+
+  private val animatedWebpHeader get() = webpHeader + byteArrayOf(0x0A, 0, 0, 0, 0x12, 0, 0, 0)
 
   private val webpHeader = listOf(0x52, 0x49, 0x46, 0x46, 0x36, 0xC8, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x58).map { it.toByte() }.toByteArray()
 }
