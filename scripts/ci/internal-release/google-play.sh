@@ -3,22 +3,21 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-if [ -z "${ANDROID_UPLOAD_KEYSTORE:-}" ] || [ -z "${GOOGLE_PLAY_SERVICE_ACCOUNT:-}" ]; then
-  echo "::notice title=Google Play::ANDROID_UPLOAD_KEYSTORE or GOOGLE_PLAY_SERVICE_ACCOUNT is not set: the bundle is not uploaded"
+if [ -z "${GOOGLE_PLAY_SERVICE_ACCOUNT:-}" ]; then
+  echo "::notice title=Google Play::GOOGLE_PLAY_SERVICE_ACCOUNT is not set: the bundle is not shared"
   exit 0
 fi
 
 bundle=$1
-package=chat.simplex.app
-edits=https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$package/edits
-uploads=https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/$package/edits
+sharing=https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/internalappsharing/chat.simplex.app/artifacts/bundle
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-base64 --decode <<< "$ANDROID_UPLOAD_KEYSTORE" > "$work/upload.keystore"
-"$JAVA_HOME/bin/jarsigner" -keystore "$work/upload.keystore" \
-  -storepass:env ANDROID_UPLOAD_KEYSTORE_PASSWORD -keypass:env ANDROID_UPLOAD_KEY_PASSWORD \
-  "$bundle" "$ANDROID_UPLOAD_KEY_ALIAS"
+KEYSTORE_PASSWORD=$(openssl rand -hex 16)
+export KEYSTORE_PASSWORD
+"$JAVA_HOME/bin/keytool" -genkeypair -keystore "$work/run.keystore" -storepass:env KEYSTORE_PASSWORD \
+  -alias run -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=SimpleX Chat internal build"
+"$JAVA_HOME/bin/jarsigner" -keystore "$work/run.keystore" -storepass:env KEYSTORE_PASSWORD "$bundle" run
 
 base64url() {
   openssl base64 -A | tr '+/' '-_' | tr -d '='
@@ -35,13 +34,8 @@ token=$(curl -sS --fail-with-body "$(jq -r .token_uri <<< "$GOOGLE_PLAY_SERVICE_
   --data-urlencode "assertion=$header.$claims.$signature" | jq -r .access_token)
 echo "::add-mask::$token"
 
-play() {
-  curl -sS --fail-with-body -H "Authorization: Bearer $token" "$@"
-}
-
-edit=$(play -X POST "$edits" | jq -r .id)
-code=$(play -X POST -H "Content-Type: application/octet-stream" --data-binary "@$bundle" "$uploads/$edit/bundles?uploadType=media" | jq -r .versionCode)
-jq -n --arg code "$code" '{track: "internal", releases: [{versionCodes: [$code], status: "completed"}]}' \
-  | play -X PUT -H "Content-Type: application/json" --data-binary @- "$edits/$edit/tracks/internal" > /dev/null
-play -X POST "$edits/$edit:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW" > /dev/null
-echo "::notice title=Google Play::version code $code is released to internal testing"
+url=$(curl -sS --fail-with-body -H "Authorization: Bearer $token" -X POST -H "Content-Type: application/octet-stream" \
+  --data-binary "@$bundle" "$sharing?uploadType=media" | jq -er .downloadUrl)
+echo "url=$url" >> "$GITHUB_OUTPUT"
+printf '### Google Play\n\nInternal app sharing, valid for 60 days: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+echo "::notice title=Google Play::the bundle is shared for 60 days: $url"

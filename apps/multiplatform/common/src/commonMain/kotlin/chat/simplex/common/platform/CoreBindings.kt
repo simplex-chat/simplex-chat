@@ -2,6 +2,7 @@
 
 package chat.simplex.common.platform
 
+import kotlinx.coroutines.Job
 import java.nio.ByteBuffer
 import java.nio.channels.FileLock
 import java.util.concurrent.LinkedBlockingQueue
@@ -51,12 +52,15 @@ var uiReloadRequested = false
 
 private class ChatEvents(val ctrl: ChatCtrl) {
   val queue = LinkedBlockingQueue<String>(1)
+  var taken: TakenChatEvent? = null
 }
+
+private class TakenChatEvent(val receiver: Job, val event: String)
 
 private val chatEventsLock = Any()
 @Volatile private var chatEvents: ChatEvents? = null
 
-fun takeChatEvent(ctrl: ChatCtrl, timeout: Int): String {
+fun takeChatEvent(ctrl: ChatCtrl, timeout: Int, receiver: Job): String {
   val events = synchronized(chatEventsLock) {
     chatEvents?.takeIf { it.ctrl == ctrl } ?: ChatEvents(ctrl).also { created ->
       chatEvents = created
@@ -70,5 +74,18 @@ fun takeChatEvent(ctrl: ChatCtrl, timeout: Int): String {
       reader.start()
     }
   }
-  return events.queue.poll(timeout.toLong(), TimeUnit.MICROSECONDS) ?: ""
+  synchronized(events) {
+    events.taken?.takeIf { !it.receiver.isActive }?.let { unprocessed ->
+      events.taken = TakenChatEvent(receiver, unprocessed.event)
+      return unprocessed.event
+    }
+  }
+  val event = events.queue.poll(timeout.toLong(), TimeUnit.MICROSECONDS) ?: return ""
+  synchronized(events) { events.taken = TakenChatEvent(receiver, event) }
+  return event
+}
+
+fun chatEventProcessed(receiver: Job) {
+  val events = chatEvents ?: return
+  synchronized(events) { if (receiver.isActive && events.taken?.receiver === receiver) events.taken = null }
 }

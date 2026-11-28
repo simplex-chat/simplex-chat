@@ -1,7 +1,6 @@
 #!/bin/bash
 
 set -euo pipefail
-shopt -s inherit_errexit
 
 if [ -z "${IOS_DISTRIBUTION_CERTIFICATE:-}" ] || [ -z "${APP_STORE_CONNECT_KEY:-}" ]; then
   echo "::notice title=TestFlight::IOS_DISTRIBUTION_CERTIFICATE or APP_STORE_CONNECT_KEY is not set: the archive is not uploaded"
@@ -21,6 +20,11 @@ security unlock-keychain -p "" "$keychain"
 base64 --decode <<< "$IOS_DISTRIBUTION_CERTIFICATE" > "$work/distribution.p12"
 security import "$work/distribution.p12" -k "$keychain" -P "$IOS_DISTRIBUTION_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
 security set-key-partition-list -S apple-tool:,apple: -s -k "" "$keychain" > /dev/null
+identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) .*/\1/p')
+if ! [[ $identity =~ ^[0-9A-F]{40}$ ]]; then
+  echo "::error::expected one valid signing identity in IOS_DISTRIBUTION_CERTIFICATE, found: ${identity:-none}" >&2
+  exit 1
+fi
 security list-keychains -d user -s "$keychain" $(security list-keychains -d user | xargs)
 
 install_profile() {
@@ -29,12 +33,14 @@ install_profile() {
   uuid=$(plutil -extract UUID raw "$work/profile.plist")
   mkdir -p "$profiles"
   mv "$work/profile.mobileprovision" "$profiles/$uuid.mobileprovision"
-  echo "$uuid"
 }
 
-app=$(install_profile "$IOS_PROFILE_APP")
-nse=$(install_profile "$IOS_PROFILE_NSE")
-se=$(install_profile "$IOS_PROFILE_SE")
+install_profile "$IOS_PROFILE_APP"
+app=$uuid
+install_profile "$IOS_PROFILE_NSE"
+nse=$uuid
+install_profile "$IOS_PROFILE_SE"
+se=$uuid
 cat > "$work/ExportOptions.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -53,7 +59,7 @@ cat > "$work/ExportOptions.plist" << EOF
   <key>signingStyle</key>
   <string>manual</string>
   <key>signingCertificate</key>
-  <string>Apple Distribution</string>
+  <string>$identity</string>
   <key>provisioningProfiles</key>
   <dict>
     <key>chat.simplex.app</key>

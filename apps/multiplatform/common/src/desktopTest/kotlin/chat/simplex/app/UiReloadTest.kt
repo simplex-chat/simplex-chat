@@ -20,6 +20,11 @@ import chat.simplex.common.reloadUiOrAlert
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.singleInstanceLock
 import chat.simplex.common.uiReloadRefusal
+import chat.simplex.common.views.call.CallCapabilities
+import chat.simplex.common.views.call.CallMediaType
+import chat.simplex.common.views.call.CallType
+import chat.simplex.common.views.call.RcvCallInvitation
+import chat.simplex.common.views.chat.item.previewDate
 import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.DBMigrationResult
 import chat.simplex.common.views.helpers.DatabaseUtils
@@ -31,7 +36,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -44,14 +51,19 @@ import java.nio.file.StandardOpenOption.CREATE
 import java.nio.file.StandardOpenOption.READ
 import java.nio.file.StandardOpenOption.WRITE
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import javax.swing.SwingUtilities
 import kotlin.test.*
 
 private const val CTRL: ChatCtrl = 1001
 private const val USER_CTRL: ChatCtrl = 1002
+private const val RELOAD_CTRL: ChatCtrl = 1004
+private const val REMOTE_HOST = 7L
 private const val CMD_OK = """{"result":{"type":"cmdOk"}}"""
 private const val NO_ACTIVE_USER = """{"error":{"type":"error","errorType":{"type":"noActiveUser"}}}"""
 private const val NO_REMOTE_HOSTS = """{"result":{"type":"remoteHostList","remoteHosts":[]}}"""
@@ -74,6 +86,7 @@ class UiReloadTest {
   private val readCalls = AtomicInteger()
   private val taken = AtomicInteger()
   private val nameMoved = fixtureText("names/event-name-moved")
+  private val nameMovedOnHost = JsonObject(Json.parseToJsonElement(nameMoved).jsonObject + ("remoteHostId" to JsonPrimitive(REMOTE_HOST))).toString()
   private val user = Json.parseToJsonElement(nameMoved).jsonObject.getValue("result").jsonObject.getValue("user")
   private var respond: (String) -> String = this::response
   private val sendCmd = chatSendCmdRetry
@@ -142,6 +155,7 @@ class UiReloadTest {
     installedUiJars = uiJars
     AlertManager.shared.hideAllAlerts()
     ChatModel.activeCall.value = null
+    ChatModel.activeCallInvitation.value = null
     ChatModel.chatRunning.value = chatRunning
     ChatModel.chatDbEncrypted.value = chatDbEncrypted
     ChatModel.chatDbStatus.value = chatDbStatus
@@ -176,6 +190,16 @@ class UiReloadTest {
     ChatModel.activeCall.value = call(Contact.sampleData)
     assertEquals("Reload the UI after the call ends.", uiReloadRefusal()?.let(::generalGetString))
     ChatModel.activeCall.value = null
+    ChatModel.activeCallInvitation.value = RcvCallInvitation(
+      remoteHostId = null,
+      user = User.sampleData,
+      contact = Contact.sampleData,
+      callType = CallType(media = CallMediaType.Audio, capabilities = CallCapabilities(encryption = true)),
+      callUUID = "",
+      callTs = previewDate
+    )
+    assertEquals("Reload the UI after the call ends.", uiReloadRefusal()?.let(::generalGetString))
+    ChatModel.activeCallInvitation.value = null
     ChatController.setChatCtrl(null)
     assertEquals("Reload the UI while the chat is running.", uiReloadRefusal()?.let(::generalGetString))
     ChatController.setChatCtrl(CTRL)
@@ -220,12 +244,14 @@ class UiReloadTest {
     assertFalse(ChatController.hasChatCtrl())
     assertTrue(uiReloadRequested)
     assertTrue(simplexWindowState.reloading.value)
-    events.put(nameMoved)
+    events.put(nameMovedOnHost)
     repeat(3) { assertEquals(CTRL, reads.poll(5, TimeUnit.SECONDS)) }
 
     ChatModel.chatRunning.value = null
     ChatModel.chatDbEncrypted.value = false
-    assertIs<CR.NameMoved>(receivedEvent { initChatController() }.result)
+    val event = receivedEvent { initChatController() }
+    assertIs<CR.NameMoved>(event.result)
+    assertEquals(REMOTE_HOST, event.rhId)
     assertEquals(CTRL, ChatController.getChatCtrl())
     assertNull(reloadedChatCtrl)
     assertEquals(true, ChatModel.chatDbEncrypted.value)
@@ -253,6 +279,35 @@ class UiReloadTest {
   }
 
   @Test
+  fun eventTakenDuringTheReloadIsDeliveredToTheReloadedUi() {
+    ChatController.setChatCtrl(RELOAD_CTRL)
+    runBlocking { ChatController.startChatWithoutUser() }
+    ChatModel.currentUser.value = User.sampleData
+    val edtHeld = CountDownLatch(1)
+    val reloadStarts = CountDownLatch(1)
+    val reloaded = CompletableFuture<Boolean>()
+    SwingUtilities.invokeLater {
+      edtHeld.countDown()
+      reloadStarts.await()
+      reloaded.complete(reloadUi())
+    }
+    assertTrue(edtHeld.await(5, TimeUnit.SECONDS))
+    try {
+      val received = ChatController.lastMsgReceivedTimestamp
+      events.put(nameMoved)
+      awaitTrue { ChatController.lastMsgReceivedTimestamp != received }
+      println("UiReloadTest: the old UI's receiver took the event; the reload starts")
+    } finally {
+      reloadStarts.countDown()
+    }
+    assertTrue(reloaded.get(5, TimeUnit.SECONDS))
+
+    ChatModel.chatRunning.value = null
+    val event = runCatching { receivedEvent { initChatController() } }.getOrNull()
+    assertIs<CR.NameMoved>(event?.result, "the event that the old UI's receiver took during the reload is not delivered to the reloaded UI")
+  }
+
+  @Test
   fun instanceLockPassesToTheReloadedUi() {
     val lock = assertNotNull(FileChannel.open(testRoot.resolve("simplex.started").toPath(), READ, WRITE, CREATE).tryLock(0L, 1L, false))
     reloadedInstanceLock = lock
@@ -269,6 +324,12 @@ class UiReloadTest {
     assertTrue(lock.isValid)
     handOffSingleInstance()
     assertSame(lock, reloadedInstanceLock)
+  }
+
+  private fun awaitTrue(condition: () -> Boolean) {
+    val until = System.currentTimeMillis() + 5_000
+    while (!condition() && System.currentTimeMillis() < until) Thread.sleep(10)
+    assertTrue(condition())
   }
 
   private fun runningChat(ctrl: ChatCtrl = CTRL) {

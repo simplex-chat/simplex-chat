@@ -96,7 +96,7 @@ fun showApp() {
 }
 
 fun uiReloadRefusal(): StringResource? = when {
-  chatModel.activeCall.value != null -> MR.strings.reload_ui_refused_call
+  chatModel.activeCall.value != null || chatModel.activeCallInvitation.value != null -> MR.strings.reload_ui_refused_call
   !chatModel.controller.hasChatCtrl() || chatModel.chatRunning.value != true -> MR.strings.reload_ui_refused_chat_stopped
   DatabaseUtils.ksSelfDestructPassword.get() != null -> MR.strings.reload_ui_refused_self_destruct
   !uiReloadable() -> MR.strings.reload_ui_refused_no_installed_ui

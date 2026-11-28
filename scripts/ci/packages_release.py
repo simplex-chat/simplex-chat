@@ -110,6 +110,15 @@ SCOPE_CHANGES = {
         "scripts/ci/internal-release/**",
         "scripts/ci/desktop-linux/ui-update.py",
         "apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt",
+        ".github/workflows/android-emu.yml",
+        ".github/workflows/desktop-linux.yml",
+        ".github/workflows/ios-sim.yml",
+        "scripts/ci/ios-sim/**",
+        "scripts/ci/desktop-linux/earlier-run.sh",
+        "scripts/ci/build-desktop-mac.sh",
+        "scripts/desktop/build-lib-mac.sh",
+        "scripts/desktop/prepare-vlc-mac.sh",
+        "scripts/ios/**",
     ],
 }
 CABAL_FILE = "simplex-chat.cabal"

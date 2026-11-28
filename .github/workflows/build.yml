@@ -64,6 +64,10 @@ on:
       - "scripts/ci/internal-release/**"
       - "scripts/ci/desktop-linux/ui-update.py"
       - "apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt"
+      - "scripts/ci/build-desktop-mac.sh"
+      - "scripts/desktop/build-lib-mac.sh"
+      - "scripts/desktop/prepare-vlc-mac.sh"
+      - "scripts/ios/**"
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:

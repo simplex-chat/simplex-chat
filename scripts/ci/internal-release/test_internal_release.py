@@ -42,6 +42,8 @@ PACKAGES = [
     "simplex-desktop-x86_64.AppImage",
 ]
 LOGIN_KEYCHAIN = "/Users/runner/Library/Keychains/login.keychain-db"
+CERTIFICATE = "distribution certificate"
+DISTRIBUTION_IDENTITY = "iPhone Distribution: SimpleX Chat Ltd (5NN7GUYB6T)"
 EXPORT_OPTIONS = {
     "method": "app-store-connect",
     "destination": "upload",
@@ -49,7 +51,7 @@ EXPORT_OPTIONS = {
     "manageAppVersionAndBuildNumber": False,
     "teamID": "5NN7GUYB6T",
     "signingStyle": "manual",
-    "signingCertificate": "Apple Distribution",
+    "signingCertificate": hashlib.sha1(CERTIFICATE.encode()).hexdigest().upper(),
     "provisioningProfiles": {
         "chat.simplex.app": "app-profile",
         "chat.simplex.app.SimpleX-NSE": "nse-profile",
@@ -58,8 +60,30 @@ EXPORT_OPTIONS = {
 }
 SERVICE_ACCOUNT_EMAIL = "release@simplex-chat.iam.gserviceaccount.com"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
-EDITS = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/chat.simplex.app/edits"
-UPLOADS = "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/chat.simplex.app/edits"
+SHARING = "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/internalappsharing/chat.simplex.app/artifacts/bundle"
+SHARING_URL = "https://play.google.com/apps/test/RQ4ByNdH0yk/ahAO29uNQZ"
+ARTIFACT = {"downloadUrl": SHARING_URL, "certificateFingerprint": "4F:0B:22", "sha256": "0f" * 32}
+SCRIPT_PATH = re.compile(r"\bscripts/[\w./-]*[\w-]")
+SCRIPT_DIR_PATH = re.compile(r'\$\(dirname "\$0"\)/([\w./-]*[\w-])')
+SHELL_SHEBANG = re.compile(r"#!(/bin/(ba)?sh|/usr/bin/env (ba)?sh)\n")
+BASH_3_2_MISSING = {
+    "inherit_errexit, bash 4.4": r"\binherit_errexit\b",
+    "lastpipe, bash 4.2": r"\blastpipe\b",
+    "globstar, bash 4.0": r"\bglobstar\b",
+    "mapfile, bash 4.0": r"\b(mapfile|readarray)\b",
+    "associative arrays, bash 4.0": r"\b(declare|local|typeset)\s+-[A-Za-z]*A",
+    "namerefs, bash 4.3": r"\b(declare|local|typeset)\s+-[A-Za-z]*n\b",
+    "case modification, bash 4.0": r"\$\{[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?[,^]",
+    "parameter transformation, bash 4.4": r"\$\{[A-Za-z_][A-Za-z0-9_]*@[QEPAaKULu]\}",
+    "|&, bash 4.0": r"\|&",
+    "&>>, bash 4.0": r"&>>",
+    "coproc, bash 4.0": r"\bcoproc\b",
+    "wait -n, bash 4.3": r"\bwait\s+-n\b",
+    "EPOCHSECONDS, bash 5.0": r"\bEPOCH(SECONDS|REALTIME)\b",
+    "BASHPID, bash 4.0": r"\bBASHPID\b",
+    "negative subscripts, bash 4.3": r"\$\{[A-Za-z_][A-Za-z0-9_]*\[-[0-9]",
+    "printf %(...)T, bash 4.2": r"%\([^)]*\)T",
+}
 NUMBERS = {
     "android": {"version_name": "7.1.5", "version_code": 399},
     "desktop": {"version_name": "7.1.5", "version_code": 176},
@@ -119,11 +143,30 @@ while [ $# -gt 1 ]; do
 done
 { cat "$1"; echo signed; } > "$out"
 """
+KEYTOOL = r"""
+while [ $# -gt 1 ]; do
+  if [ "$1" = -keystore ]; then
+    echo keystore > "$2"
+  fi
+  shift
+done
+"""
 JARSIGNER = r"""
 echo signed >> "${@: -2:1}"
 """
 SECURITY = rf"""
 case $1 in
+  create-keychain)
+    : > "$4"
+    ;;
+  import)
+    while IFS= read -r line || [ -n "$line" ]; do
+      printf '%s "{DISTRIBUTION_IDENTITY}"\n' "$(printf '%s' "$line" | sha1sum | cut -c1-40 | tr a-f A-F)" >> "$4"
+    done < "$2"
+    ;;
+  find-identity)
+    awk '{{ print "  " NR ") " $0 }} END {{ print "     " NR " valid identities found" }}' "$5"
+    ;;
   list-keychains)
     if [ $# = 3 ]; then
       echo '    "{LOGIN_KEYCHAIN}"'
@@ -206,6 +249,31 @@ def base64url(text: str) -> bytes:
 
 def sha256(file: Path) -> str:
     return hashlib.sha256(file.read_bytes()).hexdigest()
+
+
+def workflow_jobs(workflow: str) -> list[str]:
+    jobs = (ROOT / workflow).read_text().split("\njobs:\n", 1)[1]
+    return re.split(r"^  [A-Za-z0-9_-]+:\n", jobs, flags=re.M)[1:]
+
+
+def macos_scripts() -> set[str]:
+    jobs = workflow_jobs(".github/workflows/internal-release.yml")
+    jobs += [job for called in re.findall(r"^    uses: \./(\.github/workflows/\S+)$", "".join(jobs), re.M) for job in workflow_jobs(called)]
+    pending = {path for job in jobs if re.search(r"runs-on: macos|runner: macos", job) for path in re.findall(SCRIPT_PATH, job)}
+    seen: set[str] = set()
+    scripts: set[str] = set()
+    while pending:
+        path = os.path.normpath(pending.pop())
+        if path in seen or not (ROOT / path).is_file():
+            continue
+        seen.add(path)
+        text = (ROOT / path).read_text()
+        if not SHELL_SHEBANG.match(text):
+            continue
+        scripts.add(path)
+        pending |= set(re.findall(SCRIPT_PATH, text))
+        pending |= {str(Path(path).parent / name) for name in re.findall(SCRIPT_DIR_PATH, text)}
+    return scripts
 
 
 def openssl(*args, stdin: bytes | None = None) -> bytes:
@@ -854,6 +922,17 @@ class PublishTest(ScriptTest):
             "```\n",
         )
 
+    def test_release_notes_link_the_google_play_build(self):
+        self.respond("gh", {"sha": "blob1"}, {"commit": {"sha": "commit2"}}, RELEASE_URL)
+        self.publish(**self.secrets, PLAY_SHARING_URL=SHARING_URL).check_returncode()
+        notes = (
+            f"{self.notes}\n\nGoogle Play, internal app sharing, valid for 60 days: {SHARING_URL}\n"
+            "Before installing, turn on internal app sharing in the Play Store app: in Settings, About, tap the Play Store version 7 times, then turn on Internal app sharing."
+        )
+        [create] = [call.argv for call in self.calls("gh") if call.argv[0] == "release"]
+        self.assertEqual(create[create.index("--notes") + 1], notes)
+        self.assertIn(f"\n{notes}\n", (self.tmp / "summary.md").read_text())
+
     def test_release_json_is_created_when_absent(self):
         self.publish_release(blob=None).check_returncode()
         self.assertEqual([call.argv for call in self.calls("gh")], self.requests(None))
@@ -886,7 +965,7 @@ class TestFlightTest(ScriptTest):
         self.info.write_text(json.dumps({"CFBundleVersion": "373"}))
         self.profiles = {name: json.dumps({"UUID": f"{name}-profile"}) for name in ["app", "nse", "se"]}
         self.secrets = {
-            "IOS_DISTRIBUTION_CERTIFICATE": b64("distribution certificate"),
+            "IOS_DISTRIBUTION_CERTIFICATE": b64(CERTIFICATE),
             "IOS_DISTRIBUTION_CERTIFICATE_PASSWORD": "certificate password",
             **{f"IOS_PROFILE_{name.upper()}": b64(profile) for name, profile in self.profiles.items()},
             "APP_STORE_CONNECT_KEY": "-----BEGIN PRIVATE KEY-----\nkey\n-----END PRIVATE KEY-----\n",
@@ -925,6 +1004,7 @@ class TestFlightTest(ScriptTest):
                 ("security", ["unlock-keychain", "-p", "", keychain]),
                 ("security", ["import", f"{work}/distribution.p12", "-k", keychain, "-P", "certificate password", "-T", "/usr/bin/codesign"]),
                 ("security", ["set-key-partition-list", "-S", "apple-tool:,apple:", "-s", "-k", "", keychain]),
+                ("security", ["find-identity", "-v", "-p", "codesigning", keychain]),
                 ("security", ["list-keychains", "-d", "user"]),
                 ("security", ["list-keychains", "-d", "user", "-s", keychain, LOGIN_KEYCHAIN]),
                 *install_profile * 3,
@@ -934,7 +1014,7 @@ class TestFlightTest(ScriptTest):
             ],
         )
         [certificate] = [call.file(f"{work}/distribution.p12") for call in calls if call.argv[0] == "import"]
-        self.assertEqual(certificate, b"distribution certificate")
+        self.assertEqual(certificate, CERTIFICATE.encode())
         decoded = [call.file(f"{work}/profile.mobileprovision").decode() for call in calls if call.argv[0] == "cms"]
         self.assertEqual(decoded, list(self.profiles.values()))
         [xcodebuild] = self.calls("xcodebuild")
@@ -959,6 +1039,7 @@ class TestFlightTest(ScriptTest):
                 ("security", "unlock-keychain"),
                 ("security", "import"),
                 ("security", "set-key-partition-list"),
+                ("security", "find-identity"),
                 ("security", "list-keychains"),
                 ("security", "list-keychains"),
                 ("security", "cms"),
@@ -969,6 +1050,16 @@ class TestFlightTest(ScriptTest):
         )
         installed = Path(self.env["HOME"]) / "Library/Developer/Xcode/UserData/Provisioning Profiles"
         self.assertEqual([profile.name for profile in installed.iterdir()], ["app-profile.mobileprovision"])
+        self.assertEqual(self.temporary_files(), [])
+
+    def test_certificate_without_one_signing_identity_fails_the_upload(self):
+        result = self.upload(**{**self.secrets, "IOS_DISTRIBUTION_CERTIFICATE": b64("first identity\nsecond identity\n")})
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertRegex(result.stderr, r"\A::error::expected one valid signing identity in IOS_DISTRIBUTION_CERTIFICATE, found: [0-9A-F]{40}\n[0-9A-F]{40}\n\Z")
+        self.assertEqual(
+            [call.argv[0] for call in self.calls()],
+            ["create-keychain", "set-keychain-settings", "unlock-keychain", "import", "set-key-partition-list", "find-identity", "delete-keychain"],
+        )
         self.assertEqual(self.temporary_files(), [])
 
     def test_upload_without_its_secrets_is_skipped_with_a_notice(self):
@@ -984,6 +1075,7 @@ class GooglePlayTest(ScriptTest):
     def setUp(self):
         super().setUp()
         self.fake("curl", CURL)
+        self.fake("keytool", KEYTOOL, self.tmp / "jdk/bin/keytool")
         self.fake("jarsigner", JARSIGNER, self.tmp / "jdk/bin/jarsigner")
         self.bundle = self.tmp / "bundle/simplex.aab"
         self.bundle.parent.mkdir()
@@ -991,53 +1083,74 @@ class GooglePlayTest(ScriptTest):
         self.key = self.tmp / "service-account.pem"
         openssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", self.key)
         account = {"type": "service_account", "client_email": SERVICE_ACCOUNT_EMAIL, "private_key": self.key.read_text(), "token_uri": TOKEN_URI}
-        self.secrets = {
-            "ANDROID_UPLOAD_KEYSTORE": b64("upload keystore"),
-            "ANDROID_UPLOAD_KEYSTORE_PASSWORD": "keystore password",
-            "ANDROID_UPLOAD_KEY_ALIAS": "upload",
-            "ANDROID_UPLOAD_KEY_PASSWORD": "key password",
-            "GOOGLE_PLAY_SERVICE_ACCOUNT": json.dumps(account),
-        }
-        self.respond("curl", {"access_token": "play token"}, {"id": "edit1"}, {"versionCode": 401}, {}, {})
+        self.secrets = {"GOOGLE_PLAY_SERVICE_ACCOUNT": json.dumps(account)}
+        self.output = self.tmp / "output"
+        self.summary = self.tmp / "summary.md"
 
     def google_play(self, **secrets: str) -> subprocess.CompletedProcess:
-        return self.run_script("google-play.sh", self.bundle, cwd=self.tmp, JAVA_HOME=str(self.tmp / "jdk"), **secrets)
+        return self.run_script(
+            "google-play.sh",
+            self.bundle,
+            cwd=self.tmp,
+            JAVA_HOME=str(self.tmp / "jdk"),
+            GITHUB_OUTPUT=str(self.output),
+            GITHUB_STEP_SUMMARY=str(self.summary),
+            **secrets,
+        )
 
-    def test_bundle_is_signed_and_released_to_the_internal_track(self):
-        result = self.google_play(**self.secrets)
+    def share(self, *upload: dict | None) -> subprocess.CompletedProcess:
+        self.respond("curl", {"access_token": "play token"}, *upload)
+        return self.google_play(**self.secrets)
+
+    def test_bundle_is_signed_with_a_key_of_the_run_and_shared(self):
+        result = self.share(ARTIFACT)
         self.assertEqual(
             (result.returncode, result.stdout),
-            (0, "::add-mask::play token\n::notice title=Google Play::version code 401 is released to internal testing\n"),
+            (0, f"::add-mask::play token\n::notice title=Google Play::the bundle is shared for 60 days: {SHARING_URL}\n"),
         )
         calls = self.calls()
-        self.assertEqual([call.name for call in calls], ["jarsigner", "curl", "curl", "curl", "curl", "curl"])
-        jarsigner, token, edit, upload, track, commit = calls
-        keystore = jarsigner.argv[1]
+        self.assertEqual([call.name for call in calls], ["keytool", "jarsigner", "curl", "curl"])
+        keytool, jarsigner, token, upload = calls
+        keystore = keytool.argv[keytool.argv.index("-keystore") + 1]
+        self.assertEqual(Path(keystore).parent.parent, self.tmp / "tmp")
         self.assertEqual(
-            jarsigner.argv,
-            ["-keystore", keystore, "-storepass:env", "ANDROID_UPLOAD_KEYSTORE_PASSWORD", "-keypass:env", "ANDROID_UPLOAD_KEY_PASSWORD", str(self.bundle), "upload"],
+            keytool.argv,
+            [
+                "-genkeypair", "-keystore", keystore, "-storepass:env", "KEYSTORE_PASSWORD",
+                "-alias", "run", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000", "-dname", "CN=SimpleX Chat internal build",
+            ],
         )
-        self.assertEqual(jarsigner.file(keystore), b"upload keystore")
+        self.assertEqual(jarsigner.argv, ["-keystore", keystore, "-storepass:env", "KEYSTORE_PASSWORD", str(self.bundle), "run"])
+        self.assertEqual(jarsigner.file(keystore), b"keystore\n")
+        self.assertRegex(keytool.env("KEYSTORE_PASSWORD"), r"\A[0-9a-f]{32}\Z")
+        self.assertEqual(jarsigner.env("KEYSTORE_PASSWORD"), keytool.env("KEYSTORE_PASSWORD"))
         jwt = token.argv[-1].removeprefix("assertion=")
         self.assertEqual(
             token.argv,
             ["-sS", "--fail-with-body", TOKEN_URI, "--data-urlencode", "grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer", "--data-urlencode", f"assertion={jwt}"],
         )
-        play =["-sS", "--fail-with-body", "-H", "Authorization: Bearer play token"]
-        self.assertEqual(edit.argv, [*play, "-X", "POST", EDITS])
         self.assertEqual(
             upload.argv,
-            [*play, "-X", "POST", "-H", "Content-Type: application/octet-stream", "--data-binary", f"@{self.bundle}", f"{UPLOADS}/edit1/bundles?uploadType=media"],
+            [
+                "-sS", "--fail-with-body", "-H", "Authorization: Bearer play token", "-X", "POST", "-H", "Content-Type: application/octet-stream",
+                "--data-binary", f"@{self.bundle}", f"{SHARING}?uploadType=media",
+            ],
         )
         self.assertEqual(upload.file(f"@{self.bundle}"), b"bundle\nsigned\n")
-        self.assertEqual(track.argv, [*play, "-X", "PUT", "-H", "Content-Type: application/json", "--data-binary", "@-", f"{EDITS}/edit1/tracks/internal"])
-        self.assertEqual(json.loads(track.stdin), {"track": "internal", "releases": [{"versionCodes": ["401"], "status": "completed"}]})
-        self.assertEqual(commit.argv, [*play, "-X", "POST", f"{EDITS}/edit1:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW"])
+        self.assertEqual(self.output.read_text(), f"url={SHARING_URL}\n")
+        self.assertEqual(self.summary.read_text(), f"### Google Play\n\nInternal app sharing, valid for 60 days: {SHARING_URL}\n")
+        self.assertEqual(self.temporary_files(), [])
+
+    def test_upload_without_a_link_fails(self):
+        result = self.share({"certificateFingerprint": "4F:0B:22"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "::add-mask::play token\n")
+        self.assertFalse(self.output.exists())
         self.assertEqual(self.temporary_files(), [])
 
     def test_token_is_requested_with_a_jwt_signed_by_the_service_account(self):
         issued_after = int(time.time())
-        self.google_play(**self.secrets).check_returncode()
+        self.share(ARTIFACT).check_returncode()
         issued_before = int(time.time())
         header, claims, signature = self.calls("curl")[0].argv[-1].removeprefix("assertion=").split(".")
         for part in [header, claims, signature]:
@@ -1063,13 +1176,33 @@ class GooglePlayTest(ScriptTest):
         )
         self.assertEqual(verified, b"Verified OK\n")
 
-    def test_upload_without_its_secrets_is_skipped_with_a_notice(self):
-        for missing in ["ANDROID_UPLOAD_KEYSTORE", "GOOGLE_PLAY_SERVICE_ACCOUNT"]:
-            with self.subTest(missing):
-                result = self.google_play(**{**self.secrets, missing: ""})
-                notice = "::notice title=Google Play::ANDROID_UPLOAD_KEYSTORE or GOOGLE_PLAY_SERVICE_ACCOUNT is not set: the bundle is not uploaded\n"
-                self.assertEqual((result.returncode, result.stdout), (0, notice))
-                self.assertEqual(self.calls(), [])
+    def test_sharing_without_its_secret_is_skipped_with_a_notice(self):
+        result = self.google_play(GOOGLE_PLAY_SERVICE_ACCOUNT="")
+        notice = "::notice title=Google Play::GOOGLE_PLAY_SERVICE_ACCOUNT is not set: the bundle is not shared\n"
+        self.assertEqual((result.returncode, result.stdout), (0, notice))
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(self.output.exists())
+
+
+class MacosScriptsTest(unittest.TestCase):
+    def test_scripts_of_macos_runners_need_no_more_than_bash_3_2(self):
+        scripts = macos_scripts()
+        known = {
+            "scripts/ci/internal-release/testflight.sh",
+            "scripts/ci/internal-release/ios-archive.sh",
+            "scripts/ci/internal-release/build-macos-dmg.sh",
+            "scripts/ci/build-desktop-mac.sh",
+            "scripts/ci/ios-sim/ui",
+        }
+        self.assertEqual(known - scripts, set())
+        problems = [
+            f"{script}:{number}: {feature}"
+            for script in sorted(scripts)
+            for number, line in enumerate((ROOT / script).read_text().splitlines(), 1)
+            for feature, pattern in BASH_3_2_MISSING.items()
+            if re.search(pattern, line)
+        ]
+        self.assertEqual(problems, [])
 
 
 if __name__ == "__main__":

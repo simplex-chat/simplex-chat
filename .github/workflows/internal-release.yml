@@ -523,31 +523,6 @@ jobs:
           unzip -q "$RUNNER_TEMP/ios/SimpleX.xcarchive.zip" -d "$RUNNER_TEMP/ios"
           scripts/ci/internal-release/testflight.sh "$RUNNER_TEMP/ios/SimpleX.xcarchive"
 
-  android:
-    name: Google Play internal testing
-    needs: [test-android, test-desktop, test-ios, ios-build, android-build, desktop-linux, desktop-macos, desktop-windows]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    environment: internal-release
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-
-      - name: Download the bundle
-        uses: actions/download-artifact@v8
-        with:
-          name: android-bundle-unsigned
-          path: ${{ runner.temp }}/bundle
-
-      - name: Sign and upload
-        env:
-          ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
-          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
-          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
-          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-          GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT }}
-        run: scripts/ci/internal-release/google-play.sh "$RUNNER_TEMP/bundle/simplex.aab"
-
   publish:
     name: simplex-chat-test release
     needs: [test-android, test-desktop, test-ios, ios-build, android-build, desktop-linux, desktop-macos, desktop-windows]
@@ -571,8 +546,22 @@ jobs:
           name: android-apks-unsigned
           path: ${{ runner.temp }}/android
 
-      - name: Sign the test APKs and UI updates, and publish
+      - name: Download the bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: android-bundle-unsigned
+          path: ${{ runner.temp }}/bundle
+
+      - name: Share the bundle by Google Play internal app sharing
+        id: play
         env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+        run: scripts/ci/internal-release/google-play.sh "$RUNNER_TEMP/bundle/simplex.aab"
+
+      - name: Sign the test APKs and UI updates, and publish
+        if: ${{ !cancelled() }}
+        env:
+          PLAY_SHARING_URL: ${{ steps.play.outputs.url }}
           DESKTOP_UI_UPDATE_KEY: ${{ secrets.DESKTOP_UI_UPDATE_KEY }}
           ANDROID_TEST_KEYSTORE: ${{ secrets.ANDROID_TEST_KEYSTORE }}
           ANDROID_TEST_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}

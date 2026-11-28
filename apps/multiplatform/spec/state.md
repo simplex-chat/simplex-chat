@@ -240,7 +240,7 @@ This tracks the scroll position and unread item accounting for the lazy-loaded c
 
 ## 4. Chat
 
-Defined at [`ChatModel.kt line 1328`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L1328):
+Defined at [`ChatModel.kt line 1510`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L1510):
 
 ```kotlin
 @Serializable @Stable
@@ -248,7 +248,9 @@ data class Chat(
     val remoteHostId: Long?,
     val chatInfo: ChatInfo,
     val chatItems: List<ChatItem>,
-    val chatStats: ChatStats = ChatStats()
+    val chatStats: ChatStats = ChatStats(),
+    @Transient
+    val countedItemId: Long? = null
 )
 ```
 
@@ -260,6 +262,7 @@ data class Chat(
 | `chatInfo` | `ChatInfo` | Sealed class: `Direct`, `Group`, `Local`, `ContactRequest`, `ContactConnection`, `InvalidJSON` |
 | `chatItems` | `List<ChatItem>` | Latest chat items (summary; full list is in `ChatsContext.chatItems`) |
 | `chatStats` | `ChatStats` | Unread counts and stats |
+| `countedItemId` | `Long?` | The preview item's ID as `updateChats` loaded it; `addChatItem` does not count again a received item with this ID or a lower one, which `chatStats` already counts |
 
 <a id="ChatStats"></a>
 

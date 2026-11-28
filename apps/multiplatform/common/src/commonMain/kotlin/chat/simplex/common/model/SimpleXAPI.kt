@@ -851,6 +851,7 @@ object ChatController {
     Log.d(TAG, "ChatController startReceiver")
     if (receiverJob != null || chatCtrl == null) return
     receiverJob = CoroutineScope(Dispatchers.IO).launch {
+      val receiver = coroutineContext.job
       var releaseLock: (() -> Unit) = {}
       while (isActive) {
         /** Global [ctrl] can be null. It's needed for having the same [ChatModel] that already made in [ChatController] without the need
@@ -870,11 +871,12 @@ object ChatController {
             delay(30000)
             release()
           }
-          val msg = if (appPlatform.isDesktop) parseRecvMsg(runInterruptible { takeChatEvent(ctrl, MESSAGE_TIMEOUT) }) else recvMsg(ctrl)
+          val msg = if (appPlatform.isDesktop) parseRecvMsg(runInterruptible { takeChatEvent(ctrl, MESSAGE_TIMEOUT, receiver) }) else recvMsg(ctrl)
           releaseLock = getWakeLock(timeout = 60000)
           if (msg != null) {
             val finishedWithoutTimeout = withTimeoutOrNull(60_000L) {
               processReceivedMsg(msg)
+              chatEventProcessed(receiver)
               messagesChannel.trySend(msg)
             }
             if (finishedWithoutTimeout == null) {

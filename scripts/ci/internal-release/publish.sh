@@ -44,11 +44,15 @@ fi
 
 numbers=$(scripts/ci/internal-release/build-numbers.sh show HEAD | jq --arg commit "$GITHUB_SHA" '. + {commit: $commit}')
 tag=$(jq -r '"\(.desktop.version_name)-\(.desktop.version_code)"' <<< "$numbers")
-notes=$(jq -r --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA" '
+notes=$(jq -r --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA" --arg play "${PLAY_SHARING_URL:-}" '
   "Internal build of \($url)\n\n" +
   "Android \(.android.version_name) (\(.android.version_code)), " +
   "desktop \(.desktop.version_name) (\(.desktop.version_code)), " +
-  "iOS \(.ios.version_name) (\(.ios.build))"' <<< "$numbers")
+  "iOS \(.ios.version_name) (\(.ios.build))" +
+  (if $play == "" then "" else
+    "\n\nGoogle Play, internal app sharing, valid for 60 days: \($play)\n" +
+    "Before installing, turn on internal app sharing in the Play Store app: in Settings, About, tap the Play Store version 7 times, then turn on Internal app sharing."
+  end)' <<< "$numbers")
 {
   echo "### $tag"
   echo

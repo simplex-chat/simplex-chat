@@ -583,6 +583,10 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("scripts/ci/desktop-linux/ui-update.py"), {"desktop-linux"})
         self.assertEqual(self.values["scopes"], "internal-release")
 
+    def test_macos_script_change_tests_the_internal_release_scope(self):
+        self.assertEqual(self.builds("scripts/ios/copy-assets.sh", "scripts/desktop/prepare-vlc-mac.sh"), {"haskell"})
+        self.assertEqual(self.values["scopes"], "internal-release")
+
     def test_app_updater_test_change_builds_kotlin_and_tests_the_internal_release_scope(self):
         self.assertEqual(self.builds("apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt"), {"kotlin"})
         self.assertEqual(self.values["scopes"], "internal-release")
