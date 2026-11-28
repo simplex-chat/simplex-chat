@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -23,7 +24,6 @@ import chat.simplex.common.views.chat.ProfileDescriptionText
 import chat.simplex.common.views.chat.item.*
 import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.AlertPreview
-import chat.simplex.common.views.helpers.ModalManager
 import chat.simplex.common.views.helpers.ParsedFormattedText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -246,15 +246,10 @@ class ChainAddressesTest : RecordedApiTest() {
     press("Open")
     assertEquals(listOf("bitcoin:$BTC"), wallet.opened)
     onNodeWithText("No wallet app").assertExists()
-    onNodeWithText("Copy the link or scan the QR code with a wallet.").assertExists()
+    onNodeWithText("Scan the QR code with a wallet on another device.").assertExists()
+    onNodeWithContentDescription("QR Code").assertExists()
     press("Copy")
     assertEquals(listOf("bitcoin:$BTC"), clipboard.copied)
-    showNoWalletAlert(previewChainAddress, clipboard)
-    waitForIdle()
-    press("QR code")
-    val qrCodeShown = ModalManager.end.hasModalsOpen()
-    ModalManager.end.closeModals()
-    assertTrue(qrCodeShown)
   }
 
   private fun ComposeUiTest.alertMessage(sender: ChainAddressSender, link: Format.ChainAddressLink): String {

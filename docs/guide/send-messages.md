@@ -37,7 +37,9 @@ for Bitcoin, ϟ for Lightning, or the ticker of other networks and tokens, such
 as XMR or USDT, then the amount or a shortened address, and for some chains the
 chain name in parentheses. A link to an unknown chain or token, and in groups an
 address in a message without a verified signature, is shown in orange with ⚠.
-Tap a link, then "Open", to open it in a wallet app.
+Tap a link, then "Open", to open it in a wallet app. Without a wallet app, the
+app shows the QR code of the link to scan with a wallet on another device, and
+"Copy" copies the link.
 
 ### Sending images and files
 

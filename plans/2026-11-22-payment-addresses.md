@@ -16,7 +16,7 @@ A payment address or request in a message is plain text. A reader copies it into
 |---|---|---|
 | A1 | a URI of the schemes of section Syntax, `[label](URI)`, `<URI>`, and a bare address or invoice whose format has a checksum, are shown as payment links in chat items and in the chat list; elsewhere, such as in descriptions, welcome messages, quotes and item info, as their text | text |
 | A2 | at a tap, the app shows the alert `Open in wallet?` with the sender of another person's item and the link text, and after an amount of a ₿ or ticker link, the shortened address; the wallet is opened only from Open | — |
-| A3 | at Open, the app hands a normalised URI to the OS; when no app opens it, an alert offers Copy of the link and the QR code | — |
+| A3 | at Open, the app hands a normalised URI to the OS; when no app opens it, an alert shows the QR code of the link and offers Copy of the link | — |
 | A4 | an address with a wrong checksum, a testnet address, a wallet-restore URI (`monero-wallet:`), an EIP-681 call other than `transfer`, and a request to several recipients are shown as text | text |
 | A5 | a hyperlink whose label contains a payment address other than its target is refused: the label is shown as text, the target as a bare payment link | text |
 | A6 | the core and the apps send no request for a payment link: previews, DNS, ENS, LNURL and exchange rates are not requested | — |
@@ -672,7 +672,7 @@ Tokens, by the Uniswap token list [S38] and the Solana token list [S39]; an ERC-
 | `<name>` | the display name of: the contact, for a received direct item; the member, for a received group item; the channel, for a received channel item; bold on Android and desktop; plain on iOS, where the alert text is a string (ShareSheet.swift:38-55) |
 | `<address>` | shortened as in section Link text; the full address is shown by the wallet |
 | buttons | Cancel; Open |
-| no app | alert `No wallet app`, text `Copy the link or scan the QR code with a wallet.`, buttons Copy, QR code, Cancel; Copy copies `walletUri` (item 15005) |
+| no app | alert `No wallet app` with the QR code of `walletUri` and the text `Scan the QR code with a wallet on another device.`, buttons Copy and Cancel; Copy copies `walletUri` (items 15005, 18916, 19085); iOS: `OpenChatAlertViewController` with the QR code in place of the profile image, 200 points (ShareSheet.swift:150); Android and desktop: `showAlertDialogButtonsColumn` with the QR code in `belowTextContent` (AlertManager.kt:73-80) |
 
 Alert texts of the app tests:
 
@@ -731,7 +731,7 @@ sequenceDiagram
       W->>U: payment screen with the full address, confirmed in the wallet
     else none
       O-->>A: false, or an exception
-      A->>U: alert with Copy and QR code
+      A->>U: alert with the QR code and Copy
     end
   else Cancel
     A->>U: alert closed
@@ -830,7 +830,7 @@ Each test that expects a payment link fails on master.
 | tests/ChatTests/Direct.hs | `filter chat by link content`: a message with a bare address is not in the Links filter (Q5 b) |
 | tests/ChatTests/Direct.hs | `chain addresses in a received message`: alice sends a bare address, `[Donate](monero:…)` and a bare invoice; `apiFixture` (tests/ChatTests/Utils.hs:1015-1030) records bob's `/_get chat @2 count=1`, whose item has `ChainAddressLink` in `formattedText`, and the markdown of each `ChainCurrency` constructor and `UnknownCurrency` value, to tests/fixtures/api/chain-addresses/links.json, and alice's `/_get chat @2 count=1`, the sent item after its receipt, to tests/fixtures/api/chain-addresses/sent.json, and alice's `/_get chat *1 count=1`, a note with a bare address, to tests/fixtures/api/chain-addresses/note.json; its pattern is in "App test fixtures" (scripts/ci/README.md:51) |
 | tests/APIDocs.hs | the bots API files, generated again with the new types |
-| app tests on tests/fixtures/api/chain-addresses/links.json | `Format.chainAddressLink` is decoded; each `ChainCurrency` constructor is mapped to its link text and alert text; a mocked open failure is followed by the alert `No wallet app`, whose Copy copies the link and whose QR code shows the QR code; an address in a profile description is its text |
+| app tests on tests/fixtures/api/chain-addresses/links.json | `Format.chainAddressLink` is decoded; each `ChainCurrency` constructor is mapped to its link text and alert text; a mocked open failure is followed by the alert `No wallet app`, which shows the QR code of the link and whose Copy copies the link; an address in a profile description is its text |
 | app tests on tests/fixtures/api/chain-addresses/sent.json, group-sent.json and note.json | the alert of the user's own item, in a direct chat, in a group and in notes, has no name; so has the recorded note read as a received note, a direction that the core does not create |
 | app tests on tests/fixtures/api/chain-addresses/channel.json | the alert of a channel post names the channel |
 | tests/ChatTests/Groups.hs | `chain addresses in group messages are signed`: alice sends a bare address to a group without the signing preference; the item is `(signed)` for alice, bob and cath; a plain message after it is not signed; bob's key of alice is removed, and alice's edit that adds a Litecoin address is `(signed)` for alice and cath, in the event and in the stored item, and `(signed, no key to verify)` for bob; `apiFixture` records bob's `/_get chat #1 count=2` to tests/fixtures/api/chain-addresses/group.json, and alice's, after the receipts of both items, to tests/fixtures/api/chain-addresses/group-sent.json |
