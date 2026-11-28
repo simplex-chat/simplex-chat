@@ -179,6 +179,12 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(images.frames, 7)
         XCTAssertEqual(images.openSessions, 0)
         XCTAssertEqual(images.rewound, 1)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(images.requests.count, 2, "opened again while shown")
+        window.isHidden = true
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(images.requests.count, 2, "opened again after the window is hidden")
+        XCTAssertEqual(images.openSessions, 0)
     }
 
     func testFrameDurations() {
