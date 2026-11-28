@@ -10,7 +10,7 @@ A member who can't find an earlier message in the session's group can't have Cla
 - With `reply_to_text`, the message replies to the newest message of the session group whose text contains that fragment:
   - the core's search, `/_get chat #G count=100 search=FRAGMENT`, which compares `LOWER(item_text)` with `LIKE '%' || LOWER(FRAGMENT) || '%'`;
   - of the items found, the newest message that is not deleted.
-- No such message: the tool error `reply_to_text: no message of the group of this session has the text FRAGMENT.`
+- No such message: the tool error `reply_to_text: no message of the group of this session has the text "FRAGMENT".`
 - The tool's description and the channel instructions: when someone in the group can't find an earlier message, reply to it.
 - The opening message of a turn quotes the prompt only when the group's last item, read at the turn's start, is another item. A prompt that is still the group's last item is answered without a quote; a failed read quotes the prompt, as before.
 - The core of the locked `simplex-chat` 7.1.4, `core-7.1.4.0`, has the search: v7.1.4 Commands.hs:6755 parses ` search=`, and Messages.hs:1610 applies it.
@@ -44,11 +44,11 @@ flowchart LR
 
 ## Changes
 
-- `src/tools.ts`: `replyTool` with `text` and `reply_to_text`; `AgentTools.reply`, `repliedItem`, `sendReply`.
+- `src/tools.ts`: `replyTool` with `text` and `reply_to_text`; `AgentTools.reply`, `repliedItem`, which reads the quote by `quotedItem`, and `sendReply`, in place of `sendFile`.
 - `src/messages.ts`: `searchChat`.
 - `src/hub.ts`: `Session.openTurn` reads `lastItem`; `postFailure` reads `lastItem` in place of `lineFollowed`.
 - `src/session.ts`: `channelInstructions`.
-- `spec/api.md`, `spec/architecture.md`, `spec/flows.md`, `REFERENCE.md`.
+- `spec/api.md`, `spec/architecture.md`, `spec/flows.md`, `REFERENCE.md`, `TESTING.md` check 21.
 
 ## Tests
 
