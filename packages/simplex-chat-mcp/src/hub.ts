@@ -891,7 +891,7 @@ export class Session {
     const opened = await this.takeOpening(at)?.item
     const filled = opened === undefined ? undefined : await this.fill(opened, parts[0].text, false, answerLines, undefined, end, parts.length === 1 ? 1 : undefined)
     if (filled === "refused") return
-    const posted = filled === "filled" ? (parts.length > 1 ? this.post(parts.slice(1)) : undefined) : this.post(parts, quote === undefined ? undefined : quoted?.meta.itemId)
+    const posted = filled === "filled" ? (parts.length > 1 ? this.post(parts.slice(1)) : undefined) : this.post(parts, await this.promptQuote(quoted, text))
     await posted?.catch(error => this.postRefusal(error, answerLines.refused, featureOff, quoted?.meta.itemId, undefined, end))
   }
 
@@ -967,12 +967,16 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-openturn
   private openTurn(at: number, quoted: T.ChatItem | undefined, after?: Promise<unknown>): void {
-    const quotedItemId = quoteOf(quoted, "") === undefined ? undefined : quoted?.meta.itemId
-    const quote = quotedItemId === undefined ? undefined : this.lastItemId().then(last => (last === quotedItemId ? undefined : quotedItemId))
-    const send = async () => this.sendLine("", textLines, true, await quote)
+    const send = async () => this.sendLine("", textLines, true, await this.promptQuote(quoted, ""))
     const item = after === undefined ? send() : after.then(send, send)
     this.openings.push({at, item, sentAt: Date.now()})
     this.watchLive()
+  }
+
+  // spec: spec/architecture.md#hub-session-openturn
+  private async promptQuote(quoted: T.ChatItem | undefined, text: string): Promise<number | undefined> {
+    if (quoted === undefined || quoteOf(quoted, text) === undefined) return undefined
+    return (await this.lastItemId()) === quoted.meta.itemId ? undefined : quoted.meta.itemId
   }
 
   // spec: spec/architecture.md#hub-session-openturn
