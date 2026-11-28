@@ -29,6 +29,7 @@ typedef struct {
     int32_t loop_count;
     int32_t has_alpha;
     int32_t status;
+    int32_t colour_profile;
 } chat_image_info;
 
 /*
@@ -325,7 +326,7 @@ Java_chat_simplex_common_platform_CoreKt_chatResizeImageFile(JNIEnv *env, jclass
 }
 
 static jlong opened_image(JNIEnv *env, void *image, chat_image_info *info, jintArray result) {
-    (*env)->SetIntArrayRegion(env, result, 0, 6, (jint *) info);
+    (*env)->SetIntArrayRegion(env, result, 0, (jsize) (sizeof(*info) / sizeof(jint)), (jint *) info);
     return (jlong) (intptr_t) image;
 }
 

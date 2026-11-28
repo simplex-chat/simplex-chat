@@ -78,7 +78,8 @@ data ImageInfo = ImageInfo
     frameHeight :: Int,
     frameCount :: Int,
     loopCount :: Int,
-    hasAlpha :: Bool
+    hasAlpha :: Bool,
+    frameProfile :: ColourProfile
   }
   deriving (Eq, Show)
 
@@ -138,16 +139,17 @@ openDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String
 openDisplayImage limits box s = runExceptT $ do
   frames <- ExceptT $ Sandbox.openFrames (decodeOptions limits $ Right . snd . plan) (fst . plan) s
   let header@Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount, Sandbox.loopCount} = Sandbox.framesHeader frames
-      Sandbox.Metadata {Sandbox.exif} = Sandbox.framesMetadata frames
+      Sandbox.Metadata {Sandbox.iccProfile, Sandbox.exif} = Sandbox.framesMetadata frames
       hasAlpha = Sandbox.framesAlpha frames
+      frameProfile = maybe CPNone colourProfile iccProfile
   case plan header of
     (Sandbox.Animation, (frameWidth, frameHeight)) ->
-      pure DisplayImage {displayInfo = ImageInfo {frameWidth, frameHeight, frameCount, loopCount, hasAlpha}, displayFrames = AnimationFrames frames}
+      pure DisplayImage {displayInfo = ImageInfo {frameWidth, frameHeight, frameCount, loopCount, hasAlpha, frameProfile}, displayFrames = AnimationFrames frames}
     (Sandbox.Still, size) -> do
       frame <- ExceptT $ readStillFrame frames size `finally` Sandbox.closeFrames frames
       let orientation = exifOrientation exif
           still@Image {imageWidth, imageHeight} = resizePremultiplied (sizeWithin box $ orientedSize orientation (width, height)) $ orientPixels orientation frame
-      liftIO $ evaluate DisplayImage {displayInfo = ImageInfo {frameWidth = imageWidth, frameHeight = imageHeight, frameCount = 1, loopCount = 1, hasAlpha}, displayFrames = StillFrame still}
+      liftIO $ evaluate DisplayImage {displayInfo = ImageInfo {frameWidth = imageWidth, frameHeight = imageHeight, frameCount = 1, loopCount = 1, hasAlpha, frameProfile}, displayFrames = StillFrame still}
   where
     plan = displayPlan box $ B.length s
 
