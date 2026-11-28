@@ -707,6 +707,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(CIFeaturePreferenceView_Previews.self, allSizes: true),
         SnapshotScene(CIFileView_Previews.self, allSizes: true),
         SnapshotScene(CIGroupInvitationView_Previews.self, allSizes: true),
+        SnapshotScene(CIImageView_Failed_Previews.self),
         SnapshotScene(CIInvalidJSONView_Previews.self, allSizes: true),
         SnapshotScene(CIMemberCreatedContactView_Previews.self, allSizes: true),
         SnapshotScene(CIMetaView_Previews.self, allSizes: true),

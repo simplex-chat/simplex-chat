@@ -224,3 +224,14 @@ struct CIImageView: View {
         }
     }
 }
+
+struct CIImageView_Failed_Previews: PreviewProvider {
+    static var previews: some View {
+        let file = CIFile.getSample(fileName: "absent.jpg", filePath: "absent-preview-image.jpg", fileStatus: .rcvComplete)
+        let preview = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 300)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
+        }
+        CIImageView(chatItem: ChatItem.getSample(1, .directRcv, previewDate, "", file: file), preview: preview, maxWidth: 300, showFullScreenImage: .constant(false))
+    }
+}
