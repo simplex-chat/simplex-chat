@@ -190,6 +190,7 @@ Tool errors:
 | `The agent has role ROLE in CHAT and can't post.` | membership role `observer` or `relay` | [`AgentTools.send`](../src/tools.ts) |
 | `reply_to: CHAT has no item N.` | the read of `around=N` fails, or the item is absent from it | [`AgentTools.quotedItem`](../src/tools.ts) |
 | `reply_to: item N in CHAT is not a message.` | the item's content is not `rcvMsgContent` or `sndMsgContent` | [`AgentTools.quotedItem`](../src/tools.ts) |
+| `reply_to: item N in CHAT is deleted.` | the message has `itemDeleted`: deleted or moderated, and kept marked | [`AgentTools.quotedItem`](../src/tools.ts) |
 | `mention: CHAT is a contact chat; mentions apply to groups and channels.` | `mention` with `@N` | [`AgentTools.mentionedMembers`](../src/tools.ts) |
 | `mention: CHAT has no member N.` | ID absent from `apiListMembers` | [`AgentTools.mentionedMembers`](../src/tools.ts) |
 | `mention: members N and M have the same name.` | two mentioned members with the same display name | [`AgentTools.mentionedMembers`](../src/tools.ts) |
@@ -729,7 +730,7 @@ on reply {file?, text?, reply_to?}:
   neither text nor file:
     tool error "text: required without file."
   reply_to and the group has no message ITEM:
-    tool error "reply_to: #G has no item ITEM." or "reply_to: item ITEM in #G is not a message."
+    tool error "reply_to: #G has no item ITEM.", "reply_to: item ITEM in #G is not a message." or "reply_to: item ITEM in #G is deleted."
   file checked
   the message with the caption, the file's preview and the quote does not fit by fitsMessage:
     tool error "text: too long for a message with this TYPE; shorten it."

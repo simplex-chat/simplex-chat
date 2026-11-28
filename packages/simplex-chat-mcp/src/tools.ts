@@ -1503,6 +1503,7 @@ export class AgentTools {
     if (quoted === undefined || chatItem === undefined) throw new ToolError(`reply_to: ${chat} has no item ${item}.`)
     const {content, file} = chatItem
     if (content.type !== "rcvMsgContent" && content.type !== "sndMsgContent") throw new ToolError(`reply_to: item ${item} in ${chat} is not a message.`)
+    if (chatItem.meta.itemDeleted !== undefined) throw new ToolError(`reply_to: item ${item} in ${chat} is deleted.`)
     const from = toMessage(quoted.chatInfo, chatItem, {name: this.selfName(quoted.chatInfo)}, this.rejectedFiles, this.agent.data).from
     return {from, text: chatItem.meta.itemText, content: content.msgContent, fileName: file?.fileName}
   }
