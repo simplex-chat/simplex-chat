@@ -66,7 +66,7 @@ The core decodes pictures that the user picks, so this change uses that set of D
 
 | Who | Before | After |
 |---|---|---|
-| a user who picks a PNG that needs more than half of `maxDecodeMemoryMB` at full size | refused | decoded at the display size, or stopped at 10 s |
+| a user who picks a PNG that needs more than half of `maxDecodeMemoryMB` at full size | refused | decoded at the display size, or stopped at 10 s; an interlaced PNG whose pixels at full size do not fit in `maxDecodeMemoryMB` with the input and the output: refused, as before |
 | a user who picks a WebP | as in plans/2026-11-22-core-webp-decoding.md | the same, decoded in the sandbox, without the 16 MiB file limit |
 | a user who picks a picture that the sandbox stops | | refused, as other refused pictures |
 
