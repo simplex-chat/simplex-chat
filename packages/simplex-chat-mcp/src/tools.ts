@@ -160,7 +160,7 @@ type Quoted = {from: string; text: string; content: T.MsgContent; fileName?: str
 
 type DownloadRequest = Pick<DownloadAction, "chat" | "item" | "file" | "unknownServers"> & Partial<Pick<DownloadAction, "mode">>
 
-export type ToolName = "connect" | "send" | "receive" | "download" | "list" | "leave" | "reply"
+export type ToolName = "connect" | "send" | "receive" | "search" | "download" | "list" | "leave" | "reply"
 
 const maxChats = 1_000_000
 const editWindow = 24 * 3_600_000 - 10 * 60_000
@@ -781,6 +781,8 @@ export class AgentTools {
         return this.send(input as SendInput, call)
       case "receive":
         return this.receive(input as ReceiveInput, call)
+      case "search":
+        return Promise.resolve(undefined)
       case "download":
         return this.download(input as DownloadInput, call)
       case "leave":
