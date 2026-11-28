@@ -227,9 +227,10 @@ fun CIImageView(
       }
     }
     val loaded = if (revealed) res.value?.first else null
+    val failed = loaded != null && loaded !is PictureResult.Opened
     if (loaded is PictureResult.Opened && file != null) {
       SimpleAndAnimatedImageView(loaded.value, file, imageProvider, smallView, blurred, @Composable { painter, onClick -> ImageView(painter, image, onClick) })
-    } else if (loaded != null) {
+    } else if (failed) {
       imageView(preview, onClick = {
         AlertManager.shared.showAlertMsg(generalGetString(MR.strings.image_decoding_exception_title), generalGetString(MR.strings.image_cannot_be_shown_desc))
       })
@@ -274,7 +275,6 @@ fun CIImageView(
         }
       })
     }
-    val failed = loaded != null && loaded !is PictureResult.Opened
     // Do not show download icon when the view is blurred
     if (!smallView && (!showDownloadButton(file?.fileStatus) || !blurred.value)) {
       loadingIndicator(failed)
