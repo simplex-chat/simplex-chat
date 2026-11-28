@@ -876,9 +876,8 @@ processChatCommand cxt nm = \case
                         when changed $
                           addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
                         let edited = itemLive /= Just True
-                        ci' <-
-                          updateGroupChatItem db user groupId ci (CISndMsgContent mc) edited live (Just msgId)
-                            >>= updateChatItemSignedMsg db (toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) (MSSVerified <$ signedMsg_)) signedMsg_ Nothing
+                        ci' <- updateGroupChatItem db user groupId ci {meta = (meta ci) {msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) (MSSVerified <$ signedMsg_)}} (CISndMsgContent mc) edited live $ Just msgId
+                        updateChatItemSignedMsg db itemId signedMsg_ Nothing
                         updateGroupCIMentions db gInfo ci' ciMentions
                       startUpdatedTimedItemThread user (ChatRef CTGroup groupId scope) ci ci'
                       pure $ CRChatItemUpdated user (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo) ci')
