@@ -33,14 +33,18 @@ class FakeCoreImages {
   private val rewind = chatImageRewind
   private val close = chatImageClose
 
-  private class Session(val frames: List<BufferedImage>, val animation: List<FakeFrame>?) {
-    var next = 0
+  private sealed class Session {
+    class Still(val frame: BufferedImage) : Session()
+    class Animation(val frames: List<FakeFrame>) : Session() {
+      var next = 0
+      var stopped = false
+    }
   }
 
   fun install(): FakeCoreImages {
     chatImageOpen = ::openPicture
     chatImageNextFrame = ::writeFrame
-    chatImageRewind = { handles[it]?.next = 0 }
+    chatImageRewind = { (handles[it] as? Session.Animation)?.next = 0 }
     chatImageClose = { handles.remove(it) }
     clearImageCaches()
     return this
@@ -67,8 +71,8 @@ class FakeCoreImages {
   private fun openPicture(source: PictureSource, maxSize: IntSize, info: IntArray): Long {
     opened += PictureKey(source, maxSize)
     val animation = animations[source]
-    val (frames, loopCount) = if (animation != null) {
-      List(animation.first.size) { BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB) } to animation.second
+    val (session, fields) = if (animation != null) {
+      Session.Animation(animation.first) to listOf(4, 4, animation.first.size, animation.second, 1)
     } else {
       val data = bytes(source) ?: return refuse(info, 2)
       if (CORE_FORMATS.none { it.matches(data) }) return refuse(info, 1)
@@ -79,12 +83,12 @@ class FakeCoreImages {
       } ?: return refuse(info, 2)
       val limit = if (source is PictureSource.PickedFile) 1L shl 28 else 4320L * 4320
       if (image.width.toLong() * image.height > limit) return refuse(info, 2)
-      listOf(scaled(image, fitWithin(maxSize, IntSize(image.width, image.height)))) to 0
+      val frame = scaled(image, fitWithin(maxSize, IntSize(image.width, image.height)))
+      Session.Still(frame) to listOf(frame.width, frame.height, 1, 1, if (frame.colorModel.hasAlpha()) 1 else 0)
     }
     val handle = nextHandle.getAndIncrement()
-    handles[handle] = Session(frames, animation?.first)
-    val frame = frames.first()
-    listOf(frame.width, frame.height, frames.size, loopCount, if (frame.colorModel.hasAlpha()) 1 else 0, 0, if (source in displayP3Sources) 1 else 0).forEachIndexed { i, v -> info[i] = v }
+    handles[handle] = session
+    (fields + listOf(0, if (source in displayP3Sources) 1 else 0)).forEachIndexed { i, v -> info[i] = v }
     return handle
   }
 
@@ -95,22 +99,27 @@ class FakeCoreImages {
   }
 
   private fun writeFrame(handle: Long, bitmap: ImageBitmap): Int {
-    val session = handles[handle] ?: return -1
-    if (session.next >= session.frames.size) return -1
-    val index = session.next++
-    val canvas = Canvas(bitmap)
     val paint = Paint().apply { blendMode = BlendMode.Src }
-    val animation = session.animation
-    if (animation == null) {
-      canvas.drawImage(session.frames[index].toComposeImageBitmap(), Offset.Zero, paint)
-      return 0
+    return when (val session = handles[handle]) {
+      is Session.Still -> {
+        Canvas(bitmap).drawImage(session.frame.toComposeImageBitmap(), Offset.Zero, paint)
+        0
+      }
+      is Session.Animation -> {
+        if (session.stopped) return -1
+        val frame = session.frames[session.next]
+        session.next = (session.next + 1) % session.frames.size
+        if (frame.decodeMs > 0) Thread.sleep(frame.decodeMs)
+        if (frame.fails) {
+          session.stopped = true
+          return -1
+        }
+        paint.color = androidx.compose.ui.graphics.Color(frame.color.rgb)
+        Canvas(bitmap).drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
+        frame.durationMs
+      }
+      null -> -1
     }
-    val frame = animation[index]
-    if (frame.decodeMs > 0) Thread.sleep(frame.decodeMs)
-    if (frame.fails) return -1
-    paint.color = androidx.compose.ui.graphics.Color(frame.color.rgb)
-    canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
-    return frame.durationMs
   }
 
   private fun bytes(source: PictureSource): ByteArray? = when (source) {
