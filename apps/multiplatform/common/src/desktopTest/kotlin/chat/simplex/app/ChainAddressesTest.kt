@@ -46,7 +46,7 @@ private const val INVOICE = "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg
 private const val LNURL = "LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS"
 private const val USDT_POLYGON = "ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=$ETH&uint256=10000000"
 private const val UNKNOWN_TOKEN = "ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=$ETH&uint256=10000000"
-private const val UNKNOWN_CHAIN_AND_TOKEN = "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=$ETH&uint256=10000000"
+private const val UNLISTED_CHAIN_TOKEN = "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=$ETH&uint256=10000000"
 private const val LABELED_TOKEN = "[Dinner]($USDT_POLYGON)"
 private const val LABELED_UNLISTED_CHAIN = "[Donate](ethereum:$ETH@99999)"
 
@@ -88,12 +88,12 @@ class ChainAddressesTest : RecordedApiTest() {
         "[$BTC](bitcoin:$BTC)" to "₿\u00A0bc1q2g…\u20605d4u",
         BTC to "₿\u00A0bc1q2g…\u20605d4u",
         "bitcoin:$BTC?amount=0.001&label=SimpleX&message=Thank%20you" to "₿\u00A00.001",
-        UNKNOWN_TOKEN to "⚠\u00A00xD704…\u2060c86a (unknown token)",
+        UNKNOWN_TOKEN to "⚠\u00A00xD704…\u2060c86a (Polygon) (unknown token)",
         "ethereum:$ETH@100?value=1e16" to "ETH\u00A00.01 (chain 100)",
         USDT_POLYGON to "USDT\u00A010 (Polygon)",
         "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a" to "ETH\u00A00xD704…\u2060c86a",
         "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@1/transfer?address=$ETH&uint256=5000000" to "USDT\u00A05",
-        UNKNOWN_CHAIN_AND_TOKEN to "⚠\u00A00xD704…\u2060c86a (unknown chain and token)",
+        UNLISTED_CHAIN_TOKEN to "⚠\u00A00xD704…\u2060c86a (chain 99999) (unknown token)",
         "flux:t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg?amount=5&message=Thanks" to "FLUX\u00A05",
         "lightning:$LNURL" to "ϟ\u00A0lnurl1…\u20605fns",
         "lightning:lno1pgx9getnwss8vetrw3hhyuckyypwa3eyt44h6txtxquqh7lz5djge4afgfjn7k4rgrkuag0jsd5xvxg" to "ϟ\u00A0lno1pg…\u2060xvxg",
@@ -111,7 +111,7 @@ class ChainAddressesTest : RecordedApiTest() {
   fun notSignedKeepsLabelAndUnknownReason() {
     val markdown = recordedMarkdown()
     assertEquals(
-      listOf("Dinner ⚠\u00A0USDT${noBreakSpace}10 (Polygon) (not signed)", "⚠\u00A00xD704…\u2060c86a (unknown token, not signed)", "⚠${noBreakSpace}ETH${noBreakSpace}0.01 (chain 100) (not signed)"),
+      listOf("Dinner ⚠\u00A0USDT${noBreakSpace}10 (Polygon) (not signed)", "⚠\u00A00xD704…\u2060c86a (Polygon) (unknown token, not signed)", "⚠${noBreakSpace}ETH${noBreakSpace}0.01 (chain 100) (not signed)"),
       listOf(LABELED_TOKEN, UNKNOWN_TOKEN, "ethereum:$ETH@100?value=1e16").map { key ->
         markdown.getValue(key).formattedText!!.joinToString("") { segmentDisplayText(it, null, SimplexLinkMode.DESCRIPTION, messageSigned = false) }
       }
@@ -179,7 +179,7 @@ class ChainAddressesTest : RecordedApiTest() {
         }
       }
     }
-    assertEquals(listOf(listOf<String>(), listOf<String>(), listOf("⚠\u00A0", "0xD704…\u2060c86a", " (unknown token)")), orangeTexts())
+    assertEquals(listOf(listOf<String>(), listOf<String>(), listOf("⚠\u00A0", "0xD704…\u2060c86a", " (Polygon)", " (unknown token)")), orangeTexts())
   }
 
   @Test
@@ -366,7 +366,7 @@ private fun recordedChat(fixture: String, cmd: String): Chat {
 @Composable
 fun ChainAddressMessages() = SimpleXTheme {
   val markdown = recordedMarkdown()
-  val texts = pageMessages.map { prefix -> markdown.keys.first { it.startsWith(prefix) } } + listOf(USDT_POLYGON, UNKNOWN_TOKEN, UNKNOWN_CHAIN_AND_TOKEN, LABELED_TOKEN, LABELED_UNLISTED_CHAIN)
+  val texts = pageMessages.map { prefix -> markdown.keys.first { it.startsWith(prefix) } } + listOf(USDT_POLYGON, UNKNOWN_TOKEN, UNLISTED_CHAIN_TOKEN, LABELED_TOKEN, LABELED_UNLISTED_CHAIN)
   Column {
     texts.forEachIndexed { i, text ->
       PreviewChatItemView(ChatItem.getSampleData(i + 1L, CIDirection.DirectRcv(), previewDate, text, CIStatus.RcvRead()).copy(formattedText = markdown.getValue(text).formattedText))

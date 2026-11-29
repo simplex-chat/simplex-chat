@@ -6084,12 +6084,12 @@ public struct ChainAddress: Decodable, Hashable {
 
     public func linkText(_ showText: String?, messageSigned: Bool) -> ChainLinkText {
         let notSigned = messageSigned ? [] : [NSLocalizedString("not signed", comment: "chain address link")]
-        func link(_ sign: String?, _ text: String, chainName: String? = nil, unknown: UnknownCurrency? = nil, toAddress: Bool) -> ChainLinkText {
-            let reasons = [unknown?.text].compactMap { $0 } + notSigned
+        func link(_ sign: String?, _ text: String, chainName: String? = nil, reason: String? = nil, toAddress: Bool) -> ChainLinkText {
+            let reasons = [reason].compactMap { $0 } + notSigned
             return ChainLinkText(label: showText, sign: sign, text: text, chainName: chainName, warning: reasons.isEmpty ? nil : reasons.joined(separator: ", "), toAddress: toAddress ? shortAddress : nil)
         }
         switch currency {
-        case let .unknown(unknown): return link(nil, shortAddress, unknown: unknown, toAddress: false)
+        case let .unknown(chain): return link(nil, shortAddress, chainName: chain.name, reason: NSLocalizedString("unknown token", comment: "chain address link"), toAddress: false)
         case let .symbol(symbol, amount): return link(symbol, amount ?? shortAddress, toAddress: amount != nil)
         case let .ticker(ticker, chain, amount): return link(nil, "\(ticker)\u{00A0}\(amount ?? shortAddress)", chainName: chain.name, toAddress: amount != nil)
         }
@@ -6099,7 +6099,7 @@ public struct ChainAddress: Decodable, Hashable {
 public enum ChainCurrency: Decodable, Hashable {
     case symbol(symbol: String, amount: String?)
     case ticker(ticker: String, chain: TickerChain, amount: String?)
-    case unknown(unknown: UnknownCurrency)
+    case unknown(chain: TickerChain)
 }
 
 public enum TickerChain: Decodable, Hashable {
@@ -6110,18 +6110,6 @@ public enum TickerChain: Decodable, Hashable {
         switch self {
         case let .listed(chainName): chainName
         case let .unlisted(chainId): String.localizedStringWithFormat(NSLocalizedString("chain %@", comment: "chain address link"), String(chainId))
-        }
-    }
-}
-
-public enum UnknownCurrency: String, Decodable, Hashable {
-    case token
-    case chainAndToken
-
-    var text: String {
-        switch self {
-        case .token: NSLocalizedString("unknown token", comment: "chain address link")
-        case .chainAndToken: NSLocalizedString("unknown chain and token", comment: "chain address link")
         }
     }
 }

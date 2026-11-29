@@ -5465,13 +5465,13 @@ class ChainAddress(val currency: ChainCurrency, val address: String, val walletU
 
   fun linkText(showText: String?, messageSigned: Boolean): ChainLinkText {
     val notSigned = if (messageSigned) emptyList() else listOf(generalGetString(MR.strings.chain_address_not_signed))
-    fun link(sign: String?, text: String, chainName: String? = null, unknown: UnknownCurrency? = null, toAddress: Boolean) =
-      ChainLinkText(showText, sign, text, chainName, (listOfNotNull(unknown?.text) + notSigned).ifEmpty { null }?.joinToString(", "), toAddress = if (toAddress) shortAddress else null)
+    fun link(sign: String?, text: String, chainName: String? = null, reason: String? = null, toAddress: Boolean) =
+      ChainLinkText(showText, sign, text, chainName, (listOfNotNull(reason) + notSigned).ifEmpty { null }?.joinToString(", "), toAddress = if (toAddress) shortAddress else null)
     val c = currency
     return when (c) {
       is ChainCurrency.Symbol -> link(c.symbol, c.amount ?: shortAddress, toAddress = c.amount != null)
       is ChainCurrency.Ticker -> link(null, "${c.ticker}\u00A0${c.amount ?: shortAddress}", c.chain.name, toAddress = c.amount != null)
-      is ChainCurrency.Unknown -> link(null, shortAddress, unknown = c.unknown, toAddress = false)
+      is ChainCurrency.Unknown -> link(null, shortAddress, c.chain.name, generalGetString(MR.strings.chain_address_unknown_token), toAddress = false)
     }
   }
 }
@@ -5480,7 +5480,7 @@ class ChainAddress(val currency: ChainCurrency, val address: String, val walletU
 sealed class ChainCurrency {
   @Serializable @SerialName("symbol") class Symbol(val symbol: String, val amount: String?): ChainCurrency()
   @Serializable @SerialName("ticker") class Ticker(val ticker: String, val chain: TickerChain, val amount: String?): ChainCurrency()
-  @Serializable @SerialName("unknown") class Unknown(val unknown: UnknownCurrency): ChainCurrency()
+  @Serializable @SerialName("unknown") class Unknown(val chain: TickerChain): ChainCurrency()
 }
 
 @Serializable
@@ -5492,19 +5492,6 @@ sealed class TickerChain {
     is Listed -> chainName
     is Unlisted -> String.format(generalGetString(MR.strings.chain_address_chain_id), chainId.toString())
   }
-}
-
-@Serializable
-enum class UnknownCurrency {
-  @SerialName("token") Token,
-  @SerialName("chainAndToken") ChainAndToken;
-
-  val text: String get() = generalGetString(
-    when (this) {
-      Token -> MR.strings.chain_address_unknown_token
-      ChainAndToken -> MR.strings.chain_address_unknown_chain_and_token
-    }
-  )
 }
 
 class ChainLinkText(val label: String?, val sign: String?, val text: String, val chainName: String?, val warning: String?, val toAddress: String?) {

@@ -117,7 +117,6 @@
   <string name="simplex_link_connection">via %1$s</string>
   <string name="chain_address_chain_id">chain %1$s</string>
   <string name="chain_address_unknown_token">unknown token</string>
-  <string name="chain_address_unknown_chain_and_token">unknown chain and token</string>
   <string name="chain_address_not_signed">not signed</string>
   <string name="open_in_wallet_question">Open in wallet?</string>
   <string name="chain_address_to_address">%1$s to %2$s</string>

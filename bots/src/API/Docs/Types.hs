@@ -435,7 +435,6 @@ chatTypesDocsData =
     (sti @UIColors, STRecord, "", [], "", ""),
     (sti @UIThemeEntityOverride, STRecord, "", [], "", ""),
     (sti @UIThemeEntityOverrides, STRecord, "", [], "", ""),
-    (sti @UnknownCurrency, STEnum, "UC", [], "", ""),
     (sti @UpdatedMessage, STRecord, "", [], "", ""),
     (sti @User, STRecord, "", [], "", ""),
     ((sti @UserChatRelay) {typeName = "UserChatRelay"}, STRecord, "", [], "", ""),
@@ -706,7 +705,6 @@ deriving instance Generic UIColorMode
 deriving instance Generic UIColors
 deriving instance Generic UIThemeEntityOverride
 deriving instance Generic UIThemeEntityOverrides
-deriving instance Generic UnknownCurrency
 deriving instance Generic UpdatedMessage
 deriving instance Generic User
 deriving instance Generic (UserChatRelay' 'DBStored)

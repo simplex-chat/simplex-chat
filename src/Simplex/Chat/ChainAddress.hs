@@ -10,7 +10,6 @@ module Simplex.Chat.ChainAddress
   ( ChainAddress (..),
     ChainCurrency (..),
     TickerChain (..),
-    UnknownCurrency (..),
     bareAddress,
     hyperlinkLabel,
     isChainScheme,
@@ -44,7 +43,7 @@ import Data.Word (Word64)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Eth.Address (Address)
-import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, parseAll, sumTypeJSON)
+import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, sumTypeJSON)
 import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, tshow, (<$$>), (<$?>))
 import qualified URI.ByteString as U
 
@@ -58,15 +57,12 @@ data ChainAddress = ChainAddress
 data ChainCurrency
   = CYSymbol {symbol :: Text, amount :: Maybe Text}
   | CYTicker {ticker :: Text, chain :: TickerChain, amount :: Maybe Text}
-  | CYUnknown {unknown :: UnknownCurrency}
+  | CYUnknown {chain :: TickerChain}
   deriving (Eq, Show)
 
 data TickerChain
   = TCListed {chainName :: Maybe Text}
   | TCUnlisted {chainId :: Int64}
-  deriving (Eq, Show)
-
-data UnknownCurrency = UCToken | UCChainAndToken
   deriving (Eq, Show)
 
 hyperlinkLabel :: Text -> Text -> ChainAddress -> Maybe (Maybe Text)
@@ -203,8 +199,8 @@ transferLink token chain query@(U.Query q) = do
   address <- maybe (fail "no address") pure =<< param (addressP evm) "address" query
   units <- param evmIntegerP "uint256" query
   let currency = case chain of
-        Right ChainInfo {chainName, tokens} -> maybe (CYUnknown UCToken) (\ChainToken {ticker, decimals} -> CYTicker ticker (TCListed chainName) $ decimalText decimals <$> units) $ lookup token tokens
-        Left _ -> CYUnknown UCChainAndToken
+        Right ChainInfo {chainName, tokens} -> maybe (CYUnknown $ TCListed chainName) (\ChainToken {ticker, decimals} -> CYTicker ticker (TCListed chainName) $ decimalText decimals <$> units) $ lookup token tokens
+        Left chainId -> CYUnknown $ TCUnlisted chainId
   chainLink currency (address :| [token]) []
 
 moneroLink :: Text -> U.Query -> Parser (Text -> ChainAddress)
@@ -245,7 +241,7 @@ solanaLink address query = do
   mint <- param (addressP solanaKey) "spl-token" query
   currency <- case mint of
     Nothing -> CYTicker "SOL" (TCListed Nothing) <$> amountWith 9
-    Just m -> maybe (CYUnknown UCToken <$ amountWith maxBound) (\ChainToken {ticker, decimals} -> CYTicker ticker (TCListed $ Just "Solana") <$> amountWith decimals) $ lookup m solanaTokens
+    Just m -> maybe (CYUnknown (TCListed $ Just "Solana") <$ amountWith maxBound) (\ChainToken {ticker, decimals} -> CYTicker ticker (TCListed $ Just "Solana") <$> amountWith decimals) $ lookup m solanaTokens
   label <- textParam "label" query
   message <- textParam "message" query
   memo <- textParam "memo" query
@@ -539,8 +535,6 @@ lowerText = safeDecodeUtf8 . B.map toLower
 
 isAsciiAlphaNum :: Char -> Bool
 isAsciiAlphaNum c = isAscii c && isAlphaNum c
-
-$(JQ.deriveJSON (enumJSON $ dropPrefix "UC") ''UnknownCurrency)
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "TC") ''TickerChain)
 

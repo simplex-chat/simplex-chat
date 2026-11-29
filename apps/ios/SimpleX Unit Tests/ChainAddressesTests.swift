@@ -32,12 +32,12 @@ final class ChainAddressesTests: RecordedAPITestCase {
             "[\(btc)](bitcoin:\(btc))": "₿\u{00A0}bc1q2g…\u{2060}5d4u",
             btc: "₿\u{00A0}bc1q2g…\u{2060}5d4u",
             "bitcoin:\(btc)?amount=0.001&label=SimpleX&message=Thank%20you": "₿\u{00A0}0.001",
-            unknownToken: "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown token)",
+            unknownToken: "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (Polygon) (unknown token)",
             "ethereum:\(eth)@100?value=1e16": "ETH\u{00A0}0.01 (chain 100)",
             "ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000": "USDT\u{00A0}10 (Polygon)",
             "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a": "ETH\u{00A0}0xD704…\u{2060}c86a",
             "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@1/transfer?address=\(eth)&uint256=5000000": "USDT\u{00A0}5",
-            "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=\(eth)&uint256=10000000": "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain and token)",
+            "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=\(eth)&uint256=10000000": "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (chain 99999) (unknown token)",
             "flux:t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg?amount=5&message=Thanks": "FLUX\u{00A0}5",
             "lightning:LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS": "ϟ\u{00A0}lnurl1…\u{2060}5fns",
             "lightning:lno1pgx9getnwss8vetrw3hhyuckyypwa3eyt44h6txtxquqh7lz5djge4afgfjn7k4rgrkuag0jsd5xvxg": "ϟ\u{00A0}lno1pg…\u{2060}xvxg",
@@ -81,7 +81,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
         let drawn = try [labeledToken, unknownToken, "ethereum:\(eth)@100?value=1e16"].map { draw(try XCTUnwrap(markdown[$0]), messageSigned: false).string.string }
         XCTAssertEqual(drawn, [
             "Dinner ⚠\u{FE0E}\u{00A0}USDT\u{00A0}10 (Polygon) (not signed)",
-            "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown token, not signed)",
+            "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (Polygon) (unknown token, not signed)",
             "⚠\u{FE0E}\u{00A0}ETH\u{00A0}0.01 (chain 100) (not signed)"
         ])
     }
