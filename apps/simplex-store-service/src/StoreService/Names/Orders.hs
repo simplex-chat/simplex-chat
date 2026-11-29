@@ -25,6 +25,7 @@ module StoreService.Names.Orders
     parseBody,
     textWith,
     checkSigner,
+    notOwnerSignature,
     existingOrder,
     overdueOrdersMet,
     placeOrder,
@@ -103,12 +104,9 @@ ordersEnv NamesEnv {neStore, neConfig, neContracts, neTurns, nePhases, neReport,
   OrdersEnv {oeStore = neStore, oeConfig = neConfig, oeContracts = neContracts, oeTurns = neTurns, oePhases = nePhases, oeNow = currentSecond, oeReport = neReport, oeUnavailable = neUnavailable}
 {-# INLINE ordersEnv #-}
 
--- | The fields both kinds of order carry, with the owner's signature over them.
 data OrderRequest = OrderRequest
   { orOwner :: Address,
-    orFields :: OrderFields,
-    orTimestamp :: Word64,
-    orSignature :: RecoverableSignature
+    orFields :: OrderFields
   }
 
 data OrderRefusal
@@ -184,7 +182,7 @@ instance J.FromJSON SentOrder where
   parseJSON = J.withObject "order" $ \o -> SentOrder <$> JT.explicitParseField (textWith $ first show . parseChecksumAddress) o "owner" <*> J.parseJSON (J.Object o)
 
 orderRequest :: SentOrder -> Either OrderRefusal OrderRequest
-orderRequest SentOrder {soOwner, soSigned} = (\(orFields, orTimestamp, orSignature) -> OrderRequest {orOwner = soOwner, orFields, orTimestamp, orSignature}) <$> signedFields soSigned
+orderRequest SentOrder {soOwner, soSigned} = (\(orFields, _, _) -> OrderRequest {orOwner = soOwner, orFields}) <$> signedFields soSigned
 {-# INLINE orderRequest #-}
 
 -- | Every format check; the length's range refuses after the formats a kind of order adds.
@@ -207,7 +205,10 @@ checkSigner :: Address -> ByteString -> RecoverableSignature -> IO (Either Order
 checkSigner owner msg signature =
   recoverAddress signature (personalDigest msg) >>= \case
     Right signer | signer == owner -> pure $ Right ()
-    _ -> pure $ Left $ ORBadRequest "the signature is not the owner's"
+    _ -> pure $ Left notOwnerSignature
+
+notOwnerSignature :: OrderRefusal
+notOwnerSignature = ORBadRequest "the signature is not the owner's"
 
 existingOrder :: DB.Connection -> OrderRequest -> OrderHash -> UTCTime -> IO ExistingOrder
 existingOrder db req hash now =

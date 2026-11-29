@@ -52,7 +52,7 @@ import StoreService.Names.Orders
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Registration (DisputeDays, codeDisputeDays, methodDisputeDays)
 import StoreService.Names.Reveal (RevealRequest, orderReveal)
-import StoreService.Names.Signatures (OrderFields (..), orderMessage)
+import StoreService.Names.Signatures (OrderFields (..))
 import StoreService.Names.Store (BrokenInvariant (..), NameRegistrationOrder (..), NameReveal (..), NewRegistration (..), OrderHash, OrderPayment (..), OrderTerms (..), PaidOrder (..), PrepaidCode (..), createPaidRegistration, getRegistration, newRegistrationId, orderHash, paymentInvoice)
 import StoreService.Names.Turns (withLabelTurn)
 import StoreService.Names.Unavailable (unavailableName)
@@ -62,6 +62,7 @@ import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (
 import StoreService.Store.Invoices (InvoiceRow (..), NewNameInvoice (..), getInvoice, insertNameInvoice, newInvoiceId)
 import StoreService.Waiters (Waiters, publish)
 import StoreService.Web.Http (CheckoutClient, HttpEnv, Respond, apiHeaders, confirmationsFor, invoiceAt, invoicePairs, invoiceWindow, jsonResponse, limitedCheckout, nameBodyBytes, providerFor, readBoundedBody)
+import StoreService.Web.Names.Requests (Requester (..), orderRequester)
 
 data InvoiceOrder = InvoiceOrder
   { ioOrder :: SentOrder,
@@ -136,18 +137,20 @@ nameInvoiceHandler env http client cfg providers waiters body respond
   | nCodesOnly (oeConfig env) = sendAnswer respond =<< refuse ORCodesOnly
   | otherwise = sendAnswer respond =<< case parseBody "order" (J.Object body) >>= invoiceOrder of
     Left refusal -> refuse refusal
-    Right (req, method, price, reveal) ->
-      answerOrder env what req (OTInvoice method price) (resentOrder env cfg) (newOrder req method price reveal)
+    Right (owner, signed, method, price, reveal) ->
+      orderRequester owner signed >>= \case
+        Left refusal -> refuse refusal
+        Right (requester, req) -> answerOrder env what req (OTInvoice method price) (resentOrder env cfg) (newOrder requester req method price reveal)
   where
     what = "POST /api/invoice (name)"
     refuse = refused what
-    invoiceOrder InvoiceOrder {ioOrder, ioMethod, ioPrice, ioReveal} = (\req -> (req, ioMethod, fromIntegral ioPrice, ioReveal)) <$> orderRequest ioOrder
-    newOrder req@OrderRequest {orFields} method price reveal hash now = do
+    invoiceOrder InvoiceOrder {ioOrder = SentOrder {soOwner, soSigned}, ioMethod, ioPrice, ioReveal} = (\signed -> (soOwner, signed, ioMethod, fromIntegral ioPrice, ioReveal)) <$> signedFields soSigned
+    newOrder requester req@OrderRequest {orFields} method price reveal hash now = do
       let insert new paid db at =
             createPaidRegistration db new paid at >>= \case
               True -> pure $ Right ()
               False -> pure $ Left OROrderExists
-      orderChecked env now req (orderYears orFields $ nYears $ oeConfig env) (Just price) (methodDisputeDays method) Nothing reveal >>= \case
+      orderChecked env now requester req (orderYears orFields $ nYears $ oeConfig env) (Just price) (methodDisputeDays method) Nothing reveal >>= \case
         Left refusal -> refuse refusal
         Right rv -> createAtProvider env http client cfg providers waiters what now InvoicedOrder {ivRequest = req, ivReveal = rv, ivOrderHash = hash, ivMethod = method, ivPrice = price, ivInsert = insert}
 
@@ -225,18 +228,15 @@ notObject :: Text
 notObject = "a body that is not a JSON object within its size limit"
 
 answerOrder :: OrdersEnv -> Text -> OrderRequest -> OrderTerms -> (UTCTime -> NameRegistrationOrder -> IO Answer) -> (OrderHash -> UTCTime -> IO Answer) -> IO Answer
-answerOrder OrdersEnv {oeStore, oeTurns, oeNow} what order@OrderRequest {orOwner, orFields, orTimestamp, orSignature} terms resent new =
-  checkSigner orOwner message orSignature >>= \case
-    Left refusal -> refused what refusal
-    Right () -> withLabelTurn oeTurns (ofLabelHash orFields) $ do
-      now <- oeNow
-      withTransaction oeStore (\db -> existingOrder db order hash now) >>= \case
-        EOResent r -> resent now r
-        EOMeets -> refused what OROrderExists
-        EONew -> new hash now
+answerOrder OrdersEnv {oeStore, oeTurns, oeNow} what order@OrderRequest {orOwner, orFields} terms resent new =
+  withLabelTurn oeTurns (ofLabelHash orFields) $ do
+    now <- oeNow
+    withTransaction oeStore (\db -> existingOrder db order hash now) >>= \case
+      EOResent r -> resent now r
+      EOMeets -> refused what OROrderExists
+      EONew -> new hash now
   where
     hash = orderHash orOwner orFields terms
-    message = orderMessage orFields orTimestamp
 
 -- | POST /api/name/register, an order paid with a prepaid code, in the contract's order of checks.
 codeOrderHandler :: OrdersEnv -> [Provider] -> Waiters -> Request -> Respond -> IO ResponseReceived
@@ -245,17 +245,20 @@ codeOrderHandler env@OrdersEnv {oeStore} providers waiters req respond =
   where
     what = "POST /api/name/register"
     ordered = \case
-      Just body | Just v <- J.decode body -> either refuse withCode (parseBody "code order" v >>= \CodeOrder {order, code, reveal} -> (,code,reveal) <$> orderRequest order)
+      Just body | Just v <- J.decode body -> either refuse withCode (parseBody "code order" v >>= \CodeOrder {order = SentOrder {soOwner, soSigned}, code, reveal} -> (\signed -> (soOwner, signed, code, reveal)) <$> signedFields soSigned)
       _ -> refuse $ ORBadRequest notObject
     refuse = refused what
-    withCode (order, codeText, reveal) =
+    withCode (owner, signed, codeText, reveal) =
       issuedCode codeText >>= \case
         Nothing -> refuse $ ORCode CRInvalid
         Just code@PrepaidCode {pcCodeHash} ->
-          answerOrder env what order (OTCode pcCodeHash) (\_ NameRegistrationOrder {nrId} -> pure $ answerNow $ registrationAnswer nrId) (\hash now -> newOrder now order reveal hash code)
+          orderRequester owner signed >>= \case
+            Left refusal -> refuse refusal
+            Right (requester, order) ->
+              answerOrder env what order (OTCode pcCodeHash) (\_ NameRegistrationOrder {nrId} -> pure $ answerNow $ registrationAnswer nrId) (\hash now -> newOrder now requester order reveal hash code)
     issuedCode = maybe (pure Nothing) (readPrepaidCode oeStore) . parseNameCode
-    newOrder now order@OrderRequest {orOwner, orFields} reveal hash code@PrepaidCode {pcYears} =
-      orderChecked env now order (orderYears orFields pcYears) Nothing codeDisputeDays Nothing reveal >>= \case
+    newOrder now requester order@OrderRequest {orOwner, orFields} reveal hash code@PrepaidCode {pcYears} =
+      orderChecked env now requester order (orderYears orFields pcYears) Nothing codeDisputeDays Nothing reveal >>= \case
         Left refusal -> refuse refusal
         Right rv -> do
           rid <- newRegistrationId
@@ -263,11 +266,11 @@ codeOrderHandler env@OrdersEnv {oeStore} providers waiters req respond =
             Left refusal -> refuse refusal
             Right closed -> pure Answer {aResponse = Right $ registrationAnswer rid, aAfter = announceHeld env providers waiters closed rid}
 
-orderChecked :: OrdersEnv -> UTCTime -> OrderRequest -> Int -> Maybe USDCents -> DisputeDays -> Maybe NameReveal -> RevealRequest -> IO (Either OrderRefusal NameReveal)
-orderChecked OrdersEnv {oeStore, oeConfig, oeContracts, oeUnavailable} now OrderRequest {orOwner, orFields = fields@OrderFields {ofLabelHash, ofLength, ofDuration}, orTimestamp} years price days accepted reveal =
+orderChecked :: OrdersEnv -> UTCTime -> Requester -> OrderRequest -> Int -> Maybe USDCents -> DisputeDays -> Maybe NameReveal -> RevealRequest -> IO (Either OrderRefusal NameReveal)
+orderChecked OrdersEnv {oeStore, oeConfig, oeContracts, oeUnavailable} now (RNameKey _ timestamp) OrderRequest {orOwner, orFields = fields@OrderFields {ofLabelHash, ofLength, ofDuration}} years price days accepted reveal =
   runExceptT $ do
     mapM_ ExceptT $
-      [ pure $ checkTimestamp now orTimestamp,
+      [ pure $ checkTimestamp now timestamp,
         pure $ checkDuration oeConfig now years ofDuration,
         checkTerms oeConfig oeContracts fields,
         checkNameFree oeContracts oeStore ofLabelHash
