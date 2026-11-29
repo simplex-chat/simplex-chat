@@ -48,7 +48,7 @@ Invest in SimpleX Chat. [Learn more on Wefunder](https://wefunder.com/simplex.ch
 
 ## Connect to the team
 
-You can connect to the team via "Send questions and ideas" in the app settings or via our [SimpleX address](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw). Please connect to:
+You can connect to the team via the "Ask SimpleX Team" contact in the chat list, "Send questions and ideas" in the app settings, or our [SimpleX address](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw). Please connect to:
 
 - to ask any questions
 - to suggest any improvements
@@ -270,6 +270,8 @@ curl -fsSL -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-
 less install.sh
 bash install.sh
 ```
+
+The binary is downloaded from the latest GitHub release without a checksum check, so reading the script does not verify the binary.
 
 Once the chat client is installed, simply run `simplex-chat` from your terminal.
 
