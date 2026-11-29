@@ -40,7 +40,7 @@ import StoreService.Names.Community (AcceptanceAsked (..), currentAcceptance)
 import StoreService.Names.Contracts (Contracts, sponsorNonce)
 import StoreService.Names.Label (validLabel)
 import StoreService.Names.Registration (DisputeDays, LinkKind (..), RegisterIntent (..), Registration (..), TermsAcceptance (..), makeCommitment, nameLink, policyDomain, sponsorDomain, termsKind, verifyAcceptance, verifyRegisterIntent)
-import StoreService.Names.Signatures (OrderFields (..))
+import StoreService.Names.Signatures (OrderRequest (..))
 import StoreService.Names.Store (NameReveal (..))
 
 data RevealRequest = RevealRequest
@@ -62,19 +62,19 @@ $(JQ.deriveFromJSON defaultJSON ''RevealRequest)
 isRepeat :: RevealRequest -> NameReveal -> Bool
 isRepeat RevealRequest {label, signature} NameReveal {rvLabel, rvSignature} = label == rvLabel && signature == rvSignature
 
-checkReveal :: NamesConfig -> Contracts -> UTCTime -> Address -> OrderFields -> DisputeDays -> UTCTime -> RevealRequest -> IO (Either OrderRefusal NameReveal)
+checkReveal :: NamesConfig -> Contracts -> UTCTime -> Address -> OrderRequest -> DisputeDays -> UTCTime -> RevealRequest -> IO (Either OrderRefusal NameReveal)
 checkReveal cfg ct now owner fields days earliest request = runExceptT $ do
   rv <- liftEither $ committedReveal cfg owner fields request
   ExceptT $ checkIntent cfg ct now earliest (intentOf cfg owner (ofDuration fields) days rv)
   ExceptT $ checkAcceptance cfg ct owner fields rv
   pure rv
 
-orderReveal :: NamesConfig -> Contracts -> UTCTime -> Address -> OrderFields -> DisputeDays -> Maybe NameReveal -> RevealRequest -> IO (Either OrderRefusal NameReveal)
+orderReveal :: NamesConfig -> Contracts -> UTCTime -> Address -> OrderRequest -> DisputeDays -> Maybe NameReveal -> RevealRequest -> IO (Either OrderRefusal NameReveal)
 orderReveal cfg ct now owner fields days accepted request =
   checkReveal cfg ct now owner fields days now request <&> (>>= \rv -> maybe (Right rv) (Left . ORInvalidLink) (refusedLink accepted rv))
 
-committedReveal :: NamesConfig -> Address -> OrderFields -> RevealRequest -> Either OrderRefusal NameReveal
-committedReveal cfg@NamesConfig {nTLD} owner OrderFields {ofLabelHash, ofLength, ofDuration, ofCommitment} RevealRequest {label = sentLabel, signature, secret, records = RevealLinks {contact, channel}, nonce, deadline, acceptance} = do
+committedReveal :: NamesConfig -> Address -> OrderRequest -> RevealRequest -> Either OrderRefusal NameReveal
+committedReveal cfg@NamesConfig {nTLD} owner OrderRequest {ofLabelHash, ofLength, ofDuration, ofCommitment} RevealRequest {label = sentLabel, signature, secret, records = RevealLinks {contact, channel}, nonce, deadline, acceptance} = do
   label <- first (ORBadRequest . ("the label is not a name: " <>) . tshow) $ validLabel nTLD sentLabel
   unless (labelHash label == ofLabelHash && T.length label == nameLengthInt ofLength) $ Left $ ORBadRequest "the label is not the order's"
   let rv = NameReveal {rvLabel = label, rvSecret = secret, rvContactLink = contact, rvChannelLink = channel, rvNonce = nonce, rvDeadline = deadline, rvSignature = signature, rvAcceptance = acceptance}
@@ -97,8 +97,8 @@ checkIntent NamesConfig {nChain = ChainConfig {cChainId, cSponsor}} ct now earli
 
 -- | After the intent, so only a signed request reads the policy. Every name needs its owner's signature of the acceptance
 -- its view returns, with the intent's deadline.
-checkAcceptance :: NamesConfig -> Contracts -> Address -> OrderFields -> NameReveal -> IO (Either OrderRefusal ())
-checkAcceptance NamesConfig {nChain = ChainConfig {cChainId}} ct owner OrderFields {ofLabelHash, ofCommitment} NameReveal {rvDeadline, rvAcceptance = a@TermsAcceptance {termsHash = signedHash, nonce = signedNonce}} =
+checkAcceptance :: NamesConfig -> Contracts -> Address -> OrderRequest -> NameReveal -> IO (Either OrderRefusal ())
+checkAcceptance NamesConfig {nChain = ChainConfig {cChainId}} ct owner OrderRequest {ofLabelHash, ofCommitment} NameReveal {rvDeadline, rvAcceptance = a@TermsAcceptance {termsHash = signedHash, nonce = signedNonce}} =
   currentAcceptance ct ofLabelHash owner >>= \case
     Left e -> Left ORNameCheckUnavailable <$ logWarn ("names: a reveal's terms acceptance could not be read: " <> tshow e)
     Right AcceptanceAsked {community, policy, termsHash, nonce}

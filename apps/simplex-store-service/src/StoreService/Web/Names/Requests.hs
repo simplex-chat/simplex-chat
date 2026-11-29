@@ -1,36 +1,35 @@
-{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 
 module StoreService.Web.Names.Requests
   ( Requester (..),
-    orderRequester,
-    findRequester,
-    selectionRequester,
+    legacyOrderRequester,
+    legacyFindRequester,
+    legacySelectionRequester,
   )
 where
 
 import Control.Monad.Except (ExceptT (..), runExceptT)
-import Data.Functor ((<&>))
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word64)
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
-import Simplex.Messaging.Eth.Address (Address, recoverAddress)
-import StoreService.Names.Orders (OrderRefusal, OrderRequest (..), SignedOrderFields, checkSigner, checkTimestamp, notOwnerSignature)
+import Simplex.Messaging.Eth.Address (Address)
+import StoreService.Names.Orders (LegacyOrderRequest (..), OrderRefusal, SignedOrderFields, checkSigner, checkTimestamp)
 import StoreService.Names.Phases (RegistrationId)
-import StoreService.Names.Signatures (OrderFields, findMessage, orderMessage, personalDigest, selectionMessage)
+import StoreService.Names.Signatures (findMessage, orderMessage, selectionMessage)
 
-data Requester = RNameKey Address Word64
+data Requester = RNameKey Address
 
-orderRequester :: Address -> SignedOrderFields -> IO (Either OrderRefusal (Requester, OrderRequest))
-orderRequester owner (orFields, timestamp, signature) =
-  fmap (const (RNameKey owner timestamp, OrderRequest {orOwner = owner, orFields})) <$> checkSigner owner (orderMessage orFields timestamp) signature
+legacyOrderRequester :: UTCTime -> LegacyOrderRequest -> IO (Either OrderRefusal Requester)
+legacyOrderRequester now LegacyOrderRequest {orOwner, orFields, orTimestamp, orSignature} =
+  signedBy orOwner now orTimestamp $ checkSigner orOwner (orderMessage orFields orTimestamp) orSignature
 
-findRequester :: UTCTime -> Address -> Word64 -> RecoverableSignature -> IO (Either OrderRefusal Requester)
-findRequester now owner timestamp signature =
-  runExceptT $ RNameKey owner timestamp <$ mapM_ ExceptT [checkSigner owner (findMessage owner timestamp) signature, pure $ checkTimestamp now timestamp]
+legacyFindRequester :: UTCTime -> Address -> Word64 -> RecoverableSignature -> IO (Either OrderRefusal Requester)
+legacyFindRequester now owner timestamp signature =
+  signedBy owner now timestamp $ checkSigner owner (findMessage owner timestamp) signature
 
-selectionRequester :: RegistrationId -> SignedOrderFields -> IO (Either OrderRefusal (Requester, OrderFields))
-selectionRequester rid (fields, timestamp, signature) =
-  recoverAddress signature (personalDigest $ selectionMessage rid fields timestamp) <&> \case
-    Right signer -> Right (RNameKey signer timestamp, fields)
-    Left _ -> Left notOwnerSignature
+legacySelectionRequester :: UTCTime -> Address -> RegistrationId -> SignedOrderFields -> IO (Either OrderRefusal Requester)
+legacySelectionRequester now owner rid (fields, timestamp, signature) =
+  signedBy owner now timestamp $ checkSigner owner (selectionMessage rid fields timestamp) signature
+
+signedBy :: Address -> UTCTime -> Word64 -> IO (Either OrderRefusal ()) -> IO (Either OrderRefusal Requester)
+signedBy owner now timestamp signed = runExceptT $ RNameKey owner <$ mapM_ ExceptT [signed, pure $ checkTimestamp now timestamp]

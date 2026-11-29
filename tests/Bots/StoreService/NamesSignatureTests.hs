@@ -105,7 +105,7 @@ testMessage msg expected digest signature = do
   sig <- either (fail . show) pure $ parseSignature signature
   recoverAddress sig (personalDigest msg) `shouldReturn` Right owner
 
-messageVectors :: [(String, Text, Maybe OrderFields, ByteString, ByteString, Text, Text)]
+messageVectors :: [(String, Text, Maybe OrderRequest, ByteString, ByteString, Text, Text)]
 messageVectors =
   [ ( "an order with the general terms' hash",
       "order",
@@ -232,9 +232,9 @@ dynamis =
     }
 
 -- Appendix C's derived inputs: alicebakery with no links, its commitment as the webapp builds it, and a new seal under the fixture seed and a zero IV
-termsOrder :: OrderFields
+termsOrder :: OrderRequest
 termsOrder =
-  OrderFields
+  OrderRequest
     { ofLabelHash = labelHash "alicebakery",
       ofLength = lengthOf 11,
       ofDuration = 69292800,
@@ -243,7 +243,7 @@ termsOrder =
       ofAgreedTerms = AgreedTerms {communityName = False, termsHash = h32 "0x67b989cccc7ae150142daa4029304c7b7e78ab0a4ccebeba2ec1ef8a30f8147e"}
     }
 
-communityOrder :: OrderFields
+communityOrder :: OrderRequest
 communityOrder = termsOrder {ofAgreedTerms = AgreedTerms {communityName = True, termsHash = h32 "0xbbc52157d9b12f23af62ae8a7eacf2ea11e7db311fa2ed5bd48ea9ba01f77c4d"}}
 
 commitment :: Commitment

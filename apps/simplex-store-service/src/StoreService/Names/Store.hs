@@ -175,7 +175,7 @@ import StoreService.Names.Chain (Hex32 (..), TxHash (..))
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Registration (Commitment, DisputeDays, LinkKind, TermsAcceptance (..), TermsHash, codeDisputeDays, methodDisputeDays, mkDisputeDays, unDisputeDays)
 import StoreService.Names.Revert (RevertName)
-import StoreService.Names.Signatures (AgreedTerms, OrderFields (..))
+import StoreService.Names.Signatures (AgreedTerms, OrderRequest (..))
 import StoreService.Providers (Rate, Reversal (..), Uncreditable (..), Units)
 import StoreService.Store (RevokeResult (..))
 import StoreService.Store.Invoices (StoreDecodeError (..), executeChanging, lockInvoice, mkQuery, newInvoiceId, note, prefixQuery, unfundedQuery)
@@ -383,7 +383,7 @@ data NameRegistrationOrder = NameRegistrationOrder
 data NewRegistration = NewRegistration
   { nrgId :: RegistrationId,
     nrgOwner :: Address,
-    nrgOrder :: OrderFields,
+    nrgOrder :: OrderRequest,
     nrgReveal :: NameReveal,
     nrgYears :: Int,
     nrgOrderHash :: OrderHash
@@ -752,8 +752,8 @@ initialVersion :: Int64
 initialVersion = 1
 
 -- | No two different orders encode the same.
-orderHash :: Address -> OrderFields -> OrderTerms -> OrderHash
-orderHash owner OrderFields {ofLabelHash = LabelHash lh, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} terms =
+orderHash :: Address -> OrderRequest -> OrderTerms -> OrderHash
+orderHash owner OrderRequest {ofLabelHash = LabelHash lh, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} terms =
   Hex32 $ sha256Hash $ smpEncode (tag, lh, num (nameLengthInt ofLength), int64 ofDuration, unAddress owner, unHex32 ofCommitment, Large $ encodeUtf8 ofSealed, textEncode ofAgreedTerms) <> payment
   where
     (tag, payment) = case terms of
@@ -811,7 +811,7 @@ insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrg
           :. revealRow (Just nrgReveal)
       )
   where
-    OrderFields {ofLabelHash, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} = nrgOrder
+    OrderRequest {ofLabelHash, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} = nrgOrder
     placedAt = if phase == PQueued then Just now else Nothing
 
 registrationColumns :: Query
@@ -1085,8 +1085,8 @@ revealRow rv =
 
 -- | A name selected for the order, with the terms agreed for it and its reveal: queued with the transactions, reveal times and failed attempts cleared,
 -- its month and 3-hour alert counted from the selection. The order hash stays the original order's, so a resend of that order still finds it.
-selectRegistration :: DB.Connection -> NameRegistrationOrder -> OrderFields -> NameReveal -> UTCTime -> IO VersionWrite
-selectRegistration db r@NameRegistrationOrder {nrId = RegistrationId rid} OrderFields {ofLabelHash, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} reveal now =
+selectRegistration :: DB.Connection -> NameRegistrationOrder -> OrderRequest -> NameReveal -> UTCTime -> IO VersionWrite
+selectRegistration db r@NameRegistrationOrder {nrId = RegistrationId rid} OrderRequest {ofLabelHash, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} reveal now =
   updateRegistration
     db
     r

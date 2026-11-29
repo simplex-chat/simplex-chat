@@ -69,7 +69,7 @@ import StoreService.Names.Chain (TxHash (..))
 import StoreService.Names.Codes (CodeState (..), codeState)
 import StoreService.Names.Orders (OrdersEnv (..), signedRequestSeconds)
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Signatures (OrderFields (..), findMessage, parseAnyCaseAddress, personalDigest, selectionMessage)
+import StoreService.Names.Signatures (OrderRequest (..), findMessage, parseAnyCaseAddress, personalDigest, selectionMessage)
 import StoreService.Names.Store hiding (findLimit)
 import StoreService.Names.Turns (withLabelTurn)
 import StoreService.Names.View (addressText)
@@ -94,7 +94,7 @@ namesOwnerTests = describe "StoreService names: owner" $ do
     it "selects a name for a taken order at its price, spending its balance, its own name too, and no name another paid order holds" testSelectAccepted
     it "takes a stored link the link check now refuses, as accepted at the order, and refuses another such link" testSelectStoredLink
     it "cancels another buyer's open invoice for the name once a selection holds it" testSelectHoldsName
-    it "answers a body equal to the current fields with the view unchanged, whatever its timestamp" testSelectRepeat
+    it "answers a body equal to the current fields with the view unchanged, signed within the timestamp window" testSelectRepeat
     it "selects a name by a body differing only in terms, storing them" testSelectTermsOnly
     it "answers terms_changed for an old version, other terms or the other kind, listed or not, a body differing only in terms included, and selects under the community terms, storing them" testSelectTermsChanged
     it "checks a code order's community name for 2 years, and its next name for its code's years again" testSelectCommunityYears
@@ -490,11 +490,11 @@ testSelectRepeat = withOwner $ \ctx -> do
   fst first' `shouldBe` 200
   selectedOnce <- stored ctx r
   advance ctx 3600
-  postSelection ctx (nrId r) body `shouldReturn` first'
+  postSelection ctx (nrId r) body `shouldReturn` refusedWith 400 "bad_request"
   resigned <- selectionBody ctx keyA (nrId r) to
   postSelection ctx (nrId r) resigned `shouldReturn` first'
   setGeneralTerms (cNode ctx) fakeNewGeneralTermsText
-  postSelection ctx (nrId r) body `shouldReturn` first'
+  postSelection ctx (nrId r) resigned `shouldReturn` first'
   stored ctx r `shouldReturn` selectedOnce
   nrAgreedTerms selectedOnce `shouldBe` agreed plainTerms
 

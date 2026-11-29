@@ -4,7 +4,7 @@
 
 module StoreService.Names.Signatures
   ( AddressError (..),
-    OrderFields (..),
+    OrderRequest (..),
     AgreedTerms (..),
     communityTermsPrefix,
     parseSignature,
@@ -49,7 +49,7 @@ data AddressError
   deriving (Eq, Show)
 
 -- | The fields an owner signs in an order and in the selection of a name for it, with the terms the owner agreed to for that name.
-data OrderFields = OrderFields
+data OrderRequest = OrderRequest
   { ofLabelHash :: LabelHash,
     ofLength :: NameLength,
     ofDuration :: Word64,
@@ -83,22 +83,22 @@ parseSignature = strDecode . encodeUtf8
 personalDigest :: ByteString -> ByteString
 personalDigest msg = keccak256 $ "\x19\&Ethereum Signed Message:\n" <> BC.pack (show $ B.length msg) <> msg
 
-orderMessage :: OrderFields -> Word64 -> ByteString
+orderMessage :: OrderRequest -> Word64 -> ByteString
 orderMessage order timestamp = message $ ["order"] <> orderWords order <> [tshow timestamp]
 
 findMessage :: Address -> Word64 -> ByteString
 findMessage owner timestamp = message ["find", hex $ unAddress owner, tshow timestamp]
 {-# INLINE findMessage #-}
 
-selectionMessage :: RegistrationId -> OrderFields -> Word64 -> ByteString
+selectionMessage :: RegistrationId -> OrderRequest -> Word64 -> ByteString
 selectionMessage (RegistrationId rid) order timestamp = message $ ["name", rid] <> orderWords order <> [tshow timestamp]
 
 message :: [Text] -> ByteString
 message = encodeUtf8 . T.unwords . ("simplex.domains" :)
 {-# INLINE message #-}
 
-orderWords :: OrderFields -> [Text]
-orderWords OrderFields {ofLabelHash = LabelHash lh, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} =
+orderWords :: OrderRequest -> [Text]
+orderWords OrderRequest {ofLabelHash = LabelHash lh, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} =
   [hexText $ Hex32 lh, tshow (nameLengthInt ofLength), tshow ofDuration, hexText ofCommitment, hexText $ Hex32 $ sha256Hash $ encodeUtf8 ofSealed, textEncode ofAgreedTerms]
   where
     hexText = decodeLatin1 . strEncode

@@ -30,7 +30,7 @@ import StoreService.Names.Chain (Hex32 (..))
 import StoreService.Names.Orders
 import StoreService.Names.Phases (RegistrationId (..), publish)
 import StoreService.Names.Reveal (RevealRequest)
-import StoreService.Names.Signatures (OrderFields (..), parseAnyCaseAddress)
+import StoreService.Names.Signatures (OrderRequest (..), parseAnyCaseAddress)
 import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), OrderPhase (..), findRegistrations, getRegistration, namePhase, paymentInvoice)
 import StoreService.Names.Turns (withRegistrationTurns)
 import StoreService.Names.View (NameRefusal (..), registrationView)
@@ -39,7 +39,7 @@ import StoreService.Providers (Provider)
 import StoreService.Waiters (Waiters)
 import StoreService.Web.Names.Orders (Answer (..), announceHeld, answerNow, orderChecked, refusalAnswer, refused, sendAnswer)
 import StoreService.Web.Names.Registration (registrationChanged)
-import StoreService.Web.Names.Requests (Requester (..), findRequester, selectionRequester)
+import StoreService.Web.Names.Requests (Requester (..), legacyFindRequester, legacySelectionRequester)
 
 data FindRequest = FindRequest
   { frOwner :: Address,
@@ -80,9 +80,9 @@ findHandler OrdersEnv {oeStore, oeNow} req respond =
       Nothing -> refuse $ ORBadRequest "a find request over the body cap"
     found FindRequest {frOwner, frTimestamp, frSignature} = do
       now <- oeNow
-      findRequester now frOwner frTimestamp frSignature >>= \case
+      legacyFindRequester now frOwner frTimestamp frSignature >>= \case
         Left refusal -> refuse refusal
-        Right (RNameKey owner _) -> do
+        Right (RNameKey owner) -> do
           rs <- withTransaction oeStore (`findRegistrations` owner)
           pure $ answerNow $ jsonResponse status200 $ J.toJSON FindAnswer {registrations = map foundOrder rs}
     refuse = refused "POST /api/registration/find"
@@ -106,32 +106,30 @@ selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow}
     requested = \case
       Just body | Just v <- J.decode body -> either refuse signed (parseBody "selection" v >>= \SelectionRequest {srSigned, srReveal} -> (,srReveal) <$> signedFields srSigned)
       _ -> refuse $ ORBadRequest "a malformed selection"
-    signed (signedOrder, reveal) =
-      selectionRequester rid signedOrder >>= \case
-        Left refusal -> refuse refusal
-        Right (requester@(RNameKey signer _), fields) ->
-          withTransaction oeStore (`getRegistration` rid) >>= \case
-            Nothing -> pure $ refusalAnswer NRNotFound
-            Just r@NameRegistrationOrder {nrOwner}
-              | signer /= nrOwner -> refuse notOwnerSignature
-              | otherwise ->
-                  withRegistrationTurns oeStore oeTurns r (ofLabelHash fields) (inTurns requester OrderRequest {orOwner = nrOwner, orFields = fields} reveal)
-                    >>= maybe (pure $ refusalAnswer NRNotFound) (either (const changed) pure)
+    signed (signedOrder@(fields, _, _), reveal) =
+      withTransaction oeStore (`getRegistration` rid) >>= \case
+        Nothing -> pure $ refusalAnswer NRNotFound
+        Just r@NameRegistrationOrder {nrOwner} ->
+          oeNow >>= \now -> legacySelectionRequester now nrOwner rid signedOrder >>= \case
+            Left refusal -> refuse refusal
+            Right requester ->
+              withRegistrationTurns oeStore oeTurns r (ofLabelHash fields) (inTurns requester fields reveal)
+                >>= maybe (pure $ refusalAnswer NRNotFound) (either (const changed) pure)
     inTurns requester order reveal stored = do
       now <- oeNow
       select now requester stored order reveal
-    select now requester r@NameRegistrationOrder {nrYears, nrPrice, nrPayment, nrDisputeDays, nrReveal} order@OrderRequest {orFields} reveal
-      | orderFieldsOf r == orFields = answerNow . jsonResponse status200 . J.toJSON <$> registrationView oeStore oeConfig oeContracts now r
+    select now requester@(RNameKey owner) r@NameRegistrationOrder {nrYears, nrPrice, nrPayment, nrDisputeDays, nrReveal} order reveal
+      | orderFieldsOf r == order = answerNow . jsonResponse status200 . J.toJSON <$> registrationView oeStore oeConfig oeContracts now r
       | OTaken takenAt <- nrPhase r =
-          withTransaction oeStore (\db -> overdueOrdersMet db order now) >>= \case
+          withTransaction oeStore (\db -> overdueOrdersMet db owner order now) >>= \case
             Nothing -> refuse OROrderExists
             Just _ ->
-              orderChecked env now requester order (orderYears orFields nrYears) (nrPrice <$ paymentInvoice nrPayment) nrDisputeDays nrReveal reveal >>= \case
+              orderChecked env now requester order (orderYears order nrYears) (nrPrice <$ paymentInvoice nrPayment) nrDisputeDays nrReveal reveal >>= \case
                 Left refusal -> refuse refusal
-                Right rv -> write now r takenAt order rv
+                Right rv -> write now r takenAt owner order rv
       | otherwise = refuse $ ORBadRequest "the order's name is selected"
-    write now r takenAt order rv =
-      selectName env order r takenAt rv >>= \case
+    write now r takenAt owner order rv =
+      selectName env owner order r takenAt rv >>= \case
         Right closed -> selectedAnswer now closed
         Left WRChanged -> changed
         Left (WRRefused refusal) -> refuse refusal
