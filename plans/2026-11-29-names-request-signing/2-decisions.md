@@ -118,3 +118,10 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Place: SimpleX channel, items 18229 and 18231
 - Words: "yes, they won't be merged, we will rework them later." (item 18229); "this has to be done and implemented before we can proceed to in-app names" (item 18231)
 - Shapes: the order of work
+
+### D18. This stage is the page and the service; the app follows
+- Decision: part 3 specifies the service and the page only, with no change for the app; the page changes merge first, then the rest of the page's hardening, then the app; open questions are flagged with their recommendations, and the work follows the recommendations without waiting for answers.
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18385
+- Words: "yes, write a detailed implementation plan, then proceed to reworking the service and page to support requests. Any changes for the app are not needed at this stage, and the plan must not include them, we will merge page changes first, then the remaining page hardening, then the app."; "Flag all questions with their recommended answers, and continue along the recommended path until fully implemented, do NOT stop to wait for my answers."
+- Shapes: part 3, section 8

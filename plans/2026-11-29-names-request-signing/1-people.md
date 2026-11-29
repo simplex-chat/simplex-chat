@@ -1,6 +1,6 @@
 # Requests about names, signed on the transport layer
 
-Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md). The specification, part 3, follows once this part is approved.
+Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md). Specification: [3-spec.md](3-spec.md).
 
 This work is done before names in the apps (D10); the app's requests to the store service follow it.
 
