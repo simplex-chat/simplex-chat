@@ -356,11 +356,11 @@ Java_chat_simplex_common_platform_CoreKt_chatImageOpenDataUri(JNIEnv *env, __unu
 }
 
 JNIEXPORT jint JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatImageNextFrameBitmap(JNIEnv *env, __unused jclass clazz, jlong image, jobject bitmap, jint width, jint height) {
+Java_chat_simplex_common_platform_CoreKt_chatImageNextFrameBitmap(JNIEnv *env, __unused jclass clazz, jlong image, jobject bitmap) {
     AndroidBitmapInfo info;
     void *pixels;
     if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS
-        || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || info.width != (uint32_t) width || info.height != (uint32_t) height
+        || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888
         || AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS)
         return -1;
     int duration = chat_image_next_frame((void *) (intptr_t) image, pixels, (int) info.stride, 0);
