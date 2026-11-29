@@ -1515,14 +1515,14 @@ describe("download", () => {
     await jest.advanceTimersByTimeAsync(0)
     actions.approve(actions.get(1)!, "Alice")
     await jest.advanceTimersByTimeAsync(0)
-    const getChat = chat.apiGetChat
-    chat.apiGetChat = async () => {
+    const send = chat.sendChatCmd
+    chat.sendChatCmd = async () => {
       throw new Error("database busy")
     }
     await jest.advanceTimersByTimeAsync(60_000)
     expect(actions.get(1)!.state).toBe("performing")
     expect(errors).toHaveBeenCalledWith("download of file 7: database busy\n")
-    chat.apiGetChat = getChat
+    chat.sendChatCmd = send
     tools.onFile(completed(downloaded))
     expect((await downloading)!.structuredContent).toMatchObject({status: "done", path: downloaded})
   })

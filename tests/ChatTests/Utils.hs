@@ -1104,6 +1104,7 @@ stableJSON value = stable value
       | k `elem` ["agentConnId", "xContactId", "connFullLink", "connShortLink", "contactLink", "groupLink", "viaGroupLinkUri", "simplexUri", "memberVia", "memberPubKey", "publicGroupId", "groupLinkId", "relayLink", "itemSharedMsgId", "sharedMsgId", "fileDescrText"], J.String _ <- v = J.String $ JK.toText k
       | k `elem` ["agentSndFileId", "privateSndFileDescr", "errorMessage"] = J.String $ JK.toText k
       | k == "groupRelays", J.Array a <- v = J.Array $ J.String "groupRelay" <$ a
+      | k == "authErrCounter", J.Number _ <- v = J.Number 0
       | otherwise = stable v
     secondFraction ts = case T.breakOn "." ts of
       (_, "") -> "Z"

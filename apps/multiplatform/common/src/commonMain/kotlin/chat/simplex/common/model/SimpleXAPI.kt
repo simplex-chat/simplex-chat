@@ -31,6 +31,7 @@ import chat.simplex.common.views.badges.BadgeStore
 import chat.simplex.common.views.badges.BadgeStoreError
 import chat.simplex.common.views.call.*
 import chat.simplex.common.views.chat.item.contentModerationPostLink
+import chat.simplex.common.views.chat.item.openBrowserAlert
 import chat.simplex.common.views.chat.item.showContentBlockedAlert
 import chat.simplex.common.views.chat.item.showQuotedItemDoesNotExistAlert
 import chat.simplex.common.views.chatlist.openGroupChat
@@ -210,6 +211,7 @@ class AppPreferences {
   val getStakeBannerDismissed = mkBoolPreference(SHARED_PREFS_GET_STAKE_BANNER_DISMISSED, false)
   val showMuteProfileAlert = mkBoolPreference(SHARED_PREFS_SHOW_MUTE_PROFILE_ALERT, true)
   val showReportsInSupportChatAlert = mkBoolPreference(SHARED_PREFS_SHOW_REPORTS_IN_SUPPORT_CHAT_ALERT, true)
+  val showAddressSigningNotice = mkBoolPreference(SHARED_PREFS_SHOW_ADDRESS_SIGNING_NOTICE, true)
   val appLanguage = mkStrPreference(SHARED_PREFS_APP_LANGUAGE, null)
   val appUpdateChannel = mkEnumPreference(SHARED_PREFS_APP_UPDATE_CHANNEL, AppUpdatesChannel.DISABLED) { AppUpdatesChannel.entries.firstOrNull { it.name == this } }
   val appSkippedUpdate = mkStrPreference(SHARED_PREFS_APP_SKIPPED_UPDATE, "")
@@ -303,6 +305,7 @@ class AppPreferences {
     hintPref(showHiddenProfilesNotice, true),
     hintPref(showMuteProfileAlert, true),
     hintPref(showReportsInSupportChatAlert, true),
+    hintPref(showAddressSigningNotice, true),
     hintPref(showDeleteConversationNotice, true),
     hintPref(showDeleteContactNotice, true),
     hintPref(privacyLinkPreviewsShowAlert, true),
@@ -497,6 +500,7 @@ class AppPreferences {
     private const val SHARED_PREFS_GET_STAKE_BANNER_DISMISSED = "GetStakeBannerDismissed"
     private const val SHARED_PREFS_SHOW_MUTE_PROFILE_ALERT = "ShowMuteProfileAlert"
     private const val SHARED_PREFS_SHOW_REPORTS_IN_SUPPORT_CHAT_ALERT = "ShowReportsInSupportChatAlert"
+    private const val SHARED_PREFS_SHOW_ADDRESS_SIGNING_NOTICE = "ShowAddressSigningNotice"
     private const val SHARED_PREFS_STORE_DB_PASSPHRASE = "StoreDBPassphrase"
     private const val SHARED_PREFS_INITIAL_RANDOM_DB_PASSPHRASE = "InitialRandomDBPassphrase"
     private const val SHARED_PREFS_ENCRYPTED_DB_PASSPHRASE = "EncryptedDBPassphrase"
@@ -1770,9 +1774,25 @@ object ChatController {
           && r.err.agentError is AgentErrorType.SMP
           && r.err.agentError.smpErr is SMPErrorType.NAME -> {
         when (val nameErr = r.err.agentError.smpErr.nameErr) {
-          is NameErrorType.NOT_FOUND -> AlertManager.shared.showAlertMsg(
-            generalGetString(MR.strings.simplex_name_not_found),
-            generalGetString(MR.strings.simplex_name_not_found_desc)
+          is NameErrorType.NOT_FOUND -> AlertManager.shared.showAlertDialogButtonsColumn(
+            title = generalGetString(MR.strings.simplex_name_not_found),
+            text = generalGetString(MR.strings.simplex_name_not_registered_desc),
+            buttons = {
+              Column {
+                val uriHandler = LocalUriHandler.current
+                SectionItemView({
+                  AlertManager.shared.hideAlert()
+                  openBrowserAlert("https://simplex.domains", uriHandler)
+                }) {
+                  Text(stringResource(MR.strings.open_simplex_domains), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+                }
+                SectionItemView({
+                  AlertManager.shared.hideAlert()
+                }) {
+                  Text(stringResource(MR.strings.ok), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+                }
+              }
+            }
           )
           is NameErrorType.NO_RESOLVER -> AlertManager.shared.showAlertMsg(
             generalGetString(MR.strings.simplex_name_error),

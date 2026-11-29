@@ -438,6 +438,7 @@ struct FramedItemView: View {
             meta: ci.meta,
             mentions: ci.mentions,
             userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
+            messageSigned: ci.messageSigned,
             rightToLeft: rtl,
             prefix: txtPrefix,
             stripLink: stripLink,

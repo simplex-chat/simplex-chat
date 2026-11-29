@@ -839,6 +839,30 @@ class CITimed(TypedDict):
     ttl: int  # int
     deleteAt: NotRequired[str]  # ISO-8601 timestamp
 
+class ChainAddress(TypedDict):
+    currency: "ChainCurrency"
+    address: str
+    walletUri: str
+
+class ChainCurrency_symbol(TypedDict):
+    type: Literal["symbol"]
+    symbol: str
+    amount: NotRequired[str]
+
+class ChainCurrency_ticker(TypedDict):
+    type: Literal["ticker"]
+    ticker: str
+    chainName: NotRequired[str]
+    amount: NotRequired[str]
+
+class ChainCurrency_unknown(TypedDict):
+    type: Literal["unknown"]
+    unknown: "UnknownCurrency"
+
+ChainCurrency = ChainCurrency_symbol | ChainCurrency_ticker | ChainCurrency_unknown
+
+ChainCurrency_Tag = Literal["symbol", "ticker", "unknown"]
+
 class ChatBotCommand_command(TypedDict):
     type: Literal["command"]
     keyword: str
@@ -2031,6 +2055,11 @@ class Format_simplexName(TypedDict):
     type: Literal["simplexName"]
     nameInfo: "SimplexNameInfo"
 
+class Format_chainAddressLink(TypedDict):
+    type: Literal["chainAddressLink"]
+    showText: NotRequired[str]
+    chainAddress: "ChainAddress"
+
 class Format_command(TypedDict):
     type: Literal["command"]
     commandStr: str
@@ -2064,6 +2093,7 @@ Format = (
     | Format_hyperLink
     | Format_simplexLink
     | Format_simplexName
+    | Format_chainAddressLink
     | Format_command
     | Format_mention
     | Format_email
@@ -2072,7 +2102,7 @@ Format = (
     | Format_markup
 )
 
-Format_Tag = Literal["bold", "italic", "strikeThrough", "snippet", "secret", "small", "colored", "uri", "hyperLink", "simplexLink", "simplexName", "command", "mention", "email", "phone", "escape", "markup"]
+Format_Tag = Literal["bold", "italic", "strikeThrough", "snippet", "secret", "small", "colored", "uri", "hyperLink", "simplexLink", "simplexName", "chainAddressLink", "command", "mention", "email", "phone", "escape", "markup"]
 
 class FormattedText(TypedDict):
     format: NotRequired["Format"]
@@ -4106,6 +4136,8 @@ class UIThemeEntityOverrides(TypedDict):
     light: NotRequired["UIThemeEntityOverride"]
     dark: NotRequired["UIThemeEntityOverride"]
     chatLayout: NotRequired["ChatLayout"]
+
+UnknownCurrency = Literal["chain", "token", "chainAndToken"]
 
 class UpdatedMessage(TypedDict):
     msgContent: "MsgContent"
