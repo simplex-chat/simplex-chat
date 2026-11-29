@@ -471,17 +471,17 @@
         "stackage": "stackage_2"
       },
       "locked": {
-        "lastModified": 1795957404,
+        "lastModified": 1795973620,
         "narHash": "sha256-Jxn3uexLsR6GqnH4YDcBUqDU87rfmGy6mAoMDVeVFyE=",
-        "owner": "evgeny-simplex",
+        "owner": "simplex-chat",
         "repo": "haskell.nix",
-        "rev": "5280e395188486aba5cf7ac1deb99aa0d963c3a5",
+        "rev": "77807218aa70fcd7c5f9af7b7b10e512f342c6b0",
         "type": "github"
       },
       "original": {
-        "owner": "evgeny-simplex",
+        "owner": "simplex-chat",
         "repo": "haskell.nix",
-        "rev": "5280e395188486aba5cf7ac1deb99aa0d963c3a5",
+        "rev": "77807218aa70fcd7c5f9af7b7b10e512f342c6b0",
         "type": "github"
       }
     },
