@@ -8,6 +8,8 @@ This work is done before names in the apps (D10); the app's requests to the stor
 
 The names page and the SimpleX app make requests about the same name orders: the page over HTTPS, the app over SMP. Each request must come from the holder of the name's key, be bound to the channel it arrives on, be signed by a key that serves requests only, and carry the same data on both channels.
 
+Why a separate key signs requests: the name key controls the name on the chain. The page now signs its order requests with the name key itself, as EIP-191 personal messages. A key that signs requests signs what a request contains, and request authentication bound to a channel means signing values the service chooses: a session value, an order's id. With the name key, every such signature would be a signature by the name's address over a message the service chose, valid wherever a personal message from that address is accepted, outside SimpleX too. So the name key signs only data the client builds and checks: the chain intents it registers with, and the binding of a request key. Requests are signed by the request key, which can do nothing but make requests about its own order.
+
 ## 2. User stories
 
 | | Who, when | Outcome |
@@ -23,7 +25,7 @@ Principles:
 | | Principle |
 |---|---|
 | P1 | A request is signed outside its data, on the transport layer, and the signature is bound to the channel's session (D1). |
-| P2 | The name key signs only data the client builds; it never signs a value the service supplies (D4, D6, D7). |
+| P2 | The name key signs only data the client builds; it never signs a value the service supplies, and never a request (D4, D6, D7, D12). |
 | P3 | Holding a name's key is enough to make requests for its order (D5, D6). |
 | P4 | The page and the app send the same request data (D9). |
 
@@ -33,8 +35,9 @@ Rules:
 |---|---|
 | R1 (P1) | Every request about a name order is signed: read, poll, cancel, retry, reveal, choosing another name and find; an order's id alone gives nothing (D1, D9). |
 | R2 (P1) | The page's session is a value the service issues, with an expiry; the app's session is the connection of its service request (D1). |
-| R3 (P2, P3) | A request key is derived from its name key: secp256k1 on the page, Ed25519 in the app; each name has its own request keys (D4, D5). |
+| R3 (P2, P3) | A request key is any key its name key binds, secp256k1 on the page and Ed25519 in the app; it may be ephemeral, and is never shared between names (D4, D5, D11). |
 | R4 (P2, P3) | The name key's binding of the request key goes with every request; the service checks that it recovers to the order's owner, and keeps no request keys (D7, D8). |
+| R7 (P3) | The app lets the page pay its order by handing it a request key that the name key bound, in the link it opens (D11). |
 | R5 | The service verifies the chain signatures, the registration intent and the terms acceptance, before it relays them (D2). |
 | R6 | Badge invoices stay as they are (D3). |
 
@@ -43,11 +46,12 @@ Rules:
 ```mermaid
 flowchart LR
   subgraph PageSide["Names page"]
-    PN["Name key, from the name code"] -- "derives, binds" --> PR["Request key, secp256k1"]
+    PN["Name key, from the name code"] -- "binds" --> PR["Request key, secp256k1"]
   end
   subgraph AppSide["SimpleX app"]
-    AN["Name key, from the device's key"] -- "derives, binds" --> AR["Request key, Ed25519"]
+    AN["Name key, from the device's key"] -- "binds" --> AR["Request key, Ed25519"]
   end
+  AppSide -- "Pay in browser: a bound request key in the link" --> PageSide
   subgraph Service["Store service"]
     PV["Page check: session, request key, binding"]
     SV["SMP check: connection, request key, binding"]
@@ -64,7 +68,7 @@ flowchart LR
 | Choice | Taken | Other options and their cost |
 |---|---|---|
 | Where a request's signature is | On the transport layer, outside the data, bound to the session (D1) | Inside the data with a timestamp: the signature holds on any channel, and each data type carries its own signing fields. |
-| Which key signs requests | A request key derived from the name key (D4, D5) | The name key: it would sign values the service supplies. A key unrelated to the name: holding the name's key would not be enough. |
+| Which key signs requests | A key the name key binds, which may be ephemeral (D4, D11) | The name key: it would sign values the service chooses. A key derived from the name key: with the binding in every request, the derivation adds nothing. |
 | How the service relates the request key to the name | The name key's binding, in every request (D7, D8) | Computing the request public key from the name's public key: secp256k1 in simplexmq's request signature, and a request key that gives away the name key. The binding sent once: the service keeps keys, and a new browser or device needs a step. |
 | The app's request key | Ed25519, the key simplexmq's service requests sign with (D4) | secp256k1: a change to simplexmq's request signature, and a curve that fails four of SafeCurves' criteria. |
 | Badge invoices | Unchanged (D3) | Signed: a change to badge-only code. |
@@ -79,6 +83,7 @@ data RequestKeyBinding = RequestKeyBinding
   { owner :: Address,
     scheme :: KeyScheme,
     key :: ByteString,
+    expires :: SystemSeconds, -- Q1
     signature :: RecoverableSignature
   }
 

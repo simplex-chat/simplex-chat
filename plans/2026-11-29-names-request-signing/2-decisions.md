@@ -32,13 +32,14 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "I think it's ok to use Ethereum key for the page and Ed25519 in the service, derived from the same name's key. We don't have Ed25519 in the page now, and there is no reason to bring it there I think."; "So a safer approach would be to derive another key from the name key so that service is given a public key it can validate."
 - Shapes: P2, R3
 
-### D5. Each name has its own request key, derived from the name key
+### D5. Each name has its own request keys, never shared between names
+- Followed by: D11, request keys need not be derived.
 - Date: 2026-11-29
 - Place: SimpleX channel, item 18199
 - Words: "I think request/order key, that is used for transport layer, whichever it is, RPC or page, should be derived from name key. If we use the same key for all names we would link them, right."; "service needs eb able to prove that request public key it receives with request is derived from name key/address."
 - Shapes: P3, R3
 
-### D6. The name key signs no requests; the request key is derived again when needed
+### D6. The name key signs no requests
 - Date: 2026-11-29
 - Place: SimpleX channel, item 18201
 - Words: "Request private key must of course leak name private key, but we neither store it separately nor need to store it at all - it can be rederived on each request. Storing it next to name key is also ok. The only key hygiene we need is that name key is not used to sign requests, but we can't have unrelated key sign requests"
@@ -55,6 +56,19 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Place: SimpleX channel, item 18227
 - Words: "I'd put it in all requests"
 - Shapes: R4
+
+### D11. Request keys may be ephemeral; the service stores none
+- Decision: a request key is any key the name key binds; it need not be the same, constant or stored by the service; whether the app and the page keep it is decided later. The page pays an order the app placed with such a key, which the app gives it.
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18252
+- Words: "we agreed that each request is signed with key bound to name key, there is no need for this key to be the same or even constant or even stored in the service I think - I'd keep this key ephemeral. App and page can store it, tbd later."
+- Shapes: R3, R7
+
+### D12. The plan states why the name key signs no requests
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18254
+- Words: "I also think the plan has to be explicit about key hygiene point - why it's bad to sign with the name key as it happens now"
+- Shapes: part 1, section 1; P2
 
 ## Scope
 
