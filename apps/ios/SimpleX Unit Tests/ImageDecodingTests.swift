@@ -60,6 +60,18 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(images.closed, 1)
     }
 
+    func testPicturesHaveTheColourSpaceOfTheirProfile() {
+        let p3Still = request()
+        let p3Animation = request()
+        let srgb = request()
+        images.add(p3Still.source, FakeImage(status: 0, width: 4, height: 4, frames: [0], colourProfile: 1))
+        images.add(p3Animation.source, FakeImage(status: 0, width: 4, height: 4, frames: [50, 50], colourProfile: 1))
+        images.add(srgb.source, .still(4, 4))
+        XCTAssertEqual(decodeImage(p3Still).image?.cgImage?.colorSpace?.name, CGColorSpace.displayP3)
+        XCTAssertEqual(decodeImage(p3Animation).image?.cgImage?.colorSpace?.name, CGColorSpace.displayP3)
+        XCTAssertEqual(decodeImage(srgb).image?.cgImage?.colorSpace?.name, CGColorSpace.sRGB)
+    }
+
     func testFirstFrameErrorRefusesTheImage() {
         let failed = request()
         images.add(failed.source, .animation(10, 10, [-1]))
@@ -406,6 +418,7 @@ private struct FakeImage {
     var frames: [Int32]
     var loopCount: Int32 = 0
     var decodeMs: UInt32 = 0
+    var colourProfile: Int32 = 0
 
     static func still(_ width: Int32, _ height: Int32) -> FakeImage {
         FakeImage(status: 0, width: width, height: height, frames: [0])
@@ -456,7 +469,7 @@ private final class FakeImages {
                 info.pointee.status = 2
                 return nil
             }
-            info.pointee = chat_image_info(width: image.width, height: image.height, frame_count: Int32(image.frames.count), loop_count: image.loopCount, has_alpha: 0, status: image.status)
+            info.pointee = chat_image_info(width: image.width, height: image.height, frame_count: Int32(image.frames.count), loop_count: image.loopCount, has_alpha: 0, status: image.status, colour_profile: image.colourProfile)
             guard !image.frames.isEmpty else { return nil }
             let handle = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
             sessions[handle] = (image, 0)

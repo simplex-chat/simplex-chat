@@ -101,6 +101,7 @@ public final class ImageFrames {
     public let frameCount: Int
     public let loopCount: Int
     public let hasAlpha: Bool
+    private let colourSpace: CGColorSpace
     private let api: ChatImageAPI
     private let handle: UnsafeMutableRawPointer
 
@@ -112,6 +113,7 @@ public final class ImageFrames {
         frameCount = Int(info.frame_count)
         loopCount = Int(info.loop_count)
         hasAlpha = info.has_alpha != 0
+        colourSpace = CGColorSpace(name: info.colour_profile == 1 ? CGColorSpace.displayP3 : CGColorSpace.sRGB)!
     }
 
     deinit {
@@ -136,7 +138,7 @@ public final class ImageFrames {
             bitsPerComponent: 8,
             bitsPerPixel: 32,
             bytesPerRow: rowBytes,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            space: colourSpace,
             bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | alpha.rawValue),
             provider: provider,
             decode: nil,
