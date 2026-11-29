@@ -35,8 +35,7 @@ import StoreService.Store.Invoices (CreateError (..), InvoicePayment (..), Invoi
 import StoreService.Waiters (Seen, Waiters, awaitStatus)
 import StoreService.Web.Http
 import StoreService.Web.Names (namesApp, namesRoutes)
-import StoreService.Web.Names.Orders (nameInvoiceHandler, nameInvoiceView, refusalResponse)
-import StoreService.Web.Names.Requests (legacyNameInvoice)
+import StoreService.Web.Names.Orders (legacyNameInvoice, nameInvoiceHandler, nameInvoiceView, refusalResponse)
 import StoreService.Web.Names.Registration (heldFor, registrationChanged, versionParam)
 import Control.Concurrent.Async (race)
 import Control.Concurrent.STM (atomically)

@@ -1,6 +1,8 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TemplateHaskell #-}
+{-# LANGUAGE TupleSections #-}
 
 module StoreService.Web.Names.Orders
   ( Answer (..),
@@ -9,7 +11,9 @@ module StoreService.Web.Names.Orders
     sendAnswer,
     refusalResponse,
     refused,
+    legacyNameInvoice,
     nameInvoiceHandler,
+    legacyCodeOrder,
     codeOrderHandler,
     orderChecked,
     announceHeld,
@@ -23,21 +27,25 @@ import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (forM_, unless)
 import Control.Monad.Except (ExceptT (..), runExceptT)
-import Data.Aeson ((.=))
+import Data.Aeson ((.:), (.=))
 import qualified Data.Aeson as J
+import qualified Data.Aeson.TH as JQ
+import qualified Data.Aeson.Types as JT
 import qualified Data.ByteString.Char8 as B
 import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Time.Clock (UTCTime, addUTCTime)
+import Data.Word (Word32)
 import Network.HTTP.Types (status200, status400, status403, status404, status409, status429, status500, status503, status504)
-import Network.Wai (Response, ResponseReceived, responseLBS)
+import Network.Wai (Request, Response, ResponseReceived, responseLBS)
 import Simplex.Chat.Badges.Code (parseNameCode)
 import Simplex.Chat.PaymentService.Types (CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (strEncode, textParseJSON)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Names.Record (USDCents)
+import Simplex.Messaging.Parsers (defaultJSON)
 import Simplex.Messaging.Util (isAsyncCancellation, safeDecodeUtf8, tshow)
 import StoreService.Catalog (catalogCurrency)
 import StoreService.Config (NamesConfig (..), ServiceConfig)
@@ -47,7 +55,7 @@ import StoreService.Names.Orders
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Registration (DisputeDays, codeDisputeDays, methodDisputeDays)
 import StoreService.Names.Reveal (RevealRequest, orderReveal)
-import StoreService.Names.Signatures (OrderFields (..))
+import StoreService.Names.Signatures (OrderFields (..), orderMessage)
 import StoreService.Names.Store (BrokenInvariant (..), NameRegistrationOrder (..), NameReveal (..), NewRegistration (..), OrderHash, OrderPayment (..), OrderTerms (..), PaidOrder (..), PrepaidCode (..), createPaidRegistration, getRegistration, newRegistrationId, orderHash, paymentInvoice)
 import StoreService.Names.Turns (withLabelTurn)
 import StoreService.Names.Unavailable (unavailableName)
@@ -56,7 +64,25 @@ import StoreService.Orders (cancelNameInvoices, publishRegistration)
 import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), expiresItself, providerErrorText, providerNamed)
 import StoreService.Store.Invoices (InvoiceRow (..), NewNameInvoice (..), getInvoice, insertNameInvoice, newInvoiceId)
 import StoreService.Waiters (Waiters, publish)
-import StoreService.Web.Http (CheckoutClient, HttpEnv, Respond, apiHeaders, confirmationsFor, invoiceAt, invoicePairs, invoiceWindow, jsonResponse, limitedCheckout, providerFor)
+import StoreService.Web.Http (CheckoutClient, HttpEnv, Respond, apiHeaders, confirmationsFor, invoiceAt, invoicePairs, invoiceWindow, jsonResponse, limitedCheckout, nameBodyBytes, providerFor, readBoundedBody)
+
+data InvoiceOrder = InvoiceOrder
+  { ioOrder :: SentOrder,
+    ioMethod :: ServicePaymentMethod,
+    ioPrice :: Word32,
+    ioReveal :: RevealRequest
+  }
+
+data CodeOrder = CodeOrder {order :: SentOrder, code :: Text, reveal :: RevealRequest}
+
+$(JQ.deriveFromJSON defaultJSON ''CodeOrder)
+
+instance J.FromJSON InvoiceOrder where
+  parseJSON = J.withObject "order" $ \o -> InvoiceOrder <$> o .: "order" <*> JT.explicitParseField paymentMethod o "method" <*> o .: "price" <*> o .: "reveal"
+
+paymentMethod :: J.Value -> JT.Parser ServicePaymentMethod
+paymentMethod = textParseJSON "payment method"
+{-# INLINE paymentMethod #-}
 
 -- | An order's answer and the work its commit leaves, both done after the name's turn, so a slow client holds no turn.
 data Answer = Answer {aResponse :: Either NameRefusal Response, aAfter :: IO ()}
@@ -107,7 +133,17 @@ refusalResponse r = responseLBS status (retryAfterHeader <> apiHeaders) (J.encod
       NRTermsUnavailable {wait = Just seconds} -> [("Retry-After", B.pack $ show seconds)]
       _ -> []
 
--- | POST /api/invoice for a name.
+-- | POST /api/invoice for a name, its body already read and its kind checked.
+legacyNameInvoice :: OrdersEnv -> (Address -> OrderFields -> ServicePaymentMethod -> USDCents -> RevealRequest -> IO Answer) -> J.Object -> Respond -> IO ResponseReceived
+legacyNameInvoice OrdersEnv {oeNow} handler body respond =
+  sendAnswer respond =<< case parseBody "order" (J.Object body) >>= invoiceOrder of
+    Left refusal -> refuse refusal
+    Right (req@LegacyOrderRequest {orOwner, orFields}, method, price, reveal) ->
+      legacySigned oeNow req >>= either refuse (\() -> handler orOwner orFields method price reveal)
+  where
+    refuse = refused "POST /api/invoice (name)"
+    invoiceOrder InvoiceOrder {ioOrder, ioMethod, ioPrice, ioReveal} = (\req -> (req, ioMethod, fromIntegral ioPrice, ioReveal)) <$> legacyOrderRequest ioOrder
+
 nameInvoiceHandler :: OrdersEnv -> HttpEnv -> CheckoutClient -> ServiceConfig -> [Provider] -> Waiters -> Address -> OrderFields -> ServicePaymentMethod -> USDCents -> RevealRequest -> IO Answer
 nameInvoiceHandler env http client cfg providers waiters owner order method price reveal
   | nCodesOnly (oeConfig env) = refuse ORCodesOnly
@@ -195,6 +231,14 @@ registrationAnswer rid = jsonResponse status200 $ J.object ["registrationId" .= 
 refused :: Text -> OrderRefusal -> IO Answer
 refused what refusal = refusalAnswer (orderRefusal refusal) <$ logNote (what <> " refused: " <> tshow refusal)
 
+notObject :: Text
+notObject = "a body that is not a JSON object within its size limit"
+
+legacySigned :: IO UTCTime -> LegacyOrderRequest -> IO (Either OrderRefusal ())
+legacySigned getNow LegacyOrderRequest {orOwner, orFields, orTimestamp, orSignature} = do
+  now <- getNow
+  runExceptT $ mapM_ ExceptT [checkSigner orOwner (orderMessage orFields orTimestamp) orSignature, pure $ checkTimestamp now orTimestamp]
+
 answerOrder :: OrdersEnv -> Text -> Address -> OrderFields -> OrderTerms -> (UTCTime -> NameRegistrationOrder -> IO Answer) -> (OrderHash -> UTCTime -> IO Answer) -> IO Answer
 answerOrder OrdersEnv {oeStore, oeTurns, oeNow} what owner order@OrderFields {ofLabelHash} terms resent new =
   withLabelTurn oeTurns ofLabelHash $ do
@@ -205,6 +249,17 @@ answerOrder OrdersEnv {oeStore, oeTurns, oeNow} what owner order@OrderFields {of
       EONew -> new hash now
   where
     hash = orderHash owner order terms
+
+legacyCodeOrder :: OrdersEnv -> (Address -> OrderFields -> Text -> RevealRequest -> IO Answer) -> Request -> Respond -> IO ResponseReceived
+legacyCodeOrder OrdersEnv {oeNow} handler req respond =
+  readBoundedBody nameBodyBytes req >>= ordered >>= sendAnswer respond
+  where
+    ordered = \case
+      Just body | Just v <- J.decode body -> either refuse withCode (parseBody "code order" v >>= \CodeOrder {order, code, reveal} -> (,code,reveal) <$> legacyOrderRequest order)
+      _ -> refuse $ ORBadRequest notObject
+    refuse = refused "POST /api/name/register"
+    withCode (order@LegacyOrderRequest {orOwner, orFields}, codeText, reveal) =
+      legacySigned oeNow order >>= either refuse (\() -> handler orOwner orFields codeText reveal)
 
 -- | POST /api/name/register, an order paid with a prepaid code, in the contract's order of checks.
 codeOrderHandler :: OrdersEnv -> [Provider] -> Waiters -> Address -> OrderFields -> Text -> RevealRequest -> IO Answer

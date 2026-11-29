@@ -505,7 +505,6 @@ executable simplex-store-service
       StoreService.Web.Names.Owner
       StoreService.Web.Names.Records
       StoreService.Web.Names.Registration
-      StoreService.Web.Names.Requests
       StoreService.Web.Names.Search
       StoreService.Web.Server
       Paths_simplex_chat
@@ -890,7 +889,6 @@ test-suite simplex-chat-test
       StoreService.Web.Names.Owner
       StoreService.Web.Names.Records
       StoreService.Web.Names.Registration
-      StoreService.Web.Names.Requests
       StoreService.Web.Names.Search
       StoreService.Web.Server
       Paths_simplex_chat

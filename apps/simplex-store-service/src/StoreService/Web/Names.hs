@@ -14,11 +14,10 @@ import StoreService.Store.Invoices (currentSecond)
 import StoreService.Names.View (NameRefusal (..))
 import StoreService.Web.Http (HttpEnv, Limit, Respond, codeLimit, createLimit, findLimit, holdMicros, limitedWith, only, previewLimit, readLimit, recordsLimit, searchLimit)
 import StoreService.Web.Names.Codes (codeCheckHandler)
-import StoreService.Web.Names.Orders (codeOrderHandler, refusalResponse)
-import StoreService.Web.Names.Owner (findHandler, selectNameHandler)
+import StoreService.Web.Names.Orders (codeOrderHandler, legacyCodeOrder, refusalResponse)
+import StoreService.Web.Names.Owner (findHandler, legacyFind, legacySelection, selectNameHandler)
 import StoreService.Web.Names.Records (recordsHandler)
 import StoreService.Web.Names.Registration (registrationHandler, retryHandler, revealHandler)
-import StoreService.Web.Names.Requests (legacyCodeOrder, legacyFind, legacySelection)
 import StoreService.Web.Names.Search (previewHandler, searchHandler, signHandler, termsHandler)
 
 data Route = Route
