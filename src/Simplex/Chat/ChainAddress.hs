@@ -36,6 +36,7 @@ import Data.Maybe (catMaybes, isJust, isNothing, maybeToList)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
+import qualified Data.Vector.Unboxed as VU
 import Data.Word (Word64)
 import Simplex.Messaging.Agent.QueryString (QSPEscaping (..), QueryStringParams (..), queryParamStr)
 import qualified Simplex.Messaging.Crypto as C
@@ -437,17 +438,19 @@ bech32Const = 1
 bech32mConst :: Word64
 bech32mConst = 0x2bc830a3
 
-bech32Generators :: [Word64]
-bech32Generators = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]
+bech32Generators :: VU.Vector Word64
+bech32Generators = generatorTable [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]
 
-cashAddrGenerators :: [Word64]
-cashAddrGenerators = [0x98f2bc8e61, 0x79b76d99e2, 0xf33e5fb3c4, 0xae2eabe2a8, 0x1e4f43e470]
+cashAddrGenerators :: VU.Vector Word64
+cashAddrGenerators = generatorTable [0x98f2bc8e61, 0x79b76d99e2, 0xf33e5fb3c4, 0xae2eabe2a8, 0x1e4f43e470]
 
-polymod :: Int -> [Word64] -> ByteString -> Word64
+generatorTable :: [Word64] -> VU.Vector Word64
+generatorTable generators = VU.generate 32 $ \bits -> foldl' xor 0 [g | (i, g) <- zip [0 ..] generators, testBit bits i]
+
+polymod :: Int -> VU.Vector Word64 -> ByteString -> Word64
 polymod top generators = BW.foldl' step 1
   where
-    step c v = foldl' (\acc (i, g) -> if testBit c i then acc `xor` g else acc) ((c .&. mask) `shiftL` 5 `xor` fromIntegral v) indexed
-    indexed = zip [top ..] generators
+    step c v = (c .&. mask) `shiftL` 5 `xor` fromIntegral v `xor` generators VU.! fromIntegral (c `shiftR` top)
     mask = bit top - 1
 
 fromBase32 :: ByteString -> Maybe ByteString
