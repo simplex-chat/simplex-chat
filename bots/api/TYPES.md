@@ -43,7 +43,6 @@ This file is generated automatically.
 - [CIStatus](#cistatus)
 - [CITimed](#citimed)
 - [ChainAddress](#chainaddress)
-- [ChainCurrency](#chaincurrency)
 - [ChatBotCommand](#chatbotcommand)
 - [ChatDeleteMode](#chatdeletemode)
 - [ChatError](#chaterror)
@@ -242,9 +241,9 @@ This file is generated automatically.
 - [SupportGroupPreference](#supportgrouppreference)
 - [SwitchPhase](#switchphase)
 - [TableAlign](#tablealign)
-- [TickerChain](#tickerchain)
 - [TimedMessagesGroupPreference](#timedmessagesgrouppreference)
 - [TimedMessagesPreference](#timedmessagespreference)
+- [TokenChain](#tokenchain)
 - [TransportError](#transporterror)
 - [TransportSessionMode](#transportsessionmode)
 - [UIColorMode](#uicolormode)
@@ -1177,32 +1176,24 @@ Invalid:
 
 ## ChainAddress
 
-**Record type**:
-- currency: [ChainCurrency](#chaincurrency)
-- address: string
-- walletUri: string
-
-
----
-
-## ChainCurrency
-
 **Discriminated union type**:
 
 Symbol:
 - type: "symbol"
 - symbol: string
-- amount: string?
 
 Ticker:
 - type: "ticker"
 - ticker: string
-- chain: [TickerChain](#tickerchain)
-- amount: string?
+- chainName: string?
 
-Unknown:
-- type: "unknown"
-- chain: [TickerChain](#tickerchain)
+UnknownChain:
+- type: "unknownChain"
+- chainId: int64
+
+UnknownToken:
+- type: "unknownToken"
+- tokenChain: [TokenChain](#tokenchain)
 
 
 ---
@@ -2592,6 +2583,9 @@ ChainAddressLink:
 - type: "chainAddressLink"
 - showText: string?
 - chainAddress: [ChainAddress](#chainaddress)
+- shortAddress: string
+- amount: string?
+- walletUri: string
 
 Command:
 - type: "command"
@@ -5145,21 +5139,6 @@ NoSub:
 
 ---
 
-## TickerChain
-
-**Discriminated union type**:
-
-Listed:
-- type: "listed"
-- chainName: string?
-
-Unlisted:
-- type: "unlisted"
-- chainId: int64
-
-
----
-
 ## TimedMessagesGroupPreference
 
 **Record type**:
@@ -5174,6 +5153,21 @@ Unlisted:
 **Record type**:
 - allow: [FeatureAllowed](#featureallowed)
 - ttl: int?
+
+
+---
+
+## TokenChain
+
+**Discriminated union type**:
+
+Listed:
+- type: "listed"
+- chainName: string?
+
+Unlisted:
+- type: "unlisted"
+- chainId: int64
 
 
 ---

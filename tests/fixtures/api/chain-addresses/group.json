@@ -215,14 +215,12 @@
                 {
                   "format": {
                     "chainAddress": {
-                      "address": "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
-                      "currency": {
-                        "symbol": "₿",
-                        "type": "symbol"
-                      },
-                      "walletUri": "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
+                      "symbol": "₿",
+                      "type": "symbol"
                     },
-                    "type": "chainAddressLink"
+                    "shortAddress": "bc1q2g…⁠5d4u",
+                    "type": "chainAddressLink",
+                    "walletUri": "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
                   },
                   "text": "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
                 }
@@ -325,17 +323,12 @@
                 {
                   "format": {
                     "chainAddress": {
-                      "address": "ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv",
-                      "currency": {
-                        "chain": {
-                          "type": "listed"
-                        },
-                        "ticker": "LTC",
-                        "type": "ticker"
-                      },
-                      "walletUri": "litecoin:ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv"
+                      "ticker": "LTC",
+                      "type": "ticker"
                     },
-                    "type": "chainAddressLink"
+                    "shortAddress": "ltc1q2…⁠wfdv",
+                    "type": "chainAddressLink",
+                    "walletUri": "litecoin:ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv"
                   },
                   "text": "ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv"
                 }
