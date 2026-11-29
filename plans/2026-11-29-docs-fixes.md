@@ -27,7 +27,7 @@ Documentation changes only. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/doc
 ### Server docs
 
 - `docs/SERVER.md:444` and `:498`: both links point to `scripts/docker/docker-compose-smp.env` on simplexmq stable (`docker-compose-smp-complete.env` and `docker-compose-smp-manual.env` return 404).
-- `docs/SERVER.md`, manual setup, step 3: says to uncomment `WEB_MANUAL=1` in the downloaded file.
+- `docs/SERVER.md`, manual setup, step 3: states that `docker-compose.yml` sets `WEB_MANUAL` to 1 when `.env` leaves it unset (`${WEB_MANUAL:-1}`, line 485).
 
 ### Group and directory docs
 
