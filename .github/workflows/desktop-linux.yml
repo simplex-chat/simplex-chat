@@ -15,6 +15,7 @@ on:
         description: Also test the latest released app, to tell a branch's failure from the runner's
         type: boolean
         default: false
+  workflow_call:
 
 permissions:
   contents: read
@@ -218,6 +219,9 @@ jobs:
       - name: Install core library
         id: core
         run: scripts/ci/desktop-linux/install-core.sh ~/core/${{ env.CORE_PKG }}
+
+      - name: Prepare VLC
+        run: scripts/desktop/prepare-vlc-linux.sh
 
       - name: Download backend
         if: needs.plan.outputs.run-backend == 'true'
