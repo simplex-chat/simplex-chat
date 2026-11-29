@@ -215,6 +215,17 @@ class ImageDecodeBoundsTest {
   }
 
   @Test
+  fun testWallpaperFileInAnotherFormatIsNotDrawn() {
+    val fileName = "wallpaper-test-${UUID.randomUUID()}.jpg"
+    File(getWallpaperFilePath(fileName)).writeBytes(encodeImage(7, 5, "bmp"))
+    try {
+      assertNull(WallpaperType.Image(fileName, null, null).image)
+    } finally {
+      removeWallpaperFile(fileName)
+    }
+  }
+
+  @Test
   fun testWallpaperPickedInAFormatOfTheCoreIsSavedAsItsBytes() {
     val picked = fixtureFile("test.jpg")
     val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
