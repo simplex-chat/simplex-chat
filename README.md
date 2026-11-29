@@ -48,7 +48,7 @@ Invest in SimpleX Chat. [Learn more on Wefunder](https://wefunder.com/simplex.ch
 
 ## Connect to the team
 
-You can connect to the team via the "Ask SimpleX Team" contact in the chat list, "Send questions and ideas" in the app settings, or our [SimpleX address](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw). Please connect to:
+You can connect to the team via the "Ask SimpleX Team" contact, added to each new profile, "Send questions and ideas" in the app settings, or our [SimpleX address](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw). Please connect to:
 
 - to ask any questions
 - to suggest any improvements

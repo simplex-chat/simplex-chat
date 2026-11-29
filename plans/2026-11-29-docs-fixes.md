@@ -34,14 +34,14 @@ Documentation changes only. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/doc
 
 - `docs/DIRECTORY.md`, "How to add a group":
   - links `guide/secret-groups.md` for creating a group;
-  - states: connect to the directory service by its address, from the owner profile, with Incognito off in the profile picker;
+  - states: connect to the directory service by its address, from the owner profile, selected under "Your profile" instead of "Incognito";
   - states: a contact connected incognito is not invited; delete it and connect again;
-  - states: a group cannot be added from an incognito membership.
+  - states: a group created with Incognito on, or joined incognito, cannot be added.
 - `docs/guide/secret-groups.md`:
   - the new group button on Android, desktop and iOS, with the "Reachable" toolbar settings;
   - joining completes while the inviter's or link owner's app is running and connected;
   - "Review members" set to "all" adds approval of link joins by a moderator, admin or owner;
-  - a group listed in SimpleX Directory: link joins connect while the owner is offline, unless review is on; the listing makes the group public.
+  - a group listed in SimpleX Directory: link joins connect while the owner is offline, and wait for approval when review is "all"; the listing makes the group public.
 - Old group and team addresses: replaced with the addresses of `README.md`, from the `docs/` and `README` files of fork #28. In `docs/lang/cs`, `fr` and `pl/README.md`, fork #28 also brings the sections that follow the English `README.md`: team contact, directory and #simplex-devs.
 - `README.md:51` and `docs/ABOUT.md:14`: name the "Ask SimpleX Team" contact.
 
@@ -60,7 +60,7 @@ Documentation changes only. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/doc
 
 - `docs/SIMPLEX.md:61`: heading "Comparison with other protocols" becomes "Selected properties compared with other protocols".
 - `README.md:51` and `docs/lang/pl/README.md:45`: the "chat with the developers" button, absent from the apps, is removed from the text.
-- `docs/lang/cs/README.md`: every contents link points to its Czech heading.
+- `docs/lang/cs/README.md`: every contents link points to its Czech heading; the EN link points to `/README.md`; the OpenCollective link gets its missing `[`.
 - `docs/SIMPLEX.md:74`: "If operator's servers" becomes "If the operator's servers".
 
 ## Steps
