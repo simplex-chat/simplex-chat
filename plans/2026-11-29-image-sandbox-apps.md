@@ -1,7 +1,8 @@
 # Pictures shown by the apps from the core's sandbox
 
-The Android, desktop and iOS apps show every picture whose bytes the app did not make from pixels that the core decodes in its WebAssembly sandbox, in place of the platform's decoders.
-Two kinds of pictures are converted by the platform before the core decodes them: a picked file in a format that the sandbox does not decode, and, on desktop, a pasted or dropped picture that the source app offers only as an image of the operating system, which Java writes as a PNG.
+The Android, desktop and iOS apps show pictures whose bytes the app did not make from pixels that the core decodes in its WebAssembly sandbox, in place of the platform's decoders.
+Two kinds of pictures are still decoded by the platform: a picked file in a format that the sandbox does not decode, and, on desktop, a pasted or dropped picture that the source app offers only as an image of the operating system.
+The app sends them as the JPEG or PNG that the core makes from their pixels.
 It follows [2026-11-28-core-image-sandbox.md](2026-11-28-core-image-sandbox.md), where the core decodes the pictures it resizes in the same sandbox.
 
 ## Decisions
@@ -58,12 +59,12 @@ void chat_image_close(void *image);
 - `open_picked_file`: a file that the user picks, pastes, drops or shares to the app, or a wallpaper file; the limits of picked pictures.
 - `open_data_uri`: a `data:image/...;base64,` picture of a message, a profile, a link preview or a Markdown file; the limits of pictures from others.
 - `width` and `height`: the size of the frames, the picture's size after the EXIF orientation of a still picture, scaled down to fit `max_w` x `max_h` with its aspect ratio.
-- `frame_count`: the number of frames of an animation within the bounds of animations, 1 for a still picture; `loop_count`: the number of plays of the animation, 0 for an endless one, 1 for a still picture.
-- `has_alpha`: 1 for an animation and for a still picture with an alpha channel.
-- `status`: 0 opened; 1 the bytes begin with none of the signatures of JPEG, PNG, GIF and WebP; 2 refused or stopped: a box below 1 x 1, bytes that cannot be read or exceed the memory limit, or a decode that the sandbox refuses or stops. The handle is NULL unless `status` is 0.
+- `frame_count`: the number of frames of an animation within the bounds of animations, 1 for a still picture; `loop_count`: the number of plays of a GIF animation and the loop count of a WebP animation, 0 for an endless one, 1 for a still picture.
+- `has_alpha`: 1 for an animation, a GIF and a still picture with an alpha channel.
+- `status`: 0 opened; 1 the bytes begin with none of the signatures of JPEG, PNG, GIF and WebP; 2 refused or stopped: a box below 1 x 1, a file or data URI that cannot be read or decrypted, a file above the memory limit, or a decode that the sandbox refuses or stops. The handle is NULL unless `status` is 0.
 - `colour_profile`: 1 for an ICC profile with the primaries of Display P3, 0 otherwise; the pixels keep the picture's colours, and the apps tag their bitmaps with the profile.
 - `next_frame` writes the next frame, premultiplied, as RGBA (`format` 0) or BGRA (1) rows of `row_bytes`, and returns its duration in milliseconds as the file declares it, 0 for a still picture, or -1 for an error. After the last frame the first follows; a still picture is written again at each call.
-- `close` frees the handle. Different handles may be used on different threads at once.
+- `close` frees the handle. Each function may be called from any thread, with different handles at the same time.
 
 ### Decode size
 
@@ -76,10 +77,10 @@ void chat_image_close(void *image);
 
 | Limit | Pictures the user picks | Pictures from others |
 |---|---|---|
-| pixels of the picture | 2^28 | 4320 x 4320, the size the apps send |
+| pixels of the picture | 2^28 | 4320 x 4320, the largest picture the apps send |
 | file | the memory limit | 128 MiB |
 | memory of a decode | 512 MiB in the phone apps, 1024 MiB on desktop | 128 MiB |
-| deadline | 10 s each for the header, the start and each frame | as picked pictures |
+| deadline | 10 s each for reading the header, starting the decode and each frame | as picked pictures |
 | work budget | 1 Mi, 16 per input byte, and per pixel of the picture and of the frame: JPEG 256, PNG, WebP and GIF 64; for the start and for each frame | as picked pictures |
 
 Animations: canvas sides of at most 4096, a canvas of at most 1920 x 1920 pixels, a file of at most 32 MiB, and 2 to 10,000 frames; any other animation opens as its first frame.
@@ -89,7 +90,7 @@ Animations: canvas sides of at most 4096, a canvas of at most 1920 x 1920 pixels
 | Who | Before | After |
 |---|---|---|
 | a user shown a picture from others | decoded by the platform | the same picture, decoded in the sandbox |
-| a user shown a picture that the sandbox stops or refuses, or a received image file in another format | the platform's behaviour | the preview with the mark of a failed picture, on iOS a grey rectangle with the mark when the preview is missing; a tap shows that it cannot be shown |
+| a user shown a received image that the sandbox stops or refuses, or that is in another format | the platform's behaviour | the preview with the mark of a failed picture, on iOS a grey rectangle with the mark when the preview is missing; a tap shows that it cannot be shown |
 | a user shown a picture from others with more pixels than 4320 x 4320 | shown | the preview with the mark of a failed picture |
 | a user shown an animation | played by Coil (Android), Skia (desktop) or SwiftyGif (iOS) | played from the sandbox's frames by the rules of the desktop app on every platform: frames declared at 10 ms or less shown for 100 ms, others for at least 20 ms; a frame decoded in more than 100 ms adds 2 to a debt and any other takes 1 from it, and the animation stops on its frame at a debt of 4, after a frame decoded in more than 1 s, or after a frame error |
 | a user shown a Display P3 photo | colour-managed by the platform | colour-managed by the platform, from the core's profile |
@@ -100,6 +101,6 @@ Out of scope: videos, which the platform players play; icons and preset wallpape
 
 ## Tests
 
-- hs-jpeg-turbo: every frame of the conformance animations against libwebp's native animation decoder and the GIF test suite; per-frame budget and deadline; still sessions at 4320 x 4320 within 128 MiB; the outputs equal to the reference on every target; sanitizers.
+- hs-jpeg-turbo: every frame of the conformance animations against libwebp's native animation decoder and the GIF test suite; per-frame budget and deadline; still sessions at 4320 x 4320 within 128 MiB; the outputs equal to those of the reference build with the C compilers of the core's Android and iOS builds; sanitizers.
 - Core: `/Mobile API Tests/` for each function, each status, both limit sets, animations, colour profiles and the JPEG decode size; the results recorded in tests/fixtures/api for the app tests.
 - Apps: desktopTest and SimpleX Unit Tests on the recorded results; desktop-linux and ios-sim with picked pictures and an animation; android-emu with picked pictures, and the 32-bit core and app built.
