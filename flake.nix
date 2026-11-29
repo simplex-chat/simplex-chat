@@ -9,7 +9,7 @@
   };
   inputs.haskellNix.inputs.hackage.follows = "hackage";
   # armv7a android is built with GHC 9.14.1; its toolchain is pinned by revision so updates of the inputs above don't move it.
-  inputs.haskellNix-ghc914.url = "github:ican-group/haskell.nix/1e2fa048a6295f4d7844ba126719a4b796f4bc08";
+  inputs.haskellNix-ghc914.url = "github:evgeny-simplex/haskell.nix/5280e395188486aba5cf7ac1deb99aa0d963c3a5";
   inputs.flake-utils.url = "github:numtide/flake-utils";
   outputs = { self, haskellNix, haskellNix-ghc914, nixpkgs, flake-utils, mac2ios, ... }:
     let systems = [ "x86_64-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin" ]; in
