@@ -73,7 +73,7 @@ import System.Directory (copyFile)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, hSetFileSize, utf8, withBinaryFile)
 import System.IO.Error (tryIOError)
-import System.Posix.Internals (c_close, c_open, fdStat, o_RDONLY, withFilePath)
+import System.Posix.Internals (c_close, c_open, fdStat, o_RDONLY, setNonBlockingFD, withFilePath)
 import System.Process (createPipeFd)
 import Test.Hspec hiding (it)
 
@@ -638,6 +638,7 @@ testImagePipeCApi _ = do
   where
     piped s open = do
       (r, w) <- createPipeFd
+      setNonBlockingFD r True
       h <- fdToHandle w
       concurrently (tryIOError (B.hPut h s) <* tryIOError (hClose h)) (open ("/dev/fd/" <> show r) <* c_close r)
 
