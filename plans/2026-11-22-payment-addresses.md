@@ -22,7 +22,7 @@ A payment address or request in a message is plain text. A reader copies it into
 | A6 | the core and the apps send no request for a payment link: previews, DNS, ENS, LNURL and exchange rates are not requested | — |
 | A7 | earlier apps show the text as now; the message protocol and the database are unchanged | — |
 | A8 | a bare word is validated at most once, by the form that its prefix, case and length select; a word that no form selects is text without a checksum computed; the parse time of section Timing is reported | — |
-| A9 | an `ethereum:` link without a chain ID is Ethereum, chain 1 (item 20853); a link whose chain or token is outside the tables of section Link text, and a bare EVM address, are shown in orange as the label, when present, ⚠, the shortened address and `(unknown chain)`, `(unknown token)` or `(unknown chain and token)`, without an amount | — |
+| A9 | an `ethereum:` link and a bare EVM address without a chain ID are Ethereum, chain 1: "unknown" means an unknown ID (items 20853, 20855, 20858); a link whose chain ID or token is outside the tables of section Link text is shown in orange as the label, when present, ⚠, the shortened address and `(unknown chain)`, `(unknown token)` or `(unknown chain and token)`, without an amount | — |
 | A10 | in a group, a message with a chain address is signed with the sender's member key; a group or channel item without a verified signature shows its chain addresses as the orange link `(not signed)`, in the bubble and in the alert text (Q7 c) | — |
 | A11 | before a group message signed only for its chain address is sent, the notice `Chain address` is shown until Don't show again (section Notice to the sender) | sent without a notice |
 
@@ -120,7 +120,7 @@ Each donation address of README.md:151-158 was checked by these rules before thi
 - An edited item has the edited mark, and its earlier versions are in the item info (Messages.hs:1388-1410).
 - Of `ethereum:` function calls, only `transfer` with `address` and `uint256` is parsed; other calls are text (rule U3).
 - `monero-wallet:` URIs are text.
-- An `ethereum:` link with a chain outside the table is the orange `(unknown chain)` link without an amount; without a chain ID it is Ethereum, chain 1 (Q6).
+- An `ethereum:` link with a chain outside the table is the orange `(unknown chain)` link without an amount; an `ethereum:` link and a bare EVM address without a chain ID are Ethereum, chain 1 (Q6).
 - The wallet is opened only from Open; a `solana:` transaction request, `solana:https…`, is text (rule U6).
 - The hyperlink text is shown as literal text; the label and the message of a URI are not shown.
 
@@ -422,13 +422,13 @@ solana: spl-token of the token table            CYTicker, the token, chain name 
 solana: another spl-token                       CYUnknown UCToken                           the address
 ethereum: value; chain of the chain table       CYTicker, the chain's ticker and name,      the address
                                                   value / 10^18
-ethereum: value; another chain; F13             CYUnknown UCChain                           the address
+ethereum: value; another chain                  CYUnknown UCChain                           the address
 ethereum: transfer; chain and contract of the   CYTicker, the token, the chain name,        the address parameter
   token table                                     uint256 / 10^decimals
 ethereum: transfer; chain of the chain table,   CYUnknown UCToken                           the address parameter
   another contract
 ethereum: transfer; another chain               CYUnknown UCChainAndToken                   the address parameter
-ethereum: without a chain ID                    as chain 1 (Q6)
+ethereum: without a chain ID; F13               as chain 1 (Q6)
 ```
 
 ```mermaid
@@ -441,8 +441,7 @@ flowchart TD
   SP -->|no| SOL["CYTicker SOL"]
   SP -->|"in the token table"| ST["CYTicker: token, Solana"]
   SP -->|other| UT["CYUnknown UCToken"]
-  S -->|"ethereum, chain 1 when absent"| C{"chain ID in the chain table?"}
-  S -->|F13| UC
+  S -->|"ethereum, F13; chain 1 when absent"| C{"chain ID in the chain table?"}
   C -->|"yes, value"| CV["CYTicker: ticker and name of the chain, value / 10^18"]
   C -->|"yes, transfer"| K{"contract in the token table of the chain?"}
   K -->|yes| KT["CYTicker: token, chain name, uint256 / 10^decimals"]
@@ -597,7 +596,8 @@ The texts of the app tests (ChainAddressesTests.swift, ChainAddressesTest.kt):
 | `ethereum:0xdAC1…1ec7@1/transfer?address=0xD704…c86a&uint256=5000000`, USDT on chain 1 | USDT 5 |
 | `ethereum:0xc213…8e8F@137/transfer?address=0xD704…c86a&uint256=10000000`, USDT on chain 137 | USDT 10 (Polygon) |
 | `[Dinner](ethereum:0xc213…8e8F@137/transfer?address=0xD704…c86a&uint256=10000000)` | Dinner USDT 10 (Polygon) |
-| the bare `0xD704…c86a` in mixed case, `ethereum:0xd704…c86a`, `ethereum:0xD704…c86a@100?value=1e16` | ⚠ 0xD704…c86a (unknown chain), in orange |
+| the bare `0xD704…c86a` in mixed case, `ethereum:0xd704…c86a` | ETH 0xD704…c86a |
+| `ethereum:0xD704…c86a@100?value=1e16` | ⚠ 0xD704…c86a (unknown chain), in orange |
 | `[Donate](ethereum:0xD704…c86a@99999)` | Donate ⚠ 0xD704…c86a (unknown chain), in orange |
 | `ethereum:0x1111…1111@137/transfer?address=0xD704…c86a&uint256=10000000` | ⚠ 0xD704…c86a (unknown token), in orange |
 | `ethereum:0xdAC1…1ec7@99999/transfer?address=0xD704…c86a&uint256=10000000` | ⚠ 0xD704…c86a (unknown chain and token), in orange |
@@ -838,7 +838,7 @@ Each test that expects a payment link fails on master.
 | tests/MarkdownTests.hs | `bc1q2gy6…505d4u` and its upper-case form are parsed as `ChainAddressLink` with `CYSymbol "₿" Nothing`, the address in lower case and `walletUri` `bitcoin:` and the address; the address with its last character changed is text; the BIP-350 Taproot address `bc1p0xlx…zk5jj0` is a link, and the same program with a bech32 checksum, `bc1p0xlx…h2y7hd`, is text |
 | | `BITCOIN:BC1Q2GY6…?AMOUNT=0.001` is parsed with `walletUri` `bitcoin:BC1Q2GY6…?amount=0.001`; `?amount=0.001&pop` with `walletUri` ending `&pop=`; `amount=0.000000001` and `amount=1,000` are text; `%61mount` is read as `amount`; `a:b=1` is kept as `a%3Ab=1`; `pop=a&pop=b` stays a link; every key that a scheme reads is matched in upper case |
 | | `37116639cErLzxER6tL3a6EH2DbdETwTxd`, a P2SH address made for the test from random bytes, which starts with 8 digits, is one `ChainAddressLink`, also before a final dot; on master it is split by `phoneP` (Markdown.hs:363, 484-494) |
-| | the README.md:151-158 addresses, bare and as URIs: Monero byte 42 as `CYTicker "XMR"`, CashAddr with and without its prefix as `BCH`, EIP-55 as `CYUnknown UCChain`, `t1` and `u1` as `ZEC`, Dogecoin as `DOGE`; `solana:7JCf…ARnu?amount=0.5` as `CYTicker "SOL" Nothing (Just "0.5")`; with the USDC mint of the token table, `CYTicker "USDC" (Just "Solana")`; with another mint, `CYUnknown UCToken` |
+| | the README.md:151-158 addresses, bare and as URIs: Monero byte 42 as `CYTicker "XMR"`, CashAddr with and without its prefix as `BCH`, EIP-55 as `CYTicker "ETH"`, `t1` and `u1` as `ZEC`, Dogecoin as `DOGE`; `solana:7JCf…ARnu?amount=0.5` as `CYTicker "SOL" Nothing (Just "0.5")`; with the USDC mint of the token table, `CYTicker "USDC" (Just "Solana")`; with another mint, `CYUnknown UCToken` |
 | | `flux:t1fwj…S5Jg?amount=5&message=Thanks` and `zel:t1fwj…S5Jg?amount=5` as `CYTicker "FLUX" Nothing (Just "5")`, with `walletUri` in their own schemes; `flux:za19w5…pj3?amount=1&memo=…`, a Flux Sapling address made for the test from random bytes, and the bare `za19w5…pj3` as `FLUX`; `zel:?action=pay&coin=flux&address=t1fwj…S5Jg&amount=3` as `FLUX`; the bare `t1fwj…S5Jg` as `ZEC`; text (U5, U7): `flux:` with a Zcash `zs1…` or `u1…` address or with a memo and a transparent address, `zcash:za1…`, the `sign` and `getaddress` actions, the coin `bitcoin`, and a `callback`, also as `ACTION` and `CALLBACK` |
 | | `uriAddress` of the parsed `walletUri` is the same chain address, for each chain address of these tests |
 | | the BOLT 11 example "Please send $3 for a cup of coffee to the same peer, within one minute" [S4]: `CYSymbol "ϟ" (Just "0.0025")`; its example "Bech32 checksum is invalid" is text |
@@ -930,7 +930,7 @@ Each question is a principle with its consequences; the recommended option is in
 | Q3 | What the app requests | a. nothing: names are not recognised in v1, LNURL is resolved by the wallet<br>b. a, and names handed to wallets as `lightning:user@domain`, a form left undefined by LUD-16 [S8] | **a** |
 | Q4 | Networks in v1 | decided (items 11702, 11737, 11754): a, and Flux in `flux:` and `zel:` URIs<br>a. Bitcoin, Lightning, Ethereum with the other EVM chains, Monero, Zcash, Solana, Litecoin, Dogecoin, Bitcoin Cash: the networks of README.md:151-158, Lightning and Litecoin<br>b. Bitcoin, Lightning and Monero: a smaller parser and fewer tests; other addresses are text | — |
 | Q5 | Whether payment links are links | decided (item 15005): b<br>a. yes: new items with a payment link are in the Links filter (ChatView.swift:3410-3436, Store/Messages.hs:1551-1578); groups get no new preference in v1<br>b. no, as e-mail addresses and phone numbers (Markdown.hs:320-326)<br>c. a, and a group preference that prohibits them, a protocol change | — |
-| Q6 | Text of a link outside the tables: an unknown chain ID or token, or an `ethereum:` link without a chain ID, in which the wallet's current chain is used [S9] | decided (items 11664, 11667): an orange ⚠, the shortened address and `(unknown chain)`, `(unknown token)` or `(unknown chain and token)`, without an amount; the whole link in orange (section Link text); an `ethereum:` link without a chain ID is Ethereum, chain 1 (item 20853: "it makes no sense to show it when optional chainId is absent") | — |
+| Q6 | Text of a link outside the tables: an unknown chain ID or token, or an `ethereum:` link without a chain ID, in which the wallet's current chain is used [S9] | decided (items 11664, 11667): an orange ⚠, the shortened address and `(unknown chain)`, `(unknown token)` or `(unknown chain and token)`, without an amount; the whole link in orange (section Link text); an absent chain ID, in an `ethereum:` link or a bare EVM address, is Ethereum, chain 1: "unknown" means an unknown ID (items 20853, 20855, 20858) | — |
 | Q7 | What a group item shows when its message has a chain address and no verified signature: unsigned, signed by a member whose key is unknown, or from a member below version 20 (section Groups) | decided (item 11878): c, with a warning in the alert, its text the warning link text of section Link text; a message with an address is signed, and the sender is warned before sending (items 19846, 19877: section Notice to the sender)<br>a. the chain address as text, as now; the rest of the message as usual<br>b. the message replaced by the event "bad signature", as for an unsigned edit of a signed item (Subscriber.hs:2431): the whole message is lost<br>c. the link drawn as for Q6, with `(not signed)`, and the alert as usual: a tap still opens the wallet | — |
 | Q8 | Text of a link with a label, a sign or ticker, an amount or address, and a chain name | decided (items 11878, 11924, 11933, 11941, 11964, 11975, 12004, 12033): `[label] [sign or ticker] [amount or address] [(chain)]`, the chain name in italic parentheses, the sign or ticker never split from what follows it, and rule L2 stays: `Dinner USDT 10 (Polygon)`, `Donate XMR 8A3ZWA…Yq1c`, `Donate ⚠ 0xD704…c86a (unknown chain)` (section Link text). The label is only the hyperlink text (`showText`) of `[text](URI)`; the label parameters of a URI are not shown (item 15005) | — |
 | Q9 | Which `zel:` links are Flux links. Zelcore's specification defines `zel:` as actions with the address in a parameter, `zel:?action=pay&coin=zelcash&address=t1…&amount=3`, where an absent `coin` is Bitcoin [S41]; four RunOnFlux apps build this form, and CumulusVPN states that Zelcore registers it with the OS [S42]; none of the four builds `zel:t1…?amount=`. With ZIP-321 parsing (item 11796), the `address` parameter is read, so the pay action is a FLUX link | decided (item 11878): b<br>a. ZIP-321 only: `zel:?action=sign&address=t1…&callback=…` is a FLUX link too, and Open passes the sign action to the wallet<br>b. ZIP-321, and a URI with an action other than `pay`, a `callback`, a coin other than `flux`, `zelcash` and `zel`, or `zel:` with the address in a parameter and no coin, is text (U7) | — |

@@ -564,7 +564,7 @@ chainAddresses = describe "chain addresses" do
     zecU `linksTo` ChainAddress (coin "ZEC") zecU ("zcash:" <> zecU)
     fluxZ `linksTo` ChainAddress (coin "FLUX") fluxZ ("flux:" <> fluxZ)
     doge `linksTo` ChainAddress (coin "DOGE") doge ("dogecoin:" <> doge)
-    eth <==> chainLink (ChainAddress (CYUnknown UCChain) eth $ "ethereum:" <> eth) eth
+    eth `linksTo` ChainAddress (coin "ETH") eth ("ethereum:" <> eth)
     coffee `linksTo` ChainAddress (CYSymbol "ϟ" (Just "0.0025")) coffee ("lightning:" <> coffee)
     lnurlUpper `linksTo` ChainAddress (CYSymbol "ϟ" Nothing) (T.toLower lnurlUpper) ("lightning:" <> lnurlUpper)
   it "text: a wrong checksum, no checksum, a testnet, code, a Lightning Address" do

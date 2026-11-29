@@ -82,7 +82,7 @@ bareAddress w =
         link "litecoin" (coin "LTC") <$$> (segwit "ltc" w <|> base58Check ["L", "M"] ["\48", "\50"] w),
         link "dogecoin" (coin "DOGE") <$$> dogecoin w,
         link "bitcoincash" (coin "BCH") <$$> cashAddr w,
-        link "ethereum" (CYUnknown UCChain) <$$> (evm w <* guard (not $ singleCase $ B.drop 2 w)),
+        link "ethereum" (coin "ETH") <$$> (evm w <* guard (not $ singleCase $ B.drop 2 w)),
         link "flux" (coin "FLUX") <$$> sapling "za" w
       ]
     <* guard (B.all isAsciiAlphaNum w)
