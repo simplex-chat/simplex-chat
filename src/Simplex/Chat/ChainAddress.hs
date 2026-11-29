@@ -27,7 +27,6 @@ import qualified Data.ByteString.Base64.URL as B64U
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import Data.Char (chr, digitToInt, isAlphaNum, isAscii, isDigit, isHexDigit, isLower, isUpper, toLower, toUpper)
-import Data.Foldable (asum)
 import Data.Int (Int64)
 import Data.Ix (inRange)
 import Data.List (elemIndex, foldl', unfoldr)
@@ -79,7 +78,7 @@ hyperlinkAddress t l = shownText =<< parseAll chainUriP (encodeUtf8 l)
 bareAddress :: ByteString -> Maybe (Maybe ChainAddress)
 bareAddress w =
   guard (B.length w >= 14)
-    *> asum
+    *> A.choice
       [ link "bitcoin" (bitcoin Nothing) <$$> bitcoinAddress w,
         (\(a, amount) -> link "lightning" (lightning amount) a) <$$> lightningAddress w,
         link "monero" (coin "XMR") <$$> monero w,
