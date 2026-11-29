@@ -32,8 +32,8 @@
       # `appendOverlays` with a singleton is identical to `extend`.
       let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26]; in
       let pkgs914 = haskellNix-ghc914.legacyPackages.${system}; in
-      let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc963", index-state ? "2023-12-12T00:00:00Z", ... }: pkgs'.haskell-nix.project {
-        inherit compiler-nix-name index-state;
+      let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc963", index-state ? "2023-12-12T00:00:00Z", cabalProjectLocal ? null, ... }: pkgs'.haskell-nix.project {
+        inherit compiler-nix-name index-state cabalProjectLocal;
         # We need this, to specify we want the cabal project.
         # If the stack.yaml was dropped, this would not be necessary.
         projectFileName = "cabal.project";
@@ -137,6 +137,31 @@
                     inherit (pkgs914) overlays;
                     config = pkgs914.config // { allowUnfree = true; };
                     crossSystem = pkgs914.lib.systems.examples.armv7a-android-prebuilt // { androidSdkVersion = "26"; };
+                  };
+                  android32Args = {
+                    pkgs' = android32Pkgs;
+                    compiler-nix-name = "ghc9141";
+                    index-state = "2026-10-06T00:00:00Z";
+                    cabalProjectLocal = ''
+                      package simplex-chat
+                          flags: +client_library
+                      package simplexmq
+                          flags: +client_library
+                      allow-newer:
+                          aeson:ghc-prim,
+                          aeson:hashable,
+                          aeson:primitive,
+                          aeson:template-haskell,
+                          aeson:th-abstraction,
+                          aeson:witherable,
+                          android-support:base,
+                          network-transport:hashable,
+                          simplex-chat:constraints,
+                          simplex-chat:template-haskell,
+                          simplexmq:constraints,
+                          simplexmq:scientific,
+                          simplexmq:template-haskell
+                    '';
                   };
                   # For some reason building libiconv with nixpgks android setup produces
                   # LANGINFO_CODESET to be found, which is not compatible with android sdk 23;
@@ -287,7 +312,7 @@
 
               # STATIC aarch64-linux
               "${pkgs.pkgsCross.aarch64-multiplatform-musl.hostPlatform.system}-static:exe:simplex-chat" = (drv pkgs.pkgsCross.aarch64-multiplatform-musl).simplex-chat.components.exes.simplex-chat;
-              "armv7a-android:lib:support" = (drv' { pkgs' = android32Pkgs; extra-modules = []; compiler-nix-name = "ghc9141"; index-state = "2026-10-06T00:00:00Z"; }).android-support.components.library.override {
+              "armv7a-android:lib:support" = (drv' (android32Args // { extra-modules = []; })).android-support.components.library.override {
                 smallAddressSpace = true; enableShared = false;
                 setupBuildFlags = map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsupport.so" ];
                 postInstall = ''
@@ -335,10 +360,7 @@
                         > $out/nix-support/hydra-build-products
                 '';
               });
-              "armv7a-android:lib:simplex-chat" = (drv' {
-                pkgs' = android32Pkgs;
-                compiler-nix-name = "ghc9141";
-                index-state = "2026-10-06T00:00:00Z";
+              "armv7a-android:lib:simplex-chat" = (drv' (android32Args // {
                 extra-modules = [{
                   packages.direct-sqlcipher.flags.openssl = true;
                   packages.direct-sqlcipher.components.library.libs = pkgs914.lib.mkForce [
@@ -353,7 +375,7 @@
                     (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
                   ];
                 }];
-              }).simplex-chat.components.library.override {
+              })).simplex-chat.components.library.override {
                 smallAddressSpace = true; enableShared = false;
                 # for android we build a shared library, passing these arguments is a bit tricky, as
                 # we want only the threaded rts (HSrts_thr) and ffi to be linked, but not fed into iserv for
