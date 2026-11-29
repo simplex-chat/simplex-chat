@@ -90,7 +90,7 @@ class ImageDecodeBoundsTest {
   fun testReceivedImageIsLoadedWithinTheRequestedSize() = runBlocking {
     val file = receivedFile(encodePng(2400, 2400))
     assertEquals(1200, assertNotNull(loaded(file, IntSize(1200, 2796))).decoded.bitmap.width)
-    assertEquals(listOf(PictureKey(PictureSource.ChatFile(File(appFilesDir, assertNotNull(file.fileSource).filePath).absolutePath, null), IntSize(1200, 2796))), core.opened.toList())
+    assertEquals(listOf(PictureKey(chatFileSource(file), IntSize(1200, 2796))), core.opened.toList())
   }
 
   @Test
