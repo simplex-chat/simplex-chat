@@ -63,10 +63,10 @@ func onAnimationDecoder<T>(_ decode: @escaping () -> T) async -> T {
     }
 }
 
-private func decodeFrame(_ frames: ImageFrames) async -> (ImageFrame, Int)? {
+private func decodeFrame(_ frames: ImageFrames) async -> (frame: ImageFrame, decodedMs: Int)? {
     await onAnimationDecoder {
         let started = DispatchTime.now()
-        return frames.nextFrame().map { ($0, Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)) }
+        return frames.nextFrame().map { (frame: $0, decodedMs: Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)) }
     }
 }
 
