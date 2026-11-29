@@ -22,7 +22,7 @@ Please note that your search queries can be kept by the bot as the conversation 
 
 To add a group you must be its owner. To create a group, see [Creating a group](./guide/secret-groups.md#creating-a-group).
 
-Connect to the directory service via [this address](https://smp4.simplex.im/a#lXUjJW5vHYQzoLYgmi8GbxkGP41_kjefFvBrdwg-0Ok) from the profile that owns the group, with Incognito off. The app does not invite a contact connected incognito, and a member with an incognito profile in the group cannot invite contacts to it. Then send `/help`, and the service will guide you through the process.
+Connect to the directory service via [this address](https://smp4.simplex.im/a#lXUjJW5vHYQzoLYgmi8GbxkGP41_kjefFvBrdwg-0Ok) from the profile that owns the group, with Incognito off. The app does not invite a contact connected incognito, and a member with an incognito profile in the group cannot invite contacts to it. If you connected to the directory service incognito before, delete that contact and connect again. Once connected, send `/help`, and the service will guide you through the process.
 
 1. Invite SimpleX Service Directory to the group as `admin` member. You can also set the role to `admin` after inviting the directory service. The member who invited the directory service will be the owner of the group record in the directory service.
 

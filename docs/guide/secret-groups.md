@@ -14,7 +14,7 @@ them from there. For large audiences, use [channels](./channels.md).
 <img src="./images/groups-create.png" alt="Create group screen with the group name field, the Create group button and the Incognito switch" width="330"> <img src="./images/groups-chat.png" alt="A group conversation with messages from several members" width="330">
 
 - Tap the pencil button of the chat list:
-  - Android and desktop: in the lower right corner, or in the bottom toolbar when "Reachable app toolbars" is on.
+  - Android and desktop: in the bottom toolbar, or in the lower right corner when "Reachable app toolbars" is off.
   - iOS: in the bottom toolbar, or in the top toolbar when "Reachable chat toolbar" is off.
 - Tap on "Create group".
 - Enter group display name.
@@ -46,7 +46,8 @@ To join a group via its link, open the link in the app, tap "Open group", then
 "Join group" (see [Join some user groups](./README.md#join-some-user-groups)).
 
 Joining completes when the app of the member who invited you, or of the member
-who created the link, is running and connected.
+who created the link, next runs and connects. If the group reviews new members,
+an admin also approves you.
 
 ## Leaving a group
 
@@ -110,9 +111,10 @@ If you are a group owner or admin, you can create a link that can be used by any
 
 Once the link is created, you can also change the role assigned to members when they join.
 
-Members join by the link only while your app is running and connected. For a
-link that works while you are offline, add the group to [SimpleX
-Directory](../DIRECTORY.md), which creates its own link to the group.
+A member who joins by the link is connected when your app next runs and
+connects. [SimpleX Directory](../DIRECTORY.md) creates its own link to a group
+that it lists, and that link connects members while you are offline. Listing
+makes the group searchable, and the directory admins approve each group.
 
 ## Welcome message
 
