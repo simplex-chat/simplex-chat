@@ -96,7 +96,7 @@ To export your SimpleX Chat data:
 - If you didn't set it before, [set a
   passphrase](./managing-data.md#database-passphrase) in "Database passphrase".
   Initially, the database is encrypted with a random passphrase that is stored
-  in Keychain (iOS), with Keystore (Android) or in the app settings, unencrypted
+  in Keychain (iOS), with Keystore (Android) or in the app settings as plaintext
   (desktop).
 - Tap on "Export database" - it won't allow exporting unless you have set a passphrase.
 - Save the file on your device or share it via any available option.

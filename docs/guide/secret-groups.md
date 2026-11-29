@@ -113,7 +113,8 @@ If you are a group owner or admin, you can create a link that can be used by any
 Once the link is created, you can also change the role assigned to members when they join.
 
 When a group is listed in [SimpleX Directory](../DIRECTORY.md), members who
-join by the directory service link connect while you are offline. A listed group
+join by the directory service link connect while you are offline, unless "Review
+members" is set to "all". A listed group
 is public: the directory service is an admin member and receives the group's
 messages, and the conditions of [Which groups can be
 added](../DIRECTORY.md#which-groups-can-be-added) apply.

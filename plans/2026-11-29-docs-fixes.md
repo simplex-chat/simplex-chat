@@ -27,28 +27,33 @@ Documentation changes only. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/doc
 ### Server docs
 
 - `docs/SERVER.md:444` and `:498`: both links point to `scripts/docker/docker-compose-smp.env` on simplexmq stable (`docker-compose-smp-complete.env` and `docker-compose-smp-manual.env` return 404).
-- `docs/SERVER.md`, manual setup, step 3: states that `docker-compose.yml` sets `WEB_MANUAL` to 1 when `.env` leaves it unset (`${WEB_MANUAL:-1}`, line 485).
+- `docs/SERVER.md`, manual setup, step 3: states that Docker Compose uses the default 1 from `${WEB_MANUAL:-1}` when `.env` leaves `WEB_MANUAL` unset.
+- `docs/XFTP-SERVER.md:171`: the `docker-compose-xftp.env` link points to that file instead of `docker-compose-xftp.yml`.
 
 ### Group and directory docs
 
 - `docs/DIRECTORY.md`, "How to add a group":
-  - links the directory address from line 15;
-  - states: connect to the directory as a contact, then invite it to the group as `admin`;
-  - states: a group created incognito cannot invite contacts;
-  - links `guide/secret-groups.md` for creating a group.
-- `docs/guide/secret-groups.md:16`: names the new group button on desktop as well as on mobile.
-- `docs/guide/secret-groups.md`: states that joining by a link needs the link owner, and joining by an invitation needs the inviter, to be online.
-- Old group and team addresses in the docs and translated readmes: replaced with the addresses of `README.md` (fork #28, its `docs/` and `README` files only).
+  - links `guide/secret-groups.md` for creating a group;
+  - states: connect to the directory service by its address, from the owner profile, with Incognito off in the profile picker;
+  - states: a contact connected incognito is not invited; delete it and connect again;
+  - states: a group cannot be added from an incognito membership.
+- `docs/guide/secret-groups.md`:
+  - the new group button on Android, desktop and iOS, with the "Reachable" toolbar settings;
+  - joining completes while the inviter's or link owner's app is running and connected;
+  - "Review members" set to "all" adds approval of link joins by a moderator, admin or owner;
+  - a group listed in SimpleX Directory: link joins connect while the owner is offline, unless review is on; the listing makes the group public.
+- Old group and team addresses: replaced with the addresses of `README.md`, from the `docs/` and `README` files of fork #28. In `docs/lang/cs`, `fr` and `pl/README.md`, fork #28 also brings the sections that follow the English `README.md`: team contact, directory and #simplex-devs.
+- `README.md:51` and `docs/ABOUT.md:14`: name the "Ask SimpleX Team" contact.
 
 ### Data docs
 
-- `docs/guide/managing-data.md:35-38`, which `docs/guide/chat-profiles.md:97` links: the desktop passphrase file is `settings.properties`:
+- `docs/guide/managing-data.md:35-38`, which `docs/guide/chat-profiles.md:97` links: the desktop passphrase is plaintext (base64 text), in `settings.properties`:
   - Linux, macOS: `$XDG_CONFIG_HOME/simplex/`, default `~/.config/simplex/`
   - Windows: `%AppData%\SimpleX\`
 
 ### CLI install docs
 
-- `README.md` and `docs/CLI.md`: the pipe-to-bash line states that `bash` runs the script unseen, and a download-read-run alternative follows it.
+- `README.md` and `docs/CLI.md`: the pipe-to-bash line states that `bash` runs the script unseen; a download-read-run alternative follows it, with the note that the binary is downloaded without a checksum check.
 - `docs/BUSINESS.md` and `docs/CHAT-RELAY.md`: link the alternative in `docs/CLI.md`.
 
 ### Wording

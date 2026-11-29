@@ -57,7 +57,7 @@ When installed, the app generates a random passphrase for the chat database and
 stores it securely in Keychain (iOS) or using Keystore (Android, secure hardware
 is used when available). The desktop app offers to set your own passphrase when
 you create your first profile and, if you skip it, stores the random passphrase
-in the app settings, unencrypted. You can set your own passphrase and also
+in the app settings as plaintext. You can set your own passphrase and also
 remove it from the device, in which case you will need to enter it every time
 you start the app, and notifications may be limited, in the [Database
 passphrase & export](./managing-data.md#database-passphrase) settings.
