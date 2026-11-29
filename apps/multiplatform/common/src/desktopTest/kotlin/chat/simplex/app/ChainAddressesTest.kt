@@ -52,7 +52,7 @@ private const val LABELED_UNLISTED_CHAIN = "[Donate](ethereum:$ETH@99999)"
 
 private val pageMessages = listOf("Donations:", "Suggested donation:", "For the coffee:", "If you want to support the project:", "Or this exact amount:", "On Ethereum:", "Cheaper on Arbitrum:", "Other networks:")
 
-private val previewChainAddress = ChainAddress(ChainCurrency.Symbol("₿", "0.0012"), BTC, "bitcoin:$BTC?amount=0.0012")
+private const val PREVIEW_WALLET_URI = "bitcoin:$BTC?amount=0.0012"
 
 private val noBreakSpace = Char(0xA0)
 
@@ -377,11 +377,11 @@ fun ChainAddressMessages() = SimpleXTheme {
 
 @Composable
 fun OpenInWalletAlertPreview() = AlertPreview {
-  showOpenWalletAlert(Format.ChainAddressLink("Dinner", ChainAddress(ChainCurrency.Symbol("ϟ", "0.0025"), INVOICE, "lightning:$INVOICE")), true, NoWalletApp(), TestClipboard())
+  showOpenWalletAlert(Format.ChainAddressLink("Dinner", ChainAddress.Symbol("ϟ"), "lnbc25…${wordJoiner}a3rh", "0.0025", "lightning:$INVOICE"), true, NoWalletApp(), TestClipboard())
 }
 
 @Composable
-fun NoWalletAlertPreview() = AlertPreview { showNoWalletAlert(previewChainAddress, TestClipboard()) }
+fun NoWalletAlertPreview() = AlertPreview { showNoWalletAlert(PREVIEW_WALLET_URI, TestClipboard()) }
 
 @Composable
 fun AddressSigningNoticePreview() = AlertPreview { showAddressSigningNotice(send = {}, cancel = {}) }

@@ -37,7 +37,7 @@ import Data.String
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
-import Simplex.Chat.ChainAddress (ChainAddress, bareAddress, hyperlinkLabel, isChainScheme, uriAddress)
+import Simplex.Chat.ChainAddress (ChainAddress, bareAddress, hyperlinkLabel, isChainScheme, shortenAddress, toWalletUri, uriAddress)
 import Simplex.Chat.Types
 import Simplex.Messaging.Agent.Protocol (AConnectionLink (..), ConnReqUriData (..), ConnShortLink (..), ConnectionLink (..), ConnectionRequestUri (..), ContactConnType (..), SMPQueue (..), SimplexNameInfo (..), simplexConnReqUri, simplexShortLink)
 import Simplex.Messaging.Encoding.String
@@ -335,6 +335,9 @@ hasChainAddress = any $ \case
   FormattedText (Just ChainAddressLink {}) _ -> True
   _ -> False
 
+chainAddressLink :: Maybe Text -> (ChainAddress, Text, Maybe Text) -> Text -> Format
+chainAddressLink t (a, address, amount) = ChainAddressLink t a (shortenAddress address) amount
+
 hasObfuscatedSimplexLink :: Text -> Bool
 hasObfuscatedSimplexLink t =
   fromRight False $ AB.parseOnly findLinkP $ encodeUtf8 $ T.filter (not . isSpace) t
@@ -472,11 +475,11 @@ markdownP = joinMarkdown <$> A.many' fragmentP
         CLFull _ -> fail "full SimpleX link in hyperlink"
       Left _ -> case parseUri $ encodeUtf8 l of
         Right uri@U.URI {uriScheme = U.Scheme sch}
-          | isChainScheme sch -> maybe (fail "invalid payment link") chainLink $ uriAddress uri
+          | isChainScheme sch -> maybe (fail "invalid payment link") (chainLink $ toWalletUri uri) $ uriAddress uri
           | otherwise -> pure $ HyperLink (Just t) l
         Left e -> fail $ "not uri: " <> T.unpack e
       where
-        chainLink a = maybe (fail "other address in hyperlink text") (pure . (`ChainAddressLink` a)) $ hyperlinkLabel t l a
+        chainLink u a@(_, address, _) = maybe (fail "other address in hyperlink text") (\label -> pure $ chainAddressLink label a u) $ hyperlinkLabel t l address
     enclosedP open close stop = A.char open *> A.takeWhile1 (\c -> c /= close && not (stop c)) <* A.char close
     colorP =
       A.anyChar >>= \case
@@ -509,7 +512,7 @@ markdownP = joinMarkdown <$> A.many' fragmentP
       s <- wordTextP
       let (s', punct) = T.splitAt (T.length s - linkEndLength s) s
       case bareAddress $ encodeUtf8 s' of
-        Just (Just a) -> pure $ markdown (ChainAddressLink Nothing a) s' <> unmarked punct
+        Just (Just (a, u)) -> pure $ markdown (chainAddressLink Nothing a u) s' <> unmarked punct
         Just Nothing -> pure $ unmarked s
         Nothing -> fail "not a chain address"
     wordP :: Parser Markdown
@@ -536,12 +539,12 @@ markdownP = joinMarkdown <$> A.many' fragmentP
             CTDomain _ -> Uri
           Left _ -> case parseUri $ encodeUtf8 s' of
             Right uri@U.URI {uriScheme = U.Scheme sch}
-              | isChainScheme sch -> res . flip markdown s' . ChainAddressLink Nothing <$> uriAddress uri
+              | isChainScheme sch -> res . flip markdown s' . flip (chainAddressLink Nothing) (toWalletUri uri) <$> uriAddress uri
               | otherwise -> Just $ res $ markdown Uri s'
             Left _ -> Nothing
       | isDomain s' = Just $ res $ markdown Uri s'
       | isEmail s' = Just $ res $ markdown Email s'
-      | otherwise = res . flip markdown s' . ChainAddressLink Nothing <$> join (bareAddress $ encodeUtf8 s')
+      | otherwise = res . flip markdown s' . uncurry (chainAddressLink Nothing) <$> join (bareAddress $ encodeUtf8 s')
       where
         (s', punct) = T.splitAt (T.length s - linkEndLength s) s
         res md' = if T.null punct then md' else md' :|: unmarked punct

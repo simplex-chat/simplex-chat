@@ -6050,7 +6050,7 @@ public enum Format: Decodable, Equatable, Hashable {
     case hyperLink(showText: String?, linkUri: String)
     case simplexLink(showText: String?, linkType: SimplexLinkType, simplexUri: String, smpHosts: [String])
     case simplexName(nameInfo: SimplexNameInfo)
-    case chainAddressLink(showText: String?, chainAddress: ChainAddress)
+    case chainAddressLink(showText: String?, chainAddress: ChainAddress, shortAddress: String, amount: String?, walletUri: String)
     case command(commandStr: String)
     case mention(memberName: String)
     case modal(modalName: String, text: String)
@@ -6073,45 +6073,41 @@ public enum Format: Decodable, Equatable, Hashable {
     }
 }
 
-public struct ChainAddress: Decodable, Hashable {
-    public var currency: ChainCurrency
-    public var address: String
-    public var walletUri: String
+public enum ChainAddress: Decodable, Hashable {
+    case symbol(symbol: String)
+    case ticker(ticker: String, chainName: String?)
+    case unknownChain(chainId: Int64)
+    case unknownToken(tokenChain: TokenChain)
 
-    var shortAddress: String {
-        address.count > 10 ? "\(address.prefix(6))…\u{2060}\(address.suffix(4))" : address
-    }
-
-    public func linkText(_ showText: String?, messageSigned: Bool) -> ChainLinkText {
+    public func linkText(_ showText: String?, shortAddress: String, amount: String?, messageSigned: Bool) -> ChainLinkText {
         let notSigned = messageSigned ? [] : [NSLocalizedString("not signed", comment: "chain address link")]
-        func link(_ sign: String?, _ text: String, chainName: String? = nil, reason: String? = nil, toAddress: Bool) -> ChainLinkText {
+        func link(_ sign: String?, _ text: String, chainName: String? = nil, reason: String? = nil) -> ChainLinkText {
             let reasons = [reason].compactMap { $0 } + notSigned
-            return ChainLinkText(label: showText, sign: sign, text: text, chainName: chainName, warning: reasons.isEmpty ? nil : reasons.joined(separator: ", "), toAddress: toAddress ? shortAddress : nil)
+            return ChainLinkText(label: showText, sign: sign, text: text, chainName: chainName, warning: reasons.isEmpty ? nil : reasons.joined(separator: ", "), toAddress: amount == nil ? nil : shortAddress)
         }
-        switch currency {
-        case let .unknown(chain): return link(nil, shortAddress, chainName: chain.name, reason: NSLocalizedString("unknown token", comment: "chain address link"), toAddress: false)
-        case let .symbol(symbol, amount): return link(symbol, amount ?? shortAddress, toAddress: amount != nil)
-        case let .ticker(ticker, chain, amount): return link(nil, "\(ticker)\u{00A0}\(amount ?? shortAddress)", chainName: chain.name, toAddress: amount != nil)
+        switch self {
+        case let .symbol(symbol): return link(symbol, amount ?? shortAddress)
+        case let .ticker(ticker, chainName): return link(nil, "\(ticker)\u{00A0}\(amount ?? shortAddress)", chainName: chainName)
+        case let .unknownChain(chainId): return link(nil, "ETH\u{00A0}\(amount ?? shortAddress)", chainName: chainIdName(chainId))
+        case let .unknownToken(tokenChain): return link(nil, shortAddress, chainName: tokenChain.name, reason: NSLocalizedString("unknown token", comment: "chain address link"))
         }
     }
 }
 
-public enum ChainCurrency: Decodable, Hashable {
-    case symbol(symbol: String, amount: String?)
-    case ticker(ticker: String, chain: TickerChain, amount: String?)
-    case unknown(chain: TickerChain)
-}
-
-public enum TickerChain: Decodable, Hashable {
+public enum TokenChain: Decodable, Hashable {
     case listed(chainName: String?)
     case unlisted(chainId: Int64)
 
     var name: String? {
         switch self {
         case let .listed(chainName): chainName
-        case let .unlisted(chainId): String.localizedStringWithFormat(NSLocalizedString("chain %@", comment: "chain address link"), String(chainId))
+        case let .unlisted(chainId): chainIdName(chainId)
         }
     }
+}
+
+private func chainIdName(_ chainId: Int64) -> String {
+    String.localizedStringWithFormat(NSLocalizedString("chain %@", comment: "chain address link"), String(chainId))
 }
 
 public struct ChainLinkText {

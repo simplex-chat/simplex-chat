@@ -382,35 +382,34 @@ let chainAddressAttrKey = NSAttributedString.Key("chat.simplex.app.chainAddress"
 typealias MsgTextResult = (string: NSMutableAttributedString, hasSecrets: Bool, handleTaps: Bool)
 
 struct ChainAddressTap {
-    var messageSigned: Bool
-    var showText: String?
-    var chainAddress: ChainAddress
+    var linkText: ChainLinkText
+    var walletUri: String
 }
 
 func openWalletAlert(_ tap: ChainAddressTap) -> UIAlertController {
-    let link = tap.chainAddress.linkText(tap.showText, messageSigned: tap.messageSigned)
+    let link = tap.linkText
     return alertController(
         NSLocalizedString("Open in wallet?", comment: "alert title"),
         message: link.toAddress.map { String.localizedStringWithFormat(NSLocalizedString("%@ to %@", comment: "alert message: chain address link text, shortened address"), link.shown, $0) } ?? link.shown,
         actions: [
             cancelAlertAction,
-            UIAlertAction(title: NSLocalizedString("Open", comment: "alert button"), style: .default) { _ in openWallet(tap.chainAddress) }
+            UIAlertAction(title: NSLocalizedString("Open", comment: "alert button"), style: .default) { _ in openWallet(tap.walletUri) }
         ]
     )
 }
 
-private func openWallet(_ chainAddress: ChainAddress) {
-    guard let url = URL(string: chainAddress.walletUri) else {
-        getTopViewController()?.present(noWalletAlert(chainAddress), animated: true)
+private func openWallet(_ walletUri: String) {
+    guard let url = URL(string: walletUri) else {
+        getTopViewController()?.present(noWalletAlert(walletUri), animated: true)
         return
     }
     UIApplication.shared.open(url) { opened in
-        if !opened { getTopViewController()?.present(noWalletAlert(chainAddress), animated: true) }
+        if !opened { getTopViewController()?.present(noWalletAlert(walletUri), animated: true) }
     }
 }
 
-func noWalletAlert(_ chainAddress: ChainAddress) -> UIViewController {
-    let qrCode = UIHostingController(rootView: QRCode(uri: chainAddress.walletUri, withLogo: false)).view!
+func noWalletAlert(_ walletUri: String) -> UIViewController {
+    let qrCode = UIHostingController(rootView: QRCode(uri: walletUri, withLogo: false)).view!
     qrCode.backgroundColor = .clear
     return OpenChatAlertViewController(
         profileName: NSLocalizedString("No wallet app", comment: "alert title"),
@@ -420,7 +419,7 @@ func noWalletAlert(_ chainAddress: ChainAddress) -> UIViewController {
         information: NSLocalizedString("Scan the QR code with a wallet on another device.", comment: "alert message"),
         cancelTitle: NSLocalizedString("Cancel", comment: "alert button"),
         confirmTitle: NSLocalizedString("Copy", comment: "alert button"),
-        onConfirm: { UIPasteboard.general.string = chainAddress.walletUri }
+        onConfirm: { UIPasteboard.general.string = walletUri }
     )
 }
 
@@ -747,15 +746,15 @@ func messageText(
                     attrs[nameAttrKey] = nameInfo
                     handleTaps = true
                 }
-            case let .chainAddressLink(showText, chainAddress):
+            case let .chainAddressLink(showText, chainAddress, shortAddress, amount, walletUri):
                 if let messageSigned {
-                    let linkText = chainAddress.linkText(showText, messageSigned: messageSigned)
+                    let linkText = chainAddress.linkText(showText, shortAddress: shortAddress, amount: amount, messageSigned: messageSigned)
                     attrs = linkAttrs()
                     if linkText.warning != nil {
                         attrs[.foregroundColor] = UIColor.systemOrange
                     }
                     if !preview {
-                        attrs[chainAddressAttrKey] = ChainAddressTap(messageSigned: messageSigned, showText: showText, chainAddress: chainAddress)
+                        attrs[chainAddressAttrKey] = ChainAddressTap(linkText: linkText, walletUri: walletUri)
                         handleTaps = true
                     }
                     if let label = linkText.label {

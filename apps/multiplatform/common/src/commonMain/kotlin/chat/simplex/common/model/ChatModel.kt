@@ -5415,7 +5415,7 @@ sealed class Format {
       "(${String.format(generalGetString(MR.strings.simplex_link_connection), smpHosts.firstOrNull() ?: "?")})"
   }
   @Serializable @SerialName("simplexName") class SimplexName(val nameInfo: SimplexNameInfo): Format()
-  @Serializable @SerialName("chainAddressLink") class ChainAddressLink(val showText: String?, val chainAddress: ChainAddress): Format()
+  @Serializable @SerialName("chainAddressLink") class ChainAddressLink(val showText: String?, val chainAddress: ChainAddress, val shortAddress: String, val amount: String?, val walletUri: String): Format()
   @Serializable @SerialName("command") class Command(val commandStr: String): Format()
   @Serializable @SerialName("mention") class Mention(val memberName: String): Format()
   @Serializable @SerialName("modal") class Modal(val modalName: String, val text: String): Format() {
@@ -5459,40 +5459,38 @@ sealed class Format {
   }
 }
 
-@Serializable
-class ChainAddress(val currency: ChainCurrency, val address: String, val walletUri: String) {
-  val shortAddress: String get() = if (address.length > 10) "${address.take(6)}…\u2060${address.takeLast(4)}" else address
-
-  fun linkText(showText: String?, messageSigned: Boolean): ChainLinkText {
-    val notSigned = if (messageSigned) emptyList() else listOf(generalGetString(MR.strings.chain_address_not_signed))
-    fun link(sign: String?, text: String, chainName: String? = null, reason: String? = null, toAddress: Boolean) =
-      ChainLinkText(showText, sign, text, chainName, (listOfNotNull(reason) + notSigned).ifEmpty { null }?.joinToString(", "), toAddress = if (toAddress) shortAddress else null)
-    val c = currency
-    return when (c) {
-      is ChainCurrency.Symbol -> link(c.symbol, c.amount ?: shortAddress, toAddress = c.amount != null)
-      is ChainCurrency.Ticker -> link(null, "${c.ticker}\u00A0${c.amount ?: shortAddress}", c.chain.name, toAddress = c.amount != null)
-      is ChainCurrency.Unknown -> link(null, shortAddress, c.chain.name, generalGetString(MR.strings.chain_address_unknown_token), toAddress = false)
-    }
+fun Format.ChainAddressLink.linkText(messageSigned: Boolean): ChainLinkText {
+  val notSigned = if (messageSigned) emptyList() else listOf(generalGetString(MR.strings.chain_address_not_signed))
+  fun link(sign: String?, text: String, chainName: String? = null, reason: String? = null) =
+    ChainLinkText(showText, sign, text, chainName, (listOfNotNull(reason) + notSigned).ifEmpty { null }?.joinToString(", "), toAddress = if (amount != null) shortAddress else null)
+  return when (val a = chainAddress) {
+    is ChainAddress.Symbol -> link(a.symbol, amount ?: shortAddress)
+    is ChainAddress.Ticker -> link(null, "${a.ticker}\u00A0${amount ?: shortAddress}", a.chainName)
+    is ChainAddress.UnknownChain -> link(null, "ETH\u00A0${amount ?: shortAddress}", chainIdName(a.chainId))
+    is ChainAddress.UnknownToken -> link(null, shortAddress, a.tokenChain.name, generalGetString(MR.strings.chain_address_unknown_token))
   }
 }
 
 @Serializable
-sealed class ChainCurrency {
-  @Serializable @SerialName("symbol") class Symbol(val symbol: String, val amount: String?): ChainCurrency()
-  @Serializable @SerialName("ticker") class Ticker(val ticker: String, val chain: TickerChain, val amount: String?): ChainCurrency()
-  @Serializable @SerialName("unknown") class Unknown(val chain: TickerChain): ChainCurrency()
+sealed class ChainAddress {
+  @Serializable @SerialName("symbol") class Symbol(val symbol: String): ChainAddress()
+  @Serializable @SerialName("ticker") class Ticker(val ticker: String, val chainName: String?): ChainAddress()
+  @Serializable @SerialName("unknownChain") class UnknownChain(val chainId: Long): ChainAddress()
+  @Serializable @SerialName("unknownToken") class UnknownToken(val tokenChain: TokenChain): ChainAddress()
 }
 
 @Serializable
-sealed class TickerChain {
-  @Serializable @SerialName("listed") class Listed(val chainName: String?): TickerChain()
-  @Serializable @SerialName("unlisted") class Unlisted(val chainId: Long): TickerChain()
+sealed class TokenChain {
+  @Serializable @SerialName("listed") class Listed(val chainName: String?): TokenChain()
+  @Serializable @SerialName("unlisted") class Unlisted(val chainId: Long): TokenChain()
 
   val name: String? get() = when (this) {
     is Listed -> chainName
-    is Unlisted -> String.format(generalGetString(MR.strings.chain_address_chain_id), chainId.toString())
+    is Unlisted -> chainIdName(chainId)
   }
 }
+
+private fun chainIdName(chainId: Long): String = String.format(generalGetString(MR.strings.chain_address_chain_id), chainId.toString())
 
 class ChainLinkText(val label: String?, val sign: String?, val text: String, val chainName: String?, val warning: String?, val toAddress: String?) {
   val signs: List<String> get() = listOfNotNull("⚠".takeIf { warning != null }, sign)
