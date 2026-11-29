@@ -503,10 +503,10 @@ testImageOpenCApi _ =
     forM_ [openImageFile, openPickedFile] $ \open -> do
       (info, image) <- open ("./tests/fixtures/" <> file) 400 400
       info `shouldBe` OIOpened ImageInfo {frameWidth = w, frameHeight = h, frameCount = 1, loopCount = 1, hasAlpha = alpha, frameProfile = CPNone}
-      frame@(0, _) <- readFrame image w h 0
+      frame@(0, rgba) <- readFrame image w h 0
       readFrame image w h 0 `shouldReturn` frame
       cChatImageRewind image
-      fst <$> readFrame image w h 1 `shouldReturn` 0
+      readFrame image w h 1 `shouldReturn` (0, swapRedBlue rgba)
       cChatImageClose image
   where
     pictures =
@@ -534,9 +534,9 @@ testImageFrameCApi :: TestParams -> IO ()
 testImageFrameCApi _ = do
   (info, image) <- openDataUri ("data:image/png;base64," <> B64.encode (LB.toStrict $ encodePng $ generateImage pixel 2 2)) 2 2
   info `shouldBe` OIOpened ImageInfo {frameWidth = 2, frameHeight = 2, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone}
-  paddedRows image 0 `shouldReturn` B.pack [100, 50, 25, 128, 10, 20, 30, 255, 238, 238, 238, 238, 0, 0, 0, 0, 255, 255, 255, 255, 238, 238, 238, 238]
+  readPaddedFrame image 2 2 4 0 `shouldReturn` (0, B.pack [100, 50, 25, 128, 10, 20, 30, 255, 238, 238, 238, 238, 0, 0, 0, 0, 255, 255, 255, 255, 238, 238, 238, 238])
   cChatImageRewind image
-  paddedRows image 1 `shouldReturn` B.pack [25, 50, 100, 128, 30, 20, 10, 255, 238, 238, 238, 238, 0, 0, 0, 0, 255, 255, 255, 255, 238, 238, 238, 238]
+  readPaddedFrame image 2 2 4 1 `shouldReturn` (0, B.pack [25, 50, 100, 128, 30, 20, 10, 255, 238, 238, 238, 238, 0, 0, 0, 0, 255, 255, 255, 255, 238, 238, 238, 238])
   cChatImageClose image
   where
     pixel :: Int -> Int -> PixelRGBA8
@@ -545,10 +545,6 @@ testImageFrameCApi _ = do
       (1, 0) -> PixelRGBA8 10 20 30 255
       (0, _) -> PixelRGBA8 0 0 0 0
       _ -> PixelRGBA8 255 255 255 255
-    paddedRows image format = allocaBytes 24 $ \pixels -> do
-      fillBytes pixels 238 24
-      cChatImageNextFrame image pixels 12 format `shouldReturn` 0
-      B.packCStringLen (castPtr pixels, 24)
 
 testImageOrientationCApi :: TestParams -> IO ()
 testImageOrientationCApi _ = do
@@ -558,6 +554,8 @@ testImageOrientationCApi _ = do
     (frameWidth, frameHeight) `shouldBe` (w, h)
     (0, frame) <- readFrame image w h 0
     quadrants (ImageRGBA8 $ Image w h $ VS.fromList $ B.unpack frame) `shouldBe` colours
+    cChatImageRewind image
+    readPaddedFrame image w h 4 0 `shouldReturn` (0, B.concat [B.take (w * 4) (B.drop (y * w * 4) frame) <> B.replicate 4 238 | y <- [0 .. h - 1]])
     cChatImageClose image
 
 testImageStatusCApi :: TestParams -> IO ()
@@ -798,9 +796,21 @@ openedImage open = do
   info <$ cChatImageClose image
 
 readFrame :: StablePtr DisplayImage -> Int -> Int -> CInt -> IO (CInt, ByteString)
-readFrame image w h format = allocaBytes (w * h * 4) $ \pixels -> do
-  duration <- cChatImageNextFrame image pixels (fromIntegral $ w * 4) format
-  (,) duration <$> B.packCStringLen (castPtr pixels, w * h * 4)
+readFrame image w h = readPaddedFrame image w h 0
+
+readPaddedFrame :: StablePtr DisplayImage -> Int -> Int -> Int -> CInt -> IO (CInt, ByteString)
+readPaddedFrame image w h padding format = allocaBytes size $ \pixels -> do
+  fillBytes pixels 238 size
+  duration <- cChatImageNextFrame image pixels (fromIntegral rowBytes) format
+  (,) duration <$> B.packCStringLen (castPtr pixels, size)
+  where
+    rowBytes = w * 4 + padding
+    size = rowBytes * h
+
+swapRedBlue :: ByteString -> ByteString
+swapRedBlue rgba = B.pack $ concat [[at (i + 2), at (i + 1), at i, at (i + 3)] | i <- [0, 4 .. B.length rgba - 4]]
+  where
+    at = B.index rgba
 
 webpWithSides :: Int -> Int -> ByteString -> ByteString
 webpWithSides w h webp = B.take 21 webp <> littleEndianInt 4 (w - 1 + (h - 1) * 16384 + 2 ^ (28 :: Int)) <> B.drop 25 webp
