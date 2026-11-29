@@ -20,7 +20,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
             "Donations: \(btc). Cheers": "Donations: ₿\u{00A0}bc1q2g…\u{2060}5d4u. Cheers",
             "For the coffee: \(invoice) thanks!": "For the coffee: ϟ\u{00A0}0.0025 thanks!",
             "If you want to support the project: [Donate](monero:\(xmr)). Cheers": "If you want to support the project: Donate XMR\u{00A0}8A3ZWA…\u{2060}Yq1c. Cheers",
-            "On Ethereum: \(eth)": "On Ethereum: ⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain)",
+            "On Ethereum: \(eth)": "On Ethereum: ETH\u{00A0}0xD704…\u{2060}c86a",
             "Or this exact amount: monero:\(xmr)?tx_amount=0.25&recipient_name=SimpleX": "Or this exact amount: XMR\u{00A0}0.25",
             "Other networks: t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg, ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv, D99pV4n9TrPxBPCkQGx4w4SMSa6QjRBxPf, qq6c8vfvxqrk6rhdysgvkhqc24sggkfsx5nqvdlqcg, solana:7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu":
                 "Other networks: ZEC\u{00A0}t1fwjQ…\u{2060}S5Jg, LTC\u{00A0}ltc1q2…\u{2060}wfdv, DOGE\u{00A0}D99pV4…\u{2060}BxPf, BCH\u{00A0}qq6c8v…\u{2060}lqcg, SOL\u{00A0}7JCf5m…\u{2060}ARnu",
@@ -34,7 +34,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
             "ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=\(eth)&uint256=10000000": "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown token)",
             "ethereum:\(eth)@100?value=1e16": "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain)",
             "ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000": "USDT\u{00A0}10 (Polygon)",
-            "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a": "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain)",
+            "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a": "ETH\u{00A0}0xD704…\u{2060}c86a",
             "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@1/transfer?address=\(eth)&uint256=5000000": "USDT\u{00A0}5",
             "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=\(eth)&uint256=10000000": "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain and token)",
             "flux:t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg?amount=5&message=Thanks": "FLUX\u{00A0}5",
@@ -52,7 +52,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
     func testUnknownCurrencyIsOrange() throws {
         let markdown = try recordedMarkdown()
         let bitcoin = draw(try XCTUnwrap(markdown["Donations: \(btc). Cheers"])).string
-        let unknownChain = draw(try XCTUnwrap(markdown["On Ethereum: \(eth)"])).string
+        let unknownChain = draw(try XCTUnwrap(markdown["ethereum:\(eth)@100?value=1e16"])).string
         XCTAssertEqual(linkColors(bitcoin), [uiLinkColor])
         XCTAssertEqual(linkColors(unknownChain), [.systemOrange])
         let sign = (bitcoin.string as NSString).range(of: "₿").location

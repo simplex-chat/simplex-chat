@@ -485,8 +485,8 @@
             "chainAddress": {
               "address": "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a",
               "currency": {
-                "type": "unknown",
-                "unknown": "chain"
+                "ticker": "ETH",
+                "type": "ticker"
               },
               "walletUri": "ethereum:0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a"
             },
@@ -809,8 +809,8 @@
             "chainAddress": {
               "address": "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a",
               "currency": {
-                "type": "unknown",
-                "unknown": "chain"
+                "ticker": "ETH",
+                "type": "ticker"
               },
               "walletUri": "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a"
             },

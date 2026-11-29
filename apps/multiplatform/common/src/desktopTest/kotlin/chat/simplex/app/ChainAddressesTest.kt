@@ -76,7 +76,7 @@ class ChainAddressesTest : RecordedApiTest() {
         "Donations: $BTC. Cheers" to "Donations: ₿\u00A0bc1q2g…\u20605d4u. Cheers",
         "For the coffee: $INVOICE thanks!" to "For the coffee: ϟ\u00A00.0025 thanks!",
         "If you want to support the project: [Donate](monero:$XMR). Cheers" to "If you want to support the project: Donate XMR\u00A08A3ZWA…\u2060Yq1c. Cheers",
-        "On Ethereum: $ETH" to "On Ethereum: ⚠\u00A00xD704…\u2060c86a (unknown chain)",
+        "On Ethereum: $ETH" to "On Ethereum: ETH\u00A00xD704…\u2060c86a",
         "Or this exact amount: monero:$XMR?tx_amount=0.25&recipient_name=SimpleX" to "Or this exact amount: XMR\u00A00.25",
         "Other networks: t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg, ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv, D99pV4n9TrPxBPCkQGx4w4SMSa6QjRBxPf, qq6c8vfvxqrk6rhdysgvkhqc24sggkfsx5nqvdlqcg, solana:7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu" to
           "Other networks: ZEC\u00A0t1fwjQ…\u2060S5Jg, LTC\u00A0ltc1q2…\u2060wfdv, DOGE\u00A0D99pV4…\u2060BxPf, BCH\u00A0qq6c8v…\u2060lqcg, SOL\u00A07JCf5m…\u2060ARnu",
@@ -90,7 +90,7 @@ class ChainAddressesTest : RecordedApiTest() {
         UNKNOWN_TOKEN to "⚠\u00A00xD704…\u2060c86a (unknown token)",
         "ethereum:$ETH@100?value=1e16" to "⚠\u00A00xD704…\u2060c86a (unknown chain)",
         USDT_POLYGON to "USDT\u00A010 (Polygon)",
-        "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a" to "⚠\u00A00xD704…\u2060c86a (unknown chain)",
+        "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a" to "ETH\u00A00xD704…\u2060c86a",
         "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@1/transfer?address=$ETH&uint256=5000000" to "USDT\u00A05",
         UNKNOWN_CHAIN_AND_TOKEN to "⚠\u00A00xD704…\u2060c86a (unknown chain and token)",
         "flux:t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg?amount=5&message=Thanks" to "FLUX\u00A05",
@@ -166,7 +166,7 @@ class ChainAddressesTest : RecordedApiTest() {
     val markdown = recordedMarkdown()
     setContent {
       Column {
-        listOf("Donations: $BTC. Cheers", "On Ethereum: $ETH").forEach { key ->
+        listOf("Donations: $BTC. Cheers", "ethereum:$ETH@100?value=1e16").forEach { key ->
           MarkdownText(key, markdown.getValue(key).formattedText, messageSigned = true, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION)
         }
       }
