@@ -301,7 +301,7 @@ Each preset defines per-theme color tints (`PresetWallpaper.colors[DefaultTheme]
 
 Users can set a custom image as wallpaper:
 - Stored in `Documents/wallpapers/` directory
-- Resized by the core from the picked file to at most 5 MB, off the main thread ([`saveWallpaper`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1163)); a picture the core does not decode is converted by the platform first
+- Resized by the core from the picked file to at most 5 MB, off the main thread ([`saveWallpaper`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1161)); a picture the core does not decode is converted by the platform first
 - Scaled and tiled to fill the chat background
 - Custom wallpapers can be combined with color overrides
 
