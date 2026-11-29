@@ -9,9 +9,9 @@ Scope: the store service's HTTP API and the names page (simplex-chat/simplex.dom
 ### Pull request 1: the legacy layer (D31)
 
 - `LegacyOrderRequest`: master's `OrderRequest`, renamed in place, fields unchanged: `orOwner`, `orFields`, `orTimestamp`, `orSignature`.
-- `OrderRequest`: master's `OrderFields`, renamed in place, fields unchanged: the label hash, length, duration, commitment, sealed name and agreed terms.
+- `OrderFields`: unchanged.
 - `Web/Names/Requests.hs`: `Requester = RNameKey Address`, and `legacyOrderRequester`, `legacyFindRequester`, `legacySelectionRequester`, which check the name key's message and its timestamp window and give the verified address.
-- The handlers and `existingOrder`, `overdueOrdersMet`, `placeOrder`, `placeCodeOrder`, `selectName` take the address and the `OrderRequest`.
+- The handlers and `existingOrder`, `overdueOrdersMet`, `placeOrder`, `placeCodeOrder`, `selectName` take the address and the `OrderFields`.
 
 ### Pull request 2: the new form (D32)
 
@@ -62,7 +62,7 @@ data NameCommand
 data Requester = RNameKey Address | RBound Address | RUnsigned
 ```
 
-An order's `SentFields` is checked into an `OrderRequest` by today's format checks, with today's refusals (`signedFields`).
+An order's `SentFields` is checked into `OrderFields` by today's format checks, with today's refusals (`signedFields`).
 
 ### Page, `api.ts`
 
