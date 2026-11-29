@@ -83,7 +83,7 @@ flowchart LR
 -- a random request key: secp256k1 on the page, Ed25519 in the app
 data RequestKey = RKSecp256k1 Secp256k1PublicKey | RKEd25519 C.PublicKeyEd25519
 
--- the name key's EIP-712 signature of a request key; the same type on both channels
+-- signed by the name key as an EIP-191 message of its Encoding without the signature; sent as its StrEncoding
 data RequestKeyBinding = RequestKeyBinding
   { owner :: Address,
     key :: RequestKey,
@@ -95,29 +95,20 @@ data RequestKeyBinding = RequestKeyBinding
 -- a tag this service does not know is kept, and allows nothing here
 data NameCommandTag = NCTOrder | NCTRead | ... | NCTUnknown Text
 
--- every request about a name, the same on both channels: the page's body, the app's payload
-data NameRequest = NameRequest
-  { binding :: RequestKeyBinding,
-    command :: NameCommand
-  }
-
--- order, read, poll, cancel, retry, reveal, choosing another name, find; no signature, timestamp or owner inside
-data NameCommand
-  = NCOrder {fields :: SentFields, reveal :: RevealRequest}
-  | NCRead {registrationId :: RegistrationId}
-  | ...
-
--- what each channel's check gives the names handlers
-data VerifiedRequest = VerifiedRequest {owner :: Address, command :: NameCommand}
+-- who made a request, as the layer between the router and the handlers finds it; the handlers serve both forms
+data Requester
+  = RBound Address -- the binding's owner, its request key's signature verified
+  | RNameKey Address Word64 -- the name key's own signature and its timestamp, as pages loaded before the change send
+  | RUnsigned -- a read, retry, cancel or reveal, as pages loaded before the change send
 ```
 
-Where each channel puts the session and the signature; both sign the whole `NameRequest`, the binding and the key inside it included:
+Where each channel puts the session, the binding and the signature:
 
 | | Session | Request | Signature |
 |---|---|---|---|
-| Page, HTTPS | Header `SimpleX-Session`: the value `POST /api/session` returns | The body, `NameRequest`; reads and polls become `POST`, each command at its own path | Header `SimpleX-Signature`: the request key's signature over `"SimpleX names request v1" ‖ session ‖ method ‖ path ‖ SHA-256(body)` |
-| App, SMP | The connection of the service request | The payload of a names command, `NameRequest` | simplexmq's `RequestSignature` over the connection's binding and the payload, as it is |
+| Page, HTTPS | Header `SimpleX-Session`: the value `POST /api/session` returns | The existing request on its path, its payload extended with `binding`: in the body, or in the query of a read | Header `SimpleX-Signature`: the request key's signature over the session, the method, the path with its query and the body |
+| App, SMP | The connection of the service request | The payload of a names command, with `binding` | simplexmq's `RequestSignature` over the connection's binding and the payload, as it is |
 
-The service then checks the same on both channels: the key that signed is the binding's key, the binding recovers to the order's owner, and it has not expired.
+The service verifies the request's signature with the binding's key, and recovers the binding's signer to compare it with the order's owner; it checks that the binding has not expired.
 
 The type names are illustrative; part 3 fixes them.

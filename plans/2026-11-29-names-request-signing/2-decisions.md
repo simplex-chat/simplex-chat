@@ -86,6 +86,20 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "opened pages must continue working with the new service."; "current browser state must work with the new page code."; "in-flight orders must not stop working."
 - Shapes: R9, R10, R11
 
+### D28. Signatures are validated in a layer between the router and the handlers
+- Decision: every signature check of a request, old or new, moves out of the handlers into one layer between the router and the handlers, so the same handlers serve both forms.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18636 and 18638
+- Words: "and currently where are the signatures validated - in controller layer or in router layer" (item 18636); "which means it's cleaner to change controller layer to move all signature validation either to router or to an additional layer between router and controller (handlers), so that controller can be used for both old and new API" (item 18638)
+- Shapes: part 3, sections 1 and 6
+
+### D29. The move of the signature checks is a pull request of its own
+- Decision: moving today's signature checks into the layer between the router and the handlers is a separate pull request, with no change of behaviour or tests, before the new form.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18640 to 18647
+- Words: "this will be a mechanical change that would not change any tests at all" (item 18640); "and this change would introduce types that will be used directly in new router when signature is validated once" (item 18643); "not commit, I propose to make it a separate PR" (item 18646); "we're dealing with deployed service, we need to tread carefully here" (item 18647)
+- Shapes: part 3, section 8
+
 ### D17. A page session expires 1 hour after its last request
 - Decision: every request, polls included, extends the session; it has no hard limit.
 - Date: 2026-11-29
