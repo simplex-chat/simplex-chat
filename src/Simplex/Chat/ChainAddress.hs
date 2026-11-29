@@ -8,7 +8,6 @@
 
 module Simplex.Chat.ChainAddress
   ( ChainAddress (..),
-    ChainLink (..),
     TokenChain (..),
     bareAddress,
     hyperlinkLabel,
@@ -43,16 +42,9 @@ import Data.Word (Word64)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Eth.Address (Address)
-import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, sumTypeJSON)
+import Simplex.Messaging.Parsers (dropPrefix, parseAll, sumTypeJSON)
 import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, tshow, (<$$>), (<$?>))
 import qualified URI.ByteString as U
-
-data ChainLink = ChainLink
-  { chainAddress :: ChainAddress,
-    address :: Text,
-    walletUri :: Text
-  }
-  deriving (Eq, Show)
 
 data ChainAddress
   = CASymbol {symbol :: Text}
@@ -541,5 +533,3 @@ isAsciiAlphaNum c = isAscii c && isAlphaNum c
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "TC") ''TokenChain)
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "CA") ''ChainAddress)
-
-$(JQ.deriveJSON defaultJSON ''ChainLink)
