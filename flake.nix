@@ -362,6 +362,7 @@
               });
               "armv7a-android:lib:simplex-chat" = (drv' (android32Args // {
                 extra-modules = [{
+                  packages.text.flags.simdutf = false;
                   packages.direct-sqlcipher.flags.openssl = true;
                   packages.direct-sqlcipher.components.library.libs = pkgs914.lib.mkForce [
                     (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
