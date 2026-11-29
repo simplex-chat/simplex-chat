@@ -34,7 +34,7 @@ import StoreService.Names.Chain (Hex32 (..), TxHash (..))
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Registration (LinkKind (..), TermsAcceptance (TermsAcceptance), minDisputeDays, unDisputeDays)
 import StoreService.Names.Revert (RevertName (..))
-import StoreService.Names.Signatures (AgreedTerms (..), OrderRequest (..), communityTermsPrefix, parseSignature)
+import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), communityTermsPrefix, parseSignature)
 import StoreService.Names.Store
 import StoreService.Providers (Uncreditable (..))
 import StoreService.Store (RevokeResult (..))
@@ -121,9 +121,9 @@ signature = either (error . show) id $ parseSignature $ "0x" <> T.replicate 32 "
 twoYears :: Int
 twoYears = 2
 
-order :: Text -> Word8 -> OrderRequest
+order :: Text -> Word8 -> OrderFields
 order label n =
-  OrderRequest
+  OrderFields
     { ofLabelHash = labelHash label,
       ofLength = lengthOf (T.length label),
       ofDuration = 69292800,
@@ -132,7 +132,7 @@ order label n =
       ofAgreedTerms = agreed plainTerms
     }
 
-newReg :: Text -> Address -> OrderRequest -> NewRegistration
+newReg :: Text -> Address -> OrderFields -> NewRegistration
 newReg rid nrgOwner nrgOrder = NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal = reveal, nrgYears = twoYears, nrgOrderHash = orderHash nrgOwner nrgOrder (OTInvoice btc price)}
 
 btc :: ServicePaymentMethod
@@ -155,7 +155,7 @@ insertProviderInvoice db provider invId expiresAt status =
     ((invId, provider, "ref-" <> invId, "name" :: Text, price, price, "usd" :: Text, "bc1qexampleaddress" :: Text, "btc" :: Text, "0.00312" :: Text) :. (expiresAt, status, t0, t0))
 
 -- | A paid order whose invoice, named after the registration, expires at the given time.
-placePaid :: DBStore -> Text -> Address -> OrderRequest -> UTCTime -> IO (Either () ())
+placePaid :: DBStore -> Text -> Address -> OrderFields -> UTCTime -> IO (Either () ())
 placePaid st rid owner o expiresAt = withTransaction st $ \db -> insertOrRollBack db $ do
   insertInvoiceRow db ("inv-" <> rid) expiresAt "open"
   (\inserted -> if inserted then Right () else Left ()) <$> createPaidRegistration db (newReg rid owner o) (paidOrder $ "inv-" <> rid) t0
@@ -175,10 +175,10 @@ issue st n c = withTransaction st $ \db -> do
 usable :: NewPrepaidCode
 usable = NewPrepaidCode {npcCodeHash = hashFixture 0, npcMinLength = 8, npcYears = twoYears, npcPaymentStatus = CPSPaid, npcExpiresAt = Nothing, npcIssuer = FromConsole}
 
-placeCode :: DBStore -> Text -> Address -> OrderRequest -> PrepaidCode -> IO (Either CodeInsertRefused ())
+placeCode :: DBStore -> Text -> Address -> OrderFields -> PrepaidCode -> IO (Either CodeInsertRefused ())
 placeCode st rid owner o code = withTransaction st $ \db -> insertOrRollBack db $ createCodeRegistration db (codeReg rid owner o code) code t0
 
-codeReg :: Text -> Address -> OrderRequest -> PrepaidCode -> NewRegistration
+codeReg :: Text -> Address -> OrderFields -> PrepaidCode -> NewRegistration
 codeReg rid owner o PrepaidCode {pcCodeHash} = (newReg rid owner o) {nrgOrderHash = orderHash owner o (OTCode pcCodeHash)}
 
 reg :: DBStore -> Text -> IO NameRegistrationOrder

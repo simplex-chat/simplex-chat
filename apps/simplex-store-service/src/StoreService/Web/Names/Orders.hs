@@ -52,7 +52,7 @@ import StoreService.Names.Orders
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Registration (DisputeDays, codeDisputeDays, methodDisputeDays)
 import StoreService.Names.Reveal (RevealRequest, orderReveal)
-import StoreService.Names.Signatures (OrderRequest (..))
+import StoreService.Names.Signatures (OrderFields (..))
 import StoreService.Names.Store (BrokenInvariant (..), NameRegistrationOrder (..), NameReveal (..), NewRegistration (..), OrderHash, OrderPayment (..), OrderTerms (..), PaidOrder (..), PrepaidCode (..), createPaidRegistration, getRegistration, newRegistrationId, orderHash, paymentInvoice)
 import StoreService.Names.Turns (withLabelTurn)
 import StoreService.Names.Unavailable (unavailableName)
@@ -157,7 +157,7 @@ nameInvoiceHandler env http client cfg providers waiters body respond
 -- | An order paid by invoice: its order hash, the order's price, which its invoice asks, and its insert after the invoice row's.
 data InvoicedOrder = InvoicedOrder
   { ivRequester :: Requester,
-    ivRequest :: OrderRequest,
+    ivRequest :: OrderFields,
     ivReveal :: NameReveal,
     ivOrderHash :: OrderHash,
     ivMethod :: ServicePaymentMethod,
@@ -228,8 +228,8 @@ refused what refusal = refusalAnswer (orderRefusal refusal) <$ logNote (what <> 
 notObject :: Text
 notObject = "a body that is not a JSON object within its size limit"
 
-answerOrder :: OrdersEnv -> Text -> Requester -> OrderRequest -> OrderTerms -> (UTCTime -> NameRegistrationOrder -> IO Answer) -> (OrderHash -> UTCTime -> IO Answer) -> IO Answer
-answerOrder OrdersEnv {oeStore, oeTurns, oeNow} what (RNameKey owner) order@OrderRequest {ofLabelHash} terms resent new =
+answerOrder :: OrdersEnv -> Text -> Requester -> OrderFields -> OrderTerms -> (UTCTime -> NameRegistrationOrder -> IO Answer) -> (OrderHash -> UTCTime -> IO Answer) -> IO Answer
+answerOrder OrdersEnv {oeStore, oeTurns, oeNow} what (RNameKey owner) order@OrderFields {ofLabelHash} terms resent new =
   withLabelTurn oeTurns ofLabelHash $ do
     now <- oeNow
     withTransaction oeStore (\db -> existingOrder db owner order hash now) >>= \case
@@ -268,8 +268,8 @@ codeOrderHandler env@OrdersEnv {oeStore, oeNow} providers waiters req respond =
             Left refusal -> refuse refusal
             Right closed -> pure Answer {aResponse = Right $ registrationAnswer rid, aAfter = announceHeld env providers waiters closed rid}
 
-orderChecked :: OrdersEnv -> UTCTime -> Requester -> OrderRequest -> Int -> Maybe USDCents -> DisputeDays -> Maybe NameReveal -> RevealRequest -> IO (Either OrderRefusal NameReveal)
-orderChecked OrdersEnv {oeStore, oeConfig, oeContracts, oeUnavailable} now (RNameKey owner) fields@OrderRequest {ofLabelHash, ofLength, ofDuration} years price days accepted reveal =
+orderChecked :: OrdersEnv -> UTCTime -> Requester -> OrderFields -> Int -> Maybe USDCents -> DisputeDays -> Maybe NameReveal -> RevealRequest -> IO (Either OrderRefusal NameReveal)
+orderChecked OrdersEnv {oeStore, oeConfig, oeContracts, oeUnavailable} now (RNameKey owner) fields@OrderFields {ofLabelHash, ofLength, ofDuration} years price days accepted reveal =
   runExceptT $ do
     mapM_ ExceptT $
       [ pure $ checkDuration oeConfig now years ofDuration,

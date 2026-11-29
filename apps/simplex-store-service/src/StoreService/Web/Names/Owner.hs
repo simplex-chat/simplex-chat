@@ -30,7 +30,7 @@ import StoreService.Names.Chain (Hex32 (..))
 import StoreService.Names.Orders
 import StoreService.Names.Phases (RegistrationId (..), publish)
 import StoreService.Names.Reveal (RevealRequest)
-import StoreService.Names.Signatures (OrderRequest (..), parseAnyCaseAddress)
+import StoreService.Names.Signatures (OrderFields (..), parseAnyCaseAddress)
 import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), OrderPhase (..), findRegistrations, getRegistration, namePhase, paymentInvoice)
 import StoreService.Names.Turns (withRegistrationTurns)
 import StoreService.Names.View (NameRefusal (..), registrationView)

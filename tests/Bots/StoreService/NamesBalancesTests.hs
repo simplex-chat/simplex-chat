@@ -38,7 +38,7 @@ import StoreService.Names.Balances
 import StoreService.Names.Orders (OrdersEnv (..))
 import StoreService.Names.Chain (Hex32 (..), TxHash (..))
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Signatures (OrderRequest (..))
+import StoreService.Names.Signatures (OrderFields (..))
 import StoreService.Names.Store
 import StoreService.Names.Turns (newTurns, withBalanceTurn, withLabelTurn)
 import StoreService.Names.View (addressText)
@@ -104,9 +104,9 @@ namesBalancesTests = describe "StoreService names: balances" $ do
 -- fixtures
 
 -- | Every name and commitment its own, so any number of live orders fit.
-fieldsN :: Text -> OrderRequest
+fieldsN :: Text -> OrderFields
 fieldsN label =
-  OrderRequest
+  OrderFields
     { ofLabelHash = labelHash label,
       ofLength = lengthOf 6,
       ofDuration = 69292800,

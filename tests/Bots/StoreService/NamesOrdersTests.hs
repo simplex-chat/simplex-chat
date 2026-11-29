@@ -125,7 +125,7 @@ import StoreService.Names.Orders (OrdersEnv (..))
 import qualified StoreService.Names.Orders as Orders
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, newPhases)
 import StoreService.Names.Registration (DisputeDays, Registration (..), acceptanceDigest, makeCommitment, methodDisputeDays, minDisputeDays, policyDomain, registerIntentDigest, sponsorDomain, termsKind)
-import StoreService.Names.Signatures (AgreedTerms (..), OrderRequest (..), orderMessage, parseChecksumAddress, personalDigest)
+import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), orderMessage, parseChecksumAddress, personalDigest)
 import StoreService.Names.Store
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.Unavailable (ListRefusal (..), addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable, unavailableName)
@@ -331,9 +331,9 @@ orderRegistration Order {oLabel, oOwner, oSecret, oContact, oChannel, oDuration}
       rChannelLink = oChannel
     }
 
-fieldsOf :: Order -> OrderRequest
+fieldsOf :: Order -> OrderFields
 fieldsOf o@Order {oLabel, oCommitment, oSealed, oDuration, oTerms} =
-  OrderRequest {ofLabelHash = labelHash oLabel, ofLength = lengthOf (T.length oLabel), ofDuration = oDuration, ofCommitment = fromMaybe (makeCommitment $ orderRegistration o) oCommitment, ofSealed = oSealed, ofAgreedTerms = agreed oTerms}
+  OrderFields {ofLabelHash = labelHash oLabel, ofLength = lengthOf (T.length oLabel), ofDuration = oDuration, ofCommitment = fromMaybe (makeCommitment $ orderRegistration o) oCommitment, ofSealed = oSealed, ofAgreedTerms = agreed oTerms}
 
 aliceCommitment :: Hex32
 aliceCommitment = ofCommitment $ fieldsOf aliceOrder
@@ -380,8 +380,8 @@ unsignedBody o@Order {oOwner, oMethod, oPrice, oTimestamp} =
       ("price", J.toJSON oPrice)
     ]
 
-fieldsJSON :: OrderRequest -> J.Value
-fieldsJSON OrderRequest {ofLabelHash = LabelHash lh, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms = AgreedTerms {communityName, termsHash}} =
+fieldsJSON :: OrderFields -> J.Value
+fieldsJSON OrderFields {ofLabelHash = LabelHash lh, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms = AgreedTerms {communityName, termsHash}} =
   J.object
     [ "labelHash" J..= hex lh,
       "length" J..= nameLengthInt ofLength,
