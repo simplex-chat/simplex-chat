@@ -49,7 +49,6 @@ internal expect fun <T> withPickedFilePath(uri: URI, open: (String) -> T): T
 
 var chatImageOpen: (PictureSource, IntSize, IntArray) -> Long = ::openNativePicture
 var chatImageNextFrame: (Long, ImageBitmap) -> Int = ::writeNativeFrame
-var chatImageRewind: (Long) -> Unit = ::nativeChatImageRewind
 var chatImageClose: (Long) -> Unit = ::nativeChatImageClose
 
 private fun openNativePicture(source: PictureSource, maxSize: IntSize, info: IntArray): Long = when (source) {
@@ -94,7 +93,6 @@ val PictureResult<DecodedPicture>.bitmap: ImageBitmap?
 class OpenedPicture(private val handle: Long, val info: PictureInfo) : AutoCloseable {
   val frame: ImageBitmap by lazy { ImageBitmap(info.width, info.height, hasAlpha = info.hasAlpha, colorSpace = info.colorSpace) }
   fun nextFrame(): Int = chatImageNextFrame(handle, frame)
-  fun rewind() = chatImageRewind(handle)
   override fun close() = chatImageClose(handle)
 }
 

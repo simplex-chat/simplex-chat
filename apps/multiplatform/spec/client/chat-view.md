@@ -263,7 +263,8 @@ that it cannot be shown. The core writes the pixels in the picture's own colour 
 it decodes are tagged with that space: Display P3 when the core reports that profile, sRGB otherwise
 (`OpenedPicture.frame`, the one bitmap that the core writes the frames of an opened picture into). `SimpleAndAnimatedImageView` and `FullScreenImageView` play an animation, a picture with more
 than one frame, with `rememberAnimatedImage(picture, hidden)` in `platform/AnimatedImage.kt`, which opens the picture
-again and returns the frame to draw. Frames are decoded off the UI thread on two threads of the shared pool, at the
+again and returns the frame to draw. The core writes the first frame after the last one, so each further play reads the
+frames of the same opened picture. Frames are decoded off the UI thread on two threads of the shared pool, at the
 frame clock, and decoding pauses while the window is minimized or hidden, while the image is behind the privacy blur, and
 while a full screen modal covers the chat. A frame declared at 10 ms or less is shown for 100 ms and others for at least
 20 ms; the wait after a frame is the longer of its duration and its decode time. An animation stops on the frame it

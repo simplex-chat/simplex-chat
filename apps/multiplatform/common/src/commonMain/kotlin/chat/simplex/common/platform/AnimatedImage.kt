@@ -61,7 +61,6 @@ private suspend fun playFrames(picture: OpenedPicture, hidden: () -> Boolean, sh
     }
     if (playsLeft == 1) return
     if (playsLeft > 1) playsLeft--
-    picture.rewind()
   }
 }
 

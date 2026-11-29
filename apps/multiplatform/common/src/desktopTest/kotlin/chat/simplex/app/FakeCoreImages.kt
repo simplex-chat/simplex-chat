@@ -32,7 +32,6 @@ class FakeCoreImages {
   private val nextHandle = AtomicLong(1)
   private val open = chatImageOpen
   private val nextFrame = chatImageNextFrame
-  private val rewind = chatImageRewind
   private val close = chatImageClose
 
   private sealed class Session {
@@ -46,7 +45,6 @@ class FakeCoreImages {
   fun install(): FakeCoreImages {
     chatImageOpen = ::openPicture
     chatImageNextFrame = ::writeFrame
-    chatImageRewind = { (handles[it] as? Session.Animation)?.next = 0 }
     chatImageClose = { handles.remove(it) }
     clearImageCaches()
     return this
@@ -56,7 +54,6 @@ class FakeCoreImages {
     held.values.forEach { it.countDown() }
     chatImageOpen = open
     chatImageNextFrame = nextFrame
-    chatImageRewind = rewind
     chatImageClose = close
     clearImageCaches()
   }
