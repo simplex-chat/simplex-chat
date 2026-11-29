@@ -35,9 +35,9 @@ Rules:
 |---|---|
 | R1 (P1) | Every request about a name order is signed: read, poll, cancel, retry, reveal, choosing another name and find; an order's id alone gives nothing (D1, D9). |
 | R2 (P1) | The page's session is a value the service issues, with an expiry; the app's session is the connection of its service request (D1). |
-| R3 (P2, P3) | A request key is derived from its name key, secp256k1 on the page and Ed25519 in the app; the derivation may vary, so the key need not be constant; it is never shared between names, and the service stores none (D4, D5, D11, D13). |
-| R4 (P2, P3) | The name key's binding of the request key goes with every request; the service checks that it recovers to the order's owner, and keeps no request keys (D7, D8). |
-| R7 (P3) | The app lets the page pay its order by handing it a request key derived from the name key and bound by it, in the link it opens (D11). |
+| R3 (P2, P3) | A request key is random and ephemeral: made when needed and held in memory only, secp256k1 on the page and Ed25519 in the app; it is never shared between names, and the service stores none (D4, D5, D11, D13). |
+| R4 (P2, P3) | The name key's binding of the request key, with an expiry, goes with every request; the service checks that it recovers to the order's owner and has not expired, and keeps no request keys (D7, D8, D13). |
+| R7 (P3) | The app lets the page pay its order by handing it a request key bound by the name key with a short expiry, in the link it opens (D11). |
 | R5 | The service verifies the chain signatures, the registration intent and the terms acceptance, before it relays them (D2). |
 | R6 | Badge invoices stay as they are (D3). |
 
@@ -46,10 +46,10 @@ Rules:
 ```mermaid
 flowchart LR
   subgraph PageSide["Names page"]
-    PN["Name key, from the name code"] -- "derives, binds" --> PR["Request key, secp256k1"]
+    PN["Name key, from the name code"] -- "binds, with an expiry" --> PR["Random request key, secp256k1"]
   end
   subgraph AppSide["SimpleX app"]
-    AN["Name key, from the device's key"] -- "derives, binds" --> AR["Request key, Ed25519"]
+    AN["Name key, from the device's key"] -- "binds, with an expiry" --> AR["Random request key, Ed25519"]
   end
   AppSide -- "Pay in browser: a bound request key in the link" --> PageSide
   subgraph Service["Store service"]
@@ -68,7 +68,7 @@ flowchart LR
 | Choice | Taken | Other options and their cost |
 |---|---|---|
 | Where a request's signature is | On the transport layer, outside the data, bound to the session (D1) | Inside the data with a timestamp: the signature holds on any channel, and each data type carries its own signing fields. |
-| Which key signs requests | A key derived from the name key and bound by it (D4, D5, D13) | The name key: it would sign values the service chooses. A key not derived from it: the app holds only the entropy of its 24 words, from which it derives every key, and would have to store the request key. |
+| Which key signs requests | A random ephemeral key, bound by the name key with an expiry, so a leaked one ends with its binding (D4, D13) | The name key: it would sign values the service chooses. A key derived from the name key: each new binding of it revives a copy that leaked earlier. |
 | How the service relates the request key to the name | The name key's binding, in every request (D7, D8) | Computing the request public key from the name's public key: secp256k1 in simplexmq's request signature, and a request key that gives away the name key. The binding sent once: the service keeps keys, and a new browser or device needs a step. |
 | The app's request key | Ed25519, the key simplexmq's service requests sign with (D4) | secp256k1: a change to simplexmq's request signature, and a curve that fails four of SafeCurves' criteria. |
 | Badge invoices | Unchanged (D3) | Signed: a change to badge-only code. |
@@ -83,7 +83,7 @@ data RequestKeyBinding = RequestKeyBinding
   { owner :: Address,
     scheme :: KeyScheme,
     key :: ByteString,
-    expires :: SystemSeconds, -- Q1
+    expires :: SystemSeconds,
     signature :: RecoverableSignature
   }
 

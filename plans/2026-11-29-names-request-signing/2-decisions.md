@@ -32,7 +32,7 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "I think it's ok to use Ethereum key for the page and Ed25519 in the service, derived from the same name's key. We don't have Ed25519 in the page now, and there is no reason to bring it there I think."; "So a safer approach would be to derive another key from the name key so that service is given a public key it can validate."
 - Shapes: P2, R3
 
-### D5. Each name has its own request keys, derived from the name key, never shared between names
+### D5. Each name has its own request keys, never shared between names
 - Date: 2026-11-29
 - Place: SimpleX channel, item 18199
 - Words: "I think request/order key, that is used for transport layer, whichever it is, RPC or page, should be derived from name key. If we use the same key for all names we would link them, right."; "service needs eb able to prove that request public key it receives with request is derived from name key/address."
@@ -57,7 +57,7 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Shapes: R4
 
 ### D11. Request keys need not be constant; the service stores none
-- Decision: a request key, derived from the name key (D13), need not be the same or constant, and the service stores none; whether the app and the page keep it is decided later. The page pays an order the app placed with such a key, which the app gives it.
+- Decision: a request key need not be the same or constant, and the service stores none. The page pays an order the app placed with such a key, which the app gives it.
 - Date: 2026-11-29
 - Place: SimpleX channel, item 18252
 - Words: "we agreed that each request is signed with key bound to name key, there is no need for this key to be the same or even constant or even stored in the service I think - I'd keep this key ephemeral. App and page can store it, tbd later."
@@ -69,11 +69,12 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "I also think the plan has to be explicit about key hygiene point - why it's bad to sign with the name key as it happens now"
 - Shapes: part 1, section 1; P2
 
-### D13. Request keys are derived, because the app holds only entropy
+### D13. Request keys are random and ephemeral, bound with an expiry
+- Decision: a request key is random, made when needed and held in memory only; the name key's binding of it carries an expiry, so a leaked request key is bound in time. This replaces the derivation the owner first asked for, at item 18271, because the app holds only entropy: a random key needs no storage either.
 - Date: 2026-11-29
-- Place: SimpleX channel, item 18271
-- Words: "yes, it has to be derived, because app has only entropy"
-- Shapes: R3
+- Place: SimpleX channel, items 18273, 18286 and 18288
+- Words: "it's ephemeral only from service point of view" (item 18273); "maybe you are right, and it can be properly ephemeral?" (item 18286); "ok, agreed, this way leaked request key is time bound" (item 18288)
+- Shapes: R3, R4
 
 ## Scope
 

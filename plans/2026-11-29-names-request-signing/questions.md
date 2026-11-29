@@ -1,17 +1,15 @@
 # Requests about names, signed on the transport layer: open questions
 
-Two questions are open: what a binding limits, and how long a page session lasts.
+Two questions are open: what a key in a link may do, and how long a page session lasts.
 
 ## Open
 
-### Q1. What does a request key's binding limit?
+### Q1. What may the key the app hands to the page do?
 
-- Problem: the service keeps no request keys (D8, D11), so it cannot revoke one. A key the app hands to the page in a link (R7) can be read wherever the link is: browser history, sync, extensions.
-- Proposal:
-  - an expiry inside the signed binding, `RequestKey(owner, scheme, key, expires)`, chosen by the client: about an hour for a key in a link, longer for a key the app keeps;
-  - optionally, what the key may do: a link's key reads and pays the order, and neither cancels it nor chooses another name.
-- Recommendation: the expiry, and the limit for a link's key.
-- Sources: D7, D8, D11.
+- Problem: the key in the link (R7) can be read wherever the link is: browser history, sync, extensions. Its binding's expiry ends it (D13); until then it acts on the order.
+- Proposal: the binding names what the key may do; a link's key reads and pays the order, and neither cancels it nor chooses another name.
+- Recommendation: as proposed, with a link's binding expiring after an hour.
+- Sources: D7, D11, D13.
 
 ### Q2. How long does a page session last?
 
