@@ -6,7 +6,7 @@
 # folder of the output dir (snapshots.sh).
 # With "images" it then turns off the encryption of local files, creates a group and sends tests/fixtures/test.jpg and
 # logo-large-rgba.png picked in the photo library, and checks the pixel sizes of the sent files; it then sends
-# webp/animated.webp picked in the photo library, checks that its file is sent unchanged, and that its bubble plays.
+# animated.gif picked in the photo library, checks that its file is sent unchanged, and that its bubble plays.
 # Usage: scripts/ci/ios-sim/smoke-test.sh <path to SimpleX.app> <output dir> [images]
 # Each step saves a screenshot and an accessibility tree to the output dir and prints the tree to the log.
 # Later steps of the job get SIM_UDID and UI_OUT, with the simulator still running.
@@ -196,14 +196,14 @@ picture_plays() {
 
 send_animation() {
   local sent original
-  sent=$(sent_files webp)
-  send_picked webp "$animation_x"
-  sent_file webp "$sent" || fail "webp: the animation was not sent as a .webp file"
-  "$ui" shot sent-webp
-  original=$(find "$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" group.chat.simplex.app)" "$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" data)" -name "IMG_*.webp" -exec ls -t {} + 2> /dev/null | sed -n 1p)
-  cmp -s "$original" "$fixtures/webp/animated.webp" || fail "webp: the sent file differs from the picked animation"
-  picture_plays || fail "webp: the sent animation does not play"
-  echo "webp: the picked animation was sent as its file and plays in the chat"
+  sent=$(sent_files gif)
+  send_picked gif "$animation_x"
+  sent_file gif "$sent" || fail "gif: the animation was not sent as a .gif file"
+  "$ui" shot sent-gif
+  original=$(find "$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" group.chat.simplex.app)" "$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" data)" -name "IMG_*.gif" -exec ls -t {} + 2> /dev/null | sed -n 1p)
+  cmp -s "$original" "$fixtures/animated.gif" || fail "gif: the sent file differs from the picked animation"
+  picture_plays || fail "gif: the sent animation does not play"
+  echo "gif: the picked animation was sent as its file and plays in the chat"
 }
 
 xcrun simctl install "$SIM_UDID" "$app"
@@ -263,7 +263,7 @@ if [ "$cases" = images ]; then
   create_group
   send_image jpg "$test_card_x" 1280x720
   send_image png "$logo_x" 1630x466
-  xcrun simctl addmedia "$SIM_UDID" "$fixtures/webp/animated.webp"
+  xcrun simctl addmedia "$SIM_UDID" "$fixtures/animated.gif"
   send_animation
   echo "smoke test passed: images"
 fi
