@@ -23,6 +23,11 @@ struct CIImageView: View {
     @Binding var showFullScreenImage: Bool
     @State private var blurred: Bool = UserDefaults.standard.integer(forKey: DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS) > 0
 
+    private static let failedPlaceholder = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 3)).image { context in
+        UIColor.gray.setFill()
+        context.fill(CGRect(x: 0, y: 0, width: 4, height: 3))
+    }
+
     private enum Picture {
         case still(UIImage)
         case animated(UIImage, ImageRequest)
@@ -46,12 +51,10 @@ struct CIImageView: View {
                     case let .still(uiImage): loadedImageView(.still(uiImage))
                     case let .animated(uiImage): loadedImageView(.animated(uiImage, request))
                     case .unsupported, .refused:
-                        if let preview {
-                            pictureView(.failed(preview))
-                                .simultaneousGesture(TapGesture().onEnded {
-                                    AlertManager.shared.showAlertMsg(title: "Image cannot be shown")
-                                })
-                        }
+                        pictureView(.failed(preview ?? CIImageView.failedPlaceholder))
+                            .simultaneousGesture(TapGesture().onEnded {
+                                AlertManager.shared.showAlertMsg(title: "Image cannot be shown")
+                            })
                     case nil:
                         if let preview { pictureView(.still(preview)) }
                     }
@@ -226,10 +229,12 @@ struct CIImageView: View {
 struct CIImageView_Failed_Previews: PreviewProvider {
     static var previews: some View {
         let file = CIFile.getSample(fileName: "absent.jpg", filePath: "absent-preview-image.jpg", fileStatus: .rcvComplete)
+        let fileWithoutPreview = CIFile.getSample(fileId: 2, fileName: "absent.jpg", filePath: "absent-image.jpg", fileStatus: .rcvComplete)
         let preview = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 300)).image { context in
             UIColor.systemTeal.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
         }
         CIImageView(chatItem: ChatItem.getSample(1, .directRcv, previewDate, "", file: file), preview: preview, maxWidth: 300, showFullScreenImage: .constant(false))
+        CIImageView(chatItem: ChatItem.getSample(2, .directRcv, previewDate, "", file: fileWithoutPreview), maxWidth: 300, showFullScreenImage: .constant(false))
     }
 }
