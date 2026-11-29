@@ -65,8 +65,8 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "I am surprised it's even possible. It effectively means that signature is self-verifying? isn't it weird?" (item 18580); "but then you do key recovery instead of signature verification?" (item 18582); "you have key, you have signature, you must verify it" (item 18586)
 - Shapes: part 3, sections 4 and 6
 
-### D25. Both APIs work, on the existing paths, by extending their payloads
-- Decision: the old requests keep working with no disruption; the signed requests are the existing requests on the same paths, their payloads extended with the binding, not new paths.
+### D25. Both APIs work; the old requests keep their paths
+- Decision: the old requests keep working with no disruption, on their paths and payloads; the new form is D32's.
 - Date: 2026-11-29
 - Place: SimpleX channel, items 18616 and 18619
 - Words: "you propose to completely change API and to make it non-backward compatible? how are you going to deal with people who already have page loaded, and how are you going to deal with the state in the existing pages of users' browsers?" (item 18616); "yes, we cannot have any disruption, so both APIs must work. It's simpler to do by extending existing paths payloads than by having different paths" (item 18619)
@@ -106,6 +106,20 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Place: SimpleX channel, items 18662 to 18673
 - Words: "don't we have secp256k1 encoding/verification already? if not, should we maybe use Ed25519?" (item 18662); "or Ed25519 is bad for browser?" (item 18667); "ah, you mean we already use these curves package?" (item 18671); "ok, then it simplifies service too as request key and signature is always Ed25519" (item 18673)
 - Shapes: R3; part 1, sections 4 and 5; part 3
+
+### D31. The handlers take the address and the order separately; the legacy types are renamed in place
+- Decision: master's `OrderRequest` is renamed `LegacyOrderRequest` and `OrderFields` is renamed `OrderRequest`, each in place with its fields unchanged; every check of a legacy signature and its timestamp is in one layer between the router and the handlers; the handlers take the verified address and the order separately; structure changes as little as possible, and copies between types are made only in legacy code.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18780 to 18941
+- Words: "My expectation was that OrderRequest wouldn't change (maybe renamed to LegacyOrderRequest), and controller would work with OrderFields renamed to OrderRequest" (item 18780); "all legacy signature validations should effectively move to one place and controller layer (handler should deal with clean verified types" (item 18782); "OrderRequest should stay where it is with zero change to fields, but renamed" (item 18789); "OrderFields should stay where they are but also renamed" (item 18791); "you have to avoid structural changes as much as possible, with forward looking semantics changes" (item 18799); "Legacy is cleaner I think" (item 18806); "this is legacy code that will be stripped on the subsequent release, so we don't need to maintain bad design if we think it's bad" (item 18925); "so copying in legacy code is not a problem" (item 18927); "sorry, not wrapper, but address and order separate" (item 18941)
+- Shapes: part 3, sections 1 and 6
+
+### D32. The new form uses one command type in both APIs, routed by the command
+- Decision: the new form's requests are one command type, the same on the page and in the SMP service API, routed by the command rather than by path; the address travels beside the order, not inside it.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18929 to 18941
+- Words: "Unless we land the page API shape to sum type shape we are going to use in service" (item 18929); "in which case it's the same type used in both APIs without routing by path" (item 18932); "That justifies keeping the wrapper in handlers" (item 18936); "sorry, not wrapper, but address and order separate" (item 18941)
+- Shapes: P4; part 3, sections 1 and 4
 
 ### D17. A page session expires 1 hour after its last request
 - Decision: every request, polls included, extends the session; it has no hard limit.

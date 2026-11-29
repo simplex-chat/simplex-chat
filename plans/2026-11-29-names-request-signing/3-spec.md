@@ -2,11 +2,20 @@
 
 Part 3 of the plan, for the agents who implement the work and for code reviewers. Rules: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
 
-Scope: the store service's HTTP API and the names page (simplex-chat/simplex.domains, branch `names`). The app and simplexmq are not changed (D18, D30). Badge invoices are unchanged (R6). Every request the service answers today keeps its answer (R9, R11, D25).
+Scope: the store service's HTTP API and the names page (simplex-chat/simplex.domains, branch `names`). The app and simplexmq are not changed (D18, D30). Badge invoices are unchanged (R6). Every request the service answers today keeps its path, payload and answer (R9, R11, D25).
 
 ## 1. Types
 
-### Service, `StoreService.Names.Signatures`
+### Pull request 1: the legacy layer (D31)
+
+- `LegacyOrderRequest`: master's `OrderRequest`, renamed in place, fields unchanged: `orOwner`, `orFields`, `orTimestamp`, `orSignature`.
+- `OrderRequest`: master's `OrderFields`, renamed in place, fields unchanged: the label hash, length, duration, commitment, sealed name and agreed terms.
+- `Web/Names/Requests.hs`: `Requester = RNameKey Address`, and `legacyOrderRequester`, `legacyFindRequester`, `legacySelectionRequester`, which check the name key's message and its timestamp window and give the verified address.
+- The handlers and `existingOrder`, `overdueOrdersMet`, `placeOrder`, `placeCodeOrder`, `selectName` take the address and the `OrderRequest`.
+
+### Pull request 2: the new form (D32)
+
+`StoreService.Names.Signatures`:
 
 ```haskell
 data NameCommandTag
@@ -29,32 +38,31 @@ data RequestKeyBinding = RequestKeyBinding
   }
 ```
 
-The request's signature is a `C.Signature 'C.Ed25519`, verified with `C.verify'`.
-
-### Service, `StoreService.Web.Names.Requests`, the layer between the router and the handlers
+`StoreService.Web.Names.Requests`:
 
 ```haskell
-data Requester
-  = RBound Address
-  | RNameKey Address Word64
-  | RUnsigned
+-- the page's body, and the payload of a names command over SMP
+data NameRequest = NameRequest
+  { owner :: Address,
+    binding :: RequestKeyBinding,
+    command :: NameCommand
+  }
 
--- how a route's request is signed in the form of pages loaded before the change
-data OldSigning = OSOrder | OSFind | OSSelection RegistrationId | OSUnsigned
+data NameCommand
+  = NCOrder {order :: SentFields, method :: ServicePaymentMethod, price :: Word32, reveal :: RevealRequest}
+  | NCCodeOrder {order :: SentFields, code :: Text, reveal :: RevealRequest}
+  | NCFind
+  | NCReadRegistration {registrationId :: RegistrationId, seenVersion :: Maybe Int64}
+  | NCReadInvoice {invoiceId :: InvoiceId, wait :: Maybe Text, seenVersion :: Maybe Int64, seenPaid :: Maybe Text, seenFull :: Maybe Bool}
+  | NCSelectName {registrationId :: RegistrationId, order :: SentFields, reveal :: RevealRequest}
+  | NCReveal {registrationId :: RegistrationId, reveal :: RevealRequest}
+  | NCRetry {registrationId :: RegistrationId}
+  | NCCancel {invoiceId :: InvoiceId}
+
+data Requester = RNameKey Address | RBound Address | RUnsigned
 ```
 
-### Service, the handlers' payloads, without `owner`, `timestamp` and `signature`
-
-| Request | Payload |
-|---|---|
-| Order by invoice | `fields`, `method`, `price`, `reveal`; `fields` read from `order.fields` |
-| Order by code | `fields`, `code`, `reveal`; `fields` read from `order.fields` |
-| Selection | `fields`, `reveal` |
-| Reveal | `RevealRequest`, as now |
-| Find, retry, cancel | none |
-| Reads | the query's `seenVersion`, `wait`, `seenPaid`, `seenFull`, as now |
-
-Each payload parses the old and the new form alike: the old form's `owner`, `timestamp` and `signature` and the new form's `binding` are read by the layer.
+An order's `SentFields` is checked into an `OrderRequest` by today's format checks, with today's refusals (`signedFields`).
 
 ### Page, `api.ts`
 
@@ -66,40 +74,35 @@ export type Signer = () => RequestKey
 
 ## 2. State machines
 
-The layer, for one request:
+The layer, for a request of the new form:
 
 ```
-if the body or the query has "binding":
-  if session missing, unknown or idle 3600 s                           -> 401 session_expired
-  if binding malformed, expired, more than 86400 s ahead,
-     not signed by its owner, or its scope excludes the route's tag    -> 400 bad_request
-  if signature malformed or not by the binding's key                   -> 400 bad_request
-  else                                                                 -> RBound owner
-else by the route's OldSigning, as the handlers check today:
-  OSOrder        the order message signed by order.owner               -> RNameKey owner timestamp
-  OSFind         the find message signed by owner, timestamp in window -> RNameKey owner timestamp
-  OSSelection    the selection message's signer recovered              -> RNameKey signer timestamp
-  OSUnsigned                                                           -> RUnsigned
+if the session is missing, unknown or idle 3600 s                    -> 401 session_expired
+if the body is not a NameRequest within 16384 bytes                  -> 400 bad_request
+the command's rate limit                                             -> 429 rate_limited
+if the binding is malformed, expired, more than 86400 s ahead,
+   not signed by its owner, names another owner than the request's,
+   or its scope excludes the command                                 -> 400 bad_request
+if the signature is malformed or not by the binding's key            -> 400 bad_request
+else                                                                 -> RBound owner, and the command
 ```
 
-A handler, for a request about an id:
+A handler, for a command about an id:
 
 | Requester | The order's owner | Answer |
 |---|---|---|
 | `RBound o` | `o` | as today |
 | `RBound o` | another, or the id unknown | `404 not_found` |
-| `RNameKey s _` | `s` | as today |
-| `RNameKey s _` | another | `400 bad_request`, as today |
-| `RUnsigned` | any | as today |
-
-`orderChecked` checks the timestamp window only for `RNameKey`, as today for new orders and selections, so an exact resend is answered at any age.
+| `RNameKey s` (a legacy selection) | `s` | as today |
+| `RNameKey s` | another | `400 bad_request`, as today |
+| `RUnsigned` (a legacy read, reveal, retry or cancel) | any | as today |
 
 A session, in the service:
 
 | State | Event | Next |
 |---|---|---|
 | absent | `POST /api/session` | live, last request now |
-| live | a request of the new form, within 3600 s of the last | live, last request now |
+| live | a request of the new form within 3600 s of the last | live, last request now |
 | live | 3600 s without one | absent |
 | live | `maxSessions` held, and this one among the least recently used half | absent |
 
@@ -107,7 +110,7 @@ The page's request key, per name code, in memory:
 
 | State | Event | Next |
 |---|---|---|
-| none | the code's first request | a random key, bound for 3600 s |
+| none | the code's first request | a random Ed25519 key, bound for 3600 s |
 | bound | a request with more than 300 s of the binding left | bound |
 | bound | a request with 300 s or less left | the same key, bound again for 3600 s |
 
@@ -119,14 +122,15 @@ sequenceDiagram
   participant R as Router
   participant L as Layer
   participant H as Handler
-  P->>R: request on its path, payload with binding, headers SimpleX-Session, SimpleX-Signature
-  R->>R: method, rate limit, codes only for a name invoice
+  P->>R: POST /api/session (once a load)
+  R-->>P: {"session"}
+  P->>R: POST /api/names, NameRequest, headers SimpleX-Session, SimpleX-Signature
   R->>L: request and body
-  L->>L: session, binding, signature, scope
-  L->>H: Requester and payload
+  L->>L: session, parse, the command's rate limit, binding, signature
+  L->>H: Requester and the command
   H->>H: the order's owner against the Requester
   H-->>P: the answer as today
-  Note over P,L: a page loaded before the change sends the old form; the layer gives RNameKey or RUnsigned
+  Note over P,H: a page loaded before the change sends today's requests on today's paths; the layer gives RNameKey or RUnsigned
 ```
 
 ```mermaid
@@ -143,61 +147,40 @@ flowchart TD
 
 ### Session
 
-`POST /api/session`, no body, limit `session`, 30 a minute per client: `200 {"session": S}`, `S` the `StrEncoding` of 32 random bytes.
+`POST /api/session`, no body, limit `session` 30 a minute per client: `200 {"session": S}`, `S` the `StrEncoding` of 32 random bytes.
+
+### The new form
+
+`POST /api/names`, the body the JSON of `NameRequest`:
+
+```json
+{"owner": "0x…", "binding": "<StrEncoding of the binding>", "command": {"type": "order", "order": {…}, "method": "btc", "price": 10000, "reveal": {…}}}
+```
+
+`command` is tagged by `type`: `order`, `codeOrder`, `find`, `readRegistration`, `readInvoice`, `selectName`, `reveal`, `retry`, `cancel`. Each command takes today's rate limit of its route: `order` the create and checkout limits, `codeOrder` code, `find` find, the reads and `reveal` read, `selectName`, `retry` and `cancel` create. A read with `seenVersion` holds as today's long poll.
+
+Headers:
+- `SimpleX-Session`: `S`.
+- `SimpleX-Signature`: the `StrEncoding` of the request key's Ed25519 signature of `smpEncode (session, "POST", sha256Hash rawPathInfo, sha256Hash body)`, the body's exact bytes.
 
 ### Binding
 
-`smpEncode` of the binding:
-
 ```haskell
 smpEncode (owner, key, EncList keyScope, roundedSeconds expires, signature)
--- Address, 20 bytes
--- C.PublicKeyEd25519: its X.509 encoding as ByteString, 44 bytes after the length
--- each tag as Text
--- Int64
--- RecoverableSignature, 65 bytes
+-- Address, 20 bytes; C.PublicKeyEd25519, its X.509 encoding as ByteString; each tag as Text; Int64; RecoverableSignature, 65 bytes
 ```
 
-The name key signs `personalDigest (smpEncode (owner, key, EncList keyScope, roundedSeconds expires))`, EIP-191. The binding is sent as its `StrEncoding`: the value of `"binding"` in a JSON body, of `binding` in a read's query.
-
-### Request signature
-
-Headers of a request with a binding:
-- `SimpleX-Session`: `S`.
-- `SimpleX-Signature`: the `StrEncoding` of the request key's Ed25519 signature of
-
-```haskell
-smpEncode (session, method, sha256Hash (rawPathInfo <> rawQueryString), sha256Hash body)
--- session: the 32 bytes of S; method: "GET" or "POST"; the body's exact bytes, empty for a GET
-```
-
-### Order requests
-
-The paths, methods and payloads of today, each extended with `binding`:
-
-| Request | Form of pages loaded before the change | New form | Tag |
-|---|---|---|---|
-| `POST /api/invoice`, a name | `kind`, `order` (`owner`, `fields`, `timestamp`, `signature`), `method`, `price`, `reveal` | `kind`, `binding`, `order` (`fields`), `method`, `price`, `reveal` | `order` |
-| `POST /api/name/register` | `order` (`owner`, `fields`, `timestamp`, `signature`), `code`, `reveal` | `binding`, `order` (`fields`), `code`, `reveal` | `codeOrder` |
-| `POST /api/registration/find` | `owner`, `timestamp`, `signature` | `binding` | `find` |
-| `GET /api/registration/ID` | query `seenVersion` | query `binding`, `seenVersion` | `read` |
-| `POST /api/registration/ID/name` | `fields`, `timestamp`, `signature`, `reveal` | `binding`, `fields`, `reveal` | `selectName` |
-| `POST /api/registration/ID/reveal` | the reveal | the reveal, `binding` | `reveal` |
-| `POST /api/registration/ID/retry` | no body | `binding` | `retry` |
-| `GET /api/invoice/ID`, a name | query `wait`, `seenVersion`, `seenPaid`, `seenFull` | query `binding` and the same | `read` |
-| `POST /api/invoice/ID/cancel`, a name | no body | `binding` | `cancel` |
-
-A badge invoice's read and cancel are unchanged, a `binding` sent with them ignored.
+The name key signs, as an EIP-191 message, the binding's received bytes before its signature. The binding is sent as its `StrEncoding`. Tags are the command types; any other letters-and-digits tag is kept and allows nothing. `maxBindingSeconds` is 86400; the page binds for 3600.
 
 ### Refusals of the new form
 
 | Answer | When |
 |---|---|
-| `401 session_expired` | `SimpleX-Session` missing, unknown or idle past 3600 s |
-| `400 bad_request` | the binding or the signature refused, as section 2 states |
-| `404 not_found` | the id unknown, or its order owned by another than the binding's owner, alike |
+| `401 session_expired` | the session missing, unknown or idle past 3600 s |
+| `400 bad_request` | the request, the binding or the signature refused, as section 2 states |
+| `404 not_found` | the id unknown, or its order owned by another than the request's owner, alike |
 
-The old form's refusals are unchanged.
+Today's requests keep their paths, payloads and refusals.
 
 ## 5. Database
 
@@ -205,29 +188,21 @@ Unchanged. Sessions are in memory; a restart ends them, and the page asks for a 
 
 ## 6. Changes by module
 
-### Pull request 1, simplex-chat: the layer
+### Pull request 1, simplex-chat: the legacy layer
 
-| Module | Change |
-|---|---|
-| `Web/Names/Requests.hs`, new | `Requester` without `RBound`, `OldSigning`, `requester`: the order, find and selection checks of today, moved from the handlers. |
-| `Web/Names/Orders.hs` | `InvoiceOrder` and `CodeOrder` read `order.fields`; `nameInvoiceHandler` and `codeOrderHandler` compose the layer and their controllers; `answerOrder` without `checkSigner`; `orderChecked` takes the requester's timestamp. |
-| `Web/Names/Owner.hs` | Find and the selection compose the layer; the selection's payload without `timestamp` and `signature`. |
-| `Web/Names/Registration.hs`, `Web/Server.hs` | The read, reveal, retry and cancel take `RUnsigned` from the layer. |
-| `Names/Orders.hs` | `SentOrder`, `SignedFields`, `orderRequest`, `checkSigner`, `checkTimestamp` kept, used by the layer. |
-
-The exported handlers keep their types, so no test changes.
+As section 1 states. Answers that change: an order, a code order or a selection signed more than 600 s ago is refused, a repeat included, and a code order signed by another key is refused before its code is read.
 
 ### Pull request 2, simplex-chat #8376: the new form
 
 | Module | Change |
 |---|---|
-| `Names/Signatures.hs` | Section 1's types; their `Encoding` and `StrEncoding`; `bindingMessage`, `requestDigest`, `verifyBinding`. |
+| `Names/Signatures.hs` | `NameCommandTag`, `RequestKeyBinding` and their encodings; the binding's verification. |
 | `Web/Http.hs` | `heSessions :: TVar (Map ByteString UTCTime)`; `newSession`; `liveSession`, which checks and touches in one transaction; `maxSessions` 32768, reclaimed as `reclaim` reclaims buckets; `sessionLimit`. |
-| `Web/Names/Requests.hs` | `RBound`; the new form, section 2. |
-| `Web/Names.hs` | `POST /api/session`. |
-| `Web/Names/*.hs`, `Web/Server.hs` | The owner checked for `RBound`, section 2. |
+| `Web/Names/Requests.hs` | `NameRequest`, `NameCommand`, `RBound`, `RUnsigned`; the new form's layer, section 2; the dispatch of a command to its handler. |
+| `Web/Names.hs` | `POST /api/session`, `POST /api/names`. |
+| `Web/Names/*.hs`, `Web/Server.hs` | The handlers of the reads, reveal, retry and cancel take a `Requester`; the owner checked, section 2. |
 | `Names/View.hs`, `Web/Names/Orders.hs` | `NRSessionExpired`, `401`. |
-| `docs/names.md`, `README.md` | The session, the binding, the signature, both forms and their refusals. |
+| `docs/names.md`, `README.md` | The session, the new form, the binding and the refusals, beside today's requests. |
 | `apps/simplex-domains` | The page's head, then its merged commit. |
 
 ### Pull request 3, simplex.domains: the page
@@ -235,35 +210,35 @@ The exported handlers keep their types, so no test changes.
 | File | Change |
 |---|---|
 | `src/crypto/wallet.ts` | The binding's bytes and their `StrEncoding`; the request's signed bytes; the Ed25519 request key, from `@noble/curves/ed25519`. |
-| `src/api.ts` | `RequestKey`, `Signer`; the page's session, asked once a load and again after `session_expired`; every order request in the new form with its signer; `session_expired` among the refusals; one more send after `session_expired` or a clock change. |
+| `src/api.ts` | `RequestKey`, `Signer`; the page's session, asked once a load and again after `session_expired`; every order request a `NameRequest` to `/api/names` with its signer; `session_expired` among the refusals; one more send after `session_expired` or a clock change. |
 | `src/flow.ts` | `orderSigner(code)`; orders, selections and find without the name key's messages. |
 | `src/views/order.ts`, `src/screens/order.ts` | A link without a record shows the existing screen "The name code is not in this browser" before any read; `adoptSibling`, `nextOrder` and `replaceOlder` removed, as such a link is no longer read. |
-| `src/views/codes.ts`, `src/views/names.ts`, `src/screens/names.ts` | A name code whose find lists no order is kept, in Your names' existing row for a code without an order (Q11). |
+| `src/views/codes.ts`, `src/views/names.ts`, `src/screens/names.ts` | A name code whose find lists no order is kept (D21), as Q11 settles. |
 | `src/views/checkout.ts`, `search.ts`, `names.ts` | Each order's requests with its record's signer. |
-| `dev/mock.ts`, `dev/mock/service.ts` | Both forms, as the service takes them. |
-| `README.md` | The order requests' forms. |
+| `dev/mock.ts`, `dev/mock/service.ts` | The new form, and today's requests, as the service takes them. |
+| `README.md` | The new form. |
 
 ## 7. Tests
 
 | Rule | Test |
 |---|---|
-| R9, R11 | Pull request 1: the existing tests, unchanged. Pull request 2: the existing tests of the old form, unchanged; the page's existing contract cases, which send the old form, unchanged in `names-e2e`. |
+| R9, R11 | Pull request 1: the tests of today's requests, changed only for its two answers. Pull request 2: the same tests, unchanged; the page's existing contract cases, which send today's requests, unchanged in `names-e2e`. |
 | R10 | Page: a browser with records saved by the current page reads, polls and cancels its orders in the new form. |
-| R1 | Service: each order request in the new form; one by another owner's binding and one for an unknown id answer the same `404`. Page: e2e, every order request of a purchase in the new form. |
+| R1 | Service: each command of the new form; one by another owner's binding and one for an unknown id answer the same `404`. Page: e2e, every order request of a purchase in the new form. |
 | R2 | Service: a session refused after 3600 s without a request, kept by one at 3599 s; an unknown session `401`. Page: unit, `session_expired` gets a new session and sends once more. |
 | R3 | Page: unit, one key per code, never shared, bound again with 300 s left. |
-| R4 | Service: a binding refused when expired, more than 86400 s ahead, signed by another key or malformed; a signature refused when by another key, or when the session, method, path, query or body differs. Vectors: the service records `vectors-requests.json`, a binding's bytes, its EIP-191 digest and signature, and a request's signed bytes and Ed25519 signature; the page reproduces them. |
-| R8 | Service: an empty scope allows all; a scope without the route's tag refuses; an unknown tag allows nothing. |
+| R4 | Service: a binding refused when expired, more than 86400 s ahead, signed by another key, naming another owner or malformed; a signature refused when by another key, or when the session, path or body differs. Vectors: the service records `vectors-requests.json`, a binding's bytes, its EIP-191 digest and signature, and a request's signed bytes and Ed25519 signature; the page reproduces them. |
+| R8 | Service: an empty scope allows all; a scope without the command's tag refuses; an unknown tag allows nothing. |
 | R6 | Service: a badge invoice read and cancelled as before. |
 
 ## 8. Order of work
 
 ```mermaid
 flowchart LR
-  A["1 simplex-chat: the layer"] --> B["2 simplex-chat #8376: the new form"]
+  A["1 simplex-chat #8379: the legacy layer"] --> B["2 simplex-chat #8376: the new form"]
   C["3 simplex.domains: the page"] --> B
 ```
 
-1. Pull request 1, against master: merged and deployed alone; nothing changes for anyone.
+1. Pull request 1, #8379, against master: merged and deployed alone.
 2. Pull request 2, #8376, on pull request 1, its submodule at the page's head.
-3. Pull request 3, against `names`, merged first; #8376 then pins its merged commit and merges. The image builds the page from the submodule, so the page and the service deploy together, and pages loaded before keep the old form.
+3. Pull request 3, against `names`, merged first; #8376 then pins its merged commit and merges. The image builds the page from the submodule, so the page and the service deploy together, and pages loaded before keep today's requests.
