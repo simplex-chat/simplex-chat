@@ -14,7 +14,7 @@ final class ImageDecodingTests: XCTestCase {
 
     override func tearDown() {
         chatImageAPI = api
-        XCTAssertEqual(images.openSessions, 0, "sessions left open")
+        XCTAssertEqual(images.openSessions, 0, "sessions left open after \(images.requests.count) opens")
     }
 
     func testDataURIIsDecodedByTheCore() throws {
@@ -194,6 +194,7 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(images.requests.count, 2, "opened again while shown")
         window?.isHidden = true
         window = nil
+        try await Task.sleep(nanoseconds: 1_000_000_000)
         try? await waitFor { self.images.openSessions == 0 }
         XCTAssertEqual(images.openSessions, 0, "sessions left open after \(images.requests.count) opens")
     }
