@@ -121,6 +121,7 @@ mobileTests = do
       it "should write chat_image_info in its C layout via C API" testImageInfoLayoutCApi
       it "should write frames in premultiplied RGBA and BGRA via C API" testImageFrameCApi
       it "should apply EXIF orientation via C API" testImageOrientationCApi
+      it "should decode JPEG at the scale that fits the box in its orientation via C API" testImageJpegScaleCApi
       it "should return the status of pictures that do not open via C API" testImageStatusCApi
       it "should open encrypted picture files via C API" testImageEncryptedFileCApi
       it "should apply the limits of pictures from others and of picked pictures via C API" testImageLimitsCApi
@@ -559,6 +560,19 @@ testImageOrientationCApi _ = do
     cChatImageRewind image
     readPaddedFrame image w h 4 0 `shouldReturn` (0, B.concat [B.take (w * 4) (B.drop (y * w * 4) frame) <> B.replicate 4 238 | y <- [0 .. h - 1]])
     cChatImageClose image
+
+testImageJpegScaleCApi :: TestParams -> IO ()
+testImageJpegScaleCApi _ = do
+  jpeg <- encodeRGB 90 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 8) (fromIntegral $ x * y)) 64 32
+  forM_ [(1, (32, 16), (32, 96)), (6, (16, 32), (48, 32))] $ \(orientation, box, otherBox) -> do
+    let uri = "data:image/jpg;base64," <> B64.encode (jpegWithExif False 8 orientation jpeg)
+    frame <- frameWithin uri box
+    frameWithin uri otherBox `shouldReturn` frame
+  where
+    frameWithin uri (w, h) = do
+      (OIOpened ImageInfo {frameWidth, frameHeight}, image) <- openDataUri uri w h
+      frame <- readFrame image frameWidth frameHeight 0
+      ((frameWidth, frameHeight), frame) <$ cChatImageClose image
 
 testImageStatusCApi :: TestParams -> IO ()
 testImageStatusCApi ps = do
