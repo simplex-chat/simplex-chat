@@ -836,6 +836,10 @@ test          parse time, tests/MarkdownTests.hs
                 parseMaybeMarkdownList of each text, forced by the count of its segments
                 milliseconds by getMonotonicTime, printed per text
                 no assertion on the segments, so the test compiles and runs on master
+parts         on the branch, the same words as bytes, timed in the same test:
+                the guards of bareAddress
+                the guards and the validation of the selected form
+                strDecode of ChainAddress
 runs          the reduced build, TESTS='/parse time/', -O0 as in CI
                 ep/payment-addresses
                 a fork branch from master with only this test
