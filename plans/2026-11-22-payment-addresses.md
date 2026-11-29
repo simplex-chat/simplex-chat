@@ -311,7 +311,8 @@ U7  flux: and zel: are parsed by ZIP-321, as zcash:, with Flux addresses; a URI 
 U8  a URI is text when its label or message has an address-like run other than
       its payee, an alternative or the token
 L1  [label](URI): the punctuation rule of web hyperlinks is applied (Markdown.hs:453-454)
-L2  [label](URI): each address-like run of the label equals the payee, an alternative or the token,
+L2  [label](URI): each address-like run of the label equals the payee or an address-like run of the wallet URI,
+    which contains the alternatives and the token (item 20137),
     or the hyperlink is refused: the label is text, the URI a bare chain address link;
     a label that contains an address of the link is not shown;
     an autolink <URI>, whose label is its URI, is not checked
@@ -322,7 +323,7 @@ L2  [label](URI): each address-like run of the label equals the payee, an altern
         lno1, one case (BOLT 12)
       runs are compared with the link's addresses in any case
 L3  a hyperlink target without a scheme is not a chain address link:
-      hyperlinkAddress returns Nothing, and parseUri accepts only http and https (Markdown.hs:896-905)
+      U.parseURI refuses it, as on master (Markdown.hs:898-907 at 94e9d08f5)
       [label](address) is the text [label]( , a bare chain address link, and )
       <address> is text
 B1  bare forms without a checksum are text:
@@ -369,11 +370,11 @@ data ChainCurrency
 
 data UnknownCurrency = UCChain | UCToken | UCChainAndToken
 
-instance StrEncoding ChainAddress
+uriAddress :: U.URI -> Maybe ChainAddress
 
 bareAddress :: ByteString -> Maybe (Maybe ChainAddress)
 
-hyperlinkAddress :: Text -> Text -> Either String (Maybe Text, ChainAddress)
+hyperlinkLabel :: Text -> Text -> ChainAddress -> Maybe (Maybe Text)
 ```
 
 ```
@@ -385,11 +386,11 @@ ChainCurrency
   CYSymbol            the currency sign, ₿ for Bitcoin or ϟ for Lightning, the amount in BTC
   CYTicker            the ticker, the chain name, the amount in units of the ticker
   CYUnknown           a chain or token outside the tables, without an amount
-strP                  a URI of a scheme of section Syntax, or a bare word by section Bare forms
-strEncode             walletUri; strDecode . strEncode = Right
+uriAddress            a URI parsed by U.parseURI: Nothing for a scheme outside section Syntax or a URI refused by U1-U8;
+                        uriAddress of the parsed walletUri is the same value
 bareAddress           Nothing: G0 or G1 of section Bare forms fails; inside Just, the validation of the selected form
-hyperlinkAddress t l  Left: l is not a valid URI of section Syntax, or t is refused by L2
-                      Right: the text to show, Nothing when t == l or t contains an address of the link
+hyperlinkLabel t l a  Nothing: t is refused by L2
+                      Just: the text to show, Nothing when t == l or t contains an address of the link
 ```
 
 - Names: `CYUnknown` and `UnknownCurrency` (item 12197); `UC` is also the prefix of `Uncreditable` of the store service (apps/simplex-store-service/src/StoreService/Providers.hs:177), and `unknown` is also the tag of `Format.Unknown`, both in other types.
@@ -448,22 +449,18 @@ flowchart TD
 - Tokens are matched by the EVM contract in its EIP-55 form with its chain, and by the Solana mint as written; an EVM address is decoded in any case and kept in its EIP-55 form.
 - The tables are rows of `evmChains`, a `ChainInfo` by chain ID (the chain name shown in parentheses, the coin ticker and the tokens), and of `solanaTokens`, a `ChainToken` by mint (ticker, decimals); `ChainInfo` and `ChainToken` are the rows of the tables, inside the module (item 12212).
 - Amounts: `1*DIGIT ["." 1*DIGIT]`, the grammar of ZIP-321, as written in the URI for every scheme but `ethereum:`; an `ethereum:` value or `uint256` divided by 10^18 or 10^decimals, as decimal text; a Solana token amount has at most the decimals of its token (rule U1).
-- The parser keeps what it checks inside the module: rule L2 compares the label with the payee, the Lightning alternatives and the token contract, so these are not fields of `ChainAddress`.
+- Rule U8 compares the label and the message with the payee, the Lightning alternatives and the token contract inside the module; rule L2 compares the hyperlink label with `address` and the address-like runs of `walletUri`, so the alternatives and the token are not fields of `ChainAddress` (item 20137).
 - `address`: bech32, bech32m and CashAddr in lower case, an EVM address in its EIP-55 case, other forms as written; rule L2 compares these forms.
 - JSON: `sumTypeJSON` with the prefix `CY` dropped, `enumJSON` with `UC` dropped, `defaultJSON` for `ChainAddress`, as for `Format` (Markdown.hs:1040-1043); in a core of an earlier version, the constructor is decoded as `Unknown` (Markdown.hs:1042-1043). Example: `{"type":"chainAddressLink","chainAddress":{"currency":{"type":"ticker","ticker":"ETH","chainName":"Arbitrum One","amount":"0.01"},"address":"0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a","walletUri":"ethereum:0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a@42161?value=1e16"}}`; an unknown chain: `"currency":{"type":"unknown","unknown":"chain"}`.
-- Removed: `PaymentRequest`, `PaymentPayee`, `PaymentNetwork`, `LightningPayee`, `PaymentToken`, `AddressChecksum`, and the exports `hasOtherAddress` and `hasRequestAddress`, which `hyperlinkAddress` replaces; `BareForm`, `UriAddress` and the alias `SchemeParser`, which the grammars replace (items 12245, 12274); `CYBitcoin` and `CYLightning`, which `CYSymbol` replaces (item 19077).
+- Removed: `PaymentRequest`, `PaymentPayee`, `PaymentNetwork`, `LightningPayee`, `PaymentToken`, `AddressChecksum`, and the exports `hasOtherAddress` and `hasRequestAddress`, which `hyperlinkLabel` replaces; `BareForm`, `UriAddress` and the alias `SchemeParser`, which the grammars replace (items 12245, 12274); `CYBitcoin` and `CYLightning`, which `CYSymbol` replaces (item 19077).
 - `hasChainAddress :: MarkdownList -> Bool` in Markdown.hs, beside `hasLinks`, for section Groups.
 - Codecs in `ChainAddress.hs`, as folds: Base58 and Base58Check; the Monero block variant, 8 bytes in 11 characters; bech32 and bech32m without a length limit; CashAddr. The BOLT 11 fields `d` and `x` are not read: no field shows them; the LNURL host is read for the onion rule only. Hashes: `sha256Hash` and `keccak256` (simplexmq Crypto.hs:1035-1057); the EIP-55 check of `strP` of `Simplex.Messaging.Eth.Address` (simplexmq Eth/Address.hs:40-48) [S36].
-- Every parser of `ChainAddress.hs` is an attoparsec grammar that reads each byte once; a choice is a case on what was read, the scheme or the prefix, case and length of a word (items 12245, 12259, 19068):
+- URIs are parsed once by `U.parseURI` with `laxURIParserOptions` in Markdown.hs, as web URIs (items 20104, 20124, 20131); `uriAddress` reads the parsed URI. Every parser of `ChainAddress.hs` is an attoparsec grammar that reads each byte once; a choice is a case on what was read, the scheme or the prefix, case and length of a word (items 12245, 12259, 19068):
 
 ```
-strP              a word of ASCII letters and digits;
-                    followed by ":", the URI grammar with the word as the scheme;
-                    otherwise, the bare grammar of the word
-URI grammar       a case on the scheme in lower case, one branch per scheme of section Syntax;
-                    the rest of the URI by relativeRefParser of uri-bytestring, with laxURIParserOptions (items 20104, 20124):
+uriAddress        a case on the scheme in lower case, one branch per scheme of section Syntax:
                     the path; after "//", the host without user info, port or path
-                    the query, split on "&", keys and values decoded
+                    the query, keys and values decoded by uri-bytestring
                     no fragment
 path              the payee grammar of the scheme
                   ethereum: the target, "@" and the chain ID, "/transfer"
@@ -489,8 +486,8 @@ guards only       the address-like runs of rule L2
 
 ```mermaid
 flowchart LR
-  S["strP: a word"] -->|"followed by ':'"| U["URI grammar: a case on the scheme"]
-  S -->|otherwise| B["bare grammar: G0, the guards of F1-F14"]
+  S["word or link target"] -->|"U.parseURI"| U["uriAddress: a case on the scheme"]
+  S -->|"a word without a scheme"| B["bare grammar: G0, the guards of F1-F14"]
   U --> P["payee grammar: a word, the first form whose guards hold, its validation"]
   U --> Q["query: parameters by their value grammars"]
   B --> V["the validation of the selected form"]
@@ -504,10 +501,13 @@ flowchart LR
 
 ```
 fragmentP     digit branch: a word that a form of section Bare forms selects, then phoneP, then wordP (Markdown.hs:363)
-linkMD        after the web URI branch, before isDomain: the one validation of the link text (Markdown.hs:506-518)
+linkMD        after the web URI branch, before isDomain: U.parseURI of the word, then uriAddress;
+                a word without a scheme: bareAddress (Markdown.hs:506-518)
 hyperLinkFormat
-              after the SimpleX link branch, before parseUri: hyperlinkAddress of the label and the target,
-              with the label rule L2; L1 stays in sowLinkP (Markdown.hs:450-467)
+              after the SimpleX link branch: one parse by parseUriWith, the parse of parseUri for other schemes too;
+                http and https: HyperLink, as on master; other schemes: uriAddress, with the label rule L2 by hyperlinkLabel;
+                L1 stays in sowLinkP (Markdown.hs:450-467)
+parseUri      unchanged for its other callers (Mobile.hs:424, the sanitizeUri tests): parseUriWith that refuses other schemes
 isLink        unchanged: a ChainAddressLink does not make an item a link (Q5 b, Markdown.hs:320-326)
 markdownText  ChainAddressLink -> the source text (Markdown.hs:965-986)
 ```
@@ -831,7 +831,7 @@ Each test that expects a payment link fails on master.
 | | `37116639cErLzxER6tL3a6EH2DbdETwTxd`, a P2SH address made for the test from random bytes, which starts with 8 digits, is one `ChainAddressLink`, also before a final dot; on master it is split by `phoneP` (Markdown.hs:363, 484-494) |
 | | the README.md:151-158 addresses, bare and as URIs: Monero byte 42 as `CYTicker "XMR"`, CashAddr with and without its prefix as `BCH`, EIP-55 as `CYUnknown UCChain`, `t1` and `u1` as `ZEC`, Dogecoin as `DOGE`; `solana:7JCf…ARnu?amount=0.5` as `CYTicker "SOL" Nothing (Just "0.5")`; with the USDC mint of the token table, `CYTicker "USDC" (Just "Solana")`; with another mint, `CYUnknown UCToken` |
 | | `flux:t1fwj…S5Jg?amount=5&message=Thanks` and `zel:t1fwj…S5Jg?amount=5` as `CYTicker "FLUX" Nothing (Just "5")`, with `walletUri` in their own schemes; `flux:za19w5…pj3?amount=1&memo=…`, a Flux Sapling address made for the test from random bytes, and the bare `za19w5…pj3` as `FLUX`; `zel:?action=pay&coin=flux&address=t1fwj…S5Jg&amount=3` as `FLUX`; the bare `t1fwj…S5Jg` as `ZEC`; text (U5, U7): `flux:` with a Zcash `zs1…` or `u1…` address or with a memo and a transparent address, `zcash:za1…`, the `sign` and `getaddress` actions, the coin `bitcoin`, and a `callback`, also as `ACTION` and `CALLBACK` |
-| | `strDecode (strEncode a) == Right a` for each chain address of these tests |
+| | `uriAddress` of the parsed `walletUri` is the same chain address, for each chain address of these tests |
 | | the BOLT 11 example "Please send $3 for a cup of coffee to the same peer, within one minute" [S4]: `CYSymbol "ϟ" (Just "0.0025")`; its example "Bech32 checksum is invalid" is text |
 | | `ethereum:0xD704…c86a@42161?value=1e16`: `CYTicker "ETH" (Just "Arbitrum One") (Just "0.01")`; `@1`: chain name `Nothing`; `@137?value=5e18`: `CYTicker "POL" (Just "Polygon") (Just "5")`; `@99999` and no chain ID: `CYUnknown UCChain`; the USDT `transfer` example on chain 1: `CYTicker "USDT" Nothing (Just "5")` with the payee as `address`; the same with the token contract in lower case: the same value; USDT on chain 137 and on chain 56 (18 decimals): `CYTicker "USDT" (Just "Polygon") (Just "10")`, `CYTicker "USDT" (Just "BNB Smart Chain") (Just "1.5")`; another contract on chain 137: `UCToken`; on chain 99999 and without a chain: `UCChainAndToken`; `/approve?…` and a `transfer` with `value` or `VALUE` are text; the address with the case of one letter changed is text |
 | | `[Donate](monero:8A3Z…q1c)` is parsed as `ChainAddressLink (Just "Donate")`; `[bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4](bitcoin:bc1q2gy6…)`, a valid address of BIP-173 as the label, `[Pay 1Hk7…uKe](bitcoin:…)`, a Base58 word with a wrong checksum as the label, and a one-case EVM address as the label of another EVM address, are parsed as label text and a bare `ChainAddressLink` (L2); `[Donate](bc1q2gy6…)` is parsed as text and a bare `ChainAddressLink`, and `<bc1q2gy6…>` as text (L3); a URI with a message `Pay to 1Hk7…uKe` is text (U8), and so are a percent-encoded `label`, a Monero `recipient_name` and a Solana `label` with another address |

@@ -37,7 +37,7 @@ import Data.String
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
-import Simplex.Chat.ChainAddress (ChainAddress, bareAddress, hyperlinkAddress)
+import Simplex.Chat.ChainAddress (ChainAddress, bareAddress, hyperlinkLabel, uriAddress)
 import Simplex.Chat.Types
 import Simplex.Messaging.Agent.Protocol (AConnectionLink (..), ConnReqUriData (..), ConnShortLink (..), ConnectionLink (..), ConnectionRequestUri (..), ContactConnType (..), SMPQueue (..), SimplexNameInfo (..), simplexConnReqUri, simplexShortLink)
 import Simplex.Messaging.Encoding.String
@@ -465,15 +465,16 @@ markdownP = joinMarkdown <$> A.many' fragmentP
       l <- enclosedP '<' '>' (\c -> c == '<' || isSpace c)
       f <-if isEmail l then pure (HyperLink (Just l) ("mailto:" <> l)) else hyperLinkFormat l l
       pure $ markdown f $ "<" <> l <> ">"
+    hyperLinkFormat :: Text -> Text -> Parser Format
     hyperLinkFormat t l = case strDecode $ encodeUtf8 l of
       Right lnk@(ACL _ cLink) -> case cLink of
         CLShort _ -> pure $ simplexUriFormat (Just t) lnk
         CLFull _ -> fail "full SimpleX link in hyperlink"
-      Left _ -> case hyperlinkAddress t l of
-        Right r -> pure $ uncurry ChainAddressLink r
-        Left _ -> case parseUri $ encodeUtf8 l of
-          Right _ -> pure $ HyperLink (Just t) l
-          Left e -> fail $ "not uri: " <> T.unpack e
+      Left _ -> case parseUriWith (const Right) $ encodeUtf8 l of
+        Right uri@U.URI {uriScheme = U.Scheme sch}
+          | sch == "http" || sch == "https" -> pure $ HyperLink (Just t) l
+          | otherwise -> maybe (fail "not a chain address") pure $ uriAddress uri >>= \a -> (`ChainAddressLink` a) <$> hyperlinkLabel t l a
+        Left e -> fail $ "not uri: " <> T.unpack e
     enclosedP open close stop = A.char open *> A.takeWhile1 (\c -> c /= close && not (stop c)) <* A.char close
     colorP =
       A.anyChar >>= \case
@@ -534,12 +535,13 @@ markdownP = joinMarkdown <$> A.many' fragmentP
           Left _ -> case parseUri $ encodeUtf8 s' of
             Right _ -> Just $ res $ markdown Uri s'
             Left _ -> Nothing
-      | Right a <- strDecode (encodeUtf8 s') = Just $ res $ markdown (ChainAddressLink Nothing a) s'
+      | Just a <- either (const $ join $ bareAddress w) uriAddress $ U.parseURI U.laxURIParserOptions w = Just $ res $ markdown (ChainAddressLink Nothing a) s'
       | isDomain s' = Just $ res $ markdown Uri s'
       | isEmail s' = Just $ res $ markdown Email s'
       | otherwise = Nothing
       where
         (s', punct) = T.splitAt (T.length s - linkEndLength s) s
+        w = encodeUtf8 s'
         res md' = if T.null punct then md' else md' :|: unmarked punct
     linkEndLength :: Text -> Int
     linkEndLength s = go (T.count ")" s - T.count "(" s) s 0
@@ -896,10 +898,13 @@ tableLine t = (ind <> lead, T.splitOn "|" body, trail)
     (body, trail) = maybe (s'', ws) (,"|" <> ws) $ T.stripSuffix "|" s''
 
 parseUri :: ByteString -> Either Text U.URI
-parseUri s = case U.parseURI U.laxURIParserOptions s of
+parseUri = parseUriWith $ \sch _ -> Left $ "Unsupported URI scheme: " <> safeDecodeUtf8 sch
+
+parseUriWith :: (ByteString -> U.URI -> Either Text U.URI) -> ByteString -> Either Text U.URI
+parseUriWith otherScheme s = case U.parseURI U.laxURIParserOptions s of
   Left e -> Left $ "Invalid URI: " <> tshow e
   Right uri@U.URI {uriScheme = U.Scheme sch, uriAuthority}
-    | sch /= "http" && sch /= "https" -> Left $ "Unsupported URI scheme: " <> safeDecodeUtf8 sch
+    | sch /= "http" && sch /= "https" -> otherScheme sch uri
     | otherwise -> case uriAuthority of
         Nothing -> Left "No URI host"
         Just U.Authority {authorityHost = U.Host h}
