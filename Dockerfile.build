@@ -55,9 +55,12 @@ RUN apt-get update --error-on=any && \
                        fuse3 \
                        file \
                        fontconfig \
+                       fonts-droid-fallback \
                        fonts-lato \
                        fonts-liberation \
                        fonts-noto-color-emoji \
+                       fonts-noto-mono \
+                       fonts-urw-base35 \
                        appstream \
                        gpg \
                        zipalign \
