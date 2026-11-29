@@ -137,7 +137,7 @@ legacyNameInvoiceHandler env http client cfg providers waiters body respond =
   sendAnswer respond =<< case parseBody "order" (J.Object body) >>= invoiceOrder of
     Left refusal -> refuse refusal
     Right (req@LegacyOrderRequest {orOwner, orFields}, method, price, reveal) ->
-      legacySigned (oeNow env) req >>= either refuse (\() -> nameInvoiceHandler env http client cfg providers waiters orOwner orFields method price reveal)
+      legacyOrderSigned env req >>= either refuse (\() -> nameInvoiceHandler env http client cfg providers waiters orOwner orFields method price reveal)
   where
     refuse = refused "POST /api/invoice (name)"
     invoiceOrder InvoiceOrder {ioOrder, ioMethod, ioPrice, ioReveal} = (\req -> (req, ioMethod, fromIntegral ioPrice, ioReveal)) <$> legacyOrderRequest ioOrder
@@ -232,9 +232,9 @@ refused what refusal = refusalAnswer (orderRefusal refusal) <$ logNote (what <> 
 notObject :: Text
 notObject = "a body that is not a JSON object within its size limit"
 
-legacySigned :: IO UTCTime -> LegacyOrderRequest -> IO (Either OrderRefusal ())
-legacySigned getNow LegacyOrderRequest {orOwner, orFields, orTimestamp, orSignature} = do
-  now <- getNow
+legacyOrderSigned :: OrdersEnv -> LegacyOrderRequest -> IO (Either OrderRefusal ())
+legacyOrderSigned OrdersEnv {oeNow} LegacyOrderRequest {orOwner, orFields, orTimestamp, orSignature} = do
+  now <- oeNow
   runExceptT $ mapM_ ExceptT [checkSigner orOwner (orderMessage orFields orTimestamp) orSignature, pure $ checkTimestamp now orTimestamp]
 
 answerOrder :: OrdersEnv -> Text -> Address -> OrderFields -> OrderTerms -> (UTCTime -> NameRegistrationOrder -> IO Answer) -> (OrderHash -> UTCTime -> IO Answer) -> IO Answer
@@ -257,7 +257,7 @@ legacyCodeOrderHandler env providers waiters req respond =
       _ -> refuse $ ORBadRequest notObject
     refuse = refused "POST /api/name/register"
     withCode (order@LegacyOrderRequest {orOwner, orFields}, codeText, reveal) =
-      legacySigned (oeNow env) order >>= either refuse (\() -> codeOrderHandler env providers waiters orOwner orFields codeText reveal)
+      legacyOrderSigned env order >>= either refuse (\() -> codeOrderHandler env providers waiters orOwner orFields codeText reveal)
 
 -- | POST /api/name/register, an order paid with a prepaid code, in the contract's order of checks.
 codeOrderHandler :: OrdersEnv -> [Provider] -> Waiters -> Address -> OrderFields -> Text -> RevealRequest -> IO Answer
