@@ -12,7 +12,7 @@ module MobileTests (mobileTests) where
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import Codec.Picture (DynamicImage (ImageRGB8), GifLooping (..), PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, generateImage)
+import Codec.Picture (DynamicImage (ImageRGB8, ImageRGBA8), GifLooping (..), Image (..), PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, generateImage)
 import Codec.Picture.Gif (GifFrame (..))
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
@@ -32,6 +32,7 @@ import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Int (Int32)
 import Data.Time.Clock (getCurrentTime)
+import qualified Data.Vector.Storable as VS
 import Data.Word (Word8, Word32)
 import Foreign.C
 import Foreign.Marshal.Alloc (alloca, allocaBytes, mallocBytes)
@@ -43,7 +44,7 @@ import Foreign.Storable (peek)
 import GHC.IO.Encoding (setLocaleEncoding, setFileSystemEncoding, setForeignEncoding)
 import qualified GHC.IO.FD as FD
 import GHC.IO.Handle.FD (fdToHandle)
-import ImageTests (baselineJpeg, gifAnimation, gifColours, gifFrame, iccChunk, iccProfile, jpegWithExif, littleEndianInt, p3Primaries, p3Profile, pngShortImageData, pngSideAbove16384, pngWithIccProfile, webpAnimation, webpChunk, webpContainer, webpVp8x, withIccProfile)
+import ImageTests (baselineJpeg, blue, gifAnimation, gifColours, gifFrame, green, iccChunk, iccProfile, jpegWithExif, littleEndianInt, p3Primaries, p3Profile, pngShortImageData, pngSideAbove16384, pngWithIccProfile, quadrant, quadrants, red, webpAnimation, webpChunk, webpContainer, webpVp8x, white, withIccProfile)
 import JSONFixtures
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
@@ -556,20 +557,8 @@ testImageOrientationCApi _ = do
     (OIOpened ImageInfo {frameWidth, frameHeight}, image) <- openDataUri ("data:image/jpg;base64," <> B64.encode (jpegWithExif False 8 orientation jpeg)) 64 64
     (frameWidth, frameHeight) `shouldBe` (w, h)
     (0, frame) <- readFrame image w h 0
-    [snap $ B.unpack $ B.take 3 $ B.drop ((y * w + x) * 4) frame | y <- [h `div` 4, 3 * h `div` 4], x <- [w `div` 4, 3 * w `div` 4]] `shouldBe` colours
+    quadrants (ImageRGBA8 $ Image w h $ VS.fromList $ B.unpack frame) `shouldBe` colours
     cChatImageClose image
-  where
-    quadrant x y = case (x < 32, y < 16) of
-      (True, True) -> PixelRGB8 255 0 0
-      (False, True) -> PixelRGB8 0 255 0
-      (True, False) -> PixelRGB8 0 0 255
-      (False, False) -> PixelRGB8 255 255 255
-    red = [255, 0, 0]
-    green = [0, 255, 0]
-    blue = [0, 0, 255]
-    white = [255, 255, 255]
-    snap :: [Word8] -> [Word8]
-    snap = map (\c -> if c > 127 then 255 else 0)
 
 testImageStatusCApi :: TestParams -> IO ()
 testImageStatusCApi ps = do
