@@ -329,7 +329,7 @@ public enum ImageFileType: CaseIterable {
 
     var signatures: [[UInt8?]] {
         switch self {
-        case .jpeg: [[0xFF, 0xD8, 0xFF]]
+        case .jpeg: [[0xFF, 0xD8]]
         case .png: [[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]]
         case .gif: [ascii("GIF87a"), ascii("GIF89a")]
         case .webp: [ascii("RIFF") + [nil, nil, nil, nil] + ascii("WEBP")]

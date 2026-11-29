@@ -474,6 +474,12 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(images.requests.map(\.source), [.dataURI(first), .dataURI(second)])
     }
 
+    func testMarkdownPictureWithTheTwoBytesOfTheJpegSignatureIsShown() {
+        let jpeg = "data:image/jpg;base64,\((Data([0xFF, 0xD8]) + Data(UUID().uuidString.utf8)).base64EncodedString())"
+        images.add(.dataURI(jpeg), .still(3, 2))
+        XCTAssertEqual(imageSources(htmlShowingTagsAsText("![a](\(jpeg))")).count, 1)
+    }
+
     @MainActor
     func testWallpaperIsDecodedByTheCore() async throws {
         let filename = "wallpaper-test-\(UUID().uuidString).jpg"
