@@ -258,7 +258,7 @@ final class ImageDecodingTests: XCTestCase {
             try await waitFor { self.images.frames >= decoded }
             let decoders = DispatchSemaphore(value: 0)
             for _ in 0 ..< 2 {
-                Task.detached { await onAnimationDecoder { _ = decoders.wait() } }
+                Task.detached { await onAnimationDecoder { decoders.wait() } }
             }
             try await Task.sleep(nanoseconds: 800_000_000)
             decoders.signal()
