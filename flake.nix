@@ -500,7 +500,6 @@
                   "chat_image_open_picked_file"
                   "chat_image_open_data_uri"
                   "chat_image_next_frame"
-                  "chat_image_rewind"
                   "chat_image_close"
                 ];
                 postInstall = ''

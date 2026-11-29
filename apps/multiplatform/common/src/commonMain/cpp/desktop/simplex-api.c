@@ -64,7 +64,6 @@ extern void *chat_image_open_file(const char *path, const char *key, const char 
 extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
 extern void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image_info *info);
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
-extern void chat_image_rewind(void *image);
 extern void chat_image_close(void *image);
 
 // As a reference: https://stackoverflow.com/a/60002045
@@ -364,11 +363,6 @@ Java_chat_simplex_common_platform_CoreKt_chatImageOpenDataUri(JNIEnv *env, jclas
 JNIEXPORT jint JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatImageNextFramePixels(JNIEnv *env, jclass clazz, jlong image, jlong pixels, jint rowBytes, jint format) {
     return chat_image_next_frame((void *) (intptr_t) image, (uint8_t *) (intptr_t) pixels, rowBytes, format);
-}
-
-JNIEXPORT void JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatImageRewind(JNIEnv *env, jclass clazz, jlong image) {
-    chat_image_rewind((void *) (intptr_t) image);
 }
 
 JNIEXPORT void JNICALL

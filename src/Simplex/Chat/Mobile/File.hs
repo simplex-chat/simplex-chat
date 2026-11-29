@@ -20,7 +20,6 @@ module Simplex.Chat.Mobile.File
     cChatImageOpenPickedFile,
     cChatImageOpenDataUri,
     cChatImageNextFrame,
-    cChatImageRewind,
     cChatImageClose,
     DisplayImage,
     ImageInfo (..),
@@ -57,7 +56,7 @@ import Foreign.StablePtr
 import Foreign.Storable (Storable (..))
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), closeDisplayImage, decodeResizable, hasSandboxSignature, imageFormat, maxDecodeMemoryMB, openDisplayImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, rewindDisplayImage, writeDisplayFrame)
+import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), closeDisplayImage, decodeResizable, hasSandboxSignature, imageFormat, maxDecodeMemoryMB, openDisplayImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, writeDisplayFrame)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
@@ -302,9 +301,6 @@ pixelFormat = \case
   0 -> Just Sandbox.PremultipliedRGBA
   1 -> Just Sandbox.PremultipliedBGRA
   _ -> Nothing
-
-cChatImageRewind :: StablePtr DisplayImage -> IO ()
-cChatImageRewind image = unless (noImage image) $ rewindDisplayImage =<< deRefStablePtr image
 
 cChatImageClose :: StablePtr DisplayImage -> IO ()
 cChatImageClose image = unless (noImage image) $ do
