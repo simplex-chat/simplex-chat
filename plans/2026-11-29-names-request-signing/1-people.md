@@ -78,7 +78,7 @@ flowchart LR
 ```haskell
 data KeyScheme = KSSecp256k1 | KSEd25519
 
--- the name key's EIP-712 signature of the request key, in every request
+-- the name key's EIP-712 signature of a random request key; the same type on both channels
 data RequestKeyBinding = RequestKeyBinding
   { owner :: Address,
     scheme :: KeyScheme,
@@ -88,17 +88,21 @@ data RequestKeyBinding = RequestKeyBinding
   }
 
 -- what each channel's check gives the names handlers
-data VerifiedRequest = VerifiedRequest {owner :: Address, requestKey :: ByteString}
+data VerifiedRequest = VerifiedRequest {owner :: Address, binding :: RequestKeyBinding}
 
--- the app's envelope: the binding beside the badges' purchase key
-data StoreServiceRequest = StoreServiceRequest
-  { version :: VersionStoreService,
-    purchaseKey :: Maybe C.PublicKeyEd25519,
-    keyBinding :: Maybe RequestKeyBinding,
-    request :: StoreServiceCommand
-  }
+-- simplexmq: the service request signature gains its key's credential, opaque to the agent (Q3)
+data RequestSignature = RequestSignature C.PublicKeyEd25519 (C.Signature 'C.Ed25519) (Maybe ByteString)
 ```
 
 The request data of the page and the app, one set of types, with no signature, timestamp or owner inside: the order's fields (`SentFields`), the reveal (`RevealRequest`), choosing another name, and read, poll, cancel, retry and find by the order or the owner the binding names.
+
+Where each channel puts the signature and the binding:
+
+| | Session | Binding | Signature |
+|---|---|---|---|
+| Page, HTTPS | Header `SimpleX-Session`: the value `POST /api/session` returns | Header `SimpleX-Key-Binding`: the `RequestKeyBinding`, base64url of its encoding | Header `SimpleX-Signature`: the request key's signature over `"SimpleX names request v1" ‖ session ‖ method ‖ path and query ‖ SHA-256(body)` |
+| App, SMP | The connection of the service request | The credential in `RequestSignature`, the same encoding | `RequestSignature`'s signature over the connection's binding and the payload, which the agent verifies |
+
+The service then checks the same three things on both channels: the binding names the key that signed, recovers to the order's owner, and has not expired.
 
 The type names are illustrative; part 3 fixes them.

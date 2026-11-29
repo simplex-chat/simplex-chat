@@ -1,8 +1,17 @@
 # Requests about names, signed on the transport layer: open questions
 
-Two questions are open: what a key in a link may do, and how long a page session lasts.
+Three questions are open: where an SMP service request carries the binding, what a key in a link may do, and how long a page session lasts.
 
 ## Open
+
+### Q3. Where does an SMP service request carry the binding?
+
+- Problem: the binding goes with every request (D8), outside the request's data (D1). simplexmq's service request has a signature with its public key (`RequestSignature`, `Agent/Protocol.hs:928`) and no place for a credential of that key.
+- Options:
+  - a. In simplexmq's `RequestSignature`, an optional credential beside the key and the signature, opaque to the agent and handed to the service with the key the agent verified: the binding is on the transport layer; simplexmq changes, with an agent version.
+  - b. In the chat's envelope `StoreServiceRequest`, beside the badges' purchase key, which the service compares with the key that signed (`Service.hs:654-660`): no change to simplexmq; the binding sits in the payload the agent signs, outside the command.
+- Recommendation: a; the binding is the request key's credential, so it belongs with its signature.
+- Sources: D1, D8.
 
 ### Q1. What may the key the app hands to the page do?
 
