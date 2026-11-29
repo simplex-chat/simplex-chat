@@ -188,17 +188,25 @@ final class ImageDecodingTests: XCTestCase {
         let uri = try jpegURI()
         try images.slow(base64ImageRequest(uri), 300)
         let scrollView = EndlessScrollView<PictureRow>(frame: .zero)
+        let rows = RowBuilds()
         let window = try showRow(scrollView) {
+            let _ = rows.record()
             Base64Image(uri) { image in
                 if let image { Image(uiImage: image) }
             }
         }
         defer { window.isHidden = true }
+        for _ in 0 ..< 100 where scrollView.listState.visibleItems.isEmpty {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let built = rows.count
         var rowHeight: CGFloat { scrollView.listState.visibleItems.first?.view.frame.height ?? 0 }
         for _ in 0 ..< 100 where rowHeight < 64 {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertGreaterThanOrEqual(rowHeight, 64)
+        XCTAssertEqual(rows.count, built, "rebuilt after the decode")
         XCTAssertEqual(images.requests.count, 1)
     }
 
@@ -539,6 +547,16 @@ private final class ShownImages {
     func record(_ image: UIImage?) -> some View {
         images.append(image)
         return Color.clear.frame(width: 10, height: 10)
+    }
+}
+
+@MainActor
+private final class RowBuilds {
+    private(set) var count = 0
+
+    func record() -> Int {
+        count += 1
+        return count
     }
 }
 
