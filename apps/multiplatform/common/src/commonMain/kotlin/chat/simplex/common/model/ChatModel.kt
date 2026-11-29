@@ -5465,16 +5465,17 @@ class ChainAddress(val currency: ChainCurrency, val address: String, val walletU
 
   fun linkText(showText: String?, messageSigned: Boolean): ChainLinkText {
     val notSigned = if (messageSigned) emptyList() else listOf(generalGetString(MR.strings.chain_address_not_signed))
-    fun link(sign: String?, text: String, chainName: String? = null, toAddress: Boolean) =
-      ChainLinkText(showText, sign, text, chainName, warning = false, toAddress = if (toAddress) shortAddress else null)
-    fun warning(reasons: List<String>) =
-      ChainLinkText(showText, "⚠", "$shortAddress (${reasons.joinToString(", ")})", chainName = null, warning = true, toAddress = null)
+    fun warning(text: String, reasons: List<String>, toAddress: String? = null) =
+      ChainLinkText(showText, "⚠", "$text (${reasons.joinToString(", ")})", chainName = null, warning = true, toAddress = toAddress)
+    fun link(sign: String?, text: String, chainName: String? = null, toAddress: Boolean): ChainLinkText {
+      val signed = ChainLinkText(showText, sign, text, chainName, warning = false, toAddress = if (toAddress) shortAddress else null)
+      return if (messageSigned) signed else warning(ChainLinkText(null, sign, text, chainName, warning = false, toAddress = null).shown, notSigned, signed.toAddress)
+    }
     val c = currency
-    if (!messageSigned && c !is ChainCurrency.Unknown) return warning(notSigned)
     return when (c) {
       is ChainCurrency.Symbol -> link(c.symbol, c.amount ?: shortAddress, toAddress = c.amount != null)
       is ChainCurrency.Ticker -> link(null, "${c.ticker}\u00A0${c.amount ?: shortAddress}", c.chainName, toAddress = c.amount != null)
-      is ChainCurrency.Unknown -> warning(listOf(c.unknown.text) + notSigned)
+      is ChainCurrency.Unknown -> warning(shortAddress, listOf(c.unknown.text) + notSigned)
     }
   }
 }

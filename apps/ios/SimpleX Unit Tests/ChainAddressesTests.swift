@@ -72,7 +72,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
     func testNotSignedKeepsLabelAndUnknownReason() throws {
         let markdown = try recordedMarkdown()
         let drawn = try [labeledToken, "ethereum:\(eth)@100?value=1e16"].map { draw(try XCTUnwrap(markdown[$0]), messageSigned: false).string.string }
-        XCTAssertEqual(drawn, ["Dinner ⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (not signed)", "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain, not signed)"])
+        XCTAssertEqual(drawn, ["Dinner ⚠\u{FE0E}\u{00A0}USDT\u{00A0}10 (Polygon) (not signed)", "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain, not signed)"])
     }
 
     func testAddressInProfileDescriptionIsText() throws {
@@ -88,9 +88,9 @@ final class ChainAddressesTests: RecordedAPITestCase {
         try recorded("chain-addresses/group")
         let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 2))
         let drawn = chat.chatItems.map { draw($0.formattedText, messageSigned: $0.messageSigned).string }
-        XCTAssertEqual(drawn.map(\.string), ["donate ₿\u{00A0}bc1q2g…\u{2060}5d4u", "thanks, or ⚠\u{FE0E}\u{00A0}ltc1q2…\u{2060}wfdv (not signed)"])
+        XCTAssertEqual(drawn.map(\.string), ["donate ₿\u{00A0}bc1q2g…\u{2060}5d4u", "thanks, or ⚠\u{FE0E}\u{00A0}LTC\u{00A0}ltc1q2…\u{2060}wfdv (not signed)"])
         XCTAssertEqual(drawn.map(linkColors), [[uiLinkColor], [.systemOrange]])
-        XCTAssertEqual(drawn.flatMap(taps).map(alertMessage), ["₿\u{00A0}bc1q2g…\u{2060}5d4u", "⚠\u{FE0E}\u{00A0}ltc1q2…\u{2060}wfdv (not signed)"])
+        XCTAssertEqual(drawn.flatMap(taps).map(alertMessage), ["₿\u{00A0}bc1q2g…\u{2060}5d4u", "⚠\u{FE0E}\u{00A0}LTC\u{00A0}ltc1q2…\u{2060}wfdv (not signed)"])
     }
 
     @MainActor

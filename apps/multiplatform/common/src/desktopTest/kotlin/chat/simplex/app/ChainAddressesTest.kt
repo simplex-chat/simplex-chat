@@ -110,7 +110,7 @@ class ChainAddressesTest : RecordedApiTest() {
   fun notSignedKeepsLabelAndUnknownReason() {
     val markdown = recordedMarkdown()
     assertEquals(
-      listOf("Dinner ⚠\u00A00xD704…\u2060c86a (not signed)", "⚠\u00A00xD704…\u2060c86a (unknown chain, not signed)"),
+      listOf("Dinner ⚠\u00A0USDT${noBreakSpace}10 (Polygon) (not signed)", "⚠\u00A00xD704…\u2060c86a (unknown chain, not signed)"),
       listOf(LABELED_TOKEN, "ethereum:$ETH@100?value=1e16").map { key ->
         markdown.getValue(key).formattedText!!.joinToString("") { segmentDisplayText(it, null, SimplexLinkMode.DESCRIPTION, messageSigned = false) }
       }
@@ -143,7 +143,7 @@ class ChainAddressesTest : RecordedApiTest() {
     val chat = recordedChat("chain-addresses/group", "/_get chat #1 count=2")
     assertEquals(listOf(true, false), chat.chatItems.map { it.messageSigned })
     assertEquals(
-      listOf("donate ₿\u00A0bc1q2g…\u20605d4u", "thanks, or ⚠\u00A0ltc1q2…\u2060wfdv (not signed)"),
+      listOf("donate ₿\u00A0bc1q2g…\u20605d4u", "thanks, or ⚠${noBreakSpace}LTC\u00A0ltc1q2…\u2060wfdv (not signed)"),
       chat.chatItems.map { item -> itemDisplay(item, SimplexLinkMode.DESCRIPTION)!!.parts.joinToString("") { it.first } }
     )
     setContent {
@@ -154,9 +154,9 @@ class ChainAddressesTest : RecordedApiTest() {
         AlertManager.shared.showInView()
       }
     }
-    assertEquals(listOf(listOf<String>(), listOf("⚠\u00A0", "ltc1q2…\u2060wfdv (not signed)")), orangeTexts())
+    assertEquals(listOf(listOf<String>(), listOf("⚠\u00A0", "LTC${noBreakSpace}ltc1q2…\u2060wfdv (not signed)")), orangeTexts())
     assertEquals(
-      listOf("₿\u00A0bc1q2g…\u20605d4u", "⚠\u00A0ltc1q2…\u2060wfdv (not signed)"),
+      listOf("₿\u00A0bc1q2g…\u20605d4u", "⚠${noBreakSpace}LTC\u00A0ltc1q2…\u2060wfdv (not signed)"),
       chat.chatItems.flatMap { item -> chainLinks(item.formattedText).map { alertMessage(it, item.messageSigned) } }
     )
   }

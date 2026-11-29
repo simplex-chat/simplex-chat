@@ -6084,15 +6084,15 @@ public struct ChainAddress: Decodable, Hashable {
 
     public func linkText(_ showText: String?, messageSigned: Bool) -> ChainLinkText {
         let notSigned = messageSigned ? [] : [NSLocalizedString("not signed", comment: "chain address link")]
-        func link(_ sign: String?, _ text: String, chainName: String? = nil, toAddress: Bool) -> ChainLinkText {
-            ChainLinkText(label: showText, sign: sign, text: text, chainName: chainName, warning: false, toAddress: toAddress ? shortAddress : nil)
+        func warning(_ text: String, _ reasons: [String], toAddress: String? = nil) -> ChainLinkText {
+            ChainLinkText(label: showText, sign: "⚠\u{FE0E}", text: "\(text) (\(reasons.joined(separator: ", ")))", chainName: nil, warning: true, toAddress: toAddress)
         }
-        func warning(_ reasons: [String]) -> ChainLinkText {
-            ChainLinkText(label: showText, sign: "⚠\u{FE0E}", text: "\(shortAddress) (\(reasons.joined(separator: ", ")))", chainName: nil, warning: true, toAddress: nil)
+        func link(_ sign: String?, _ text: String, chainName: String? = nil, toAddress: Bool) -> ChainLinkText {
+            let signed = ChainLinkText(label: showText, sign: sign, text: text, chainName: chainName, warning: false, toAddress: toAddress ? shortAddress : nil)
+            return messageSigned ? signed : warning(ChainLinkText(label: nil, sign: sign, text: text, chainName: chainName, warning: false, toAddress: nil).shown, notSigned, toAddress: signed.toAddress)
         }
         switch currency {
-        case let .unknown(unknown): return warning([unknown.text] + notSigned)
-        case _ where !messageSigned: return warning(notSigned)
+        case let .unknown(unknown): return warning(shortAddress, [unknown.text] + notSigned)
         case let .symbol(symbol, amount): return link(symbol, amount ?? shortAddress, toAddress: amount != nil)
         case let .ticker(ticker, chainName, amount): return link(nil, "\(ticker)\u{00A0}\(amount ?? shortAddress)", chainName: chainName, toAddress: amount != nil)
         }
