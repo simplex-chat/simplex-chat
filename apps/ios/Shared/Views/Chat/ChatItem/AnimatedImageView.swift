@@ -63,6 +63,13 @@ func onAnimationDecoder<T>(_ decode: @escaping () -> T) async -> T {
     }
 }
 
+private func decodeFrame(_ frames: ImageFrames) async -> (ImageFrame, Int)? {
+    await onAnimationDecoder {
+        let started = DispatchTime.now()
+        return frames.nextFrame().map { ($0, Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)) }
+    }
+}
+
 func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) async {
     guard case let .opened(frames) = await onAnimationDecoder({ openImage(request) }), frames.frameCount > 1 else { return }
     var debt = 0
@@ -70,9 +77,7 @@ func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) 
     while true {
         for _ in 0 ..< frames.frameCount {
             if Task.isCancelled { return }
-            let started = DispatchTime.now()
-            guard let frame = await onAnimationDecoder({ frames.nextFrame() }) else { return }
-            let decodedMs = Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)
+            guard let (frame, decodedMs) = await decodeFrame(frames) else { return }
             await show(UIImage(cgImage: frame.image))
             debt = slowFrameDebt(debt, decodedMs: decodedMs)
             if debt >= MAX_SLOW_FRAME_DEBT || decodedMs > MAX_WAITED_FRAME_DECODE_MS { return }
