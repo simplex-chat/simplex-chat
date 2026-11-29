@@ -16,7 +16,7 @@ import Codec.Picture (DynamicImage (ImageRGB8), GifLooping (..), PixelRGB8 (..),
 import Codec.Picture.Gif (GifFrame (..))
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
-import Control.Concurrent.Async (forConcurrently)
+import Control.Concurrent.Async (concurrently, forConcurrently)
 import Control.Concurrent.STM
 import Control.Monad (forM_, replicateM)
 import Control.Monad.Except
@@ -71,7 +71,7 @@ import System.Directory (copyFile)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, hSetFileSize, utf8, withBinaryFile)
 import System.IO.Error (tryIOError)
-import System.Posix.Internals (c_open, fdStat, o_RDONLY, withFilePath)
+import System.Posix.Internals (c_close, c_open, fdStat, o_RDONLY, withFilePath)
 import System.Process (createPipeFd)
 import Test.Hspec hiding (it)
 
@@ -122,6 +122,7 @@ mobileTests = do
       it "should return the status of pictures that do not open via C API" testImageStatusCApi
       it "should open encrypted picture files via C API" testImageEncryptedFileCApi
       it "should apply the limits of pictures from others and of picked pictures via C API" testImageLimitsCApi
+      it "should read pictures from a pipe up to the limit via C API" testImagePipeCApi
       it "should refuse invalid frame arguments via C API" testImageFrameArgumentsCApi
       it "should open pictures on several threads via C API" testImageThreadsCApi
       it "should play GIF frames in order with their durations and loop count via C API" testImageGifAnimationCApi
@@ -637,6 +638,19 @@ testImageLimitsCApi ps = do
   openedImage (openPickedFile large 400 400) `shouldReturn` OIOpened ImageInfo {frameWidth = 400, frameHeight = 225, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone}
   where
     opened64 = OIOpened ImageInfo {frameWidth = 64, frameHeight = 64, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone}
+
+testImagePipeCApi :: TestParams -> IO ()
+testImagePipeCApi _ = do
+  jpeg <- B.readFile "./tests/fixtures/test.jpg"
+  (Right (), picked) <- piped jpeg $ \path -> openedImage $ openPickedFile path 400 400
+  picked `shouldBe` OIOpened ImageInfo {frameWidth = 400, frameHeight = 225, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone}
+  (Left _, received) <- piped (jpeg <> B.replicate ((memoryLimitMB receivedImageLimits + 1) * 1048576) 0) $ \path -> openedImage $ openImageFile path 400 400
+  received `shouldBe` OIRefused
+  where
+    piped s open = do
+      (r, w) <- createPipeFd
+      h <- fdToHandle w
+      concurrently (tryIOError (B.hPut h s) <* tryIOError (hClose h)) (open ("/dev/fd/" <> show r) <* c_close r)
 
 testImageFrameArgumentsCApi :: TestParams -> IO ()
 testImageFrameArgumentsCApi _ = do

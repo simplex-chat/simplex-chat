@@ -184,13 +184,13 @@ cChatResizeImageFd = cResizeImageData . readFd
 readFilePath :: CString -> IO ByteString
 readFilePath cPath = do
   path <- peekCString cPath
-  withBinaryFile path ReadMode hGetImage
+  withBinaryFile path ReadMode $ hGetImage maxDecodeMemoryMB
 
 readFd :: CInt -> IO ByteString
-readFd fd = bracket (fdToHandle fd `onException` c_close fd) hClose hGetImage
+readFd fd = bracket (fdToHandle fd `onException` c_close fd) hClose $ hGetImage maxDecodeMemoryMB
 
-hGetImage :: Handle -> IO ByteString
-hGetImage h =
+hGetImage :: Int -> Handle -> IO ByteString
+hGetImage limitMB h =
   tryIO (hFileSize h) >>= \case
     Right size
       | size > fromIntegral maxSize -> tooLarge
@@ -199,7 +199,7 @@ hGetImage h =
       s <- LB.hGet h $ maxSize + 1
       if LB.length s > fromIntegral maxSize then tooLarge else pure $ LB.toStrict s
   where
-    maxSize = maxDecodeMemoryMB * 1048576
+    maxSize = limitMB * 1048576
     tooLarge = fail "image file is too large"
 
 cResizeImageUri :: IO ByteString -> CInt -> IO CString
@@ -264,10 +264,12 @@ cChatImageOpenDataUri cUri = cOpenImage receivedImageLimits $ liftEither . parse
     dataUriP = "data:image/" *> A.takeTill (== ';') *> ";base64," *> base64P
 
 readImageFile :: ImageLimits -> CryptoFile -> ExceptT String IO ByteString
-readImageFile limits file = do
-  size <- liftIO $ CF.getFileContentsSize file
-  when (size > fromIntegral (memoryLimitMB limits) * 1048576) $ throwError "image file is too large"
-  LB.toStrict <$> withExceptT show (CF.readFile file)
+readImageFile limits = \case
+  CryptoFile path Nothing -> liftIO $ withBinaryFile path ReadMode $ hGetImage $ memoryLimitMB limits
+  file -> do
+    size <- liftIO $ CF.getFileContentsSize file
+    when (size > fromIntegral (memoryLimitMB limits) * 1048576) $ throwError "image file is too large"
+    LB.toStrict <$> withExceptT show (CF.readFile file)
 
 cOpenImage :: ImageLimits -> ExceptT String IO ByteString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
 cOpenImage limits input maxWidth maxHeight info =
