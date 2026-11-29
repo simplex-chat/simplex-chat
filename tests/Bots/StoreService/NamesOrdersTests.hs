@@ -139,7 +139,7 @@ import StoreService.Waiters (Waiters, newWaiters)
 import StoreService.Web.Http (Limit (..), codeLimit, invoicesLimit, takeToken)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Codes (codeCheckHandler)
-import StoreService.Web.Names.Orders (codeOrderHandler, legacyCodeOrder)
+import StoreService.Web.Names.Orders (legacyCodeOrderHandler)
 import StoreService.Web.Server (WebEnv (..), newWebEnv, webApp, webSettings)
 import System.Directory (createDirectoryIfMissing)
 import System.Timeout (timeout)
@@ -514,7 +514,7 @@ blockedRequests Ctx {cHandlers} = blockedInSTM (readTVarIO cHandlers)
 -- | The routes as namesRoutes registers them, since a NamesEnv needs a running chat controller.
 codeRoutes :: OrdersEnv -> [Provider] -> Waiters -> [Text] -> Maybe Route
 codeRoutes orders providers waiters = \case
-  ["api", "name", "register"] -> Just Route {rMethod = "POST", rLimit = codeLimit, rHandler = legacyCodeOrder orders (codeOrderHandler orders providers waiters)}
+  ["api", "name", "register"] -> Just Route {rMethod = "POST", rLimit = codeLimit, rHandler = legacyCodeOrderHandler orders providers waiters}
   ["api", "code", "check"] -> Just Route {rMethod = "POST", rLimit = codeLimit, rHandler = codeCheckHandler (oeStore orders)}
   _ -> Nothing
 

@@ -5,7 +5,7 @@
 {-# LANGUAGE TupleSections #-}
 
 -- | The requests only the owner code can sign: find and the selection of a name.
-module StoreService.Web.Names.Owner (legacyFind, findHandler, legacySelection, selectNameHandler) where
+module StoreService.Web.Names.Owner (legacyFindHandler, legacySelectNameHandler) where
 
 import Control.Concurrent.STM (atomically)
 import Control.Logger.Simple (logError)
@@ -70,8 +70,8 @@ data SelectionRequest = SelectionRequest {srSigned :: SignedFields, srReveal :: 
 instance J.FromJSON SelectionRequest where
   parseJSON = J.withObject "selection" $ \o -> SelectionRequest <$> J.parseJSON (J.Object o) <*> o J..: "reveal"
 
-legacyFind :: OrdersEnv -> (Address -> IO Answer) -> Request -> Respond -> IO ResponseReceived
-legacyFind OrdersEnv {oeNow} handler req respond =
+legacyFindHandler :: OrdersEnv -> Request -> Respond -> IO ResponseReceived
+legacyFindHandler env@OrdersEnv {oeNow} req respond =
   readBoundedBody maxBodyBytes req >>= requested >>= sendAnswer respond
   where
     requested = \case
@@ -81,7 +81,7 @@ legacyFind OrdersEnv {oeNow} handler req respond =
       now <- oeNow
       runExceptT (mapM_ ExceptT [checkSigner frOwner (findMessage frOwner frTimestamp) frSignature, pure $ checkTimestamp now frTimestamp]) >>= \case
         Left refusal -> refuse refusal
-        Right () -> handler frOwner
+        Right () -> findHandler env frOwner
     refuse = refused "POST /api/registration/find"
 
 -- | POST /api/registration/find, the owner's orders newest first.
@@ -101,8 +101,8 @@ foundOrder NameRegistrationOrder {nrId, nrPayment, nrPhase, nrCreatedAt, nrLabel
       sealed = nrSealed
     }
 
-legacySelection :: OrdersEnv -> RegistrationId -> (Address -> OrderFields -> RevealRequest -> IO Answer) -> Request -> Respond -> IO ResponseReceived
-legacySelection OrdersEnv {oeNow} rid handler req respond =
+legacySelectNameHandler :: OrdersEnv -> [Provider] -> Waiters -> RegistrationId -> Request -> Respond -> IO ResponseReceived
+legacySelectNameHandler env@OrdersEnv {oeNow} providers waiters rid req respond =
   readBoundedBody nameBodyBytes req >>= requested >>= sendAnswer respond
   where
     requested = \case
@@ -112,7 +112,7 @@ legacySelection OrdersEnv {oeNow} rid handler req respond =
       now <- oeNow
       recoverAddress signature (personalDigest $ selectionMessage rid fields timestamp) >>= \case
         Left _ -> refuse $ ORBadRequest "the signature is not readable"
-        Right signer -> either refuse (\() -> handler signer fields reveal) $ checkTimestamp now timestamp
+        Right signer -> either refuse (\() -> selectNameHandler env providers waiters rid signer fields reveal) $ checkTimestamp now timestamp
     refuse = refused "POST /api/registration/:id/name"
 
 -- | POST /api/registration/:id/name, a name selected for a taken order, under the turns of both names, with a new order's checks.

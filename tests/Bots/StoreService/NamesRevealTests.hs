@@ -51,7 +51,7 @@ import StoreService.Names.Reveal (RevealRequest (..))
 import StoreService.Names.Store (Commit (..), FailReason (..), NameRegistrationOrder (..), NameReveal (..), OrderPhase (..), TxHistory (..), getRegistration, noHistory)
 import StoreService.Web.Http (createLimit, holdMicros, maxBodyBytes, readLimit)
 import StoreService.Web.Names (Route (..), namesApp)
-import StoreService.Web.Names.Owner (legacySelection, selectNameHandler)
+import StoreService.Web.Names.Owner (legacySelectNameHandler)
 import StoreService.Web.Names.Registration (registrationHandler, revealHandler)
 import StoreService.Web.Server (WebEnv (..), webApp)
 import System.Timeout (timeout)
@@ -97,7 +97,7 @@ withReveals action = withOrders $ \ctx@Ctx {cNode, cOrders, cWeb, cHandlers} -> 
       routes = \case
         ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler cOrders (weHttp web) holdMicros (RegistrationId rid)}
         ["api", "registration", rid, "reveal"] -> Just Route {rMethod = "POST", rLimit = readLimit, rHandler = revealHandler cOrders (RegistrationId rid)}
-        ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelection cOrders (RegistrationId rid) (selectNameHandler cOrders (weProviders web) (weWaiters web) (RegistrationId rid))}
+        ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler cOrders (weProviders web) (weWaiters web) (RegistrationId rid)}
         _ -> Nothing
       app req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) routes req respond)
   mgr <- newManager defaultManagerSettings

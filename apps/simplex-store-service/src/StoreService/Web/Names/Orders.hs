@@ -11,10 +11,8 @@ module StoreService.Web.Names.Orders
     sendAnswer,
     refusalResponse,
     refused,
-    legacyNameInvoice,
-    nameInvoiceHandler,
-    legacyCodeOrder,
-    codeOrderHandler,
+    legacyNameInvoiceHandler,
+    legacyCodeOrderHandler,
     orderChecked,
     announceHeld,
     nameInvoiceView,
@@ -134,12 +132,12 @@ refusalResponse r = responseLBS status (retryAfterHeader <> apiHeaders) (J.encod
       _ -> []
 
 -- | POST /api/invoice for a name, its body already read and its kind checked.
-legacyNameInvoice :: OrdersEnv -> (Address -> OrderFields -> ServicePaymentMethod -> USDCents -> RevealRequest -> IO Answer) -> J.Object -> Respond -> IO ResponseReceived
-legacyNameInvoice OrdersEnv {oeNow} handler body respond =
+legacyNameInvoiceHandler :: OrdersEnv -> HttpEnv -> CheckoutClient -> ServiceConfig -> [Provider] -> Waiters -> J.Object -> Respond -> IO ResponseReceived
+legacyNameInvoiceHandler env http client cfg providers waiters body respond =
   sendAnswer respond =<< case parseBody "order" (J.Object body) >>= invoiceOrder of
     Left refusal -> refuse refusal
     Right (req@LegacyOrderRequest {orOwner, orFields}, method, price, reveal) ->
-      legacySigned oeNow req >>= either refuse (\() -> handler orOwner orFields method price reveal)
+      legacySigned (oeNow env) req >>= either refuse (\() -> nameInvoiceHandler env http client cfg providers waiters orOwner orFields method price reveal)
   where
     refuse = refused "POST /api/invoice (name)"
     invoiceOrder InvoiceOrder {ioOrder, ioMethod, ioPrice, ioReveal} = (\req -> (req, ioMethod, fromIntegral ioPrice, ioReveal)) <$> legacyOrderRequest ioOrder
@@ -250,8 +248,8 @@ answerOrder OrdersEnv {oeStore, oeTurns, oeNow} what owner order@OrderFields {of
   where
     hash = orderHash owner order terms
 
-legacyCodeOrder :: OrdersEnv -> (Address -> OrderFields -> Text -> RevealRequest -> IO Answer) -> Request -> Respond -> IO ResponseReceived
-legacyCodeOrder OrdersEnv {oeNow} handler req respond =
+legacyCodeOrderHandler :: OrdersEnv -> [Provider] -> Waiters -> Request -> Respond -> IO ResponseReceived
+legacyCodeOrderHandler env providers waiters req respond =
   readBoundedBody nameBodyBytes req >>= ordered >>= sendAnswer respond
   where
     ordered = \case
@@ -259,7 +257,7 @@ legacyCodeOrder OrdersEnv {oeNow} handler req respond =
       _ -> refuse $ ORBadRequest notObject
     refuse = refused "POST /api/name/register"
     withCode (order@LegacyOrderRequest {orOwner, orFields}, codeText, reveal) =
-      legacySigned oeNow order >>= either refuse (\() -> handler orOwner orFields codeText reveal)
+      legacySigned (oeNow env) order >>= either refuse (\() -> codeOrderHandler env providers waiters orOwner orFields codeText reveal)
 
 -- | POST /api/name/register, an order paid with a prepaid code, in the contract's order of checks.
 codeOrderHandler :: OrdersEnv -> [Provider] -> Waiters -> Address -> OrderFields -> Text -> RevealRequest -> IO Answer
