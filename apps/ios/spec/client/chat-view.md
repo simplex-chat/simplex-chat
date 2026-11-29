@@ -268,7 +268,7 @@ Plays animations whose frames the core decodes in one session, while the view is
 
 **File**: [`Shared/Views/Chat/ChatItem/FullScreenMediaView.swift`](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift)
 
-Full-screen media viewer with zoom, pan, and share actions. Supports images and videos. Each image is decoded by the core at full size ([`fullImageRequest`](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L19)), with the bubble's picture or the preview shown until then.
+Full-screen media viewer with zoom, pan, and share actions. Supports images and videos. Each image is decoded by the core at full size ([`fullImageRequest`](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L19)), with the bubble's picture or the preview shown until then; an image that the core refuses or does not decode shows "Image cannot be shown".
 
 ---
 

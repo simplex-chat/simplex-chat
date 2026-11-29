@@ -132,13 +132,23 @@ struct FullScreenMediaView: View {
         ZStack {
             Color.black
             DecodedImageView(img.request) { decoded in
-                if case let .animated(first) = decoded {
+                switch decoded {
+                case let .animated(first):
                     AnimatedImageView(request: img.request, first: first)
                         .scaledToFit()
-                } else if let image = decoded?.image ?? img.placeholder {
+                case .unsupported, .refused:
+                    Text("Image cannot be shown")
+                        .foregroundColor(.white)
+                case let .still(image):
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
+                case nil:
+                    if let placeholder = img.placeholder {
+                        Image(uiImage: placeholder)
+                            .resizable()
+                            .scaledToFit()
+                    }
                 }
             }
         }
@@ -167,5 +177,12 @@ struct FullScreenMediaView: View {
             m.stopPreviousRecPlay = url
             player.play()
         }
+    }
+}
+
+struct FullScreenMediaView_Failed_Previews: PreviewProvider {
+    static var previews: some View {
+        let item = ChatItem.getSample(1, .directRcv, previewDate, "", file: CIFile.getSample(fileName: "absent.jpg", filePath: "absent-full-image.jpg", fileStatus: .rcvComplete))
+        FullScreenMediaView(chatItem: item, image: fullScreenImage(item, nil), showView: .constant(true))
     }
 }
