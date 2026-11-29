@@ -461,10 +461,11 @@ flowchart TD
 - URIs are parsed once by `parseUri` of Markdown.hs, as web URIs (items 20104, 20124, 20131, 20264); `uriAddress` reads the parsed URI. Every parser of `ChainAddress.hs` is an attoparsec grammar that reads each byte once; a choice is a case on what was read, the scheme or the prefix, case and length of a word (items 12245, 12259, 19068):
 
 ```
-uriAddress        a case on the scheme in lower case, one branch per scheme of section Syntax:
-                    the path; after "//", the host without user info, port or path
-                    the query, keys and values decoded by uri-bytestring
-                    no fragment
+uriAddress        a case on the scheme in lower case, one function per scheme of section Syntax (items 20310, 20314);
+                    each function calls the common steps:
+                    addressPart: the path; after "//", the host without user info, port or path; no fragment
+                    queryParams: the query, keys and values decoded by uri-bytestring
+                    normalizedUri: the wallet URI
 path              the payee grammar of the scheme
                   ethereum: the target, "@" and the chain ID, "/transfer"
 query             a req- key is rejected;
