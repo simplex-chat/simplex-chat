@@ -102,7 +102,6 @@ extern void *chat_image_open_file(const char *path, const char *key, const char 
 extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
 extern void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image_info *info);
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
-extern void chat_image_rewind(void *image);
 extern void chat_image_close(void *image);
 
 JNIEXPORT jobjectArray JNICALL
@@ -366,11 +365,6 @@ Java_chat_simplex_common_platform_CoreKt_chatImageNextFrameBitmap(JNIEnv *env, _
     int duration = chat_image_next_frame((void *) (intptr_t) image, pixels, (int) info.stride, 0);
     AndroidBitmap_unlockPixels(env, bitmap);
     return duration;
-}
-
-JNIEXPORT void JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatImageRewind(__unused JNIEnv *env, __unused jclass clazz, jlong image) {
-    chat_image_rewind((void *) (intptr_t) image);
 }
 
 JNIEXPORT void JNICALL

@@ -56,7 +56,6 @@ var chatResizeImageFileUri: (String, Int) -> String = ::nativeChatResizeImageFil
 @JvmName("chatImageOpenDataUri") external fun nativeChatImageOpenDataUri(uri: String, maxWidth: Int, maxHeight: Int, info: IntArray): Long
 external fun chatImageNextFrameBitmap(image: Long, bitmap: Any): Int
 external fun chatImageNextFramePixels(image: Long, pixels: Long, rowBytes: Int, format: Int): Int
-@JvmName("chatImageRewind") external fun nativeChatImageRewind(image: Long)
 @JvmName("chatImageClose") external fun nativeChatImageClose(image: Long)
 
 // the code in core's canonical form (prefix and 20 characters, no separators), or null when core rejects it.

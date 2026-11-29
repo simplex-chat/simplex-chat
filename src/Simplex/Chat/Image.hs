@@ -20,7 +20,6 @@ module Simplex.Chat.Image
     hasSandboxSignature,
     openDisplayImage,
     writeDisplayFrame,
-    rewindDisplayImage,
     closeDisplayImage,
     resizePremultiplied,
     resizeImage,
@@ -145,37 +144,39 @@ hasSandboxSignature s =
 openDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)
 openDisplayImage limits box s = runExceptT $ do
   frames <- ExceptT $ Sandbox.openFrames (decodeOptions limits $ Right . snd . plan) (fst . plan) s
-  let header@Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount, Sandbox.loopCount} = Sandbox.framesHeader frames
+  let Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount, Sandbox.loopCount} = Sandbox.framesHeader frames
       Sandbox.Metadata {Sandbox.iccProfile, Sandbox.exif} = Sandbox.framesMetadata frames
       orientation = exifOrientation exif
+      size = Sandbox.framesSize frames
       stillSize = sizeWithin box $ orientedSize orientation (width, height)
       displayImage (w, h) (count, loops) displayFrames =
         DisplayImage {displayInfo = ImageInfo {frameWidth = w, frameHeight = h, frameCount = count, loopCount = loops, hasAlpha = Sandbox.framesAlpha frames, frameProfile = maybe CPNone colourProfile iccProfile}, displayFrames}
-  case plan header of
-    (Sandbox.Animation, size) -> pure $ displayImage size (frameCount, loopCount) $ SessionFrames frames
-    (Sandbox.Still, size)
+  case Sandbox.framesPlayback frames of
+    Sandbox.Animation -> pure $ displayImage size (frameCount, loopCount) $ SessionFrames frames
+    Sandbox.Still
       | orientation == 1 && size == stillSize -> pure $ displayImage size (1, 1) $ SessionFrames frames
       | otherwise -> do
-          frame <- ExceptT $ readStillFrame frames size `finally` Sandbox.closeFrames frames
+          frame <- ExceptT $ readStillFrame frames `finally` Sandbox.closeFrames frames
           let still@Image {imageWidth, imageHeight} = resizePremultiplied stillSize $ orientPixels orientation frame
           liftIO $ evaluate $ displayImage (imageWidth, imageHeight) (1, 1) $ StillFrame still
   where
-    plan = displayPlan box $ B.length s
+    plan = displayPlan box s
 
-displayPlan :: (Int, Int) -> Int -> Sandbox.ImageHeader -> (Sandbox.Playback, (Int, Int))
-displayPlan box inputSize header@Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount}
+displayPlan :: (Int, Int) -> ByteString -> Sandbox.ImageHeader -> (Sandbox.Playback, (Int, Int))
+displayPlan box s header@Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount}
   | animated = (Sandbox.Animation, sizeWithin box (width, height))
-  | otherwise = (Sandbox.Still, displayDecodeSize box header)
+  | otherwise = (Sandbox.Still, displayDecodeSize box s header)
   where
     animated =
       frameCount >= 2
         && frameCount <= 10000
         && max width height <= 4096
         && width * height <= 1920 * 1920
-        && inputSize <= 32 * 1048576
+        && B.length s <= 32 * 1048576
 
-readStillFrame :: Sandbox.Frames -> (Int, Int) -> IO (Either String (Image PixelRGBA8))
-readStillFrame frames (w, h) = do
+readStillFrame :: Sandbox.Frames -> IO (Either String (Image PixelRGBA8))
+readStillFrame frames = do
+  let (w, h) = Sandbox.framesSize frames
   pixels <- VSM.unsafeNew $ w * h * 4
   written <- VSM.unsafeWith pixels $ \p -> Sandbox.nextFrame frames Sandbox.PremultipliedRGBA p $ w * 4
   forM written $ \_ -> Image w h <$> VS.unsafeFreeze pixels
@@ -194,18 +195,13 @@ writeDisplayFrame DisplayImage {displayInfo = ImageInfo {frameWidth}, displayFra
       VS.unsafeWith imageData $ \source -> forM_ [0 .. imageHeight - 1] $ \y ->
         copyBytes (pixels `plusPtr` (y * rowBytes)) (source `plusPtr` (y * imageWidth * 4)) (imageWidth * 4)
 
-rewindDisplayImage :: DisplayImage -> IO ()
-rewindDisplayImage DisplayImage {displayFrames} = case displayFrames of
-  SessionFrames frames -> Sandbox.rewindFrames frames
-  StillFrame _ -> pure ()
-
 closeDisplayImage :: DisplayImage -> IO ()
 closeDisplayImage DisplayImage {displayFrames} = case displayFrames of
   SessionFrames frames -> Sandbox.closeFrames frames
   StillFrame _ -> pure ()
 
-displayDecodeSize :: (Int, Int) -> Sandbox.ImageHeader -> (Int, Int)
-displayDecodeSize (bw, bh) Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} = case format of
+displayDecodeSize :: (Int, Int) -> ByteString -> Sandbox.ImageHeader -> (Int, Int)
+displayDecodeSize (bw, bh) s Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} = case format of
   Sandbox.JPEG -> fromMaybe (width, height) $ find covers [(dctScaled scale width, dctScaled scale height) | scale <- [8, 4, 2]]
   Sandbox.PNG -> (w1, h1)
   Sandbox.WebP -> (max w $ webpMinSide width, max h $ webpMinSide height)
@@ -214,7 +210,8 @@ displayDecodeSize (bw, bh) Sandbox.ImageHeader {Sandbox.format, Sandbox.width, S
     (w1, h1) = sizeWithin (bw, bh) (width, height)
     (w2, h2) = sizeWithin (bh, bw) (width, height)
     (w, h) = (max w1 w2, max h1 h2)
-    covers (w', h') = w' >= w && h' >= h
+    (jpegW, jpegH) = sizeWithin (orientedSize (exifOrientation $ Sandbox.jpegExif s) (bw, bh)) (width, height)
+    covers (w', h') = w' >= jpegW && h' >= jpegH
     webpMinSide side = (side + 255) `div` 256
 
 sizeWithin :: (Int, Int) -> (Int, Int) -> (Int, Int)
