@@ -8,8 +8,8 @@
 
 module Simplex.Chat.ChainAddress
   ( ChainAddress (..),
-    ChainCurrency (..),
-    TickerChain (..),
+    ChainLink (..),
+    TokenChain (..),
     bareAddress,
     hyperlinkLabel,
     isChainScheme,
@@ -47,20 +47,21 @@ import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, sumTypeJSON
 import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, tshow, (<$$>), (<$?>))
 import qualified URI.ByteString as U
 
-data ChainAddress = ChainAddress
-  { currency :: ChainCurrency,
+data ChainLink = ChainLink
+  { chainAddress :: ChainAddress,
     address :: Text,
     walletUri :: Text
   }
   deriving (Eq, Show)
 
-data ChainCurrency
-  = CYSymbol {symbol :: Text, amount :: Maybe Text}
-  | CYTicker {ticker :: Text, chain :: TickerChain, amount :: Maybe Text}
-  | CYUnknown {chain :: TickerChain}
+data ChainAddress
+  = CASymbol {symbol :: Text}
+  | CATicker {ticker :: Text, chainName :: Maybe Text}
+  | CAUnknownChain {chainId :: Int64}
+  | CAUnknownToken {tokenChain :: TokenChain}
   deriving (Eq, Show)
 
-data TickerChain
+data TokenChain
   = TCListed {chainName :: Maybe Text}
   | TCUnlisted {chainId :: Int64}
   deriving (Eq, Show)
@@ -537,8 +538,8 @@ lowerText = safeDecodeUtf8 . B.map toLower
 isAsciiAlphaNum :: Char -> Bool
 isAsciiAlphaNum c = isAscii c && isAlphaNum c
 
-$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "TC") ''TickerChain)
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "TC") ''TokenChain)
 
-$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "CY") ''ChainCurrency)
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "CA") ''ChainAddress)
 
-$(JQ.deriveJSON defaultJSON ''ChainAddress)
+$(JQ.deriveJSON defaultJSON ''ChainLink)
