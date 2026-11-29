@@ -313,9 +313,13 @@
               # STATIC aarch64-linux
               "${pkgs.pkgsCross.aarch64-multiplatform-musl.hostPlatform.system}-static:exe:simplex-chat" = (drv pkgs.pkgsCross.aarch64-multiplatform-musl).simplex-chat.components.exes.simplex-chat;
               "armv7a-android:lib:support" = (drv' (android32Args // { extra-modules = []; })).android-support.components.library.override {
-                smallAddressSpace = true; enableShared = false;
-                ghcOptions = [ ];
-                setupBuildFlags = map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsupport.so" ];
+                smallAddressSpace = true; enableShared = false; enableStatic = false;
+                postBuild = ''
+                  armv7a-unknown-linux-androideabi-ghc -shared -o libsupport.so \
+                    -optl-Wl,-u,setLineBuffering \
+                    -optl-Wl,-u,pipe_std_to_socket \
+                    dist/build/*.a
+                '';
                 postInstall = ''
 
                   mkdir -p $out/_pkg
