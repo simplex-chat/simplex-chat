@@ -370,11 +370,13 @@ data ChainCurrency
 
 data UnknownCurrency = UCChain | UCToken | UCChainAndToken
 
-uriAddress :: U.URI -> Maybe ChainAddress
+isChainScheme :: ByteString -> Bool
+
+uriAddress :: U.URI -> Either String ChainAddress
 
 bareAddress :: ByteString -> Maybe (Maybe ChainAddress)
 
-hyperlinkLabel :: Text -> Text -> ChainAddress -> Maybe (Maybe Text)
+hyperlinkLabel :: Text -> Text -> ChainAddress -> Either String (Maybe Text)
 ```
 
 ```
@@ -386,11 +388,12 @@ ChainCurrency
   CYSymbol            the currency sign, ₿ for Bitcoin or ϟ for Lightning, the amount in BTC
   CYTicker            the ticker, the chain name, the amount in units of the ticker
   CYUnknown           a chain or token outside the tables, without an amount
-uriAddress            a URI parsed by U.parseURI: Nothing for a scheme outside section Syntax or a URI refused by U1-U8;
+isChainScheme         a scheme of section Syntax, in any case; the scheme names are written once, in the case of uriAddress
+uriAddress            a URI parsed by U.parseURI: Left with the reason for a URI refused by U1-U8;
                         uriAddress of the parsed walletUri is the same value
 bareAddress           Nothing: G0 or G1 of section Bare forms fails; inside Just, the validation of the selected form
-hyperlinkLabel t l a  Nothing: t is refused by L2
-                      Just: the text to show, Nothing when t == l or t contains an address of the link
+hyperlinkLabel t l a  Left: t is refused by L2
+                      Right: the text to show, Nothing when t == l or t contains an address of the link
 ```
 
 - Names: `CYUnknown` and `UnknownCurrency` (item 12197); `UC` is also the prefix of `Uncreditable` of the store service (apps/simplex-store-service/src/StoreService/Providers.hs:177), and `unknown` is also the tag of `Format.Unknown`, both in other types.
@@ -455,7 +458,7 @@ flowchart TD
 - Removed: `PaymentRequest`, `PaymentPayee`, `PaymentNetwork`, `LightningPayee`, `PaymentToken`, `AddressChecksum`, and the exports `hasOtherAddress` and `hasRequestAddress`, which `hyperlinkLabel` replaces; `BareForm`, `UriAddress` and the alias `SchemeParser`, which the grammars replace (items 12245, 12274); `CYBitcoin` and `CYLightning`, which `CYSymbol` replaces (item 19077).
 - `hasChainAddress :: MarkdownList -> Bool` in Markdown.hs, beside `hasLinks`, for section Groups.
 - Codecs in `ChainAddress.hs`, as folds: Base58 and Base58Check; the Monero block variant, 8 bytes in 11 characters; bech32 and bech32m without a length limit; CashAddr. The BOLT 11 fields `d` and `x` are not read: no field shows them; the LNURL host is read for the onion rule only. Hashes: `sha256Hash` and `keccak256` (simplexmq Crypto.hs:1035-1057); the EIP-55 check of `strP` of `Simplex.Messaging.Eth.Address` (simplexmq Eth/Address.hs:40-48) [S36].
-- URIs are parsed once by `U.parseURI` with `laxURIParserOptions` in Markdown.hs, as web URIs (items 20104, 20124, 20131); `uriAddress` reads the parsed URI. Every parser of `ChainAddress.hs` is an attoparsec grammar that reads each byte once; a choice is a case on what was read, the scheme or the prefix, case and length of a word (items 12245, 12259, 19068):
+- URIs are parsed once by `parseUri` of Markdown.hs, as web URIs (items 20104, 20124, 20131, 20264); `uriAddress` reads the parsed URI. Every parser of `ChainAddress.hs` is an attoparsec grammar that reads each byte once; a choice is a case on what was read, the scheme or the prefix, case and length of a word (items 12245, 12259, 19068):
 
 ```
 uriAddress        a case on the scheme in lower case, one branch per scheme of section Syntax:
@@ -486,7 +489,7 @@ guards only       the address-like runs of rule L2
 
 ```mermaid
 flowchart LR
-  S["word or link target"] -->|"U.parseURI"| U["uriAddress: a case on the scheme"]
+  S["word or link target"] -->|"parseUri, a chain scheme"| U["uriAddress: a case on the scheme"]
   S -->|"a word without a scheme"| B["bare grammar: G0, the guards of F1-F14"]
   U --> P["payee grammar: a word, the first form whose guards hold, its validation"]
   U --> Q["query: parameters by their value grammars"]
@@ -501,13 +504,14 @@ flowchart LR
 
 ```
 fragmentP     digit branch: a word that a form of section Bare forms selects, then phoneP, then wordP (Markdown.hs:363)
-linkMD        after the web URI branch, before isDomain: U.parseURI of the word, then uriAddress;
-                a word without a scheme: bareAddress (Markdown.hs:506-518)
+isUri         master's prefixes, or a prefix before ":" that isChainScheme accepts, in any case
+linkMD        the web URI branch, after master's SimpleX branch: a chain scheme: uriAddress; otherwise Uri, as on master;
+                otherwise, after isDomain and isEmail: the valid bareAddress (Markdown.hs:506-518)
 hyperLinkFormat
-              after the SimpleX link branch: one parse by parseUriWith, the parse of parseUri for other schemes too;
-                http and https: HyperLink, as on master; other schemes: uriAddress, with the label rule L2 by hyperlinkLabel;
-                L1 stays in sowLinkP (Markdown.hs:450-467)
-parseUri      unchanged for its other callers (Mobile.hs:424, the sanitizeUri tests): parseUriWith that refuses other schemes
+              the web URI branch, after master's SimpleX branch: a chain scheme: uriAddress, then the label rule L2 by hyperlinkLabel,
+                each failing with its reason; otherwise HyperLink, as on master; L1 stays in sowLinkP (Markdown.hs:450-467)
+parseUri      a chain scheme is accepted before master's scheme check, without the host check (item 20264);
+                chatParseUri (Mobile.hs:424) returns its scheme for a chain URI
 isLink        unchanged: a ChainAddressLink does not make an item a link (Q5 b, Markdown.hs:320-326)
 markdownText  ChainAddressLink -> the source text (Markdown.hs:965-986)
 ```

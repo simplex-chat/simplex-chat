@@ -12,12 +12,13 @@ module Simplex.Chat.ChainAddress
     UnknownCurrency (..),
     bareAddress,
     hyperlinkLabel,
+    isChainScheme,
     uriAddress,
   )
 where
 
 import Control.Applicative (optional, (<|>))
-import Control.Monad (guard, join, mfilter, void, (<=<))
+import Control.Monad (guard, join, mfilter, void, when, (<=<))
 import qualified Data.Aeson.TH as JQ
 import Data.Attoparsec.ByteString.Char8 (Parser)
 import qualified Data.Attoparsec.ByteString.Char8 as A
@@ -62,11 +63,11 @@ data ChainCurrency
 data UnknownCurrency = UCChain | UCToken | UCChainAndToken
   deriving (Eq, Show)
 
-hyperlinkLabel :: Text -> Text -> ChainAddress -> Maybe (Maybe Text)
+hyperlinkLabel :: Text -> Text -> ChainAddress -> Either String (Maybe Text)
 hyperlinkLabel t l ChainAddress {address, walletUri}
-  | t == l = Just Nothing
-  | hasOtherAddress addresses t = Nothing
-  | otherwise = Just $ mfilter (not . hasAddress addresses) (Just t)
+  | t == l = Right Nothing
+  | hasOtherAddress addresses t = Left "other address in hyperlink text"
+  | otherwise = Right $ mfilter (not . hasAddress addresses) (Just t)
   where
     addresses = address :| filter (addressLike . encodeUtf8) (T.split (not . isAsciiAlphaNum) walletUri)
 
@@ -89,43 +90,49 @@ bareAddress w =
     link scheme currency address = ChainAddress currency address $ safeDecodeUtf8 $ scheme <> ":" <> w
     coin ticker = CYTicker ticker Nothing Nothing
 
-uriAddress :: U.URI -> Maybe ChainAddress
-uriAddress U.URI {uriScheme = U.Scheme s, uriAuthority, uriPath, uriQuery = U.Query q, uriFragment = Nothing} = case scheme of
-  "bitcoin" -> uri (bip21Keys <> ["lightning", "lno"]) $ bitcoinLink <$> optional (addressP bitcoinAddress)
-  "lightning" -> uri [] $ lightningLink <$> addressP (\w -> lightningAddress w <|> (,Nothing) <$$> offer w)
-  "ethereum" -> uri ["value", "address", "uint256"] ethereumP
-  "monero" -> uri ["tx_amount", "recipient_name", "tx_description"] $ moneroLink <$> addressP monero
-  "zcash" -> uri zip321Keys $ zip321Link "ZEC" zcashAddress <$> optional (addressP zcashAddress)
-  "litecoin" -> uri bip21Keys $ coinLink "LTC" <$> addressP (\w -> segwit "ltc" w <|> base58Check ["L", "M", "3"] ["\48", "\50", "\5"] w)
-  "dogecoin" -> uri bip21Keys $ coinLink "DOGE" <$> addressP dogecoin
-  "bitcoincash" -> uri bip21Keys $ coinLink "BCH" <$> addressP cashAddr
-  "solana" -> uri ["amount", "spl-token", "label", "message", "memo"] $ solanaLink <$> addressP solanaKey
-  "flux" -> uri fluxKeys $ fluxLink <$> optional (addressP fluxAddress)
-  "zel" -> uri fluxKeys $ zelLink <$> optional (addressP fluxAddress)
-  _ -> Nothing
+uriAddress :: U.URI -> Either String ChainAddress
+uriAddress U.URI {uriScheme = U.Scheme s, uriAuthority, uriPath, uriQuery = U.Query q, uriFragment = Nothing} = do
+  (keys, pathP) <- maybe (Left "unknown scheme") Right $ schemeGrammar scheme
+  path <- case uriAuthority of
+    Nothing -> Right uriPath
+    Just (U.Authority Nothing (U.Host host) Nothing) | B.null uriPath -> Right host
+    _ -> Left "user info, port or path after the address"
+  query <- U.Query <$> traverse (\(k, v) -> (,v) <$> knownKey keys k) q
+  let oneValueKeys = [k | (k, _) <- U.queryPairs query, k `elem` keys, k `notElem` ["lightning", "lno"]]
+  when (nubOrd oneValueKeys /= oneValueKeys) $ Left "repeated parameter"
+  ($ walletUri path query) <$> parseAll (pathP >>= ($ query)) path
   where
     scheme = B.map toLower s
+    knownKey keys k
+      | "req-" `B.isPrefixOf` lowerKey = Left "required parameter"
+      | lowerKey `elem` keys = Right lowerKey
+      | otherwise = Right k
+      where
+        lowerKey = B.map toLower k
+    walletUri path query = safeDecodeUtf8 $ U.serializeURIRef' $ U.URI (U.Scheme scheme) Nothing path query Nothing
+uriAddress _ = Left "URI fragment"
+
+isChainScheme :: ByteString -> Bool
+isChainScheme = isJust . schemeGrammar . B.map toLower
+
+schemeGrammar :: ByteString -> Maybe ([ByteString], Parser (U.Query -> Parser (Text -> ChainAddress)))
+schemeGrammar = \case
+  "bitcoin" -> Just (bip21Keys <> ["lightning", "lno"], bitcoinLink <$> optional (addressP bitcoinAddress))
+  "lightning" -> Just ([], lightningLink <$> addressP (\w -> lightningAddress w <|> (,Nothing) <$$> offer w))
+  "ethereum" -> Just (["value", "address", "uint256"], ethereumP)
+  "monero" -> Just (["tx_amount", "recipient_name", "tx_description"], moneroLink <$> addressP monero)
+  "zcash" -> Just (zip321Keys, zip321Link "ZEC" zcashAddress <$> optional (addressP zcashAddress))
+  "litecoin" -> Just (bip21Keys, coinLink "LTC" <$> addressP (\w -> segwit "ltc" w <|> base58Check ["L", "M", "3"] ["\48", "\50", "\5"] w))
+  "dogecoin" -> Just (bip21Keys, coinLink "DOGE" <$> addressP dogecoin)
+  "bitcoincash" -> Just (bip21Keys, coinLink "BCH" <$> addressP cashAddr)
+  "solana" -> Just (["amount", "spl-token", "label", "message", "memo"], solanaLink <$> addressP solanaKey)
+  "flux" -> Just (fluxKeys, fluxLink <$> optional (addressP fluxAddress))
+  "zel" -> Just (fluxKeys, zelLink <$> optional (addressP fluxAddress))
+  _ -> Nothing
+  where
     bip21Keys = ["amount", "label", "message"]
     zip321Keys = bip21Keys <> ["address", "memo"]
     fluxKeys = zip321Keys <> ["action", "coin", "callback"]
-    uri keys pathP = do
-      path <- case uriAuthority of
-        Nothing -> Just uriPath
-        Just (U.Authority Nothing (U.Host host) Nothing) | B.null uriPath -> Just host
-        _ -> Nothing
-      query <- U.Query <$> traverse (\(k, v) -> (,v) <$> knownKey k) q
-      let oneValueKeys = [k | (k, _) <- U.queryPairs query, k `elem` keys, k `notElem` ["lightning", "lno"]]
-      guard $ nubOrd oneValueKeys == oneValueKeys
-      ($ walletUri path query) <$> eitherToMaybe (parseAll (pathP >>= ($ query)) path)
-      where
-        knownKey k
-          | "req-" `B.isPrefixOf` lowerKey = Nothing
-          | lowerKey `elem` keys = Just lowerKey
-          | otherwise = Just k
-          where
-            lowerKey = B.map toLower k
-    walletUri path query = safeDecodeUtf8 $ U.serializeURIRef' $ U.URI (U.Scheme scheme) Nothing path query Nothing
-uriAddress _ = Nothing
 
 param :: Parser a -> ByteString -> U.Query -> Parser (Maybe a)
 param p key (U.Query q) = traverse (either fail pure . parseAll p) (lookup key q)
