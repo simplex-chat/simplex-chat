@@ -76,14 +76,14 @@ flowchart LR
 ## 5. Core types
 
 ```haskell
-data KeyScheme = KSSecp256k1 | KSEd25519
+-- a random request key: secp256k1 on the page, Ed25519 in the app
+data RequestKey = RKSecp256k1 Secp256k1PublicKey | RKEd25519 C.PublicKeyEd25519
 
--- the name key's EIP-712 signature of a random request key; the same type on both channels
+-- the name key's EIP-712 signature of a request key; the same type on both channels
 data RequestKeyBinding = RequestKeyBinding
   { owner :: Address,
-    scheme :: KeyScheme,
-    key :: ByteString,
-    expires :: SystemSeconds,
+    key :: RequestKey,
+    expires :: SystemSeconds, -- seconds since the Unix epoch
     signature :: RecoverableSignature
   }
 
