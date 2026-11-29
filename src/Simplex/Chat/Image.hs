@@ -145,18 +145,19 @@ hasSandboxSignature s =
 openDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)
 openDisplayImage limits box s = runExceptT $ do
   frames <- ExceptT $ Sandbox.openFrames (decodeOptions limits $ Right . snd . plan) (fst . plan) s
-  let header@Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount, Sandbox.loopCount} = Sandbox.framesHeader frames
+  let Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount, Sandbox.loopCount} = Sandbox.framesHeader frames
       Sandbox.Metadata {Sandbox.iccProfile, Sandbox.exif} = Sandbox.framesMetadata frames
       orientation = exifOrientation exif
+      size = Sandbox.framesSize frames
       stillSize = sizeWithin box $ orientedSize orientation (width, height)
       displayImage (w, h) (count, loops) displayFrames =
         DisplayImage {displayInfo = ImageInfo {frameWidth = w, frameHeight = h, frameCount = count, loopCount = loops, hasAlpha = Sandbox.framesAlpha frames, frameProfile = maybe CPNone colourProfile iccProfile}, displayFrames}
-  case plan header of
-    (Sandbox.Animation, size) -> pure $ displayImage size (frameCount, loopCount) $ SessionFrames frames
-    (Sandbox.Still, size)
+  case Sandbox.framesPlayback frames of
+    Sandbox.Animation -> pure $ displayImage size (frameCount, loopCount) $ SessionFrames frames
+    Sandbox.Still
       | orientation == 1 && size == stillSize -> pure $ displayImage size (1, 1) $ SessionFrames frames
       | otherwise -> do
-          frame <- ExceptT $ readStillFrame frames size `finally` Sandbox.closeFrames frames
+          frame <- ExceptT $ readStillFrame frames `finally` Sandbox.closeFrames frames
           let still@Image {imageWidth, imageHeight} = resizePremultiplied stillSize $ orientPixels orientation frame
           liftIO $ evaluate $ displayImage (imageWidth, imageHeight) (1, 1) $ StillFrame still
   where
@@ -174,8 +175,9 @@ displayPlan box inputSize header@Sandbox.ImageHeader {Sandbox.width, Sandbox.hei
         && width * height <= 1920 * 1920
         && inputSize <= 32 * 1048576
 
-readStillFrame :: Sandbox.Frames -> (Int, Int) -> IO (Either String (Image PixelRGBA8))
-readStillFrame frames (w, h) = do
+readStillFrame :: Sandbox.Frames -> IO (Either String (Image PixelRGBA8))
+readStillFrame frames = do
+  let (w, h) = Sandbox.framesSize frames
   pixels <- VSM.unsafeNew $ w * h * 4
   written <- VSM.unsafeWith pixels $ \p -> Sandbox.nextFrame frames Sandbox.PremultipliedRGBA p $ w * 4
   forM written $ \_ -> Image w h <$> VS.unsafeFreeze pixels
