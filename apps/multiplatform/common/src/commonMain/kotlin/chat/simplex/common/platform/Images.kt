@@ -143,7 +143,7 @@ fun isAnimImage(uri: URI): Boolean =
 
 private fun isJpegOrPngFile(uri: URI): Boolean =
   try {
-    uri.inputStream()?.use { stream -> ByteArray(8).also { DataInputStream(stream).readFully(it) } }?.let(::isJpegOrPng) == true
+    uri.inputStream()?.use { stream -> isJpegOrPng(ByteArray(8).also { DataInputStream(stream).readFully(it) }) } == true
   } catch (e: Exception) {
     false
   }
