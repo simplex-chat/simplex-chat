@@ -97,6 +97,14 @@ class AnimatedImageBoundsTest {
     assertEquals(List(3) { listOf(Color.RED, Color.GREEN, Color.BLUE) }.flatten(), shown)
   }
 
+  @Test
+  fun testFramesShownAtTheFrameClockKeepTheirDuration() {
+    core.animate(animation.source, List(20) { FakeFrame(Color.RED, 20) }, loopCount = 1)
+    val started = System.nanoTime()
+    runBlocking(displayFrameClock) { playAnimation(animation, { false }) {} }
+    assertTrue((System.nanoTime() - started) / 1_000_000 < 20 * 30)
+  }
+
   private fun shownFrames(key: PictureKey = animation): List<Color> {
     val shown = mutableListOf<Color>()
     runBlocking(frameClock) { playAnimation(key, { false }) { shown += it.color() } }
@@ -105,6 +113,13 @@ class AnimatedImageBoundsTest {
 
   private val frameClock = object : MonotonicFrameClock {
     override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = onFrame(System.nanoTime())
+  }
+
+  private val displayFrameClock = object : MonotonicFrameClock {
+    override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+      delay(16)
+      return onFrame(System.nanoTime())
+    }
   }
 
   private fun ImageBitmap.color(): Color = Color(toAwtImage().getRGB(0, 0) and 0xFFFFFF)

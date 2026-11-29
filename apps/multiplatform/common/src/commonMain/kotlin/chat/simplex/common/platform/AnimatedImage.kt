@@ -44,6 +44,8 @@ private suspend fun playFrames(picture: OpenedPicture, hidden: () -> Boolean, sh
   while (true) {
     repeat(picture.info.frameCount) {
       awaitFramesAreSeen(hidden)
+      val awaitingFrame = System.nanoTime()
+      withFrameNanos {}
       val startedDecoding = System.nanoTime()
       val duration = picture.nextFrame()
       val decodedIn = (System.nanoTime() - startedDecoding) / 1_000_000
@@ -57,7 +59,7 @@ private suspend fun playFrames(picture: OpenedPicture, hidden: () -> Boolean, sh
         Log.d(TAG, "Animation too expensive to decode, stopping on this frame")
         return
       }
-      delay(frameWait(frameDuration(duration), decodedIn))
+      delay(frameWait(frameDuration(duration), decodedIn) - (startedDecoding - awaitingFrame) / 1_000_000)
     }
     if (playsLeft == 1) return
     if (playsLeft > 1) playsLeft--
@@ -70,7 +72,6 @@ internal expect fun ImageBitmap.rewrapped(): ImageBitmap
 
 private suspend fun awaitFramesAreSeen(hidden: () -> Boolean) {
   if (!framesAreSeen(hidden)) snapshotFlow { framesAreSeen(hidden) }.first { it }
-  withFrameNanos {}
 }
 
 private fun framesAreSeen(hidden: () -> Boolean): Boolean = windowShowsPictures() && !hidden()

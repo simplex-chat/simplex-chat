@@ -268,7 +268,8 @@ again and returns the frame to draw. The core writes the first frame after the l
 frames of the same opened picture. Frames are decoded off the UI thread on two threads of the shared pool, at the
 frame clock, and decoding pauses while the window is minimized or hidden, while the image is behind the privacy blur, and
 while a full screen modal covers the chat. A frame declared at 10 ms or less is shown for 100 ms and others for at least
-20 ms; the wait after a frame is the longer of its duration and its decode time. An animation stops on the frame it
+20 ms; the wait after a frame is the longer of its duration and its decode time, less the time it waited for the frame
+clock. An animation stops on the frame it
 reached when a frame is decoded in more than a second, when its frames cost too much to decode (a debt of 2 for a frame
 decoded in more than 100 ms, less 1 for any other, up to 4), or when a later frame is not decoded. The chat list preview
 (`smallView`) stays a still image.
