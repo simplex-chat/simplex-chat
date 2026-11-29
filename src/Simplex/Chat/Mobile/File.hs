@@ -277,10 +277,10 @@ cOpenImage limits input maxWidth maxHeight info =
     Right (Just image) -> do
       poke info $ OIOpened $ displayInfo image
       newStablePtr image
-    Right Nothing -> noImage OIUnsupported
-    Left _ -> noImage OIRefused
+    Right Nothing -> notOpened OIUnsupported
+    Left _ -> notOpened OIRefused
   where
-    noImage status = castPtrToStablePtr nullPtr <$ poke info status
+    notOpened status = castPtrToStablePtr nullPtr <$ poke info status
     open = do
       when (maxWidth < 1 || maxHeight < 1) $ throwError "invalid image size"
       s <- input
