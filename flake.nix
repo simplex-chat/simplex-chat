@@ -368,6 +368,7 @@
                   ];
                   packages.direct-sqlcipher.patches = [
                     ./scripts/nix/direct-sqlcipher-android-log.patch
+                    ./scripts/nix/direct-sqlcipher-android-pthread.patch
                   ];
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
