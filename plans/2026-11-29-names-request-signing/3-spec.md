@@ -10,8 +10,10 @@ Scope: the store service's HTTP API and the names page (simplex-chat/simplex.dom
 
 - `LegacyOrderRequest`: master's `OrderRequest`, renamed in place, fields unchanged: `orOwner`, `orFields`, `orTimestamp`, `orSignature`.
 - `OrderFields`: unchanged.
-- `Web/Names/Requests.hs`: `Requester = RNameKey Address`, and `legacyOrderRequester`, `legacyFindRequester`, `legacySelectionRequester`, which check the name key's message and its timestamp window and give the verified address.
-- The handlers and `existingOrder`, `overdueOrdersMet`, `placeOrder`, `placeCodeOrder`, `selectName` take the address and the `OrderFields`.
+- `Web/Names/Requests.hs`: `legacyNameInvoice`, `legacyCodeOrder`, `legacyFind`, `legacySelection`. Each reads its legacy body, checks the format, the name key's signature and the timestamp, answers every refusal, and calls its handler with the verified owner.
+- A selection's signature names no owner: the layer gives the signing address, and the handler compares it with the order's owner.
+- The handlers take the owner `Address`, `OrderFields` and their request's plain values, and return `Answer`; pull request 2 calls them unchanged.
+- `existingOrder`, `overdueOrdersMet`, `placeOrder`, `placeCodeOrder`, `selectName` take the address and the `OrderFields`.
 
 ### Pull request 2: the new form (D32)
 
@@ -190,7 +192,11 @@ Unchanged. Sessions are in memory; a restart ends them, and the page asks for a 
 
 ### Pull request 1, simplex-chat: the legacy layer
 
-As section 1 states. Answers that change: an order, a code order or a selection signed more than 600 s ago is refused, a repeat included, and a code order signed by another key is refused before its code is read.
+As section 1 states. Answers that change, as the layer's checks come first:
+- an order, a code order or a selection signed more than 600 s ago is refused, a repeat included;
+- a code order signed by another key is refused before its code is read;
+- a selection with an unreadable or stale signature is refused before its order is read;
+- with `codes_only` on, a malformed name invoice gets `400 bad_request` before `403 codes_only`.
 
 ### Pull request 2, simplex-chat #8376: the new form
 
