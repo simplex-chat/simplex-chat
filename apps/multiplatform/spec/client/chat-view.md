@@ -286,7 +286,9 @@ blank, and the picture is decoded by the core in its sandbox (`chat_image_open_d
 items are decoded on the same threads, at most 2 at once in a 32-bit Android process and 4 elsewhere
 (`pictureDecoderThreads`); a picture that several views load at once is decoded once (`loadPicture`). A picture whose view
 leaves the composition before its decoding starts is not decoded. A picture whose header is readable keeps the header's
-size: when its decoding fails, the error picture is drawn at that size. Pictures are decoded within 1024 × 1024
+size until it is decoded: when its decoding fails, the error picture is drawn at that size, and a decoded picture takes
+the size of its bitmap, which differs from the header's for a JPEG that the core rotates by its EXIF orientation
+(`Base64ImagePainter.intrinsicSize`). Pictures are decoded within 1024 × 1024
 (`PREVIEW_PICTURE_SIZE`). The cache of decoded pictures (`decodedPictures`), keyed by the picture's source and size,
 also holds the pictures of chat items; it holds up to 1000 entries and 64 MB of bitmap memory and data URIs, and keeps
 the refusal of a picture that cannot be decoded. Android clears the cache when the app's UI is hidden or memory is low

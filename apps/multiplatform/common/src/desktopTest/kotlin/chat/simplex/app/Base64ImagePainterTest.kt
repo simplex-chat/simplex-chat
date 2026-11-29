@@ -165,6 +165,21 @@ class Base64ImagePainterTest {
   }
 
   @Test
+  fun testPictureRotatedByTheCoreIsShownAtItsDecodedSize() {
+    lateinit var painter: Base64ImagePainter
+    whileDecoderIsBusy { release ->
+      scene { Image(rememberBase64ImagePainter(recordedRotatedJpegUri).also { painter = it }, null, Modifier.fillMaxSize()) }.use { scene ->
+        scene.render()
+        assertEquals(Size(64f, 32f), painter.intrinsicSize)
+        release()
+        awaitDecodedPictures()
+        assertTrue(scene.renderUntil { painter.bitmap != null })
+        assertEquals(Size(32f, 64f), painter.intrinsicSize)
+      }
+    }
+  }
+
+  @Test
   fun testCachedPicturesOutnumberingTwoHundredAreShownWithoutWaitingForTheDecoder() {
     val pictures = (0 until 300).map { base64Png(1 + it % 20, 100 + it / 20) }
     val first = base64ToBitmap(pictures.first())

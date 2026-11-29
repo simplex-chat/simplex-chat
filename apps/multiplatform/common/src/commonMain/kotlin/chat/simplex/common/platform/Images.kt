@@ -275,13 +275,14 @@ internal fun fitWithin(box: IntSize, size: IntSize): IntSize {
 }
 
 @Stable
-class Base64ImagePainter internal constructor(pictureSize: IntSize, bitmap: ImageBitmap?) : Painter() {
+class Base64ImagePainter internal constructor(private val pictureSize: IntSize, bitmap: ImageBitmap?) : Painter() {
   internal constructor(bitmap: ImageBitmap) : this(IntSize(bitmap.width, bitmap.height), bitmap)
 
   var bitmap: ImageBitmap? by mutableStateOf(bitmap)
     internal set
 
-  override val intrinsicSize: Size = pictureSize.toSize()
+  override val intrinsicSize: Size
+    get() = (bitmap?.takeIf { it !== errorImageBitmap }?.let { IntSize(it.width, it.height) } ?: pictureSize).toSize()
 
   override fun DrawScope.onDraw() {
     bitmap?.let { drawImage(it, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())) }
