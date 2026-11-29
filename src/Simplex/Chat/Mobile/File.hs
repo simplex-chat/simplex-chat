@@ -57,7 +57,7 @@ import Foreign.StablePtr
 import Foreign.Storable (Storable (..))
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), closeDisplayImage, decodeResizable, imageFormat, maxDecodeMemoryMB, openDisplayImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, rewindDisplayImage, writeDisplayFrame)
+import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), closeDisplayImage, decodeResizable, hasSandboxSignature, imageFormat, maxDecodeMemoryMB, openDisplayImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, rewindDisplayImage, writeDisplayFrame)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
@@ -184,13 +184,13 @@ cChatResizeImageFd = cResizeImageData . readFd
 readFilePath :: CString -> IO ByteString
 readFilePath cPath = do
   path <- peekCString cPath
-  withBinaryFile path ReadMode hGetImage
+  withBinaryFile path ReadMode $ hGetImage maxDecodeMemoryMB
 
 readFd :: CInt -> IO ByteString
-readFd fd = bracket (fdToHandle fd `onException` c_close fd) hClose hGetImage
+readFd fd = bracket (fdToHandle fd `onException` c_close fd) hClose $ hGetImage maxDecodeMemoryMB
 
-hGetImage :: Handle -> IO ByteString
-hGetImage h =
+hGetImage :: Int -> Handle -> IO ByteString
+hGetImage limitMB h =
   tryIO (hFileSize h) >>= \case
     Right size
       | size > fromIntegral maxSize -> tooLarge
@@ -199,7 +199,7 @@ hGetImage h =
       s <- LB.hGet h $ maxSize + 1
       if LB.length s > fromIntegral maxSize then tooLarge else pure $ LB.toStrict s
   where
-    maxSize = maxDecodeMemoryMB * 1048576
+    maxSize = limitMB * 1048576
     tooLarge = fail "image file is too large"
 
 cResizeImageUri :: IO ByteString -> CInt -> IO CString
@@ -264,24 +264,29 @@ cChatImageOpenDataUri cUri = cOpenImage receivedImageLimits $ liftEither . parse
     dataUriP = "data:image/" *> A.takeTill (== ';') *> ";base64," *> base64P
 
 readImageFile :: ImageLimits -> CryptoFile -> ExceptT String IO ByteString
-readImageFile limits file = do
-  size <- liftIO $ CF.getFileContentsSize file
-  when (size > fromIntegral (memoryLimitMB limits) * 1048576) $ throwError "image file is too large"
-  LB.toStrict <$> withExceptT show (CF.readFile file)
+readImageFile limits = \case
+  CryptoFile path Nothing -> liftIO $ withBinaryFile path ReadMode $ hGetImage $ memoryLimitMB limits
+  file -> do
+    size <- liftIO $ CF.getFileContentsSize file
+    when (size > fromIntegral (memoryLimitMB limits) * 1048576) $ throwError "image file is too large"
+    LB.toStrict <$> withExceptT show (CF.readFile file)
 
 cOpenImage :: ImageLimits -> ExceptT String IO ByteString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
 cOpenImage limits input maxWidth maxHeight info =
   runCatchExceptT open >>= \case
-    Right image -> do
+    Right (Just image) -> do
       poke info $ OIOpened $ displayInfo image
       newStablePtr image
-    Left e -> do
-      poke info $ if e == "unsupported image format" then OIUnsupported else OIRefused
-      pure $ castPtrToStablePtr nullPtr
+    Right Nothing -> notOpened OIUnsupported
+    Left _ -> notOpened OIRefused
   where
+    notOpened status = castPtrToStablePtr nullPtr <$ poke info status
     open = do
       when (maxWidth < 1 || maxHeight < 1) $ throwError "invalid image size"
-      ExceptT . openDisplayImage limits (fromIntegral maxWidth, fromIntegral maxHeight) =<< input
+      s <- input
+      if hasSandboxSignature s
+        then Just <$> ExceptT (openDisplayImage limits (fromIntegral maxWidth, fromIntegral maxHeight) s)
+        else pure Nothing
 
 cChatImageNextFrame :: StablePtr DisplayImage -> Ptr Word8 -> CInt -> CInt -> IO CInt
 cChatImageNextFrame image pixels rowBytes format

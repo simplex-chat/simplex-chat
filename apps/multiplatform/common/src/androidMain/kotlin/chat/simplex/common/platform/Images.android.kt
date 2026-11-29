@@ -72,7 +72,7 @@ actual fun isImage(uri: URI): Boolean =
   MimeTypeMap.getSingleton().getMimeTypeFromExtension(getFileName(uri)?.split(".")?.last())?.contains("image/") == true
 
 internal actual fun writeNativeFrame(image: Long, frame: ImageBitmap): Int =
-  chatImageNextFrameBitmap(image, frame.asAndroidBitmap(), frame.width, frame.height)
+  chatImageNextFrameBitmap(image, frame.asAndroidBitmap())
 
 internal actual val pictureDecoderThreads: Int = if (Process.is64Bit()) 4 else 2
 

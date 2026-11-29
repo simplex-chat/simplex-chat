@@ -81,6 +81,7 @@ imageTests = do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
     it "should scale transparency in premultiplied alpha" testScaleTransparency
+    it "should keep premultiplied colours within alpha when resizing" testResizePremultiplied
     it "should crop to the centre square" testCropToSquare
   describe "colour profiles" $ do
     it "should write the Display P3 profile for Display P3 JPEG" testJpegProfile
@@ -254,11 +255,6 @@ testJpegOrientation = do
   Right (img, _) <- decodeResizable $ jpegWithExif True 1000 6 jpeg
   quadrants img `shouldBe` [red, green, blue, white]
   where
-    quadrant x y = case (x < 32, y < 16) of
-      (True, True) -> red
-      (False, True) -> green
-      (True, False) -> blue
-      (False, False) -> white
     orientations :: [(Int, (Int, Int), [PixelRGB8])]
     orientations =
       [ (1, (64, 32), [red, green, blue, white]),
@@ -270,16 +266,33 @@ testJpegOrientation = do
         (7, (32, 64), [white, green, blue, red]),
         (8, (32, 64), [green, white, red, blue])
       ]
-    red = PixelRGB8 255 0 0
-    green = PixelRGB8 0 255 0
-    blue = PixelRGB8 0 0 255
-    white = PixelRGB8 255 255 255
-    quadrants img =
-      let rgb = convertRGB8 img
-          (w, h) = (imageWidth rgb, imageHeight rgb)
-          snap (PixelRGB8 r g b) = PixelRGB8 (level r) (level g) (level b)
-          level c = if c > 127 then 255 else 0
-       in [snap $ pixelAt rgb x y | y <- [h `div` 4, 3 * h `div` 4], x <- [w `div` 4, 3 * w `div` 4]]
+
+quadrant :: Int -> Int -> PixelRGB8
+quadrant x y = case (x < 32, y < 16) of
+  (True, True) -> red
+  (False, True) -> green
+  (True, False) -> blue
+  (False, False) -> white
+
+red :: PixelRGB8
+red = PixelRGB8 255 0 0
+
+green :: PixelRGB8
+green = PixelRGB8 0 255 0
+
+blue :: PixelRGB8
+blue = PixelRGB8 0 0 255
+
+white :: PixelRGB8
+white = PixelRGB8 255 255 255
+
+quadrants :: DynamicImage -> [PixelRGB8]
+quadrants img =
+  let rgb = convertRGB8 img
+      (w, h) = (imageWidth rgb, imageHeight rgb)
+      snap (PixelRGB8 r g b) = PixelRGB8 (level r) (level g) (level b)
+      level c = if c > 127 then 255 else 0
+   in [snap $ pixelAt rgb x y | y <- [h `div` 4, 3 * h `div` 4], x <- [w `div` 4, 3 * w `div` 4]]
 
 jpegWithExif :: Bool -> Int -> Int -> B.ByteString -> B.ByteString
 jpegWithExif littleEndian ifdOffset orientation jpeg = B.take 2 jpeg <> "\xFF\xE1" <> bigEndian 2 (8 + B.length tiff) <> "Exif\0\0" <> tiff <> B.drop 2 jpeg
@@ -530,7 +543,7 @@ testGifDisplaySize =
   forM_ [((8640, 8), (4320, 4)), ((8, 8640), (4, 4320)), ((4321, 16), (2160, 8))] $ \((w, h), (w', h')) -> do
     Right (ImageRGBA8 img, CPNone) <- decodeResizable $ gifAnimation (w, h) LoopingNever [gifFrame (w, h) 0 $ \_ _ -> 2]
     (imageWidth img, imageHeight img) `shouldBe` (w', h')
-    pixelFold (\blue _ _ (PixelRGBA8 r g b a) -> blue && r <= 2 && g <= 2 && b >= 253 && a == 255) True img `shouldBe` True
+    pixelFold (\allBlue _ _ (PixelRGBA8 r g b a) -> allBlue && r <= 2 && g <= 2 && b >= 253 && a == 255) True img `shouldBe` True
 
 gifAnimation :: (Int, Int) -> GifLooping -> [GifFrame] -> B.ByteString
 gifAnimation (w, h) looping frames =
@@ -589,6 +602,13 @@ testScaleTransparency = do
       | (x - 32) * (x - 32) + (y - 32) * (y - 32) < 400 = PixelRGBA8 255 0 0 255
       | even (x + y) = PixelRGBA8 0 255 0 0
       | otherwise = PixelRGBA8 0 0 255 0
+
+testResizePremultiplied :: IO ()
+testResizePremultiplied = do
+  let opaque c = PixelRGBA8 c c c 255
+      row = map opaque [0, 0, 0, 255, 255] <> replicate 2 (PixelRGBA8 0 0 0 0) <> map opaque [0, 0, 0]
+      resized = resizePremultiplied (5, 1) $ generateImage (\x _ -> row !! x) 10 1
+  pixelFold (\within _ _ (PixelRGBA8 r g b a) -> within && maximum [r, g, b] <= a) True resized `shouldBe` True
 
 testJpegProfile :: IO ()
 testJpegProfile = do

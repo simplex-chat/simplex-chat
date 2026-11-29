@@ -12,16 +12,17 @@ module MobileTests (mobileTests) where
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import Codec.Picture (DynamicImage (ImageRGB8), GifLooping (..), PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, generateImage)
+import Codec.Picture (DynamicImage (ImageRGB8, ImageRGBA8), GifLooping (..), Image (..), PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, generateImage)
 import Codec.Picture.Gif (GifFrame (..))
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
-import Control.Concurrent.Async (forConcurrently)
+import Control.Concurrent.Async (concurrently, forConcurrently)
 import Control.Concurrent.STM
-import Control.Monad (forM_, replicateM)
+import Control.Monad (forM, forM_, replicateM)
 import Control.Monad.Except
 import Data.Aeson (FromJSON)
 import qualified Data.Aeson as J
+import qualified Data.Aeson.Key as JK
 import qualified Data.Aeson.TH as JQ
 import Data.Bits (shiftR, (.&.))
 import Data.ByteString (ByteString)
@@ -32,6 +33,7 @@ import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Int (Int32)
 import Data.Time.Clock (getCurrentTime)
+import qualified Data.Vector.Storable as VS
 import Data.Word (Word8, Word32)
 import Foreign.C
 import Foreign.Marshal.Alloc (alloca, allocaBytes, mallocBytes)
@@ -43,7 +45,7 @@ import Foreign.Storable (peek)
 import GHC.IO.Encoding (setLocaleEncoding, setFileSystemEncoding, setForeignEncoding)
 import qualified GHC.IO.FD as FD
 import GHC.IO.Handle.FD (fdToHandle)
-import ImageTests (baselineJpeg, gifAnimation, gifColours, gifFrame, iccChunk, iccProfile, jpegWithExif, littleEndianInt, p3Primaries, p3Profile, pngShortImageData, pngSideAbove16384, pngWithIccProfile, webpAnimation, webpChunk, webpContainer, webpVp8x, withIccProfile)
+import ImageTests (baselineJpeg, blue, gifAnimation, gifColours, gifFrame, green, iccChunk, iccProfile, jpegWithExif, littleEndianInt, p3Primaries, p3Profile, pngShortImageData, pngSideAbove16384, pngWithIccProfile, quadrant, quadrants, red, webpAnimation, webpChunk, webpContainer, webpVp8x, white, withIccProfile)
 import JSONFixtures
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
@@ -71,7 +73,7 @@ import System.Directory (copyFile)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, hSetFileSize, utf8, withBinaryFile)
 import System.IO.Error (tryIOError)
-import System.Posix.Internals (c_open, fdStat, o_RDONLY, withFilePath)
+import System.Posix.Internals (c_close, c_open, fdStat, o_RDONLY, setNonBlockingFD, withFilePath)
 import System.Process (createPipeFd)
 import Test.Hspec hiding (it)
 
@@ -122,6 +124,7 @@ mobileTests = do
       it "should return the status of pictures that do not open via C API" testImageStatusCApi
       it "should open encrypted picture files via C API" testImageEncryptedFileCApi
       it "should apply the limits of pictures from others and of picked pictures via C API" testImageLimitsCApi
+      it "should read pictures from a pipe up to the limit via C API" testImagePipeCApi
       it "should refuse invalid frame arguments via C API" testImageFrameArgumentsCApi
       it "should open pictures on several threads via C API" testImageThreadsCApi
       it "should play GIF frames in order with their durations and loop count via C API" testImageGifAnimationCApi
@@ -129,6 +132,7 @@ mobileTests = do
       it "should open animations outside their bounds as their first frame via C API" testImageAnimationBoundsCApi
       it "should open a received 4320x4320 JPEG and GIF at full size via C API" testImageFullSizeCApi
       it "should report the Display P3 profile of pictures and animations via C API" testImageColourProfileCApi
+      it "should record the info and frames of the fixture pictures via C API" testImageFixturesCApi
 
 noActiveUser :: LB.ByteString
 noActiveUser =
@@ -501,10 +505,10 @@ testImageOpenCApi _ =
     forM_ [openImageFile, openPickedFile] $ \open -> do
       (info, image) <- open ("./tests/fixtures/" <> file) 400 400
       info `shouldBe` OIOpened ImageInfo {frameWidth = w, frameHeight = h, frameCount = 1, loopCount = 1, hasAlpha = alpha, frameProfile = CPNone}
-      frame@(0, _) <- readFrame image w h 0
+      frame@(0, rgba) <- readFrame image w h 0
       readFrame image w h 0 `shouldReturn` frame
       cChatImageRewind image
-      fst <$> readFrame image w h 1 `shouldReturn` 0
+      readFrame image w h 1 `shouldReturn` (0, swapRedBlue rgba)
       cChatImageClose image
   where
     pictures =
@@ -532,9 +536,9 @@ testImageFrameCApi :: TestParams -> IO ()
 testImageFrameCApi _ = do
   (info, image) <- openDataUri ("data:image/png;base64," <> B64.encode (LB.toStrict $ encodePng $ generateImage pixel 2 2)) 2 2
   info `shouldBe` OIOpened ImageInfo {frameWidth = 2, frameHeight = 2, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone}
-  paddedRows image 0 `shouldReturn` B.pack [100, 50, 25, 128, 10, 20, 30, 255, 238, 238, 238, 238, 0, 0, 0, 0, 255, 255, 255, 255, 238, 238, 238, 238]
+  readPaddedFrame image 2 2 4 0 `shouldReturn` (0, B.pack [100, 50, 25, 128, 10, 20, 30, 255, 238, 238, 238, 238, 0, 0, 0, 0, 255, 255, 255, 255, 238, 238, 238, 238])
   cChatImageRewind image
-  paddedRows image 1 `shouldReturn` B.pack [25, 50, 100, 128, 30, 20, 10, 255, 238, 238, 238, 238, 0, 0, 0, 0, 255, 255, 255, 255, 238, 238, 238, 238]
+  readPaddedFrame image 2 2 4 1 `shouldReturn` (0, B.pack [25, 50, 100, 128, 30, 20, 10, 255, 238, 238, 238, 238, 0, 0, 0, 0, 255, 255, 255, 255, 238, 238, 238, 238])
   cChatImageClose image
   where
     pixel :: Int -> Int -> PixelRGBA8
@@ -543,10 +547,6 @@ testImageFrameCApi _ = do
       (1, 0) -> PixelRGBA8 10 20 30 255
       (0, _) -> PixelRGBA8 0 0 0 0
       _ -> PixelRGBA8 255 255 255 255
-    paddedRows image format = allocaBytes 24 $ \pixels -> do
-      fillBytes pixels 238 24
-      cChatImageNextFrame image pixels 12 format `shouldReturn` 0
-      B.packCStringLen (castPtr pixels, 24)
 
 testImageOrientationCApi :: TestParams -> IO ()
 testImageOrientationCApi _ = do
@@ -555,20 +555,10 @@ testImageOrientationCApi _ = do
     (OIOpened ImageInfo {frameWidth, frameHeight}, image) <- openDataUri ("data:image/jpg;base64," <> B64.encode (jpegWithExif False 8 orientation jpeg)) 64 64
     (frameWidth, frameHeight) `shouldBe` (w, h)
     (0, frame) <- readFrame image w h 0
-    [snap $ B.unpack $ B.take 3 $ B.drop ((y * w + x) * 4) frame | y <- [h `div` 4, 3 * h `div` 4], x <- [w `div` 4, 3 * w `div` 4]] `shouldBe` colours
+    quadrants (ImageRGBA8 $ Image w h $ VS.fromList $ B.unpack frame) `shouldBe` colours
+    cChatImageRewind image
+    readPaddedFrame image w h 4 0 `shouldReturn` (0, B.concat [B.take (w * 4) (B.drop (y * w * 4) frame) <> B.replicate 4 238 | y <- [0 .. h - 1]])
     cChatImageClose image
-  where
-    quadrant x y = case (x < 32, y < 16) of
-      (True, True) -> PixelRGB8 255 0 0
-      (False, True) -> PixelRGB8 0 255 0
-      (True, False) -> PixelRGB8 0 0 255
-      (False, False) -> PixelRGB8 255 255 255
-    red = [255, 0, 0]
-    green = [0, 255, 0]
-    blue = [0, 0, 255]
-    white = [255, 255, 255]
-    snap :: [Word8] -> [Word8]
-    snap = map (\c -> if c > 127 then 255 else 0)
 
 testImageStatusCApi :: TestParams -> IO ()
 testImageStatusCApi ps = do
@@ -580,6 +570,7 @@ testImageStatusCApi ps = do
     [ openImageFile bmpPath 64 64,
       openPickedFile bmpPath 64 64,
       openDataUri ("data:image/bmp;base64," <> B64.encode bmp) 64 64,
+      openDataUri ("data:image/webp;base64," <> B64.encode ("RIFF" <> littleEndianInt 4 24 <> "WAVEfmt " <> B.replicate 16 0)) 64 64,
       openImageFile "./tests/fixtures/test.pdf" 64 64
     ]
     $ \open -> do
@@ -593,6 +584,7 @@ testImageStatusCApi ps = do
       openPickedFile "./tests/fixtures/test.jpg" 64 (-1),
       openDataUri ("data:image/png;base64," <> B64.encode pngShortImageData) 64 64,
       openDataUri ("data:image/jpg;base64," <> B.take 100 (B64.encode jpeg)) 64 64,
+      openDataUri ("data:image/jpg;base64," <> B64.encode "\xFF\xD8") 64 64,
       openDataUri "data:image/jpg;base64,***" 64 64,
       openDataUri ("data:text/plain;base64," <> B64.encode jpeg) 64 64,
       openDataUri (B64.encode jpeg) 64 64
@@ -635,6 +627,20 @@ testImageLimitsCApi ps = do
   openedImage (openPickedFile large 400 400) `shouldReturn` OIOpened ImageInfo {frameWidth = 400, frameHeight = 225, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone}
   where
     opened64 = OIOpened ImageInfo {frameWidth = 64, frameHeight = 64, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone}
+
+testImagePipeCApi :: TestParams -> IO ()
+testImagePipeCApi _ = do
+  jpeg <- B.readFile "./tests/fixtures/test.jpg"
+  (Right (), picked) <- piped jpeg $ \path -> openedImage $ openPickedFile path 400 400
+  picked `shouldBe` OIOpened ImageInfo {frameWidth = 400, frameHeight = 225, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone}
+  (Left _, received) <- piped (jpeg <> B.replicate ((memoryLimitMB receivedImageLimits + 1) * 1048576) 0) $ \path -> openedImage $ openImageFile path 400 400
+  received `shouldBe` OIRefused
+  where
+    piped s open = do
+      (r, w) <- createPipeFd
+      setNonBlockingFD r True
+      h <- fdToHandle w
+      concurrently (tryIOError (B.hPut h s) <* tryIOError (hClose h)) (open ("/dev/fd/" <> show r) <* c_close r)
 
 testImageFrameArgumentsCApi :: TestParams -> IO ()
 testImageFrameArgumentsCApi _ = do
@@ -772,6 +778,43 @@ testImageColourProfileCApi _ = do
       (frameCount, frameProfile) `shouldBe` (frames, profile)
       cChatImageClose image
 
+testImageFixturesCApi :: TestParams -> IO ()
+testImageFixturesCApi _ = do
+  fileOpens <- forM files $ \file -> (JK.fromString file J..=) <$> recordOpens (\w h info -> withCString (fixture file) $ \path -> cChatImageOpenFile path nullPtr nullPtr w h info)
+  pickedOpens <- forM files $ \file -> (JK.fromString file J..=) <$> recordOpens (\w h info -> withCString (fixture file) $ \path -> cChatImageOpenPickedFile path w h info)
+  uriOpens <- forM uris $ \uri -> (JK.fromString (BS.unpack uri) J..=) <$> recordOpens (\w h info -> B.useAsCString uri $ \cUri -> cChatImageOpenDataUri cUri w h info)
+  writeFixture "api/images/open-frames" $ J.object ["chat_image_open_file" J..= J.object fileOpens, "chat_image_open_picked_file" J..= J.object pickedOpens, "chat_image_open_data_uri" J..= J.object uriOpens]
+  where
+    files = ["test.jpg", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp", "test.pdf", "missing.jpg"]
+    fixture = ("./tests/fixtures/" <>)
+    uris =
+      [ "data:image/gif;base64," <> B64.encode (gifAnimation (4, 2) (LoopingRepeat 2) [gifFrame (4, 2) delay $ \_ _ -> colour | (colour, delay) <- [(0, 10), (1, 25), (2, 0)]]),
+        "data:image/jpg;base64," <> B64.encode rotated,
+        "data:image/jpg;base64," <> B.take 100 (B64.encode rotated),
+        "data:image/bmp;base64," <> B64.encode (LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16)
+      ]
+    rotated = jpegWithExif False 8 6 $ baselineJpeg $ generateImage quadrant 64 32
+    recordOpens open = J.object <$> forM [(16, 16), (1024, 1024), (4320, 4320)] (\(w, h) -> (JK.fromString (show w <> "x" <> show h) J..=) <$> recordOpen (open w h))
+    recordOpen open = allocaBytes 28 $ \info -> do
+      image <- open $ castPtr info
+      fields <- peekArray 7 info :: IO [Int32]
+      frames <- case fields of
+        w : h : count : _ | castStablePtrToPtr image /= nullPtr -> recordFrames image (fromIntegral w) (fromIntegral h) (fromIntegral count)
+        _ -> pure []
+      cChatImageClose image
+      pure $ J.object ["info" J..= fields, "frames" J..= frames]
+    recordFrames image w h count
+      | w * h > 16 * 16 = map (\(duration, _) -> J.object ["duration" J..= durationMs duration]) <$> frames 0
+      | otherwise = do
+          rgba <- frames 0
+          cChatImageRewind image
+          bgra <- frames 1
+          pure $ zipWith (\(duration, p) (_, p') -> J.object ["duration" J..= durationMs duration, "rgba" J..= base64 p, "bgra" J..= base64 p']) rgba bgra
+      where
+        frames = replicateM count . readFrame image w h
+        durationMs = fromIntegral :: CInt -> Int
+        base64 = BS.unpack . B64.encode
+
 openImage :: (Ptr OpenedImage -> IO (StablePtr DisplayImage)) -> IO (OpenedImage, StablePtr DisplayImage)
 openImage open = alloca $ \info -> do
   image <- open info
@@ -793,9 +836,21 @@ openedImage open = do
   info <$ cChatImageClose image
 
 readFrame :: StablePtr DisplayImage -> Int -> Int -> CInt -> IO (CInt, ByteString)
-readFrame image w h format = allocaBytes (w * h * 4) $ \pixels -> do
-  duration <- cChatImageNextFrame image pixels (fromIntegral $ w * 4) format
-  (,) duration <$> B.packCStringLen (castPtr pixels, w * h * 4)
+readFrame image w h = readPaddedFrame image w h 0
+
+readPaddedFrame :: StablePtr DisplayImage -> Int -> Int -> Int -> CInt -> IO (CInt, ByteString)
+readPaddedFrame image w h padding format = allocaBytes size $ \pixels -> do
+  fillBytes pixels 238 size
+  duration <- cChatImageNextFrame image pixels (fromIntegral rowBytes) format
+  (,) duration <$> B.packCStringLen (castPtr pixels, size)
+  where
+    rowBytes = w * 4 + padding
+    size = rowBytes * h
+
+swapRedBlue :: ByteString -> ByteString
+swapRedBlue rgba = B.pack $ concat [[at (i + 2), at (i + 1), at i, at (i + 3)] | i <- [0, 4 .. B.length rgba - 4]]
+  where
+    at = B.index rgba
 
 webpWithSides :: Int -> Int -> ByteString -> ByteString
 webpWithSides w h webp = B.take 21 webp <> littleEndianInt 4 (w - 1 + (h - 1) * 16384 + 2 ^ (28 :: Int)) <> B.drop 25 webp

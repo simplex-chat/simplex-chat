@@ -54,7 +54,7 @@ var chatResizeImageFileUri: (String, Int) -> String = ::nativeChatResizeImageFil
 @JvmName("chatImageOpenFile") external fun nativeChatImageOpenFile(path: String, key: String?, nonce: String?, maxWidth: Int, maxHeight: Int, info: IntArray): Long
 @JvmName("chatImageOpenPickedFile") external fun nativeChatImageOpenPickedFile(path: String, maxWidth: Int, maxHeight: Int, info: IntArray): Long
 @JvmName("chatImageOpenDataUri") external fun nativeChatImageOpenDataUri(uri: String, maxWidth: Int, maxHeight: Int, info: IntArray): Long
-external fun chatImageNextFrameBitmap(image: Long, bitmap: Any, width: Int, height: Int): Int
+external fun chatImageNextFrameBitmap(image: Long, bitmap: Any): Int
 external fun chatImageNextFramePixels(image: Long, pixels: Long, rowBytes: Int, format: Int): Int
 @JvmName("chatImageRewind") external fun nativeChatImageRewind(image: Long)
 @JvmName("chatImageClose") external fun nativeChatImageClose(image: Long)
