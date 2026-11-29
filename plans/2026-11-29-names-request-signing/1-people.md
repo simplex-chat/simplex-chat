@@ -34,7 +34,7 @@ Rules:
 | | Rule |
 |---|---|
 | R1 (P1) | Every request about a name order is signed: read, poll, cancel, retry, reveal, choosing another name and find; an order's id alone gives nothing (D1, D9). |
-| R2 (P1) | The page's session is a value the service issues, with an expiry; the app's session is the connection of its service request (D1). |
+| R2 (P1) | The page's session is a value the service issues; it expires 1 hour after its last request, and every request extends it; the app's session is the connection of its service request (D1, D17). |
 | R3 (P2, P3) | A request key is random and ephemeral: made when needed and held in memory only, secp256k1 on the page and Ed25519 in the app; it is never shared between names, and the service stores none (D4, D5, D11, D13). |
 | R4 (P2, P3) | The name key's binding of the request key, with an expiry, goes inside every request, which the request key signs whole; the service checks that it recovers to the order's owner and has not expired, and keeps no request keys (D7, D8, D13, D14). |
 | R7 (P3) | The app lets the page pay its order by handing it a request key in the link it opens, bound by the name key for reading and paying the order, for 2 hours or more (D11, D15, D16). |

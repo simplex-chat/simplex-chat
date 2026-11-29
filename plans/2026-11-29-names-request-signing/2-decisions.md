@@ -23,10 +23,17 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "no, badge invoices should stay as is"
 - Shapes: R6
 
+### D17. A page session expires 1 hour after its last request
+- Decision: every request, polls included, extends the session; it has no hard limit.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18358 and 18362
+- Words: "or you mean while it's polling it's extended? maybe" (item 18358); "ok 1 hour it is then" (item 18362)
+- Shapes: R2
+
 ## Keys
 
-### D4. An Ethereum request key on the page, Ed25519 in the app, both derived from the name key
-- Decision: the name key does not sign values the service supplies; requests are signed by a key derived from it, secp256k1 on the page and Ed25519 in the app.
+### D4. An Ethereum request key on the page, Ed25519 in the app
+- Decision: the name key does not sign values the service supplies; requests are signed by a request key that the name key binds, secp256k1 on the page and Ed25519 in the app. The derivation the owner first asked for is replaced by random keys (D13).
 - Date: 2026-11-29
 - Place: SimpleX channel, item 18194
 - Words: "I think it's ok to use Ethereum key for the page and Ed25519 in the service, derived from the same name's key. We don't have Ed25519 in the page now, and there is no reason to bring it there I think."; "So a safer approach would be to derive another key from the name key so that service is given a public key it can validate."
