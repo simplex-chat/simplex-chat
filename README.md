@@ -257,8 +257,18 @@ Recent and important updates:
 
 ## :zap: Quick installation of a terminal app
 
+This command runs the install script without showing it. Use it only for software you trust:
+
 ```sh
 curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
+```
+
+To read the script before running it:
+
+```sh
+curl -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh
+less install.sh
+bash install.sh
 ```
 
 Once the chat client is installed, simply run `simplex-chat` from your terminal.
