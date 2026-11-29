@@ -1,0 +1,72 @@
+# Requests about names, signed on the transport layer: decisions
+
+The owner's decisions that bind this plan, for the agents who implement and review it. Each entry: the decision, its date, its place, the owner's words, and the principles and rules of part 1 it shapes. "Item" is the message number in the owner's conversation with the agents.
+
+## Signatures
+
+### D1. Signatures outside the data, on the transport layer, bound to each channel's session
+- Decision: every request is signed outside its data, on the transport layer. The page binds its requests to a session value the service returns, which each request signs over. The app binds its requests with SMP's service request, as it exists.
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18183
+- Words: "Page and RPC can use different signature mechanisms, but they must put signature outside of data, on transport layer so that all requests are signed."; "The way to bind request to the page, so it cannot be re-sent from another page is session cookie that the page returns and that must be signed over."; "The way to bind to SMP RPC is what already exists."
+- Shapes: P1, R1, R2
+
+### D2. The service verifies the chain signatures before it relays them
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18189
+- Words: "no, the service must of course verify them before passing them on"
+- Shapes: R5
+
+### D3. Badge invoices stay as they are
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18192
+- Words: "no, badge invoices should stay as is"
+- Shapes: R6
+
+## Keys
+
+### D4. An Ethereum request key on the page, Ed25519 in the app, both derived from the name key
+- Decision: the name key does not sign values the service supplies; requests are signed by a key derived from it, secp256k1 on the page and Ed25519 in the app.
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18194
+- Words: "I think it's ok to use Ethereum key for the page and Ed25519 in the service, derived from the same name's key. We don't have Ed25519 in the page now, and there is no reason to bring it there I think."; "So a safer approach would be to derive another key from the name key so that service is given a public key it can validate."
+- Shapes: P2, R3
+
+### D5. Each name has its own request key, derived from the name key
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18199
+- Words: "I think request/order key, that is used for transport layer, whichever it is, RPC or page, should be derived from name key. If we use the same key for all names we would link them, right."; "service needs eb able to prove that request public key it receives with request is derived from name key/address."
+- Shapes: P3, R3
+
+### D6. The name key signs no requests; the request key is derived again when needed
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18201
+- Words: "Request private key must of course leak name private key, but we neither store it separately nor need to store it at all - it can be rederived on each request. Storing it next to name key is also ok. The only key hygiene we need is that name key is not used to sign requests, but we can't have unrelated key sign requests"
+- Shapes: P2, P3
+
+### D7. The name key binds the request key with a message the client builds
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18205
+- Words: "no, it's possible too, as it's a client chosen message, and it can work in the page too. As long as name key is not used to sign arbitrary messages from the service (e.g., session ID), it's not a big problem I think?"
+- Shapes: P2, R4
+
+### D8. The binding goes with every request
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18227
+- Words: "I'd put it in all requests"
+- Shapes: R4
+
+## Scope
+
+### D9. The page's API is redesigned, with one set of request types, and every order request signed
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18222
+- Words: "So yes, we need to redesign page API to 1) separate request signing from data - propose how, briefly 2) to separate request signing key from name key, and bind it. The reason to still derive request key from name key is that one name key leads to ability to make requests for that key."; "Ideally, we need the schemes that would use the same types in RPC and page requests"; "as a side effect we can also start signing all order requests, so that order ID is insufficient to retrieve order data, name key is required."
+- Shapes: P4, R1
+
+### D10. This work comes before names in the apps; the open page and service pull requests are reworked to it
+- Decision: this plan is implemented before names in the apps (simplex-chat/simplex-chat#8355); the request signing of simplex-chat/simplex.domains#33 and simplex-chat/simplex-chat#8344 is reworked to it, and those pull requests do not merge as they are.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18229 and 18231
+- Words: "yes, they won't be merged, we will rework them later." (item 18229); "this has to be done and implemented before we can proceed to in-app names" (item 18231)
+- Shapes: the order of work
