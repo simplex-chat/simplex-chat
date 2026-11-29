@@ -321,7 +321,8 @@ L2  [label](URI): each address-like run of the label equals the payee, an altern
         0x and 40 hex digits in any case
         lno1, one case (BOLT 12)
       runs are compared with the link's addresses in any case
-L3  a hyperlink target without a scheme is not a chain address link: textLink parses it as TLAddress, which hyperLinkFormat refuses
+L3  a hyperlink target without a scheme is not a chain address link:
+      hyperlinkAddress returns Nothing, and parseUri accepts only http and https (Markdown.hs:896-905)
       [label](address) is the text [label]( , a bare chain address link, and )
       <address> is text
 B1  bare forms without a checksum are text:
@@ -372,7 +373,7 @@ instance StrEncoding ChainAddress
 
 bareAddress :: ByteString -> Maybe (Maybe ChainAddress)
 
-hyperlinkLabel :: Text -> Text -> NonEmpty Text -> Either String (Maybe Text)
+hyperlinkAddress :: Text -> Text -> Either String (Maybe Text, ChainAddress)
 ```
 
 ```
@@ -387,7 +388,7 @@ ChainCurrency
 strP                  a URI of a scheme of section Syntax, or a bare word by section Bare forms
 strEncode             walletUri; strDecode . strEncode = Right
 bareAddress           Nothing: G0 or G1 of section Bare forms fails; inside Just, the validation of the selected form
-hyperlinkLabel t l    Left: t is refused by L2
+hyperlinkAddress t l  Left: l is not a valid URI of section Syntax, or t is refused by L2
                       Right: the text to show, Nothing when t == l or t contains an address of the link
 ```
 
@@ -450,7 +451,7 @@ flowchart TD
 - The parser keeps what it checks inside the module: rule L2 compares the label with the payee, the Lightning alternatives and the token contract, so these are not fields of `ChainAddress`.
 - `address`: bech32, bech32m and CashAddr in lower case, an EVM address in its EIP-55 case, other forms as written; rule L2 compares these forms.
 - JSON: `sumTypeJSON` with the prefix `CY` dropped, `enumJSON` with `UC` dropped, `defaultJSON` for `ChainAddress`, as for `Format` (Markdown.hs:1040-1043); in a core of an earlier version, the constructor is decoded as `Unknown` (Markdown.hs:1042-1043). Example: `{"type":"chainAddressLink","chainAddress":{"currency":{"type":"ticker","ticker":"ETH","chainName":"Arbitrum One","amount":"0.01"},"address":"0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a","walletUri":"ethereum:0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a@42161?value=1e16"}}`; an unknown chain: `"currency":{"type":"unknown","unknown":"chain"}`.
-- Removed: `PaymentRequest`, `PaymentPayee`, `PaymentNetwork`, `LightningPayee`, `PaymentToken`, `AddressChecksum`, and the exports `hasOtherAddress` and `hasRequestAddress`, which `hyperlinkLabel` and `textLink` replace; `BareForm`, `UriAddress` and the alias `SchemeParser`, which the grammars replace (items 12245, 12274); `CYBitcoin` and `CYLightning`, which `CYSymbol` replaces (item 19077).
+- Removed: `PaymentRequest`, `PaymentPayee`, `PaymentNetwork`, `LightningPayee`, `PaymentToken`, `AddressChecksum`, and the exports `hasOtherAddress` and `hasRequestAddress`, which `hyperlinkAddress` replaces; `BareForm`, `UriAddress` and the alias `SchemeParser`, which the grammars replace (items 12245, 12274); `CYBitcoin` and `CYLightning`, which `CYSymbol` replaces (item 19077).
 - `hasChainAddress :: MarkdownList -> Bool` in Markdown.hs, beside `hasLinks`, for section Groups.
 - Codecs in `ChainAddress.hs`, as folds: Base58 and Base58Check; the Monero block variant, 8 bytes in 11 characters; bech32 and bech32m without a length limit; CashAddr. The BOLT 11 fields `d` and `x` are not read: no field shows them; the LNURL host is read for the onion rule only. Hashes: `sha256Hash` and `keccak256` (simplexmq Crypto.hs:1035-1057); the EIP-55 check of `strP` of `Simplex.Messaging.Eth.Address` (simplexmq Eth/Address.hs:40-48) [S36].
 - Every parser of `ChainAddress.hs` is an attoparsec grammar that reads each byte once; a choice is a case on what was read, the scheme or the prefix, case and length of a word (items 12245, 12259, 19068):
@@ -503,28 +504,17 @@ flowchart LR
 ## Parser changes
 
 ```
-TextLink         a link in text, items 19921-19964
-  TLSimplex      AConnectTarget
-  TLChain        a URI of section Syntax, with its addresses for rule L2
-  TLAddress      a bare form
-  TLWeb          http or https
-textLink         the scheme, read once, selects the grammar, which reads the whole link; without a scheme, a bare form
-hyperLinkFormat  a short SimpleX link, TLChain with rule L2, or TLWeb; other links fail
-linkMD           any TextLink, then master's isDomain and isEmail
-phoneP           fails before a letter or digit, so a word that starts with digits reaches wordP whole
-isLink           unchanged (Q5 b)
-markdownText     ChainAddressLink -> the source text
+fragmentP     digit branch: a word that a form of section Bare forms selects, then phoneP, then wordP (Markdown.hs:363)
+linkMD        after the web URI branch, before isDomain: the one validation of the link text (Markdown.hs:506-518)
+hyperLinkFormat
+              after the SimpleX link branch, before parseUri: hyperlinkAddress of the label and the target,
+              with the label rule L2; L1 stays in sowLinkP (Markdown.hs:450-467)
+isLink        unchanged: a ChainAddressLink does not make an item a link (Q5 b, Markdown.hs:320-326)
+markdownText  ChainAddressLink -> the source text (Markdown.hs:965-986)
 ```
 
-```mermaid
-flowchart LR
-  S["link text"] --> P{"scheme"}
-  P -->|simplex| X["TLSimplex"]
-  P -->|https| XW["TLSimplex or TLWeb"]
-  P -->|http| W["TLWeb"]
-  P -->|other| C["TLChain"]
-  P -->|none| A["TLAddress"]
-```
+- For a word that starts with a digit, `phoneP` is tried before `wordP`, and a Base58 or Monero address that starts with 7 or more digits is split by it (Markdown.hs:363, 484-494). A word that a form selects is taken whole before both by `bareAddress`, which evaluates the guards and the one validation: a link when the validation holds, text otherwise. A selected digit word is 25 or more letters and digits without separators, and `phoneP` accepts at most 22 (Markdown.hs:489), so no phone number is lost.
+- `<URI>` is parsed by `hyperLinkFormat` with the URI as its label (Markdown.hs:457-460), as now.
 
 ## Wallet URI
 
