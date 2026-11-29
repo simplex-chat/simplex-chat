@@ -508,7 +508,6 @@ testImageOpenCApi _ =
       info `shouldBe` OIOpened ImageInfo {frameWidth = w, frameHeight = h, frameCount = 1, loopCount = 1, hasAlpha = alpha, frameProfile = CPNone}
       frame@(0, rgba) <- readFrame image w h 0
       readFrame image w h 0 `shouldReturn` frame
-      cChatImageRewind image
       readFrame image w h 1 `shouldReturn` (0, swapRedBlue rgba)
       cChatImageClose image
   where
@@ -538,7 +537,6 @@ testImageFrameCApi _ = do
   (info, image) <- openDataUri ("data:image/png;base64," <> B64.encode (LB.toStrict $ encodePng $ generateImage pixel 2 2)) 2 2
   info `shouldBe` OIOpened ImageInfo {frameWidth = 2, frameHeight = 2, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone}
   readPaddedFrame image 2 2 4 0 `shouldReturn` (0, B.pack [100, 50, 25, 128, 10, 20, 30, 255, 238, 238, 238, 238, 0, 0, 0, 0, 255, 255, 255, 255, 238, 238, 238, 238])
-  cChatImageRewind image
   readPaddedFrame image 2 2 4 1 `shouldReturn` (0, B.pack [25, 50, 100, 128, 30, 20, 10, 255, 238, 238, 238, 238, 0, 0, 0, 0, 255, 255, 255, 255, 238, 238, 238, 238])
   cChatImageClose image
   where
@@ -557,7 +555,6 @@ testImageOrientationCApi _ = do
     (frameWidth, frameHeight) `shouldBe` (w, h)
     (0, frame) <- readFrame image w h 0
     quadrants (ImageRGBA8 $ Image w h $ VS.fromList $ B.unpack frame) `shouldBe` colours
-    cChatImageRewind image
     readPaddedFrame image w h 4 0 `shouldReturn` (0, B.concat [B.take (w * 4) (B.drop (y * w * 4) frame) <> B.replicate 4 238 | y <- [0 .. h - 1]])
     cChatImageClose image
 
@@ -665,7 +662,6 @@ testImageFrameArgumentsCApi _ = do
     cChatImageNextFrame image nullPtr 512 0 `shouldReturn` (-1)
     cChatImageNextFrame (castPtrToStablePtr nullPtr) pixels 512 0 `shouldReturn` (-1)
     cChatImageNextFrame image pixels 512 0 `shouldReturn` 0
-  cChatImageRewind $ castPtrToStablePtr nullPtr
   cChatImageClose $ castPtrToStablePtr nullPtr
   cChatImageClose image
   (_, animation) <- openImageFile "./tests/fixtures/webp/animated.webp" 160 128
@@ -693,9 +689,7 @@ testImageGifAnimationCApi _ = do
   (info, image) <- openDataUri ("data:image/gif;base64," <> B64.encode gif) 64 64
   info `shouldBe` OIOpened ImageInfo {frameWidth = 4, frameHeight = 2, frameCount = 3, loopCount = 3, hasAlpha = True, frameProfile = CPNone}
   replicateM 4 (readFrame image 4 2 0) `shouldReturn` [(100, rgba 0), (250, rgba 1), (0, rgba 2), (100, rgba 0)]
-  cChatImageRewind image
-  readFrame image 4 2 1 `shouldReturn` (100, bgra 0)
-  readFrame image 4 2 0 `shouldReturn` (250, rgba 1)
+  readFrame image 4 2 1 `shouldReturn` (250, bgra 1)
   cChatImageClose image
   where
     rgba i = let PixelRGB8 r g b = gifColours !! i in B.pack $ concat $ replicate 8 [r, g, b, 255]
@@ -821,7 +815,6 @@ testImageFixturesCApi _ = do
       | w * h > 16 * 16 = map (\(duration, _) -> J.object ["duration" J..= durationMs duration]) <$> frames 0
       | otherwise = do
           rgba <- frames 0
-          cChatImageRewind image
           bgra <- frames 1
           pure $ zipWith (\(duration, p) (_, p') -> J.object ["duration" J..= durationMs duration, "rgba" J..= base64 p, "bgra" J..= base64 p']) rgba bgra
       where

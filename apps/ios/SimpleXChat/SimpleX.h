@@ -74,7 +74,6 @@ extern void *chat_image_open_file(const char *path, const char *key, const char 
 extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
 extern void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image_info *info);
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
-extern void chat_image_rewind(void *image);
 extern void chat_image_close(void *image);
 
 #endif /* SimpleX_h */

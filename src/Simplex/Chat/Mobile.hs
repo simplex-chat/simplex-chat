@@ -184,8 +184,6 @@ foreign export ccall "chat_image_open_data_uri" cChatImageOpenDataUri :: CString
 
 foreign export ccall "chat_image_next_frame" cChatImageNextFrame :: StablePtr DisplayImage -> Ptr Word8 -> CInt -> CInt -> IO CInt
 
-foreign export ccall "chat_image_rewind" cChatImageRewind :: StablePtr DisplayImage -> IO ()
-
 foreign export ccall "chat_image_close" cChatImageClose :: StablePtr DisplayImage -> IO ()
 
 -- | check / migrate database and initialize chat controller on success

@@ -20,7 +20,6 @@ module Simplex.Chat.Image
     hasSandboxSignature,
     openDisplayImage,
     writeDisplayFrame,
-    rewindDisplayImage,
     closeDisplayImage,
     resizePremultiplied,
     resizeImage,
@@ -195,11 +194,6 @@ writeDisplayFrame DisplayImage {displayInfo = ImageInfo {frameWidth}, displayFra
     writeRows Image {imageWidth, imageHeight, imageData} =
       VS.unsafeWith imageData $ \source -> forM_ [0 .. imageHeight - 1] $ \y ->
         copyBytes (pixels `plusPtr` (y * rowBytes)) (source `plusPtr` (y * imageWidth * 4)) (imageWidth * 4)
-
-rewindDisplayImage :: DisplayImage -> IO ()
-rewindDisplayImage DisplayImage {displayFrames} = case displayFrames of
-  SessionFrames frames -> Sandbox.rewindFrames frames
-  StillFrame _ -> pure ()
 
 closeDisplayImage :: DisplayImage -> IO ()
 closeDisplayImage DisplayImage {displayFrames} = case displayFrames of
