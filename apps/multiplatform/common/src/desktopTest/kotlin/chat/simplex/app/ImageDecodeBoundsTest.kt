@@ -23,8 +23,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -144,6 +146,29 @@ class ImageDecodeBoundsTest {
   }
 
   @Test
+  fun testPictureDecodedSlowlyDoesNotDelayOtherPictures() = runBlocking {
+    val slow = receivedFile(encodePng(100, 100))
+    val release = core.hold(chatFileSource(slow))
+    val slowLoad = async(Dispatchers.IO) { loadedWidth(slow) }
+    awaitOpened(1)
+    assertEquals(50, withTimeout(10_000) { loadedWidth(receivedFile(encodePng(50, 50))) })
+    release.countDown()
+    assertEquals(100, slowLoad.await())
+  }
+
+  @Test
+  fun testAtMostFourPicturesAreDecodedAtOnce() = runBlocking {
+    val files = (1..5).map { receivedFile(encodePng(10 + it, 10)) }
+    val releases = files.map { core.hold(chatFileSource(it)) }
+    val loads = files.map { async(Dispatchers.IO) { loadedWidth(it) } }
+    awaitOpened(4)
+    delay(300)
+    assertEquals(4, core.opened.size)
+    releases.forEach { it.countDown() }
+    assertEquals(listOf(11, 12, 13, 14, 15), loads.awaitAll())
+  }
+
+  @Test
   fun testReceivedImageThatCannotBeDecodedIsNotDecodedAgain() = runBlocking {
     val file = receivedFile(encodePng(100, 100).copyOf(8) + ByteArray(32))
     assertEquals(PictureResult.Refused, getLoadedImage(file, CHAT_SIZE))
@@ -210,6 +235,13 @@ class ImageDecodeBoundsTest {
     }
 
   private suspend fun loadedWidth(file: CIFile): Int? = loaded(file)?.decoded?.bitmap?.width
+
+  private suspend fun awaitOpened(count: Int) = withTimeout(10_000) {
+    while (core.opened.size < count) delay(10)
+  }
+
+  private fun chatFileSource(file: CIFile): PictureSource =
+    PictureSource.ChatFile(File(appFilesDir, assertNotNull(file.fileSource).filePath).absolutePath, null)
 
   private fun receivedFile(data: ByteArray): CIFile {
     val name = "received-image-test-${UUID.randomUUID()}"

@@ -37,6 +37,7 @@ import chat.simplex.common.platform.byteCount
 import chat.simplex.common.platform.cachedBase64Bitmap
 import chat.simplex.common.platform.errorImageBitmap
 import chat.simplex.common.platform.pictureDecoder
+import chat.simplex.common.platform.pictureDecoderThreads
 import chat.simplex.common.platform.rememberBase64ImagePainter
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.SimpleXTheme
@@ -526,11 +527,13 @@ class Base64ImagePainterTest {
   }
 
   private fun <T> whileDecoderIsBusy(block: (release: () -> Unit) -> T): T {
-    val busy = CountDownLatch(1)
+    val busy = CountDownLatch(pictureDecoderThreads)
     val released = CountDownLatch(1)
-    CoroutineScope(pictureDecoder).launch {
-      busy.countDown()
-      released.await()
+    repeat(pictureDecoderThreads) {
+      CoroutineScope(pictureDecoder).launch {
+        busy.countDown()
+        released.await()
+      }
     }
     busy.await()
     try {

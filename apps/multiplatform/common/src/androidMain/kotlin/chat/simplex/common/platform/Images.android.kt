@@ -1,6 +1,7 @@
 package chat.simplex.common.platform
 
 import android.graphics.Bitmap
+import android.os.Process
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.graphics.*
 import androidx.core.graphics.applyCanvas
@@ -72,6 +73,8 @@ actual fun isImage(uri: URI): Boolean =
 
 internal actual fun writeNativeFrame(image: Long, frame: ImageBitmap): Int =
   chatImageNextFrameBitmap(image, frame.asAndroidBitmap(), frame.width, frame.height)
+
+internal actual val pictureDecoderThreads: Int = if (Process.is64Bit()) 4 else 2
 
 internal actual fun windowShowsPictures(): Boolean = true
 

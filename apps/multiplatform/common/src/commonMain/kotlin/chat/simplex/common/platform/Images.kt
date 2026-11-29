@@ -27,6 +27,7 @@ import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.util.Base64
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 internal expect val errorImageBitmap: ImageBitmap
@@ -185,10 +186,18 @@ private fun Map.Entry<PictureKey, PictureResult<DecodedPicture>>.bytes(): Long =
 private const val MAX_DECODED_PICTURES_COUNT = 1000
 private const val MAX_DECODED_PICTURES_BYTES = 64L * 1024 * 1024
 
-@OptIn(ExperimentalCoroutinesApi::class)
-internal val pictureDecoder = Dispatchers.IO.limitedParallelism(1)
+internal expect val pictureDecoderThreads: Int
 
-fun loadPicture(key: PictureKey): PictureResult<DecodedPicture> = decodedPictures.getOrPut(key) { decodePicture(key) }
+@OptIn(ExperimentalCoroutinesApi::class)
+internal val pictureDecoder = Dispatchers.IO.limitedParallelism(pictureDecoderThreads)
+
+private val decodingPictures = ConcurrentHashMap<PictureKey, Lazy<PictureResult<DecodedPicture>>>()
+
+fun loadPicture(key: PictureKey): PictureResult<DecodedPicture> =
+  decodedPictures[key] ?: decodingPictures
+    .computeIfAbsent(key) { lazy { decodedPictures.getOrPut(key) { decodePicture(key) } } }
+    .value
+    .also { decodingPictures.remove(key) }
 
 suspend fun loadPictureInBackground(key: PictureKey): PictureResult<DecodedPicture> =
   decodedPictures[key] ?: withContext(pictureDecoder) { loadPicture(key) }

@@ -17,6 +17,7 @@ import java.io.File
 import java.util.Base64
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.ImageIO
 
@@ -26,6 +27,7 @@ class FakeCoreImages {
   val opened: MutableList<PictureKey> = Collections.synchronizedList(mutableListOf())
   private val animations = ConcurrentHashMap<PictureSource, Pair<List<FakeFrame>, Int>>()
   private val displayP3Sources = ConcurrentHashMap.newKeySet<PictureSource>()
+  private val held = ConcurrentHashMap<PictureSource, CountDownLatch>()
   private val handles = ConcurrentHashMap<Long, Session>()
   private val nextHandle = AtomicLong(1)
   private val open = chatImageOpen
@@ -51,6 +53,7 @@ class FakeCoreImages {
   }
 
   fun restore() {
+    held.values.forEach { it.countDown() }
     chatImageOpen = open
     chatImageNextFrame = nextFrame
     chatImageRewind = rewind
@@ -66,10 +69,13 @@ class FakeCoreImages {
     displayP3Sources += source
   }
 
+  fun hold(source: PictureSource): CountDownLatch = CountDownLatch(1).also { held[source] = it }
+
   fun openHandles(): Int = handles.size
 
   private fun openPicture(source: PictureSource, maxSize: IntSize, info: IntArray): Long {
     opened += PictureKey(source, maxSize)
+    held[source]?.await()
     val animation = animations[source]
     val (session, fields) = if (animation != null) {
       Session.Animation(animation.first) to listOf(4, 4, animation.first.size, animation.second, 1)

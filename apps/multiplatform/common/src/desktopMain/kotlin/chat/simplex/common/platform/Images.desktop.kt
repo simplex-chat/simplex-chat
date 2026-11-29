@@ -143,6 +143,8 @@ internal actual fun writeNativeFrame(image: Long, frame: ImageBitmap): Int {
   return duration
 }
 
+internal actual val pictureDecoderThreads: Int = 4
+
 internal actual fun windowShowsPictures(): Boolean =
   simplexWindowState.windowVisible.value && !simplexWindowState.windowState.isMinimized
 

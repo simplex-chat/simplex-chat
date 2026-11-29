@@ -15,9 +15,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.use
 import chat.simplex.common.platform.pictureDecoder
+import chat.simplex.common.platform.pictureDecoderThreads
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Image
+import java.util.concurrent.CyclicBarrier
 import kotlin.math.roundToInt
 
 data class Placed(val x: Int, val y: Int, val width: Int, val height: Int)
@@ -46,7 +49,8 @@ fun renderScene(direction: LayoutDirection = LayoutDirection.Ltr, width: Int = 4
   }
 
 fun awaitDecodedPictures() {
-  runBlocking(pictureDecoder) {}
+  val decoders = CyclicBarrier(pictureDecoderThreads)
+  runBlocking { repeat(pictureDecoderThreads) { launch(pictureDecoder) { decoders.await() } } }
   Snapshot.sendApplyNotifications()
 }
 
