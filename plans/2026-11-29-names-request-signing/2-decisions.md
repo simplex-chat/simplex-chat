@@ -76,6 +76,13 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "it's ephemeral only from service point of view" (item 18273); "maybe you are right, and it can be properly ephemeral?" (item 18286); "ok, agreed, this way leaked request key is time bound" (item 18288)
 - Shapes: R3, R4
 
+### D14. The binding travels in a names request, which both channels sign whole
+- Decision: every request about a name is a `NameRequest` of the binding and the command, the page's body and the app's payload alike; the page's headers carry the session and the signature only; the request key signs the whole request, its binding and itself included, on both channels; the outer envelope of service requests is unchanged.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18320 and 18322
+- Words: "or maybe we do - it can be a field in request bodies. I'd not put it in outer envelope. Or maybe name-specific envelope. The key in RPC has to sign the whole request though, including itself and binding. Why don't we do the same in page request then?" (item 18320); "we then don't need header for binding, the page payload is NameRequest" (item 18322)
+- Shapes: P4, R4; part 1, section 5
+
 ## Scope
 
 ### D9. The page's API is redesigned, with one set of request types, and every order request signed

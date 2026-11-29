@@ -36,7 +36,7 @@ Rules:
 | R1 (P1) | Every request about a name order is signed: read, poll, cancel, retry, reveal, choosing another name and find; an order's id alone gives nothing (D1, D9). |
 | R2 (P1) | The page's session is a value the service issues, with an expiry; the app's session is the connection of its service request (D1). |
 | R3 (P2, P3) | A request key is random and ephemeral: made when needed and held in memory only, secp256k1 on the page and Ed25519 in the app; it is never shared between names, and the service stores none (D4, D5, D11, D13). |
-| R4 (P2, P3) | The name key's binding of the request key, with an expiry, goes with every request; the service checks that it recovers to the order's owner and has not expired, and keeps no request keys (D7, D8, D13). |
+| R4 (P2, P3) | The name key's binding of the request key, with an expiry, goes inside every request, which the request key signs whole; the service checks that it recovers to the order's owner and has not expired, and keeps no request keys (D7, D8, D13, D14). |
 | R7 (P3) | The app lets the page pay its order by handing it a request key bound by the name key with a short expiry, in the link it opens (D11). |
 | R5 | The service verifies the chain signatures, the registration intent and the terms acceptance, before it relays them (D2). |
 | R6 | Badge invoices stay as they are (D3). |
@@ -87,22 +87,29 @@ data RequestKeyBinding = RequestKeyBinding
     signature :: RecoverableSignature
   }
 
--- what each channel's check gives the names handlers
-data VerifiedRequest = VerifiedRequest {owner :: Address, binding :: RequestKeyBinding}
+-- every request about a name, the same on both channels: the page's body, the app's payload
+data NameRequest = NameRequest
+  { binding :: RequestKeyBinding,
+    command :: NameCommand
+  }
 
--- simplexmq: the service request signature gains its key's credential, opaque to the agent (Q3)
-data RequestSignature = RequestSignature C.PublicKeyEd25519 (C.Signature 'C.Ed25519) (Maybe ByteString)
+-- order, read, poll, cancel, retry, reveal, choosing another name, find; no signature, timestamp or owner inside
+data NameCommand
+  = NCOrder {fields :: SentFields, reveal :: RevealRequest}
+  | NCRead {registrationId :: RegistrationId}
+  | ...
+
+-- what each channel's check gives the names handlers
+data VerifiedRequest = VerifiedRequest {owner :: Address, command :: NameCommand}
 ```
 
-The request data of the page and the app, one set of types, with no signature, timestamp or owner inside: the order's fields (`SentFields`), the reveal (`RevealRequest`), choosing another name, and read, poll, cancel, retry and find by the order or the owner the binding names.
+Where each channel puts the session and the signature; both sign the whole `NameRequest`, the binding and the key inside it included:
 
-Where each channel puts the signature and the binding:
-
-| | Session | Binding | Signature |
+| | Session | Request | Signature |
 |---|---|---|---|
-| Page, HTTPS | Header `SimpleX-Session`: the value `POST /api/session` returns | Header `SimpleX-Key-Binding`: the `RequestKeyBinding`, base64url of its encoding | Header `SimpleX-Signature`: the request key's signature over `"SimpleX names request v1" ‖ session ‖ method ‖ path and query ‖ SHA-256(body)` |
-| App, SMP | The connection of the service request | The credential in `RequestSignature`, the same encoding | `RequestSignature`'s signature over the connection's binding and the payload, which the agent verifies |
+| Page, HTTPS | Header `SimpleX-Session`: the value `POST /api/session` returns | The body, `NameRequest`; reads and polls become `POST`, each command at its own path | Header `SimpleX-Signature`: the request key's signature over `"SimpleX names request v1" ‖ session ‖ method ‖ path ‖ SHA-256(body)` |
+| App, SMP | The connection of the service request | The payload of a names command, `NameRequest` | simplexmq's `RequestSignature` over the connection's binding and the payload, as it is |
 
-The service then checks the same three things on both channels: the binding names the key that signed, recovers to the order's owner, and has not expired.
+The service then checks the same on both channels: the key that signed is the binding's key, the binding recovers to the order's owner, and it has not expired.
 
 The type names are illustrative; part 3 fixes them.
