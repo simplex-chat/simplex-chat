@@ -33,7 +33,7 @@ passphrase**. To change a passphrase that you set before, also enter it in
 **Current passphrase…**.
 
 The app saves the passphrase on the device, in iOS Keychain, in Android Keystore,
-or in the app settings as plaintext on desktop. The desktop settings file is
+or in the app settings on desktop, unencrypted (as base64 text). The desktop settings file is
 `settings.properties`, in `$XDG_CONFIG_HOME/simplex/` (by default
 `~/.config/simplex/`) on Linux and macOS, and in `%AppData%\SimpleX\` on
 Windows. After you set your own

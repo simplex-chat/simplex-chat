@@ -257,7 +257,7 @@ Recent and important updates:
 
 ## :zap: Quick installation of a terminal app
 
-This command runs the install script without showing it. Use it only for software you trust:
+With this command, `bash` runs the install script without showing it:
 
 ```sh
 curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
@@ -266,7 +266,7 @@ curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/inst
 To read the script before running it:
 
 ```sh
-curl -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh
 less install.sh
 bash install.sh
 ```

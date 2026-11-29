@@ -48,11 +48,14 @@ Documentation changes only. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/doc
 
 ### CLI install docs
 
-- `README.md:261` and `docs/CLI.md:60,64`: the pipe-to-bash line follows a download-and-inspect alternative.
+- `README.md` and `docs/CLI.md`: the pipe-to-bash line states that `bash` runs the script unseen, and a download-read-run alternative follows it.
+- `docs/BUSINESS.md` and `docs/CHAT-RELAY.md`: link the alternative in `docs/CLI.md`.
 
 ### Wording
 
-- `docs/SIMPLEX.md:61`: heading "Comparison with other protocols" becomes "Privacy properties compared with other protocols".
+- `docs/SIMPLEX.md:61`: heading "Comparison with other protocols" becomes "Selected properties compared with other protocols".
+- `README.md:51` and `docs/lang/pl/README.md:45`: the "chat with the developers" button, absent from the apps, is removed from the text.
+- `docs/lang/cs/README.md`: every contents link points to its Czech heading.
 - `docs/SIMPLEX.md:74`: "If operator's servers" becomes "If the operator's servers".
 
 ## Steps

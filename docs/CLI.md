@@ -54,7 +54,7 @@ See [Encryption Primitives Used](https://github.com/simplex-chat/simplexmq/blob/
 
 #### Linux and MacOS
 
-To **install** or **update** `simplex-chat`, you should run the install script. To do that, use the following cURL or Wget command. It runs the script without showing it, so use it only for software you trust:
+To **install** or **update** `simplex-chat`, you should run the install script. To do that, use the following cURL or Wget command. With it, `bash` runs the script without showing it:
 
 ```sh
 curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
@@ -67,7 +67,7 @@ wget -qO- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/ins
 To read the script before running it:
 
 ```sh
-curl -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh
 less install.sh
 bash install.sh
 ```
