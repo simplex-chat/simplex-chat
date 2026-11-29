@@ -124,6 +124,17 @@ class ImageFileTypeTest {
   }
 
   @Test
+  fun testPickedFileWithTheTwoBytesOfTheJpegSignatureIsSentAsAnImageWithoutReadingItsFrameCount() = withFakeCoreImages { core ->
+    withTempDir { dir ->
+      val jpeg = dir.fileUri("image.jpg", byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0, 0, 0, 0, 0, 0))
+      chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
+      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(jpeg))
+      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(jpeg)), picked.content)
+      assertEquals(listOf(), core.opened.toList())
+    }
+  }
+
+  @Test
   fun testPickedPictureThatIsRefusedIsNotAdded() = withFakeCoreImages {
     withTempDir { dir ->
       val png = dir.fileUri("image.png", encoded("png").copyOf(40))
