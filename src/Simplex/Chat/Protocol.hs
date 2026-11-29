@@ -1026,7 +1026,6 @@ parseChatMessages msg = checkBatchLimit $ case B.head msg of
     checkBatchLimit ms
       | ms `lengthLE` maxBatchElementCount = ms
       | otherwise = [Left "too many messages in batch"]
-    -- defined prefix: GHC 8.10 does not parse a bang operand in an infix definition
     lengthLE :: [a] -> Int -> Bool
     lengthLE [] !n = n >= 0
     lengthLE (_ : xs) !n = n > 0 && lengthLE xs (n - 1)
