@@ -372,11 +372,11 @@ data UnknownCurrency = UCChain | UCToken | UCChainAndToken
 
 isChainScheme :: ByteString -> Bool
 
-uriAddress :: ByteString -> Maybe (U.URI -> Either String ChainAddress)
+uriAddress :: U.URI -> Maybe ChainAddress
 
 bareAddress :: ByteString -> Maybe (Maybe ChainAddress)
 
-hyperlinkLabel :: Text -> Text -> ChainAddress -> Either String (Maybe Text)
+hyperlinkLabel :: Text -> Text -> ChainAddress -> Maybe (Maybe Text)
 ```
 
 ```
@@ -388,13 +388,13 @@ ChainCurrency
   CYSymbol            the currency sign, ₿ for Bitcoin or ϟ for Lightning, the amount in BTC
   CYTicker            the ticker, the chain name, the amount in units of the ticker
   CYUnknown           a chain or token outside the tables, without an amount
-isChainScheme         isJust . uriAddress: the scheme names are written once, in the case of uriAddress
-uriAddress            the scheme, in any case: Nothing outside section Syntax; else the function of the rest of the URI
-                        parsed by U.parseURI: Left with the reason for a URI refused by U1-U8 (item 20338);
+isChainScheme         a scheme of section Syntax, in any case: isJust of uriAddress_, the case that writes the scheme names once
+uriAddress            a URI parsed by U.parseURI: Nothing for a scheme outside section Syntax or a URI refused by U1-U8;
+                        uriAddress_ of its scheme, applied to the URI (items 20342, 20345);
                         uriAddress of the parsed walletUri is the same value
 bareAddress           Nothing: G0 or G1 of section Bare forms fails; inside Just, the validation of the selected form
-hyperlinkLabel t l a  Left: t is refused by L2
-                      Right: the text to show, Nothing when t == l or t contains an address of the link
+hyperlinkLabel t l a  Nothing: t is refused by L2
+                      Just: the text to show, Nothing when t == l or t contains an address of the link
 ```
 
 - Names: `CYUnknown` and `UnknownCurrency` (item 12197); `UC` is also the prefix of `Uncreditable` of the store service (apps/simplex-store-service/src/StoreService/Providers.hs:177), and `unknown` is also the tag of `Format.Unknown`, both in other types.
@@ -462,8 +462,8 @@ flowchart TD
 - URIs are parsed once by `parseUri` of Markdown.hs, as web URIs (items 20104, 20124, 20131, 20264); `uriAddress` reads the parsed URI. Every parser of `ChainAddress.hs` is an attoparsec grammar that reads each byte once; a choice is a case on what was read, the scheme or the prefix, case and length of a word (items 12245, 12259, 19068):
 
 ```
-uriAddress        a case on the scheme in lower case, one branch per scheme of section Syntax, each its keys and grammar;
-                    then, for the rest of the URI:
+uriAddress_       a case on the scheme in lower case, one branch per scheme of section Syntax, each its keys and grammar;
+                    then, for the URI:
                     the path; after "//", the host without user info, port or path
                     the query, keys and values decoded by uri-bytestring
                     no fragment
@@ -511,7 +511,8 @@ linkMD        the web URI branch, after master's SimpleX branch: a chain scheme:
                 otherwise, after isDomain and isEmail: the valid bareAddress (Markdown.hs:506-518)
 hyperLinkFormat
               the web URI branch, after master's SimpleX branch: a chain scheme: uriAddress, then the label rule L2 by hyperlinkLabel,
-                each failing with its reason; otherwise HyperLink, as on master; L1 stays in sowLinkP (Markdown.hs:450-467)
+                failing with "invalid payment link" and "other address in hyperlink text"; otherwise HyperLink, as on master;
+                L1 stays in sowLinkP (Markdown.hs:450-467)
 parseUri      a chain scheme is accepted before master's scheme check, without the host check (item 20264);
                 chatParseUri (Mobile.hs:424) returns its scheme for a chain URI
 isLink        unchanged: a ChainAddressLink does not make an item a link (Q5 b, Markdown.hs:320-326)

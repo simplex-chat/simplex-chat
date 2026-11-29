@@ -18,7 +18,7 @@ module Simplex.Chat.ChainAddress
 where
 
 import Control.Applicative (optional, (<|>))
-import Control.Monad (guard, join, mfilter, void, when, (<=<))
+import Control.Monad (guard, join, mfilter, void, (<=<))
 import qualified Data.Aeson.TH as JQ
 import Data.Attoparsec.ByteString.Char8 (Parser)
 import qualified Data.Attoparsec.ByteString.Char8 as A
@@ -63,11 +63,11 @@ data ChainCurrency
 data UnknownCurrency = UCChain | UCToken | UCChainAndToken
   deriving (Eq, Show)
 
-hyperlinkLabel :: Text -> Text -> ChainAddress -> Either String (Maybe Text)
+hyperlinkLabel :: Text -> Text -> ChainAddress -> Maybe (Maybe Text)
 hyperlinkLabel t l ChainAddress {address, walletUri}
-  | t == l = Right Nothing
-  | hasOtherAddress addresses t = Left "other address in hyperlink text"
-  | otherwise = Right $ mfilter (not . hasAddress addresses) (Just t)
+  | t == l = Just Nothing
+  | hasOtherAddress addresses t = Nothing
+  | otherwise = Just $ mfilter (not . hasAddress addresses) (Just t)
   where
     addresses = address :| filter (addressLike . encodeUtf8) (T.split (not . isAsciiAlphaNum) walletUri)
 
@@ -90,8 +90,11 @@ bareAddress w =
     link scheme currency address = ChainAddress currency address $ safeDecodeUtf8 $ scheme <> ":" <> w
     coin ticker = CYTicker ticker Nothing Nothing
 
-uriAddress :: ByteString -> Maybe (U.URI -> Either String ChainAddress)
-uriAddress s = case scheme of
+uriAddress :: U.URI -> Maybe ChainAddress
+uriAddress uri@U.URI {uriScheme = U.Scheme s} = uriAddress_ s >>= ($ uri)
+
+uriAddress_ :: ByteString -> Maybe (U.URI -> Maybe ChainAddress)
+uriAddress_ s = case scheme of
   "bitcoin" -> Just $ uri (bip21Keys <> ["lightning", "lno"]) $ bitcoinLink <$> optional (addressP bitcoinAddress)
   "lightning" -> Just $ uri [] $ lightningLink <$> addressP (\w -> lightningAddress w <|> (,Nothing) <$$> offer w)
   "ethereum" -> Just $ uri ["value", "address", "uint256"] ethereumP
@@ -109,28 +112,28 @@ uriAddress s = case scheme of
     bip21Keys = ["amount", "label", "message"]
     zip321Keys = bip21Keys <> ["address", "memo"]
     fluxKeys = zip321Keys <> ["action", "coin", "callback"]
-    uri :: [ByteString] -> Parser (U.Query -> Parser (Text -> ChainAddress)) -> U.URI -> Either String ChainAddress
+    uri :: [ByteString] -> Parser (U.Query -> Parser (Text -> ChainAddress)) -> U.URI -> Maybe ChainAddress
     uri keys pathP U.URI {uriAuthority, uriPath, uriQuery = U.Query q, uriFragment = Nothing} = do
       path <- case uriAuthority of
-        Nothing -> Right uriPath
-        Just (U.Authority Nothing (U.Host host) Nothing) | B.null uriPath -> Right host
-        _ -> Left "user info, port or path after the address"
+        Nothing -> Just uriPath
+        Just (U.Authority Nothing (U.Host host) Nothing) | B.null uriPath -> Just host
+        _ -> Nothing
       query <- U.Query <$> traverse (\(k, v) -> (,v) <$> knownKey k) q
       let oneValueKeys = [k | (k, _) <- U.queryPairs query, k `elem` keys, k `notElem` ["lightning", "lno"]]
-      when (nubOrd oneValueKeys /= oneValueKeys) $ Left "repeated parameter"
-      ($ walletUri path query) <$> parseAll (pathP >>= ($ query)) path
+      guard $ nubOrd oneValueKeys == oneValueKeys
+      ($ walletUri path query) <$> eitherToMaybe (parseAll (pathP >>= ($ query)) path)
       where
         knownKey k
-          | "req-" `B.isPrefixOf` lowerKey = Left "required parameter"
-          | lowerKey `elem` keys = Right lowerKey
-          | otherwise = Right k
+          | "req-" `B.isPrefixOf` lowerKey = Nothing
+          | lowerKey `elem` keys = Just lowerKey
+          | otherwise = Just k
           where
             lowerKey = B.map toLower k
-    uri _ _ _ = Left "URI fragment"
+    uri _ _ _ = Nothing
     walletUri path query = safeDecodeUtf8 $ U.serializeURIRef' $ U.URI (U.Scheme scheme) Nothing path query Nothing
 
 isChainScheme :: ByteString -> Bool
-isChainScheme = isJust . uriAddress
+isChainScheme s = isJust (uriAddress_ s)
 
 param :: Parser a -> ByteString -> U.Query -> Parser (Maybe a)
 param p key (U.Query q) = traverse (either fail pure . parseAll p) (lookup key q)
