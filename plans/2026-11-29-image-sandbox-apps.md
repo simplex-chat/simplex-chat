@@ -1,7 +1,7 @@
 # Pictures shown by the apps from the core's sandbox
 
 The Android, desktop and iOS apps show every picture whose bytes the app did not make from pixels that the core decodes in its WebAssembly sandbox, in place of the platform's decoders.
-Two cases are converted by the platform before the core decodes them: a picked file in a format that the sandbox does not decode, and, on desktop, a pasted or dropped picture that the source app offers only as an image of the operating system, which Java writes as a PNG.
+Two kinds of pictures are converted by the platform before the core decodes them: a picked file in a format that the sandbox does not decode, and, on desktop, a pasted or dropped picture that the source app offers only as an image of the operating system, which Java writes as a PNG.
 It follows [2026-11-28-core-image-sandbox.md](2026-11-28-core-image-sandbox.md), where the core decodes the pictures it resizes in the same sandbox.
 
 ## Decisions
