@@ -133,20 +133,6 @@
                           flags: +client_library
                       package simplexmq
                           flags: +client_library
-                      allow-newer:
-                          aeson:ghc-prim,
-                          aeson:hashable,
-                          aeson:primitive,
-                          aeson:template-haskell,
-                          aeson:th-abstraction,
-                          aeson:witherable,
-                          android-support:base,
-                          network-transport:hashable,
-                          simplex-chat:constraints,
-                          simplex-chat:template-haskell,
-                          simplexmq:constraints,
-                          simplexmq:scientific,
-                          simplexmq:template-haskell
                     '';
                   };
                   # For some reason building libiconv with nixpgks android setup produces
