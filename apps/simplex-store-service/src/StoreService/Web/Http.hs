@@ -24,10 +24,6 @@ module StoreService.Web.Http
     codeLimit,
     findLimit,
     recordsLimit,
-    sessionLimit,
-    newSession,
-    liveSession,
-    maxSessions,
     checkoutLimit,
     invoicesLimit,
     limitedCheckout,
@@ -66,7 +62,6 @@ where
 import Control.Concurrent.STM
 import Control.Exception (bracket)
 import Control.Monad (foldM, when)
-import Crypto.Random (getRandomBytes)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import Data.Aeson.Types (Pair)
@@ -102,8 +97,7 @@ data HttpEnv = HttpEnv
     -- | the long polls held now, of every client
     heHolds :: TVar Int,
     -- | the name searches reading the chain now, of every client
-    heSearches :: TVar Int,
-    heSessions :: TVar (Map Text UTCTime)
+    heSearches :: TVar Int
   }
 
 newHttpEnv :: ListenerConfig -> IO HttpEnv
@@ -111,8 +105,7 @@ newHttpEnv ListenerConfig {lTrustForwardedFor} = do
   heBuckets <- newTVarIO Map.empty
   heHolds <- newTVarIO 0
   heSearches <- newTVarIO 0
-  heSessions <- newTVarIO Map.empty
-  pure HttpEnv {heBuckets, heTrustForwardedFor = lTrustForwardedFor, heHolds, heSearches, heSessions}
+  pure HttpEnv {heBuckets, heTrustForwardedFor = lTrustForwardedFor, heHolds, heSearches}
 
 type Respond = Response -> IO ResponseReceived
 
@@ -149,7 +142,7 @@ inSlot slots most action = bracket takeSlot releaseSlot $ \taken -> if taken the
     takeSlot = atomically $ stateTVar' slots $ \n -> if n < most then (True, n + 1) else (False, n)
     releaseSlot taken = when taken $ atomically $ modifyTVar' slots (subtract 1)
 
-readLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit, sessionLimit :: Limit
+readLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit :: Limit
 readLimit = Limit {lmName = "read", lmPerMinute = 60}
 createLimit = Limit {lmName = "create", lmPerMinute = 5}
 searchLimit = Limit {lmName = "search", lmPerMinute = 30}
@@ -157,32 +150,6 @@ previewLimit = Limit {lmName = "preview", lmPerMinute = 20}
 codeLimit = Limit {lmName = "code", lmPerMinute = 10}
 findLimit = Limit {lmName = "find", lmPerMinute = 5}
 recordsLimit = Limit {lmName = "records", lmPerMinute = 10}
-sessionLimit = Limit {lmName = "session", lmPerMinute = 30}
-
-sessionIdle :: NominalDiffTime
-sessionIdle = 3600
-
-maxSessions :: Int
-maxSessions = 32768
-
-newSession :: HttpEnv -> UTCTime -> IO Text
-newSession HttpEnv {heSessions} now = do
-  session <- safeDecodeUtf8 . B.filter (/= '=') . B64U.encode <$> getRandomBytes 32
-  atomically $ modifyTVar' heSessions $ Map.insert session now . reclaimSessions now
-  pure session
-
-liveSession :: HttpEnv -> UTCTime -> Text -> IO Bool
-liveSession HttpEnv {heSessions} now session = atomically $ stateTVar' heSessions $ \sessions -> case Map.lookup session sessions of
-  Just at | diffUTCTime now at < sessionIdle -> (True, Map.insert session now sessions)
-  _ -> (False, Map.delete session sessions)
-
-reclaimSessions :: UTCTime -> Map Text UTCTime -> Map Text UTCTime
-reclaimSessions now sessions
-  | Map.size sessions < maxSessions = sessions
-  | Map.size live * 2 <= maxSessions = live
-  | otherwise = Map.fromList (drop (Map.size live `div` 2) (sortOn snd (Map.toList live)))
-  where
-    live = Map.filter (\at -> diffUTCTime now at < sessionIdle) sessions
 
 checkoutLimit :: Limit
 checkoutLimit = Limit {lmName = "checkout", lmPerMinute = 5}
