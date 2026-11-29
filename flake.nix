@@ -8,29 +8,13 @@
     flake = false;
   };
   inputs.haskellNix.inputs.hackage.follows = "hackage";
-  # armv7a android is built with GHC 9.14.1; its toolchain is pinned by revision so updates of the inputs above don't move it.
+  # android is built with GHC 9.14.1; its toolchain is pinned by revision so updates of the inputs above don't move it.
   inputs.haskellNix-ghc914.url = "github:evgeny-simplex/haskell.nix/5280e395188486aba5cf7ac1deb99aa0d963c3a5";
   inputs.flake-utils.url = "github:numtide/flake-utils";
   outputs = { self, haskellNix, haskellNix-ghc914, nixpkgs, flake-utils, mac2ios, ... }:
     let systems = [ "x86_64-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin" ]; in
     flake-utils.lib.eachSystem systems (system:
-      # this android26 overlay makes the pkgsCross.{aarch64-android,armv7a-android-prebuilt} to set stdVer to 26 (Android 8).
-      let android26 = final: prev: {
-        pkgsCross = prev.pkgsCross // {
-          aarch64-android = import prev.path {
-            inherit system;
-            inherit (prev) overlays;
-            crossSystem = prev.lib.systems.examples.aarch64-android // { sdkVer = "26"; };
-          };
-          armv7a-android-prebuilt = import prev.path {
-            inherit system;
-            inherit (prev) overlays;
-            crossSystem = prev.lib.systems.examples.armv7a-android-prebuilt // { sdkVer = "26"; };
-          };
-        };
-      }; in
-      # `appendOverlays` with a singleton is identical to `extend`.
-      let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26]; in
+      let pkgs = haskellNix.legacyPackages.${system}; in
       let pkgs914 = haskellNix-ghc914.legacyPackages.${system}; in
       let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc963", index-state ? "2023-12-12T00:00:00Z", cabalProjectLocal ? null, ... }: pkgs'.haskell-nix.project {
         inherit compiler-nix-name index-state cabalProjectLocal;
@@ -60,6 +44,7 @@
 
           ({ pkgs,lib, ... }: lib.mkIf (pkgs.stdenv.hostPlatform.isAndroid) {
             packages.simplex-chat.components.library.ghcOptions = [ "-pie" ];
+            packages.splitmix.patches = [ ./scripts/nix/splitmix-android-api.patch ];
           })
 
           ({ lib, ... }: {
@@ -131,15 +116,16 @@
         } // ({
             "x86_64-linux" =
               let
-                  androidPkgs = pkgs.pkgsCross.aarch64-android;
-                  android32Pkgs = import pkgs914.path {
+                  mkAndroidPkgs = example: import pkgs914.path {
                     inherit system;
                     inherit (pkgs914) overlays;
                     config = pkgs914.config // { allowUnfree = true; };
-                    crossSystem = pkgs914.lib.systems.examples.armv7a-android-prebuilt // { androidSdkVersion = "26"; };
+                    crossSystem = pkgs914.lib.systems.examples.${example} // { androidSdkVersion = "26"; };
                   };
-                  android32Args = {
-                    pkgs' = android32Pkgs;
+                  androidPkgs = mkAndroidPkgs "aarch64-android-prebuilt";
+                  android32Pkgs = mkAndroidPkgs "armv7a-android-prebuilt";
+                  androidArgs = pkgs': {
+                    inherit pkgs';
                     compiler-nix-name = "ghc9141";
                     index-state = "2026-10-06T00:00:00Z";
                     cabalProjectLocal = ''
@@ -312,7 +298,7 @@
 
               # STATIC aarch64-linux
               "${pkgs.pkgsCross.aarch64-multiplatform-musl.hostPlatform.system}-static:exe:simplex-chat" = (drv pkgs.pkgsCross.aarch64-multiplatform-musl).simplex-chat.components.exes.simplex-chat;
-              "armv7a-android:lib:support" = (drv' (android32Args // { extra-modules = []; })).android-support.components.library.override {
+              "armv7a-android:lib:support" = (drv' (androidArgs android32Pkgs // { extra-modules = []; })).android-support.components.library.override {
                 smallAddressSpace = true; enableShared = false; enableStatic = false;
                 postBuild = ''
                   armv7a-unknown-linux-androideabi-ghc -shared -o libsupport.so \
@@ -335,7 +321,7 @@
               };
               # The android-support package is at
               # https://github.com/simplex-chat/android-support
-              "aarch64-android:lib:support" = (drv androidPkgs).android-support.components.library.override (p: {
+              "aarch64-android:lib:support" = (drv' (androidArgs androidPkgs // { extra-modules = []; })).android-support.components.library.override (p: {
                 smallAddressSpace = true;
                 # no -dynamic
                 enableShared = false;
@@ -365,7 +351,7 @@
                         > $out/nix-support/hydra-build-products
                 '';
               });
-              "armv7a-android:lib:simplex-chat" = (drv' (android32Args // {
+              "armv7a-android:lib:simplex-chat" = (drv' (androidArgs android32Pkgs // {
                 extra-modules = [{
                   packages.text.flags.simdutf = false;
                   packages.direct-sqlcipher.flags.openssl = true;
@@ -385,9 +371,6 @@
                   ];
                   packages.memory.patches = [
                     ./scripts/nix/memory-pr-99.patch
-                  ];
-                  packages.splitmix.patches = [
-                    ./scripts/nix/splitmix-android-api.patch
                   ];
                 }];
               })).simplex-chat.components.library.override (p: {
@@ -451,8 +434,7 @@
                       > $out/nix-support/hydra-build-products
                 '';
               });
-              "aarch64-android:lib:simplex-chat" = (drv' {
-                pkgs' = androidPkgs;
+              "aarch64-android:lib:simplex-chat" = (drv' (androidArgs androidPkgs // {
                 extra-modules = [{
                   packages.text.flags.simdutf = false;
                   packages.direct-sqlcipher.flags.openssl = true;
@@ -470,7 +452,7 @@
                   packages.process.configureFlags = [ "--configure-option=ac_cv_func_posix_spawnp=no" ];
                   packages.entropy.package.buildType = pkgs.lib.mkForce "Simple";
                 }];
-              }).simplex-chat.components.library.override (p: {
+              })).simplex-chat.components.library.override (p: {
                 smallAddressSpace = true;
                 # we do not want a dynamically linked object, even though we _do_
                 # want to produce a _shared_ object. But `shared` implied -dyanmic
