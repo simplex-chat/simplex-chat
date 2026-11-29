@@ -37,7 +37,8 @@ Rules:
 | R2 (P1) | The page's session is a value the service issues, with an expiry; the app's session is the connection of its service request (D1). |
 | R3 (P2, P3) | A request key is random and ephemeral: made when needed and held in memory only, secp256k1 on the page and Ed25519 in the app; it is never shared between names, and the service stores none (D4, D5, D11, D13). |
 | R4 (P2, P3) | The name key's binding of the request key, with an expiry, goes inside every request, which the request key signs whole; the service checks that it recovers to the order's owner and has not expired, and keeps no request keys (D7, D8, D13, D14). |
-| R7 (P3) | The app lets the page pay its order by handing it a request key bound by the name key with a short expiry, in the link it opens (D11). |
+| R7 (P3) | The app lets the page pay its order by handing it a request key in the link it opens, bound by the name key for reading and paying the order, for 2 hours or more (D11, D15, D16). |
+| R8 (P2) | A binding names the commands its key may make; an empty list allows all; a scope is written out in full, never computed by filtering; a command tag this service does not know is kept, and allows nothing here (D15). |
 | R5 | The service verifies the chain signatures, the registration intent and the terms acceptance, before it relays them (D2). |
 | R6 | Badge invoices stay as they are (D3). |
 
@@ -83,9 +84,13 @@ data RequestKey = RKSecp256k1 Secp256k1PublicKey | RKEd25519 C.PublicKeyEd25519
 data RequestKeyBinding = RequestKeyBinding
   { owner :: Address,
     key :: RequestKey,
+    keyScope :: [NameCommandTag], -- [] allows every command
     expires :: SystemSeconds, -- seconds since the Unix epoch
     signature :: RecoverableSignature
   }
+
+-- a tag this service does not know is kept, and allows nothing here
+data NameCommandTag = NCTOrder | NCTRead | ... | NCTUnknown Text
 
 -- every request about a name, the same on both channels: the page's body, the app's payload
 data NameRequest = NameRequest

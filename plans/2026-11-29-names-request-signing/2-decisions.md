@@ -83,6 +83,20 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "or maybe we do - it can be a field in request bodies. I'd not put it in outer envelope. Or maybe name-specific envelope. The key in RPC has to sign the whole request though, including itself and binding. Why don't we do the same in page request then?" (item 18320); "we then don't need header for binding, the page payload is NameRequest" (item 18322)
 - Shapes: P4, R4; part 1, section 5
 
+### D15. A binding names the commands its key may make
+- Decision: `keyScope :: [NameCommandTag]` in the binding, `[]` allowing every command; an unknown tag is kept, for extensibility, so a scope never shrinks to `[]` by decoding.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18354, 18356 and 18360
+- Words: "So you are proposing a sum type for operations, and pass array of these elements to name allowed operations in the binding, with empty array meaning all allowed (which would be the case for key used in RPC)?" (item 18354); "this is isomorphic to array, and I'd call it keyScope :: [NameCommandTag], with [] meaning all allowed. No need to have a sum type." (item 18356); "yes, we can allow unknown for extensibility" (item 18360)
+- Shapes: R7, R8
+
+### D16. A link's binding lasts 2 hours or more
+- Decision: the binding of the key the app hands to the page outlives the invoice the page requests with it; invoices last an hour.
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18356
+- Words: "For expiry - 1 hour is our invoice expiry, I'd make it at least 2 hours then."
+- Shapes: R7
+
 ## Scope
 
 ### D9. The page's API is redesigned, with one set of request types, and every order request signed
