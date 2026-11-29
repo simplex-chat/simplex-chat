@@ -215,6 +215,22 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testChatRowsOutsideAWindowAreNotMeasured() async throws {
+        let scrollView = EndlessScrollView<PictureRow>(frame: .zero)
+        let window = try showRow(scrollView) { Color.clear.frame(height: 10) }
+        try await waitFor { !scrollView.listState.visibleItems.isEmpty }
+        var measured = 0
+        scrollView.measureCell = { _ in measured += 1 }
+        NotificationCenter.default.post(name: DecodedImages.decodedForView, object: nil)
+        try await waitFor { measured > 0 }
+        window.rootViewController = nil
+        measured = 0
+        NotificationCenter.default.post(name: DecodedImages.decodedForView, object: nil)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(measured, 0)
+    }
+
+    @MainActor
     func testChatRowPictureIsRequestedAtTheScreenScale() async throws {
         let file = CIFile.getSample(fileName: "row.jpg", filePath: "row.jpg", fileStatus: .rcvComplete)
         let item = ChatItem.getSample(1, .directRcv, .now, "", file: file)

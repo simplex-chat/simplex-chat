@@ -147,7 +147,14 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
         self.delegate = self
         decodedImages = NotificationCenter.default.publisher(for: DecodedImages.decodedForView)
             .throttle(for: 0.05, scheduler: DispatchQueue.main, latest: true)
-            .sink { [weak self] _ in self?.measureVisibleItems() }
+            .sink { [weak self] _ in
+                if let self, self.window != nil { self.measureVisibleItems() }
+            }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { measureVisibleItems() }
     }
 
     private func measureVisibleItems() {

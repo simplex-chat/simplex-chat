@@ -407,7 +407,7 @@ bottom padding     newest row: 8pt; above a date separator: terminalLevelStep; o
 
 A visible cell is rebuilt when the hash of its merged item changes ([`ListItem.genHash`](../../Shared/Views/Chat/ChatItemsMerger.swift#L284)). The hash of a single item includes whether the older item (`nextItem`) is one-line, so the cell is rebuilt, and `terminalRowGap` computed again, when an edit adds or removes its line break or block markdown. The gap of a grouped row does not depend on the older item's lines: its newest item is a deleted item or an event (`mergeCategory`), which is not one-line. The hash also includes whether the newer item (`prevItem`) has deleted content, as its `mergeCategory` does for marked deleted items, so the time is shown again when the newer item is deleted (`getItemSeparation`).
 
-Visible cells are measured again, without a rebuild, at most every 50 ms after a view receives a picture decoded off the main thread ([`DecodedImages.decodedForView`](../../SimpleXChat/ImageUtils.swift#L199), observed in [`EndlessScrollView`](../../Shared/Views/Chat/EndlessScrollView.swift#L153)), and the list is laid out again when a height changed, so that a row is measured with its pictures.
+Visible cells are measured again, without a rebuild, when the list returns to a window, and while it is in one at most every 50 ms after a view receives a picture decoded off the main thread ([`DecodedImages.decodedForView`](../../SimpleXChat/ImageUtils.swift#L199), observed in [`EndlessScrollView`](../../Shared/Views/Chat/EndlessScrollView.swift#L160)), and the list is laid out again when a height changed, so that a row is measured with its pictures.
 
 ### Items
 
