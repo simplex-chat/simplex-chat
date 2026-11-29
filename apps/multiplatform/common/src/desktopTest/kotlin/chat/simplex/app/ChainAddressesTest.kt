@@ -279,7 +279,7 @@ class ChainAddressesTest : RecordedApiTest() {
     setContent { AlertManager.shared.showInView() }
     var sent = 0
     showAddressSigningNotice { sent++ }
-    assertTexts("Message will be signed", "It contains a crypto address. Signing proves you sent it, and can't be denied later.", "Send", "Don't show again", "Cancel")
+    assertTexts("Crypto addresses are signed", "Group members can prove you sent the message.", "Send", "Don't show again", "Cancel")
     press("Don't show again")
     assertEquals(1, sent)
     assertFalse(ChatController.appPrefs.showAddressSigningNotice.get())

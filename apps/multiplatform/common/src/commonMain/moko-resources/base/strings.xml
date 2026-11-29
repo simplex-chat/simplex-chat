@@ -123,8 +123,8 @@
   <string name="chain_address_to_address">%1$s to %2$s</string>
   <string name="no_wallet_app">No wallet app</string>
   <string name="no_wallet_app_desc">Scan the QR code with a wallet on another device.</string>
-  <string name="address_signing_notice_title">Message will be signed</string>
-  <string name="address_signing_notice_desc">It contains a crypto address. Signing proves you sent it, and can\'t be denied later.</string>
+  <string name="address_signing_notice_title">Crypto addresses are signed</string>
+  <string name="address_signing_notice_desc">Group members can prove you sent the message.</string>
   <string name="simplex_link_mode">SimpleX links</string>
   <string name="simplex_link_mode_description">Description</string>
   <string name="simplex_link_mode_full">Full link</string>

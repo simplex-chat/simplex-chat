@@ -291,8 +291,8 @@ private func hasChainAddress(_ formattedText: [FormattedText]?) -> Bool {
 
 func addressSigningNotice(send: @escaping () -> Void) -> UIAlertController {
     alertController(
-        NSLocalizedString("Message will be signed", comment: "alert title"),
-        message: NSLocalizedString("It contains a crypto address. Signing proves you sent it, and can't be denied later.", comment: "alert message"),
+        NSLocalizedString("Crypto addresses are signed", comment: "alert title"),
+        message: NSLocalizedString("Group members can prove you sent the message.", comment: "alert message"),
         actions: [
             UIAlertAction(title: NSLocalizedString("Send", comment: "alert button"), style: .default) { _ in send() },
             UIAlertAction(title: NSLocalizedString("Don't show again", comment: "alert button"), style: .default) { _ in

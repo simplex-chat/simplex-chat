@@ -187,7 +187,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
         defer { showAddressSigningNoticeDefault.set(true) }
         var sent = 0
         getTopViewController()?.present(addressSigningNotice { sent += 1 }, animated: false)
-        try await assertTexts(["Message will be signed", "It contains a crypto address. Signing proves you sent it, and can't be denied later.", "Send", "Don't show again", "Cancel"])
+        try await assertTexts(["Crypto addresses are signed", "Group members can prove you sent the message.", "Send", "Don't show again", "Cancel"])
         try await press("Don't show again")
         XCTAssertEqual(sent, 1)
         XCTAssertFalse(showAddressSigningNoticeDefault.get())
