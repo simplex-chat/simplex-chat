@@ -16,21 +16,14 @@ module StoreService.Names.Orders
     Landing (..),
     maxSealedChars,
     signedRequestSeconds,
-    SignedOrderFields,
     SentFields (..),
-    SignedFields (..),
-    SentOrder (..),
-    orderRequest,
-    signedFields,
+    orderFields,
     parseBody,
-    textWith,
-    checkSigner,
     existingOrder,
     overdueOrdersMet,
     placeOrder,
     placeCodeOrder,
     codeOrderInsert,
-    checkTimestamp,
     checkDuration,
     orderYears,
     checkTerms,
@@ -53,7 +46,6 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.Aeson.Types as JT
 import Data.Bifunctor (first)
-import Data.ByteString (ByteString)
 import Data.Functor ((<&>))
 import Data.Int (Int64)
 import Data.Maybe (isJust)
@@ -64,13 +56,12 @@ import Data.Word (Word64)
 import Simplex.Chat.Badges.Code (NameLength, nameLength)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
-import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
-import Simplex.Messaging.Eth.Address (Address, recoverAddress)
+import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix)
 import Simplex.Messaging.SimplexName (LabelHash (..))
-import Simplex.Messaging.SystemTime (RoundedSystemTime (..), roundedToUTCTime)
+import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow, ($>>=))
 import StoreService.Config (NamesConfig (..))
 import StoreService.Names.Codes (CodeRefusal (..), codeRefusal, reserveRefusal, spendLandedCode)
@@ -80,7 +71,7 @@ import StoreService.Names.Env (NamesEnv (..))
 import StoreService.Names.Phases (Phases, RegistrationId (..))
 import StoreService.Names.Chain (Block (..), BlockTag (..), Hex32 (..), TxHash, blockAt, confirmedNumber, latestBlock)
 import StoreService.Names.Registration (Commitment, LinkKind, disputeSeconds)
-import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), parseChecksumAddress, personalDigest)
+import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..))
 import StoreService.Names.Store (CodeInsertRefused (..), LiveOrder (..), NameRegistrationOrder (..), NameReveal, NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), PrepaidCode (..), TxHistory (..), NameTransaction (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxState (..), VersionWrite (..), closeOverdue, createCodeRegistration, getLiveOrders, getPrepaidCode, getPrepaidCodeById, getRegistrationByOrderHash, labelHolder, markRead, registrationTransactions, reservePrepaidCode, selectRegistration, spendBalance, updateRegistration)
 import StoreService.Names.Turns (Turns, withBalanceTurn, withCodeTurn)
 import StoreService.Names.Unavailable (Unavailable)
@@ -103,12 +94,9 @@ ordersEnv NamesEnv {neStore, neConfig, neContracts, neTurns, nePhases, neReport,
   OrdersEnv {oeStore = neStore, oeConfig = neConfig, oeContracts = neContracts, oeTurns = neTurns, oePhases = nePhases, oeNow = currentSecond, oeReport = neReport, oeUnavailable = neUnavailable}
 {-# INLINE ordersEnv #-}
 
--- | The fields both kinds of order carry, with the owner's signature over them.
 data OrderRequest = OrderRequest
   { orOwner :: Address,
-    orFields :: OrderFields,
-    orTimestamp :: Word64,
-    orSignature :: RecoverableSignature
+    orFields :: OrderFields
   }
 
 data OrderRefusal
@@ -152,12 +140,9 @@ data Landed = LandedByReceipt TxHash | LandedByOwner
 maxSealedChars :: Int
 maxSealedChars = 11095
 
--- | How far a signed request's timestamp may be from the service's clock.
+-- | How far a client's clock may be from the service's.
 signedRequestSeconds :: Integer
 signedRequestSeconds = 600
-
--- | The signed fields of an order, or of a name selected for one, with their timestamp and signature.
-type SignedOrderFields = (OrderFields, Word64, RecoverableSignature)
 
 data SentFields = SentFields
   { sfLabelHash :: Hex32,
@@ -168,46 +153,18 @@ data SentFields = SentFields
     sfTerms :: AgreedTerms
   }
 
-data SignedFields = SignedFields
-  { fields :: SentFields,
-    timestamp :: Word64,
-    signature :: RecoverableSignature
-  }
-
-data SentOrder = SentOrder {soOwner :: Address, soSigned :: SignedFields}
-
 $(JQ.deriveFromJSON defaultJSON {J.fieldLabelModifier = dropPrefix "sf"} ''SentFields)
 
-$(JQ.deriveFromJSON defaultJSON ''SignedFields)
-
-instance J.FromJSON SentOrder where
-  parseJSON = J.withObject "order" $ \o -> SentOrder <$> JT.explicitParseField (textWith $ first show . parseChecksumAddress) o "owner" <*> J.parseJSON (J.Object o)
-
-orderRequest :: SentOrder -> Either OrderRefusal OrderRequest
-orderRequest SentOrder {soOwner, soSigned} = (\(orFields, orTimestamp, orSignature) -> OrderRequest {orOwner = soOwner, orFields, orTimestamp, orSignature}) <$> signedFields soSigned
-{-# INLINE orderRequest #-}
-
 -- | Every format check; the length's range refuses after the formats a kind of order adds.
-signedFields :: SignedFields -> Either OrderRefusal SignedOrderFields
-signedFields SignedFields {fields = SentFields {sfLabelHash, sfLength, sfDuration, sfCommitment, sfSealed, sfTerms}, timestamp, signature}
+orderFields :: SentFields -> Either OrderRefusal OrderFields
+orderFields SentFields {sfLabelHash, sfLength, sfDuration, sfCommitment, sfSealed, sfTerms}
   | T.length sfSealed > maxSealedChars = Left $ ORBadRequest "a malformed order: the sealed name is longer than its limit"
   | otherwise = case nameLength sfLength of
-      Just ofLength -> Right (OrderFields {ofLabelHash = LabelHash $ unHex32 sfLabelHash, ofLength, ofDuration = sfDuration, ofCommitment = sfCommitment, ofSealed = sfSealed, ofAgreedTerms = sfTerms}, timestamp, signature)
+      Just ofLength -> Right OrderFields {ofLabelHash = LabelHash $ unHex32 sfLabelHash, ofLength, ofDuration = sfDuration, ofCommitment = sfCommitment, ofSealed = sfSealed, ofAgreedTerms = sfTerms}
       Nothing -> Left ORInvalidName
 
 parseBody :: J.FromJSON a => Text -> J.Value -> Either OrderRefusal a
 parseBody what = first (\e -> ORBadRequest $ "a malformed " <> what <> ": " <> T.pack e) . JT.parseEither J.parseJSON
-
-textWith :: (Text -> Either String a) -> J.Value -> JT.Parser a
-textWith f = J.withText "string" $ either fail pure . f
-{-# INLINE textWith #-}
-
--- | The owner's EIP-191 signature over the message.
-checkSigner :: Address -> ByteString -> RecoverableSignature -> IO (Either OrderRefusal ())
-checkSigner owner msg signature =
-  recoverAddress signature (personalDigest msg) >>= \case
-    Right signer | signer == owner -> pure $ Right ()
-    _ -> pure $ Left $ ORBadRequest "the signature is not the owner's"
 
 existingOrder :: DB.Connection -> OrderRequest -> OrderHash -> UTCTime -> IO ExistingOrder
 existingOrder db req hash now =
@@ -260,10 +217,6 @@ codeOrderInsert new@NewRegistration {nrgId, nrgOrder = OrderFields {ofLength}} c
     Right () -> pure $ Right ()
     Left CIRLiveOrder -> pure $ Left OROrderExists
     Left CIRCodeNotReservable -> Left . ORCode <$> reserveRefusal db now pcCodeHash nrgId Nothing ofLength
-
-checkTimestamp :: UTCTime -> Word64 -> Either OrderRefusal ()
-checkTimestamp now timestamp =
-  unless (abs (diffUTCTime (roundedToUTCTime $ RoundedSystemTime $ fromIntegral timestamp) now) <= fromInteger signedRequestSeconds) $ Left $ ORBadRequest "the timestamp is outside the window"
 
 -- | The paid years plus the free days until the term starts, by the service's clock, within the slack.
 checkDuration :: NamesConfig -> UTCTime -> Int -> Word64 -> Either OrderRefusal ()

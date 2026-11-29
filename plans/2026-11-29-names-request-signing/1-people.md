@@ -103,8 +103,8 @@ Where each channel puts the session, the binding and the signature:
 
 | | Session | Request | Signature |
 |---|---|---|---|
-| Page, HTTPS | Header `SimpleX-Session`: the value `POST /api/session` returns | The existing request on its path, its payload extended with `binding`: in the body, or in the query of a read | Header `SimpleX-Signature`: the request key's signature over the session, the method, the path with its query and the body |
-| App, SMP | The connection of the service request | The payload of a names command, with `binding` | simplexmq's `RequestSignature` over the connection's binding and the payload, as it is |
+| Page, HTTPS | Header `SimpleX-Session`: the value `POST /api/session` returns | `POST /api/names`: the owner, the binding and one command, of one command type for both APIs (D32); today's requests keep their paths (D25) | Header `SimpleX-Signature`: the request key's signature over the session, the path and the body |
+| App, SMP | The connection of the service request | The same owner, binding and command, as the payload of a names command | simplexmq's `RequestSignature` over the connection's binding and the payload, as it is |
 
 The service verifies the request's signature with the binding's key, and recovers the binding's signer to compare it with the order's owner; it checks that the binding has not expired.
 
