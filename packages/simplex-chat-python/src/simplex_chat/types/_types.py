@@ -850,12 +850,12 @@ class ChainCurrency_symbol(TypedDict):
 class ChainCurrency_ticker(TypedDict):
     type: Literal["ticker"]
     ticker: str
-    chainName: NotRequired[str]
+    chain: "TickerChain"
     amount: NotRequired[str]
 
 class ChainCurrency_unknown(TypedDict):
     type: Literal["unknown"]
-    unknown: "UnknownCurrency"
+    chain: "TickerChain"
 
 ChainCurrency = ChainCurrency_symbol | ChainCurrency_ticker | ChainCurrency_unknown
 
@@ -4056,6 +4056,18 @@ SwitchPhase = Literal["started", "confirmed", "secured", "completed"]
 
 TableAlign = Literal["none", "left", "center", "right"]
 
+class TickerChain_listed(TypedDict):
+    type: Literal["listed"]
+    chainName: NotRequired[str]
+
+class TickerChain_unlisted(TypedDict):
+    type: Literal["unlisted"]
+    chainId: int  # int64
+
+TickerChain = TickerChain_listed | TickerChain_unlisted
+
+TickerChain_Tag = Literal["listed", "unlisted"]
+
 class TimedMessagesGroupPreference(TypedDict):
     enable: "GroupFeatureEnabled"
     ttl: NotRequired[int]  # int
@@ -4121,8 +4133,6 @@ class UIThemeEntityOverrides(TypedDict):
     light: NotRequired["UIThemeEntityOverride"]
     dark: NotRequired["UIThemeEntityOverride"]
     chatLayout: NotRequired["ChatLayout"]
-
-UnknownCurrency = Literal["chain", "token", "chainAndToken"]
 
 class UpdatedMessage(TypedDict):
     msgContent: "MsgContent"

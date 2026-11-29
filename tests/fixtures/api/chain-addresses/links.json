@@ -225,6 +225,9 @@
                     "chainAddress": {
                       "address": "8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c",
                       "currency": {
+                        "chain": {
+                          "type": "listed"
+                        },
                         "ticker": "XMR",
                         "type": "ticker"
                       },
@@ -389,7 +392,10 @@
               "address": "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a",
               "currency": {
                 "amount": "0.01",
-                "chainName": "Arbitrum One",
+                "chain": {
+                  "chainName": "Arbitrum One",
+                  "type": "listed"
+                },
                 "ticker": "ETH",
                 "type": "ticker"
               },
@@ -460,6 +466,9 @@
             "chainAddress": {
               "address": "8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c",
               "currency": {
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "XMR",
                 "type": "ticker"
               },
@@ -485,6 +494,9 @@
             "chainAddress": {
               "address": "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a",
               "currency": {
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "ETH",
                 "type": "ticker"
               },
@@ -507,6 +519,9 @@
               "address": "8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c",
               "currency": {
                 "amount": "0.25",
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "XMR",
                 "type": "ticker"
               },
@@ -528,6 +543,9 @@
             "chainAddress": {
               "address": "t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg",
               "currency": {
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "ZEC",
                 "type": "ticker"
               },
@@ -545,6 +563,9 @@
             "chainAddress": {
               "address": "ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv",
               "currency": {
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "LTC",
                 "type": "ticker"
               },
@@ -562,6 +583,9 @@
             "chainAddress": {
               "address": "D99pV4n9TrPxBPCkQGx4w4SMSa6QjRBxPf",
               "currency": {
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "DOGE",
                 "type": "ticker"
               },
@@ -579,6 +603,9 @@
             "chainAddress": {
               "address": "qq6c8vfvxqrk6rhdysgvkhqc24sggkfsx5nqvdlqcg",
               "currency": {
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "BCH",
                 "type": "ticker"
               },
@@ -596,6 +623,9 @@
             "chainAddress": {
               "address": "7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu",
               "currency": {
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "SOL",
                 "type": "ticker"
               },
@@ -640,7 +670,10 @@
               "address": "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a",
               "currency": {
                 "amount": "10",
-                "chainName": "Polygon",
+                "chain": {
+                  "chainName": "Polygon",
+                  "type": "listed"
+                },
                 "ticker": "USDT",
                 "type": "ticker"
               },
@@ -660,8 +693,12 @@
             "chainAddress": {
               "address": "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a",
               "currency": {
-                "type": "unknown",
-                "unknown": "chain"
+                "chain": {
+                  "chainId": 99999,
+                  "type": "unlisted"
+                },
+                "ticker": "ETH",
+                "type": "ticker"
               },
               "walletUri": "ethereum:0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a@99999"
             },
@@ -679,6 +716,9 @@
             "chainAddress": {
               "address": "8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c",
               "currency": {
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "XMR",
                 "type": "ticker"
               },
@@ -753,8 +793,11 @@
             "chainAddress": {
               "address": "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a",
               "currency": {
-                "type": "unknown",
-                "unknown": "token"
+                "chain": {
+                  "chainName": "Polygon",
+                  "type": "listed"
+                },
+                "type": "unknown"
               },
               "walletUri": "ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a&uint256=10000000"
             },
@@ -771,8 +814,13 @@
             "chainAddress": {
               "address": "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a",
               "currency": {
-                "type": "unknown",
-                "unknown": "chain"
+                "amount": "0.01",
+                "chain": {
+                  "chainId": 100,
+                  "type": "unlisted"
+                },
+                "ticker": "ETH",
+                "type": "ticker"
               },
               "walletUri": "ethereum:0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a@100?value=1e16"
             },
@@ -790,7 +838,10 @@
               "address": "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a",
               "currency": {
                 "amount": "10",
-                "chainName": "Polygon",
+                "chain": {
+                  "chainName": "Polygon",
+                  "type": "listed"
+                },
                 "ticker": "USDT",
                 "type": "ticker"
               },
@@ -809,6 +860,9 @@
             "chainAddress": {
               "address": "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a",
               "currency": {
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "ETH",
                 "type": "ticker"
               },
@@ -828,6 +882,9 @@
               "address": "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a",
               "currency": {
                 "amount": "5",
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "USDT",
                 "type": "ticker"
               },
@@ -846,8 +903,11 @@
             "chainAddress": {
               "address": "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a",
               "currency": {
-                "type": "unknown",
-                "unknown": "chainAndToken"
+                "chain": {
+                  "chainId": 99999,
+                  "type": "unlisted"
+                },
+                "type": "unknown"
               },
               "walletUri": "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a&uint256=10000000"
             },
@@ -865,6 +925,9 @@
               "address": "t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg",
               "currency": {
                 "amount": "5",
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "FLUX",
                 "type": "ticker"
               },
@@ -939,6 +1002,9 @@
               "address": "7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu",
               "currency": {
                 "amount": "0.5",
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "SOL",
                 "type": "ticker"
               },
@@ -958,7 +1024,10 @@
               "address": "7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu",
               "currency": {
                 "amount": "10",
-                "chainName": "Solana",
+                "chain": {
+                  "chainName": "Solana",
+                  "type": "listed"
+                },
                 "ticker": "USDC",
                 "type": "ticker"
               },
@@ -977,6 +1046,9 @@
             "chainAddress": {
               "address": "za19w5tpzrsd8x250l6h8qdxv70kg4an9ywljf4cqs5qk2hkw5ej5jw0zc0htg7qxws8vgm6xs3pj3",
               "currency": {
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "FLUX",
                 "type": "ticker"
               },
@@ -996,6 +1068,9 @@
               "address": "t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg",
               "currency": {
                 "amount": "5",
+                "chain": {
+                  "type": "listed"
+                },
                 "ticker": "FLUX",
                 "type": "ticker"
               },

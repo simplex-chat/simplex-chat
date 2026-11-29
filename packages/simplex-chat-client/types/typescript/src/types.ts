@@ -1211,13 +1211,13 @@ export namespace ChainCurrency {
   export interface Ticker extends Interface {
     type: "ticker"
     ticker: string
-    chainName?: string
+    chain: TickerChain
     amount?: string
   }
 
   export interface Unknown extends Interface {
     type: "unknown"
-    unknown: UnknownCurrency
+    chain: TickerChain
   }
 }
 
@@ -5822,6 +5822,26 @@ export enum TableAlign {
   Right = "right",
 }
 
+export type TickerChain = TickerChain.Listed | TickerChain.Unlisted
+
+export namespace TickerChain {
+  export type Tag = "listed" | "unlisted"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface Listed extends Interface {
+    type: "listed"
+    chainName?: string
+  }
+
+  export interface Unlisted extends Interface {
+    type: "unlisted"
+    chainId: number // int64
+  }
+}
+
 export interface TimedMessagesGroupPreference {
   enable: GroupFeatureEnabled
   ttl?: number // int
@@ -5910,12 +5930,6 @@ export interface UIThemeEntityOverrides {
   light?: UIThemeEntityOverride
   dark?: UIThemeEntityOverride
   chatLayout?: ChatLayout
-}
-
-export enum UnknownCurrency {
-  Chain = "chain",
-  Token = "token",
-  ChainAndToken = "chainAndToken",
 }
 
 export interface UpdatedMessage {

@@ -327,6 +327,9 @@
                     "chainAddress": {
                       "address": "ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv",
                       "currency": {
+                        "chain": {
+                          "type": "listed"
+                        },
                         "ticker": "LTC",
                         "type": "ticker"
                       },

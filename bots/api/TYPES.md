@@ -242,6 +242,7 @@ This file is generated automatically.
 - [SupportGroupPreference](#supportgrouppreference)
 - [SwitchPhase](#switchphase)
 - [TableAlign](#tablealign)
+- [TickerChain](#tickerchain)
 - [TimedMessagesGroupPreference](#timedmessagesgrouppreference)
 - [TimedMessagesPreference](#timedmessagespreference)
 - [TransportError](#transporterror)
@@ -250,7 +251,6 @@ This file is generated automatically.
 - [UIColors](#uicolors)
 - [UIThemeEntityOverride](#uithemeentityoverride)
 - [UIThemeEntityOverrides](#uithemeentityoverrides)
-- [UnknownCurrency](#unknowncurrency)
 - [UpdatedMessage](#updatedmessage)
 - [User](#user)
 - [UserChatRelay](#userchatrelay)
@@ -1197,12 +1197,12 @@ Symbol:
 Ticker:
 - type: "ticker"
 - ticker: string
-- chainName: string?
+- chain: [TickerChain](#tickerchain)
 - amount: string?
 
 Unknown:
 - type: "unknown"
-- unknown: [UnknownCurrency](#unknowncurrency)
+- chain: [TickerChain](#tickerchain)
 
 
 ---
@@ -5145,6 +5145,21 @@ NoSub:
 
 ---
 
+## TickerChain
+
+**Discriminated union type**:
+
+Listed:
+- type: "listed"
+- chainName: string?
+
+Unlisted:
+- type: "unlisted"
+- chainId: int64
+
+
+---
+
 ## TimedMessagesGroupPreference
 
 **Record type**:
@@ -5244,16 +5259,6 @@ Handshake:
 - light: [UIThemeEntityOverride](#uithemeentityoverride)?
 - dark: [UIThemeEntityOverride](#uithemeentityoverride)?
 - chatLayout: [ChatLayout](#chatlayout)?
-
-
----
-
-## UnknownCurrency
-
-**Enum type**:
-- "chain"
-- "token"
-- "chainAndToken"
 
 
 ---
