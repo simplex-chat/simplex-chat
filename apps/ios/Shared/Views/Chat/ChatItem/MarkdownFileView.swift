@@ -117,19 +117,21 @@ private func imagesWithinBudget() -> Modifier {
         let src = image.html.dropFirst("<img src=\"".count).prefix(while: { $0 != "\"" })
         guard src.hasPrefix("data:image/") else { return escapedHTML(image.markdown) }
         let parts = src.split(separator: ",", maxSplits: 1)
-        guard parts.count == 2,
+        guard pixels > 0,
+              parts.count == 2,
               parts[0].hasSuffix(";base64"),
               let data = Data(base64Encoded: String(parts[1])),
               ImageFileType.jpeg.matches(data) || ImageFileType.png.matches(data),
               let decoded = decodeImage(ImageRequest(.dataURI(String(src)), maxWidth: Int(MAX_MARKDOWN_IMAGE_DIMENSION) + 1, maxHeight: Int(MAX_MARKDOWN_IMAGE_DIMENSION) + 1)).image
         else { return "" }
         let size = decoded.size
+        let available = pixels
+        pixels -= size.width * size.height
         guard size.width <= MAX_MARKDOWN_IMAGE_DIMENSION,
               size.height <= MAX_MARKDOWN_IMAGE_DIMENSION,
-              size.width * size.height <= pixels,
+              size.width * size.height <= available,
               let png = decoded.pngData()
         else { return "" }
-        pixels -= size.width * size.height
         return "<img src=\"data:image/png;base64,\(png.base64EncodedString())\"/>"
     }
 }

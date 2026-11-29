@@ -420,9 +420,12 @@ final class ImageDecodingTests: XCTestCase {
     func testMarkdownPicturesWithinTheFileBudget() {
         let first = pngDataURI()
         let second = pngDataURI()
+        let third = pngDataURI()
         images.add(.dataURI(first), .still(2160, 4000))
         images.add(.dataURI(second), .still(2160, 321))
-        XCTAssertEqual(imageSources(htmlShowingTagsAsText("![a](\(first))\n\n![b](\(second))")).count, 1)
+        images.add(.dataURI(third), .still(1, 1))
+        XCTAssertEqual(imageSources(htmlShowingTagsAsText("![a](\(first))\n\n![b](\(second))\n\n![c](\(third))")).count, 1)
+        XCTAssertEqual(images.requests.map(\.source), [.dataURI(first), .dataURI(second)])
     }
 
     @MainActor
