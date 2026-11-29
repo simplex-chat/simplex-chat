@@ -18,10 +18,11 @@ import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
 import Control.Concurrent.Async (concurrently, forConcurrently)
 import Control.Concurrent.STM
-import Control.Monad (forM_, replicateM)
+import Control.Monad (forM, forM_, replicateM)
 import Control.Monad.Except
 import Data.Aeson (FromJSON)
 import qualified Data.Aeson as J
+import qualified Data.Aeson.Key as JK
 import qualified Data.Aeson.TH as JQ
 import Data.Bits (shiftR, (.&.))
 import Data.ByteString (ByteString)
@@ -131,6 +132,7 @@ mobileTests = do
       it "should open animations outside their bounds as their first frame via C API" testImageAnimationBoundsCApi
       it "should open a received 4320x4320 JPEG and GIF at full size via C API" testImageFullSizeCApi
       it "should report the Display P3 profile of pictures and animations via C API" testImageColourProfileCApi
+      it "should record the info and frames of the fixture pictures via C API" testImageFixturesCApi
 
 noActiveUser :: LB.ByteString
 noActiveUser =
@@ -774,6 +776,43 @@ testImageColourProfileCApi _ = do
       (OIOpened ImageInfo {frameCount, frameProfile}, image) <- openDataUri uri 400 400
       (frameCount, frameProfile) `shouldBe` (frames, profile)
       cChatImageClose image
+
+testImageFixturesCApi :: TestParams -> IO ()
+testImageFixturesCApi _ = do
+  fileOpens <- forM files $ \file -> (JK.fromString file J..=) <$> recordOpens (\w h info -> withCString (fixture file) $ \path -> cChatImageOpenFile path nullPtr nullPtr w h info)
+  pickedOpens <- forM files $ \file -> (JK.fromString file J..=) <$> recordOpens (\w h info -> withCString (fixture file) $ \path -> cChatImageOpenPickedFile path w h info)
+  uriOpens <- forM uris $ \uri -> (JK.fromString (BS.unpack uri) J..=) <$> recordOpens (\w h info -> B.useAsCString uri $ \cUri -> cChatImageOpenDataUri cUri w h info)
+  writeFixture "api/images/open-frames" $ J.object ["chat_image_open_file" J..= J.object fileOpens, "chat_image_open_picked_file" J..= J.object pickedOpens, "chat_image_open_data_uri" J..= J.object uriOpens]
+  where
+    files = ["test.jpg", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp", "test.pdf", "missing.jpg"]
+    fixture = ("./tests/fixtures/" <>)
+    uris =
+      [ "data:image/gif;base64," <> B64.encode (gifAnimation (4, 2) (LoopingRepeat 2) [gifFrame (4, 2) delay $ \_ _ -> colour | (colour, delay) <- [(0, 10), (1, 25), (2, 0)]]),
+        "data:image/jpg;base64," <> B64.encode rotated,
+        "data:image/jpg;base64," <> B.take 100 (B64.encode rotated),
+        "data:image/bmp;base64," <> B64.encode (LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16)
+      ]
+    rotated = jpegWithExif False 8 6 $ baselineJpeg $ generateImage quadrant 64 32
+    recordOpens open = J.object <$> forM [(16, 16), (1024, 1024), (4320, 4320)] (\(w, h) -> (JK.fromString (show w <> "x" <> show h) J..=) <$> recordOpen (open w h))
+    recordOpen open = allocaBytes 28 $ \info -> do
+      image <- open $ castPtr info
+      fields <- peekArray 7 info :: IO [Int32]
+      frames <- case fields of
+        w : h : count : _ | castStablePtrToPtr image /= nullPtr -> recordFrames image (fromIntegral w) (fromIntegral h) (fromIntegral count)
+        _ -> pure []
+      cChatImageClose image
+      pure $ J.object ["info" J..= fields, "frames" J..= frames]
+    recordFrames image w h count
+      | w * h > 16 * 16 = map (\(duration, _) -> J.object ["duration" J..= durationMs duration]) <$> frames 0
+      | otherwise = do
+          rgba <- frames 0
+          cChatImageRewind image
+          bgra <- frames 1
+          pure $ zipWith (\(duration, p) (_, p') -> J.object ["duration" J..= durationMs duration, "rgba" J..= base64 p, "bgra" J..= base64 p']) rgba bgra
+      where
+        frames = replicateM count . readFrame image w h
+        durationMs = fromIntegral :: CInt -> Int
+        base64 = BS.unpack . B64.encode
 
 openImage :: (Ptr OpenedImage -> IO (StablePtr DisplayImage)) -> IO (OpenedImage, StablePtr DisplayImage)
 openImage open = alloca $ \info -> do
