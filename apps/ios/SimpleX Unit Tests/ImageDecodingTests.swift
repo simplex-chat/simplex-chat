@@ -248,6 +248,27 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testWaitForADecoderIsNotDecodeTime() async throws {
+        let animation = request()
+        images.add(animation.source, .animation(4, 4, [500, 500, 500, 500], loopCount: 1))
+        let shown = ShownImages()
+        let playing = Task { await playAnimation(animation) { shown.record($0) } }
+        for decoded in 1 ... 2 {
+            try await waitFor { self.images.frames >= decoded }
+            let decoders = DispatchSemaphore(value: 0)
+            for _ in 0 ..< 2 {
+                Task.detached { await onAnimationDecoder { _ = decoders.wait() } }
+            }
+            try await Task.sleep(nanoseconds: 800_000_000)
+            decoders.signal()
+            decoders.signal()
+        }
+        await playing.value
+        XCTAssertEqual(shown.images.count, 4)
+        XCTAssertEqual(images.closed, 1)
+    }
+
+    @MainActor
     func testStillImageIsNotPlayed() async {
         let still = request()
         images.add(still.source, .still(4, 4))

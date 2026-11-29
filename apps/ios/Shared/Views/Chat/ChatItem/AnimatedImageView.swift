@@ -57,21 +57,21 @@ private let animationDecoding: OperationQueue = {
     return queue
 }()
 
-private func decoding<T>(_ decode: @escaping () -> T) async -> T {
+func onAnimationDecoder<T>(_ decode: @escaping () -> T) async -> T {
     await withCheckedContinuation { cont in
         animationDecoding.addOperation { cont.resume(returning: decode()) }
     }
 }
 
 func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) async {
-    guard case let .opened(frames) = await decoding({ openImage(request) }), frames.frameCount > 1 else { return }
+    guard case let .opened(frames) = await onAnimationDecoder({ openImage(request) }), frames.frameCount > 1 else { return }
     var debt = 0
     var plays = 0
     while true {
         for _ in 0 ..< frames.frameCount {
             if Task.isCancelled { return }
             let started = DispatchTime.now()
-            guard let frame = await decoding({ frames.nextFrame() }) else { return }
+            guard let frame = await onAnimationDecoder({ frames.nextFrame() }) else { return }
             let decodedMs = Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)
             await show(UIImage(cgImage: frame.image))
             debt = slowFrameDebt(debt, decodedMs: decodedMs)
@@ -80,6 +80,6 @@ func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) 
         }
         plays += 1
         if frames.loopCount > 0 && plays >= frames.loopCount { return }
-        await decoding { frames.rewind() }
+        await onAnimationDecoder { frames.rewind() }
     }
 }
