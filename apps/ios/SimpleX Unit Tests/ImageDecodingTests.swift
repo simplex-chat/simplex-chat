@@ -407,6 +407,15 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(image.size, CGSize(width: 12, height: 8))
     }
 
+    @MainActor
+    func testLargePickedFileInAnotherFormatIsConvertedWithinTheMaximumSize() throws {
+        let url = try pickedFile(try imageData(MAX_IMAGE_DIMENSION + 80, 20, "com.microsoft.bmp"))
+        images.add(.pickedFile(url), .unsupported)
+        guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("converted image") }
+        defer { removeTempFile(copy) }
+        XCTAssertEqual(image.size.width, CGFloat(MAX_IMAGE_DIMENSION))
+    }
+
     func testSharedPictureFileIsDownsampled() throws {
         let url = try pickedFile(try imageData(400, 300, "public.png"))
         XCTAssertEqual(downsampleImage(at: url, to: 100)?.size, CGSize(width: 100, height: 75))

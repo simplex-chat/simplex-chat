@@ -342,7 +342,7 @@ enum UploadContent: Equatable {
             return (try? Data(contentsOf: url)).map { .animatedImage(image: image, data: $0) }
         case .unsupported:
             logger.log("UploadContent: added converted image")
-            return UIImage(contentsOfFile: url.path).map { .simpleImage(image: $0) }
+            return downsampleImage(at: url, to: Int64(MAX_IMAGE_DIMENSION)).map { .simpleImage(image: $0) }
         case .refused:
             DispatchQueue.main.async {
                 AlertManager.shared.showAlertMsg(title: "Image cannot be used")
