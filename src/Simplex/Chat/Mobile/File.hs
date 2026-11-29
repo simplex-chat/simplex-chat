@@ -57,7 +57,7 @@ import Foreign.StablePtr
 import Foreign.Storable (Storable (..))
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), closeDisplayImage, decodeResizable, imageFormat, maxDecodeMemoryMB, openDisplayImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, rewindDisplayImage, writeDisplayFrame)
+import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), closeDisplayImage, decodeResizable, hasSandboxSignature, imageFormat, maxDecodeMemoryMB, openDisplayImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, rewindDisplayImage, writeDisplayFrame)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
@@ -272,16 +272,19 @@ readImageFile limits file = do
 cOpenImage :: ImageLimits -> ExceptT String IO ByteString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
 cOpenImage limits input maxWidth maxHeight info =
   runCatchExceptT open >>= \case
-    Right image -> do
+    Right (Just image) -> do
       poke info $ OIOpened $ displayInfo image
       newStablePtr image
-    Left e -> do
-      poke info $ if e == "unsupported image format" then OIUnsupported else OIRefused
-      pure $ castPtrToStablePtr nullPtr
+    Right Nothing -> noImage OIUnsupported
+    Left _ -> noImage OIRefused
   where
+    noImage status = castPtrToStablePtr nullPtr <$ poke info status
     open = do
       when (maxWidth < 1 || maxHeight < 1) $ throwError "invalid image size"
-      ExceptT . openDisplayImage limits (fromIntegral maxWidth, fromIntegral maxHeight) =<< input
+      s <- input
+      if hasSandboxSignature s
+        then Just <$> ExceptT (openDisplayImage limits (fromIntegral maxWidth, fromIntegral maxHeight) s)
+        else pure Nothing
 
 cChatImageNextFrame :: StablePtr DisplayImage -> Ptr Word8 -> CInt -> CInt -> IO CInt
 cChatImageNextFrame image pixels rowBytes format

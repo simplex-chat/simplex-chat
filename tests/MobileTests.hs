@@ -580,6 +580,7 @@ testImageStatusCApi ps = do
     [ openImageFile bmpPath 64 64,
       openPickedFile bmpPath 64 64,
       openDataUri ("data:image/bmp;base64," <> B64.encode bmp) 64 64,
+      openDataUri ("data:image/webp;base64," <> B64.encode ("RIFF" <> littleEndianInt 4 24 <> "WAVEfmt " <> B.replicate 16 0)) 64 64,
       openImageFile "./tests/fixtures/test.pdf" 64 64
     ]
     $ \open -> do
@@ -593,6 +594,7 @@ testImageStatusCApi ps = do
       openPickedFile "./tests/fixtures/test.jpg" 64 (-1),
       openDataUri ("data:image/png;base64," <> B64.encode pngShortImageData) 64 64,
       openDataUri ("data:image/jpg;base64," <> B.take 100 (B64.encode jpeg)) 64 64,
+      openDataUri ("data:image/jpg;base64," <> B64.encode "\xFF\xD8") 64 64,
       openDataUri "data:image/jpg;base64,***" 64 64,
       openDataUri ("data:text/plain;base64," <> B64.encode jpeg) 64 64,
       openDataUri (B64.encode jpeg) 64 64

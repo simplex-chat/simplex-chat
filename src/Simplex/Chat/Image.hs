@@ -17,6 +17,7 @@ module Simplex.Chat.Image
     receivedImageLimits,
     imageFormat,
     decodeResizable,
+    hasSandboxSignature,
     openDisplayImage,
     writeDisplayFrame,
     rewindDisplayImage,
@@ -134,6 +135,11 @@ decodeSizes Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} 
 
 dctScaled :: Int -> Int -> Int
 dctScaled scale side = (side + scale - 1) `div` scale
+
+hasSandboxSignature :: ByteString -> Bool
+hasSandboxSignature s =
+  any (`B.isPrefixOf` s) ["\xFF\xD8", "\x89PNG\r\n\x1a\n", "GIF87a", "GIF89a"]
+    || ("RIFF" `B.isPrefixOf` s && "WEBP" `B.isPrefixOf` B.drop 8 s)
 
 openDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)
 openDisplayImage limits box s = runExceptT $ do
