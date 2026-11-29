@@ -26,6 +26,7 @@ import chat.simplex.common.ui.theme.WarningOrange
 import chat.simplex.common.views.chat.ComposeContextItem
 import chat.simplex.common.views.chat.ComposeMessage
 import chat.simplex.common.views.chat.ComposeState
+import chat.simplex.common.views.chat.LiveMessage
 import chat.simplex.common.views.chat.ProfileDescriptionText
 import chat.simplex.common.views.chat.showAddressSigningNotice
 import chat.simplex.common.views.chat.item.*
@@ -275,11 +276,31 @@ class ChainAddressesTest : RecordedApiTest() {
   }
 
   @Test
+  fun addressSigningNoticeForLiveUpdateUntilItemIsSigned() {
+    val chat = recordedChat("chain-addresses/group-sent", "/_get chat #1 count=2")
+    val item = chat.chatItems.first()
+    val unsigned = item.copy(meta = item.meta.copy(msgVerified = null))
+    val typed = ComposeState(ComposeMessage(item.text), item.formattedText.orEmpty(), useLinkPreviews = false)
+    val live = listOf(unsigned, item).map { typed.copy(liveMessage = LiveMessage(it, typedMsg = item.text, sentMsg = "", sent = true)) }
+    assertEquals(listOf(true, false), live.map { it.signedForChainAddress(chat) })
+  }
+
+  @Test
+  fun noAddressSigningNoticeWhereGroupSignsAll() {
+    val chat = recordedChat("chain-addresses/group-sent", "/_get chat #1 count=2")
+    val item = chat.chatItems.first()
+    val group = assertIs<ChatInfo.Group>(chat.chatInfo)
+    val prefs = group.groupInfo.fullGroupPreferences.copy(signMessages = GroupPreference(GroupFeatureEnabled.ON))
+    val signingAll = chat.copy(chatInfo = group.copy(groupInfo = group.groupInfo.copy(fullGroupPreferences = prefs)))
+    assertFalse(ComposeState(ComposeMessage(item.text), item.formattedText.orEmpty(), useLinkPreviews = false).signedForChainAddress(signingAll))
+  }
+
+  @Test
   fun dontShowAgainSendsAndTurnsNoticeOff() = runComposeUiTest {
     setContent { AlertManager.shared.showInView() }
     var sent = 0
-    showAddressSigningNotice { sent++ }
-    assertTexts("Crypto addresses are signed", "Group members can prove you sent the message.", "Send", "Don't show again", "Cancel")
+    showAddressSigningNotice(send = { sent++ }, cancel = {})
+    assertTexts("Chain address", "Signed in groups and channels to protect message integrity.", "Sign & send", "Don't show again", "Cancel")
     press("Don't show again")
     assertEquals(1, sent)
     assertFalse(ChatController.appPrefs.showAddressSigningNotice.get())
@@ -355,4 +376,4 @@ fun OpenInWalletAlertPreview() = AlertPreview {
 fun NoWalletAlertPreview() = AlertPreview { showNoWalletAlert(previewChainAddress, TestClipboard()) }
 
 @Composable
-fun AddressSigningNoticePreview() = AlertPreview { showAddressSigningNotice {} }
+fun AddressSigningNoticePreview() = AlertPreview { showAddressSigningNotice(send = {}, cancel = {}) }

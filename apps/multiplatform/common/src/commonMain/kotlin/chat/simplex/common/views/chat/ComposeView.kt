@@ -149,7 +149,7 @@ data class ComposeState(
     return when (contextItem) {
       is ComposeContextItem.ForwardingItems -> typed || contextItem.chatItems.any { hasChainAddress(it.formattedText) }
       is ComposeContextItem.EditingItem -> typed && !contextItem.chatItem.messageSigned
-      else -> typed && liveMessage == null
+      else -> typed && liveMessage?.chatItem?.messageSigned != true
     }
   }
 
@@ -503,6 +503,7 @@ fun ComposeView(
   val textStyle = remember(MaterialTheme.colors.isLight) { mutableStateOf(smallFont) }
   val recState: MutableState<RecordingState> = remember { mutableStateOf(RecordingState.NotStarted) }
   val emojiPickerShown = rememberSaveable { mutableStateOf(false) }
+  val liveAddressDeclined = remember { mutableStateOf(false) }
   AttachmentSelection(composeState, attachmentOption, composeState::processPickedFile) { uris, text -> CoroutineScope(Dispatchers.IO).launch { composeState.processPickedMedia(uris, text) } }
 
   suspend fun fetchAndUpdateLinkPreview(url: String) {
@@ -1164,10 +1165,21 @@ fun ComposeView(
     return acc
   }
 
+  suspend fun liveAddressConfirmed(): Boolean {
+    if (!chatModel.controller.appPrefs.showAddressSigningNotice.get() || !composeState.value.signedForChainAddress(chat)) {
+      liveAddressDeclined.value = false
+      return true
+    }
+    if (liveAddressDeclined.value) return false
+    val confirmed = CompletableDeferred<Boolean>()
+    showAddressSigningNotice(send = { confirmed.complete(true) }, cancel = { confirmed.complete(false) })
+    return confirmed.await().also { liveAddressDeclined.value = !it }
+  }
+
   suspend fun sendLiveMessage() {
     val cs = composeState.value
     val typedMsg = cs.message.text
-    if ((cs.sendEnabled() || cs.contextItem is ComposeContextItem.QuotedItem) && (cs.liveMessage == null || !cs.liveMessage.sent)) {
+    if ((cs.sendEnabled() || cs.contextItem is ComposeContextItem.QuotedItem) && (cs.liveMessage == null || !cs.liveMessage.sent) && liveAddressConfirmed()) {
       val ci = sendMessageAsync(typedMsg, live = true, ttl = null)
       if (!ci.isNullOrEmpty()) {
         composeState.value = composeState.value.copy(liveMessage = LiveMessage(ci.last(), typedMsg = typedMsg, sentMsg = typedMsg, sent = true))
@@ -1188,7 +1200,7 @@ fun ComposeView(
     val liveMessage = composeState.value.liveMessage
     if (liveMessage != null) {
       val sentMsg = liveMessageToSend(liveMessage, typedMsg.text)
-      if (sentMsg != null) {
+      if (sentMsg != null && liveAddressConfirmed()) {
         val ci = sendMessageAsync(sentMsg, live = true, ttl = null)
         if (!ci.isNullOrEmpty()) {
           composeState.value = composeState.value.copy(liveMessage = LiveMessage(ci.last(), typedMsg = typedMsg.text, sentMsg = sentMsg, sent = true))
@@ -1414,7 +1426,8 @@ fun ComposeView(
       val liveMessageChat = if (prevChatId == null || prevChatId == chat.id) chat else chatsCtx.getChat(prevChatId)
       // if that chat is gone there is nowhere to send it, and it must not be sent to the chat opened instead
       // cs is captured on this thread, before the compose state is replaced below
-      if (liveMessageChat != null) sendMessage(null, toChat = liveMessageChat, composed = cs) else clearState()
+      val noticeDue = liveMessageChat != null && chatModel.controller.appPrefs.showAddressSigningNotice.get() && cs.signedForChainAddress(liveMessageChat)
+      if (liveMessageChat != null && !noticeDue) sendMessage(null, toChat = liveMessageChat, composed = cs) else clearState()
       resetLinkPreview()
       clearPrevDraft(prevChatId)
       deleteUnusedFiles()
@@ -1532,7 +1545,7 @@ fun ComposeView(
           sendMessage(ttl)
           resetLinkPreview()
         }
-        if (chatModel.controller.appPrefs.showAddressSigningNotice.get() && composeState.value.signedForChainAddress(chat)) showAddressSigningNotice(send) else send()
+        if (chatModel.controller.appPrefs.showAddressSigningNotice.get() && composeState.value.signedForChainAddress(chat)) showAddressSigningNotice(send, cancel = {}) else send()
       },
       sendSignedMessage = {
         sendMessage(null, sign = true)
@@ -1886,17 +1899,18 @@ fun ComposeView(
 private fun hasChainAddress(formattedText: List<FormattedText>?): Boolean =
   formattedText.orEmpty().any { it.format is Format.ChainAddressLink }
 
-fun showAddressSigningNotice(send: () -> Unit) {
+fun showAddressSigningNotice(send: () -> Unit, cancel: () -> Unit) {
   AlertManager.shared.showAlertDialogButtonsColumn(
     title = generalGetString(MR.strings.address_signing_notice_title),
     text = generalGetString(MR.strings.address_signing_notice_desc),
+    onDismissRequest = cancel,
     buttons = {
       Column {
         SectionItemView({
           AlertManager.shared.hideAlert()
           send()
         }) {
-          Text(stringResource(MR.strings.send_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+          Text(stringResource(MR.strings.sign_and_send), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
         }
         SectionItemView({
           AlertManager.shared.hideAlert()
@@ -1907,6 +1921,7 @@ fun showAddressSigningNotice(send: () -> Unit) {
         }
         SectionItemView({
           AlertManager.shared.hideAlert()
+          cancel()
         }) {
           Text(stringResource(MR.strings.cancel_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
         }

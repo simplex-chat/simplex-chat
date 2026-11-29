@@ -1074,7 +1074,7 @@ struct NoWalletAlert_Previews: PreviewProvider {
 struct AddressSigningNotice_Previews: PreviewProvider {
     static var previews: some View {
         Color.clear.background(AlertControllerPreview {
-            addressSigningNotice {}
+            addressSigningNotice(send: {}, cancel: {})
         })
     }
 }

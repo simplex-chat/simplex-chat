@@ -183,11 +183,34 @@ final class ChainAddressesTests: RecordedAPITestCase {
     }
 
     @MainActor
+    func testAddressSigningNoticeForLiveUpdateUntilItemIsSigned() async throws {
+        try recorded("chain-addresses/group-sent")
+        let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 2))
+        let item = try XCTUnwrap(chat.chatItems.first)
+        var unsigned = item
+        unsigned.meta.msgVerified = nil
+        let typed = ComposeState(message: item.text, parsedMessage: item.formattedText ?? [])
+        let live = [unsigned, item].map { typed.copy(liveMessage: LiveMessage(chatItem: $0, typedMsg: item.text, sentMsg: "")) }
+        XCTAssertEqual(live.map { $0.signedForChainAddress(chat) }, [true, false])
+    }
+
+    @MainActor
+    func testNoAddressSigningNoticeWhereGroupSignsAll() async throws {
+        try recorded("chain-addresses/group-sent")
+        let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 2))
+        let item = try XCTUnwrap(chat.chatItems.first)
+        guard case var .group(groupInfo, scope) = chat.chatInfo else { return XCTFail("not a group") }
+        groupInfo.fullGroupPreferences.signMessages = GroupPreference(enable: .on)
+        let signingAll = Chat(chatInfo: .group(groupInfo: groupInfo, groupChatScope: scope))
+        XCTAssertFalse(ComposeState(message: item.text, parsedMessage: item.formattedText ?? []).signedForChainAddress(signingAll))
+    }
+
+    @MainActor
     func testDontShowAgainSendsAndTurnsNoticeOff() async throws {
         defer { showAddressSigningNoticeDefault.set(true) }
         var sent = 0
-        getTopViewController()?.present(addressSigningNotice { sent += 1 }, animated: false)
-        try await assertTexts(["Crypto addresses are signed", "Group members can prove you sent the message.", "Send", "Don't show again", "Cancel"])
+        getTopViewController()?.present(addressSigningNotice(send: { sent += 1 }, cancel: {}), animated: false)
+        try await assertTexts(["Chain address", "Signed in groups and channels to protect message integrity.", "Sign & send", "Don't show again", "Cancel"])
         try await press("Don't show again")
         XCTAssertEqual(sent, 1)
         XCTAssertFalse(showAddressSigningNoticeDefault.get())
