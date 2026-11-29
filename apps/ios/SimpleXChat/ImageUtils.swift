@@ -414,6 +414,15 @@ public func saveImageFile(_ url: URL) -> CryptoFile? {
     return saveFile(data, generateNewFileName("IMG", ext), encrypted: privacyEncryptLocalFilesGroupDefault.get())
 }
 
+public func saveSharedImage(_ url: URL, maxSize: Int64) -> (image: UIImage, file: CryptoFile)? {
+    switch decodeImage(ImageRequest(.pickedFile(url), maxWidth: Int(maxSize), maxHeight: Int(maxSize))) {
+    case let .still(image): saveImage(image).map { (image: image, file: $0) }
+    case let .animated(image): (try? Data(contentsOf: url)).flatMap(saveAnimImage).map { (image: image, file: $0) }
+    case .unsupported: downsampleImage(at: url, to: maxSize).flatMap { image in saveImage(image).map { (image: image, file: $0) } }
+    case .refused: nil
+    }
+}
+
 public func resizeImageFileToStrSize(_ url: URL, maxDataSize: Int64) -> String? {
     let str = chatResizeImageFileUri(url.path, Int32(maxDataSize))
     return str.isEmpty ? nil : str
@@ -786,8 +795,7 @@ public func getLinkPreview(url: URL, cb: @escaping (LinkPreview?) -> Void) {
                     logger.error("Couldn't load image preview from link metadata with error: \(error.localizedDescription)")
                 } else {
                     if let url,
-                       let image = decodeImage(ImageRequest(.file(url, nil), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)).image,
-                       let resized = resizeImageToStrSizeSync(image, maxDataSize: 14000),
+                       let resized = linkPreviewImage(url),
                        let title = metadata.title,
                        let uri = metadata.originalURL {
                         linkPreview = LinkPreview(uri: uri.absoluteString, title: title, image: resized)
@@ -800,6 +808,11 @@ public func getLinkPreview(url: URL, cb: @escaping (LinkPreview?) -> Void) {
             cb(nil)
         }
     }
+}
+
+func linkPreviewImage(_ url: URL) -> String? {
+    decodeImage(ImageRequest(.file(url, nil), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)).image
+        .flatMap { resizeImageToStrSizeSync($0, maxDataSize: 14000) }
 }
 
 public func getLinkPreview(for url: URL) async -> LinkPreview? {

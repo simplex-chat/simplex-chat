@@ -477,6 +477,95 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertNil(DecodedImages.shared.cached(request))
     }
 
+    func testLinkPreviewPictureIsDecodedAsAPictureFromOthers() throws {
+        var resized: [Int32] = []
+        chatResizeImageUri = { _, maxSize in
+            resized.append(maxSize)
+            return "data:image/jpg;base64,AA=="
+        }
+        let url = fixtureURL("test.jpg")
+        XCTAssertEqual(linkPreviewImage(url), "data:image/jpg;base64,AA==")
+        XCTAssertEqual(images.requests, [ImageRequest(.file(url, nil), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)])
+        XCTAssertEqual(resized, [14000])
+    }
+
+    func testThemeWallpaperIsImportedAndExportedThroughTheCore() throws {
+        let png = try imageData(2, 2, "public.png")
+        var resized: [(maxSize: Int32, png: Int32)] = []
+        chatResizeImage = { _, maxSize, format in
+            resized.append((maxSize, format))
+            return png.base64EncodedString()
+        }
+        var exported: [(path: String, maxSize: Int32)] = []
+        chatResizeImageFileUri = { path, maxSize in
+            exported.append((path, maxSize))
+            return "data:image/png;base64,AA=="
+        }
+        try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
+        let theme = ThemeWallpaper(scale: 1, scaleType: .fill, image: "data:image/png;base64,\(try imageData(3, 3, "public.png").base64EncodedString())").importFromString()
+        let filename = try XCTUnwrap(theme.imageFile)
+        defer { removeWallpaperFile(fileName: filename) }
+        XCTAssertNil(theme.image)
+        XCTAssertEqual(try Data(contentsOf: getWallpaperFilePath(filename)), png)
+        XCTAssertEqual(resized.map(\.maxSize), [5_000_000])
+        XCTAssertEqual(resized.map(\.png), [-1])
+        XCTAssertEqual(theme.withFilledWallpaperBase64().image, "data:image/png;base64,AA==")
+        XCTAssertEqual(exported.map(\.path), [getWallpaperFilePath(filename).path])
+        XCTAssertEqual(exported.map(\.maxSize), [5_000_000])
+        XCTAssertEqual(images.requests, [])
+    }
+
+    func testSharedPicturesAreSavedFromTheCoreDecode() throws {
+        let encrypt = privacyEncryptLocalFilesGroupDefault.get()
+        privacyEncryptLocalFilesGroupDefault.set(false)
+        defer { privacyEncryptLocalFilesGroupDefault.set(encrypt) }
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let jpeg = try imageData(2, 2, "public.jpeg")
+        chatResizeImage = { _, _, _ in jpeg.base64EncodedString() }
+        let bmp = try pickedFile(try imageData(12, 8, "com.microsoft.bmp"))
+        images.add(.pickedFile(bmp), .unsupported)
+        let still = try XCTUnwrap(saveSharedImage(fixtureURL("test.jpg"), maxSize: 1024))
+        let animation = try XCTUnwrap(saveSharedImage(fixtureURL("webp/animated.webp"), maxSize: 1024))
+        let converted = try XCTUnwrap(saveSharedImage(bmp, maxSize: 1024))
+        defer { [still.file, animation.file, converted.file].forEach { try? FileManager.default.removeItem(at: getAppFilePath($0.filePath)) } }
+        XCTAssertNil(saveSharedImage(fixtureURL("missing.jpg"), maxSize: 1024))
+        XCTAssertEqual(still.image.size, CGSize(width: 1024, height: 576))
+        XCTAssertEqual(try Data(contentsOf: getAppFilePath(still.file.filePath)), jpeg)
+        XCTAssertEqual(animation.image.size, CGSize(width: 160, height: 128))
+        XCTAssertEqual(try Data(contentsOf: getAppFilePath(animation.file.filePath)), try Data(contentsOf: fixtureURL("webp/animated.webp")))
+        XCTAssertEqual(converted.image.size, CGSize(width: 12, height: 8))
+    }
+
+    func testAnimationFilesKeepTheirFormatExtension() throws {
+        let encrypt = privacyEncryptLocalFilesGroupDefault.get()
+        privacyEncryptLocalFilesGroupDefault.set(false)
+        defer { privacyEncryptLocalFilesGroupDefault.set(encrypt) }
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let webp = try XCTUnwrap(saveAnimImage(try Data(contentsOf: fixtureURL("webp/animated.webp"))))
+        let gif = try XCTUnwrap(saveAnimImage(Data("GIF89a".utf8)))
+        defer { [webp, gif].forEach { try? FileManager.default.removeItem(at: getAppFilePath($0.filePath)) } }
+        XCTAssertEqual((webp.filePath as NSString).pathExtension, "webp")
+        XCTAssertEqual((gif.filePath as NSString).pathExtension, "gif")
+    }
+
+    @MainActor
+    func testTextFieldAttachmentsAreDecodedByTheCore() async throws {
+        let field = CustomUITextField(parent: nil, height: .constant(0))
+        var added: [UploadContent] = []
+        field.setOnTextChangedListener { _, contents in added += contents }
+        let attachment = NSTextAttachment()
+        attachment.fileWrapper = FileWrapper(regularFileWithContents: try Data(contentsOf: fixtureURL("webp/animated.webp")))
+        field.attributedText = NSAttributedString(attachment: attachment)
+        field.textViewDidChange(field)
+        for _ in 0 ..< 100 where added.isEmpty {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard case let .animatedImage(image, data)? = added.first else { return XCTFail("animated image") }
+        XCTAssertEqual(image.size, CGSize(width: 160, height: 128))
+        XCTAssertEqual(data, try Data(contentsOf: fixtureURL("webp/animated.webp")))
+        XCTAssertEqual(field.attributedText.length, 0)
+    }
+
     @MainActor
     func testDirectChatReactionMenuDecodesTheContactPicture() async throws {
         var contact = Contact.sampleData
