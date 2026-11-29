@@ -17,7 +17,9 @@ import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.MAX_PICTURE_SIZE
 import chat.simplex.common.platform.PREVIEW_PICTURE_SIZE
+import chat.simplex.common.platform.PictureKey
 import chat.simplex.common.platform.PictureResult
+import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.platform.appFilesDir
 import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.simplexWindowState
@@ -106,6 +108,17 @@ class ReceivedPicturesTest {
       assertTrue(scene.renderUntil { it.centerColor() == Color.RED.rgb })
     }
     assertTrue(core.opened.any { it.maxSize == MAX_PICTURE_SIZE })
+  }
+
+  @Test
+  fun testReceivedPictureRefusedAtFullSizeIsShownFullScreenWithinThePreviewSize() {
+    val (chat, item) = receivedPicture()
+    receive(item, filledPng(160, 90, Color.RED))
+    core.refuseOpen(PictureKey(PictureSource.ChatFile(assertNotNull(receivedFile).absolutePath, null), MAX_PICTURE_SIZE))
+    scene { ImageFullScreenView({ providerForGallery(chat.chatItems, item.id) {} }, close = {}) }.use { scene ->
+      assertTrue(scene.renderUntil { it.centerColor() == Color.RED.rgb })
+    }
+    assertEquals(listOf(MAX_PICTURE_SIZE, PREVIEW_PICTURE_SIZE), core.opened.map { it.maxSize }.distinct())
   }
 
   @Test

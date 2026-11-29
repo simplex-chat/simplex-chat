@@ -3663,7 +3663,12 @@ fun providerForGallery(
       val item = synchronized(this) { item(initialIndex - index, initialChatId) }?.second ?: return null
       return when (item.content.msgContent) {
         is MsgContent.MCImage -> {
-          val res = runBlocking { getLoadedImage(item.file, MAX_PICTURE_SIZE) }
+          val res = runBlocking {
+            when (val fullSize = getLoadedImage(item.file, MAX_PICTURE_SIZE)) {
+              PictureResult.Refused -> getLoadedImage(item.file, PREVIEW_PICTURE_SIZE)
+              else -> fullSize
+            }
+          }
           if (res is PictureResult.Opened) ProviderMedia.Image(res.value) else null
         }
         is MsgContent.MCVideo -> {

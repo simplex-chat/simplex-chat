@@ -257,7 +257,8 @@ Both layouts: `MarkdownText` draws message text in [`messageTextColor()`](../../
 
 Pictures of chat items are decoded by the core in its sandbox (`chat_image_open_file`, seam `chatImageOpen` in
 `platform/Core.kt`): `getLoadedImage(file, maxSize)` returns the first frame within the size of the bubble
-(`chatPictureSize`) or within 4320 × 4320 in full screen (`MAX_PICTURE_SIZE`), or the picture's refusal: a picture refused by the
+(`chatPictureSize`) or within 4320 × 4320 in full screen (`MAX_PICTURE_SIZE`), there within 1024 × 1024 (`PREVIEW_PICTURE_SIZE`)
+when the core refuses the picture at full size, or the picture's refusal: a picture refused by the
 core or in a format it does not decode is shown as the sender's preview with the mark of a failed file, and a tap shows
 that it cannot be shown. The core writes the pixels in the picture's own colour space, and the bitmaps of every picture
 it decodes are tagged with that space: Display P3 when the core reports that profile, sRGB otherwise

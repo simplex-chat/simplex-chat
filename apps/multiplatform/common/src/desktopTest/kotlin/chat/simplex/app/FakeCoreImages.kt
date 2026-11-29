@@ -37,6 +37,7 @@ class FakeCoreImages {
   private val unrecorded: MutableList<PictureKey> = Collections.synchronizedList(mutableListOf())
   private val animations = ConcurrentHashMap<PictureSource, Pair<List<FakeFrame>, Int>>()
   private val displayP3Sources = ConcurrentHashMap.newKeySet<PictureSource>()
+  private val refused = ConcurrentHashMap.newKeySet<PictureKey>()
   private val held = ConcurrentHashMap<PictureSource, CountDownLatch>()
   private val handles = ConcurrentHashMap<Long, Session>()
   private val nextHandle = AtomicLong(1)
@@ -80,6 +81,10 @@ class FakeCoreImages {
     displayP3Sources += source
   }
 
+  fun refuseOpen(key: PictureKey) {
+    refused += key
+  }
+
   fun hold(source: PictureSource): CountDownLatch = CountDownLatch(1).also { held[source] = it }
 
   fun openHandles(): Int = handles.size
@@ -88,6 +93,7 @@ class FakeCoreImages {
     val key = PictureKey(source, maxSize)
     opened += key
     held[source]?.await()
+    if (key in refused) return refuse(info, 2)
     val animation = animations[source]
     val recorded = if (animation == null) recordedOpens(source) else null
     val (session, fields) = when {
