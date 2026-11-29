@@ -564,7 +564,7 @@ chainAddresses = describe "chain addresses" do
     zecU `linksTo` ChainAddress (coin "ZEC") zecU ("zcash:" <> zecU)
     fluxZ `linksTo` ChainAddress (coin "FLUX") fluxZ ("flux:" <> fluxZ)
     doge `linksTo` ChainAddress (coin "DOGE") doge ("dogecoin:" <> doge)
-    eth `linksTo` ChainAddress (CYUnknown UCChain) eth ("ethereum:" <> eth)
+    eth <==> chainLink (ChainAddress (CYUnknown UCChain) eth $ "ethereum:" <> eth) eth
     coffee `linksTo` ChainAddress (CYSymbol "ϟ" (Just "0.0025")) coffee ("lightning:" <> coffee)
     lnurlUpper `linksTo` ChainAddress (CYSymbol "ϟ" Nothing) (T.toLower lnurlUpper) ("lightning:" <> lnurlUpper)
   it "text: a wrong checksum, no checksum, a testnet, code, a Lightning Address" do
@@ -621,8 +621,8 @@ chainAddresses = describe "chain addresses" do
     ("ethereum:" <> eth <> "@1?value=1e16") `linksTo` ChainAddress (CYTicker "ETH" Nothing $ Just "0.01") eth ("ethereum:" <> eth <> "@1?value=1e16")
     ("ethereum:" <> eth <> "@137?value=5e18") `linksTo` ChainAddress (CYTicker "POL" (Just "Polygon") $ Just "5") eth ("ethereum:" <> eth <> "@137?value=5e18")
     ("ethereum:" <> eth <> "@99999?value=1e16") `linksTo` ChainAddress (CYUnknown UCChain) eth ("ethereum:" <> eth <> "@99999?value=1e16")
-    ("ethereum:" <> eth <> "?value=1e16") `linksTo` ChainAddress (CYUnknown UCChain) eth ("ethereum:" <> eth <> "?value=1e16")
-    ("ethereum:" <> T.toLower eth) `linksTo` ChainAddress (CYUnknown UCChain) eth ("ethereum:" <> T.toLower eth)
+    ("ethereum:" <> eth <> "?value=1e16") `linksTo` ChainAddress (CYTicker "ETH" Nothing $ Just "0.01") eth ("ethereum:" <> eth <> "?value=1e16")
+    ("ethereum:" <> T.toLower eth) `linksTo` ChainAddress (CYTicker "ETH" Nothing Nothing) eth ("ethereum:" <> T.toLower eth)
     usdtTransfer `linksTo` ChainAddress (CYTicker "USDT" Nothing $ Just "5") eth usdtTransfer
     ("ethereum:" <> usdt <> "@1/transfer?ADDRESS=" <> eth <> "&UINT256=5000000") `linksTo` ChainAddress (CYTicker "USDT" Nothing $ Just "5") eth usdtTransfer
     ("ethereum:" <> T.toLower usdt <> "@1/transfer?address=" <> eth <> "&uint256=5000000")
@@ -634,7 +634,7 @@ chainAddresses = describe "chain addresses" do
     ("ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=" <> eth <> "&uint256=1")
       `linksTo` ChainAddress (CYUnknown UCToken) eth ("ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=" <> eth <> "&uint256=1")
     ("ethereum:" <> usdt <> "@99999/transfer?address=" <> eth <> "&uint256=1") `linksTo` ChainAddress (CYUnknown UCChainAndToken) eth ("ethereum:" <> usdt <> "@99999/transfer?address=" <> eth <> "&uint256=1")
-    ("ethereum:" <> usdt <> "/transfer?address=" <> eth <> "&uint256=1") `linksTo` ChainAddress (CYUnknown UCChainAndToken) eth ("ethereum:" <> usdt <> "/transfer?address=" <> eth <> "&uint256=1")
+    ("ethereum:" <> usdt <> "/transfer?address=" <> eth <> "&uint256=1") `linksTo` ChainAddress (CYTicker "USDT" Nothing $ Just "0.000001") eth ("ethereum:" <> usdt <> "/transfer?address=" <> eth <> "&uint256=1")
   it "Flux URIs, by ZIP-321, with transparent and Sapling addresses" do
     ("flux:" <> zecT <> "?amount=5&message=Thanks") `linksTo` ChainAddress (CYTicker "FLUX" Nothing $ Just "5") zecT ("flux:" <> zecT <> "?amount=5&message=Thanks")
     ("zel:" <> zecT <> "?amount=5") `linksTo` ChainAddress (CYTicker "FLUX" Nothing $ Just "5") zecT ("zel:" <> zecT <> "?amount=5")

@@ -179,7 +179,7 @@ lightningLink (address, amount) _ = chainLink (lightning amount) (address :| [])
 ethereumP :: Parser (U.Query -> Parser (Text -> ChainAddress))
 ethereumP = do
   target <- optional (A.string "pay-") *> addressP evm
-  chain <- (>>= (`lookup` evmChains)) <$> optional (A.char '@' *> chainIdP)
+  chain <- (`lookup` evmChains) <$> A.option 1 (A.char '@' *> chainIdP)
   transferLink target chain <$ A.string "/transfer" <|> pure (valueLink target chain)
   where
     chainIdP = mfilter (inRange (1, toInteger (maxBound :: Int64))) A.decimal
