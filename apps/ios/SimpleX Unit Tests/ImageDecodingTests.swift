@@ -7,13 +7,21 @@ final class ImageDecodingTests: XCTestCase {
     private let api = chatImageAPI
     private let resize = (chatResizeImage, chatResizeImageUri, chatResizeImageFile, chatResizeImageFileUri)
     private var images = FakeImages(recording: [:])
+    private var windows: [UIWindow] = []
+    private var scrollViews: [EndlessScrollView<PictureRow>] = []
 
     override func setUpWithError() throws {
         images = FakeImages(recording: try recordedFrames())
         chatImageAPI = images.api
     }
 
-    override func tearDown() {
+    @MainActor
+    override func tearDown() async throws {
+        scrollViews.forEach { $0.updateItems([]) }
+        for window in windows {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
         chatImageAPI = api
         (chatResizeImage, chatResizeImageUri, chatResizeImageFile, chatResizeImageFileUri) = resize
         images.requests.forEach(DecodedImages.shared.remove)
@@ -606,10 +614,7 @@ final class ImageDecodingTests: XCTestCase {
         window.rootViewController = host
         window.frame = windowScene.screen.bounds
         window.isHidden = false
-        addTeardownBlock {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
+        windows.append(window)
         return window
     }
 
@@ -617,7 +622,7 @@ final class ImageDecodingTests: XCTestCase {
     private func showRow<Content: View>(_ scrollView: EndlessScrollView<PictureRow>, @ViewBuilder _ content: @escaping () -> Content) throws -> UIWindow {
         let window = try show(UIHostingController(rootView: ScrollRepresentable(scrollView: scrollView) { (_: Int, _: PictureRow) in content() }))
         scrollView.updateItems([PictureRow(id: 1)])
-        addTeardownBlock { scrollView.updateItems([]) }
+        scrollViews.append(scrollView)
         return window
     }
 
