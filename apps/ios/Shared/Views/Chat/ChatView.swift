@@ -2426,7 +2426,12 @@ struct ChatView: View {
                         }
                     case let .direct(contact):
                         v.contextMenu {
-                            contactReactionMenu(contact, r)
+                            ContactReactionMenu(
+                                contact: contact,
+                                reactionCount: r,
+                                showChatInfoSheet: $showChatInfoSheet,
+                                profileRadius: profileRadius
+                            )
                         }
                     default:
                         v
@@ -3000,20 +3005,6 @@ struct ChatView: View {
             }
         }
 
-        @ViewBuilder private func contactReactionMenu(_ contact: Contact, _ r: CIReactionCount) -> some View {
-            if !r.userReacted || r.totalReacted > 1 {
-                Button { showChatInfoSheet = true } label: {
-                    profileMenuItem(Text(contact.displayName), contact.image, peerType: contact.profile.peerType, radius: profileRadius)
-                }
-            }
-            if r.userReacted {
-                Button {} label: {
-                    profileMenuItem(Text("you"), m.currentUser?.profile.image, radius: profileRadius)
-                }
-                .disabled(true)
-            }
-        }
-
         func goToItemInnerButton(_ alignStart: Bool, _ image: String, touchInProgress: Bool, _ onClick: @escaping () -> Void) -> some View {
             Image(systemName: image)
                 .resizable()
@@ -3319,6 +3310,37 @@ struct ReactionContextMenu: View {
             }
         } catch let error {
             logger.error("apiGetReactionMembers error: \(responseError(error))")
+        }
+    }
+}
+
+struct ContactReactionMenu: View {
+    @EnvironmentObject var m: ChatModel
+    let contact: Contact
+    let reactionCount: CIReactionCount
+    @Binding var showChatInfoSheet: Bool
+    let profileRadius: CGFloat
+    @State private var imagesDecoded = false
+
+    var body: some View {
+        Group {
+            if !reactionCount.userReacted || reactionCount.totalReacted > 1 {
+                Button { showChatInfoSheet = true } label: {
+                    profileMenuItem(Text(contact.displayName), imagesDecoded ? contact.image : nil, peerType: contact.profile.peerType, radius: profileRadius)
+                }
+            }
+            if reactionCount.userReacted {
+                Button {} label: {
+                    profileMenuItem(Text("you"), imagesDecoded ? m.currentUser?.profile.image : nil, radius: profileRadius)
+                }
+                .disabled(true)
+            }
+        }
+        .task {
+            for image in [contact.image, m.currentUser?.profile.image].compactMap({ $0 }) {
+                _ = await DecodedImages.shared.decode(base64ImageRequest(image))
+            }
+            imagesDecoded = true
         }
     }
 }

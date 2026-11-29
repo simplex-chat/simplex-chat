@@ -477,6 +477,20 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertNil(DecodedImages.shared.cached(request))
     }
 
+    @MainActor
+    func testDirectChatReactionMenuDecodesTheContactPicture() async throws {
+        var contact = Contact.sampleData
+        contact.profile.image = try jpegURI()
+        let reactions = CIReactionCount(reaction: .emoji(emoji: .thumbsup), userReacted: false, totalReacted: 1)
+        let host = UIHostingController(rootView: ContactReactionMenu(contact: contact, reactionCount: reactions, showChatInfoSheet: .constant(false), profileRadius: 50).environmentObject(ChatModel.shared))
+        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first.map { UIWindow(windowScene: $0) })
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await waitFor { !self.images.requests.isEmpty }
+        XCTAssertEqual(images.requests.first, base64ImageRequest(try jpegURI()))
+    }
+
     func testPickedWallpaperIsResizedByTheCoreFromItsFile() async throws {
         let png = try imageData(2, 2, "public.png")
         var resized: [(path: String, maxSize: Int32, png: Int32)] = []
