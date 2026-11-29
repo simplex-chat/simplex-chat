@@ -6084,15 +6084,12 @@ public struct ChainAddress: Decodable, Hashable {
 
     public func linkText(_ showText: String?, messageSigned: Bool) -> ChainLinkText {
         let notSigned = messageSigned ? [] : [NSLocalizedString("not signed", comment: "chain address link")]
-        func warning(_ text: String, _ reasons: [String], toAddress: String? = nil) -> ChainLinkText {
-            ChainLinkText(label: showText, sign: "⚠\u{FE0E}", text: "\(text) (\(reasons.joined(separator: ", ")))", chainName: nil, warning: true, toAddress: toAddress)
-        }
-        func link(_ sign: String?, _ text: String, chainName: String? = nil, toAddress: Bool) -> ChainLinkText {
-            let signed = ChainLinkText(label: showText, sign: sign, text: text, chainName: chainName, warning: false, toAddress: toAddress ? shortAddress : nil)
-            return messageSigned ? signed : warning(ChainLinkText(label: nil, sign: sign, text: text, chainName: chainName, warning: false, toAddress: nil).shown, notSigned, toAddress: signed.toAddress)
+        func link(_ sign: String?, _ text: String, chainName: String? = nil, unknown: UnknownCurrency? = nil, toAddress: Bool) -> ChainLinkText {
+            let reasons = [unknown?.text].compactMap { $0 } + notSigned
+            return ChainLinkText(label: showText, sign: sign, text: text, chainName: chainName, warning: reasons.isEmpty ? nil : reasons.joined(separator: ", "), toAddress: toAddress ? shortAddress : nil)
         }
         switch currency {
-        case let .unknown(unknown): return warning(shortAddress, [unknown.text] + notSigned)
+        case let .unknown(unknown): return link(nil, shortAddress, unknown: unknown, toAddress: false)
         case let .symbol(symbol, amount): return link(symbol, amount ?? shortAddress, toAddress: amount != nil)
         case let .ticker(ticker, chain, amount): return link(nil, "\(ticker)\u{00A0}\(amount ?? shortAddress)", chainName: chain.name, toAddress: amount != nil)
         }
@@ -6134,11 +6131,15 @@ public struct ChainLinkText {
     public var sign: String?
     public var text: String
     public var chainName: String?
-    public var warning: Bool
+    public var warning: String?
     public var toAddress: String?
 
+    public var signs: [String] {
+        [warning == nil ? nil : "⚠\u{FE0E}", sign].compactMap { $0 }
+    }
+
     public var shown: String {
-        [label, (sign.map { "\($0)\u{00A0}" } ?? "") + text, chainName.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")
+        [label, (signs + [text]).joined(separator: "\u{00A0}"), chainName.map { "(\($0))" }, warning.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")
     }
 }
 

@@ -70,6 +70,10 @@ final class ChainAddressesTests: RecordedAPITestCase {
         XCTAssertNotNil(labeled.attribute(.underlineStyle, at: (labeled.string as NSString).range(of: "⚠\u{FE0E}").location, effectiveRange: nil))
         let chainFont = try XCTUnwrap(chain.attribute(.font, at: (chain.string as NSString).range(of: "(Polygon)").location, effectiveRange: nil) as? UIFont)
         XCTAssertTrue(chainFont.fontDescriptor.symbolicTraits.contains(.traitItalic))
+        let warningChainFont = try XCTUnwrap(labeled.attribute(.font, at: (labeled.string as NSString).range(of: "(Polygon)").location, effectiveRange: nil) as? UIFont)
+        XCTAssertTrue(warningChainFont.fontDescriptor.symbolicTraits.contains(.traitItalic))
+        let bitcoin = draw(try XCTUnwrap(markdown["Donations: \(btc). Cheers"]), messageSigned: false).string
+        XCTAssertNil(bitcoin.attribute(.underlineStyle, at: (bitcoin.string as NSString).range(of: "₿").location, effectiveRange: nil))
     }
 
     func testNotSignedKeepsLabelAndUnknownReason() throws {

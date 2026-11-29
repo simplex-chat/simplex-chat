@@ -435,12 +435,13 @@ fun MarkdownText (
               } else {
                 hasLinks = true
                 val linkText = ft.format.chainAddress.linkText(ft.format.showText, messageSigned)
-                val ftStyle = if (linkText.warning) Format.linkStyle.copy(color = WarningOrange) else Format.linkStyle
+                val ftStyle = if (linkText.warning != null) Format.linkStyle.copy(color = WarningOrange) else Format.linkStyle
                 withAnnotation(tag = "CHAIN_ADDRESS", annotation = i.toString()) {
                   if (linkText.label != null) withStyle(ftStyle) { append("${linkText.label} ") }
-                  if (linkText.sign != null) withStyle(ftStyle.copy(fontWeight = FontWeight.SemiBold, textDecoration = if (linkText.label == null) TextDecoration.None else ftStyle.textDecoration)) { append("${linkText.sign}\u00A0") }
+                  if (linkText.signs.isNotEmpty()) withStyle(ftStyle.copy(fontWeight = FontWeight.SemiBold, textDecoration = if (linkText.label == null) TextDecoration.None else ftStyle.textDecoration)) { linkText.signs.forEach { append("$it\u00A0") } }
                   withStyle(ftStyle) { append(linkText.text) }
                   if (linkText.chainName != null) withStyle(ftStyle.copy(fontStyle = FontStyle.Italic)) { append(" (${linkText.chainName})") }
+                  if (linkText.warning != null) withStyle(ftStyle) { append(" (${linkText.warning})") }
                 }
               }
             is Format.Email -> {

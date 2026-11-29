@@ -19,6 +19,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import chat.simplex.common.model.*
 import chat.simplex.common.ui.theme.SimpleXTheme
@@ -132,10 +133,17 @@ class ChainAddressesTest : RecordedApiTest() {
         listOf("Donations: $BTC. Cheers", LABELED_UNLISTED_CHAIN, LABELED_TOKEN).forEach { key ->
           MarkdownText(key, markdown.getValue(key).formattedText, messageSigned = true, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION)
         }
+        listOf("Donations: $BTC. Cheers", LABELED_TOKEN).forEach { key ->
+          MarkdownText(key, markdown.getValue(key).formattedText, messageSigned = false, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION)
+        }
       }
     }
-    assertEquals(listOf(listOf("₿\u00A0"), listOf<String>(), listOf<String>()), spanTexts { it.textDecoration == TextDecoration.None })
-    assertEquals(listOf(listOf<String>(), listOf(" (chain 99999)"), listOf(" (Polygon)")), spanTexts { it.fontStyle == FontStyle.Italic })
+    assertEquals(listOf(listOf("₿\u00A0"), listOf<String>(), listOf<String>(), listOf("⚠${noBreakSpace}₿${noBreakSpace}"), listOf<String>()), spanTexts { it.textDecoration == TextDecoration.None })
+    assertEquals(
+      listOf(listOf("₿${noBreakSpace}"), listOf<String>(), listOf<String>(), listOf("⚠${noBreakSpace}₿${noBreakSpace}"), listOf("⚠${noBreakSpace}")),
+      spanTexts { it.fontWeight == FontWeight.SemiBold }
+    )
+    assertEquals(listOf(listOf<String>(), listOf(" (chain 99999)"), listOf(" (Polygon)"), listOf<String>(), listOf(" (Polygon)")), spanTexts { it.fontStyle == FontStyle.Italic })
   }
 
   @Test
@@ -154,7 +162,7 @@ class ChainAddressesTest : RecordedApiTest() {
         AlertManager.shared.showInView()
       }
     }
-    assertEquals(listOf(listOf<String>(), listOf("⚠\u00A0", "LTC${noBreakSpace}ltc1q2…\u2060wfdv (not signed)")), orangeTexts())
+    assertEquals(listOf(listOf<String>(), listOf("⚠\u00A0", "LTC${noBreakSpace}ltc1q2…\u2060wfdv", " (not signed)")), orangeTexts())
     assertEquals(
       listOf("₿\u00A0bc1q2g…\u20605d4u", "⚠${noBreakSpace}LTC\u00A0ltc1q2…\u2060wfdv (not signed)"),
       chat.chatItems.flatMap { item -> chainLinks(item.formattedText).map { alertMessage(it, item.messageSigned) } }
@@ -171,7 +179,7 @@ class ChainAddressesTest : RecordedApiTest() {
         }
       }
     }
-    assertEquals(listOf(listOf<String>(), listOf<String>(), listOf("⚠\u00A0", "0xD704…\u2060c86a (unknown token)")), orangeTexts())
+    assertEquals(listOf(listOf<String>(), listOf<String>(), listOf("⚠\u00A0", "0xD704…\u2060c86a", " (unknown token)")), orangeTexts())
   }
 
   @Test

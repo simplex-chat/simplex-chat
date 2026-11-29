@@ -751,7 +751,7 @@ func messageText(
                 if let messageSigned {
                     let linkText = chainAddress.linkText(showText, messageSigned: messageSigned)
                     attrs = linkAttrs()
-                    if linkText.warning {
+                    if linkText.warning != nil {
                         attrs[.foregroundColor] = UIColor.systemOrange
                     }
                     if !preview {
@@ -761,14 +761,14 @@ func messageText(
                     if let label = linkText.label {
                         res.append(NSAttributedString(string: label + " ", attributes: attrs))
                     }
-                    if let s = linkText.sign {
+                    if !linkText.signs.isEmpty {
                         sign = sign ?? UIFont(descriptor: descr.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.semibold]]), size: descr.pointSize)
                         var signAttrs = attrs
                         signAttrs[.font] = sign
                         if linkText.label == nil {
                             signAttrs[.underlineStyle] = nil
                         }
-                        res.append(NSAttributedString(string: s + "\u{00A0}", attributes: signAttrs))
+                        res.append(NSAttributedString(string: linkText.signs.map { $0 + "\u{00A0}" }.joined(), attributes: signAttrs))
                     }
                     t = linkText.text
                     if let chainName = linkText.chainName {
@@ -776,6 +776,11 @@ func messageText(
                         italic = italic ?? UIFont(descriptor: descr.withSymbolicTraits(.traitItalic) ?? descr, size: descr.pointSize)
                         attrs[.font] = italic
                         t = " (\(chainName))"
+                    }
+                    if let warning = linkText.warning {
+                        res.append(NSAttributedString(string: t, attributes: attrs))
+                        attrs[.font] = font
+                        t = " (\(warning))"
                     }
                 }
             case .email:

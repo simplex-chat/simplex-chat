@@ -5465,17 +5465,13 @@ class ChainAddress(val currency: ChainCurrency, val address: String, val walletU
 
   fun linkText(showText: String?, messageSigned: Boolean): ChainLinkText {
     val notSigned = if (messageSigned) emptyList() else listOf(generalGetString(MR.strings.chain_address_not_signed))
-    fun warning(text: String, reasons: List<String>, toAddress: String? = null) =
-      ChainLinkText(showText, "⚠", "$text (${reasons.joinToString(", ")})", chainName = null, warning = true, toAddress = toAddress)
-    fun link(sign: String?, text: String, chainName: String? = null, toAddress: Boolean): ChainLinkText {
-      val signed = ChainLinkText(showText, sign, text, chainName, warning = false, toAddress = if (toAddress) shortAddress else null)
-      return if (messageSigned) signed else warning(ChainLinkText(null, sign, text, chainName, warning = false, toAddress = null).shown, notSigned, signed.toAddress)
-    }
+    fun link(sign: String?, text: String, chainName: String? = null, unknown: UnknownCurrency? = null, toAddress: Boolean) =
+      ChainLinkText(showText, sign, text, chainName, (listOfNotNull(unknown?.text) + notSigned).ifEmpty { null }?.joinToString(", "), toAddress = if (toAddress) shortAddress else null)
     val c = currency
     return when (c) {
       is ChainCurrency.Symbol -> link(c.symbol, c.amount ?: shortAddress, toAddress = c.amount != null)
       is ChainCurrency.Ticker -> link(null, "${c.ticker}\u00A0${c.amount ?: shortAddress}", c.chain.name, toAddress = c.amount != null)
-      is ChainCurrency.Unknown -> warning(shortAddress, listOf(c.unknown.text) + notSigned)
+      is ChainCurrency.Unknown -> link(null, shortAddress, unknown = c.unknown, toAddress = false)
     }
   }
 }
@@ -5511,8 +5507,9 @@ enum class UnknownCurrency {
   )
 }
 
-class ChainLinkText(val label: String?, val sign: String?, val text: String, val chainName: String?, val warning: Boolean, val toAddress: String?) {
-  val shown: String get() = listOfNotNull(label, if (sign == null) text else "$sign\u00A0$text", chainName?.let { "($it)" }).joinToString(" ")
+class ChainLinkText(val label: String?, val sign: String?, val text: String, val chainName: String?, val warning: String?, val toAddress: String?) {
+  val signs: List<String> get() = listOfNotNull("⚠".takeIf { warning != null }, sign)
+  val shown: String get() = listOfNotNull(label, (signs + text).joinToString("\u00A0"), chainName?.let { "($it)" }, warning?.let { "($it)" }).joinToString(" ")
 }
 
 @Serializable
