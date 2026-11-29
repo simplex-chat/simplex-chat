@@ -22,6 +22,7 @@ module Simplex.Chat.Image
     writeDisplayFrame,
     rewindDisplayImage,
     closeDisplayImage,
+    resizePremultiplied,
     resizeImage,
     resizeImageDataUri,
     cropToSquare,
@@ -230,7 +231,9 @@ orientedSize orientation (w, h)
 resizePremultiplied :: (Int, Int) -> Image PixelRGBA8 -> Image PixelRGBA8
 resizePremultiplied size@(w, h) img
   | hasSize size img = img
-  | otherwise = STBIR.resize STBIR.defaultOptions {STBIR.flags = [STBIR.flag_ALPHA_PREMULTIPLIED]} w h img
+  | otherwise = pixelMap withinAlpha $ STBIR.resize STBIR.defaultOptions {STBIR.flags = [STBIR.flag_ALPHA_PREMULTIPLIED]} w h img
+  where
+    withinAlpha (PixelRGBA8 r g b a) = PixelRGBA8 (min r a) (min g a) (min b a) a
 
 displaySize :: Int -> Int -> Maybe (Int, (Int, Int))
 displaySize = go 0

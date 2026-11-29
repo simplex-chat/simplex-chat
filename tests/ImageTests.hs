@@ -81,6 +81,7 @@ imageTests = do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
     it "should scale transparency in premultiplied alpha" testScaleTransparency
+    it "should keep premultiplied colours within alpha when resizing" testResizePremultiplied
     it "should crop to the centre square" testCropToSquare
   describe "colour profiles" $ do
     it "should write the Display P3 profile for Display P3 JPEG" testJpegProfile
@@ -589,6 +590,13 @@ testScaleTransparency = do
       | (x - 32) * (x - 32) + (y - 32) * (y - 32) < 400 = PixelRGBA8 255 0 0 255
       | even (x + y) = PixelRGBA8 0 255 0 0
       | otherwise = PixelRGBA8 0 0 255 0
+
+testResizePremultiplied :: IO ()
+testResizePremultiplied = do
+  let opaque c = PixelRGBA8 c c c 255
+      row = map opaque [0, 0, 0, 255, 255] <> replicate 2 (PixelRGBA8 0 0 0 0) <> map opaque [0, 0, 0]
+      resized = resizePremultiplied (5, 1) $ generateImage (\x _ -> row !! x) 10 1
+  pixelFold (\within _ _ (PixelRGBA8 r g b a) -> within && maximum [r, g, b] <= a) True resized `shouldBe` True
 
 testJpegProfile :: IO ()
 testJpegProfile = do
