@@ -112,9 +112,7 @@ struct UserProfile: View {
             }
             if UIPasteboard.general.hasImages {
                 Button("Paste image") {
-                    UploadContent.loadPastedImages { content in
-                        DispatchQueue.main.async { chosenImage = content.uiImage }
-                    }
+                    UploadContent.loadPastedImages { chosenImage = $0.uiImage }
                 }
             }
         }

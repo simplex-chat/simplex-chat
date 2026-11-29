@@ -356,7 +356,7 @@ enum UploadContent: Equatable {
             if p.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
                 p.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { url, error in
                     if let url = url, let image = loadImageFileFromURL(url: url) {
-                        add(image)
+                        DispatchQueue.main.async { add(image) }
                     }
                 }
             }

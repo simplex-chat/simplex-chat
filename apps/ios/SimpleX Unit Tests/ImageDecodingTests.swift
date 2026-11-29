@@ -379,6 +379,26 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testPastedImagesAreAddedOnTheMainThread() async throws {
+        let pasted = UIPasteboard.general.itemProviders
+        defer { UIPasteboard.general.itemProviders = pasted }
+        UIPasteboard.general.itemProviders = [
+            try XCTUnwrap(NSItemProvider(contentsOf: fixtureURL("test.jpg"))),
+            try XCTUnwrap(NSItemProvider(contentsOf: fixtureURL("webp/animated.webp")))
+        ]
+        var added: [UploadContent] = []
+        UploadContent.loadPastedImages { content in
+            XCTAssertTrue(Thread.isMainThread)
+            added.append(content)
+        }
+        for _ in 0 ..< 100 where added.count < 2 {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        for case let .imageFile(_, copy) in added { removeTempFile(copy) }
+        XCTAssertEqual(added.map(\.uiImage.size.width).sorted(), [160, 1024])
+    }
+
+    @MainActor
     func testPickedFileInAnotherFormatIsConverted() throws {
         let url = try pickedFile(try imageData(12, 8, "com.microsoft.bmp"))
         images.add(.pickedFile(url), .unsupported)
