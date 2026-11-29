@@ -237,13 +237,6 @@ public final class DecodedImages: @unchecked Sendable {
         images.object(forKey: RequestKey(request))?.image
     }
 
-    public func decodeNow(_ request: ImageRequest) -> DecodedImage {
-        if let image = cached(request) { return image }
-        let image = decodeImage(request)
-        store(request, image)
-        return image
-    }
-
     public func decode(_ request: ImageRequest) async -> DecodedImage {
         if let image = cached(request) { return image }
         return await withCheckedContinuation { cont in
@@ -727,10 +720,6 @@ public func heightRatio(_ size: CGSize) -> CGFloat {
 
 public func base64ImageRequest(_ base64Encoded: String) -> ImageRequest {
     ImageRequest(.dataURI(base64Encoded), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)
-}
-
-public func imageFromBase64(_ base64Encoded: String?) -> UIImage? {
-    base64Encoded.flatMap { DecodedImages.shared.decodeNow(base64ImageRequest($0)).image }
 }
 
 public func cachedImageFromBase64(_ base64Encoded: String?) -> UIImage? {

@@ -108,7 +108,7 @@ class ShareModel: ObservableObject {
                             // Decode base64 images on background thread
                             let profileImages = chats.reduce(into: Dictionary<ChatInfo.ID, UIImage>()) { dict, chatData in
                                 if let profileImage = chatData.chatInfo.image,
-                                   let uiImage = imageFromBase64(profileImage) {
+                                   let uiImage = decodeImage(ImageRequest(.dataURI(profileImage), maxSize: CGSize(width: 30, height: 30), scale: 3)).image {
                                     dict[chatData.id] = uiImage
                                 }
                             }

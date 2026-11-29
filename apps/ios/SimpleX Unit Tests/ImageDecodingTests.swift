@@ -19,14 +19,15 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(images.unrecorded, [], "opened without a recording")
     }
 
-    func testDataURIIsDecodedByTheCore() throws {
+    func testDataURIIsDecodedByTheCore() async throws {
         let uri = try jpegURI()
-        let image = try XCTUnwrap(imageFromBase64(uri))
+        let decoded = await DecodedImages.shared.decode(base64ImageRequest(uri))
+        let image = try XCTUnwrap(decoded.image)
         XCTAssertEqual(image.size, CGSize(width: 32, height: 64))
         XCTAssertEqual(images.requests, [base64ImageRequest(uri)])
         XCTAssertEqual(images.closed, 1)
-        XCTAssertNotNil(cachedImageFromBase64(uri))
-        XCTAssertNotNil(imageFromBase64(uri))
+        XCTAssertTrue(cachedImageFromBase64(uri) === image)
+        _ = await DecodedImages.shared.decode(base64ImageRequest(uri))
         XCTAssertEqual(images.requests.count, 1)
     }
 
@@ -37,12 +38,12 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(try pixels(image), images.recorded(request)?.frames.first?.bgra)
     }
 
-    func testRefusedDataURIsHaveNoImage() throws {
+    func testRefusedDataURIsHaveNoImage() async throws {
         let truncated = try truncatedJpegURI()
         let bmp = try bmpURI()
-        guard case .refused = decodeImage(base64ImageRequest(truncated)) else { return XCTFail("truncated JPEG") }
-        guard case .unsupported = decodeImage(base64ImageRequest(bmp)) else { return XCTFail("BMP") }
-        XCTAssertNil(imageFromBase64(truncated))
+        guard case .refused = await DecodedImages.shared.decode(base64ImageRequest(truncated)) else { return XCTFail("truncated JPEG") }
+        guard case .unsupported = await DecodedImages.shared.decode(base64ImageRequest(bmp)) else { return XCTFail("BMP") }
+        XCTAssertNil(cachedImageFromBase64(truncated))
         XCTAssertNil(cachedImageFromBase64(bmp))
     }
 
