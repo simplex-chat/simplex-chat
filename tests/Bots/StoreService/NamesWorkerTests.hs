@@ -64,6 +64,7 @@ import StoreService.Web.Http (createLimit, holdMicros, readLimit)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Owner (selectNameHandler)
 import StoreService.Web.Names.Registration (registrationHandler, retryHandler)
+import StoreService.Web.Names.Requests (legacySelection)
 import StoreService.Web.Server (WebEnv (..), webApp)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -200,7 +201,7 @@ withWorkerAs settings action = withOrders $ \open -> do
       registrationRoute = \case
         ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler cOrders (weHttp web) holdMicros (RegistrationId rid)}
         ["api", "registration", rid, "retry"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = retryHandler cOrders (RegistrationId rid)}
-        ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = selectNameHandler cOrders (weProviders web) (weWaiters web) (RegistrationId rid)}
+        ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelection cOrders (RegistrationId rid) (selectNameHandler cOrders (weProviders web) (weWaiters web) (RegistrationId rid))}
         _ -> Nothing
       app req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) routes req respond)
   withApp (recordingHandlers cHandlers app) $ \client -> started ctx {cWeb = web, cClient = client} >>= action

@@ -140,6 +140,7 @@ import StoreService.Web.Http (Limit (..), codeLimit, invoicesLimit, takeToken)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Codes (codeCheckHandler)
 import StoreService.Web.Names.Orders (codeOrderHandler)
+import StoreService.Web.Names.Requests (legacyCodeOrder)
 import StoreService.Web.Server (WebEnv (..), newWebEnv, webApp, webSettings)
 import System.Directory (createDirectoryIfMissing)
 import System.Timeout (timeout)
@@ -221,7 +222,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "runs the day's cleanup again at the next pass when reading its orders fails" testCleanupReadFails
     it "answers 503 for a name invoice while names are off, cancelling nothing" testNamesOff
   describe "codes only" $ do
-    it "answers a name invoice 403 codes_only before reading the order, reaching no provider and writing nothing" testInvoiceCodesOnly
+    it "answers a name invoice 403 codes_only after its format and signature checks, reaching no provider and writing nothing" testInvoiceCodesOnly
     it "sells a badge as before" testBadgeCodesOnly
   describe "invoice side" $ do
     it "finds each product's invoice by its provider ref, and refuses a second invoice of one ref" testProviderRefs
@@ -514,7 +515,7 @@ blockedRequests Ctx {cHandlers} = blockedInSTM (readTVarIO cHandlers)
 -- | The routes as namesRoutes registers them, since a NamesEnv needs a running chat controller.
 codeRoutes :: OrdersEnv -> [Provider] -> Waiters -> [Text] -> Maybe Route
 codeRoutes orders providers waiters = \case
-  ["api", "name", "register"] -> Just Route {rMethod = "POST", rLimit = codeLimit, rHandler = codeOrderHandler orders providers waiters}
+  ["api", "name", "register"] -> Just Route {rMethod = "POST", rLimit = codeLimit, rHandler = legacyCodeOrder orders (codeOrderHandler orders providers waiters)}
   ["api", "code", "check"] -> Just Route {rMethod = "POST", rLimit = codeLimit, rHandler = codeCheckHandler (oeStore orders)}
   _ -> Nothing
 
@@ -1594,7 +1595,7 @@ testNamesOff = withOrders $ \ctx -> do
 testInvoiceCodesOnly :: IO ()
 testInvoiceCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx -> do
   placeOrder ctx aliceOrder `shouldReturn` refusedWith 403 "codes_only"
-  postOrder ctx (KM.fromList [("kind", "name")]) `shouldReturn` refusedWith 403 "codes_only"
+  postOrder ctx (KM.fromList [("kind", "name")]) `shouldReturn` refusedWith 400 "bad_request"
   stubCalls (cStub ctx) `shouldReturn` []
   registrationsOf ctx ownerA `shouldReturn` []
   -- nothing the refusals left meets the same order placed with codes_only off

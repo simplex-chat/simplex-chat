@@ -79,6 +79,7 @@ import StoreService.Web.Http (createLimit, findLimit, holdMicros, readLimit)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Owner (findHandler, selectNameHandler)
 import StoreService.Web.Names.Registration (registrationHandler)
+import StoreService.Web.Names.Requests (legacyFind, legacySelection)
 import StoreService.Store.Invoices (InvoiceRow (..), getInvoice)
 import StoreService.Web.Server (WebEnv (..), webApp)
 import Test.Hspec
@@ -135,9 +136,9 @@ serveOwner ctx@Ctx {cOrders = orders, cWeb = web, cHandlers} action = do
 
 ownerRoutes :: OrdersEnv -> WebEnv -> [Text] -> Maybe Route
 ownerRoutes orders WebEnv {weHttp, weProviders, weWaiters} = \case
-  ["api", "registration", "find"] -> Just Route {rMethod = "POST", rLimit = findLimit, rHandler = findHandler orders}
+  ["api", "registration", "find"] -> Just Route {rMethod = "POST", rLimit = findLimit, rHandler = legacyFind orders (findHandler orders)}
   ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler orders weHttp holdMicros (RegistrationId rid)}
-  ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = selectNameHandler orders weProviders weWaiters (RegistrationId rid)}
+  ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelection orders (RegistrationId rid) (selectNameHandler orders weProviders weWaiters (RegistrationId rid))}
   _ -> Nothing
 
 signWith :: Ctx -> Secp256k1PrivateKey -> ByteString -> IO Text

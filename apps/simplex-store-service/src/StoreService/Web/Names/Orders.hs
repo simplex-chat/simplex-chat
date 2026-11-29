@@ -1,8 +1,6 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE TemplateHaskell #-}
-{-# LANGUAGE TupleSections #-}
 
 module StoreService.Web.Names.Orders
   ( Answer (..),
@@ -25,24 +23,21 @@ import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (forM_, unless)
 import Control.Monad.Except (ExceptT (..), runExceptT)
-import Data.Aeson ((.:), (.=))
+import Data.Aeson ((.=))
 import qualified Data.Aeson as J
-import qualified Data.Aeson.TH as JQ
-import qualified Data.Aeson.Types as JT
 import qualified Data.ByteString.Char8 as B
 import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Time.Clock (UTCTime, addUTCTime)
-import Data.Word (Word32)
 import Network.HTTP.Types (status200, status400, status403, status404, status409, status429, status500, status503, status504)
-import Network.Wai (Request, Response, ResponseReceived, responseLBS)
+import Network.Wai (Response, ResponseReceived, responseLBS)
 import Simplex.Chat.Badges.Code (parseNameCode)
 import Simplex.Chat.PaymentService.Types (CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
-import Simplex.Messaging.Encoding.String (strEncode, textParseJSON)
+import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Names.Record (USDCents)
-import Simplex.Messaging.Parsers (defaultJSON)
 import Simplex.Messaging.Util (isAsyncCancellation, safeDecodeUtf8, tshow)
 import StoreService.Catalog (catalogCurrency)
 import StoreService.Config (NamesConfig (..), ServiceConfig)
@@ -61,26 +56,7 @@ import StoreService.Orders (cancelNameInvoices, publishRegistration)
 import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), expiresItself, providerErrorText, providerNamed)
 import StoreService.Store.Invoices (InvoiceRow (..), NewNameInvoice (..), getInvoice, insertNameInvoice, newInvoiceId)
 import StoreService.Waiters (Waiters, publish)
-import StoreService.Web.Http (CheckoutClient, HttpEnv, Respond, apiHeaders, confirmationsFor, invoiceAt, invoicePairs, invoiceWindow, jsonResponse, limitedCheckout, nameBodyBytes, providerFor, readBoundedBody)
-import StoreService.Web.Names.Requests (Requester (..), legacyOrderRequester)
-
-data InvoiceOrder = InvoiceOrder
-  { ioOrder :: SentOrder,
-    ioMethod :: ServicePaymentMethod,
-    ioPrice :: Word32,
-    ioReveal :: RevealRequest
-  }
-
-data CodeOrder = CodeOrder {order :: SentOrder, code :: Text, reveal :: RevealRequest}
-
-$(JQ.deriveFromJSON defaultJSON ''CodeOrder)
-
-instance J.FromJSON InvoiceOrder where
-  parseJSON = J.withObject "order" $ \o -> InvoiceOrder <$> o .: "order" <*> JT.explicitParseField paymentMethod o "method" <*> o .: "price" <*> o .: "reveal"
-
-paymentMethod :: J.Value -> JT.Parser ServicePaymentMethod
-paymentMethod = textParseJSON "payment method"
-{-# INLINE paymentMethod #-}
+import StoreService.Web.Http (CheckoutClient, HttpEnv, Respond, apiHeaders, confirmationsFor, invoiceAt, invoicePairs, invoiceWindow, jsonResponse, limitedCheckout, providerFor)
 
 -- | An order's answer and the work its commit leaves, both done after the name's turn, so a slow client holds no turn.
 data Answer = Answer {aResponse :: Either NameRefusal Response, aAfter :: IO ()}
@@ -131,33 +107,27 @@ refusalResponse r = responseLBS status (retryAfterHeader <> apiHeaders) (J.encod
       NRTermsUnavailable {wait = Just seconds} -> [("Retry-After", B.pack $ show seconds)]
       _ -> []
 
--- | POST /api/invoice for a name, its body already read and its kind checked.
-nameInvoiceHandler :: OrdersEnv -> HttpEnv -> CheckoutClient -> ServiceConfig -> [Provider] -> Waiters -> J.Object -> Respond -> IO ResponseReceived
-nameInvoiceHandler env http client cfg providers waiters body respond
-  | nCodesOnly (oeConfig env) = sendAnswer respond =<< refuse ORCodesOnly
-  | otherwise = sendAnswer respond =<< case parseBody "order" (J.Object body) >>= invoiceOrder of
-    Left refusal -> refuse refusal
-    Right (legacy@LegacyOrderRequest {orFields = order}, method, price, reveal) ->
-      oeNow env >>= (`legacyOrderRequester` legacy) >>= \case
-        Left refusal -> refuse refusal
-        Right requester -> answerOrder env what requester order (OTInvoice method price) (resentOrder env cfg) (newOrder requester order method price reveal)
+-- | POST /api/invoice for a name.
+nameInvoiceHandler :: OrdersEnv -> HttpEnv -> CheckoutClient -> ServiceConfig -> [Provider] -> Waiters -> Address -> OrderFields -> ServicePaymentMethod -> USDCents -> RevealRequest -> IO Answer
+nameInvoiceHandler env http client cfg providers waiters owner order method price reveal
+  | nCodesOnly (oeConfig env) = refuse ORCodesOnly
+  | otherwise = answerOrder env what owner order (OTInvoice method price) (resentOrder env cfg) newOrder
   where
     what = "POST /api/invoice (name)"
     refuse = refused what
-    invoiceOrder InvoiceOrder {ioOrder, ioMethod, ioPrice, ioReveal} = (\req -> (req, ioMethod, fromIntegral ioPrice, ioReveal)) <$> legacyOrderRequest ioOrder
-    newOrder requester order method price reveal hash now = do
+    newOrder hash now = do
       let insert new paid db at =
             createPaidRegistration db new paid at >>= \case
               True -> pure $ Right ()
               False -> pure $ Left OROrderExists
-      orderChecked env now requester order (orderYears order $ nYears $ oeConfig env) (Just price) (methodDisputeDays method) Nothing reveal >>= \case
+      orderChecked env now owner order (orderYears order $ nYears $ oeConfig env) (Just price) (methodDisputeDays method) Nothing reveal >>= \case
         Left refusal -> refuse refusal
-        Right rv -> createAtProvider env http client cfg providers waiters what now InvoicedOrder {ivRequester = requester, ivRequest = order, ivReveal = rv, ivOrderHash = hash, ivMethod = method, ivPrice = price, ivInsert = insert}
+        Right rv -> createAtProvider env http client cfg providers waiters what now InvoicedOrder {ivOwner = owner, ivOrder = order, ivReveal = rv, ivOrderHash = hash, ivMethod = method, ivPrice = price, ivInsert = insert}
 
 -- | An order paid by invoice: its order hash, the order's price, which its invoice asks, and its insert after the invoice row's.
 data InvoicedOrder = InvoicedOrder
-  { ivRequester :: Requester,
-    ivRequest :: OrderFields,
+  { ivOwner :: Address,
+    ivOrder :: OrderFields,
     ivReveal :: NameReveal,
     ivOrderHash :: OrderHash,
     ivMethod :: ServicePaymentMethod,
@@ -167,7 +137,7 @@ data InvoicedOrder = InvoicedOrder
 
 -- | The invoice is made at the provider first, then the order is written with its invoice row; an order not written has its invoice cancelled there.
 createAtProvider :: OrdersEnv -> HttpEnv -> CheckoutClient -> ServiceConfig -> [Provider] -> Waiters -> Text -> UTCTime -> InvoicedOrder -> IO Answer
-createAtProvider env@OrdersEnv {oeStore, oeConfig} http client cfg providers waiters what now InvoicedOrder {ivRequester = RNameKey owner, ivRequest = order, ivReveal, ivOrderHash, ivMethod, ivPrice, ivInsert} =
+createAtProvider env@OrdersEnv {oeStore, oeConfig} http client cfg providers waiters what now InvoicedOrder {ivOwner = owner, ivOrder = order, ivReveal, ivOrderHash, ivMethod, ivPrice, ivInsert} =
   case providerFor providers ivMethod of
     Nothing -> do
       logNote (what <> " refused: no provider configured for " <> tshow ivMethod)
@@ -225,11 +195,8 @@ registrationAnswer rid = jsonResponse status200 $ J.object ["registrationId" .= 
 refused :: Text -> OrderRefusal -> IO Answer
 refused what refusal = refusalAnswer (orderRefusal refusal) <$ logNote (what <> " refused: " <> tshow refusal)
 
-notObject :: Text
-notObject = "a body that is not a JSON object within its size limit"
-
-answerOrder :: OrdersEnv -> Text -> Requester -> OrderFields -> OrderTerms -> (UTCTime -> NameRegistrationOrder -> IO Answer) -> (OrderHash -> UTCTime -> IO Answer) -> IO Answer
-answerOrder OrdersEnv {oeStore, oeTurns, oeNow} what (RNameKey owner) order@OrderFields {ofLabelHash} terms resent new =
+answerOrder :: OrdersEnv -> Text -> Address -> OrderFields -> OrderTerms -> (UTCTime -> NameRegistrationOrder -> IO Answer) -> (OrderHash -> UTCTime -> IO Answer) -> IO Answer
+answerOrder OrdersEnv {oeStore, oeTurns, oeNow} what owner order@OrderFields {ofLabelHash} terms resent new =
   withLabelTurn oeTurns ofLabelHash $ do
     now <- oeNow
     withTransaction oeStore (\db -> existingOrder db owner order hash now) >>= \case
@@ -240,27 +207,18 @@ answerOrder OrdersEnv {oeStore, oeTurns, oeNow} what (RNameKey owner) order@Orde
     hash = orderHash owner order terms
 
 -- | POST /api/name/register, an order paid with a prepaid code, in the contract's order of checks.
-codeOrderHandler :: OrdersEnv -> [Provider] -> Waiters -> Request -> Respond -> IO ResponseReceived
-codeOrderHandler env@OrdersEnv {oeStore, oeNow} providers waiters req respond =
-  readBoundedBody nameBodyBytes req >>= ordered >>= sendAnswer respond
+codeOrderHandler :: OrdersEnv -> [Provider] -> Waiters -> Address -> OrderFields -> Text -> RevealRequest -> IO Answer
+codeOrderHandler env@OrdersEnv {oeStore} providers waiters owner order codeText reveal =
+  issuedCode codeText >>= \case
+    Nothing -> refuse $ ORCode CRInvalid
+    Just code@PrepaidCode {pcCodeHash} ->
+      answerOrder env what owner order (OTCode pcCodeHash) (\_ NameRegistrationOrder {nrId} -> pure $ answerNow $ registrationAnswer nrId) (\hash now -> newOrder now hash code)
   where
     what = "POST /api/name/register"
-    ordered = \case
-      Just body | Just v <- J.decode body -> either refuse signed (parseBody "code order" v >>= \CodeOrder {order, code, reveal} -> (,code,reveal) <$> legacyOrderRequest order)
-      _ -> refuse $ ORBadRequest notObject
     refuse = refused what
-    signed (legacy@LegacyOrderRequest {orFields = order}, codeText, reveal) =
-      oeNow >>= (`legacyOrderRequester` legacy) >>= \case
-        Left refusal -> refuse refusal
-        Right requester -> withCode requester order codeText reveal
-    withCode requester order codeText reveal =
-      issuedCode codeText >>= \case
-        Nothing -> refuse $ ORCode CRInvalid
-        Just code@PrepaidCode {pcCodeHash} ->
-          answerOrder env what requester order (OTCode pcCodeHash) (\_ NameRegistrationOrder {nrId} -> pure $ answerNow $ registrationAnswer nrId) (\hash now -> newOrder now requester order reveal hash code)
     issuedCode = maybe (pure Nothing) (readPrepaidCode oeStore) . parseNameCode
-    newOrder now requester@(RNameKey owner) order reveal hash code@PrepaidCode {pcYears} =
-      orderChecked env now requester order (orderYears order pcYears) Nothing codeDisputeDays Nothing reveal >>= \case
+    newOrder now hash code@PrepaidCode {pcYears} =
+      orderChecked env now owner order (orderYears order pcYears) Nothing codeDisputeDays Nothing reveal >>= \case
         Left refusal -> refuse refusal
         Right rv -> do
           rid <- newRegistrationId
@@ -268,8 +226,8 @@ codeOrderHandler env@OrdersEnv {oeStore, oeNow} providers waiters req respond =
             Left refusal -> refuse refusal
             Right closed -> pure Answer {aResponse = Right $ registrationAnswer rid, aAfter = announceHeld env providers waiters closed rid}
 
-orderChecked :: OrdersEnv -> UTCTime -> Requester -> OrderFields -> Int -> Maybe USDCents -> DisputeDays -> Maybe NameReveal -> RevealRequest -> IO (Either OrderRefusal NameReveal)
-orderChecked OrdersEnv {oeStore, oeConfig, oeContracts, oeUnavailable} now (RNameKey owner) fields@OrderFields {ofLabelHash, ofLength, ofDuration} years price days accepted reveal =
+orderChecked :: OrdersEnv -> UTCTime -> Address -> OrderFields -> Int -> Maybe USDCents -> DisputeDays -> Maybe NameReveal -> RevealRequest -> IO (Either OrderRefusal NameReveal)
+orderChecked OrdersEnv {oeStore, oeConfig, oeContracts, oeUnavailable} now owner fields@OrderFields {ofLabelHash, ofLength, ofDuration} years price days accepted reveal =
   runExceptT $ do
     mapM_ ExceptT $
       [ pure $ checkDuration oeConfig now years ofDuration,
