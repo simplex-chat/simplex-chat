@@ -374,6 +374,9 @@
                   packages.simplexmq.components.library.libs = pkgs914.lib.mkForce [
                     (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
                   ];
+                  packages.basement.patches = [
+                    ./scripts/nix/basement-pr-573.patch
+                  ];
                 }];
               })).simplex-chat.components.library.override {
                 smallAddressSpace = true; enableShared = false;
