@@ -387,14 +387,14 @@
                     ./scripts/nix/splitmix-android-api.patch
                   ];
                 }];
-              })).simplex-chat.components.library.override {
+              })).simplex-chat.components.library.override (p: {
                 smallAddressSpace = true; enableShared = false;
                 # for android we build a shared library, passing these arguments is a bit tricky, as
                 # we want only the threaded rts (HSrts_thr) and ffi to be linked, but not fed into iserv for
                 # template haskell cross compilation. Thus we just pass them as linker options (-optl).
                 # 32-bit ARM only: processAgentMessageConn is too large for ARM's PC-relative constant-pool
                 # range at -O2; -O1 is appended after the cabal -O2 here, so it wins (aarch64 stays -O2).
-                setupBuildFlags = map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-optl-lHSrts_thr" "-optl-lffi" "-j1" "-O1"];
+                setupBuildFlags = p.component.setupBuildFlags ++ map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-optl-lHSrts_thr" "-optl-lffi" "-j1" "-O1"];
                 postInstall = ''
                   set -x
                   ${pkgs914.tree}/bin/tree $out
@@ -447,7 +447,7 @@
                   echo "file binary-dist \"$(echo $out/*.zip)\"" \
                       > $out/nix-support/hydra-build-products
                 '';
-              };
+              });
               "aarch64-android:lib:simplex-chat" = (drv' {
                 pkgs' = androidPkgs;
                 extra-modules = [{
