@@ -488,8 +488,44 @@ class ChangesTest(GitRepoTest):
     def test_other_ci_script_builds_the_core(self):
         self.assertEqual(self.builds("scripts/ci/prune-old-builds.sh"), {"haskell"})
 
-    def test_app_test_scripts_build_nothing(self):
-        self.assertEqual(self.builds("scripts/ci/ios-sim/smoke-test.sh", "scripts/ci/desktop-linux/smoke-test.sh", "scripts/ci/android/ui", "scripts/ci/snapshots-compare.py", "scripts/ci/README.md"), set())
+    def test_app_test_scripts_run_their_app_workflows(self):
+        self.assertEqual(self.builds("scripts/ci/ios-sim/smoke-test.sh", "scripts/ci/desktop-linux/smoke-test.sh", "scripts/ci/android/ui"), {"ios-sim", "desktop-linux", "android"})
+
+    def test_app_workflow_change_runs_only_that_workflow(self):
+        self.assertEqual(self.builds(".github/workflows/android-emu.yml"), {"android"})
+
+    def test_app_workflow_changes_run_their_workflows(self):
+        self.assertEqual(self.builds(".github/workflows/desktop-linux.yml", ".github/workflows/ios-sim.yml"), {"desktop-linux", "ios-sim"})
+
+    def test_shared_earlier_run_script_runs_desktop_and_android_workflows(self):
+        self.assertEqual(self.builds("scripts/ci/desktop-linux/earlier-run.sh"), {"desktop-linux", "android"})
+
+    def test_nix_change_runs_the_android_workflow(self):
+        self.assertEqual(self.builds("flake.lock", "scripts/nix/sha256map.nix"), {"android"})
+
+    def test_dependency_change_builds_the_core_and_runs_the_android_workflow(self):
+        self.assertEqual(self.builds("cabal.project"), {"haskell", "android"})
+
+    def test_app_test_docs_and_shared_ci_files_build_nothing(self):
+        self.assertEqual(self.builds("scripts/ci/android/README.md", "scripts/ci/desktop-linux/README.md", "scripts/ci/ios-sim/README.md", "scripts/ci/snapshots-compare.py", "scripts/ci/README.md"), set())
+
+    def test_vlc_packaging_change_builds_the_core_and_tests_the_vlc_bundles(self):
+        self.assertEqual(self.builds("scripts/desktop/prepare-vlc-mac.sh", "scripts/desktop/vlc-plugins.txt"), {"haskell", "vlc"})
+
+    def test_vlc_test_change_tests_only_the_vlc_bundles(self):
+        self.assertEqual(self.builds("scripts/ci/vlc-test.py"), {"vlc"})
+
+    def test_vlc_media_change_builds_the_core_and_tests_the_vlc_bundles(self):
+        self.assertEqual(self.builds("tests/fixtures/vlc/h264.mp4"), {"haskell", "vlc"})
+
+    def test_vlc_action_change_builds_the_core_and_kotlin_and_tests_the_vlc_bundles(self):
+        self.assertEqual(self.builds(".github/actions/vlc-test/action.yml"), {"haskell", "kotlin", "vlc"})
+
+    def test_desktop_player_change_builds_kotlin_and_tests_the_vlc_bundles(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt"), {"kotlin", "vlc"})
+
+    def test_other_desktop_script_does_not_test_the_vlc_bundles(self):
+        self.assertEqual(self.builds("scripts/desktop/build-lib-linux.sh"), {"haskell"})
 
     def test_build_image_change_builds_the_core_and_kotlin(self):
         self.assertEqual(self.builds("Dockerfile.build"), {"haskell", "kotlin"})
@@ -501,7 +537,7 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds(".github/actions/prepare-build/action.yml"), {"haskell", "kotlin"})
 
     def test_other_workflow_change_builds_nothing(self):
-        self.assertEqual(self.builds(".github/workflows/ios-sim.yml", ".github/workflows/desktop-linux.yml", ".github/ISSUE_TEMPLATE/bug.md"), set())
+        self.assertEqual(self.builds(".github/workflows/web.yml", ".github/ISSUE_TEMPLATE/bug.md"), set())
 
     def test_unrelated_change_builds_nothing(self):
         self.assertEqual(self.builds("docs/guide.md", "packages/pkg/src.txt"), set())
