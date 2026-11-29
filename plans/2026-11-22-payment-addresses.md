@@ -24,7 +24,7 @@ A payment address or request in a message is plain text. A reader copies it into
 | A8 | a bare word is validated at most once, by the form that its prefix, case and length select; a word that no form selects is text without a checksum computed; the parse time of section Timing is reported | — |
 | A9 | a link whose chain or token is outside the tables of section Link text, and an EVM link without a chain ID, are shown in orange as the label, when present, ⚠, the shortened address and `(unknown chain)`, `(unknown token)` or `(unknown chain and token)`, without an amount | — |
 | A10 | in a group, a message with a chain address is signed with the sender's member key; a group or channel item without a verified signature shows its chain addresses as the orange link `(not signed)`, in the bubble and in the alert text (Q7 c) | — |
-| A11 | before a group message is sent that is signed only because of a chain address, the app shows the notice `Message will be signed`, with Send, Don't show again and Cancel (item 19846, section Groups) | sent without a notice |
+| A11 | before a group message signed only for its chain address is sent, the notice `Crypto addresses are signed` is shown until Don't show again (items 19846, 19877) | sent without a notice |
 
 ## Options
 
@@ -789,33 +789,24 @@ sequenceDiagram
 
 ### Notice to the sender
 
-Item 19846: the notice pattern of the apps, with a preference and Don't show again.
+Items 19846, 19877.
 
 ```
-shown at     Send, in a group chat of any scope
-condition    the preference is on
-             the group does not have Sign messages on
-             a new message, a report or the text sent with a forward has a ChainAddressLink in the composer's parsed text
-             or a forwarded item has one in its formattedText
-             or an edit has one, and the edited item is not signed
-             not a live message
-title        Message will be signed
-text         It contains a crypto address. Signing proves you sent it, and can't be denied later.
+shown        at Send of a group message that is signed only for its chain address: new, forwarded or edited
+             not when the group signs all messages, for a signed item's edit, or for a live message
+title        Crypto addresses are signed
+text         Group members can prove you sent the message.
 buttons      Send
-             Don't show again: the preference off, then Send
-             Cancel: the draft is kept
-preference   iOS showAddressSigningNoticeDefault, Android and desktop appPrefs.showAddressSigningNotice
-             default on, in the hint defaults that the settings reset
-code         ComposeState.signedForChainAddress(chat), the send action of ComposeView
-             iOS addressSigningNotice(send:), Android and desktop showAddressSigningNotice(send)
-previews     iOS AddressSigningNotice_Previews, desktop ChainAddresses.AddressSigningNotice
+             Don't show again: sends, and turns the notice off
+             Cancel: keeps the draft
+preference   default on, reset by Reset hints
 ```
 
 ```mermaid
 flowchart LR
-  S["Send"] --> P{"preference on, group without Sign messages, address that makes the message signed?"}
+  S["Send"] --> P{"notice on, and signed only for an address?"}
   P -->|no| M["sent"]
-  P -->|yes| N["Message will be signed"]
+  P -->|yes| N["Crypto addresses are signed"]
   N -->|Send| M
   N -->|Don't show again| O["preference off"] --> M
   N -->|Cancel| D["draft kept"]
@@ -856,7 +847,7 @@ Each test that expects a payment link fails on master.
 | tests/ChatTests/Groups.hs | `chain addresses in group messages are signed`: alice sends a bare address to a group without the signing preference; the item is `(signed)` for alice, bob and cath; a plain message after it is not signed; bob's key of alice is removed, and alice's edit that adds a Litecoin address is `(signed)` for alice and cath, in the event and in the stored item, and `(signed, no key to verify)` for bob; `apiFixture` records bob's `/_get chat #1 count=2` to tests/fixtures/api/chain-addresses/group.json, and alice's, after the receipts of both items, to tests/fixtures/api/chain-addresses/group-sent.json |
 | tests/ChatTests/Groups.hs | `should sign as-channel post with a chain address`: the owner alice posts a bare address as the channel without `sign=on`; the post is `(signed)` for alice, the relay bob and the subscriber cath; `apiFixture` records cath's `/_get chat #1 count=1` to tests/fixtures/api/chain-addresses/channel.json |
 | app tests on tests/fixtures/api/chain-addresses/group.json | the chain address of the verified item is a link; that of the unsigned item is the orange link `(not signed)`, and its alert text has the same warning (Q7 c) |
-| app tests on tests/fixtures/api/chain-addresses/group-sent.json | in the recorded group, the notice `Message will be signed` is due for a new message with the recorded item's text and for a forward of that item, and not for a plain message or for an edit of the signed item; Don't show again sends the message and sets the preference off |
+| app tests on tests/fixtures/api/chain-addresses/group-sent.json | the notice is shown for a new message and a forward with an address, not for a plain message or a signed item's edit; Don't show again sends and turns it off |
 
 ### Timing
 
@@ -929,7 +920,7 @@ Each question is a principle with its consequences; the recommended option is in
 | Q4 | Networks in v1 | decided (items 11702, 11737, 11754): a, and Flux in `flux:` and `zel:` URIs<br>a. Bitcoin, Lightning, Ethereum with the other EVM chains, Monero, Zcash, Solana, Litecoin, Dogecoin, Bitcoin Cash: the networks of README.md:151-158, Lightning and Litecoin<br>b. Bitcoin, Lightning and Monero: a smaller parser and fewer tests; other addresses are text | — |
 | Q5 | Whether payment links are links | decided (item 15005): b<br>a. yes: new items with a payment link are in the Links filter (ChatView.swift:3410-3436, Store/Messages.hs:1551-1578); groups get no new preference in v1<br>b. no, as e-mail addresses and phone numbers (Markdown.hs:320-326)<br>c. a, and a group preference that prohibits them, a protocol change | — |
 | Q6 | Text of a link outside the tables: an unknown chain ID or token, or an `ethereum:` link without a chain ID, in which the wallet's current chain is used [S9] | decided (items 11664, 11667): an orange ⚠, the shortened address and `(unknown chain)`, `(unknown token)` or `(unknown chain and token)`, without an amount; the whole link in orange (section Link text) | — |
-| Q7 | What a group item shows when its message has a chain address and no verified signature: unsigned, signed by a member whose key is unknown, or from a member below version 20 (section Groups) | decided (item 11878): c, with a warning in the alert, its text the warning link text of section Link text; a message with an address is signed, and the sender is warned before sending (item 19846: the notice of section Groups)<br>a. the chain address as text, as now; the rest of the message as usual<br>b. the message replaced by the event "bad signature", as for an unsigned edit of a signed item (Subscriber.hs:2431): the whole message is lost<br>c. the link drawn as for Q6, with `(not signed)`, and the alert as usual: a tap still opens the wallet | — |
+| Q7 | What a group item shows when its message has a chain address and no verified signature: unsigned, signed by a member whose key is unknown, or from a member below version 20 (section Groups) | decided (item 11878): c, with a warning in the alert, its text the warning link text of section Link text; a message with an address is signed, and the sender is warned before sending (items 19846, 19877: section Notice to the sender)<br>a. the chain address as text, as now; the rest of the message as usual<br>b. the message replaced by the event "bad signature", as for an unsigned edit of a signed item (Subscriber.hs:2431): the whole message is lost<br>c. the link drawn as for Q6, with `(not signed)`, and the alert as usual: a tap still opens the wallet | — |
 | Q8 | Text of a link with a label, a sign or ticker, an amount or address, and a chain name | decided (items 11878, 11924, 11933, 11941, 11964, 11975, 12004, 12033): `[label] [sign or ticker] [amount or address] [(chain)]`, the chain name in italic parentheses, the sign or ticker never split from what follows it, and rule L2 stays: `Dinner USDT 10 (Polygon)`, `Donate XMR 8A3ZWA…Yq1c`, `Donate ⚠ 0xD704…c86a (unknown chain)` (section Link text). The label is only the hyperlink text (`showText`) of `[text](URI)`; the label parameters of a URI are not shown (item 15005) | — |
 | Q9 | Which `zel:` links are Flux links. Zelcore's specification defines `zel:` as actions with the address in a parameter, `zel:?action=pay&coin=zelcash&address=t1…&amount=3`, where an absent `coin` is Bitcoin [S41]; four RunOnFlux apps build this form, and CumulusVPN states that Zelcore registers it with the OS [S42]; none of the four builds `zel:t1…?amount=`. With ZIP-321 parsing (item 11796), the `address` parameter is read, so the pay action is a FLUX link | decided (item 11878): b<br>a. ZIP-321 only: `zel:?action=sign&address=t1…&callback=…` is a FLUX link too, and Open passes the sign action to the wallet<br>b. ZIP-321, and a URI with an action other than `pay`, a `callback`, a coin other than `flux`, `zelcash` and `zel`, or `zel:` with the address in a parameter and no coin, is text (U7) | — |
 | Q10 | Keys of `flux:` and `zel:` links | decided (items 11796, 11878): `amount`, `label` and `message`, with `address` and `memo` of ZIP-321 | — |
