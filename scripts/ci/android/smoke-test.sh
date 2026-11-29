@@ -2,7 +2,8 @@
 
 # Installs the APK in the booted emulator (emulator.sh) and runs the scripted UI cases with the ui helper: onboarding to
 # the chat list, a local group, then the chat list with the reachable toolbar (the default) and with the top bar, then
-# tests/fixtures/test.jpg and logo-large-rgba.png picked in the system's image picker and sent in the group.
+# tests/fixtures/test.jpg, logo-large-rgba.png and webp/animated.webp picked in the system's image picker and sent in
+# the group.
 # Usage: scripts/ci/android/smoke-test.sh <apk> <output dir> [start|onboarding|layouts|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list. "backend"
 # also adds the test SMP server (NAMES_SERVER, from backend.sh, reached through emulator.sh reverse) under Your servers
@@ -263,7 +264,8 @@ check_layout() {
 add_images() {
   adb push "$fixtures/logo-large-rgba.png" /sdcard/Pictures/simplex-logo/simplex-logo.png
   adb push "$fixtures/test.jpg" /sdcard/Pictures/test-card/test-card.jpg
-  for image in simplex-logo/simplex-logo.png test-card/test-card.jpg; do
+  adb push "$fixtures/webp/animated.webp" /sdcard/Pictures/animated/animated.webp
+  for image in simplex-logo/simplex-logo.png test-card/test-card.jpg animated/animated.webp; do
     adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/$image" > /dev/null
   done
 }
@@ -295,7 +297,7 @@ send_image() {
   "$ui" click-text "$folder" 30 || fail "no $folder folder in the image picker"
   sleep 2
   "$ui" shot "picker-folder-$ext"
-  "$ui" click-text Photo 30 || fail "no photo in the $folder folder of the image picker"
+  "$ui" click-text "taken on" 30 || fail "no photo in the $folder folder of the image picker"
   if ! "$ui" wait "Cancel image preview" 10; then
     "$ui" shot "picker-selected-$ext"
     "$ui" click-text Done 5 || "$ui" click-text Add 5 || true
@@ -314,6 +316,7 @@ send_images() {
   "$ui" wait Attach 10
   send_image test-card jpg
   send_image simplex-logo png
+  send_image animated webp
 }
 
 # private routing to unknown servers only: the preset servers that would proxy to the test SMP server can't reach the
