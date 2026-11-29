@@ -344,7 +344,7 @@ When `privacyLinkPreviews` is enabled and the message contains a URL:
 
 1. `showLinkPreview` extracts first non-SimpleX, non-cancelled link from parsed markdown.
 2. Sets `ComposePreview.CLinkPreview(null)` (loading state).
-3. After 1.5s debounce, calls `getLinkPreview(url)`. The website's picture, at most 16 MB, is decoded by core in its sandbox with the limits of pictures from others (`chat_image_open_file` without a key), within 1024 × 1024, and made into a preview of at most 14,000 characters; a picture that core does not decode leaves the link without a preview.
+3. After 1.5s debounce, calls `getLinkPreview(url)`. The website's picture is its `og:image` or, without one, its first icon link that is not an ICO file, else its first icon link; the picture, at most 16 MB, is decoded by core in its sandbox with the limits of pictures from others (`chat_image_open_file` without a key), within 1024 × 1024, and made into a preview of at most 14,000 characters; a picture that core does not decode leaves the link without a preview.
 4. On success, updates to `CLinkPreview(linkPreview)`.
 5. Cancel button adds the URL to `cancelledLinks` set.
 

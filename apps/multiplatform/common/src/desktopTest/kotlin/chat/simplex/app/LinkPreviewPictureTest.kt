@@ -59,6 +59,16 @@ class LinkPreviewPictureTest {
     assertNull(runBlocking { getLinkPreview(url("/picture.png")) })
   }
 
+  @Test
+  fun testWebsiteIconInAFormatOfTheCoreIsTakenBeforeAnIcoIcon() {
+    serve("/", "<html><head><title>Site</title><link rel=\"icon\" href=\"${url("/favicon.ico")}\"><link rel=\"apple-touch-icon\" href=\"${url("/apple-touch-icon.png")}\"></head></html>".toByteArray())
+    serve("/apple-touch-icon.png", fixtureFile("logo-large-rgba.png").readBytes())
+    chatResizeImageUri = { _, _ -> "data:image/jpg;base64,preview" }
+    val preview = assertNotNull(runBlocking { getLinkPreview(url("/")) })
+    assertEquals("Site", preview.title)
+    assertEquals("data:image/jpg;base64,preview", preview.image)
+  }
+
   private fun serve(path: String, body: ByteArray) {
     server.createContext(path) { exchange ->
       exchange.sendResponseHeaders(200, body.size.toLong())
