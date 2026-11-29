@@ -95,25 +95,26 @@ uriAddress uri@U.URI {uriScheme = U.Scheme s} = uriAddress_ s >>= ($ uri)
 
 uriAddress_ :: ByteString -> Maybe (U.URI -> Maybe ChainAddress)
 uriAddress_ s = case scheme of
-  "bitcoin" -> Just $ uri (bip21Keys <> ["lightning", "lno"]) $ bitcoinLink <$> optional (addressP bitcoinAddress)
-  "lightning" -> Just $ uri [] $ lightningLink <$> addressP (\w -> lightningAddress w <|> (,Nothing) <$$> offer w)
-  "ethereum" -> Just $ uri ["value", "address", "uint256"] ethereumP
-  "monero" -> Just $ uri ["tx_amount", "recipient_name", "tx_description"] $ moneroLink <$> addressP monero
-  "zcash" -> Just $ uri zip321Keys $ zip321Link "ZEC" zcashAddress <$> optional (addressP zcashAddress)
-  "litecoin" -> Just $ uri bip21Keys $ coinLink "LTC" <$> addressP (\w -> segwit "ltc" w <|> base58Check ["L", "M", "3"] ["\48", "\50", "\5"] w)
-  "dogecoin" -> Just $ uri bip21Keys $ coinLink "DOGE" <$> addressP dogecoin
-  "bitcoincash" -> Just $ uri bip21Keys $ coinLink "BCH" <$> addressP cashAddr
-  "solana" -> Just $ uri ["amount", "spl-token", "label", "message", "memo"] $ solanaLink <$> addressP solanaKey
-  "flux" -> Just $ uri fluxKeys $ fluxLink <$> optional (addressP fluxAddress)
-  "zel" -> Just $ uri fluxKeys $ zelLink <$> optional (addressP fluxAddress)
+  "bitcoin" -> uri (bip21Keys <> ["lightning", "lno"]) $ bitcoinLink <$> optional (addressP bitcoinAddress)
+  "lightning" -> uri [] $ lightningLink <$> addressP (\w -> lightningAddress w <|> (,Nothing) <$$> offer w)
+  "ethereum" -> uri ["value", "address", "uint256"] ethereumP
+  "monero" -> uri ["tx_amount", "recipient_name", "tx_description"] $ moneroLink <$> addressP monero
+  "zcash" -> uri zip321Keys $ zip321Link "ZEC" zcashAddress <$> optional (addressP zcashAddress)
+  "litecoin" -> uri bip21Keys $ coinLink "LTC" <$> addressP (\w -> segwit "ltc" w <|> base58Check ["L", "M", "3"] ["\48", "\50", "\5"] w)
+  "dogecoin" -> uri bip21Keys $ coinLink "DOGE" <$> addressP dogecoin
+  "bitcoincash" -> uri bip21Keys $ coinLink "BCH" <$> addressP cashAddr
+  "solana" -> uri ["amount", "spl-token", "label", "message", "memo"] $ solanaLink <$> addressP solanaKey
+  "flux" -> uri fluxKeys $ fluxLink <$> optional (addressP fluxAddress)
+  "zel" -> uri fluxKeys $ zelLink <$> optional (addressP fluxAddress)
   _ -> Nothing
   where
     scheme = B.map toLower s
     bip21Keys = ["amount", "label", "message"]
     zip321Keys = bip21Keys <> ["address", "memo"]
     fluxKeys = zip321Keys <> ["action", "coin", "callback"]
-    uri :: [ByteString] -> Parser (U.Query -> Parser (Text -> ChainAddress)) -> U.URI -> Maybe ChainAddress
-    uri keys pathP U.URI {uriAuthority, uriPath, uriQuery = U.Query q, uriFragment = Nothing} = do
+    uri :: [ByteString] -> Parser (U.Query -> Parser (Text -> ChainAddress)) -> Maybe (U.URI -> Maybe ChainAddress)
+    uri keys pathP = Just $ \U.URI {uriAuthority, uriPath, uriQuery = U.Query q, uriFragment} -> do
+      guard $ isNothing uriFragment
       path <- case uriAuthority of
         Nothing -> Just uriPath
         Just (U.Authority Nothing (U.Host host) Nothing) | B.null uriPath -> Just host
@@ -129,7 +130,6 @@ uriAddress_ s = case scheme of
           | otherwise = Just k
           where
             lowerKey = B.map toLower k
-    uri _ _ _ = Nothing
     walletUri path query = safeDecodeUtf8 $ U.serializeURIRef' $ U.URI (U.Scheme scheme) Nothing path query Nothing
 
 isChainScheme :: ByteString -> Bool
