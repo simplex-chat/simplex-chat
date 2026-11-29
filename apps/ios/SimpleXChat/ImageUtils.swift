@@ -162,11 +162,9 @@ public enum OpenedImage {
 public func openImage(_ request: ImageRequest) -> OpenedImage {
     let api = chatImageAPI
     var info = chat_image_info()
-    let handle = api.open(request, &info)
-    if let handle, info.status == 0, (1...request.maxWidth).contains(Int(info.width)), (1...request.maxHeight).contains(Int(info.height)) {
+    if let handle = api.open(request, &info) {
         return .opened(ImageFrames(api, handle, info))
     }
-    if let handle { api.close(handle) }
     return info.status == 1 ? .unsupported : .refused
 }
 

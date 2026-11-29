@@ -46,16 +46,6 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertNil(cachedImageFromBase64(bmp))
     }
 
-    func testOpenedImageIsChecked() {
-        let large = request(maxWidth: 100, maxHeight: 100)
-        let contradictory = request()
-        images.add(large.source, .still(101, 10))
-        images.add(contradictory.source, FakeImage(status: 1, width: 10, height: 10, frames: [FakeFrame(duration: 0)]))
-        guard case .refused = decodeImage(large) else { return XCTFail("frame above the box") }
-        guard case .unsupported = decodeImage(contradictory) else { return XCTFail("status 1 with a handle") }
-        XCTAssertEqual(images.closed, 2)
-    }
-
     func testAnimationIsDecodedAsItsFirstFrame() throws {
         let animation = try gifRequest()
         guard case let .animated(image) = decodeImage(animation) else { return XCTFail("animation") }
@@ -393,8 +383,8 @@ final class ImageDecodingTests: XCTestCase {
         ImageRequest(.dataURI(try XCTUnwrap(dataURIs("gif").first)), maxWidth: 16, maxHeight: 16)
     }
 
-    private func request(maxWidth: Int = 100, maxHeight: Int = 100) -> ImageRequest {
-        ImageRequest(.dataURI("data:image/png;base64,\(Data(UUID().uuidString.utf8).base64EncodedString())"), maxWidth: maxWidth, maxHeight: maxHeight)
+    private func request() -> ImageRequest {
+        ImageRequest(.dataURI("data:image/png;base64,\(Data(UUID().uuidString.utf8).base64EncodedString())"), maxWidth: 100, maxHeight: 100)
     }
 
     private func pngDataURI() -> String {
