@@ -371,16 +371,34 @@ public func saveImage(_ uiImage: UIImage) -> CryptoFile? {
     return nil
 }
 
+public var chatResizeImage: (Data, Int32, Int32) -> String = { data, maxSize, png in
+    var data = data
+    return data.withUnsafeMutableBytes { fromCString(chat_resize_image($0.baseAddress!.assumingMemoryBound(to: CChar.self), Int32($0.count), maxSize, png)!) }
+}
+
+public var chatResizeImageUri: (Data, Int32) -> String = { data, maxSize in
+    var data = data
+    return data.withUnsafeMutableBytes { fromCString(chat_resize_image_uri($0.baseAddress!.assumingMemoryBound(to: CChar.self), Int32($0.count), maxSize)!) }
+}
+
+public var chatResizeImageFile: (String, Int32, Int32) -> String = { path, maxSize, png in
+    var cPath = path.cString(using: .utf8)!
+    return fromCString(chat_resize_image_file(&cPath, maxSize, png)!)
+}
+
+public var chatResizeImageFileUri: (String, Int32) -> String = { path, maxSize in
+    var cPath = path.cString(using: .utf8)!
+    return fromCString(chat_resize_image_file_uri(&cPath, maxSize)!)
+}
+
 public func saveImageFile(_ url: URL) -> CryptoFile? {
-    var cPath = url.path.cString(using: .utf8)!
-    guard let data = Data(base64Encoded: fromCString(chat_resize_image_file(&cPath, Int32(MAX_IMAGE_SIZE), -1)!)), !data.isEmpty else { return nil }
+    guard let data = Data(base64Encoded: chatResizeImageFile(url.path, Int32(MAX_IMAGE_SIZE), -1)), !data.isEmpty else { return nil }
     let ext = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "png" : "jpg"
     return saveFile(data, generateNewFileName("IMG", ext), encrypted: privacyEncryptLocalFilesGroupDefault.get())
 }
 
 public func resizeImageFileToStrSize(_ url: URL, maxDataSize: Int64) -> String? {
-    var cPath = url.path.cString(using: .utf8)!
-    let str = fromCString(chat_resize_image_file_uri(&cPath, Int32(maxDataSize))!)
+    let str = chatResizeImageFileUri(url.path, Int32(maxDataSize))
     return str.isEmpty ? nil : str
 }
 
@@ -399,7 +417,7 @@ public func cropToSquare(_ image: UIImage) -> UIImage {
 
 public func resizeImageToDataSize(_ image: UIImage, maxDataSize: Int64, hasAlpha: Bool) -> Data? {
     let data = resizeImageWithCore(image, hasAlpha: hasAlpha) {
-        chat_resize_image($0, $1, Int32(maxDataSize), hasAlpha ? 1 : 0)
+        chatResizeImage($0, Int32(maxDataSize), hasAlpha ? 1 : 0)
     }.flatMap { Data(base64Encoded: $0) }
     logger.debug("resizeImageToDataSize final \(data?.count ?? 0)")
     return data
@@ -407,7 +425,7 @@ public func resizeImageToDataSize(_ image: UIImage, maxDataSize: Int64, hasAlpha
 
 public func resizeImageToStrSizeSync(_ image: UIImage, maxDataSize: Int64) -> String? {
     let str = resizeImageWithCore(image, hasAlpha: imageHasAlpha(image)) {
-        chat_resize_image_uri($0, $1, Int32(maxDataSize))
+        chatResizeImageUri($0, Int32(maxDataSize))
     }
     logger.debug("resizeImageToStrSize final \(str?.count ?? 0)")
     return str
@@ -417,11 +435,11 @@ public func resizeImageToStrSize(_ image: UIImage, maxDataSize: Int64) async -> 
     resizeImageToStrSizeSync(image, maxDataSize: maxDataSize)
 }
 
-private func resizeImageWithCore(_ image: UIImage, hasAlpha: Bool, _ resize: (UnsafeMutablePointer<CChar>, Int32) -> UnsafeMutablePointer<CChar>?) -> String? {
+private func resizeImageWithCore(_ image: UIImage, hasAlpha: Bool, _ resize: (Data) -> String) -> String? {
     let bounds = CGRect(origin: .zero, size: image.size)
     let img = image.imageOrientation == .up ? image : resizeImage(image, newBounds: bounds, drawIn: bounds, hasAlpha: hasAlpha)
-    guard var data = hasAlpha ? img.pngData() : img.jpegData(compressionQuality: 0.85) else { return nil }
-    let str = data.withUnsafeMutableBytes { fromCString(resize($0.baseAddress!.assumingMemoryBound(to: CChar.self), Int32($0.count))!) }
+    guard let data = hasAlpha ? img.pngData() : img.jpegData(compressionQuality: 0.85) else { return nil }
+    let str = resize(data)
     return str.isEmpty ? nil : str
 }
 
@@ -548,9 +566,8 @@ public func saveWallpaperFile(image: UIImage) -> String? {
 }
 
 public func saveWallpaperFile(data: Data) -> String? {
-    var data = data
     guard !data.isEmpty,
-          let dataResized = Data(base64Encoded: data.withUnsafeMutableBytes { fromCString(chat_resize_image($0.baseAddress!.assumingMemoryBound(to: CChar.self), Int32($0.count), 5_000_000, -1)!) }),
+          let dataResized = Data(base64Encoded: chatResizeImage(data, 5_000_000, -1)),
           !dataResized.isEmpty
     else { return nil }
     return writeWallpaperFile(dataResized, ImageFileType.png.matches(dataResized) ? "png" : "jpg")
