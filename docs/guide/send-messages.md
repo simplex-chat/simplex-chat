@@ -31,19 +31,8 @@ You can format messages with markdown. The formats are listed in the [app
 settings](./app-settings.md#opening-the-app-settings), in "Help & support" >
 "How to use it".
 
-Payment addresses and links in messages are shown as links, such as "Dinner
-USDT 10 (Polygon)": the text of a `[text](link)` link, when it has one, then ₿
-for Bitcoin, ϟ for Lightning, or the ticker of other networks and tokens, such
-as XMR or USDT, then the amount or a shortened address, and for some chains the
-chain name in parentheses. A link to an unknown chain or token, and in groups an
-address in a message without a verified signature, is shown in orange with ⚠.
-Tap a link to see it, with the shortened address after an amount, then "Open" to
-open it in a wallet app. Without a wallet app, the app shows the QR code of the
-link to scan with a wallet on another device, and "Copy" copies the link.
-
-In groups, a message with a payment address is signed, so that members can
-verify who sent it. Before it is sent, the app shows "Message will be signed",
-with "Don't show again".
+Crypto addresses and payment links in messages are shown as links: tap one to
+open it in your wallet app.
 
 ### Sending images and files
 
