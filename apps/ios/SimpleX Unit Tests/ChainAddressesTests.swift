@@ -9,7 +9,8 @@ private let xmr = "8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJp
 private let eth = "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a"
 private let invoice = "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
 private let labeledToken = "[Dinner](ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000)"
-private let labeledUnknownChain = "[Donate](ethereum:\(eth)@99999)"
+private let labeledUnlistedChain = "[Donate](ethereum:\(eth)@99999)"
+private let unknownToken = "ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=\(eth)&uint256=10000000"
 
 final class ChainAddressesTests: RecordedAPITestCase {
     func testLinkTextOfEachCurrency() throws {
@@ -27,12 +28,12 @@ final class ChainAddressesTests: RecordedAPITestCase {
             "Suggested donation: bitcoin:\(btc)?amount=0.001&label=SimpleX Thank you!": "Suggested donation: ₿\u{00A0}0.001 Thank you!",
             "[Donate](monero:\(xmr))": "Donate XMR\u{00A0}8A3ZWA…\u{2060}Yq1c",
             labeledToken: "Dinner USDT\u{00A0}10 (Polygon)",
-            labeledUnknownChain: "Donate ⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain)",
+            labeledUnlistedChain: "Donate ETH\u{00A0}0xD704…\u{2060}c86a (chain 99999)",
             "[\(btc)](bitcoin:\(btc))": "₿\u{00A0}bc1q2g…\u{2060}5d4u",
             btc: "₿\u{00A0}bc1q2g…\u{2060}5d4u",
             "bitcoin:\(btc)?amount=0.001&label=SimpleX&message=Thank%20you": "₿\u{00A0}0.001",
-            "ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=\(eth)&uint256=10000000": "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown token)",
-            "ethereum:\(eth)@100?value=1e16": "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain)",
+            unknownToken: "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown token)",
+            "ethereum:\(eth)@100?value=1e16": "ETH\u{00A0}0.01 (chain 100)",
             "ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000": "USDT\u{00A0}10 (Polygon)",
             "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a": "ETH\u{00A0}0xD704…\u{2060}c86a",
             "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@1/transfer?address=\(eth)&uint256=5000000": "USDT\u{00A0}5",
@@ -52,9 +53,11 @@ final class ChainAddressesTests: RecordedAPITestCase {
     func testUnknownCurrencyIsOrange() throws {
         let markdown = try recordedMarkdown()
         let bitcoin = draw(try XCTUnwrap(markdown["Donations: \(btc). Cheers"])).string
-        let unknownChain = draw(try XCTUnwrap(markdown["ethereum:\(eth)@100?value=1e16"])).string
+        let unlistedChain = draw(try XCTUnwrap(markdown["ethereum:\(eth)@100?value=1e16"])).string
+        let token = draw(try XCTUnwrap(markdown[unknownToken])).string
         XCTAssertEqual(linkColors(bitcoin), [uiLinkColor])
-        XCTAssertEqual(linkColors(unknownChain), [.systemOrange])
+        XCTAssertEqual(linkColors(unlistedChain), [uiLinkColor])
+        XCTAssertEqual(linkColors(token), [.systemOrange])
         let sign = (bitcoin.string as NSString).range(of: "₿").location
         XCTAssertNil(bitcoin.attribute(.underlineStyle, at: sign, effectiveRange: nil))
         XCTAssertNotNil(bitcoin.attribute(.underlineStyle, at: sign + 2, effectiveRange: nil))
@@ -62,7 +65,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
 
     func testSignAfterLabelIsUnderlinedAndChainNameIsItalic() throws {
         let markdown = try recordedMarkdown()
-        let labeled = draw(try XCTUnwrap(markdown[labeledUnknownChain])).string
+        let labeled = draw(try XCTUnwrap(markdown[labeledToken]), messageSigned: false).string
         let chain = draw(try XCTUnwrap(markdown[labeledToken])).string
         XCTAssertNotNil(labeled.attribute(.underlineStyle, at: (labeled.string as NSString).range(of: "⚠\u{FE0E}").location, effectiveRange: nil))
         let chainFont = try XCTUnwrap(chain.attribute(.font, at: (chain.string as NSString).range(of: "(Polygon)").location, effectiveRange: nil) as? UIFont)
@@ -71,8 +74,12 @@ final class ChainAddressesTests: RecordedAPITestCase {
 
     func testNotSignedKeepsLabelAndUnknownReason() throws {
         let markdown = try recordedMarkdown()
-        let drawn = try [labeledToken, "ethereum:\(eth)@100?value=1e16"].map { draw(try XCTUnwrap(markdown[$0]), messageSigned: false).string.string }
-        XCTAssertEqual(drawn, ["Dinner ⚠\u{FE0E}\u{00A0}USDT\u{00A0}10 (Polygon) (not signed)", "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain, not signed)"])
+        let drawn = try [labeledToken, unknownToken, "ethereum:\(eth)@100?value=1e16"].map { draw(try XCTUnwrap(markdown[$0]), messageSigned: false).string.string }
+        XCTAssertEqual(drawn, [
+            "Dinner ⚠\u{FE0E}\u{00A0}USDT\u{00A0}10 (Polygon) (not signed)",
+            "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown token, not signed)",
+            "⚠\u{FE0E}\u{00A0}ETH\u{00A0}0.01 (chain 100) (not signed)"
+        ])
     }
 
     func testAddressInProfileDescriptionIsText() throws {
@@ -111,7 +118,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
         XCTAssertEqual(messages, [
             "₿\u{00A0}0.001 to bc1q2g…\u{2060}5d4u",
             "USDT\u{00A0}10 (Polygon) to 0xD704…\u{2060}c86a",
-            "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (unknown chain)",
+            "ETH\u{00A0}0.01 (chain 100) to 0xD704…\u{2060}c86a",
             "ϟ\u{00A0}lnurl1…\u{2060}5fns"
         ])
     }

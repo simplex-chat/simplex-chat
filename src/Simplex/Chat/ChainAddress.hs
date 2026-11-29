@@ -9,6 +9,7 @@
 module Simplex.Chat.ChainAddress
   ( ChainAddress (..),
     ChainCurrency (..),
+    TickerChain (..),
     UnknownCurrency (..),
     bareAddress,
     hyperlinkLabel,
@@ -56,11 +57,16 @@ data ChainAddress = ChainAddress
 
 data ChainCurrency
   = CYSymbol {symbol :: Text, amount :: Maybe Text}
-  | CYTicker {ticker :: Text, chainName :: Maybe Text, amount :: Maybe Text}
+  | CYTicker {ticker :: Text, chain :: TickerChain, amount :: Maybe Text}
   | CYUnknown {unknown :: UnknownCurrency}
   deriving (Eq, Show)
 
-data UnknownCurrency = UCChain | UCToken | UCChainAndToken
+data TickerChain
+  = TCListed {chainName :: Maybe Text}
+  | TCUnlisted {chainId :: Int64}
+  deriving (Eq, Show)
+
+data UnknownCurrency = UCToken | UCChainAndToken
   deriving (Eq, Show)
 
 hyperlinkLabel :: Text -> Text -> ChainAddress -> Maybe (Maybe Text)
@@ -88,7 +94,7 @@ bareAddress w =
     <* guard (B.all isAsciiAlphaNum w)
   where
     link scheme currency address = ChainAddress currency address $ safeDecodeUtf8 $ scheme <> ":" <> w
-    coin ticker = CYTicker ticker Nothing Nothing
+    coin ticker = CYTicker ticker (TCListed Nothing) Nothing
 
 uriAddress :: U.URI -> Maybe ChainAddress
 uriAddress uri@U.URI {uriScheme = U.Scheme s} = uriAddress_ s >>= ($ uri)
@@ -164,7 +170,7 @@ lightning :: Maybe Text -> ChainCurrency
 lightning = CYSymbol "ϟ"
 
 coinLink :: Text -> Text -> U.Query -> Parser (Text -> ChainAddress)
-coinLink ticker address = bip21Link (CYTicker ticker Nothing) (address :| []) []
+coinLink ticker address = bip21Link (CYTicker ticker $ TCListed Nothing) (address :| []) []
 
 bip21Link :: (Maybe Text -> ChainCurrency) -> NonEmpty Text -> [Maybe Text] -> U.Query -> Parser (Text -> ChainAddress)
 bip21Link currency addresses texts query = do
@@ -179,25 +185,26 @@ lightningLink (address, amount) _ = chainLink (lightning amount) (address :| [])
 ethereumP :: Parser (U.Query -> Parser (Text -> ChainAddress))
 ethereumP = do
   target <- optional (A.string "pay-") *> addressP evm
-  chain <- (`lookup` evmChains) <$> A.option 1 (A.char '@' *> chainIdP)
+  chainId <- A.option 1 (A.char '@' *> chainIdP)
+  let chain = maybe (Left chainId) Right $ lookup chainId evmChains
   transferLink target chain <$ A.string "/transfer" <|> pure (valueLink target chain)
   where
-    chainIdP = mfilter (inRange (1, toInteger (maxBound :: Int64))) A.decimal
+    chainIdP = fromInteger <$> mfilter (inRange (1, toInteger (maxBound :: Int64))) A.decimal
 
-valueLink :: Text -> Maybe ChainInfo -> U.Query -> Parser (Text -> ChainAddress)
+valueLink :: Text -> Either Int64 ChainInfo -> U.Query -> Parser (Text -> ChainAddress)
 valueLink address chain query = do
   value <- param evmIntegerP "value" query
-  let currency = maybe (CYUnknown UCChain) (\ChainInfo {chainName, coin} -> CYTicker coin chainName $ decimalText 18 <$> value) chain
+  let currency = either (CYTicker "ETH" . TCUnlisted) (\ChainInfo {chainName, coin} -> CYTicker coin $ TCListed chainName) chain $ decimalText 18 <$> value
   chainLink currency (address :| []) []
 
-transferLink :: Text -> Maybe ChainInfo -> U.Query -> Parser (Text -> ChainAddress)
+transferLink :: Text -> Either Int64 ChainInfo -> U.Query -> Parser (Text -> ChainAddress)
 transferLink token chain query@(U.Query q) = do
   guard $ isNothing $ lookup "value" q
   address <- maybe (fail "no address") pure =<< param (addressP evm) "address" query
   units <- param evmIntegerP "uint256" query
   let currency = case chain of
-        Just ChainInfo {chainName, tokens} -> maybe (CYUnknown UCToken) (\ChainToken {ticker, decimals} -> CYTicker ticker chainName $ decimalText decimals <$> units) $ lookup token tokens
-        Nothing -> CYUnknown UCChainAndToken
+        Right ChainInfo {chainName, tokens} -> maybe (CYUnknown UCToken) (\ChainToken {ticker, decimals} -> CYTicker ticker (TCListed chainName) $ decimalText decimals <$> units) $ lookup token tokens
+        Left _ -> CYUnknown UCChainAndToken
   chainLink currency (address :| [token]) []
 
 moneroLink :: Text -> U.Query -> Parser (Text -> ChainAddress)
@@ -206,7 +213,7 @@ moneroLink address query@(U.Query q) = do
   amount <- param (amountP 12) "tx_amount" query
   label <- textParam "recipient_name" query
   message <- textParam "tx_description" query
-  chainLink (CYTicker "XMR" Nothing amount) (address :| []) [label, message]
+  chainLink (CYTicker "XMR" (TCListed Nothing) amount) (address :| []) [label, message]
 
 zip321Link :: Text -> (ByteString -> Maybe (Maybe (Text, Bool))) -> Maybe (Text, Bool) -> U.Query -> Parser (Text -> ChainAddress)
 zip321Link ticker coinAddress path query@(U.Query q) = do
@@ -214,7 +221,7 @@ zip321Link ticker coinAddress path query@(U.Query q) = do
   (address, shielded) <- oneAddress =<< param (addressP coinAddress) "address" query
   memo <- param memoP "memo" query
   guard $ shielded || isNothing memo
-  bip21Link (CYTicker ticker Nothing) (address :| []) [join memo] query
+  bip21Link (CYTicker ticker $ TCListed Nothing) (address :| []) [join memo] query
   where
     oneAddress addressParam = case (path, addressParam) of
       (Just a, Nothing) -> pure a
@@ -237,8 +244,8 @@ solanaLink :: Text -> U.Query -> Parser (Text -> ChainAddress)
 solanaLink address query = do
   mint <- param (addressP solanaKey) "spl-token" query
   currency <- case mint of
-    Nothing -> CYTicker "SOL" Nothing <$> amountWith 9
-    Just m -> maybe (CYUnknown UCToken <$ amountWith maxBound) (\ChainToken {ticker, decimals} -> CYTicker ticker (Just "Solana") <$> amountWith decimals) $ lookup m solanaTokens
+    Nothing -> CYTicker "SOL" (TCListed Nothing) <$> amountWith 9
+    Just m -> maybe (CYUnknown UCToken <$ amountWith maxBound) (\ChainToken {ticker, decimals} -> CYTicker ticker (TCListed $ Just "Solana") <$> amountWith decimals) $ lookup m solanaTokens
   label <- textParam "label" query
   message <- textParam "message" query
   memo <- textParam "memo" query
@@ -321,7 +328,7 @@ data ChainInfo = ChainInfo {chainName :: Maybe Text, coin :: Text, tokens :: [(T
 
 data ChainToken = ChainToken {ticker :: Text, decimals :: Int}
 
-evmChains :: [(Integer, ChainInfo)]
+evmChains :: [(Int64, ChainInfo)]
 evmChains =
   [ (1, ChainInfo Nothing "ETH" [usdt "0xdAC17F958D2ee523a2206206994597C13D831ec7" 6, usdc "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" 6]),
     (10, ChainInfo (Just "OP Mainnet") "ETH" [usdt "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58" 6, usdc "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85" 6]),
@@ -534,6 +541,8 @@ isAsciiAlphaNum :: Char -> Bool
 isAsciiAlphaNum c = isAscii c && isAlphaNum c
 
 $(JQ.deriveJSON (enumJSON $ dropPrefix "UC") ''UnknownCurrency)
+
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "TC") ''TickerChain)
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "CY") ''ChainCurrency)
 

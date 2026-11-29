@@ -5474,7 +5474,7 @@ class ChainAddress(val currency: ChainCurrency, val address: String, val walletU
     val c = currency
     return when (c) {
       is ChainCurrency.Symbol -> link(c.symbol, c.amount ?: shortAddress, toAddress = c.amount != null)
-      is ChainCurrency.Ticker -> link(null, "${c.ticker}\u00A0${c.amount ?: shortAddress}", c.chainName, toAddress = c.amount != null)
+      is ChainCurrency.Ticker -> link(null, "${c.ticker}\u00A0${c.amount ?: shortAddress}", c.chain.name, toAddress = c.amount != null)
       is ChainCurrency.Unknown -> warning(shortAddress, listOf(c.unknown.text) + notSigned)
     }
   }
@@ -5483,19 +5483,28 @@ class ChainAddress(val currency: ChainCurrency, val address: String, val walletU
 @Serializable
 sealed class ChainCurrency {
   @Serializable @SerialName("symbol") class Symbol(val symbol: String, val amount: String?): ChainCurrency()
-  @Serializable @SerialName("ticker") class Ticker(val ticker: String, val chainName: String?, val amount: String?): ChainCurrency()
+  @Serializable @SerialName("ticker") class Ticker(val ticker: String, val chain: TickerChain, val amount: String?): ChainCurrency()
   @Serializable @SerialName("unknown") class Unknown(val unknown: UnknownCurrency): ChainCurrency()
 }
 
 @Serializable
+sealed class TickerChain {
+  @Serializable @SerialName("listed") class Listed(val chainName: String?): TickerChain()
+  @Serializable @SerialName("unlisted") class Unlisted(val chainId: Long): TickerChain()
+
+  val name: String? get() = when (this) {
+    is Listed -> chainName
+    is Unlisted -> String.format(generalGetString(MR.strings.chain_address_chain_id), chainId.toString())
+  }
+}
+
+@Serializable
 enum class UnknownCurrency {
-  @SerialName("chain") Chain,
   @SerialName("token") Token,
   @SerialName("chainAndToken") ChainAndToken;
 
   val text: String get() = generalGetString(
     when (this) {
-      Chain -> MR.strings.chain_address_unknown_chain
       Token -> MR.strings.chain_address_unknown_token
       ChainAndToken -> MR.strings.chain_address_unknown_chain_and_token
     }
