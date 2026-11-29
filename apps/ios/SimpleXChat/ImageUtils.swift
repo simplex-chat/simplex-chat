@@ -283,18 +283,22 @@ public struct DecodedImageView<Content: View>: View {
 }
 
 private final class ImageLoader: ObservableObject {
-    @Published private var decoded: (request: ImageRequest, image: DecodedImage)?
+    private var shown: (request: ImageRequest, image: DecodedImage)?
     private var loading: ImageRequest?
 
     func image(_ request: ImageRequest) -> DecodedImage? {
-        if let decoded, decoded.request == request { return decoded.image }
-        if let image = DecodedImages.shared.cached(request) { return image }
+        if let shown, shown.request == request { return shown.image }
+        if let image = DecodedImages.shared.cached(request) {
+            shown = (request, image)
+            return image
+        }
         if loading != request {
             loading = request
             Task { @MainActor in
                 let image = await DecodedImages.shared.decode(request)
                 if self.loading == request {
-                    self.decoded = (request, image)
+                    self.objectWillChange.send()
+                    self.shown = (request, image)
                     NotificationCenter.default.post(name: DecodedImages.decodedForView, object: nil)
                 }
             }

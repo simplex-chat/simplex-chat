@@ -133,6 +133,26 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testShownPictureStaysAfterTheCacheDropsIt() async throws {
+        let request = base64ImageRequest(try jpegURI())
+        _ = await DecodedImages.shared.decode(request)
+        let shown = ShownImages()
+        let view = { DecodedImageView(request) { decoded in shown.record(decoded?.image) } }
+        let host = UIHostingController(rootView: view())
+        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first.map { UIWindow(windowScene: $0) })
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await waitFor { shown.images.last??.size == CGSize(width: 32, height: 64) }
+        DecodedImages.shared.remove(request)
+        host.rootView = view()
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        XCTAssertEqual(shown.images.last??.size, CGSize(width: 32, height: 64))
+        XCTAssertEqual(images.requests.count, 1)
+    }
+
+    @MainActor
     func testChatRowIsMeasuredWithItsPicture() async throws {
         let uri = try jpegURI()
         try images.slow(base64ImageRequest(uri), 300)
