@@ -31,7 +31,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
-import org.jsoup.nodes.Element
+import org.jsoup.nodes.Document
 import java.net.Authenticator
 import java.net.InetSocketAddress
 import java.net.PasswordAuthentication
@@ -117,7 +117,7 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
               val ogTags = doc.select(OG_SELECT_QUERY)
               title = ogTags.firstOrNull { it.attr("property") == "og:title" }?.attr("content") ?: doc.title()
               ogTags.firstOrNull { it.attr("property") == "og:image" }?.attr("content")
-                ?: doc.select(ICON_SELECT_QUERY).filter { it.attr("rel").contains("icon") }.let { icons -> icons.firstOrNull { !it.isIcoLink() } ?: icons.firstOrNull() }?.attr("href")
+                ?: doc.iconHref()
             }
           }
           if (imageUri != null) {
@@ -233,7 +233,10 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
   }
 }
 
-private fun Element.isIcoLink(): Boolean = attr("href").substringBefore('?').lowercase().endsWith(".ico")
+private fun Document.iconHref(): String? {
+  val icons = select(ICON_SELECT_QUERY).toList().filter { it.attr("rel").contains("icon") }
+  return (icons.firstOrNull { !it.attr("href").substringBefore('?').lowercase().endsWith(".ico") } ?: icons.firstOrNull())?.attr("href")
+}
 
 private fun normalizeImageUri(u: URL, imageUri: String) = when {
   !imageUri.lowercase().startsWith("http") -> {

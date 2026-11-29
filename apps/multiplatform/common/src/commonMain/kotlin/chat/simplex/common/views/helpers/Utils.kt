@@ -365,7 +365,7 @@ fun copyInputStreamToFile(inputStream: InputStream, destFile: File, maxBytes: Lo
 }
 
 fun savePickedWallpaperFile(uri: URI): String? =
-  if (hasSandboxSignature(uri)) saveWallpaperFile(uri) else getBitmapFromUri(uri)?.let(::saveWallpaperFile)
+  if (hasSandboxSignature(uri)) saveWallpaperFile(uri) else getBitmapFromUri(uri)?.let { saveWallpaperFile(it) }
 
 fun saveWallpaperFile(uri: URI): String? {
   val destFileName = generateNewFileName("wallpaper", "jpg", File(getWallpaperFilePath("")))
