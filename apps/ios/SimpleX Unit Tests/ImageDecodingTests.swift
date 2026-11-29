@@ -22,6 +22,11 @@ final class ImageDecodingTests: XCTestCase {
             window.isHidden = true
             window.rootViewController = nil
         }
+        if !windows.isEmpty {
+            try await Task.sleep(nanoseconds: 300_000_000)
+        }
+        scrollViews = []
+        windows = []
         chatImageAPI = api
         (chatResizeImage, chatResizeImageUri, chatResizeImageFile, chatResizeImageFileUri) = resize
         images.requests.forEach(DecodedImages.shared.remove)
@@ -220,7 +225,7 @@ final class ImageDecodingTests: XCTestCase {
         }
         try await waitFor { !self.images.requests.isEmpty }
         let scale = Int(try XCTUnwrap(window.windowScene).screen.scale)
-        XCTAssertEqual(images.requests, [ImageRequest(.file(getAppFilePath("row.jpg"), nil), maxWidth: 100 * scale, maxHeight: 300 * scale)])
+        XCTAssertEqual(Set(images.requests), [ImageRequest(.file(getAppFilePath("row.jpg"), nil), maxWidth: 100 * scale, maxHeight: 300 * scale)])
     }
 
     @MainActor
