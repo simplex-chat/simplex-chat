@@ -10,7 +10,9 @@ import chat.simplex.common.views.helpers.MAX_FILE_SIZE_XFTP
 import chat.simplex.common.views.helpers.copyInputStreamToFile
 import chat.simplex.res.*
 import org.jetbrains.skia.ColorType
+import java.awt.Image
 import java.awt.RenderingHints
+import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
 import java.awt.geom.AffineTransform
 import java.awt.image.AffineTransformOp
@@ -194,18 +196,32 @@ private val transferredPictureTypes = listOf("image/png" to "png", "image/jpeg" 
 
 fun transferredPictureFile(transferable: Transferable?): File? {
   if (transferable == null) return null
-  val (flavor, ext) = transferredPictureTypes.firstNotNullOfOrNull { (mimeType, ext) ->
+  val bytes = transferredPictureTypes.firstNotNullOfOrNull { (mimeType, ext) ->
     transferable.transferDataFlavors.firstOrNull { it.isMimeTypeEqual(mimeType) && InputStream::class.java.isAssignableFrom(it.representationClass) }?.let { it to ext }
-  } ?: return null
+  }
   return try {
-    tmpDir.mkdirs()
-    val tmpFile = File.createTempFile("image", ".$ext", tmpDir)
-    tmpFile.deleteOnExit()
-    chatModel.filesToDelete.add(tmpFile)
-    (transferable.getTransferData(flavor) as InputStream).use { copyInputStreamToFile(it, tmpFile, MAX_FILE_SIZE_XFTP) }
-    tmpFile
+    when {
+      bytes != null -> transferredFile(bytes.second).also { file -> (transferable.getTransferData(bytes.first) as InputStream).use { copyInputStreamToFile(it, file, MAX_FILE_SIZE_XFTP) } }
+      transferable.isDataFlavorSupported(DataFlavor.imageFlavor) -> transferredFile("png").also { ImageIO.write((transferable.getTransferData(DataFlavor.imageFlavor) as Image).toBufferedImage(), "png", it) }
+      else -> null
+    }
   } catch (e: Exception) {
     Log.e(TAG, "Unable to read the transferred picture: ${e.stackTraceToString()}")
     null
   }
 }
+
+private fun transferredFile(ext: String): File {
+  tmpDir.mkdirs()
+  return File.createTempFile("image", ".$ext", tmpDir).also {
+    it.deleteOnExit()
+    chatModel.filesToDelete.add(it)
+  }
+}
+
+private fun Image.toBufferedImage(): BufferedImage =
+  BufferedImage(getWidth(null), getHeight(null), BufferedImage.TYPE_INT_ARGB).also {
+    val graphics = it.createGraphics()
+    graphics.drawImage(this, 0, 0, null)
+    graphics.dispose()
+  }

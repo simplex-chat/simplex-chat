@@ -323,6 +323,8 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 **`onFilesAttached`** (line ~270):
 Groups dropped/pasted files into images and non-images; routes to `processPickedMedia` or `processPickedFile`.
 
+On desktop, a picture pasted or dropped without a file is written to a temporary file (`transferredPictureFile`) and passed to `processPickedMedia`: the PNG, JPEG, GIF or WebP bytes that the source app offers, or, when it offers none of them, a PNG of the pixels that Java decodes from the platform image.
+
 ### Send Flow
 
 On send (line ~603, `sendMessageAsync`):

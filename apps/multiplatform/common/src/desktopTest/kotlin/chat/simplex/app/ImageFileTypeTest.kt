@@ -134,21 +134,43 @@ class ImageFileTypeTest {
   @Test
   fun testTransferredPictureIsTakenAsItsBytes() {
     val png = encoded("png")
-    val file = assertNotNull(transferredPictureFile(transferable(DataFlavor("image/png; class=java.io.InputStream"), ByteArrayInputStream(png))))
+    val file = assertNotNull(transferredPictureFile(transferable(DataFlavor("image/png; class=java.io.InputStream") to { ByteArrayInputStream(png) })))
     assertTrue(file.name.endsWith(".png"))
     assertContentEquals(png, file.readBytes())
     file.delete()
   }
 
   @Test
-  fun testTransferredPictureWithoutItsBytesIsNotTaken() {
-    assertNull(transferredPictureFile(transferable(DataFlavor.imageFlavor, BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB))))
+  fun testTransferredPictureWithItsBytesIsNotDecodedByThePlatform() {
+    val jpeg = encoded("jpg")
+    val offered = transferable(DataFlavor.imageFlavor to { error("decoded by the platform") }, DataFlavor("image/jpeg; class=java.io.InputStream") to { ByteArrayInputStream(jpeg) })
+    val file = assertNotNull(transferredPictureFile(offered))
+    assertTrue(file.name.endsWith(".jpg"))
+    assertContentEquals(jpeg, file.readBytes())
+    file.delete()
   }
 
-  private fun transferable(flavor: DataFlavor, data: Any): Transferable = object : Transferable {
-    override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(flavor)
-    override fun isDataFlavorSupported(other: DataFlavor): Boolean = other == flavor
-    override fun getTransferData(other: DataFlavor): Any = data
+  @Test
+  fun testTransferredPictureWithoutItsBytesIsTakenAsAPngOfItsPixels() {
+    val image = BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB).apply { setRGB(2, 1, Color.RED.rgb) }
+    val file = assertNotNull(transferredPictureFile(transferable(DataFlavor.imageFlavor to { image })))
+    assertTrue(file.name.endsWith(".png"))
+    assertTrue(ImageFileType.PNG.matches(file.readBytes()))
+    val written = ImageIO.read(file)
+    assertEquals(3 to 2, written.width to written.height)
+    assertEquals(Color.RED.rgb, written.getRGB(2, 1))
+    file.delete()
+  }
+
+  @Test
+  fun testTransferredTextIsNotTakenAsAPicture() {
+    assertNull(transferredPictureFile(transferable(DataFlavor.stringFlavor to { "text" })))
+  }
+
+  private fun transferable(vararg offered: Pair<DataFlavor, () -> Any>): Transferable = object : Transferable {
+    override fun getTransferDataFlavors(): Array<DataFlavor> = offered.map { it.first }.toTypedArray()
+    override fun isDataFlavorSupported(other: DataFlavor): Boolean = offered.any { it.first == other }
+    override fun getTransferData(other: DataFlavor): Any = offered.first { it.first == other }.second()
   }
 
   private fun pickedMedia(uri: URI): ComposePreview {
