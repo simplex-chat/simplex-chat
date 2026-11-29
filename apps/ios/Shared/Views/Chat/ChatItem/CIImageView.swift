@@ -24,15 +24,13 @@ struct CIImageView: View {
     @State private var blurred: Bool = UserDefaults.standard.integer(forKey: DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS) > 0
 
     private enum Picture {
-        case preview(UIImage)
-        case decoded(UIImage)
+        case still(UIImage)
         case animated(UIImage, ImageRequest)
         case failed(UIImage)
 
         var image: UIImage {
             switch self {
-            case let .preview(image): image
-            case let .decoded(image): image
+            case let .still(image): image
             case let .animated(image, _): image
             case let .failed(image): image
             }
@@ -45,7 +43,7 @@ struct CIImageView: View {
             if let request = loadedImageRequest(file, maxSize: imageSize, scale: displayScale) {
                 DecodedImageView(request) { decoded in
                     switch decoded {
-                    case let .still(uiImage): loadedImageView(.decoded(uiImage))
+                    case let .still(uiImage): loadedImageView(.still(uiImage))
                     case let .animated(uiImage): loadedImageView(.animated(uiImage, request))
                     case .unsupported, .refused:
                         if let preview {
@@ -55,11 +53,11 @@ struct CIImageView: View {
                                 })
                         }
                     case nil:
-                        if let preview { pictureView(.preview(preview)) }
+                        if let preview { pictureView(.still(preview)) }
                     }
                 }
             } else if let preview {
-                pictureView(.preview(preview))
+                pictureView(.still(preview))
                     .simultaneousGesture(TapGesture().onEnded {
                         if let file = file {
                             switch file.fileStatus {
