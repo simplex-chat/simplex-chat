@@ -597,6 +597,7 @@ chainAddresses = describe "chain addresses" do
     ("bitcoin:" <> btc <> "?amount=0.001&pop") `linksTo` ChainAddress (CYSymbol "₿" (Just "0.001")) btc ("bitcoin:" <> btc <> "?amount=0.001&pop=")
     ("bitcoin:" <> btc <> "?%61mount=0.001") `linksTo` ChainAddress (CYSymbol "₿" (Just "0.001")) btc ("bitcoin:" <> btc <> "?amount=0.001")
     ("bitcoin:" <> btc <> "?a:b=1") `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?a%3Ab=1")
+    ("bitcoin:" <> btc <> "?pop=a&pop=b") `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?pop=a&pop=b")
     ("bitcoin:" <> btc <> "?lightning=" <> coffee) `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?lightning=" <> coffee)
     ("bitcoin:" <> btc <> "?lightning=" <> coffee <> "&label=" <> coffee) `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?lightning=" <> coffee <> "&label=" <> coffee)
     ("bitcoin:?lightning=" <> coffee) `linksTo` ChainAddress (CYSymbol "ϟ" (Just "0.0025")) coffee ("bitcoin:?lightning=" <> coffee)

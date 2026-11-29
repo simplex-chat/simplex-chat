@@ -282,7 +282,7 @@ flowchart TD
 U1  a URI is text when
       its payee is rejected by its check
       its network is a testnet
-      a key other than lightning and lno is repeated
+      a known key other than lightning and lno is repeated
       a req- key is unknown
       its amount has more decimals than the coin:
         BTC 8
@@ -465,7 +465,7 @@ uriAddress        a case on the scheme in lower case, one branch per scheme of s
 path              the payee grammar of the scheme
                   ethereum: the target, "@" and the chain ID, "/transfer"
 query             a req- key is rejected;
-                  a key other than lightning and lno is rejected when repeated;
+                  a key read by the scheme, other than lightning and lno, is rejected when repeated;
                   the keys read by the scheme in lower case
 parameter         read by its key, parsed by its value grammar:
                     amount
@@ -827,7 +827,7 @@ Each test that expects a payment link fails on master.
 | File | Test |
 |---|---|
 | tests/MarkdownTests.hs | `bc1q2gy6…505d4u` and its upper-case form are parsed as `ChainAddressLink` with `CYSymbol "₿" Nothing`, the address in lower case and `walletUri` `bitcoin:` and the address; the address with its last character changed is text; the BIP-350 Taproot address `bc1p0xlx…zk5jj0` is a link, and the same program with a bech32 checksum, `bc1p0xlx…h2y7hd`, is text |
-| | `BITCOIN:BC1Q2GY6…?AMOUNT=0.001` is parsed with `walletUri` `bitcoin:BC1Q2GY6…?amount=0.001`; `?amount=0.001&pop` with `walletUri` ending `&pop=`; `amount=0.000000001` and `amount=1,000` are text; `%61mount` is read as `amount`; `a:b=1` is kept as `a%3Ab=1`; every key that a scheme reads is matched in upper case |
+| | `BITCOIN:BC1Q2GY6…?AMOUNT=0.001` is parsed with `walletUri` `bitcoin:BC1Q2GY6…?amount=0.001`; `?amount=0.001&pop` with `walletUri` ending `&pop=`; `amount=0.000000001` and `amount=1,000` are text; `%61mount` is read as `amount`; `a:b=1` is kept as `a%3Ab=1`; `pop=a&pop=b` stays a link; every key that a scheme reads is matched in upper case |
 | | `37116639cErLzxER6tL3a6EH2DbdETwTxd`, a P2SH address made for the test from random bytes, which starts with 8 digits, is one `ChainAddressLink`, also before a final dot; on master it is split by `phoneP` (Markdown.hs:363, 484-494) |
 | | the README.md:151-158 addresses, bare and as URIs: Monero byte 42 as `CYTicker "XMR"`, CashAddr with and without its prefix as `BCH`, EIP-55 as `CYUnknown UCChain`, `t1` and `u1` as `ZEC`, Dogecoin as `DOGE`; `solana:7JCf…ARnu?amount=0.5` as `CYTicker "SOL" Nothing (Just "0.5")`; with the USDC mint of the token table, `CYTicker "USDC" (Just "Solana")`; with another mint, `CYUnknown UCToken` |
 | | `flux:t1fwj…S5Jg?amount=5&message=Thanks` and `zel:t1fwj…S5Jg?amount=5` as `CYTicker "FLUX" Nothing (Just "5")`, with `walletUri` in their own schemes; `flux:za19w5…pj3?amount=1&memo=…`, a Flux Sapling address made for the test from random bytes, and the bare `za19w5…pj3` as `FLUX`; `zel:?action=pay&coin=flux&address=t1fwj…S5Jg&amount=3` as `FLUX`; the bare `t1fwj…S5Jg` as `ZEC`; text (U5, U7): `flux:` with a Zcash `zs1…` or `u1…` address or with a memo and a transparent address, `zcash:za1…`, the `sign` and `getaddress` actions, the coin `bitcoin`, and a `callback`, also as `ACTION` and `CALLBACK` |

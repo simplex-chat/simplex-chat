@@ -114,7 +114,7 @@ uriAddress U.URI {uriScheme = U.Scheme s, uriAuthority, uriPath, uriQuery = U.Qu
         Just (U.Authority Nothing (U.Host host) Nothing) | B.null uriPath -> Just host
         _ -> Nothing
       query <- U.Query <$> traverse (\(k, v) -> (,v) <$> knownKey k) q
-      let oneValueKeys = [k | (k, _) <- U.queryPairs query, k `notElem` ["lightning", "lno"]]
+      let oneValueKeys = [k | (k, _) <- U.queryPairs query, k `elem` keys, k `notElem` ["lightning", "lno"]]
       guard $ nubOrd oneValueKeys == oneValueKeys
       ($ walletUri path query) <$> eitherToMaybe (parseAll (pathP >>= ($ query)) path)
       where
