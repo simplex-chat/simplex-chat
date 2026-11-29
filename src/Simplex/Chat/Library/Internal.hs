@@ -1262,7 +1262,7 @@ introduceMember user gInfo@(GIK g _) toMember@GroupMember {activeConn = Just con
       forM_ (L.nonEmpty events) $ \events' ->
         sendGroupMemberMessages user gInfo conn events'
     introducedToMember :: GroupMember -> Bool
-    introducedToMember GroupMember {memberVia} = isNothing memberVia || toMember `supportsVersion` submemberVersion
+    introducedToMember GroupMember {memberVia} = isNothing memberVia || toMember `supportsVersion` linkNoticeVersion
     updateToMemberVector :: [GroupMember] -> CM ()
     updateToMemberVector reMembers = do
       let relations = map (\GroupMember {indexInGroup} -> (indexInGroup, (IDReferencedIntroduced, MRIntroduced))) reMembers

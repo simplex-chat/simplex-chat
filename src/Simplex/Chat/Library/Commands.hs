@@ -2981,7 +2981,7 @@ processChatCommand cxt nm = \case
     when (incognitoMembership gInfo) $ throwChatError CEGroupIncognitoCantInvite
     gVar <- asks random
     member <- withFastStore $ \db -> createSubmember db gVar cxt user gInfo memRole profile
-    void $ sendGroupMessage user (GIK gInfo gks) Nothing (filter (\m -> memberCurrent m && m `supportsVersion` submemberVersion) members) False $ XGrpMemNew (memberInfo gInfo member) Nothing Nothing
+    void $ sendGroupMessage user (GIK gInfo gks) Nothing (filter (\m -> memberCurrent m && m `supportsVersion` linkNoticeVersion) members) False $ XGrpMemNew (memberInfo gInfo member) Nothing Nothing
     pure $ CRSubmemberAdded user gInfo member
   APIJoinGroup groupId enableNtfs -> withUser $ \user@User {userId} -> do
     withGroupLock "joinGroup" groupId $ do

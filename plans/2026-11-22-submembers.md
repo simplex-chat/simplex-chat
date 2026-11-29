@@ -75,7 +75,7 @@ B and C, the costs that exclude them: each teammate joins as a full member, so t
 
 ## 4. Protocol
 
-Chat version 23, `submemberVersion` (Protocol.hs:93-157): members via another member.
+Chat version 23 (Protocol.hs:93), checked by `linkNoticeVersion`, the one constant of version 23: members via another member.
 
 ### 4.1 MemberInfo.via
 
@@ -665,7 +665,7 @@ Q11. At each leave and removal, the member rows of the group are read in getSubm
 
 ```
 file                                                  change
-src/Simplex/Chat/Protocol.hs                          submemberVersion 23
+src/Simplex/Chat/Protocol.hs                          comment of chat version 23
 src/Simplex/Chat/Types.hs                             MemberInfo.via; GroupMember.memberVia
 src/Simplex/Chat/Messages.hs                          SendAs; CIMeta.sentAsMember; mkCIMeta; chatItemMember; sendAsGroup'
 src/Simplex/Chat/Controller.hs                        SendRef; APIAddSubmember; CRSubmemberAdded

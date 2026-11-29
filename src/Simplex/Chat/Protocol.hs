@@ -153,9 +153,6 @@ groupInvVersion = VersionChat 22
 linkNoticeVersion :: VersionChat
 linkNoticeVersion = VersionChat 23
 
-submemberVersion :: VersionChat
-submemberVersion = VersionChat 23
-
 data ConnectionEntity
   = RcvDirectMsgConnection {entityConnection :: Connection, contact :: Maybe Contact}
   | RcvGroupMsgConnection {entityConnection :: Connection, groupInfo :: GroupInfo, groupMember :: GroupMember}
