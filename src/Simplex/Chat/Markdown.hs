@@ -37,11 +37,11 @@ import Data.String
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
-import Simplex.Chat.ChainAddress (ChainAddress, bareAddress, hyperlinkLabel, isAsciiAlphaNum, schemeUriP)
+import Simplex.Chat.ChainAddress (ChainAddress, bareAddress, hyperlinkAddress)
 import Simplex.Chat.Types
 import Simplex.Messaging.Agent.Protocol (AConnectionLink (..), ConnReqUriData (..), ConnShortLink (..), ConnectionLink (..), ConnectionRequestUri (..), ContactConnType (..), SMPQueue (..), SimplexNameInfo (..), simplexConnReqUri, simplexShortLink)
 import Simplex.Messaging.Encoding.String
-import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, fstToLower, parseAll, sumTypeJSON)
+import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, fstToLower, sumTypeJSON)
 import Simplex.Messaging.Protocol (ProtocolServer (..))
 import Simplex.Messaging.Util (decodeJSON, safeDecodeUtf8, tshow, (<$?>))
 import System.Console.ANSI.Types
@@ -367,7 +367,7 @@ markdownP = joinMarkdown <$> A.many' fragmentP
           '<' -> autolinkP <|> wordP
           '\\' -> escapeP <|> wordP
           _
-            | isDigit c -> phoneP <|> wordP
+            | isDigit c -> addressWordP <|> phoneP <|> wordP
             | otherwise -> wordP
         Nothing -> fail ""
     formattedP :: Char -> Format -> Parser Markdown
@@ -465,16 +465,15 @@ markdownP = joinMarkdown <$> A.many' fragmentP
       l <- enclosedP '<' '>' (\c -> c == '<' || isSpace c)
       f <-if isEmail l then pure (HyperLink (Just l) ("mailto:" <> l)) else hyperLinkFormat l l
       pure $ markdown f $ "<" <> l <> ">"
-    hyperLinkFormat t l = either fail linkFormat $ textLink $ encodeUtf8 l
-      where
-        linkFormat = \case
-          TLSimplex (ACTarget m target) -> case target of
-            CTShortContact (CTLink sLnk) -> pure $ simplexUriFormat (Just t) $ ACL m $ CLShort sLnk
-            CTInv (CLShort sLnk) -> pure $ simplexUriFormat (Just t) $ ACL m $ CLShort sLnk
-            _ -> fail "not a short SimpleX link"
-          TLChain a addresses -> either fail (pure . (`ChainAddressLink` a)) $ hyperlinkLabel t l addresses
-          TLAddress _ -> fail "address without scheme"
-          TLWeb -> pure $ HyperLink (Just t) l
+    hyperLinkFormat t l = case strDecode $ encodeUtf8 l of
+      Right lnk@(ACL _ cLink) -> case cLink of
+        CLShort _ -> pure $ simplexUriFormat (Just t) lnk
+        CLFull _ -> fail "full SimpleX link in hyperlink"
+      Left _ -> case hyperlinkAddress t l of
+        Right r -> pure $ uncurry ChainAddressLink r
+        Left _ -> case parseUri $ encodeUtf8 l of
+          Right _ -> pure $ HyperLink (Just t) l
+          Left e -> fail $ "not uri: " <> T.unpack e
     enclosedP open close stop = A.char open *> A.takeWhile1 (\c -> c /= close && not (stop c)) <* A.char close
     colorP =
       A.anyChar >>= \case
@@ -495,16 +494,25 @@ markdownP = joinMarkdown <$> A.many' fragmentP
       country <- optional $ T.cons <$> A.char '+' <*> A.takeWhile1 isDigit
       code <- optional $ conc4 <$> phoneSep <*> "(" <*> A.takeWhile1 isDigit <*> ")"
       s <- segmentsP $ fromMaybe "" country <> fromMaybe "" code
-      wordEnd <- maybe True (not . isAlphaNum) <$> A.peekChar
       let len = T.length s
-      if 7 <= len && len <= 22 && wordEnd then pure $ if isJust country || "0" `T.isPrefixOf` s then markdown Phone s else unmarked s else fail "not phone"
+      if 7 <= len && len <= 22 then pure $ if isJust country || "0" `T.isPrefixOf` s then markdown Phone s else unmarked s else fail "not phone"
     segmentsP s
       | T.length s > 22 = fail "not phone"
       | otherwise = optional ((<>) <$> phoneSep <*> A.takeWhile1 isDigit) >>= maybe (pure s) (segmentsP . (s <>))
     conc4 s1 s2 s3 s4 = s1 <> s2 <> s3 <> s4
     phoneSep = " " <|> "-" <|> "." <|> ""
+    addressWordP :: Parser Markdown
+    addressWordP = do
+      s <- wordTextP
+      let (s', punct) = T.splitAt (T.length s - linkEndLength s) s
+      case bareAddress $ encodeUtf8 s' of
+        Just (Just a) -> pure $ markdown (ChainAddressLink Nothing a) s' <> unmarked punct
+        Just Nothing -> pure $ unmarked s
+        Nothing -> fail "not a chain address"
     wordP :: Parser Markdown
-    wordP = wordMD . T.concat <$> A.many' (A.takeWhile1 (\c -> c /= ' ' && c /= '\n' && c /= '\\') <|> (notP escapeP *> A.string "\\"))
+    wordP = wordMD <$> wordTextP
+    wordTextP :: Parser Text
+    wordTextP = T.concat <$> A.many' (A.takeWhile1 (\c -> c /= ' ' && c /= '\n' && c /= '\\') <|> (notP escapeP *> A.string "\\"))
     wordMD :: Text -> Markdown
     wordMD s = fromMaybe (unmarked s) $ linkMD s <|> linkAfterParen
       where
@@ -516,23 +524,23 @@ markdownP = joinMarkdown <$> A.many' fragmentP
           _ -> Nothing
     linkMD :: Text -> Maybe Markdown
     linkMD s
-      | Right link <- textLink (encodeUtf8 s') = Just $ res $ markdown (linkFormat link) s'
+      | isUri s' = case strDecode $ encodeUtf8 s' of
+          Right (ACTarget m t) -> Just $ res $ flip markdown s' $ case t of
+            CTShortContact (CTName ni) -> SimplexName ni
+            CTShortContact (CTLink sLnk) -> simplexUriFormat Nothing $ ACL m $ CLShort sLnk
+            CTFullContact cReq -> simplexUriFormat Nothing $ ACL m $ CLFull cReq
+            CTInv cLink -> simplexUriFormat Nothing $ ACL m cLink
+            CTDomain _ -> Uri
+          Left _ -> case parseUri $ encodeUtf8 s' of
+            Right _ -> Just $ res $ markdown Uri s'
+            Left _ -> Nothing
+      | Right a <- strDecode (encodeUtf8 s') = Just $ res $ markdown (ChainAddressLink Nothing a) s'
       | isDomain s' = Just $ res $ markdown Uri s'
       | isEmail s' = Just $ res $ markdown Email s'
       | otherwise = Nothing
       where
         (s', punct) = T.splitAt (T.length s - linkEndLength s) s
         res md' = if T.null punct then md' else md' :|: unmarked punct
-        linkFormat = \case
-          TLSimplex (ACTarget m t) -> case t of
-            CTShortContact (CTName ni) -> SimplexName ni
-            CTShortContact (CTLink sLnk) -> simplexUriFormat Nothing $ ACL m $ CLShort sLnk
-            CTFullContact cReq -> simplexUriFormat Nothing $ ACL m $ CLFull cReq
-            CTInv cLink -> simplexUriFormat Nothing $ ACL m cLink
-            CTDomain _ -> Uri
-          TLChain a _ -> ChainAddressLink Nothing a
-          TLAddress a -> ChainAddressLink Nothing a
-          TLWeb -> Uri
     linkEndLength :: Text -> Int
     linkEndLength s = go (T.count ")" s - T.count "(" s) s 0
       where
@@ -547,6 +555,7 @@ markdownP = joinMarkdown <$> A.many' fragmentP
       '_' -> False
       '!' -> False
       c -> isPunctuation c
+    isUri s = T.length s >= 10 && any (`T.isPrefixOf` s) ["http://", "https://", "simplex:"]
     -- matches what is likely to be a domain, not all valid domain names
     isDomain s = case T.splitOn "." s of
       [name, tld] -> isDomain_ name tld
@@ -896,28 +905,6 @@ parseUri s = case U.parseURI U.laxURIParserOptions s of
         Just U.Authority {authorityHost = U.Host h}
           | '.' `B.notElem` h -> Left $ "Invalid URI host: " <> safeDecodeUtf8 h
           | otherwise -> Right uri
-
-data TextLink
-  = TLSimplex AConnectTarget
-  | TLChain ChainAddress (NonEmpty Text)
-  | TLAddress ChainAddress
-  | TLWeb
-
-textLink :: ByteString -> Either String TextLink
-textLink s = parseAll linkP s
-  where
-    linkP = do
-      word <- AB.takeWhile1 isAsciiAlphaNum
-      optional (AB.char ':') >>= \case
-        Just _ -> case word of
-          "simplex" -> TLSimplex <$> whole strDecode
-          "http" -> TLWeb <$ whole webUri
-          "https" -> TLSimplex <$> whole strDecode <|> TLWeb <$ whole webUri
-          _ -> uncurry TLChain <$> schemeUriP word
-        Nothing -> TLAddress <$> maybe (fail "not a link") pure (join $ bareAddress word)
-    whole :: (ByteString -> Either String a) -> AB.Parser a
-    whole parse = AB.takeByteString *> either fail pure (parse s)
-    webUri = first T.unpack . parseUri
 
 -- the heuristic for removing tracking parameters is the following:
 -- 1) if the URI path looks like page name* rather than an identifier, allow the first parameter, as long as it is not blacklisted,

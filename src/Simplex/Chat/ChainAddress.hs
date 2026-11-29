@@ -11,9 +11,7 @@ module Simplex.Chat.ChainAddress
     ChainCurrency (..),
     UnknownCurrency (..),
     bareAddress,
-    hyperlinkLabel,
-    isAsciiAlphaNum,
-    schemeUriP,
+    hyperlinkAddress,
   )
 where
 
@@ -70,11 +68,13 @@ instance StrEncoding ChainAddress where
     word <- A.takeWhile1 isAsciiAlphaNum
     fst <$> (A.char ':' *> schemeUriP word) <|> maybe (fail "not a chain address") pure (join $ bareAddress word)
 
-hyperlinkLabel :: Text -> Text -> NonEmpty Text -> Either String (Maybe Text)
-hyperlinkLabel t l addresses
-  | t == l = Right Nothing
-  | hasOtherAddress addresses t = Left "other address in hyperlink text"
-  | otherwise = Right $ mfilter (not . hasAddress addresses) (Just t)
+hyperlinkAddress :: Text -> Text -> Either String (Maybe Text, ChainAddress)
+hyperlinkAddress t l = shownText =<< parseAll chainUriP (encodeUtf8 l)
+  where
+    shownText (a, addresses)
+      | t == l = Right (Nothing, a)
+      | hasOtherAddress addresses t = Left "other address in hyperlink text"
+      | otherwise = Right (mfilter (not . hasAddress addresses) (Just t), a)
 
 bareAddress :: ByteString -> Maybe (Maybe ChainAddress)
 bareAddress w =
@@ -94,6 +94,9 @@ bareAddress w =
   where
     link scheme currency address = ChainAddress currency address $ safeDecodeUtf8 $ scheme <> ":" <> w
     coin ticker = CYTicker ticker Nothing Nothing
+
+chainUriP :: Parser (ChainAddress, NonEmpty Text)
+chainUriP = A.takeWhile1 isAsciiAlphaNum <* A.char ':' >>= schemeUriP
 
 schemeUriP :: ByteString -> Parser (ChainAddress, NonEmpty Text)
 schemeUriP s = case scheme of
