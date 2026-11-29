@@ -41,6 +41,10 @@ Tap a link to see it, with the shortened address after an amount, then "Open" to
 open it in a wallet app. Without a wallet app, the app shows the QR code of the
 link to scan with a wallet on another device, and "Copy" copies the link.
 
+In groups, a message with a payment address is signed, so that members can
+verify who sent it. Before it is sent, the app shows "Message will be signed",
+with "Don't show again".
+
 ### Sending images and files
 
 - Tap 📎 (paperclip) button on the left of the message entry box.
