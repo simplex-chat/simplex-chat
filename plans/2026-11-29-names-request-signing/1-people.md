@@ -33,12 +33,15 @@ Rules:
 
 | | Rule |
 |---|---|
-| R1 (P1) | Every request about a name order is signed: read, poll, cancel, retry, reveal, choosing another name and find; an order's id alone gives nothing (D1, D9). |
+| R1 (P1) | Every request the page makes about a name order is signed: read, poll, cancel, retry, reveal, choosing another name and find; once the unsigned forms are removed, an order's id alone gives nothing (D1, D9, D25). |
 | R2 (P1) | The page's session is a value the service issues; it expires 1 hour after its last request, and every request extends it; the app's session is the connection of its service request (D1, D17). |
 | R3 (P2, P3) | A request key is random and ephemeral: made when needed and held in memory only, secp256k1 on the page and Ed25519 in the app; it is never shared between names, and the service stores none (D4, D5, D11, D13). |
 | R4 (P2, P3) | The name key's binding of the request key, with an expiry, goes inside every request, which the request key signs whole; the service checks that it recovers to the order's owner and has not expired, and keeps no request keys (D7, D8, D13, D14). |
 | R7 (P3) | The app lets the page pay its order by handing it a request key in the link it opens, bound by the name key for reading and paying the order, for 2 hours or more (D11, D15, D16). |
 | R8 (P2) | A binding names the commands its key may make; an empty list allows all; a scope is written out in full, never computed by filtering; a command tag this service does not know is kept, and allows nothing here (D15). |
+| R9 | Pages opened before the new service is deployed keep working with it (D25, D27). |
+| R10 | What browsers store now works with the new page (D27). |
+| R11 | Orders in flight keep working (D27). |
 | R5 | The service verifies the chain signatures, the registration intent and the terms acceptance, before it relays them (D2). |
 | R6 | Badge invoices stay as they are (D3). |
 

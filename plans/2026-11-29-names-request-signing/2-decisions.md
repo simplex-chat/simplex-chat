@@ -23,6 +23,69 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "no, badge invoices should stay as is"
 - Shapes: R6
 
+### D19. A binding expires at most 24 hours ahead; the page binds for 1 hour (Q5)
+- Decision: the service refuses a binding expiring more than 24 hours ahead; the page binds for 1 hour and binds again with 5 minutes left.
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18519
+- Words: "ok"
+- Shapes: part 3, sections 2 and 4
+
+### D20. An order link is checked against the orders the browser holds (Q3)
+- Decision: a name code added to the page has its order recovered then, so a link is checked against the browser's records only: a held order is read with its code, any other link shows "The name code is not in this browser"; nothing is tried at the link.
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18517
+- Words: "\"Trying\" is a bad idea. When name is added to the page, it should try to recover its order, and if not recovered, should be added anyway, so the link should only check agains one name or none, there is no need to try - all known orders will be known without trying."
+- Shapes: R1; part 3, sections 3 and 6
+
+### D21. A name code without an order is kept, in this stage
+- Decision: a name code added to the page is kept even when find lists no order for it, so a lost order never loses its code; the change is made with the request signing.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18517 and 18532
+- Words: "if not recovered, should be added anyway" (item 18517); "no, I think in the same, it's a simple change. The name without order should be possible to add I think. What if we lose orders?" (item 18532)
+- Shapes: part 3, section 6
+
+### D22. One session per page load (Q4)
+- Decision: the page asks for one session per load and signs the requests of every name code over it; sessions per name would hide nothing the connection does not already show.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18518 and 18576
+- Words: "An interesting question, but not sure. Why not per name?" (item 18518); "aren't they linked on transport level anyway? we don't really control if browser uses the same socket or different" (item 18576)
+- Shapes: part 3, sections 3 and 4
+
+### D23. The binding is an EIP-191 message of the name key
+- Decision: the name key signs the binding as an EIP-191 personal message the client builds, not as EIP-712 typed data.
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18549
+- Words: "looks like you are trying to use some abstraction that simply doesn't fit this case"
+- Shapes: part 1, section 5; part 3, section 4
+
+### D24. The service verifies the request's signature with the binding's key (Q7)
+- Decision: the request signature is verified against the public key the binding names; simplexmq's secp256k1 module gains key parsing and signature verification for it.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18580 to 18586
+- Words: "I am surprised it's even possible. It effectively means that signature is self-verifying? isn't it weird?" (item 18580); "but then you do key recovery instead of signature verification?" (item 18582); "you have key, you have signature, you must verify it" (item 18586)
+- Shapes: part 3, sections 4 and 6
+
+### D25. Both APIs work, on the existing paths, by extending their payloads
+- Decision: the old requests keep working with no disruption; the signed requests are the existing requests on the same paths, their payloads extended with the binding, not new paths.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18616 and 18619
+- Words: "you propose to completely change API and to make it non-backward compatible? how are you going to deal with people who already have page loaded, and how are you going to deal with the state in the existing pages of users' browsers?" (item 18616); "yes, we cannot have any disruption, so both APIs must work. It's simpler to do by extending existing paths payloads than by having different paths" (item 18619)
+- Shapes: R1, P4; part 3, sections 1 and 4
+
+### D26. The binding's bytes use simplexmq's Encoding, its text StrEncoding
+- Decision: the binding is encoded with the Encoding class, and sent in JSON or text with StrEncoding, the standard encoding of positional parameters; no other encoding is made up for it.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18609 and 18613
+- Words: "we have Encoding class, we should just use it on haskell side, and it's easy to support on page side for binary encoding. If we need base64 encoding to send it as part of JSON or text, we can use StrEncoding class. It provides our standard approach to encoding positional parameters" (item 18609); "you are trying to invent some other encoding it seems" (item 18613)
+- Shapes: part 3, section 4
+
+### D27. Open pages, stored state and orders in flight keep working
+- Decision: pages opened before the deploy keep working with the new service; what browsers store now works with the new page; orders in flight keep working.
+- Date: 2026-11-29
+- Place: SimpleX channel, item 18626
+- Words: "opened pages must continue working with the new service."; "current browser state must work with the new page code."; "in-flight orders must not stop working."
+- Shapes: R9, R10, R11
+
 ### D17. A page session expires 1 hour after its last request
 - Decision: every request, polls included, extends the session; it has no hard limit.
 - Date: 2026-11-29
