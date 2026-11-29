@@ -698,6 +698,8 @@ chainAddresses = describe "chain addresses" do
     ("[Donate!](monero:" <> xmr <> ")") <==> "[Donate!](" <> chainLink (ChainAddress (coin "XMR") xmr $ "monero:" <> xmr) ("monero:" <> xmr) <> ")"
     ("[Donate](" <> btc <> ")") <==> "[Donate](" <> chainLink (ChainAddress bitcoin btc $ "bitcoin:" <> btc) btc <> ")"
     isText $ "<" <> btc <> ">"
+    isText "[mail](mailto:a@b.c)"
+    isText "note:x"
     ("<zcash:" <> zecU <> "?amount=0.1>") <==> chainLink (ChainAddress (CYTicker "ZEC" Nothing $ Just "0.1") zecU $ "zcash:" <> zecU <> "?amount=0.1") ("<zcash:" <> zecU <> "?amount=0.1>")
   it "chain addresses are not links" do
     hasLinks <$> parseMaybeMarkdownList ("donate: " <> btc) `shouldBe` Just False
