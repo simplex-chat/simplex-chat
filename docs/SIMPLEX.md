@@ -58,7 +58,7 @@ SimpleX platform uses an open protocol and provides SDK to create chat bots, all
 
 If you are considering developing with the SimpleX platform, whether for chat bot services for SimpleX app users or to integrate the SimpleX Chat library into your mobile apps, please get in touch for any advice and support.
 
-## Comparison with other protocols
+## Privacy properties compared with other protocols
 
 |                                                |    SimpleX chat    | Signal, big platforms |  XMPP, Matrix   |  P2P protocols  |
 | :--------------------------------------------- | :----------------: | :-------------------: | :-------------: | :-------------: |
@@ -71,7 +71,7 @@ If you are considering developing with the SimpleX platform, whether for chat bo
 1. Usually based on a phone number, in some cases on usernames.
 2. DNS based.
 3. Public key or some other globally unique ID.
-4. If operator’s servers are compromised.
+4. If the operator’s servers are compromised.
 5. While P2P networks and cryptocurrency-based networks are distributed, they are not decentralized - they operate as a single network, with a single namespace of user addresses.
 6. P2P networks either have a central authority or the whole network can be compromised - see the next section.
 

@@ -52,7 +52,7 @@ Documentation changes only. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/doc
 
 ### Wording
 
-- `docs/SIMPLEX.md:61`: heading "Comparison with other protocols" becomes "How SimpleX compares".
+- `docs/SIMPLEX.md:61`: heading "Comparison with other protocols" becomes "Privacy properties compared with other protocols".
 - `docs/SIMPLEX.md:74`: "If operator's servers" becomes "If the operator's servers".
 
 ## Steps
