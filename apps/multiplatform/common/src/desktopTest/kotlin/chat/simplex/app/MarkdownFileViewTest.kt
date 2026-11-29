@@ -80,6 +80,7 @@ class MarkdownFileViewTest {
         release()
         waitUntil(timeoutMillis = 10_000) { core.opened.isNotEmpty() }
       }
+      awaitDecodedPictures()
     }
   }
 
