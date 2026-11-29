@@ -3,6 +3,7 @@ package chat.simplex.app
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.model.CIFile
+import chat.simplex.common.platform.ImageFileType
 import chat.simplex.common.platform.MAX_PICTURE_SIZE
 import chat.simplex.common.platform.LoadedPicture
 import chat.simplex.common.platform.PREVIEW_PICTURE_SIZE
@@ -20,6 +21,7 @@ import chat.simplex.common.views.helpers.WallpaperType
 import chat.simplex.common.views.helpers.getBitmapFromUri
 import chat.simplex.common.views.helpers.getLoadedImage
 import chat.simplex.common.views.helpers.removeWallpaperFile
+import chat.simplex.common.views.helpers.savePickedWallpaperFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -37,6 +39,7 @@ import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -205,6 +208,31 @@ class ImageDecodeBoundsTest {
     try {
       assertEquals(1280, assertNotNull(WallpaperType.Image(fileName, null, null).image).width)
       assertEquals(listOf(PictureKey(PictureSource.PickedFile(wallpaper.toURI()), MAX_PICTURE_SIZE)), core.opened.toList())
+    } finally {
+      removeWallpaperFile(fileName)
+    }
+  }
+
+  @Test
+  fun testWallpaperPickedInAFormatOfTheCoreIsSavedAsItsBytes() {
+    val picked = fixtureFile("test.jpg")
+    val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
+    try {
+      assertContentEquals(picked.readBytes(), File(getWallpaperFilePath(fileName)).readBytes())
+      assertEquals(listOf(), core.opened.toList())
+    } finally {
+      removeWallpaperFile(fileName)
+    }
+  }
+
+  @Test
+  fun testWallpaperPickedInAnotherFormatIsSavedAsAJpegOfItsPixels() = withTempDir { dir ->
+    chatResizeImage = { buffer, _, _ -> Base64.getEncoder().encodeToString(ByteArray(buffer.remaining()).also { buffer.get(it) }) }
+    val picked = dir.resolve("picked.bmp").toFile().apply { writeBytes(encodeImage(7, 5, "bmp")) }
+    val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
+    try {
+      assertTrue(ImageFileType.JPEG.matches(File(getWallpaperFilePath(fileName)).readBytes()))
+      assertEquals(7, assertNotNull(WallpaperType.Image(fileName, null, null).image).width)
     } finally {
       removeWallpaperFile(fileName)
     }

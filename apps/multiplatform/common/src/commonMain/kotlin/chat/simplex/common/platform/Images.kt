@@ -137,11 +137,15 @@ fun isJpegOrPng(data: ByteArray): Boolean = ImageFileType.JPEG.matches(data) || 
 fun isAnimImage(uri: URI): Boolean =
   !isJpegOrPngFile(uri) && readPictureInfo(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE)).let { it is PictureResult.Opened && it.value.frameCount > 1 }
 
-private fun isJpegOrPngFile(uri: URI): Boolean =
+private fun isJpegOrPngFile(uri: URI): Boolean = fileHeader(uri)?.let(::isJpegOrPng) == true
+
+fun hasSandboxSignature(uri: URI): Boolean = fileHeader(uri)?.let { header -> ImageFileType.entries.any { it.matches(header) } } == true
+
+private fun fileHeader(uri: URI): ByteArray? =
   try {
-    uri.inputStream()?.use { stream -> isJpegOrPng(ByteArray(8).also { DataInputStream(stream).readFully(it) }) } == true
+    uri.inputStream()?.use { stream -> ByteArray(12).also { DataInputStream(stream).readFully(it) } }
   } catch (e: Exception) {
-    false
+    null
   }
 
 private fun ascii(s: String): List<Int?> = s.map { it.code }

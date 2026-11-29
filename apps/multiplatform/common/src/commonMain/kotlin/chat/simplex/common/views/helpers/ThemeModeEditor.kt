@@ -72,7 +72,7 @@ fun ModalData.UserWallpaperEditor(
 
     val importWallpaperLauncher = rememberFileChooserLauncher(true) { to: URI? ->
       if (to != null) {
-        val filename = saveWallpaperFile(to)
+        val filename = savePickedWallpaperFile(to)
         if (filename != null) {
           onTypeChange(WallpaperType.Image(filename, 1f, WallpaperScaleType.FILL))
         }
@@ -334,7 +334,7 @@ fun ModalData.ChatWallpaperEditor(
 
     val importWallpaperLauncher = rememberFileChooserLauncher(true) { to: URI? ->
       if (to != null) {
-        val filename = saveWallpaperFile(to)
+        val filename = savePickedWallpaperFile(to)
         if (filename != null) {
           // Delete only non-user image
           if (!globalThemeUsed.value) {

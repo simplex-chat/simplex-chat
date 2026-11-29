@@ -535,7 +535,7 @@ object AppearanceScope {
     }
 
     val onImport = { to: URI ->
-      val filename = saveWallpaperFile(to)
+      val filename = savePickedWallpaperFile(to)
       if (filename != null) {
         if (themeUserDestination.value == null) {
           removeWallpaperFile((currentTheme.wallpaper.type as? WallpaperType.Image)?.filename)
