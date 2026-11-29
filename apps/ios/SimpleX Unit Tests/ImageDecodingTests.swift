@@ -442,7 +442,7 @@ private struct FakeImage {
     var colourProfile: Int32 = 0
 
     static func still(_ width: Int32, _ height: Int32) -> FakeImage {
-        FakeImage(status: 0, width: width, height: height, frames: [0])
+        FakeImage(status: 0, width: width, height: height, frames: [0], loopCount: 1)
     }
 
     static func animation(_ width: Int32, _ height: Int32, _ frames: [Int32], loopCount: Int32 = 0) -> FakeImage {
@@ -499,12 +499,12 @@ private final class FakeImages {
     }
 
     private func nextFrame(_ handle: UnsafeMutableRawPointer, _ pixels: UnsafeMutablePointer<UInt8>, _ rowBytes: Int) -> Int32 {
-        guard let (image, frame) = locked({ sessions[handle] }), frame < image.frames.count else { return -1 }
+        guard let (image, frame) = locked({ sessions[handle] }) else { return -1 }
         usleep(image.decodeMs * 1000)
         let count = rowBytes / 4 * Int(image.height)
         pixels.withMemoryRebound(to: UInt32.self, capacity: count) { $0.update(repeating: FakeImages.pixelValue, count: count) }
         locked {
-            sessions[handle]?.frame = frame + 1
+            sessions[handle]?.frame = (frame + 1) % image.frames.count
             frameCount += 1
         }
         return image.frames[frame]
