@@ -495,7 +495,7 @@ This configuration allows you to retain the ability to manage 80 and 443 ports y
 
 3. In the same directory, create `.env` file with the following content:
 
-  You can also grab it from here - [docker-compose-smp.env](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp.env). Don't forget to rename it to `.env`. `WEB_MANUAL=1` is commented out in the downloaded file; when `.env` leaves `WEB_MANUAL` unset, `${WEB_MANUAL:-1}` in `docker-compose.yml` sets it to 1.
+  You can also grab it from here - [docker-compose-smp.env](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp.env). Don't forget to rename it to `.env`. `WEB_MANUAL=1` is commented out in the downloaded file; when `.env` leaves `WEB_MANUAL` unset, Docker Compose uses the default 1 from `${WEB_MANUAL:-1}` in `docker-compose.yml`.
 
   Change variables according to your preferences.
 

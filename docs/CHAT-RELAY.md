@@ -36,7 +36,7 @@ The relay is the standard `simplex-chat` CLI binary. Install or update it with t
 curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
 ```
 
-The [CLI guide](./CLI.md#download-chat-client) has the steps to read the script before running it, to download the binary manually and to build from source.
+The [CLI guide](./CLI.md#download-chat-client) describes reading the script before running it, manual binary download and building from source.
 
 Copy the installed `simplex-chat` binary to `/usr/local/bin/simplex-chat-relay`. The guide uses that name so the relay is separate from any interactive `simplex-chat` you also run on the server.
 
