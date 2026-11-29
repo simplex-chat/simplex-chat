@@ -17,10 +17,12 @@ module Simplex.Chat.Image
     receivedImageLimits,
     imageFormat,
     decodeResizable,
+    hasSandboxSignature,
     openDisplayImage,
     writeDisplayFrame,
     rewindDisplayImage,
     closeDisplayImage,
+    resizePremultiplied,
     resizeImage,
     resizeImageDataUri,
     cropToSquare,
@@ -135,6 +137,11 @@ decodeSizes Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} 
 dctScaled :: Int -> Int -> Int
 dctScaled scale side = (side + scale - 1) `div` scale
 
+hasSandboxSignature :: ByteString -> Bool
+hasSandboxSignature s =
+  any (`B.isPrefixOf` s) ["\xFF\xD8", "\x89PNG\r\n\x1a\n", "GIF87a", "GIF89a"]
+    || ("RIFF" `B.isPrefixOf` s && "WEBP" `B.isPrefixOf` B.drop 8 s)
+
 openDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)
 openDisplayImage limits box s = runExceptT $ do
   frames <- ExceptT $ Sandbox.openFrames (decodeOptions limits $ Right . snd . plan) (fst . plan) s
@@ -224,7 +231,9 @@ orientedSize orientation (w, h)
 resizePremultiplied :: (Int, Int) -> Image PixelRGBA8 -> Image PixelRGBA8
 resizePremultiplied size@(w, h) img
   | hasSize size img = img
-  | otherwise = STBIR.resize STBIR.defaultOptions {STBIR.flags = [STBIR.flag_ALPHA_PREMULTIPLIED]} w h img
+  | otherwise = pixelMap withinAlpha $ STBIR.resize STBIR.defaultOptions {STBIR.flags = [STBIR.flag_ALPHA_PREMULTIPLIED]} w h img
+  where
+    withinAlpha (PixelRGBA8 r g b a) = PixelRGBA8 (min r a) (min g a) (min b a) a
 
 displaySize :: Int -> Int -> Maybe (Int, (Int, Int))
 displaySize = go 0
