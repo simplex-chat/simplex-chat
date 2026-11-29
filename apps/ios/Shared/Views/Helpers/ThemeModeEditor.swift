@@ -40,10 +40,8 @@ struct UserWallpaperEditor: View {
             .padding(.bottom, 10)
             .listRowInsets(.init())
             .listRowBackground(Color.clear)
-            .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { image in
-                if let filename = saveWallpaperFile(image: image) {
-                    _ = onTypeCopyFromSameTheme(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
-                }
+            .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { filename in
+                _ = onTypeCopyFromSameTheme(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
             }))
 
             WallpaperSetupView(
@@ -252,10 +250,8 @@ struct ChatWallpaperEditor: View {
             .padding(.bottom, 10)
             .listRowInsets(.init())
             .listRowBackground(Color.clear)
-            .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { image in
-                if let filename = saveWallpaperFile(image: image) {
-                    _ = onTypeCopyFromSameTheme(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
-                }
+            .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { filename in
+                _ = onTypeCopyFromSameTheme(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
             }))
 
             WallpaperSetupView(

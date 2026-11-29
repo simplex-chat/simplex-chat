@@ -583,10 +583,15 @@ public func saveWallpaperFile(image: UIImage) -> String? {
 }
 
 public func saveWallpaperFile(data: Data) -> String? {
-    guard !data.isEmpty,
-          let dataResized = Data(base64Encoded: chatResizeImage(data, 5_000_000, -1)),
-          !dataResized.isEmpty
-    else { return nil }
+    data.isEmpty ? nil : saveResizedWallpaperFile(chatResizeImage(data, 5_000_000, -1))
+}
+
+public func saveWallpaperFile(pickedFile url: URL) -> String? {
+    saveResizedWallpaperFile(chatResizeImageFile(url.path, 5_000_000, -1))
+}
+
+private func saveResizedWallpaperFile(_ base64: String) -> String? {
+    guard let dataResized = Data(base64Encoded: base64), !dataResized.isEmpty else { return nil }
     return writeWallpaperFile(dataResized, ImageFileType.png.matches(dataResized) ? "png" : "jpg")
 }
 

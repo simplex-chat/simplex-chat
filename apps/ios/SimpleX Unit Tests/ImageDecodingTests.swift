@@ -5,6 +5,7 @@ import SwiftUI
 
 final class ImageDecodingTests: XCTestCase {
     private let api = chatImageAPI
+    private let resize = (chatResizeImage, chatResizeImageUri, chatResizeImageFile, chatResizeImageFileUri)
     private var images = FakeImages(recording: [:])
 
     override func setUpWithError() throws {
@@ -14,6 +15,7 @@ final class ImageDecodingTests: XCTestCase {
 
     override func tearDown() {
         chatImageAPI = api
+        (chatResizeImage, chatResizeImageUri, chatResizeImageFile, chatResizeImageFileUri) = resize
         images.requests.forEach(DecodedImages.shared.remove)
         XCTAssertEqual(images.openSessions, 0, "sessions left open after \(images.requests.count) opens")
         XCTAssertEqual(images.unrecorded, [], "opened without a recording")
@@ -473,6 +475,42 @@ final class ImageDecodingTests: XCTestCase {
         removeWallpaperFile(fileName: filename)
         XCTAssertNil(wallpaper.uiImage)
         XCTAssertNil(DecodedImages.shared.cached(request))
+    }
+
+    func testPickedWallpaperIsResizedByTheCoreFromItsFile() async throws {
+        let png = try imageData(2, 2, "public.png")
+        var resized: [(path: String, maxSize: Int32, png: Int32)] = []
+        chatResizeImageFile = { path, maxSize, format in
+            resized.append((path, maxSize, format))
+            return png.base64EncodedString()
+        }
+        try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
+        let url = fixtureURL("test.jpg")
+        let saved = await saveWallpaper(.imageFile(image: UIImage(), url: url))
+        let filename = try XCTUnwrap(saved)
+        defer { removeWallpaperFile(fileName: filename) }
+        XCTAssertEqual((filename as NSString).pathExtension, "png")
+        XCTAssertEqual(try Data(contentsOf: getWallpaperFilePath(filename)), png)
+        XCTAssertEqual(resized.map(\.path), [url.path])
+        XCTAssertEqual(resized.map(\.maxSize), [5_000_000])
+        XCTAssertEqual(resized.map(\.png), [-1])
+        XCTAssertEqual(images.requests, [])
+    }
+
+    func testPickedAnimationWallpaperIsResizedByTheCoreFromItsFrame() async throws {
+        let png = try imageData(2, 2, "public.png")
+        var resized: [Int32] = []
+        chatResizeImage = { _, maxSize, _ in
+            resized.append(maxSize)
+            return png.base64EncodedString()
+        }
+        try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
+        let frame = try XCTUnwrap(UIImage(data: try imageData(4, 4, "public.png")))
+        let saved = await saveWallpaper(.animatedImage(image: frame, data: Data()))
+        let filename = try XCTUnwrap(saved)
+        defer { removeWallpaperFile(fileName: filename) }
+        XCTAssertEqual(try Data(contentsOf: getWallpaperFilePath(filename)), png)
+        XCTAssertEqual(resized, [5_000_000])
     }
 
     @MainActor
