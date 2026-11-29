@@ -59,6 +59,7 @@ import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 
 private const val DATA_IMAGE = "data:image/"
 private const val MAX_MARKDOWN_VIEW_SIZE: Long = 1_048_576
@@ -321,27 +322,28 @@ private fun markdownFileUriHandler(parentUriHandler: UriHandler): UriHandler = o
 
 private class DataImageTransformer : ImageTransformer {
   private var pixels = MAX_MARKDOWN_IMAGE_PIXELS
-  private val images = mutableMapOf<String, ImageBitmap?>()
+  private val images = ConcurrentHashMap<String, Lazy<ImageBitmap?>>()
 
   @Composable
   override fun transform(link: String): ImageData? {
     val width = with(LocalDensity.current) { LocalWindowWidth().roundToPx() }
     val bitmap by produceState<ImageBitmap?>(null, link) {
-      value = withContext(Dispatchers.Default) { decodedImage(link, width) }
+      value = withContext(pictureDecoder) { decodedImage(link, width) }
     }
     return remember(bitmap) { bitmap?.let { ImageData(BitmapPainter(it)) } }
   }
 
-  private fun decodedImage(link: String, width: Int): ImageBitmap? = synchronized(this) {
-    if (link !in images) images[link] = imageWithinBudget(link, width)
-    images[link]
-  }
+  private fun decodedImage(link: String, width: Int): ImageBitmap? =
+    images.computeIfAbsent(link) { lazy { imageWithinBudget(link, width) } }.value
 
   private fun imageWithinBudget(link: String, width: Int): ImageBitmap? =
     link.takeIf { it.startsWith(DATA_IMAGE) && hasImageSignature(it.substringAfter("base64,")) }
       ?.let { decodeBase64Image(it, IntSize(width, MAX_PICTURE_SIDE)) }
-      ?.takeIf { it.width.toLong() * it.height <= pixels }
-      ?.also { pixels -= it.width.toLong() * it.height }
+      ?.let { image ->
+        synchronized(this) {
+          image.takeIf { it.width.toLong() * it.height <= pixels }?.also { pixels -= it.width.toLong() * it.height }
+        }
+      }
 }
 
 private fun hasImageSignature(base64: String): Boolean {

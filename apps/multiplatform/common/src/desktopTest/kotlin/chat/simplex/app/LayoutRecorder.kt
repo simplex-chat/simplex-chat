@@ -16,10 +16,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.use
 import chat.simplex.common.platform.pictureDecoder
 import chat.simplex.common.platform.pictureDecoderThreads
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Image
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import kotlin.math.roundToInt
 
@@ -52,6 +54,23 @@ fun awaitDecodedPictures() {
   val decoders = CyclicBarrier(pictureDecoderThreads)
   runBlocking { repeat(pictureDecoderThreads) { launch(pictureDecoder) { decoders.await() } } }
   Snapshot.sendApplyNotifications()
+}
+
+fun <T> whileDecoderIsBusy(block: (release: () -> Unit) -> T): T {
+  val busy = CountDownLatch(pictureDecoderThreads)
+  val released = CountDownLatch(1)
+  repeat(pictureDecoderThreads) {
+    CoroutineScope(pictureDecoder).launch {
+      busy.countDown()
+      released.await()
+    }
+  }
+  busy.await()
+  try {
+    return block { released.countDown() }
+  } finally {
+    released.countDown()
+  }
 }
 
 fun Placed.relativeTo(origin: Placed) = Placed(x - origin.x, y - origin.y, width, height)

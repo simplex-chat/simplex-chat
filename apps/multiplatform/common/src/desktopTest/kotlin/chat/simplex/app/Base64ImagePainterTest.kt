@@ -36,8 +36,6 @@ import chat.simplex.common.platform.base64ToBitmap
 import chat.simplex.common.platform.byteCount
 import chat.simplex.common.platform.cachedBase64Bitmap
 import chat.simplex.common.platform.errorImageBitmap
-import chat.simplex.common.platform.pictureDecoder
-import chat.simplex.common.platform.pictureDecoderThreads
 import chat.simplex.common.platform.rememberBase64ImagePainter
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.SimpleXTheme
@@ -48,9 +46,7 @@ import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.chatlist.ChatPreviewView
 import chat.simplex.common.views.helpers.ProfileImage
 import chat.simplex.common.views.helpers.getAppFileUri
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
@@ -61,7 +57,6 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.Base64
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.CRC32
 import javax.imageio.ImageIO
@@ -524,23 +519,6 @@ class Base64ImagePainterTest {
       imageProvider = { error("not opened") }, linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false,
       showMenu = mutableStateOf(false), showTimestamp = true, receiveFile = receiveFile, scrollToItemId = mutableStateOf(null)
     )
-  }
-
-  private fun <T> whileDecoderIsBusy(block: (release: () -> Unit) -> T): T {
-    val busy = CountDownLatch(pictureDecoderThreads)
-    val released = CountDownLatch(1)
-    repeat(pictureDecoderThreads) {
-      CoroutineScope(pictureDecoder).launch {
-        busy.countDown()
-        released.await()
-      }
-    }
-    busy.await()
-    try {
-      return block { released.countDown() }
-    } finally {
-      released.countDown()
-    }
   }
 
   private fun scene(width: Int = SCENE_SIZE, height: Int = SCENE_SIZE, content: @Composable () -> Unit): ImageComposeScene =
