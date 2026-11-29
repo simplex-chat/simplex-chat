@@ -9,6 +9,7 @@ module MarkdownTests where
 import Control.Applicative ((<|>))
 import Control.Exception (evaluate)
 import Control.Monad (forM_, join)
+import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import Data.Either (isRight)
 import Data.List (intercalate)
@@ -541,7 +542,12 @@ coin t = CYTicker t Nothing Nothing
 linksTo :: Text -> ChainAddress -> Expectation
 linksTo t a = do
   t <==> chainLink a t
-  uriAddress <$> U.parseURI U.laxURIParserOptions (encodeUtf8 $ walletUri a) `shouldBe` Right (Right a)
+  parsedAddress (encodeUtf8 $ walletUri a) `shouldBe` Just (Right a)
+
+parsedAddress :: ByteString -> Maybe (Either String ChainAddress)
+parsedAddress s = case U.parseURI U.laxURIParserOptions s of
+  Right u@U.URI {U.uriScheme = U.Scheme sch} -> ($ u) <$> uriAddress sch
+  Left _ -> Nothing
 
 isText :: Text -> Expectation
 isText t = t <==> unmarked t
@@ -1348,7 +1354,7 @@ parseTime = it "parse time" $ forM_ texts $ \(name, ws) -> do
   _ <- evaluate $ sum $ map B.length ws'
   guards <- timed $ length $ filter (isJust . bareAddress) ws'
   validated <- timed $ length $ filter (isJust . join . bareAddress) ws'
-  decoded <- timed $ length $ filter (either (const False) (isRight . uriAddress) . U.parseURI U.laxURIParserOptions) ws'
+  decoded <- timed $ length $ filter (maybe False isRight . parsedAddress) ws'
   putStrLn $ "parse time parts | " <> name <> " | guards " <> guards <> " | validated " <> validated <> " | decoded " <> decoded
   where
     timed n = do

@@ -471,9 +471,9 @@ markdownP = joinMarkdown <$> A.many' fragmentP
         CLShort _ -> pure $ simplexUriFormat (Just t) lnk
         CLFull _ -> fail "full SimpleX link in hyperlink"
       Left _ -> case parseUri $ encodeUtf8 l of
-        Right uri@U.URI {uriScheme = U.Scheme sch}
-          | isChainScheme sch -> either fail pure $ chainLink =<< uriAddress uri
-          | otherwise -> pure $ HyperLink (Just t) l
+        Right uri@U.URI {uriScheme = U.Scheme sch} -> case uriAddress sch of
+          Just chainUri -> either fail pure $ chainLink =<< chainUri uri
+          Nothing -> pure $ HyperLink (Just t) l
         Left e -> fail $ "not uri: " <> T.unpack e
       where
         chainLink a = (`ChainAddressLink` a) <$> hyperlinkLabel t l a
@@ -535,9 +535,9 @@ markdownP = joinMarkdown <$> A.many' fragmentP
             CTInv cLink -> simplexUriFormat Nothing $ ACL m cLink
             CTDomain _ -> Uri
           Left _ -> case parseUri $ encodeUtf8 s' of
-            Right uri@U.URI {uriScheme = U.Scheme sch}
-              | isChainScheme sch -> res . flip markdown s' . ChainAddressLink Nothing <$> eitherToMaybe (uriAddress uri)
-              | otherwise -> Just $ res $ markdown Uri s'
+            Right uri@U.URI {uriScheme = U.Scheme sch} -> case uriAddress sch of
+              Just chainUri -> res . flip markdown s' . ChainAddressLink Nothing <$> eitherToMaybe (chainUri uri)
+              Nothing -> Just $ res $ markdown Uri s'
             Left _ -> Nothing
       | isDomain s' = Just $ res $ markdown Uri s'
       | isEmail s' = Just $ res $ markdown Email s'

@@ -90,113 +90,47 @@ bareAddress w =
     link scheme currency address = ChainAddress currency address $ safeDecodeUtf8 $ scheme <> ":" <> w
     coin ticker = CYTicker ticker Nothing Nothing
 
-uriAddress :: U.URI -> Either String ChainAddress
-uriAddress uri@U.URI {uriScheme = U.Scheme s} = maybe (Left "unknown scheme") ($ uri) $ schemeAddress $ B.map toLower s
+uriAddress :: ByteString -> Maybe (U.URI -> Either String ChainAddress)
+uriAddress s = case scheme of
+  "bitcoin" -> Just $ uri (bip21Keys <> ["lightning", "lno"]) $ bitcoinLink <$> optional (addressP bitcoinAddress)
+  "lightning" -> Just $ uri [] $ lightningLink <$> addressP (\w -> lightningAddress w <|> (,Nothing) <$$> offer w)
+  "ethereum" -> Just $ uri ["value", "address", "uint256"] ethereumP
+  "monero" -> Just $ uri ["tx_amount", "recipient_name", "tx_description"] $ moneroLink <$> addressP monero
+  "zcash" -> Just $ uri zip321Keys $ zip321Link "ZEC" zcashAddress <$> optional (addressP zcashAddress)
+  "litecoin" -> Just $ uri bip21Keys $ coinLink "LTC" <$> addressP (\w -> segwit "ltc" w <|> base58Check ["L", "M", "3"] ["\48", "\50", "\5"] w)
+  "dogecoin" -> Just $ uri bip21Keys $ coinLink "DOGE" <$> addressP dogecoin
+  "bitcoincash" -> Just $ uri bip21Keys $ coinLink "BCH" <$> addressP cashAddr
+  "solana" -> Just $ uri ["amount", "spl-token", "label", "message", "memo"] $ solanaLink <$> addressP solanaKey
+  "flux" -> Just $ uri fluxKeys $ fluxLink <$> optional (addressP fluxAddress)
+  "zel" -> Just $ uri fluxKeys $ zelLink <$> optional (addressP fluxAddress)
+  _ -> Nothing
+  where
+    scheme = B.map toLower s
+    bip21Keys = ["amount", "label", "message"]
+    zip321Keys = bip21Keys <> ["address", "memo"]
+    fluxKeys = zip321Keys <> ["action", "coin", "callback"]
+    uri :: [ByteString] -> Parser (U.Query -> Parser (Text -> ChainAddress)) -> U.URI -> Either String ChainAddress
+    uri keys pathP U.URI {uriAuthority, uriPath, uriQuery = U.Query q, uriFragment = Nothing} = do
+      path <- case uriAuthority of
+        Nothing -> Right uriPath
+        Just (U.Authority Nothing (U.Host host) Nothing) | B.null uriPath -> Right host
+        _ -> Left "user info, port or path after the address"
+      query <- U.Query <$> traverse (\(k, v) -> (,v) <$> knownKey k) q
+      let oneValueKeys = [k | (k, _) <- U.queryPairs query, k `elem` keys, k `notElem` ["lightning", "lno"]]
+      when (nubOrd oneValueKeys /= oneValueKeys) $ Left "repeated parameter"
+      ($ walletUri path query) <$> parseAll (pathP >>= ($ query)) path
+      where
+        knownKey k
+          | "req-" `B.isPrefixOf` lowerKey = Left "required parameter"
+          | lowerKey `elem` keys = Right lowerKey
+          | otherwise = Right k
+          where
+            lowerKey = B.map toLower k
+    uri _ _ _ = Left "URI fragment"
+    walletUri path query = safeDecodeUtf8 $ U.serializeURIRef' $ U.URI (U.Scheme scheme) Nothing path query Nothing
 
 isChainScheme :: ByteString -> Bool
-isChainScheme = isJust . schemeAddress . B.map toLower
-
-schemeAddress :: ByteString -> Maybe (U.URI -> Either String ChainAddress)
-schemeAddress = \case
-  "bitcoin" -> Just bitcoinUri
-  "lightning" -> Just lightningUri
-  "ethereum" -> Just ethereumUri
-  "monero" -> Just moneroUri
-  "zcash" -> Just zcashUri
-  "litecoin" -> Just $ coinUri "LTC" (\w -> segwit "ltc" w <|> base58Check ["L", "M", "3"] ["\48", "\50", "\5"] w)
-  "dogecoin" -> Just $ coinUri "DOGE" dogecoin
-  "bitcoincash" -> Just $ coinUri "BCH" cashAddr
-  "solana" -> Just solanaUri
-  "flux" -> Just fluxUri
-  "zel" -> Just zelUri
-  _ -> Nothing
-
-bitcoinUri :: U.URI -> Either String ChainAddress
-bitcoinUri uri = do
-  path <- addressPart uri
-  query <- queryParams (bip21Keys <> ["lightning", "lno"]) uri
-  ($ normalizedUri uri path query) <$> parseAll (optional (addressP bitcoinAddress) >>= (`bitcoinLink` query)) path
-
-lightningUri :: U.URI -> Either String ChainAddress
-lightningUri uri = do
-  path <- addressPart uri
-  query <- queryParams [] uri
-  ($ normalizedUri uri path query) <$> parseAll (addressP (\w -> lightningAddress w <|> (,Nothing) <$$> offer w) >>= lightningLink) path
-
-ethereumUri :: U.URI -> Either String ChainAddress
-ethereumUri uri = do
-  path <- addressPart uri
-  query <- queryParams ["value", "address", "uint256"] uri
-  ($ normalizedUri uri path query) <$> parseAll (ethereumP query) path
-
-moneroUri :: U.URI -> Either String ChainAddress
-moneroUri uri = do
-  path <- addressPart uri
-  query <- queryParams ["tx_amount", "recipient_name", "tx_description"] uri
-  ($ normalizedUri uri path query) <$> parseAll (addressP monero >>= (`moneroLink` query)) path
-
-zcashUri :: U.URI -> Either String ChainAddress
-zcashUri uri = do
-  path <- addressPart uri
-  query <- queryParams zip321Keys uri
-  ($ normalizedUri uri path query) <$> parseAll (optional (addressP zcashAddress) >>= \a -> zip321Link "ZEC" zcashAddress a query) path
-
-coinUri :: Text -> (ByteString -> Maybe (Maybe Text)) -> U.URI -> Either String ChainAddress
-coinUri ticker coinAddress uri = do
-  path <- addressPart uri
-  query <- queryParams bip21Keys uri
-  ($ normalizedUri uri path query) <$> parseAll (addressP coinAddress >>= \a -> coinLink ticker a query) path
-
-solanaUri :: U.URI -> Either String ChainAddress
-solanaUri uri = do
-  path <- addressPart uri
-  query <- queryParams ["amount", "spl-token", "label", "message", "memo"] uri
-  ($ normalizedUri uri path query) <$> parseAll (addressP solanaKey >>= (`solanaLink` query)) path
-
-fluxUri :: U.URI -> Either String ChainAddress
-fluxUri uri = do
-  path <- addressPart uri
-  query <- queryParams fluxKeys uri
-  ($ normalizedUri uri path query) <$> parseAll (optional (addressP fluxAddress) >>= (`fluxLink` query)) path
-
-zelUri :: U.URI -> Either String ChainAddress
-zelUri uri = do
-  path <- addressPart uri
-  query <- queryParams fluxKeys uri
-  ($ normalizedUri uri path query) <$> parseAll (optional (addressP fluxAddress) >>= (`zelLink` query)) path
-
-bip21Keys :: [ByteString]
-bip21Keys = ["amount", "label", "message"]
-
-zip321Keys :: [ByteString]
-zip321Keys = bip21Keys <> ["address", "memo"]
-
-fluxKeys :: [ByteString]
-fluxKeys = zip321Keys <> ["action", "coin", "callback"]
-
-addressPart :: U.URI -> Either String ByteString
-addressPart U.URI {uriAuthority, uriPath, uriFragment = Nothing} = case uriAuthority of
-  Nothing -> Right uriPath
-  Just (U.Authority Nothing (U.Host host) Nothing) | B.null uriPath -> Right host
-  _ -> Left "user info, port or path after the address"
-addressPart _ = Left "URI fragment"
-
-queryParams :: [ByteString] -> U.URI -> Either String U.Query
-queryParams keys U.URI {uriQuery = U.Query q} = do
-  query <- traverse (\(k, v) -> (,v) <$> knownKey k) q
-  let oneValueKeys = [k | (k, _) <- query, k `elem` keys, k `notElem` ["lightning", "lno"]]
-  when (nubOrd oneValueKeys /= oneValueKeys) $ Left "repeated parameter"
-  pure $ U.Query query
-  where
-    knownKey k
-      | "req-" `B.isPrefixOf` lowerKey = Left "required parameter"
-      | lowerKey `elem` keys = Right lowerKey
-      | otherwise = Right k
-      where
-        lowerKey = B.map toLower k
-
-normalizedUri :: U.URI -> ByteString -> U.Query -> Text
-normalizedUri U.URI {uriScheme = U.Scheme s} path query = safeDecodeUtf8 $ U.serializeURIRef' $ U.URI (U.Scheme $ B.map toLower s) Nothing path query Nothing
+isChainScheme = isJust . uriAddress
 
 param :: Parser a -> ByteString -> U.Query -> Parser (Maybe a)
 param p key (U.Query q) = traverse (either fail pure . parseAll p) (lookup key q)
@@ -236,15 +170,14 @@ bip21Link currency addresses texts query = do
   message <- textParam "message" query
   chainLink (currency amount) addresses (label : message : texts)
 
-lightningLink :: (Text, Maybe Text) -> Parser (Text -> ChainAddress)
-lightningLink (address, amount) = chainLink (lightning amount) (address :| []) []
+lightningLink :: (Text, Maybe Text) -> U.Query -> Parser (Text -> ChainAddress)
+lightningLink (address, amount) _ = chainLink (lightning amount) (address :| []) []
 
-ethereumP :: U.Query -> Parser (Text -> ChainAddress)
-ethereumP query = do
+ethereumP :: Parser (U.Query -> Parser (Text -> ChainAddress))
+ethereumP = do
   target <- optional (A.string "pay-") *> addressP evm
   chain <- (>>= (`lookup` evmChains)) <$> optional (A.char '@' *> chainIdP)
-  link <- transferLink <$ A.string "/transfer" <|> pure valueLink
-  link target chain query
+  transferLink target chain <$ A.string "/transfer" <|> pure (valueLink target chain)
   where
     chainIdP = mfilter (inRange (1, toInteger (maxBound :: Int64))) A.decimal
 
