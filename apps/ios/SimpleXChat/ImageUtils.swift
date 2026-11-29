@@ -57,18 +57,15 @@ public func loadedImageRequest(_ file: CIFile?, maxSize: CGSize, scale: CGFloat)
 public struct ChatImageAPI {
     public var open: (ImageRequest, UnsafeMutablePointer<chat_image_info>) -> UnsafeMutableRawPointer?
     public var nextFrame: (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>, Int32, Int32) -> Int32
-    public var rewind: (UnsafeMutableRawPointer) -> Void
     public var close: (UnsafeMutableRawPointer) -> Void
 
     public init(
         open: @escaping (ImageRequest, UnsafeMutablePointer<chat_image_info>) -> UnsafeMutableRawPointer?,
         nextFrame: @escaping (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>, Int32, Int32) -> Int32,
-        rewind: @escaping (UnsafeMutableRawPointer) -> Void,
         close: @escaping (UnsafeMutableRawPointer) -> Void
     ) {
         self.open = open
         self.nextFrame = nextFrame
-        self.rewind = rewind
         self.close = close
     }
 }
@@ -84,7 +81,6 @@ public var chatImageAPI = ChatImageAPI(
         }
     },
     nextFrame: { chat_image_next_frame($0, $1, $2, $3) },
-    rewind: { chat_image_rewind($0) },
     close: { chat_image_close($0) }
 )
 
@@ -146,10 +142,6 @@ public final class ImageFrames {
             intent: .defaultIntent
         )
         .map { ImageFrame(image: $0, durationMs: Int(duration)) }
-    }
-
-    public func rewind() {
-        api.rewind(handle)
     }
 }
 

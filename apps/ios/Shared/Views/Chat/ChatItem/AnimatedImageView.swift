@@ -102,7 +102,6 @@ func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) 
         }
         plays += 1
         if frames.loopCount > 0 && plays >= frames.loopCount { return }
-        guard await onAnimationDecoder({ frames.rewind() }) != nil else { return }
     }
 }
 

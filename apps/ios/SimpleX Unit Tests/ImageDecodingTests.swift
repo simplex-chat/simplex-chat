@@ -260,7 +260,6 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(images.requests.count, 2)
         XCTAssertEqual(images.frames, 10)
         XCTAssertEqual(images.openSessions, 0)
-        XCTAssertEqual(images.rewound, 2)
         try await Task.sleep(nanoseconds: 1_000_000_000)
         XCTAssertEqual(images.requests.count, 2, "opened again while shown")
         window.isHidden = true
@@ -293,8 +292,8 @@ final class ImageDecodingTests: XCTestCase {
         let shown = ShownImages()
         await playAnimation(animation) { shown.record($0) }
         XCTAssertEqual(shown.images.count, 9)
-        XCTAssertEqual(try shown.images.prefix(3).map { try pixels(XCTUnwrap($0)) }, try XCTUnwrap(images.recorded(animation)).frames.compactMap(\.bgra))
-        XCTAssertEqual(images.rewound, 2)
+        let loop = try XCTUnwrap(images.recorded(animation)).frames.compactMap(\.bgra)
+        XCTAssertEqual(try shown.images.map { try pixels(XCTUnwrap($0)) }, loop + loop + loop)
         XCTAssertEqual(images.closed, 1)
     }
 
@@ -806,7 +805,6 @@ private final class FakeImages {
     private var openedRequests: [ImageRequest] = []
     private var unrecordedRequests: [ImageRequest] = []
     private var closedCount = 0
-    private var rewoundCount = 0
     private var frameCount = 0
 
     init(recording: [String: [String: [String: FakeImage]]]) {
@@ -819,7 +817,6 @@ private final class FakeImages {
     var requests: [ImageRequest] { locked { openedRequests } }
     var unrecorded: [ImageRequest] { locked { unrecordedRequests } }
     var closed: Int { locked { closedCount } }
-    var rewound: Int { locked { rewoundCount } }
     var frames: Int { locked { frameCount } }
     var openSessions: Int { locked { sessions.count } }
 
@@ -847,7 +844,6 @@ private final class FakeImages {
         ChatImageAPI(
             open: { request, info in self.open(request, info) },
             nextFrame: { handle, pixels, rowBytes, format in self.nextFrame(handle, pixels, Int(rowBytes), format) },
-            rewind: { handle in self.locked { self.sessions[handle]?.frame = 0; self.rewoundCount += 1 } },
             close: { handle in self.close(handle) }
         )
     }

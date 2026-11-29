@@ -155,11 +155,11 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 - `CIImageView` renders images in chat bubbles with aspect-fit sizing
 - Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities
 - Thumbnail is displayed immediately; full-size loaded on demand for XFTP images
-- Pictures are decoded by the core in its sandbox through the C functions `chat_image_*` of [`SimpleX.h`](../../SimpleXChat/SimpleX.h), replaced in unit tests by [`chatImageAPI`](../../SimpleXChat/ImageUtils.swift#L76):
+- Pictures are decoded by the core in its sandbox through the C functions `chat_image_*` of [`SimpleX.h`](../../SimpleXChat/SimpleX.h), replaced in unit tests by [`chatImageAPI`](../../SimpleXChat/ImageUtils.swift#L73):
   - chat files and website pictures of link previews: `chat_image_open_file`, the limits of pictures from others
   - data URIs of messages, profiles, link previews and Markdown files: `chat_image_open_data_uri`, the same limits
   - files the user picks, pastes or shares to the app, and wallpaper files: `chat_image_open_picked_file`, the limits of picked pictures; the platform converts a picked file only in a format the core does not decode, to at most `MAX_IMAGE_DIMENSION` pixels a side ([`UploadContent.loadFromURL`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L335))
-- Each frame is a `CGImage` in the colour space of the picture: Display P3 when `colour_profile` is 1, otherwise sRGB ([`ImageFrames`](../../SimpleXChat/ImageUtils.swift#L98))
+- Each frame is a `CGImage` in the colour space of the picture: Display P3 when `colour_profile` is 1, otherwise sRGB ([`ImageFrames`](../../SimpleXChat/ImageUtils.swift#L94))
 
 ### Animated Images
 
