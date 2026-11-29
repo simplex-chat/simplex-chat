@@ -171,7 +171,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.core-run == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 360
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
