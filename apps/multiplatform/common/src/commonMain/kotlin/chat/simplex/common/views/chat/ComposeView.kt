@@ -143,6 +143,16 @@ data class ComposeState(
       .take(MAX_NUMBER_OF_MENTIONS)
       .toMap()
 
+  fun signedForChainAddress(chat: Chat): Boolean {
+    if (chat.chatInfo !is ChatInfo.Group || chat.groupFeatureEnabled(GroupFeature.SignMessages)) return false
+    val typed = hasChainAddress(parsedMessage)
+    return when (contextItem) {
+      is ComposeContextItem.ForwardingItems -> typed || contextItem.chatItems.any { hasChainAddress(it.formattedText) }
+      is ComposeContextItem.EditingItem -> typed && !contextItem.chatItem.messageSigned
+      else -> typed && liveMessage == null
+    }
+  }
+
   val editing: Boolean
     get() =
       when (contextItem) {
@@ -1518,8 +1528,11 @@ fun ComposeView(
       customDisappearingMessageTimePref = chatModel.controller.appPrefs.customDisappearingMessageTime,
       placeholder = if (userCantSendReason.value != null) "" else placeholder ?: composeState.value.placeholder,
       sendMessage = { ttl ->
-        sendMessage(ttl)
-        resetLinkPreview()
+        val send = {
+          sendMessage(ttl)
+          resetLinkPreview()
+        }
+        if (chatModel.controller.appPrefs.showAddressSigningNotice.get() && composeState.value.signedForChainAddress(chat)) showAddressSigningNotice(send) else send()
       },
       sendSignedMessage = {
         sendMessage(null, sign = true)
@@ -1868,6 +1881,38 @@ fun ComposeView(
       }
     }
   }
+}
+
+private fun hasChainAddress(formattedText: List<FormattedText>?): Boolean =
+  formattedText.orEmpty().any { it.format is Format.ChainAddressLink }
+
+fun showAddressSigningNotice(send: () -> Unit) {
+  AlertManager.shared.showAlertDialogButtonsColumn(
+    title = generalGetString(MR.strings.address_signing_notice_title),
+    text = generalGetString(MR.strings.address_signing_notice_desc),
+    buttons = {
+      Column {
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+          send()
+        }) {
+          Text(stringResource(MR.strings.send_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+          chatModel.controller.appPrefs.showAddressSigningNotice.set(false)
+          send()
+        }) {
+          Text(stringResource(MR.strings.dont_show_again), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+        }) {
+          Text(stringResource(MR.strings.cancel_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+      }
+    }
+  )
 }
 
 private fun showLinkPreviewsConfirmAlert(socksEnabled: Boolean, onChoice: (Boolean?) -> Unit) {

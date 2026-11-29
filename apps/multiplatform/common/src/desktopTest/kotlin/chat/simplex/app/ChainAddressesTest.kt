@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -22,7 +23,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import chat.simplex.common.model.*
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.ui.theme.WarningOrange
+import chat.simplex.common.views.chat.ComposeContextItem
+import chat.simplex.common.views.chat.ComposeMessage
+import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.ProfileDescriptionText
+import chat.simplex.common.views.chat.showAddressSigningNotice
 import chat.simplex.common.views.chat.item.*
 import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.AlertPreview
@@ -53,6 +58,13 @@ private val wordJoiner = Char(0x2060)
 
 @OptIn(ExperimentalTestApi::class)
 class ChainAddressesTest : RecordedApiTest() {
+  private val showSigningNotice = ChatController.appPrefs.showAddressSigningNotice.get()
+
+  @AfterTest
+  fun restorePrefs() {
+    ChatController.appPrefs.showAddressSigningNotice.set(showSigningNotice)
+  }
+
   @Test
   fun linkTextOfEachCurrency() {
     val shown = recordedMarkdown().mapValues { (_, parsed) -> parsed.formattedText!!.joinToString("") { segmentDisplayText(it, null, SimplexLinkMode.DESCRIPTION) } }
@@ -249,6 +261,30 @@ class ChainAddressesTest : RecordedApiTest() {
     assertEquals(listOf("bitcoin:$BTC"), clipboard.copied)
   }
 
+  @Test
+  fun addressSigningNoticeForGroupMessageWithAddress() {
+    val chat = recordedChat("chain-addresses/group-sent", "/_get chat #1 count=2")
+    val item = chat.chatItems.first()
+    val composed = listOf(
+      ComposeState(ComposeMessage(item.text), item.formattedText.orEmpty(), useLinkPreviews = false),
+      ComposeState(ComposeMessage("thanks"), FormattedText.plain("thanks"), useLinkPreviews = false),
+      ComposeState(item, useLinkPreviews = false),
+      ComposeState(contextItem = ComposeContextItem.ForwardingItems(listOf(item), chat.chatInfo), useLinkPreviews = false)
+    )
+    assertEquals(listOf(true, false, false, true), composed.map { it.signedForChainAddress(chat) })
+  }
+
+  @Test
+  fun dontShowAgainSendsAndTurnsNoticeOff() = runComposeUiTest {
+    setContent { AlertManager.shared.showInView() }
+    var sent = 0
+    showAddressSigningNotice { sent++ }
+    assertTexts("Message will be signed", "It contains a crypto address. Signing proves you sent it, and can't be denied later.", "Send", "Don't show again", "Cancel")
+    press("Don't show again")
+    assertEquals(1, sent)
+    assertFalse(ChatController.appPrefs.showAddressSigningNotice.get())
+  }
+
   private fun ComposeUiTest.alertMessage(link: Format.ChainAddressLink, messageSigned: Boolean): String {
     val before = shownTexts()
     showOpenWalletAlert(link, messageSigned, NoWalletApp(), TestClipboard())
@@ -317,3 +353,6 @@ fun OpenInWalletAlertPreview() = AlertPreview {
 
 @Composable
 fun NoWalletAlertPreview() = AlertPreview { showNoWalletAlert(previewChainAddress, TestClipboard()) }
+
+@Composable
+fun AddressSigningNoticePreview() = AlertPreview { showAddressSigningNotice {} }

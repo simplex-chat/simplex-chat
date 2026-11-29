@@ -139,6 +139,16 @@ struct ComposeState {
         return result
     }
 
+    func signedForChainAddress(_ chat: ChatLike) -> Bool {
+        guard case .group = chat.chatInfo, !chat.groupFeatureEnabled(.signMessages) else { return false }
+        let typed = hasChainAddress(parsedMessage)
+        return switch contextItem {
+        case let .forwardingItems(chatItems, _): typed || chatItems.contains { hasChainAddress($0.formattedText) }
+        case let .editingItem(chatItem): typed && !chatItem.messageSigned
+        default: typed && liveMessage == nil
+        }
+    }
+
     var editing: Bool {
         switch contextItem {
         case .editingItem: return true
@@ -273,6 +283,25 @@ struct ComposeState {
     var whitespaceOnly: Bool {
         message.allSatisfy { $0.isWhitespace }
     }
+}
+
+private func hasChainAddress(_ formattedText: [FormattedText]?) -> Bool {
+    formattedText?.contains { if case .chainAddressLink = $0.format { true } else { false } } ?? false
+}
+
+func addressSigningNotice(send: @escaping () -> Void) -> UIAlertController {
+    alertController(
+        NSLocalizedString("Message will be signed", comment: "alert title"),
+        message: NSLocalizedString("It contains a crypto address. Signing proves you sent it, and can't be denied later.", comment: "alert message"),
+        actions: [
+            UIAlertAction(title: NSLocalizedString("Send", comment: "alert button"), style: .default) { _ in send() },
+            UIAlertAction(title: NSLocalizedString("Don't show again", comment: "alert button"), style: .default) { _ in
+                showAddressSigningNoticeDefault.set(false)
+                send()
+            },
+            cancelAlertAction
+        ]
+    )
 }
 
 // Spec: spec/client/compose.md#chatItemPreview
@@ -1073,8 +1102,15 @@ struct ComposeView: View {
                 composeState: $composeState,
                 selectedRange: $selectedRange,
                 sendMessage: { ttl in
-                    sendMessage(ttl: ttl)
-                    resetLinkPreview()
+                    let send = {
+                        sendMessage(ttl: ttl)
+                        resetLinkPreview()
+                    }
+                    if showAddressSigningNoticeDefault.get() && composeState.signedForChainAddress(chat) {
+                        getTopViewController()?.present(addressSigningNotice(send: send), animated: true)
+                    } else {
+                        send()
+                    }
                 },
                 sendSignedMessage: {
                     sendMessage(ttl: nil, sign: true)

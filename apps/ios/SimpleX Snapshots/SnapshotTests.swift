@@ -657,6 +657,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(AddContactLearnMore_Previews.self),
         SnapshotScene(AddGroupMembersView_Previews.self),
         SnapshotScene(AddGroupView_Previews.self, device: true),
+        SnapshotScene(AddressSigningNotice_Previews.self, alert: true),
         SnapshotScene(AdvancedNetworkSettings_Previews.self, device: true),
         SnapshotScene(ArchivedContactDeletedAlert_Previews.self, alert: true),
         SnapshotScene(BadgesCheckOrderView_Previews.self),
@@ -1066,6 +1067,14 @@ struct NoWalletAlert_Previews: PreviewProvider {
     static var previews: some View {
         Color.clear.background(AlertControllerPreview {
             noWalletAlert(previewChainAddress)
+        })
+    }
+}
+
+struct AddressSigningNotice_Previews: PreviewProvider {
+    static var previews: some View {
+        Color.clear.background(AlertControllerPreview {
+            addressSigningNotice {}
         })
     }
 }

@@ -168,6 +168,31 @@ final class ChainAddressesTests: RecordedAPITestCase {
         try await waitFor { UIPasteboard.general.string == "bitcoin:\(btc)" }
     }
 
+    @MainActor
+    func testAddressSigningNoticeForGroupMessageWithAddress() async throws {
+        try recorded("chain-addresses/group-sent")
+        let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 2))
+        let item = try XCTUnwrap(chat.chatItems.first)
+        let composed = [
+            ComposeState(message: item.text, parsedMessage: item.formattedText ?? []),
+            ComposeState(message: "thanks", parsedMessage: FormattedText.plain("thanks")),
+            ComposeState(editingItem: item),
+            ComposeState(forwardingItems: [item], fromChatInfo: chat.chatInfo)
+        ]
+        XCTAssertEqual(composed.map { $0.signedForChainAddress(chat) }, [true, false, false, true])
+    }
+
+    @MainActor
+    func testDontShowAgainSendsAndTurnsNoticeOff() async throws {
+        defer { showAddressSigningNoticeDefault.set(true) }
+        var sent = 0
+        getTopViewController()?.present(addressSigningNotice { sent += 1 }, animated: false)
+        try await assertTexts(["Message will be signed", "It contains a crypto address. Signing proves you sent it, and can't be denied later.", "Send", "Don't show again", "Cancel"])
+        try await press("Don't show again")
+        XCTAssertEqual(sent, 1)
+        XCTAssertFalse(showAddressSigningNoticeDefault.get())
+    }
+
     private func viewTree(_ view: UIView) -> [UIView] {
         [view] + view.subviews.flatMap(viewTree)
     }
