@@ -5466,7 +5466,7 @@ fun Format.ChainAddressLink.linkText(messageSigned: Boolean): ChainLinkText {
   return when (val a = chainAddress) {
     is ChainAddress.Symbol -> link(a.symbol, amount ?: shortAddress)
     is ChainAddress.Ticker -> link(null, "${a.ticker}\u00A0${amount ?: shortAddress}", a.chainName)
-    is ChainAddress.UnknownChain -> link(null, "ETH\u00A0${amount ?: shortAddress}", chainIdName(a.chainId))
+    is ChainAddress.UnknownChain -> link(null, amount ?: shortAddress, chainIdName(a.chainId))
     is ChainAddress.UnknownToken -> link(null, shortAddress, a.tokenChain.name, generalGetString(MR.strings.chain_address_unknown_token))
   }
 }

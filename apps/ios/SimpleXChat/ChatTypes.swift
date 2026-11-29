@@ -6088,7 +6088,7 @@ public enum ChainAddress: Decodable, Hashable {
         switch self {
         case let .symbol(symbol): return link(symbol, amount ?? shortAddress)
         case let .ticker(ticker, chainName): return link(nil, "\(ticker)\u{00A0}\(amount ?? shortAddress)", chainName: chainName)
-        case let .unknownChain(chainId): return link(nil, "ETH\u{00A0}\(amount ?? shortAddress)", chainName: chainIdName(chainId))
+        case let .unknownChain(chainId): return link(nil, amount ?? shortAddress, chainName: chainIdName(chainId))
         case let .unknownToken(tokenChain): return link(nil, shortAddress, chainName: tokenChain.name, reason: NSLocalizedString("unknown token", comment: "chain address link"))
         }
     }

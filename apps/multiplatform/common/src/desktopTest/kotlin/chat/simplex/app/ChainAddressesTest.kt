@@ -84,12 +84,12 @@ class ChainAddressesTest : RecordedApiTest() {
         "Suggested donation: bitcoin:$BTC?amount=0.001&label=SimpleX Thank you!" to "Suggested donation: ₿\u00A00.001 Thank you!",
         "[Donate](monero:$XMR)" to "Donate XMR\u00A08A3ZWA…\u2060Yq1c",
         LABELED_TOKEN to "Dinner USDT\u00A010 (Polygon)",
-        LABELED_UNLISTED_CHAIN to "Donate ETH\u00A00xD704…\u2060c86a (chain 99999)",
+        LABELED_UNLISTED_CHAIN to "Donate 0xD704…\u2060c86a (chain 99999)",
         "[$BTC](bitcoin:$BTC)" to "₿\u00A0bc1q2g…\u20605d4u",
         BTC to "₿\u00A0bc1q2g…\u20605d4u",
         "bitcoin:$BTC?amount=0.001&label=SimpleX&message=Thank%20you" to "₿\u00A00.001",
         UNKNOWN_TOKEN to "⚠\u00A00xD704…\u2060c86a (Polygon) (unknown token)",
-        "ethereum:$ETH@100?value=1e16" to "ETH\u00A00.01 (chain 100)",
+        "ethereum:$ETH@100?value=1e16" to "0.01 (chain 100)",
         USDT_POLYGON to "USDT\u00A010 (Polygon)",
         "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a" to "ETH\u00A00xD704…\u2060c86a",
         "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@1/transfer?address=$ETH&uint256=5000000" to "USDT\u00A05",
@@ -111,7 +111,7 @@ class ChainAddressesTest : RecordedApiTest() {
   fun notSignedKeepsLabelAndUnknownReason() {
     val markdown = recordedMarkdown()
     assertEquals(
-      listOf("Dinner ⚠\u00A0USDT${noBreakSpace}10 (Polygon) (not signed)", "⚠\u00A00xD704…\u2060c86a (Polygon) (unknown token, not signed)", "⚠${noBreakSpace}ETH${noBreakSpace}0.01 (chain 100) (not signed)"),
+      listOf("Dinner ⚠\u00A0USDT${noBreakSpace}10 (Polygon) (not signed)", "⚠\u00A00xD704…\u2060c86a (Polygon) (unknown token, not signed)", "⚠${noBreakSpace}0.01 (chain 100) (not signed)"),
       listOf(LABELED_TOKEN, UNKNOWN_TOKEN, "ethereum:$ETH@100?value=1e16").map { key ->
         markdown.getValue(key).formattedText!!.joinToString("") { segmentDisplayText(it, null, SimplexLinkMode.DESCRIPTION, messageSigned = false) }
       }
@@ -196,7 +196,7 @@ class ChainAddressesTest : RecordedApiTest() {
         "₿\u00A00.001 to bc1q2g…\u20605d4u",
         "₿\u00A00.001 to bc1q2g…\u20605d4u",
         "USDT\u00A010 (Polygon) to 0xD704…\u2060c86a",
-        "ETH\u00A00.01 (chain 100) to 0xD704…\u2060c86a",
+        "0.01 (chain 100) to 0xD704…\u2060c86a",
         "ϟ\u00A0lnurl1…\u20605fns"
       ),
       listOf(

@@ -28,12 +28,12 @@ final class ChainAddressesTests: RecordedAPITestCase {
             "Suggested donation: bitcoin:\(btc)?amount=0.001&label=SimpleX Thank you!": "Suggested donation: ₿\u{00A0}0.001 Thank you!",
             "[Donate](monero:\(xmr))": "Donate XMR\u{00A0}8A3ZWA…\u{2060}Yq1c",
             labeledToken: "Dinner USDT\u{00A0}10 (Polygon)",
-            labeledUnlistedChain: "Donate ETH\u{00A0}0xD704…\u{2060}c86a (chain 99999)",
+            labeledUnlistedChain: "Donate 0xD704…\u{2060}c86a (chain 99999)",
             "[\(btc)](bitcoin:\(btc))": "₿\u{00A0}bc1q2g…\u{2060}5d4u",
             btc: "₿\u{00A0}bc1q2g…\u{2060}5d4u",
             "bitcoin:\(btc)?amount=0.001&label=SimpleX&message=Thank%20you": "₿\u{00A0}0.001",
             unknownToken: "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (Polygon) (unknown token)",
-            "ethereum:\(eth)@100?value=1e16": "ETH\u{00A0}0.01 (chain 100)",
+            "ethereum:\(eth)@100?value=1e16": "0.01 (chain 100)",
             "ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000": "USDT\u{00A0}10 (Polygon)",
             "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a": "ETH\u{00A0}0xD704…\u{2060}c86a",
             "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@1/transfer?address=\(eth)&uint256=5000000": "USDT\u{00A0}5",
@@ -82,7 +82,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
         XCTAssertEqual(drawn, [
             "Dinner ⚠\u{FE0E}\u{00A0}USDT\u{00A0}10 (Polygon) (not signed)",
             "⚠\u{FE0E}\u{00A0}0xD704…\u{2060}c86a (Polygon) (unknown token, not signed)",
-            "⚠\u{FE0E}\u{00A0}ETH\u{00A0}0.01 (chain 100) (not signed)"
+            "⚠\u{FE0E}\u{00A0}0.01 (chain 100) (not signed)"
         ])
     }
 
@@ -122,7 +122,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
         XCTAssertEqual(messages, [
             "₿\u{00A0}0.001 to bc1q2g…\u{2060}5d4u",
             "USDT\u{00A0}10 (Polygon) to 0xD704…\u{2060}c86a",
-            "ETH\u{00A0}0.01 (chain 100) to 0xD704…\u{2060}c86a",
+            "0.01 (chain 100) to 0xD704…\u{2060}c86a",
             "ϟ\u{00A0}lnurl1…\u{2060}5fns"
         ])
     }
