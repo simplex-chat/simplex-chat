@@ -32,9 +32,8 @@
       # `appendOverlays` with a singleton is identical to `extend`.
       let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26]; in
       let pkgs914 = haskellNix-ghc914.legacyPackages.${system}; in
-      let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc963", ... }: pkgs'.haskell-nix.project {
-        inherit compiler-nix-name;
-        index-state = "2023-12-12T00:00:00Z";
+      let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc963", index-state ? "2023-12-12T00:00:00Z", ... }: pkgs'.haskell-nix.project {
+        inherit compiler-nix-name index-state;
         # We need this, to specify we want the cabal project.
         # If the stack.yaml was dropped, this would not be necessary.
         projectFileName = "cabal.project";
@@ -288,7 +287,7 @@
 
               # STATIC aarch64-linux
               "${pkgs.pkgsCross.aarch64-multiplatform-musl.hostPlatform.system}-static:exe:simplex-chat" = (drv pkgs.pkgsCross.aarch64-multiplatform-musl).simplex-chat.components.exes.simplex-chat;
-              "armv7a-android:lib:support" = (drv' { pkgs' = android32Pkgs; extra-modules = []; compiler-nix-name = "ghc9141"; }).android-support.components.library.override {
+              "armv7a-android:lib:support" = (drv' { pkgs' = android32Pkgs; extra-modules = []; compiler-nix-name = "ghc9141"; index-state = "2026-10-06T00:00:00Z"; }).android-support.components.library.override {
                 smallAddressSpace = true; enableShared = false;
                 setupBuildFlags = map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsupport.so" ];
                 postInstall = ''
@@ -339,6 +338,7 @@
               "armv7a-android:lib:simplex-chat" = (drv' {
                 pkgs' = android32Pkgs;
                 compiler-nix-name = "ghc9141";
+                index-state = "2026-10-06T00:00:00Z";
                 extra-modules = [{
                   packages.direct-sqlcipher.flags.openssl = true;
                   packages.direct-sqlcipher.components.library.libs = pkgs914.lib.mkForce [
