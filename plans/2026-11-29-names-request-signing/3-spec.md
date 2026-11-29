@@ -10,7 +10,7 @@ Scope: the store service's HTTP API and the names page (simplex-chat/simplex.dom
 
 - `LegacyOrderRequest`: master's `OrderRequest`, renamed in place, fields unchanged: `orOwner`, `orFields`, `orTimestamp`, `orSignature`.
 - `OrderFields`: unchanged.
-- `Web/Names/Requests.hs`: `legacyNameInvoice`, `legacyCodeOrder`, `legacyFind`, `legacySelection`. Each reads its legacy body, checks the format, the name key's signature and the timestamp, answers every refusal, and calls its handler with the verified owner.
+- `legacyNameInvoice`, `legacyCodeOrder` (`Web/Names/Orders.hs`), `legacyFind`, `legacySelection` (`Web/Names/Owner.hs`), each directly before its handler. Each reads its legacy body, checks the format, the name key's signature and the timestamp, answers every refusal, and calls its handler with the verified owner.
 - A selection's signature names no owner: the layer gives the signing address, and the handler compares it with the order's owner.
 - The handlers take the owner `Address`, `OrderFields` and their request's plain values, and return `Answer`; pull request 2 calls them unchanged.
 - `existingOrder`, `overdueOrdersMet`, `placeOrder`, `placeCodeOrder`, `selectName` take the address and the `OrderFields`.
