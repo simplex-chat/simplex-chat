@@ -672,7 +672,7 @@ Chains, by ethereum-lists/chains [S34]; the name is shown in parentheses, except
 | 8453 | Base | ETH |
 | 42161 | Arbitrum One | ETH |
 
-Tokens, by the Uniswap token list [S38] and the Solana token list [S39]; an ERC-20 `uint256` is divided by 10^decimals:
+Tokens, by the Uniswap token list [S38] and the Solana token list [S39]; an ERC-20 `uint256` is divided by 10^decimals; bridged ETH on chains 56 and 137 is shown as ETH (item 21241):
 
 | Chain | Contract | Ticker | Decimals |
 |---|---|---|---|
@@ -682,8 +682,10 @@ Tokens, by the Uniswap token list [S38] and the Solana token list [S39]; an ERC-
 | 10 | `0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85` | USDC | 6 |
 | 56 | `0x55d398326f99059fF775485246999027B3197955` | USDT | 18 |
 | 56 | `0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d` | USDC | 18 |
+| 56 | `0x2170Ed0880ac9A755fd29B2688956BD959F933F8` | ETH | 18 |
 | 137 | `0xc2132D05D31c914a87C6611C10748AEb04B58e8F` | USDT | 6 |
 | 137 | `0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359` | USDC | 6 |
+| 137 | `0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619` | ETH | 18 |
 | 8453 | `0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2` | USDT | 6 |
 | 8453 | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` | USDC | 6 |
 | 42161 | `0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9` | USDT | 6 |
@@ -867,7 +869,7 @@ Each test that expects a payment link fails on master.
 | | `flux:t1fwj…S5Jg?amount=5&message=Thanks` and `zel:t1fwj…S5Jg?amount=5` as `CYTicker "FLUX" (TCListed Nothing) (Just "5")`, with `walletUri` in their own schemes; `flux:za19w5…pj3?amount=1&memo=…`, a Flux Sapling address made for the test from random bytes, and the bare `za19w5…pj3` as `FLUX`; `zel:?action=pay&coin=flux&address=t1fwj…S5Jg&amount=3` as `FLUX`; the bare `t1fwj…S5Jg` as `ZEC`; text (U5, U7): `flux:` with a Zcash `zs1…` or `u1…` address or with a memo and a transparent address, `zcash:za1…`, the `sign` and `getaddress` actions, the coin `bitcoin`, and a `callback`, also as `ACTION` and `CALLBACK` |
 | | `uriAddress` of the parsed `walletUri` is the same chain address, for each chain address of these tests |
 | | the BOLT 11 example "Please send $3 for a cup of coffee to the same peer, within one minute" [S4]: `CYSymbol "ϟ" (Just "0.0025")`; its example "Bech32 checksum is invalid" is text |
-| | `ethereum:0xD704…c86a@42161?value=1e16`: `CYTicker "ETH" (TCListed (Just "Arbitrum One")) (Just "0.01")`; `@1`: `TCListed Nothing`; `@137?value=5e18`: `CYTicker "POL" (TCListed (Just "Polygon")) (Just "5")`; `@99999`: `CYTicker "ETH" (TCUnlisted 99999) (Just "0.01")`; no chain ID: as `@1`; the USDT `transfer` example on chain 1: `CYTicker "USDT" (TCListed Nothing) (Just "5")` with the payee as `address`; the same with the token contract in lower case: the same value; USDT on chain 137 and on chain 56 (18 decimals): `CYTicker "USDT" (TCListed (Just "Polygon")) (Just "10")`, `CYTicker "USDT" (TCListed (Just "BNB Smart Chain")) (Just "1.5")`; another contract on chain 137: `CYUnknown (TCListed (Just "Polygon"))`; on chain 99999: `CYUnknown (TCUnlisted 99999)`; without a chain: as on chain 1; `/approve?…` and a `transfer` with `value` or `VALUE` are text; the address with the case of one letter changed is text |
+| | `ethereum:0xD704…c86a@42161?value=1e16`: `CYTicker "ETH" (TCListed (Just "Arbitrum One")) (Just "0.01")`; `@1`: `TCListed Nothing`; `@137?value=5e18`: `CYTicker "POL" (TCListed (Just "Polygon")) (Just "5")`; `@99999`: `CYTicker "ETH" (TCUnlisted 99999) (Just "0.01")`; no chain ID: as `@1`; the USDT `transfer` example on chain 1: `CYTicker "USDT" (TCListed Nothing) (Just "5")` with the payee as `address`; the same with the token contract in lower case: the same value; USDT on chain 137 and on chain 56 (18 decimals): `CYTicker "USDT" (TCListed (Just "Polygon")) (Just "10")`, `CYTicker "USDT" (TCListed (Just "BNB Smart Chain")) (Just "1.5")`; bridged ETH on chains 137 and 56: `CYTicker "ETH" (TCListed (Just "Polygon")) (Just "0.01")`, `CYTicker "ETH" (TCListed (Just "BNB Smart Chain")) (Just "0.5")`; another contract on chain 137: `CYUnknown (TCListed (Just "Polygon"))`; on chain 99999: `CYUnknown (TCUnlisted 99999)`; without a chain: as on chain 1; `/approve?…` and a `transfer` with `value` or `VALUE` are text; the address with the case of one letter changed is text |
 | | `[Donate](monero:8A3Z…q1c)` is parsed as `ChainAddressLink (Just "Donate")`; `[bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4](bitcoin:bc1q2gy6…)`, a valid address of BIP-173 as the label, `[Pay 1Hk7…uKe](bitcoin:…)`, a Base58 word with a wrong checksum as the label, and a one-case EVM address as the label of another EVM address, are parsed as label text and a bare `ChainAddressLink` (L2); `[Donate](bc1q2gy6…)` is parsed as text and a bare `ChainAddressLink`, and `<bc1q2gy6…>` as text (L3); a URI with a message `Pay to 1Hk7…uKe` is text (U8), and so are a percent-encoded `label`, a Monero `recipient_name` and a Solana `label` with another address |
 | | text: `ThereAreMany32ByteKeysHereButNoneAreChecked`; `0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a` bare; `tb1…`; `monero-wallet:…?spend_key=…`; `monero:A;B?tx_amount=1;2`; `monero:A?tx_description=a;b`; `zcash:t1fwj…?memo=…`; `` `bc1q2gy6…` ``; `alice@getalby.com` as e-mail |
 | | `hasLinks` of a chain address link is false (Q5 b); linear time: 10000 words of 34 Base58 characters |
