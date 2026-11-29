@@ -11,12 +11,12 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.MAX_PICTURE_SIZE
+import chat.simplex.common.platform.PREVIEW_PICTURE_SIZE
 import chat.simplex.common.platform.PictureResult
 import chat.simplex.common.platform.appFilesDir
 import chat.simplex.common.platform.chatSendCmdRetry
@@ -111,12 +111,12 @@ class ReceivedPicturesTest {
   @Test
   fun testPictureThatFailedIsDecodedAgainAfterImageCachesAreCleared() = runBlocking {
     val (_, item) = receivedPicture()
-    receive(item, filledPng(160, 90, Color.RED).copyOf(8))
-    assertEquals(PictureResult.Refused, getLoadedImage(item.file, CHAT_SIZE))
-    receive(item, filledPng(160, 90, Color.RED))
+    receive(item, fixtureFile("test.pdf").readBytes())
+    assertEquals(PictureResult.Unsupported, getLoadedImage(item.file, PREVIEW_PICTURE_SIZE))
+    receive(item, fixtureFile("test.jpg").readBytes())
     clearImageCaches()
-    val loaded = getLoadedImage(item.file, CHAT_SIZE)
-    assertTrue(loaded is PictureResult.Opened && loaded.value.decoded.bitmap.width == 160)
+    val loaded = getLoadedImage(item.file, PREVIEW_PICTURE_SIZE)
+    assertTrue(loaded is PictureResult.Opened && loaded.value.decoded.bitmap.width == 1024)
   }
 
   @Composable
@@ -195,6 +195,5 @@ class ReceivedPicturesTest {
 
   private companion object {
     const val SCENE_SIZE = 400
-    val CHAT_SIZE = IntSize(1300, 3029)
   }
 }

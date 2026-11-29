@@ -7,10 +7,7 @@ import chat.simplex.common.platform.chatResizeImageUri
 import chat.simplex.common.views.helpers.getLinkPreview
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
-import java.awt.image.BufferedImage
-import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
-import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -43,10 +40,10 @@ class LinkPreviewPictureTest {
 
   @Test
   fun testWebsitePictureIsDecodedByTheCoreAsAPictureFromOthers() {
-    serve("/picture.png", png(30, 20))
+    serve("/picture.jpg", fixtureFile("test.jpg").readBytes())
     val sizes = mutableListOf<Int>()
     chatResizeImageUri = { _, maxSize -> sizes += maxSize; "data:image/jpg;base64,preview" }
-    val preview = assertNotNull(runBlocking { getLinkPreview(url("/picture.png")) })
+    val preview = assertNotNull(runBlocking { getLinkPreview(url("/picture.jpg")) })
     assertEquals("data:image/jpg;base64,preview", preview.image)
     assertEquals(listOf(14000), sizes)
     val opened = core.opened.single()
@@ -56,8 +53,8 @@ class LinkPreviewPictureTest {
   }
 
   @Test
-  fun testWebsitePictureRefusedByTheCoreLeavesTheLinkWithoutPreview() {
-    serve("/picture.png", png(30, 20).copyOf(40))
+  fun testWebsitePictureInAFormatTheCoreDoesNotDecodeLeavesTheLinkWithoutPreview() {
+    serve("/picture.png", fixtureFile("test.pdf").readBytes())
     chatResizeImageUri = { _, _ -> error("not resized") }
     assertNull(runBlocking { getLinkPreview(url("/picture.png")) })
   }
@@ -70,10 +67,4 @@ class LinkPreviewPictureTest {
   }
 
   private fun url(path: String): String = "http://127.0.0.1:${server.address.port}$path"
-
-  private fun png(width: Int, height: Int): ByteArray =
-    ByteArrayOutputStream().use { out ->
-      ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "png", out)
-      out.toByteArray()
-    }
 }

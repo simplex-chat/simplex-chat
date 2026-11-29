@@ -34,6 +34,7 @@ import kotlin.test.assertTrue
 class AnimatedImageBoundsTest {
   private lateinit var core: FakeCoreImages
   private val animation = PictureKey(PictureSource.DataUri("data:image/gif;base64,R0lGODlh"), IntSize(4, 4))
+  private val recordedGif = PictureKey(PictureSource.DataUri(recordedGifUri), IntSize(16, 16))
 
   @BeforeTest
   fun setUp() {
@@ -48,9 +49,8 @@ class AnimatedImageBoundsTest {
 
   @Test
   fun testAnimationShowsItsFramesInOrderForItsLoopCount() {
-    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20)), loopCount = 2)
-    assertEquals(listOf(Color.RED, Color.GREEN, Color.RED, Color.GREEN), shownFrames())
-    assertEquals(listOf(animation), core.opened)
+    assertEquals(List(3) { listOf(Color.RED, Color.GREEN, Color.BLUE) }.flatten(), shownFrames(recordedGif))
+    assertEquals(listOf(recordedGif), core.opened)
     assertEquals(0, core.openHandles())
   }
 
@@ -84,23 +84,22 @@ class AnimatedImageBoundsTest {
 
   @Test
   fun testAnimationWaitsWhileItIsHidden() {
-    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20)), loopCount = 1)
     val hidden = mutableStateOf(true)
     val shown = Collections.synchronizedList(mutableListOf<Color>())
     runBlocking(frameClock) {
-      val playing = launch(Dispatchers.Default) { playAnimation(animation, { hidden.value }) { shown += it.color() } }
+      val playing = launch(Dispatchers.Default) { playAnimation(recordedGif, { hidden.value }) { shown += it.color() } }
       delay(200)
       assertEquals(listOf(), shown.toList())
       hidden.value = false
       Snapshot.sendApplyNotifications()
       playing.join()
     }
-    assertEquals(listOf(Color.RED, Color.GREEN), shown)
+    assertEquals(List(3) { listOf(Color.RED, Color.GREEN, Color.BLUE) }.flatten(), shown)
   }
 
-  private fun shownFrames(): List<Color> {
+  private fun shownFrames(key: PictureKey = animation): List<Color> {
     val shown = mutableListOf<Color>()
-    runBlocking(frameClock) { playAnimation(animation, { false }) { shown += it.color() } }
+    runBlocking(frameClock) { playAnimation(key, { false }) { shown += it.color() } }
     return shown
   }
 

@@ -39,6 +39,7 @@ import kotlin.test.assertTrue
 
 class ImageFullScreenViewTest {
   private lateinit var core: FakeCoreImages
+  private val recordedGif = PictureKey(PictureSource.DataUri(recordedGifUri), MAX_PICTURE_SIZE)
 
   @BeforeTest
   fun setUp() {
@@ -61,10 +62,10 @@ class ImageFullScreenViewTest {
 
   @Test
   fun testFullScreenAnimationShowsItsFrames() {
-    val picture = animatedPicture(FakeFrame(Color.GREEN, 20), FakeFrame(Color.YELLOW, 20))
+    val picture = loadedPicture(recordedGif)
     scene { FullScreenImageView(Modifier.fillMaxSize(), picture) }.use { scene ->
-      assertEquals(Color.GREEN.rgb, scene.render().centerColor())
-      assertTrue(scene.renderUntil { it.centerColor() == Color.YELLOW.rgb })
+      assertEquals(Color.RED.rgb, scene.render().centerColor())
+      assertTrue(scene.renderUntil { it.centerColor() == Color.GREEN.rgb })
     }
   }
 
@@ -79,10 +80,10 @@ class ImageFullScreenViewTest {
 
   @Test
   fun testFullScreenAnimationIsClosedWhenTheViewIsGone() {
-    val picture = animatedPicture(FakeFrame(Color.GREEN, 20), FakeFrame(Color.YELLOW, 20))
+    val picture = loadedPicture(recordedGif)
     val shown = mutableStateOf(true)
     scene { if (shown.value) FullScreenImageView(Modifier.fillMaxSize(), picture) }.use { scene ->
-      assertTrue(scene.renderUntil { it.centerColor() == Color.YELLOW.rgb })
+      assertTrue(scene.renderUntil { it.centerColor() == Color.GREEN.rgb })
       shown.value = false
       assertTrue(scene.renderUntil { core.openHandles() == 0 })
     }
@@ -138,9 +139,7 @@ class ImageFullScreenViewTest {
   private fun animatedPicture(vararg frames: FakeFrame): LoadedPicture {
     val key = PictureKey(PictureSource.DataUri("data:image/gif;base64,${UUID.randomUUID()}"), MAX_PICTURE_SIZE)
     core.animate(key.source, frames.toList())
-    val decoded = decodePicture(key)
-    check(decoded is PictureResult.Opened)
-    return LoadedPicture(key, decoded.value)
+    return loadedPicture(key)
   }
 
   private fun scene(content: @Composable () -> Unit): ImageComposeScene =

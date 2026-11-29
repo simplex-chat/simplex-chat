@@ -70,9 +70,8 @@ class ImageFileTypeTest {
 
   @Test
   fun testPickedAnimationIsSentAsItsFileWithThePreviewOfTheCore() = withFakeCoreImages { core ->
-    val webp = File("../../../tests/fixtures/webp/animated.webp").canonicalFile
+    val webp = fixtureFile("webp/animated.webp")
     val recorded = Json.parseToJsonElement(fixtureText("images/resize-file-uri")).jsonObject.getValue("webp/animated.webp").jsonPrimitive.content
-    core.animate(PictureSource.PickedFile(webp.toURI()), listOf(FakeFrame(Color.GREEN, 20), FakeFrame(Color.YELLOW, 20)))
     val requests = mutableListOf<Pair<String, Int>>()
     chatResizeImageFileUri = { path, maxSize -> requests += path to maxSize; recorded }
     val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(webp.toURI()))
@@ -84,43 +83,36 @@ class ImageFileTypeTest {
 
   @Test
   fun testPickedAnimationWithoutAPreviewOfTheCoreHasThePreviewOfItsFirstFrame() = withFakeCoreImages { core ->
-    withTempDir { dir ->
-      val gif = dir.fileUri("image.gif", encoded("gif"))
-      core.animate(PictureSource.PickedFile(gif), listOf(FakeFrame(Color.GREEN, 20), FakeFrame(Color.YELLOW, 20)))
-      val bitmapRequests = mutableListOf<Int>()
-      chatResizeImageFileUri = { _, _ -> "" }
-      chatResizeImageUri = { _, maxSize -> bitmapRequests += maxSize; "frame preview" }
-      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(gif))
-      assertEquals(listOf(14000), bitmapRequests)
-      assertEquals(listOf("frame preview"), picked.images)
-      assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(gif)), picked.content)
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(gif), PREVIEW_PICTURE_SIZE), PictureKey(PictureSource.PickedFile(gif), MAX_PICTURE_SIZE)), core.opened.toList())
-    }
+    val webp = fixtureFile("webp/animated.webp").toURI()
+    val bitmapRequests = mutableListOf<Int>()
+    chatResizeImageFileUri = { _, _ -> "" }
+    chatResizeImageUri = { _, maxSize -> bitmapRequests += maxSize; "frame preview" }
+    val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(webp))
+    assertEquals(listOf(14000), bitmapRequests)
+    assertEquals(listOf("frame preview"), picked.images)
+    assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(webp)), picked.content)
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(webp), PREVIEW_PICTURE_SIZE), PictureKey(PictureSource.PickedFile(webp), MAX_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
-  fun testPickedGifOfOneFrameIsSentAsAnImage() = withFakeCoreImages { core ->
-    withTempDir { dir ->
-      val gif = dir.fileUri("image.gif", encoded("gif"))
-      chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
-      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(gif))
-      assertEquals(listOf("file preview 14000"), picked.images)
-      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(gif)), picked.content)
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(gif), PREVIEW_PICTURE_SIZE)), core.opened.toList())
-    }
+  fun testPickedWebpOfOneFrameIsSentAsAnImage() = withFakeCoreImages { core ->
+    val webp = fixtureFile("webp/lossless-alpha.webp").toURI()
+    chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
+    val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(webp))
+    assertEquals(listOf("file preview 14000"), picked.images)
+    assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(webp)), picked.content)
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(webp), PREVIEW_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
   fun testPickedJpegAndPngAreSentAsImagesWithoutReadingTheirFrameCount() = withFakeCoreImages { core ->
-    withTempDir { dir ->
-      val jpeg = dir.fileUri("image.jpg", encoded("jpg"))
-      val png = dir.fileUri("image.png", encoded("png"))
-      chatResizeImageFileUri = { path, maxSize -> "file preview ${File(path).name} $maxSize" }
-      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(jpeg, png))
-      assertEquals(listOf("file preview image.jpg 14000", "file preview image.png 14000"), picked.images)
-      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(jpeg), UploadContent.SimpleImage(png)), picked.content)
-      assertEquals(listOf(), core.opened.toList())
-    }
+    val jpeg = fixtureFile("test.jpg").toURI()
+    val png = fixtureFile("logo-large-rgba.png").toURI()
+    chatResizeImageFileUri = { path, maxSize -> "file preview ${File(path).name} $maxSize" }
+    val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(jpeg, png))
+    assertEquals(listOf("file preview test.jpg 14000", "file preview logo-large-rgba.png 14000"), picked.images)
+    assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(jpeg), UploadContent.SimpleImage(png)), picked.content)
+    assertEquals(listOf(), core.opened.toList())
   }
 
   @Test

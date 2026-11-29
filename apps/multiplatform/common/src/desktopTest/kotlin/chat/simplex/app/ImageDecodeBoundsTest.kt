@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.platform.MAX_PICTURE_SIZE
 import chat.simplex.common.platform.LoadedPicture
+import chat.simplex.common.platform.PREVIEW_PICTURE_SIZE
 import chat.simplex.common.platform.PictureKey
 import chat.simplex.common.platform.PictureResult
 import chat.simplex.common.platform.PictureSource
@@ -88,9 +89,10 @@ class ImageDecodeBoundsTest {
 
   @Test
   fun testReceivedImageIsLoadedWithinTheRequestedSize() = runBlocking {
-    val file = receivedFile(encodePng(2400, 2400))
-    assertEquals(1200, assertNotNull(loaded(file, IntSize(1200, 2796))).decoded.bitmap.width)
-    assertEquals(listOf(PictureKey(chatFileSource(file), IntSize(1200, 2796))), core.opened.toList())
+    val file = receivedFile(fixtureFile("test.jpg").readBytes())
+    assertEquals(1024, assertNotNull(loaded(file, PREVIEW_PICTURE_SIZE)).decoded.bitmap.width)
+    assertEquals(1280, assertNotNull(loaded(file, MAX_PICTURE_SIZE)).decoded.bitmap.width)
+    assertEquals(listOf(PictureKey(chatFileSource(file), PREVIEW_PICTURE_SIZE), PictureKey(chatFileSource(file), MAX_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -103,43 +105,43 @@ class ImageDecodeBoundsTest {
 
   @Test
   fun testReceivedImageOverThePixelLimitIsRefused() = runBlocking {
-    assertEquals(PictureResult.Refused, getLoadedImage(receivedFile(binaryPng(4321, 4320)), CHAT_SIZE))
+    assertEquals(PictureResult.Refused, getLoadedImage(receivedFile(binaryPng(4321, 4320)), PREVIEW_PICTURE_SIZE))
   }
 
   @Test
   fun testReceivedFileInAnotherFormatIsUnsupported() = runBlocking {
-    assertEquals(PictureResult.Unsupported, getLoadedImage(receivedFile("not a picture".toByteArray()), CHAT_SIZE))
+    assertEquals(PictureResult.Unsupported, getLoadedImage(receivedFile(fixtureFile("test.pdf").readBytes()), PREVIEW_PICTURE_SIZE))
   }
 
   @Test
   fun testImageOfAFileThatIsNotLoadedIsNotOpened() = runBlocking {
-    assertNull(getLoadedImage(CIFile.getSample(fileName = "missing-${UUID.randomUUID()}", filePath = "missing-${UUID.randomUUID()}"), CHAT_SIZE))
+    assertNull(getLoadedImage(CIFile.getSample(fileName = "missing-${UUID.randomUUID()}", filePath = "missing-${UUID.randomUUID()}"), PREVIEW_PICTURE_SIZE))
     assertEquals(listOf(), core.opened.toList())
   }
 
   @Test
   fun testReceivedImagesLoadedTogetherAreAllLoaded() = runBlocking {
-    val files = (1..4).map { receivedFile(encodePng(1000 + it, 1000)) }
-    assertEquals(listOf(1001, 1002, 1003, 1004), files.map { async(Dispatchers.IO) { loadedWidth(it) } }.awaitAll())
+    val files = listOf("test.jpg", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp").map { receivedFile(fixtureFile(it).readBytes()) }
+    assertEquals(listOf(1024, 1024, 1000, 160), files.map { async(Dispatchers.IO) { loadedWidth(it) } }.awaitAll())
   }
 
   @Test
   fun testReceivedImageIsNotDecodedForCancelledLoad() = runBlocking {
-    val file = receivedFile(encodePng(100, 100))
+    val file = receivedFile(fixtureFile("test.jpg").readBytes())
     var loaded = false
     launch {
       cancel()
-      getLoadedImage(file, CHAT_SIZE)
+      getLoadedImage(file, PREVIEW_PICTURE_SIZE)
       loaded = true
     }.join()
     assertFalse(loaded)
     assertEquals(listOf(), core.opened.toList())
-    assertEquals(100, loadedWidth(file))
+    assertEquals(1024, loadedWidth(file))
   }
 
   @Test
   fun testReceivedImageLoadedTogetherIsDecodedOnce() = runBlocking {
-    val file = receivedFile(encodePng(2400, 2400))
+    val file = receivedFile(fixtureFile("test.jpg").readBytes())
     val images = (1..8).map { async(Dispatchers.IO) { loaded(file)?.decoded?.bitmap } }.awaitAll()
     assertTrue(images.all { it != null && it === images[0] })
     assertEquals(1, core.opened.size)
@@ -147,41 +149,41 @@ class ImageDecodeBoundsTest {
 
   @Test
   fun testPictureDecodedSlowlyDoesNotDelayOtherPictures() = runBlocking {
-    val slow = receivedFile(encodePng(100, 100))
+    val slow = receivedFile(fixtureFile("test.jpg").readBytes())
     val release = core.hold(chatFileSource(slow))
     val slowLoad = async(Dispatchers.IO) { loadedWidth(slow) }
     awaitOpened(1)
-    assertEquals(50, withTimeout(10_000) { loadedWidth(receivedFile(encodePng(50, 50))) })
+    assertEquals(1000, withTimeout(10_000) { loadedWidth(receivedFile(fixtureFile("webp/lossless-alpha.webp").readBytes())) })
     release.countDown()
-    assertEquals(100, slowLoad.await())
+    assertEquals(1024, slowLoad.await())
   }
 
   @Test
   fun testAtMostFourPicturesAreDecodedAtOnce() = runBlocking {
-    val files = (1..5).map { receivedFile(encodePng(10 + it, 10)) }
+    val files = List(5) { receivedFile(fixtureFile("test.jpg").readBytes()) }
     val releases = files.map { core.hold(chatFileSource(it)) }
     val loads = files.map { async(Dispatchers.IO) { loadedWidth(it) } }
     awaitOpened(4)
     delay(300)
     assertEquals(4, core.opened.size)
     releases.forEach { it.countDown() }
-    assertEquals(listOf(11, 12, 13, 14, 15), loads.awaitAll())
+    assertEquals(List(5) { 1024 }, loads.awaitAll())
   }
 
   @Test
   fun testReceivedImageThatCannotBeDecodedIsNotDecodedAgain() = runBlocking {
-    val file = receivedFile(encodePng(100, 100).copyOf(8) + ByteArray(32))
-    assertEquals(PictureResult.Refused, getLoadedImage(file, CHAT_SIZE))
-    File(appFilesDir, assertNotNull(file.fileSource).filePath).writeBytes(encodePng(100, 100))
-    assertEquals(PictureResult.Refused, getLoadedImage(file, CHAT_SIZE))
+    val file = receivedFile(fixtureFile("test.pdf").readBytes())
+    assertEquals(PictureResult.Unsupported, getLoadedImage(file, PREVIEW_PICTURE_SIZE))
+    File(appFilesDir, assertNotNull(file.fileSource).filePath).writeBytes(fixtureFile("test.jpg").readBytes())
+    assertEquals(PictureResult.Unsupported, getLoadedImage(file, PREVIEW_PICTURE_SIZE))
     assertEquals(1, core.opened.size)
   }
 
   @Test
-  fun testPickedImageIsOpenedAsAPickedFile() = withTempDir { dir ->
-    val picked = dir.resolve("picked.png").toFile().apply { writeBytes(encodePng(5000, 10)) }
-    assertEquals(4320, assertNotNull(getBitmapFromUri(picked.toURI(), withAlertOnException = false)).width)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(picked.toURI()), MAX_PICTURE_SIZE)), core.opened.toList())
+  fun testPickedImageIsOpenedAsAPickedFile() {
+    val picked = fixtureFile("test.jpg").toURI()
+    assertEquals(1280, assertNotNull(getBitmapFromUri(picked, withAlertOnException = false)).width)
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(picked), MAX_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -198,13 +200,11 @@ class ImageDecodeBoundsTest {
 
   @Test
   fun testWallpaperFileIsOpenedAsAPickedFile() {
-    chatResizeImage = { buffer, _, _ -> Base64.getEncoder().encodeToString(ByteArray(buffer.remaining()).also { buffer.get(it) }) }
-    val imported = ThemeWallpaper(image = pngDataUri(encodePng(30, 20))).importFromString()
-    val fileName = assertNotNull(imported.imageFile)
+    val fileName = "wallpaper-test-${UUID.randomUUID()}.jpg"
+    val wallpaper = File(getWallpaperFilePath(fileName)).apply { writeBytes(fixtureFile("test.jpg").readBytes()) }
     try {
-      core.opened.clear()
-      assertEquals(30, assertNotNull(WallpaperType.Image(fileName, null, null).image).width)
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(getWallpaperFilePath(fileName)).toURI()), MAX_PICTURE_SIZE)), core.opened.toList())
+      assertEquals(1280, assertNotNull(WallpaperType.Image(fileName, null, null).image).width)
+      assertEquals(listOf(PictureKey(PictureSource.PickedFile(wallpaper.toURI()), MAX_PICTURE_SIZE)), core.opened.toList())
     } finally {
       removeWallpaperFile(fileName)
     }
@@ -228,7 +228,7 @@ class ImageDecodeBoundsTest {
     }
   }
 
-  private suspend fun loaded(file: CIFile, size: IntSize = CHAT_SIZE): LoadedPicture? =
+  private suspend fun loaded(file: CIFile, size: IntSize = PREVIEW_PICTURE_SIZE): LoadedPicture? =
     when (val picture = getLoadedImage(file, size)) {
       is PictureResult.Opened -> picture.value
       else -> null
@@ -272,9 +272,5 @@ class ImageDecodeBoundsTest {
       ImageIO.write(image, format, out)
       out.toByteArray()
     }
-  }
-
-  private companion object {
-    val CHAT_SIZE = IntSize(1300, 3029)
   }
 }
