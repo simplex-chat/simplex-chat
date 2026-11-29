@@ -837,14 +837,10 @@ class CITimed(TypedDict):
     ttl: int  # int
     deleteAt: NotRequired[str]  # ISO-8601 timestamp
 
-# Chain address or URI in a message text. currency: what the link text names, resolved from the core's tables of chains and tokens. walletUri: the URI to open in a wallet.
-
 class ChainAddress(TypedDict):
     currency: "ChainCurrency"
     address: str
     walletUri: str
-
-# symbol: the currency sign, ₿ for Bitcoin or ϟ for Lightning. amount: in BTC for symbol, in units of the ticker for ticker. chainName: the EVM chain other than Ethereum, or Solana for a Solana token. unknown: the chain or token is outside the core's tables; the amount is omitted.
 
 class ChainCurrency_symbol(TypedDict):
     type: Literal["symbol"]

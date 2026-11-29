@@ -1186,14 +1186,12 @@ export interface CITimed {
   ttl: number // int
   deleteAt?: string // ISO-8601 timestamp
 }
-// Chain address or URI in a message text. currency: what the link text names, resolved from the core's tables of chains and tokens. walletUri: the URI to open in a wallet.
 
 export interface ChainAddress {
   currency: ChainCurrency
   address: string
   walletUri: string
 }
-// symbol: the currency sign, ₿ for Bitcoin or ϟ for Lightning. amount: in BTC for symbol, in units of the ticker for ticker. chainName: the EVM chain other than Ethereum, or Solana for a Solana token. unknown: the chain or token is outside the core's tables; the amount is omitted.
 
 export type ChainCurrency = ChainCurrency.Symbol | ChainCurrency.Ticker | ChainCurrency.Unknown
 
