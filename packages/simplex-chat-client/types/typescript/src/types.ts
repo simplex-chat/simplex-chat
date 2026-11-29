@@ -1187,6 +1187,40 @@ export interface CITimed {
   deleteAt?: string // ISO-8601 timestamp
 }
 
+export interface ChainAddress {
+  currency: ChainCurrency
+  address: string
+  walletUri: string
+}
+
+export type ChainCurrency = ChainCurrency.Symbol | ChainCurrency.Ticker | ChainCurrency.Unknown
+
+export namespace ChainCurrency {
+  export type Tag = "symbol" | "ticker" | "unknown"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface Symbol extends Interface {
+    type: "symbol"
+    symbol: string
+    amount?: string
+  }
+
+  export interface Ticker extends Interface {
+    type: "ticker"
+    ticker: string
+    chainName?: string
+    amount?: string
+  }
+
+  export interface Unknown extends Interface {
+    type: "unknown"
+    unknown: UnknownCurrency
+  }
+}
+
 export type ChatBotCommand = ChatBotCommand.Command | ChatBotCommand.Menu
 
 export namespace ChatBotCommand {
@@ -2814,6 +2848,7 @@ export type Format =
   | Format.HyperLink
   | Format.SimplexLink
   | Format.SimplexName
+  | Format.ChainAddressLink
   | Format.Command
   | Format.Mention
   | Format.Email
@@ -2834,6 +2869,7 @@ export namespace Format {
     | "hyperLink"
     | "simplexLink"
     | "simplexName"
+    | "chainAddressLink"
     | "command"
     | "mention"
     | "email"
@@ -2896,6 +2932,12 @@ export namespace Format {
   export interface SimplexName extends Interface {
     type: "simplexName"
     nameInfo: SimplexNameInfo
+  }
+
+  export interface ChainAddressLink extends Interface {
+    type: "chainAddressLink"
+    showText?: string
+    chainAddress: ChainAddress
   }
 
   export interface Command extends Interface {
@@ -5868,6 +5910,12 @@ export interface UIThemeEntityOverrides {
   light?: UIThemeEntityOverride
   dark?: UIThemeEntityOverride
   chatLayout?: ChatLayout
+}
+
+export enum UnknownCurrency {
+  Chain = "chain",
+  Token = "token",
+  ChainAndToken = "chainAndToken",
 }
 
 export interface UpdatedMessage {
