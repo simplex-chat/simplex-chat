@@ -39,7 +39,7 @@ internal suspend fun playAnimation(key: PictureKey, hidden: () -> Boolean, showF
 }
 
 private suspend fun playFrames(picture: OpenedPicture, hidden: () -> Boolean, showFrame: (ImageBitmap) -> Unit) {
-  val bitmap = ImageBitmap(picture.info.width, picture.info.height, hasAlpha = picture.info.hasAlpha)
+  val bitmap = picture.frameBitmap()
   var playsLeft = picture.info.loopCount
   var debt = 0
   while (true) {

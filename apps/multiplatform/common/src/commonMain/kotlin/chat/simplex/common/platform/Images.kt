@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.colorspace.ColorSpace
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
@@ -67,7 +69,7 @@ sealed class PictureSource {
 
 data class PictureKey(val source: PictureSource, val maxSize: IntSize)
 
-class PictureInfo(val width: Int, val height: Int, val frameCount: Int, val loopCount: Int, val hasAlpha: Boolean)
+class PictureInfo(val width: Int, val height: Int, val frameCount: Int, val loopCount: Int, val hasAlpha: Boolean, val colorSpace: ColorSpace)
 
 class DecodedPicture(val bitmap: ImageBitmap, val info: PictureInfo)
 
@@ -89,16 +91,17 @@ val PictureResult<DecodedPicture>.bitmap: ImageBitmap?
   get() = if (this is PictureResult.Opened) value.bitmap else null
 
 class OpenedPicture(private val handle: Long, val info: PictureInfo) : AutoCloseable {
+  fun frameBitmap(): ImageBitmap = ImageBitmap(info.width, info.height, hasAlpha = info.hasAlpha, colorSpace = info.colorSpace)
   fun nextFrame(frame: ImageBitmap): Int = chatImageNextFrame(handle, frame)
   fun rewind() = chatImageRewind(handle)
   override fun close() = chatImageClose(handle)
 }
 
 fun openPicture(key: PictureKey): PictureResult<OpenedPicture> {
-  val info = IntArray(6)
+  val info = IntArray(7)
   val handle = chatImageOpen(key.source, key.maxSize, info)
   return when {
-    handle != 0L -> PictureResult.Opened(OpenedPicture(handle, PictureInfo(info[0], info[1], info[2], info[3], info[4] != 0)))
+    handle != 0L -> PictureResult.Opened(OpenedPicture(handle, PictureInfo(info[0], info[1], info[2], info[3], info[4] != 0, if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb)))
     info[5] == 1 -> PictureResult.Unsupported
     else -> PictureResult.Refused
   }
@@ -113,7 +116,7 @@ fun decodePicture(key: PictureKey): PictureResult<DecodedPicture> =
   }
 
 private fun OpenedPicture.firstFrame(): PictureResult<DecodedPicture> {
-  val frame = ImageBitmap(info.width, info.height, hasAlpha = info.hasAlpha)
+  val frame = frameBitmap()
   return if (nextFrame(frame) < 0) PictureResult.Refused else PictureResult.Opened(DecodedPicture(frame, info))
 }
 

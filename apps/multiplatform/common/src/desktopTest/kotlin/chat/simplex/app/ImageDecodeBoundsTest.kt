@@ -1,5 +1,6 @@
 package chat.simplex.app
 
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.platform.MAX_PICTURE_SIZE
@@ -9,7 +10,9 @@ import chat.simplex.common.platform.PictureResult
 import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.platform.appFilesDir
 import chat.simplex.common.platform.base64ToBitmap
+import chat.simplex.common.platform.bitmap
 import chat.simplex.common.platform.chatResizeImage
+import chat.simplex.common.platform.decodePicture
 import chat.simplex.common.platform.getWallpaperFilePath
 import chat.simplex.common.ui.theme.ThemeWallpaper
 import chat.simplex.common.views.helpers.WallpaperType
@@ -86,6 +89,14 @@ class ImageDecodeBoundsTest {
     val file = receivedFile(encodePng(2400, 2400))
     assertEquals(1200, assertNotNull(loaded(file, IntSize(1200, 2796))).decoded.bitmap.width)
     assertEquals(listOf(PictureKey(PictureSource.ChatFile(File(appFilesDir, assertNotNull(file.fileSource).filePath).absolutePath, null), IntSize(1200, 2796))), core.opened.toList())
+  }
+
+  @Test
+  fun testDisplayP3PictureIsShownInItsColourSpace() {
+    val displayP3 = PictureSource.DataUri(pngDataUri(encodePng(3, 2)))
+    core.tagDisplayP3(displayP3)
+    assertEquals(ColorSpaces.DisplayP3, assertNotNull(decodePicture(PictureKey(displayP3, MAX_PICTURE_SIZE)).bitmap).colorSpace)
+    assertEquals(ColorSpaces.Srgb, assertNotNull(decodePicture(PictureKey(PictureSource.DataUri(pngDataUri(encodePng(2, 3))), MAX_PICTURE_SIZE)).bitmap).colorSpace)
   }
 
   @Test

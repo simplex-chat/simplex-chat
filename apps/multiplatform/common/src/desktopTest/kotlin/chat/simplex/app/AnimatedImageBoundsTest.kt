@@ -4,6 +4,8 @@ import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.colorspace.ColorSpace
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.WindowState
@@ -69,6 +71,15 @@ class AnimatedImageBoundsTest {
   fun testAnimationStopsOnAFrameDecodedInOverASecond() {
     core.animate(animation.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20, decodeMs = 1100), FakeFrame(Color.BLUE, 20)))
     assertEquals(listOf(Color.RED, Color.GREEN), shownFrames())
+  }
+
+  @Test
+  fun testFramesOfADisplayP3AnimationAreShownInItsColourSpace() {
+    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20)), loopCount = 1)
+    core.tagDisplayP3(animation.source)
+    val shown = mutableListOf<ColorSpace>()
+    runBlocking(frameClock) { playAnimation(animation, { false }) { shown += it.colorSpace } }
+    assertEquals(listOf<ColorSpace>(ColorSpaces.DisplayP3, ColorSpaces.DisplayP3), shown)
   }
 
   @Test

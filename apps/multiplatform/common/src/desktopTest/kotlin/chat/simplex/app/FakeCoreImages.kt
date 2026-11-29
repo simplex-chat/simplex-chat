@@ -25,6 +25,7 @@ class FakeFrame(val color: Color, val durationMs: Int, val decodeMs: Long = 0, v
 class FakeCoreImages {
   val opened: MutableList<PictureKey> = Collections.synchronizedList(mutableListOf())
   private val animations = ConcurrentHashMap<PictureSource, Pair<List<FakeFrame>, Int>>()
+  private val displayP3Sources = ConcurrentHashMap.newKeySet<PictureSource>()
   private val handles = ConcurrentHashMap<Long, Session>()
   private val nextHandle = AtomicLong(1)
   private val open = chatImageOpen
@@ -57,6 +58,10 @@ class FakeCoreImages {
     animations[source] = frames to loopCount
   }
 
+  fun tagDisplayP3(source: PictureSource) {
+    displayP3Sources += source
+  }
+
   fun openHandles(): Int = handles.size
 
   private fun openPicture(source: PictureSource, maxSize: IntSize, info: IntArray): Long {
@@ -79,7 +84,7 @@ class FakeCoreImages {
     val handle = nextHandle.getAndIncrement()
     handles[handle] = Session(frames, animation?.first)
     val frame = frames.first()
-    listOf(frame.width, frame.height, frames.size, loopCount, if (frame.colorModel.hasAlpha()) 1 else 0, 0).forEachIndexed { i, v -> info[i] = v }
+    listOf(frame.width, frame.height, frames.size, loopCount, if (frame.colorModel.hasAlpha()) 1 else 0, 0, if (source in displayP3Sources) 1 else 0).forEachIndexed { i, v -> info[i] = v }
     return handle
   }
 
