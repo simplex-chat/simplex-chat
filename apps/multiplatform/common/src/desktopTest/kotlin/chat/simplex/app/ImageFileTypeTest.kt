@@ -111,14 +111,15 @@ class ImageFileTypeTest {
   }
 
   @Test
-  fun testPickedStillPictureIsSentAsAnImageWithThePreviewOfTheCore() = withFakeCoreImages { core ->
+  fun testPickedJpegAndPngAreSentAsImagesWithoutReadingTheirFrameCount() = withFakeCoreImages { core ->
     withTempDir { dir ->
+      val jpeg = dir.fileUri("image.jpg", encoded("jpg"))
       val png = dir.fileUri("image.png", encoded("png"))
-      chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
-      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(png))
-      assertEquals(listOf("file preview 14000"), picked.images)
-      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(png)), picked.content)
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(png), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+      chatResizeImageFileUri = { path, maxSize -> "file preview ${File(path).name} $maxSize" }
+      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(jpeg, png))
+      assertEquals(listOf("file preview image.jpg 14000", "file preview image.png 14000"), picked.images)
+      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(jpeg), UploadContent.SimpleImage(png)), picked.content)
+      assertEquals(listOf(), core.opened.toList())
     }
   }
 
@@ -173,9 +174,9 @@ class ImageFileTypeTest {
     override fun getTransferData(other: DataFlavor): Any = offered.first { it.first == other }.second()
   }
 
-  private fun pickedMedia(uri: URI): ComposePreview {
+  private fun pickedMedia(vararg uris: URI): ComposePreview {
     val composeState = mutableStateOf(ComposeState(useLinkPreviews = false))
-    runBlocking { composeState.processPickedMedia(listOf(uri), null) }
+    runBlocking { composeState.processPickedMedia(uris.toList(), null) }
     return composeState.value.preview
   }
 

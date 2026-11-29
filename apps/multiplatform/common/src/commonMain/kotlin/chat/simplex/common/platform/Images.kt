@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.net.URI
 import java.util.Base64
 import java.util.Collections
@@ -136,6 +137,16 @@ enum class ImageFileType(val signatures: List<List<Int?>>) {
 }
 
 fun isJpegOrPng(data: ByteArray): Boolean = ImageFileType.JPEG.matches(data) || ImageFileType.PNG.matches(data)
+
+fun isAnimImage(uri: URI): Boolean =
+  !isJpegOrPngFile(uri) && readPictureInfo(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE)).let { it is PictureResult.Opened && it.value.frameCount > 1 }
+
+private fun isJpegOrPngFile(uri: URI): Boolean =
+  try {
+    uri.inputStream()?.use { stream -> ByteArray(8).also { DataInputStream(stream).readFully(it) } }?.let(::isJpegOrPng) == true
+  } catch (e: Exception) {
+    false
+  }
 
 private fun ascii(s: String): List<Int?> = s.map { it.code }
 

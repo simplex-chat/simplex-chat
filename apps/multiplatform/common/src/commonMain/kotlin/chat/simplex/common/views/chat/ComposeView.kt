@@ -366,10 +366,8 @@ suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text:
     val uploadContent: UploadContent? = when {
       isImage(uri) -> {
         // Image
-        val picture = readPictureInfo(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE))
-        // Do not show alert in case it's already shown from the function above
         fun bitmapPreview() = getBitmapFromUri(uri, withAlertOnException = !AlertManager.shared.hasAlertsShown())?.let { resizeImageToStrSize(it, maxDataSize = 14000) }
-        if (picture is PictureResult.Opened && picture.value.frameCount > 1) {
+        if (isAnimImage(uri)) {
           // It's a gif or webp
           val fileSize = getFileSize(uri)
           if (fileSize != null && fileSize <= maxFileSize) {
