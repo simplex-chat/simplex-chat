@@ -42,7 +42,7 @@ Documentation changes only. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/doc
 
 ### Data docs
 
-- `docs/guide/chat-profiles.md:96-100` and `docs/guide/managing-data.md:35-38`: the desktop passphrase file is `settings.properties`:
+- `docs/guide/managing-data.md:35-38`, which `docs/guide/chat-profiles.md:97` links: the desktop passphrase file is `settings.properties`:
   - Linux, macOS: `$XDG_CONFIG_HOME/simplex/`, default `~/.config/simplex/`
   - Windows: `%AppData%\SimpleX\`
 
