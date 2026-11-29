@@ -175,9 +175,10 @@ class ImageDecodeBoundsTest {
 
   @Test
   fun testReceivedImageThatCannotBeDecodedIsNotDecodedAgain() = runBlocking {
-    val file = receivedFile(fixtureFile("test.pdf").readBytes())
+    val pdf = fixtureFile("test.pdf").readBytes()
+    val file = receivedFile(pdf)
     assertEquals(PictureResult.Unsupported, getLoadedImage(file, PREVIEW_PICTURE_SIZE))
-    File(appFilesDir, assertNotNull(file.fileSource).filePath).writeBytes(fixtureFile("test.jpg").readBytes())
+    File(appFilesDir, assertNotNull(file.fileSource).filePath).writeBytes(fixtureFile("test.jpg").readBytes().copyOf(pdf.size))
     assertEquals(PictureResult.Unsupported, getLoadedImage(file, PREVIEW_PICTURE_SIZE))
     assertEquals(1, core.opened.size)
   }
