@@ -377,6 +377,9 @@
                   packages.basement.patches = [
                     ./scripts/nix/basement-pr-573.patch
                   ];
+                  packages.splitmix.patches = [
+                    ./scripts/nix/splitmix-android-api.patch
+                  ];
                 }];
               })).simplex-chat.components.library.override {
                 smallAddressSpace = true; enableShared = false;
