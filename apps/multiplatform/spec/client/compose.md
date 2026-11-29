@@ -315,7 +315,7 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 
 **`processPickedMedia`** (line ~300):
 1. For each URI, determines type (image, animated image, video).
-2. Images: a GIF, and a WebP whose `VP8X` header has the animation flag (`isAnimationFile`), is sent as its file (`AnimatedImage`); others are sent as images (`SimpleImage`). The preview of a still image and of an animated WebP is made by core from the file (`resizeImageFileToStrSize`), from the first frame of an animated WebP; the preview of a GIF, and of an image for which core returns no preview, is made from the bitmap of `getBitmapFromUri`, decoded by core in its sandbox as a picked file (`chat_image_open_picked_file`) and converted by the platform only from a format the sandbox does not decode.
+2. Images: each image is opened by core in its sandbox as a picked file (`readPictureInfo`, `chat_image_open_picked_file`); an image that core opens as an animation, with more than one frame, is sent as its file (`AnimatedImage`); others are sent as images (`SimpleImage`), an animation outside core's bounds of animations included. The preview is made by core from the file (`resizeImageFileToStrSize`), from the first frame of an animation; the preview of an image for which core returns no preview is made from the bitmap of `getBitmapFromUri`, decoded by core in its sandbox as a picked file and converted by the platform only from a format the sandbox does not decode.
 3. Videos: Extracts thumbnail and duration, creates `Video` upload content.
 4. Generates base64 preview thumbnails (max 14KB).
 5. Sets `ComposePreview.MediaPreview` with thumbnails and content list.
