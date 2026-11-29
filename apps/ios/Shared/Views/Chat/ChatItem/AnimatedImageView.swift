@@ -18,7 +18,6 @@ private let SLOW_FRAME_DEBT = 2
 
 // Spec: spec/client/chat-view.md#AnimatedImageView
 struct AnimatedImageView: View {
-    @ObservedObject private var appSheetState = AppSheetState.shared
     let request: ImageRequest
     let first: UIImage
     @State private var frame: (request: ImageRequest, image: UIImage)?
@@ -26,10 +25,8 @@ struct AnimatedImageView: View {
     var body: some View {
         Image(uiImage: shownFrame)
             .resizable()
-            .task(id: appSheetState.scenePhaseActive ? request : nil) {
-                if appSheetState.scenePhaseActive {
-                    await playAnimation(request) { frame = (request, $0) }
-                }
+            .task(id: request) {
+                await playAnimation(request) { frame = (request, $0) }
             }
     }
 
@@ -95,6 +92,7 @@ func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) 
     var plays = 0
     while true {
         for _ in 0 ..< frames.frameCount {
+            await appActive()
             if Task.isCancelled { return }
             guard let (frame, decodedMs) = await decodeFrame(frames) else { return }
             await show(UIImage(cgImage: frame.image))
@@ -106,4 +104,9 @@ func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) 
         if frames.loopCount > 0 && plays >= frames.loopCount { return }
         guard await onAnimationDecoder({ frames.rewind() }) != nil else { return }
     }
+}
+
+@MainActor
+private func appActive() async {
+    for await active in AppSheetState.shared.$scenePhaseActive.values where active { return }
 }

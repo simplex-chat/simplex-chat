@@ -273,6 +273,22 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testAnimationWaitsWhileTheAppIsInactive() async throws {
+        let animation = try gifRequest()
+        let active = AppSheetState.shared.scenePhaseActive
+        defer { AppSheetState.shared.scenePhaseActive = active }
+        AppSheetState.shared.scenePhaseActive = false
+        let shown = ShownImages()
+        let playing = Task { await playAnimation(animation) { shown.record($0) } }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(images.frames, 0)
+        AppSheetState.shared.scenePhaseActive = true
+        await playing.value
+        XCTAssertEqual(shown.images.count, 9)
+        XCTAssertEqual(images.requests.count, 1)
+    }
+
+    @MainActor
     func testAnimationStopsOnFrameError() async {
         let animation = request()
         images.add(animation.source, .animation(4, 4, [20, -1, 20]))
