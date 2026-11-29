@@ -22,7 +22,7 @@ final class ImageDecodingTests: XCTestCase {
     func testDataURIIsDecodedByTheCore() async throws {
         let uri = try jpegURI()
         let decoded = await DecodedImages.shared.decode(base64ImageRequest(uri))
-        let image = try XCTUnwrap(decoded.image)
+        let image = try XCTUnwrap(decoded?.image)
         XCTAssertEqual(image.size, CGSize(width: 32, height: 64))
         XCTAssertEqual(images.requests, [base64ImageRequest(uri)])
         XCTAssertEqual(images.closed, 1)
@@ -41,8 +41,8 @@ final class ImageDecodingTests: XCTestCase {
     func testRefusedDataURIsHaveNoImage() async throws {
         let truncated = try truncatedJpegURI()
         let bmp = try bmpURI()
-        guard case .refused = await DecodedImages.shared.decode(base64ImageRequest(truncated)) else { return XCTFail("truncated JPEG") }
-        guard case .unsupported = await DecodedImages.shared.decode(base64ImageRequest(bmp)) else { return XCTFail("BMP") }
+        guard case .refused? = await DecodedImages.shared.decode(base64ImageRequest(truncated)) else { return XCTFail("truncated JPEG") }
+        guard case .unsupported? = await DecodedImages.shared.decode(base64ImageRequest(bmp)) else { return XCTFail("BMP") }
         XCTAssertNil(cachedImageFromBase64(truncated))
         XCTAssertNil(cachedImageFromBase64(bmp))
     }
@@ -105,10 +105,41 @@ final class ImageDecodingTests: XCTestCase {
         async let first = DecodedImages.shared.decode(shared)
         async let second = DecodedImages.shared.decode(shared)
         let (a, b) = await (first, second)
-        XCTAssertNotNil(a.image)
-        XCTAssertTrue(a.image === b.image)
-        XCTAssertTrue(DecodedImages.shared.cached(shared)?.image === a.image)
+        XCTAssertNotNil(a?.image)
+        XCTAssertTrue(a?.image === b?.image)
+        XCTAssertTrue(DecodedImages.shared.cached(shared)?.image === a?.image)
         XCTAssertEqual(images.requests, [shared])
+    }
+
+    func testCancelledDecodeOpensNothing() async throws {
+        let queued = try await slowDecodes()
+        let cancelled = request()
+        images.add(cancelled.source, .still(4, 4))
+        let decode = Task { await DecodedImages.shared.decode(cancelled) }
+        decode.cancel()
+        let result = await decode.value
+        XCTAssertNil(result)
+        for decode in queued { _ = await decode.value }
+        XCTAssertFalse(images.requests.contains(cancelled))
+    }
+
+    @MainActor
+    func testRemovedViewCancelsItsDecode() async throws {
+        let queued = try await slowDecodes()
+        let removed = request()
+        images.add(removed.source, .still(4, 4))
+        var host: UIHostingController<DecodedImageView<Color>>? = UIHostingController(rootView: DecodedImageView(removed) { _ in Color.clear })
+        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first.map { UIWindow(windowScene: $0) })
+        window.rootViewController = host
+        window.isHidden = false
+        host?.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        window.rootViewController = nil
+        window.isHidden = true
+        host = nil
+        for decode in queued { _ = await decode.value }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertFalse(images.requests.contains(removed))
     }
 
     @MainActor
@@ -282,6 +313,22 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testCancelledAnimationOpensNothing() async throws {
+        let animation = try gifRequest()
+        let decoders = DispatchSemaphore(value: 0)
+        let blocking = (0 ..< 2).map { _ in Task.detached { await onAnimationDecoder { decoders.wait() } } }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let playing = Task { await playAnimation(animation) { _ in } }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        playing.cancel()
+        decoders.signal()
+        decoders.signal()
+        await playing.value
+        for decoder in blocking { _ = await decoder.value }
+        XCTAssertEqual(images.requests, [])
+    }
+
+    @MainActor
     func testStillImageIsNotPlayed() async {
         let still = ImageRequest(.file(fixtureURL("test.jpg"), nil), maxWidth: 16, maxHeight: 16)
         let shown = ShownImages()
@@ -402,6 +449,17 @@ final class ImageDecodingTests: XCTestCase {
 
     private func gifRequest() throws -> ImageRequest {
         ImageRequest(.dataURI(try XCTUnwrap(dataURIs("gif").first)), maxWidth: 16, maxHeight: 16)
+    }
+
+    private func slowDecodes() async throws -> [Task<DecodedImage?, Never>] {
+        let decodes = (0 ..< 8).map { _ -> Task<DecodedImage?, Never> in
+            let slow = request()
+            images.add(slow.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: 0)], decodeMs: 500))
+            return Task { await DecodedImages.shared.decode(slow) }
+        }
+        try await waitFor { !self.images.requests.isEmpty }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        return decodes
     }
 
     private func request() -> ImageRequest {

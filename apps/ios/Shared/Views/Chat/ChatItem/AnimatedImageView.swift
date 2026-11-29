@@ -57,21 +57,40 @@ private let animationDecoding: OperationQueue = {
     return queue
 }()
 
-func onAnimationDecoder<T>(_ decode: @escaping () -> T) async -> T {
-    await withCheckedContinuation { cont in
-        animationDecoding.addOperation { cont.resume(returning: decode()) }
+private final class DecoderOperation<T>: Operation {
+    private let decode: () -> T
+    private(set) var result: T?
+
+    init(_ decode: @escaping () -> T) {
+        self.decode = decode
+    }
+
+    override func main() {
+        result = decode()
+    }
+}
+
+func onAnimationDecoder<T>(_ decode: @escaping () -> T) async -> T? {
+    let operation = DecoderOperation(decode)
+    return await withTaskCancellationHandler {
+        await withCheckedContinuation { cont in
+            operation.completionBlock = { cont.resume(returning: operation.result) }
+            animationDecoding.addOperation(operation)
+        }
+    } onCancel: {
+        operation.cancel()
     }
 }
 
 private func decodeFrame(_ frames: ImageFrames) async -> (frame: ImageFrame, decodedMs: Int)? {
-    await onAnimationDecoder {
+    await onAnimationDecoder { () -> (frame: ImageFrame, decodedMs: Int)? in
         let started = DispatchTime.now()
         return frames.nextFrame().map { (frame: $0, decodedMs: Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)) }
-    }
+    } ?? nil
 }
 
 func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) async {
-    guard case let .opened(frames) = await onAnimationDecoder({ openImage(request) }), frames.frameCount > 1 else { return }
+    guard case let .opened(frames)? = await onAnimationDecoder({ openImage(request) }), frames.frameCount > 1 else { return }
     var debt = 0
     var plays = 0
     while true {
@@ -85,6 +104,6 @@ func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) 
         }
         plays += 1
         if frames.loopCount > 0 && plays >= frames.loopCount { return }
-        await onAnimationDecoder { frames.rewind() }
+        guard await onAnimationDecoder({ frames.rewind() }) != nil else { return }
     }
 }

@@ -209,7 +209,7 @@ public final class DecodedImages: @unchecked Sendable {
         return queue
     }()
     private let lock = NSLock()
-    private var waiting: [ImageRequest: [CheckedContinuation<DecodedImage, Never>]] = [:]
+    private var waiting: [ImageRequest: [UUID: CheckedContinuation<DecodedImage?, Never>]] = [:]
 
     private final class RequestKey: NSObject {
         let request: ImageRequest
@@ -237,24 +237,43 @@ public final class DecodedImages: @unchecked Sendable {
         images.object(forKey: RequestKey(request))?.image
     }
 
-    public func decode(_ request: ImageRequest) async -> DecodedImage {
+    public func decode(_ request: ImageRequest) async -> DecodedImage? {
         if let image = cached(request) { return image }
-        return await withCheckedContinuation { cont in
-            lock.lock()
-            let first = waiting[request] == nil
-            waiting[request, default: []].append(cont)
-            lock.unlock()
-            if first {
-                decoding.addOperation {
-                    let image = decodeImage(request)
-                    self.store(request, image)
-                    self.lock.lock()
-                    let waiting = self.waiting.removeValue(forKey: request) ?? []
-                    self.lock.unlock()
-                    waiting.forEach { $0.resume(returning: image) }
+        let waiter = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { cont in
+                lock.lock()
+                if Task.isCancelled {
+                    lock.unlock()
+                    return cont.resume(returning: nil)
+                }
+                let first = waiting[request] == nil
+                waiting[request, default: [:]][waiter] = cont
+                lock.unlock()
+                if first {
+                    decoding.addOperation { self.decodeForWaiters(request) }
                 }
             }
+        } onCancel: {
+            lock.lock()
+            let cont = waiting[request]?.removeValue(forKey: waiter)
+            if waiting[request]?.isEmpty == true { waiting[request] = nil }
+            lock.unlock()
+            cont?.resume(returning: nil)
         }
+    }
+
+    private func decodeForWaiters(_ request: ImageRequest) {
+        lock.lock()
+        let waited = waiting[request] != nil
+        lock.unlock()
+        guard waited else { return }
+        let image = decodeImage(request)
+        store(request, image)
+        lock.lock()
+        let waiters = waiting.removeValue(forKey: request) ?? [:]
+        lock.unlock()
+        waiters.values.forEach { $0.resume(returning: image) }
     }
 
     func remove(_ request: ImageRequest) {
@@ -284,7 +303,11 @@ public struct DecodedImageView<Content: View>: View {
 
 private final class ImageLoader: ObservableObject {
     private var shown: (request: ImageRequest, image: DecodedImage)?
-    private var loading: ImageRequest?
+    private var loading: (request: ImageRequest, task: Task<Void, Never>)?
+
+    deinit {
+        loading?.task.cancel()
+    }
 
     func image(_ request: ImageRequest) -> DecodedImage? {
         if let shown, shown.request == request { return shown.image }
@@ -292,16 +315,15 @@ private final class ImageLoader: ObservableObject {
             shown = (request, image)
             return image
         }
-        if loading != request {
-            loading = request
-            Task { @MainActor in
-                let image = await DecodedImages.shared.decode(request)
-                if self.loading == request {
+        if loading?.request != request {
+            loading?.task.cancel()
+            loading = (request, Task { @MainActor [weak self] in
+                if let image = await DecodedImages.shared.decode(request), let self, self.loading?.request == request {
                     self.objectWillChange.send()
                     self.shown = (request, image)
                     NotificationCenter.default.post(name: DecodedImages.decodedForView, object: nil)
                 }
-            }
+            })
         }
         return nil
     }

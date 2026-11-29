@@ -2621,7 +2621,7 @@ struct ChatView: View {
             Button {
                 Task {
                     var shareItems: [Any] = [ci.content.text]
-                    if case .image = ci.content.msgContent, let request = fullImageRequest(ci.file), let image = await DecodedImages.shared.decode(request).image {
+                    if case .image = ci.content.msgContent, let request = fullImageRequest(ci.file), let image = await DecodedImages.shared.decode(request)?.image {
                         shareItems.append(image)
                     }
                     showShareSheet(items: shareItems)
@@ -2640,7 +2640,7 @@ struct ChatView: View {
                     if case let .image(text, _) = ci.content.msgContent,
                        text == "",
                        let request = fullImageRequest(ci.file),
-                       let image = await DecodedImages.shared.decode(request).image {
+                       let image = await DecodedImages.shared.decode(request)?.image {
                         UIPasteboard.general.image = image
                     } else {
                         UIPasteboard.general.string = ci.content.text
@@ -2654,7 +2654,7 @@ struct ChatView: View {
         func saveButton(image request: ImageRequest, file: CryptoFile) -> Button<some View> {
             Button {
                 Task {
-                    if case let .still(image) = await DecodedImages.shared.decode(request) {
+                    if case let .still(image)? = await DecodedImages.shared.decode(request) {
                         UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
                     } else {
                         saveCryptoFile(file)

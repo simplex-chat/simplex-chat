@@ -335,7 +335,7 @@ public enum WallpaperType: Equatable {
     public func loadImage() async -> UIImage? {
         if let uiImage { return uiImage }
         guard case let .image(filename, _, _) = self, filename != "" else { return nil }
-        let image = await DecodedImages.shared.decode(WallpaperType.imageRequest(filename)).image
+        let image = await DecodedImages.shared.decode(WallpaperType.imageRequest(filename))?.image
         if let image {
             await MainActor.run { WallpaperType.cachedImages[filename] = image }
         }
