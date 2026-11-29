@@ -13,6 +13,7 @@ import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
 import Codec.Picture (DynamicImage (ImageRGB8), GifLooping (..), PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, generateImage)
+import Codec.Picture.Gif (GifFrame (..))
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
 import Control.Concurrent.Async (forConcurrently)
@@ -126,7 +127,7 @@ mobileTests = do
       it "should play GIF frames in order with their durations and loop count via C API" testImageGifAnimationCApi
       it "should play WebP frames in order at the size within the box via C API" testImageWebpAnimationCApi
       it "should open animations outside their bounds as their first frame via C API" testImageAnimationBoundsCApi
-      it "should open a received 4320x4320 JPEG at full size via C API" testImageFullSizeCApi
+      it "should open a received 4320x4320 JPEG and GIF at full size via C API" testImageFullSizeCApi
       it "should report the Display P3 profile of pictures and animations via C API" testImageColourProfileCApi
 
 noActiveUser :: LB.ByteString
@@ -732,17 +733,24 @@ testImageFullSizeCApi ps = do
   let photo = generateImage (\x y -> PixelRGB8 (shade x y 0 $ x `div` 20) (shade x y 1 $ y `div` 20) (shade x y 2 $ (x + y) `div` 40)) 4320 4320
       shade x y c level = fromIntegral $ level + (((y * 4320 + x) * 3 + c) * 2654435761) `shiftR` 27 .&. 31
       gradient = generateImage (\x y -> PixelRGB8 (fromIntegral $ x `div` 17) (fromIntegral $ y `div` 17) 128) 4320 4320
+      noise = (gifFrame (4320, 4320) 0 $ \x y -> fromIntegral $ (x * 1103515245 + y * 12345 + x * y * 2654435761) `shiftR` 11) {gfPalette = Just palette}
+      palette = generateImage (\i _ -> PixelRGB8 (fromIntegral i) (fromIntegral $ i * 7) (fromIntegral $ i * 13)) 256 1
   Right resized <- resizeImage IFJpeg 261120 (ImageRGB8 gradient) CPNone
-  forM_ [("photo.jpg", baselineJpeg photo), ("resized.jpg", LB.toStrict resized)] $ \(file, jpeg) -> do
-    let path = tmpPath ps </> file
-    B.writeFile path jpeg
-    (info, image) <- openImageFile path 4320 4320
-    info `shouldBe` OIOpened ImageInfo {frameWidth = 4320, frameHeight = 4320, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone}
-    frame@(0, _) <- readFrame image 4320 4320 0
-    cChatImageClose image
-    (_, picked) <- openPickedFile path 4320 4320
-    readFrame picked 4320 4320 0 `shouldReturn` frame
-    cChatImageClose picked
+  forM_
+    [ ("photo.jpg", baselineJpeg photo, False),
+      ("resized.jpg", LB.toStrict resized, False),
+      ("noise.gif", gifAnimation (4320, 4320) LoopingNever [noise], True)
+    ]
+    $ \(file, picture, alpha) -> do
+      let path = tmpPath ps </> file
+      B.writeFile path picture
+      (info, image) <- openImageFile path 4320 4320
+      info `shouldBe` OIOpened ImageInfo {frameWidth = 4320, frameHeight = 4320, frameCount = 1, loopCount = 1, hasAlpha = alpha, frameProfile = CPNone}
+      frame@(0, _) <- readFrame image 4320 4320 0
+      cChatImageClose image
+      (_, picked) <- openPickedFile path 4320 4320
+      readFrame picked 4320 4320 0 `shouldReturn` frame
+      cChatImageClose picked
 
 testImageColourProfileCApi :: TestParams -> IO ()
 testImageColourProfileCApi _ = do
