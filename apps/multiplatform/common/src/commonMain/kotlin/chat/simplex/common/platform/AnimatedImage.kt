@@ -39,21 +39,20 @@ internal suspend fun playAnimation(key: PictureKey, hidden: () -> Boolean, showF
 }
 
 private suspend fun playFrames(picture: OpenedPicture, hidden: () -> Boolean, showFrame: (ImageBitmap) -> Unit) {
-  val bitmap = picture.frameBitmap()
   var playsLeft = picture.info.loopCount
   var debt = 0
   while (true) {
     repeat(picture.info.frameCount) {
       awaitFramesAreSeen(hidden)
       val startedDecoding = System.nanoTime()
-      val duration = picture.nextFrame(bitmap)
+      val duration = picture.nextFrame()
       val decodedIn = (System.nanoTime() - startedDecoding) / 1_000_000
       if (duration < 0) {
         Log.d(TAG, "Animation frame not decoded, stopping on the previous frame")
         return
       }
       debt = slowFrameDebt(debt, decodedIn > MAX_FRAME_DECODE_MS)
-      showFrame(bitmap.rewrapped())
+      showFrame(picture.frame.rewrapped())
       if (debt >= MAX_SLOW_FRAME_DEBT || !frameCostWithinBounds(decodedIn)) {
         Log.d(TAG, "Animation too expensive to decode, stopping on this frame")
         return

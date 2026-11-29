@@ -92,8 +92,8 @@ val PictureResult<DecodedPicture>.bitmap: ImageBitmap?
   get() = if (this is PictureResult.Opened) value.bitmap else null
 
 class OpenedPicture(private val handle: Long, val info: PictureInfo) : AutoCloseable {
-  fun frameBitmap(): ImageBitmap = ImageBitmap(info.width, info.height, hasAlpha = info.hasAlpha, colorSpace = info.colorSpace)
-  fun nextFrame(frame: ImageBitmap): Int = chatImageNextFrame(handle, frame)
+  val frame: ImageBitmap by lazy { ImageBitmap(info.width, info.height, hasAlpha = info.hasAlpha, colorSpace = info.colorSpace) }
+  fun nextFrame(): Int = chatImageNextFrame(handle, frame)
   fun rewind() = chatImageRewind(handle)
   override fun close() = chatImageClose(handle)
 }
@@ -120,10 +120,8 @@ private inline fun <T> readPicture(key: PictureKey, read: (OpenedPicture) -> Pic
     PictureResult.Refused
   }
 
-private fun OpenedPicture.firstFrame(): PictureResult<DecodedPicture> {
-  val frame = frameBitmap()
-  return if (nextFrame(frame) < 0) PictureResult.Refused else PictureResult.Opened(DecodedPicture(frame, info))
-}
+private fun OpenedPicture.firstFrame(): PictureResult<DecodedPicture> =
+  if (nextFrame() < 0) PictureResult.Refused else PictureResult.Opened(DecodedPicture(frame, info))
 
 enum class ImageFileType(val signatures: List<List<Int?>>) {
   JPEG(listOf(listOf(0xFF, 0xD8, 0xFF))),

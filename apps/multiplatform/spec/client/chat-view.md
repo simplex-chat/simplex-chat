@@ -261,7 +261,7 @@ Pictures of chat items are decoded by the core in its sandbox (`chat_image_open_
 core or in a format it does not decode is shown as the sender's preview with the mark of a failed file, and a tap shows
 that it cannot be shown. The core writes the pixels in the picture's own colour space, and the bitmaps of every picture
 it decodes are tagged with that space: Display P3 when the core reports that profile, sRGB otherwise
-(`OpenedPicture.frameBitmap`). `SimpleAndAnimatedImageView` and `FullScreenImageView` play an animation, a picture with more
+(`OpenedPicture.frame`, the one bitmap that the core writes the frames of an opened picture into). `SimpleAndAnimatedImageView` and `FullScreenImageView` play an animation, a picture with more
 than one frame, with `rememberAnimatedImage(picture, hidden)` in `platform/AnimatedImage.kt`, which opens the picture
 again and returns the frame to draw. Frames are decoded off the UI thread on two threads of the shared pool, at the
 frame clock, and decoding pauses while the window is minimized or hidden, while the image is behind the privacy blur, and
