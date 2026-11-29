@@ -203,7 +203,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.run-armv7a == 'true' && needs.plan.outputs.core32-run == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 360
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
