@@ -27,6 +27,7 @@ import qualified Data.ByteString.Base64.URL as B64U
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import Data.Char (chr, digitToInt, isAlphaNum, isAscii, isDigit, isHexDigit, isLower, isUpper, toLower, toUpper)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Int (Int64)
 import Data.Ix (inRange)
 import Data.List (elemIndex, foldl', unfoldr)
@@ -37,7 +38,6 @@ import qualified Data.Text as T
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import qualified Data.Vector.Unboxed as VU
 import Data.Word (Word64)
-import Simplex.Messaging.Agent.QueryString (QSPEscaping (..), QueryStringParams (..), queryParamStr)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Eth.Address (Address)
@@ -118,45 +118,34 @@ schemeUriP s = case scheme of
     zip321Keys = bip21Keys <> ["address", "memo"]
     fluxKeys = zip321Keys <> ["action", "coin", "callback"]
 
-uriP :: ByteString -> [ByteString] -> Parser (QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)) -> Parser (ChainAddress, NonEmpty Text)
+uriP :: ByteString -> [ByteString] -> Parser (U.Query -> Parser (Text -> ChainAddress, NonEmpty Text)) -> Parser (ChainAddress, NonEmpty Text)
 uriP scheme keys pathP = do
-  (path, link) <- optional (A.string "//") *> A.match pathP
-  query <- queryP keys
-  first ($ normalizedUri path query) <$> link query
+  U.RelativeRef {rrAuthority, rrPath, rrQuery = U.Query q, rrFragment = Nothing} <- U.relativeRefParser U.laxURIParserOptions
+  path <- case rrAuthority of
+    Nothing -> pure rrPath
+    Just (U.Authority Nothing (U.Host host) Nothing) | B.null rrPath -> pure host
+    _ -> fail "authority"
+  query <- U.Query <$> traverse (\(k, v) -> (,v) <$> knownKey k) q
+  let oneValueKeys = [k | (k, _) <- U.queryPairs query, k `notElem` ["lightning", "lno"]]
+  guard $ nubOrd oneValueKeys == oneValueKeys
+  link <- either fail pure $ parseAll pathP path
+  first ($ walletUri path query) <$> link query
   where
-    normalizedUri path query = safeDecodeUtf8 $ scheme <> ":" <> path <> queryText query
-    queryText query@(QSP _ q)
-      | null q = ""
-      | otherwise = "?" <> strEncode query
-
-queryP :: [ByteString] -> Parser QueryStringParams
-queryP keys = QSP QNoEscaping <$> A.option [] (A.char '?' *> paramP `A.sepBy` A.char '&')
-  where
-    paramP = (,) <$> keyP <*> A.option "" (A.char '=' *> A.takeWhile valueChar)
-    keyP = knownKey <$?> A.takeWhile1 keyChar
+    walletUri path query = safeDecodeUtf8 $ U.serializeURIRef' $ U.URI (U.Scheme scheme) Nothing path query Nothing
     knownKey k
-      | "req-" `B.isPrefixOf` lowerKey = Left "required parameter"
-      | lowerKey `elem` keys = Right lowerKey
-      | otherwise = Right k
+      | "req-" `B.isPrefixOf` lowerKey = fail "required parameter"
+      | lowerKey `elem` keys = pure lowerKey
+      | otherwise = pure k
       where
         lowerKey = B.map toLower k
-    keyChar c = isAsciiAlphaNum c || c `B.elem` "-._~"
-    valueChar c = keyChar c || c `B.elem` ":/?@!$'()*+,;=%"
 
-param :: Parser a -> ByteString -> QueryStringParams -> Parser (Maybe a)
-param p key query = oneValue (paramValues key query) >>= traverse (either fail pure . parseAll p)
-  where
-    oneValue [] = pure Nothing
-    oneValue [a] = pure (Just a)
-    oneValue _ = fail "repeated parameter"
+param :: Parser a -> ByteString -> U.Query -> Parser (Maybe a)
+param p key (U.Query q) = traverse (either fail pure . parseAll p) (lookup key q)
 
-params :: Parser a -> ByteString -> QueryStringParams -> Parser [a]
-params p key = traverse (either fail pure . parseAll p) . paramValues key
+params :: Parser a -> ByteString -> U.Query -> Parser [a]
+params p key (U.Query q) = traverse (either fail pure . parseAll p) [v | (k, v) <- q, k == key]
 
-paramValues :: ByteString -> QueryStringParams -> [ByteString]
-paramValues key (QSP _ q) = [v | (k, v) <- q, k == key]
-
-textParam :: ByteString -> QueryStringParams -> Parser (Maybe Text)
+textParam :: ByteString -> U.Query -> Parser (Maybe Text)
 textParam key query = join <$> param uriTextP key query
 
 chainLink :: ChainCurrency -> NonEmpty Text -> [Maybe Text] -> Parser (Text -> ChainAddress, NonEmpty Text)
@@ -164,7 +153,7 @@ chainLink currency addresses@(address :| _) texts
   | any (hasOtherAddress addresses) (catMaybes texts) = fail "other address in label or message"
   | otherwise = pure (ChainAddress currency address, addresses)
 
-bitcoinLink :: Maybe Text -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
+bitcoinLink :: Maybe Text -> U.Query -> Parser (Text -> ChainAddress, NonEmpty Text)
 bitcoinLink address query = do
   instructions <- (<>) <$> params (addressP lightningAddress) "lightning" query <*> params ((,Nothing) <$> addressP offer) "lno" query
   case (address, instructions) of
@@ -178,20 +167,20 @@ bitcoin = CYSymbol "₿"
 lightning :: Maybe Text -> ChainCurrency
 lightning = CYSymbol "ϟ"
 
-coinLink :: Text -> Text -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
+coinLink :: Text -> Text -> U.Query -> Parser (Text -> ChainAddress, NonEmpty Text)
 coinLink ticker address = bip21Link (CYTicker ticker Nothing) (address :| []) []
 
-bip21Link :: (Maybe Text -> ChainCurrency) -> NonEmpty Text -> [Maybe Text] -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
+bip21Link :: (Maybe Text -> ChainCurrency) -> NonEmpty Text -> [Maybe Text] -> U.Query -> Parser (Text -> ChainAddress, NonEmpty Text)
 bip21Link currency addresses texts query = do
   amount <- param (amountP 8) "amount" query
   label <- textParam "label" query
   message <- textParam "message" query
   chainLink (currency amount) addresses (label : message : texts)
 
-lightningLink :: (Text, Maybe Text) -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
+lightningLink :: (Text, Maybe Text) -> U.Query -> Parser (Text -> ChainAddress, NonEmpty Text)
 lightningLink (address, amount) _ = chainLink (lightning amount) (address :| []) []
 
-ethereumP :: Parser (QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text))
+ethereumP :: Parser (U.Query -> Parser (Text -> ChainAddress, NonEmpty Text))
 ethereumP = do
   target <- optional (A.string "pay-") *> addressP evm
   chain <- (>>= (`lookup` evmChains)) <$> optional (A.char '@' *> chainIdP)
@@ -199,15 +188,15 @@ ethereumP = do
   where
     chainIdP = mfilter (inRange (1, toInteger (maxBound :: Int64))) A.decimal
 
-valueLink :: Text -> Maybe ChainInfo -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
+valueLink :: Text -> Maybe ChainInfo -> U.Query -> Parser (Text -> ChainAddress, NonEmpty Text)
 valueLink address chain query = do
   value <- param evmIntegerP "value" query
   let currency = maybe (CYUnknown UCChain) (\ChainInfo {chainName, coin} -> CYTicker coin chainName $ decimalText 18 <$> value) chain
   chainLink currency (address :| []) []
 
-transferLink :: Text -> Maybe ChainInfo -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
-transferLink token chain query = do
-  guard $ isNothing $ queryParamStr "value" query
+transferLink :: Text -> Maybe ChainInfo -> U.Query -> Parser (Text -> ChainAddress, NonEmpty Text)
+transferLink token chain query@(U.Query q) = do
+  guard $ isNothing $ lookup "value" q
   address <- maybe (fail "no address") pure =<< param (addressP evm) "address" query
   units <- param evmIntegerP "uint256" query
   let currency = case chain of
@@ -215,16 +204,16 @@ transferLink token chain query = do
         Nothing -> CYUnknown UCChainAndToken
   chainLink currency (address :| [token]) []
 
-moneroLink :: Text -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
-moneroLink address query@(QSP _ q) = do
+moneroLink :: Text -> U.Query -> Parser (Text -> ChainAddress, NonEmpty Text)
+moneroLink address query@(U.Query q) = do
   guard $ all (B.notElem ';' . snd) q
   amount <- param (amountP 12) "tx_amount" query
   label <- textParam "recipient_name" query
   message <- textParam "tx_description" query
   chainLink (CYTicker "XMR" Nothing amount) (address :| []) [label, message]
 
-zip321Link :: Text -> (ByteString -> Maybe (Maybe (Text, Bool))) -> Maybe (Text, Bool) -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
-zip321Link ticker coinAddress path query@(QSP _ q) = do
+zip321Link :: Text -> (ByteString -> Maybe (Maybe (Text, Bool))) -> Maybe (Text, Bool) -> U.Query -> Parser (Text -> ChainAddress, NonEmpty Text)
+zip321Link ticker coinAddress path query@(U.Query q) = do
   guard $ not $ any (B.elem '.' . fst) q
   (address, shielded) <- oneAddress =<< param (addressP coinAddress) "address" query
   memo <- param memoP "memo" query
@@ -236,19 +225,19 @@ zip321Link ticker coinAddress path query@(QSP _ q) = do
       (Nothing, Just a) -> pure a
       _ -> fail "one address required"
 
-fluxLink :: Maybe (Text, Bool) -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
-fluxLink path query = do
+fluxLink :: Maybe (Text, Bool) -> U.Query -> Parser (Text -> ChainAddress, NonEmpty Text)
+fluxLink path query@(U.Query q) = do
   _ <- param (A.stringCI "pay") "action" query
-  guard $ isNothing $ queryParamStr "callback" query
+  guard $ isNothing $ lookup "callback" q
   _ <- param (mfilter (`elem` ["flux", "zelcash", "zel"]) $ B.map toLower <$> A.takeByteString) "coin" query
   zip321Link "FLUX" fluxAddress path query
 
-zelLink :: Maybe (Text, Bool) -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
-zelLink path query = do
-  guard $ isJust path || isJust (queryParamStr "coin" query)
+zelLink :: Maybe (Text, Bool) -> U.Query -> Parser (Text -> ChainAddress, NonEmpty Text)
+zelLink path query@(U.Query q) = do
+  guard $ isJust path || isJust (lookup "coin" q)
   fluxLink path query
 
-solanaLink :: Text -> QueryStringParams -> Parser (Text -> ChainAddress, NonEmpty Text)
+solanaLink :: Text -> U.Query -> Parser (Text -> ChainAddress, NonEmpty Text)
 solanaLink address query = do
   mint <- param (addressP solanaKey) "spl-token" query
   currency <- case mint of
@@ -521,9 +510,7 @@ evmIntegerP = do
   n <$ guard (remainder == 0 && n < 2 ^ (256 :: Int))
 
 uriTextP :: Parser (Maybe Text)
-uriTextP = (fmap nonEmptyText . first show . decodeUtf8' . B.concat) <$?> A.many' (A.takeWhile1 (/= '%') <|> B.singleton <$> (A.char '%' *> hexByteP))
-  where
-    hexByteP = (\high low -> chr $ digitToInt high * 16 + digitToInt low) <$> A.satisfy isHexDigit <*> A.satisfy isHexDigit
+uriTextP = (fmap nonEmptyText . first show . decodeUtf8') <$?> A.takeByteString
 
 memoP :: Parser (Maybe Text)
 memoP = (nonEmptyText <=< eitherToMaybe . decodeUtf8') <$> mfilter ((<= 512) . B.length) (B64U.decodeUnpadded <$?> A.takeByteString)

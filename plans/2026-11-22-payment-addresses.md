@@ -282,7 +282,7 @@ flowchart TD
 U1  a URI is text when
       its payee is rejected by its check
       its network is a testnet
-      a known key other than lightning and lno is repeated
+      a key other than lightning and lno is repeated
       a req- key is unknown
       its amount has more decimals than the coin:
         BTC 8
@@ -460,25 +460,24 @@ flowchart TD
 strP              a word of ASCII letters and digits;
                     followed by ":", the URI grammar with the word as the scheme;
                     otherwise, the bare grammar of the word
-URI grammar       a case on the scheme in lower case, one branch per scheme of section Syntax:
-                    "//" when written
-                    the path
-                    the query
+URI grammar       a case on the scheme in lower case, one branch per scheme of section Syntax;
+                    the rest of the URI by relativeRefParser of uri-bytestring, with laxURIParserOptions (items 20104, 20124):
+                    the path; after "//", the host without user info, port or path
+                    the query, split on "&", keys and values decoded
+                    no fragment
 path              the payee grammar of the scheme
                   ethereum: the target, "@" and the chain ID, "/transfer"
-query             key or key=value, joined by "&"; keys of letters, digits and -._~, values of RFC 3986 query characters;
-                    a req- key is rejected;
-                    the keys read by the scheme in lower case, the values as written;
-                    the result is QueryStringParams of simplexmq without escaping (item 15005)
+query             a req- key is rejected;
+                  a key other than lightning and lno is rejected when repeated;
+                  the keys read by the scheme in lower case
 parameter         read by its key, parsed by its value grammar:
                     amount
-                    percent-encoded text
+                    UTF-8 text
                     ZIP-321 memo
                     EIP-681 integer
                     an address form
-                  param: one value; a repeated key is rejected
                   params: all values, for lightning and lno
-                  queryParamStr: presence only, for value, callback and coin
+                  lookup: presence only, for value, callback and coin
 form              a function of a word: its prefix, case and length, the guards of section Bare forms;
                     its result: the validation of the word, computed only when the address is used
 payee grammar     a word of ASCII letters and digits, the first form of the scheme whose guards hold, its validation
@@ -531,11 +530,12 @@ bare Litecoin    litecoin:<address>
 bare Dogecoin    dogecoin:<address>
 bare CashAddr    bitcoincash:<address>
 bare Flux        flux:<address>
-URI              as written, with
+URI              serializeURIRef' of uri-bytestring, with
                    the scheme in lower case
                    "//" after the scheme removed
+                   the path as written
                    the keys read by the parser in lower case
-                   other keys and values unchanged
+                   keys and values decoded, then percent-encoded except letters, digits and -._~
                    a key without a value followed by "="
 ```
 
@@ -543,7 +543,7 @@ URI              as written, with
 - The keys in lower case: Bitcoin Core compares them as written [S14].
 - `//` removed: BOLT 11 [S4]; `dogecoin://` is rewritten by Dogecoin Core [S14].
 - `zel:` stays `zel:` and `flux:` stays `flux:`: each opens the wallets that register it.
-- The query is written by `strEncode` of `QueryStringParams` without escaping (simplexmq Agent/QueryString.hs), which writes the values as they are, and the keys, of letters, digits and -._~, unchanged; the module's own `strP` is not used: it splits on ";" too, so rule U4 could not see ";", and it decodes the values, so the wallet URI would be written again with other escapes.
+- The query is split on "&" only (uri-bytestring Internal.hs:619), so rule U4 reads ";" in the decoded values; `QueryStringParams` of simplexmq is not used: it splits on ";" too (items 20104, 20112).
 - The wallet URI is encoded in the QR code without the app logo (`withLogo: false`, QRCode.swift:60-108, QRCode.kt:66-72).
 
 ## Apps
@@ -827,14 +827,14 @@ Each test that expects a payment link fails on master.
 | File | Test |
 |---|---|
 | tests/MarkdownTests.hs | `bc1q2gy6…505d4u` and its upper-case form are parsed as `ChainAddressLink` with `CYSymbol "₿" Nothing`, the address in lower case and `walletUri` `bitcoin:` and the address; the address with its last character changed is text; the BIP-350 Taproot address `bc1p0xlx…zk5jj0` is a link, and the same program with a bech32 checksum, `bc1p0xlx…h2y7hd`, is text |
-| | `BITCOIN:BC1Q2GY6…?AMOUNT=0.001` is parsed with `walletUri` `bitcoin:BC1Q2GY6…?amount=0.001`; `?amount=0.001&pop` with `walletUri` ending `&pop=`; `amount=0.000000001` and `amount=1,000` are text; so are the keys `x%41` and `a:b`; every key that a scheme reads is matched in upper case |
+| | `BITCOIN:BC1Q2GY6…?AMOUNT=0.001` is parsed with `walletUri` `bitcoin:BC1Q2GY6…?amount=0.001`; `?amount=0.001&pop` with `walletUri` ending `&pop=`; `amount=0.000000001` and `amount=1,000` are text; `%61mount` is read as `amount`; `a:b=1` is kept as `a%3Ab=1`; every key that a scheme reads is matched in upper case |
 | | `37116639cErLzxER6tL3a6EH2DbdETwTxd`, a P2SH address made for the test from random bytes, which starts with 8 digits, is one `ChainAddressLink`, also before a final dot; on master it is split by `phoneP` (Markdown.hs:363, 484-494) |
 | | the README.md:151-158 addresses, bare and as URIs: Monero byte 42 as `CYTicker "XMR"`, CashAddr with and without its prefix as `BCH`, EIP-55 as `CYUnknown UCChain`, `t1` and `u1` as `ZEC`, Dogecoin as `DOGE`; `solana:7JCf…ARnu?amount=0.5` as `CYTicker "SOL" Nothing (Just "0.5")`; with the USDC mint of the token table, `CYTicker "USDC" (Just "Solana")`; with another mint, `CYUnknown UCToken` |
 | | `flux:t1fwj…S5Jg?amount=5&message=Thanks` and `zel:t1fwj…S5Jg?amount=5` as `CYTicker "FLUX" Nothing (Just "5")`, with `walletUri` in their own schemes; `flux:za19w5…pj3?amount=1&memo=…`, a Flux Sapling address made for the test from random bytes, and the bare `za19w5…pj3` as `FLUX`; `zel:?action=pay&coin=flux&address=t1fwj…S5Jg&amount=3` as `FLUX`; the bare `t1fwj…S5Jg` as `ZEC`; text (U5, U7): `flux:` with a Zcash `zs1…` or `u1…` address or with a memo and a transparent address, `zcash:za1…`, the `sign` and `getaddress` actions, the coin `bitcoin`, and a `callback`, also as `ACTION` and `CALLBACK` |
 | | `strDecode (strEncode a) == Right a` for each chain address of these tests |
 | | the BOLT 11 example "Please send $3 for a cup of coffee to the same peer, within one minute" [S4]: `CYSymbol "ϟ" (Just "0.0025")`; its example "Bech32 checksum is invalid" is text |
 | | `ethereum:0xD704…c86a@42161?value=1e16`: `CYTicker "ETH" (Just "Arbitrum One") (Just "0.01")`; `@1`: chain name `Nothing`; `@137?value=5e18`: `CYTicker "POL" (Just "Polygon") (Just "5")`; `@99999` and no chain ID: `CYUnknown UCChain`; the USDT `transfer` example on chain 1: `CYTicker "USDT" Nothing (Just "5")` with the payee as `address`; the same with the token contract in lower case: the same value; USDT on chain 137 and on chain 56 (18 decimals): `CYTicker "USDT" (Just "Polygon") (Just "10")`, `CYTicker "USDT" (Just "BNB Smart Chain") (Just "1.5")`; another contract on chain 137: `UCToken`; on chain 99999 and without a chain: `UCChainAndToken`; `/approve?…` and a `transfer` with `value` or `VALUE` are text; the address with the case of one letter changed is text |
-| | `[Donate](monero:8A3Z…q1c)` is parsed as `ChainAddressLink (Just "Donate")`; `[bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4](bitcoin:bc1q2gy6…)`, a valid address of BIP-173 as the label, `[Pay 1Hk7…uKe](bitcoin:…)`, a Base58 word with a wrong checksum as the label, and a one-case EVM address as the label of another EVM address, are parsed as label text and a bare `ChainAddressLink` (L2); `[Donate](bc1q2gy6…)` is parsed as text and a bare `ChainAddressLink`, and `<bc1q2gy6…>` as text (L3); a URI with a message `Pay to 1Hk7…uKe` is text (U8), and so are a Monero `recipient_name` and a Solana `label` with another address |
+| | `[Donate](monero:8A3Z…q1c)` is parsed as `ChainAddressLink (Just "Donate")`; `[bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4](bitcoin:bc1q2gy6…)`, a valid address of BIP-173 as the label, `[Pay 1Hk7…uKe](bitcoin:…)`, a Base58 word with a wrong checksum as the label, and a one-case EVM address as the label of another EVM address, are parsed as label text and a bare `ChainAddressLink` (L2); `[Donate](bc1q2gy6…)` is parsed as text and a bare `ChainAddressLink`, and `<bc1q2gy6…>` as text (L3); a URI with a message `Pay to 1Hk7…uKe` is text (U8), and so are a percent-encoded `label`, a Monero `recipient_name` and a Solana `label` with another address |
 | | text: `ThereAreMany32ByteKeysHereButNoneAreChecked`; `0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a` bare; `tb1…`; `monero-wallet:…?spend_key=…`; `monero:A;B?tx_amount=1;2`; `monero:A?tx_description=a;b`; `zcash:t1fwj…?memo=…`; `` `bc1q2gy6…` ``; `alice@getalby.com` as e-mail |
 | | `hasLinks` of a chain address link is false (Q5 b); linear time: 10000 words of 34 Base58 characters |
 | | the guards: `bareAddress` selects a form for a word of each form F1-F12 and F14 and for 34 Base58 characters after each of `1`, `3`, `L`, `M`, `D`, `9`, `A`, and these words with one character changed, or with a wrong checksum, are text; it selects none for `Bc1q…` in mixed case, a one-case EVM address, a Solana key and a long English word; `LTC1…` in upper case is a Litecoin bech32 address |

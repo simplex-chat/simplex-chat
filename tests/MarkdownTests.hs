@@ -597,6 +597,8 @@ chainAddresses = describe "chain addresses" do
     ("bitcoin:" <> btc <> "?amount=0.001&Label=SimpleX%20Chat&message=Donation&pop=app%3A")
       `linksTo` ChainAddress (CYSymbol "₿" (Just "0.001")) btc ("bitcoin:" <> btc <> "?amount=0.001&label=SimpleX%20Chat&message=Donation&pop=app%3A")
     ("bitcoin:" <> btc <> "?amount=0.001&pop") `linksTo` ChainAddress (CYSymbol "₿" (Just "0.001")) btc ("bitcoin:" <> btc <> "?amount=0.001&pop=")
+    ("bitcoin:" <> btc <> "?%61mount=0.001") `linksTo` ChainAddress (CYSymbol "₿" (Just "0.001")) btc ("bitcoin:" <> btc <> "?amount=0.001")
+    ("bitcoin:" <> btc <> "?a:b=1") `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?a%3Ab=1")
     ("bitcoin:" <> btc <> "?lightning=" <> coffee) `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?lightning=" <> coffee)
     ("bitcoin:" <> btc <> "?lightning=" <> coffee <> "&label=" <> coffee) `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?lightning=" <> coffee <> "&label=" <> coffee)
     ("bitcoin:?lightning=" <> coffee) `linksTo` ChainAddress (CYSymbol "ϟ" (Just "0.0025")) coffee ("bitcoin:?lightning=" <> coffee)
@@ -647,8 +649,6 @@ chainAddresses = describe "chain addresses" do
     isText $ "bitcoin:" <> btc <> "?amount=1,000"
     isText $ "bitcoin:" <> btc <> "?amount=1&amount=2"
     isText $ "bitcoin:" <> btc <> "?req-pop=callback"
-    isText $ "bitcoin:" <> btc <> "?x%41=1"
-    isText $ "bitcoin:" <> btc <> "?a:b=1"
     isText $ "monero-wallet:" <> xmr <> "?spend_key=029c559cd7669f14e91fd835144916009f8697ab5ac5c7f7c06e1ff869c17b0b"
     isText $ "monero:" <> xmr <> ";" <> xmr <> "?tx_amount=1;2"
     isText $ "monero:" <> xmr <> "?tx_description=a;b"
@@ -664,6 +664,7 @@ chainAddresses = describe "chain addresses" do
     isText $ "<bitcoin:" <> btc <> "?label=" <> otherBtc <> ">"
     isText $ "bitcoin:" <> btc <> "?message=" <> otherBtc
     isText $ "bitcoin:" <> btc <> "?message=Pay%20to%201Hk7pQz3RwXy9TbNcV2mJ4fGd8sLaE6uKe"
+    isText $ "bitcoin:" <> btc <> "?label=%62c1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
     isText $ "solana:" <> sol <> "?amount=0.1234567891"
     isText $ "solana:" <> sol <> "?amount=1.1234567&spl-token=" <> usdc
     isText $ "flux:" <> zecT <> "?memo=" <> memo
