@@ -100,6 +100,13 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "this will be a mechanical change that would not change any tests at all" (item 18640); "and this change would introduce types that will be used directly in new router when signature is validated once" (item 18643); "not commit, I propose to make it a separate PR" (item 18646); "we're dealing with deployed service, we need to tread carefully here" (item 18647)
 - Shapes: part 3, section 8
 
+### D30. Request keys are Ed25519 on the page too
+- Decision: the page's request key is Ed25519, as the app's, from the `@noble/curves` package the page already uses; the service verifies every request signature with simplexmq's Ed25519, and the binding names an Ed25519 key. This replaces the page's secp256k1 request key of D4, and simplexmq needs no change.
+- Date: 2026-11-29
+- Place: SimpleX channel, items 18662 to 18673
+- Words: "don't we have secp256k1 encoding/verification already? if not, should we maybe use Ed25519?" (item 18662); "or Ed25519 is bad for browser?" (item 18667); "ah, you mean we already use these curves package?" (item 18671); "ok, then it simplifies service too as request key and signature is always Ed25519" (item 18673)
+- Shapes: R3; part 1, sections 4 and 5; part 3
+
 ### D17. A page session expires 1 hour after its last request
 - Decision: every request, polls included, extends the session; it has no hard limit.
 - Date: 2026-11-29

@@ -35,7 +35,7 @@ Rules:
 |---|---|
 | R1 (P1) | Every request the page makes about a name order is signed: read, poll, cancel, retry, reveal, choosing another name and find; once the unsigned forms are removed, an order's id alone gives nothing (D1, D9, D25). |
 | R2 (P1) | The page's session is a value the service issues; it expires 1 hour after its last request, and every request extends it; the app's session is the connection of its service request (D1, D17). |
-| R3 (P2, P3) | A request key is random and ephemeral: made when needed and held in memory only, secp256k1 on the page and Ed25519 in the app; it is never shared between names, and the service stores none (D4, D5, D11, D13). |
+| R3 (P2, P3) | A request key is random and ephemeral: made when needed and held in memory only, Ed25519 on the page and in the app; it is never shared between names, and the service stores none (D5, D11, D13, D30). |
 | R4 (P2, P3) | The name key's binding of the request key, with an expiry, goes inside every request, which the request key signs whole; the service checks that it recovers to the order's owner and has not expired, and keeps no request keys (D7, D8, D13, D14). |
 | R7 (P3) | The app lets the page pay its order by handing it a request key in the link it opens, bound by the name key for reading and paying the order, for 2 hours or more (D11, D15, D16). |
 | R8 (P2) | A binding names the commands its key may make; an empty list allows all; a scope is written out in full, never computed by filtering; a command tag this service does not know is kept, and allows nothing here (D15). |
@@ -50,7 +50,7 @@ Rules:
 ```mermaid
 flowchart LR
   subgraph PageSide["Names page"]
-    PN["Name key, from the name code"] -- "binds, with an expiry" --> PR["Random request key, secp256k1"]
+    PN["Name key, from the name code"] -- "binds, with an expiry" --> PR["Random request key, Ed25519"]
   end
   subgraph AppSide["SimpleX app"]
     AN["Name key, from the device's key"] -- "binds, with an expiry" --> AR["Random request key, Ed25519"]
@@ -74,19 +74,16 @@ flowchart LR
 | Where a request's signature is | On the transport layer, outside the data, bound to the session (D1) | Inside the data with a timestamp: the signature holds on any channel, and each data type carries its own signing fields. |
 | Which key signs requests | A random ephemeral key, bound by the name key with an expiry, so a leaked one ends with its binding (D4, D13) | The name key: it would sign values the service chooses. A key derived from the name key: each new binding of it revives a copy that leaked earlier. |
 | How the service relates the request key to the name | The name key's binding, in every request (D7, D8) | Computing the request public key from the name's public key: secp256k1 in simplexmq's request signature, and a request key that gives away the name key. The binding sent once: the service keeps keys, and a new browser or device needs a step. |
-| The app's request key | Ed25519, the key simplexmq's service requests sign with (D4) | secp256k1: a change to simplexmq's request signature, and a curve that fails four of SafeCurves' criteria. |
+| The request key | Ed25519 on both channels: the key simplexmq's service requests sign with, verified by simplexmq as it is, and a module of the curves package the page already uses (D30) | secp256k1: simplexmq signs and recovers with it but neither parses nor verifies, and the curve fails four of SafeCurves' criteria. |
 | Badge invoices | Unchanged (D3) | Signed: a change to badge-only code. |
 
 ## 5. Core types
 
 ```haskell
--- a random request key: secp256k1 on the page, Ed25519 in the app
-data RequestKey = RKSecp256k1 Secp256k1PublicKey | RKEd25519 C.PublicKeyEd25519
-
 -- signed by the name key as an EIP-191 message of its Encoding without the signature; sent as its StrEncoding
 data RequestKeyBinding = RequestKeyBinding
   { owner :: Address,
-    key :: RequestKey,
+    key :: C.PublicKeyEd25519, -- a random request key, on the page and in the app
     keyScope :: [NameCommandTag], -- [] allows every command
     expires :: SystemSeconds, -- seconds since the Unix epoch
     signature :: RecoverableSignature

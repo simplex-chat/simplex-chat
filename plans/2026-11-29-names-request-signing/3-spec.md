@@ -2,34 +2,13 @@
 
 Part 3 of the plan, for the agents who implement the work and for code reviewers. Rules: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
 
-Scope: the store service's HTTP API, simplexmq's secp256k1 module and the names page (simplex-chat/simplex.domains, branch `names`). The app is not changed (D18). Badge invoices are unchanged (R6). Every request the service answers today keeps its answer (R9, R11, D25).
+Scope: the store service's HTTP API and the names page (simplex-chat/simplex.domains, branch `names`). The app and simplexmq are not changed (D18, D30). Badge invoices are unchanged (R6). Every request the service answers today keeps its answer (R9, R11, D25).
 
 ## 1. Types
-
-### simplexmq, `Simplex.Messaging.Crypto.Secp256k1`
-
-```haskell
-parsePublicKey :: ByteString -> Either String Secp256k1PublicKey   -- SEC1, compressed or uncompressed
-compressedPublicKey :: Secp256k1PublicKey -> ByteString           -- 33 bytes
-
-instance Encoding Secp256k1PublicKey     -- the 33 compressed bytes, as ByteString
-instance StrEncoding Secp256k1PublicKey  -- base64url of the 33 bytes
-
--- r ‖ s, 64 bytes, low s
-newtype Secp256k1Signature = Secp256k1Signature ByteString
-instance Encoding Secp256k1Signature
-instance StrEncoding Secp256k1Signature
-
-verifySignature :: Secp256k1PublicKey -> ByteString -> Secp256k1Signature -> Bool   -- a 32-byte digest
-```
-
-`secp256k1_ec_pubkey_parse`, `secp256k1_ec_pubkey_serialize`, `secp256k1_ecdsa_signature_parse_compact` and `secp256k1_ecdsa_verify` of the bundled library, on its static context; they read no randomness, so the functions are pure.
 
 ### Service, `StoreService.Names.Signatures`
 
 ```haskell
-data RequestKey = RKSecp256k1 Secp256k1PublicKey
-
 data NameCommandTag
   = NCTOrder
   | NCTCodeOrder
@@ -43,12 +22,14 @@ data NameCommandTag
 
 data RequestKeyBinding = RequestKeyBinding
   { owner :: Address,
-    key :: RequestKey,
+    key :: C.PublicKeyEd25519,
     keyScope :: [NameCommandTag],
     expires :: SystemSeconds,
     signature :: RecoverableSignature
   }
 ```
+
+The request's signature is a `C.Signature 'C.Ed25519`, verified with `C.verify'`.
 
 ### Service, `StoreService.Web.Names.Requests`, the layer between the router and the handlers
 
@@ -78,7 +59,7 @@ Each payload parses the old and the new form alike: the old form's `owner`, `tim
 ### Page, `api.ts`
 
 ```ts
-// one request key per name code, in memory; the binding is its StrEncoding
+// one Ed25519 request key per name code, in memory; the binding is its StrEncoding
 export interface RequestKey { privateKey: Uint8Array; binding: string; expires: number }
 export type Signer = () => RequestKey
 ```
@@ -171,7 +152,7 @@ flowchart TD
 ```haskell
 smpEncode (owner, key, EncList keyScope, roundedSeconds expires, signature)
 -- Address, 20 bytes
--- RequestKey: 'S', then the Secp256k1PublicKey
+-- C.PublicKeyEd25519: its X.509 encoding as ByteString, 44 bytes after the length
 -- each tag as Text
 -- Int64
 -- RecoverableSignature, 65 bytes
@@ -183,10 +164,10 @@ The name key signs `personalDigest (smpEncode (owner, key, EncList keyScope, rou
 
 Headers of a request with a binding:
 - `SimpleX-Session`: `S`.
-- `SimpleX-Signature`: the `StrEncoding` of the request key's `Secp256k1Signature` over
+- `SimpleX-Signature`: the `StrEncoding` of the request key's Ed25519 signature of
 
 ```haskell
-sha256Hash $ smpEncode (session, method, sha256Hash (rawPathInfo <> rawQueryString), sha256Hash body)
+smpEncode (session, method, sha256Hash (rawPathInfo <> rawQueryString), sha256Hash body)
 -- session: the 32 bytes of S; method: "GET" or "POST"; the body's exact bytes, empty for a GET
 ```
 
@@ -236,11 +217,7 @@ Unchanged. Sessions are in memory; a restart ends them, and the page asks for a 
 
 The exported handlers keep their types, so no test changes.
 
-### Pull request 2, simplexmq
-
-Section 1's functions, instances and type, with tests against libsecp256k1's own vectors.
-
-### Pull request 3, simplex-chat #8376: the new form
+### Pull request 2, simplex-chat #8376: the new form
 
 | Module | Change |
 |---|---|
@@ -252,13 +229,12 @@ Section 1's functions, instances and type, with tests against libsecp256k1's own
 | `Names/View.hs`, `Web/Names/Orders.hs` | `NRSessionExpired`, `401`. |
 | `docs/names.md`, `README.md` | The session, the binding, the signature, both forms and their refusals. |
 | `apps/simplex-domains` | The page's head, then its merged commit. |
-| `cabal.project`, `scripts/nix/sha256map.nix` | simplexmq's commit of pull request 2. |
 
-### Pull request 4, simplex.domains: the page
+### Pull request 3, simplex.domains: the page
 
 | File | Change |
 |---|---|
-| `src/crypto/wallet.ts` | The binding's bytes, its `StrEncoding`, the request digest, the 64-byte signature. |
+| `src/crypto/wallet.ts` | The binding's bytes and their `StrEncoding`; the request's signed bytes; the Ed25519 request key, from `@noble/curves/ed25519`. |
 | `src/api.ts` | `RequestKey`, `Signer`; the page's session, asked once a load and again after `session_expired`; every order request in the new form with its signer; `session_expired` among the refusals; one more send after `session_expired` or a clock change. |
 | `src/flow.ts` | `orderSigner(code)`; orders, selections and find without the name key's messages. |
 | `src/views/order.ts`, `src/screens/order.ts` | A link without a record shows the existing screen "The name code is not in this browser" before any read; `adoptSibling`, `nextOrder` and `replaceOlder` removed, as such a link is no longer read. |
@@ -271,12 +247,12 @@ Section 1's functions, instances and type, with tests against libsecp256k1's own
 
 | Rule | Test |
 |---|---|
-| R9, R11 | Pull request 1: the existing tests, unchanged. Pull request 3: the existing tests of the old form, unchanged; the page's existing contract cases, which send the old form, unchanged in `names-e2e`. |
+| R9, R11 | Pull request 1: the existing tests, unchanged. Pull request 2: the existing tests of the old form, unchanged; the page's existing contract cases, which send the old form, unchanged in `names-e2e`. |
 | R10 | Page: a browser with records saved by the current page reads, polls and cancels its orders in the new form. |
 | R1 | Service: each order request in the new form; one by another owner's binding and one for an unknown id answer the same `404`. Page: e2e, every order request of a purchase in the new form. |
 | R2 | Service: a session refused after 3600 s without a request, kept by one at 3599 s; an unknown session `401`. Page: unit, `session_expired` gets a new session and sends once more. |
 | R3 | Page: unit, one key per code, never shared, bound again with 300 s left. |
-| R4 | Service: a binding refused when expired, more than 86400 s ahead, signed by another key or malformed; a signature refused when by another key, or when the session, method, path, query or body differs. Vectors: the service records `vectors-requests.json`, a binding's bytes, its EIP-191 digest and signature, and a request's digest and signature; the page reproduces them. |
+| R4 | Service: a binding refused when expired, more than 86400 s ahead, signed by another key or malformed; a signature refused when by another key, or when the session, method, path, query or body differs. Vectors: the service records `vectors-requests.json`, a binding's bytes, its EIP-191 digest and signature, and a request's signed bytes and Ed25519 signature; the page reproduces them. |
 | R8 | Service: an empty scope allows all; a scope without the route's tag refuses; an unknown tag allows nothing. |
 | R6 | Service: a badge invoice read and cancelled as before. |
 
@@ -284,12 +260,10 @@ Section 1's functions, instances and type, with tests against libsecp256k1's own
 
 ```mermaid
 flowchart LR
-  A["1 simplex-chat: the layer"] --> C["3 simplex-chat #8376: the new form"]
-  B["2 simplexmq: key parsing, verification"] --> C
-  D["4 simplex.domains: the page"] --> C
+  A["1 simplex-chat: the layer"] --> B["2 simplex-chat #8376: the new form"]
+  C["3 simplex.domains: the page"] --> B
 ```
 
 1. Pull request 1, against master: merged and deployed alone; nothing changes for anyone.
-2. Pull request 2, simplexmq.
-3. Pull request 3, #8376, on pull request 1, pinned to pull request 2 and to the page's head; titled `DO NOT MERGE` until pull request 2 merges.
-4. Pull request 4, against `names`, merged first; #8376 then pins its merged commit and merges. The image builds the page from the submodule, so the page and the service deploy together, and pages loaded before keep the old form.
+2. Pull request 2, #8376, on pull request 1, its submodule at the page's head.
+3. Pull request 3, against `names`, merged first; #8376 then pins its merged commit and merges. The image builds the page from the submodule, so the page and the service deploy together, and pages loaded before keep the old form.

@@ -25,6 +25,6 @@
 ### Q12. What does the request signature cover?
 
 - Problem: a read's binding and parameters are in its query, and a path with its query can pass 255 bytes, the limit of `Encoding`'s byte strings.
-- Proposal: SHA-256 of `smpEncode (session, method, sha256 (path <> query), sha256 body)`, signed by the request key.
+- Proposal: `smpEncode (session, method, sha256 (path <> query), sha256 body)`, signed by the Ed25519 request key.
 - Recommendation: as proposed.
 - Sources: D1, D26.
