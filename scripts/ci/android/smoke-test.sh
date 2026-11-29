@@ -264,7 +264,7 @@ check_layout() {
 add_images() {
   adb push "$fixtures/logo-large-rgba.png" /sdcard/Pictures/simplex-logo/simplex-logo.png
   adb push "$fixtures/test.jpg" /sdcard/Pictures/test-card/test-card.jpg
-  convert -delay 10 -size 160x128 xc:red xc:blue -loop 0 "$UI_OUT/animated.gif"
+  convert -delay 10 -size 640x480 xc:red xc:blue -loop 0 "$UI_OUT/animated.gif"
   adb push "$UI_OUT/animated.gif" /sdcard/Pictures/animated/animated.gif
   for image in simplex-logo/simplex-logo.png test-card/test-card.jpg animated/animated.gif; do
     adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/$image" > /dev/null
