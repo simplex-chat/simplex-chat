@@ -204,7 +204,7 @@ public final class DecodedImages: @unchecked Sendable {
     }()
     private let decoding: OperationQueue = {
         let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = ProcessInfo.processInfo.activeProcessorCount
+        queue.maxConcurrentOperationCount = min(4, ProcessInfo.processInfo.activeProcessorCount)
         queue.qualityOfService = .userInitiated
         return queue
     }()
