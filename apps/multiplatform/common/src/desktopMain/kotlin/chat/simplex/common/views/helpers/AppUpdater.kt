@@ -28,6 +28,7 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.UUID
 import kotlin.math.min
 import kotlin.system.exitProcess
 
@@ -404,6 +405,14 @@ private fun chooseGitHubReleaseAssets(release: GitHubRelease): List<GitHubAsset>
   return res
 }
 
+internal fun macAppBundlePath(appPath: String?): File? {
+  var candidate = appPath?.takeIf { it.isNotBlank() }?.let(::File) ?: return null
+  while (true) {
+    if (candidate.name.endsWith(".app", ignoreCase = true) && candidate.isDirectory) return candidate
+    candidate = candidate.parentFile ?: return null
+  }
+}
+
 private suspend fun installAppUpdate(file: File) = withContext(Dispatchers.IO) {
   when {
     desktopPlatform.isLinux() -> {
@@ -454,29 +463,37 @@ private suspend fun installAppUpdate(file: File) = withContext(Dispatchers.IO) {
       exitProcess(0)
     }
     desktopPlatform.isMac() -> {
-      // Default mount point if no other DMGs were mounted before
-      var volume = "/Volumes/SimpleX"
+      val appBundle = macAppBundlePath(System.getProperty("jpackage.app-path"))
+      val installDir = appBundle?.parentFile
+      if (appBundle == null || installDir == null) {
+        Log.e(TAG, "Cannot locate the running macOS app bundle from jpackage.app-path")
+        desktopOpenDir(file.parentFile)
+        return@withContext
+      }
+
+      var mountedVolume: String? = null
+      var backup: File? = null
+      var installed = false
       try {
-        val process = Runtime.getRuntime().exec("hdiutil mount ${file.absolutePath}").onExit().join()
+        val process = Runtime.getRuntime().exec(arrayOf("hdiutil", "mount", file.absolutePath)).onExit().join()
         val startedInstallation = process.exitValue() == 0
         val lines = process.inputReader().use { it.readLines() }
-        // This is needed for situations when mount point has non-default path. 
-        // For example, when a user already had mounted SimpleX.dmg before and default mount point is not available.
-        // Mac will make volume like /Volumes/SimpleX 1
+        // hdiutil may choose a suffixed mount point when another SimpleX volume is already mounted.
         val lastLine = lines.lastOrNull()?.substringAfterLast('\t')
         if (!startedInstallation || lastLine == null || !lastLine.lowercase().contains("/volumes/")) {
-          Log.e(TAG, "Error starting installation: ${process.inputReader().use { it.readLines().joinToString("\n") }}${process.errorStream.use { String(it.readAllBytes()) }}")
-          // Failed to start installation. show directory with the file for manual installation
+          Log.e(TAG, "Error starting installation: ${lines.joinToString("\n")}${process.errorStream.use { String(it.readAllBytes()) }}")
           desktopOpenDir(file.parentFile)
           return@withContext
         }
-        volume = lastLine
-        File("/Applications/SimpleX.app").renameTo(File("/Applications/SimpleX-old.app"))
-        val process2 = Runtime.getRuntime().exec(arrayOf("cp", "-R", "${volume}/SimpleX.app", "/Applications")).onExit().join()
-        val copiedSuccessfully = process2.exitValue() == 0
-        if (!copiedSuccessfully) {
+
+        mountedVolume = lastLine
+        // Keep the existing bundle's name and parent directory: users may install it outside /Applications.
+        backup = File(installDir, ".${appBundle.nameWithoutExtension}-old-${UUID.randomUUID()}.app")
+        Files.move(appBundle.toPath(), backup.toPath())
+        val process2 = Runtime.getRuntime().exec(arrayOf("cp", "-R", "$mountedVolume/SimpleX.app", appBundle.absolutePath)).onExit().join()
+        installed = process2.exitValue() == 0 && appBundle.isDirectory
+        if (!installed) {
           Log.e(TAG, "Error copying the app: ${process2.inputReader().use { it.readLines().joinToString("\n") }}${process2.errorStream.use { String(it.readAllBytes()) }}")
-          // Failed to start installation. show directory with the file for manual installation
           desktopOpenDir(file.parentFile)
         } else {
           AlertManager.shared.showAlertMsg(
@@ -485,14 +502,29 @@ private suspend fun installAppUpdate(file: File) = withContext(Dispatchers.IO) {
           )
           file.delete()
         }
+      } catch (e: Exception) {
+        Log.e(TAG, "Failed to install macOS app update: ${e.stackTraceToString()}")
+        desktopOpenDir(file.parentFile)
       } finally {
         try {
-          Runtime.getRuntime().exec(arrayOf("hdiutil", "unmount", volume)).onExit().join()
+          mountedVolume?.let { Runtime.getRuntime().exec(arrayOf("hdiutil", "unmount", it)).onExit().join() }
+        } catch (e: Exception) {
+          Log.e(TAG, "Failed to unmount macOS update image: ${e.stackTraceToString()}")
         } finally {
-          if (!File("/Applications/SimpleX.app").exists()) {
-            File("/Applications/SimpleX-old.app").renameTo(File("/Applications/SimpleX.app"))
-          } else {
-            Runtime.getRuntime().exec("rm -rf /Applications/SimpleX-old.app").onExit().join()
+          backup?.let { previousBundle ->
+            if (previousBundle.exists()) {
+              if (installed) {
+                previousBundle.deleteRecursively()
+              } else {
+                // Remove a partial copy before restoring the previous app bundle.
+                appBundle.deleteRecursively()
+                try {
+                  Files.move(previousBundle.toPath(), appBundle.toPath())
+                } catch (e: Exception) {
+                  Log.e(TAG, "Failed to restore the previous macOS app bundle: ${e.stackTraceToString()}")
+                }
+              }
+            }
           }
         }
       }
