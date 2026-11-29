@@ -15,7 +15,7 @@ xcode=(
   -onlyUsePackageVersionsFromResolvedFile
   -skipPackagePluginValidation
   -skipMacroValidation
-  -only-testing:"SimpleX Snapshots"
+  -only-testing:"${SNAPSHOT_TESTS:-SimpleX Snapshots}"
   ARCHS=arm64
   CODE_SIGN_STYLE=Manual
   CODE_SIGN_IDENTITY=-

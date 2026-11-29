@@ -1809,11 +1809,13 @@ jobs:
 
   ios-sim:
     needs: maybe-release
-    if: needs.maybe-release.outputs.ios-sim == 'true'
+    if: needs.maybe-release.outputs.ios-sim == 'true' || (needs.maybe-release.outputs.ios == 'true' && github.event_name != 'push')
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/ios-sim.yml
+    with:
+      previews: ${{ needs.maybe-release.outputs.ios-sim != 'true' }}
 
 # =========================
 #      Windows Build
