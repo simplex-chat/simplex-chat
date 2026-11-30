@@ -1724,8 +1724,8 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/android-emu.yml
-    with:
-      armv7a: true
+    # with:
+    #   armv7a: true
 
   desktop-linux:
     needs: maybe-release

@@ -293,22 +293,22 @@
 
               # STATIC aarch64-linux
               "${pkgs.pkgsCross.aarch64-multiplatform-musl.hostPlatform.system}-static:exe:simplex-chat" = (drv pkgs.pkgsCross.aarch64-multiplatform-musl).simplex-chat.components.exes.simplex-chat;
-              "armv7a-android:lib:support" = (drv' { pkgs' = android32Pkgs; extra-modules = []; compiler-nix-name = "ghc8107"; }).android-support.components.library.override {
-                smallAddressSpace = true; enableShared = false;
-                setupBuildFlags = map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsupport.so" ];
-                postInstall = ''
-
-                  mkdir -p $out/_pkg
-                  cp libsupport.so $out/_pkg
-                  ${pkgs8107.patchelf}/bin/patchelf --remove-needed libunwind.so.1 $out/_pkg/libsupport.so
-                  (cd $out/_pkg; ${pkgs8107.zip}/bin/zip -r -9 $out/pkg-armv7a-android-libsupport.zip *)
-                  rm -fR $out/_pkg
-
-                  mkdir -p $out/nix-support
-                  echo "file binary-dist \"$(echo $out/*.zip)\"" \
-                        > $out/nix-support/hydra-build-products
-                '';
-              };
+              # "armv7a-android:lib:support" = (drv' { pkgs' = android32Pkgs; extra-modules = []; compiler-nix-name = "ghc8107"; }).android-support.components.library.override {
+              #   smallAddressSpace = true; enableShared = false;
+              #   setupBuildFlags = map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsupport.so" ];
+              #   postInstall = ''
+              #
+              #     mkdir -p $out/_pkg
+              #     cp libsupport.so $out/_pkg
+              #     ${pkgs8107.patchelf}/bin/patchelf --remove-needed libunwind.so.1 $out/_pkg/libsupport.so
+              #     (cd $out/_pkg; ${pkgs8107.zip}/bin/zip -r -9 $out/pkg-armv7a-android-libsupport.zip *)
+              #     rm -fR $out/_pkg
+              #
+              #     mkdir -p $out/nix-support
+              #     echo "file binary-dist \"$(echo $out/*.zip)\"" \
+              #           > $out/nix-support/hydra-build-products
+              #   '';
+              # };
               # The android-support package is at
               # https://github.com/simplex-chat/android-support
               "aarch64-android:lib:support" = (drv androidPkgs).android-support.components.library.override (p: {
@@ -341,84 +341,84 @@
                         > $out/nix-support/hydra-build-products
                 '';
               });
-              "armv7a-android:lib:simplex-chat" = (drv' {
-                pkgs' = android32Pkgs;
-                compiler-nix-name = "ghc8107";
-                extra-modules = [{
-                  packages.direct-sqlcipher.flags.openssl = true;
-                  packages.direct-sqlcipher.components.library.libs = pkgs8107.lib.mkForce [
-                    (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
-                  ];
-                  packages.direct-sqlcipher.patches = [
-                    ./scripts/nix/direct-sqlcipher-android-log.patch
-                  ];
-                  packages.simplex-chat.flags.client_library = true;
-                  packages.simplexmq.flags.client_library = true;
-                  packages.simplexmq.components.library.libs = pkgs8107.lib.mkForce [
-                    (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
-                  ];
-                }];
-              }).simplex-chat.components.library.override {
-                smallAddressSpace = true; enableShared = false;
-                # for android we build a shared library, passing these arguments is a bit tricky, as
-                # we want only the threaded rts (HSrts_thr) and ffi to be linked, but not fed into iserv for
-                # template haskell cross compilation. Thus we just pass them as linker options (-optl).
-                # 32-bit ARM only: processAgentMessageConn is too large for ARM's PC-relative constant-pool
-                # range at -O2; -O1 is appended after the cabal -O2 here, so it wins (aarch64 stays -O2).
-                setupBuildFlags = map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-optl-lHSrts_thr" "-optl-lffi" "-j1" "-O1"];
-                postInstall = ''
-                  set -x
-                  ${pkgs8107.tree}/bin/tree $out
-                  mkdir -p $out/_pkg
-                  # copy over includes, we might want those, but maybe not.
-                  # cp -r $out/lib/*/*/include $out/_pkg/
-                  # find the libHS...ghc-X.Y.Z.a static library; this is the
-                  # rolled up one with all dependencies included.
-                  cp libsimplex.so $out/_pkg
-                  # find ./dist -name "lib*.so" -exec cp {} $out/_pkg \;
-                  # find ./dist -name "libHS*-ghc*.a" -exec cp {} $out/_pkg \;
-                  # find ${android32FFI}/lib -name "*.a" -exec cp {} $out/_pkg \;
-                  # find ${android32Pkgs.gmp6.override { withStatic = true; }}/lib -name "*.a" -exec cp {} $out/_pkg \;
-                  # find ${androidIconv8107}/lib -name "*.a" -exec cp {} $out/_pkg \;
-                  # find ${android32Pkgs.stdenv.cc.libc}/lib -name "*.a" -exec cp {} $out/_pkg \;
-                  echo ${android32Pkgs.openssl.override { enableKTLS = false; }}
-                  find ${(android32Pkgs.openssl.override { enableKTLS = false; }).out}/lib -name "*.so" -exec cp {} $out/_pkg \;
-
-                  # remove the .1 and other version suffixes from .so's. Androids linker
-                  # doesn't play nice with them.
-                  for lib in $out/_pkg/*.so; do
-                    for dep in $(${pkgs8107.patchelf}/bin/patchelf --print-needed "$lib"); do
-                      if [[ "''${dep##*.so}" ]]; then
-                        echo "$lib : $dep -> ''${dep%%.so*}.so"
-                        chmod +w "$lib"
-                        ${pkgs8107.patchelf}/bin/patchelf --replace-needed "$dep" "''${dep%%.so*}.so" "$lib"
-                      fi
-                    done
-                  done
-
-                  for lib in $out/_pkg/*.so; do
-                    chmod +w "$lib"
-                    ${pkgs8107.patchelf}/bin/patchelf --remove-needed libunwind.so "$lib"
-                    [[ "$lib" != *libsimplex.so ]] && ${pkgs8107.patchelf}/bin/patchelf --set-soname "$(basename -a $lib)" "$lib"
-                  done
-
-                  ${pkgs8107.tree}/bin/tree $out/_pkg
-
-                  # Strip from debug symbols
-                  find "$out/_pkg" -type f -name "*.so" -exec ${android32Pkgs.stdenv.cc.targetPrefix}strip --strip-unneeded {} +
-
-                  # Normalize permissions + timestamps
-                  find "$out/_pkg" -type f -exec chmod 644 {} +
-                  find "$out/_pkg" -type d -exec chmod 755 {} +
-                  find "$out/_pkg" -exec touch -h -d '@1764547200' {} +
-
-                  (cd $out/_pkg; ${pkgs8107.zip}/bin/zip -r -9 -X $out/pkg-armv7a-android-libsimplex.zip *)
-                  rm -fR $out/_pkg
-                  mkdir -p $out/nix-support
-                  echo "file binary-dist \"$(echo $out/*.zip)\"" \
-                      > $out/nix-support/hydra-build-products
-                '';
-              };
+              # "armv7a-android:lib:simplex-chat" = (drv' {
+              #   pkgs' = android32Pkgs;
+              #   compiler-nix-name = "ghc8107";
+              #   extra-modules = [{
+              #     packages.direct-sqlcipher.flags.openssl = true;
+              #     packages.direct-sqlcipher.components.library.libs = pkgs8107.lib.mkForce [
+              #       (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
+              #     ];
+              #     packages.direct-sqlcipher.patches = [
+              #       ./scripts/nix/direct-sqlcipher-android-log.patch
+              #     ];
+              #     packages.simplex-chat.flags.client_library = true;
+              #     packages.simplexmq.flags.client_library = true;
+              #     packages.simplexmq.components.library.libs = pkgs8107.lib.mkForce [
+              #       (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
+              #     ];
+              #   }];
+              # }).simplex-chat.components.library.override {
+              #   smallAddressSpace = true; enableShared = false;
+              #   # for android we build a shared library, passing these arguments is a bit tricky, as
+              #   # we want only the threaded rts (HSrts_thr) and ffi to be linked, but not fed into iserv for
+              #   # template haskell cross compilation. Thus we just pass them as linker options (-optl).
+              #   # 32-bit ARM only: processAgentMessageConn is too large for ARM's PC-relative constant-pool
+              #   # range at -O2; -O1 is appended after the cabal -O2 here, so it wins (aarch64 stays -O2).
+              #   setupBuildFlags = map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-optl-lHSrts_thr" "-optl-lffi" "-j1" "-O1"];
+              #   postInstall = ''
+              #     set -x
+              #     ${pkgs8107.tree}/bin/tree $out
+              #     mkdir -p $out/_pkg
+              #     # copy over includes, we might want those, but maybe not.
+              #     # cp -r $out/lib/*/*/include $out/_pkg/
+              #     # find the libHS...ghc-X.Y.Z.a static library; this is the
+              #     # rolled up one with all dependencies included.
+              #     cp libsimplex.so $out/_pkg
+              #     # find ./dist -name "lib*.so" -exec cp {} $out/_pkg \;
+              #     # find ./dist -name "libHS*-ghc*.a" -exec cp {} $out/_pkg \;
+              #     # find ${android32FFI}/lib -name "*.a" -exec cp {} $out/_pkg \;
+              #     # find ${android32Pkgs.gmp6.override { withStatic = true; }}/lib -name "*.a" -exec cp {} $out/_pkg \;
+              #     # find ${androidIconv8107}/lib -name "*.a" -exec cp {} $out/_pkg \;
+              #     # find ${android32Pkgs.stdenv.cc.libc}/lib -name "*.a" -exec cp {} $out/_pkg \;
+              #     echo ${android32Pkgs.openssl.override { enableKTLS = false; }}
+              #     find ${(android32Pkgs.openssl.override { enableKTLS = false; }).out}/lib -name "*.so" -exec cp {} $out/_pkg \;
+              #
+              #     # remove the .1 and other version suffixes from .so's. Androids linker
+              #     # doesn't play nice with them.
+              #     for lib in $out/_pkg/*.so; do
+              #       for dep in $(${pkgs8107.patchelf}/bin/patchelf --print-needed "$lib"); do
+              #         if [[ "''${dep##*.so}" ]]; then
+              #           echo "$lib : $dep -> ''${dep%%.so*}.so"
+              #           chmod +w "$lib"
+              #           ${pkgs8107.patchelf}/bin/patchelf --replace-needed "$dep" "''${dep%%.so*}.so" "$lib"
+              #         fi
+              #       done
+              #     done
+              #
+              #     for lib in $out/_pkg/*.so; do
+              #       chmod +w "$lib"
+              #       ${pkgs8107.patchelf}/bin/patchelf --remove-needed libunwind.so "$lib"
+              #       [[ "$lib" != *libsimplex.so ]] && ${pkgs8107.patchelf}/bin/patchelf --set-soname "$(basename -a $lib)" "$lib"
+              #     done
+              #
+              #     ${pkgs8107.tree}/bin/tree $out/_pkg
+              #
+              #     # Strip from debug symbols
+              #     find "$out/_pkg" -type f -name "*.so" -exec ${android32Pkgs.stdenv.cc.targetPrefix}strip --strip-unneeded {} +
+              #
+              #     # Normalize permissions + timestamps
+              #     find "$out/_pkg" -type f -exec chmod 644 {} +
+              #     find "$out/_pkg" -type d -exec chmod 755 {} +
+              #     find "$out/_pkg" -exec touch -h -d '@1764547200' {} +
+              #
+              #     (cd $out/_pkg; ${pkgs8107.zip}/bin/zip -r -9 -X $out/pkg-armv7a-android-libsimplex.zip *)
+              #     rm -fR $out/_pkg
+              #     mkdir -p $out/nix-support
+              #     echo "file binary-dist \"$(echo $out/*.zip)\"" \
+              #         > $out/nix-support/hydra-build-products
+              #   '';
+              # };
               "aarch64-android:lib:simplex-chat" = (drv' {
                 pkgs' = androidPkgs;
                 extra-modules = [{
