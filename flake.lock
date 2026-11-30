@@ -463,15 +463,16 @@
     "hackage": {
       "flake": false,
       "locked": {
-        "lastModified": 1702513363,
-        "narHash": "sha256-kloro9uEe8aYhPMoMjVNq2rfrXNgMOZhOPwVH5DH2K0=",
-        "owner": "input-output-hk",
+        "lastModified": 1795847282,
+        "narHash": "sha256-4jj6i2ToUQIwWvmfcJXjqg9vYm5ao39Jl9ukZAJYD2E=",
+        "owner": "ican-group",
         "repo": "hackage.nix",
-        "rev": "a9d931d0398da67846fa257922a924829233cb91",
+        "rev": "422cf20757a2fcb127180c1883b66ade74f979a6",
         "type": "github"
       },
       "original": {
-        "owner": "input-output-hk",
+        "owner": "ican-group",
+        "ref": "for-stackage",
         "repo": "hackage.nix",
         "type": "github"
       }

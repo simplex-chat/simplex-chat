@@ -4,7 +4,7 @@
   inputs.nixpkgs.follows = "haskellNix/nixpkgs-2305";
   inputs.mac2ios.url = "github:zw3rk/mobile-core-tools";
   inputs.hackage = {
-    url = "github:input-output-hk/hackage.nix";
+    url = "github:ican-group/hackage.nix?ref=for-stackage";
     flake = false;
   };
   inputs.haskellNix.inputs.hackage.follows = "hackage";
@@ -41,7 +41,7 @@
       let pkgs8107 = haskellNix-ghc8107.legacyPackages.${system}.appendOverlays [android26]; in
       let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc963", ... }: pkgs'.haskell-nix.project {
         inherit compiler-nix-name;
-        index-state = "2023-12-12T00:00:00Z";
+        index-state = "2026-11-28T00:00:00Z";
         # We need this, to specify we want the cabal project.
         # If the stack.yaml was dropped, this would not be necessary.
         projectFileName = "cabal.project";
@@ -68,6 +68,7 @@
 
           ({ pkgs,lib, ... }: lib.mkIf (pkgs.stdenv.hostPlatform.isAndroid) {
             packages.simplex-chat.components.library.ghcOptions = [ "-pie" ];
+            packages.splitmix.patches = [ ./scripts/nix/splitmix-android-api.patch ];
           })
 
           ({ lib, ... }: {
