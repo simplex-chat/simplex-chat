@@ -14,7 +14,7 @@ SERVICE_PORT="${SERVICE_PORT:-8180}"
 BADGES_PORT="${BADGES_PORT:-8181}"
 RUNNER_PORT="${RUNNER_PORT:-8182}"
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
-STORE_TEST_BIN="${STORE_TEST_BIN:-$(cd "$REPO" && cabal list-bin simplex-chat-test)}"
+STORE_TEST_BIN="${STORE_TEST_BIN:-$(cd "$REPO" && cabal list-bin --enable-tests simplex-chat-test)}"
 
 RPC_URL="http://127.0.0.1:$RPC_PORT"
 CHAIN_ID=31337

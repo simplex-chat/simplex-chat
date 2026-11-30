@@ -52,7 +52,7 @@ to `test_chat_db`, which they create and drop. With the default 100 connections,
 
 ```
 cabal build --enable-tests --ghc-options -O0 --constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres' simplex-chat-test
-LANG=C.UTF-8 PGHOST=127.0.0.1 $(cabal list-bin simplex-chat-test --ghc-options -O0 --constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres') -m "Supporter badges" -m "SimpleX store service" -m "StoreService names"
+LANG=C.UTF-8 PGHOST=127.0.0.1 $(cabal list-bin --enable-tests simplex-chat-test --ghc-options -O0 --constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres') -m "Supporter badges" -m "SimpleX store service" -m "StoreService names"
 ```
 
 ## Run
@@ -2099,7 +2099,7 @@ ENS_CONTRACTS_DIR=<ens-contracts> ANVIL=<anvil> scripts/store-service/dev/contra
 ```
 
 - `WEBAPP_DIR`: the names webapp (default: the `apps/simplex-domains` submodule's `webapp/`).
-- `STORE_TEST_BIN`: the test suite (default: `cabal list-bin simplex-chat-test`).
+- `STORE_TEST_BIN`: the test suite (default: `cabal list-bin --enable-tests simplex-chat-test`).
 - `RPC_PORT`, `SERVICE_PORT`, `BADGES_PORT`, `RUNNER_PORT`: anvil's, the service's names and badges
   ports and the runner's (8545, 8180, 8181 and 8182).
 - Arguments, if given, are passed to `playwright test` against the dev server in place of the
