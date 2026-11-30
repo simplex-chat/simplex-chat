@@ -48,7 +48,7 @@ import Simplex.Messaging.Eth.Address (Address, recoverAddress, unAddress)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.Parsers (defaultJSON)
 import Simplex.Messaging.SimplexName (LabelHash (..))
-import Simplex.Messaging.Util (eitherToMaybe, tshow)
+import Simplex.Messaging.Util (eitherToMaybe, tshow, (<$?>))
 import StoreService.Names.Abi (abiWordSize, hex, lowerHexP, parseText)
 import StoreService.Names.Chain (Hex32 (..))
 import StoreService.Names.Phases (RegistrationId (..))
@@ -181,7 +181,7 @@ instance Encoding RequestKeyBinding where
 
 instance StrEncoding RequestKeyBinding where
   strEncode = strEncode . smpEncode
-  strDecode = smpDecode
+  strP = smpDecode <$?> strP
 
 maxBindingSeconds :: Integer
 maxBindingSeconds = 86400
