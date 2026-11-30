@@ -2,7 +2,7 @@
 
 Part 3 of the plan, for the agents who implement the work and for code reviewers. Rules: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md).
 
-Scope: the store service's HTTP API and the names page (simplex-chat/simplex.domains, branch `names`). The app and simplexmq are not changed (D18, D30). Badge invoices are unchanged (R6). Every request the service answers today keeps its path, payload and answer (R9, R11, D25).
+Scope: the store service's HTTP API and the names page (simplex-chat/simplex.domains, branch `names`). The app and simplexmq are not changed (D18, D30). Badge invoices are unchanged (R6). Every request the service answers today keeps its path, payload and answer (R9, R11, D25), except a reveal with a malformed body for an unknown id, answered 400 in place of 404.
 
 ## 1. Types
 
@@ -69,8 +69,8 @@ An order's `SentFields` is checked into `OrderFields` by today's format checks, 
 ### Page, `api.ts`
 
 ```ts
-// one Ed25519 request key per name code, in memory; the binding is its StrEncoding
-export interface RequestKey { privateKey: Uint8Array; binding: string; expires: number }
+// one Ed25519 request key per name code, in memory with its expiry; the binding is its StrEncoding
+export interface RequestKey { owner: string; privateKey: Uint8Array; binding: string }
 export type Signer = () => RequestKey
 ```
 
@@ -128,7 +128,7 @@ sequenceDiagram
   R-->>P: {"session"}
   P->>R: POST /api/names, NameRequest, headers SimpleX-Session, SimpleX-Signature
   R->>L: request and body
-  L->>L: session, parse, the command's rate limit, binding, signature
+  L->>L: the route's rate limit, session, parse, the command's rate limit, binding, signature
   L->>H: Requester and the command
   H->>H: the order's owner against the Requester
   H-->>P: the answer as today
@@ -176,12 +176,13 @@ smpEncode (owner, key, EncList keyScope, roundedSeconds expires, signature)
 -- Address, 20 bytes; C.PublicKeyEd25519, its X.509 encoding as ByteString; each tag as Text; Int64; RecoverableSignature, 65 bytes
 ```
 
-The name key signs, as an EIP-191 message, `"SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires)`, the binding's received bytes before its signature (D37). The binding is sent as its `StrEncoding`. Tags are the command types; any other letters-and-digits tag is kept and allows nothing. `maxBindingSeconds` is 86400; the page binds for 3600.
+The name key signs, as an EIP-191 message, `"SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires)`, the binding's received bytes before its signature (D37). The binding is sent as its `StrEncoding`. Tags are `order`, `codeOrder`, `find`, `read` (both reads), `selectName`, `reveal`, `retry` and `cancel`; any other letters-and-digits tag is kept and allows nothing. `maxBindingSeconds` is 86400; the page binds for 3600.
 
 ### Refusals of the new form
 
 | Answer | When |
 |---|---|
+| `429 rate_limited` | over the route's 120 requests a minute per client, before the body is read, or over the command's own limit |
 | `401 session_expired` | the session missing, unknown or idle past 3600 s |
 | `400 bad_request` | the request, the binding or the signature refused, as section 2 states |
 | `404 not_found` | the id unknown, or its order owned by another than the request's owner, alike |
@@ -234,7 +235,7 @@ An answer that changes, as the legacy reveal's body is read before its order: a 
 
 | Rule | Test |
 |---|---|
-| R9, R11 | Pull request 1: the tests of today's requests, changed only for its two answers. Pull request 2: the same tests, unchanged; the page's existing contract cases, which send today's requests, unchanged in `names-e2e`. |
+| R9, R11 | Pull request 1: the tests of today's requests, changed only for its two answers. Pull request 2: the same tests, unchanged but for that reveal's answer; the page's existing contract cases, which send today's requests, unchanged in `names-e2e`. |
 | R10 | Page: a browser with records saved by the current page reads, polls and cancels its orders in the new form. |
 | R1 | Service: each command of the new form; one by another owner's binding and one for an unknown id answer the same `404`. Page: e2e, every order request of a purchase in the new form. |
 | R2 | Service: a session refused after 3600 s without a request, kept by one at 3599 s; an unknown session `401`. Page: unit, `session_expired` gets a new session and sends once more. |

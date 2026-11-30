@@ -163,6 +163,13 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "yes, if name code is correct, order should be recovered of course in any browser - it's the whole point"
 - Shapes: part 3, section 6
 
+### D39. The names endpoint limits a client before it reads the body
+- Decision: every `POST /api/names` takes one token of a per-client limit at the route, 120 a minute, before its body is read; a malformed request's text is logged escaped and cut to 120 characters.
+- Date: 2026-11-30
+- Place: SimpleX channel, item 21855
+- Words: "> a per-client limit at the route before the body is read, with the logged text escaped and shortened. ok"
+- Shapes: part 3, section 4
+
 ### D17. A page session expires 1 hour after its last request
 - Decision: every request, polls included, extends the session; it has no hard limit.
 - Date: 2026-11-29

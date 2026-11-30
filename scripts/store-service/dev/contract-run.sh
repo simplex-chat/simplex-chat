@@ -340,13 +340,14 @@ async function control(path, body) {
 // fetch has decoded and measured the body itself, so these headers no longer describe it
 const NOT_PASSED = new Set(["content-encoding", "content-length", "transfer-encoding", "connection"])
 
-// the case's client, so a case's own requests and its page's share the service's rate limits
-const forwardedFor = (req) => (req.headers["x-forwarded-for"] ? { "x-forwarded-for": req.headers["x-forwarded-for"] } : {})
+// the case's client, so a case's own requests and its page's share the service's rate limits, and a names request's session and signature
+const PASSED = ["x-forwarded-for", "simplex-session", "simplex-signature"]
+const passed = (req) => Object.fromEntries(PASSED.filter((name) => req.headers[name]).map((name) => [name, req.headers[name]]))
 
 async function proxy(req, res, body) {
   const answer = await fetch(`${service}${req.url}`, {
     method: req.method,
-    headers: { "content-type": req.headers["content-type"] ?? "application/json", ...forwardedFor(req) },
+    headers: { "content-type": req.headers["content-type"] ?? "application/json", ...passed(req) },
     body: req.method === "GET" ? undefined : body,
   })
   if (req.url === "/api/config") return json(res, answer.status, { ...(await answer.json()), stripePublishableKey: null })

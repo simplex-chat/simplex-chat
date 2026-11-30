@@ -688,7 +688,7 @@ sequenceDiagram
   W-->>P: 200: session
   P->>P: name key signs "SimpleX names binding" and the binding (EIP-191)
   P->>W: POST /api/names: owner, binding, command#59; headers SimpleX-Session, SimpleX-Signature
-  W->>W: session, body, the command's limit, binding, signature
+  W->>W: the route's limit, session, body, the command's limit, binding, signature
   W->>H: the command, from the binding's owner
   H-->>P: the answer of the command's old request
 ```
@@ -696,8 +696,9 @@ sequenceDiagram
 Notes:
 
 - A session is 32 random bytes held in memory and ended 3600 s after its last request; with 32768 held, the less recently used half is ended first. 30 sessions a minute are allowed per client. A missing, unknown or ended session is answered `401 session_expired` ([`Web/Http.hs`](../src/StoreService/Web/Http.hs) `newSession`, `liveSession`).
-- The binding is `smpEncode (owner, key, EncList keyScope, expires, signature)`, sent as its `StrEncoding`, `key` an Ed25519 public key. The name key signs `"SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, expires)` as an EIP-191 message. A binding expired, expiring more than 86400 s ahead, not signed by its owner, naming another owner than the request's, or whose scope excludes the command is answered `400 bad_request`; an empty scope allows every command, and a tag this service does not know allows none ([`Names/Signatures.hs`](../src/StoreService/Names/Signatures.hs) `checkBinding`).
+- The binding is `smpEncode (owner, key, EncList keyScope, expires, signature)`, sent as its `StrEncoding`, `key` an Ed25519 public key. The name key signs `"SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, expires)` as an EIP-191 message. A binding expired, expiring more than 86400 s ahead, not signed by its owner, naming another owner than the request's, or whose scope excludes the command is answered `400 bad_request`. The scope's tags are `order`, `codeOrder`, `find`, `read` (both reads), `selectName`, `reveal`, `retry` and `cancel`; an empty scope allows every command, and a tag this service does not know allows none ([`Names/Signatures.hs`](../src/StoreService/Names/Signatures.hs) `checkBinding`).
 - The request key signs `"SimpleX names request" <> smpEncode (session, "POST", path, Large body)`, the body's exact bytes, with Ed25519; the signature is sent in `SimpleX-Signature` as its `StrEncoding` (`requestMessage`).
+- Every request takes one token of the route's limit, 120 a minute per client, before its body is read; a malformed request's text is logged escaped and cut to 120 characters ([`Web/Http.hs`](../src/StoreService/Web/Http.hs) `namesLimit`).
 - `command` is tagged by `type`: `order`, `codeOrder`, `find`, `readRegistration`, `readInvoice`, `selectName`, `reveal`, `retry`, `cancel`. Each takes the rate limit and the handler of its old request; a command about an order of another owner is answered `404 not_found`, as an unknown id ([`Web/Names.hs`](../src/StoreService/Web/Names.hs) `nameRequest`, [`Web/Server.hs`](../src/StoreService/Web/Server.hs) `namesHandler`, [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs) `ownedBy`).
 
 ---
