@@ -54,6 +54,8 @@ function deltas(request: ModelRequest): object[] {
     switch (promptOf(request)) {
       case "child":
         return toolCall("bash", {command: "echo child", description: "Print child"})
+      case "folder":
+        return toolCall("bash", {command: "pwd", description: "Show folder", workdir: "sub"})
       case "run":
         return [{content: "I run it.\n"}, ...toolCall("bash", {command: "echo hello", description: "Print hello"})]
       case "ask":
@@ -116,18 +118,37 @@ async function request<R>(method: string, path: string, value?: object): Promise
   return (text === "" ? undefined : JSON.parse(text)) as R
 }
 
+async function rootSession(): Promise<string> {
+  return (await request<{id: string; parentID?: string}[]>("GET", "/session")).find(({parentID}) => parentID === undefined)!.id
+}
+
 async function startOpencode(): Promise<void> {
+  ;({child: opencode, url} = await spawnOpencode())
+}
+
+async function spawnOpencode(): Promise<{child: ChildProcess; url: string}> {
   const port = await freePort()
-  url = `http://127.0.0.1:${port}`
+  const at = `http://127.0.0.1:${port}`
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(SIMPLEX|CLAUDE|OPENCODE)/.test(name)))
   const env = {...inherited, HOME: join(dir, "home"), XDG_CONFIG_HOME: join(dir, "config"), XDG_DATA_HOME: join(dir, "data"), XDG_STATE_HOME: join(dir, "state"), XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), SIMPLEX_MCP_HOME: root, OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1"}
-  opencode = spawn(await executable(), ["serve", "--port", String(port)], {env, cwd: join(dir, "work"), stdio: ["ignore", "pipe", "ignore"]})
-  const lines = createInterface({input: opencode.stdout!})
+  const child = spawn(await executable(), ["serve", "--port", String(port)], {env, cwd: join(dir, "work"), stdio: ["ignore", "pipe", "ignore"]})
+  const lines = createInterface({input: child.stdout!})
   await new Promise<void>((resolve, reject) => {
     lines.on("line", line => line.startsWith("opencode server listening") && resolve())
     lines.once("close", () => reject(new Error("opencode did not start")))
   })
-  await request("GET", "/session")
+  await fetch(`${at}/session`, {headers: {"x-opencode-directory": join(dir, "work")}})
+  return {child, url: at}
+}
+
+async function joinNext(name: string, open: () => Promise<unknown>): Promise<number> {
+  const invited = alice.chat.wait("receivedGroupInvitationViaGroup", ({groupInfo}) => groupInfo.groupProfile.displayName === name, 60_000)
+  await open()
+  const {groupId} = (await invited)!.groupInfo
+  const joined = alice.chat.wait("userJoinedGroup", ({groupInfo}) => groupInfo.groupId === groupId, 60_000)
+  await alice.chat.apiJoinGroup(groupId)
+  await joined
+  return groupId
 }
 
 async function modelResponses(): Promise<number> {
@@ -209,6 +230,37 @@ test("a permission is a card, approved in the group, with a line for the step", 
   await answered
 }, 120_000)
 
+test("a card shows the folder of a command, without the wait for a permission relay of Claude Code", async () => {
+  mkdirSync(join(dir, "work/sub"))
+  const step = updated(alice.chat, fromAgent(/^!- 💻 Show folder!$/))
+  const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Show folder`\n`pwd`\n`workdir: sub`\n/))
+  const times = Promise.all([step, card].map(item => item.then(() => Date.now())))
+  await say("folder")
+  const [stepAt, cardAt] = await times
+  expect(cardAt - stepAt).toBeLessThan(2_500)
+  const answered = updated(alice.chat, fromAgent(/^Result: \S*\/work\/sub\n!- Done/))
+  await say(`/approve ${cardNumber(await card)}`)
+  await answered
+}, 120_000)
+
+test.each([
+  ["run", /^I want to use `bash`/],
+  ["delegate", /^Subagent `general` asks to use `bash`/],
+])("the card of an interrupted turn (%s) ends, its request is rejected in opencode, and it can't be approved", async (prompt, text) => {
+  const id = await rootSession()
+  const card = received(alice.chat, fromAgent(text))
+  await say(prompt)
+  const n = cardNumber(await card)
+  expect(await request<unknown[]>("GET", "/permission")).toHaveLength(1)
+  const ended = updated(alice.chat, fromAgent(new RegExp(`${text.source}[\\s\\S]*\\nEnded\\.$`)))
+  await request("POST", `/session/${id}/abort`)
+  await ended
+  await until(async () => (await request<unknown[]>("GET", "/permission")).length === 0)
+  const refused = received(alice.chat, fromAgent(new RegExp(`^Action ${n} is not pending\\.$`)))
+  await say(`/approve ${n}`)
+  await refused
+}, 120_000)
+
 test("a rejected permission is passed to the model and the turn goes on", async () => {
   const card = received(alice.chat, fromAgent(/^I want to use `bash`/))
   await say("run")
@@ -247,7 +299,7 @@ test("a question answered in opencode first ends its card", async () => {
 }, 120_000)
 
 test("a prompt typed in opencode is posted by User", async () => {
-  const [{id}] = await request<{id: string}[]>("GET", "/session")
+  const id = await rootSession()
   const posted = received(alice.chat, inGroup((text, sender) => sender === "User" && text === "typed here"))
   const answered = updated(alice.chat, fromAgent(/^First line\nsecond line\nthe answer\.\n!- Done/))
   await request("POST", `/session/${id}/prompt_async`, {parts: [{type: "text", text: "typed here"}]})
@@ -256,7 +308,7 @@ test("a prompt typed in opencode is posted by User", async () => {
 }, 120_000)
 
 test("a prompt of the group runs with the agent that the session has", async () => {
-  const [{id}] = await request<{id: string}[]>("GET", "/session")
+  const id = await rootSession()
   for (const agent of ["plan", "build"]) {
     const answered = updated(alice.chat, fromAgent(/^First line\nsecond line\nthe answer\.\n!- Done/))
     await request("POST", `/session/${id}/prompt_async`, {agent, parts: [{type: "text", text: "typed here"}]})
@@ -314,6 +366,40 @@ test("after a restart of opencode, the group reaches the same session", async ()
   await say("hello again")
   await answered
 }, 180_000)
+
+test("each session of one process has its own group and its own approvals, and so has a second process of the project", async () => {
+  const first = group
+  const all = received(alice.chat, fromAgent(/^I want to use `bash`: `Print hello`/))
+  await say("run")
+  const approved = received(alice.chat, fromAgent(/^Approved `bash` for the rest of this session/))
+  await say(`/approve ${cardNumber(await all)} all`)
+  await approved
+  group = await joinNext("2 · work", () => request("POST", "/session", {}))
+  const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Print hello`/))
+  await say("run")
+  const answered = updated(alice.chat, fromAgent(/^Result: hello\n!- Done/))
+  await say(`/approve ${cardNumber(await card)}`)
+  await answered
+  let second: ChildProcess | undefined
+  try {
+    group = await joinNext("3 · work", async () => (second = (await spawnOpencode()).child))
+    const other = updated(alice.chat, fromAgent(/^First line\nsecond line\nthe answer\.\n!- Done/))
+    await say("hello")
+    await other
+  } finally {
+    second?.kill()
+    group = first
+  }
+  const again = updated(alice.chat, fromAgent(/^First line\nsecond line\nthe answer\.\n!- Done/))
+  await say("hello")
+  await again
+}, 240_000)
+
+test("the commands take --opencode, without which the service of opencode is refused", () => {
+  const link = (...options: string[]): string => execFileSync(process.execPath, [join(__dirname, "../../dist/cli.js"), "link", ...options], {env: {PATH: process.env.PATH, HOME: join(dir, "home"), SIMPLEX_MCP_HOME: root}, stdio: "pipe"}).toString()
+  expect(link("--opencode")).toMatch(/^Owners of "opencode Control": Alice\. To replace them, run npx -y @simplex-chat\/mcp@\S+ reset-owners --opencode in a terminal\.\n$/)
+  expect(() => link()).toThrow(`The SimpleX service of ${root} belongs to opencode. Set another SIMPLEX_MCP_HOME for Claude Code.`)
+})
 
 test("the link of the Main group and the service's errors stay out of the model's requests", () => {
   const sent = JSON.stringify(requests)

@@ -742,7 +742,7 @@ function decoded(text: string): string {
 }
 
 // spec: spec/architecture.md#hook-noteof
-function stringOf(value: unknown): string | undefined {
+export function stringOf(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
 }
 

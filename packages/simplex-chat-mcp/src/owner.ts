@@ -1,14 +1,19 @@
 import {ServiceClient} from "./client"
 import {dataRoot} from "./files"
-import {host} from "./host"
+import {Host, host} from "./host"
 import {OwnerState, ResetReply} from "./protocol"
 import {qrCodeText} from "./qr"
 import {version} from "./version"
 
 // spec: spec/architecture.md#owner-linkcommand
-export const linkCommand = `${host.commandPrefix}npx -y @simplex-chat/mcp@${version} link`
+export const linkCommand = linkCommandOf(host)
 // spec: spec/architecture.md#owner-linkcommand
-export const resetCommand = `${host.commandPrefix}npx -y @simplex-chat/mcp@${version} reset-owners`
+export const resetCommand = `npx -y @simplex-chat/mcp@${version} reset-owners${host.commandOption}`
+
+// spec: spec/architecture.md#owner-linkcommand
+export function linkCommandOf({commandOption}: Host): string {
+  return `npx -y @simplex-chat/mcp@${version} link${commandOption}`
+}
 
 // spec: spec/architecture.md#owner-linktext
 export function linkText({mainGroup, owner}: {mainGroup: string; owner: OwnerState}, tty: boolean): string {

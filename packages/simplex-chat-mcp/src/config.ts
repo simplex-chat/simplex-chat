@@ -73,7 +73,7 @@ function nameExpected(valid: string): string {
 // spec: spec/api.md#plugin-options
 function approve(value: string | undefined, host: Host): Mode {
   if (value === undefined) return defaultConfig.approve
-  if (value !== "requests" && value !== "host") throw configError("approve", value, "requests or host", host)
+  if (value !== "requests" && (value !== "host" || !host.asksBeforeActions)) throw configError("approve", value, host.asksBeforeActions ? "requests or host" : "requests", host)
   return value
 }
 

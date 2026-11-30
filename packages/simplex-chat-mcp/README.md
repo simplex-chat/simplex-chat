@@ -64,28 +64,32 @@ You need Node.js 22 or later, Claude Code, and the [SimpleX Chat app](https://si
 
 You need Node.js 22 or later, [opencode](https://opencode.ai), and the SimpleX Chat app 7.1 or later.
 
-1. Add the plugin to `~/.config/opencode/opencode.json`:
+1. Add the plugin to `~/.config/opencode/opencode.json`, with the tools that you want to approve. opencode asks only for those that its `permission` names: without that line, it runs commands and edits files without asking anyone.
 
    ```json
-   {"plugin": ["@simplex-chat/mcp"]}
+   {
+     "plugin": ["@simplex-chat/mcp"],
+     "permission": {"bash": "ask", "edit": "ask", "webfetch": "ask"}
+   }
    ```
 
 2. Start `opencode` in your project, then run this in another terminal, scan the QR code with the SimpleX app and tap Join:
 
    ```
-   SIMPLEX_MCP_HOST=opencode npx -y @simplex-chat/mcp link
+   npx -y @simplex-chat/mcp link --opencode
    ```
 
-3. Join the session's group from the invitation in "opencode Control", and send prompts there. opencode's permission requests and questions come to that group too.
+3. Join the session's group from the invitation in "opencode Control", and send prompts there. The permissions that opencode asks for, and its questions, come to that group too.
 
 [What differs from Claude Code](https://github.com/simplex-chat/simplex-chat/blob/master/packages/simplex-chat-mcp/REFERENCE.md#opencode-plugin) is in the reference.
 
 ## Safety
 
-- Anyone in "Claude Control" can join your sessions as an admin, so only invite people you trust.
+- Anyone in "Claude Control" or "opencode Control" can join your sessions as an admin, so only invite people you trust.
 - In a session, admins and owners can prompt the agent and approve what it does. Other members can only prompt, and observers can only read.
+- With opencode, whoever can prompt can run every tool that its `permission` allows, without an approval.
 - A tool approved for the session runs without asking until the session ends or `/revoke`. Claude Code still asks where its own rules require it, such as before a change to `.git` or `.bashrc`.
-- Claude Code doesn't run `!` or `/` commands sent in the group.
+- Claude Code and opencode don't run `!` or `/` commands sent in the group.
 - Agents send files to the group only if the group allows them.
 - Agents have no SimpleX address, so nobody can contact them first.
 

@@ -330,7 +330,8 @@ export class Control implements Pick<ActionHooks, "refusal" | "saveCounter" | "p
         if (action.tool === "permission" && action.input.terminalOnly && request.type !== "reject") return `Action ${request.action} is approved only in ${host.app}'s terminal.`
         if (request.type === "answer") return this.answer(sender, action, request.option)
         if (action.tool === "question" && request.type !== "reject") return `Action ${request.action} is a question; reply to its card to answer it.`
-        if (request.type === "approveTool") return action.tool === "permission" ? this.approveTool(sender, action) : `Action ${request.action} is not a tool use.`
+        if (request.type === "approveTool" && action.tool === "permission" && action.input.onceOnly) return `Action ${request.action} is approved only for this use.`
+        if (request.type === "approveTool") return action.tool === "permission" ?this.approveTool(sender, action) : `Action ${request.action} is not a tool use.`
         if (request.chat !== undefined && (action.tool === "connect" || action.chat !== request.chat)) return `Action ${request.action} is not for ${request.chat}.`
         const approver = safeName(sender.memberProfile.displayName)
         if (request.type === "reject") this.actions.reject(action, approver)
@@ -920,7 +921,7 @@ function commandsLine(action: Action): string {
       return `Open it, then /'approve ${action.n}', or /'reject ${action.n}' to decline.`
     case "permission":
       if (action.input.terminalOnly) return `Approve it there, or /'reject ${action.n}' here.`
-      return action.toolApproved ? `/'approve ${action.n}' or /'reject ${action.n}'` : `/'approve ${action.n}', /'approve ${action.n} all' or /'reject ${action.n}'`
+      return action.toolApproved || action.input.onceOnly ? `/'approve ${action.n}' or /'reject ${action.n}'` : `/'approve ${action.n}', /'approve ${action.n} all' or /'reject ${action.n}'`
     case "send":
       return `/'approve ${action.chat} ${action.n}', /'approve ${action.chat} all' or /'reject ${action.chat} ${action.n}'`
     case "leave":

@@ -1295,7 +1295,7 @@ describe("service", () => {
     expect(await requestJson(socketPath(root), token, "GET", "/status")).toEqual({
       version: "0.2.0",
       protocol: protocolVersion,
-      host: "Claude Code",
+      host: "claude-code",
       mainGroup: "SimpleX MCP",
       owner: {owners: []},
       sessions: [{number: 1, name: "1 · app", attached: 0}],

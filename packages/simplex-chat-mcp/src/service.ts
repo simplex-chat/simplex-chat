@@ -345,8 +345,8 @@ export class Service {
   private async resolve(id: string, pid: number | undefined, fromServer = false): Promise<string> {
     const alias = this.aliases.get(id)
     if (alias !== undefined) return alias
-    if (readSessionFile(this.folder(id)) !== undefined) return (fromServer || pid === undefined ? undefined : this.attachedSession(pid)) ?? id
     if (pid === undefined || !host.oneSessionPerProcess) return id
+    if (readSessionFile(this.folder(id)) !== undefined) return (fromServer ? undefined : this.attachedSession(pid)) ?? id
     if (fromServer && this.processSession(pid) === undefined) await processEvent(this.titled, pid)
     const target = this.processSession(pid) ?? id
     if (target !== id) this.alias(id, target)
@@ -549,7 +549,7 @@ export class Service {
   // spec: spec/api.md#socket-protocol
   private status(): StatusReply {
     const sessions = [...this.entries.values()].flatMap(({agent, attached}) => (agent === undefined ? [] : [{number: agent.number, name: agent.displayName, attached}]))
-    return {version: this.deps.version, protocol: protocolVersion, host: host.app, mainGroup: this.hub.mainGroup, owner: {owners: this.hub.owner().owners}, sessions}
+    return {version: this.deps.version, protocol: protocolVersion, host: host.id, mainGroup: this.hub.mainGroup, owner: {owners: this.hub.owner().owners}, sessions}
   }
 }
 

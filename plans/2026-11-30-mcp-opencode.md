@@ -39,7 +39,7 @@ graph LR
 
 - Session ID of the service: a UUID from the SHA-256 of opencode's session ID.
 - A subagent's session has no group; its steps and permission requests are shown in the group of the session that started it.
-- A group is opened when a session is created, when it gets a prompt, and at the start of opencode for the newest session of the project that has a group. Without such a session, the plugin creates one, so that the first prompt can come from the group, and shows it in the terminal interface 2 s later, unless a session was prompted or created before.
+- A group is opened when a session is created, when it gets a prompt, and at the start of opencode for the newest session of the project that has a group. A session that another process has is skipped. Without one left, the plugin creates a session, so that the first prompt can come from the group; in the terminal interface only in a project without sessions, 2 s after the start, unless one was opened before, and it shows it there.
 - Prompts of the group run with the session's agent, model and variant.
 - Only the terminal interface, `opencode serve` and `opencode web` open groups; `opencode run` and the other commands open none.
 - An opencode process can have several sessions. For this host the service doesn't map the sessions of one process to one session.
@@ -79,12 +79,16 @@ sequenceDiagram
 ## Security
 
 - The rights in a group are those of Claude Code sessions: admins and owners approve and answer, other members prompt.
-- A rejected permission is passed to opencode with the refusal, so the turn goes on without the tool. opencode then rejects the other pending permissions of that session.
+- A rejected permission is passed to opencode with the refusal, so the turn goes on without the tool. When other permissions of that session are pending, opencode rejects them too, and the turn ends.
+- A card ends with its tool call or its turn, as after an interrupt, and its request is then rejected in opencode.
+- `external_directory` and `doom_loop` are approved for one use only.
+- Mode `host` is refused.
+- The documents show a `permission` setting, as opencode asks for no command and no edit by default.
 - An approval with `all` is kept by the service for the session, as for Claude Code, and is applied by the plugin. opencode's own rules apply first: a tool that its configuration denies never asks.
-- The link of the Main group is never passed to the model; `SIMPLEX_MCP_HOST=opencode simplex-mcp link` prints it in a terminal.
+- The link of the Main group is never passed to the model; `simplex-mcp link --opencode` prints it in a terminal.
 - A client refuses the service of another host, and leaves it running.
 - Files of both hosts' data folders are not sent.
-- The card of a permission shows the command, the file, the folders or the fields of the call's input.
+- The card of a permission shows everything that the call does: the command and its folder, each file with its destination, the diff, the folders, the fields of the input.
 - The variable `SIMPLEX_MCP_HOST` is set only in the service's environment, so that a Claude Code started from opencode uses its own service.
 
 ## Changes

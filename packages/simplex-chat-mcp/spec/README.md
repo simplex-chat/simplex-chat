@@ -78,13 +78,12 @@ graph TD
   session --> files
   session --> log
   session --> version
-  session -.-> protocol["protocol.ts"]
   session -.-> messages
   service --> hub["hub.ts"]
   service --> config
   service --> socket
   service --> files
-  service --> protocol
+  service --> protocol["protocol.ts"]
   service --> log
   service --> version
   service -.-> actions
@@ -101,7 +100,6 @@ graph TD
   hub --> messages
   hub --> log
   hub --> config
-  hub -.-> protocol
   mainGroup --> control
   mainGroup --> tools
   mainGroup --> log
@@ -134,7 +132,6 @@ graph TD
   opencode --> socket
   opencode --> tools
   opencode --> version
-  opencode -.-> protocol
   client --> host
   config --> host
   control --> host
@@ -144,6 +141,13 @@ graph TD
   paths --> host
   service --> host
   tools --> host
+  files --> host
+  user --> host
+  hub --> protocol
+  session --> protocol
+  opencode --> owner
+  opencode --> protocol
+  cli --> hostOption["host-option.ts"]
   serviceRequest --> paths
   files --> paths
   owner --> client
@@ -230,6 +234,7 @@ graph TD
 | [`owner.ts`](../src/owner.ts) | plugin: `link` and `reset-owners` |
 | [`config.ts`](../src/config.ts) | plugin: option variables to `Config`, validation |
 | [`host.ts`](../src/host.ts) | plugin: the applications whose sessions a service runs, Claude Code and opencode: names, data folder, rules |
+| [`host-option.ts`](../src/host-option.ts) | plugin: `--opencode` of the command line, set before the other modules read the host |
 | [`opencode.ts`](../src/opencode.ts) | plugin of opencode: hooks, events, permissions, questions and tools of opencode to the service |
 
 opencode uses [`opencode/simplex.mjs`](../opencode/simplex.mjs), the package's `main`, described in [Architecture 8.2](architecture.md#82-modules).

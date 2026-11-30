@@ -3,7 +3,7 @@ import {closeSync} from "fs"
 import {join} from "path"
 import {Readable} from "stream"
 import {createDataFolder, logFile, openLog, serviceToken, socketPath} from "./files"
-import {claudeCode, host} from "./host"
+import {Host, claudeCode, host, hosts} from "./host"
 import {ExitError} from "./log"
 import {StatusReply, protocolVersion} from "./protocol"
 import {isNotRunning, requestJson, streamLines} from "./socket"
@@ -26,12 +26,12 @@ export type SpawnService = (root: string) => Promise<void>
 export class ProtocolError extends ExitError {}
 
 export class ServiceClient {
-  private constructor(readonly root: string, private readonly token: string, private readonly path: string, private readonly app: string) {}
+  private constructor(readonly root: string, private readonly token: string, private readonly path: string, private readonly host: Host) {}
 
   // spec: spec/architecture.md#client-serviceclient-forroot
-  static forRoot(root: string, {app} = host): ServiceClient {
+  static forRoot(root: string, clientHost = host): ServiceClient {
     createDataFolder(root)
-    return new ServiceClient(root, serviceToken(root), socketPath(root), app)
+    return new ServiceClient(root, serviceToken(root), socketPath(root), clientHost)
   }
 
   request<T>(method: "GET" | "POST", route: string, body?: unknown): Promise<T> {
@@ -45,8 +45,8 @@ export class ServiceClient {
   // spec: spec/architecture.md#client-serviceclient-ensureservice
   async ensureService(version: string, spawnIt: SpawnService = root => spawnService(root)): Promise<StatusReply> {
     let status = await this.status()
-    const served = status?.host ?? claudeCode.app
-    if (status !== undefined && served !== this.app) throw new ProtocolError(`The SimpleX service of ${this.root} belongs to ${served}. Set another SIMPLEX_MCP_HOME for ${this.app}.`, 1)
+    const served = status?.host ?? claudeCode.id
+    if (status !== undefined && served !== this.host.id) throw new ProtocolError(`The SimpleX service of ${this.root} belongs to ${hosts.find(({id}) => id === served)?.app ?? served}. Set another SIMPLEX_MCP_HOME for ${this.host.app}.`, 1)
     if (status !== undefined && compareVersions(status.version, version) < 0) {
       await this.stopService()
       status = undefined
@@ -55,7 +55,7 @@ export class ServiceClient {
       await spawnIt(this.root)
       status = await this.request<StatusReply>("GET", "/status")
     }
-    if (status.protocol !== protocolVersion) throw new ProtocolError(`Restart ${this.app} to update the SimpleX plugin.`, 1)
+    if (status.protocol !== protocolVersion) throw new ProtocolError(`Restart ${this.host.app} to update the SimpleX plugin.`, 1)
     return status
   }
 
@@ -94,7 +94,8 @@ export async function spawnService(root: string, [command, args]: [string, strin
       stdio: ["ignore", log, log, "pipe"],
       env: {...Object.fromEntries(Object.entries(env).filter(([name]) => serviceVariables.test(name))), SIMPLEX_MCP_HOME: root, SIMPLEX_MCP_READY_FD: String(readyFd)},
     })
-    const channel = child.stdio[readyFd] as Readable
+    const channel = child.stdio[readyFd] as Readable | null
+    if (channel === null) throw new ExitError(`${node} did not start. Node.js 22 or later has to be on the PATH of ${process.execPath}.`, 1)
     try {
       const line = await firstLine(channel, child)
       if (line === "ready" || line === "running") return

@@ -915,47 +915,57 @@ The plugin gives every opencode session its own SimpleX group, as the [Claude Co
 
 ### Install in opencode
 
-Add the plugin to `opencode.json`, with options when you want them:
+Add the plugin to `opencode.json`, with options when you want them, and the tools that you want to approve:
 
 ```json
-{"plugin": [["@simplex-chat/mcp", {"main_group": "opencode Control", "approve": "requests", "expire_hours": 23}]]}
+{
+  "plugin": [["@simplex-chat/mcp", {"main_group": "opencode Control", "expire_hours": 23}]],
+  "permission": {"bash": "ask", "edit": "ask", "webfetch": "ask"}
+}
 ```
 
-The options are those of [Claude Code's plugin](#options). Instead of the package name, the entry can be the absolute path of an unpacked package. `node` of version 22 or later must be on the `PATH` of opencode, because the service runs in Node.js and opencode in its own runtime.
+opencode asks only for the tools that its `permission` names. Without it, it asks only for folders outside of the project, for `.env` files and for a call that the model repeats, and whoever can prompt in the group can have commands run and files changed without an approval.
+
+The options are those of [Claude Code's plugin](#options), except that `approve` can't be `host`: opencode has no prompt of its own that it shows before every action, so the actions are approved in the group. Instead of the package name, the entry can be the absolute path of an unpacked package. `node` of version 22 or later must be on the `PATH` of opencode, because the service runs in Node.js and opencode in its own runtime.
 
 While the Main group has no owner, opencode shows the command that prints its link. Run it in another terminal:
 
 ```
-SIMPLEX_MCP_HOST=opencode npx -y @simplex-chat/mcp@VERSION link
+npx -y @simplex-chat/mcp@VERSION link --opencode
 ```
 
-The other commands take the variable too, such as `SIMPLEX_MCP_HOST=opencode npx -y @simplex-chat/mcp@VERSION reset-owners`.
+`reset-owners` takes `--opencode` too.
 
 ### Sessions of opencode
 
 | When | What happens |
 |---|---|
-| opencode starts in a project with sessions that have groups | The group of the newest of them is connected. Prompts sent there run in that session. `opencode --continue` shows it in the terminal. |
-| opencode starts in a project without such a session | The plugin creates a session with a group, so that the first prompt can come from the group, and shows it in the terminal, unless you typed a prompt first. |
+| opencode starts in a project with sessions that have groups | The group of the newest of them is connected, of those that no other opencode process has. Prompts sent there run in that session. `opencode --continue` shows it in the terminal. |
+| `opencode serve` or `opencode web` starts in a project without such a session | The plugin creates a session with a group, so that the first prompt can come from the group. |
+| The terminal interface starts in a project without any session | The same after 2 seconds, unless you opened a session first. The terminal shows the new session. |
+| The terminal interface starts in a project with sessions, none of which has a free group | Nothing until you type a prompt: the terminal may show one of those sessions. |
 | A session is created, or gets a prompt | It gets a group, or its group is connected. |
 | A subagent works | Its steps and its permission requests are shown in the group of the session that started it. |
 
-Groups are opened by the terminal interface, `opencode serve` and `opencode web`. `opencode serve` and `opencode web` load plugins at the first request for a project, so open the project once in a client. `opencode run` and the other commands open no group.
+Groups are opened by the terminal interface, `opencode serve` and `opencode web`. `opencode serve` and `opencode web` load plugins at the first request for a project, so open the project once in a client. `opencode run`, the minimal interface `opencode --mini` and the other commands open no group.
 
 ### Permissions and questions
 
 - A permission that opencode's configuration asks for is a card in the group: `/approve N`, `/approve N all` for the rest of the session, or `/reject N`. The configuration applies first, so a tool with `allow` runs without a card, and one with `deny` doesn't run.
-- The card names opencode's permission, such as `bash`, `edit` or `external_directory`, and shows the command, the file, the folders or the fields of the tool's input.
+- The card names opencode's permission, such as `bash`, `edit` or `external_directory`, and shows what it does: the command with its folder, each changed file with its destination and the diff, the folders, or the fields of the tool's input. A long text is cut, and the card says so.
+- `external_directory` and `doom_loop`, a call that the model repeats, are approved each time, without `all`.
 - opencode shows its own dialog at the same time. The first answer applies. When you answer in opencode, the card ends.
+- A card also ends when its turn is interrupted or its tool call ends. It can't be approved after that.
 - `/approve N all` is kept by the service, not in opencode, and ends with opencode's process or `/revoke`.
-- After a rejection, opencode passes the text to the model, which goes on without the tool, and rejects the other pending permissions of that session.
+- After a rejection, opencode passes the text to the model, which goes on without the tool. When other permissions of that session are pending, opencode rejects them too and ends the turn.
 - A question of the agent is a card. Tap one of its options, or reply to it in your own words.
 
 ### What differs from Claude Code
 
 - In place of the limits of a plan, the end line shows the accumulated cost of the session, such as `session cost $7.06`, with that of its subagents. opencode computes it in US dollars from the tokens and the prices of its model configuration (`cost`), and keeps it across restarts. Requests for a session's title are not in it. Without prices, no cost is shown.
 - The title, the goal and the recap of a session, and the account are not shown.
-- A turn interrupted in opencode ends without a line; the list of sessions shows it as idle.
+- A line is posted when a turn is interrupted in opencode, when it ends without an answer, and when opencode repeats a request, as at a rate limit.
+- A session stays connected while opencode runs.
 - Prompts of the group run with the agent, the model and the variant that the session has.
 - The tools have the prefix `simplex_`, such as `simplex_send`.
 

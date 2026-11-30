@@ -196,7 +196,9 @@ The MCP server and the SessionStart, UserPromptSubmit, Stop, PostModelSwitch, Po
   - A Main group named `SimpleX MCP` is renamed `Claude Control` at the next start of the service with the default options.
 - `npm run test:e2e`, file `test/e2e/opencode.test.ts`, runs opencode 1.19.5 with the plugin, a local smp-server and a local model. It downloads opencode on Linux to `node_modules/.cache` and checks its SHA-256; elsewhere, or for another version, set `OPENCODE=/path/to/opencode`:
   - A prompt of the group runs in the session, which has the SimpleX tools and the instructions. Its text is posted live, with the end line.
-  - A permission is a card, approved and rejected in the group. An approval with `all` in a subagent's card lets the next use run without a card.
+  - A permission is a card, approved and rejected in the group. An approval with `all` in a subagent's card lets the next use run without a card. A card shows the folder of a command.
+  - The card of an interrupted turn, also of a subagent, ends, its request is rejected in opencode, and it can't be approved.
+  - Each session of one process has its own group and approvals, and so has a second process of the project.
   - A question is answered with a tap, with a reply, and in opencode first, which ends its card.
   - A prompt typed in opencode is posted by `User`. A prompt of the group runs with the agent that the session has.
   - A subagent has a message with its end. A failure is posted with its text.

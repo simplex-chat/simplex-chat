@@ -14,7 +14,7 @@ import {host} from "./host"
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
 import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, getChat, isLive, nextChange, quoteLine, storedName, toReplyTo, validName} from "./messages"
-import {AgentEvent, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
+import {AgentEvent, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TextBatch, TurnRequest, Waiting, WorkflowRun, escapedChannel} from "./protocol"
 import {waitForCancelledCards} from "./serve"
 import {Machine, limitParts, machineParts, machineState} from "./status-line"
 import {AgentTools, ToolName, featureOff, fitsMessage, maxMessageLength, ownerOf, refusedFeature, sessionKey} from "./tools"
@@ -616,8 +616,8 @@ export class Session {
   private async promptAction(prompt: Prompt): Promise<NewAction> {
     switch (prompt.kind) {
       case "tool": {
-        const {tool, description, preview, agent, terminalOnly} = prompt
-        return {tool: "permission", input: {toolName: tool, description, inputPreview: preview, agent, terminalOnly}, toolApproved: this.control.approvedTools().some(approved => approved.tool === tool)}
+        const {tool, description, preview, agent, terminalOnly, onceOnly} = prompt
+        return {tool: "permission", input: {toolName: tool, description, inputPreview: preview, agent, terminalOnly, onceOnly}, toolApproved: this.control.approvedTools().some(approved => approved.tool === tool)}
       }
       case "question":
         return {tool: "question", input: {questions: prompt.questions}}
@@ -1242,7 +1242,7 @@ export class Session {
     const tags = [...prompt.matchAll(channelPrompt)].map(([, item, content]) => ({item: Number(item), content: content.trim()}))
     const tagged: number[] = []
     for (const {item, content} of tags) {
-      const i = this.pushed.findIndex((entry, j) => !tagged.includes(j) && item === entry.item.meta.itemId && content === entry.text.trim())
+      const i = this.pushed.findIndex((entry, j) => !tagged.includes(j) && item === entry.item.meta.itemId && [entry.text, escapedChannel(entry.text)].some(text => content === text.trim()))
       if (i >= 0) tagged.push(i)
     }
     return this.pushed.filter((entry, i) => (entry.text === prompt && entry.at > recent) || tagged.includes(i))
