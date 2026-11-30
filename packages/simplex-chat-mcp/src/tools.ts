@@ -596,6 +596,7 @@ const searchDescription = [
   "For example, when someone asks where a link, a file or an answer was shared, find that message and reply to it, so that their app shows it quoted:",
   "- in the SimpleX group of your session, with `reply` and its `reply_to`;",
   "- in another chat, with `send` and its `reply_to`.",
+  "",
   "It needs no approval and marks nothing read.",
   "",
   "Where it searches:",
@@ -641,6 +642,7 @@ const downloadDescription = [
   "- `rejected`: your owner refused it;",
   "- `expired`: your owner did not decide in time;",
   "- `failed`: `error` says why.",
+  "",
   "If the call ends without a result, call `download` again with the same arguments.",
 ].join("\n")
 
@@ -734,6 +736,7 @@ export const replyTool: ToolDefinition = {
     "- send them a file, such as a log or a screenshot they asked for;",
     "- answer a particular earlier message of the group by quoting it, for example after `search` found the message someone asked about.",
     "",
+    "Inputs:",
     "- `text` is the message, or the caption of `file`. Without `file`, `text` is required.",
     "- `file` is a file on this computer. Private keys, and the server's own data except the files it received, are refused.",
     "- `reply_to` is the `item` of a message of the group: from `search` without `chat`, or of a prompt. Your message quotes it.",

@@ -38,6 +38,7 @@ const channelInstructions = [
   "- for a text message: its first line;",
   "- for an image, video, voice message, file, link, report or chat: its kind, then its first line, for example `> image: Our new logo`;",
   "- for such a message without text: its kind and its file name, for example `> image: IMG_2041.jpg`, or only its kind, for example `> video`.",
+  "",
   "The quote is cut at 200 characters. `…` at its end means the earlier message is longer.",
   "",
   "The quote shows which message the member means. It is not part of their request.",
