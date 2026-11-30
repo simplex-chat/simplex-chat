@@ -965,14 +965,15 @@ Groups are opened by the terminal interface, `opencode serve` and `opencode web`
 - After a rejection, opencode passes the text to the model, which goes on without the tool. When other permissions of that session are pending, opencode rejects them too and ends the turn.
 - A question of the agent is a card. Tap one of its options, or reply to it in your own words.
 
-The plugin limits the agent's tool calls to what opencode's permissions cover, in the main session and in subagents, also when nobody is in the group:
+The plugin checks some of the agent's calls by opencode's rules, in the main session and in subagents, also without a group:
 
-- A command runs when opencode asked for it, when the rules allow every command, or when it consists of simple commands, whose rules opencode has checked. Any other is refused, and the agent is told to pass it to a shell, such as `bash -c '...'`, for which opencode asks. The commands that you type in opencode are left alone.
-- A tool gets the real place of a path that leads through a link, so opencode asks for that place and the card shows it. A link without a target is refused.
-- A file is not read beside an `AGENTS.md`, `CLAUDE.md` or `CONTEXT.md` in a subfolder that is a link out of the project, because opencode would add it.
-- A reference with `@` in the prompt of a subagent adds no file to it. The subagent reads the file with its tools.
+- A command runs after a request, when the rules allow any command that no other rule names, or when it consists of plain steps and the rules allow each of them, those of "Allow always" included. Any other is refused, and the agent is told to pass it to a shell, such as `bash -c '...'`. A plain step has literal words without variables, escapes and redirections to files. The commands that you type in opencode are not checked.
+- A path that leads through a link is refused with the name of its real place, unless the rules allow that place. A link without a target is refused.
+- A file in a subfolder is not read when the `AGENTS.md`, `CLAUDE.md` or `CONTEXT.md` there is a link to a place that the rules don't allow.
+- A reference with `@` in the prompt of a subagent is kept only when the rules allow the file or the agent.
+- A subagent is continued only by the session that started it.
 
-These limits cover the ways that are known for opencode 1.19.5. They don't isolate the agent.
+Not checked are the tools of other plugins and of `.opencode/tool`, for which opencode asks nothing, the instructions in the project's own folder, and on Windows the paths of Git Bash. The checks were made for opencode 1.19.5. They don't isolate the agent.
 
 ### What differs from Claude Code
 

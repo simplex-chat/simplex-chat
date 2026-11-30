@@ -45,8 +45,7 @@ export class ServiceClient {
   // spec: spec/architecture.md#client-serviceclient-ensureservice
   async ensureService(version: string, spawnIt: SpawnService = root => spawnService(root)): Promise<StatusReply> {
     let status = await this.status()
-    const served = status?.host ?? claudeCode.id
-    if (status !== undefined && served !== this.host.id) throw new ProtocolError(`The SimpleX service of ${this.root} belongs to ${hosts.find(({id}) => id === served)?.app ?? served}. Set another SIMPLEX_MCP_HOME for ${this.host.app}.`, 1)
+    if (status !== undefined) this.checkHost(status)
     if (status !== undefined && compareVersions(status.version, version) < 0) {
       await this.stopService()
       status = undefined
@@ -54,9 +53,15 @@ export class ServiceClient {
     if (status === undefined) {
       await spawnIt(this.root)
       status = await this.request<StatusReply>("GET", "/status")
+      this.checkHost(status)
     }
     if (status.protocol !== protocolVersion) throw new ProtocolError(`Restart ${this.host.app} to update the SimpleX plugin.`, 1)
     return status
+  }
+
+  // spec: spec/architecture.md#client-serviceclient-ensureservice
+  private checkHost({host: served = claudeCode.id}: StatusReply): void {
+    if (served !== this.host.id) throw new ProtocolError(`The SimpleX service of ${this.root} belongs to ${hosts.find(({id}) => id === served)?.app ?? served}. Set another SIMPLEX_MCP_HOME for ${this.host.app}.`, 1)
   }
 
   private async stopService(): Promise<void> {

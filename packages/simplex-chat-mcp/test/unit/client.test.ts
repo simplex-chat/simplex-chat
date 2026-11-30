@@ -124,6 +124,15 @@ describe("ensureService", () => {
     await closeServer(server)
   })
 
+  it("refuses the service of another host that started meanwhile", async () => {
+    const servers: Awaited<ReturnType<typeof listen>>[] = []
+    const other = async (): Promise<void> => {
+      servers.push(await listen(socketPath(root), serviceToken(root), {"GET /status": async (_b, res) => sendJson(res, 200, status("0.2.0"))}))
+    }
+    await expect(ServiceClient.forRoot(root, opencode).ensureService("0.2.0", other)).rejects.toEqual(new ExitError(`The SimpleX service of ${root} belongs to Claude Code. Set another SIMPLEX_MCP_HOME for opencode.`, 1))
+    await Promise.all(servers.map(closeServer))
+  })
+
   it("tolerates an older service that another client already stopped", async () => {
     const client = ServiceClient.forRoot(root)
     let server = await listen(socketPath(root), serviceToken(root), {

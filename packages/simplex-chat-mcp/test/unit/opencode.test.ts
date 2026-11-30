@@ -336,6 +336,15 @@ describe("prompts", () => {
     expect(posted("/session/ses_1/prompt_async")).toEqual([1, 2].map(item => ({agent: "plan", model: {providerID: "moon", modelID: "kimi"}, variant: "high", parts: [{type: "text", text: `<channel source="plugin:simplex:simplex" from="Alice" item="${item}">\n${item === 1 ? "one" : "two"}\n</channel>`}]})))
   })
 
+  it("posts why a prompt of the group started no turn", async () => {
+    await open()
+    line({prompt: {text: "one", from: "Alice", item: 1}})
+    await until(() => posted("/session/ses_1/prompt_async").length === 1)
+    await failed("UnknownError", "Agent not found: plan")
+    await until(() => turns.length === 1)
+    expect(turns[0].failure).toMatchObject({error: "UnknownError", text: "Agent not found: plan"})
+  })
+
   it("posts a line when opencode does not take a prompt", async () => {
     await open()
     onPost = url => (url.endsWith("/prompt_async") ? {error: {name: "BadRequest"}} : undefined)
@@ -402,6 +411,15 @@ describe("texts, steps and the end of a turn", () => {
       {id: uuid, answer: "First line\nsecond\nthird", model: "kimi", usage: expect.stringMatching(/ · 20 output tokens · 1K tokens in context$/)},
     ])
     expect(record()).toBe("idle")
+  })
+
+  it("posts the answer of a turn whose message it didn't see begin", async () => {
+    await open()
+    await runs("hello")
+    await part({messageID: "msg_unseen", type: "text", text: "done", time: {start: 1, end: 2}})
+    await idle()
+    await until(() => turns.length === 3)
+    expect(withoutAt()[2]).toMatchObject({answer: "done"})
   })
 
   it("ends the line with the accumulated cost of the session and its subagents, and without one when it is zero or can't be read", async () => {
@@ -733,6 +751,22 @@ describe("permissions", () => {
     expect(record()).toBe("idle")
   })
 
+  it("offers no approval in the group for a call whose input it doesn't have, and keeps the input of each call until it ends", async () => {
+    await open()
+    await permission({id: "per_1", tool: {callID: "call_unknown"}})
+    await until(() => asks.length === 1)
+    expect(asks[0].body).toMatchObject({terminalOnly: true, preview: "ls -la"})
+    for (let n = 0; n < 300; n++) await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: `call_${n}`}, {args: {command: "ls -la", workdir: `/p/${n}`}})
+    await permission({id: "per_2", tool: {callID: "call_0"}})
+    await until(() => asks.length === 2)
+    expect(asks[1].body.preview).toBe("ls -la\nworkdir: /p/0")
+    expect(asks[1].body).not.toHaveProperty("terminalOnly")
+    await part({type: "tool", tool: "bash", callID: "call_1", state: {status: "completed", time: {start: 1, end: 2}}})
+    await permission({id: "per_3", tool: {callID: "call_1"}})
+    await until(() => asks.length === 3)
+    expect(asks[2].body).toMatchObject({terminalOnly: true})
+  })
+
   it("runs a command that opencode asked for, or that the rules of the session's agent or the session allow, and refuses it otherwise", async () => {
     const run = async (): Promise<void> => {
       await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
@@ -741,7 +775,7 @@ describe("permissions", () => {
     await open()
     await run()
     rules = [{permission: "bash", pattern: "*", action: "ask"}]
-    await expect(run()).rejects.toThrow("opencode asked for no permission for this command.")
+    await expect(run()).rejects.toThrow("This command needs an approval.")
     info = {...info, permission: [{permission: "bash", pattern: "*", action: "allow"}]}
     await run()
     info = {...info, permission: []}

@@ -72,6 +72,8 @@ function deltas(request: ModelRequest): object[] {
         return toolCall("bash", {command: "cd . && git --version | head -1", description: "Show version"})
       case "link":
         return toolCall("read", {filePath: "link.txt"})
+      case "place":
+        return toolCall("read", {filePath: join(dir, "outside/notes.txt")})
       case "beside":
         return toolCall("read", {filePath: "linked/a.txt"})
       case "reference":
@@ -250,7 +252,7 @@ test("a permission is a card, approved in the group, with a line for the step", 
 test("a card shows the folder of a command, without the wait for a permission relay of Claude Code", async () => {
   mkdirSync(join(dir, "work/sub"))
   const step = updated(alice.chat, fromAgent(/^!- 💻 Show folder!$/))
-  const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Show folder`\n`pwd`\n`workdir: \S+\/work\/sub`\n/))
+  const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Show folder`\n`pwd`\n`workdir: sub`\n/))
   const times = Promise.all([step, card].map(item => item.then(() => Date.now())))
   await say("folder")
   const [stepAt, cardAt] = await times
@@ -260,8 +262,8 @@ test("a card shows the folder of a command, without the wait for a permission re
   await answered
 }, 120_000)
 
-test("a command that opencode runs without asking is refused, asks when it is passed to a shell, and runs when the rules allow its steps", async () => {
-  const refused = updated(alice.chat, fromAgent(/^Result: opencode asked for no permission for this command\. [\s\S]*!- Done/))
+test("a command without plain steps is refused, asks when it is passed to a shell, and one with plain steps runs when the rules allow them", async () => {
+  const refused = updated(alice.chat, fromAgent(/^Result: This command needs an approval\. [\s\S]*!- Done/))
   await say("variable")
   await refused
   const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Set a variable`\n`bash -c 'export A=1; echo \$A'`\n/))
@@ -274,9 +276,13 @@ test("a command that opencode runs without asking is refused, asks when it is pa
   await allowed
 }, 120_000)
 
-test("a file outside of the project is read through a link only after a request that names it", async () => {
-  const card = received(alice.chat, fromAgent(/^I want to use `external_directory`:\n`\S+\/outside\/\*`\n`\S+\/outside\/notes\.txt`\n/))
+test("a file outside of the project is read through its own name after a request, and not through a link", async () => {
+  const refused = updated(alice.chat, fromAgent(/^Result: \S+\/work\/link\.txt is a link to \S+\/outside\/notes\.txt\. Use that path\.[\s\S]*!- Done/))
   await say("link")
+  await refused
+  expect(JSON.stringify(requests)).not.toContain("outside text")
+  const card = received(alice.chat, fromAgent(/^I want to use `external_directory`:\n`\S+\/outside\/\*`\n`\S+\/outside\/notes\.txt`\n/))
+  await say("place")
   const answered = updated(alice.chat, fromAgent(/^Result: <path>\S+\/outside\/notes\.txt<\/path>[\s\S]*!- Done/))
   await say(`/approve ${cardNumber(await card)}`)
   await answered
@@ -284,7 +290,7 @@ test("a file outside of the project is read through a link only after a request 
 }, 120_000)
 
 test.each([
-  ["beside", /^Result: opencode would add \S+\/work\/linked\/AGENTS\.md without asking, a link out of the project to \S+\/outside\/unread\.txt\.[\s\S]*!- Done/],
+  ["beside", /^Result: \S+\/work\/linked\/AGENTS\.md is a link to \S+\/outside\/unread\.txt\. Use that path\.[\s\S]*!- Done/],
   ["reference", /^Result: <task [\s\S]*!- Done/],
 ])("a file outside of the project is not added to what the model gets (%s)", async (prompt, text) => {
   const answered = updated(alice.chat, fromAgent(text))

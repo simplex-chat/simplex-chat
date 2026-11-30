@@ -2,7 +2,7 @@ import {createHash} from "crypto"
 import {appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync} from "fs"
 import {join} from "path"
 import {JsonSchemaType, fromJsonSchema} from "@modelcontextprotocol/server"
-import {CallGuard, Rule} from "./call-guard"
+import {CallGuard, Rule, Sessions, callKey} from "./call-guard"
 import {ProtocolError, ServiceClient, SpawnService, serviceCommand, spawnService} from "./client"
 import {Config, ConfigError, configVariables, readConfig} from "./config"
 import {createDataFolder, dataRoot, logFile, readSessionFile, sessionFolder} from "./files"
@@ -138,6 +138,7 @@ interface PermissionAsked {
   sessionID: string
   permission: string
   patterns: string[]
+  always: string[]
   metadata: Fields
   tool?: {callID: string}
 }
@@ -231,8 +232,6 @@ const maxCutLength = 1_000
 const claudeTools: {[tool: string]: string} = {bash: "Bash", read: "Read", edit: "Edit", write: "Write", grep: "Grep", glob: "Glob", webfetch: "WebFetch", websearch: "WebSearch"}
 // spec: spec/architecture.md#opencode-plugin
 const toastMs = 30_000
-// spec: spec/architecture.md#opencode-plugin
-const maxRemembered = 200
 // spec: spec/architecture.md#opencode-plugin-start
 const maxListed = 10_000
 // spec: spec/architecture.md#opencode-session-cost
@@ -260,7 +259,7 @@ export async function opencodePlugin({client, directory, worktree}: PluginInput,
     void shown.then(() => api.toast(error.message))
     return {}
   }
-  const calls = new CallGuard({directory, worktree}, id => api.rules(id))
+  const calls = new CallGuard({directory, worktree}, api)
   const plugin = new Plugin({api, calls, client: ServiceClient.forRoot(root, opencode), root, directory, config, spawn: spawnService(serviceEnv), retryMs}, shown, inTerminal(argv))
   setTimeout(() => plugin.run().catch(error => logError("opencode start", error)))
   return plugin.hooks()
@@ -311,7 +310,7 @@ function attribute(value: string): string {
 }
 
 // spec: spec/architecture.md#opencode-api
-class Api {
+class Api implements Sessions {
   constructor(private readonly http: Http) {}
 
   async get<T>(url: string): Promise<T> {
@@ -326,6 +325,15 @@ class Api {
     const {agent, permission = []} = await this.get<SessionInfo>(`/session/${sessionID}`)
     const agents = await this.get<AgentInfo[]>("/agent")
     return [...(agents.find(({name}) => name === agent)?.permission ?? []), ...permission]
+  }
+
+  async parent(sessionID: string): Promise<string | undefined> {
+    const {data} = await this.http.get({url: `/session/${encodeURIComponent(sessionID)}`})
+    return (data as SessionInfo | undefined)?.parentID
+  }
+
+  async agents(): Promise<string[]> {
+    return (await this.get<AgentInfo[]>("/agent")).map(({name}) => name)
   }
 
   toast(message: string): void {
@@ -420,8 +428,8 @@ class Plugin {
       "chat.message": async ({sessionID}, {message, parts}) => this.guard("prompt", () => this.onPrompt(sessionID, message.model, parts)),
       "tool.execute.before": async (call, {args}) => {
         if (args === undefined) return
-        calls.call(call, args)
-        remember(this.inputs, callKey(call.sessionID, call.callID), args)
+        await calls.call(call, args)
+        this.inputs.set(callKey(call.sessionID, call.callID), args)
       },
       "shell.env": call => calls.command(call),
       "experimental.chat.system.transform": async ({sessionID}, {system}) => {
@@ -480,12 +488,13 @@ class Plugin {
       case "session.created": {
         const {id, parentID, agent} = event.properties.info
         if (parentID === undefined) this.open(id)
-        else remember(this.children, id, {parent: parentID, agent: agent ?? "subagent"})
+        else this.children.set(id, {parent: parentID, agent: agent ?? "subagent"})
         return
       }
       case "session.deleted": {
         const {id} = event.properties.info
         this.sessionOf(id)?.withdraw(({sessionID}) => sessionID === id)
+        this.children.delete(id)
         return this.close(id)
       }
       case "session.status":
@@ -527,7 +536,7 @@ class Plugin {
     if (!this.sessions.has(id) && !this.children.has(id)) {
       const {parentID, agent} = await this.context.api.get<SessionInfo>(`/session/${id}`)
       if (this.disposed) return
-      if (parentID !== undefined) remember(this.children, id, {parent: parentID, agent: agent ?? "subagent"})
+      if (parentID !== undefined) this.children.set(id, {parent: parentID, agent: agent ?? "subagent"})
       else this.open(id)
     }
     const text = parts.flatMap(part => (part.type === "text" && part.synthetic !== true && part.text !== undefined ? [part.text] : [])).join("\n")
@@ -545,6 +554,7 @@ class Plugin {
     if (callID !== undefined && isEnded(state)) {
       session.withdraw(ask => ask.sessionID === sessionID && ask.callID === callID)
       this.inputs.delete(callKey(sessionID, callID))
+      this.context.calls.ended(sessionID, callID, state.time?.end ?? 0)
     }
     if (tool === "task") return session.task({id, tool, state})
     if (tool === "question" || tool.startsWith(toolPrefix)) return
@@ -562,12 +572,13 @@ class Plugin {
       reply({reply: "once"}).catch(error => logError("opencode permission", error))
       return
     }
-    const input = tool === undefined ? {} : (this.inputs.get(callKey(sessionID, tool.callID)) ?? {})
+    const input = tool === undefined ? {} : this.inputs.get(callKey(sessionID, tool.callID))
+    const card = {...permissionCard(permission, patterns, metadata, input ?? {}), ...(input === undefined ? {terminalOnly: true as const} : {})}
     const agent = this.children.get(sessionID)?.agent
     session.ask(id, {
       sessionID,
       callID: tool?.callID,
-      prompt: {kind: "tool", tool: permission, ...permissionCard(permission, patterns, metadata, input), ...(agent === undefined ? {} : {agent}), ...(onceOnly ? {onceOnly} : {})},
+      prompt: {kind: "tool", tool: permission, ...card, ...(agent === undefined ? {} : {agent}), ...(onceOnly ? {onceOnly} : {})},
       answer: decision => reply(decision.behavior === "allow" ? {reply: "once"} : {reply: "reject", message: decision.message}),
       withdraw: () => reply({reply: "reject"}),
     })
@@ -723,6 +734,7 @@ class Session {
   private async send(text: string): Promise<void> {
     const {api} = this.context
     const {agent, model} = await api.get<SessionInfo>(`/session/${this.id}`)
+    if (this.turn.state === "idle") this.turn = {state: "idle", promptedAt: Date.now()}
     const chosen = model === undefined ? {} : {model: {providerID: model.providerID, modelID: model.id}, variant: model.variant === "default" ? undefined : model.variant}
     await api.post(`/session/${this.id}/prompt_async`, {agent, ...chosen, parts: [{type: "text", text}]})
   }
@@ -841,7 +853,7 @@ class Session {
     if (time.end === undefined) return
     this.texts.delete(id)
     this.post({text: {message: id, index: known.index, final: true, delta: known.index === 0 ? text : known.rest}})
-    if (messageID === turn.answer.message) turn.answer.text = text
+    turn.answer = {message: messageID, text}
   }
 
   // spec: spec/architecture.md#opencode-session-text
@@ -941,17 +953,4 @@ function changeLine(change: unknown): string {
 // spec: spec/architecture.md#opencode-plugin-onpermission
 function fieldsOf(value: unknown): Fields {
   return typeof value === "object" && value !== null ? (value as Fields) : {}
-}
-
-function callKey(sessionID: string, callID: string): string {
-  return `${sessionID} ${callID}`
-}
-
-function remember<V>(known: Map<string, V>, key: string, value: V): void {
-  known.delete(key)
-  known.set(key, value)
-  for (const oldest of known.keys()) {
-    if (known.size <= maxRemembered) return
-    known.delete(oldest)
-  }
 }
