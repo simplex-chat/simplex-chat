@@ -1189,16 +1189,14 @@ export interface CITimed {
   deleteAt?: string // ISO-8601 timestamp
 }
 
-export interface ChainAddress {
-  currency: ChainCurrency
-  address: string
-  walletUri: string
-}
+export type ChainAddress = 
+  | ChainAddress.Symbol
+  | ChainAddress.Ticker
+  | ChainAddress.UnknownChain
+  | ChainAddress.UnknownToken
 
-export type ChainCurrency = ChainCurrency.Symbol | ChainCurrency.Ticker | ChainCurrency.Unknown
-
-export namespace ChainCurrency {
-  export type Tag = "symbol" | "ticker" | "unknown"
+export namespace ChainAddress {
+  export type Tag = "symbol" | "ticker" | "unknownChain" | "unknownToken"
 
   interface Interface {
     type: Tag
@@ -1207,19 +1205,22 @@ export namespace ChainCurrency {
   export interface Symbol extends Interface {
     type: "symbol"
     symbol: string
-    amount?: string
   }
 
   export interface Ticker extends Interface {
     type: "ticker"
     ticker: string
     chainName?: string
-    amount?: string
   }
 
-  export interface Unknown extends Interface {
-    type: "unknown"
-    unknown: UnknownCurrency
+  export interface UnknownChain extends Interface {
+    type: "unknownChain"
+    chainId: number // int64
+  }
+
+  export interface UnknownToken extends Interface {
+    type: "unknownToken"
+    tokenChain: TokenChain
   }
 }
 
@@ -2949,6 +2950,9 @@ export namespace Format {
     type: "chainAddressLink"
     showText?: string
     chainAddress: ChainAddress
+    shortAddress: string
+    amount?: string
+    walletUri: string
   }
 
   export interface Command extends Interface {
@@ -5850,6 +5854,26 @@ export interface TimedMessagesPreference {
   ttl?: number // int
 }
 
+export type TokenChain = TokenChain.Listed | TokenChain.Unlisted
+
+export namespace TokenChain {
+  export type Tag = "listed" | "unlisted"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface Listed extends Interface {
+    type: "listed"
+    chainName?: string
+  }
+
+  export interface Unlisted extends Interface {
+    type: "unlisted"
+    chainId: number // int64
+  }
+}
+
 export type TransportError = 
   | TransportError.BadBlock
   | TransportError.Version
@@ -5928,12 +5952,6 @@ export interface UIThemeEntityOverrides {
   light?: UIThemeEntityOverride
   dark?: UIThemeEntityOverride
   chatLayout?: ChatLayout
-}
-
-export enum UnknownCurrency {
-  Chain = "chain",
-  Token = "token",
-  ChainAndToken = "chainAndToken",
 }
 
 export interface UpdatedMessage {

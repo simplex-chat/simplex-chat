@@ -839,29 +839,31 @@ class CITimed(TypedDict):
     ttl: int  # int
     deleteAt: NotRequired[str]  # ISO-8601 timestamp
 
-class ChainAddress(TypedDict):
-    currency: "ChainCurrency"
-    address: str
-    walletUri: str
-
-class ChainCurrency_symbol(TypedDict):
+class ChainAddress_symbol(TypedDict):
     type: Literal["symbol"]
     symbol: str
-    amount: NotRequired[str]
 
-class ChainCurrency_ticker(TypedDict):
+class ChainAddress_ticker(TypedDict):
     type: Literal["ticker"]
     ticker: str
     chainName: NotRequired[str]
-    amount: NotRequired[str]
 
-class ChainCurrency_unknown(TypedDict):
-    type: Literal["unknown"]
-    unknown: "UnknownCurrency"
+class ChainAddress_unknownChain(TypedDict):
+    type: Literal["unknownChain"]
+    chainId: int  # int64
 
-ChainCurrency = ChainCurrency_symbol | ChainCurrency_ticker | ChainCurrency_unknown
+class ChainAddress_unknownToken(TypedDict):
+    type: Literal["unknownToken"]
+    tokenChain: "TokenChain"
 
-ChainCurrency_Tag = Literal["symbol", "ticker", "unknown"]
+ChainAddress = (
+    ChainAddress_symbol
+    | ChainAddress_ticker
+    | ChainAddress_unknownChain
+    | ChainAddress_unknownToken
+)
+
+ChainAddress_Tag = Literal["symbol", "ticker", "unknownChain", "unknownToken"]
 
 class ChatBotCommand_command(TypedDict):
     type: Literal["command"]
@@ -2059,6 +2061,9 @@ class Format_chainAddressLink(TypedDict):
     type: Literal["chainAddressLink"]
     showText: NotRequired[str]
     chainAddress: "ChainAddress"
+    shortAddress: str
+    amount: NotRequired[str]
+    walletUri: str
 
 class Format_command(TypedDict):
     type: Literal["command"]
@@ -4079,6 +4084,18 @@ class TimedMessagesPreference(TypedDict):
     allow: "FeatureAllowed"
     ttl: NotRequired[int]  # int
 
+class TokenChain_listed(TypedDict):
+    type: Literal["listed"]
+    chainName: NotRequired[str]
+
+class TokenChain_unlisted(TypedDict):
+    type: Literal["unlisted"]
+    chainId: int  # int64
+
+TokenChain = TokenChain_listed | TokenChain_unlisted
+
+TokenChain_Tag = Literal["listed", "unlisted"]
+
 class TransportError_badBlock(TypedDict):
     type: Literal["badBlock"]
 
@@ -4136,8 +4153,6 @@ class UIThemeEntityOverrides(TypedDict):
     light: NotRequired["UIThemeEntityOverride"]
     dark: NotRequired["UIThemeEntityOverride"]
     chatLayout: NotRequired["ChatLayout"]
-
-UnknownCurrency = Literal["chain", "token", "chainAndToken"]
 
 class UpdatedMessage(TypedDict):
     msgContent: "MsgContent"

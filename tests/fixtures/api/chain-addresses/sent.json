@@ -207,14 +207,12 @@
                 {
                   "format": {
                     "chainAddress": {
-                      "address": "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
-                      "currency": {
-                        "symbol": "₿",
-                        "type": "symbol"
-                      },
-                      "walletUri": "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
+                      "symbol": "₿",
+                      "type": "symbol"
                     },
-                    "type": "chainAddressLink"
+                    "shortAddress": "bc1q2g…⁠5d4u",
+                    "type": "chainAddressLink",
+                    "walletUri": "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
                   },
                   "text": "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
                 },
@@ -224,15 +222,13 @@
                 {
                   "format": {
                     "chainAddress": {
-                      "address": "8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c",
-                      "currency": {
-                        "ticker": "XMR",
-                        "type": "ticker"
-                      },
-                      "walletUri": "monero:8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c"
+                      "ticker": "XMR",
+                      "type": "ticker"
                     },
+                    "shortAddress": "8A3ZWA…⁠Yq1c",
                     "showText": "Donate",
-                    "type": "chainAddressLink"
+                    "type": "chainAddressLink",
+                    "walletUri": "monero:8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c"
                   },
                   "text": "[Donate](monero:8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c)"
                 },
@@ -241,16 +237,14 @@
                 },
                 {
                   "format": {
+                    "amount": "0.0025",
                     "chainAddress": {
-                      "address": "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh",
-                      "currency": {
-                        "amount": "0.0025",
-                        "symbol": "ϟ",
-                        "type": "symbol"
-                      },
-                      "walletUri": "lightning:lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
+                      "symbol": "ϟ",
+                      "type": "symbol"
                     },
-                    "type": "chainAddressLink"
+                    "shortAddress": "lnbc25…⁠a3rh",
+                    "type": "chainAddressLink",
+                    "walletUri": "lightning:lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
                   },
                   "text": "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
                 }

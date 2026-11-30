@@ -531,16 +531,19 @@ textWithSimplexNames = describe "text with SimpleX names" do
     "https://simplex.chat/name#privacy.simplex" <==> uri "https://simplex.chat/name#privacy.simplex"
     "simplex:nameprivacy" <==> "simplex:nameprivacy"
 
-chainLink :: ChainAddress -> Text -> Markdown
-chainLink = markdown . ChainAddressLink Nothing
+chainLink :: ((ChainAddress, Text, Maybe Text), Text) -> Text -> Markdown
+chainLink = markdown . uncurry (chainAddressLink Nothing)
 
-coin :: Text -> ChainCurrency
-coin t = CYTicker t Nothing Nothing
+link :: (ChainAddress, Maybe Text) -> Text -> Text -> ((ChainAddress, Text, Maybe Text), Text)
+link (a, amount) address u = ((a, address, amount), u)
 
-linksTo :: Text -> ChainAddress -> Expectation
-linksTo t a = do
-  t <==> chainLink a t
-  either (const Nothing) uriAddress (U.parseURI U.laxURIParserOptions $ encodeUtf8 $ walletUri a) `shouldBe` Just a
+coin :: Text -> (ChainAddress, Maybe Text)
+coin t = (CATicker t Nothing, Nothing)
+
+linksTo :: Text -> ((ChainAddress, Text, Maybe Text), Text) -> Expectation
+linksTo t (a, u) = do
+  t <==> chainLink (a, u) t
+  either (const Nothing) uriAddress (U.parseURI U.laxURIParserOptions $ encodeUtf8 u) `shouldBe` Just a
 
 isText :: Text -> Expectation
 isText t = t <==> unmarked t
@@ -548,25 +551,25 @@ isText t = t <==> unmarked t
 chainAddresses :: Spec
 chainAddresses = describe "chain addresses" do
   it "bare addresses and invoices with a checksum" do
-    btc `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc)
-    T.toUpper btc `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> T.toUpper btc)
-    ("send to " <> btc <> ".") <==> "send to " <> chainLink (ChainAddress bitcoin btc $ "bitcoin:" <> btc) btc <> "."
-    taproot `linksTo` ChainAddress bitcoin taproot ("bitcoin:" <> taproot)
-    p2sh `linksTo` ChainAddress bitcoin p2sh ("bitcoin:" <> p2sh)
-    (p2sh <> ".") <==> chainLink (ChainAddress bitcoin p2sh $ "bitcoin:" <> p2sh) p2sh <> "."
-    ltc `linksTo` ChainAddress (coin "LTC") ltc ("litecoin:" <> ltc)
-    T.toUpper ltc `linksTo` ChainAddress (coin "LTC") ltc ("litecoin:" <> T.toUpper ltc)
-    ltcM `linksTo` ChainAddress (coin "LTC") ltcM ("litecoin:" <> ltcM)
-    xmr `linksTo` ChainAddress (coin "XMR") xmr ("monero:" <> xmr)
-    bch `linksTo` ChainAddress (coin "BCH") bch ("bitcoincash:" <> bch)
-    zecT `linksTo` ChainAddress (coin "ZEC") zecT ("zcash:" <> zecT)
-    zecZ `linksTo` ChainAddress (coin "ZEC") zecZ ("zcash:" <> zecZ)
-    zecU `linksTo` ChainAddress (coin "ZEC") zecU ("zcash:" <> zecU)
-    fluxZ `linksTo` ChainAddress (coin "FLUX") fluxZ ("flux:" <> fluxZ)
-    doge `linksTo` ChainAddress (coin "DOGE") doge ("dogecoin:" <> doge)
-    eth `linksTo` ChainAddress (CYUnknown UCChain) eth ("ethereum:" <> eth)
-    coffee `linksTo` ChainAddress (CYSymbol "ϟ" (Just "0.0025")) coffee ("lightning:" <> coffee)
-    lnurlUpper `linksTo` ChainAddress (CYSymbol "ϟ" Nothing) (T.toLower lnurlUpper) ("lightning:" <> lnurlUpper)
+    btc `linksTo` link bitcoin btc ("bitcoin:" <> btc)
+    T.toUpper btc `linksTo` link bitcoin btc ("bitcoin:" <> T.toUpper btc)
+    ("send to " <> btc <> ".") <==> "send to " <> chainLink (link bitcoin btc $ "bitcoin:" <> btc) btc <> "."
+    taproot `linksTo` link bitcoin taproot ("bitcoin:" <> taproot)
+    p2sh `linksTo` link bitcoin p2sh ("bitcoin:" <> p2sh)
+    (p2sh <> ".") <==> chainLink (link bitcoin p2sh $ "bitcoin:" <> p2sh) p2sh <> "."
+    ltc `linksTo` link (coin "LTC") ltc ("litecoin:" <> ltc)
+    T.toUpper ltc `linksTo` link (coin "LTC") ltc ("litecoin:" <> T.toUpper ltc)
+    ltcM `linksTo` link (coin "LTC") ltcM ("litecoin:" <> ltcM)
+    xmr `linksTo` link (coin "XMR") xmr ("monero:" <> xmr)
+    bch `linksTo` link (coin "BCH") bch ("bitcoincash:" <> bch)
+    zecT `linksTo` link (coin "ZEC") zecT ("zcash:" <> zecT)
+    zecZ `linksTo` link (coin "ZEC") zecZ ("zcash:" <> zecZ)
+    zecU `linksTo` link (coin "ZEC") zecU ("zcash:" <> zecU)
+    fluxZ `linksTo` link (coin "FLUX") fluxZ ("flux:" <> fluxZ)
+    doge `linksTo` link (coin "DOGE") doge ("dogecoin:" <> doge)
+    eth `linksTo` link (coin "ETH") eth ("ethereum:" <> eth)
+    coffee `linksTo` link (CASymbol "ϟ", Just "0.0025") coffee ("lightning:" <> coffee)
+    lnurlUpper `linksTo` link (CASymbol "ϟ", Nothing) (T.toLower lnurlUpper) ("lightning:" <> lnurlUpper)
   it "text: a wrong checksum, no checksum, a testnet, code, a Lightning Address" do
     isText "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4v"
     isText "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd"
@@ -591,58 +594,62 @@ chainAddresses = describe "chain addresses" do
     isJust (bareAddress $ encodeUtf8 sol) `shouldBe` False
     isJust (bareAddress "ThankYouForTheHelpWithTheMove") `shouldBe` False
   it "URIs" do
-    ("BITCOIN:" <> T.toUpper btc <> "?AMOUNT=0.001") `linksTo` ChainAddress (CYSymbol "₿" (Just "0.001")) btc ("bitcoin:" <> T.toUpper btc <> "?amount=0.001")
+    ("BITCOIN:" <> T.toUpper btc <> "?AMOUNT=0.001") `linksTo` link (CASymbol "₿", Just "0.001") btc ("bitcoin:" <> T.toUpper btc <> "?amount=0.001")
     ("bitcoin:" <> btc <> "?amount=0.001&Label=SimpleX%20Chat&message=Donation&pop=app%3A")
-      `linksTo` ChainAddress (CYSymbol "₿" (Just "0.001")) btc ("bitcoin:" <> btc <> "?amount=0.001&label=SimpleX%20Chat&message=Donation&pop=app%3A")
-    ("bitcoin:" <> btc <> "?amount=0.001&pop") `linksTo` ChainAddress (CYSymbol "₿" (Just "0.001")) btc ("bitcoin:" <> btc <> "?amount=0.001&pop=")
-    ("bitcoin:" <> btc <> "?%61mount=0.001") `linksTo` ChainAddress (CYSymbol "₿" (Just "0.001")) btc ("bitcoin:" <> btc <> "?amount=0.001")
-    ("bitcoin:" <> btc <> "?a:b=1") `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?a%3Ab=1")
-    ("bitcoin:" <> btc <> "?pop=a&pop=b") `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?pop=a&pop=b")
-    ("bitcoin:" <> btc <> "?lightning=" <> coffee) `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?lightning=" <> coffee)
-    ("bitcoin:" <> btc <> "?lightning=" <> coffee <> "&label=" <> coffee) `linksTo` ChainAddress bitcoin btc ("bitcoin:" <> btc <> "?lightning=" <> coffee <> "&label=" <> coffee)
-    ("bitcoin:?lightning=" <> coffee) `linksTo` ChainAddress (CYSymbol "ϟ" (Just "0.0025")) coffee ("bitcoin:?lightning=" <> coffee)
-    ("lightning:" <> offerText) `linksTo` ChainAddress (CYSymbol "ϟ" Nothing) offerText ("lightning:" <> offerText)
-    ("dogecoin://" <> doge) `linksTo` ChainAddress (coin "DOGE") doge ("dogecoin:" <> doge)
-    ("bitcoincash:" <> bch) `linksTo` ChainAddress (coin "BCH") bch ("bitcoincash:" <> bch)
-    ("litecoin:" <> ltcM) `linksTo` ChainAddress (coin "LTC") ltcM ("litecoin:" <> ltcM)
+      `linksTo` link (CASymbol "₿", Just "0.001") btc ("bitcoin:" <> btc <> "?amount=0.001&label=SimpleX%20Chat&message=Donation&pop=app%3A")
+    ("bitcoin:" <> btc <> "?amount=0.001&pop") `linksTo` link (CASymbol "₿", Just "0.001") btc ("bitcoin:" <> btc <> "?amount=0.001&pop=")
+    ("bitcoin:" <> btc <> "?%61mount=0.001") `linksTo` link (CASymbol "₿", Just "0.001") btc ("bitcoin:" <> btc <> "?amount=0.001")
+    ("bitcoin:" <> btc <> "?a:b=1") `linksTo` link bitcoin btc ("bitcoin:" <> btc <> "?a%3Ab=1")
+    ("bitcoin:" <> btc <> "?pop=a&pop=b") `linksTo` link bitcoin btc ("bitcoin:" <> btc <> "?pop=a&pop=b")
+    ("bitcoin:" <> btc <> "?lightning=" <> coffee) `linksTo` link bitcoin btc ("bitcoin:" <> btc <> "?lightning=" <> coffee)
+    ("bitcoin:" <> btc <> "?lightning=" <> coffee <> "&label=" <> coffee) `linksTo` link bitcoin btc ("bitcoin:" <> btc <> "?lightning=" <> coffee <> "&label=" <> coffee)
+    ("bitcoin:?lightning=" <> coffee) `linksTo` link (CASymbol "ϟ", Just "0.0025") coffee ("bitcoin:?lightning=" <> coffee)
+    ("lightning:" <> offerText) `linksTo` link (CASymbol "ϟ", Nothing) offerText ("lightning:" <> offerText)
+    ("dogecoin://" <> doge) `linksTo` link (coin "DOGE") doge ("dogecoin:" <> doge)
+    ("bitcoincash:" <> bch) `linksTo` link (coin "BCH") bch ("bitcoincash:" <> bch)
+    ("litecoin:" <> ltcM) `linksTo` link (coin "LTC") ltcM ("litecoin:" <> ltcM)
     ("monero:" <> xmr <> "?tx_amount=0.5&recipient_name=SimpleX&tx_description=Donation%20to%20SimpleX")
-      `linksTo` ChainAddress (CYTicker "XMR" Nothing $ Just "0.5") xmr ("monero:" <> xmr <> "?tx_amount=0.5&recipient_name=SimpleX&tx_description=Donation%20to%20SimpleX")
-    ("zcash:" <> zecU <> "?amount=0.1&memo=" <> memo) `linksTo` ChainAddress (CYTicker "ZEC" Nothing $ Just "0.1") zecU ("zcash:" <> zecU <> "?amount=0.1&memo=" <> memo)
-    ("solana:" <> sol <> "?amount=0.5") `linksTo` ChainAddress (CYTicker "SOL" Nothing $ Just "0.5") sol ("solana:" <> sol <> "?amount=0.5")
-    ("solana:" <> sol <> "?amount=1.5&spl-token=" <> usdc) `linksTo` ChainAddress (CYTicker "USDC" (Just "Solana") $ Just "1.5") sol ("solana:" <> sol <> "?amount=1.5&spl-token=" <> usdc)
-    ("solana:" <> sol <> "?amount=10&spl-token=" <> sol) `linksTo` ChainAddress (CYUnknown UCToken) sol ("solana:" <> sol <> "?amount=10&spl-token=" <> sol)
-    ("bitcoin:?LIGHTNING=" <> coffee) `linksTo` ChainAddress (CYSymbol "ϟ" (Just "0.0025")) coffee ("bitcoin:?lightning=" <> coffee)
-    ("bitcoin:?LNO=" <> offerText) `linksTo` ChainAddress (CYSymbol "ϟ" Nothing) offerText ("bitcoin:?lno=" <> offerText)
-    ("monero:" <> xmr <> "?TX_AMOUNT=0.5") `linksTo` ChainAddress (CYTicker "XMR" Nothing $ Just "0.5") xmr ("monero:" <> xmr <> "?tx_amount=0.5")
-    ("zcash:?ADDRESS=" <> zecT <> "&amount=1") `linksTo` ChainAddress (CYTicker "ZEC" Nothing $ Just "1") zecT ("zcash:?address=" <> zecT <> "&amount=1")
-    ("solana:" <> sol <> "?AMOUNT=1.5&SPL-TOKEN=" <> usdc) `linksTo` ChainAddress (CYTicker "USDC" (Just "Solana") $ Just "1.5") sol ("solana:" <> sol <> "?amount=1.5&spl-token=" <> usdc)
+      `linksTo` link (CATicker "XMR" Nothing, Just "0.5") xmr ("monero:" <> xmr <> "?tx_amount=0.5&recipient_name=SimpleX&tx_description=Donation%20to%20SimpleX")
+    ("zcash:" <> zecU <> "?amount=0.1&memo=" <> memo) `linksTo` link (CATicker "ZEC" Nothing, Just "0.1") zecU ("zcash:" <> zecU <> "?amount=0.1&memo=" <> memo)
+    ("solana:" <> sol <> "?amount=0.5") `linksTo` link (CATicker "SOL" Nothing, Just "0.5") sol ("solana:" <> sol <> "?amount=0.5")
+    ("solana:" <> sol <> "?amount=1.5&spl-token=" <> usdc) `linksTo` link (CATicker "USDC" (Just "Solana"), Just "1.5") sol ("solana:" <> sol <> "?amount=1.5&spl-token=" <> usdc)
+    ("solana:" <> sol <> "?amount=10&spl-token=" <> sol) `linksTo` link (CAUnknownToken $ TCListed $ Just "Solana", Nothing) sol ("solana:" <> sol <> "?amount=10&spl-token=" <> sol)
+    ("bitcoin:?LIGHTNING=" <> coffee) `linksTo` link (CASymbol "ϟ", Just "0.0025") coffee ("bitcoin:?lightning=" <> coffee)
+    ("bitcoin:?LNO=" <> offerText) `linksTo` link (CASymbol "ϟ", Nothing) offerText ("bitcoin:?lno=" <> offerText)
+    ("monero:" <> xmr <> "?TX_AMOUNT=0.5") `linksTo` link (CATicker "XMR" Nothing, Just "0.5") xmr ("monero:" <> xmr <> "?tx_amount=0.5")
+    ("zcash:?ADDRESS=" <> zecT <> "&amount=1") `linksTo` link (CATicker "ZEC" Nothing, Just "1") zecT ("zcash:?address=" <> zecT <> "&amount=1")
+    ("solana:" <> sol <> "?AMOUNT=1.5&SPL-TOKEN=" <> usdc) `linksTo` link (CATicker "USDC" (Just "Solana"), Just "1.5") sol ("solana:" <> sol <> "?amount=1.5&spl-token=" <> usdc)
   it "EVM URIs: chains and tokens of the tables, and unknown ones" do
-    ("ethereum:" <> eth <> "@42161?value=1e16") `linksTo` ChainAddress (CYTicker "ETH" (Just "Arbitrum One") $ Just "0.01") eth ("ethereum:" <> eth <> "@42161?value=1e16")
-    ("ethereum:" <> eth <> "@1?value=1e16") `linksTo` ChainAddress (CYTicker "ETH" Nothing $ Just "0.01") eth ("ethereum:" <> eth <> "@1?value=1e16")
-    ("ethereum:" <> eth <> "@137?value=5e18") `linksTo` ChainAddress (CYTicker "POL" (Just "Polygon") $ Just "5") eth ("ethereum:" <> eth <> "@137?value=5e18")
-    ("ethereum:" <> eth <> "@99999?value=1e16") `linksTo` ChainAddress (CYUnknown UCChain) eth ("ethereum:" <> eth <> "@99999?value=1e16")
-    ("ethereum:" <> eth <> "?value=1e16") `linksTo` ChainAddress (CYUnknown UCChain) eth ("ethereum:" <> eth <> "?value=1e16")
-    ("ethereum:" <> T.toLower eth) `linksTo` ChainAddress (CYUnknown UCChain) eth ("ethereum:" <> T.toLower eth)
-    usdtTransfer `linksTo` ChainAddress (CYTicker "USDT" Nothing $ Just "5") eth usdtTransfer
-    ("ethereum:" <> usdt <> "@1/transfer?ADDRESS=" <> eth <> "&UINT256=5000000") `linksTo` ChainAddress (CYTicker "USDT" Nothing $ Just "5") eth usdtTransfer
+    ("ethereum:" <> eth <> "@42161?value=1e16") `linksTo` link (CATicker "ETH" (Just "Arbitrum One"), Just "0.01") eth ("ethereum:" <> eth <> "@42161?value=1e16")
+    ("ethereum:" <> eth <> "@1?value=1e16") `linksTo` link (CATicker "ETH" Nothing, Just "0.01") eth ("ethereum:" <> eth <> "@1?value=1e16")
+    ("ethereum:" <> eth <> "@137?value=5e18") `linksTo` link (CATicker "POL" (Just "Polygon"), Just "5") eth ("ethereum:" <> eth <> "@137?value=5e18")
+    ("ethereum:" <> eth <> "@99999?value=1e16") `linksTo` link (CAUnknownChain 99999, Just "0.01") eth ("ethereum:" <> eth <> "@99999?value=1e16")
+    ("ethereum:" <> eth <> "?value=1e16") `linksTo` link (CATicker "ETH" Nothing, Just "0.01") eth ("ethereum:" <> eth <> "?value=1e16")
+    ("ethereum:" <> T.toLower eth) `linksTo` link (CATicker "ETH" Nothing, Nothing) eth ("ethereum:" <> T.toLower eth)
+    usdtTransfer `linksTo` link (CATicker "USDT" Nothing, Just "5") eth usdtTransfer
+    ("ethereum:" <> usdt <> "@1/transfer?ADDRESS=" <> eth <> "&UINT256=5000000") `linksTo` link (CATicker "USDT" Nothing, Just "5") eth usdtTransfer
     ("ethereum:" <> T.toLower usdt <> "@1/transfer?address=" <> eth <> "&uint256=5000000")
-      `linksTo` ChainAddress (CYTicker "USDT" Nothing $ Just "5") eth ("ethereum:" <> T.toLower usdt <> "@1/transfer?address=" <> eth <> "&uint256=5000000")
+      `linksTo` link (CATicker "USDT" Nothing, Just "5") eth ("ethereum:" <> T.toLower usdt <> "@1/transfer?address=" <> eth <> "&uint256=5000000")
     ("ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=" <> eth <> "&uint256=10000000")
-      `linksTo` ChainAddress (CYTicker "USDT" (Just "Polygon") $ Just "10") eth ("ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=" <> eth <> "&uint256=10000000")
+      `linksTo` link (CATicker "USDT" (Just "Polygon"), Just "10") eth ("ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=" <> eth <> "&uint256=10000000")
     ("ethereum:0x55d398326f99059fF775485246999027B3197955@56/transfer?address=" <> eth <> "&uint256=1500000000000000000")
-      `linksTo` ChainAddress (CYTicker "USDT" (Just "BNB Smart Chain") $ Just "1.5") eth ("ethereum:0x55d398326f99059fF775485246999027B3197955@56/transfer?address=" <> eth <> "&uint256=1500000000000000000")
+      `linksTo` link (CATicker "USDT" (Just "BNB Smart Chain"), Just "1.5") eth ("ethereum:0x55d398326f99059fF775485246999027B3197955@56/transfer?address=" <> eth <> "&uint256=1500000000000000000")
+    ("ethereum:0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619@137/transfer?address=" <> eth <> "&uint256=1e16")
+      `linksTo` link (CATicker "ETH" (Just "Polygon"), Just "0.01") eth ("ethereum:0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619@137/transfer?address=" <> eth <> "&uint256=1e16")
+    ("ethereum:0x2170Ed0880ac9A755fd29B2688956BD959F933F8@56/transfer?address=" <> eth <> "&uint256=5e17")
+      `linksTo` link (CATicker "ETH" (Just "BNB Smart Chain"), Just "0.5") eth ("ethereum:0x2170Ed0880ac9A755fd29B2688956BD959F933F8@56/transfer?address=" <> eth <> "&uint256=5e17")
     ("ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=" <> eth <> "&uint256=1")
-      `linksTo` ChainAddress (CYUnknown UCToken) eth ("ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=" <> eth <> "&uint256=1")
-    ("ethereum:" <> usdt <> "@99999/transfer?address=" <> eth <> "&uint256=1") `linksTo` ChainAddress (CYUnknown UCChainAndToken) eth ("ethereum:" <> usdt <> "@99999/transfer?address=" <> eth <> "&uint256=1")
-    ("ethereum:" <> usdt <> "/transfer?address=" <> eth <> "&uint256=1") `linksTo` ChainAddress (CYUnknown UCChainAndToken) eth ("ethereum:" <> usdt <> "/transfer?address=" <> eth <> "&uint256=1")
+      `linksTo` link (CAUnknownToken $ TCListed $ Just "Polygon", Nothing) eth ("ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=" <> eth <> "&uint256=1")
+    ("ethereum:" <> usdt <> "@99999/transfer?address=" <> eth <> "&uint256=1") `linksTo` link (CAUnknownToken $ TCUnlisted 99999, Nothing) eth ("ethereum:" <> usdt <> "@99999/transfer?address=" <> eth <> "&uint256=1")
+    ("ethereum:" <> usdt <> "/transfer?address=" <> eth <> "&uint256=1") `linksTo` link (CATicker "USDT" Nothing, Just "0.000001") eth ("ethereum:" <> usdt <> "/transfer?address=" <> eth <> "&uint256=1")
   it "Flux URIs, by ZIP-321, with transparent and Sapling addresses" do
-    ("flux:" <> zecT <> "?amount=5&message=Thanks") `linksTo` ChainAddress (CYTicker "FLUX" Nothing $ Just "5") zecT ("flux:" <> zecT <> "?amount=5&message=Thanks")
-    ("zel:" <> zecT <> "?amount=5") `linksTo` ChainAddress (CYTicker "FLUX" Nothing $ Just "5") zecT ("zel:" <> zecT <> "?amount=5")
-    ("FLUX:" <> zecT <> "?AMOUNT=5") `linksTo` ChainAddress (CYTicker "FLUX" Nothing $ Just "5") zecT ("flux:" <> zecT <> "?amount=5")
-    ("flux:" <> fluxZ <> "?amount=1&memo=" <> memo) `linksTo` ChainAddress (CYTicker "FLUX" Nothing $ Just "1") fluxZ ("flux:" <> fluxZ <> "?amount=1&memo=" <> memo)
+    ("flux:" <> zecT <> "?amount=5&message=Thanks") `linksTo` link (CATicker "FLUX" Nothing, Just "5") zecT ("flux:" <> zecT <> "?amount=5&message=Thanks")
+    ("zel:" <> zecT <> "?amount=5") `linksTo` link (CATicker "FLUX" Nothing, Just "5") zecT ("zel:" <> zecT <> "?amount=5")
+    ("FLUX:" <> zecT <> "?AMOUNT=5") `linksTo` link (CATicker "FLUX" Nothing, Just "5") zecT ("flux:" <> zecT <> "?amount=5")
+    ("flux:" <> fluxZ <> "?amount=1&memo=" <> memo) `linksTo` link (CATicker "FLUX" Nothing, Just "1") fluxZ ("flux:" <> fluxZ <> "?amount=1&memo=" <> memo)
     ("zel:?action=pay&coin=flux&address=" <> zecT <> "&amount=3")
-      `linksTo` ChainAddress (CYTicker "FLUX" Nothing $ Just "3") zecT ("zel:?action=pay&coin=flux&address=" <> zecT <> "&amount=3")
-    ("flux:?address=" <> zecT <> "&amount=3") `linksTo` ChainAddress (CYTicker "FLUX" Nothing $ Just "3") zecT ("flux:?address=" <> zecT <> "&amount=3")
+      `linksTo` link (CATicker "FLUX" Nothing, Just "3") zecT ("zel:?action=pay&coin=flux&address=" <> zecT <> "&amount=3")
+    ("flux:?address=" <> zecT <> "&amount=3") `linksTo` link (CATicker "FLUX" Nothing, Just "3") zecT ("flux:?address=" <> zecT <> "&amount=3")
   it "URIs that are text" do
     isText $ "bitcoin:" <> btc <> "?amount=0.000000001"
     isText $ "bitcoin:" <> btc <> "?amount=1,000"
@@ -687,27 +694,27 @@ chainAddresses = describe "chain addresses" do
     isText $ "solana:" <> sol <> "?MESSAGE=" <> otherBtc
     isText $ "solana:" <> sol <> "?MEMO=" <> otherBtc
   it "hyperlinks and autolinks" do
-    ("[Donate](monero:" <> xmr <> ")") <==> markdown (ChainAddressLink (Just "Donate") $ ChainAddress (coin "XMR") xmr $ "monero:" <> xmr) ("[Donate](monero:" <> xmr <> ")")
-    ("[" <> btc <> "](bitcoin:" <> btc <> ")") <==> chainLink (ChainAddress bitcoin btc $ "bitcoin:" <> btc) ("[" <> btc <> "](bitcoin:" <> btc <> ")")
-    ("[" <> T.toUpper btc <> "](bitcoin:" <> btc <> ")") <==> chainLink (ChainAddress bitcoin btc $ "bitcoin:" <> btc) ("[" <> T.toUpper btc <> "](bitcoin:" <> btc <> ")")
-    ("[" <> usdt <> "](" <> usdtTransfer <> ")") <==> chainLink (ChainAddress (CYTicker "USDT" Nothing $ Just "5") eth usdtTransfer) ("[" <> usdt <> "](" <> usdtTransfer <> ")")
-    ("[bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4](bitcoin:" <> btc <> ")") <==> "[bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4](" <> chainLink (ChainAddress bitcoin btc $ "bitcoin:" <> btc) ("bitcoin:" <> btc) <> ")"
-    ("[Pay 1Hk7pQz3RwXy9TbNcV2mJ4fGd8sLaE6uKe](bitcoin:" <> btc <> ")") <==> "[Pay 1Hk7pQz3RwXy9TbNcV2mJ4fGd8sLaE6uKe](" <> chainLink (ChainAddress bitcoin btc $ "bitcoin:" <> btc) ("bitcoin:" <> btc) <> ")"
+    ("[Donate](monero:" <> xmr <> ")") <==> markdown (uncurry (chainAddressLink $ Just "Donate") $ link (coin "XMR") xmr $ "monero:" <> xmr) ("[Donate](monero:" <> xmr <> ")")
+    ("[" <> btc <> "](bitcoin:" <> btc <> ")") <==> chainLink (link bitcoin btc $ "bitcoin:" <> btc) ("[" <> btc <> "](bitcoin:" <> btc <> ")")
+    ("[" <> T.toUpper btc <> "](bitcoin:" <> btc <> ")") <==> chainLink (link bitcoin btc $ "bitcoin:" <> btc) ("[" <> T.toUpper btc <> "](bitcoin:" <> btc <> ")")
+    ("[" <> usdt <> "](" <> usdtTransfer <> ")") <==> chainLink (link (CATicker "USDT" Nothing, Just "5") eth usdtTransfer) ("[" <> usdt <> "](" <> usdtTransfer <> ")")
+    ("[bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4](bitcoin:" <> btc <> ")") <==> "[bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4](" <> chainLink (link bitcoin btc $ "bitcoin:" <> btc) ("bitcoin:" <> btc) <> ")"
+    ("[Pay 1Hk7pQz3RwXy9TbNcV2mJ4fGd8sLaE6uKe](bitcoin:" <> btc <> ")") <==> "[Pay 1Hk7pQz3RwXy9TbNcV2mJ4fGd8sLaE6uKe](" <> chainLink (link bitcoin btc $ "bitcoin:" <> btc) ("bitcoin:" <> btc) <> ")"
     ("[" <> T.toLower eth <> "](ethereum:" <> usdt <> "@1?value=1e18)")
-      <==> "[" <> unmarked (T.toLower eth) <> "](" <> chainLink (ChainAddress (CYTicker "ETH" Nothing $ Just "1") usdt $ "ethereum:" <> usdt <> "@1?value=1e18") ("ethereum:" <> usdt <> "@1?value=1e18") <> ")"
-    ("[Donate!](monero:" <> xmr <> ")") <==> "[Donate!](" <> chainLink (ChainAddress (coin "XMR") xmr $ "monero:" <> xmr) ("monero:" <> xmr) <> ")"
-    ("[Donate](" <> btc <> ")") <==> "[Donate](" <> chainLink (ChainAddress bitcoin btc $ "bitcoin:" <> btc) btc <> ")"
+      <==> "[" <> unmarked (T.toLower eth) <> "](" <> chainLink (link (CATicker "ETH" Nothing, Just "1") usdt $ "ethereum:" <> usdt <> "@1?value=1e18") ("ethereum:" <> usdt <> "@1?value=1e18") <> ")"
+    ("[Donate!](monero:" <> xmr <> ")") <==> "[Donate!](" <> chainLink (link (coin "XMR") xmr $ "monero:" <> xmr) ("monero:" <> xmr) <> ")"
+    ("[Donate](" <> btc <> ")") <==> "[Donate](" <> chainLink (link bitcoin btc $ "bitcoin:" <> btc) btc <> ")"
     isText $ "<" <> btc <> ">"
     isText "[mail](mailto:a@b.c)"
     isText "note:x"
-    ("<zcash:" <> zecU <> "?amount=0.1>") <==> chainLink (ChainAddress (CYTicker "ZEC" Nothing $ Just "0.1") zecU $ "zcash:" <> zecU <> "?amount=0.1") ("<zcash:" <> zecU <> "?amount=0.1>")
+    ("<zcash:" <> zecU <> "?amount=0.1>") <==> chainLink (link (CATicker "ZEC" Nothing, Just "0.1") zecU $ "zcash:" <> zecU <> "?amount=0.1") ("<zcash:" <> zecU <> "?amount=0.1>")
   it "chain addresses are not links" do
     hasLinks <$> parseMaybeMarkdownList ("donate: " <> btc) `shouldBe` Just False
   it "linear time in the number of addresses" do
     let fts = fromMaybe [] $ parseMaybeMarkdownList $ T.unwords $ replicate 10000 p2sh
     length [() | FormattedText (Just ChainAddressLink {}) _ <- fts] `shouldBe` 10000
   where
-    bitcoin = CYSymbol "₿" Nothing
+    bitcoin = (CASymbol "₿", Nothing)
     btc = "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
     otherBtc = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
     taproot = "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"
@@ -1347,7 +1354,7 @@ parseTime = it "parse time" $ forM_ texts $ \(name, ws) -> do
   _ <- evaluate $ sum $ map B.length ws'
   guards <- timed $ length $ filter (isJust . bareAddress) ws'
   validated <- timed $ length $ filter (isJust . join . bareAddress) ws'
-  decoded <- timed $ length $ filter (\w -> isJust $ either (const $ join $ bareAddress w) uriAddress $ U.parseURI U.laxURIParserOptions w) ws'
+  decoded <- timed $ length $ filter (\w -> isJust $ either (const $ fst <$> join (bareAddress w)) uriAddress $ U.parseURI U.laxURIParserOptions w) ws'
   putStrLn $ "parse time parts | " <> name <> " | guards " <> guards <> " | validated " <> validated <> " | decoded " <> decoded
   where
     timed n = do
