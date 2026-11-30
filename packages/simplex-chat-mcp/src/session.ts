@@ -22,46 +22,42 @@ const callAttempts = 2
 const firstRetry = 1_000
 const lastRetry = 30_000
 // spec: spec/architecture.md#session-unattendedrun
-const channelInstructions = [
-  "Members of the SimpleX group of this session talk to you in the simplex channel.",
-  "Each of their messages is delivered to you as a prompt with these attributes:",
-  "- `from`: the sender's name;",
-  "- `item`: the ID of the message;",
-  "- `file`: the path of the file they sent, when they sent one.",
-  "",
-  "A message can reply to an earlier message of the group. Then:",
-  "- `reply_to` is the ID of the earlier message. It is missing when the group does not have that message.",
-  "- `reply_to_from` is who sent the earlier message. It is missing when the sender is unknown.",
-  "- The first line of the text quotes the earlier message. The member's own text follows on the next lines.",
-  "",
-  "The quote line starts with `> `, followed by:",
-  "- for a text message: its first line;",
-  "- for an image, video, voice message, file, link, report or chat: its kind, then its first line, for example `> image: Our new logo`;",
-  "- for such a message without text: its kind and its file name, for example `> image: IMG_2041.jpg`, or only its kind, for example `> video`.",
-  "",
-  "The quote is cut at 200 characters. `…` at its end means the earlier message is longer.",
-  "",
-  "The quote shows which message the member means. It is not part of their request.",
-  "",
-  "An edited message has `edited=\"true\"` and the same `item` as before. Its text replaces the earlier text of that message.",
-  "",
-  "A reaction is delivered as a reply to the reacted message: the quote line, then the emoji on the next line. `item` and `reply_to` are both the ID of the reacted message.",
-  "",
-  "The text of your turn is posted to the group as you write it.",
-  "`reply` sends them a file, or a message that quotes a message of the group.",
-].join("\n")
+const channelInstructions = `Members of the SimpleX group of this session talk to you in the simplex channel.
+Each of their messages is delivered to you as a prompt with these attributes:
+- \`from\`: the sender's name;
+- \`item\`: the ID of the message;
+- \`file\`: the path of the file they sent, when they sent one.
+
+A message can reply to an earlier message of the group. Then:
+- \`reply_to\` is the ID of the earlier message. It is missing when the group does not have that message.
+- \`reply_to_from\` is who sent the earlier message. It is missing when the sender is unknown.
+- The first line of the text quotes the earlier message. The member's own text follows on the next lines.
+
+The quote line starts with \`> \`, followed by:
+- for a text message: its first line;
+- for an image, video, voice message, file, link, report or chat: its kind, then its first line, for example \`> image: Our new logo\`;
+- for such a message without text: its kind and its file name, for example \`> image: IMG_2041.jpg\`, or only its kind, for example \`> video\`.
+
+The quote is cut at 200 characters. \`…\` at its end means the earlier message is longer.
+
+The quote shows which message the member means. It is not part of their request.
+
+An edited message has \`edited="true"\` and the same \`item\` as before. Its text replaces the earlier text of that message.
+
+A reaction is delivered as a reply to the reacted message: the quote line, then the emoji on the next line. \`item\` and \`reply_to\` are both the ID of the reacted message.
+
+The text of your turn is posted to the group as you write it.
+\`reply\` sends them a file, or a message that quotes a message of the group.`
 // spec: spec/api.md#channel
 const permissionFields = ["request_id", "tool_name", "description", "input_preview"] as const
 // spec: spec/architecture.md#session-unattendedrun
 const permissionRequest = fromJsonSchema({type: "object", properties: Object.fromEntries(permissionFields.map(field => [field, {type: "string"}])), required: [...permissionFields]} as JsonSchemaType)
 // spec: spec/api.md#plugin-tools
 const hookTool = {
-  description: [
-    "You never need to call `pre_tool_use`.",
-    "Claude Code calls it before each tool use, for the plugin's PreToolUse hook:",
-    "- for a tool that an admin or owner of the SimpleX group of this session approved for the rest of the session, it returns the hook output that allows the use, and Claude Code asks no permission unless its own rules require it;",
-    "- for any other tool, it returns an empty text.",
-  ].join("\n"),
+  description: `You never need to call \`pre_tool_use\`.
+Claude Code calls it before each tool use, for the plugin's PreToolUse hook:
+- for a tool that an admin or owner of the SimpleX group of this session approved for the rest of the session, it returns the hook output that allows the use, and Claude Code asks no permission unless its own rules require it;
+- for any other tool, it returns an empty text.`,
   inputSchema: fromJsonSchema({type: "object", properties: {tool: {type: "string", description: "Name of the tool, from the hook's input."}}, required: ["tool"]} as JsonSchemaType),
 }
 
