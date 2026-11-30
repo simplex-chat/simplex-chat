@@ -42,6 +42,8 @@ This file is generated automatically.
 - [CIReactionCount](#cireactioncount)
 - [CIStatus](#cistatus)
 - [CITimed](#citimed)
+- [ChainAddress](#chainaddress)
+- [ChainCurrency](#chaincurrency)
 - [ChatBotCommand](#chatbotcommand)
 - [ChatDeleteMode](#chatdeletemode)
 - [ChatError](#chaterror)
@@ -248,6 +250,7 @@ This file is generated automatically.
 - [UIColors](#uicolors)
 - [UIThemeEntityOverride](#uithemeentityoverride)
 - [UIThemeEntityOverrides](#uithemeentityoverrides)
+- [UnknownCurrency](#unknowncurrency)
 - [UpdatedMessage](#updatedmessage)
 - [User](#user)
 - [UserChatRelay](#userchatrelay)
@@ -1168,6 +1171,38 @@ Invalid:
 **Record type**:
 - ttl: int
 - deleteAt: UTCTime?
+
+
+---
+
+## ChainAddress
+
+**Record type**:
+- currency: [ChainCurrency](#chaincurrency)
+- address: string
+- walletUri: string
+
+
+---
+
+## ChainCurrency
+
+**Discriminated union type**:
+
+Symbol:
+- type: "symbol"
+- symbol: string
+- amount: string?
+
+Ticker:
+- type: "ticker"
+- ticker: string
+- chainName: string?
+- amount: string?
+
+Unknown:
+- type: "unknown"
+- unknown: [UnknownCurrency](#unknowncurrency)
 
 
 ---
@@ -2552,6 +2587,11 @@ SimplexLink:
 SimplexName:
 - type: "simplexName"
 - nameInfo: [SimplexNameInfo](#simplexnameinfo)
+
+ChainAddressLink:
+- type: "chainAddressLink"
+- showText: string?
+- chainAddress: [ChainAddress](#chainaddress)
 
 Command:
 - type: "command"
@@ -5204,6 +5244,16 @@ Handshake:
 - light: [UIThemeEntityOverride](#uithemeentityoverride)?
 - dark: [UIThemeEntityOverride](#uithemeentityoverride)?
 - chatLayout: [ChatLayout](#chatlayout)?
+
+
+---
+
+## UnknownCurrency
+
+**Enum type**:
+- "chain"
+- "token"
+- "chainAndToken"
 
 
 ---
