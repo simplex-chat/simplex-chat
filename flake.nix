@@ -4,10 +4,14 @@
   inputs.nixpkgs.follows = "haskellNix/nixpkgs-2305";
   inputs.mac2ios.url = "github:zw3rk/mobile-core-tools";
   inputs.hackage = {
-    url = "github:ican-group/hackage.nix?ref=for-stackage";
+    url = "github:input-output-hk/hackage.nix";
     flake = false;
   };
   inputs.haskellNix.inputs.hackage.follows = "hackage";
+  inputs.hackage-deps = {
+    url = "github:ican-group/hackage.nix?ref=for-stackage";
+    flake = false;
+  };
   # armv7a android is built with GHC 8.10.7; its toolchain is pinned by revision so updates of the inputs above don't move it.
   inputs.haskellNix-ghc8107.url = "github:input-output-hk/haskell.nix/ab5efd87ce3fd8ade38a01d97693d29a4f1ae7e4";
   inputs.nixpkgs-ghc8107.url = "github:angerman/nixpkgs/729469087592bdea58b360de59dadf6d58714c42";
@@ -18,7 +22,7 @@
   inputs.haskellNix-ghc8107.inputs.nixpkgs.follows = "nixpkgs-ghc8107";
   inputs.haskellNix-ghc8107.inputs.hackage.follows = "hackage-ghc8107";
   inputs.flake-utils.url = "github:numtide/flake-utils";
-  outputs = { self, haskellNix, haskellNix-ghc8107, nixpkgs, flake-utils, mac2ios, ... }:
+  outputs = { self, haskellNix, haskellNix-ghc8107, nixpkgs, flake-utils, mac2ios, hackage-deps, ... }:
     let systems = [ "x86_64-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin" ]; in
     flake-utils.lib.eachSystem systems (system:
       # this android26 overlay makes the pkgsCross.{aarch64-android,armv7a-android-prebuilt} to set stdVer to 26 (Android 8).
@@ -36,8 +40,14 @@
           };
         };
       }; in
+      let depsHackage = final: prev: {
+        haskell-nix = prev.haskell-nix // {
+          hackage = import hackage-deps;
+          indexStateHashesPath = hackage-deps + "/index-state-hashes.nix";
+        };
+      }; in
       # `appendOverlays` with a singleton is identical to `extend`.
-      let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26]; in
+      let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26 depsHackage]; in
       let pkgs8107 = haskellNix-ghc8107.legacyPackages.${system}.appendOverlays [android26]; in
       let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc963", ... }: pkgs'.haskell-nix.project {
         inherit compiler-nix-name;
