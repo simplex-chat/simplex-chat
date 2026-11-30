@@ -953,7 +953,8 @@ Groups are opened by the terminal interface, `opencode serve` and `opencode web`
 
 ### What differs from Claude Code
 
-- The title, the goal and the recap of a session, the account, and the limits of a plan are not shown.
+- In place of the limits of a plan, the end line shows the accumulated cost of the session, such as `session cost $7.06`, with that of its subagents. opencode computes it in US dollars from the tokens and the prices of its model configuration (`cost`), and keeps it across restarts. Requests for a session's title are not in it. Without prices, no cost is shown.
+- The title, the goal and the recap of a session, and the account are not shown.
 - A turn interrupted in opencode ends without a line; the list of sessions shows it as idle.
 - Prompts of the group run with the agent, the model and the variant that the session has.
 - The tools have the prefix `simplex_`, such as `simplex_send`.

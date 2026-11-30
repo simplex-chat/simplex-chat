@@ -120,7 +120,7 @@ async function startOpencode(): Promise<void> {
   const port = await freePort()
   url = `http://127.0.0.1:${port}`
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(SIMPLEX|CLAUDE|OPENCODE)/.test(name)))
-  const env = {...inherited, HOME:join(dir, "home"), XDG_CONFIG_HOME: join(dir, "config"), XDG_DATA_HOME: join(dir, "data"), XDG_STATE_HOME: join(dir, "state"), XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), SIMPLEX_MCP_HOME: root, OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1"}
+  const env = {...inherited, HOME: join(dir, "home"), XDG_CONFIG_HOME: join(dir, "config"), XDG_DATA_HOME: join(dir, "data"), XDG_STATE_HOME: join(dir, "state"), XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), SIMPLEX_MCP_HOME: root, OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1"}
   opencode = spawn(await executable(), ["serve", "--port", String(port)], {env, cwd: join(dir, "work"), stdio: ["ignore", "pipe", "ignore"]})
   const lines = createInterface({input: opencode.stdout!})
   await new Promise<void>((resolve, reject) => {
@@ -130,7 +130,13 @@ async function startOpencode(): Promise<void> {
   await request("GET", "/session")
 }
 
-const inGroup = (check:(text: string, sender: string) => boolean): ItemCheck => ({chatInfo, chatItem}) => chatInfo.type === "group" && chatInfo.groupInfo.groupId === group && chatItem.chatDir.type === "groupRcv" && check(chatItem.meta.itemText, chatItem.chatDir.groupMember.memberProfile.displayName)
+async function modelResponses(): Promise<number> {
+  const sessions = await request<{id: string}[]>("GET", "/session")
+  const messages = await Promise.all(sessions.map(({id}) => request<{info: {role: string; cost?: number}}[]>("GET", `/session/${id}/message`)))
+  return messages.flat().filter(({info}) => info.role === "assistant" && info.cost === 1).length
+}
+
+const inGroup = (check: (text: string, sender: string) => boolean): ItemCheck => ({chatInfo, chatItem}) => chatInfo.type === "group" && chatInfo.groupInfo.groupId === group && chatItem.chatDir.type === "groupRcv" && check(chatItem.meta.itemText, chatItem.chatDir.groupMember.memberProfile.displayName)
 const fromAgent = (pattern: RegExp): ItemCheck => inGroup((text, sender) => sender === "opencode" && pattern.test(text))
 const say = (text: string): Promise<unknown> => alice.chat.apiSendTextMessage([T.ChatType.Group, group], text)
 
@@ -145,7 +151,7 @@ beforeAll(async () => {
     model: "test/test",
     permission: {"*": "allow", bash: "ask"},
     plugin: [join(__dirname, "../..")],
-    provider: {test: {npm: "@ai-sdk/openai-compatible", name: "Test", options: {baseURL}, models: {test: {name: "Test", tool_call: true, limit: {context: 100_000, output: 1_000}}}}},
+    provider: {test: {npm: "@ai-sdk/openai-compatible", name: "Test", options: {baseURL}, models: {test: {name: "Test", tool_call: true, cost: {input: 1_000, output: 0}, limit: {context: 100_000, output: 1_000}}}}},
   }
   writeFileSync(join(dir, "config/opencode/opencode.json"), JSON.stringify(config))
   await startOpencode()
@@ -278,9 +284,12 @@ test("a subagent has a message, and its permission is asked in the group; an app
   await started
   const ended = updated(alice.chat, fromAgent(/^!- 🤖 general · Look around · ✅/))
   const answered = updated(alice.chat, fromAgent(/^Result: [\s\S]*!- Done/))
+  const responses = await modelResponses()
   await say(`/approve ${cardNumber(await card)} all`)
   await ended
-  await answered
+  const [, cost] = /session cost \$(\d+)\.00/.exec((await answered).chatItem.meta.itemText)!
+  expect(Number(cost)).toBe(await modelResponses())
+  expect(Number(cost)).toBeGreaterThan(responses)
   const again = updated(alice.chat, fromAgent(/^Result: hello\n!- Done/))
   await say("run")
   await again

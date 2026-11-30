@@ -1088,17 +1088,18 @@ sequenceDiagram
 | <a id="opencode-plugin-onquestion"></a>`Plugin.onQuestion` | `/ask` with the questions. The answers are sent in the order of the questions; `deny` rejects the request. |
 | <a id="opencode-plugin-call"></a>`Plugin.call` | a tool call: the input checked by the tool's schema, opencode's permission for an action in mode `host`, `ServiceLink.call` of the session, also for a subagent. A refused call is thrown, which opencode shows as the tool's error. |
 | <a id="opencode-session"></a>`Session` | one session of opencode with a group: its `ServiceLink` with opencode's process, the project and the record `ROOT/_opencode/ID.json` |
-| <a id="opencode-session-post"></a>`Session.post` | `/turn` requests, one after another, with the time of the event |
+| <a id="opencode-session-post"></a>`Session.post` | `/turn` requests, one after another, with the time of the event, and with the fields of `read`, which is called when the earlier ones are sent |
+| <a id="opencode-session-cost"></a>`Session.costText`, `costOf`, `amount`, `smallAmount` | ` · session cost AMOUNT` after the usage: the `cost` that opencode keeps for the session, with that of its subagents' sessions, which it keeps apart. An amount below $0.01 has two significant digits. Nothing for zero, as without prices in opencode's configuration, or for a failed request, which is logged. |
 | <a id="opencode-session-reach"></a>`Session.reach`, `log`, `turnAttempts`, `lastRetry`, `retriedStatuses` | a request after the connect, repeated while the service does not answer or returns 409 or 503: a turn 5 times, a prompt of `/ask` until it is decided. The delay is 1 s at first, doubled up to 30 s. |
 | <a id="opencode-session-ask"></a>`Session.ask`, `answered` | the `/ask` stream, closed when opencode reports the request's answer. The decision is sent to opencode unless the stream was closed, once: a failed answer is logged. |
 | <a id="opencode-session-online"></a>`Session.onLine`, `send` | prompts of the group, one after another, with the agent, the model and the variant that the session has, as opencode would otherwise take its default agent. A refused prompt gets a line in the group. |
 | <a id="opencode-session-prompt"></a>`Session.prompt` | a prompt posted with the model, a switch of it and the effort, mid-turn while the session is busy |
 | <a id="opencode-session-status"></a>`Session.status`, `writeRecord` | the record of the session's state |
-| <a id="opencode-session-message"></a>`Session.message` | the model, and the tokens of each assistant message of the turn |
+| <a id="opencode-session-message"></a>`Session.message` | the model, and the tokens of each assistant message of the turn; the output tokens with the reasoning, which opencode counts apart |
 | <a id="opencode-session-text"></a>`Session.text`, `delta` | a text part as a live text, its deltas posted by whole lines, the rest at its end; a part whose start was not seen is posted whole at its end. Reasoning has no text part, so its deltas are dropped. |
 | <a id="opencode-session-step"></a>`Session.step`, `childStep`, `stepOf` | a tool part at its first `running` and at its end, with the outcome and the time, by the ID of the part, as the IDs of calls come from the model's provider and can repeat |
 | <a id="opencode-session-task"></a>`Session.task` | a subagent from the time its session is known to the end of its call, with the first line of its result |
-| <a id="opencode-session-idle"></a>`Session.error`, `idle` | the failure of a turn, none for an interrupted one; at the end of a turn without a failure the answer, its last text, with the usage |
+| <a id="opencode-session-idle"></a>`Session.error`, `idle` | the failure of a turn, none for an interrupted one; at the end of a turn without a failure the answer, its last text, with the usage and the accumulated cost |
 | <a id="opencode-steptool"></a>`stepTool`, `claudeTools`, `hiddenTools` | the tools of opencode by the names that `stepText` knows |
 
 #### Plugin files

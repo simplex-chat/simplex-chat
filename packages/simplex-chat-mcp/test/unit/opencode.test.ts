@@ -26,6 +26,7 @@ let calls: any[]
 let posts: {url: string; body: any}[]
 let listed: object[]
 let info: object
+let children: {[parent: string]: object[]} | undefined
 let owners: string[]
 let servedHost: string
 let attached: ServerResponse[]
@@ -62,7 +63,11 @@ async function startService(): Promise<void> {
 }
 
 const http: Http = {
-  get: async ({url}) => ({data: url === "/session" ? listed : info}),
+  get: async ({url}) => {
+    const parent = /^\/session\/(\w+)\/children$/.exec(url)?.[1]
+    if (parent !== undefined) return children === undefined ? {error: "gone"} : {data: children[parent] ?? []}
+    return {data: url === "/session" ? listed : info}
+  },
   post: async ({url, body}) => {
     posts.push({url, body})
     return onPost(url) ?? {data: url === "/session" ? {id: "ses_new"} : true}
@@ -109,6 +114,7 @@ beforeEach(() => {
   calls = []
   posts = []
   listed = []
+  children = {}
   info = {id: "ses_1", directory, agent: "plan", model: {id: "kimi", providerID: "moon", variant: "high"}, time: {updated: 1}}
   owners = ["Alice"]
   servedHost = "opencode"
@@ -291,12 +297,12 @@ describe("texts, steps and the end of a turn", () => {
   it("posts text by whole lines, then the answer with the usage", async () => {
     await open()
     await typed("hello")
-    await emit("message.updated", {info: {id: "msg_1", sessionID: "ses_1", role: "assistant", modelID: "kimi", tokens: {input: 900, output: 0, cache: {read: 100, write: 0}}}})
+    await emit("message.updated", {info: {id: "msg_1", sessionID: "ses_1", role: "assistant", modelID: "kimi", tokens: {input: 900, output: 0, reasoning: 0, cache: {read: 100, write: 0}}}})
     await part({type: "text", text: "", time: {start: 1}})
     for (const delta of ["First", " line\nsec", "ond\nth", "ird"]) await emit("message.part.delta", {sessionID: "ses_1", messageID: "msg_1", partID: "prt_1", field: "text", delta})
     await emit("message.part.delta", {sessionID: "ses_1", messageID: "msg_1", partID: "prt_reasoning", field: "text", delta: "secret\n"})
     await part({type: "text", text: "First line\nsecond\nthird", time: {start: 1, end: 2}})
-    await emit("message.updated", {info: {id: "msg_1", sessionID: "ses_1", role: "assistant", modelID: "kimi", tokens: {input: 900, output: 20, cache: {read: 100, write: 0}}}})
+    await emit("message.updated", {info: {id: "msg_1", sessionID: "ses_1", role: "assistant", modelID: "kimi", tokens: {input: 900, output: 15, reasoning: 5, cache: {read: 100, write: 0}}}})
     await emit("session.idle", {sessionID: "ses_1"})
     await until(() => turns.length === 5)
     expect(withoutAt().slice(1)).toEqual([
@@ -306,6 +312,28 @@ describe("texts, steps and the end of a turn", () => {
       {id: uuid, answer: "First line\nsecond\nthird", model: "kimi", usage: expect.stringMatching(/ · 20 output tokens · 1K tokens in context$/)},
     ])
     expect(record()).toBe("idle")
+  })
+
+  it("ends the line with the accumulated cost of the session and its subagents, and without one when it is zero or can't be read", async () => {
+    await open()
+    const usage = async (): Promise<string> => {
+      const n = turns.length
+      await typed("hello")
+      await emit("session.idle", {sessionID: "ses_1"})
+      await until(() => turns.length === n + 2)
+      return turns[n + 1].usage
+    }
+    info = {...info, cost: 4.92}
+    children = {ses_1: [{id: "ses_a", cost: 1.64}, {id: "ses_b"}], ses_a: [{id: "ses_c", cost: 0.5}]}
+    expect(await usage()).toMatch(/tokens in context · session cost \$7\.06$/)
+    info = {...info, cost: 0.0034}
+    children = {}
+    expect(await usage()).toMatch(/ · session cost \$0\.0034$/)
+    info = {...info, cost: 0}
+    expect(await usage()).toMatch(/tokens in context$/)
+    children = undefined
+    info = {...info, cost: 2}
+    expect(await usage()).toMatch(/tokens in context$/)
   })
 
   it("posts a step at its start and its end, once each, by the part's ID, and none for the plugin's tools and questions", async () => {

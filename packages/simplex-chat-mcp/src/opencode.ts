@@ -67,6 +67,7 @@ interface SessionInfo {
   directory: string
   agent?: string
   model?: {id: string; providerID: string; variant?: string}
+  cost?: number
   time: {updated: number}
 }
 
@@ -75,7 +76,7 @@ interface AssistantMessage {
   id: string
   role: string
   modelID?: string
-  tokens?: {input: number; output: number; cache: {read: number; write: number}}
+  tokens?: {input: number; output: number; reasoning: number; cache: {read: number; write: number}}
 }
 
 // spec: spec/architecture.md#opencode-host-api
@@ -116,6 +117,10 @@ const claudeTools: {[tool: string]: string} = {bash: "Bash", read: "Read", edit:
 const toastMs = 30_000
 // spec: spec/architecture.md#opencode-plugin
 const maxKnown = 200
+// spec: spec/architecture.md#opencode-session-cost
+const amount = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD"})
+// spec: spec/architecture.md#opencode-session-cost
+const smallAmount = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", maximumSignificantDigits: 2})
 // spec: spec/architecture.md#opencode-session-reach
 const turnAttempts = 5
 // spec: spec/architecture.md#opencode-session-reach
@@ -443,9 +448,13 @@ class Session {
   }
 
   // spec: spec/architecture.md#opencode-session-post
-  post(turn: Omit<TurnRequest, "id">): void {
-    const request = {id: this.uuid, at: Date.now(), ...turn}
-    this.queue = this.queue.then(() => this.reach(() => this.client.request("POST", "/turn", request), turnAttempts)).catch(error => this.log(error))
+  post(turn: Omit<TurnRequest, "id">, read: () => Promise<Partial<TurnRequest>> = async () => ({})): void {
+    const known = {id: this.uuid, at: Date.now(), ...turn}
+    const send = async (): Promise<void> => {
+      const request = {...known, ...(await read())}
+      await this.reach(() => this.client.request("POST", "/turn", request), turnAttempts)
+    }
+    this.queue = this.queue.then(send).catch(error => this.log(error))
   }
 
   // spec: spec/architecture.md#opencode-session-reach
@@ -534,7 +543,7 @@ class Session {
     if (role !== "assistant") return
     if (this.answer.message !== id) this.answer = {message: id, text: ""}
     this.model = modelID ?? this.model
-    if (tokens !== undefined) this.tokens.set(id, {output: tokens.output, context: tokens.input + tokens.cache.read + tokens.cache.write})
+    if (tokens !== undefined) this.tokens.set(id, {output: tokens.output + tokens.reasoning, context: tokens.input + tokens.cache.read + tokens.cache.write})
   }
 
   // spec: spec/architecture.md#opencode-session-text
@@ -618,7 +627,26 @@ class Session {
     if (turnAt === undefined || failed) return
     const at = Date.now()
     const written = counts.reduce((sum, {output}) => sum + output, 0)
-    this.post({at, answer: cut(answer.text), model: this.model, usage: usageText(at - turnAt, written, counts.at(-1)?.context ?? 0)})
+    const usage = usageText(at - turnAt, written, counts.at(-1)?.context ?? 0)
+    this.post({at, answer: cut(answer.text), model: this.model}, async () => ({usage: `${usage}${await this.costText()}`}))
+  }
+
+  // spec: spec/architecture.md#opencode-session-cost
+  private async costText(): Promise<string> {
+    try {
+      const cost = await this.costOf(await this.api.get<SessionInfo>(`/session/${this.id}`))
+      return cost === 0 ? "" : ` · session cost ${(cost < 0.01 ? smallAmount : amount).format(cost)}`
+    } catch (error) {
+      this.log(error)
+      return ""
+    }
+  }
+
+  // spec: spec/architecture.md#opencode-session-cost
+  private async costOf({id, cost = 0}: SessionInfo): Promise<number> {
+    const children = await this.api.get<SessionInfo[]>(`/session/${id}/children`)
+    const costs = await Promise.all(children.map(child => this.costOf(child)))
+    return costs.reduce((sum, childCost) => sum + childCost, cost)
   }
 
   // spec: spec/architecture.md#opencode-session-status

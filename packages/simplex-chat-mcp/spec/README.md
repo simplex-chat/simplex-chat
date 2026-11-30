@@ -43,6 +43,8 @@ Claude posts a member's rights at each join and each role change. Claude posts t
 
 The session server is also a Claude Code channel. The plugin passes each message in the session group to the running session as a prompt, except the messages of `User` and one-line `/` texts. It passes a reaction with one of the apps' eight emoji, of a member whose role sends, other than `User`, as the emoji after the quote line of the reacted message. It replies `This reaction is not supported.` to any other reaction, once for each member and reacted message. It passes a member's edit of a passed prompt as a new prompt with the same item and `edited`, and a message typed in live mode once, at its final version. Claude Code runs no command from such a prompt. The plugin posts Claude Code's permission prompts in the group as cards. An admin or owner can approve a tool for the rest of the session there, and a PreToolUse hook of the plugin then allows its uses, while Claude Code's own rules still apply. The plugin's hooks post the terminal prompts and Claude's text as Claude writes it in the group, and end each answer with the end line of its turn, with its usage. The hooks keep the model and the effort level in the group's short description, and post their switches. An optional status line command adds the plan's usage to the end line.
 
+The package is a plugin of opencode as well. It runs in opencode's process and uses a service of its own, with the profile `opencode`, the Main group `opencode Control` and the data root `~/.simplex-mcp-opencode`. It passes the group's prompts to opencode's sessions, posts their prompts, texts, steps, subagents and answers, and asks opencode's permissions and questions in the group. It gives the sessions the tools with the prefix `simplex_`.
+
 ---
 
 ## Dependency graph
@@ -121,6 +123,27 @@ graph TD
   statusLine["status-line.ts"] --> paths
   statusLine --> serviceRequest
   hub --> statusLine
+  opencode["opencode.ts"] --> client
+  opencode --> config
+  opencode --> files
+  opencode --> hook
+  opencode --> host["host.ts"]
+  opencode --> log
+  opencode --> messages
+  opencode --> session
+  opencode --> socket
+  opencode --> tools
+  opencode --> version
+  opencode -.-> protocol
+  client --> host
+  config --> host
+  control --> host
+  hub --> host
+  mainGroup --> host
+  owner --> host
+  paths --> host
+  service --> host
+  tools --> host
   serviceRequest --> paths
   files --> paths
   owner --> client
@@ -169,6 +192,7 @@ graph TD
   tools --> mcps["@modelcontextprotocol/server"]
   serve --> mcps
   session --> mcps
+  opencode --> mcps
   http --> mcps
   http --> mcpn["@modelcontextprotocol/node"]
   qr --> qrcode["qrcode"]
@@ -205,6 +229,10 @@ graph TD
 | [`paths.ts`](../src/paths.ts) | plugin: the data root, the socket path and the token file's name, with Node modules only |
 | [`owner.ts`](../src/owner.ts) | plugin: `link` and `reset-owners` |
 | [`config.ts`](../src/config.ts) | plugin: option variables to `Config`, validation |
+| [`host.ts`](../src/host.ts) | plugin: the applications whose sessions a service runs, Claude Code and opencode: names, data folder, rules |
+| [`opencode.ts`](../src/opencode.ts) | plugin of opencode: hooks, events, permissions, questions and tools of opencode to the service |
+
+opencode uses [`opencode/simplex.mjs`](../opencode/simplex.mjs), the package's `main`, described in [Architecture 8.2](architecture.md#82-modules).
 
 Claude Code uses these files of the plugin, described in [API 4.8](api.md#48-plugin-options-files-and-hook-output):
 - [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json)
@@ -256,6 +284,7 @@ Claude Code uses these files of the plugin, described in [API 4.8](api.md#48-plu
 | Display hook | [`src/display.ts`](../src/display.ts) | `display` |
 | Status line command | [`src/status-line.ts`](../src/status-line.ts) | `runStatusLine` |
 | `link`, `reset-owners` | [`src/owner.ts`](../src/owner.ts) | `showLink`, `resetOwners` |
+| Plugin of opencode | [`src/opencode.ts`](../src/opencode.ts) | `opencodePlugin` |
 | SimpleX core | [`src/core.ts`](../src/core.ts) | `openCore` |
 | Package manifest | [`package.json`](../package.json) | `bin.simplex-mcp` |
 

@@ -9,6 +9,7 @@ A person who runs opencode can't prompt it, follow its work, approve its tools o
 - Each opencode session has its own group in the Main group "opencode Control", as a Claude Code session has in "Claude Control".
 - Prompts sent in the group run in the session. Prompts typed in opencode are posted there by `User`.
 - The agent's text is posted as it is written, with one line for each step, a message for each subagent, and the end line of each turn.
+- The end line shows the accumulated cost of the session with its subagents, from opencode, in place of the limits of a plan.
 - A permission request of opencode is a card: `/approve N`, `/approve N all`, `/reject N`.
 - A question of opencode is a card: one tap for one of its options, or a reply in the person's own words.
 - The first answer applies, in opencode or in the group; the card ends when opencode is answered first.
