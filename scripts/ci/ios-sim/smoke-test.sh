@@ -6,8 +6,9 @@
 # folder of the output dir (snapshots.sh).
 # With "images" it then turns off the encryption of local files, creates a group and sends tests/fixtures/test.jpg and
 # logo-large-rgba.png picked in the photo library, and checks the pixel sizes of the sent files; it then sends
-# animated.gif picked in the photo library, checks that its file is sent unchanged, and that its bubble plays, and
-# animated-1921x1920.gif, an animation outside the bounds of animations, sent unchanged and shown as its first frame.
+# animated.gif picked in the photo library, checks that its file is sent unchanged, and that its bubble plays; then
+# animated-1921x1920.gif, an animation outside the bounds of animations, and checks that its file is sent unchanged,
+# and that its bubble shows its first frame.
 # Usage: scripts/ci/ios-sim/smoke-test.sh <path to SimpleX.app> <output dir> [images]
 # Each step saves a screenshot and an accessibility tree to the output dir and prints the tree to the log.
 # Later steps of the job get SIM_UDID and UI_OUT, with the simulator still running.
@@ -199,15 +200,15 @@ picture_plays() {
 }
 
 first_frame_shown() {
-  local x y w h i offset colour frames=$UI_OUT/first-frame
+  local x y w h i colour frames=$UI_OUT/first-frame
   read -r x y w h < <(newest_picture) || return 1
   mkdir -p "$frames"
   for i in 1 2 3 4 5 6 7 8; do
     xcrun simctl io "$SIM_UDID" screenshot "$frames/$i.png" > /dev/null
     sips --cropOffset $(((y + h / 2) * screen_scale)) $(((x + w / 2) * screen_scale)) -c 1 1 -s format bmp "$frames/$i.png" --out "$frames/$i.bmp" > /dev/null
-    offset=$(xxd -s 10 -l 4 -e "$frames/$i.bmp" | awk '{print $2}')
-    colour=$(xxd -s $((16#$offset)) -l 3 -p "$frames/$i.bmp")
-    echo "the centre of the picture in shot $i is $colour (blue, green, red)"
+    colour=$(tail -c 4 "$frames/$i.bmp" | xxd -p)
+    echo "the centre of the picture in shot $i is $colour (blue, green, red, alpha)"
+    [ "${#colour}" -eq 8 ] || return 1
     [ $((16#${colour:4:2})) -ge 200 ] && [ $((16#${colour:2:2})) -le 60 ] && [ $((16#${colour:0:2})) -le 60 ] || return 1
   done
 }
