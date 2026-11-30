@@ -1,6 +1,6 @@
 # Requests about names, signed on the transport layer: specification
 
-Part 3 of the plan, for the agents who implement the work and for code reviewers. Rules: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
+Part 3 of the plan, for the agents who implement the work and for code reviewers. Rules: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md).
 
 Scope: the store service's HTTP API and the names page (simplex-chat/simplex.domains, branch `names`). The app and simplexmq are not changed (D18, D30). Badge invoices are unchanged (R6). Every request the service answers today keeps its path, payload and answer (R9, R11, D25).
 
@@ -142,7 +142,7 @@ flowchart TD
   B -- no --> D["The name code is not in this browser"]
   E[name code added] --> F{find lists its order?}
   F -- yes --> G[order recorded with the code]
-  F -- no --> H[code kept without an order]
+  F -- no --> H["No order was found for this name code"]
 ```
 
 ## 4. Protocol and API
@@ -163,7 +163,7 @@ flowchart TD
 
 Headers:
 - `SimpleX-Session`: `S`.
-- `SimpleX-Signature`: the `StrEncoding` of the request key's Ed25519 signature of `smpEncode (session, "POST", sha256Hash rawPathInfo, sha256Hash body)`, the body's exact bytes.
+- `SimpleX-Signature`: the `StrEncoding` of the request key's Ed25519 signature of `"SimpleX names request" <> smpEncode (session, "POST", rawPathInfo, Large body)`, the body's exact bytes (D36).
 
 ### Binding
 
@@ -172,7 +172,7 @@ smpEncode (owner, key, EncList keyScope, roundedSeconds expires, signature)
 -- Address, 20 bytes; C.PublicKeyEd25519, its X.509 encoding as ByteString; each tag as Text; Int64; RecoverableSignature, 65 bytes
 ```
 
-The name key signs, as an EIP-191 message, the binding's received bytes before its signature. The binding is sent as its `StrEncoding`. Tags are the command types; any other letters-and-digits tag is kept and allows nothing. `maxBindingSeconds` is 86400; the page binds for 3600.
+The name key signs, as an EIP-191 message, `"SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires)`, the binding's received bytes before its signature (D37). The binding is sent as its `StrEncoding`. Tags are the command types; any other letters-and-digits tag is kept and allows nothing. `maxBindingSeconds` is 86400; the page binds for 3600.
 
 ### Refusals of the new form
 
@@ -219,7 +219,6 @@ As section 1 states. Answers that change, as the layer's checks come first:
 | `src/api.ts` | `RequestKey`, `Signer`; the page's session, asked once a load and again after `session_expired`; every order request a `NameRequest` to `/api/names` with its signer; `session_expired` among the refusals; one more send after `session_expired` or a clock change. |
 | `src/flow.ts` | `orderSigner(code)`; orders, selections and find without the name key's messages. |
 | `src/views/order.ts`, `src/screens/order.ts` | A link without a record shows the existing screen "The name code is not in this browser" before any read; `adoptSibling`, `nextOrder` and `replaceOlder` removed, as such a link is no longer read. |
-| `src/views/codes.ts`, `src/views/names.ts`, `src/screens/names.ts` | A name code whose find lists no order is kept (D21), as Q11 settles. |
 | `src/views/checkout.ts`, `search.ts`, `names.ts` | Each order's requests with its record's signer. |
 | `dev/mock.ts`, `dev/mock/service.ts` | The new form, and today's requests, as the service takes them. |
 | `README.md` | The new form. |

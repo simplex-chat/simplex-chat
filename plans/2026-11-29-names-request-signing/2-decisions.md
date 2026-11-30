@@ -38,7 +38,7 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Shapes: R1; part 3, sections 3 and 6
 
 ### D21. A name code without an order is kept, in this stage
-- Decision: a name code added to the page is kept even when find lists no order for it, so a lost order never loses its code; the change is made with the request signing.
+- Decision: superseded by D34.
 - Date: 2026-11-29
 - Place: SimpleX channel, items 18517 and 18532
 - Words: "if not recovered, should be added anyway" (item 18517); "no, I think in the same, it's a simple change. The name without order should be possible to add I think. What if we lose orders?" (item 18532)
@@ -120,6 +120,41 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Place: SimpleX channel, items 18929 to 18941
 - Words: "Unless we land the page API shape to sum type shape we are going to use in service" (item 18929); "in which case it's the same type used in both APIs without routing by path" (item 18932); "That justifies keeping the wrapper in handlers" (item 18936); "sorry, not wrapper, but address and order separate" (item 18941)
 - Shapes: P4; part 3, sections 1 and 4
+
+### D33. The old request forms are removed in a later pull request (Q10)
+- Decision: the old requests are removed once no page loaded before the change can be in use; the date is decided then.
+- Date: 2026-11-30
+- Place: SimpleX channel, item 20109
+- Words: "yes, obviously"
+- Shapes: R9, R11
+
+### D34. Only a name code with an order is added (Q11)
+- Decision: a name code is added to the page only when find lists its order, as the page does now; a code whose find lists no order is refused with "No order was found for this name code". This supersedes D21.
+- Date: 2026-11-30
+- Place: SimpleX channel, item 20104
+- Words: "let's not allow it for now, and only allo w adding names bought via the service"
+- Shapes: part 3, sections 3 and 6
+
+### D35. Every parameter is in the body of one endpoint (Q12)
+- Decision: the new form has one path, and every parameter of a command is in the request's body.
+- Date: 2026-11-30
+- Place: SimpleX channel, item 20113
+- Words: "yes, all requests parameters are in body, no need to pass anything in URI. REST semantics is just a stupid convention that's good for UI, and not needed for API"
+- Shapes: part 3, section 4
+
+### D36. The request key signs the prefixed encoding of the session, method, path and body, with no digest
+- Decision: the request key signs `"SimpleX names request" <> smpEncode (session, "POST", path, Large body)` with Ed25519, which hashes the message itself.
+- Date: 2026-11-30
+- Place: SimpleX channel, items 20115 to 20125
+- Words: "yes, keep path just in case. I see no reason to SHA inside, I'd sha outside." (item 20115); "and you need prefix" (item 20117); "I think signature algorithm does digest internally anyway, right? why digest separately?" (item 20122); "ok" (item 20125)
+- Shapes: part 3, section 4
+
+### D37. The name key signs the binding with a prefix
+- Decision: the name key signs, as an EIP-191 message, `"SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, expires)`.
+- Date: 2026-11-30
+- Place: SimpleX channel, items 20127 and 20135
+- Words: "proceed" (item 20127); "ah that bidning? ok" (item 20135)
+- Shapes: part 3, section 4
 
 ### D17. A page session expires 1 hour after its last request
 - Decision: every request, polls included, extends the session; it has no hard limit.
