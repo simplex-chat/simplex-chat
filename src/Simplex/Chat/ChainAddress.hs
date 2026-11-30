@@ -161,7 +161,7 @@ bitcoinLink address query = do
     (Nothing, []) -> fail "no address"
 
 bitcoin :: Maybe Text -> (ChainAddress, Maybe Text)
-bitcoin = (CASymbol "₿",)
+bitcoin = (CASymbol "\8383",)
 
 lightning :: Maybe Text -> (ChainAddress, Maybe Text)
 lightning = (CASymbol "ϟ",)
