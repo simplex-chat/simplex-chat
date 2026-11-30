@@ -50,7 +50,7 @@ You will have to add `/opt/homebrew/opt/openssl@3.0/bin` to your PATH in order t
 
 - `stable` - stable release of the apps, can be used for updates to the previous stable release (GHC 9.6.3).
 
-- `master` - branch for beta version releases (compatible with GHC 9.6.3). Nix builds Android armv7a core library with GHC 8.10.7 and all other core libraries with GHC 9.6.3.
+- `master` - branch for beta version releases (compatible with GHC 9.6.3). Nix builds the core libraries with GHC 9.6.3; the Android armv7a core library is not built until the move to GHC 9.14.
 
 **In simplexmq repo**
 
