@@ -395,6 +395,28 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(data, try Data(contentsOf: url))
     }
 
+    func testPickedAnimationOutsideTheBoundsKeepsItsBytes() throws {
+        let url = fixtureURL("webp/animated-4097x128.webp")
+        guard case let .animatedImage(image, data)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("animated image") }
+        XCTAssertEqual(image.size, CGSize(width: 1024, height: 32))
+        XCTAssertEqual(data, try Data(contentsOf: url))
+    }
+
+    @MainActor
+    func testAnimationOutsideTheBoundsIsShownAsItsFirstFrame() async throws {
+        let filename = "first-frame-\(UUID().uuidString).webp"
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: fixtureURL("webp/animated-4097x128.webp"), to: getAppFilePath(filename))
+        addTeardownBlock { try? FileManager.default.removeItem(at: getAppFilePath(filename)) }
+        let item = ChatItem.getSample(1, .directRcv, .now, "", file: CIFile.getSample(fileName: filename, filePath: filename, fileStatus: .rcvComplete))
+        let request = try XCTUnwrap(fullImageRequest(item.file))
+        guard case let .firstFrameOfAnimation(image)? = await DecodedImages.shared.decode(request) else { return XCTFail("first frame of an animation") }
+        XCTAssertEqual(image.size, CGSize(width: 4097, height: 128))
+        _ = try show(UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: fullScreenImage(item, nil), showView: .constant(true)).environmentObject(ChatModel.shared)))
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(images.requests, [request], "opened again to play")
+    }
+
     @MainActor
     func testPastedImagesAreAddedOnTheMainThread() async throws {
         let pasted = UIPasteboard.general.itemProviders
@@ -547,13 +569,16 @@ final class ImageDecodingTests: XCTestCase {
         images.add(.pickedFile(bmp), .unsupported)
         let still = try XCTUnwrap(saveSharedImage(fixtureURL("test.jpg"), maxSize: 1024))
         let animation = try XCTUnwrap(saveSharedImage(fixtureURL("webp/animated.webp"), maxSize: 1024))
+        let outsideTheBounds = try XCTUnwrap(saveSharedImage(fixtureURL("webp/animated-4097x128.webp"), maxSize: 1024))
         let converted = try XCTUnwrap(saveSharedImage(bmp, maxSize: 1024))
-        defer { [still.file, animation.file, converted.file].forEach { try? FileManager.default.removeItem(at: getAppFilePath($0.filePath)) } }
+        defer { [still.file, animation.file, outsideTheBounds.file, converted.file].forEach { try? FileManager.default.removeItem(at: getAppFilePath($0.filePath)) } }
         XCTAssertNil(saveSharedImage(fixtureURL("missing.jpg"), maxSize: 1024))
         XCTAssertEqual(still.image.size, CGSize(width: 1024, height: 576))
         XCTAssertEqual(try Data(contentsOf: getAppFilePath(still.file.filePath)), jpeg)
         XCTAssertEqual(animation.image.size, CGSize(width: 160, height: 128))
         XCTAssertEqual(try Data(contentsOf: getAppFilePath(animation.file.filePath)), try Data(contentsOf: fixtureURL("webp/animated.webp")))
+        XCTAssertEqual(outsideTheBounds.image.size, CGSize(width: 1024, height: 32))
+        XCTAssertEqual(try Data(contentsOf: getAppFilePath(outsideTheBounds.file.filePath)), try Data(contentsOf: fixtureURL("webp/animated-4097x128.webp")))
         XCTAssertEqual(converted.image.size, CGSize(width: 12, height: 8))
     }
 

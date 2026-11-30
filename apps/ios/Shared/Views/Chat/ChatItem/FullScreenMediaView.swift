@@ -139,7 +139,7 @@ struct FullScreenMediaView: View {
                 case .unsupported, .refused:
                     Text("Image cannot be shown")
                         .foregroundColor(.white)
-                case let .still(image):
+                case let .still(image), let .firstFrameOfAnimation(image):
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()

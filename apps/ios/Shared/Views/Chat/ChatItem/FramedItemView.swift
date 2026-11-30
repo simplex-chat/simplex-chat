@@ -297,7 +297,7 @@ struct FramedItemView: View {
                     switch decoded {
                     case .unsupported, .refused:
                         ciQuotedMsgView(qi)
-                    case .still, .animated, nil:
+                    case .still, .animated, .firstFrameOfAnimation, nil:
                         quotedMsgOrGap(qi)
                             .padding(.trailing, terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
                         Group {

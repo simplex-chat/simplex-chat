@@ -97,6 +97,7 @@ public final class ImageFrames {
     public let frameCount: Int
     public let loopCount: Int
     public let hasAlpha: Bool
+    let firstFrameOfAnimation: Bool
     private let colourSpace: CGColorSpace
     private let api: ChatImageAPI
     private let handle: UnsafeMutableRawPointer
@@ -109,6 +110,7 @@ public final class ImageFrames {
         frameCount = Int(info.frame_count)
         loopCount = Int(info.loop_count)
         hasAlpha = info.has_alpha != 0
+        firstFrameOfAnimation = info.status == 3
         colourSpace = CGColorSpace(name: info.colour_profile == 1 ? CGColorSpace.displayP3 : CGColorSpace.sRGB)!
     }
 
@@ -163,6 +165,7 @@ public func openImage(_ request: ImageRequest) -> OpenedImage {
 public enum DecodedImage {
     case still(UIImage)
     case animated(UIImage)
+    case firstFrameOfAnimation(UIImage)
     case unsupported
     case refused
 
@@ -170,6 +173,7 @@ public enum DecodedImage {
         switch self {
         case let .still(image): image
         case let .animated(image): image
+        case let .firstFrameOfAnimation(image): image
         case .unsupported, .refused: nil
         }
     }
@@ -180,7 +184,13 @@ public func decodeImage(_ request: ImageRequest) -> DecodedImage {
     case let .opened(frames):
         guard let frame = frames.nextFrame() else { return .refused }
         let image = UIImage(cgImage: frame.image)
-        return frames.frameCount > 1 ? .animated(image) : .still(image)
+        return if frames.frameCount > 1 {
+            .animated(image)
+        } else if frames.firstFrameOfAnimation {
+            .firstFrameOfAnimation(image)
+        } else {
+            .still(image)
+        }
     case .unsupported: return .unsupported
     case .refused: return .refused
     }
@@ -409,7 +419,7 @@ public func saveImageFile(_ url: URL) -> CryptoFile? {
 public func saveSharedImage(_ url: URL, maxSize: Int64) -> (image: UIImage, file: CryptoFile)? {
     switch decodeImage(ImageRequest(.pickedFile(url), maxWidth: Int(maxSize), maxHeight: Int(maxSize))) {
     case let .still(image): saveImage(image).map { (image: image, file: $0) }
-    case let .animated(image): (try? Data(contentsOf: url)).flatMap(saveAnimImage).map { (image: image, file: $0) }
+    case let .animated(image), let .firstFrameOfAnimation(image): (try? Data(contentsOf: url)).flatMap(saveAnimImage).map { (image: image, file: $0) }
     case .unsupported: downsampleImage(at: url, to: maxSize).flatMap { image in saveImage(image).map { (image: image, file: $0) } }
     case .refused: nil
     }

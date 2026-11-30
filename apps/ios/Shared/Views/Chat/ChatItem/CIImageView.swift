@@ -48,7 +48,7 @@ struct CIImageView: View {
             if let request = loadedImageRequest(file, maxSize: imageSize, scale: displayScale) {
                 DecodedImageView(request) { decoded in
                     switch decoded {
-                    case let .still(uiImage): loadedImageView(.still(uiImage))
+                    case let .still(uiImage), let .firstFrameOfAnimation(uiImage): loadedImageView(.still(uiImage))
                     case let .animated(uiImage): loadedImageView(.animated(uiImage, request))
                     case .unsupported, .refused:
                         pictureView(.failed(preview ?? CIImageView.failedPlaceholder))

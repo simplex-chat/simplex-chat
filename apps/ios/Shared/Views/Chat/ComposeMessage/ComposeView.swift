@@ -366,7 +366,7 @@ enum UploadContent: Equatable {
         case let .still(image):
             logger.log("UploadContent: added simple image")
             return .simpleImage(image: image)
-        case let .animated(image):
+        case let .animated(image), let .firstFrameOfAnimation(image):
             logger.log("UploadContent: added animated image")
             return (try? Data(contentsOf: url)).map { .animatedImage(image: image, data: $0) }
         case .unsupported:
