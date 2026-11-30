@@ -1809,7 +1809,7 @@ jobs:
 
   ios-sim:
     needs: maybe-release
-    if: needs.maybe-release.outputs.ios-sim == 'true' || (needs.maybe-release.outputs.ios == 'true' && github.event_name != 'push')
+    if: needs.maybe-release.outputs.ios-sim == 'true' || ((needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.core_changed == 'true') && github.event_name != 'push')
     permissions:
       contents: read
       actions: read
