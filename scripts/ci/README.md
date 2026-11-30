@@ -10,9 +10,9 @@ On a push to master or stable in a fork, the release steps and tests are skipped
 
 On a draft pull request, the tests are selected by a fenced block with the info string `ci-tests` in the description, one hspec match pattern per line; the block is read at each push. `/` runs the whole suite; without a block, the reduced build runs no tests.
 
-GitHub runs `build.yml` on every pull request: the jobs of its changed scopes run, and the others are skipped. In the merge queue of master, GitHub runs `build.yml` on the queue's commit (`merge_group`) as on a pull request ready for review, with the scopes of its changes over the commit before it in the queue.
+GitHub runs `build.yml` on every pull request: the jobs of its changed scopes run, and the others are skipped. In the merge queue of any branch, GitHub runs `build.yml` on the queue's commit (`merge_group`) as on a pull request ready for review, with the scopes of its changes over the commit before it in the queue. The build caches of a run are keyed by the full ref of its target branch: the base branch of a pull request or a queue, or the pushed branch.
 
-The last job, `all-ok`, fails when another job failed or was cancelled, and passes when every other job passed or was skipped; it is the one check for the branch protection of master to require. Every other job of `build.yml` is in its `needs`, as `test_all_ok_needs_every_other_job_of_build_yml` of test_packages_release.py checks.
+The last job, `all-ok`, fails when another job failed or was cancelled, and passes when every other job passed or was skipped; it is the one check for the branch protection of each branch to require. Every other job of `build.yml` is in its `needs`, as `test_all_ok_needs_every_other_job_of_build_yml` of test_packages_release.py checks.
 
 ### Dispatch
 

@@ -7,11 +7,11 @@ Approved pull requests fall behind master and are updated by hand before they me
 ## Decisions
 
 - `build.yml` runs on every pull request; the changed scopes decide which jobs run, as `maybe-release` already computes them. The path filter is removed.
-- `build.yml` runs in the merge queue of master (`merge_group`, `checks_requested`), as on a pull request ready for review: the full matrix, the whole test suite, the scopes of the queue commit's changes over its first parent.
-- In a queue run, `branch` is master, so its caches are restored from master's.
+- `build.yml` runs in the merge queue of every protected branch (`merge_group`, `checks_requested`), as on a pull request ready for review: the full matrix, the whole test suite, the scopes of the queue commit's changes over its first parent.
+- `branch`, which only the cache keys read, is the full ref of the target branch in every run: `merge_group.base_ref` in a queue, `refs/heads/<base_ref>` for a pull request, `github.ref` for a push or a dispatch. The keys change their names once; until a push saves under the new names, a run restores the newest cache of its toolchain through the existing fallback key.
 - The last job, `all-ok`, needs every other job, runs unless the run is cancelled, and fails when one of them failed or was cancelled.
 - `test_all_ok_needs_every_other_job_of_build_yml` keeps its `needs` complete.
-- Branch protection of master, set by the owner after the merge:
+- Branch protection of each protected branch, set by the owner after the merge:
   - require merge queue;
   - required check `all-ok`;
   - dismiss stale approvals;
