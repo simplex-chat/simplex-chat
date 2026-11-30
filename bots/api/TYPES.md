@@ -42,6 +42,7 @@ This file is generated automatically.
 - [CIReactionCount](#cireactioncount)
 - [CIStatus](#cistatus)
 - [CITimed](#citimed)
+- [ChainAddress](#chainaddress)
 - [ChatBotCommand](#chatbotcommand)
 - [ChatDeleteMode](#chatdeletemode)
 - [ChatError](#chaterror)
@@ -242,6 +243,7 @@ This file is generated automatically.
 - [TableAlign](#tablealign)
 - [TimedMessagesGroupPreference](#timedmessagesgrouppreference)
 - [TimedMessagesPreference](#timedmessagespreference)
+- [TokenChain](#tokenchain)
 - [TransportError](#transporterror)
 - [TransportSessionMode](#transportsessionmode)
 - [UIColorMode](#uicolormode)
@@ -1168,6 +1170,30 @@ Invalid:
 **Record type**:
 - ttl: int
 - deleteAt: UTCTime?
+
+
+---
+
+## ChainAddress
+
+**Discriminated union type**:
+
+Symbol:
+- type: "symbol"
+- symbol: string
+
+Ticker:
+- type: "ticker"
+- ticker: string
+- chainName: string?
+
+UnknownChain:
+- type: "unknownChain"
+- chainId: int64
+
+UnknownToken:
+- type: "unknownToken"
+- tokenChain: [TokenChain](#tokenchain)
 
 
 ---
@@ -2552,6 +2578,14 @@ SimplexLink:
 SimplexName:
 - type: "simplexName"
 - nameInfo: [SimplexNameInfo](#simplexnameinfo)
+
+ChainAddressLink:
+- type: "chainAddressLink"
+- showText: string?
+- chainAddress: [ChainAddress](#chainaddress)
+- shortAddress: string
+- amount: string?
+- walletUri: string
 
 Command:
 - type: "command"
@@ -5119,6 +5153,21 @@ NoSub:
 **Record type**:
 - allow: [FeatureAllowed](#featureallowed)
 - ttl: int?
+
+
+---
+
+## TokenChain
+
+**Discriminated union type**:
+
+Listed:
+- type: "listed"
+- chainName: string?
+
+Unlisted:
+- type: "unlisted"
+- chainId: int64
 
 
 ---

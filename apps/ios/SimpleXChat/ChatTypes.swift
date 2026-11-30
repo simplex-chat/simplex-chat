@@ -4189,6 +4189,13 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
         }
     }
 
+    public var messageSigned: Bool {
+        switch chatDir {
+        case .groupSnd, .groupRcv, .channelRcv: meta.msgVerified?.verified == true
+        default: true
+        }
+    }
+
     public func memberToModerate(_ chatInfo: ChatInfo) -> (GroupInfo, GroupMember?)? {
         switch (chatInfo, chatDir) {
         case let (.group(groupInfo, _), .groupRcv(groupMember)):
@@ -6043,6 +6050,7 @@ public enum Format: Decodable, Equatable, Hashable {
     case hyperLink(showText: String?, linkUri: String)
     case simplexLink(showText: String?, linkType: SimplexLinkType, simplexUri: String, smpHosts: [String])
     case simplexName(nameInfo: SimplexNameInfo)
+    case chainAddressLink(showText: String?, chainAddress: ChainAddress, shortAddress: String, amount: String?, walletUri: String)
     case command(commandStr: String)
     case mention(memberName: String)
     case modal(modalName: String, text: String)
@@ -6062,6 +6070,60 @@ public enum Format: Decodable, Equatable, Hashable {
             default: return false
             }
         }
+    }
+}
+
+public enum ChainAddress: Decodable, Hashable {
+    case symbol(symbol: String)
+    case ticker(ticker: String, chainName: String?)
+    case unknownChain(chainId: Int64)
+    case unknownToken(tokenChain: TokenChain)
+
+    public func linkText(_ showText: String?, shortAddress: String, amount: String?, messageSigned: Bool) -> ChainLinkText {
+        let notSigned = messageSigned ? [] : [NSLocalizedString("not signed", comment: "chain address link")]
+        func link(_ sign: String?, _ text: String, chainName: String? = nil, reason: String? = nil) -> ChainLinkText {
+            let reasons = [reason].compactMap { $0 } + notSigned
+            return ChainLinkText(label: showText, sign: sign, text: text, chainName: chainName, warning: reasons.isEmpty ? nil : reasons.joined(separator: ", "), toAddress: amount == nil ? nil : shortAddress)
+        }
+        switch self {
+        case let .symbol(symbol): return link(symbol, amount ?? shortAddress)
+        case let .ticker(ticker, chainName): return link(nil, "\(ticker)\u{00A0}\(amount ?? shortAddress)", chainName: chainName)
+        case let .unknownChain(chainId): return link(nil, amount ?? shortAddress, chainName: chainIdName(chainId))
+        case let .unknownToken(tokenChain): return link(nil, shortAddress, chainName: tokenChain.name, reason: NSLocalizedString("unknown token", comment: "chain address link"))
+        }
+    }
+}
+
+public enum TokenChain: Decodable, Hashable {
+    case listed(chainName: String?)
+    case unlisted(chainId: Int64)
+
+    var name: String? {
+        switch self {
+        case let .listed(chainName): chainName
+        case let .unlisted(chainId): chainIdName(chainId)
+        }
+    }
+}
+
+private func chainIdName(_ chainId: Int64) -> String {
+    String.localizedStringWithFormat(NSLocalizedString("chain %@", comment: "chain address link"), String(chainId))
+}
+
+public struct ChainLinkText {
+    public var label: String?
+    public var sign: String?
+    public var text: String
+    public var chainName: String?
+    public var warning: String?
+    public var toAddress: String?
+
+    public var signs: [String] {
+        [warning == nil ? nil : "⚠\u{FE0E}", sign].compactMap { $0 }
+    }
+
+    public var shown: String {
+        [label, (signs + [text]).joined(separator: "\u{00A0}"), chainName.map { "(\($0))" }, warning.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")
     }
 }
 

@@ -837,6 +837,32 @@ class CITimed(TypedDict):
     ttl: int  # int
     deleteAt: NotRequired[str]  # ISO-8601 timestamp
 
+class ChainAddress_symbol(TypedDict):
+    type: Literal["symbol"]
+    symbol: str
+
+class ChainAddress_ticker(TypedDict):
+    type: Literal["ticker"]
+    ticker: str
+    chainName: NotRequired[str]
+
+class ChainAddress_unknownChain(TypedDict):
+    type: Literal["unknownChain"]
+    chainId: int  # int64
+
+class ChainAddress_unknownToken(TypedDict):
+    type: Literal["unknownToken"]
+    tokenChain: "TokenChain"
+
+ChainAddress = (
+    ChainAddress_symbol
+    | ChainAddress_ticker
+    | ChainAddress_unknownChain
+    | ChainAddress_unknownToken
+)
+
+ChainAddress_Tag = Literal["symbol", "ticker", "unknownChain", "unknownToken"]
+
 class ChatBotCommand_command(TypedDict):
     type: Literal["command"]
     keyword: str
@@ -2021,6 +2047,14 @@ class Format_simplexName(TypedDict):
     type: Literal["simplexName"]
     nameInfo: "SimplexNameInfo"
 
+class Format_chainAddressLink(TypedDict):
+    type: Literal["chainAddressLink"]
+    showText: NotRequired[str]
+    chainAddress: "ChainAddress"
+    shortAddress: str
+    amount: NotRequired[str]
+    walletUri: str
+
 class Format_command(TypedDict):
     type: Literal["command"]
     commandStr: str
@@ -2054,6 +2088,7 @@ Format = (
     | Format_hyperLink
     | Format_simplexLink
     | Format_simplexName
+    | Format_chainAddressLink
     | Format_command
     | Format_mention
     | Format_email
@@ -2062,7 +2097,7 @@ Format = (
     | Format_markup
 )
 
-Format_Tag = Literal["bold", "italic", "strikeThrough", "snippet", "secret", "small", "colored", "uri", "hyperLink", "simplexLink", "simplexName", "command", "mention", "email", "phone", "escape", "markup"]
+Format_Tag = Literal["bold", "italic", "strikeThrough", "snippet", "secret", "small", "colored", "uri", "hyperLink", "simplexLink", "simplexName", "chainAddressLink", "command", "mention", "email", "phone", "escape", "markup"]
 
 class FormattedText(TypedDict):
     format: NotRequired["Format"]
@@ -4033,6 +4068,18 @@ class TimedMessagesGroupPreference(TypedDict):
 class TimedMessagesPreference(TypedDict):
     allow: "FeatureAllowed"
     ttl: NotRequired[int]  # int
+
+class TokenChain_listed(TypedDict):
+    type: Literal["listed"]
+    chainName: NotRequired[str]
+
+class TokenChain_unlisted(TypedDict):
+    type: Literal["unlisted"]
+    chainId: int  # int64
+
+TokenChain = TokenChain_listed | TokenChain_unlisted
+
+TokenChain_Tag = Literal["listed", "unlisted"]
 
 class TransportError_badBlock(TypedDict):
     type: Literal["badBlock"]
