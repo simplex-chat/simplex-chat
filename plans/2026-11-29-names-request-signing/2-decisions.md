@@ -156,6 +156,13 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "proceed" (item 20127); "ah that bidning? ok" (item 20135)
 - Shapes: part 3, section 4
 
+### D38. A name code added to the page recovers all of its orders
+- Decision: a name code added in Check your code adds every order it opens, not one, and each older invoice of the code leads to the order made after it; entered from an order's link, the code opens that order when it is one of its own. An order made later in another browser shows "The name code is not in this browser" until the code is entered again. This refines D20.
+- Date: 2026-11-30
+- Place: SimpleX channel, item 21613
+- Words: "yes, if name code is correct, order should be recovered of course in any browser - it's the whole point"
+- Shapes: part 3, section 6
+
 ### D17. A page session expires 1 hour after its last request
 - Decision: every request, polls included, extends the session; it has no hard limit.
 - Date: 2026-11-29

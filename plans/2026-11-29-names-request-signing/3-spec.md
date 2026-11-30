@@ -140,8 +140,12 @@ flowchart TD
   A[order link opened] --> B{record of the order in this browser?}
   B -- yes --> C[requests signed with the record's code]
   B -- no --> D["The name code is not in this browser"]
-  E[name code added] --> F{find lists its order?}
-  F -- yes --> G[order recorded with the code]
+  D --> E
+  E[name code added] --> F{find lists an order it opens?}
+  F -- yes --> G[every order it opens recorded with the code; each older invoice leads to the order after it]
+  G --> I{the link's order among them?}
+  I -- yes --> C
+  I -- no --> J[the order the code restores]
   F -- no --> H["No order was found for this name code"]
 ```
 
@@ -220,8 +224,8 @@ An answer that changes, as the legacy reveal's body is read before its order: a 
 |---|---|
 | `src/crypto/wallet.ts` | The binding's bytes and their `StrEncoding`; the request's signed bytes; the Ed25519 request key, from `@noble/curves/ed25519`. |
 | `src/api.ts` | `RequestKey`, `Signer`; the page's session, asked once a load and again after `session_expired`; every order request a `NameRequest` to `/api/names` with its signer; `session_expired` among the refusals; one more send after `session_expired` or a clock change. |
-| `src/flow.ts` | `orderSigner(code)`; orders, selections and find without the name key's messages. |
-| `src/views/order.ts`, `src/screens/order.ts` | A link without a record shows the existing screen "The name code is not in this browser" before any read; `adoptSibling`, `nextOrder` and `replaceOlder` removed, as such a link is no longer read. |
+| `src/flow.ts` | `signerOf(code)`; orders, selections and find without the name key's messages; `addOrder` records every order the code opens, an older invoice replaced by the order after it, and gives the link's order when it is one of them. |
+| `src/views/order.ts`, `src/screens/order.ts` | A link without a record shows the existing screen "The name code is not in this browser" before any read, whose button passes the link's reference to Check your code; `adoptSibling`, `nextOrder` and `replaceOlder` removed, as such a link is no longer read. |
 | `src/views/checkout.ts`, `search.ts`, `names.ts` | Each order's requests with its record's signer. |
 | `dev/mock.ts`, `dev/mock/service.ts` | The new form, and today's requests, as the service takes them. |
 | `README.md` | The new form. |
