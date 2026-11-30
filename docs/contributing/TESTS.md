@@ -103,7 +103,7 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 
 ### Checks against committed files
 
-Each of these tests writes its file, then compares the new text with the previous one: the first run after a change of the text fails, and the next passes. The rewritten file is reviewed and committed with the change.
+Each of these tests writes its file, then compares the new text with the previous one: the first run after a change of the text fails, and the next passes. The rewritten file is reviewed and committed with the change. The files of `testGenerate` (the API docs and the recordings) are all written in one run: a changed file fails the run once, after all tests, in `checkGeneratedFiles`, which lists every changed file.
 
 | Pattern | Written | Source |
 |---|---|---|

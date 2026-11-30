@@ -1047,18 +1047,14 @@ struct TerminalChainAddresses_Previews: PreviewProvider {
     }
 }
 
-private let previewChainAddress = ChainAddress(
-    currency: .symbol(symbol: "₿", amount: "0.0012"),
-    address: "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
-    walletUri: "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u?amount=0.0012"
-)
+private let previewWalletUri = "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u?amount=0.0012"
 
 private let previewInvoice = "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
 
 struct OpenInWalletAlert_Previews: PreviewProvider {
     static var previews: some View {
         Color.clear.background(AlertControllerPreview {
-            openWalletAlert(ChainAddressTap(messageSigned: true, showText: "Dinner", chainAddress: ChainAddress(currency: .symbol(symbol: "ϟ", amount: "0.0025"), address: previewInvoice, walletUri: "lightning:" + previewInvoice)))
+            openWalletAlert(ChainAddressTap(linkText: ChainAddress.symbol(symbol: "ϟ").linkText("Dinner", shortAddress: "lnbc25…\u{2060}a3rh", amount: "0.0025", messageSigned: true), walletUri: "lightning:" + previewInvoice))
         })
     }
 }
@@ -1066,7 +1062,7 @@ struct OpenInWalletAlert_Previews: PreviewProvider {
 struct NoWalletAlert_Previews: PreviewProvider {
     static var previews: some View {
         Color.clear.background(AlertControllerPreview {
-            noWalletAlert(previewChainAddress)
+            noWalletAlert(previewWalletUri)
         })
     }
 }
@@ -1748,9 +1744,10 @@ private final class SnapshotFixtures {
             "Cheaper on Arbitrum: ethereum:\(eth)@42161?value=1e16",
             "Stablecoins: ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000",
             "Other networks: t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg, ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv, D99pV4n9TrPxBPCkQGx4w4SMSa6QjRBxPf, qq6c8vfvxqrk6rhdysgvkhqc24sggkfsx5nqvdlqcg, solana:7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu",
-            "Unknown: \(eth), ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=\(eth)&uint256=10000000, ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=\(eth)&uint256=10000000",
-            "[Dinner](ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000)",
-            "[Donate](ethereum:\(eth)@99999)"
+            "On Ethereum: \(eth)",
+            "Other chain: ethereum:\(eth)@100?value=1e16",
+            "Unknown tokens: ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=\(eth)&uint256=10000000, ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=\(eth)&uint256=10000000",
+            "[Dinner](ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000)"
         ]
         func parsed(_ item: ChatItem) -> ChatItem {
             var item = item
