@@ -1,4 +1,5 @@
 import {Mode} from "./actions"
+import {Host, hostOf} from "./host"
 import {maxNameLength, validName} from "./messages"
 
 // spec: spec/architecture.md#config-config
@@ -21,7 +22,6 @@ export const configVariables: {[key in Key]: string} = {
 }
 
 const optionNames: {[key in Key]: string} = {mainGroup: "main_group", approve: "approve", expireHours: "expire_hours"}
-const configurePath = "/plugin > Installed > simplex > Configure options"
 const machineVariable = "SIMPLEX_MCP_MACHINE"
 // spec: spec/api.md#plugin-tools
 const unattendedEntrypoints = ["sdk-cli", "sdk-ts", "sdk-py"]
@@ -44,14 +44,15 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const given = env[configVariables[key]]?.trim()
     return given === undefined || given === "" ? undefined : given
   }
-  return {mainGroup: withMachine(mainGroup(value("mainGroup")), env[machineVariable]?.trim() || undefined), approve: approve(value("approve")), expireHours: expireHours(value("expireHours"))}
+  const host = hostOf(env)
+  return {mainGroup: withMachine(mainGroup(value("mainGroup"), host), env[machineVariable]?.trim() || undefined), approve: approve(value("approve"), host), expireHours: expireHours(value("expireHours"), host)}
 }
 
 // spec: spec/api.md#plugin-options
-function mainGroup(value: string | undefined): string {
-  if (value === undefined) return defaultConfig.mainGroup
+function mainGroup(value: string | undefined, host: Host): string {
+  if (value === undefined) return `${host.agent} Control`
   const valid = validName(value)
-  if (valid !== value) throw configError("mainGroup", value, nameExpected(valid))
+  if (valid !== value) throw configError("mainGroup", value, nameExpected(valid), host)
   return value
 }
 
@@ -70,20 +71,20 @@ function nameExpected(valid: string): string {
 }
 
 // spec: spec/api.md#plugin-options
-function approve(value: string | undefined): Mode {
+function approve(value: string | undefined, host: Host): Mode {
   if (value === undefined) return defaultConfig.approve
-  if (value !== "requests" && value !== "host") throw configError("approve", value, "requests or host")
+  if (value !== "requests" && value !== "host") throw configError("approve", value, "requests or host", host)
   return value
 }
 
 // spec: spec/api.md#plugin-options
-function expireHours(value: string | undefined): number {
+function expireHours(value: string | undefined, host: Host): number {
   if (value === undefined) return defaultConfig.expireHours
   const hours = Number(value)
-  if (!/^\d+$/.test(value) || hours < 1 || hours > 23) throw configError("expireHours", value, "hours from 1 to 23")
+  if (!/^\d+$/.test(value) || hours < 1 || hours > 23) throw configError("expireHours", value, "hours from 1 to 23", host)
   return hours
 }
 
-function configError(key: Key, value: string, expected: string): ConfigError {
-  return new ConfigError(`Plugin option ${optionNames[key]}: ${expected} expected, got ${value}. Change it in ${configurePath}.`)
+function configError(key: Key, value: string, expected: string, host: Host): ConfigError {
+  return new ConfigError(`Plugin option ${optionNames[key]}: ${expected} expected, got ${value}. Change it in ${host.optionsPath}.`)
 }

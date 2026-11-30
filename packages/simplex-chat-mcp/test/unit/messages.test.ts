@@ -977,6 +977,10 @@ describe("send with a file", () => {
     const refused = (path: string): string => `file: ${path} is refused: private keys and the server's own files are not sent.`
     expect(await text(join(home, ".ssh", "config"))).toBe(refused(config))
     expect(await text(token)).toBe(refused(token))
+    const opencodeToken = join(home, ".simplex-mcp-opencode", "service.token")
+    mkdirSync(join(home, ".simplex-mcp-opencode"))
+    writeFileSync(opencodeToken, "secret")
+    expect(await text(opencodeToken)).toBe(refused(opencodeToken))
     expect(actions.all()).toEqual([])
   })
 

@@ -49,7 +49,7 @@ const teammateMessage = /<teammate-message teammate_id="([^"]*)"([^>]*)>\n([\s\S
 const pluginTools = "mcp__plugin_simplex_simplex__"
 const stepFields = ["description", "query", "url", "file_path", "path", "pattern", "command"]
 // spec: spec/architecture.md#hook-ask
-const maxPreview = 15_000
+export const maxPreview = 15_000
 // spec: spec/architecture.md#hook-ask
 const artifactUrl = /^https:\/\/claude\.ai\/(?:code\/)?artifact\//
 // spec: spec/architecture.md#hook-failureof
@@ -302,7 +302,7 @@ function askOutput({tool_input: fields = {}}: AskInput, {kind}: Prompt, decision
 }
 
 // spec: spec/architecture.md#hook-ask
-function inputPreview(tool: string, fields: {[field: string]: unknown}): string {
+export function inputPreview(tool: string, fields: {[field: string]: unknown}): string {
   switch (tool) {
     case "Bash":
     case "PowerShell":
@@ -425,6 +425,11 @@ function usageOf(tail: string, promptId: string, {at, usage}: AnswerUsage): stri
   }
   const written = [...output.values()].reduce((sum, tokens) => sum + tokens, 0)
   const context = count(usage.input_tokens) + count(usage.cache_creation_input_tokens) + count(usage.cache_read_input_tokens)
+  return usageText(ms, written, context)
+}
+
+// spec: spec/architecture.md#hook-turnusage
+export function usageText(ms: number, written: number, context: number): string {
   return `${duration(ms)} · ${tokenCount.format(written)} output tokens · ${tokenCount.format(context)} tokens in context`
 }
 
@@ -681,12 +686,12 @@ function figures(tokens: unknown, steps: unknown, ms: unknown): Pick<TaskEnd, "t
 }
 
 // spec: spec/architecture.md#hook-stepof
-function small(text: string): string {
+export function small(text: string): string {
   return `!- ${text.replaceAll("!", "ǃ")}!`
 }
 
 // spec: spec/architecture.md#hook-stepof
-function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string | undefined): string {
+export function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string | undefined): string {
   const field = (name: string): string => firstLine(stringOf(fields[name]) ?? "")
   const path = (name: string): string => displayPath(field(name), cwd)
   switch (tool) {
@@ -727,7 +732,7 @@ function displayPath(path: string, cwd: string | undefined): string {
 }
 
 // spec: spec/architecture.md#hook-noteof
-function firstLine(text: string): string {
+export function firstLine(text: string): string {
   return text.split("\n").map(line => oneLine(line).trim()).find(line => line !== "") ?? ""
 }
 
@@ -742,7 +747,7 @@ function stringOf(value: unknown): string | undefined {
 }
 
 // spec: spec/architecture.md#hook-noteof
-function shortened(note: string): string {
+export function shortened(note: string): string {
   const chars = [...note]
   return chars.length <= maxNote ? note : `${chars.slice(0, maxNote - 1).join("")}…`
 }
@@ -765,8 +770,8 @@ function textOf(content: unknown): string {
 }
 
 // spec: spec/api.md#plugin-commands
-function cut(text: string, max?: number): string
-function cut(text: string | undefined, max?: number): string | undefined
-function cut(text: string | undefined, max = maxText): string | undefined {
+export function cut(text: string, max?: number): string
+export function cut(text: string | undefined, max?: number): string | undefined
+export function cut(text: string | undefined, max = maxText): string | undefined {
   return text === undefined || text.length <= max ? text : `${text.slice(0, max).replace(/[\ud800-\udbff]$/, "")}…`
 }

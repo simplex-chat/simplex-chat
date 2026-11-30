@@ -1,6 +1,7 @@
 import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api, core} from "simplex-chat"
 import {Action, ActionHooks, Actions, Answer, DownloadAction, PermissionAction, PlanAction, QuestionAction, Standing, State, Subject, ToolError, hasUnknownServers, leaveVerbs, subjectText, summary} from "./actions"
+import {host} from "./host"
 import {ExitError, chatErrorOf, errorText, fileError, log, logError, oneLine, serverHostname, shellWord} from "./log"
 import {chatRef, fileContent, isChatRef, utcMinutes, validName, viewName} from "./messages"
 import {linkCommand} from "./owner"
@@ -46,9 +47,9 @@ const qrCodeHint = "If the QR code does not scan, restart with --qr-code large, 
 // spec: spec/api.md#plugin-results
 const noSessionApprover = `The group of this session has no admin or owner to approve actions. Members of the Main group join it by /join N there; without members, run ${linkCommand} in a terminal.`
 // spec: spec/api.md#session-groups
-const approverRights = "can send prompts to Claude and the group's commands, and approve tool use"
+const approverRights = `can send prompts to ${host.agent} and the group's commands, and approve tool use`
 // spec: spec/api.md#session-groups
-const senderRights = "can send prompts to Claude; the group's commands and approvals need the role admin or owner"
+const senderRights = `can send prompts to ${host.agent}; the group's commands and approvals need the role admin or owner`
 // spec: spec/api.md#session-groups
 const observerRights = "can't send messages"
 // spec: spec/architecture.md#control-sessionapproverroles
@@ -326,7 +327,7 @@ export class Control implements Pick<ActionHooks, "refusal" | "saveCounter" | "p
       case "answer": {
         const action = this.actions.get(request.action)
         if (action === undefined || action.state !== "pending" || action.card === undefined) return `Action ${request.action} is not pending.`
-        if (action.tool === "permission" && action.input.terminalOnly && request.type !== "reject") return `Action ${request.action} is approved only in Claude Code's terminal.`
+        if (action.tool === "permission" && action.input.terminalOnly && request.type !== "reject") return `Action ${request.action} is approved only in ${host.app}'s terminal.`
         if (request.type === "answer") return this.answer(sender, action, request.option)
         if (action.tool === "question" && request.type !== "reject") return `Action ${request.action} is a question; reply to its card to answer it.`
         if (request.type === "approveTool") return action.tool === "permission" ? this.approveTool(sender, action) : `Action ${request.action} is not a tool use.`
@@ -843,17 +844,17 @@ export function cardText(action: Action, mode: Actions["mode"]): string {
 // spec: spec/api.md#cards
 function requestLines(action: Action): string[] {
   const done = action.state === "done"
-  if (action.tool === "mode") return [`${done ? "I run" : "I want to run"} in mode ${action.input.mode}: Claude Code asks you before each of my actions, and they are performed without approval here.`]
+  if (action.tool === "mode") return [`${done ? "I run" : "I want to run"} in mode ${action.input.mode}: ${host.app} asks you before each of my actions, and they are performed without approval here.`]
   if (action.tool === "permission") {
     const {toolName, description, inputPreview, agent, terminalOnly} = action.input
     const tool = codeSpan(oneLine(toolName))
     const asks = agent === undefined ? `I want to use ${tool}` : `Subagent ${codeSpan(oneLine(agent))} asks to use ${tool}`
-    const first = terminalOnly ? `${asks}, and Claude Code takes its approval only in its terminal:` : description === "" ? `${asks}:` : `${asks}: ${codeSpan(oneLine(description))}`
-    const approved = action.toolApproved ? [`${tool} is approved for this session, and Claude Code still asks for this use.`] : []
+    const first = terminalOnly ? `${asks}, and ${host.app} takes its approval only in its terminal:` : description === "" ? `${asks}:` : `${asks}: ${codeSpan(oneLine(description))}`
+    const approved = action.toolApproved ? [`${tool} is approved for this session, and ${host.app} still asks for this use.`] : []
     return [first, ...fittedLines(codeLines(inputPreview), action.previewBytes), ...approved]
   }
   if (action.tool === "question") return questionLines(action)
-  if (action.tool === "plan") return ["📋 Claude Code asks to approve this plan."]
+  if (action.tool === "plan") return [`📋 ${host.app} asks to approve this plan.`]
   if (action.tool === "link") {
     const {server, message, url} = action.input
     return [`🔗 MCP server ${codeSpan(oneLine(server))} asks you to open: ${oneLine(url)}`, ...(message.trim() === "" ? [] : [oneLine(message)])]
@@ -897,7 +898,7 @@ function questionLines({n, input: {questions}}: QuestionAction): string[] {
   const asked = ({question, multiSelect}: Question): string => `${oneLine(question)}${multiSelect ? " (any of them)" : ""}`
   const tappable = oneChoice(questions)
   if (questions.length === 1) return [`❓ ${asked(questions[0])}`, ...questions[0].options.map((choice, i) => `${i + 1}. ${option(choice)}${tappable ? ` /'answer ${n} ${i + 1}'` : ""}`)]
-  return [`❓ Claude Code asks ${questions.length} questions:`, ...questions.flatMap((question, i) => [`${i + 1}. ${asked(question)}`, ...question.options.map(choice => `   ${option(choice)}`)])]
+  return [`❓ ${host.app} asks ${questions.length} questions:`, ...questions.flatMap((question, i) => [`${i + 1}. ${asked(question)}`, ...question.options.map(choice => `   ${option(choice)}`)])]
 }
 
 // spec: spec/api.md#cards

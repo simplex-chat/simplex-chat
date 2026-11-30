@@ -1,0 +1,313 @@
+import {ChildProcess, execFileSync, spawn} from "child_process"
+import {createHash} from "crypto"
+import {once} from "events"
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "fs"
+import {IncomingMessage, Server, createServer} from "http"
+import {AddressInfo} from "net"
+import {homedir, tmpdir} from "os"
+import {dirname, join} from "path"
+import {createInterface} from "readline"
+import {T} from "@simplex-chat/types"
+import {api} from "simplex-chat"
+import {ServiceClient} from "../../src/client"
+import {opencode as opencodeHost} from "../../src/host"
+import {OwnerState} from "../../src/protocol"
+import {ItemCheck, cardNumber, joinByLink, person, prepareRoot, received, until, updated} from "./helpers"
+import {SmpServer, freePort, startSmpServer} from "./smpServer"
+import {killService} from "./stdio"
+
+const opencodeRelease = "v1.19.5"
+const releases: {[platform: string]: {asset: string; sha256: string} | undefined} = {
+  "linux x64": {asset: "opencode-linux-x64-baseline.tar.gz", sha256: "17c200fd4b2289954cc01552559f9b6d03ec157b2ddfb5eb54144f491656333d"},
+  "linux arm64": {asset: "opencode-linux-arm64.tar.gz", sha256: "fae5be262d693b7c5e562856cc473e59e741772936db0c0600ac0d5ed5bd088b"},
+}
+
+interface ModelRequest {
+  tools?: {function: {name: string; parameters: object}}[]
+  messages: {role: string; content: unknown}[]
+}
+
+let smpServer: SmpServer
+let dir: string
+let root: string
+let model: Server
+let opencode: ChildProcess
+let url: string
+let alice: {chat: api.ChatApi; user: T.User}
+let group: number
+const requests: ModelRequest[] = []
+
+const textOf = (content: unknown): string => (typeof content === "string" ? content : (content as {text?: string}[]).map(({text = ""}) => text).join("\n"))
+const lastText = ({messages}: ModelRequest, role: string): string => textOf(messages.filter(message => message.role === role).at(-1)?.content ?? "")
+const firstPart = (content: unknown): string => (typeof content === "string" ? content : ((content as {text?: string}[])[0]?.text ?? ""))
+const promptOf = ({messages}: ModelRequest): string => {
+  const text = firstPart(messages.filter(({role}) => role === "user").at(-1)?.content ?? "")
+  return /^<channel [^>]*>\n([\s\S]*)\n<\/channel>/.exec(text)?.[1] ?? text
+}
+const toolCall = (name: string, args: object): object[] => [{tool_calls: [{index: 0, id: `call_${requests.length}`, type: "function", function: {name, arguments: JSON.stringify(args)}}]}]
+const question = {questions: [{question: "Which one?", header: "Choice", options: [{label: "A", description: "the first"}, {label: "B", description: "the second"}]}]}
+
+function deltas(request: ModelRequest): object[] {
+  if (request.tools === undefined || request.tools.length === 0) return [{content: "A title"}]
+  const last = request.messages.at(-1)!
+  if (last.role !== "tool") {
+    switch (promptOf(request)) {
+      case "child":
+        return toolCall("bash", {command: "echo child", description: "Print child"})
+      case "run":
+        return [{content: "I run it.\n"}, ...toolCall("bash", {command: "echo hello", description: "Print hello"})]
+      case "ask":
+        return toolCall("question", question)
+      case "delegate":
+        return toolCall("task", {description: "Look around", prompt: "child", subagent_type: "general"})
+      case "chats":
+        return toolCall("simplex_list", {})
+    }
+  }
+  return last.role === "tool" ? [{content: `Result: ${textOf(last.content).trim().split("\n")[0]}`}] : [{content: "First line\nsec"}, {content: "ond line\n"}, {content: "the answer."}]
+}
+
+async function startModel(): Promise<string> {
+  model = createServer(async (req, res) => {
+    const request = JSON.parse(await body(req)) as ModelRequest
+    requests.push(request)
+    if (promptOf(request) === "fail") {
+      res.writeHead(400).end(JSON.stringify({error: {message: "refused by the model"}}))
+      return
+    }
+    const chunks = deltas(request)
+    const finish = chunks.some(delta => "tool_calls" in delta) ? "tool_calls" : "stop"
+    const line = (fields: object): string => `data: ${JSON.stringify({id: "x", object: "chat.completion.chunk", created: 1, model: "test", ...fields})}\n\n`
+    res.writeHead(200, {"content-type": "text/event-stream"})
+    for (const delta of chunks) res.write(line({choices: [{index: 0, delta: {role: "assistant", ...delta}, finish_reason: null}]}))
+    res.write(line({choices: [{index: 0, delta: {}, finish_reason: finish}], usage: {prompt_tokens: 1000, completion_tokens: 20, total_tokens: 1020}}))
+    res.end("data: [DONE]\n\n")
+  })
+  await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve))
+  return `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1`
+}
+
+async function body(req: IncomingMessage): Promise<string> {
+  let text = ""
+  for await (const chunk of req) text += chunk
+  return text
+}
+
+async function executable(): Promise<string> {
+  if (process.env.OPENCODE) return process.env.OPENCODE
+  const release = releases[`${process.platform} ${process.arch}`]
+  if (release === undefined) throw new Error("set OPENCODE to the path of opencode")
+  const path = join(__dirname, "../../node_modules/.cache/opencode", opencodeRelease, "opencode")
+  if (existsSync(path)) return path
+  const response = await fetch(`https://github.com/anomalyco/opencode/releases/download/${opencodeRelease}/${release.asset}`)
+  if (!response.ok) throw new Error(`opencode: ${response.status}`)
+  const archive = Buffer.from(await response.arrayBuffer())
+  if (createHash("sha256").update(archive).digest("hex") !== release.sha256) throw new Error("opencode: another checksum")
+  mkdirSync(dirname(path), {recursive: true})
+  writeFileSync(join(dirname(path), release.asset), archive)
+  execFileSync("tar", ["-xzf", join(dirname(path), release.asset), "-C", dirname(path)])
+  return path
+}
+
+async function request<R>(method: string, path: string, value?: object): Promise<R> {
+  const response = await fetch(`${url}${path}`, {method, headers: {"content-type": "application/json", "x-opencode-directory": join(dir, "work")}, ...(value === undefined ? {} : {body: JSON.stringify(value)})})
+  if (!response.ok) throw new Error(`${path}: ${response.status}`)
+  const text = await response.text()
+  return (text === "" ? undefined : JSON.parse(text)) as R
+}
+
+async function startOpencode(): Promise<void> {
+  const port = await freePort()
+  url = `http://127.0.0.1:${port}`
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(SIMPLEX|CLAUDE|OPENCODE)/.test(name)))
+  const env = {...inherited, HOME:join(dir, "home"), XDG_CONFIG_HOME: join(dir, "config"), XDG_DATA_HOME: join(dir, "data"), XDG_STATE_HOME: join(dir, "state"), XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), SIMPLEX_MCP_HOME: root, OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1"}
+  opencode = spawn(await executable(), ["serve", "--port", String(port)], {env, cwd: join(dir, "work"), stdio: ["ignore", "pipe", "ignore"]})
+  const lines = createInterface({input: opencode.stdout!})
+  await new Promise<void>((resolve, reject) => {
+    lines.on("line", line => line.startsWith("opencode server listening") && resolve())
+    lines.once("close", () => reject(new Error("opencode did not start")))
+  })
+  await request("GET", "/session")
+}
+
+const inGroup = (check:(text: string, sender: string) => boolean): ItemCheck => ({chatInfo, chatItem}) => chatInfo.type === "group" && chatInfo.groupInfo.groupId === group && chatItem.chatDir.type === "groupRcv" && check(chatItem.meta.itemText, chatItem.chatDir.groupMember.memberProfile.displayName)
+const fromAgent = (pattern: RegExp): ItemCheck => inGroup((text, sender) => sender === "opencode" && pattern.test(text))
+const say = (text: string): Promise<unknown> => alice.chat.apiSendTextMessage([T.ChatType.Group, group], text)
+
+beforeAll(async () => {
+  smpServer = await startSmpServer()
+  dir = mkdtempSync(join(tmpdir(), "simplex-mcp-opencode-"))
+  root = join(dir, "root")
+  for (const folder of ["work", "home", "config/opencode"]) mkdirSync(join(dir, folder), {recursive: true})
+  await prepareRoot(smpServer.address, root, undefined, opencodeHost)
+  const baseURL = await startModel()
+  const config = {
+    model: "test/test",
+    permission: {"*": "allow", bash: "ask"},
+    plugin: [join(__dirname, "../..")],
+    provider: {test: {npm: "@ai-sdk/openai-compatible", name: "Test", options: {baseURL}, models: {test: {name: "Test", tool_call: true, limit: {context: 100_000, output: 1_000}}}}},
+  }
+  writeFileSync(join(dir, "config/opencode/opencode.json"), JSON.stringify(config))
+  await startOpencode()
+  await until(() => existsSync(join(root, "service.sock")), 120_000)
+  const client = ServiceClient.forRoot(root)
+  alice = await person(smpServer.address, join(dir, "alice"), "Alice")
+  const invited = alice.chat.wait("receivedGroupInvitationViaGroup", 60_000)
+  let owner: OwnerState = {owners: []}
+  await until(async () => (owner = await client.request<OwnerState>("GET", "/link")).link !== undefined)
+  const main = await joinByLink(alice, owner.link!)
+  expect((await alice.chat.apiListGroups(alice.user.userId)).find(({groupId}) => groupId === main)?.groupProfile.displayName).toBe("opencode Control")
+  const invitation = await invited
+  expect(invitation?.groupInfo.groupProfile.displayName).toBe("1 · work")
+  group = invitation!.groupInfo.groupId
+  const joined = alice.chat.wait("userJoinedGroup", ({groupInfo}) => groupInfo.groupId === group, 60_000)
+  await alice.chat.apiJoinGroup(group)
+  await joined
+  await until(async () => (await alice.chat.apiListMembers(group)).some(({memberProfile, memberStatus}) => memberProfile.displayName === "User" && (memberStatus === T.GroupMemberStatus.Connected || memberStatus === T.GroupMemberStatus.Complete)))
+}, 240_000)
+
+afterAll(async () => {
+  await alice?.chat.close()
+  if (opencode !== undefined && opencode.exitCode === null) {
+    const exited = once(opencode, "exit")
+    opencode.kill()
+    await exited
+  }
+  if (root !== undefined) await killService(root)
+  model?.close()
+  model?.closeAllConnections()
+  await smpServer?.stop()
+  if (dir !== undefined) rmSync(dir, {recursive: true, force: true})
+}, 60_000)
+
+test("a prompt of the group runs in the session, with its text live and the end line", async () => {
+  const opened = received(alice.chat, fromAgent(/^$/))
+  const answered = updated(alice.chat, fromAgent(/^First line\nsecond line\nthe answer\.\n!- Done in [^!]* · 20 output tokens · 1K tokens in context/))
+  await say("hello")
+  await opened
+  await answered
+  const prompt = requests.find(({tools = []}) => tools.length > 0)!
+  expect(lastText(prompt, "user")).toMatch(/^<channel source="plugin:simplex:simplex" from="Alice" item="\d+">\nhello\n<\/channel>$/)
+  expect(prompt.messages.filter(({role}) => role === "system").map(({content}) => textOf(content)).join("\n")).toContain("You act in SimpleX chats through these tools, as the agent opencode.")
+  expect(prompt.tools!.map(({function: {name}}) => name).filter(name => name.startsWith("simplex_")).sort()).toEqual(["connect", "download", "leave", "list", "receive", "reply", "search", "send"].map(name => `simplex_${name}`))
+  expect(prompt.tools!.find(({function: {name}}) => name === "simplex_send")!.function.parameters).toMatchObject({required: ["chat"]})
+}, 120_000)
+
+test("a permission is a card, approved in the group, with a line for the step", async () => {
+  const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Print hello`\n`echo hello`\n/))
+  await say("run")
+  const step = updated(alice.chat, fromAgent(/^!- 💻 Print hello [\d.]+ m?s!$/))
+  const answered = updated(alice.chat, fromAgent(/^Result: hello\n!- Done/))
+  await say(`/approve ${cardNumber(await card)}`)
+  await step
+  await answered
+}, 120_000)
+
+test("a rejected permission is passed to the model and the turn goes on", async () => {
+  const card = received(alice.chat, fromAgent(/^I want to use `bash`/))
+  await say("run")
+  const answered = updated(alice.chat, fromAgent(/Result: .*Alice rejected this in the SimpleX group\.[\s\S]*!- Done/))
+  await say(`/reject ${cardNumber(await card)}`)
+  await answered
+}, 120_000)
+
+test("a question is a card, answered with one tap", async () => {
+  const card = received(alice.chat, fromAgent(/^❓ Which one\?\n1\. A: the first \/'answer (\d+) 1'\n2\. B: the second \/'answer \1 2'/))
+  await say("ask")
+  const answered = updated(alice.chat, fromAgent(/^Result: .*"Which one\?"="B"/))
+  const n = /\/'answer (\d+) 2'/.exec((await card).chatItem.meta.itemText)![1]
+  await say(`/answer ${n} 2`)
+  await answered
+}, 120_000)
+
+test("a question is answered with a reply in the person's words", async () => {
+  const card = received(alice.chat, fromAgent(/^❓ Which one\?/))
+  await say("ask")
+  const answered = updated(alice.chat, fromAgent(/^Result: .*"Which one\?"="neither of them"/))
+  await alice.chat.apiSendTextMessage([T.ChatType.Group, group], "neither of them", (await card).chatItem.meta.itemId)
+  await answered
+}, 120_000)
+
+test("a question answered in opencode first ends its card", async () => {
+  const card = received(alice.chat, fromAgent(/^❓ Which one\?/))
+  await say("ask")
+  await card
+  const ended = updated(alice.chat, fromAgent(/^❓ Which one\?[\s\S]*\nEnded\.$/))
+  const [{id}] = await request<{id: string}[]>("GET", "/question")
+  const answered = updated(alice.chat, fromAgent(/^Result: .*"Which one\?"="A"/))
+  await request("POST", `/question/${id}/reply`, {answers: [["A"]]})
+  await ended
+  await answered
+}, 120_000)
+
+test("a prompt typed in opencode is posted by User", async () => {
+  const [{id}] = await request<{id: string}[]>("GET", "/session")
+  const posted = received(alice.chat, inGroup((text, sender) => sender === "User" && text === "typed here"))
+  const answered = updated(alice.chat, fromAgent(/^First line\nsecond line\nthe answer\.\n!- Done/))
+  await request("POST", `/session/${id}/prompt_async`, {parts: [{type: "text", text: "typed here"}]})
+  await posted
+  await answered
+}, 120_000)
+
+test("a prompt of the group runs with the agent that the session has", async () => {
+  const [{id}] = await request<{id: string}[]>("GET", "/session")
+  for (const agent of ["plan", "build"]) {
+    const answered = updated(alice.chat, fromAgent(/^First line\nsecond line\nthe answer\.\n!- Done/))
+    await request("POST", `/session/${id}/prompt_async`, {agent, parts: [{type: "text", text: "typed here"}]})
+    await answered
+    const again = updated(alice.chat, fromAgent(/^First line\nsecond line\nthe answer\.\n!- Done/))
+    await say("hello")
+    await again
+    const messages = await request<{info: {role: string; agent: string}; parts: {text?: string}[]}[]>("GET", `/session/${id}/message`)
+    const prompt = messages.filter(({info}) => info.role === "user").at(-1)!
+    expect(prompt.info.agent).toBe(agent)
+    expect(prompt.parts[0].text).toContain("\nhello\n</channel>")
+  }
+}, 120_000)
+
+test("the agent's SimpleX tools run in the session", async () => {
+  const answered = updated(alice.chat, fromAgent(/^Result: \{"chats":\[\],"actions":\[\]\}/))
+  await say("chats")
+  await answered
+}, 120_000)
+
+test("a subagent has a message, and its permission is asked in the group; an approved tool is asked once", async () => {
+  const started = received(alice.chat, fromAgent(/^!- 🤖 general · Look around!/))
+  const card = received(alice.chat, fromAgent(/^Subagent `general` asks to use `bash`: `Print child`\n`echo child`\n/))
+  await say("delegate")
+  await started
+  const ended = updated(alice.chat, fromAgent(/^!- 🤖 general · Look around · ✅/))
+  const answered = updated(alice.chat, fromAgent(/^Result: [\s\S]*!- Done/))
+  await say(`/approve ${cardNumber(await card)} all`)
+  await ended
+  await answered
+  const again = updated(alice.chat, fromAgent(/^Result: hello\n!- Done/))
+  await say("run")
+  await again
+}, 120_000)
+
+test("a failure is posted with its text", async () => {
+  const failed = received(alice.chat, fromAgent(/^⛔ opencode stopped: .*refused by the model\nSend a message here to try again\.$/))
+  await say("fail")
+  await failed
+}, 120_000)
+
+test("after a restart of opencode, the group reaches the same session", async () => {
+  const exited = once(opencode, "exit")
+  opencode.kill()
+  await exited
+  const started = received(alice.chat, fromAgent(/^!- ▶️ opencode started \(process \d+\)\.!$/))
+  await startOpencode()
+  await started
+  const sessions = await request<{id: string; parentID?: string}[]>("GET", "/session")
+  expect(sessions.filter(({parentID}) => parentID === undefined)).toHaveLength(1)
+  const answered = updated(alice.chat, fromAgent(/^First line\nsecond line\nthe answer\.\n!- Done/))
+  await say("hello again")
+  await answered
+}, 180_000)
+
+test("the link of the Main group and the service's errors stay out of the model's requests", () => {
+  const sent = JSON.stringify(requests)
+  expect(sent).not.toContain("/g#")
+  expect(readFileSync(join(root, "service.log"), "utf8")).not.toContain("Unknown session")
+})

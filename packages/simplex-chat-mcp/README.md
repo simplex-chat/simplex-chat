@@ -60,6 +60,26 @@ You need Node.js 22 or later, Claude Code, and the [SimpleX Chat app](https://si
 
 [REFERENCE.md](https://github.com/simplex-chat/simplex-chat/blob/master/packages/simplex-chat-mcp/REFERENCE.md) covers the plugin without the channel, several machines or containers, the status line, options, recovery and security.
 
+## Start with opencode
+
+You need Node.js 22 or later, [opencode](https://opencode.ai), and the SimpleX Chat app 7.1 or later.
+
+1. Add the plugin to `~/.config/opencode/opencode.json`:
+
+   ```json
+   {"plugin": ["@simplex-chat/mcp"]}
+   ```
+
+2. Start `opencode` in your project, then run this in another terminal, scan the QR code with the SimpleX app and tap Join:
+
+   ```
+   SIMPLEX_MCP_HOST=opencode npx -y @simplex-chat/mcp link
+   ```
+
+3. Join the session's group from the invitation in "opencode Control", and send prompts there. opencode's permission requests and questions come to that group too.
+
+[What differs from Claude Code](https://github.com/simplex-chat/simplex-chat/blob/master/packages/simplex-chat-mcp/REFERENCE.md#opencode-plugin) is in the reference.
+
 ## Safety
 
 - Anyone in "Claude Control" can join your sessions as an admin, so only invite people you trust.
@@ -69,9 +89,9 @@ You need Node.js 22 or later, Claude Code, and the [SimpleX Chat app](https://si
 - Agents send files to the group only if the group allows them.
 - Agents have no SimpleX address, so nobody can contact them first.
 
-## Only Claude Code, for now
+## Claude Code and opencode, for now
 
-The agent is tested with Claude Code. Tell us which other apps and models you want to use in [an issue](https://github.com/simplex-chat/simplex-chat/issues), or contribute.
+The agent is tested with Claude Code and opencode. Tell us which other apps and models you want to use in [an issue](https://github.com/simplex-chat/simplex-chat/issues), or contribute.
 
 ## Own a part of SimpleX
 

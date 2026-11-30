@@ -9,6 +9,7 @@ import {CallToolResult} from "@modelcontextprotocol/server"
 import {Action, Mode} from "./actions"
 import {Config, readConfig} from "./config"
 import {LockedError, SessionFile, acquireLock, createDataFolder, dataRoot, logFile, readSessionFile, releaseLock, saveHeldTitles, serviceLock, serviceToken, sessionFolder, socketPath, storedSessions, takeHeldTitles, trimLog, writeSessionFile, writeStatusLine} from "./files"
+import {host} from "./host"
 import {Hub, StoredSession, hubTexts} from "./hub"
 import {ExitError, errorText, log, logError} from "./log"
 import {ToolCall, validName} from "./messages"
@@ -29,7 +30,7 @@ const logCheck = 3_600_000
 const lockChecks = 150
 const lockCheckWait = 100
 const firstFreeFd = 3
-const unnamedSession = "Claude Code"
+const unnamedSession = host.app
 const run = promisify(execFile)
 
 // spec: spec/architecture.md#service-hublike
@@ -262,8 +263,8 @@ export class Service {
     if (changed) writeSessionFile(folder, {...readSessionFile(folder)!, claudeProcess: request.pid === undefined ? undefined : {pid: request.pid, started}})
     const another = previous.pid !== request.pid || (previous.started !== undefined && started !== undefined && previous.started !== started)
     if (started !== undefined && another) {
-      if (previous.pid !== undefined && previous.started !== undefined) await agent.postNote(`⏹️ Claude Code ended (process ${previous.pid}).`).catch(error => logError(`session ${agent.number}`, error))
-      await agent.postNote(`▶️ Claude Code started (process ${request.pid}).`).catch(error => logError(`session ${agent.number}`, error))
+      if (previous.pid !== undefined && previous.started !== undefined) await agent.postNote(`⏹️ ${host.app} ended (process ${previous.pid}).`).catch(error => logError(`session ${agent.number}`, error))
+      await agent.postNote(`▶️ ${host.app} started (process ${request.pid}).`).catch(error => logError(`session ${agent.number}`, error))
     }
     if (entry.attached === 0) this.scheduleIdle(id, entry)
     await this.hub.configure(request.config)
@@ -315,7 +316,7 @@ export class Service {
     if (entry.pid !== pid || entry.started !== started) return this.refuseOtherProcess(id, requester)
     if (!running) return
     this.refusals.set(requester, {id, at: Date.now()})
-    throw new SocketError(`Claude Code process ${pid} already uses the SimpleX group of this conversation. Exit that process, or exit this one and start a new conversation.`, 423)
+    throw new SocketError(`${host.app} process ${pid} already uses the SimpleX group of this conversation. Exit that process, or exit this one and start a new conversation.`, 423)
   }
 
   // spec: spec/api.md#socket-protocol
@@ -345,7 +346,7 @@ export class Service {
     const alias = this.aliases.get(id)
     if (alias !== undefined) return alias
     if (readSessionFile(this.folder(id)) !== undefined) return (fromServer || pid === undefined ? undefined : this.attachedSession(pid)) ?? id
-    if (pid === undefined) return id
+    if (pid === undefined || !host.oneSessionPerProcess) return id
     if (fromServer && this.processSession(pid) === undefined) await processEvent(this.titled, pid)
     const target = this.processSession(pid) ?? id
     if (target !== id) this.alias(id, target)
@@ -419,7 +420,7 @@ export class Service {
         entry.started = undefined
         const folder = this.folder(id)
         writeSessionFile(folder, {...readSessionFile(folder)!, claudeProcess: undefined})
-        return agent.postNote(`⏹️ Claude Code ended (process ${pid}).`)
+        return agent.postNote(`⏹️ ${host.app} ended (process ${pid}).`)
       }
       await new Promise(resolve => setTimeout(resolve, exitCheckWait).unref())
     }
@@ -513,7 +514,7 @@ export class Service {
   private async openAgent(id: string, folder: string, request: SessionRequest | undefined): Promise<SessionLike> {
     let stored = readSessionFile(folder)
     if (stored === undefined) {
-      if (request === undefined) throw new SocketError("Unknown session; restart the Claude Code session.", 409)
+      if (request === undefined) throw new SocketError(`Unknown session; restart the ${host.app} session.`, 409)
       createDataFolder(folder)
       const aliases = [...this.aliases].flatMap(([alias, target]) => (target === id ? [alias] : []))
       stored = {number: this.nextNumber++, name: sessionName(request.name, request.project), project: request.project, created: new Date().toISOString(), ...(aliases.length === 0 ? {} : {aliases})}
@@ -548,7 +549,7 @@ export class Service {
   // spec: spec/api.md#socket-protocol
   private status(): StatusReply {
     const sessions = [...this.entries.values()].flatMap(({agent, attached}) => (agent === undefined ? [] : [{number: agent.number, name: agent.displayName, attached}]))
-    return {version: this.deps.version, protocol: protocolVersion, mainGroup: this.hub.mainGroup, owner: {owners: this.hub.owner().owners}, sessions}
+    return {version: this.deps.version, protocol: protocolVersion, host: host.app, mainGroup: this.hub.mainGroup, owner: {owners: this.hub.owner().owners}, sessions}
   }
 }
 

@@ -1,13 +1,14 @@
 import {ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Command, createGroup, deleteGroup, isLost, joinedText, losesControl, parseCommand, safeName, updateGroupProfile} from "./control"
+import {host} from "./host"
 import {chatErrorOf, log, logError, oneLine} from "./log"
 import {resetCommand} from "./owner"
 import {isActive, mainKey} from "./tools"
 
 // spec: spec/architecture.md#main-group-maincommands
 const mainCommands: T.ChatBotCommand[] = [
-  {type: "command", keyword: "sessions", label: "Claude Code sessions"},
+  {type: "command", keyword: "sessions", label: `${host.app} sessions`},
   {type: "command", keyword: "join", label: "Join the group of a session", params: "<session number>"},
 ]
 // spec: spec/api.md#main-group-profile
@@ -17,17 +18,17 @@ const boardKey = "simplexMcpBoard"
 // spec: spec/api.md#session-board
 const boardAge = 23 * 3_600_000
 // spec: spec/architecture.md#main-group-maincommands
-const greeting = "I'm Claude. Each Claude Code session has its own group, and you get its invitation here. /sessions lists the sessions; /join N joins the group of session N."
+const greeting = `I'm ${host.agent}. Each ${host.app} session has its own group, and you get its invitation here. /sessions lists the sessions; /join N joins the group of session N.`
 // spec: spec/api.md#main-group
 const unknownCommand = "Unknown command."
 // spec: spec/architecture.md#main-group-maincommands
 const noOwners = "No owners in the Main group."
 // spec: spec/architecture.md#main-group-maincommands
-const welcome = "Everyone in this group can join the groups of your Claude Code sessions, prompt Claude and approve what it does. Invite only people you trust with that."
+const welcome = `Everyone in this group can join the groups of your ${host.app} sessions, prompt ${host.agent} and approve what it does. Invite only people you trust with that.`
 // spec: spec/architecture.md#main-group-maincommands
-const joinRights = "They can join the group of any Claude Code session here, prompt Claude and approve its actions."
+const joinRights = `They can join the group of any ${host.app} session here, prompt ${host.agent} and approve its actions.`
 // spec: spec/architecture.md#main-group-maincommands
-const shortDescr = "Everyone in this group can join the groups of your Claude Code sessions, prompt Claude and approve what it does."
+const shortDescr = `Everyone in this group can join the groups of your ${host.app} sessions, prompt ${host.agent} and approve what it does.`
 
 // spec: spec/architecture.md#main-group-sessiongroups
 export interface SessionGroups {

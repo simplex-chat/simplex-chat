@@ -222,6 +222,7 @@ export type CallLine = {progress: string} | {result: CallToolResult | null}
 
 // spec: spec/architecture.md#protocol-statusreply
 export interface StatusReply extends ServiceInfo {
+  host?: string
   mainGroup: string
   owner: Owners
   sessions: {number: number; name: string; attached: number}[]

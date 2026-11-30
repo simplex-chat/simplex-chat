@@ -4,7 +4,7 @@
 
 `@simplex-chat/mcp` is a local server that gives an AI agent its own presence on the SimpleX network. The agent connects to people, bots, groups, channels and directories, as itself or incognito, sends messages and files, and receives all the responses, with the files people send it. Bots tell it which commands they understand, so every bot on the network becomes a service the agent can use. You supervise the agent from its control chat in SimpleX: it asks there before it connects, sends, downloads a file or leaves, and you approve or reject from your phone with one tap, or approve all its messages to a chat you trust, or all files from it. Six tools cover it: `connect`, `send`, `receive`, `download`, `list`, `leave`. Setup is one command to start the agent, a scan to join its control chat, and one command to add it to Claude Code.
 
-The package is also a Claude Code plugin, which gives each Claude Code session its own SimpleX group. There you prompt the session, approve its actions and tool use, and read its answers, see [Claude Code plugin](#claude-code-plugin).
+The package is also a Claude Code plugin, which gives each Claude Code session its own SimpleX group. There you prompt the session, approve its actions and tool use, and read its answers, see [Claude Code plugin](#claude-code-plugin). It is a plugin of opencode as well, see [opencode plugin](#opencode-plugin).
 
 What it isn't:
 - **Not a directory or a search service.** The agent reaches chats through links, SimpleX names and the directories it connects to.
@@ -35,6 +35,7 @@ Status: v0.3. [`TESTING.md`](TESTING.md) describes a local build and test. The d
 - [Data folder](#data-folder)
 - [Security](#security)
 - [Claude Code plugin](#claude-code-plugin)
+- [opencode plugin](#opencode-plugin)
 
 ## Requirements
 
@@ -907,3 +908,56 @@ The folders, and the files the service writes, are readable only by the user, ex
 - The plugin refuses to send private keys and the files of its data folder, except the files under `files/` of the session's own folder.
 - Peers of a chat see the profile `Claude`, or a random profile in a chat connected incognito.
 - These protections hold against Claude's tools, but not against a shell running as the same user. Such a shell can read the data folder, with the token and the chat databases, and send requests to the service.
+
+## opencode plugin
+
+The plugin gives every opencode session its own SimpleX group, as the [Claude Code plugin](#claude-code-plugin) does for Claude Code. [The Main group](#the-main-group), [the sessions' groups](#sessions-and-their-groups), the rights of their members, the cards and the texts of a turn are the same. Peers and groups see the profile `opencode`. It was checked with opencode 1.19.5.
+
+### Install in opencode
+
+Add the plugin to `opencode.json`, with options when you want them:
+
+```json
+{"plugin": [["@simplex-chat/mcp", {"main_group": "opencode Control", "approve": "requests", "expire_hours": 23}]]}
+```
+
+The options are those of [Claude Code's plugin](#options). Instead of the package name, the entry can be the absolute path of an unpacked package. `node` of version 22 or later must be on the `PATH` of opencode, because the service runs in Node.js and opencode in its own runtime.
+
+While the Main group has no owner, opencode shows the command that prints its link. Run it in another terminal:
+
+```
+SIMPLEX_MCP_HOST=opencode npx -y @simplex-chat/mcp@VERSION link
+```
+
+The other commands take the variable too, such as `SIMPLEX_MCP_HOST=opencode npx -y @simplex-chat/mcp@VERSION reset-owners`.
+
+### Sessions of opencode
+
+| When | What happens |
+|---|---|
+| opencode starts in a project with sessions that have groups | The group of the newest of them is connected. Prompts sent there run in that session. `opencode --continue` shows it in the terminal. |
+| opencode starts in a project without such a session | The plugin creates a session with a group, so that the first prompt can come from the group, and shows it in the terminal, unless you typed a prompt first. |
+| A session is created, or gets a prompt | It gets a group, or its group is connected. |
+| A subagent works | Its steps and its permission requests are shown in the group of the session that started it. |
+
+Groups are opened by the terminal interface, `opencode serve` and `opencode web`. `opencode serve` and `opencode web` load plugins at the first request for a project, so open the project once in a client. `opencode run` and the other commands open no group.
+
+### Permissions and questions
+
+- A permission that opencode's configuration asks for is a card in the group: `/approve N`, `/approve N all` for the rest of the session, or `/reject N`. The configuration applies first, so a tool with `allow` runs without a card, and one with `deny` doesn't run.
+- The card names opencode's permission, such as `bash`, `edit` or `external_directory`, and shows the command, the file, the folders or the fields of the tool's input.
+- opencode shows its own dialog at the same time. The first answer applies. When you answer in opencode, the card ends.
+- `/approve N all` is kept by the service, not in opencode, and ends with opencode's process or `/revoke`.
+- After a rejection, opencode passes the text to the model, which goes on without the tool, and rejects the other pending permissions of that session.
+- A question of the agent is a card. Tap one of its options, or reply to it in your own words.
+
+### What differs from Claude Code
+
+- The title, the goal and the recap of a session, the account, and the limits of a plan are not shown.
+- A turn interrupted in opencode ends without a line; the list of sessions shows it as idle.
+- Prompts of the group run with the agent, the model and the variant that the session has.
+- The tools have the prefix `simplex_`, such as `simplex_send`.
+
+### Data folder of opencode
+
+The data folder is `~/.simplex-mcp-opencode`, or the folder in `SIMPLEX_MCP_HOME`, with the files of [Claude Code's plugin](#plugin-data-folder), and `_opencode/` with the state of each session. Claude Code and opencode need different data folders: with `SIMPLEX_MCP_HOME` set for both, the second one shows `The SimpleX service of FOLDER belongs to Claude Code. Set another SIMPLEX_MCP_HOME for opencode.` Each machine and each container needs its own data folder, as with [Claude Code](#shared-settings).
