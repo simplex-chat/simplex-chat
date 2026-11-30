@@ -16,7 +16,6 @@ env:
   image_cache: ghcr.io/${{ github.repository_owner }}/simplex-chat-build-cache:22.04-x86_64-ghc9.6.3
   lightning_stack: scripts/store-service/dev/lightning.yml
   cabal_flags: --constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres'
-  foundry_version: v1.5.1
 
 jobs:
   test:
@@ -176,44 +175,19 @@ jobs:
         with:
           node-version: 24
 
-      - name: Read the contracts' commits that the names webapp pins
-        id: pins
+      - name: Build anvil and the contracts the names webapp pins
         shell: bash
         run: |
-          for arg in NAMESPACE_COMMIT ENS_CONTRACTS_COMMIT; do
-            sed -n "s/^ARG $arg=\([0-9a-f]\{40\}\)$/\1/p" names-webapp/webapp/dev/Dockerfile | grep -x '[0-9a-f]\{40\}' \
-              | sed "s/^/${arg,,}=/" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/ens-contracts"
+          for stage in contracts anvil; do
+            docker build -q --target "$stage" -t "names-$stage" -f names-webapp/webapp/dev/Dockerfile names-webapp
           done
-
-      - name: Restore the compiled contracts from cache
-        id: contracts
-        uses: actions/cache@v4
-        with:
-          path: ens-contracts-artifacts
-          key: ens-contracts-${{ steps.pins.outputs.namespace_commit }}-${{ steps.pins.outputs.ens_contracts_commit }}
-
-      - name: Compile the contracts
-        shell: bash
-        env:
-          namespace_commit: ${{ steps.pins.outputs.namespace_commit }}
-          ens_contracts_commit: ${{ steps.pins.outputs.ens_contracts_commit }}
-        run: |
-          git clone -q https://github.com/simplex-chat/simplex-namespace-contract.git contracts
-          git -C contracts fetch -q origin "$namespace_commit"
-          git -C contracts checkout -q "$namespace_commit"
-          git -C contracts submodule update -q --init ens-contracts
-          git -C contracts/ens-contracts checkout -q "$ens_contracts_commit"
-          if [ "${{ steps.contracts.outputs.cache-hit }}" = "true" ]; then
-            cp -r ens-contracts-artifacts contracts/ens-contracts/artifacts
-          else
-            (cd contracts/ens-contracts && npx --yes pnpm@9 install --frozen-lockfile --ignore-scripts && npx hardhat compile)
-            cp -r contracts/ens-contracts/artifacts ens-contracts-artifacts
-          fi
-
-      - name: Install anvil
-        shell: bash
-        run: |
-          curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/$foundry_version/foundry_${foundry_version}_linux_amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP" anvil
+          contracts="$(docker create names-contracts)"
+          docker cp "$contracts:/src/ens-contracts/artifacts" "$RUNNER_TEMP/ens-contracts/artifacts"
+          docker rm "$contracts"
+          anvil="$(docker create names-anvil)"
+          docker cp "$anvil:/usr/local/bin/anvil" "$RUNNER_TEMP/anvil"
+          docker rm "$anvil"
 
       - name: Build the badges site and install the browsers
         shell: bash
@@ -227,7 +201,7 @@ jobs:
         run: |
           docker exec postgres createdb -U postgres -h 127.0.0.1 store_e2e
           LIGHTNING_ENV="$PWD/scripts/store-service/dev/lightning.env" \
-          ENS_CONTRACTS_DIR="$PWD/contracts/ens-contracts" \
+          ENS_CONTRACTS_DIR="$RUNNER_TEMP/ens-contracts" \
           ANVIL="$RUNNER_TEMP/anvil" \
           WEBAPP_DIR="$PWD/names-webapp/webapp" \
           STORE_SERVICE_BIN="$(cat store-service-bin)" \
