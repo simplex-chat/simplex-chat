@@ -14,7 +14,7 @@ export function dataRoot(env: NodeJS.ProcessEnv = process.env, home: string = ho
   const {dataFolder, sharedFolder} = hostOf(env)
   if (!given) return join(home, dataFolder)
   const folder = resolve(given)
-  return sharedFolder === "" || basename(folder) === sharedFolder ? folder : join(folder, sharedFolder)
+  return sharedFolder === "" || [sharedFolder, dataFolder].includes(basename(folder)) ? folder : join(folder, sharedFolder)
 }
 
 // spec: spec/architecture.md#files-dataroot

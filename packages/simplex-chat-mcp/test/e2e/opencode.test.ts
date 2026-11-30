@@ -130,7 +130,7 @@ async function spawnOpencode(): Promise<{child: ChildProcess; url: string}> {
   const port = await freePort()
   const at = `http://127.0.0.1:${port}`
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(SIMPLEX|CLAUDE|OPENCODE)/.test(name)))
-  const env = {...inherited, HOME: join(dir, "home"), XDG_CONFIG_HOME: join(dir, "config"), XDG_DATA_HOME: join(dir, "data"), XDG_STATE_HOME: join(dir, "state"), XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), SIMPLEX_MCP_HOME: dirname(root), OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1"}
+  const env = {...inherited, HOME: join(dir, "home"), XDG_CONFIG_HOME: join(dir, "config"), XDG_DATA_HOME: join(dir, "data"), XDG_STATE_HOME: join(dir, "state"), XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1"}
   const child = spawn(await executable(), ["serve", "--port", String(port)], {env, cwd: join(dir, "work"), stdio: ["ignore", "pipe", "ignore"]})
   const lines = createInterface({input: child.stdout!})
   await new Promise<void>((resolve, reject) => {
@@ -164,7 +164,7 @@ const say = (text: string): Promise<unknown> => alice.chat.apiSendTextMessage([T
 beforeAll(async () => {
   smpServer = await startSmpServer()
   dir = mkdtempSync(join(tmpdir(), "simplex-mcp-opencode-"))
-  root = join(dir, "root", "_opencode")
+  root = join(dir, "home", ".simplex-mcp-opencode")
   for (const folder of ["work", "home", "config/opencode"]) mkdirSync(join(dir, folder), {recursive: true})
   await prepareRoot(smpServer.address, root, undefined, opencodeHost)
   const baseURL = await startModel()
@@ -396,9 +396,9 @@ test("each session of one process has its own group and its own approvals, and s
 }, 240_000)
 
 test("the commands take --opencode, without which the service of opencode is refused", () => {
-  const link = (...options: string[]): string => execFileSync(process.execPath, [join(__dirname, "../../dist/cli.js"), "link", ...options], {env: {PATH: process.env.PATH, HOME: join(dir, "home"), SIMPLEX_MCP_HOME: root}, stdio: "pipe"}).toString()
-  expect(link("--opencode")).toMatch(/^Owners of "opencode Control": Alice\. To replace them, run npx -y @simplex-chat\/mcp@\S+ reset-owners --opencode in a terminal\.\n$/)
-  expect(() => link()).toThrow(`The SimpleX service of ${root} belongs to opencode. Set another SIMPLEX_MCP_HOME for Claude Code.`)
+  const link = (home: string | undefined, ...options: string[]): string => execFileSync(process.execPath, [join(__dirname, "../../dist/cli.js"), "link", ...options], {env: {PATH: process.env.PATH, HOME: join(dir, "home"), ...(home === undefined ? {} : {SIMPLEX_MCP_HOME: home})}, stdio: "pipe"}).toString()
+  for (const home of [undefined, root]) expect(link(home, "--opencode")).toMatch(/^Owners of "opencode Control": Alice\. To replace them, run npx -y @simplex-chat\/mcp@\S+ reset-owners --opencode in a terminal\.\n$/)
+  expect(() => link(root)).toThrow(`The SimpleX service of ${root} belongs to opencode. Set another SIMPLEX_MCP_HOME for Claude Code.`)
 })
 
 test("the link of the Main group and the service's errors stay out of the model's requests", () => {

@@ -17,6 +17,10 @@ describe("host", () => {
     expect(dataRoot({SIMPLEX_MCP_HOST: "opencode"}, "/home/me")).toBe("/home/me/.simplex-mcp-opencode")
     expect(dataRoot({SIMPLEX_MCP_HOME: "/data"}, "/home/me")).toBe("/data")
     for (const given of ["/data", "/data/_opencode"]) expect(dataRoot({SIMPLEX_MCP_HOST: "opencode", SIMPLEX_MCP_HOME: given}, "/home/me")).toBe("/data/_opencode")
+    for (const given of [undefined, "/data"]) {
+      const root = dataRoot({SIMPLEX_MCP_HOST: "opencode", SIMPLEX_MCP_HOME: given}, "/home/me")
+      expect(dataRoot({SIMPLEX_MCP_HOST: "opencode", SIMPLEX_MCP_HOME: root}, "/home/me")).toBe(root)
+    }
     expect([commonRoot("/data/_opencode"), commonRoot("/data")]).toEqual(["/data", "/data"])
   })
 
