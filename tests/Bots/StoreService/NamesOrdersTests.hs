@@ -241,6 +241,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "refuses a missing, unknown or idle session with session_expired" testNewFormSessions
     it "refuses a binding expired, over a day ahead, signed by another key or naming another owner, and a signature by another key or over another body" testNewFormSignatures
     it "allows every command with an empty scope, only the listed ones otherwise, and none for an unknown tag" testNewFormScope
+    it "limits a client's requests at the route, before it reads the body" testNewFormRouteLimit
 
 -- fixtures
 
@@ -2156,3 +2157,11 @@ testNewFormScope = withOrders $ \ctx -> do
   sendNames ctx session pkUnknown (find unknownOnly) `shouldReturn` refusedWith 400 "bad_request"
   (pkAll, allowed) <- bindingOf ctx keyA ownerA [] 3600
   sendNames ctx session pkAll (namesRequest ownerA allowed ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)]) `shouldReturn` refusedWith 404 "not_found"
+
+testNewFormRouteLimit :: IO ()
+testNewFormRouteLimit = withOrders $ \ctx@Ctx {cClient} -> do
+  client <- clientHeader ctx
+  let send = answerOf <$> webRequestBody cClient "POST" "/api/names" [(hContentType, "application/json"), client] "{"
+  replicateM_ 120 $ send `shouldReturn` refusedWith 401 "session_expired"
+  limitedAnswer <- send
+  fmap (KM.delete "retryAfter") <$> limitedAnswer `shouldBe` refusedWith 429 "rate_limited"
