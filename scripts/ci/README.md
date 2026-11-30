@@ -10,6 +10,10 @@ On a push to master or stable in a fork, the release steps and tests are skipped
 
 On a draft pull request, the tests are selected by a fenced block with the info string `ci-tests` in the description, one hspec match pattern per line; the block is read at each push. `/` runs the whole suite; without a block, the reduced build runs no tests.
 
+GitHub runs `build.yml` on every pull request: the jobs of its changed scopes run, and the others are skipped. In the merge queue of any branch, GitHub runs `build.yml` on the queue's commit (`merge_group`) as on a pull request ready for review, with the scopes of its changes over the commit before it in the queue. A queue run keys its build caches by the full ref of its target branch, such as `refs/heads/master`, and restores the newest cache of its toolchain through the fallback key.
+
+The last job, `all-ok`, runs in every run, a cancelled one included, as GitHub counts a skipped job as passed; it fails when another job failed or was cancelled, and passes when every other job passed or was skipped; it is the one check for the branch protection of each branch to require. Every other job of `build.yml` is in its `needs`, as `test_all_ok_needs_every_other_job_of_build_yml` of test_packages_release.py checks.
+
 ### Dispatch
 
 ```sh
@@ -254,11 +258,10 @@ CI coverage of such a scope is added in the pull request that changes it (Adding
 
 For a scope lacking CI tests, in the pull request that changes it:
 1. scripts/ci/packages_release.py: an entry `"<scope>": ["<glob>", ...]` in SCOPE_CHANGES.
-2. build.yml, `on.pull_request.paths`: the same globs; the two are compared in `test_build_yml_runs_for_the_paths_of_its_builds` of test_packages_release.py.
-3. scripts/ci/scope-tests.sh: a `<scope>)` case with the build and test commands, and the scope name in the usage line.
-4. scripts/ci/test_packages_release.py, ChangesTest: a case asserting that the scope is printed in `scopes` for a change to one of its files.
-5. This file, "Scopes": a subsection for the scope, in place of its row in "Scopes lacking CI tests".
-6. Checks: `python3 scripts/ci/test_packages_release.py`, the new case of scope-tests.sh locally, then a dispatch of the reduced build.
+2. scripts/ci/scope-tests.sh: a `<scope>)` case with the build and test commands, and the scope name in the usage line.
+3. scripts/ci/test_packages_release.py, ChangesTest: a case asserting that the scope is printed in `scopes` for a change to one of its files.
+4. This file, "Scopes": a subsection for the scope, in place of its row in "Scopes lacking CI tests".
+5. Checks: `python3 scripts/ci/test_packages_release.py`, the new case of scope-tests.sh locally, then a dispatch of the reduced build.
 
 The scope commands run in build-linux after the core tests, with Node 22 and Python 3.12 (steps "Setup Node.js" and "Setup Python"). For a scope that needs other versions, a setup step is added before "Test changed scopes", conditioned on the scope name in `needs.maybe-release.outputs.scopes`. A scope that needs macOS is a BUILD_CHANGES entry with a separate maybe-release output, as ios is, and a step in build-ios; the `if` of build-ios includes that output. A scope tested in several environments is a BUILD_CHANGES entry with its own output and a step in the build job of each environment, as vlc is, so that a run takes one runner per environment.
 

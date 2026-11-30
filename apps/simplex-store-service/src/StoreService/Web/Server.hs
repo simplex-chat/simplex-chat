@@ -35,7 +35,7 @@ import StoreService.Store.Invoices (CreateError (..), InvoicePayment (..), Invoi
 import StoreService.Waiters (Seen, Waiters, awaitStatus)
 import StoreService.Web.Http
 import StoreService.Web.Names (namesApp, namesRoutes)
-import StoreService.Web.Names.Orders (nameInvoiceHandler, nameInvoiceView, refusalResponse)
+import StoreService.Web.Names.Orders (legacyNameInvoiceHandler, nameInvoiceView, refusalResponse)
 import StoreService.Web.Names.Registration (heldFor, registrationChanged, versionParam)
 import Control.Concurrent.Async (race)
 import Control.Concurrent.STM (atomically)
@@ -366,7 +366,7 @@ createInvoiceHandler env@WebEnv {weStore, weConfig, weProviders, weWaiters} req 
         Nothing
           | LB.length body > fromIntegral maxBodyBytes -> refuse "body over the size limit" badRequest
           | otherwise -> maybe (refuse "malformed body" badRequest) badgeInvoice (parseCreateRequest o)
-        Just (J.String "name") | Just orders <- weOrders env -> nameInvoiceHandler orders (weHttp env) client weConfig weProviders weWaiters o respond
+        Just (J.String "name") | Just orders <- weOrders env -> legacyNameInvoiceHandler orders (weHttp env) client weConfig weProviders weWaiters o respond
         Just kind -> refuse ("no order of kind " <> tshow kind) badRequest
       _ -> refuse "malformed body" badRequest
   where

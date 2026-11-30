@@ -1211,7 +1211,7 @@ who hold them before anyone can pay. It is `off` by default. While it is on:
 - `GET /api/config` answers `"names": {"codesOnly": true, …}`, and the names page then offers
   only codes. The badges site ignores it;
 - `POST /api/invoice` for a name answers
-  `403 {"type": "codes_only"}`, before it reads the order,
+  `403 {"type": "codes_only"}` after its format, signature and timestamp checks,
   so no order takes money for a name;
 - search, the signing read, link previews, code checks, code orders (`POST /api/name/register`),
   the registration view, `find`, the reveal, `/retry`, the selection of a name and record edits work as before. Webhooks and the
