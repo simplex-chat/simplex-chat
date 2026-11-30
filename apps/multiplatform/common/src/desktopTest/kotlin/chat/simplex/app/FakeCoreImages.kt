@@ -100,7 +100,7 @@ class FakeCoreImages {
       animation != null -> Session.Animation(animation.first) to listOf(4, 4, animation.first.size, animation.second, 1, 0, colourProfile(source))
       recorded != null -> {
         val result = recorded["${maxSize.width}x${maxSize.height}"] ?: return refuse(info, 2).also { unrecorded += key }
-        if (result.info[5] != 0) return refuse(info, result.info[5])
+        if (result.info[5] == 1 || result.info[5] == 2) return refuse(info, result.info[5])
         Session.Recorded(result.frames) to result.info
       }
       else -> {
