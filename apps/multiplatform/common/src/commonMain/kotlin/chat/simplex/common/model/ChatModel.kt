@@ -357,7 +357,7 @@ object ChatModel {
     }
   }
 
-  private fun addPresetChatTags(chatInfo: ChatInfo, chatStats: Chat.ChatStats) {
+  fun addPresetChatTags(chatInfo: ChatInfo, chatStats: Chat.ChatStats) {
     for (tag in PresetTagKind.entries) {
       if (presetTagMatchesChat(tag, chatInfo, chatStats)) {
         presetTags[tag] = (presetTags[tag] ?: 0) + 1
@@ -1979,6 +1979,8 @@ data class Contact(
   override val nextConnect get() = sendMsgToConnect
   val nextSendGrpInv get() = contactGroupMemberId != null && !contactGrpInvSent
   val callReconnectSupported get() = (activeConn?.peerChatVRange?.maxVersion ?: 0) >= CALL_RECONNECT_VERSION
+  val canDeleteAndBan get() =
+    sndReady && active && activeConn?.viaUserContactLink != null && activeConn.peerChatVRange.maxVersion >= LINK_NOTICE_VERSION
   override val nextConnectPrepared get() = active && preparedContact != null && (activeConn == null || activeConn.connStatus == ConnStatus.Prepared)
   override val profileChangeProhibited get() = activeConn != null
   val nextAcceptContactRequest get() =
@@ -2127,6 +2129,7 @@ data class Connection(
   val connStatus: ConnStatus,
   val connLevel: Int,
   val viaGroupLink: Boolean,
+  val viaUserContactLink: Long? = null,
   val customUserProfileId: Long? = null,
   val connectionCode: SecurityCode? = null,
   val pqSupport: Boolean,
@@ -2739,6 +2742,9 @@ data class GroupInfo (
   val isOwner: Boolean
     get() = membership.memberRole == GroupMemberRole.Owner && membership.memberCurrent
 
+  val isCustomerChatOwner: Boolean
+    get() = isOwner && membership.memberActive && businessChat?.chatType == BusinessChatType.Customer
+
   val canDelete: Boolean
     get() = membership.memberRole == GroupMemberRole.Owner || !membership.memberCurrentOrPending
 
@@ -3163,6 +3169,8 @@ data class GroupMember (
   val memberCurrentOrPending: Boolean get() =
     memberCurrent || memberPending
 
+  val supportsLinkNotice: Boolean get() = versionRange.maxVersion >= LINK_NOTICE_VERSION
+
   fun canBeRemoved(groupInfo: GroupInfo): Boolean {
     val userRole = groupInfo.membership.memberRole
     return userRole >= GroupMemberRole.Admin && userRole >= memberRole && groupInfo.membership.memberActive
@@ -3182,8 +3190,11 @@ data class GroupMember (
     val userRole = groupInfo.membership.memberRole
     return memberRole != GroupMemberRole.Relay && memberRole < GroupMemberRole.Moderator
         && userRole >= GroupMemberRole.Moderator && userRole >= memberRole && groupInfo.membership.memberActive
-        && !memberPending
+        && memberStatus !in listOf(GroupMemberStatus.MemRejected, GroupMemberStatus.MemRemoved, GroupMemberStatus.MemLeft, GroupMemberStatus.MemGroupDeleted)
   }
+
+  fun canBanAndRemove(groupInfo: GroupInfo): Boolean =
+    canBeRemoved(groupInfo) && memberCurrentOrPending && memberRole < GroupMemberRole.Moderator && supportsLinkNotice
 
   val supportChatNotRead: Boolean get() =
     if (supportChat != null)
@@ -3659,6 +3670,12 @@ data class ChatItem (
     }
 
   val localNote: Boolean = chatDir is CIDirection.LocalSnd || chatDir is CIDirection.LocalRcv
+
+  val messageSigned: Boolean get() =
+    when (chatDir) {
+      is CIDirection.GroupSnd, is CIDirection.GroupRcv, is CIDirection.ChannelRcv -> meta.msgVerified?.verified == true
+      else -> true
+    }
 
   val isDeletedContent: Boolean get() =
     when (content) {
@@ -4215,10 +4232,10 @@ fun getTimestampText(t: Instant, shortFormat: Boolean = false): String {
   return time.toJavaLocalDateTime().format(dateFormatter)
 }
 
-fun localTimestamp(t: Instant): String {
+fun localTimestamp(t: Instant, timeStyle: FormatStyle = FormatStyle.MEDIUM): String {
   val tz = TimeZone.currentSystemDefault()
   val ts: LocalDateTime = t.toLocalDateTime(tz)
-  val dateFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
+  val dateFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, timeStyle)
   return ts.toJavaLocalDateTime().format(dateFormatter)
 }
 
@@ -5398,6 +5415,7 @@ sealed class Format {
       "(${String.format(generalGetString(MR.strings.simplex_link_connection), smpHosts.firstOrNull() ?: "?")})"
   }
   @Serializable @SerialName("simplexName") class SimplexName(val nameInfo: SimplexNameInfo): Format()
+  @Serializable @SerialName("chainAddressLink") class ChainAddressLink(val showText: String?, val chainAddress: ChainAddress): Format()
   @Serializable @SerialName("command") class Command(val commandStr: String): Format()
   @Serializable @SerialName("mention") class Mention(val memberName: String): Format()
   @Serializable @SerialName("modal") class Modal(val modalName: String, val text: String): Format() {
@@ -5423,6 +5441,7 @@ sealed class Format {
     is HyperLink -> linkStyle
     is SimplexLink -> linkStyle
     is SimplexName -> linkStyle
+    is ChainAddressLink -> linkStyle
     is Command -> SpanStyle(color = MaterialTheme.colors.primary, fontFamily = FontFamily.Monospace)
     is Mention -> SpanStyle(fontWeight = FontWeight.Medium)
     is Email -> linkStyle
@@ -5438,6 +5457,52 @@ sealed class Format {
   companion object {
     val linkStyle @Composable get() = SpanStyle(color = MaterialTheme.colors.primary, textDecoration = TextDecoration.Underline)
   }
+}
+
+@Serializable
+class ChainAddress(val currency: ChainCurrency, val address: String, val walletUri: String) {
+  val shortAddress: String get() = if (address.length > 10) "${address.take(6)}…\u2060${address.takeLast(4)}" else address
+
+  fun linkText(showText: String?, messageSigned: Boolean): ChainLinkText {
+    val notSigned = if (messageSigned) emptyList() else listOf(generalGetString(MR.strings.chain_address_not_signed))
+    fun link(sign: String?, text: String, chainName: String? = null, toAddress: Boolean) =
+      ChainLinkText(showText, sign, text, chainName, warning = false, toAddress = if (toAddress) shortAddress else null)
+    fun warning(reasons: List<String>) =
+      ChainLinkText(showText, "⚠", "$shortAddress (${reasons.joinToString(", ")})", chainName = null, warning = true, toAddress = null)
+    val c = currency
+    if (!messageSigned && c !is ChainCurrency.Unknown) return warning(notSigned)
+    return when (c) {
+      is ChainCurrency.Symbol -> link(c.symbol, c.amount ?: shortAddress, toAddress = c.amount != null)
+      is ChainCurrency.Ticker -> link(null, "${c.ticker}\u00A0${c.amount ?: shortAddress}", c.chainName, toAddress = c.amount != null)
+      is ChainCurrency.Unknown -> warning(listOf(c.unknown.text) + notSigned)
+    }
+  }
+}
+
+@Serializable
+sealed class ChainCurrency {
+  @Serializable @SerialName("symbol") class Symbol(val symbol: String, val amount: String?): ChainCurrency()
+  @Serializable @SerialName("ticker") class Ticker(val ticker: String, val chainName: String?, val amount: String?): ChainCurrency()
+  @Serializable @SerialName("unknown") class Unknown(val unknown: UnknownCurrency): ChainCurrency()
+}
+
+@Serializable
+enum class UnknownCurrency {
+  @SerialName("chain") Chain,
+  @SerialName("token") Token,
+  @SerialName("chainAndToken") ChainAndToken;
+
+  val text: String get() = generalGetString(
+    when (this) {
+      Chain -> MR.strings.chain_address_unknown_chain
+      Token -> MR.strings.chain_address_unknown_token
+      ChainAndToken -> MR.strings.chain_address_unknown_chain_and_token
+    }
+  )
+}
+
+class ChainLinkText(val label: String?, val sign: String?, val text: String, val chainName: String?, val warning: Boolean, val toAddress: String?) {
+  val shown: String get() = listOfNotNull(label, if (sign == null) text else "$sign\u00A0$text", chainName?.let { "($it)" }).joinToString(" ")
 }
 
 @Serializable
@@ -5617,19 +5682,19 @@ enum class FormatColor(val color: String) {
 @Serializable(with = ReportReasonSerializer::class)
 sealed class ReportReason {
   @Serializable @SerialName("spam") object Spam: ReportReason()
-  @Serializable @SerialName("illegal") object Illegal: ReportReason()
+  @Serializable @SerialName("content") object Content: ReportReason()
   @Serializable @SerialName("community") object Community: ReportReason()
   @Serializable @SerialName("profile") object Profile: ReportReason()
   @Serializable @SerialName("other") object Other: ReportReason()
   @Serializable @SerialName("unknown") data class Unknown(val type: String): ReportReason()
 
   companion object {
-    val supportedReasons: List<ReportReason> = listOf(Spam, Illegal, Community, Profile, Other)
+    val supportedReasons: List<ReportReason> = listOf(Spam, Content, Community, Profile, Other)
   }
 
   val text: String get() = when (this) {
     Spam -> generalGetString(MR.strings.report_reason_spam)
-    Illegal -> generalGetString(MR.strings.report_reason_illegal)
+    Content -> generalGetString(MR.strings.report_reason_illegal)
     Community -> generalGetString(MR.strings.report_reason_community)
     Profile -> generalGetString(MR.strings.report_reason_profile)
     Other -> generalGetString(MR.strings.report_reason_other)
@@ -5644,7 +5709,7 @@ object ReportReasonSerializer : KSerializer<ReportReason> {
   override fun deserialize(decoder: Decoder): ReportReason {
     return when (val value = decoder.decodeString()) {
       "spam" -> ReportReason.Spam
-      "illegal" -> ReportReason.Illegal
+      "content", "illegal" -> ReportReason.Content
       "community" -> ReportReason.Community
       "profile" -> ReportReason.Profile
       "other" -> ReportReason.Other
@@ -5655,7 +5720,7 @@ object ReportReasonSerializer : KSerializer<ReportReason> {
   override fun serialize(encoder: Encoder, value: ReportReason) {
     val stringValue = when (value) {
       is ReportReason.Spam -> "spam"
-      is ReportReason.Illegal -> "illegal"
+      is ReportReason.Content -> "content"
       is ReportReason.Community -> "community"
       is ReportReason.Profile -> "profile"
       is ReportReason.Other -> "other"

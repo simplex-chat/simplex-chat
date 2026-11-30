@@ -638,12 +638,14 @@ private struct SnapshotScene {
     var height: CGFloat? = nil
     var allSizes: Bool
     var device: Bool
+    var alert: Bool
     var view: AnyView
 
-    init<P: PreviewProvider>(_ preview: P.Type, allSizes: Bool = false, device: Bool = false, fitting: Bool = false) {
+    init<P: PreviewProvider>(_ preview: P.Type, allSizes: Bool = false, device: Bool = false, alert: Bool = false, fitting: Bool = false) {
         name = String(describing: preview).replacingOccurrences(of: "_Previews", with: "")
         self.allSizes = allSizes
         self.device = device
+        self.alert = alert
         view = fitting ? AnyView(preview.previews.fixedSize(horizontal: false, vertical: true)) : AnyView(preview.previews)
     }
 }
@@ -655,23 +657,33 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(AddContactLearnMore_Previews.self),
         SnapshotScene(AddGroupMembersView_Previews.self),
         SnapshotScene(AddGroupView_Previews.self, device: true),
+        SnapshotScene(AddressSigningNotice_Previews.self, alert: true),
         SnapshotScene(AdvancedNetworkSettings_Previews.self, device: true),
+        SnapshotScene(ArchivedContactDeletedAlert_Previews.self, alert: true),
         SnapshotScene(BadgesCheckOrderView_Previews.self),
         SnapshotScene(BadgesHowItWorksView_Previews.self),
         SnapshotScene(BadgesHowLongView_Previews.self),
         SnapshotScene(BadgesRedeemCodeView_Previews.self, device: true),
         SnapshotScene(BadgesSupportSimplexView_Previews.self, device: true),
+        SnapshotScene(BanMemberDialog_Moderator_Previews.self),
+        SnapshotScene(BanMemberDialog_Owner_Previews.self),
+        SnapshotScene(BanSubscriberDialog_Moderator_Previews.self),
+        SnapshotScene(BanSubscriberDialog_Owner_Previews.self),
         SnapshotScene(CallSettings_Previews.self, device: true),
         SnapshotScene(ChannelMembersView_Previews.self),
         SnapshotScene(ChannelRelaysView_Previews.self),
         SnapshotScene(ChatHelp_Previews.self),
         SnapshotScene(ChatInfoImage_Previews.self),
         SnapshotScene(ChatInfoToolbar_Previews.self),
+        SnapshotScene(ChatInfoView_DeleteAndBan_Previews.self),
         SnapshotScene(ChatInfoView_Previews.self, device: true),
         SnapshotScene(ChatItemForwardingView_Previews.self),
         SnapshotScene(ChatItemInfoView_Previews.self),
         SnapshotScene(ChatItemView_NonMsgContentDeleted_Previews.self, allSizes: true),
         SnapshotScene(ChatItemView_Previews.self, allSizes: true),
+        SnapshotScene(ChatListMoreDialog_BusinessChat_Previews.self, alert: true),
+        SnapshotScene(ChatListMoreDialog_Contact_Previews.self, alert: true),
+        SnapshotScene(ChatListMoreDialog_Group_Previews.self, alert: true),
         SnapshotScene(ChatListNavLink_Previews.self),
         SnapshotScene(ChatListView_Previews.self),
         SnapshotScene(ChatPreviewView_Previews.self),
@@ -686,6 +698,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(CIMetaView_Previews.self, allSizes: true),
         SnapshotScene(CIVoiceView_Previews.self, allSizes: true),
         SnapshotScene(ClassicAvatars_Previews.self, allSizes: true),
+        SnapshotScene(ClassicChainAddresses_Previews.self, allSizes: true),
         SnapshotScene(ClassicDeleted_Previews.self),
         SnapshotScene(ClassicOverviewChannel_Previews.self),
         SnapshotScene(ClassicOverviewDirect_Previews.self),
@@ -693,6 +706,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(ClassicParagraphs_Previews.self, allSizes: true),
         SnapshotScene(ComposeVoiceView_Previews.self),
         SnapshotScene(ConnectDesktopView_Previews.self, device: true),
+        SnapshotScene(ContactArchivedAlert_Previews.self, alert: true),
         SnapshotScene(ContactConnectionInfo_Previews.self),
         SnapshotScene(ContactConnectionView_Previews.self),
         SnapshotScene(ContactPreferencesView_Previews.self, device: true),
@@ -708,7 +722,18 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(DatabaseEncryptionView_Previews.self, device: true),
         SnapshotScene(DatabaseErrorView_Previews.self),
         SnapshotScene(DatabaseView_Previews.self, device: true),
+        SnapshotScene(DeleteAndBanContactDialog_Previews.self),
+        SnapshotScene(DeleteAndBanContactForeverDialog_Previews.self),
+        SnapshotScene(DeleteAndBanCustomerDialog_Previews.self),
+        SnapshotScene(DeleteAndBanCustomerForeverDialog_Previews.self),
+        SnapshotScene(DeleteAndBanUnavailableAlert_Previews.self, alert: true),
+        SnapshotScene(DeleteBusinessChatAlert_Previews.self, alert: true),
+        SnapshotScene(DeleteChannelAlert_Previews.self, alert: true),
+        SnapshotScene(DeleteContactActionSheet_Previews.self),
+        SnapshotScene(DeleteContactAlert_Previews.self, alert: true),
+        SnapshotScene(DeleteContactKeepDialog_Previews.self),
         SnapshotScene(DeletedItemView_Previews.self, allSizes: true),
+        SnapshotScene(DeleteGroupKeepDialog_Previews.self),
         SnapshotScene(DetermineWidth_Previews.self),
         SnapshotScene(DeveloperView_Previews.self),
         SnapshotScene(EmojiItemView_Previews.self, allSizes: true),
@@ -717,16 +742,23 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(FramedItemView_Edited_Previews.self, allSizes: true),
         SnapshotScene(FramedItemView_Previews.self, allSizes: true),
         SnapshotScene(GetStakeBanner_Previews.self),
+        SnapshotScene(GroupChatInfoView_DeleteAndBan_Previews.self),
+        SnapshotScene(GroupChatInfoView_Members_Previews.self),
         SnapshotScene(GroupChatInfoView_Previews.self, device: true),
         SnapshotScene(GroupLinkView_Previews.self),
         SnapshotScene(GroupMemberInfoView_Previews.self, device: true),
         SnapshotScene(GroupPreferencesView_Previews.self, device: true),
         SnapshotScene(GroupProfileView_Previews.self, device: true),
         SnapshotScene(GroupWelcomeView_Previews.self),
+        SnapshotScene(HideMessagesAlert_Previews.self, alert: true),
         SnapshotScene(IncognitoHelp_Previews.self),
         SnapshotScene(IncomingCallView_Previews.self),
         SnapshotScene(IntegrityErrorItemView_Previews.self, allSizes: true),
         SnapshotScene(LargeLinkPreview_Previews.self, allSizes: true),
+        SnapshotScene(LiftBanAlert_Previews.self, alert: true),
+        SnapshotScene(LiftBanSubscriberAlert_Previews.self, alert: true),
+        SnapshotScene(LinkNoticeContactAlert_Previews.self, alert: true),
+        SnapshotScene(LinkNoticeGroupAlert_Previews.self, alert: true),
         SnapshotScene(LocalAuthView_Previews.self),
         SnapshotScene(MarkdownFileView_Previews.self, device: true),
         SnapshotScene(MarkdownHelp_Previews.self),
@@ -742,11 +774,13 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(NewChatMenuButton_Previews.self),
         SnapshotScene(NewFeaturesView_Previews.self),
         SnapshotScene(NewServerView_Previews.self),
+        SnapshotScene(NoWalletAlert_Previews.self, alert: true),
         SnapshotScene(NotificationsModeView_Previews.self, device: true),
         SnapshotScene(NotificationsView_Previews.self),
         SnapshotScene(OnboardingConditionsView_Previews.self),
         SnapshotScene(OnboardingStepsView_Previews.self),
         SnapshotScene(OneHandUICard_Previews.self),
+        SnapshotScene(OpenInWalletAlert_Previews.self, alert: true),
         SnapshotScene(OperatorView_Previews.self),
         SnapshotScene(PasscodeEntry_Previews.self),
         SnapshotScene(PasscodeViewView_Previews.self),
@@ -757,6 +791,10 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(ProfilePrivacyView_Previews.self, device: true),
         SnapshotScene(ProtocolServerView_Previews.self),
         SnapshotScene(QRCode_Previews.self),
+        SnapshotScene(RemoveBannedMemberDialog_Previews.self),
+        SnapshotScene(RemoveBannedSubscriberDialog_Previews.self),
+        SnapshotScene(RemoveForeverAlert_Previews.self, alert: true),
+        SnapshotScene(RemoveSubscriberForeverAlert_Previews.self, alert: true),
         SnapshotScene(RTCServers_Previews.self),
         SnapshotScene(ScanCodeView_Previews.self),
         SnapshotScene(ScanProtocolServer_Previews.self),
@@ -765,10 +803,13 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(SetAppPasscodeView_Previews.self),
         SnapshotScene(SetDeliveryReceiptsView_Previews.self),
         SnapshotScene(SettingsView_Previews.self, device: true),
+        SnapshotScene(ShowMessagesAlert_Previews.self, alert: true),
         SnapshotScene(SimpleXInfo_Previews.self, device: true),
         SnapshotScene(SmallLinkPreview_Previews.self),
         SnapshotScene(SupportSimpleXBanner_Previews.self),
+        SnapshotScene(TagListView_Previews.self),
         SnapshotScene(TerminalAvatars_Previews.self, allSizes: true),
+        SnapshotScene(TerminalChainAddresses_Previews.self, allSizes: true),
         SnapshotScene(TerminalDeleted_Previews.self),
         SnapshotScene(TerminalDeletedRoundness_Previews.self),
         SnapshotScene(TerminalMedia_Previews.self),
@@ -833,6 +874,9 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
         }
     }
     window.endEditing(true)
+    if scene.alert {
+        host.presentedViewController?.view.superview?.subviews.forEach { $0.isHidden = false }
+    }
     removeAnimations(window.layer)
     let format = UIGraphicsImageRendererFormat.default()
     format.scale = 1
@@ -988,6 +1032,115 @@ struct ClassicOverviewChannel_Previews: PreviewProvider {
 struct ClassicParagraphs_Previews: PreviewProvider {
     static var previews: some View {
         SnapshotFixtures().paragraphs()
+    }
+}
+
+struct ClassicChainAddresses_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().chainAddresses(terminal: false)
+    }
+}
+
+struct TerminalChainAddresses_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().chainAddresses(terminal: true)
+    }
+}
+
+private let previewChainAddress = ChainAddress(
+    currency: .symbol(symbol: "₿", amount: "0.0012"),
+    address: "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
+    walletUri: "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u?amount=0.0012"
+)
+
+private let previewInvoice = "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
+
+struct OpenInWalletAlert_Previews: PreviewProvider {
+    static var previews: some View {
+        Color.clear.background(AlertControllerPreview {
+            openWalletAlert(ChainAddressTap(messageSigned: true, showText: "Dinner", chainAddress: ChainAddress(currency: .symbol(symbol: "ϟ", amount: "0.0025"), address: previewInvoice, walletUri: "lightning:" + previewInvoice)))
+        })
+    }
+}
+
+struct NoWalletAlert_Previews: PreviewProvider {
+    static var previews: some View {
+        Color.clear.background(AlertControllerPreview {
+            noWalletAlert(previewChainAddress)
+        })
+    }
+}
+
+struct AddressSigningNotice_Previews: PreviewProvider {
+    static var previews: some View {
+        Color.clear.background(AlertControllerPreview {
+            addressSigningNotice(send: {}, cancel: {})
+        })
+    }
+}
+
+struct LinkNoticeGroupAlert_Previews: PreviewProvider {
+    static var previews: some View {
+        Color.clear.background(AlertControllerPreview {
+            linkNoticeAlert(.group, expiresAt: previewDate.addingTimeInterval(24 * 60 * 60), cleanup: nil)
+        })
+    }
+}
+
+struct LinkNoticeContactAlert_Previews: PreviewProvider {
+    static var previews: some View {
+        Color.clear.background(AlertControllerPreview {
+            linkNoticeAlert(.contact, expiresAt: nil, cleanup: nil)
+        })
+    }
+}
+
+struct RemoveForeverAlert_Previews: PreviewProvider {
+    static var previews: some View {
+        Color.clear.background(AlertControllerPreview(typedText: foreverConfirmationWord) {
+            removeForeverAlert(previewGroup(.owner), previewBannableMember(), withMessages: false, dismiss: nil)
+        })
+    }
+}
+
+struct RemoveSubscriberForeverAlert_Previews: PreviewProvider {
+    static var previews: some View {
+        Color.clear.background(AlertControllerPreview(typedText: foreverConfirmationWord) {
+            removeForeverAlert(previewGroup(.owner, channel: true), previewBannableMember(), withMessages: false, dismiss: nil)
+        })
+    }
+}
+
+private struct AlertControllerPreview: UIViewControllerRepresentable {
+    var typedText: String? = nil
+    var alert: () -> UIViewController
+
+    func makeUIViewController(context: Context) -> AlertPresenter {
+        AlertPresenter(alert(), typedText: typedText)
+    }
+
+    func updateUIViewController(_ presenter: AlertPresenter, context: Context) {}
+}
+
+private final class AlertPresenter: UIViewController {
+    private let alert: UIViewController
+
+    init(_ alert: UIViewController, typedText: String?) {
+        self.alert = alert
+        super.init(nibName: nil, bundle: nil)
+        if let typedText, let field = (alert as? UIAlertController)?.textFields?.first {
+            field.text = typedText
+            field.sendActions(for: .editingChanged)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if alert.presentingViewController == nil {
+            present(alert, animated: false)
+        }
     }
 }
 
@@ -1580,6 +1733,36 @@ private final class SnapshotFixtures {
         oneText.formattedText = nil
         oneText.markdownBlocks = nil
         return chatRows(direct, [msg(.directRcv, text, -10), oneText], terminal: false)
+    }
+
+    func chainAddresses(terminal: Bool) -> some View {
+        let btc = "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
+        let xmr = "8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c"
+        let eth = "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a"
+        let texts = [
+            "Donations: \(btc). Cheers",
+            "Suggested donation: bitcoin:\(btc)?amount=0.001&label=SimpleX Thank you!",
+            "For the coffee: lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh thanks!",
+            "If you want to support the project: [Donate](monero:\(xmr)). Cheers",
+            "Or this exact amount: monero:\(xmr)?tx_amount=0.25&recipient_name=SimpleX",
+            "Cheaper on Arbitrum: ethereum:\(eth)@42161?value=1e16",
+            "Stablecoins: ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000",
+            "Other networks: t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg, ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv, D99pV4n9TrPxBPCkQGx4w4SMSa6QjRBxPf, qq6c8vfvxqrk6rhdysgvkhqc24sggkfsx5nqvdlqcg, solana:7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu",
+            "Unknown: \(eth), ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=\(eth)&uint256=10000000, ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=\(eth)&uint256=10000000",
+            "[Dinner](ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=\(eth)&uint256=10000000)",
+            "[Donate](ethereum:\(eth)@99999)"
+        ]
+        func parsed(_ item: ChatItem) -> ChatItem {
+            var item = item
+            item.formattedText = parseSimpleXMarkdown(item.text)
+            return item
+        }
+        var signed = msg(.groupRcv(groupMember: alice), "donate \(btc)", -2)
+        signed.meta.msgVerified = .signed(sigStatus: .verified)
+        return VStack(spacing: 0) {
+            chatRows(direct, texts.enumerated().map { i, text in parsed(msg(.directRcv, text, Double(i - texts.count - 2))) }, terminal: terminal)
+            chatRows(teamChat, [parsed(signed), parsed(msg(.groupRcv(groupMember: alice), "thanks, or ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv", -1))], terminal: terminal)
+        }
     }
 
     func spacingEdgeItems() -> [ChatItem] {
