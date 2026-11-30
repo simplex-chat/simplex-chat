@@ -234,8 +234,7 @@ chatTypesDocsData =
     (sti @BrokerErrorType, STUnion, "", [], "", ""),
     (sti @BusinessChatInfo, STRecord, "", [], "", ""),
     (sti @BusinessChatType, STEnum, "BC", [], "", ""),
-    (sti @ChainAddress, STRecord, "", [], "", ""),
-    (sti @ChainCurrency, STUnion, "CY", [], "", ""),
+    (sti @ChainAddress, STUnion, "CA", [], "", ""),
     (sti @ChatBotCommand, STUnion, "CBC", [], "", ""),
     (sti @ChatDeleteMode, STUnion, "CDM", [], Param "type" <> Choice "self" [("messages", ""), ("archive", "")] (OnOffParam "notify" "notify" (Just True)), ""),
     (sti @ChatError, STUnion, "Chat", ["ChatErrorDatabase", "ChatErrorRemoteHost", "ChatErrorRemoteCtrl"], "", ""),
@@ -428,13 +427,13 @@ chatTypesDocsData =
     (sti @TableAlign, STEnum, "TA", [], "", ""),
     (sti @TimedMessagesGroupPreference, STRecord, "", [], "", ""),
     (sti @TimedMessagesPreference, STRecord, "", [], "", ""),
+    (sti @TokenChain, STUnion, "TC", [], "", ""),
     (sti @TransportError, STUnion, "TE", [], "", ""),
     (sti @TransportSessionMode, STEnum, "TSM", [], "", ""),
     (sti @UIColorMode, STEnum, "UCM", [], "", ""),
     (sti @UIColors, STRecord, "", [], "", ""),
     (sti @UIThemeEntityOverride, STRecord, "", [], "", ""),
     (sti @UIThemeEntityOverrides, STRecord, "", [], "", ""),
-    (sti @UnknownCurrency, STEnum, "UC", [], "", ""),
     (sti @UpdatedMessage, STRecord, "", [], "", ""),
     (sti @User, STRecord, "", [], "", ""),
     ((sti @UserChatRelay) {typeName = "UserChatRelay"}, STRecord, "", [], "", ""),
@@ -502,7 +501,6 @@ deriving instance Generic BusinessChatType
 deriving instance Generic BadgeStatus
 deriving instance Generic BadgeType
 deriving instance Generic ChainAddress
-deriving instance Generic ChainCurrency
 deriving instance Generic ChatBotCommand
 deriving instance Generic ChatDeleteMode
 deriving instance Generic ChatError
@@ -698,13 +696,13 @@ deriving instance Generic SwitchPhase
 deriving instance Generic TableAlign
 deriving instance Generic TimedMessagesGroupPreference
 deriving instance Generic TimedMessagesPreference
+deriving instance Generic TokenChain
 deriving instance Generic TransportError
 deriving instance Generic TransportSessionMode
 deriving instance Generic UIColorMode
 deriving instance Generic UIColors
 deriving instance Generic UIThemeEntityOverride
 deriving instance Generic UIThemeEntityOverrides
-deriving instance Generic UnknownCurrency
 deriving instance Generic UpdatedMessage
 deriving instance Generic User
 deriving instance Generic (UserChatRelay' 'DBStored)
