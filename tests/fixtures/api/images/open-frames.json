@@ -396,6 +396,58 @@
         ]
       }
     },
+    "webp/animated-4097x128.webp": {
+      "1024x1024": {
+        "frames": [
+          {
+            "duration": 0
+          }
+        ],
+        "info": [
+          1024,
+          32,
+          1,
+          1,
+          1,
+          3,
+          0
+        ]
+      },
+      "16x16": {
+        "frames": [
+          {
+            "bgra": "ZmZm5gQEBAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+            "duration": 0,
+            "rgba": "ZmZm5gQEBAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+          }
+        ],
+        "info": [
+          16,
+          1,
+          1,
+          1,
+          1,
+          3,
+          0
+        ]
+      },
+      "4320x4320": {
+        "frames": [
+          {
+            "duration": 0
+          }
+        ],
+        "info": [
+          4097,
+          128,
+          1,
+          1,
+          1,
+          3,
+          0
+        ]
+      }
+    },
     "webp/animated.webp": {
       "1024x1024": {
         "frames": [
@@ -689,6 +741,58 @@
           0,
           0,
           1,
+          0
+        ]
+      }
+    },
+    "webp/animated-4097x128.webp": {
+      "1024x1024": {
+        "frames": [
+          {
+            "duration": 0
+          }
+        ],
+        "info": [
+          1024,
+          32,
+          1,
+          1,
+          1,
+          3,
+          0
+        ]
+      },
+      "16x16": {
+        "frames": [
+          {
+            "bgra": "ZmZm5gQEBAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+            "duration": 0,
+            "rgba": "ZmZm5gQEBAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+          }
+        ],
+        "info": [
+          16,
+          1,
+          1,
+          1,
+          1,
+          3,
+          0
+        ]
+      },
+      "4320x4320": {
+        "frames": [
+          {
+            "duration": 0
+          }
+        ],
+        "info": [
+          4097,
+          128,
+          1,
+          1,
+          1,
+          3,
           0
         ]
       }
