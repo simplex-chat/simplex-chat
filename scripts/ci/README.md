@@ -10,6 +10,10 @@ On a push to master or stable in a fork, the release steps and tests are skipped
 
 On a draft pull request, the tests are selected by a fenced block with the info string `ci-tests` in the description, one hspec match pattern per line; the block is read at each push. `/` runs the whole suite; without a block, the reduced build runs no tests.
 
+GitHub runs `build.yml` on every pull request: the jobs of its changed scopes run, and the others are skipped. In the merge queue of any branch, GitHub runs `build.yml` on the queue's commit (`merge_group`) as on a pull request ready for review, with the scopes of its changes over the commit before it in the queue. A queue run keys its build caches by the full ref of its target branch, such as `refs/heads/master`, and restores the newest cache of its toolchain through the fallback key.
+
+The last job, `all-ok`, runs in every run, a cancelled one included, as GitHub counts a skipped job as passed; it fails when another job failed or was cancelled, and passes when every other job passed or was skipped; it is the one check for the branch protection of each branch to require. Every other job of `build.yml` is in its `needs`, as `test_all_ok_needs_every_other_job_of_build_yml` of test_packages_release.py checks.
+
 ### Dispatch
 
 ```sh
@@ -42,13 +46,13 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 - Globs: `BUILD_CHANGES["haskell"]` in packages_release.py.
 - CI, in build-linux:
-  - Docker image (step "Build and cache Docker image");
+  - Docker image (step "Build and cache Docker image"), from the image cache that a push to master saved in the current week or the week before;
   - caches (the steps "Restore ... from cache");
   - `cabal build -j --enable-tests --ghc-options=-O0` (step "Build CLI");
   - the store service web app, `npm ci` and `npm run build` in apps/simplex-store-service/web with Node.js 22, for the test "serves the built web app" (step "Build badge web app for tests");
   - simplex-chat-test with the selected tests (step "Run tests"), each attempt limited to 35 minutes by `timeout`; an attempt that reaches the limit fails, and "Attempt <n> timed out." is printed;
   - step "Check generated files": it fails if a test changed a tracked file, and uploads the change as artifact `generated-files-<job>`. The tests "verify and overwrite schema dump", "verify and overwrite query plans" and the "generate ..." tests of the API docs overwrite their files, so a stale file fails here even when the test passes on retry.
-- App test fixtures: core tests write the core's responses and events that the app tests use to tests/fixtures/api (`/names tests/` to tests/fixtures/api/names; `/contact via address/`, `/should validate link type/` and `/reject contact and notify the sender/` to tests/fixtures/api/connect; `/updated item event has the previous item/`, `/should send updated item with mentions added and removed by edit/` and `/mark call invitation missed when the caller ends the call/` to tests/fixtures/api/updates; `/record upload/` and `/send and receive small standalone file with extra information/` to tests/fixtures/api/files; `/app fixtures/`, `/should prevent removed member with notice from re-joining/` and `/blocked pending member can't be accepted/` to tests/fixtures/api/bans; `/chain addresses in a received message/`, `/chain addresses in group messages are signed/` and `/should sign as-channel post with a chain address/` to tests/fixtures/api/chain-addresses), and fail when a recording differs from the committed file; the rewritten files are committed, and the kotlin and ios scopes run for them.
+- App test fixtures: core tests write the core's responses and events that the app tests use to tests/fixtures/api (`/names tests/` to tests/fixtures/api/names; `/contact via address/`, `/should validate link type/` and `/reject contact and notify the sender/` to tests/fixtures/api/connect; `/updated item event has the previous item/`, `/should send updated item with mentions added and removed by edit/` and `/mark call invitation missed when the caller ends the call/` to tests/fixtures/api/updates; `/record upload/` and `/send and receive small standalone file with extra information/` to tests/fixtures/api/files; `/app fixtures/`, `/should prevent removed member with notice from re-joining/` and `/blocked pending member can't be accepted/` to tests/fixtures/api/bans; `/chain addresses in a received message/`, `/chain addresses in group messages are signed/` and `/should sign as-channel post with a chain address/` to tests/fixtures/api/chain-addresses); every recording is written, and the run fails after all tests when one differs from the committed file, listing each one; hspec reports that failure under the last test of the run, such as "verify and overwrite query plans"; the rewritten files are committed, and the kotlin and ios scopes run for them.
 - CI, in test-postgres, except on stable and v* tags: the steps of build-linux with the matrix parameter `postgres` and these job settings:
   - the Docker image and dependency cache of build-linux, and its own build directory cache `dist-postgres-<target>`;
   - simplex-chat-test built with `--constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres'` at -O0 (step "Build CLI");
@@ -226,7 +230,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - apps/simplex-domains
   - tests/fixtures/store-service/rest-api/**
 - CI, in build-linux: `scope-tests.sh names-page` (step "Test changed scopes"): `npm ci` in apps/simplex-domains/webapp, at the commit the submodule pins, which build-linux checks out with the submodules, then `npx vitest run test/contract test/terms-vectors.test.ts` with STORE_FIXTURES set to tests/fixtures/store-service/rest-api. These are the page's only tests that read STORE_FIXTURES: they read the answers and vectors the store service's tests record there, and without it they are skipped.
-- Store fixtures: the store service's tests write their answers to tests/fixtures/store-service/rest-api and fail when an answer differs from the committed file; the rewritten files are committed.
+- Store fixtures: the store service's tests write their answers to tests/fixtures/store-service/rest-api, and the run fails after all tests when an answer differs from the committed file; the rewritten files are committed.
 - The page's other unit tests, its build and its browser tests run in the CI of its own repository (simplex-chat/simplex.domains, webapp.yml); its cases run against the store service in names-e2e.
 - Local: `scripts/ci/scope-tests.sh names-page`.
 
@@ -264,11 +268,10 @@ CI coverage of such a scope is added in the pull request that changes it (Adding
 
 For a scope lacking CI tests, in the pull request that changes it:
 1. scripts/ci/packages_release.py: an entry `"<scope>": ["<glob>", ...]` in SCOPE_CHANGES.
-2. build.yml, `on.pull_request.paths`: the same globs; the two are compared in `test_build_yml_runs_for_the_paths_of_its_builds` of test_packages_release.py.
-3. scripts/ci/scope-tests.sh: a `<scope>)` case with the build and test commands, and the scope name in the usage line.
-4. scripts/ci/test_packages_release.py, ChangesTest: a case asserting that the scope is printed in `scopes` for a change to one of its files.
-5. This file, "Scopes": a subsection for the scope, in place of its row in "Scopes lacking CI tests".
-6. Checks: `python3 scripts/ci/test_packages_release.py`, the new case of scope-tests.sh locally, then a dispatch of the reduced build.
+2. scripts/ci/scope-tests.sh: a `<scope>)` case with the build and test commands, and the scope name in the usage line.
+3. scripts/ci/test_packages_release.py, ChangesTest: a case asserting that the scope is printed in `scopes` for a change to one of its files.
+4. This file, "Scopes": a subsection for the scope, in place of its row in "Scopes lacking CI tests".
+5. Checks: `python3 scripts/ci/test_packages_release.py`, the new case of scope-tests.sh locally, then a dispatch of the reduced build.
 
 The scope commands run in build-linux after the core tests, with Node 22 and Python 3.12 (steps "Setup Node.js" and "Setup Python"). For a scope that needs other versions, a setup step is added before "Test changed scopes", conditioned on the scope name in `needs.maybe-release.outputs.scopes`. A scope that needs macOS is a BUILD_CHANGES entry with a separate maybe-release output, as ios is, and a step in build-ios; the `if` of build-ios includes that output. A scope tested in several environments is a BUILD_CHANGES entry with its own output and a step in the build job of each environment, as vlc is, so that a run takes one runner per environment.
 
