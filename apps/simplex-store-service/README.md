@@ -45,8 +45,8 @@ cabal build exe:simplex-store-service
 ### Tests on PostgreSQL
 
 The tests are built with `+client_postgres` and run against a PostgreSQL server with
-`max_connections=1500`, with `PGHOST` set to its host and `LANG=C.UTF-8`, as CI's job
-`test-store-postgres` (`.github/workflows/build.yml`) runs them. They connect as `test_chat_user`
+`max_connections=3000`, with `PGHOST` set to its host and `LANG=C.UTF-8`, as CI's job
+`test-postgres` (`.github/workflows/build.yml`) runs them. They connect as `test_chat_user`
 to `test_chat_db`, which they create and drop. With the default 100 connections, examples fail with
 "remaining connection slots are reserved"; without a UTF-8 locale, reading the label vectors fails.
 
@@ -1211,7 +1211,7 @@ who hold them before anyone can pay. It is `off` by default. While it is on:
 - `GET /api/config` answers `"names": {"codesOnly": true, …}`, and the names page then offers
   only codes. The badges site ignores it;
 - `POST /api/invoice` for a name answers
-  `403 {"type": "codes_only"}`, before it reads the order,
+  `403 {"type": "codes_only"}` after its format, signature and timestamp checks,
   so no order takes money for a name;
 - search, the signing read, link previews, code checks, code orders (`POST /api/name/register`),
   the registration view, `find`, the reveal, `/retry`, the selection of a name and record edits work as before. Webhooks and the
