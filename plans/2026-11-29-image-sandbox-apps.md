@@ -101,6 +101,6 @@ Out of scope: videos, which the platform players play; icons and preset wallpape
 
 ## Tests
 
-- hs-jpeg-turbo: every frame of the conformance animations against libwebp's native animation decoder and the GIF test suite; per-frame budget and deadline; still sessions at 4320 x 4320 within 128 MiB; the outputs equal to those of the reference build with the C compilers of the core's Android and iOS builds; sanitizers.
+- hs-jpeg-turbo: every frame of animations made from libwebp's test images and of the GIF test suite against native builds of the same decoder sources, in the C harness of its CI; per-frame budget and deadline; still sessions at 4320 x 4320 within 128 MiB; the outputs equal to those of the reference build with the C compilers of the core's Android and iOS builds; sanitizers.
 - Core: `/Mobile API Tests/` for each function, each status, both limit sets, animations, colour profiles and the JPEG decode size; the results recorded in tests/fixtures/api for the app tests.
 - Apps: desktopTest and SimpleX Unit Tests on the recorded results; desktop-linux and ios-sim with picked pictures and an animation; android-emu with picked pictures, and the 32-bit core and app built.
