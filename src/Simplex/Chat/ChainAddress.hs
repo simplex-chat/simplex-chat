@@ -158,7 +158,7 @@ bitcoinLink address query = do
     (Nothing, []) -> fail "no address"
 
 bitcoin :: Maybe Text -> ChainCurrency
-bitcoin = CYSymbol "₿"
+bitcoin = CYSymbol "\8383"
 
 lightning :: Maybe Text -> ChainCurrency
 lightning = CYSymbol "ϟ"
