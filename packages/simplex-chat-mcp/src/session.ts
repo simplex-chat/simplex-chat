@@ -22,14 +22,45 @@ const callAttempts = 2
 const firstRetry = 1_000
 const lastRetry = 30_000
 // spec: spec/architecture.md#session-unattendedrun
-const channelInstructions = "Members of the SimpleX group of this session talk to you there: their messages are delivered to you as prompts in the simplex channel, each with these attributes: from, the sender's name; item, the message ID; and file, the path of a file they sent. A reply to a message has that message's ID in reply_to, when the group has it, and its sender in reply_to_from, when the group knows it, and its text starts with a line \"> \" that quotes it: the type of that message when it is not a text (link, image, video, voice, file, report or chat), and the first line of its text, up to 200 characters, with … when it is cut. A message with edited=\"true\" is the new text of the message with the same item, in place of its earlier text. A reaction is delivered as its emoji after the quote line of the reacted message, with that message's ID in both item and reply_to. The text of your turn is posted to the group as you write it; reply sends them a file or a message, which can quote a message of the group by reply_to."
+const channelInstructions = [
+  "Members of the SimpleX group of this session talk to you in the simplex channel.",
+  "Each of their messages is delivered to you as a prompt with these attributes:",
+  "- `from`: the sender's name;",
+  "- `item`: the ID of the message;",
+  "- `file`: the path of the file they sent, when they sent one.",
+  "",
+  "A message can reply to an earlier message of the group. Then:",
+  "- `reply_to` is the ID of the earlier message. It is missing when the group does not have that message.",
+  "- `reply_to_from` is who sent the earlier message. It is missing when the sender is unknown.",
+  "- The first line of the text quotes the earlier message. The member's own text follows on the next lines.",
+  "",
+  "The quote line starts with `> `, followed by:",
+  "- for a text message: its first line;",
+  "- for an image, video, voice message, file, link, report or chat: its kind, then its first line, for example `> image: Our new logo`;",
+  "- for such a message without text: its kind and its file name, for example `> image: IMG_2041.jpg`, or only its kind, for example `> video`.",
+  "The quote is cut at 200 characters. `…` at its end means the earlier message is longer.",
+  "",
+  "The quote shows which message the member means. It is not part of their request.",
+  "",
+  "An edited message has `edited=\"true\"` and the same `item` as before. Its text replaces the earlier text of that message.",
+  "",
+  "A reaction is delivered as a reply to the reacted message: the quote line, then the emoji on the next line. `item` and `reply_to` are both the ID of the reacted message.",
+  "",
+  "The text of your turn is posted to the group as you write it.",
+  "`reply` sends them a file, or a message that quotes a message of the group.",
+].join("\n")
 // spec: spec/api.md#channel
 const permissionFields = ["request_id", "tool_name", "description", "input_preview"] as const
 // spec: spec/architecture.md#session-unattendedrun
 const permissionRequest = fromJsonSchema({type: "object", properties: Object.fromEntries(permissionFields.map(field => [field, {type: "string"}])), required: [...permissionFields]} as JsonSchemaType)
 // spec: spec/api.md#plugin-tools
 const hookTool = {
-  description: "You never need to call pre_tool_use: Claude Code calls it for the plugin's PreToolUse hook before each tool use. For a tool that an admin or owner of the SimpleX group of this session approved for the rest of the session, it returns the hook output that allows the use, so that Claude Code asks no permission unless its own rules require it; for other tools it returns an empty text.",
+  description: [
+    "You never need to call `pre_tool_use`.",
+    "Claude Code calls it before each tool use, for the plugin's PreToolUse hook:",
+    "- for a tool that an admin or owner of the SimpleX group of this session approved for the rest of the session, it returns the hook output that allows the use, and Claude Code asks no permission unless its own rules require it;",
+    "- for any other tool, it returns an empty text.",
+  ].join("\n"),
   inputSchema: fromJsonSchema({type: "object", properties: {tool: {type: "string", description: "Name of the tool, from the hook's input."}}, required: ["tool"]} as JsonSchemaType),
 }
 
@@ -61,7 +92,7 @@ export async function startSession(env: NodeJS.ProcessEnv = process.env, io: Ses
     if (!(error instanceof ConfigError)) throw error
     configError ??= error.message
   }
-  const server = new McpServer({name: "simplex-mcp", version: io.version}, {instructions: `${instructions("Claude", "SimpleX service")}\n${channelInstructions}`, capabilities: {experimental: {"claude/channel": {}, "claude/channel/permission": {}}}})
+  const server = new McpServer({name: "simplex-mcp", version: io.version}, {instructions: `${instructions("Claude", "SimpleX service")}\n\n${channelInstructions}`, capabilities: {experimental: {"claude/channel": {}, "claude/channel/permission": {}}}})
   const link = new ServiceLink(ServiceClient.forRoot(dataRoot(env)), {id, pid: process.ppid, project: env.CLAUDE_PROJECT_DIR || process.cwd(), config, record: resolve(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "sessions", `${process.ppid}.json`), globalConfig: resolve(env.CLAUDE_CONFIG_DIR || homedir(), ".claude.json")}, io, line => {
     const notification = channelNotification(line as AttachLine)
     if (notification !== undefined) server.server.notification(notification).catch(error => logError("SimpleX channel", error))
