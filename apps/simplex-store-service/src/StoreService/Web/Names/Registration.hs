@@ -4,7 +4,9 @@
 {-# LANGUAGE TupleSections #-}
 
 module StoreService.Web.Names.Registration
-  ( registrationHandler,
+  ( legacyRegistrationHandler,
+    registrationHandler,
+    legacyRevealHandler,
     revealHandler,
     retryHandler,
     registrationChanged,
@@ -17,7 +19,7 @@ where
 import Control.Concurrent.STM (atomically)
 import qualified Control.Exception as E
 import Control.Logger.Simple (logNote)
-import Control.Monad (join)
+import Control.Monad (join, mfilter)
 import qualified Data.Aeson as J
 import Data.Int (Int64)
 import Data.Maybe (maybeToList)
@@ -32,26 +34,29 @@ import Simplex.Messaging.Util (eitherToMaybe, tshow)
 import StoreService.Config (boundedDecimal)
 import StoreService.Names.Orders (OrderRefusal (..), OrdersEnv (..), WriteRefusal (..), noteRead, orderFieldsOf, versionWritten)
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, publish)
-import StoreService.Names.Reveal (checkReveal, isRepeat)
+import StoreService.Names.Reveal (RevealRequest, checkReveal, isRepeat)
 import StoreService.Names.Store (BrokenInvariant (..), Commit (..), FailReason (..), NameRegistrationOrder (..), OrderPhase (..), getRegistration, noHistory, updateRegistration)
 import StoreService.Names.Turns (withRegistrationTurn)
 import StoreService.Names.View (NameRefusal (..), RegistrationView, lapseMoment, lapsedAt, registrationVersion, registrationView)
 import StoreService.Names.Worker (Retried (..), RetryRefusal (..), retryRegistration)
 import StoreService.Web.Http (HttpEnv, Respond, holdsFullSeconds, jsonResponse, maxBodyBytes, readBoundedBody, withHoldSlot)
-import StoreService.Web.Names.Orders (orderRefusal, refusalResponse)
+import StoreService.Web.Names.Orders (Requester (..), orderRefusal, ownedBy, refusalResponse)
+
+legacyRegistrationHandler :: OrdersEnv -> HttpEnv -> Int -> RegistrationId -> Request -> Respond -> IO ResponseReceived
+legacyRegistrationHandler env http hold rid req = registrationHandler env http hold RUnsigned rid (versionParam req)
 
 -- | GET /api/registration/:id, held while its version is seenVersion.
-registrationHandler :: OrdersEnv -> HttpEnv -> Int -> RegistrationId -> Request -> Respond -> IO ResponseReceived
-registrationHandler OrdersEnv {oeStore, oeConfig, oeContracts, oePhases, oeNow} http hold rid req respond =
+registrationHandler :: OrdersEnv -> HttpEnv -> Int -> Requester -> RegistrationId -> Maybe Int64 -> Respond -> IO ResponseReceived
+registrationHandler OrdersEnv {oeStore, oeConfig, oeContracts, oePhases, oeNow} http hold requester rid seenVersion respond =
   readNow >>= \case
     Nothing -> respond $ refusalResponse NRNotFound
     Just (now, r@NameRegistrationOrder {nrVersion})
-      | versionParam req == Just nrVersion ->
+      | seenVersion == Just nrVersion ->
           withHoldSlot http (awaitChange oePhases rid (registrationVersion oeStore rid) nrVersion (heldFor hold now $ maybeToList $ lapseMoment r))
             >>= maybe (respond $ refusalResponse $ NRRateLimited holdsFullSeconds) (const $ readNow >>= maybe (respond $ refusalResponse NRNotFound) answer)
       | otherwise -> answer (now, r)
   where
-    readNow = oeNow >>= \now -> withTransaction oeStore (`getRegistration` rid) >>= traverse (\r -> (now, r) <$ noteRead oeStore now r)
+    readNow = oeNow >>= \now -> withTransaction oeStore (`getRegistration` rid) >>= traverse (\r -> (now, r) <$ noteRead oeStore now r) . mfilter (ownedBy requester)
     answer (now, r) = respond . jsonResponse status200 . J.toJSON =<< registrationView oeStore oeConfig oeContracts now r
 
 -- | What a reveal decided in the name's turn, with the version it wrote; the publish and the answer come after the turn.
@@ -61,19 +66,22 @@ data RevealDecision
   | RDChanged
   | RDGone
 
+legacyRevealHandler :: OrdersEnv -> RegistrationId -> Request -> Respond -> IO ResponseReceived
+legacyRevealHandler env rid req respond =
+  readBoundedBody maxBodyBytes req >>= \case
+    Just body -> case J.eitherDecode body of
+      Right request -> revealHandler env RUnsigned rid request respond
+      Left e -> logNote ("POST /api/registration/:id/reveal refused: a malformed reveal: " <> T.pack e) >> respond (refusalResponse NRBadRequest)
+    Nothing -> logNote "POST /api/registration/:id/reveal refused: the body is over its size limit" >> respond (refusalResponse NRBadRequest)
+
 -- | POST /api/registration/:id/reveal, its checks in the contract's order, from the stored commitment in the name's turn.
-revealHandler :: OrdersEnv -> RegistrationId -> Request -> Respond -> IO ResponseReceived
-revealHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oePhases, oeNow} rid@(RegistrationId ridText) req respond =
-  withTransaction oeStore (`getRegistration` rid) >>= \case
+revealHandler :: OrdersEnv -> Requester -> RegistrationId -> RevealRequest -> Respond -> IO ResponseReceived
+revealHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oePhases, oeNow} requester rid@(RegistrationId ridText) request respond =
+  mfilter (ownedBy requester) <$> withTransaction oeStore (`getRegistration` rid) >>= \case
     Nothing -> respond $ refusalResponse NRNotFound
-    Just r ->
-      readBoundedBody maxBodyBytes req >>= \case
-        Just body -> case J.eitherDecode body of
-          Right request -> withRegistrationTurn oeStore oeTurns r (decide request) >>= answer . maybe RDGone (either (const RDChanged) id)
-          Left e -> logNote ("POST /api/registration/:id/reveal refused: a malformed reveal: " <> T.pack e) >> respond (refusalResponse NRBadRequest)
-        Nothing -> answer $ RDRefused (ORBadRequest "the body is over its size limit")
+    Just r -> withRegistrationTurn oeStore oeTurns r decide >>= answer . maybe RDGone (either (const RDChanged) id)
   where
-    decide request r@NameRegistrationOrder {nrReveal} = do
+    decide r@NameRegistrationOrder {nrReveal} = do
       now <- oeNow
       case nrReveal of
         Just stored -> pure $ if isRepeat request stored then RDAccepted Nothing else RDRefused (ORBadRequest "another reveal is stored")
@@ -105,9 +113,9 @@ revealHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oePhases, 
     published = mapM_ (atomically . publish oePhases rid)
 
 -- | POST /api/registration/:id/retry, a lapsed order committed again, in the name's turn; the publish and the answer come after the turn.
-retryHandler :: OrdersEnv -> RegistrationId -> Request -> Respond -> IO ResponseReceived
-retryHandler env@OrdersEnv {oeStore, oeTurns, oePhases} rid _ respond =
-  withTransaction oeStore (`getRegistration` rid) >>= \case
+retryHandler :: OrdersEnv -> Requester -> RegistrationId -> Respond -> IO ResponseReceived
+retryHandler env@OrdersEnv {oeStore, oeTurns, oePhases} requester rid respond =
+  mfilter (ownedBy requester) <$> withTransaction oeStore (`getRegistration` rid) >>= \case
     Nothing -> respond $ refusalResponse NRNotFound
     Just r -> withRegistrationTurn oeStore oeTurns r (retryRegistration env) >>= maybe (respond $ refusalResponse NRNotFound) (answer . either (const RTChanged) id)
   where

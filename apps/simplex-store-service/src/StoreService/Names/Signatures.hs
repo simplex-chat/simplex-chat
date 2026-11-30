@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
@@ -14,6 +15,11 @@ module StoreService.Names.Signatures
     selectionMessage,
     parseChecksumAddress,
     parseAnyCaseAddress,
+    NameCommandTag (..),
+    RequestKeyBinding (..),
+    maxBindingSeconds,
+    checkBinding,
+    requestMessage,
   )
 where
 
@@ -27,14 +33,19 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
 import Data.Text (Text)
 import qualified Data.Text as T
+import Data.Char (isAlphaNum, isAscii)
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
+import Data.Time.Clock (UTCTime, addUTCTime)
 import Data.Word (Word64)
 import Simplex.Chat.Badges.Code (NameLength, nameLengthInt)
 import Simplex.Messaging.Agent.Store.DB (FromField (..), ToField (..), fromTextField_)
 import Simplex.Messaging.Crypto (keccak256, sha256Hash)
+import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
+import Simplex.Messaging.Encoding (EncList (..), Encoding (..), Large (..))
 import Simplex.Messaging.Encoding.String (StrEncoding (..), TextEncoding (..))
-import Simplex.Messaging.Eth.Address (Address, unAddress)
+import Simplex.Messaging.Eth.Address (Address, recoverAddress, unAddress)
+import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.Parsers (defaultJSON)
 import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.Util (eitherToMaybe, tshow)
@@ -113,5 +124,81 @@ parseAnyCaseAddress :: Text -> Either AddressError Address
 parseAnyCaseAddress t
   | "0x" `T.isPrefixOf` t = first (const ADFormat) $ strDecode $ encodeUtf8 $ T.toLower t
   | otherwise = Left ADFormat
+
+data NameCommandTag
+  = NCTOrder
+  | NCTCodeOrder
+  | NCTFind
+  | NCTRead
+  | NCTSelectName
+  | NCTReveal
+  | NCTRetry
+  | NCTCancel
+  | NCTUnknown Text
+  deriving (Eq, Show)
+
+instance TextEncoding NameCommandTag where
+  textEncode = \case
+    NCTOrder -> "order"
+    NCTCodeOrder -> "codeOrder"
+    NCTFind -> "find"
+    NCTRead -> "read"
+    NCTSelectName -> "selectName"
+    NCTReveal -> "reveal"
+    NCTRetry -> "retry"
+    NCTCancel -> "cancel"
+    NCTUnknown t -> t
+  textDecode = \case
+    "order" -> Just NCTOrder
+    "codeOrder" -> Just NCTCodeOrder
+    "find" -> Just NCTFind
+    "read" -> Just NCTRead
+    "selectName" -> Just NCTSelectName
+    "reveal" -> Just NCTReveal
+    "retry" -> Just NCTRetry
+    "cancel" -> Just NCTCancel
+    t
+      | not (T.null t) && T.all (\c -> isAscii c && isAlphaNum c) t -> Just $ NCTUnknown t
+      | otherwise -> Nothing
+
+instance Encoding NameCommandTag where
+  smpEncode = smpEncode . textEncode
+  smpP = maybe (fail "bad command tag") pure . textDecode =<< smpP
+
+data RequestKeyBinding = RequestKeyBinding
+  { owner :: Address,
+    key :: C.PublicKeyEd25519,
+    keyScope :: [NameCommandTag],
+    expires :: SystemSeconds,
+    signature :: RecoverableSignature
+  }
+
+instance Encoding RequestKeyBinding where
+  smpEncode RequestKeyBinding {owner, key, keyScope, expires, signature} = smpEncode (owner, key, EncList keyScope, roundedSeconds expires, signature)
+  smpP = do
+    (owner, key, EncList keyScope, expires, signature) <- smpP
+    pure RequestKeyBinding {owner, key, keyScope, expires = RoundedSystemTime expires, signature}
+
+instance StrEncoding RequestKeyBinding where
+  strEncode = strEncode . smpEncode
+  strDecode = smpDecode
+
+maxBindingSeconds :: Integer
+maxBindingSeconds = 86400
+
+checkBinding :: UTCTime -> NameCommandTag -> RequestKeyBinding -> IO (Either Text ())
+checkBinding now tag RequestKeyBinding {owner, key, keyScope, expires, signature}
+  | expiresAt <= now = pure $ Left "the binding expired"
+  | expiresAt > addUTCTime (fromInteger maxBindingSeconds) now = pure $ Left "the binding expires too far ahead"
+  | not (null keyScope || tag `elem` keyScope) = pure $ Left "the binding's scope excludes the command"
+  | otherwise =
+      recoverAddress signature (personalDigest $ "SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires)) >>= \case
+        Right signer | signer == owner -> pure $ Right ()
+        _ -> pure $ Left "the binding is not signed by its owner"
+  where
+    expiresAt = roundedToUTCTime expires
+
+requestMessage :: ByteString -> ByteString -> ByteString -> ByteString
+requestMessage session path body = "SimpleX names request" <> smpEncode (session, "POST" :: ByteString, path, Large body)
 
 $(JQ.deriveJSON defaultJSON ''AgreedTerms)

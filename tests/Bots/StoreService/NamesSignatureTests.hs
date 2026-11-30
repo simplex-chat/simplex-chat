@@ -29,7 +29,7 @@ import StoreService.Names.Abi (AbiError (..), AbiValue (..), abiBytes, abiTuple,
 import StoreService.Names.Chain (Hex32 (..))
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Registration
-import StoreService.Names.Signatures
+import StoreService.Names.Signatures hiding (RequestKeyBinding (..))
 import Test.Hspec
 
 namesSignatureTests :: Spec

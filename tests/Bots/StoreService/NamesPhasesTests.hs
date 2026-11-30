@@ -38,7 +38,7 @@ import StoreService.Store.Invoices (InvoiceRow (..), getInvoice)
 import StoreService.Waiters (publishPayment, waitingCountSTM)
 import StoreService.Web.Http (holdMicros, readLimit)
 import StoreService.Web.Names (Route (..), namesApp)
-import StoreService.Web.Names.Registration (registrationHandler)
+import StoreService.Web.Names.Registration (legacyRegistrationHandler)
 import StoreService.Web.Server (WebEnv (..), webApp)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -76,7 +76,7 @@ withPolls hold action = withOrders $ \ctx@Ctx {cClock, cOrders, cWeb} -> do
       orders = cOrders {oeNow = running}
       web = cWeb {weOrders = Just orders}
       routes = \case
-        ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler orders (weHttp web) hold (RegistrationId rid)}
+        ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = legacyRegistrationHandler orders (weHttp web) hold (RegistrationId rid)}
         _ -> Nothing
       app req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) routes req respond)
       pSetNow t = elapsed >>= \e -> writeIORef cClock (addUTCTime (negate e) t)

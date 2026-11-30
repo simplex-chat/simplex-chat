@@ -25,6 +25,7 @@
    10. [A registered name's links edited](#310-a-registered-names-links-edited)
    11. [Service start](#311-service-start)
    12. [A card dispute or a refund](#312-a-card-dispute-or-a-refund)
+   13. [A request of the new form](#313-a-request-of-the-new-form)
 4. [The life of an order](#4-the-life-of-an-order)
 
 ---
@@ -97,6 +98,7 @@ How a request flows:
 | Web API | Warp listeners on `[listener] host`: `badges_port` (8080) always, `names_port` (8081) with `[names]` and `serve_webapp = on`; with `metrics_port`, a listener on `127.0.0.1` for `/metrics` alone. `/api/*` and both webhooks are answered on every port but the metrics one. Per-client limits a minute: read 60, search 30, preview 20, code 10, records 10, create 5, find 5. Checkouts that reach a provider: 5 a minute per IPv4 /24 or IPv6 /48, and 60 card and 30 BTCPay a minute for all clients together. At most 500 long polls are held at once, each up to 30 s. | [`Web/Server.hs:121-151`](../src/StoreService/Web/Server.hs#L121-L151), [`Web/Server.hs:563-586`](../src/StoreService/Web/Server.hs#L563-L586), [`Config.hs:511-520`](../src/StoreService/Config.hs#L511-L520), [`Web/Names.hs:28-51`](../src/StoreService/Web/Names.hs#L28-L51), [`Web/Http.hs:111-161`](../src/StoreService/Web/Http.hs#L111-L161), [`Web/Http.hs:227-230`](../src/StoreService/Web/Http.hs#L227-L230) |
 | Order handlers | An order is placed in one of two ways: a paid invoice or a prepaid code. The owner's signature and the timestamp are checked before its handler is called; then the duration, the terms and an available name are checked, then the chain price for a paid order, then the owner's signed registration and terms acceptance. The order is written with them in one transaction, in which the same wallet's overdue orders for that name are closed. | [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs) `legacyNameInvoiceHandler`, `nameInvoiceHandler`, `legacyCodeOrderHandler`, `codeOrderHandler`, [`Names/Orders.hs`](../src/StoreService/Names/Orders.hs) `placeOrder` |
 | Registration and owner handlers | The registration view, held on its version; the reveal; `/retry`; find by the owner's signature; the selection of a name after a reset. | [`Web/Names/Registration.hs:45-140`](../src/StoreService/Web/Names/Registration.hs#L45-L140), [`Web/Names/Owner.hs:44-152`](../src/StoreService/Web/Names/Owner.hs#L44-L152), [`Names/Reveal.hs:103-145`](../src/StoreService/Names/Reveal.hs#L103-L145), [`Names/View.hs:81-176`](../src/StoreService/Names/View.hs#L81-L176) |
+| New form | One `POST /api/names` per command, over a session from `POST /api/session`, signed by a request key the name key binds; checked before the handlers of the old requests, which it calls with the binding's owner (3.13). | [`Web/Names.hs`](../src/StoreService/Web/Names.hs) `nameRequest`, [`Web/Server.hs`](../src/StoreService/Web/Server.hs) `namesHandler`, [`Names/Signatures.hs`](../src/StoreService/Names/Signatures.hs) `checkBinding` |
 | Search handlers | Name status, price, terms, and records with link profiles; the terms text; the link preview; what an owner signs with an order. These handlers only read, except that a terms text fetched for the first time is stored. | [`Web/Names/Search.hs:53-154`](../src/StoreService/Web/Names/Search.hs#L53-L154), [`Names/Profiles.hs:221-271`](../src/StoreService/Names/Profiles.hs#L221-L271) |
 | Poller | One loop. A pass is run every `waiting_seconds` (3) while a page holds an invoice poll, else every `idle_seconds` (60), and webhook read hints are served between passes. Invoices are settled, overdue ones expired 10 minutes past their window, late money credited, and unpaid orders deleted daily, 30 days after their invoice expired. | [`Poller.hs:62-76`](../src/StoreService/Poller.hs#L62-L76), [`Poller.hs:148-168`](../src/StoreService/Poller.hs#L148-L168), [`Poller.hs:559-598`](../src/StoreService/Poller.hs#L559-L598), [`Orders.hs:95-275`](../src/StoreService/Orders.hs#L95-L275), [`Names/LateCredits.hs:50-72`](../src/StoreService/Names/LateCredits.hs#L50-L72) |
 | Names worker | A thread is started by a scan every 5 s for each order in `queued`, `committing`, `committed` or `registering`: commit, terms acceptance relay, register with the stored reveal or wait for a new one, and the outcome judged from chain state. A month pass every 5 minutes fails each order unregistered a calendar month after the selection of its name. An hourly sweep sets `ended` each registered order whose registration was ended in its dispute period (`sweepEndedRegistrations`). | [`Names/Worker.hs:115-401`](../src/StoreService/Names/Worker.hs#L115-L401), [`Names/Worker.hs:503-522`](../src/StoreService/Names/Worker.hs#L503-L522) |
@@ -672,6 +674,31 @@ Notes:
 - An order with a reversal is credited nothing more: `creditBalance` adds nothing to it, so a taken write, the month's end and late money credit none of its price. A reversed order is not counted as a closed order's late money (`closedUnpaid`).
 - The register's save locks the order's row at the version the worker read, in the transaction that saves the transaction, and the reversal locks the row before it reads the order's transactions, so a register is saved and sent only for an order not cancelled ([`Names/Sender.hs`](../src/StoreService/Names/Sender.hs) `submitTransactionIf`, [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs) `sendRegister`).
 - A cancelled order's view reads `{"type": "closed", "closedBy": "reversed"}` ([`Names/Balances.hs`](../src/StoreService/Names/Balances.hs) `reverseOrder`).
+
+### 3.13 A request of the new form
+
+The page asks for a session once a load and sends each command as one `POST /api/names`, signed by a request key that the owner's name key binds. The old requests keep their paths, payloads and answers.
+
+```mermaid
+sequenceDiagram
+  participant P as Names page
+  participant W as Web API
+  participant H as Handlers
+  P->>W: POST /api/session
+  W-->>P: 200: session
+  P->>P: name key signs "SimpleX names binding" and the binding (EIP-191)
+  P->>W: POST /api/names: owner, binding, command#59; headers SimpleX-Session, SimpleX-Signature
+  W->>W: session, body, the command's limit, binding, signature
+  W->>H: the command, from the binding's owner
+  H-->>P: the answer of the command's old request
+```
+
+Notes:
+
+- A session is 32 random bytes held in memory and ended 3600 s after its last request; with 32768 held, the less recently used half is ended first. 30 sessions a minute are allowed per client. A missing, unknown or ended session is answered `401 session_expired` ([`Web/Http.hs`](../src/StoreService/Web/Http.hs) `newSession`, `liveSession`).
+- The binding is `smpEncode (owner, key, EncList keyScope, expires, signature)`, sent as its `StrEncoding`, `key` an Ed25519 public key. The name key signs `"SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, expires)` as an EIP-191 message. A binding expired, expiring more than 86400 s ahead, not signed by its owner, naming another owner than the request's, or whose scope excludes the command is answered `400 bad_request`; an empty scope allows every command, and a tag this service does not know allows none ([`Names/Signatures.hs`](../src/StoreService/Names/Signatures.hs) `checkBinding`).
+- The request key signs `"SimpleX names request" <> smpEncode (session, "POST", path, Large body)`, the body's exact bytes, with Ed25519; the signature is sent in `SimpleX-Signature` as its `StrEncoding` (`requestMessage`).
+- `command` is tagged by `type`: `order`, `codeOrder`, `find`, `readRegistration`, `readInvoice`, `selectName`, `reveal`, `retry`, `cancel`. Each takes the rate limit and the handler of its old request; a command about an order of another owner is answered `404 not_found`, as an unknown id ([`Web/Names.hs`](../src/StoreService/Web/Names.hs) `nameRequest`, [`Web/Server.hs`](../src/StoreService/Web/Server.hs) `namesHandler`, [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs) `ownedBy`).
 
 ---
 

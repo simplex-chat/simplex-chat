@@ -78,7 +78,7 @@ import StoreService.Store (RevokeResult (..))
 import StoreService.Web.Http (createLimit, findLimit, holdMicros, readLimit)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Owner (legacyFindHandler, legacySelectNameHandler)
-import StoreService.Web.Names.Registration (registrationHandler)
+import StoreService.Web.Names.Registration (legacyRegistrationHandler)
 import StoreService.Store.Invoices (InvoiceRow (..), getInvoice)
 import StoreService.Web.Server (WebEnv (..), webApp)
 import Test.Hspec
@@ -136,7 +136,7 @@ serveOwner ctx@Ctx {cOrders = orders, cWeb = web, cHandlers} action = do
 ownerRoutes :: OrdersEnv -> WebEnv -> [Text] -> Maybe Route
 ownerRoutes orders WebEnv {weHttp, weProviders, weWaiters} = \case
   ["api", "registration", "find"] -> Just Route {rMethod = "POST", rLimit = findLimit, rHandler = legacyFindHandler orders}
-  ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler orders weHttp holdMicros (RegistrationId rid)}
+  ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = legacyRegistrationHandler orders weHttp holdMicros (RegistrationId rid)}
   ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler orders weProviders weWaiters (RegistrationId rid)}
   _ -> Nothing
 

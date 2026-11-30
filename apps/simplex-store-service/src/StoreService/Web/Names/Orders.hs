@@ -6,13 +6,17 @@
 
 module StoreService.Web.Names.Orders
   ( Answer (..),
+    Requester (..),
+    ownedBy,
     answerNow,
     refusalAnswer,
     sendAnswer,
     refusalResponse,
     refused,
     legacyNameInvoiceHandler,
+    nameInvoiceHandler,
     legacyCodeOrderHandler,
+    codeOrderHandler,
     orderChecked,
     announceHeld,
     nameInvoiceView,
@@ -34,7 +38,7 @@ import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Time.Clock (UTCTime, addUTCTime)
 import Data.Word (Word32)
-import Network.HTTP.Types (status200, status400, status403, status404, status409, status429, status500, status503, status504)
+import Network.HTTP.Types (status200, status400, status401, status403, status404, status409, status429, status500, status503, status504)
 import Network.Wai (Request, Response, ResponseReceived, responseLBS)
 import Simplex.Chat.Badges.Code (parseNameCode)
 import Simplex.Chat.PaymentService.Types (CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), ServicePaymentMethod (..))
@@ -85,6 +89,13 @@ paymentMethod = textParseJSON "payment method"
 -- | An order's answer and the work its commit leaves, both done after the name's turn, so a slow client holds no turn.
 data Answer = Answer {aResponse :: Either NameRefusal Response, aAfter :: IO ()}
 
+data Requester = RNameKey Address | RBound Address | RUnsigned
+
+ownedBy :: Requester -> NameRegistrationOrder -> Bool
+ownedBy = \case
+  RBound owner -> (== owner) . nrOwner
+  _ -> const True
+
 answerNow :: Response -> Answer
 answerNow r = Answer {aResponse = Right r, aAfter = pure ()}
 {-# INLINE answerNow #-}
@@ -105,6 +116,7 @@ refusalResponse r = responseLBS status (retryAfterHeader <> apiHeaders) (J.encod
       NRInvalidName -> status400
       NRInvalidLink {} -> status400
       NRNotFound -> status404
+      NRSessionExpired -> status401
       NRInternal -> status500
       NROrderExists -> status409
       NRNameTaken -> status409

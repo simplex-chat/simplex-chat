@@ -40,7 +40,7 @@ data RequestKeyBinding = RequestKeyBinding
   }
 ```
 
-`StoreService.Web.Names.Requests`:
+`StoreService.Web.Names`, with `Requester` in `StoreService.Web.Names.Orders`:
 
 ```haskell
 -- the page's body, and the payload of a names command over SMP
@@ -200,14 +200,17 @@ As section 1 states. Answers that change, as the layer's checks come first:
 
 ### Pull request 2, simplex-chat #8376: the new form
 
+An answer that changes, as the legacy reveal's body is read before its order: a reveal of an unknown id with a malformed or oversized body is answered `400 bad_request`, not `404 not_found`.
+
 | Module | Change |
 |---|---|
-| `Names/Signatures.hs` | `NameCommandTag`, `RequestKeyBinding` and their encodings; the binding's verification. |
-| `Web/Http.hs` | `heSessions :: TVar (Map ByteString UTCTime)`; `newSession`; `liveSession`, which checks and touches in one transaction; `maxSessions` 32768, reclaimed as `reclaim` reclaims buckets; `sessionLimit`. |
-| `Web/Names/Requests.hs` | `NameRequest`, `NameCommand`, `RBound`, `RUnsigned`; the new form's layer, section 2; the dispatch of a command to its handler. |
-| `Web/Names.hs` | `POST /api/session`, `POST /api/names`. |
-| `Web/Names/*.hs`, `Web/Server.hs` | The handlers of the reads, reveal, retry and cancel take a `Requester`; the owner checked, section 2. |
-| `Names/View.hs`, `Web/Names/Orders.hs` | `NRSessionExpired`, `401`. |
+| `Names/Signatures.hs` | `NameCommandTag`, `RequestKeyBinding` and their encodings; `checkBinding`; `requestMessage`. |
+| `Names/Orders.hs` | `sentFields`, the format checks of `signedFields` without the timestamp and signature. |
+| `Web/Http.hs` | `heSessions :: TVar (Map ByteString UTCTime)`; `newSession`; `liveSession`, which checks and touches in one transaction; `maxSessions` 32768, reclaimed by `reclaim`, now taking the limit, the liveness and the order; `sessionLimit`; `requestToken`, the client's token of a limit, which `limitedWith` uses. |
+| `Web/Names.hs` | `NameRequest`, `NameCommand` and their JSON; `nameRequest`, the layer of section 2; `sessionHandler`. |
+| `Web/Server.hs` | `POST /api/session` and `POST /api/names`, beside `/api/invoice`; `namesHandler`, the dispatch of a command to its handler; the invoice read and cancel take a `Requester`. |
+| `Web/Names/Registration.hs`, `Web/Names/Owner.hs` | The handlers of the registration read, reveal, retry and selection take a `Requester`; `legacyRegistrationHandler` and `legacyRevealHandler` read the old request before them. |
+| `Names/View.hs`, `Web/Names/Orders.hs` | `NRSessionExpired`, `401`; `Requester`, `ownedBy`. |
 | `docs/names.md`, `README.md` | The session, the new form, the binding and the refusals, beside today's requests. |
 | `apps/simplex-domains` | The page's head, then its merged commit. |
 

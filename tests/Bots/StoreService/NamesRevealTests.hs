@@ -52,7 +52,7 @@ import StoreService.Names.Store (Commit (..), FailReason (..), NameRegistrationO
 import StoreService.Web.Http (createLimit, holdMicros, maxBodyBytes, readLimit)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Owner (legacySelectNameHandler)
-import StoreService.Web.Names.Registration (registrationHandler, revealHandler)
+import StoreService.Web.Names.Registration (legacyRegistrationHandler, legacyRevealHandler)
 import StoreService.Web.Server (WebEnv (..), webApp)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -95,8 +95,8 @@ withReveals action = withOrders $ \ctx@Ctx {cNode, cOrders, cWeb, cHandlers} -> 
   answerCall cNode fakeSponsor noncesCall $ Returns $ uint256 (0 :: Int)
   let web = cWeb {weOrders = Just cOrders}
       routes = \case
-        ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler cOrders (weHttp web) holdMicros (RegistrationId rid)}
-        ["api", "registration", rid, "reveal"] -> Just Route {rMethod = "POST", rLimit = readLimit, rHandler = revealHandler cOrders (RegistrationId rid)}
+        ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = legacyRegistrationHandler cOrders (weHttp web) holdMicros (RegistrationId rid)}
+        ["api", "registration", rid, "reveal"] -> Just Route {rMethod = "POST", rLimit = readLimit, rHandler = legacyRevealHandler cOrders (RegistrationId rid)}
         ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler cOrders (weProviders web) (weWaiters web) (RegistrationId rid)}
         _ -> Nothing
       app req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) routes req respond)
