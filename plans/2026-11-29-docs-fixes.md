@@ -13,7 +13,7 @@ Documentation changes only. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/doc
 | #5081 | merge the remaining part into this PR |
 | #5801 | fix |
 | #638 | fix, docs only |
-| #971 | fix |
+| #971 | out: heading kept |
 | #1337 | fix, docs only |
 | simplexmq#393 | close: fixed by #4355 |
 | #6636 | out: needs a simplexmq code change; the docs match the program today |
@@ -58,7 +58,6 @@ Documentation changes only. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/doc
 
 ### Wording
 
-- `docs/SIMPLEX.md:61`: heading "Comparison with other protocols" becomes "Selected properties compared with other protocols".
 - `README.md:51` and `docs/lang/pl/README.md:45`: the "chat with the developers" button, absent from the apps, is removed from the text.
 - `docs/lang/cs/README.md`: every contents link points to its Czech heading; the EN link points to `/README.md`; the OpenCollective link gets its missing `[`.
 - `docs/SIMPLEX.md:74`: "If operator's servers" becomes "If the operator's servers".

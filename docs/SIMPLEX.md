@@ -58,7 +58,7 @@ SimpleX platform uses an open protocol and provides SDK to create chat bots, all
 
 If you are considering developing with the SimpleX platform, whether for chat bot services for SimpleX app users or to integrate the SimpleX Chat library into your mobile apps, please get in touch for any advice and support.
 
-## Selected properties compared with other protocols
+## Comparison with other protocols
 
 |                                                |    SimpleX chat    | Signal, big platforms |  XMPP, Matrix   |  P2P protocols  |
 | :--------------------------------------------- | :----------------: | :-------------------: | :-------------: | :-------------: |
