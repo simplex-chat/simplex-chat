@@ -28,7 +28,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (StrEncoding (..), strParseJSON, textParseJSON)
 import Simplex.Messaging.Parsers (parseAll)
 import Simplex.Messaging.Eth.Address (Address)
-import Simplex.Messaging.Util (eitherToMaybe)
+import Simplex.Messaging.Util (eitherToMaybe, tshow)
 import StoreService.Names.Env (NamesEnv (..))
 import StoreService.Names.Orders (SentFields, ordersEnv, textWith)
 import StoreService.Names.Phases (RegistrationId (..))
@@ -132,7 +132,7 @@ nameRequest :: HttpEnv -> UTCTime -> Request -> IO (Either NameRefusal (Address,
 nameRequest http now req = runExceptT $ do
   session <- maybe (throwError NRSessionExpired) liveOnly $ header "simplex-session" >>= eitherToMaybe . strDecode
   body <- liftIO (readBoundedBody nameBodyBytes req) >>= maybe (refuse "a body over its size limit") (pure . LB.toStrict)
-  NameRequest {owner, binding = binding@RequestKeyBinding {owner = bound, key}, command} <- either (refuse . ("a malformed request: " <>) . T.pack) pure $ J.eitherDecodeStrict body
+  NameRequest {owner, binding = binding@RequestKeyBinding {owner = bound, key}, command} <- either (refuse . ("a malformed request: " <>) . tshow . take 120) pure $ J.eitherDecodeStrict body
   let (tag, limit) = commandScope command
   liftIO (requestToken http limit req) >>= mapM_ (throwError . NRRateLimited)
   liftIO (checkBinding now tag binding) >>= either refuse pure

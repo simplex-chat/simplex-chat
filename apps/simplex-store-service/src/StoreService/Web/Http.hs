@@ -26,6 +26,7 @@ module StoreService.Web.Http
     findLimit,
     recordsLimit,
     sessionLimit,
+    namesLimit,
     maxSessions,
     sessionIdleSeconds,
     newSession,
@@ -160,8 +161,9 @@ codeLimit = Limit {lmName = "code", lmPerMinute = 10}
 findLimit = Limit {lmName = "find", lmPerMinute = 5}
 recordsLimit = Limit {lmName = "records", lmPerMinute = 10}
 
-sessionLimit :: Limit
+sessionLimit, namesLimit :: Limit
 sessionLimit = Limit {lmName = "session", lmPerMinute = 30}
+namesLimit = Limit {lmName = "names", lmPerMinute = 120}
 
 maxSessions :: Int
 maxSessions = 32768

@@ -152,7 +152,7 @@ siteApp env@WebEnv {weHttp} served req respond = case pathInfo req of
   ["api", "invoice", iid] -> only "GET" req respond $ limited weHttp readLimit req respond $ readInvoiceHandler env RUnsigned (InvoiceId iid) (invoiceSeen req) respond
   ["api", "invoice", iid, "cancel"] -> only "POST" req respond $ limited weHttp createLimit req respond $ cancelInvoiceHandler env RUnsigned (InvoiceId iid) respond
   ["api", "session"] | isJust (weOrders env) -> only "POST" req respond $ limited weHttp sessionLimit req respond $ sessionHandler weHttp req respond
-  ["api", "names"] | Just orders <- weOrders env -> only "POST" req respond $ namesHandler env orders req respond
+  ["api", "names"] | Just orders <- weOrders env -> only "POST" req respond $ limited weHttp namesLimit req respond $ namesHandler env orders req respond
   ["webhooks", "btcpay"] -> only "POST" req respond $ webhookHandler env PPCrypto "POST /webhooks/btcpay" req respond
   ["webhooks", "stripe"] -> only "POST" req respond $ webhookHandler env PPStripe "POST /webhooks/stripe" req respond
   _ -> fromMaybe (respond notFound) names
