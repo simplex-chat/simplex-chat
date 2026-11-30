@@ -37,16 +37,13 @@ env:
   DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
 
 jobs:
-  plan:
-    name: choose jobs, find earlier builds
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+  app:
+    name: app in the iOS simulator
+    runs-on: macos-26
+    timeout-minutes: 360
     outputs:
       run-claude: ${{ steps.jobs.outputs.claude }}
-      run-backend: ${{ steps.jobs.outputs.backend }}
       claude-backend: ${{ steps.scope.outputs.backend }}
-      core: ${{ steps.names.outputs.core }}
-      core-run: ${{ steps.core.outputs.run-id }}
       backend: ${{ steps.names.outputs.backend }}
       backend-run: ${{ steps.backend.outputs.run-id }}
     steps:
@@ -101,18 +98,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/ios-sim/earlier-run.sh "${{ steps.names.outputs.backend }}"
 
-  app:
-    name: app in the iOS simulator
-    needs: plan
-    runs-on: macos-26
-    timeout-minutes: 360
-    env:
-      START_BACKEND: ${{ needs.plan.outputs.run-backend }}
-      BUILD_CORE: ${{ needs.plan.outputs.core-run == '' }}
-      BUILD_BACKEND: ${{ needs.plan.outputs.run-backend == 'true' && needs.plan.outputs.backend-run == '' }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
+      - name: Choose builds
+        run: |
+          echo "START_BACKEND=${{ steps.jobs.outputs.backend }}" >> "$GITHUB_ENV"
+          echo "BUILD_CORE=${{ steps.core.outputs.run-id == '' }}" >> "$GITHUB_ENV"
+          echo "BUILD_BACKEND=${{ steps.jobs.outputs.backend == 'true' && steps.backend.outputs.run-id == '' }}" >> "$GITHUB_ENV"
 
       - name: Show runner
         run: |
@@ -146,7 +136,7 @@ jobs:
         if: env.BUILD_CORE == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ needs.plan.outputs.core }}
+          name: ${{ steps.names.outputs.core }}
           path: ~/Downloads/${{ env.CORE_PKG }}
           compression-level: 0
           retention-days: 30
@@ -156,9 +146,9 @@ jobs:
         if: env.BUILD_CORE != 'true'
         uses: actions/download-artifact@v8
         with:
-          name: ${{ needs.plan.outputs.core }}
+          name: ${{ steps.names.outputs.core }}
           path: ~/Downloads
-          run-id: ${{ needs.plan.outputs.core-run }}
+          run-id: ${{ steps.core.outputs.run-id }}
           github-token: ${{ github.token }}
 
       - name: Prepare libraries
@@ -174,7 +164,7 @@ jobs:
         if: env.BUILD_BACKEND == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ needs.plan.outputs.backend }}
+          name: ${{ steps.names.outputs.backend }}
           path: ~/Downloads/${{ env.BACKEND_PKG }}
           compression-level: 0
           retention-days: 30
@@ -184,9 +174,9 @@ jobs:
         if: env.START_BACKEND == 'true' && env.BUILD_BACKEND != 'true'
         uses: actions/download-artifact@v8
         with:
-          name: ${{ needs.plan.outputs.backend }}
+          name: ${{ steps.names.outputs.backend }}
           path: ~/Downloads
-          run-id: ${{ needs.plan.outputs.backend-run }}
+          run-id: ${{ steps.backend.outputs.run-id }}
           github-token: ${{ github.token }}
 
       - name: Start test backend
@@ -259,8 +249,8 @@ jobs:
   # The app-sim-claude environment's branch rule decides which branches may use the token.
   claude:
     name: Claude tests the iOS app
-    needs: [plan, app]
-    if: ${{ !cancelled() && needs.plan.outputs.run-claude == 'true' && needs.app.result == 'success' }}
+    needs: app
+    if: ${{ !cancelled() && needs.app.outputs.run-claude == 'true' && needs.app.result == 'success' }}
     runs-on: macos-26
     timeout-minutes: 330
     environment:
@@ -298,17 +288,17 @@ jobs:
         run: tar -xzf "$RUNNER_TEMP/SimpleX.app.tar.gz" -C "$RUNNER_TEMP"
 
       - name: Download backend
-        if: needs.plan.outputs.claude-backend == 'yes'
+        if: needs.app.outputs.claude-backend == 'yes'
         uses: actions/download-artifact@v8
         with:
-          name: ${{ needs.plan.outputs.backend }}
+          name: ${{ needs.app.outputs.backend }}
           path: ~/Downloads
-          run-id: ${{ needs.plan.outputs.backend-run || github.run_id }}
+          run-id: ${{ needs.app.outputs.backend-run || github.run_id }}
           github-token: ${{ github.token }}
 
       - name: Start test backend
         id: backend
-        if: needs.plan.outputs.claude-backend == 'yes'
+        if: needs.app.outputs.claude-backend == 'yes'
         timeout-minutes: 30
         run: scripts/ci/ios-sim/backend.sh start ~/Downloads/${{ env.BACKEND_PKG }} "$RUNNER_TEMP/backend"
 
