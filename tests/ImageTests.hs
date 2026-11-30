@@ -439,6 +439,7 @@ testWebpAnimation = do
   lossless <- B.readFile $ webpFixture "lossless-alpha.webp"
   animated <- B.readFile $ webpFixture "animated.webp"
   animated `shouldBe` webpAnimation (160, 128) [((0, 0), (128, 128), lossy), ((32, 0), (128, 128), lossy)]
+  B.readFile (webpFixture "animated-4097x128.webp") `shouldReturn` webpAnimation (4097, 128) [((0, 0), (128, 128), lossy), ((32, 0), (128, 128), lossy)]
   Right (lossyFrame, _) <- decodeResizable lossy
   Right (losslessFrame, _) <- decodeResizable lossless
   forM_

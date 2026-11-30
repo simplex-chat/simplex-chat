@@ -56,7 +56,7 @@ import Foreign.StablePtr
 import Foreign.Storable (Storable (..))
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), closeDisplayImage, decodeResizable, hasSandboxSignature, imageFormat, maxDecodeMemoryMB, openDisplayImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, writeDisplayFrame)
+import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), ShownFrames (..), closeDisplayImage, decodeResizable, hasSandboxSignature, imageFormat, maxDecodeMemoryMB, openDisplayImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, writeDisplayFrame)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
@@ -226,20 +226,25 @@ instance Storable OpenedImage where
   alignment _ = 4
   peek p =
     field 20 >>= \case
-      0 -> fmap OIOpened $ ImageInfo <$> field 0 <*> field 4 <*> field 8 <*> field 12 <*> ((/= 0) <$> field 16) <*> (profile <$> field 24)
+      0 -> opened AllFrames
       1 -> pure OIUnsupported
+      3 -> opened FirstFrame
       _ -> pure OIRefused
     where
+      opened shown = fmap OIOpened $ ImageInfo <$> field 0 <*> field 4 <*> field 8 <*> field 12 <*> ((/= 0) <$> field 16) <*> (profile <$> field 24) <*> pure shown
       field :: Int -> IO Int
       field offset = fromIntegral <$> (peekByteOff p offset :: IO Int32)
       profile = \case
         1 -> CPDisplayP3
         _ -> CPNone
   poke p image = zipWithM_ (\offset v -> pokeByteOff p offset (fromIntegral v :: Int32)) [0, 4 ..] $ case image of
-    OIOpened ImageInfo {frameWidth, frameHeight, frameCount, loopCount, hasAlpha, frameProfile} -> [frameWidth, frameHeight, frameCount, loopCount, fromEnum hasAlpha, 0, profileCode frameProfile]
+    OIOpened ImageInfo {frameWidth, frameHeight, frameCount, loopCount, hasAlpha, frameProfile, shownFrames} -> [frameWidth, frameHeight, frameCount, loopCount, fromEnum hasAlpha, shownCode shownFrames, profileCode frameProfile]
     OIUnsupported -> [0, 0, 0, 0, 0, 1, 0]
     OIRefused -> [0, 0, 0, 0, 0, 2, 0]
     where
+      shownCode = \case
+        AllFrames -> 0
+        FirstFrame -> 3
       profileCode = \case
         CPNone -> 0
         CPDisplayP3 -> 1
