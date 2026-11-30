@@ -12,7 +12,7 @@ On a draft pull request, the tests are selected by a fenced block with the info 
 
 GitHub runs `build.yml` on every pull request: the jobs of its changed scopes run, and the others are skipped. In the merge queue of any branch, GitHub runs `build.yml` on the queue's commit (`merge_group`) as on a pull request ready for review, with the scopes of its changes over the commit before it in the queue. A queue run keys its build caches by the full ref of its target branch, such as `refs/heads/master`, and restores the newest cache of its toolchain through the fallback key.
 
-The last job, `all-ok`, fails when another job failed or was cancelled, and passes when every other job passed or was skipped; it is the one check for the branch protection of each branch to require. Every other job of `build.yml` is in its `needs`, as `test_all_ok_needs_every_other_job_of_build_yml` of test_packages_release.py checks.
+The last job, `all-ok`, runs in every run, a cancelled one included, as GitHub counts a skipped job as passed; it fails when another job failed or was cancelled, and passes when every other job passed or was skipped; it is the one check for the branch protection of each branch to require. Every other job of `build.yml` is in its `needs`, as `test_all_ok_needs_every_other_job_of_build_yml` of test_packages_release.py checks.
 
 ### Dispatch
 
