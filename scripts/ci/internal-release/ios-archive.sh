@@ -34,7 +34,7 @@ if [ -n "$art" ]; then
   printf 'SIMPLEX_ASSETS_DIR = %s\nSWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) SIMPLEX_ASSETS\n' "$PWD/$art" > apps/ios/Local.xcconfig
   scripts/ios/copy-assets.sh "$PWD/$art"
 else
-  echo "::warning::no simplex-chat-art checkout: the archive has the default icons"
+  echo "::warning::no simplex-chat-art checkout: the archive lacks the illustrations of SIMPLEX_ASSETS"
 fi
 
 archive=$work/SimpleX.xcarchive
