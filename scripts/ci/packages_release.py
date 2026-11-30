@@ -123,6 +123,7 @@ SCOPE_CHANGES = {
     "support-bot-light": ["apps/simplex-support-bot-light/**", "packages/simplex-chat-python/**"],
     "names-page": ["apps/simplex-domains", "tests/fixtures/store-service/rest-api/**"],
     "names-e2e": ["apps/simplex-store-service/**", "tests/Bots/StoreService/**", "tests/fixtures/store-service/rest-api/**", "apps/simplex-domains", "scripts/store-service/**"],
+    "webrtc": ["packages/simplex-chat-webrtc/**"],
 }
 CABAL_FILE = "simplex-chat.cabal"
 CABAL_VERSION = re.compile(r"^(version:\s*)(\S+)", re.M)
