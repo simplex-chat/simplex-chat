@@ -1,4 +1,4 @@
-# Reproducible Android builds of 7.1 releases
+# Reproducible Android builds of releases with apksigner padding
 
 ## Problem
 
@@ -6,27 +6,28 @@ For v7.1.5, scripts/simplex-chat-reproduce-builds-android.sh reports "Failed to 
 
 ## Cause
 
-The rebuilt APK and the released APK contain the same entries: name, CRC-32, size, compression and timestamp are equal for both architectures; the released APK adds only the v1 signature files in META-INF.
+The entries of the rebuilt and the released APKs are equal in name, CRC-32, size, compression and timestamp, for both architectures. Only the v1 signature files in META-INF are added in the released APKs.
 
-The ZIP padding of stored entries differs:
+The padding of stored entries differs:
 
 | APK | Padding of stored entries |
 |---|---|
-| released v7.1.5 | extra field 0xd935, as apksigner of build tools 35.0.0-rc1 and later writes it |
+| released v7.1.5 | extra field 0xd935, as written by apksigner of build tools 35.0.0-rc1 and later ([apksigcopier README](https://github.com/obfusk/apksigcopier?tab=readme-ov-file#what-about-signatures-made-by-apksigner-from-build-tools--3500-rc1)) |
 | rebuilt, after `repro-apk zipalign --page-size 16` | zero bytes |
 
-`verify_apk` aligns with zero bytes for every release since #7196. The padding of the released aarch64 APKs:
+The rebuilt APK is aligned by `verify_apk` with zero bytes since #7196; #6497 aligned it with 0xd935 padding. The padding of the released APKs, aarch64 and armv7a:
 
 | Release | Padding |
 |---|---|
-| v6.5.5<br>v6.5.6<br>v7.0.0 | zero bytes |
+| v6.5.0<br>v6.5.1 | 0xd935 |
+| v6.5.2<br>v6.5.3<br>v6.5.4<br>v6.5.5<br>v6.5.6<br>v7.0.0 | zero bytes |
 | v7.0.1 | 0xd935 |
 | v7.0.2<br>v7.0.3<br>v7.0.4 | zero bytes |
 | v7.1.0<br>v7.1.2<br>v7.1.3<br>v7.1.4<br>v7.1.5 | 0xd935 |
 
 ## Change
 
-scripts/simplex-chat-reproduce-builds-android.sh, `verify_apk`: the padding of the released APK, as `repro-apk zipalignment` reports it, selects the alignment of the rebuilt APK.
+scripts/simplex-chat-reproduce-builds-android.sh, `verify_apk`: the alignment of the rebuilt APK is chosen by the padding of the released APK, as reported by `repro-apk zipalignment`.
 
 | `files with apksigner padding` of the released APK | `repro-apk zipalign` |
 |---|---|
@@ -47,10 +48,10 @@ flowchart LR
 
 ## Verification
 
-`verify_apk` of this branch, run with repro-apk 0.3.0, apksigcopier 1.1.1 and Python 3.12, the versions of Dockerfile.build, on the APKs of a run of the script against v7.1.5:
+`verify_apk` of stable and of this branch, run with repro-apk 0.3.0, apksigcopier 1.1.1 and Python 3.12, the versions of Dockerfile.build:
 
-| APK | stable | this branch |
-|---|---|---|
-| v7.1.5 aarch64 | differs | reproduced |
-| v7.1.5 armv7a | not reached | reproduced |
-| zero-padded APK: the rebuilt aarch64 APK with the v7.1.5 signature, aligned as on stable | reproduced | reproduced |
+| Rebuilt APK | Released APK | stable | this branch |
+|---|---|---|---|
+| aarch64 of a run of the script against v7.1.5 | v7.1.5 aarch64 | differs | reproduced |
+| armv7a of the same run | v7.1.5 armv7a | not reached | reproduced |
+| v7.0.4 aarch64 without its v1 signature files, padded with 0xd935 | v7.0.4 aarch64 | reproduced | reproduced |

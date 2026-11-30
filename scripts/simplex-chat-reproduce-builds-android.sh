@@ -119,13 +119,13 @@ check_apk() {
 verify_apk() {
   apk_name="$1"
 
-  padding=''
+  padding_option=''
   if docker exec "${CONTAINER_NAME}" repro-apk zipalignment "${DOCKER_PATH_VERIFY}/${apk_name}.${SUFFIX_DOWNLOADED}" | grep -q 'files with apksigner padding *: [1-9]'; then
-    padding='--pad-like-apksigner'
+    padding_option='--pad-like-apksigner'
   fi
 
-  docker exec "${CONTAINER_NAME}" repro-apk zipalign --page-size 16 $padding --replace "${DOCKER_PATH_VERIFY}/${apk_name}.${SUFFIX_BUILT}" \
-                                                                                       "${DOCKER_PATH_VERIFY}/${apk_name}.aligned"
+  docker exec "${CONTAINER_NAME}" repro-apk zipalign --page-size 16 $padding_option --replace "${DOCKER_PATH_VERIFY}/${apk_name}.${SUFFIX_BUILT}" \
+                                                                                              "${DOCKER_PATH_VERIFY}/${apk_name}.aligned"
   docker exec "${CONTAINER_NAME}" mv "${DOCKER_PATH_VERIFY}/${apk_name}.aligned" \
                                      "${DOCKER_PATH_VERIFY}/${apk_name}.${SUFFIX_BUILT}"
 
