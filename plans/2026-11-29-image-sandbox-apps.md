@@ -61,7 +61,7 @@ void chat_image_close(void *image);
 - `width` and `height`: the size of the frames, the picture's size after the EXIF orientation of a still picture, scaled down to fit `max_w` x `max_h` with its aspect ratio.
 - `frame_count`: the number of frames of an animation within the bounds of animations, 1 for a still picture; `loop_count`: the number of plays of a GIF animation and the loop count of a WebP animation, 0 for an endless one, 1 for a still picture.
 - `has_alpha`: 1 for an animation, a GIF and a still picture with an alpha channel.
-- `status`: 0 opened; 1 the bytes begin with none of the signatures of JPEG, PNG, GIF and WebP; 2 refused or stopped: a box below 1 x 1, a file or data URI that cannot be read or decrypted, a file above the memory limit, or a decode that the sandbox refuses or stops. The handle is NULL unless `status` is 0.
+- `status`: 0 opened; 1 the bytes begin with none of the signatures of JPEG, PNG, GIF and WebP; 2 refused or stopped: a box below 1 x 1, a file or data URI that cannot be read or decrypted, a file above the memory limit, or a decode that the sandbox refuses or stops; 3 opened as a still picture of its first frame: a GIF or WebP animation outside the bounds of animations, which the apps send as its file when the user picks it. The handle is NULL unless `status` is 0 or 3.
 - `colour_profile`: 1 for an ICC profile with the primaries of Display P3, 0 otherwise; the pixels keep the picture's colours, and the apps tag their bitmaps with the profile.
 - `next_frame` writes the next frame, premultiplied, as RGBA (`format` 0) or BGRA (1) rows of `row_bytes`, and returns its duration in milliseconds as the file declares it, 0 for a still picture, or -1 for an error. After the last frame the first follows; a still picture is written again at each call.
 - `close` frees the handle. Each function may be called from any thread, with different handles at the same time.
@@ -96,6 +96,7 @@ Animations: canvas sides of at most 4096, a canvas of at most 1920 x 1920 pixels
 | a user shown a Display P3 photo | colour-managed by the platform | colour-managed by the platform, from the core's profile |
 | a user shown a photo with an ICC profile other than sRGB and Display P3 | colour-managed by the platform | its colours shown as sRGB |
 | a user who picks a picture in another format, such as HEIC on iOS | converted by the platform | converted by the platform after the core's status 1 |
+| a user who picks a GIF or WebP animation outside the bounds of animations | sent as its file | sent as its file, after the core's status 3, and shown as its first frame |
 
 Out of scope: videos, which the platform players play; icons and preset wallpapers that the apps ship; QR codes that the apps draw; photos that the iOS camera returns as pixels; the icon of the Android app that opens a file; decodes in other processes, such as the system share sheet.
 

@@ -50,7 +50,7 @@ import JSONFixtures
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatDatabase (..))
-import Simplex.Chat.Image (ColourProfile (..), ImageFormat (..), ImageLimits (..), maxDecodeMemoryMB, receivedImageLimits, resizeImage)
+import Simplex.Chat.Image (ColourProfile (..), ImageFormat (..), ImageLimits (..), ShownFrames (..), maxDecodeMemoryMB, receivedImageLimits, resizeImage)
 import Simplex.Chat.Mobile hiding (error)
 import Simplex.Chat.Mobile.Badges hiding (error)
 import Simplex.Chat.Mobile.File
@@ -505,7 +505,7 @@ testImageOpenCApi _ =
   forM_ pictures $ \(file, (w, h), alpha) ->
     forM_ [openImageFile, openPickedFile] $ \open -> do
       (info, image) <- open ("./tests/fixtures/" <> file) 400 400
-      info `shouldBe` OIOpened ImageInfo {frameWidth = w, frameHeight = h, frameCount = 1, loopCount = 1, hasAlpha = alpha, frameProfile = CPNone}
+      info `shouldBe` OIOpened ImageInfo {frameWidth = w, frameHeight = h, frameCount = 1, loopCount = 1, hasAlpha = alpha, frameProfile = CPNone, shownFrames = AllFrames}
       frame@(0, rgba) <- readFrame image w h 0
       readFrame image w h 0 `shouldReturn` frame
       readFrame image w h 1 `shouldReturn` (0, swapRedBlue rgba)
@@ -531,11 +531,15 @@ testImageInfoLayoutCApi _ = allocaBytes 28 $ \info -> do
   peekArray 7 info `shouldReturn` [0, 0, 0, 0, 0, 1, 0]
   _ <- withCString "./tests/fixtures/missing.jpg" $ \path -> cChatImageOpenFile path nullPtr nullPtr 400 400 (castPtr info)
   peekArray 7 info `shouldReturn` [0, 0, 0, 0, 0, 2, 0]
+  firstFrame <- withCString "./tests/fixtures/webp/animated-4097x128.webp" $ \path -> cChatImageOpenPickedFile path 400 400 (castPtr info)
+  peekArray 7 info `shouldReturn` [400, 12, 1, 1, 1, 3, 0]
+  castStablePtrToPtr firstFrame `shouldNotBe` nullPtr
+  cChatImageClose firstFrame
 
 testImageFrameCApi :: TestParams -> IO ()
 testImageFrameCApi _ = do
   (info, image) <- openDataUri ("data:image/png;base64," <> B64.encode (LB.toStrict $ encodePng $ generateImage pixel 2 2)) 2 2
-  info `shouldBe` OIOpened ImageInfo {frameWidth = 2, frameHeight = 2, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone}
+  info `shouldBe` OIOpened ImageInfo {frameWidth = 2, frameHeight = 2, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
   readPaddedFrame image 2 2 4 0 `shouldReturn` (0, B.pack [100, 50, 25, 128, 10, 20, 30, 255, 238, 238, 238, 238, 0, 0, 0, 0, 255, 255, 255, 255, 238, 238, 238, 238])
   readPaddedFrame image 2 2 4 1 `shouldReturn` (0, B.pack [25, 50, 100, 128, 30, 20, 10, 255, 238, 238, 238, 238, 0, 0, 0, 0, 255, 255, 255, 255, 238, 238, 238, 238])
   cChatImageClose image
@@ -616,7 +620,7 @@ testImageEncryptedFileCApi ps = do
   cNonce <- encodedCString nonce
   cOtherKey <- encodedCString otherKey
   let open cKey' cNonce' = openedImage $ withCString path $ \cPath -> openImage $ cChatImageOpenFile cPath cKey' cNonce' 400 400
-  open cKey cNonce `shouldReturn` OIOpened ImageInfo {frameWidth = 400, frameHeight = 225, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone}
+  open cKey cNonce `shouldReturn` OIOpened ImageInfo {frameWidth = 400, frameHeight = 225, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone, shownFrames = AllFrames}
   open cOtherKey cNonce `shouldReturn` OIRefused
   open cKey nullPtr `shouldReturn` OIRefused
   open nullPtr cNonce `shouldReturn` OIRefused
@@ -635,15 +639,15 @@ testImageLimitsCApi ps = do
   copyFile "./tests/fixtures/test.jpg" large
   withBinaryFile large ReadWriteMode (`hSetFileSize` (fromIntegral (memoryLimitMB receivedImageLimits) * 1048576 + 1))
   openedImage (openImageFile large 400 400) `shouldReturn` OIRefused
-  openedImage (openPickedFile large 400 400) `shouldReturn` OIOpened ImageInfo {frameWidth = 400, frameHeight = 225, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone}
+  openedImage (openPickedFile large 400 400) `shouldReturn` OIOpened ImageInfo {frameWidth = 400, frameHeight = 225, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone, shownFrames = AllFrames}
   where
-    opened64 = OIOpened ImageInfo {frameWidth = 64, frameHeight = 64, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone}
+    opened64 = OIOpened ImageInfo {frameWidth = 64, frameHeight = 64, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
 
 testImagePipeCApi :: TestParams -> IO ()
 testImagePipeCApi _ = do
   jpeg <- B.readFile "./tests/fixtures/test.jpg"
   (Right (), picked) <- piped jpeg $ \path -> openedImage $ openPickedFile path 400 400
-  picked `shouldBe` OIOpened ImageInfo {frameWidth = 400, frameHeight = 225, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone}
+  picked `shouldBe` OIOpened ImageInfo {frameWidth = 400, frameHeight = 225, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone, shownFrames = AllFrames}
   (Left _, received) <- piped (jpeg <> B.replicate ((memoryLimitMB receivedImageLimits + 1) * 1048576) 0) $ \path -> openedImage $ openImageFile path 400 400
   received `shouldBe` OIRefused
   where
@@ -687,7 +691,7 @@ testImageGifAnimationCApi :: TestParams -> IO ()
 testImageGifAnimationCApi _ = do
   let gif = gifAnimation (4, 2) (LoopingRepeat 2) [gifFrame (4, 2) delay $ \_ _ -> colour | (colour, delay) <- [(0, 10), (1, 25), (2, 0)]]
   (info, image) <- openDataUri ("data:image/gif;base64," <> B64.encode gif) 64 64
-  info `shouldBe` OIOpened ImageInfo {frameWidth = 4, frameHeight = 2, frameCount = 3, loopCount = 3, hasAlpha = True, frameProfile = CPNone}
+  info `shouldBe` OIOpened ImageInfo {frameWidth = 4, frameHeight = 2, frameCount = 3, loopCount = 3, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
   replicateM 4 (readFrame image 4 2 0) `shouldReturn` [(100, rgba 0), (250, rgba 1), (0, rgba 2), (100, rgba 0)]
   readFrame image 4 2 1 `shouldReturn` (250, bgra 1)
   cChatImageClose image
@@ -698,12 +702,12 @@ testImageGifAnimationCApi _ = do
 testImageWebpAnimationCApi :: TestParams -> IO ()
 testImageWebpAnimationCApi _ = do
   (info, image) <- openImageFile "./tests/fixtures/webp/animated.webp" 400 400
-  info `shouldBe` OIOpened ImageInfo {frameWidth = 160, frameHeight = 128, frameCount = 2, loopCount = 0, hasAlpha = True, frameProfile = CPNone}
+  info `shouldBe` OIOpened ImageInfo {frameWidth = 160, frameHeight = 128, frameCount = 2, loopCount = 0, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
   frames <- replicateM 3 $ readFrame image 160 128 0
   [(duration, alphaAt 0 frame, alphaAt 159 frame) | (duration, frame) <- frames] `shouldBe` [(100, 255, 0), (100, 255, 255), (100, 255, 0)]
   cChatImageClose image
   (scaledInfo, scaled) <- openImageFile "./tests/fixtures/webp/animated.webp" 80 80
-  scaledInfo `shouldBe` OIOpened ImageInfo {frameWidth = 80, frameHeight = 64, frameCount = 2, loopCount = 0, hasAlpha = True, frameProfile = CPNone}
+  scaledInfo `shouldBe` OIOpened ImageInfo {frameWidth = 80, frameHeight = 64, frameCount = 2, loopCount = 0, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
   fst <$> readFrame scaled 80 64 1 `shouldReturn` 100
   cChatImageClose scaled
   where
@@ -717,30 +721,31 @@ testImageAnimationBoundsCApi ps = do
       webp canvas = webpAnimation canvas [((0, 0), (128, 128), lossy), ((0, 0), (128, 128), lossy)]
       fileOf size = B.take size $ pixelFrames (1, 1) 2 <> B.replicate size 0
   forM_
-    [ (pixelFrames (1, 1) 2, 2),
-      (pixelFrames (1, 1) 1, 1),
-      (pixelFrames (1, 1) 10000, 10000),
-      (pixelFrames (1, 1) 10001, 1),
-      (pixelFrames (4096, 900) 2, 2),
-      (pixelFrames (4096, 901) 2, 1),
-      (pixelFrames (4097, 16) 2, 1),
-      (pixelFrames (16, 4097) 2, 1),
-      (pixelFrames (1920, 1920) 2, 2),
-      (pixelFrames (1921, 1920) 2, 1),
-      (webp (4096, 128), 2),
-      (webp (4097, 128), 1),
-      (fileOf $ 32 * 1048576, 2),
-      (fileOf $ 32 * 1048576 + 1, 1)
+    [ (pixelFrames (1, 1) 2, (2, AllFrames)),
+      (pixelFrames (1, 1) 1, (1, AllFrames)),
+      (pixelFrames (1, 1) 10000, (10000, AllFrames)),
+      (pixelFrames (1, 1) 10001, (1, FirstFrame)),
+      (pixelFrames (4096, 900) 2, (2, AllFrames)),
+      (pixelFrames (4096, 901) 2, (1, FirstFrame)),
+      (pixelFrames (4097, 16) 2, (1, FirstFrame)),
+      (pixelFrames (16, 4097) 2, (1, FirstFrame)),
+      (pixelFrames (1920, 1920) 2, (2, AllFrames)),
+      (pixelFrames (1921, 1920) 2, (1, FirstFrame)),
+      (webp (4096, 128), (2, AllFrames)),
+      (webp (4097, 128), (1, FirstFrame)),
+      (fileOf $ 32 * 1048576, (2, AllFrames)),
+      (fileOf $ 32 * 1048576 + 1, (1, FirstFrame))
     ]
-    $ \(picture, frames) -> do
+    $ \(picture, expected@(frames, _)) -> do
       B.writeFile path picture
-      (OIOpened ImageInfo {frameWidth, frameHeight, frameCount}, image) <- openImageFile path 64 64
-      frameCount `shouldBe` frames
-      fst <$> readFrame image frameWidth frameHeight 0 `shouldReturn` if frames > 1 then 100 else 0
-      cChatImageClose image
+      forM_ [openImageFile, openPickedFile] $ \open -> do
+        (OIOpened ImageInfo {frameWidth, frameHeight, frameCount, shownFrames}, image) <- open path 64 64
+        (frameCount, shownFrames) `shouldBe` expected
+        fst <$> readFrame image frameWidth frameHeight 0 `shouldReturn` if frames > 1 then 100 else 0
+        cChatImageClose image
   B.writeFile path $ pixelFrames (4320, 4321) 2
   openedImage (openImageFile path 64 64) `shouldReturn` OIRefused
-  openedImage (openPickedFile path 64 64) `shouldReturn` OIOpened ImageInfo {frameWidth = 64, frameHeight = 64, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone}
+  openedImage (openPickedFile path 64 64) `shouldReturn` OIOpened ImageInfo {frameWidth = 64, frameHeight = 64, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = FirstFrame}
 
 testImageFullSizeCApi :: TestParams -> IO ()
 testImageFullSizeCApi ps = do
@@ -759,7 +764,7 @@ testImageFullSizeCApi ps = do
       let path = tmpPath ps </> file
       B.writeFile path picture
       (info, image) <- openImageFile path 4320 4320
-      info `shouldBe` OIOpened ImageInfo {frameWidth = 4320, frameHeight = 4320, frameCount = 1, loopCount = 1, hasAlpha = alpha, frameProfile = CPNone}
+      info `shouldBe` OIOpened ImageInfo {frameWidth = 4320, frameHeight = 4320, frameCount = 1, loopCount = 1, hasAlpha = alpha, frameProfile = CPNone, shownFrames = AllFrames}
       frame@(0, _) <- readFrame image 4320 4320 0
       cChatImageClose image
       (_, picked) <- openPickedFile path 4320 4320
@@ -793,7 +798,7 @@ testImageFixturesCApi _ = do
   uriOpens <- forM uris $ \uri -> (JK.fromString (BS.unpack uri) J..=) <$> recordOpens (\w h info -> B.useAsCString uri $ \cUri -> cChatImageOpenDataUri cUri w h info)
   writeFixture "api/images/open-frames" $ J.object ["chat_image_open_file" J..= J.object fileOpens, "chat_image_open_picked_file" J..= J.object pickedOpens, "chat_image_open_data_uri" J..= J.object uriOpens]
   where
-    files = ["test.jpg", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp", "test.pdf", "missing.jpg"]
+    files = ["test.jpg", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp", "webp/animated-4097x128.webp", "test.pdf", "missing.jpg"]
     fixture = ("./tests/fixtures/" <>)
     uris =
       [ "data:image/gif;base64," <> B64.encode (gifAnimation (4, 2) (LoopingRepeat 2) [gifFrame (4, 2) delay $ \_ _ -> colour | (colour, delay) <- [(0, 10), (1, 25), (2, 0)]]),
