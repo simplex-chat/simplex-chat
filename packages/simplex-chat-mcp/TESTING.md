@@ -203,6 +203,9 @@ The MCP server and the SessionStart, UserPromptSubmit, Stop, PostModelSwitch, Po
   - A prompt typed in opencode is posted by `User`. A prompt of the group runs with the agent that the session has.
   - A subagent has a message with its end. A failure is posted with its text.
   - After a restart of opencode, the group reaches the same session.
+  - A command without plain steps is refused, asks when it is passed to a shell, and one with plain steps runs when the rules allow them.
+  - A file outside of the project is read by its own name after a request, and not through a link. It is added neither to a read beside instructions nor to the prompt of a subagent.
+  - The commands take `--opencode`, without which the service of opencode is refused. The link of the Main group stays out of the model's requests.
 
 ### Time of the display hook
 

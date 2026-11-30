@@ -70,7 +70,7 @@ You need Node.js 22 or later, [opencode](https://opencode.ai), and the SimpleX C
    {
      "plugin": ["@simplex-chat/mcp"],
      "permission": {"bash": "ask", "edit": "ask", "webfetch": "ask"},
-     "agent": {"plan": {"permission": {"edit": "deny"}}}
+     "agent": {"plan": {"permission": {"edit": "deny"}}, "explore": {"permission": {"edit": "deny"}}}
    }
    ```
 

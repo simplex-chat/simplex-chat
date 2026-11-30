@@ -6,7 +6,7 @@ import {interactive, interactiveEntrypoint, readConfig} from "./config"
 import {dataRoot} from "./files"
 import {errorText, logError, oneLine} from "./log"
 import {duration} from "./messages"
-import {AskLine, Decision, Failure, Prompt, Question, Step, TaskEnd, TaskStatus, TitleReply, TurnRequest} from "./protocol"
+import {AskLine, Decision, Failure, Prompt, Question, Step, TaskEnd, TaskStatus, TitleReply, TurnRequest, unknownSessionStatus} from "./protocol"
 import {qrCodeText} from "./qr"
 import {claudePid} from "./service-request"
 import {SocketError, isNotRunning} from "./socket"
@@ -14,7 +14,6 @@ import {version} from "./version"
 
 const minNodeMajor = 22
 const serviceStopped = "The SimpleX service stopped; it starts again with the next tool call."
-const unknownSession = 409
 const turnAttempts = 15
 const turnRetryMs = 1_000
 // spec: spec/api.md#plugin-commands
@@ -240,7 +239,7 @@ export async function turn(stdin: string, env: NodeJS.ProcessEnv = process.env, 
         await client.request("POST", "/turn", request)
         break
       } catch (error) {
-        if (!(error instanceof SocketError && error.status === unknownSession) || attempt === turnAttempts) throw error
+        if (!(error instanceof SocketError && error.status === unknownSessionStatus) || attempt === turnAttempts) throw error
         await new Promise(resolve => setTimeout(resolve, retryMs))
       }
     }

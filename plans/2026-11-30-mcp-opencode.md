@@ -82,11 +82,11 @@ sequenceDiagram
 - The rights in a group are those of Claude Code sessions: admins and owners approve and answer, other members prompt.
 - A rejected permission is passed to opencode with the refusal, so the turn goes on without the tool. When other permissions of that session are pending, opencode rejects them too, and the turn ends.
 - A card ends with its tool call or its turn, as after an interrupt, and its request is then rejected in opencode.
-- A request that a card can't show whole is approved only in opencode; its card offers only the rejection.
+- A request that a card can't show whole, apart from a diff, is approved only in opencode; its card offers only the rejection. A long diff is replaced with its number of lines.
 - `external_directory` and `doom_loop` are approved for one use only.
 - Mode `host` is refused.
 - The documents show a `permission` setting, as opencode asks for no command and no edit by default, and state with its own words that permissions are no isolation.
-- Some tool calls are checked by opencode's rules: a command runs after a request, when the rules allow any command that no other rule names, or when the rules allow each of its plain steps; a link is used only for a place that the rules allow, also by instructions in a subfolder; a reference in the prompt of a subagent is kept only when the rules allow it; a subagent is continued only by the session that started it.
+- Some tool calls are checked by opencode's rules: a command runs after a request, when the rules allow any command that no other rule names, or when the rules allow each of its plain steps; a link is used only for a place that the rules allow, also by instructions in a subfolder; a patch moves no file to a place with stricter rules; a reference in the prompt of a subagent is kept only when the rules allow it; a subagent is continued only by the session that started it.
 - An approval with `all` is kept by the service for the session, as for Claude Code, and is applied by the plugin. opencode's own rules apply first: a tool that its configuration denies never asks.
 - The link of the Main group is never passed to the model; `simplex-mcp link --opencode` prints it in a terminal.
 - A client refuses the service of another host, and leaves it running.

@@ -9,7 +9,11 @@ export const unattendedStatus = 403
 // spec: spec/architecture.md#protocol-protocolversion
 export const otherProcessStatus = 423
 // spec: spec/architecture.md#protocol-protocolversion
-export const restartStatuses = [409, 503]
+export const unknownSessionStatus = 409
+// spec: spec/architecture.md#protocol-protocolversion
+export const stoppingStatus = 503
+// spec: spec/architecture.md#protocol-protocolversion
+export const restartStatuses = [unknownSessionStatus, stoppingStatus]
 
 // spec: spec/architecture.md#opencode-channeltag
 export function escapedChannel(text: string): string {

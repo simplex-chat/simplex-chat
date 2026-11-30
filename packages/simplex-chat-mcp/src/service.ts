@@ -13,7 +13,7 @@ import {host} from "./host"
 import {Hub, StoredSession, hubTexts} from "./hub"
 import {ExitError, errorText, log, logError} from "./log"
 import {ToolCall, validName} from "./messages"
-import {AskRequest, AttachLine, AttachRequest, CallRequest, Decision, OwnerState, PermissionRequest, ResetReply, SessionReply, SessionRequest, StatusReply, TitleReply, TitleRequest, TurnRequest, protocolVersion, unattendedStatus} from "./protocol"
+import {AskRequest, AttachLine, AttachRequest, CallRequest, Decision, OwnerState, PermissionRequest, ResetReply, SessionReply, SessionRequest, StatusReply, TitleReply, TitleRequest, TurnRequest, otherProcessStatus, protocolVersion, stoppingStatus, unattendedStatus, unknownSessionStatus} from "./protocol"
 import {Handler, SocketError, isNotRunning, listen, requestJson, sendJson, startLines} from "./socket"
 import {ToolName} from "./tools"
 import {version} from "./version"
@@ -316,7 +316,7 @@ export class Service {
     if (entry.pid !== pid || entry.started !== started) return this.refuseOtherProcess(id, requester)
     if (!running) return
     this.refusals.set(requester, {id, at: Date.now()})
-    throw new SocketError(`${host.app} process ${pid} already uses the SimpleX group of this conversation. Exit that process, or exit this one and start a new conversation.`, 423)
+    throw new SocketError(`${host.app} process ${pid} already uses the SimpleX group of this conversation. Exit that process, or exit this one and start a new conversation.`, otherProcessStatus)
   }
 
   // spec: spec/api.md#socket-protocol
@@ -498,7 +498,7 @@ export class Service {
 
   // spec: spec/architecture.md#service-service-entry
   private refuseWhenStopping(): void {
-    if (this.stopping !== undefined) throw new SocketError(hubTexts.stopping, 503)
+    if (this.stopping !== undefined) throw new SocketError(hubTexts.stopping, stoppingStatus)
   }
 
   // spec: spec/architecture.md#service-service-entry
@@ -514,7 +514,7 @@ export class Service {
   private async openAgent(id: string, folder: string, request: SessionRequest | undefined): Promise<SessionLike> {
     let stored = readSessionFile(folder)
     if (stored === undefined) {
-      if (request === undefined) throw new SocketError(`Unknown session; restart the ${host.app} session.`, 409)
+      if (request === undefined) throw new SocketError(`Unknown session; restart the ${host.app} session.`, unknownSessionStatus)
       createDataFolder(folder)
       const aliases = [...this.aliases].flatMap(([alias, target]) => (target === id ? [alias] : []))
       stored = {number: this.nextNumber++, name: sessionName(request.name, request.project), project: request.project, created: new Date().toISOString(), ...(aliases.length === 0 ? {} : {aliases})}

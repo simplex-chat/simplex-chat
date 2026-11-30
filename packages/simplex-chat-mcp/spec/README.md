@@ -115,7 +115,7 @@ graph TD
   hook --> version
   hook --> messages
   hook --> serviceRequest["service-request.ts"]
-  hook -.-> protocol
+  hook --> protocol
   display["display.ts"] --> paths["paths.ts"]
   display --> serviceRequest
   statusLine["status-line.ts"] --> paths

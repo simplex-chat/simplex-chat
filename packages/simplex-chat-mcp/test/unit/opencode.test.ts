@@ -73,7 +73,7 @@ const http: Http = {
   get: async ({url}) => {
     const parent = /^\/session\/(\w+)\/children$/.exec(url)?.[1]
     if (parent !== undefined) return children === undefined ? {error: "gone"} : {data: children[parent] ?? []}
-    if (url === "/agent") return {data: [{name: "build", permission: []}, {name: "plan", permission: rules}]}
+    if (url === "/agent") return {data: [{name: "build", permission: []}, {name: "plan", permission: rules}, {name: "open", permission: [{permission: "*", pattern: "*", action: "allow"}]}]}
     return {data: url === "/session?roots=true&limit=10000" ? listed : info}
   },
   post: async ({url, body}) => {
@@ -640,6 +640,7 @@ describe("permissions", () => {
     expect(preview("edit", ["a.txt"], {filepath: "/p/app/a.txt", diff: "-a\n+b"}, {filePath: "/p/app/a.txt", oldString: "a", newString: "b", replaceAll: true})).toBe("/p/app/a.txt\nreplaceAll: true\n-a\n+b")
     expect(preview("doom_loop", ["bash"], {tool: "bash", input: {command: "true", workdir: "/x"}}, {})).toBe("bash, called again with the same input:\ncommand: true\nworkdir: /x")
     expect(preview("read", ["secret.env"], {}, {})).toBe("secret.env")
+    expect(permissionCard("external_directory", ["/p/other/*"], {filepath: "/p/other/a.txt"}, {filePath: "/p/other/a.txt", content: "x".repeat(5_000)})).toEqual({description: "", preview: "/p/other/*\n/p/other/a.txt"})
   })
 
   it("offers the approval in the group for a request that the card shows whole, and else only in the terminal", () => {
@@ -761,17 +762,16 @@ describe("permissions", () => {
     await until(() => asks.length === 2)
     expect(asks[1].body.preview).toBe("ls -la\nworkdir: /p/0")
     expect(asks[1].body).not.toHaveProperty("terminalOnly")
-    await part({type: "tool", tool: "bash", callID: "call_1", state: {status: "completed", time: {start: 1, end: 2}}})
+    await part({type: "tool", tool: "bash", callID: "call_1", state: {status: "completed", time: {start: 1, end: Date.now() + 1_000}}})
     await permission({id: "per_3", tool: {callID: "call_1"}})
     await until(() => asks.length === 3)
     expect(asks[2].body).toMatchObject({terminalOnly: true})
   })
 
   it("runs a command that opencode asked for, or that the rules of the session's agent or the session allow, and refuses it otherwise", async () => {
-    const run = async (): Promise<void> => {
-      await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
-      await hooks["shell.env"]!({sessionID: "ses_1", callID: "call_1"})
-    }
+    const before = (): Promise<void> => hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
+    const spawned = (): Promise<void> => hooks["shell.env"]!({sessionID: "ses_1", callID: "call_1", cwd: directory})
+    const run = (): Promise<void> => before().then(spawned)
     await open()
     await run()
     rules = [{permission: "bash", pattern: "*", action: "ask"}]
@@ -779,15 +779,34 @@ describe("permissions", () => {
     info = {...info, permission: [{permission: "bash", pattern: "*", action: "allow"}]}
     await run()
     info = {...info, permission: []}
-    await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
+    await before()
     await permission()
-    await hooks["shell.env"]!({sessionID: "ses_1", callID: "call_1"})
-    await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
-    await permission({id: "per_2"})
-    await emit("permission.replied", {sessionID: "ses_1", requestID: "per_2", reply: "reject"})
-    await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "ls"}})
-    await idle()
-    await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "ls"}})
+    await spawned()
+  })
+
+  it("passes the agent of the message, the answers and the ends of a call to the checks, in the order of the events", async () => {
+    const before = (): Promise<void> => hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
+    const spawned = (): Promise<void> => hooks["shell.env"]!({sessionID: "ses_1", callID: "call_1", cwd: directory})
+    await open()
+    rules = [{permission: "bash", pattern: "*", action: "ask"}]
+    await emit("message.updated", {info: {id: "msg_1", sessionID: "ses_1", role: "assistant", agent: "open"}})
+    await before().then(spawned)
+    await emit("message.updated", {info: {id: "msg_2", sessionID: "ses_1", role: "user", agent: "open"}})
+    await emit("message.updated", {info: {id: "msg_2", sessionID: "ses_1", role: "assistant", agent: "plan"}})
+    await expect(before().then(spawned)).rejects.toThrow("needs an approval")
+    const events: [string, object][] = [
+      ["permission.replied", {sessionID: "ses_1", requestID: "per_1", reply: "reject"}],
+      ["message.part.updated", {part: {id: "prt_1", messageID: "msg_1", sessionID: "ses_1", type: "tool", tool: "bash", callID: "call_1", state: {status: "completed", time: {start: 1, end: Date.now() + 1_000}}}}],
+      ["session.idle", {sessionID: "ses_1"}],
+      ["session.deleted", {info: {id: "ses_1", directory}}],
+    ]
+    for (const [type, properties] of events) {
+      await before()
+      await permission()
+      void hooks.event!({event: {type, properties} as OpencodeEvent})
+      if (type === "session.deleted") await spawned()
+      else await expect(spawned()).rejects.toThrow("needs an approval")
+    }
   })
 
   it("asks nothing for a session without a group", async () => {
@@ -809,6 +828,20 @@ describe("questions", () => {
     decide(0, {behavior: "allow", answers: {"Which of them?": "C", "Which one?": "neither"}})
     await until(() => posts.length === 1)
     expect(posts).toEqual([{url: "/question/que_1/reply", body: {answers: [["neither"], ["C"]]}}])
+  })
+
+  it("rejects a question that takes only its options, when the answer is none of them", async () => {
+    const plan = (id: string): Promise<void> => emit("question.asked", {id, sessionID: "ses_1", questions: [{question: "Go on?", header: "Plan", custom: false, options: [{label: "Yes"}, {label: "No"}]}]})
+    await open()
+    await plan("que_1")
+    await until(() => asks.length === 1)
+    decide(0, {behavior: "allow", answers: {"Go on?": "not yet"}})
+    await until(() => posts.length === 1)
+    await plan("que_2")
+    await until(() => asks.length === 2)
+    decide(1, {behavior: "allow", answers: {"Go on?": "Yes"}})
+    await until(() => posts.length === 2)
+    expect(posts).toEqual([{url: "/question/que_1/reject", body: {}}, {url: "/question/que_2/reply", body: {answers: [["Yes"]]}}])
   })
 
   it("rejects a question that the group rejects, and ends the card when opencode is answered first", async () => {

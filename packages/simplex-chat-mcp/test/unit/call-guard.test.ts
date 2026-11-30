@@ -12,8 +12,10 @@ const asks = [all, outside, rule("bash", "*", "ask")]
 let dir: string
 let project: string
 let rules: Rule[]
+let agentRules: {[agent: string]: Rule[] | undefined}
 let parents: {[session: string]: string | undefined}
 let guard: CallGuard
+let lastCall: number
 
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "simplex-mcp-guard-")))
@@ -21,51 +23,62 @@ beforeEach(() => {
   for (const folder of ["app/src", "app/packages/a", "app/config", "app-web", "other/inner"]) mkdirSync(join(dir, folder), {recursive: true})
   for (const file of ["app/src/a.ts", "app/packages/a/b.ts", "app/config/development", "app-web/AGENTS.md", "app-web/a.ts", "other/notes.txt", "other/inner/c.txt"]) writeFileSync(join(dir, file), "x")
   rules = asks
+  agentRules = {}
   parents = {}
+  lastCall = 0
   guard = guardOf(project)
 })
 
 afterEach(() => rmSync(dir, {recursive: true, force: true}))
 
-const sessions: Sessions = {rules: async () => rules, parent: async id => parents[id], agents: async () => ["general", "explore"]}
+const sessions: Sessions = {rules: async (_id, agent) => agentRules[agent ?? ""] ?? rules, parent: async id => parents[id], agents: async () => ["general", "explore"]}
 const guardOf = (directory: string, worktree = directory): CallGuard => new CallGuard({directory, worktree}, sessions)
+const nextId = (): string => `call_${++lastCall}`
 
-async function call(tool: string, args: Fields): Promise<Fields> {
-  await guard.call({tool, sessionID: "ses_1", callID: "call_1"}, args)
+async function call(tool: string, args: Fields, callID = nextId()): Promise<Fields> {
+  await guard.call({tool, sessionID: "ses_1", callID}, args)
   return args
 }
 
-const spawned = (callID = "call_1"): Promise<void> => guard.command({sessionID: "ses_1", callID})
-const ask = (permission = "bash", id = "per_1", always: string[] = []): void => guard.asked({id, sessionID: "ses_1", permission, patterns: ["x"], always, tool: {callID: "call_1"}})
+const bash = (command: string, callID?: string): Promise<Fields> => call("bash", {command}, callID)
+const spawned = (callID = `call_${lastCall}`): Promise<void> => guard.command({sessionID: "ses_1", callID, cwd: project})
+const ask = ({permission = "bash", id = "per_1", patterns = ["x"], always = [] as string[], callID = `call_${lastCall}`} = {}): void => guard.asked({id, sessionID: "ses_1", permission, patterns, always, tool: {callID}})
 async function runs(command: string): Promise<boolean> {
-  await call("bash", {command})
+  await bash(command)
   return spawned().then(() => true, () => false)
 }
 
 describe("the steps of a plain command", () => {
+  const texts = (command: string, platform = "linux"): string[] | undefined => plainSteps(command, platform)?.map(({text}) => text)
+
   it.each([
     ["ls", ["ls"]],
-    ["cd packages && git status", ["git status"]],
+    ["cd packages && git status", ["cd packages", "git status"]],
     ["git diff | head -20", ["git diff", "head -20"]],
     ["npm test 2>&1 | tail -n 5", ["npm test 2>&1", "tail -n 5"]],
     ["make; make install;", ["make", "make install"]],
     ["a\n\nb\n", ["a", "b"]],
     ["ls 2>/dev/null || pwd", ["ls 2>/dev/null", "pwd"]],
     ["./run.sh --flag=1 ~/a *.ts", ["./run.sh --flag=1 ~/a *.ts"]],
+    ["7z i", ["7z i"]],
     ["echo 'a; b' \"c && d\"", ["echo 'a; b' \"c && d\""]],
     ['git --version "((" ; touch a ; echo "))"', ['git --version "(("', "touch a", 'echo "))"']],
-    ["cd a", []],
   ])("%j", (command, steps) => {
-    expect(plainSteps(command, "linux")).toEqual(steps)
+    expect(texts(command)).toEqual(steps)
   })
 
-  it.each(["", " ", "A=1", "A=1 ls", "export A=1", "ls $(pwd)", "ls `pwd`", "echo $A", "echo ${A}", 'echo "$A"', 'echo "\\"', "if true; then ls; fi", "for a in b; do ls; done", "[[ -f a ]]", "((1))", "cd . > a", "CD . 2>/dev/null", "ls > a", "ls >> a", "ls < a", "a && b > c d", "> a", "2> a", "ls &", "ls &&", "ls ||", "ls |", "; ls", "ls;; ls", "cat << END\nEND", "cat <(ls)", "{ ls; }", "(ls)", "! ls", "ls # a", "echo 'a", "ls\\\n> a", "ls \\; a", "ls\u00a0-a", "ls\r", "let a", "time ls", "exec ls", "EVAL ls", ". ./a", "ls =a", "ls a[0]", "echo 'a!b'"])("are none of %j", command => {
+  it("name the folder of the first one, when it is a change to one folder", () => {
+    expect(plainSteps("cd ./packages/a-b && ls", "linux")).toEqual([{text: "cd ./packages/a-b", folder: "./packages/a-b"}, {text: "ls"}])
+    for (const command of ["cd", "cd -", "cd ~", "cd ~/a", "cd 'a'", "cd a*", "cd a b", "cd -P a", "cd a && cd b", "ls && cd a", "cd a 2>/dev/null", "CD", "pushd a", "popd", "chdir a"]) expect([command, plainSteps(command, "linux")]).toEqual([command, undefined])
+  })
+
+  it.each(["", " ", "A=1", "A=1 ls", "export A=1", "ls $(pwd)", "ls `pwd`", "echo $A", "echo ${A}", 'echo "$A"', 'echo "\\"', "if true; then ls; fi", "for a in b; do ls; done", "[[ -f a ]]", "((1))", "cd . > a", "ls > a", "ls >> a", "ls < a", "a && b > c d", "> a", "2> a", "ls &", "ls &&", "ls ||", "ls |", "; ls", "ls;; ls", "cat << END\nEND", "cat <(ls)", "{ ls; }", "(ls)", "! ls", "ls # a", "echo 'a", "ls\\\n> a", "ls \\; a", "ls\u00a0-a", "ls\r", "let a", "time ls", "exec ls", "EVAL ls", ". ./a", "ls =a", "ls a[0]", "echo 'a!b'", "echo 'a’; b; ’c'", 'echo "a”; b; ”c"'])("are none of %j", command => {
     expect(plainSteps(command, "linux")).toBeUndefined()
   })
 
   it("have no quotes of a POSIX shell and no escapes on Windows", () => {
-    expect(plainSteps("dir C:\\a && git commit -m \"a b\"", "win32")).toEqual(["dir C:\\a", 'git commit -m "a b"'])
-    for (const command of ["echo 'a'", 'echo "a\\" && del x && echo "b\\"', 'echo a\\"b', 'echo "%A%"', "echo $A", "Set-Location a 2>&1", 'echo "“"']) expect(plainSteps(command, "win32")).toBeUndefined()
+    expect(texts("dir C:\\a && git commit -m \"a b\"", "win32")).toEqual(["dir C:\\a", 'git commit -m "a b"'])
+    for (const command of ["echo 'a'", 'echo "a\\" && del x && echo "b\\"', 'echo a\\"b', 'echo "%A%"', "echo $A", "Set-Location a", 'echo "“"']) expect(texts(command, "win32")).toBeUndefined()
   })
 
   it("are found in a time linear in the length of the command", () => {
@@ -88,23 +101,31 @@ describe("rules", () => {
 
 describe("commands", () => {
   it("run after a request", async () => {
-    await call("bash", {command: "export A=1"})
+    await bash("export A=1")
     ask()
     await expect(spawned()).resolves.toBeUndefined()
   })
 
   it("are refused without a request, or after one for a folder only", async () => {
-    await call("bash", {command: "export A=1"})
+    await bash("export A=1")
     await expect(spawned()).rejects.toThrow("This command needs an approval. Pass it to a shell, such as bash -c '...'.")
-    await call("bash", {command: "export A=1"})
-    ask("external_directory")
+    await bash("export A=1")
+    ask({permission: "external_directory"})
     await expect(spawned()).rejects.toThrow("needs an approval")
   })
 
   it("run without a request when the rules allow each of their steps", async () => {
     rules = [...asks, rule("bash", "git *", "allow"), rule("bash", "head *", "allow"), rule("bash", "git push *", "deny")]
-    for (const command of ["git status", "cd a && git log | head -5", "git", "cd a"]) expect([command, await runs(command)]).toEqual([command, true])
+    for (const command of ["git status", "cd src && git log | head -5", "git", "cd src", `cd ${project}/src; git status`]) expect([command, await runs(command)]).toEqual([command, true])
     for (const command of ["ls", "git status; ls", "git push", "git status && git push origin", "git status > a", 'git --version "((" ; touch a ; echo "))"', "git log $A", "(git status)"]) expect([command, await runs(command)]).toEqual([command, false])
+  })
+
+  it("run without a request in a folder of the project only", async () => {
+    symlinkSync(join(dir, "other"), join(project, "link"))
+    rules = [...asks, rule("bash", "git *", "allow"), rule("bash", "cd *", "allow")]
+    for (const command of ["cd .. && git status", "cd link && git status", `cd ${dir} && git status`, "cd /", "cd src/../../other"]) expect([command, await runs(command)]).toEqual([command, false])
+    await bash("cd ../src && git status")
+    await expect(guard.command({sessionID: "ses_1", callID: `call_${lastCall}`, cwd: join(project, "packages")})).resolves.toBeUndefined()
   })
 
   it("run without a request when the rules allow any command that no other rule names", async () => {
@@ -121,63 +142,106 @@ describe("commands", () => {
     expect(await allowed()).toBe(false)
   })
 
-  it("run without a request after one was always allowed, and not those that were only covered by it", async () => {
+  it("run by the rules of the agent whose message makes the call, also when another one follows", async () => {
+    agentRules = {build: [all], plan: asks}
+    guard.message("ses_1", "plan")
+    await bash("export A=1")
+    guard.message("ses_1", "build")
+    await expect(spawned()).rejects.toThrow("needs an approval")
+    expect(await runs("export A=1")).toBe(true)
+  })
+
+  it("run without a request after one was always allowed", async () => {
     expect(await runs("git status")).toBe(false)
-    await call("bash", {command: "git status"})
-    ask("bash", "per_1", ["git *"])
+    await bash("git status")
+    ask({always: ["git *"]})
     guard.replied({requestID: "per_1", reply: "always"})
     await spawned()
     expect(await runs("git log | git status")).toBe(true)
-    guard.asked({id: "per_2", sessionID: "ses_1", permission: "bash", patterns: ["git log"], always: ["rm *"], tool: {callID: "call_2"}})
-    guard.replied({requestID: "per_2", reply: "always"})
-    guard.asked({id: "per_3", sessionID: "ses_1", permission: "bash", patterns: ["ls"], always: ["ls *"], tool: {callID: "call_2"}})
-    guard.replied({requestID: "per_3", reply: "once"})
-    for (const command of ["rm a", "ls"]) expect(await runs(command)).toBe(false)
+    await bash("ls")
+    ask({id: "per_2", patterns: ["ls"], always: ["ls *"]})
+    guard.replied({requestID: "per_2", reply: "once"})
+    expect(await runs("ls")).toBe(false)
+  })
+
+  it("are evaluated when opencode answers their request by an earlier one", async () => {
+    const answered = async (command: string): Promise<boolean> => {
+      await bash(command)
+      ask({id: "per_2", patterns: ["git status"], always: ["rm *"]})
+      guard.replied({requestID: "per_2", reply: "always"})
+      return spawned().then(() => true, () => false)
+    }
+    ask({always: ["git *"], callID: "call_first"})
+    guard.replied({requestID: "per_1", reply: "always"})
+    expect(await answered("git status; export A=1")).toBe(false)
+    expect(await answered("git status; git log")).toBe(true)
+    expect(await runs("rm a")).toBe(false)
   })
 
   it("are refused when the rules can't be read", async () => {
     guard = new CallGuard({directory: project, worktree: project}, {...sessions, rules: () => Promise.reject(new Error("gone"))})
-    await call("bash", {command: "ls"})
+    await bash("ls")
     await expect(spawned()).rejects.toThrow("gone")
   })
 
   it("of the person are left alone, as they are no tool calls", async () => {
     await expect(spawned("call_of_the_person")).resolves.toBeUndefined()
-    await expect(guard.command({})).resolves.toBeUndefined()
-  })
-
-  it("share no approval by the ID of their calls", async () => {
-    await call("bash", {command: "ls"})
-    await expect(call("bash", {command: "export A=1"})).rejects.toThrow("Another command has the ID of this call.")
-    ask()
-    await spawned()
-    await call("bash", {command: "ls"})
-  })
-
-  it("free the ID of their call with a rejection, the end of the call and the end of the turn, and not with an approval or an earlier end", async () => {
-    const free = async (is: boolean): Promise<void> => expect(await call("bash", {command: "ls"}).then(() => true, () => false)).toBe(is)
-    await free(true)
-    ask("external_directory", "per_1")
-    guard.replied({requestID: "per_1", reply: "once"})
-    await free(false)
-    ask("bash", "per_2")
-    guard.replied({requestID: "per_2", reply: "reject"})
-    await free(true)
-    guard.ended("ses_1", "call_1", Date.now() - 1_000)
-    await free(false)
-    guard.ended("ses_1", "call_1", Date.now() + 1)
-    await free(true)
-    guard.idle("ses_10")
-    await free(false)
-    guard.idle("ses_1")
-    await free(true)
+    await expect(guard.command({cwd: project})).resolves.toBeUndefined()
   })
 
   it("have the approvals of their own session", async () => {
-    await call("bash", {command: "export A=1"})
-    guard.asked({id: "per_1", sessionID: "ses_2", permission: "bash", patterns: ["x"], always: [], tool: {callID: "call_1"}})
+    await bash("export A=1")
+    guard.asked({id: "per_1", sessionID: "ses_2", permission: "bash", patterns: ["x"], always: [], tool: {callID: `call_${lastCall}`}})
     guard.asked({id: "per_2", sessionID: "ses_1", permission: "bash", patterns: ["x"], always: []})
     await expect(spawned()).rejects.toThrow("needs an approval")
+  })
+
+  it.each([
+    ["it was rejected", (): void => guard.replied({requestID: "per_1", reply: "reject"})],
+    ["its call ended", (): void => guard.ended("ses_1", "id", Date.now() + 1)],
+    ["its turn ended", (): void => guard.idle("ses_1")],
+    ["it started", (): void => void guard.command({sessionID: "ses_1", callID: "id", cwd: project})],
+  ])("are refused after %s", async (_reason, end) => {
+    rules = [all]
+    await bash("ls", "id")
+    ask({callID: "id"})
+    end()
+    await expect(spawned("id")).rejects.toThrow("needs an approval")
+  })
+})
+
+describe("the ID of a call", () => {
+  const isFree = (): Promise<boolean> => call("glob", {pattern: "*"}, "id").then(() => true, () => false)
+
+  it("is refused for another call of any tool until it is over, so that they share neither an approval nor a card", async () => {
+    await bash("ls", "id")
+    ask({callID: "id"})
+    for (const [tool, args] of [["bash", {command: "export A=1"}], ["read", {filePath: "src/a.ts"}], ["github_delete", {repo: "a"}]] as [string, Fields][]) await expect(call(tool, args, "id")).rejects.toThrow("Another call has the ID of this one.")
+    expect(guard.input("ses_1", "id")).toEqual({command: "ls"})
+  })
+
+  it("is free again after a rejection, the end of the call and the end of the turn, and not after an approval, an earlier end or the turn of another session", async () => {
+    expect(await isFree()).toBe(true)
+    ask({permission: "external_directory", callID: "id"})
+    guard.replied({requestID: "per_1", reply: "once"})
+    guard.ended("ses_1", "id", Date.now() - 1_000)
+    guard.idle("ses_10")
+    expect(await isFree()).toBe(false)
+    ask({callID: "id"})
+    guard.replied({requestID: "per_1", reply: "reject"})
+    expect(await isFree()).toBe(true)
+    guard.ended("ses_1", "id", Date.now() + 1)
+    expect(await isFree()).toBe(true)
+    guard.idle("ses_1")
+    expect(await isFree()).toBe(true)
+  })
+
+  it("has the input of the call until it is over", async () => {
+    await call("github_create", {repo: "a"}, "id")
+    expect(guard.input("ses_1", "id")).toEqual({repo: "a"})
+    expect(guard.input("ses_2", "id")).toBeUndefined()
+    guard.ended("ses_1", "id", Date.now() + 1)
+    expect(guard.input("ses_1", "id")).toBeUndefined()
   })
 })
 
@@ -275,6 +339,19 @@ describe("links", () => {
   })
 })
 
+describe("a file that a patch moves", () => {
+  const move = (from: string, to: string): Promise<Fields> => call("apply_patch", {patchText: `*** Begin Patch\n*** Update File: ${from}\n*** Move to: ${to}\n@@\n-x\n+y\n*** End Patch`})
+
+  it("is refused when the rules for its destination are stricter than those for the file", async () => {
+    rules = [...asks, rule("edit", "*", "ask"), rule("edit", "src/*", "allow"), rule("edit", "config/*", "deny")]
+    await expect(move("src/a.ts", "b.ts")).rejects.toThrow(`${join(project, "b.ts")} needs an approval of its own. Add that file and delete the other one.`)
+    await expect(move("b.ts", "config/b.ts")).rejects.toThrow("needs an approval of its own")
+    await move("src/a.ts", "src/b.ts")
+    await move("b.ts", "c.ts")
+    await move("b.ts", "src/b.ts")
+  })
+})
+
 describe("the prompt of a subagent", () => {
   const prompt = async (text: string): Promise<unknown> => (await call("task", {prompt: text})).prompt
 
@@ -283,27 +360,29 @@ describe("the prompt of a subagent", () => {
   })
 
   it("has no references to files for which opencode would ask", async () => {
-    const home = relative(homedir(), other("notes.txt"))
+    const notes = join(dir, "other/notes.txt")
+    const home = relative(homedir(), notes)
     rules = [...asks, rule("read", "config/*", "ask")]
-    symlinkSync(other("notes.txt"), join(project, "notes"))
-    symlinkSync(other("notes.txt"), join(project, "packages/AGENTS.md"))
-    for (const name of ["config/development", "../other/notes.txt", other("notes.txt"), `~/${home}`, `~//${home}`, "notes", "packages/a/b.ts"]) expect(await prompt(`Look at @${name}`)).toBe(`Look at \`@${name}`)
+    symlinkSync(notes, join(project, "notes"))
+    symlinkSync(notes, join(project, "packages/AGENTS.md"))
+    for (const name of ["config/development", "../other/notes.txt", notes, `~/${home}`, `~//${home}`, "notes", "packages/a/b.ts"]) expect(await prompt(`Look at @${name}`)).toBe(`Look at \`@${name}`)
     expect(await prompt("@notes and @src/a.ts")).toBe("`@notes and @src/a.ts")
   })
 
-  function other(path: string): string {
-    return join(dir, "other", path)
-  }
-
-  it("has none that follow from the first change", async () => {
+  it("has none within a reference that is removed", async () => {
     mkdirSync(join(project, "é@config"))
     rules = [...asks, rule("read", "*config*", "deny")]
     expect(await prompt("@é@config")).toBe("`@é`@config")
+    expect(await prompt("@a@config")).toBe("@a@config")
   })
 
-  it("has no references to agents that the rules don't allow", async () => {
+  it("has references to agents when the rules allow every agent", async () => {
     rules = [...asks, rule("task", "*", "ask"), rule("task", "explore", "allow")]
-    expect(await prompt("@general, @explore and @dataclass")).toBe("`@general, @explore and @dataclass")
+    expect(await prompt("@general, @explore and @dataclass")).toBe("`@general, `@explore and @dataclass")
+    rules = [...asks, rule("task", "general", "deny")]
+    expect(await prompt("@explore")).toBe("`@explore")
+    rules = [...asks, rule("task", "general", "deny"), rule("task", "*", "allow")]
+    expect(await prompt("@explore")).toBe("@explore")
   })
 
   it("is given to a subagent of the session only, and to a new one otherwise", async () => {

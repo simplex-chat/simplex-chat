@@ -2,7 +2,7 @@ import {createHash} from "crypto"
 import {appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync} from "fs"
 import {join} from "path"
 import {JsonSchemaType, fromJsonSchema} from "@modelcontextprotocol/server"
-import {CallGuard, Rule, Sessions, callKey} from "./call-guard"
+import {CallGuard, Rule, Sessions} from "./call-guard"
 import {ProtocolError, ServiceClient, SpawnService, serviceCommand, spawnService} from "./client"
 import {Config, ConfigError, configVariables, readConfig} from "./config"
 import {createDataFolder, dataRoot, logFile, readSessionFile, sessionFolder} from "./files"
@@ -43,7 +43,7 @@ export interface Hooks {
   event?: (input: {event: OpencodeEvent}) => Promise<void>
   "chat.message"?: (input: {sessionID: string}, output: {message: {model?: {modelID: string; variant?: string}}; parts: Part[]}) => Promise<void>
   "tool.execute.before"?: (input: {tool: string; sessionID: string; callID: string}, output: {args?: Fields}) => Promise<void>
-  "shell.env"?: (input: {sessionID?: string; callID?: string}) => Promise<void>
+  "shell.env"?: (input: {sessionID?: string; callID?: string; cwd: string}) => Promise<void>
   "experimental.chat.system.transform"?: (input: {sessionID?: string}, output: {system: string[]}) => Promise<void>
   "tool.definition"?: (input: {toolID: string}, output: {jsonSchema?: unknown}) => Promise<void>
   tool?: {[name: string]: {description: string; args: Fields; execute: (args: unknown, context: ToolContext) => Promise<string>}}
@@ -121,6 +121,7 @@ interface MessageInfo {
   id: string
   sessionID: string
   role: string
+  agent?: string
   summary?: unknown
   modelID?: string
   tokens?: {input: number; output: number; reasoning: number; cache: {read: number; write: number}}
@@ -147,7 +148,7 @@ interface PermissionAsked {
 interface QuestionAsked {
   id: string
   sessionID: string
-  questions: {question: string; options: {label: string; description?: string}[]; multiple?: boolean}[]
+  questions: {question: string; options: {label: string; description?: string}[]; multiple?: boolean; custom?: boolean}[]
   tool?: {callID: string}
 }
 
@@ -321,10 +322,10 @@ class Api implements Sessions {
     return result(await this.http.post({url, body, headers: {"Content-Type": "application/json"}}), url)
   }
 
-  async rules(sessionID: string): Promise<Rule[]> {
+  async rules(sessionID: string, running: string | undefined): Promise<Rule[]> {
     const {agent, permission = []} = await this.get<SessionInfo>(`/session/${sessionID}`)
     const agents = await this.get<AgentInfo[]>("/agent")
-    return [...(agents.find(({name}) => name === agent)?.permission ?? []), ...permission]
+    return [...(agents.find(({name}) => name === (running ?? agent))?.permission ?? []), ...permission]
   }
 
   async parent(sessionID: string): Promise<string | undefined> {
@@ -352,7 +353,6 @@ class Plugin {
   private disposed = false
   private readonly sessions = new Map<string, Session>()
   private readonly children = new Map<string, {parent: string; agent: string}>()
-  private readonly inputs = new Map<string, Fields>()
 
   constructor(
     private readonly context: PluginContext,
@@ -424,13 +424,12 @@ class Plugin {
     const tools = [...definitions, replyTool]
     const schemas = new Map(tools.map(({name, inputSchema}) => [`${toolPrefix}${name}`, inputSchema]))
     return {
-      event: async ({event}) => this.guard(event.type, () => this.onEvent(event)),
-      "chat.message": async ({sessionID}, {message, parts}) => this.guard("prompt", () => this.onPrompt(sessionID, message.model, parts)),
-      "tool.execute.before": async (call, {args}) => {
-        if (args === undefined) return
-        await calls.call(call, args)
-        this.inputs.set(callKey(call.sessionID, call.callID), args)
+      event: async ({event}) => {
+        this.observe(event)
+        this.guard(event.type, () => this.onEvent(event))
       },
+      "chat.message": async ({sessionID}, {message, parts}) => this.guard("prompt", () => this.onPrompt(sessionID, message.model, parts)),
+      "tool.execute.before": async (call, {args}) => (args === undefined ? undefined : calls.call(call, args)),
       "shell.env": call => calls.command(call),
       "experimental.chat.system.transform": async ({sessionID}, {system}) => {
         if (sessionID === undefined || this.sessionOf(sessionID) === undefined) return
@@ -482,8 +481,30 @@ class Plugin {
   }
 
   // spec: spec/architecture.md#opencode-plugin-onevent
-  private onEvent(event: OpencodeEvent): void {
+  private observe(event: OpencodeEvent): void {
     const {calls} = this.context
+    switch (event.type) {
+      case "message.updated": {
+        const {sessionID, role, agent} = event.properties.info
+        return role === "assistant" && agent !== undefined ? calls.message(sessionID, agent) : undefined
+      }
+      case "message.part.updated": {
+        const {sessionID, callID, state} = event.properties.part
+        return callID !== undefined && state !== undefined && isEnded(state) ? calls.ended(sessionID, callID, state.time?.end ?? 0) : undefined
+      }
+      case "permission.asked":
+        return calls.asked(event.properties)
+      case "permission.replied":
+        return calls.replied(event.properties)
+      case "session.idle":
+        return calls.idle(event.properties.sessionID)
+      case "session.deleted":
+        return calls.deleted(event.properties.info.id)
+    }
+  }
+
+  // spec: spec/architecture.md#opencode-plugin-onevent
+  private onEvent(event: OpencodeEvent): void {
     switch (event.type) {
       case "session.created": {
         const {id, parentID, agent} = event.properties.info
@@ -501,7 +522,6 @@ class Plugin {
         return this.sessions.get(event.properties.sessionID)?.status(event.properties.status)
       case "session.idle": {
         const {sessionID} = event.properties
-        calls.idle(sessionID)
         this.sessionOf(sessionID)?.withdraw(ask => ask.sessionID === sessionID)
         return this.sessions.get(sessionID)?.idle()
       }
@@ -518,13 +538,10 @@ class Plugin {
       case "message.part.updated":
         return this.onPart(event.properties.part)
       case "permission.asked":
-        calls.asked(event.properties)
         return this.onPermission(event.properties)
       case "question.asked":
         return this.onQuestion(event.properties)
       case "permission.replied":
-        calls.replied(event.properties)
-        return this.sessionOf(event.properties.sessionID)?.answered(event.properties.requestID)
       case "question.replied":
       case "question.rejected":
         return this.sessionOf(event.properties.sessionID)?.answered(event.properties.requestID)
@@ -551,11 +568,7 @@ class Plugin {
     const child = this.children.has(sessionID) ? sessionID : undefined
     if (part.type === "text" && child === undefined) return session.text(part)
     if (part.type !== "tool" || tool === undefined || state === undefined) return
-    if (callID !== undefined && isEnded(state)) {
-      session.withdraw(ask => ask.sessionID === sessionID && ask.callID === callID)
-      this.inputs.delete(callKey(sessionID, callID))
-      this.context.calls.ended(sessionID, callID, state.time?.end ?? 0)
-    }
+    if (callID !== undefined && isEnded(state)) session.withdraw(ask => ask.sessionID === sessionID && ask.callID === callID)
     if (tool === "task") return session.task({id, tool, state})
     if (tool === "question" || tool.startsWith(toolPrefix)) return
     session.step({id, tool, state}, child)
@@ -565,14 +578,14 @@ class Plugin {
   private onPermission({id, sessionID, permission, patterns, metadata, tool}: PermissionAsked): void {
     const session = this.sessionOf(sessionID)
     if (session === undefined) return
-    const {api} = this.context
+    const {api, calls} = this.context
     const reply = (body: Fields): Promise<unknown> => api.post(`/permission/${id}/reply`, body)
     const onceOnly = onceOnlyPermissions.includes(permission)
     if (!onceOnly && session.link.approvedBy(permission) !== undefined) {
       reply({reply: "once"}).catch(error => logError("opencode permission", error))
       return
     }
-    const input = tool === undefined ? {} : this.inputs.get(callKey(sessionID, tool.callID))
+    const input = tool === undefined ? {} : calls.input(sessionID, tool.callID)
     const card = {...permissionCard(permission, patterns, metadata, input ?? {}), ...(input === undefined ? {terminalOnly: true as const} : {})}
     const agent = this.children.get(sessionID)?.agent
     session.ask(id, {
@@ -588,11 +601,15 @@ class Plugin {
   private onQuestion({id, sessionID, questions, tool}: QuestionAsked): void {
     const {api} = this.context
     const reject = (): Promise<unknown> => api.post(`/question/${id}/reject`)
+    const answer = (answers: string[]): Promise<unknown> => {
+      const isTaken = questions.every(({custom, options}, i) => custom !== false || options.some(({label}) => label === answers[i]))
+      return isTaken ? api.post(`/question/${id}/reply`, {answers: answers.map(text => [text])}) : reject()
+    }
     this.sessionOf(sessionID)?.ask(id, {
       sessionID,
       callID: tool?.callID,
       prompt: {kind: "question", questions: questions.map(({question, options, multiple}) => ({question, options: options.map(({label, description}) => ({label, description: description ?? ""})), multiSelect: multiple === true}))},
-      answer: decision => (decision.behavior === "allow" ? api.post(`/question/${id}/reply`, {answers: questions.map(({question}) => [decision.answers?.[question] ?? ""])}) : reject()),
+      answer: decision => (decision.behavior === "allow" ? answer(questions.map(({question}) => decision.answers?.[question] ?? "")) : reject()),
       withdraw: reject,
     })
   }
@@ -924,7 +941,7 @@ export function permissionCard(permission: string, patterns: string[], metadata:
   const diff = visible(stringOf(metadata.diff) ?? "")
   const changes = Array.isArray(files) ? files.map(changeLine) : []
   const subject = changes.length > 0 ? changes : [command, filepath].flatMap(value => stringOf(value) ?? []).slice(0, 1)
-  const shown = [...(typeof command === "string" ? ["command"] : []), ...(subject.length > 0 ? ["filePath"] : []), ...(diff === "" ? [] : diffFields), ...(description !== "" && description === input.description ? ["description"] : [])]
+  const shown = [...(typeof command === "string" ? ["command"] : []), ...(subject.length > 0 ? ["filePath"] : []), ...(diff === "" && permission !== "external_directory" ? [] : diffFields), ...(description !== "" && description === input.description ? ["description"] : [])]
   const given = permission === "doom_loop" ? fieldsOf(metadata.input) : input
   const fields = Object.entries(given).flatMap(([field, value]) => (permission !== "doom_loop" && shown.includes(field) ? [] : [`${field}: ${stringOf(value) ?? JSON.stringify(value)}`]))
   const repeated = permission === "doom_loop" ? [`${stringOf(metadata.tool) ?? "tool"}, called again with the same input:`] : []
