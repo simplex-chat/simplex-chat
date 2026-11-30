@@ -47,6 +47,13 @@ export type HistoryRow =
   | { kind: "canceledPaid"; order: UnpaidOrder }
   | { kind: "expired"; order: UnpaidOrder };
 
+const PROCESSING_KINDS: Readonly<Record<Method, "processing" | "settling">> = {
+  card: "processing",
+  btc: "processing",
+  ln: "settling",
+  xmr: "processing",
+};
+
 export function historyRows(entries: readonly OrderRecord[]): HistoryRow[] {
   return entries.map((e) => {
     const order = withoutCode(e);
@@ -58,7 +65,7 @@ export function historyRows(entries: readonly OrderRecord[]): HistoryRow[] {
         if (e.canceled !== true) return { kind: "expired" as const, order };
         return receivedMoney(e) ? { kind: "canceledPaid" as const, order } : { kind: "canceled" as const, order };
       case "processing":
-        return e.method === "ln" ? { kind: "settling" as const, order } : { kind: "processing" as const, order };
+        return { kind: e.method === undefined ? "processing" : PROCESSING_KINDS[e.method], order };
       case "partPaid":
         return { kind: "partPaid" as const, order };
       case "awaiting":

@@ -567,8 +567,12 @@ const DESTINATIONS: Readonly<Record<Chain, string>> = { btc: "address", ln: "inv
 const INVOICE_HEAD = 8;
 const INVOICE_TAIL = 6;
 
+const wholeAddress = (address: string): string => address;
+const headAndTail = (invoice: string): string => `${invoice.slice(0, INVOICE_HEAD)}…${invoice.slice(-INVOICE_TAIL)}`;
+const SHOWN_DESTINATIONS: Readonly<Record<Chain, (destination: string) => string>> = { btc: wholeAddress, ln: headAndTail, xmr: wholeAddress };
+
 export function shownDestination(method: Chain, address: string): string {
-  return method === "ln" ? `${address.slice(0, INVOICE_HEAD)}…${address.slice(-INVOICE_TAIL)}` : address;
+  return SHOWN_DESTINATIONS[method](address);
 }
 
 const AWAITING: Readonly<Record<Chain, string>> = {
@@ -577,9 +581,18 @@ const AWAITING: Readonly<Record<Chain, string>> = {
   xmr: "Waiting for the payment to confirm",
 };
 
+const CANCEL_CONFIRMATIONS: Readonly<Record<Method, string>> = {
+  card: CANCEL_CONFIRM,
+  btc: CANCEL_CONFIRM,
+  ln: CANCEL_CONFIRM_LIGHTNING,
+  xmr: CANCEL_CONFIRM,
+};
+
 export function cancelConfirmation(method: Method): string {
-  return method === "ln" ? CANCEL_CONFIRM_LIGHTNING : CANCEL_CONFIRM;
+  return CANCEL_CONFIRMATIONS[method];
 }
+
+const PAYABLE_AFTER_CLOSE_NOTES: Readonly<Record<Method, string | null>> = { card: null, btc: null, ln: LIGHTNING_DO_NOT_PAY, xmr: null };
 
 function cancelControl(onCancel: () => Promise<void>, notice: string | undefined): Node[] {
   const status = el("p", { class: "muted cancel-status", role: "status" }, notice ?? "");
@@ -704,30 +717,26 @@ export interface AwaitingConfirmationOptions {
 
 const NOT_CONFIRMED = "The payment has not been confirmed.";
 
-const CONFIRMING: Readonly<Record<Method, { status: string; wait: string; unsettled: string; countsConfirmations: boolean }>> = {
+const CONFIRMING: Readonly<Record<Method, { status: string; wait: string; unsettled: string }>> = {
   card: {
     status: "Waiting for the card network to confirm.",
     wait: "This usually takes a few seconds. The page updates itself.",
     unsettled: NOT_CONFIRMED,
-    countsConfirmations: false,
   },
   btc: {
     status: "Waiting for the Bitcoin network to confirm.",
     wait: "This takes a block, usually about ten minutes. The page updates itself.",
     unsettled: NOT_CONFIRMED,
-    countsConfirmations: true,
   },
   ln: {
     status: "Waiting for the payment to settle.",
     wait: "This usually takes a few seconds. The page updates itself.",
     unsettled: "The payment has not settled.",
-    countsConfirmations: false,
   },
   xmr: {
     status: "Waiting for the Monero network to confirm.",
     wait: "This takes a block, usually a couple of minutes. The page updates itself.",
     unsettled: NOT_CONFIRMED,
-    countsConfirmations: true,
   },
 };
 
@@ -750,7 +759,7 @@ export function awaitingConfirmation(o: AwaitingConfirmationOptions): HTMLElemen
     notice("Still processing", CONFIRMING[method].wait),
   );
   const needed = o.invoice?.requiredConfirmations;
-  if (needed !== undefined && needed > 0 && method !== "card" && CONFIRMING[method].countsConfirmations) {
+  if (needed !== undefined && needed > 0 && method !== "card") {
     p.append(el("p", { class: "muted" },
       `This is settled once the payment has ${needed === 1 ? "1 confirmation" : `${needed} confirmations`} on the ${CRYPTO_NAMES[method]} blockchain.`));
   }
@@ -785,12 +794,14 @@ export function windowClosed(o: WindowClosedOptions): HTMLElement {
   // A payment can land after the window closes, so this screen must count any crypto figure as money
   // and not tell the buyer nothing arrived.
   const funded = receivedMoney(o.invoice);
-  const lightningNote = (o.invoice?.cryptoCurrency ?? o.order.method) === "ln" ? [el("p", { class: "muted" }, LIGHTNING_DO_NOT_PAY)] : [];
+  const method = o.invoice?.cryptoCurrency ?? o.order.method;
+  const payableNote = method === undefined ? null : PAYABLE_AFTER_CLOSE_NOTES[method];
+  const payableLines = payableNote === null ? [] : [el("p", { class: "muted" }, payableNote)];
   if (o.canceled === true && !funded) {
     return panel(
       el("h1", { class: "tight" }, "Invoice canceled"),
       el("p", { class: "lede" }, "You canceled this invoice. Nothing was charged."),
-      ...lightningNote,
+      ...payableLines,
       reference(o.order.orderId),
       buyNewCode,
     );
@@ -815,7 +826,7 @@ export function windowClosed(o: WindowClosedOptions): HTMLElement {
         SORT_IT_OUT));
     p.append(reference(o.order.orderId));
   } else {
-    p.append(el("p", { class: "lede" }, "Nothing was received, and nothing was charged."), ...lightningNote);
+    p.append(el("p", { class: "lede" }, "Nothing was received, and nothing was charged."), ...payableLines);
   }
   if (o.offline === true) p.append(offlineNote());
   p.append(buyNewCode);

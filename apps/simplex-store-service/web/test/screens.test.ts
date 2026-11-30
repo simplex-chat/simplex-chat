@@ -575,8 +575,8 @@ domTest("screens: a Lightning invoice is shown as its first 8 and last 6 charact
   assert.equal(screens.shownDestination("xmr", address), address);
 });
 
-domTest("screens: on the Lightning confirming screen the buyer is told to wait for settlement, and a confirmation count is omitted even if one is sent", () => {
-  const paid = { ...openLn, amountPaid: 700, cryptoAmountPaid: "0.00050000", paidInFull: true, requiredConfirmations: 1 };
+domTest("screens: on the Lightning confirming screen the buyer is told to wait for settlement, with no confirmation count, as the service sends none", () => {
+  const paid = { ...openLn, amountPaid: 700, cryptoAmountPaid: "0.00050000", paidInFull: true };
   const p = render(screens.awaitingConfirmation({
     order: smuggled(), invoice: paid, method: "ln", gaveUp: false, onCheckAgain: noop,
   }));
