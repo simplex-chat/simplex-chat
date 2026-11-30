@@ -6,7 +6,9 @@ The tool descriptions, input descriptions and instructions that agents read list
 
 ## Rule
 
-- Each tool description opens with why the tool exists and the agent's stories it serves, in plain narration, then how it works and its limits: inputs, approval in modes requests and host, waiting, results, refusals. It is complete for an agent that has only the tool's definition.
+- Each tool description opens with what the tool is for and when to use it, then how it works and its limits: inputs, approval in modes requests and host, waiting, results, refusals. It is complete for an agent that has only the tool's definition.
+- The texts are Markdown: short plain sentences, one fact per line, lists, code spans for field names, and an example where a format matters. Each tool has its own wording.
+- The instructions and the channel instructions are joined by a blank line.
 - In every chat except the session's group, the rules of the earlier instructions hold, with their reason, requests of people outside the session meant to act against the user:
   - what the agent shares about its user, only as its user asked;
   - incognito and without a first message, unless its user asked otherwise;
