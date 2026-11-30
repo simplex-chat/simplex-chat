@@ -11,17 +11,14 @@ packages: .
 --    coverage: False
 --    library-coverage: False
 
-index-state: 2026-10-22T00:00:00Z
-
-package cryptostore
-    flags: +use_crypton
+index-state: 2026-11-28T00:00:00Z
 
 constraints: zip +disable-bzip2 +disable-zstd
 
 source-repository-package
     type: git
     location: https://github.com/evgeny-simplex/simplexmq.git
-    tag: 3a522e0f7d1da138b2e80c80611ecd4af8cedb5b
+    tag: 626632dc8107ec2fa34a323f16ae4f0f811ae5b8
 
 source-repository-package
     type: git
@@ -58,18 +55,11 @@ source-repository-package
     location: https://github.com/simplex-chat/zip.git
     tag: 2eff156c3aac389e35d38bf10a52733d7061640a
 
--- waiting for published warp-tls-3.4.7
-source-repository-package
-    type: git
-    location: https://github.com/yesodweb/wai.git
-    tag: ec5e017d896a78e787a5acea62b37a4e677dec2e
-    subdir: warp-tls
-
 -- backported fork due http-5.0
 source-repository-package
     type: git
-    location: https://github.com/simplex-chat/wai.git
-    tag: 63667cb577d09c967ddcd945e42c324872dfeb7d
+    location: https://github.com/evgeny-simplex/wai.git
+    tag: 4f0c4cb76c2cc77e2f61b0d0010b0c463c4b28d2
     subdir: warp
 
 source-repository-package
