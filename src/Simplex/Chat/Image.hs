@@ -12,6 +12,7 @@ module Simplex.Chat.Image
     ColourProfile (..),
     ImageLimits (memoryLimitMB),
     ImageInfo (..),
+    ShownFrames (..),
     DisplayImage (displayInfo),
     pickedImageLimits,
     receivedImageLimits,
@@ -80,8 +81,12 @@ data ImageInfo = ImageInfo
     frameCount :: Int,
     loopCount :: Int,
     hasAlpha :: Bool,
-    frameProfile :: ColourProfile
+    frameProfile :: ColourProfile,
+    shownFrames :: ShownFrames
   }
+  deriving (Eq, Show)
+
+data ShownFrames = AllFrames | FirstFrame
   deriving (Eq, Show)
 
 data DisplayImage = DisplayImage
@@ -149,16 +154,17 @@ openDisplayImage limits box s = runExceptT $ do
       orientation = exifOrientation exif
       size = Sandbox.framesSize frames
       stillSize = sizeWithin box $ orientedSize orientation (width, height)
-      displayImage (w, h) (count, loops) displayFrames =
-        DisplayImage {displayInfo = ImageInfo {frameWidth = w, frameHeight = h, frameCount = count, loopCount = loops, hasAlpha = Sandbox.framesAlpha frames, frameProfile = maybe CPNone colourProfile iccProfile}, displayFrames}
+      stillShown = if frameCount > 1 then FirstFrame else AllFrames
+      displayImage (w, h) (count, loops) shown displayFrames =
+        DisplayImage {displayInfo = ImageInfo {frameWidth = w, frameHeight = h, frameCount = count, loopCount = loops, hasAlpha = Sandbox.framesAlpha frames, frameProfile = maybe CPNone colourProfile iccProfile, shownFrames = shown}, displayFrames}
   case Sandbox.framesPlayback frames of
-    Sandbox.Animation -> pure $ displayImage size (frameCount, loopCount) $ SessionFrames frames
+    Sandbox.Animation -> pure $ displayImage size (frameCount, loopCount) AllFrames $ SessionFrames frames
     Sandbox.Still
-      | orientation == 1 && size == stillSize -> pure $ displayImage size (1, 1) $ SessionFrames frames
+      | orientation == 1 && size == stillSize -> pure $ displayImage size (1, 1) stillShown $ SessionFrames frames
       | otherwise -> do
           frame <- ExceptT $ readStillFrame frames `finally` Sandbox.closeFrames frames
           let still@Image {imageWidth, imageHeight} = resizePremultiplied stillSize $ orientPixels orientation frame
-          liftIO $ evaluate $ displayImage (imageWidth, imageHeight) (1, 1) $ StillFrame still
+          liftIO $ evaluate $ displayImage (imageWidth, imageHeight) (1, 1) stillShown $ StillFrame still
   where
     plan = displayPlan box s
 

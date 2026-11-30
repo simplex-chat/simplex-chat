@@ -287,6 +287,7 @@ fun ChatPreviewView(
           cInfo is ChatInfo.Group -> cInfo.groupInfo.membership.memberId
           else -> null
         },
+        messageSigned = ci.messageSigned,
         toggleSecrets = false,
         linkMode = linkMode,
         senderBold = true,

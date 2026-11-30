@@ -75,5 +75,5 @@ Only pictures that the user picks are decoded by the callers of this change, so 
 - `/Image resize/`: the JPEG, PNG and WebP tests; PNG at the display size, interlaced PNG and its refusal above the memory limit.
 - `/Mobile API Tests/`: the resize calls of the apps.
 - `/SimpleX chat client/profile tests/user profiles/set profile image from file/`.
-- hs-jpeg-turbo: the package tests on every target the core is built for, with `grow-memory` on macOS aarch64; each decoder against its native binding; the sanitizers.
+- hs-jpeg-turbo: the package tests on every target the core is built for, with `grow-memory` on macOS aarch64; each decoder in the sandbox against a native build of the same sources and against the md5 sums of the libwebp and libjpeg-turbo tests, in the C harness (.github/scripts/sandbox-bench.c); the sanitizers.
 - App workflows: desktop-linux, android-emu with the 32-bit core, ios-sim.
