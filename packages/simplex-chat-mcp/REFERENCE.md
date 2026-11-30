@@ -920,11 +920,14 @@ Add the plugin to `opencode.json`, with options when you want them, and the tool
 ```json
 {
   "plugin": [["@simplex-chat/mcp", {"main_group": "opencode Control", "expire_hours": 23}]],
-  "permission": {"bash": "ask", "edit": "ask", "webfetch": "ask"}
+  "permission": {"bash": "ask", "edit": "ask", "webfetch": "ask"},
+  "agent": {"plan": {"permission": {"edit": "deny"}}}
 }
 ```
 
-opencode asks only for the tools that its `permission` names. Without it, it asks only for folders outside of the project, for `.env` files and for a call that the model repeats, and whoever can prompt in the group can have commands run and files changed without an approval.
+opencode asks only for the tools that its `permission` names. Without it, it asks only for folders outside of the project, for `.env` files and for a call that the model repeats, and whoever can prompt in the group can have commands run and files changed without an approval. The last line keeps the agent `plan` from editing, as `permission` replaces the rules of opencode's agents.
+
+opencode's [security policy](https://github.com/anomalyco/opencode/blob/v1.19.5/SECURITY.md) says of its permissions: "The permission system exists as a UX feature to help users stay aware of what actions the agent is taking - it prompts for confirmation before executing commands, writing files, etc. However, it is not designed to provide security isolation." and: "If you need true isolation, run OpenCode inside a Docker container or VM." An approval in the group is an answer to these prompts. Run opencode in a container or a virtual machine when people who may not approve can prompt it, or when it works on files you don't trust.
 
 The options are those of [Claude Code's plugin](#options), except that `approve` can't be `host`: opencode has no prompt of its own that it shows before every action, so the actions are approved in the group. Instead of the package name, the entry can be the absolute path of an unpacked package. `node` of version 22 or later must be on the `PATH` of opencode, because the service runs in Node.js and opencode in its own runtime.
 
@@ -961,6 +964,15 @@ Groups are opened by the terminal interface, `opencode serve` and `opencode web`
 - A request that gets no card, or whose card expired, is announced by a line. Answer it in opencode.
 - After a rejection, opencode passes the text to the model, which goes on without the tool. When other permissions of that session are pending, opencode rejects them too and ends the turn.
 - A question of the agent is a card. Tap one of its options, or reply to it in your own words.
+
+The plugin limits the agent's tool calls to what opencode's permissions cover, in the main session and in subagents, also when nobody is in the group:
+
+- A command runs when opencode asked for it, when the rules allow every command, or when it consists of simple commands, whose rules opencode has checked. Any other is refused, and the agent is told to pass it to a shell, such as `bash -c '...'`, for which opencode asks. The commands that you type in opencode are left alone.
+- A tool gets the real place of a path that leads through a link, so opencode asks for that place and the card shows it. A link without a target is refused.
+- A file is not read beside an `AGENTS.md`, `CLAUDE.md` or `CONTEXT.md` in a subfolder that is a link out of the project, because opencode would add it.
+- A reference with `@` in the prompt of a subagent adds no file to it. The subagent reads the file with its tools.
+
+These limits cover the ways that are known for opencode 1.19.5. They don't isolate the agent.
 
 ### What differs from Claude Code
 

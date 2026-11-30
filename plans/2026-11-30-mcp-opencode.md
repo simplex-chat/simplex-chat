@@ -85,7 +85,8 @@ sequenceDiagram
 - A request that a card can't show whole is approved only in opencode; its card offers only the rejection.
 - `external_directory` and `doom_loop` are approved for one use only.
 - Mode `host` is refused.
-- The documents show a `permission` setting, as opencode asks for no command and no edit by default.
+- The documents show a `permission` setting, as opencode asks for no command and no edit by default, and state with its own words that permissions are no isolation.
+- Tool calls are limited to what opencode's permissions cover: a command runs when opencode asked for it, its rules allow every command, or it consists of simple commands; a path is replaced with its real place before opencode evaluates it; instructions that link out of the project are not added to a file that is read; a reference adds no file to the prompt of a subagent.
 - An approval with `all` is kept by the service for the session, as for Claude Code, and is applied by the plugin. opencode's own rules apply first: a tool that its configuration denies never asks.
 - The link of the Main group is never passed to the model; `simplex-mcp link --opencode` prints it in a terminal.
 - A client refuses the service of another host, and leaves it running.
@@ -97,6 +98,7 @@ sequenceDiagram
 
 - `src/host.ts`: the names and rules of the two hosts.
 - `src/opencode.ts`, `opencode/simplex.mjs`: the plugin.
+- `src/call-guard.ts`: the limits of tool calls.
 - `src/hub.ts`, `src/service.ts`, `src/control.ts`, `src/main-group.ts`, `src/config.ts`, `src/owner.ts`, `src/paths.ts`: names and data folder of the host; no wait for Claude Code's permission relay, and no mapping of a process to one session, for opencode.
 - `src/client.ts`: the service is started with the environment that the caller gives, by Node.js when the caller runs in another runtime.
 - `src/client.ts`, `src/protocol.ts`, `src/service.ts`: the check of the service's host.
@@ -109,5 +111,6 @@ sequenceDiagram
 ## Tests
 
 - `test/unit/opencode.test.ts`: prompts, texts, steps, subagents, permissions, questions, answers, failures, approved tools, the start, against a fake service and a fake opencode client.
+- `test/unit/call-guard.test.ts`: the limits of tool calls.
 - `test/unit/host.test.ts`: the names of both hosts.
 - `test/e2e/opencode.test.ts`: prompts, steps, permissions, questions, a subagent, the SimpleX tools, a failure and a restart with opencode 1.19.5, the service and a local smp-server. The test downloads opencode by its checksum; `OPENCODE` names another executable.

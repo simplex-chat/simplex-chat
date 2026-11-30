@@ -2,6 +2,7 @@ import {createHash} from "crypto"
 import {appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync} from "fs"
 import {join} from "path"
 import {JsonSchemaType, fromJsonSchema} from "@modelcontextprotocol/server"
+import {CallGuard, Rule} from "./call-guard"
 import {ProtocolError, ServiceClient, SpawnService, serviceCommand, spawnService} from "./client"
 import {Config, ConfigError, configVariables, readConfig} from "./config"
 import {createDataFolder, dataRoot, logFile, readSessionFile, sessionFolder} from "./files"
@@ -28,6 +29,7 @@ export interface Http {
 export interface PluginInput {
   client: {_client: Http}
   directory: string
+  worktree: string
 }
 
 // spec: spec/architecture.md#opencode-host-api
@@ -40,7 +42,8 @@ export interface ToolContext {
 export interface Hooks {
   event?: (input: {event: OpencodeEvent}) => Promise<void>
   "chat.message"?: (input: {sessionID: string}, output: {message: {model?: {modelID: string; variant?: string}}; parts: Part[]}) => Promise<void>
-  "tool.execute.before"?: (input: {sessionID: string; callID: string}, output: {args?: Fields}) => Promise<void>
+  "tool.execute.before"?: (input: {tool: string; sessionID: string; callID: string}, output: {args?: Fields}) => Promise<void>
+  "shell.env"?: (input: {sessionID?: string; callID?: string}) => Promise<void>
   "experimental.chat.system.transform"?: (input: {sessionID?: string}, output: {system: string[]}) => Promise<void>
   "tool.definition"?: (input: {toolID: string}, output: {jsonSchema?: unknown}) => Promise<void>
   tool?: {[name: string]: {description: string; args: Fields; execute: (args: unknown, context: ToolContext) => Promise<string>}}
@@ -58,7 +61,8 @@ export type OpencodeEvent =
   | {type: "message.part.updated"; properties: {part: Part}}
   | {type: "permission.asked"; properties: PermissionAsked}
   | {type: "question.asked"; properties: QuestionAsked}
-  | {type: "permission.replied" | "question.replied" | "question.rejected"; properties: {sessionID: string; requestID: string}}
+  | {type: "permission.replied"; properties: {sessionID: string; requestID: string; reply: string}}
+  | {type: "question.replied" | "question.rejected"; properties: {sessionID: string; requestID: string}}
 
 // spec: spec/architecture.md#opencode-host-api
 type Status = {type: "idle"} | {type: "busy"} | {type: "retry"; message: string}
@@ -102,7 +106,14 @@ interface SessionInfo {
   agent?: string
   model?: {id: string; providerID: string; variant?: string}
   cost?: number
+  permission?: Rule[]
   time: {updated: number}
+}
+
+// spec: spec/architecture.md#opencode-host-api
+interface AgentInfo {
+  name: string
+  permission: Rule[]
 }
 
 // spec: spec/architecture.md#opencode-host-api
@@ -184,6 +195,7 @@ export interface PluginDeps {
 // spec: spec/architecture.md#opencode-plugin
 interface PluginContext {
   api: Api
+  calls: CallGuard
   client: ServiceClient
   root: string
   directory: string
@@ -231,7 +243,7 @@ const smallAmount = new Intl.NumberFormat("en-US", {style: "currency", currency:
 const turnAttempts = 5
 
 // spec: spec/architecture.md#opencode-plugin
-export async function opencodePlugin({client, directory}: PluginInput, options: Fields = {}, env: NodeJS.ProcessEnv = process.env, deps: Partial<PluginDeps> = {}): Promise<Hooks> {
+export async function opencodePlugin({client, directory, worktree}: PluginInput, options: Fields = {}, env: NodeJS.ProcessEnv = process.env, deps: Partial<PluginDeps> = {}): Promise<Hooks> {
   const {spawnService, argv, retryMs, terminalMs} = {...defaultDeps, ...deps}
   if (!attended(argv)) return {}
   const serviceEnv = {...defined(env, name => !Object.values<string>(configVariables).includes(name)), SIMPLEX_MCP_HOST: opencode.id, ...optionVariables(options)}
@@ -248,7 +260,8 @@ export async function opencodePlugin({client, directory}: PluginInput, options: 
     void shown.then(() => api.toast(error.message))
     return {}
   }
-  const plugin = new Plugin({api, client: ServiceClient.forRoot(root, opencode), root, directory, config, spawn: spawnService(serviceEnv), retryMs}, shown, inTerminal(argv))
+  const calls = new CallGuard({directory, worktree}, id => api.rules(id))
+  const plugin = new Plugin({api, calls, client: ServiceClient.forRoot(root, opencode), root, directory, config, spawn: spawnService(serviceEnv), retryMs}, shown, inTerminal(argv))
   setTimeout(() => plugin.run().catch(error => logError("opencode start", error)))
   return plugin.hooks()
 }
@@ -307,6 +320,12 @@ class Api {
 
   async post<T>(url: string, body: unknown = {}): Promise<T> {
     return result(await this.http.post({url, body, headers: {"Content-Type": "application/json"}}), url)
+  }
+
+  async rules(sessionID: string): Promise<Rule[]> {
+    const {agent, permission = []} = await this.get<SessionInfo>(`/session/${sessionID}`)
+    const agents = await this.get<AgentInfo[]>("/agent")
+    return [...(agents.find(({name}) => name === agent)?.permission ?? []), ...permission]
   }
 
   toast(message: string): void {
@@ -393,14 +412,18 @@ class Plugin {
 
   // spec: spec/architecture.md#opencode-plugin-hooks
   hooks(): Hooks {
+    const {calls} = this.context
     const tools = [...definitions, replyTool]
     const schemas = new Map(tools.map(({name, inputSchema}) => [`${toolPrefix}${name}`, inputSchema]))
     return {
       event: async ({event}) => this.guard(event.type, () => this.onEvent(event)),
       "chat.message": async ({sessionID}, {message, parts}) => this.guard("prompt", () => this.onPrompt(sessionID, message.model, parts)),
-      "tool.execute.before": async ({sessionID, callID}, {args}) => {
-        if (args !== undefined) remember(this.inputs, callKey(sessionID, callID), args)
+      "tool.execute.before": async (call, {args}) => {
+        if (args === undefined) return
+        calls.call(call, args)
+        remember(this.inputs, callKey(call.sessionID, call.callID), args)
       },
+      "shell.env": call => calls.command(call),
       "experimental.chat.system.transform": async ({sessionID}, {system}) => {
         if (sessionID === undefined || this.sessionOf(sessionID) === undefined) return
         const base = instructions(opencode.agent, "SimpleX service")
@@ -452,6 +475,7 @@ class Plugin {
 
   // spec: spec/architecture.md#opencode-plugin-onevent
   private onEvent(event: OpencodeEvent): void {
+    const {calls} = this.context
     switch (event.type) {
       case "session.created": {
         const {id, parentID, agent} = event.properties.info
@@ -468,6 +492,7 @@ class Plugin {
         return this.sessions.get(event.properties.sessionID)?.status(event.properties.status)
       case "session.idle": {
         const {sessionID} = event.properties
+        calls.idle(sessionID)
         this.sessionOf(sessionID)?.withdraw(ask => ask.sessionID === sessionID)
         return this.sessions.get(sessionID)?.idle()
       }
@@ -484,10 +509,13 @@ class Plugin {
       case "message.part.updated":
         return this.onPart(event.properties.part)
       case "permission.asked":
+        calls.asked(event.properties)
         return this.onPermission(event.properties)
       case "question.asked":
         return this.onQuestion(event.properties)
       case "permission.replied":
+        calls.replied(event.properties)
+        return this.sessionOf(event.properties.sessionID)?.answered(event.properties.requestID)
       case "question.replied":
       case "question.rejected":
         return this.sessionOf(event.properties.sessionID)?.answered(event.properties.requestID)

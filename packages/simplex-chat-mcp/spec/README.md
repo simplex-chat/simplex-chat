@@ -122,6 +122,7 @@ graph TD
   statusLine --> serviceRequest
   hub --> statusLine
   opencode["opencode.ts"] --> client
+  opencode --> callGuard["call-guard.ts"]
   opencode --> config
   opencode --> files
   opencode --> hook
@@ -236,6 +237,7 @@ graph TD
 | [`host.ts`](../src/host.ts) | plugin: the applications whose sessions a service runs, Claude Code and opencode: names, data folder, rules |
 | [`host-option.ts`](../src/host-option.ts) | plugin: `--opencode` of the command line, set before the other modules read the host |
 | [`opencode.ts`](../src/opencode.ts) | plugin of opencode: hooks, events, permissions, questions and tools of opencode to the service |
+| [`call-guard.ts`](../src/call-guard.ts) | plugin of opencode: the checks of its tool calls |
 
 opencode uses [`opencode/simplex.mjs`](../opencode/simplex.mjs), the package's `main`, described in [Architecture 8.2](architecture.md#82-modules).
 

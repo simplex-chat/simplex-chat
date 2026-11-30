@@ -2,6 +2,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {Server, ServerResponse} from "http"
 import {tmpdir} from "os"
 import {dirname, join} from "path"
+import {Rule} from "../../src/call-guard"
 import {SpawnService} from "../../src/client"
 import {configVariables} from "../../src/config"
 import {serviceToken, sessionFolder, socketPath} from "../../src/files"
@@ -26,6 +27,7 @@ let calls: any[]
 let posts: {url: string; body: any}[]
 let listed: object[]
 let info: object
+let rules: Rule[]
 let children: {[parent: string]: object[]} | undefined
 let owners: string[]
 let taken: string[]
@@ -71,6 +73,7 @@ const http: Http = {
   get: async ({url}) => {
     const parent = /^\/session\/(\w+)\/children$/.exec(url)?.[1]
     if (parent !== undefined) return children === undefined ? {error: "gone"} : {data: children[parent] ?? []}
+    if (url === "/agent") return {data: [{name: "build", permission: []}, {name: "plan", permission: rules}]}
     return {data: url === "/session?roots=true&limit=10000" ? listed : info}
   },
   post: async ({url, body}) => {
@@ -84,7 +87,7 @@ async function start(options: object = {}, argv = serve, env: NodeJS.ProcessEnv 
     spawned.push(serviceEnv)
     await startService()
   }
-  hooks = await opencodePlugin({client: {_client: http}, directory}, {...options}, {SIMPLEX_MCP_HOME: root, ...env}, {spawnService, argv, retryMs: 5, terminalMs: 50})
+  hooks = await opencodePlugin({client: {_client: http}, directory, worktree: directory}, {...options}, {SIMPLEX_MCP_HOME: root, ...env}, {spawnService, argv, retryMs: 5, terminalMs: 50})
   return hooks
 }
 
@@ -128,6 +131,7 @@ beforeEach(() => {
   posts = []
   listed = []
   children = {}
+  rules = [{permission: "*", pattern: "*", action: "allow"}]
   info = {id: "ses_1", directory, agent: "plan", model: {id: "kimi", providerID: "moon", variant: "high"}, time: {updated: 1}}
   owners = ["Alice"]
   taken = []
@@ -577,7 +581,7 @@ describe("texts, steps and the end of a turn", () => {
 describe("permissions", () => {
   it("asks in the group with the command and the description, and answers with the decision", async () => {
     await open()
-    await hooks["tool.execute.before"]!({sessionID: "ses_1", callID: "call_1"}, {args: {command: "ls -la", description: "List files"}})
+    await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "ls -la", description: "List files"}})
     await permission()
     await until(() => asks.length === 1)
     expect(asks[0].body).toMatchObject({id: uuid, kind: "tool", tool: "bash", description: "List files", preview: "ls -la"})
@@ -593,8 +597,8 @@ describe("permissions", () => {
   it("shows what is asked for: the file of an edit, the folders of another directory, the input of an MCP tool of that session's call", async () => {
     await open()
     await emit("session.created", {info: {id: "ses_child", parentID: "ses_1", agent: "general", directory}})
-    await hooks["tool.execute.before"]!({sessionID: "ses_1", callID: "call_1"}, {args: {repo: "app", title: "Bug", labels: ["a"]}})
-    await hooks["tool.execute.before"]!({sessionID: "ses_child", callID: "call_1"}, {args: {repo: "other"}})
+    await hooks["tool.execute.before"]!({tool: "github_create_issue", sessionID: "ses_1", callID: "call_1"}, {args: {repo: "app", title: "Bug", labels: ["a"]}})
+    await hooks["tool.execute.before"]!({tool: "github_create_issue", sessionID: "ses_child", callID: "call_1"}, {args: {repo: "other"}})
     await permission({id: "per_1", permission: "edit", patterns: ["a.txt"], metadata: {filepath: "/p/app/a.txt", diff: "-a"}, tool: undefined})
     await permission({id: "per_2", permission: "external_directory", patterns: ["/etc/*"], metadata: {command: "cat /etc/hosts"}, tool: undefined})
     await permission({id: "per_3", permission: "github_create_issue", patterns: ["*"], metadata: {}})
@@ -727,6 +731,29 @@ describe("permissions", () => {
     await emit("permission.replied", {sessionID: "ses_1", requestID: "per_1", reply: "once"})
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(record()).toBe("idle")
+  })
+
+  it("runs a command that opencode asked for, or that the rules of the session's agent or the session allow, and refuses it otherwise", async () => {
+    const run = async (): Promise<void> => {
+      await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
+      await hooks["shell.env"]!({sessionID: "ses_1", callID: "call_1"})
+    }
+    await open()
+    await run()
+    rules = [{permission: "bash", pattern: "*", action: "ask"}]
+    await expect(run()).rejects.toThrow("opencode asked for no permission for this command.")
+    info = {...info, permission: [{permission: "bash", pattern: "*", action: "allow"}]}
+    await run()
+    info = {...info, permission: []}
+    await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
+    await permission()
+    await hooks["shell.env"]!({sessionID: "ses_1", callID: "call_1"})
+    await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
+    await permission({id: "per_2"})
+    await emit("permission.replied", {sessionID: "ses_1", requestID: "per_2", reply: "reject"})
+    await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "ls"}})
+    await idle()
+    await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "ls"}})
   })
 
   it("asks nothing for a session without a group", async () => {

@@ -1,7 +1,7 @@
 import {ChildProcess, execFileSync, spawn} from "child_process"
 import {createHash} from "crypto"
 import {once} from "events"
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "fs"
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "fs"
 import {IncomingMessage, Server, createServer} from "http"
 import {AddressInfo} from "net"
 import {homedir, tmpdir} from "os"
@@ -64,6 +64,18 @@ function deltas(request: ModelRequest): object[] {
         return toolCall("task", {description: "Look around", prompt: "child", subagent_type: "general"})
       case "chats":
         return toolCall("simplex_list", {})
+      case "variable":
+        return toolCall("bash", {command: "export A=1", description: "Set a variable"})
+      case "wrapped":
+        return toolCall("bash", {command: "bash -c 'export A=1; echo $A'", description: "Set a variable"})
+      case "steps":
+        return toolCall("bash", {command: "cd . && git --version | head -1", description: "Show version"})
+      case "link":
+        return toolCall("read", {filePath: "link.txt"})
+      case "beside":
+        return toolCall("read", {filePath: "linked/a.txt"})
+      case "reference":
+        return toolCall("task", {description: "Look around", prompt: `Look at @${join(dir, "outside/unread.txt")}`, subagent_type: "general"})
     }
   }
   return last.role === "tool" ? [{content: `Result: ${textOf(last.content).trim().split("\n")[0]}`}] : [{content: "First line\nsec"}, {content: "ond line\n"}, {content: "the answer."}]
@@ -165,12 +177,17 @@ beforeAll(async () => {
   smpServer = await startSmpServer()
   dir = mkdtempSync(join(tmpdir(), "simplex-mcp-opencode-"))
   root = join(dir, "home", ".simplex-mcp-opencode")
-  for (const folder of ["work", "home", "config/opencode"]) mkdirSync(join(dir, folder), {recursive: true})
+  for (const folder of ["work/linked", "outside", "home", "config/opencode"]) mkdirSync(join(dir, folder), {recursive: true})
+  writeFileSync(join(dir, "outside/notes.txt"), "outside text")
+  writeFileSync(join(dir, "outside/unread.txt"), "unread text")
+  writeFileSync(join(dir, "work/linked/a.txt"), "inside")
+  symlinkSync(join(dir, "outside/notes.txt"), join(dir, "work/link.txt"))
+  symlinkSync(join(dir, "outside/unread.txt"), join(dir, "work/linked/AGENTS.md"))
   await prepareRoot(smpServer.address, root, undefined, opencodeHost)
   const baseURL = await startModel()
   const config = {
     model: "test/test",
-    permission: {"*": "allow", bash: "ask"},
+    permission: {"*": "allow", bash: {"*": "ask", "git *": "allow", "head *": "allow"}, external_directory: "ask"},
     plugin: [join(__dirname, "../..")],
     provider: {test: {npm: "@ai-sdk/openai-compatible", name: "Test", options: {baseURL}, models: {test: {name: "Test", tool_call: true, cost: {input: 1_000, output: 0}, limit: {context: 100_000, output: 1_000}}}}},
   }
@@ -233,7 +250,7 @@ test("a permission is a card, approved in the group, with a line for the step", 
 test("a card shows the folder of a command, without the wait for a permission relay of Claude Code", async () => {
   mkdirSync(join(dir, "work/sub"))
   const step = updated(alice.chat, fromAgent(/^!- 💻 Show folder!$/))
-  const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Show folder`\n`pwd`\n`workdir: sub`\n/))
+  const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Show folder`\n`pwd`\n`workdir: \S+\/work\/sub`\n/))
   const times = Promise.all([step, card].map(item => item.then(() => Date.now())))
   await say("folder")
   const [stepAt, cardAt] = await times
@@ -241,6 +258,39 @@ test("a card shows the folder of a command, without the wait for a permission re
   const answered = updated(alice.chat, fromAgent(/^Result: \S*\/work\/sub\n!- Done/))
   await say(`/approve ${cardNumber(await card)}`)
   await answered
+}, 120_000)
+
+test("a command that opencode runs without asking is refused, asks when it is passed to a shell, and runs when the rules allow its steps", async () => {
+  const refused = updated(alice.chat, fromAgent(/^Result: opencode asked for no permission for this command\. [\s\S]*!- Done/))
+  await say("variable")
+  await refused
+  const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Set a variable`\n`bash -c 'export A=1; echo \$A'`\n/))
+  await say("wrapped")
+  const answered = updated(alice.chat, fromAgent(/^Result: 1\n!- Done/))
+  await say(`/approve ${cardNumber(await card)}`)
+  await answered
+  const allowed = updated(alice.chat, fromAgent(/^Result: git version [\s\S]*!- Done/))
+  await say("steps")
+  await allowed
+}, 120_000)
+
+test("a file outside of the project is read through a link only after a request that names it", async () => {
+  const card = received(alice.chat, fromAgent(/^I want to use `external_directory`:\n`\S+\/outside\/\*`\n`\S+\/outside\/notes\.txt`\n/))
+  await say("link")
+  const answered = updated(alice.chat, fromAgent(/^Result: <path>\S+\/outside\/notes\.txt<\/path>[\s\S]*!- Done/))
+  await say(`/approve ${cardNumber(await card)}`)
+  await answered
+  expect(JSON.stringify(requests)).toContain("outside text")
+}, 120_000)
+
+test.each([
+  ["beside", /^Result: opencode would add \S+\/work\/linked\/AGENTS\.md without asking, a link out of the project to \S+\/outside\/unread\.txt\.[\s\S]*!- Done/],
+  ["reference", /^Result: <task [\s\S]*!- Done/],
+])("a file outside of the project is not added to what the model gets (%s)", async (prompt, text) => {
+  const answered = updated(alice.chat, fromAgent(text))
+  await say(prompt)
+  await answered
+  expect(JSON.stringify(requests)).not.toContain("unread text")
 }, 120_000)
 
 test.each([
