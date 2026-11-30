@@ -62,6 +62,7 @@ module Bots.StoreService.NamesOrdersTests
     termsEntry,
     otherCommunityTerms,
     listOnChain,
+    namesAs,
   )
 where
 
@@ -237,9 +238,10 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads the chain only in a free view slot and within one deadline, else answers unread" testViewReadsBounded
     it "reads the order's balance, none before its first credit, and its refunded cents after a refund" testViewBalance
   describe "the new form" $ do
-    it "places an order whose invoice and registration its owner reads, and another owner's binding reads, retries, reveals and cancels as an unknown id" testNewFormOwner
+    it "places an order whose invoice and registration its owner reads and cancels, and another owner's binding reads, retries, reveals and cancels as an unknown id" testNewFormOwner
+    it "places a code order of its owner" testNewFormCodeOrder
     it "refuses a missing, unknown or idle session with session_expired" testNewFormSessions
-    it "refuses a binding expired, over a day ahead, signed by another key or naming another owner, and a signature by another key or over another body" testNewFormSignatures
+    it "refuses a binding expired, over a day ahead, signed by another key, naming another owner or malformed, and a signature by another key or over another body, session or path" testNewFormSignatures
     it "allows every command with an empty scope, only the listed ones otherwise, and none for an unknown tag" testNewFormScope
     it "limits a client's requests at the route, before it reads the body" testNewFormRouteLimit
 
@@ -2071,6 +2073,12 @@ bindingOf Ctx {cRandom, cClock} nameKey owner keyScope ahead = do
 namesRequest :: Address -> RequestKeyBinding -> [Pair] -> J.Value
 namesRequest owner binding command = J.object ["owner" .= decodeLatin1 (strEncode owner), "binding" .= decodeLatin1 (strEncode binding), "command" .= J.object command]
 
+namesAs :: Ctx -> Secp256k1PrivateKey -> Address -> IO ([Pair] -> IO (Int, Maybe J.Object))
+namesAs ctx nameKey owner = do
+  session <- newSessionOf ctx
+  (pk, binding) <- bindingOf ctx nameKey owner [] 3600
+  pure $ sendNames ctx session pk . namesRequest owner binding
+
 sendNames :: Ctx -> ByteString -> C.PrivateKeyEd25519 -> J.Value -> IO (Int, Maybe J.Object)
 sendNames ctx session pk = sendNamesSigned ctx session (strEncode . C.sign' pk . requestMessage session "/api/names")
 
@@ -2113,6 +2121,7 @@ testNewFormOwner = withOrders $ \ctx -> do
     ]
     $ \command -> byB command `shouldReturn` refusedWith 404 "not_found"
   textOf "status" . snd <$> sendNames ctx session pk (namesRequest ownerA binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId]) `shouldReturn` "open"
+  textOf "status" . snd <$> sendNames ctx session pk (namesRequest ownerA binding ["type" .= ("cancel" :: Text), "invoiceId" .= invId]) `shouldReturn` "expired"
 
 testNewFormSessions :: IO ()
 testNewFormSessions = withOrders $ \ctx@Ctx {cClient, cWeb} -> do
@@ -2144,7 +2153,22 @@ testNewFormSignatures = withOrders $ \ctx -> do
   sendNames ctx session otherKey (find binding) `shouldReturn` refusedWith 400 "bad_request"
   let otherBody = LB.toStrict $ J.encode $ namesRequest ownerA binding ["type" .= ("find" :: Text), "extra" .= True]
   sendNamesSigned ctx session (\_ -> strEncode $ C.sign' pk $ requestMessage session "/api/names" otherBody) (find binding) `shouldReturn` refusedWith 400 "bad_request"
+  otherSession <- atomically $ C.randomBytes 32 (cRandom ctx)
+  forM_ [(otherSession, "/api/names"), (session, "/api/other")] $ \(signedSession, path) ->
+    sendNamesSigned ctx session (strEncode . C.sign' pk . requestMessage signedSession path) (find binding) `shouldReturn` refusedWith 400 "bad_request"
+  let malformed = J.object ["owner" .= decodeLatin1 (strEncode ownerA), "binding" .= ("AAAA" :: Text), "command" .= J.object ["type" .= ("find" :: Text)]]
+  sendNames ctx session pk malformed `shouldReturn` refusedWith 400 "bad_request"
   fst <$> sendNames ctx session pk (find binding) `shouldReturn` 200
+
+testNewFormCodeOrder :: IO ()
+testNewFormCodeOrder = withOrders $ \ctx -> do
+  (code, PrepaidCode {pcId}) <- issueCode ctx 8 2 id
+  rv <- revealOf (cRandom ctx) aliceOrder
+  byA <- namesAs ctx keyA ownerA
+  (status, v) <- byA ["type" .= ("codeOrder" :: Text), "order" .= fieldsJSON (fieldsOf aliceOrder), "code" .= code, "reveal" .= rv]
+  status `shouldBe` 200
+  r <- registrationById ctx $ RegistrationId $ textOf "registrationId" v
+  (nrPhase r, nrOwner r, nrPayment r) `shouldBe` (OQueued, ownerA, OPCode pcId)
 
 testNewFormScope :: IO ()
 testNewFormScope = withOrders $ \ctx -> do

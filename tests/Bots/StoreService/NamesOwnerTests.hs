@@ -92,6 +92,7 @@ namesOwnerTests = describe "StoreService names: owner" $ do
     it "refuses a selection for every phase but taken, a failed order and a lapsed one included" testSelectRefusedPhases
     it "selects a name for a taken order however long after its reset, its taken phase in the view having no other field" testSelectAnyTime
     it "selects a name for a taken order at its price, spending its balance, its own name too, and no name another paid order holds" testSelectAccepted
+    it "selects a name for a taken order its owner sends in the new form" testSelectNewForm
     it "takes a stored link the link check now refuses, as accepted at the order, and refuses another such link" testSelectStoredLink
     it "cancels another buyer's open invoice for the name once a selection holds it" testSelectHoldsName
     it "answers a body equal to the current fields with the view unchanged, signed within the timestamp window" testSelectRepeat
@@ -446,6 +447,18 @@ testSelectStoredLink = withOwner $ \ctx -> do
   v <- selected ctx keyA r to {oContact = Just refusedNow}
   fieldsIn v [("phase", phaseValue "queued" []), ("labelHash", labelHashText "alicebakers")]
   (rvContactLink <=< nrReveal) <$> stored ctx r `shouldReturn` Just refusedNow
+
+testSelectNewForm :: IO ()
+testSelectNewForm = withOwner $ \ctx -> do
+  answerFree ctx "alicebakers"
+  takenOrder <- takenIn ctx aliceOrder id
+  to <- selectionOf ctx "alicebakers" 10
+  rv <- revealOf (cRandom ctx) to
+  byA <- namesAs ctx keyA ownerA
+  let RegistrationId rid = nrId takenOrder
+  (200, Just v) <- byA ["type" J..= ("selectName" :: Text), "registrationId" J..= rid, "order" J..= fieldsJSON (fieldsOf to), "reveal" J..= rv]
+  fieldsIn v [("phase", phaseValue "queued" []), ("label", J.String "alicebakers"), ("price", J.Number 10000)]
+  nrPhase <$> stored ctx takenOrder `shouldReturn` OQueued
 
 testSelectAccepted :: IO ()
 testSelectAccepted = withOwner $ \ctx -> do

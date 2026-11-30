@@ -9,7 +9,7 @@ module Bots.StoreService.NamesRevealTests (namesRevealTests) where
 
 import Bots.StoreService.FakeEthNode
 import Bots.StoreService.NamesContractsTests (noncesCall)
-import Bots.StoreService.NamesOrdersTests (Ctx (..), Order (..), aliceOrder, blockedRequests, communityTerms, invoiceRegistration, keyA, orderSeconds, orderTime, placed, post, recordingHandlers, registrationOf, settleNow, settled, withOrders)
+import Bots.StoreService.NamesOrdersTests (Ctx (..), Order (..), aliceOrder, blockedRequests, communityTerms, invoiceRegistration, keyA, namesAs, orderSeconds, orderTime, placed, post, recordingHandlers, registrationOf, settleNow, settled, withOrders)
 import Bots.StoreService.NamesOwnerTests (answerFree, postSelection, selectionBody, selectionOf)
 import Bots.StoreService.NamesPhasesTests (change, held, registrationPath, seenVersion, woken)
 import Bots.StoreService.NamesStoreTests (hashFixture, ownerA)
@@ -62,6 +62,7 @@ namesRevealTests = describe "StoreService names: reveal" $ do
   describe "accepted" $ do
     it "accepts a reveal with links, setting the label at a new version and waking a held poll" testWithLinks
     it "accepts a reveal without links" testWithoutLinks
+    it "accepts the owner's reveal in the new form" testRevealNewForm
     it "accepts the reveal the page signs, as viem signs it" testViemReveal
     it "accepts a reveal with two records at the link bound, within the body cap" testRecordsAtBound
     it "answers an identical repeat in a later phase, and refuses a different one" testRepeats
@@ -359,6 +360,15 @@ testWithoutLinks = withReveals $ \Fx {fCtx = ctx} -> do
   ownerReveal ctx rid bare `shouldReturn` accepted
   fmap (\NameReveal {rvLabel, rvContactLink, rvChannelLink} -> (rvLabel, rvContactLink, rvChannelLink)) . nrReveal <$> stored ctx rid
     `shouldReturn` Just ("alicebakery", Nothing, Nothing)
+
+testRevealNewForm :: IO ()
+testRevealNewForm = withReveals $ \Fx {fCtx = ctx} -> do
+  let bare = alice {rContactLink = Nothing, rChannelLink = Nothing}
+  rid@(RegistrationId ridText) <- committed ctx (orderOf bare)
+  body <- ownerBody ctx bare
+  byA <- namesAs ctx keyA ownerA
+  byA ["type" .= ("reveal" :: Text), "registrationId" .= ridText, "reveal" .= body] `shouldReturn` accepted
+  fmap rvLabel . nrReveal <$> stored ctx rid `shouldReturn` Just "alicebakery"
 
 -- | The webapp's dynamis order (NamesSignatureTests), revealed with viem 2.57.5's signTypedData by the webapp's wallet, account 0.
 testViemReveal :: IO ()
