@@ -1187,6 +1187,41 @@ export interface CITimed {
   deleteAt?: string // ISO-8601 timestamp
 }
 
+export type ChainAddress = 
+  | ChainAddress.Symbol
+  | ChainAddress.Ticker
+  | ChainAddress.UnknownChain
+  | ChainAddress.UnknownToken
+
+export namespace ChainAddress {
+  export type Tag = "symbol" | "ticker" | "unknownChain" | "unknownToken"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface Symbol extends Interface {
+    type: "symbol"
+    symbol: string
+  }
+
+  export interface Ticker extends Interface {
+    type: "ticker"
+    ticker: string
+    chainName?: string
+  }
+
+  export interface UnknownChain extends Interface {
+    type: "unknownChain"
+    chainId: number // int64
+  }
+
+  export interface UnknownToken extends Interface {
+    type: "unknownToken"
+    tokenChain: TokenChain
+  }
+}
+
 export type ChatBotCommand = ChatBotCommand.Command | ChatBotCommand.Menu
 
 export namespace ChatBotCommand {
@@ -2814,6 +2849,7 @@ export type Format =
   | Format.HyperLink
   | Format.SimplexLink
   | Format.SimplexName
+  | Format.ChainAddressLink
   | Format.Command
   | Format.Mention
   | Format.Email
@@ -2834,6 +2870,7 @@ export namespace Format {
     | "hyperLink"
     | "simplexLink"
     | "simplexName"
+    | "chainAddressLink"
     | "command"
     | "mention"
     | "email"
@@ -2896,6 +2933,15 @@ export namespace Format {
   export interface SimplexName extends Interface {
     type: "simplexName"
     nameInfo: SimplexNameInfo
+  }
+
+  export interface ChainAddressLink extends Interface {
+    type: "chainAddressLink"
+    showText?: string
+    chainAddress: ChainAddress
+    shortAddress: string
+    amount?: string
+    walletUri: string
   }
 
   export interface Command extends Interface {
@@ -5788,6 +5834,26 @@ export interface TimedMessagesGroupPreference {
 export interface TimedMessagesPreference {
   allow: FeatureAllowed
   ttl?: number // int
+}
+
+export type TokenChain = TokenChain.Listed | TokenChain.Unlisted
+
+export namespace TokenChain {
+  export type Tag = "listed" | "unlisted"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface Listed extends Interface {
+    type: "listed"
+    chainName?: string
+  }
+
+  export interface Unlisted extends Interface {
+    type: "unlisted"
+    chainId: number // int64
+  }
 }
 
 export type TransportError = 
