@@ -4,6 +4,7 @@ export interface Host {
   agent: string
   app: string
   dataFolder: string
+  sharedFolder: string
   commandOption: string
   optionsPath: string
   relaysPermissions: boolean
@@ -17,6 +18,7 @@ export const claudeCode: Host = {
   agent: "Claude",
   app: "Claude Code",
   dataFolder: ".simplex-mcp",
+  sharedFolder: "",
   commandOption: "",
   optionsPath: "/plugin > Installed > simplex > Configure options",
   relaysPermissions: true,
@@ -30,6 +32,7 @@ export const opencode: Host = {
   agent: "opencode",
   app: "opencode",
   dataFolder: ".simplex-mcp-opencode",
+  sharedFolder: "_opencode",
   commandOption: " --opencode",
   optionsPath: "the plugin's options in opencode.json",
   relaysPermissions: false,
@@ -42,7 +45,10 @@ export const hosts = [claudeCode, opencode]
 
 // spec: spec/architecture.md#host-hostof
 export function hostOf(env: NodeJS.ProcessEnv): Host {
-  return hosts.find(({id}) => id === env.SIMPLEX_MCP_HOST) ?? claudeCode
+  const given = env.SIMPLEX_MCP_HOST || claudeCode.id
+  const found = hosts.find(({id}) => id === given)
+  if (found === undefined) throw new Error(`SIMPLEX_MCP_HOST: ${hosts.map(({id}) => id).join(" or ")} expected, got ${given}.`)
+  return found
 }
 
 // spec: spec/architecture.md#host-hostof

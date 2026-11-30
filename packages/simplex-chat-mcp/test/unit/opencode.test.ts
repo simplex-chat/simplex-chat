@@ -1,7 +1,7 @@
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "fs"
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "fs"
 import {Server, ServerResponse} from "http"
 import {tmpdir} from "os"
-import {join} from "path"
+import {dirname, join} from "path"
 import {SpawnService} from "../../src/client"
 import {configVariables} from "../../src/config"
 import {serviceToken, sessionFolder, socketPath} from "../../src/files"
@@ -101,7 +101,7 @@ const typed = (text: string, fields: object = {}, message: object = {model: {mod
 const line = (value: AttachLine): boolean => attached.at(-1)!.write(`${JSON.stringify(value)}\n`)
 const decide = (n: number, decision: Decision): unknown => asks[n].res.end(`${JSON.stringify({decision})}\n`)
 const withoutAt = (): object[] => turns.map(({at, ...turn}) => (expect(typeof at).toBe("number"), turn))
-const record = (): string => JSON.parse(readFileSync(join(root, "_opencode", `${uuid}.json`), "utf8")).status
+const record = (): string => JSON.parse(readFileSync(join(root, "_records", `${uuid}.json`), "utf8")).status
 const posted = (url: string): any[] => posts.filter(post => post.url === url).map(({body}) => body)
 const permission = (fields: object = {}): Promise<void> => emit("permission.asked", {id: "per_1", sessionID: "ses_1", permission: "bash", patterns: ["ls *"], metadata: {command: "ls -la"}, always: [], tool: {messageID: "msg_1", callID: "call_1"}, ...fields})
 
@@ -118,7 +118,8 @@ function known(id: string): void {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "simplex-mcp-oc-"))
+  root = join(mkdtempSync(join(tmpdir(), "simplex-mcp-oc-")), "_opencode")
+  mkdirSync(root)
   server = undefined
   turns = []
   asks = []
@@ -145,7 +146,7 @@ afterEach(async () => {
     await closeServer(server)
   }
   logErrorsTo(text => process.stderr.write(text))
-  rmSync(root, {recursive: true, force: true})
+  rmSync(dirname(root), {recursive: true, force: true})
 })
 
 describe("start of the opencode plugin", () => {
@@ -186,7 +187,8 @@ describe("start of the opencode plugin", () => {
     for (const id of ["ses_1", "ses_2", "ses_other"]) known(id)
     await start({}, tui)
     await until(() => attached.length === 1)
-    expect(sessions).toEqual([{id: uuid, pid: process.pid, project: directory, config: {mainGroup: "opencode Control", approve: "requests", expireHours: 23}, record: join(root, "_opencode", `${uuid}.json`)}])
+    expect(sessions).toEqual([{id: uuid, pid: process.pid, project: directory, config: {mainGroup: "opencode Control", approve: "requests", expireHours: 23}, record: join(root, "_records", `${uuid}.json`)}])
+    await until(() => existsSync(join(root, "_records", `${uuid}.json`)))
     expect(record()).toBe("idle")
     expect(posts).toEqual([])
   })
@@ -198,6 +200,8 @@ describe("start of the opencode plugin", () => {
     ]
     for (const id of ["ses_1", "ses_2"]) known(id)
     taken = [uuid]
+    mkdirSync(join(root, "_records"))
+    writeFileSync(join(root, "_records", `${uuid}.json`), JSON.stringify({status: "busy"}))
     await start()
     await until(() => attached.length === 1)
     expect(sessions.map(({id}) => id)).toEqual([sessionUuid("ses_2")])
@@ -206,6 +210,16 @@ describe("start of the opencode plugin", () => {
     await start()
     await until(() => attached.length === 2)
     expect(sessions[1].id).toBe(sessionUuid("ses_new"))
+    expect(record()).toBe("busy")
+  })
+
+  it("creates no second session when the first request of the project creates one", async () => {
+    await start()
+    await emit("session.created", {info: {id: "ses_2", directory}})
+    await until(() => attached.length === 1)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(posts).toEqual([])
+    expect(sessions.map(({id}) => id)).toEqual([sessionUuid("ses_2")])
   })
 
   it("creates no session before the service runs", async () => {
@@ -412,11 +426,14 @@ describe("texts, steps and the end of a turn", () => {
 
   it("posts a step at its start and its end, once each, by the part's ID, and none for the plugin's tools and questions", async () => {
     await open()
+    await busy()
     const bash = (state: object): Promise<void> => part({type: "tool", tool: "bash", callID: "functions.bash:0", state: {input: {command: "ls", description: "List files"}, ...state}})
     await bash({status: "pending"})
     await bash({status: "running", time: {start: 1000}})
     await bash({status: "running", time: {start: 1000}})
     await bash({status: "completed", time: {start: 1000, end: 3000}})
+    await bash({status: "completed", time: {start: 1000, end: 3000}})
+    await part({id: "prt_2", type: "tool", tool: "read", state: {status: "pending", input: {}}})
     await part({id: "prt_2", type: "tool", tool: "read", state: {status: "error", error: "no file", input: {filePath: "/p/app/a.txt"}, time: {start: 1000, end: 2000}}})
     for (const tool of ["simplex_send", "question"]) await part({id: "prt_3", type: "tool", tool, state: {status: "running", input: {}}})
     await until(() => turns.length === 3)
@@ -425,6 +442,20 @@ describe("texts, steps and the end of a turn", () => {
       {id: uuid, step: {id: "prt_1", text: expect.stringMatching(/^!- 💻 List files 2(\.0)? ?s!$/), end: true}},
       {id: uuid, step: {id: "prt_2", text: expect.stringMatching(/^!- 📖 Read a\.txt ❌ 1(\.0)? ?s!$/), end: true}},
     ])
+  })
+
+  it("posts nothing of the parts that a fork copies while no turn runs, and counts none of their tokens", async () => {
+    await open()
+    await emit("message.updated", {info: {id: "msg_old", sessionID: "ses_1", role: "assistant", tokens: {input: 0, output: 500, reasoning: 0, cache: {read: 0, write: 0}}}})
+    await part({messageID: "msg_old", type: "text", text: "old", time: {start: 1, end: 2}})
+    await part({id: "prt_2", type: "tool", tool: "bash", state: {status: "completed", input: {command: "ls"}, time: {start: 1, end: 2}}})
+    await runs("hello")
+    await emit("message.updated", {info: {id: "msg_1", sessionID: "ses_1", role: "assistant", tokens: {input: 1, output: 20, reasoning: 0, cache: {read: 0, write: 0}}}})
+    await part({type: "text", text: "done", time: {start: 1, end: 2}})
+    await idle()
+    await until(() => turns.length === 3)
+    expect(turns.map(({prompt, text, answer}) => prompt ?? text?.delta ?? answer)).toEqual(["hello", "done", "done"])
+    expect(turns[2].usage).toContain(" · 20 output tokens · ")
   })
 
   const seen = (): unknown[] => turns.map(({prompt, failure, note, answer}) => prompt ?? failure?.text ?? note ?? {answer})
@@ -670,14 +701,20 @@ describe("permissions", () => {
     expect(asks).toHaveLength(2)
   })
 
-  it("leaves a request without a decision to opencode", async () => {
+  it("leaves a request without a decision to opencode, with a line in the group, and waits until opencode is answered", async () => {
     await open()
     await permission()
     await until(() => asks.length === 1)
+    expect(record()).toBe("waiting")
     asks[0].res.end("{}\n")
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await until(() => turns.length === 1)
+    expect(turns[0]).toMatchObject({note: "⏸️ opencode waits for an answer in its terminal: bash", alert: true})
     expect(asks).toHaveLength(1)
     expect(posts).toEqual([])
+    expect(record()).toBe("waiting")
+    await emit("permission.replied", {sessionID: "ses_1", requestID: "per_1", reply: "once"})
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(record()).toBe("idle")
   })
 
   it("asks nothing for a session without a group", async () => {

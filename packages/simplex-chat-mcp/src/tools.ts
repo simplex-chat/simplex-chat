@@ -8,6 +8,7 @@ import {CEvt, CR, ChatEvent, T} from "@simplex-chat/types"
 import {api, core} from "simplex-chat"
 import {Action, Actions, Attachment, ConnRef, ConnectAction, DownloadAction, LeaveAction, Mode, NewAction, SendAction, Standing, Subject, ToolError, hasUnknownServers, isDecided} from "./actions"
 import {hosts} from "./host"
+import {commonRoot} from "./paths"
 import {chatErrorOf, chatErrorText, errorText, fileError, fullDomainName, logError, oneLine} from "./log"
 import {
   Changes,
@@ -1154,7 +1155,7 @@ export class AgentTools {
     const home = homedir()
     const data = this.agent.data
     const within = (folder: string): boolean => path.startsWith(`${realFolder(folder)}${sep}`)
-    return refusedName.test(basename(path)) || within(join(home, ".ssh")) || within(join(home, ".gnupg")) || ((within(this.agent.dataRoot ?? data) || hosts.some(({dataFolder}) => within(join(home, dataFolder)))) && !within(join(data, "files")))
+    return refusedName.test(basename(path)) || within(join(home, ".ssh")) || within(join(home, ".gnupg")) || ((within(commonRoot(this.agent.dataRoot ?? data)) || hosts.some(({dataFolder}) => within(join(home, dataFolder)))) && !within(join(data, "files")))
   }
 
   // spec: spec/architecture.md#tools-agenttools-attachment

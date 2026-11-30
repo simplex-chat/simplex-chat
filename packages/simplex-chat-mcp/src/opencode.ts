@@ -1,5 +1,5 @@
 import {createHash} from "crypto"
-import {appendFileSync, mkdirSync, renameSync, writeFileSync} from "fs"
+import {appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync} from "fs"
 import {join} from "path"
 import {JsonSchemaType, fromJsonSchema} from "@modelcontextprotocol/server"
 import {ProtocolError, ServiceClient, SpawnService, serviceCommand, spawnService} from "./client"
@@ -149,7 +149,19 @@ interface Ask {
 }
 
 // spec: spec/architecture.md#opencode-session-turn
-type Turn = {state: "idle"; promptedAt?: number} | {state: "running"; since: number; prompted: boolean; end: TurnEnd}
+type Turn = {state: "idle"; promptedAt?: number} | RunningTurn
+
+// spec: spec/architecture.md#opencode-session-turn
+interface RunningTurn {
+  state: "running"
+  since: number
+  prompted: boolean
+  end: TurnEnd
+  answer: {message: string; text: string}
+  summaries: Set<string>
+  tokens: Map<string, {output: number; context: number}>
+  retryNote?: string
+}
 
 // spec: spec/architecture.md#opencode-session-turn
 type TurnEnd = {type: "answer"} | {type: "interrupted"} | {type: "overflow" | "failure"; failure: Failure}
@@ -352,9 +364,8 @@ class Plugin {
     if (this.terminal) {
       if (!first) return
       await this.shown
-      if (this.sessions.size > 0) return
     }
-    if (this.disposed) return
+    if (this.disposed || this.sessions.size > 0) return
     const {id} = await api.post<SessionInfo>("/session")
     if (this.disposed) return
     this.open(id)
@@ -549,14 +560,11 @@ class Session {
   private queue: Promise<unknown> = Promise.resolve()
   private prompts: Promise<unknown> = Promise.resolve()
   private turn: Turn = {state: "idle"}
+  private attached = false
   private model?: string
   private effort?: string
-  private answer = {message: "", text: ""}
-  private retryNote?: string
-  private readonly summaries = new Set<string>()
-  private readonly tokens = new Map<string, {output: number; context: number}>()
   private readonly texts = new Map<string, {index: number; rest: string}>()
-  private readonly steps = new Set<string>()
+  private readonly steps = new Map<string, "pending" | "running">()
   private readonly tasks = new Set<string>()
   private readonly asks = new Map<string, {ask: Ask; controller: AbortController}>()
 
@@ -566,16 +574,17 @@ class Session {
   ) {
     const {client, root, directory, config, spawn} = context
     this.uuid = sessionUuid(id)
-    const folder = join(root, "_opencode")
+    const folder = join(root, "_records")
     mkdirSync(folder, {recursive: true, mode: 0o700})
     this.record = join(folder, `${this.uuid}.json`)
-    this.writeRecord("idle")
+    if (!existsSync(this.record)) writeFileSync(this.record, JSON.stringify({status: "idle"}), {mode: 0o600})
     this.link = new ServiceLink(client, {id: this.uuid, pid: process.pid, project: directory, config, record: this.record}, {spawnService: spawn, version}, line => this.onLine(line as AttachLine))
   }
 
   close(): void {
     for (const {controller} of this.asks.values()) controller.abort()
     this.asks.clear()
+    this.attached = false
     this.link.close()
   }
 
@@ -616,6 +625,7 @@ class Session {
   ask(requestId: string, ask: Ask): void {
     const controller = new AbortController()
     this.asks.set(requestId, {ask, controller})
+    this.writeRecord()
     const request = {id: this.uuid, at: Date.now(), ...ask.prompt}
     const asked = async (): Promise<Decision | undefined> => {
       let decision: Decision | undefined
@@ -625,8 +635,10 @@ class Session {
     this.queue
       .then(() => this.reach(asked, Infinity, controller.signal))
       .then(decision => {
-        if (decision === undefined || !this.asks.has(requestId)) return undefined
+        if (!this.asks.has(requestId)) return undefined
+        if (decision === undefined) return this.post({note: `⏸️ opencode waits for an answer in its terminal: ${ask.prompt.kind === "tool" ? ask.prompt.tool : "a question"}`, alert: true})
         this.asks.delete(requestId)
+        this.writeRecord()
         return ask.answer(decision)
       })
       .catch(error => this.log(error))
@@ -635,7 +647,7 @@ class Session {
   // spec: spec/architecture.md#opencode-session-ask
   answered(requestId: string): void {
     this.asks.get(requestId)?.controller.abort()
-    this.asks.delete(requestId)
+    if (this.asks.delete(requestId)) this.writeRecord()
   }
 
   // spec: spec/architecture.md#opencode-session-ask
@@ -643,12 +655,16 @@ class Session {
     for (const [requestId, {ask}] of this.asks) {
       if (!isOver(ask)) continue
       this.answered(requestId)
-      ask.withdraw().catch(error => this.log(error))
+      ask.withdraw().catch(error => (/NotFound/.test(errorText(error)) ? undefined : this.log(error)))
     }
   }
 
   // spec: spec/architecture.md#opencode-session-online
   private onLine({prompt}: AttachLine): void {
+    if (!this.attached) {
+      this.attached = true
+      this.writeRecord()
+    }
     if (prompt === undefined) return
     this.prompts = this.prompts.then(() => this.send(channelTag(prompt))).catch(error => {
       this.log(error)
@@ -677,13 +693,18 @@ class Session {
   // spec: spec/architecture.md#opencode-session-turn
   status(status: Status): void {
     if (status.type === "idle") return
-    if (this.turn.state === "idle") {
-      this.turn = {state: "running", since: this.turn.promptedAt ?? Date.now(), prompted: this.turn.promptedAt !== undefined, end: {type: "answer"}}
-      this.writeRecord("busy")
-    }
-    if (status.type === "busy" || status.message === this.retryNote) return
-    this.retryNote = status.message
+    const turn = this.turn.state === "running" ? this.turn : this.startTurn(this.turn.promptedAt)
+    if (status.type === "busy" || status.message === turn.retryNote) return
+    turn.retryNote = status.message
     this.post({note: `⏳ opencode tries again: ${shortened(firstLine(status.message))}`})
+  }
+
+  // spec: spec/architecture.md#opencode-session-turn
+  private startTurn(promptedAt: number | undefined): RunningTurn {
+    const turn: RunningTurn = {state: "running", since: promptedAt ?? Date.now(), prompted: promptedAt !== undefined, end: {type: "answer"}, answer: {message: "", text: ""}, summaries: new Set(), tokens: new Map()}
+    this.turn = turn
+    this.writeRecord()
+    return turn
   }
 
   // spec: spec/architecture.md#opencode-session-turn
@@ -693,8 +714,13 @@ class Session {
       return
     }
     const failure: Failure = {error: name, text: shortened(firstLine(data?.message ?? "")), autoContinue: false, menu: false}
-    if (this.turn.state === "running") this.turn.end = {type: name === "ContextOverflowError" ? "overflow" : "failure", failure}
-    else this.post({failure})
+    if (this.turn.state === "running") {
+      if (this.turn.end.type !== "failure") this.turn.end = {type: name === "ContextOverflowError" ? "overflow" : "failure", failure}
+    } else if (this.turn.promptedAt === undefined) this.log(new Error(`${name}: ${failure.text}`))
+    else {
+      this.turn = {state: "idle"}
+      this.post({failure})
+    }
   }
 
   // spec: spec/architecture.md#opencode-session-turn
@@ -705,15 +731,12 @@ class Session {
 
   // spec: spec/architecture.md#opencode-session-turn
   idle(): void {
-    const {turn, answer} = this
+    const {turn} = this
     if (turn.state === "idle") return
-    const counts = [...this.tokens.values()]
+    const {answer} = turn
+    const counts = [...turn.tokens.values()]
     this.turn = {state: "idle"}
-    this.retryNote = undefined
-    this.tokens.clear()
-    this.summaries.clear()
-    this.answer = {message: "", text: ""}
-    this.writeRecord("idle")
+    this.writeRecord()
     switch (turn.end.type) {
       case "interrupted":
         return this.post({note: "⏹️ Interrupted in opencode"})
@@ -751,25 +774,27 @@ class Session {
 
   // spec: spec/architecture.md#opencode-session-message
   message({id, role, summary, modelID, tokens}: MessageInfo): void {
-    if (role !== "assistant") return
+    const {turn} = this
+    if (role !== "assistant" || turn.state === "idle") return
     if (summary === true) {
-      this.summaries.add(id)
+      turn.summaries.add(id)
       return
     }
-    if (this.answer.message !== id) this.answer = {message: id, text: ""}
+    if (turn.answer.message !== id) turn.answer = {message: id, text: ""}
     this.model = modelID ?? this.model
-    if (tokens !== undefined) this.tokens.set(id, {output: tokens.output + tokens.reasoning, context: tokens.input + tokens.cache.read + tokens.cache.write})
+    if (tokens !== undefined) turn.tokens.set(id, {output: tokens.output + tokens.reasoning, context: tokens.input + tokens.cache.read + tokens.cache.write})
   }
 
   // spec: spec/architecture.md#opencode-session-text
   text({id, messageID, text = "", time, synthetic}: Part): void {
-    if (time === undefined || synthetic === true || this.summaries.has(messageID)) return
+    const {turn} = this
+    if (turn.state === "idle" || time === undefined || synthetic === true || turn.summaries.has(messageID)) return
     const known = this.texts.get(id) ?? {index: 0, rest: ""}
     this.texts.set(id, known)
     if (time.end === undefined) return
     this.texts.delete(id)
     this.post({text: {message: id, index: known.index, final: true, delta: known.index === 0 ? text : known.rest}})
-    if (messageID === this.answer.message) this.answer.text = text
+    if (messageID === turn.answer.message) turn.answer.text = text
   }
 
   // spec: spec/architecture.md#opencode-session-text
@@ -786,13 +811,15 @@ class Session {
   // spec: spec/architecture.md#opencode-session-step
   step({id, tool, state}: ToolPart, child: string | undefined): void {
     const {status, input = {}, error, time} = state
+    const known = this.steps.get(id)
+    if (known === undefined && (isEnded(state) || (child === undefined && this.turn.state === "idle"))) return
     const text = shortened(stepText(...stepTool(tool, input), this.context.directory))
     const post = (step: {id: string; text: string; end?: true}): void => this.post(child === undefined ? {step: {...step, text: small(step.text)}} : {agent: {id: child, step}})
-    if (status === "running" && !this.steps.has(id)) {
-      this.steps.add(id)
-      post({id, text})
+    if (!isEnded(state)) {
+      if (status === "running" && known !== "running") post({id, text})
+      this.steps.set(id, status === "running" || known === "running" ? "running" : "pending")
+      return
     }
-    if (!isEnded(state)) return
     this.steps.delete(id)
     const outcome = status === "completed" ? "" : error?.includes("aborted") ? " ⏹️" : " ❌"
     post({id, text: `${text}${outcome}${time?.end === undefined ? "" : ` ${duration(time.end - time.start)}`}`, end: true})
@@ -813,7 +840,9 @@ class Session {
   }
 
   // spec: spec/architecture.md#opencode-session-turn
-  private writeRecord(status: "busy" | "idle"): void {
+  private writeRecord(): void {
+    if (!this.attached) return
+    const status = this.asks.size > 0 ? "waiting" : this.turn.state === "running" ? "busy" : "idle"
     writeFileSync(`${this.record}.tmp`, JSON.stringify({status}), {mode: 0o600})
     renameSync(`${this.record}.tmp`, this.record)
   }

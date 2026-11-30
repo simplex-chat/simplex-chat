@@ -94,6 +94,7 @@ export async function spawnService(root: string, [command, args]: [string, strin
       stdio: ["ignore", log, log, "pipe"],
       env: {...Object.fromEntries(Object.entries(env).filter(([name]) => serviceVariables.test(name))), SIMPLEX_MCP_HOME: root, SIMPLEX_MCP_READY_FD: String(readyFd)},
     })
+    child.on("error", () => undefined)
     const channel = child.stdio[readyFd] as Readable | null
     if (channel === null) throw new ExitError(`${node} did not start. Node.js 22 or later has to be on the PATH of ${process.execPath}.`, 1)
     try {

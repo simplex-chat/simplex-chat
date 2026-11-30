@@ -130,7 +130,7 @@ async function spawnOpencode(): Promise<{child: ChildProcess; url: string}> {
   const port = await freePort()
   const at = `http://127.0.0.1:${port}`
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(SIMPLEX|CLAUDE|OPENCODE)/.test(name)))
-  const env = {...inherited, HOME: join(dir, "home"), XDG_CONFIG_HOME: join(dir, "config"), XDG_DATA_HOME: join(dir, "data"), XDG_STATE_HOME: join(dir, "state"), XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), SIMPLEX_MCP_HOME: root, OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1"}
+  const env = {...inherited, HOME: join(dir, "home"), XDG_CONFIG_HOME: join(dir, "config"), XDG_DATA_HOME: join(dir, "data"), XDG_STATE_HOME: join(dir, "state"), XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), SIMPLEX_MCP_HOME: dirname(root), OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1"}
   const child = spawn(await executable(), ["serve", "--port", String(port)], {env, cwd: join(dir, "work"), stdio: ["ignore", "pipe", "ignore"]})
   const lines = createInterface({input: child.stdout!})
   await new Promise<void>((resolve, reject) => {
@@ -164,7 +164,7 @@ const say = (text: string): Promise<unknown> => alice.chat.apiSendTextMessage([T
 beforeAll(async () => {
   smpServer = await startSmpServer()
   dir = mkdtempSync(join(tmpdir(), "simplex-mcp-opencode-"))
-  root = join(dir, "root")
+  root = join(dir, "root", "_opencode")
   for (const folder of ["work", "home", "config/opencode"]) mkdirSync(join(dir, folder), {recursive: true})
   await prepareRoot(smpServer.address, root, undefined, opencodeHost)
   const baseURL = await startModel()

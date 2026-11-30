@@ -952,17 +952,18 @@ Groups are opened by the terminal interface, `opencode serve` and `opencode web`
 ### Permissions and questions
 
 - A permission that opencode's configuration asks for is a card in the group: `/approve N`, `/approve N all` for the rest of the session, or `/reject N`. The configuration applies first, so a tool with `allow` runs without a card, and one with `deny` doesn't run.
-- The card names opencode's permission, such as `bash`, `edit` or `external_directory`, and shows what it does: the command with its folder, each changed file with its destination and the diff, the folders, or the fields of the tool's input. A long text is cut, and the card says so.
+- The card names opencode's permission, such as `bash`, `edit` or `external_directory`, and shows the command with its folder, each changed file with its destination and the diff, the folders, or the fields of the tool's input.
 - `external_directory` and `doom_loop`, a call that the model repeats, are approved each time, without `all`.
 - opencode shows its own dialog at the same time. The first answer applies. When you answer in opencode, the card ends.
 - A card also ends when its turn is interrupted or its tool call ends. It can't be approved after that.
-- `/approve N all` is kept by the service, not in opencode, and ends with opencode's process or `/revoke`.
+- `/approve N all` is kept by the service, not in opencode, and ends with opencode's process, with the service, or with `/revoke`.
+- A request that gets no card, or whose card expired, is announced by a line. Answer it in opencode.
 - After a rejection, opencode passes the text to the model, which goes on without the tool. When other permissions of that session are pending, opencode rejects them too and ends the turn.
 - A question of the agent is a card. Tap one of its options, or reply to it in your own words.
 
 ### What differs from Claude Code
 
-- In place of the limits of a plan, the end line shows the accumulated cost of the session, such as `session cost $7.06`, with that of its subagents. opencode computes it in US dollars from the tokens and the prices of its model configuration (`cost`), and keeps it across restarts. Requests for a session's title are not in it. Without prices, no cost is shown.
+- In place of the limits of a plan, the end line shows the accumulated cost of the session, such as `session cost $7.06`, with that of its subagents. opencode computes it in US dollars from the tokens and the prices of its model configuration (`cost`), and keeps it across restarts. Requests for a session's title are not in it, an undo lowers it, and a fork starts with the cost of its original. Without prices, no cost is shown.
 - The title, the goal and the recap of a session, and the account are not shown.
 - A line is posted when a turn is interrupted in opencode, when it ends without an answer, and when opencode repeats a request, as at a rate limit.
 - A session stays connected while opencode runs.
@@ -971,4 +972,4 @@ Groups are opened by the terminal interface, `opencode serve` and `opencode web`
 
 ### Data folder of opencode
 
-The data folder is `~/.simplex-mcp-opencode`, or the folder in `SIMPLEX_MCP_HOME`, with the files of [Claude Code's plugin](#plugin-data-folder), and `_opencode/` with the state of each session. Claude Code and opencode need different data folders: with `SIMPLEX_MCP_HOME` set for both, the second one shows `The SimpleX service of FOLDER belongs to Claude Code. Set another SIMPLEX_MCP_HOME for opencode.` Each machine and each container needs its own data folder, as with [Claude Code](#shared-settings).
+The data folder is `~/.simplex-mcp-opencode`, or `_opencode/` in the folder of `SIMPLEX_MCP_HOME`, so that Claude Code and opencode never share one. It has the files of [Claude Code's plugin](#plugin-data-folder), and `_records/` with the state of each session. Each machine and each container needs its own data folder, as with [Claude Code](#shared-settings).

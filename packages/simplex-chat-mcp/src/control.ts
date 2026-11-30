@@ -331,7 +331,7 @@ export class Control implements Pick<ActionHooks, "refusal" | "saveCounter" | "p
         if (request.type === "answer") return this.answer(sender, action, request.option)
         if (action.tool === "question" && request.type !== "reject") return `Action ${request.action} is a question; reply to its card to answer it.`
         if (request.type === "approveTool" && action.tool === "permission" && action.input.onceOnly) return `Action ${request.action} is approved only for this use.`
-        if (request.type === "approveTool") return action.tool === "permission" ?this.approveTool(sender, action) : `Action ${request.action} is not a tool use.`
+        if (request.type === "approveTool") return action.tool === "permission" ? this.approveTool(sender, action) : `Action ${request.action} is not a tool use.`
         if (request.chat !== undefined && (action.tool === "connect" || action.chat !== request.chat)) return `Action ${request.action} is not for ${request.chat}.`
         const approver = safeName(sender.memberProfile.displayName)
         if (request.type === "reject") this.actions.reject(action, approver)

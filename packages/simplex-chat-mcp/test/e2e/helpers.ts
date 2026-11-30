@@ -29,7 +29,7 @@ export async function profileWithServer(smpAddress: string, filePrefix: string, 
 }
 
 export async function prepareRoot(smpAddress: string, root: string, xftpAddress?: string, {agent} = host): Promise<void> {
-  for (const [folder, displayName] of [[hubFolder(root), agent],[join(root, "_user"), "User"]]) {
+  for (const [folder, displayName] of [[hubFolder(root), agent], [join(root, "_user"), "User"]]) {
     createDataFolder(folder)
     await profileWithServer(smpAddress, join(folder, "simplex"), {displayName, fullName: "", peerType: T.ChatPeerType.Agent}, xftpAddress)
   }

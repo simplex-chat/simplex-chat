@@ -31,7 +31,8 @@ graph LR
   S --> G
 ```
 
-- The plugin runs in opencode's process and is the only new client of the service; the socket protocol gets one field, `host` of `/status`.
+- The plugin runs in opencode's process and is the only new client of the service; the socket protocol gets two fields, `host` of `/status` and `onceOnly` of `/ask`.
+- Under one `SIMPLEX_MCP_HOME`, the data folder of opencode is `_opencode/` in it, so that the two never share one.
 - The service of opencode has its own data folder, `~/.simplex-mcp-opencode`, so one computer can run both.
 - The names shown in the groups, the profile and the Main group come from the service's host (`src/host.ts`).
 
@@ -88,7 +89,7 @@ sequenceDiagram
 - The link of the Main group is never passed to the model; `simplex-mcp link --opencode` prints it in a terminal.
 - A client refuses the service of another host, and leaves it running.
 - Files of both hosts' data folders are not sent.
-- The card of a permission shows everything that the call does: the command and its folder, each file with its destination, the diff, the folders, the fields of the input.
+- The card of a permission shows the command and its folder, each file with its destination, the diff, the folders, the fields of the input.
 - The variable `SIMPLEX_MCP_HOST` is set only in the service's environment, so that a Claude Code started from opencode uses its own service.
 
 ## Changes

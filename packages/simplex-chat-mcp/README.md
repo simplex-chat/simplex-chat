@@ -64,7 +64,7 @@ You need Node.js 22 or later, Claude Code, and the [SimpleX Chat app](https://si
 
 You need Node.js 22 or later, [opencode](https://opencode.ai), and the SimpleX Chat app 7.1 or later.
 
-1. Add the plugin to `~/.config/opencode/opencode.json`, with the tools that you want to approve. opencode asks only for those that its `permission` names: without that line, it runs commands and edits files without asking anyone.
+1. Add the plugin to `~/.config/opencode/opencode.json`, with the tools that you want to approve. Without the `permission` line, opencode runs commands and edits files in the project without asking anyone.
 
    ```json
    {
@@ -79,7 +79,7 @@ You need Node.js 22 or later, [opencode](https://opencode.ai), and the SimpleX C
    npx -y @simplex-chat/mcp link --opencode
    ```
 
-3. Join the session's group from the invitation in "opencode Control", and send prompts there. The permissions that opencode asks for, and its questions, come to that group too.
+3. Join the session's group from the invitation in "opencode Control", and send prompts there. In a project with earlier sessions, the group opens at your first prompt in the terminal. The permissions that opencode asks for, and its questions, come to that group too.
 
 [What differs from Claude Code](https://github.com/simplex-chat/simplex-chat/blob/master/packages/simplex-chat-mcp/REFERENCE.md#opencode-plugin) is in the reference.
 
