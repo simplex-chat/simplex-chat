@@ -45,8 +45,8 @@ cabal build exe:simplex-store-service
 ### Tests on PostgreSQL
 
 The tests are built with `+client_postgres` and run against a PostgreSQL server with
-`max_connections=1500`, with `PGHOST` set to its host and `LANG=C.UTF-8`, as CI's job
-`test-store-postgres` (`.github/workflows/build.yml`) runs them. They connect as `test_chat_user`
+`max_connections=3000`, with `PGHOST` set to its host and `LANG=C.UTF-8`, as CI's job
+`test-postgres` (`.github/workflows/build.yml`) runs them. They connect as `test_chat_user`
 to `test_chat_db`, which they create and drop. With the default 100 connections, examples fail with
 "remaining connection slots are reserved"; without a UTF-8 locale, reading the label vectors fails.
 
