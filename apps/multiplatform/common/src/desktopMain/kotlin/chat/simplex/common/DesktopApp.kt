@@ -23,7 +23,9 @@ import chat.simplex.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.*
+import java.awt.Desktop
 import java.awt.Frame
+import java.awt.desktop.AppReopenedListener
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import java.io.File
@@ -270,7 +272,17 @@ fun showWindow() {
     toFront()
     requestFocus()
     if (desktopPlatform.isLinux()) requestX11Activation(this)
+    // toFront() does not activate the app on macOS, so the window stayed behind the active app's windows
+    if (desktopPlatform.isMac()) Desktop.getDesktop().requestForeground(true)
   }
+}
+
+// macOS sends a reopen event on a Dock click; without a listener the JDK drops it and no window is shown
+fun installReopenHandler() {
+  if (!Desktop.isDesktopSupported()) return
+  val desktop = Desktop.getDesktop()
+  if (!desktop.isSupported(Desktop.Action.APP_EVENT_REOPENED)) return
+  desktop.addAppEventListener(AppReopenedListener { showWindow() })
 }
 
 class SimplexWindowState {
