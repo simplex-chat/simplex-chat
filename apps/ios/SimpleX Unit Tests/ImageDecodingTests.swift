@@ -413,7 +413,7 @@ final class ImageDecodingTests: XCTestCase {
         guard case let .firstFrameOfAnimation(image)? = await DecodedImages.shared.decode(request) else { return XCTFail("first frame of an animation") }
         XCTAssertEqual(image.size, CGSize(width: 4097, height: 128))
         let window = try show(UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: fullScreenImage(item, nil), showView: .constant(true)).environmentObject(ChatModel.shared)))
-        try await waitFor { self.showsRowOfReplayedPixels(window) }
+        try await waitFor { self.showsRowOfUnrecordedPixels(window) }
         try await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertEqual(images.requests, [request], "opened again to play")
     }
@@ -751,7 +751,7 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
-    private func showsRowOfReplayedPixels(_ window: UIWindow) -> Bool {
+    private func showsRowOfUnrecordedPixels(_ window: UIWindow) -> Bool {
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1
         format.preferredRange = .standard
@@ -767,10 +767,12 @@ final class ImageDecodingTests: XCTestCase {
         }
         let columns = [1, 3, 5, 7, 9].map { width * $0 / 10 }
         return drawn && (0 ..< height).contains { y in
-            columns.allSatisfy { x in rgba[(y * width + x) * 4 ..< (y * width + x) * 4 + 3].allSatisfy { abs(Int($0) - 0x80) <= 32 } }
+            columns.allSatisfy { x in rgba[(y * width + x) * 4 ..< (y * width + x) * 4 + 3].allSatisfy { abs(Int($0) - Int(unrecordedPixelByte)) <= 32 } }
         }
     }
 }
+
+private let unrecordedPixelByte: UInt8 = 0x80
 
 private let fixturesDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../tests/fixtures").standardizedFileURL
 
@@ -936,7 +938,7 @@ private final class FakeImages {
             if let recorded {
                 recorded.copyBytes(to: pixels + row * rowBytes, from: row * rowSize ..< (row + 1) * rowSize)
             } else {
-                (pixels + row * rowBytes).update(repeating: 0x80, count: rowSize)
+                (pixels + row * rowBytes).update(repeating: unrecordedPixelByte, count: rowSize)
             }
         }
         locked {
