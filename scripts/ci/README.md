@@ -94,7 +94,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - tests/fixtures/api/**
   - scripts/ci/ios-stub-libs.sh
 - CI: build-ios: stub libraries, then xcodebuild for the iOS Simulator without signing (step "Build iOS app"), then the target SimpleX Unit Tests, hosted by the app, in a new simulator (step "Run iOS unit tests"). The stubs of `chat_migrate_init` and `chat_migrate_init_key` return an empty string, so the app opens its database error screen and calls the core no more.
-- CI, previews: the previews call the core, so build.yml runs ios-sim with the input `previews`, except on pushes: its smoke test with only `testPreviews` of SimpleX Snapshots, at the three content sizes. A render that differs from its reference fails the job; the renders and diff images are in the artifact `ios-sim-smoke-test`, in `snapshots/` and `snapshots-diff/`.
+- CI, previews: some previews call the core, so build.yml runs ios-sim with the input `previews`, except on pushes: its smoke test with only `testPreviews` of SimpleX Snapshots, at the three content sizes. A render that differs from its reference fails the job; the renders and diff images are in the artifact `ios-sim-smoke-test`, in `snapshots/` and `snapshots-diff/`.
 - Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of the steps "Build iOS app" and "Run iOS unit tests" of build-ios.
 
 #### app workflows
