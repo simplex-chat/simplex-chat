@@ -42,7 +42,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 - Globs: `BUILD_CHANGES["haskell"]` in packages_release.py.
 - CI, in build-linux:
-  - Docker image (step "Build and cache Docker image");
+  - Docker image (step "Build and cache Docker image"), from the image cache that a push to master saved in the current week or the week before;
   - caches (the steps "Restore ... from cache");
   - `cabal build -j --enable-tests --ghc-options=-O0` (step "Build CLI");
   - the store service web app, `npm ci` and `npm run build` in apps/simplex-store-service/web with Node.js 22, for the test "serves the built web app" (step "Build badge web app for tests");
