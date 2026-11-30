@@ -10,61 +10,9 @@ on:
       - "!*-fdroid"
       - "!*-armv7a"
   pull_request:
-    paths:
-      - "src/**"
-      - "apps/simplex-chat/**"
-      - "apps/simplex-bot/**"
-      - "apps/simplex-bot-advanced/**"
-      - "apps/simplex-store-service/**"
-      - "scripts/store-service/**"
-      - "apps/simplex-broadcast-bot/**"
-      - "apps/simplex-directory-service/**"
-      - "apps/multiplatform/**"
-      - "apps/ios/**"
-      - "tests/fixtures/api/**"
-      - "tests/**"
-      - "bots/src/**"
-      - "simplex-chat.cabal"
-      - "cabal.project"
-      - "Dockerfile*"
-      - "scripts/ci/*.sh"
-      - "scripts/ci/ios-stub-libs.sh"
-      - "scripts/desktop/**"
-      - ".github/workflows/build.yml"
-      - ".github/actions/**"
-      - ".github/changelog_conf.json"
-      - "packages/simplex-chat-nodejs/**"
-      - "packages/simplex-chat-client/types/typescript/**"
-      - "packages/simplex-chat-python/**"
-      - "scripts/ci/package-tests.sh"
-      - ".github/workflows/android-emu.yml"
-      - "scripts/ci/android/**"
-      - "scripts/ci/desktop-linux/earlier-run.sh"
-      - "flake.nix"
-      - "flake.lock"
-      - "scripts/nix/**"
-      - ".github/workflows/desktop-linux.yml"
-      - "scripts/ci/desktop-linux/**"
-      - ".github/workflows/ios-sim.yml"
-      - "scripts/ci/ios-sim/**"
-      - "scripts/desktop/*vlc*"
-      - "scripts/ci/vlc-test.py"
-      - "tests/fixtures/vlc/**"
-      - ".github/actions/vlc-test/**"
-      - "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt"
-      - "apps/simplex-store-service/web/**"
-      - "scripts/ci/packages_release.py"
-      - "scripts/ci/test_packages_release.py"
-      - "website/src/js/simplex-lib.jsc"
-      - "website/test/**"
-      - "website/package.json"
-      - "packages/simplex-chat-mcp/**"
-      - "apps/simplex-support-bot/**"
-      - "apps/simplex-support-bot-light/**"
-      - "apps/simplex-domains"
-      - "tests/fixtures/store-service/rest-api/**"
-      - "tests/Bots/StoreService/**"
     types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
     inputs:
       tests:
@@ -80,7 +28,7 @@ env:
   opt: ${{ github.event_name == 'push' && 'O2' || 'O0' }}
   ghc_options: ${{ github.event_name != 'push' && '--ghc-options=-O0' || '' }}
   release: ${{ startsWith(github.ref, 'refs/tags/v') }}
-  branch: ${{ github.base_ref || github.ref_name }}
+  branch: ${{ github.base_ref || github.event.merge_group.base_ref || github.ref_name }}
   cache_o0: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/stable') }}
   release_branch: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/stable') && github.repository == 'simplex-chat/simplex-chat' && github.ref_name || '' }}
   ZSTD_CLEVEL: 9
@@ -178,7 +126,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           case "$GITHUB_EVENT_NAME" in
-            pull_request)
+            pull_request | merge_group)
               python3 scripts/ci/packages_release.py changes HEAD^1
               ;;
             workflow_dispatch)
@@ -768,7 +716,7 @@ jobs:
 
       - name: Setup Node.js
         id: setup-node
-        if: ${{ !cancelled() && (matrix.packages == true || matrix.scope_tests == true || (matrix.should_run == true && matrix.libs && ((github.event_name == 'pull_request' && needs.maybe-release.outputs.reduced != 'true') || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish))) }}
+        if: ${{ !cancelled() && (matrix.packages == true || matrix.scope_tests == true || (matrix.should_run == true && matrix.libs && (((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.maybe-release.outputs.reduced != 'true') || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish))) }}
         uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -1104,7 +1052,7 @@ jobs:
   test-store-postgres:
     name: "ubuntu-22.04-x86_64 (store service, Postgres), GHC: ${{ needs.variables.outputs.GHC_VER }}"
     needs: [maybe-release, variables]
-    if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.maybe-release.outputs.haskell == 'true'
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.maybe-release.outputs.haskell == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -1629,7 +1577,7 @@ jobs:
 
       - name: Setup Node.js
         id: setup-node
-        if: ${{ !cancelled() && matrix.should_run == true && (github.event_name == 'pull_request' || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish) }}
+        if: ${{ !cancelled() && matrix.should_run == true && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish) }}
         uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -1642,7 +1590,7 @@ jobs:
           python-version: "3.12"
 
       - name: Package tests (pull request)
-        if: ${{ !cancelled() && matrix.should_run == true && steps.setup-python.outcome == 'success' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && matrix.should_run == true && steps.setup-python.outcome == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         timeout-minutes: 30
         shell: bash
         run: |
@@ -2008,7 +1956,7 @@ jobs:
 
       - name: Setup Node.js
         id: setup-node
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish) }}
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish) }}
         uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -2021,7 +1969,7 @@ jobs:
           python-version: "3.12"
 
       - name: Package tests (pull request)
-        if: ${{ !cancelled() && steps.setup-python.outcome == 'success' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && steps.setup-python.outcome == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         timeout-minutes: 30
         shell: bash
         run: |
@@ -2325,3 +2273,12 @@ jobs:
         run: |
           python3 scripts/ci/packages_release.py record --commit "$GITHUB_SHA" \
             --types "$TYPES" --nodejs "$NODEJS" --mcp "$MCP" --python "$PYTHON"
+
+  all-ok:
+    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-ghc8, build-linux-postgres, test-store-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail when a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
