@@ -69,7 +69,9 @@ sealed class PictureSource {
 
 data class PictureKey(val source: PictureSource, val maxSize: IntSize)
 
-class PictureInfo(val width: Int, val height: Int, val frameCount: Int, val loopCount: Int, val hasAlpha: Boolean, val colorSpace: ColorSpace)
+class PictureInfo(val width: Int, val height: Int, val frameCount: Int, val loopCount: Int, val hasAlpha: Boolean, val colorSpace: ColorSpace, val shownFrames: ShownFrames)
+
+enum class ShownFrames { AllFrames, FirstFrame }
 
 class DecodedPicture(val bitmap: ImageBitmap, val info: PictureInfo)
 
@@ -100,7 +102,7 @@ fun openPicture(key: PictureKey): PictureResult<OpenedPicture> {
   val info = IntArray(7)
   val handle = chatImageOpen(key.source, key.maxSize, info)
   return when {
-    handle != 0L -> PictureResult.Opened(OpenedPicture(handle, PictureInfo(info[0], info[1], info[2], info[3], info[4] != 0, if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb)))
+    handle != 0L -> PictureResult.Opened(OpenedPicture(handle, PictureInfo(info[0], info[1], info[2], info[3], info[4] != 0, if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb, if (info[5] == 3) ShownFrames.FirstFrame else ShownFrames.AllFrames)))
     info[5] == 1 -> PictureResult.Unsupported
     else -> PictureResult.Refused
   }
@@ -135,7 +137,7 @@ enum class ImageFileType(val signatures: List<List<Int?>>) {
 fun isJpegOrPng(data: ByteArray): Boolean = ImageFileType.JPEG.matches(data) || ImageFileType.PNG.matches(data)
 
 fun isAnimImage(uri: URI): Boolean =
-  !isJpegOrPngFile(uri) && readPictureInfo(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE)).let { it is PictureResult.Opened && it.value.frameCount > 1 }
+  !isJpegOrPngFile(uri) && readPictureInfo(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE)).let { it is PictureResult.Opened && (it.value.frameCount > 1 || it.value.shownFrames == ShownFrames.FirstFrame) }
 
 private fun isJpegOrPngFile(uri: URI): Boolean = fileHeader(uri)?.let(::isJpegOrPng) == true
 
