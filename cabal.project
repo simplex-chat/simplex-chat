@@ -13,7 +13,7 @@ packages: .
 
 index-state: 2026-11-28T00:00:00Z
 
-constraints: zip +disable-bzip2 +disable-zstd
+constraints: zip +disable-bzip2 +disable-zstd, directory installed
 
 source-repository-package
     type: git
