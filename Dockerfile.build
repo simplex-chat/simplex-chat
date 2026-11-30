@@ -55,12 +55,6 @@ RUN apt-get update --error-on=any && \
                        fuse3 \
                        file \
                        fontconfig \
-                       fonts-droid-fallback \
-                       fonts-lato \
-                       fonts-liberation \
-                       fonts-noto-color-emoji \
-                       fonts-noto-mono \
-                       fonts-urw-base35 \
                        appstream \
                        gpg \
                        zipalign \
@@ -70,6 +64,13 @@ RUN apt-get update --error-on=any && \
                        xz-utils \
                        unzip &&\
     ln -s /bin/fusermount /bin/fusermount3 || :
+
+RUN apt-get install -y fonts-droid-fallback \
+                       fonts-lato \
+                       fonts-liberation \
+                       fonts-noto-color-emoji \
+                       fonts-noto-mono \
+                       fonts-urw-base35
 
 # Install Java Coretto
 # Required, because official Java in Ubuntu
