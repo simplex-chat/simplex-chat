@@ -952,7 +952,8 @@ Groups are opened by the terminal interface, `opencode serve` and `opencode web`
 ### Permissions and questions
 
 - A permission that opencode's configuration asks for is a card in the group: `/approve N`, `/approve N all` for the rest of the session, or `/reject N`. The configuration applies first, so a tool with `allow` runs without a card, and one with `deny` doesn't run.
-- The card names opencode's permission, such as `bash`, `edit` or `external_directory`, and shows the command with its folder, each changed file with its destination and the diff, the folders, or the fields of the tool's input.
+- The card names opencode's permission, such as `bash`, `edit` or `external_directory`, and shows the command with its folder, each changed file with its destination and the diff, the folders, or the fields of the tool's input. A backtick is shown as `ˋ`, and a control character by its code.
+- A request over 3,000 bytes or 60 lines can only be rejected in the group; approve it in opencode. A diff over 6,000 bytes or 150 lines is replaced with its number of lines.
 - `external_directory` and `doom_loop`, a call that the model repeats, are approved each time, without `all`.
 - opencode shows its own dialog at the same time. The first answer applies. When you answer in opencode, the card ends.
 - A card also ends when its turn is interrupted or its tool call ends. It can't be approved after that.

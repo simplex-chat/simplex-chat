@@ -49,7 +49,7 @@ const teammateMessage = /<teammate-message teammate_id="([^"]*)"([^>]*)>\n([\s\S
 const pluginTools = "mcp__plugin_simplex_simplex__"
 const stepFields = ["description", "query", "url", "file_path", "path", "pattern", "command"]
 // spec: spec/architecture.md#hook-ask
-export const maxPreview = 15_000
+const maxPreview = 15_000
 // spec: spec/architecture.md#hook-ask
 const artifactUrl = /^https:\/\/claude\.ai\/(?:code\/)?artifact\//
 // spec: spec/architecture.md#hook-failureof
@@ -302,7 +302,7 @@ function askOutput({tool_input: fields = {}}: AskInput, {kind}: Prompt, decision
 }
 
 // spec: spec/architecture.md#hook-ask
-export function inputPreview(tool: string, fields: {[field: string]: unknown}): string {
+function inputPreview(tool: string, fields: {[field: string]: unknown}): string {
   switch (tool) {
     case "Bash":
     case "PowerShell":

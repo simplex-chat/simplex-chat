@@ -5,7 +5,7 @@ import {JsonSchemaType, fromJsonSchema} from "@modelcontextprotocol/server"
 import {ProtocolError, ServiceClient, SpawnService, serviceCommand, spawnService} from "./client"
 import {Config, ConfigError, configVariables, readConfig} from "./config"
 import {createDataFolder, dataRoot, logFile, readSessionFile, sessionFolder} from "./files"
-import {cut, firstLine, inputPreview, maxPreview, shortened, small, stepText, stringOf, usageText} from "./hook"
+import {cut, firstLine, shortened, small, stepText, stringOf, usageText} from "./hook"
 import {opencode} from "./host"
 import {errorText, logError, logErrorsTo, oneLine} from "./log"
 import {duration} from "./messages"
@@ -139,6 +139,13 @@ interface QuestionAsked {
   tool?: {callID: string}
 }
 
+// spec: spec/architecture.md#opencode-plugin-onpermission
+interface PermissionCard {
+  description: string
+  preview: string
+  terminalOnly?: true
+}
+
 // spec: spec/architecture.md#opencode-session-ask
 interface Ask {
   sessionID: string
@@ -196,6 +203,18 @@ const attendedCommands = ["serve", "web"]
 const onceOnlyPermissions = ["external_directory", "doom_loop"]
 // spec: spec/architecture.md#opencode-plugin-onpermission
 const diffFields = ["content", "oldString", "newString", "patchText"]
+// spec: spec/architecture.md#opencode-plugin-onpermission
+const maxRequestBytes = 3_000
+// spec: spec/architecture.md#opencode-plugin-onpermission
+const maxRequestLines = 60
+// spec: spec/architecture.md#opencode-plugin-onpermission
+const maxDiffBytes = 6_000
+// spec: spec/architecture.md#opencode-plugin-onpermission
+const maxDiffLines = 150
+// spec: spec/architecture.md#opencode-plugin-onpermission
+const maxCutLines = 20
+// spec: spec/architecture.md#opencode-plugin-onpermission
+const maxCutLength = 1_000
 // spec: spec/architecture.md#opencode-steptool
 const claudeTools: {[tool: string]: string} = {bash: "Bash", read: "Read", edit: "Edit", write: "Write", grep: "Grep", glob: "Glob", webfetch: "WebFetch", websearch: "WebSearch"}
 // spec: spec/architecture.md#opencode-plugin
@@ -520,7 +539,7 @@ class Plugin {
     session.ask(id, {
       sessionID,
       callID: tool?.callID,
-      prompt: {kind: "tool", tool: permission, description: stringOf(input.description) ?? "", preview: cut(permissionPreview(permission, patterns, metadata, input), maxPreview), ...(agent === undefined ? {} : {agent}), ...(onceOnly ? {onceOnly} : {})},
+      prompt: {kind: "tool", tool: permission, ...permissionCard(permission, patterns, metadata, input), ...(agent === undefined ? {} : {agent}), ...(onceOnly ? {onceOnly} : {})},
       answer: decision => reply(decision.behavior === "allow" ? {reply: "once"} : {reply: "reject", message: decision.message}),
       withdraw: () => reply({reply: "reject"}),
     })
@@ -859,15 +878,30 @@ function isEnded({status}: ToolState): boolean {
 }
 
 // spec: spec/architecture.md#opencode-plugin-onpermission
-export function permissionPreview(permission: string, patterns: string[], metadata: Fields, input: Fields): string {
-  const {command, filepath, diff, files} = metadata
+export function permissionCard(permission: string, patterns: string[], metadata: Fields, input: Fields): PermissionCard {
+  const {command, filepath, files} = metadata
+  const description = visible(shortened(firstLine(stringOf(input.description) ?? "")))
+  const diff = visible(stringOf(metadata.diff) ?? "")
   const changes = Array.isArray(files) ? files.map(changeLine) : []
   const subject = changes.length > 0 ? changes : [command, filepath].flatMap(value => stringOf(value) ?? []).slice(0, 1)
-  const shown = [...(typeof command === "string" ? ["command"] : []), ...(subject.length > 0 ? ["filePath"] : []), ...(typeof diff === "string" ? diffFields : [])]
-  const rest = Object.fromEntries(Object.entries(permission === "doom_loop" ? fieldsOf(metadata.input) : input).filter(([field]) => !shown.includes(field)))
+  const shown = [...(typeof command === "string" ? ["command"] : []), ...(subject.length > 0 ? ["filePath"] : []), ...(diff === "" ? [] : diffFields), ...(description !== "" && description === input.description ? ["description"] : [])]
+  const given = permission === "doom_loop" ? fieldsOf(metadata.input) : input
+  const fields = Object.entries(given).flatMap(([field, value]) => (permission !== "doom_loop" && shown.includes(field) ? [] : [`${field}: ${stringOf(value) ?? JSON.stringify(value)}`]))
   const repeated = permission === "doom_loop" ? [`${stringOf(metadata.tool) ?? "tool"}, called again with the same input:`] : []
-  const lines = [...(permission === "external_directory" ? patterns : []), ...subject, ...repeated, inputPreview("", rest), stringOf(diff) ?? ""]
-  return lines.filter(line => line !== "").join("\n") || patterns.join("\n")
+  const request = visible([...(permission === "external_directory" ? patterns : []), ...subject, ...repeated, ...fields].join("\n") || patterns.join("\n"))
+  if (!fits(`${permission}\n${request}`, maxRequestBytes, maxRequestLines)) return {description: "", preview: `${request.split("\n").slice(0, maxCutLines).join("\n").slice(0, maxCutLength)}\n…`, terminalOnly: true}
+  if (diff === "") return {description, preview: request}
+  return {description, preview: `${request}\n${fits(diff, maxDiffBytes, maxDiffLines) ? diff : `A diff of ${diff.split("\n").length} lines is not shown.`}`}
+}
+
+// spec: spec/architecture.md#opencode-plugin-onpermission
+function visible(text: string): string {
+  return text.replaceAll("`", "ˋ").replace(/[^\n\t\P{C}]|[\p{Zl}\p{Zp}]/gu, char => `\\u{${char.codePointAt(0)!.toString(16)}}`)
+}
+
+// spec: spec/architecture.md#opencode-plugin-onpermission
+function fits(text: string, bytes: number, lines: number): boolean {
+  return Buffer.byteLength(JSON.stringify(text)) <= bytes && text.split("\n").length <= lines
 }
 
 // spec: spec/architecture.md#opencode-plugin-onpermission

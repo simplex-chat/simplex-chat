@@ -82,6 +82,7 @@ sequenceDiagram
 - The rights in a group are those of Claude Code sessions: admins and owners approve and answer, other members prompt.
 - A rejected permission is passed to opencode with the refusal, so the turn goes on without the tool. When other permissions of that session are pending, opencode rejects them too, and the turn ends.
 - A card ends with its tool call or its turn, as after an interrupt, and its request is then rejected in opencode.
+- A request that a card can't show whole is approved only in opencode; its card offers only the rejection.
 - `external_directory` and `doom_loop` are approved for one use only.
 - Mode `host` is refused.
 - The documents show a `permission` setting, as opencode asks for no command and no edit by default.

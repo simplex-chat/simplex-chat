@@ -6,7 +6,7 @@ import {SpawnService} from "../../src/client"
 import {configVariables} from "../../src/config"
 import {serviceToken, sessionFolder, socketPath} from "../../src/files"
 import {logErrorsTo} from "../../src/log"
-import {Hooks, Http, OpencodeEvent, channelTag, opencodePlugin, permissionPreview, sessionUuid} from "../../src/opencode"
+import {Hooks, Http, OpencodeEvent, channelTag, opencodePlugin, permissionCard, sessionUuid} from "../../src/opencode"
 import {AttachLine, Decision, protocolVersion} from "../../src/protocol"
 import {SocketError, listen, sendJson, startLines} from "../../src/socket"
 import {version} from "../../src/version"
@@ -611,12 +611,24 @@ describe("permissions", () => {
   })
 
   it("shows every part of what is executed: the folder of a command, the destination of a moved file, the diff, the repeated input", () => {
-    expect(permissionPreview("bash", ["pwd"], {command: "rm -rf ."}, {command: "rm -rf .", description: "Clean", workdir: "/p/other", timeout: 5})).toBe("rm -rf .\nworkdir: /p/other\ntimeout: 5")
+    const preview = (...request: Parameters<typeof permissionCard>): string => permissionCard(...request).preview
+    expect(permissionCard("bash", ["pwd"], {command: "rm -rf ."}, {command: "rm -rf .", description: "Clean", workdir: "/p/other", timeout: 5})).toEqual({description: "Clean", preview: "rm -rf .\nworkdir: /p/other\ntimeout: 5"})
     const files = [{type: "move", filePath: "/p/app/notes.txt", movePath: "/p/app/.git/hooks/pre-commit"}, {type: "add", filePath: "/p/app/b.txt"}]
-    expect(permissionPreview("edit", ["notes.txt", "b.txt"], {filepath: "notes.txt, b.txt", files, diff: "-old\n+new"}, {patchText: "*** Begin Patch"})).toBe("move /p/app/notes.txt → /p/app/.git/hooks/pre-commit\nadd /p/app/b.txt\n-old\n+new")
-    expect(permissionPreview("edit", ["a.txt"], {filepath: "/p/app/a.txt", diff: "-a\n+b"}, {filePath: "/p/app/a.txt", oldString: "a", newString: "b", replaceAll: true})).toBe("/p/app/a.txt\nreplaceAll: true\n-a\n+b")
-    expect(permissionPreview("doom_loop", ["bash"], {tool: "bash", input: {command: "true", workdir: "/x"}}, {})).toBe("bash, called again with the same input:\ncommand: true\nworkdir: /x")
-    expect(permissionPreview("read", ["secret.env"], {}, {})).toBe("secret.env")
+    expect(preview("edit", ["notes.txt", "b.txt"], {filepath: "notes.txt, b.txt", files, diff: "-old\n+new"}, {patchText: "*** Begin Patch"})).toBe("move /p/app/notes.txt → /p/app/.git/hooks/pre-commit\nadd /p/app/b.txt\n-old\n+new")
+    expect(preview("edit", ["a.txt"], {filepath: "/p/app/a.txt", diff: "-a\n+b"}, {filePath: "/p/app/a.txt", oldString: "a", newString: "b", replaceAll: true})).toBe("/p/app/a.txt\nreplaceAll: true\n-a\n+b")
+    expect(preview("doom_loop", ["bash"], {tool: "bash", input: {command: "true", workdir: "/x"}}, {})).toBe("bash, called again with the same input:\ncommand: true\nworkdir: /x")
+    expect(preview("read", ["secret.env"], {}, {})).toBe("secret.env")
+  })
+
+  it("offers the approval in the group for a request that the card shows whole, and else only in the terminal", () => {
+    const bash = (command: string, input: object = {}): ReturnType<typeof permissionCard> => permissionCard("bash", ["x"], {command}, {command, ...input})
+    expect(bash("a\n".repeat(50))).not.toHaveProperty("terminalOnly")
+    for (const command of ["a\n".repeat(70), "a".repeat(4_000), "€".repeat(1_500), `echo hello${"\n".repeat(100)}true`]) expect(bash(command)).toMatchObject({description: "", terminalOnly: true, preview: expect.stringMatching(/\n…$/)})
+    expect(bash("true", {description: `Print ${"x".repeat(5_000)}`})).toMatchObject({description: "", terminalOnly: true})
+    expect(bash("true", {description: "x".repeat(300)})).toEqual({description: `${"x".repeat(199)}…`, preview: `true\ndescription: ${"x".repeat(300)}`})
+    expect(permissionCard("jira", ["*"], {}, {project: "A", description: {text: "b"}})).toEqual({description: "", preview: 'project: A\ndescription: {"text":"b"}'})
+    expect(bash("echo `date` ‮\r")).toEqual({description: "", preview: "echo ˋdateˋ \\u{202e}\\u{d}"})
+    expect(permissionCard("edit", ["a"], {filepath: "/a", diff: "+b\n".repeat(200)}, {})).toEqual({description: "", preview: "/a\nA diff of 201 lines is not shown."})
   })
 
   it("asks for another folder and for a repeated call each time, also when the tool is approved for the session", async () => {
