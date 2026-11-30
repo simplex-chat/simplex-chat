@@ -412,7 +412,8 @@ final class ImageDecodingTests: XCTestCase {
         let request = try XCTUnwrap(fullImageRequest(item.file))
         guard case let .firstFrameOfAnimation(image)? = await DecodedImages.shared.decode(request) else { return XCTFail("first frame of an animation") }
         XCTAssertEqual(image.size, CGSize(width: 4097, height: 128))
-        _ = try show(UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: fullScreenImage(item, nil), showView: .constant(true)).environmentObject(ChatModel.shared)))
+        let window = try show(UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: fullScreenImage(item, nil), showView: .constant(true)).environmentObject(ChatModel.shared)))
+        try await waitFor { self.showsRowOfReplayedPixels(window) }
         try await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertEqual(images.requests, [request], "opened again to play")
     }
@@ -747,6 +748,27 @@ final class ImageDecodingTests: XCTestCase {
 
     private func pixels(_ image: UIImage) throws -> Data {
         try XCTUnwrap(image.cgImage?.dataProvider?.data) as Data
+    }
+
+    @MainActor
+    private func showsRowOfReplayedPixels(_ window: UIWindow) -> Bool {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        guard let shown = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image(actions: { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }).cgImage else { return false }
+        let (width, height) = (shown.width, shown.height)
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = rgba.withUnsafeMutableBytes { bytes in
+            CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+                .map { $0.draw(shown, in: CGRect(x: 0, y: 0, width: width, height: height)) } != nil
+        }
+        let columns = [1, 3, 5, 7, 9].map { width * $0 / 10 }
+        return drawn && (0 ..< height).contains { y in
+            columns.allSatisfy { x in rgba[(y * width + x) * 4 ..< (y * width + x) * 4 + 3].allSatisfy { abs(Int($0) - 0x80) <= 32 } }
+        }
     }
 }
 
