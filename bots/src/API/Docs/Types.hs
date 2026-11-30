@@ -33,6 +33,7 @@ import Simplex.Chat.Protocol
 import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Store.Shared
 import Simplex.Chat.Operators
+import Simplex.Chat.ChainAddress
 import Simplex.Messaging.Agent.Store.Entity (DBStored (..))
 import Simplex.Chat.Badges
 import Simplex.Chat.StoreService
@@ -233,6 +234,7 @@ chatTypesDocsData =
     (sti @BrokerErrorType, STUnion, "", [], "", ""),
     (sti @BusinessChatInfo, STRecord, "", [], "", ""),
     (sti @BusinessChatType, STEnum, "BC", [], "", ""),
+    (sti @ChainAddress, STUnion, "CA", [], "", ""),
     (sti @ChatBotCommand, STUnion, "CBC", [], "", ""),
     (sti @ChatDeleteMode, STUnion, "CDM", [], Param "type" <> Choice "self" [("messages", ""), ("archive", "")] (OnOffParam "notify" "notify" (Just True)), ""),
     (sti @ChatError, STUnion, "Chat", ["ChatErrorDatabase", "ChatErrorRemoteHost", "ChatErrorRemoteCtrl"], "", ""),
@@ -425,6 +427,7 @@ chatTypesDocsData =
     (sti @TableAlign, STEnum, "TA", [], "", ""),
     (sti @TimedMessagesGroupPreference, STRecord, "", [], "", ""),
     (sti @TimedMessagesPreference, STRecord, "", [], "", ""),
+    (sti @TokenChain, STUnion, "TC", [], "", ""),
     (sti @TransportError, STUnion, "TE", [], "", ""),
     (sti @TransportSessionMode, STEnum, "TSM", [], "", ""),
     (sti @UIColorMode, STEnum, "UCM", [], "", ""),
@@ -497,6 +500,7 @@ deriving instance Generic BusinessChatInfo
 deriving instance Generic BusinessChatType
 deriving instance Generic BadgeStatus
 deriving instance Generic BadgeType
+deriving instance Generic ChainAddress
 deriving instance Generic ChatBotCommand
 deriving instance Generic ChatDeleteMode
 deriving instance Generic ChatError
@@ -692,6 +696,7 @@ deriving instance Generic SwitchPhase
 deriving instance Generic TableAlign
 deriving instance Generic TimedMessagesGroupPreference
 deriving instance Generic TimedMessagesPreference
+deriving instance Generic TokenChain
 deriving instance Generic TransportError
 deriving instance Generic TransportSessionMode
 deriving instance Generic UIColorMode

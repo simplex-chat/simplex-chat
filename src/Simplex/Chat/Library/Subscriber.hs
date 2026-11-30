@@ -2441,7 +2441,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 reactions <- getGroupCIReactions db gInfo memberId sharedMsgId
                 let edited = itemLive /= Just True
                 ciMentions <- getRcvCIMentions db user gInfo ft_ mentions
-                ci' <- updateGroupChatItem db user groupId ci {reactions} content edited live $ Just msgId
+                ci' <- updateGroupChatItem db user groupId ci {reactions, meta = (meta ci) {msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}} content edited live $ Just msgId
                 updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedByGMId_
                 updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo
               toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) ci' ci)

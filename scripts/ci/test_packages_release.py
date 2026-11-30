@@ -28,7 +28,6 @@ from packages_release import (
     TYPES_README,
     ADDON_PLATFORMS,
     BUILD_CHANGES,
-    SCOPE_CHANGES,
     LIBS_ASSETS,
     Package,
     Pins,
@@ -246,14 +245,14 @@ class PlanTest(unittest.TestCase):
 
 
 class BuildPlanTest(unittest.TestCase):
-    def test_build_yml_runs_for_the_paths_of_its_builds(self):
+    def test_all_ok_needs_every_other_job_of_build_yml(self):
         workflow = (packages_release.ROOT / ".github/workflows/build.yml").read_text()
-        found = re.search(r'^  pull_request:\n    paths:\n((?:      - ".*"\n)+)', workflow, re.M)
-        self.assertIsNotNone(found, "no pull_request paths in build.yml")
-        paths = re.findall(r'^      - "(.*)"$', found[1], re.M)
-        globs = {path for build in (BUILD_CHANGES | SCOPE_CHANGES).values() for path in build if not path.startswith(":")}
-        self.assertEqual(sorted(paths), sorted(globs))
-        self.assertEqual(len(paths), len(set(paths)), "duplicate pull_request paths in build.yml")
+        jobs = re.findall(r"^  ([A-Za-z0-9_-]+):$", workflow.split("\njobs:\n", 1)[1], re.M)
+        found = re.search(r"^  all-ok:\n    needs: \[(.*)\]$", workflow, re.M)
+        self.assertIsNotNone(found, "no all-ok job with its needs in build.yml")
+        needs = [job.strip() for job in found[1].split(",")]
+        self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "all-ok"))
+        self.assertEqual(len(needs), len(set(needs)), "duplicate needs of all-ok in build.yml")
 
     def test_matrix_names_the_runner_of_each_platform(self):
         self.assertEqual(
