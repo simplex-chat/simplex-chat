@@ -139,7 +139,7 @@ import StoreService.Waiters (Waiters, newWaiters)
 import StoreService.Web.Http (Limit (..), codeLimit, invoicesLimit, takeToken)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Codes (codeCheckHandler)
-import StoreService.Web.Names.Orders (codeOrderHandler)
+import StoreService.Web.Names.Orders (legacyCodeOrderHandler)
 import StoreService.Web.Server (WebEnv (..), newWebEnv, webApp, webSettings)
 import System.Directory (createDirectoryIfMissing)
 import System.Timeout (timeout)
@@ -150,7 +150,7 @@ namesOrdersTests :: Spec
 namesOrdersTests = describe "StoreService names: orders" $ do
   describe "paid orders" $ do
     it "places an order as an unpaid live registration and answers the name invoice view, recorded for the page" testPaidOrder
-    it "answers an exact resend with its invoice, also with a new timestamp and signature, and after the timestamp window" testExactResend
+    it "answers an exact resend with its invoice, also with a new timestamp and signature, and refuses one signed outside the timestamp window" testExactResend
     it "answers an exact resend after its order went past unpaid, before any chain read" testResendPastUnpaid
     it "reads an exact resend's unpaid invoice past its expiry as expired, and its lapsed commitment as lapsed, writing neither" testResendReadsTime
     it "refuses a resend differing in any one field, or a new commitment, with a bare order_exists" testOneFieldDiffers
@@ -176,7 +176,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "places a code order as a queued live registration holding its code, answering only its id" testCodeOrder
     it "answers an exact resend with its id in any phase, the code spent or not, also after the terms changed on chain, before any chain read" testCodeResend
     it "refuses a resend differing in any one field, the code included, with a bare order_exists" testCodeOneFieldDiffers
-    it "refuses a bad signature, or another signer's, after the code check, a reveal signed over a card's dispute days, and a refused link, reserving nothing" testCodeBadSignature
+    it "refuses a bad signature, or another signer's, before the code check, a reveal signed over a card's dispute days, and a refused link, reserving nothing" testCodeBadSignature
     it "refuses a code order meeting an open invoice for the name with order_exists" testCodeMeetsInvoice
     it "closes an overdue paid order of the same wallet and name, removing its reveal and cancelling its invoice after" testCodeClosesOverdue
     it "refuses each code that cannot pay with its tag" testCodeRefusals
@@ -221,7 +221,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "runs the day's cleanup again at the next pass when reading its orders fails" testCleanupReadFails
     it "answers 503 for a name invoice while names are off, cancelling nothing" testNamesOff
   describe "codes only" $ do
-    it "answers a name invoice 403 codes_only before reading the order, reaching no provider and writing nothing" testInvoiceCodesOnly
+    it "answers a name invoice 403 codes_only after its format and signature checks, reaching no provider and writing nothing" testInvoiceCodesOnly
     it "sells a badge as before" testBadgeCodesOnly
   describe "invoice side" $ do
     it "finds each product's invoice by its provider ref, and refuses a second invoice of one ref" testProviderRefs
@@ -514,7 +514,7 @@ blockedRequests Ctx {cHandlers} = blockedInSTM (readTVarIO cHandlers)
 -- | The routes as namesRoutes registers them, since a NamesEnv needs a running chat controller.
 codeRoutes :: OrdersEnv -> [Provider] -> Waiters -> [Text] -> Maybe Route
 codeRoutes orders providers waiters = \case
-  ["api", "name", "register"] -> Just Route {rMethod = "POST", rLimit = codeLimit, rHandler = codeOrderHandler orders providers waiters}
+  ["api", "name", "register"] -> Just Route {rMethod = "POST", rLimit = codeLimit, rHandler = legacyCodeOrderHandler orders providers waiters}
   ["api", "code", "check"] -> Just Route {rMethod = "POST", rLimit = codeLimit, rHandler = codeCheckHandler (oeStore orders)}
   _ -> Nothing
 
@@ -640,7 +640,7 @@ testExactResend = withOrders $ \ctx -> do
   resigned <- placed ctx aliceOrder {oTimestamp = seconds orderTime + 60}
   resigned `shouldBe` (invId, first')
   advance ctx 600
-  postOrder ctx body `shouldReturn` (200, Just first')
+  postOrder ctx body `shouldReturn` refusedWith 400 "bad_request"
   length <$> stubCalls (cStub ctx) `shouldReturn` 1
   length <$> registrationsOf ctx ownerA `shouldReturn` 1
 
@@ -660,7 +660,7 @@ testResendReadsTime = do
   withOrders $ \ctx -> do
     (invId, _) <- placed ctx aliceOrder
     advance ctx (45 * 60 + 1)
-    (status, v) <- placeOrder ctx aliceOrder
+    (status, v) <- placeOrder ctx aliceOrder {oTimestamp = seconds orderTime + 45 * 60 + 1}
     (status, (`fieldOf` "status") =<< v, phaseOf . registrationOf =<< v) `shouldBe` (200, Just "expired", Just "unpaid")
     fmap irStatus <$> getInvoice (cStore ctx) invId `shouldReturn` Just ISOpen
   withOrders $ \ctx@Ctx {cStore, cClock} -> do
@@ -675,7 +675,7 @@ testResendReadsTime = do
     let signingOf v = case phaseFieldOf v "signature" of
           Just (J.Object s) -> fieldOf s "type"
           _ -> Nothing
-        resend = (\(status, v) -> (status, (`fieldOf` "status") =<< v, (phaseOf &&& signingOf) . registrationOf <$> v)) <$> placeOrder ctx aliceOrder
+        resend = (\(status, v) -> (status, (`fieldOf` "status") =<< v, (phaseOf &&& signingOf) . registrationOf <$> v)) <$> (readIORef cClock >>= \at -> placeOrder ctx aliceOrder {oTimestamp = seconds at})
     resend `shouldReturn` (200, Just "paid", Just (Just "committed", Just "awaiting"))
     advance ctx 601
     resend `shouldReturn` (200, Just "paid", Just (Just "committed", Just "lapsed"))
@@ -889,7 +889,7 @@ testOrderFormats = do
   good <- signedBody g aliceOrder
   longest <- signedBody g aliceOrder {oSealed = T.replicate 11095 "a"}
   let sentOrder body = Orders.parseBody "order" (fromMaybe J.Null $ KM.lookup "order" body) :: Either Orders.OrderRefusal Orders.SentOrder
-      parses body = case sentOrder body >>= Orders.orderRequest of
+      parses body = case sentOrder body >>= Orders.legacyOrderRequest of
         Left (Orders.ORBadRequest _) -> False
         _ -> True
       with k v = inOrder (KM.insert k v) good
@@ -1169,7 +1169,7 @@ testCodeResend = withOrders $ \ctx -> do
     spendLandedPrepaidCode db pcId rid now `shouldReturn` True
   advance ctx 3600
   setFault (cNode ctx) "eth_call" HttpFailure
-  postRegister ctx body `shouldReturn` registrationAnswer rid
+  postRegister ctx body `shouldReturn` refusedWith 400 "bad_request"
   register ctx code aliceOrder {oTimestamp = seconds orderTime + 3660} `shouldReturn` registrationAnswer rid
   length <$> registrationsOf ctx ownerA `shouldReturn` 1
 
@@ -1237,7 +1237,7 @@ testCodeBadSignature = withOrders $ \ctx -> do
   good <- signedCodeBody ctx code aliceOrder
   postRegister ctx (inOrder (KM.delete "signature") good) `shouldReturn` refusedWith 400 "bad_request"
   unknown <- unissuedCode ctx 8
-  register ctx unknown aliceOrder {oKey = keyB} `shouldReturn` refusedWith 400 "code_invalid"
+  register ctx unknown aliceOrder {oKey = keyB} `shouldReturn` refusedWith 400 "bad_request"
   register ctx code aliceOrder {oMethod = "card"} `shouldReturn` refusedWith 400 "bad_request"
   register ctx code aliceOrder {oContact = Just "https://smp8.simplex.im/a#contact"} `shouldReturn` (400, Just $ KM.fromList [("type", "invalid_link"), ("kind", "contact")])
   pcReservedBy <$> readCode ctx issued `shouldReturn` Nothing
@@ -1372,10 +1372,9 @@ testCodeNotReservable = withOrders $ \ctx@Ctx {cStore} -> do
   placeCode cStore "outsider" ownerB (order "holderone" 1) reservedLate `shouldReturn` Right ()
   (_, revokedLate) <- issueCode ctx 8 2 id
   withTransaction cStore $ \db -> void $ revokePrepaidCode db (pcCodeHash revokedLate) orderTime
-  req <- either (error . show) id . (\body -> Orders.parseBody "order" (fromMaybe J.Null $ KM.lookup "order" body) >>= Orders.orderRequest) <$> signedBody (cRandom ctx) aliceOrder
   forM_ [(reservedLate, CRReserved), (revokedLate, CRInvalid)] $ \(stale, refusal) -> do
     let new = codeReg "late" ownerA (fieldsOf aliceOrder) stale
-    placedOrder <- Orders.placeOrder (cOrders ctx) orderTime req (Orders.codeOrderInsert new stale)
+    placedOrder <- Orders.placeOrder (cOrders ctx) orderTime ownerA (fieldsOf aliceOrder) (Orders.codeOrderInsert new stale)
     either Just (const Nothing) placedOrder `shouldBe` Just (Orders.ORCode refusal)
   length <$> registrationsOf ctx ownerA `shouldReturn` 0
 
@@ -1595,7 +1594,7 @@ testNamesOff = withOrders $ \ctx -> do
 testInvoiceCodesOnly :: IO ()
 testInvoiceCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx -> do
   placeOrder ctx aliceOrder `shouldReturn` refusedWith 403 "codes_only"
-  postOrder ctx (KM.fromList [("kind", "name")]) `shouldReturn` refusedWith 403 "codes_only"
+  postOrder ctx (KM.fromList [("kind", "name")]) `shouldReturn` refusedWith 400 "bad_request"
   stubCalls (cStub ctx) `shouldReturn` []
   registrationsOf ctx ownerA `shouldReturn` []
   -- nothing the refusals left meets the same order placed with codes_only off
