@@ -241,7 +241,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "places an order whose invoice and registration its owner reads and cancels, and another owner's binding reads, retries, reveals and cancels as an unknown id" testNewFormOwner
     it "places a code order of its owner" testNewFormCodeOrder
     it "refuses a missing, unknown or idle session with session_expired" testNewFormSessions
-    it "refuses a binding expired, over a day ahead, signed by another key, naming another owner or malformed, and a signature by another key or over another body, session or path" testNewFormSignatures
+    it "refuses a binding expired, over a day ahead, signed by another key or malformed, and a signature by another key or over another body, session or path" testNewFormSignatures
     it "allows every command with an empty scope, only the listed ones otherwise, and none for an unknown tag" testNewFormScope
     it "limits a client's requests at the route, before it reads the body" testNewFormRouteLimit
 

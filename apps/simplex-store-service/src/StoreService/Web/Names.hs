@@ -6,13 +6,12 @@
 module StoreService.Web.Names (Route (..), namesRoutes, namesApp, NameRequest (..), NameCommand (..), sessionHandler, nameRequest) where
 
 import Control.Logger.Simple (logNote)
-import Control.Monad (unless, when)
+import Control.Monad (unless)
 import Control.Monad.Except (ExceptT, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Data.Aeson ((.:), (.:?), (.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Types as JT
-import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
@@ -30,10 +29,10 @@ import Simplex.Messaging.Parsers (parseAll)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Util (eitherToMaybe, tshow)
 import StoreService.Names.Env (NamesEnv (..))
-import StoreService.Names.Orders (SentFields, ordersEnv, textWith)
+import StoreService.Names.Orders (SentFields, ordersEnv)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Reveal (RevealRequest)
-import StoreService.Names.Signatures (NameCommandTag (..), RequestKeyBinding (..), checkBinding, parseChecksumAddress, requestMessage)
+import StoreService.Names.Signatures (NameCommandTag (..), RequestKeyBinding (..), checkBinding, requestMessage)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Names.View (NameRefusal (..))
 import StoreService.Web.Http (HttpEnv, Limit, Respond, codeLimit, createLimit, findLimit, holdMicros, jsonResponse, limitedWith, liveSession, nameBodyBytes, newSession, only, previewLimit, readBoundedBody, readLimit, recordsLimit, requestToken, searchLimit)
@@ -79,8 +78,7 @@ sessionHandler :: HttpEnv -> Request -> Respond -> IO ResponseReceived
 sessionHandler http _ respond = newSession http >>= \session -> respond $ jsonResponse status200 $ J.object ["session" .= decodeLatin1 (strEncode session)]
 
 data NameRequest = NameRequest
-  { owner :: Address,
-    binding :: RequestKeyBinding,
+  { binding :: RequestKeyBinding,
     command :: NameCommand
   }
 
@@ -98,8 +96,7 @@ data NameCommand
 instance J.FromJSON NameRequest where
   parseJSON = J.withObject "names request" $ \o ->
     NameRequest
-      <$> JT.explicitParseField (textWith $ first show . parseChecksumAddress) o "owner"
-      <*> JT.explicitParseField (strParseJSON "binding") o "binding"
+      <$> JT.explicitParseField (strParseJSON "binding") o "binding"
       <*> o .: "command"
 
 instance J.FromJSON NameCommand where
@@ -132,11 +129,10 @@ nameRequest :: HttpEnv -> UTCTime -> Request -> IO (Either NameRefusal (Address,
 nameRequest http now req = runExceptT $ do
   session <- maybe (throwError NRSessionExpired) liveOnly $ header "simplex-session" >>= eitherToMaybe . strDecode
   body <- liftIO (readBoundedBody nameBodyBytes req) >>= maybe (refuse "a body over its size limit") (pure . LB.toStrict)
-  NameRequest {owner, binding = binding@RequestKeyBinding {owner = bound, key}, command} <- either (refuse . ("a malformed request: " <>) . tshow . take 120) pure $ J.eitherDecodeStrict body
+  NameRequest {binding = binding@RequestKeyBinding {key}, command} <- either (refuse . ("a malformed request: " <>) . tshow . take 120) pure $ J.eitherDecodeStrict body
   let (tag, limit) = commandScope command
   liftIO (requestToken http limit req) >>= mapM_ (throwError . NRRateLimited)
-  liftIO (checkBinding now tag binding) >>= either refuse pure
-  when (bound /= owner) $ refuse "the binding names another owner"
+  owner <- liftIO (checkBinding now tag binding) >>= either refuse pure
   signature <- maybe (refuse "an unreadable signature") pure $ header "simplex-signature" >>= eitherToMaybe . parseAll strP
   unless (C.verify' key signature $ requestMessage session (rawPathInfo req) body) $ refuse "the signature is not the request key's"
   pure (owner, command)

@@ -186,14 +186,14 @@ instance StrEncoding RequestKeyBinding where
 maxBindingSeconds :: Integer
 maxBindingSeconds = 86400
 
-checkBinding :: UTCTime -> NameCommandTag -> RequestKeyBinding -> IO (Either Text ())
+checkBinding :: UTCTime -> NameCommandTag -> RequestKeyBinding -> IO (Either Text Address)
 checkBinding now tag RequestKeyBinding {owner, key, keyScope, expires, signature}
   | expiresAt <= now = pure $ Left "the binding expired"
   | expiresAt > addUTCTime (fromInteger maxBindingSeconds) now = pure $ Left "the binding expires too far ahead"
   | not (null keyScope || tag `elem` keyScope) = pure $ Left "the binding's scope excludes the command"
   | otherwise =
       recoverAddress signature (personalDigest $ "SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires)) >>= \case
-        Right signer | signer == owner -> pure $ Right ()
+        Right signer | signer == owner -> pure $ Right owner
         _ -> pure $ Left "the binding is not signed by its owner"
   where
     expiresAt = roundedToUTCTime expires
