@@ -171,7 +171,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads a name's letters and digits in lower case, each digit as the letter it stands for, and matches an entry of 5 letters or more anywhere in it, a shorter one only as the whole name" testNormalizedNames
     it "keeps the list in its file: an entry added is appended, one removed is left out, a repeat, one without letters or no file is refused, and a line without letters stops the start" testUnavailableFile
     it "answers name_check_unavailable when a status or price read fails, or the price is under the floor, reaching no provider" testNameCheckUnavailable
-    it "refuses a body over 16384 bytes, accepting the longest order" testSizes
+    it "refuses a body over 16384 bytes, accepting the longest order in the old and the new form" testSizes
     it "refuses a malformed owner, an unknown method, price or kind, and an order outside 6-63 letters" testFormats
     it "parses an order only with every field well formed, sealed of at most 11095 characters and terms of the agreed format" testOrderFormats
     it "answers after the name's turn, so a slow reader of one answer holds no other order for the name, paid or by code, answered at once" testSlowReaderHoldsNoTurn
@@ -238,7 +238,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads the chain only in a free view slot and within one deadline, else answers unread" testViewReadsBounded
     it "reads the order's balance, none before its first credit, and its refunded cents after a refund" testViewBalance
   describe "the new form" $ do
-    it "places an order whose invoice and registration its owner reads and cancels, and another owner's binding reads, retries, reveals and cancels as an unknown id" testNewFormOwner
+    it "places an order whose invoice and registration its owner reads and cancels, refusing an unknown wait, and another owner's binding reads, retries, reveals and cancels as an unknown id, as any binding a badge invoice" testNewFormOwner
     it "places a code order of its owner" testNewFormCodeOrder
     it "refuses a missing, unknown or idle session with session_expired" testNewFormSessions
     it "refuses a binding expired, over a day ahead, signed by another key or malformed, and a signature by another key or over another body, session or path" testNewFormSignatures
@@ -896,6 +896,9 @@ testSizes = withOrders $ \ctx -> do
   longest <- signedBody (cRandom ctx) aliceOrder {oSealed = T.replicate 11095 "a"}
   LB.length (J.encode longest) `shouldSatisfy` (< 16384)
   fst <$> postOrder ctx longest `shouldReturn` 200
+  byA <- namesAs ctx keyA ownerA
+  longestCommand <- orderCommand ctx aliceOrder {oLabel = "dynamis", oPrice = 20000, oSecret = secretOf 2, oSealed = T.replicate 11095 "a"}
+  fst <$> byA longestCommand `shouldReturn` 200
 
 testOrderFormats :: IO ()
 testOrderFormats = do
@@ -2106,7 +2109,14 @@ testNewFormOwner = withOrders $ \ctx -> do
   let invId = textOf "invoiceId" v
   RegistrationId rid <- nrId <$> invoiceRegistration ctx (InvoiceId invId)
   textOf "invoiceId" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId]) `shouldReturn` invId
+  textOf "status" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId, "wait" .= ("paid" :: Text)]) `shouldReturn` "open"
+  sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId, "wait" .= ("unpaid" :: Text)]) `shouldReturn` refusedWith 400 "bad_request"
   fst <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readRegistration" :: Text), "registrationId" .= rid]) `shouldReturn` 200
+  seedBadgePrice (cStore ctx) "price1"
+  createInvoiceRows (cStore ctx) sampleInvoice `shouldReturn` Right ()
+  let InvoiceId badgeInvoice = niInvoiceId sampleInvoice
+  forM_ [["type" .= ("readInvoice" :: Text), "invoiceId" .= badgeInvoice], ["type" .= ("cancel" :: Text), "invoiceId" .= badgeInvoice]] $ \command ->
+    sendNames ctx session pk (namesRequest binding command) `shouldReturn` refusedWith 404 "not_found"
   rv <- revealOf (cRandom ctx) aliceOrder
   (pkB, bindingB) <- bindingOf ctx keyB (addressOf ownerBText) [] 3600
   let byB = sendNames ctx session pkB . namesRequest bindingB
@@ -2186,6 +2196,6 @@ testNewFormRouteLimit :: IO ()
 testNewFormRouteLimit = withOrders $ \ctx@Ctx {cClient} -> do
   client <- clientHeader ctx
   let send = answerOf <$> webRequestBody cClient "POST" "/api/names" [(hContentType, "application/json"), client] "{"
-  replicateM_ 120 $ send `shouldReturn` refusedWith 401 "session_expired"
+  replicateM_ 240 $ send `shouldReturn` refusedWith 401 "session_expired"
   limitedAnswer <- send
   fmap (KM.delete "retryAfter") <$> limitedAnswer `shouldBe` refusedWith 429 "rate_limited"
