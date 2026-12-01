@@ -55,6 +55,20 @@ class SubmemberTest {
   }
 
   @Test
+  fun itemSentAsSubmemberIsMarkedDeletedWithIt() = recorded("submembers/sent-as-member-removed-with-messages") { (removed) ->
+    replay("submembers/sent-as-member")
+    val (chat, _) = assertNotNull(ChatController.apiGetChat(null, ChatType.Group, 1, null, pagination = ChatPagination.Last(1)))
+    ChatModel.currentUser.value = User.sampleData
+    ChatModel.users.add(UserInfo(User.sampleData, 0))
+    withContext(Dispatchers.Main) {
+      ChatModel.chatId.value = chat.chatInfo.id
+      ChatModel.chatsContext.chatItems.replaceAll(chat.chatItems)
+    }
+    ChatController.processReceivedMsg(removed)
+    assertEquals("bob", (ChatModel.chatsContext.chatItems.value.single().meta.itemDeleted as? CIDeleted.Moderated)?.byGroupMember?.displayName)
+  }
+
+  @Test
   fun submemberIsRemovedWithItsViaMember() {
     val reviewer = receiveRemovalOfViaMember()
     assertEquals(GroupMemberStatus.MemRemoved, ChatModel.groupMembers.value.single { it.groupMemberId == reviewer.groupMemberId }.memberStatus)

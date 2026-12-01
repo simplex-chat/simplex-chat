@@ -1347,11 +1347,11 @@ userProfileInGroup' User {profile = p} mg incognitoProfile =
    in maybe p' (\g -> redactedMemberProfile g (membership g) p') mg
 
 memberInfo :: GroupInfo -> GroupMember -> MemberInfo
-memberInfo g m@GroupMember {memberId, memberRole, memberProfile, memberPubKey, activeConn, memberBadgeProof, memberVia} =
+memberInfo g m@GroupMember {memberId, memberRole, memberProfile, memberPubKey, activeConn, memberChatVRange, memberBadgeProof, memberVia} =
   MemberInfo
     { memberId,
       memberRole,
-      v = ChatVersionRange . peerChatVRange <$> activeConn,
+      v = ChatVersionRange <$> (peerChatVRange <$> activeConn <|> memberChatVRange <$ memberVia),
       profile = (p :: Profile) {badge = mfilter (acceptedProof $ memberPresHeader g memberId memberPubKey) (unNoJSON memberBadgeProof <|> badge)},
       memberKey = MemberKey <$> memberPubKey,
       via = memberVia

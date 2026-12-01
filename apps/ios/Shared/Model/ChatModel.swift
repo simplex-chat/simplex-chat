@@ -983,7 +983,9 @@ final class ChatModel: ObservableObject {
 
         func isRemovedMemberItem(_ item: ChatItem) -> Bool {
             switch item.chatDir {
-            case .groupSnd: return removedMember.groupMemberId == groupInfo.membership.groupMemberId
+            case .groupSnd:
+                if case let .member(m) = item.meta.sentAs, m.groupMemberId == removedMember.groupMemberId { return true }
+                return removedMember.groupMemberId == groupInfo.membership.groupMemberId
             case let .groupRcv(groupMember): return groupMember.groupMemberId == removedMember.groupMemberId || groupMember.memberVia == removedMember.memberId
             default: return false
             }

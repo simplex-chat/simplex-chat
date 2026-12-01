@@ -101,6 +101,22 @@ final class SubmemberTests: XCTestCase {
     }
 
     @MainActor
+    func testItemSentAsSubmemberIsMarkedDeletedWithIt() async throws {
+        try replay("submembers/sent-as-member")
+        let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 1))
+        let removed = try XCTUnwrap(recordedEvents("submembers/sent-as-member-removed-with-messages").first)
+        ChatModel.shared.currentUser = User.sampleData
+        ChatModel.shared.users = [UserInfo(user: User.sampleData, unreadCount: 0)]
+        ChatModel.shared.chatId = chat.chatInfo.id
+        ChatModel.shared.im.reversedChatItems = chat.chatItems.reversed()
+        await processReceivedMsg(removed)
+        guard case let .moderated(_, byGroupMember)? = ChatModel.shared.im.reversedChatItems.first?.meta.itemDeleted else {
+            return XCTFail("not moderated: \(ChatModel.shared.im.reversedChatItems)")
+        }
+        XCTAssertEqual(byGroupMember.displayName, "bob")
+    }
+
+    @MainActor
     func testSubmemberIsRemovedWithItsViaMember() async throws {
         guard let reviewer = try await receiveRemovalOfViaMember() else { return }
         XCTAssertEqual(ChatModel.shared.getGroupMember(reviewer.groupMemberId)?.wrapped.memberStatus, .memRemoved)

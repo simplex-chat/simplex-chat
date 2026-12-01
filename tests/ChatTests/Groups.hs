@@ -383,6 +383,7 @@ chatGroupTests = do
     it "priority and edit window of messages sent as member follow member role at sender and receivers" testSubmemberRoleRules
     it "remove user's submember" testSubmemberRemove
     it "remove user's submember by another admin" testSubmemberRemoveByAdmin
+    it "removal of user's submember with messages marks messages sent as it deleted" testSubmemberRemovedWithMessages
     it "remove submembers of member that leaves; joiner gets no introduction and no history of them" testSubmemberViaLeft
     it "remove submembers of member removed by admin, on every member's side" testSubmemberViaRemoved
     it "removal of member with messages marks messages of its submembers deleted" testSubmemberViaRemovedWithMessages
@@ -17402,6 +17403,29 @@ testSubmemberRemoveByAdmin =
       agentSendBody alice connId $ chatMsgToBody $ ChatMessage chatInitialVRange (Just $ SharedMsgId "removed_msg") (XMsgNew ((mcSimple (MCText "late") :: MsgContainer) {asMember = Just MemberRef {memberId = reviewerId, memberName = "reviewer"}}))
       alice #> "#team hello"
       [bob, cath] *<# "#team alice> hello"
+
+testSubmemberRemovedWithMessages :: HasCallStack => TestParams -> IO ()
+testSubmemberRemovedWithMessages ps = do
+  events <- newTVarIO []
+  let hook _ evt = evt <$ case evt of
+        Right CEvtDeletedMember {} -> recordEvent events evt
+        _ -> pure ()
+  withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} "alice" aliceProfile $ \alice ->
+    withNewTestChat ps "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        createGroup3 "team" alice bob cath
+        addSubmember alice "member"
+        submemberAdded [bob, cath]
+        GroupMember {groupMemberId = reviewerId} <- getTestMember alice "team" "reviewer"
+        alice ##> ("/_send #1(as_member=" <> show reviewerId <> ") text hi")
+        alice <# "#team hi"
+        [bob, cath] *<# "#team reviewer> hi"
+        apiFixture "submembers/sent-as-member" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chat #1 count=1"]}
+        eventsFixture "submembers/sent-as-member-removed-with-messages" events $ do
+          bob ##> "/rm #team reviewer messages=on"
+          bob <## "#team: you removed reviewer from the group with all messages (signed)"
+          mapM_ (<## "#team: bob removed reviewer from the group with all messages (signed)") [alice, cath]
+        alice #$> ("/_get chat #1 count=2", chat, [(1, "hi [marked deleted by bob]"), (0, "removed reviewer (signed)")])
 
 testSubmemberViaLeft :: HasCallStack => TestParams -> IO ()
 testSubmemberViaLeft =
