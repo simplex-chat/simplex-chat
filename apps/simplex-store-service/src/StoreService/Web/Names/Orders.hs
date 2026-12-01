@@ -8,6 +8,7 @@ module StoreService.Web.Names.Orders
   ( Answer (..),
     Requester (..),
     ownedBy,
+    ownedRegistration,
     answerNow,
     refusalAnswer,
     sendAnswer,
@@ -27,7 +28,7 @@ where
 import Control.Concurrent.STM (atomically)
 import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, mfilter, unless)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Aeson ((.:), (.=))
 import qualified Data.Aeson as J
@@ -89,12 +90,15 @@ paymentMethod = textParseJSON "payment method"
 -- | An order's answer and the work its commit leaves, both done after the name's turn, so a slow client holds no turn.
 data Answer = Answer {aResponse :: Either NameRefusal Response, aAfter :: IO ()}
 
-data Requester = RNameKey Address | RBound Address | RUnsigned
+data Requester = RBound Address | RUnsigned
 
 ownedBy :: Requester -> NameRegistrationOrder -> Bool
 ownedBy = \case
   RBound owner -> (== owner) . nrOwner
-  _ -> const True
+  RUnsigned -> const True
+
+ownedRegistration :: OrdersEnv -> Requester -> RegistrationId -> IO (Maybe NameRegistrationOrder)
+ownedRegistration OrdersEnv {oeStore} requester rid = mfilter (ownedBy requester) <$> withTransaction oeStore (`getRegistration` rid)
 
 answerNow :: Response -> Answer
 answerNow r = Answer {aResponse = Right r, aAfter = pure ()}

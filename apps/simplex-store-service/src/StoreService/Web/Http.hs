@@ -175,17 +175,17 @@ newSession :: HttpEnv -> IO ByteString
 newSession HttpEnv {heSessions} = do
   session <- getRandomBytes 32
   now <- getCurrentTime
-  atomically $ modifyTVar' heSessions $ Map.insert session now . reclaim maxSessions (idle now) id
+  atomically $ modifyTVar' heSessions $ Map.insert session now . reclaim maxSessions (active now) id
   pure session
 
-idle :: UTCTime -> UTCTime -> Bool
-idle now lastAt = diffUTCTime now lastAt < sessionIdleSeconds
+active :: UTCTime -> UTCTime -> Bool
+active now lastAt = diffUTCTime now lastAt < sessionIdleSeconds
 
 liveSession :: HttpEnv -> ByteString -> IO Bool
 liveSession HttpEnv {heSessions} session = do
   now <- getCurrentTime
   atomically $ stateTVar' heSessions $ \sessions -> case Map.lookup session sessions of
-    Just lastAt | idle now lastAt -> (True, Map.insert session now sessions)
+    Just lastAt | active now lastAt -> (True, Map.insert session now sessions)
     Just _ -> (False, Map.delete session sessions)
     Nothing -> (False, sessions)
 

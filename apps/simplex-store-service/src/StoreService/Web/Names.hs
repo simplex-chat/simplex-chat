@@ -13,7 +13,6 @@ import Control.Monad.IO.Class (liftIO)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
-import Data.ByteString (ByteString)
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
 import Data.Text (Text)
@@ -111,7 +110,8 @@ commandScope = \case
 
 nameRequest :: HttpEnv -> UTCTime -> Request -> IO (Either NameRefusal (Address, NameCommand))
 nameRequest http now req = runExceptT $ do
-  session <- maybe (throwError NRSessionExpired) liveOnly $ header "simplex-session" >>= eitherToMaybe . strDecode
+  session <- maybe (throwError NRSessionExpired) pure $ header "simplex-session" >>= eitherToMaybe . strDecode
+  liftIO (liveSession http session) >>= (`unless` throwError NRSessionExpired)
   body <- liftIO (readBoundedBody nameBodyBytes req) >>= maybe (refuse "a body over its size limit") (pure . LB.toStrict)
   NameRequest {binding = binding@RequestKeyBinding {key}, command} <- either (refuse . ("a malformed request: " <>) . tshow . take 120) pure $ J.eitherDecodeStrict body
   let (tag, limit) = commandScope command
@@ -122,7 +122,5 @@ nameRequest http now req = runExceptT $ do
   pure (owner, command)
   where
     header name = lookup name (requestHeaders req)
-    liveOnly :: ByteString -> ExceptT NameRefusal IO ByteString
-    liveOnly session = liftIO (liveSession http session) >>= \live -> if live then pure session else throwError NRSessionExpired
     refuse :: Text -> ExceptT NameRefusal IO a
     refuse why = liftIO (logNote $ "POST /api/names refused: " <> why) >> throwError NRBadRequest

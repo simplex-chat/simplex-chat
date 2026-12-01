@@ -38,7 +38,7 @@ import StoreService.Names.View (NameRefusal (..), registrationView)
 import StoreService.Web.Http (Respond, jsonResponse, maxBodyBytes, nameBodyBytes, readBoundedBody)
 import StoreService.Providers (Provider)
 import StoreService.Waiters (Waiters)
-import StoreService.Web.Names.Orders (Answer (..), Requester (..), announceHeld, answerNow, orderChecked, refusalAnswer, refused, sendAnswer)
+import StoreService.Web.Names.Orders (Answer (..), announceHeld, answerNow, orderChecked, refusalAnswer, refused, sendAnswer)
 import StoreService.Web.Names.Registration (registrationChanged)
 
 data FindRequest = FindRequest
@@ -112,28 +112,24 @@ legacySelectNameHandler env@OrdersEnv {oeNow} providers waiters rid req respond 
       now <- oeNow
       recoverAddress signature (personalDigest $ selectionMessage rid fields timestamp) >>= \case
         Left _ -> refuse $ ORBadRequest "the signature is not readable"
-        Right signer -> either refuse (\() -> selectNameHandler env providers waiters rid (RNameKey signer) fields reveal) $ checkTimestamp now timestamp
+        Right signer -> either refuse (\() -> selectNameHandler env providers waiters rid signer (refuse $ ORBadRequest "the order is another owner's") fields reveal) $ checkTimestamp now timestamp
     refuse = refused "POST /api/registration/:id/name"
 
 -- | POST /api/registration/:id/name, a name selected for a taken order, under the turns of both names, with a new order's checks.
-selectNameHandler :: OrdersEnv -> [Provider] -> Waiters -> RegistrationId -> Requester -> OrderFields -> RevealRequest -> IO Answer
-selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow} providers waiters rid@(RegistrationId ridText) requester order reveal = case requester of
-  RNameKey owner -> selectAs owner $ refuse $ ORBadRequest "the order is another owner's"
-  RBound owner -> selectAs owner $ pure $ refusalAnswer NRNotFound
-  RUnsigned -> refuse $ ORBadRequest "an unsigned selection"
+selectNameHandler :: OrdersEnv -> [Provider] -> Waiters -> RegistrationId -> Address -> IO Answer -> OrderFields -> RevealRequest -> IO Answer
+selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow} providers waiters rid@(RegistrationId ridText) owner otherOwner order reveal =
+  withTransaction oeStore (`getRegistration` rid) >>= \case
+    Nothing -> pure $ refusalAnswer NRNotFound
+    Just r@NameRegistrationOrder {nrOwner}
+      | nrOwner /= owner -> otherOwner
+      | otherwise ->
+          withRegistrationTurns oeStore oeTurns r (ofLabelHash order) inTurns
+            >>= maybe (pure $ refusalAnswer NRNotFound) (either (const changed) pure)
   where
-    selectAs owner otherOwner =
-      withTransaction oeStore (`getRegistration` rid) >>= \case
-        Nothing -> pure $ refusalAnswer NRNotFound
-        Just r@NameRegistrationOrder {nrOwner}
-          | nrOwner /= owner -> otherOwner
-          | otherwise ->
-              withRegistrationTurns oeStore oeTurns r (ofLabelHash order) (inTurns owner)
-                >>= maybe (pure $ refusalAnswer NRNotFound) (either (const changed) pure)
-    inTurns owner stored = do
+    inTurns stored = do
       now <- oeNow
-      select owner now stored
-    select owner now r@NameRegistrationOrder {nrYears, nrPrice, nrPayment, nrDisputeDays, nrReveal}
+      select now stored
+    select now r@NameRegistrationOrder {nrYears, nrPrice, nrPayment, nrDisputeDays, nrReveal}
       | orderFieldsOf r == order = answerNow . jsonResponse status200 . J.toJSON <$> registrationView oeStore oeConfig oeContracts now r
       | OTaken takenAt <- nrPhase r =
           withTransaction oeStore (\db -> overdueOrdersMet db owner order now) >>= \case
@@ -141,9 +137,9 @@ selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow}
             Just _ ->
               orderChecked env now owner order (orderYears order nrYears) (nrPrice <$ paymentInvoice nrPayment) nrDisputeDays nrReveal reveal >>= \case
                 Left refusal -> refuse refusal
-                Right rv -> write owner now r takenAt rv
+                Right rv -> write now r takenAt rv
       | otherwise = refuse $ ORBadRequest "the order's name is selected"
-    write owner now r takenAt rv =
+    write now r takenAt rv =
       selectName env owner order r takenAt rv >>= \case
         Right closed -> selectedAnswer now closed
         Left WRChanged -> changed

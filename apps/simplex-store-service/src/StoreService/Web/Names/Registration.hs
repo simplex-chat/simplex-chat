@@ -19,7 +19,7 @@ where
 import Control.Concurrent.STM (atomically)
 import qualified Control.Exception as E
 import Control.Logger.Simple (logNote)
-import Control.Monad (join, mfilter)
+import Control.Monad (join)
 import qualified Data.Aeson as J
 import Data.Int (Int64)
 import Data.Maybe (maybeToList)
@@ -40,14 +40,14 @@ import StoreService.Names.Turns (withRegistrationTurn)
 import StoreService.Names.View (NameRefusal (..), RegistrationView, lapseMoment, lapsedAt, registrationVersion, registrationView)
 import StoreService.Names.Worker (Retried (..), RetryRefusal (..), retryRegistration)
 import StoreService.Web.Http (HttpEnv, Respond, holdsFullSeconds, jsonResponse, maxBodyBytes, readBoundedBody, withHoldSlot)
-import StoreService.Web.Names.Orders (Requester (..), orderRefusal, ownedBy, refusalResponse)
+import StoreService.Web.Names.Orders (Requester (..), orderRefusal, ownedRegistration, refusalResponse)
 
 legacyRegistrationHandler :: OrdersEnv -> HttpEnv -> Int -> RegistrationId -> Request -> Respond -> IO ResponseReceived
 legacyRegistrationHandler env http hold rid req = registrationHandler env http hold RUnsigned rid (versionParam req)
 
 -- | GET /api/registration/:id, held while its version is seenVersion.
 registrationHandler :: OrdersEnv -> HttpEnv -> Int -> Requester -> RegistrationId -> Maybe Int64 -> Respond -> IO ResponseReceived
-registrationHandler OrdersEnv {oeStore, oeConfig, oeContracts, oePhases, oeNow} http hold requester rid seenVersion respond =
+registrationHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oePhases, oeNow} http hold requester rid seenVersion respond =
   readNow >>= \case
     Nothing -> respond $ refusalResponse NRNotFound
     Just (now, r@NameRegistrationOrder {nrVersion})
@@ -56,7 +56,7 @@ registrationHandler OrdersEnv {oeStore, oeConfig, oeContracts, oePhases, oeNow} 
             >>= maybe (respond $ refusalResponse $ NRRateLimited holdsFullSeconds) (const $ readNow >>= maybe (respond $ refusalResponse NRNotFound) answer)
       | otherwise -> answer (now, r)
   where
-    readNow = oeNow >>= \now -> withTransaction oeStore (`getRegistration` rid) >>= traverse (\r -> (now, r) <$ noteRead oeStore now r) . mfilter (ownedBy requester)
+    readNow = oeNow >>= \now -> ownedRegistration env requester rid >>= traverse (\r -> (now, r) <$ noteRead oeStore now r)
     answer (now, r) = respond . jsonResponse status200 . J.toJSON =<< registrationView oeStore oeConfig oeContracts now r
 
 -- | What a reveal decided in the name's turn, with the version it wrote; the publish and the answer come after the turn.
@@ -77,7 +77,7 @@ legacyRevealHandler env rid req respond =
 -- | POST /api/registration/:id/reveal, its checks in the contract's order, from the stored commitment in the name's turn.
 revealHandler :: OrdersEnv -> Requester -> RegistrationId -> RevealRequest -> Respond -> IO ResponseReceived
 revealHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oePhases, oeNow} requester rid@(RegistrationId ridText) request respond =
-  mfilter (ownedBy requester) <$> withTransaction oeStore (`getRegistration` rid) >>= \case
+  ownedRegistration env requester rid >>= \case
     Nothing -> respond $ refusalResponse NRNotFound
     Just r -> withRegistrationTurn oeStore oeTurns r decide >>= answer . maybe RDGone (either (const RDChanged) id)
   where
@@ -115,7 +115,7 @@ revealHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oePhases, 
 -- | POST /api/registration/:id/retry, a lapsed order committed again, in the name's turn; the publish and the answer come after the turn.
 retryHandler :: OrdersEnv -> Requester -> RegistrationId -> Respond -> IO ResponseReceived
 retryHandler env@OrdersEnv {oeStore, oeTurns, oePhases} requester rid respond =
-  mfilter (ownedBy requester) <$> withTransaction oeStore (`getRegistration` rid) >>= \case
+  ownedRegistration env requester rid >>= \case
     Nothing -> respond $ refusalResponse NRNotFound
     Just r -> withRegistrationTurn oeStore oeTurns r (retryRegistration env) >>= maybe (respond $ refusalResponse NRNotFound) (answer . either (const RTChanged) id)
   where

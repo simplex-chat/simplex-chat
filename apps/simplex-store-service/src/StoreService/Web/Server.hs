@@ -27,8 +27,8 @@ import StoreService.Names.Env (NamesEnv)
 import StoreService.Names.Orders (OrdersEnv (..), noteRead, ordersEnv, sentFields)
 import StoreService.Names.Phases (RegistrationId, awaitChange)
 import StoreService.Names.Registration (tldLabel)
-import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), getRegistration, namePhase)
-import StoreService.Names.View (lapseMoment, registrationVersion)
+import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), namePhase)
+import StoreService.Names.View (NameRefusal (..), lapseMoment, registrationVersion)
 import StoreService.Orders (RegistrationChanged (..), cancelOpenInvoice)
 import StoreService.Poller (ReadHints, queueReadHint)
 import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), WebhookError (..), WebhookEvent (..), providerErrorText, providerNamed)
@@ -36,14 +36,14 @@ import StoreService.Store.Invoices (CreateError (..), InvoicePayment (..), Invoi
 import StoreService.Waiters (Seen, Waiters, awaitStatus)
 import StoreService.Web.Http
 import StoreService.Web.Names (NameCommand (..), nameRequest, namesApp, namesRoutes, sessionHandler)
-import StoreService.Web.Names.Orders (Requester (..), codeOrderHandler, legacyNameInvoiceHandler, nameInvoiceHandler, nameInvoiceView, ownedBy, refusalResponse, refused, sendAnswer)
+import StoreService.Web.Names.Orders (Requester (..), codeOrderHandler, legacyNameInvoiceHandler, nameInvoiceHandler, nameInvoiceView, ownedRegistration, refusalAnswer, refusalResponse, refused, sendAnswer)
 import StoreService.Web.Names.Owner (findHandler, selectNameHandler)
 import StoreService.Web.Names.Registration (heldFor, registrationChanged, registrationHandler, retryHandler, revealHandler, versionParam)
 import Control.Concurrent.Async (race)
 import Control.Concurrent.STM (atomically)
 import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
-import Control.Monad (filterM, mfilter, void, when)
+import Control.Monad (filterM, void, when)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
@@ -68,7 +68,7 @@ import qualified Network.Wai.Handler.Warp as Warp
 import Simplex.Chat.Badges (BadgeType)
 import Simplex.Chat.Badges.Types (BadgeOfferId (..), BadgePriceId (..))
 import Simplex.Chat.PaymentService.Types (InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
-import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
+import Simplex.Messaging.Agent.Store.Common (DBStore)
 import Simplex.Messaging.Encoding.String (textDecode, textEncode)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Parsers (defaultJSON)
@@ -272,9 +272,9 @@ readNameInvoice env@WebEnv {weConfig, weWaiters, weHoldMicros, weHttp} orders@Or
 
 -- | The invoice and its registration as a read now shows them.
 readName :: OrdersEnv -> Requester -> InvoiceRow -> RegistrationId -> IO (Maybe (UTCTime, InvoiceRow, NameRegistrationOrder))
-readName OrdersEnv {oeStore, oeNow} requester row rid = do
+readName orders@OrdersEnv {oeStore, oeNow} requester row rid = do
   now <- oeNow
-  withTransaction oeStore (`getRegistration` rid) >>= traverse (\r -> (now, invoiceAt now row, r) <$ noteRead oeStore now r) . mfilter (ownedBy requester)
+  ownedRegistration orders requester rid >>= traverse (\r -> (now, invoiceAt now row, r) <$ noteRead oeStore now r)
 
 -- | The counter a hold watches starts at zero, so a payment recorded before this request arrived cannot wake it.
 samePayment :: Maybe (Text, Bool) -> InvoiceRow -> Bool
@@ -337,7 +337,7 @@ cancelInvoiceHandler env@WebEnv {weStore, weProviders} requester invId respond =
           Right () -> finish
   where
     ownedRow row@InvoiceRow {irProduct} = case (requester, irProduct, weOrders env) of
-      (RBound _, IPName rid, Just OrdersEnv {oeStore}) -> mfilter (ownedBy requester) <$> withTransaction oeStore (`getRegistration` rid) <&> (row <$)
+      (RBound _, IPName rid, Just orders) -> (row <$) <$> ownedRegistration orders requester rid
       (RBound _, _, _) -> pure Nothing
       _ -> pure $ Just row
     funded InvoiceRow {irPayment} = maybe False paymentHolds irPayment
@@ -358,7 +358,7 @@ namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros}
       NCReadRegistration {registrationId, seenVersion} -> registrationHandler orders weHttp weHoldMicros (RBound owner) registrationId seenVersion respond
       NCReadInvoice {invoiceId, wait, seenVersion, seenPaid, seenFull} ->
         readInvoiceHandler env (RBound owner) invoiceId InvoiceSeen {wait = wait >>= textDecode, seenVersion, seenPayment = (,fromMaybe False seenFull) <$> seenPaid} respond
-      NCSelectName {registrationId, order, reveal} -> ordered order $ \fields -> selectNameHandler orders weProviders weWaiters registrationId (RBound owner) fields reveal
+      NCSelectName {registrationId, order, reveal} -> ordered order $ \fields -> selectNameHandler orders weProviders weWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal
       NCReveal {registrationId, reveal} -> revealHandler orders (RBound owner) registrationId reveal respond
       NCRetry {registrationId} -> retryHandler orders (RBound owner) registrationId respond
       NCCancel {invoiceId} -> cancelInvoiceHandler env (RBound owner) invoiceId respond
