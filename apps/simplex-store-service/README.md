@@ -1267,6 +1267,12 @@ rewrites the file without the entry. Both refuse an entry without letters or dig
 nothing changed while `unavailable_file` is not set. Without `[names]`, both answer that names are not
 enabled.
 
+With `unavailable_file` set, the service also reads the labels of the names registered on chain, at start
+and then every hour, and reports those that match an entry, whichever client registered them: a warning in
+the log, and with `[group]` a message in the managed group, for at most 100 names each. A name is reported
+once while it stays registered and listed, and again after a restart. A label that the store does not sell
+is shown by the name's node (its namehash). Subnames are not compared, and nothing is done to a name.
+
 ### Dispute days
 
 Each name the sponsor registers has a dispute period, within which the guardian or the controller's

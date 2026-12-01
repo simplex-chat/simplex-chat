@@ -7,6 +7,7 @@ module StoreService.Names.Census
     RecordsSet (..),
     recordsLabel,
     registeredNames,
+    registeredLabels,
   )
 where
 
@@ -20,8 +21,8 @@ import Data.Word (Word64)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
-import Simplex.Messaging.Util (toChunks)
-import StoreService.Names.Abi (AbiError, decodeAddress, decodeBytes32, decodeLabels, decodeString, decodeUint256, uint256)
+import Simplex.Messaging.Util (safeDecodeUtf8, toChunks)
+import StoreService.Names.Abi (AbiError, decodeAddress, decodeBytes, decodeBytes32, decodeLabels, decodeUint256, uint256)
 import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainConfig (..), ChainError, latestBlock)
 import StoreService.Names.Contracts (Contracts (ctChain), callAt, isZeroAddress, textRecordAt)
 import StoreService.Names.Registration (LinkKind (..), childNode, recordKey)
@@ -64,22 +65,30 @@ childrenPage = 100
 -- the subname registrar names an owner. A name whose resolver is not the configured one is counted without its records.
 registeredNames :: Contracts -> IO (Either ChainError RegisteredNames)
 registeredNames ct = runExceptT $ do
-  Block {blockNumber, blockTimestamp} <- ExceptT $ latestBlock c
+  block@Block {blockNumber} <- ExceptT $ latestBlock c
   let at = AtBlock blockNumber
   registry <- ExceptT $ callAt ct at cBaseRegistrar ("ens()", "") decodeAddress
   subnames <- ExceptT $ callAt ct at cBaseRegistrar ("subnameHook()", "") decodeAddress
-  base <- ExceptT $ callAt ct at cBaseRegistrar ("baseNode()", "") decodeBytes32
-  total <- ExceptT $ callAt ct at cBaseRegistrar ("totalSupply()", "") decodeUint256
   let env = ReadsAt {raContracts = ct, raAt = at, raRegistry = registry, raSubnames = subnames, raResolver = cResolver}
-      registrar :: ByteString -> Integer -> (ByteString -> Either AbiError a) -> IO (Either ChainError a)
-      registrar signature i = readAt env cBaseRegistrar signature (uint256 i)
-  ids <- readAll [registrar "tokenByIndex(uint256)" i decodeUint256 | i <- [0 .. total - 1]]
-  expiries <- readAll [registrar "nameExpires(uint256)" i decodeUint256 | i <- ids]
-  let live = [i | (i, expiry) <- zip ids expiries, expiry > toInteger (roundedSeconds blockTimestamp)]
-  labels <- readAll [registrar "labelOf(uint256)" i decodeString | i <- live]
-  RegisteredNames blockNumber <$> levels env 2 [(childNode base (LabelHash $ uint256 i), label) | (i, label) <- zip live labels]
+  RegisteredNames blockNumber <$> (levels env 2 =<< liveNames ct block)
   where
     c@ChainClient {ccConfig = ChainConfig {cBaseRegistrar, cResolver}} = ctChain ct
+
+registeredLabels :: Contracts -> IO (Either ChainError [Node])
+registeredLabels ct = runExceptT $ liveNames ct =<< ExceptT (latestBlock $ ctChain ct)
+
+liveNames :: Contracts -> Block -> ExceptT ChainError IO [Node]
+liveNames ct Block {blockNumber, blockTimestamp} = do
+  base <- ExceptT $ registrar ("baseNode()", "") decodeBytes32
+  total <- ExceptT $ registrar ("totalSupply()", "") decodeUint256
+  ids <- readAll [registrar ("tokenByIndex(uint256)", uint256 i) decodeUint256 | i <- [0 .. total - 1]]
+  expiries <- readAll [registrar ("nameExpires(uint256)", uint256 i) decodeUint256 | i <- ids]
+  let live = [i | (i, expiry) <- zip ids expiries, expiry > toInteger (roundedSeconds blockTimestamp)]
+  labels <- readAll [registrar ("labelOf(uint256)", uint256 i) (fmap safeDecodeUtf8 . decodeBytes) | i <- live]
+  pure [(childNode base (LabelHash $ uint256 i), label) | (i, label) <- zip live labels]
+  where
+    registrar :: (ByteString, ByteString) -> (ByteString -> Either AbiError a) -> IO (Either ChainError a)
+    registrar = callAt ct (AtBlock blockNumber) $ cBaseRegistrar $ ccConfig $ ctChain ct
 
 levels :: ReadsAt -> Int -> [Node] -> ExceptT ChainError IO [NameEntry]
 levels env level nodes
