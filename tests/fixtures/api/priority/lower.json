@@ -255,7 +255,9 @@
               "itemText": "answer",
               "itemTs": "1970-01-01T00:00:00Z",
               "priority": 1,
-              "showGroupAsSender": false,
+              "sentAs": {
+                "type": "user"
+              },
               "updatedAt": "1970-01-01T00:00:00Z",
               "userMention": true
             },
@@ -568,7 +570,9 @@
             },
             "itemText": "answer!",
             "itemTs": "1970-01-01T00:00:00Z",
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": false
           },
@@ -657,7 +661,9 @@
             "itemText": "answer",
             "itemTs": "1970-01-01T00:00:00Z",
             "priority": 1,
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": true
           },
@@ -994,7 +1000,9 @@
               "itemText": "alert",
               "itemTs": "1970-01-01T00:00:00Z",
               "priority": 1,
-              "showGroupAsSender": false,
+              "sentAs": {
+                "type": "user"
+              },
               "updatedAt": "1970-01-01T00:00:00Z",
               "userMention": true
             },
@@ -1308,7 +1316,9 @@
             "itemText": "alert",
             "itemTs": "1970-01-01T00:00:00Z",
             "priority": -1,
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": false
           },
@@ -1397,7 +1407,9 @@
             "itemText": "alert",
             "itemTs": "1970-01-01T00:00:00Z",
             "priority": 1,
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": true
           },

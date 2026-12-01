@@ -162,7 +162,7 @@
                   "localDisplayName": "reviewer",
                   "memberCategory": "post",
                   "memberChatVRange": {
-                    "maxVersion": 9,
+                    "maxVersion": 23,
                     "minVersion": 9
                   },
                   "memberContactProfileId": 4,
@@ -205,7 +205,9 @@
                 },
                 "itemText": "hello",
                 "itemTs": "1970-01-01T00:00:00Z",
-                "showGroupAsSender": false,
+                "sentAs": {
+                  "type": "user"
+                },
                 "updatedAt": "1970-01-01T00:00:00Z",
                 "userMention": false
               },
@@ -294,7 +296,9 @@
                 },
                 "itemText": "ok",
                 "itemTs": "1970-01-01T00:00:00Z",
-                "showGroupAsSender": false,
+                "sentAs": {
+                  "type": "user"
+                },
                 "updatedAt": "1970-01-01T00:00:00Z",
                 "userMention": false
               },
@@ -678,7 +682,7 @@
               "localDisplayName": "reviewer",
               "memberCategory": "post",
               "memberChatVRange": {
-                "maxVersion": 9,
+                "maxVersion": 23,
                 "minVersion": 9
               },
               "memberContactProfileId": 4,

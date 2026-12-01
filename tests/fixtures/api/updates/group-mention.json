@@ -251,7 +251,9 @@
               },
               "itemText": "hello",
               "itemTs": "1970-01-01T00:00:00Z",
-              "showGroupAsSender": false,
+              "sentAs": {
+                "type": "user"
+              },
               "updatedAt": "1970-01-01T00:00:00Z",
               "userMention": false
             },
@@ -582,7 +584,9 @@
             },
             "itemText": "hello @alice",
             "itemTs": "1970-01-01T00:00:00Z",
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": true
           },
@@ -672,7 +676,9 @@
             },
             "itemText": "hello",
             "itemTs": "1970-01-01T00:00:00Z",
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": false
           },
@@ -980,7 +986,9 @@
             },
             "itemText": "hello",
             "itemTs": "1970-01-01T00:00:00Z",
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": false
           },
@@ -1092,7 +1100,9 @@
             },
             "itemText": "hello @alice",
             "itemTs": "1970-01-01T00:00:00Z",
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": true
           },

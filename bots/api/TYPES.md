@@ -215,6 +215,7 @@ This file is generated automatically.
 - [SMPWebPortServers](#smpwebportservers)
 - [SecurityCode](#securitycode)
 - [SegmentRange](#segmentrange)
+- [SendAs](#sendas)
 - [ServerOperator](#serveroperator)
 - [ServerRoles](#serverroles)
 - [ServerRolesOverride](#serverrolesoverride)
@@ -1084,8 +1085,7 @@ GroupLink:
 - deletable: bool
 - editable: bool
 - forwardedByMember: int64?
-- showGroupAsSender: bool
-- sentAsMember: [GroupMember](#groupmember)?
+- sentAs: [SendAs](#sendas)
 - msgVerified: [MsgVerified](#msgverified)?
 - createdAt: UTCTime
 - updatedAt: UTCTime
@@ -4429,6 +4429,23 @@ A_SERVICE:
 **Record type**:
 - from: int
 - to: int
+
+
+---
+
+## SendAs
+
+**Discriminated union type**:
+
+User:
+- type: "user"
+
+Group:
+- type: "group"
+
+Member:
+- type: "member"
+- groupMember: [GroupMember](#groupmember)
 
 
 ---

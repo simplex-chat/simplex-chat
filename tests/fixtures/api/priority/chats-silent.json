@@ -234,7 +234,9 @@
                   "itemText": "testing",
                   "itemTs": "1970-01-01T00:00:00Z",
                   "priority": -1,
-                  "showGroupAsSender": false,
+                  "sentAs": {
+                    "type": "user"
+                  },
                   "updatedAt": "1970-01-01T00:00:00Z",
                   "userMention": false
                 },
@@ -477,7 +479,9 @@
                   },
                   "itemText": "received invitation to join group team as admin",
                   "itemTs": "1970-01-01T00:00:00Z",
-                  "showGroupAsSender": false,
+                  "sentAs": {
+                    "type": "user"
+                  },
                   "updatedAt": "1970-01-01T00:00:00Z",
                   "userMention": false
                 },

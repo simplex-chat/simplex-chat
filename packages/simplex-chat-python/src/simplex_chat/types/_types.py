@@ -762,8 +762,7 @@ class CIMeta(TypedDict):
     deletable: bool
     editable: bool
     forwardedByMember: NotRequired[int]  # int64
-    showGroupAsSender: bool
-    sentAsMember: NotRequired["GroupMember"]
+    sentAs: "SendAs"
     msgVerified: NotRequired["MsgVerified"]
     createdAt: str  # ISO-8601 timestamp
     updatedAt: str  # ISO-8601 timestamp
@@ -3397,6 +3396,20 @@ SegmentRange = TypedDict("SegmentRange", {
     "from": int,  # int
     "to": int,  # int
 })
+
+class SendAs_user(TypedDict):
+    type: Literal["user"]
+
+class SendAs_group(TypedDict):
+    type: Literal["group"]
+
+class SendAs_member(TypedDict):
+    type: Literal["member"]
+    groupMember: "GroupMember"
+
+SendAs = SendAs_user | SendAs_group | SendAs_member
+
+SendAs_Tag = Literal["user", "group", "member"]
 
 class ServerOperator(TypedDict):
     operatorId: int  # int64

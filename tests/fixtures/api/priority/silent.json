@@ -255,7 +255,9 @@
               "itemText": "working",
               "itemTs": "1970-01-01T00:00:00Z",
               "priority": -1,
-              "showGroupAsSender": false,
+              "sentAs": {
+                "type": "user"
+              },
               "updatedAt": "1970-01-01T00:00:00Z",
               "userMention": false
             },
@@ -593,7 +595,9 @@
               "itemText": "testing",
               "itemTs": "1970-01-01T00:00:00Z",
               "priority": -1,
-              "showGroupAsSender": false,
+              "sentAs": {
+                "type": "user"
+              },
               "updatedAt": "1970-01-01T00:00:00Z",
               "userMention": false
             },

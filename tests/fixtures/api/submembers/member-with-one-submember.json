@@ -294,7 +294,7 @@
               "localDisplayName": "reviewer",
               "memberCategory": "post",
               "memberChatVRange": {
-                "maxVersion": 9,
+                "maxVersion": 23,
                 "minVersion": 9
               },
               "memberContactProfileId": 4,

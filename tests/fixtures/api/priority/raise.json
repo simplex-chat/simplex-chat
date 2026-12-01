@@ -254,7 +254,9 @@
               },
               "itemText": "almost there",
               "itemTs": "1970-01-01T00:00:00Z",
-              "showGroupAsSender": false,
+              "sentAs": {
+                "type": "user"
+              },
               "updatedAt": "1970-01-01T00:00:00Z",
               "userMention": false
             },
@@ -568,7 +570,9 @@
             "itemText": "almost there",
             "itemTs": "1970-01-01T00:00:00Z",
             "priority": 1,
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": true
           },
@@ -656,7 +660,9 @@
             },
             "itemText": "almost there",
             "itemTs": "1970-01-01T00:00:00Z",
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": false
           },
@@ -993,7 +999,9 @@
               "itemText": "compiling",
               "itemTs": "1970-01-01T00:00:00Z",
               "priority": -1,
-              "showGroupAsSender": false,
+              "sentAs": {
+                "type": "user"
+              },
               "updatedAt": "1970-01-01T00:00:00Z",
               "userMention": false
             },
@@ -1307,7 +1315,9 @@
             "itemText": "compiled",
             "itemTs": "1970-01-01T00:00:00Z",
             "priority": 1,
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": true
           },
@@ -1396,7 +1406,9 @@
             "itemText": "compiling",
             "itemTs": "1970-01-01T00:00:00Z",
             "priority": -1,
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": false
           },

@@ -210,7 +210,9 @@
               },
               "itemText": "incoming call: calling...",
               "itemTs": "1970-01-01T00:00:00Z",
-              "showGroupAsSender": false,
+              "sentAs": {
+                "type": "user"
+              },
               "updatedAt": "1970-01-01T00:00:00Z",
               "userMention": false
             },
@@ -502,7 +504,9 @@
             },
             "itemText": "incoming call: missed",
             "itemTs": "1970-01-01T00:00:00Z",
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": false
           },
@@ -531,7 +535,9 @@
             },
             "itemText": "incoming call: calling...",
             "itemTs": "1970-01-01T00:00:00Z",
-            "showGroupAsSender": false,
+            "sentAs": {
+              "type": "user"
+            },
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": false
           },

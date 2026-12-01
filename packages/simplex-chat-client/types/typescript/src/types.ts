@@ -1084,8 +1084,7 @@ export interface CIMeta {
   deletable: boolean
   editable: boolean
   forwardedByMember?: number // int64
-  showGroupAsSender: boolean
-  sentAsMember?: GroupMember
+  sentAs: SendAs
   msgVerified?: MsgVerified
   createdAt: string // ISO-8601 timestamp
   updatedAt: string // ISO-8601 timestamp
@@ -4847,6 +4846,29 @@ export interface SecurityCode {
 export interface SegmentRange {
   from: number // int
   to: number // int
+}
+
+export type SendAs = SendAs.User | SendAs.Group | SendAs.Member
+
+export namespace SendAs {
+  export type Tag = "user" | "group" | "member"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface User extends Interface {
+    type: "user"
+  }
+
+  export interface Group extends Interface {
+    type: "group"
+  }
+
+  export interface Member extends Interface {
+    type: "member"
+    groupMember: GroupMember
+  }
 }
 
 export interface ServerOperator {

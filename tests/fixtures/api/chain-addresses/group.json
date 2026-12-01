@@ -250,7 +250,9 @@
                   "sigStatus": "verified",
                   "type": "signed"
                 },
-                "showGroupAsSender": false,
+                "sentAs": {
+                  "type": "user"
+                },
                 "updatedAt": "1970-01-01T00:00:00Z",
                 "userMention": false
               },
@@ -358,7 +360,9 @@
                   "sigStatus": "signedNoKey",
                   "type": "signed"
                 },
-                "showGroupAsSender": false,
+                "sentAs": {
+                  "type": "user"
+                },
                 "updatedAt": "1970-01-01T00:00:00Z",
                 "userMention": false
               },

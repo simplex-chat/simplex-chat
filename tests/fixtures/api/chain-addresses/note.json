@@ -57,7 +57,9 @@
                 },
                 "itemText": "donate bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u",
                 "itemTs": "1970-01-01T00:00:00Z",
-                "showGroupAsSender": false,
+                "sentAs": {
+                  "type": "user"
+                },
                 "updatedAt": "1970-01-01T00:00:00Z",
                 "userMention": false
               },

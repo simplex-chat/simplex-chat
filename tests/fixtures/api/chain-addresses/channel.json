@@ -211,7 +211,9 @@
                   "sigStatus": "verified",
                   "type": "signed"
                 },
-                "showGroupAsSender": true,
+                "sentAs": {
+                  "type": "group"
+                },
                 "updatedAt": "1970-01-01T00:00:00Z",
                 "userMention": false
               },
