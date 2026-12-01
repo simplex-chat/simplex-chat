@@ -39,6 +39,7 @@ struct MsgContentView: View {
     var meta: CIMeta? = nil
     var mentions: [String: CIMention]? = nil
     var userMemberId: String? = nil
+    var messageSigned: Bool? = nil
     var rightToLeft = false
     var prefix: NSAttributedString? = nil
     var stripLink: String? = nil
@@ -136,6 +137,7 @@ struct MsgContentView: View {
             sender: index == 0 ? sender : nil,
             mentions: mentions,
             userMemberId: userMemberId,
+            messageSigned: messageSigned,
             showSecrets: showSecrets,
             commands: chat.chatInfo.useCommands && chat.chatInfo.sndReady,
             backgroundColor: containerBackground,
@@ -177,6 +179,7 @@ struct MsgContentView: View {
             sender: sender,
             mentions: mentions,
             userMemberId: userMemberId,
+            messageSigned: messageSigned,
             showSecrets: showSecrets,
             commands: chat.chatInfo.useCommands && chat.chatInfo.sndReady,
             backgroundColor: containerBackground,
@@ -322,6 +325,8 @@ private func handleTextTaps(
             if index >= range.location && index < range.location + range.length {
                 if attrs[nameAttrKey] is SimplexNameInfo {
                     planAndConnect(s.attributedSubstring(from: range).string, theme: AppTheme.shared, dismiss: false)
+                } else if let tap = attrs[chainAddressAttrKey] as? ChainAddressTap {
+                    getTopViewController()?.present(openWalletAlert(tap), animated: true)
                 } else if let url = attrs[linkAttrKey] as? String {
                     linkURL = url
                     browser = attrs[webLinkAttrKey] != nil
@@ -372,8 +377,51 @@ private let secretAttrKey = NSAttributedString.Key("chat.simplex.app.secret")
 private let commandAttrKey = NSAttributedString.Key("chat.simplex.app.command")
 private let nameAttrKey = NSAttributedString.Key("chat.simplex.app.name")
 private let modalAttrKey = NSAttributedString.Key("chat.simplex.app.modal")
+let chainAddressAttrKey = NSAttributedString.Key("chat.simplex.app.chainAddress")
 
 typealias MsgTextResult = (string: NSMutableAttributedString, hasSecrets: Bool, handleTaps: Bool)
+
+struct ChainAddressTap {
+    var linkText: ChainLinkText
+    var walletUri: String
+}
+
+func openWalletAlert(_ tap: ChainAddressTap) -> UIAlertController {
+    let link = tap.linkText
+    return alertController(
+        NSLocalizedString("Open in wallet?", comment: "alert title"),
+        message: link.toAddress.map { String.localizedStringWithFormat(NSLocalizedString("%@ to %@", comment: "alert message: chain address link text, shortened address"), link.shown, $0) } ?? link.shown,
+        actions: [
+            cancelAlertAction,
+            UIAlertAction(title: NSLocalizedString("Open", comment: "alert button"), style: .default) { _ in openWallet(tap.walletUri) }
+        ]
+    )
+}
+
+private func openWallet(_ walletUri: String) {
+    guard let url = URL(string: walletUri) else {
+        getTopViewController()?.present(noWalletAlert(walletUri), animated: true)
+        return
+    }
+    UIApplication.shared.open(url) { opened in
+        if !opened { getTopViewController()?.present(noWalletAlert(walletUri), animated: true) }
+    }
+}
+
+func noWalletAlert(_ walletUri: String) -> UIViewController {
+    let qrCode = UIHostingController(rootView: QRCode(uri: walletUri, withLogo: false)).view!
+    qrCode.backgroundColor = .clear
+    return OpenChatAlertViewController(
+        profileName: NSLocalizedString("No wallet app", comment: "alert title"),
+        profileFullName: "",
+        profileImage: qrCode,
+        imageSize: 200,
+        information: NSLocalizedString("Scan the QR code with a wallet on another device.", comment: "alert message"),
+        cancelTitle: NSLocalizedString("Cancel", comment: "alert button"),
+        confirmTitle: NSLocalizedString("Copy", comment: "alert button"),
+        onConfirm: { UIPasteboard.general.string = walletUri }
+    )
+}
 
 // Reusable profile bio/description header: renders the teaser and opens the full
 // description in a sheet when the "Read more" (Format.modal) link is tapped.
@@ -510,6 +558,7 @@ func messageText(
     preview: Bool = false,
     mentions: [String: CIMention]?,
     userMemberId: String?,
+    messageSigned: Bool? = nil,
     showSecrets: Set<Int>?,
     commands: Bool = false,
     backgroundColor: UIColor,
@@ -589,6 +638,7 @@ func messageText(
         var snippet: UIFont?
         var small: UIFont?
         var mention: UIFont?
+        var sign: UIFont?
         for ft in fts {
             var t = ft.text
             var attrs = plain
@@ -695,6 +745,42 @@ func messageText(
                 if !preview {
                     attrs[nameAttrKey] = nameInfo
                     handleTaps = true
+                }
+            case let .chainAddressLink(showText, chainAddress, shortAddress, amount, walletUri):
+                if let messageSigned {
+                    let linkText = chainAddress.linkText(showText, shortAddress: shortAddress, amount: amount, messageSigned: messageSigned)
+                    attrs = linkAttrs()
+                    if linkText.warning != nil {
+                        attrs[.foregroundColor] = UIColor.systemOrange
+                    }
+                    if !preview {
+                        attrs[chainAddressAttrKey] = ChainAddressTap(linkText: linkText, walletUri: walletUri)
+                        handleTaps = true
+                    }
+                    if let label = linkText.label {
+                        res.append(NSAttributedString(string: label + " ", attributes: attrs))
+                    }
+                    if !linkText.signs.isEmpty {
+                        sign = sign ?? UIFont(descriptor: descr.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.semibold]]), size: descr.pointSize)
+                        var signAttrs = attrs
+                        signAttrs[.font] = sign
+                        if linkText.label == nil {
+                            signAttrs[.underlineStyle] = nil
+                        }
+                        res.append(NSAttributedString(string: linkText.signs.map { $0 + "\u{00A0}" }.joined(), attributes: signAttrs))
+                    }
+                    t = linkText.text
+                    if let chainName = linkText.chainName {
+                        res.append(NSAttributedString(string: t, attributes: attrs))
+                        italic = italic ?? UIFont(descriptor: descr.withSymbolicTraits(.traitItalic) ?? descr, size: descr.pointSize)
+                        attrs[.font] = italic
+                        t = " (\(chainName))"
+                    }
+                    if let warning = linkText.warning {
+                        res.append(NSAttributedString(string: t, attributes: attrs))
+                        attrs[.font] = font
+                        t = " (\(warning))"
+                    }
                 }
             case .email:
                 attrs = linkAttrs()

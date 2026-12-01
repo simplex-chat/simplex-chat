@@ -5445,7 +5445,7 @@ SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
       UPDATE chat_items
-      SET item_content = ?, item_text = ?, item_status = ?, item_deleted = ?, item_deleted_ts = ?, item_edited = ?, item_live = ?, updated_at = ?, timed_ttl = ?, timed_delete_at = ?
+      SET item_content = ?, item_text = ?, item_status = ?, item_deleted = ?, item_deleted_ts = ?, item_edited = ?, item_live = ?, updated_at = ?, timed_ttl = ?, timed_delete_at = ?, msg_signed = ?
       WHERE user_id = ? AND group_id = ? AND chat_item_id = ?
     
 Plan:
@@ -8217,6 +8217,10 @@ Query: SELECT item_status FROM chat_items WHERE item_text = ?
 Plan:
 SCAN chat_items
 
+Query: SELECT item_status FROM chat_items WHERE item_text LIKE '%donate%' OR item_text LIKE '%thanks%' ORDER BY chat_item_id
+Plan:
+SCAN chat_items
+
 Query: SELECT last_insert_rowid()
 Plan:
 SCAN CONSTANT ROW
@@ -8837,6 +8841,10 @@ SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
 Query: UPDATE group_members SET member_pub_key = ?, updated_at = ? WHERE group_member_id = ?
 Plan:
 SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE group_members SET member_pub_key = NULL WHERE local_display_name = 'alice'
+Plan:
+SCAN group_members
 
 Query: UPDATE group_members SET member_pub_key = NULL WHERE member_category = 'host'
 Plan:
