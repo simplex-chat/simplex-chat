@@ -19,6 +19,7 @@ module StoreService.Names.Worker
     runMonthEnds,
     sweepEndedRegistrations,
     runEndedSweep,
+    reportListedNames,
     Retried (..),
     RetryRefusal (..),
     retryRegistration,
@@ -43,7 +44,9 @@ import Data.Bifunctor (first)
 import Data.Either (lefts)
 import Data.Functor ((<&>))
 import Data.Int (Int64)
+import Data.ByteString (ByteString)
 import qualified Data.Map.Strict as M
+import Data.Set (Set)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
@@ -777,3 +780,6 @@ runEndedSweep passAt w@Worker {wkOrders = OrdersEnv {oeNow}} =
       started <- oeNow
       completed <- sweepEndedRegistrations w
       when completed $ atomically $ writeTVar passAt started
+
+reportListedNames :: TVar (Set ByteString) -> Worker -> IO ()
+reportListedNames _ _ = pure ()
