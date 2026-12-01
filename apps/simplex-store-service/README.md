@@ -625,7 +625,17 @@ service account key when `[apple]` and `[google]` are configured. The folder mus
 
 It mounts the folder `scripts/store-service/lists/` at `/var/lib/simplex-store-service`, for the file of
 `unavailable_file`, which the service writes (see [Unavailable names](#unavailable-names)). The folder must
-be owned by `USER_UID`: `install -d -m 700 lists`. Docker creates an absent one as root, where the service cannot write.
+be owned by `USER_UID`: `install -d -m 700 lists`. Docker creates an absent one as root, where the service
+cannot write.
+
+A deployment whose list is in `config/` moves it, with the service stopped, and then sets
+`unavailable_file = /var/lib/simplex-store-service/unavailable.txt`: a path set without the file moved is an
+empty list, which the start's log warns of.
+
+```
+install -d -m 700 lists
+mv config/unavailable.txt lists/
+```
 
 On PostgreSQL the service holds an advisory lock on its database for as long as it runs, so a second
 process on the same database, `--run-cli` included, stops at start with `another store service holds
@@ -1265,11 +1275,14 @@ two slashes:
 /available <name>
 ```
 
-`/unavailable` adds the entry to the file and answers the sold names that match it: each name, its
+`/unavailable` appends the entry to the file and answers the sold names that match it: each name, its
 order, its phase and its `disputeUntil`, for an unregister within the dispute period. `/available`
 rewrites the file without the entry. Both refuse an entry without letters or digits, and answer that
-nothing changed while `unavailable_file` is not set or cannot be written. Without `[names]`, both answer that names are not
-enabled.
+nothing changed while `unavailable_file` is not set, when the file cannot be changed, and when a file
+with entries at the start exists no more. Without `[names]`, both answer that names are not enabled.
+
+The start logs the number of entries read, or a warning that the file does not exist: then the list is
+empty, and the first `/unavailable` makes the file. A failed read of the file stops the start.
 
 ### Dispute days
 

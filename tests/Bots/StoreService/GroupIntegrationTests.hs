@@ -165,10 +165,10 @@ namesBootTests = do
   it "refuses unverified store receipts with an issuer key clients trust, and takes them with a dev key" testUnverifiedReceiptsKey
   it "refuses a second instance on the same Postgres database until the first ends, exits when the lock's connection fails, and takes no lock on SQLite" testInstanceLock
   it "exits before the chat core starts while a pending transaction was signed by another key" testOtherKeyPendingStops
+  it "answers //unavailable that nothing changed when the list's file cannot be changed" testListNotWritten
   it "boots codes-only, refusing a malformed name order 400 and answering code orders and code checks, the badges shell as built and /api/config in codes mode" testNamesBootCodesOnly
   it "boots with [names] and [chain], routing fixed /api/name paths ahead of a search, find ahead of registrations, the community terms, the signing read and registrations to GET, the selection of a name, a reveal and a retry to POST, a path no route knows and a taken order's code to 404, and each route under its limit, shared by the routes of that limit" testNamesBoot
   it "searches with the configured price floor, answering a price at it and 503 to one cent under it" testNamesBootPriceFloor
-  it "answers //unavailable that nothing changed when the list cannot be written" testListNotWritten
 
 testDevKeysWarned :: HasCallStack => TestParams -> IO ()
 testDevKeysWarned _ = do
@@ -215,6 +215,15 @@ testOtherKeyPendingStops ps = do
   started <- atomically (tryReadTMVar (serviceCC env))
   mapM_ stopChat started
   (isNothing started, ended) `shouldBe` (True, Just (Left (ExitFailure 1)))
+
+testListNotWritten :: HasCallStack => TestParams -> IO ()
+testListNotWritten ps@TestParams {tmpPath} = do
+  svc <- prepareGroupService ps
+  let list = T.pack $ tmpPath </> "absent" </> "unavailable.txt"
+  (t, cc, _, port) <- startGroupService svc {gsIniSections = "" : namesSection <> ["unavailable_file = " <> list] <> sepoliaChain} Nothing
+  flip finally (stopGroupService t cc) $ do
+    pollUntilTrue (listening port)
+    operatorCmd cc "//unavailable hamas" `shouldReturn` Left "Nothing changed: the list's file could not be changed, the reason is in the service's log."
 
 #if defined(dbPostgres)
 terminateInstanceLockSession :: IO ()
@@ -374,15 +383,6 @@ testNamesBootPriceFloor ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
     answerCall node controller (rentPriceCall 11) $ Returns $ rentPriceAnswer 14999
     searched `shouldReturn` 503
     poll t >>= (`shouldSatisfy` isNothing)
-
-testListNotWritten :: HasCallStack => TestParams -> IO ()
-testListNotWritten ps@TestParams {tmpPath} = do
-  svc <- prepareGroupService ps
-  let list = T.pack $ tmpPath </> "absent" </> "unavailable.txt"
-  (t, cc, _, port) <- startGroupService svc {gsIniSections = "" : namesSection <> ["unavailable_file = " <> list] <> sepoliaChain} Nothing
-  flip finally (stopGroupService t cc) $ do
-    pollUntilTrue (listening port)
-    operatorCmd cc "//unavailable hamas" `shouldReturn` Left "Nothing changed: the list could not be written, its reason is in the service's log."
 
 -- | [names] with codes_only on, as an investors' launch runs.
 codesOnlyNames :: [Text]

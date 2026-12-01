@@ -3,21 +3,30 @@
 Repository: simplex-chat/simplex-chat, apps/simplex-store-service, scripts/store-service.
 Branch: `ab/unavailable-list-write`, from `master`.
 
-## Problem
+## Result
 
-- `compose.yml` mounts `./config` read-only at `/etc/simplex-store-service`, and the ini example places the
-  list there. `/unavailable` and `/available` fail when they write the file: the group has no answer, the
-  error is logged, and the name stays orderable.
-- `/unavailable` appends to the file. After a file without a final newline, the new entry is joined to the
-  last one, and at the next start the two are one other entry.
+- `/unavailable` and `/available` change the list in the deployment of `compose.yml`, and answer when the
+  file cannot be changed.
+- Each entry added is a line of its own.
+- The start logs the number of entries, or that the file does not exist.
 
 ## Change
 
 ```
-/unavailable, /available
-  file            rewritten whole to <file>.new, one entry a line, then renamed over <file>
-  write failed    the list in memory is unchanged; the reason is logged as an error;
-                  answer: Nothing changed: the list could not be written, its reason is in the service's log.
+/unavailable
+  file            the entry appended, after a newline when the file does not end with one
+  file gone       with entries in memory, refused
+  append failed   the list in memory is unchanged; the reason is logged as an error;
+                  answer: Nothing changed: the list's file could not be changed, the reason is in the service's log.
+
+/available
+  file            rewritten to <file>.new without the entry, then renamed over <file>
+  write failed    as /unavailable
+
+start
+  file read       note: names: <n> entries in unavailable_file <path>
+  no file         warning: names: unavailable_file <path> does not exist, the list is empty
+  read failed     the start is stopped
 
 compose.yml
   ./lists         mounted writable at /var/lib/simplex-store-service, made by Docker when absent
@@ -26,14 +35,15 @@ ini examples
   unavailable_file = /var/lib/simplex-store-service/unavailable.txt
 ```
 
-A deployment with the list at another path is started as before.
+A deployment with the list at another path is started as before. The move of a list from `config/` is in the
+README, "Deployment".
 
 ```mermaid
 flowchart LR
-  cmd["/unavailable, /available"] --> new["file.new"]
-  new -->|"renamed"| file["unavailable_file"]
-  file --> mem["list in memory"]
-  new -->|"not written"| refused["answered: nothing changed"]
+  add["/unavailable"] -->|"appended"| file["unavailable_file"]
+  remove["/available"] -->|"file.new renamed"| file
+  file -->|"changed"| mem["list in memory"]
+  file -->|"not changed"| refused["answered: nothing changed"]
 ```
 
 ## Code
@@ -42,7 +52,7 @@ flowchart LR
 StoreService.Names.Unavailable
   ListRefusal
     LRNotWritten
-  rewriteList    FilePath -> ([Text] -> [Text]) -> IO ()
+  readList    FilePath -> IO (Maybe Text)
 ```
 
 ## Tests
@@ -50,5 +60,6 @@ StoreService.Names.Unavailable
 | Test | Module |
 |---|---|
 | an entry added after a file without a final newline is a line of its own | NamesOrdersTests |
-| an addition and a removal that cannot be written are refused and change nothing | NamesOrdersTests |
-| the answer of `//unavailable` when the file cannot be written | GroupIntegrationTests |
+| a removal that cannot be written, and an addition to a file gone since the start, are refused and change nothing | NamesOrdersTests |
+| the start's log of an absent file and of the number of entries; a failed read | NamesOrdersTests |
+| the answer of `//unavailable` when the file cannot be changed | GroupIntegrationTests |
