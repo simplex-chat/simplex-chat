@@ -498,9 +498,8 @@ class AppUpdaterTest {
     }
     updateCheck(AppUpdatesChannel.INTERNAL) {
       press(uiDownloadButton(zip.size.toLong()))
-      waitUntil(timeoutMillis = 5_000) { !other.exists() }
+      waitUntil(timeoutMillis = 5_000) { !other.exists() && !uiUpdatesDir.resolve("$nextCode").exists() }
       waitForIdle()
-      assertFalse(uiUpdatesDir.resolve("$nextCode").exists())
       assertFalse(AlertManager.shared.hasAlertsShown())
     }
   }
