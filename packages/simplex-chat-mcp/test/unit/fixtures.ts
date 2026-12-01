@@ -172,6 +172,7 @@ export class FakeChat {
   commands: string[] = []
   sent: {chat: [T.ChatType, number]; messages: T.ComposedMessage[]; live?: true}[] = []
   updates: {chatId: number; itemId: number; text: string; live?: true}[] = []
+  updatePriorities: {itemId: number; priority?: number}[] = []
   replies: string[] = []
   deleted: {chatType: T.ChatType; chatId: number; mode?: T.ChatDeleteMode}[] = []
   deletedItems: {chatType: T.ChatType; chatId: number; itemIds: number[]; deleteMode: T.CIDeleteMode}[] = []
@@ -202,6 +203,14 @@ export class FakeChat {
         .slice(0, Number(count))
         .map(({chatInfo, items}) => ({chatInfo, chatItems: [], chatStats: chatStats(items)}))
       return structuredClone({type: "apiChats", user, chats}) as unknown as ChatResponse
+    }
+    const update = /^\/_update item ([@#])(\d+) (\d+)( live=on)? json (.+)$/.exec(cmd)
+    if (update) {
+      const {msgContent, priority} = JSON.parse(update[5]) as {msgContent: T.MsgContent; priority?: number}
+      this.updatePriorities.push({itemId: Number(update[3]), priority})
+      const chatType = update[1] === "@" ? T.ChatType.Direct : T.ChatType.Group
+      const chatItem = await this.apiUpdateChatItem(chatType, Number(update[2]), Number(update[3]), msgContent, update[4] !== undefined)
+      return {type: "chatItemUpdated", user, chatItem: {chatInfo: groupChat(group(Number(update[2]), "control")), chatItem}} as unknown as ChatResponse
     }
     if (cmd.startsWith("/_read chat items ")) {
       const [, ref, ids] = /^\/_read chat items ([@#]\d+) (.+)$/.exec(cmd)!
@@ -339,20 +348,23 @@ export class FakeChat {
   private getChat(ref: string, pagination: string): ChatResponse {
     const data = this.chats.get(ref)
     if (data === undefined) throw storeError(ref)
-    const around = /^around=(\d+) count=0$/.exec(pagination)
-    const after = /^after=(\d+) count=(\d+)$/.exec(pagination)
-    const before = /^before=(\d+) count=(\d+)$/.exec(pagination)
-    const last = /^count=(\d+)$/.exec(pagination)
+    const [page, search] = pagination.split(" search=")
+    const items = search === undefined ? data.items : data.items.filter(({meta}) => meta.itemText.toLowerCase().includes(search.toLowerCase()))
+    const around = /^around=(\d+) count=0$/.exec(page)
+    const after = /^after=(\d+) count=(\d+)$/.exec(page)
+    const before = /^before=(\d+) count=(\d+)$/.exec(page)
+    const last = /^count=(\d+)$/.exec(page)
     const chatItems = around
-      ? data.items.filter(({meta}) => meta.itemId === Number(around[1]))
+      ? items.filter(({meta}) => meta.itemId === Number(around[1]))
       : after
-        ? data.items.filter(({meta}) => meta.itemId > Number(after[1])).slice(0, Number(after[2]))
+        ? items.filter(({meta}) => meta.itemId > Number(after[1])).slice(0, Number(after[2]))
         : before
-          ? data.items.filter(({meta}) => meta.itemId < Number(before[1])).slice(-Number(before[2]))
+          ? items.filter(({meta}) => meta.itemId < Number(before[1])).slice(-Number(before[2]))
           : last && Number(last[1]) > 0
-            ? data.items.slice(-Number(last[1]))
+            ? items.slice(-Number(last[1]))
             : []
     if (around && chatItems.length === 0) throw storeError(ref)
+    if (before && !data.items.some(({meta}) => meta.itemId === Number(before[1]))) throw storeError(ref)
     return structuredClone({type: "apiChat", chat: {chatInfo: data.chatInfo, chatItems, chatStats: chatStats(data.items)}}) as unknown as ChatResponse
   }
 }
