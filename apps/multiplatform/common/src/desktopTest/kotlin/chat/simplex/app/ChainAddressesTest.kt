@@ -19,6 +19,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import chat.simplex.common.model.*
 import chat.simplex.common.ui.theme.SimpleXTheme
@@ -45,13 +46,13 @@ private const val INVOICE = "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg
 private const val LNURL = "LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS"
 private const val USDT_POLYGON = "ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=$ETH&uint256=10000000"
 private const val UNKNOWN_TOKEN = "ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=$ETH&uint256=10000000"
-private const val UNKNOWN_CHAIN_AND_TOKEN = "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=$ETH&uint256=10000000"
+private const val UNLISTED_CHAIN_TOKEN = "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=$ETH&uint256=10000000"
 private const val LABELED_TOKEN = "[Dinner]($USDT_POLYGON)"
-private const val LABELED_UNKNOWN_CHAIN = "[Donate](ethereum:$ETH@99999)"
+private const val LABELED_UNLISTED_CHAIN = "[Donate](ethereum:$ETH@99999)"
 
 private val pageMessages = listOf("Donations:", "Suggested donation:", "For the coffee:", "If you want to support the project:", "Or this exact amount:", "On Ethereum:", "Cheaper on Arbitrum:", "Other networks:")
 
-private val previewChainAddress = ChainAddress(ChainCurrency.Symbol("₿", "0.0012"), BTC, "bitcoin:$BTC?amount=0.0012")
+private const val PREVIEW_WALLET_URI = "bitcoin:$BTC?amount=0.0012"
 
 private val noBreakSpace = Char(0xA0)
 
@@ -76,23 +77,23 @@ class ChainAddressesTest : RecordedApiTest() {
         "Donations: $BTC. Cheers" to "Donations: ₿\u00A0bc1q2g…\u20605d4u. Cheers",
         "For the coffee: $INVOICE thanks!" to "For the coffee: ϟ\u00A00.0025 thanks!",
         "If you want to support the project: [Donate](monero:$XMR). Cheers" to "If you want to support the project: Donate XMR\u00A08A3ZWA…\u2060Yq1c. Cheers",
-        "On Ethereum: $ETH" to "On Ethereum: ⚠\u00A00xD704…\u2060c86a (unknown chain)",
+        "On Ethereum: $ETH" to "On Ethereum: ETH\u00A00xD704…\u2060c86a",
         "Or this exact amount: monero:$XMR?tx_amount=0.25&recipient_name=SimpleX" to "Or this exact amount: XMR\u00A00.25",
         "Other networks: t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg, ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv, D99pV4n9TrPxBPCkQGx4w4SMSa6QjRBxPf, qq6c8vfvxqrk6rhdysgvkhqc24sggkfsx5nqvdlqcg, solana:7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu" to
           "Other networks: ZEC\u00A0t1fwjQ…\u2060S5Jg, LTC\u00A0ltc1q2…\u2060wfdv, DOGE\u00A0D99pV4…\u2060BxPf, BCH\u00A0qq6c8v…\u2060lqcg, SOL\u00A07JCf5m…\u2060ARnu",
         "Suggested donation: bitcoin:$BTC?amount=0.001&label=SimpleX Thank you!" to "Suggested donation: ₿\u00A00.001 Thank you!",
         "[Donate](monero:$XMR)" to "Donate XMR\u00A08A3ZWA…\u2060Yq1c",
         LABELED_TOKEN to "Dinner USDT\u00A010 (Polygon)",
-        LABELED_UNKNOWN_CHAIN to "Donate ⚠\u00A00xD704…\u2060c86a (unknown chain)",
+        LABELED_UNLISTED_CHAIN to "Donate 0xD704…\u2060c86a (chain 99999)",
         "[$BTC](bitcoin:$BTC)" to "₿\u00A0bc1q2g…\u20605d4u",
         BTC to "₿\u00A0bc1q2g…\u20605d4u",
         "bitcoin:$BTC?amount=0.001&label=SimpleX&message=Thank%20you" to "₿\u00A00.001",
-        UNKNOWN_TOKEN to "⚠\u00A00xD704…\u2060c86a (unknown token)",
-        "ethereum:$ETH@100?value=1e16" to "⚠\u00A00xD704…\u2060c86a (unknown chain)",
+        UNKNOWN_TOKEN to "⚠\u00A00xD704…\u2060c86a (Polygon) (unknown token)",
+        "ethereum:$ETH@100?value=1e16" to "0.01 (chain 100)",
         USDT_POLYGON to "USDT\u00A010 (Polygon)",
-        "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a" to "⚠\u00A00xD704…\u2060c86a (unknown chain)",
+        "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a" to "ETH\u00A00xD704…\u2060c86a",
         "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@1/transfer?address=$ETH&uint256=5000000" to "USDT\u00A05",
-        UNKNOWN_CHAIN_AND_TOKEN to "⚠\u00A00xD704…\u2060c86a (unknown chain and token)",
+        UNLISTED_CHAIN_TOKEN to "⚠\u00A00xD704…\u2060c86a (chain 99999) (unknown token)",
         "flux:t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg?amount=5&message=Thanks" to "FLUX\u00A05",
         "lightning:$LNURL" to "ϟ\u00A0lnurl1…\u20605fns",
         "lightning:lno1pgx9getnwss8vetrw3hhyuckyypwa3eyt44h6txtxquqh7lz5djge4afgfjn7k4rgrkuag0jsd5xvxg" to "ϟ\u00A0lno1pg…\u2060xvxg",
@@ -110,8 +111,8 @@ class ChainAddressesTest : RecordedApiTest() {
   fun notSignedKeepsLabelAndUnknownReason() {
     val markdown = recordedMarkdown()
     assertEquals(
-      listOf("Dinner ⚠\u00A00xD704…\u2060c86a (not signed)", "⚠\u00A00xD704…\u2060c86a (unknown chain, not signed)"),
-      listOf(LABELED_TOKEN, "ethereum:$ETH@100?value=1e16").map { key ->
+      listOf("Dinner ⚠\u00A0USDT${noBreakSpace}10 (Polygon) (not signed)", "⚠\u00A00xD704…\u2060c86a (Polygon) (unknown token, not signed)", "⚠${noBreakSpace}0.01 (chain 100) (not signed)"),
+      listOf(LABELED_TOKEN, UNKNOWN_TOKEN, "ethereum:$ETH@100?value=1e16").map { key ->
         markdown.getValue(key).formattedText!!.joinToString("") { segmentDisplayText(it, null, SimplexLinkMode.DESCRIPTION, messageSigned = false) }
       }
     )
@@ -129,13 +130,20 @@ class ChainAddressesTest : RecordedApiTest() {
     val markdown = recordedMarkdown()
     setContent {
       Column {
-        listOf("Donations: $BTC. Cheers", LABELED_UNKNOWN_CHAIN, LABELED_TOKEN).forEach { key ->
+        listOf("Donations: $BTC. Cheers", LABELED_UNLISTED_CHAIN, LABELED_TOKEN).forEach { key ->
           MarkdownText(key, markdown.getValue(key).formattedText, messageSigned = true, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION)
+        }
+        listOf("Donations: $BTC. Cheers", LABELED_TOKEN).forEach { key ->
+          MarkdownText(key, markdown.getValue(key).formattedText, messageSigned = false, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION)
         }
       }
     }
-    assertEquals(listOf(listOf("₿\u00A0"), listOf<String>(), listOf<String>()), spanTexts { it.textDecoration == TextDecoration.None })
-    assertEquals(listOf(listOf<String>(), listOf<String>(), listOf(" (Polygon)")), spanTexts { it.fontStyle == FontStyle.Italic })
+    assertEquals(listOf(listOf("₿\u00A0"), listOf<String>(), listOf<String>(), listOf("⚠${noBreakSpace}₿${noBreakSpace}"), listOf<String>()), spanTexts { it.textDecoration == TextDecoration.None })
+    assertEquals(
+      listOf(listOf("₿${noBreakSpace}"), listOf<String>(), listOf<String>(), listOf("⚠${noBreakSpace}₿${noBreakSpace}"), listOf("⚠${noBreakSpace}")),
+      spanTexts { it.fontWeight == FontWeight.SemiBold }
+    )
+    assertEquals(listOf(listOf<String>(), listOf(" (chain 99999)"), listOf(" (Polygon)"), listOf<String>(), listOf(" (Polygon)")), spanTexts { it.fontStyle == FontStyle.Italic })
   }
 
   @Test
@@ -143,7 +151,7 @@ class ChainAddressesTest : RecordedApiTest() {
     val chat = recordedChat("chain-addresses/group", "/_get chat #1 count=2")
     assertEquals(listOf(true, false), chat.chatItems.map { it.messageSigned })
     assertEquals(
-      listOf("donate ₿\u00A0bc1q2g…\u20605d4u", "thanks, or ⚠\u00A0ltc1q2…\u2060wfdv (not signed)"),
+      listOf("donate ₿\u00A0bc1q2g…\u20605d4u", "thanks, or ⚠${noBreakSpace}LTC\u00A0ltc1q2…\u2060wfdv (not signed)"),
       chat.chatItems.map { item -> itemDisplay(item, SimplexLinkMode.DESCRIPTION)!!.parts.joinToString("") { it.first } }
     )
     setContent {
@@ -154,9 +162,9 @@ class ChainAddressesTest : RecordedApiTest() {
         AlertManager.shared.showInView()
       }
     }
-    assertEquals(listOf(listOf<String>(), listOf("⚠\u00A0", "ltc1q2…\u2060wfdv (not signed)")), orangeTexts())
+    assertEquals(listOf(listOf<String>(), listOf("⚠\u00A0", "LTC${noBreakSpace}ltc1q2…\u2060wfdv", " (not signed)")), orangeTexts())
     assertEquals(
-      listOf("₿\u00A0bc1q2g…\u20605d4u", "⚠\u00A0ltc1q2…\u2060wfdv (not signed)"),
+      listOf("₿\u00A0bc1q2g…\u20605d4u", "⚠${noBreakSpace}LTC\u00A0ltc1q2…\u2060wfdv (not signed)"),
       chat.chatItems.flatMap { item -> chainLinks(item.formattedText).map { alertMessage(it, item.messageSigned) } }
     )
   }
@@ -166,12 +174,12 @@ class ChainAddressesTest : RecordedApiTest() {
     val markdown = recordedMarkdown()
     setContent {
       Column {
-        listOf("Donations: $BTC. Cheers", "On Ethereum: $ETH").forEach { key ->
+        listOf("Donations: $BTC. Cheers", "ethereum:$ETH@100?value=1e16", UNKNOWN_TOKEN).forEach { key ->
           MarkdownText(key, markdown.getValue(key).formattedText, messageSigned = true, toggleSecrets = false, linkMode = SimplexLinkMode.DESCRIPTION)
         }
       }
     }
-    assertEquals(listOf(listOf<String>(), listOf("⚠\u00A0", "0xD704…\u2060c86a (unknown chain)")), orangeTexts())
+    assertEquals(listOf(listOf<String>(), listOf<String>(), listOf("⚠\u00A0", "0xD704…\u2060c86a", " (Polygon)", " (unknown token)")), orangeTexts())
   }
 
   @Test
@@ -188,7 +196,7 @@ class ChainAddressesTest : RecordedApiTest() {
         "₿\u00A00.001 to bc1q2g…\u20605d4u",
         "₿\u00A00.001 to bc1q2g…\u20605d4u",
         "USDT\u00A010 (Polygon) to 0xD704…\u2060c86a",
-        "⚠\u00A00xD704…\u2060c86a (unknown chain)",
+        "0.01 (chain 100) to 0xD704…\u2060c86a",
         "ϟ\u00A0lnurl1…\u20605fns"
       ),
       listOf(
@@ -358,7 +366,7 @@ private fun recordedChat(fixture: String, cmd: String): Chat {
 @Composable
 fun ChainAddressMessages() = SimpleXTheme {
   val markdown = recordedMarkdown()
-  val texts = pageMessages.map { prefix -> markdown.keys.first { it.startsWith(prefix) } } + listOf(USDT_POLYGON, UNKNOWN_TOKEN, UNKNOWN_CHAIN_AND_TOKEN, LABELED_TOKEN, LABELED_UNKNOWN_CHAIN)
+  val texts = pageMessages.map { prefix -> markdown.keys.first { it.startsWith(prefix) } } + listOf(USDT_POLYGON, UNKNOWN_TOKEN, UNLISTED_CHAIN_TOKEN, LABELED_TOKEN, LABELED_UNLISTED_CHAIN)
   Column {
     texts.forEachIndexed { i, text ->
       PreviewChatItemView(ChatItem.getSampleData(i + 1L, CIDirection.DirectRcv(), previewDate, text, CIStatus.RcvRead()).copy(formattedText = markdown.getValue(text).formattedText))
@@ -369,11 +377,11 @@ fun ChainAddressMessages() = SimpleXTheme {
 
 @Composable
 fun OpenInWalletAlertPreview() = AlertPreview {
-  showOpenWalletAlert(Format.ChainAddressLink("Dinner", ChainAddress(ChainCurrency.Symbol("ϟ", "0.0025"), INVOICE, "lightning:$INVOICE")), true, NoWalletApp(), TestClipboard())
+  showOpenWalletAlert(Format.ChainAddressLink("Dinner", ChainAddress.Symbol("ϟ"), "lnbc25…${wordJoiner}a3rh", "0.0025", "lightning:$INVOICE"), true, NoWalletApp(), TestClipboard())
 }
 
 @Composable
-fun NoWalletAlertPreview() = AlertPreview { showNoWalletAlert(previewChainAddress, TestClipboard()) }
+fun NoWalletAlertPreview() = AlertPreview { showNoWalletAlert(PREVIEW_WALLET_URI, TestClipboard()) }
 
 @Composable
 fun AddressSigningNoticePreview() = AlertPreview { showAddressSigningNotice(send = {}, cancel = {}) }
