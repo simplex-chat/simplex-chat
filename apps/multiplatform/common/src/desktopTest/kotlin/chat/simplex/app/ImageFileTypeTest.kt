@@ -6,9 +6,11 @@ import chat.simplex.common.platform.MAX_PICTURE_SIZE
 import chat.simplex.common.platform.PREVIEW_PICTURE_SIZE
 import chat.simplex.common.platform.PictureKey
 import chat.simplex.common.platform.PictureSource
+import chat.simplex.common.platform.chatImageBmpHeader
 import chat.simplex.common.platform.chatResizeImageFileUri
 import chat.simplex.common.platform.chatResizeImageUri
 import chat.simplex.common.platform.isImage
+import chat.simplex.common.platform.mapPictureFormatsToBytes
 import chat.simplex.common.platform.transferredPictureFile
 import chat.simplex.common.views.chat.ComposePreview
 import chat.simplex.common.views.chat.ComposeState
@@ -19,8 +21,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.awt.Color
 import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.SystemFlavorMap
 import java.awt.datatransfer.Transferable
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -41,11 +43,13 @@ import kotlin.test.assertTrue
 class ImageFileTypeTest {
   private val resizeImageUri = chatResizeImageUri
   private val resizeImageFileUri = chatResizeImageFileUri
+  private val imageBmpHeader = chatImageBmpHeader
 
   @AfterTest
   fun tearDown() {
     chatResizeImageUri = resizeImageUri
     chatResizeImageFileUri = resizeImageFileUri
+    chatImageBmpHeader = imageBmpHeader
     AlertManager.shared.hideAllAlerts()
   }
 
@@ -171,15 +175,61 @@ class ImageFileTypeTest {
   }
 
   @Test
-  fun testTransferredPictureWithoutItsBytesIsTakenAsAPngOfItsPixels() {
-    val image = BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB).apply { setRGB(2, 1, Color.RED.rgb) }
-    val file = assertNotNull(transferredPictureFile(transferable(DataFlavor.imageFlavor to { image })))
-    assertTrue(file.name.endsWith(".png"))
-    assertTrue(ImageFileType.PNG.matches(file.readBytes()))
-    val written = ImageIO.read(file)
-    assertEquals(3 to 2, written.width to written.height)
-    assertEquals(Color.RED.rgb, written.getRGB(2, 1))
+  fun testTransferredBmpIsTakenAsItsBytes() {
+    val bmp = encoded("bmp")
+    val file = assertNotNull(transferredPictureFile(transferable(DataFlavor("image/bmp; class=java.io.InputStream") to { ByteArrayInputStream(bmp) })))
+    assertTrue(file.name.endsWith(".bmp"))
+    assertContentEquals(bmp, file.readBytes())
     file.delete()
+  }
+
+  @Test
+  fun testPngOfTheWindowsOrMacosClipboardIsTakenAsItsBytes() {
+    val png = encoded("png")
+    val file = assertNotNull(transferredPictureFile(offeredAs("PNG", png)))
+    assertTrue(file.name.endsWith(".png"))
+    assertContentEquals(png, file.readBytes())
+    file.delete()
+  }
+
+  @Test
+  fun testJpegOfTheWindowsOrMacosClipboardIsTakenAsItsBytes() {
+    val jpeg = encoded("jpg")
+    val file = assertNotNull(transferredPictureFile(offeredAs("JFIF", jpeg)))
+    assertTrue(file.name.endsWith(".jpg"))
+    assertContentEquals(jpeg, file.readBytes())
+    file.delete()
+  }
+
+  @Test
+  fun testWindowsBitmapIsTakenAsABmpFileWithTheHeaderOfTheCore() {
+    val bmp = encoded("bmp")
+    val dib = bmp.copyOfRange(14, bmp.size)
+    val headerRequests = mutableListOf<ByteArray>()
+    chatImageBmpHeader = { headerRequests += it; bmp.copyOf(14) }
+    val file = assertNotNull(transferredPictureFile(offeredAs("DIB", dib)))
+    assertTrue(file.name.endsWith(".bmp"))
+    assertContentEquals(bmp, file.readBytes())
+    assertContentEquals(dib, headerRequests.single())
+    file.delete()
+  }
+
+  @Test
+  fun testPastedWindowsBitmapIsSentAsAnImage() = withFakeCoreImages { core ->
+    val bmp = encoded("bmp")
+    chatImageBmpHeader = { bmp.copyOf(14) }
+    chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
+    val file = assertNotNull(transferredPictureFile(offeredAs("DIB", bmp.copyOfRange(14, bmp.size))))
+    val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(file.toURI()))
+    assertEquals(listOf("file preview 14000"), picked.images)
+    assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(file.toURI())), picked.content)
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(file.toURI()), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+    file.delete()
+  }
+
+  @Test
+  fun testTransferredPictureWithoutItsBytesIsNotTaken() {
+    assertNull(transferredPictureFile(transferable(DataFlavor.imageFlavor to { BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB) })))
   }
 
   @Test
@@ -191,6 +241,12 @@ class ImageFileTypeTest {
     override fun getTransferDataFlavors(): Array<DataFlavor> = offered.map { it.first }.toTypedArray()
     override fun isDataFlavorSupported(other: DataFlavor): Boolean = offered.any { it.first == other }
     override fun getTransferData(other: DataFlavor): Any = offered.first { it.first == other }.second()
+  }
+
+  private fun offeredAs(native: String, bytes: ByteArray): Transferable {
+    mapPictureFormatsToBytes()
+    val flavors = (SystemFlavorMap.getDefaultFlavorMap() as SystemFlavorMap).getFlavorsForNative(native)
+    return transferable(*flavors.map { flavor -> flavor to { if (flavor.isRepresentationClassInputStream) ByteArrayInputStream(bytes) else error("decoded by the platform") } }.toTypedArray())
   }
 
   private fun pickedMedia(vararg uris: URI): ComposePreview {

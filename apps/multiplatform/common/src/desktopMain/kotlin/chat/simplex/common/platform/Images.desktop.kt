@@ -194,6 +194,8 @@ fun BufferedImage.flip(vertically: Boolean, horizontally: Boolean): BufferedImag
 
 private val transferredPictureTypes = listOf("image/png" to "png", "image/jpeg" to "jpg", "image/gif" to "gif", "image/webp" to "webp")
 
+fun mapPictureFormatsToBytes() {}
+
 fun transferredPictureFile(transferable: Transferable?): File? {
   if (transferable == null) return null
   val bytes = transferredPictureTypes.firstNotNullOfOrNull { (mimeType, ext) ->

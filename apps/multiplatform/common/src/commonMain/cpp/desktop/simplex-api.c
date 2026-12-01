@@ -65,6 +65,7 @@ extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h,
 extern void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image_info *info);
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
 extern void chat_image_close(void *image);
+extern void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 
 // As a reference: https://stackoverflow.com/a/60002045
 jstring decode_to_utf8_string(JNIEnv *env, char *string) {
@@ -368,4 +369,16 @@ Java_chat_simplex_common_platform_CoreKt_chatImageNextFramePixels(JNIEnv *env, j
 JNIEXPORT void JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatImageClose(JNIEnv *env, jclass clazz, jlong image) {
     chat_image_close((void *) (intptr_t) image);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatImageBmpHeader(JNIEnv *env, jclass clazz, jbyteArray dib) {
+    jsize len = (*env)->GetArrayLength(env, dib);
+    jbyte *_dib = (*env)->GetByteArrayElements(env, dib, NULL);
+    uint8_t header[14];
+    chat_image_bmp_header((uint8_t *) _dib, len, header);
+    (*env)->ReleaseByteArrayElements(env, dib, _dib, JNI_ABORT);
+    jbyteArray res = (*env)->NewByteArray(env, sizeof(header));
+    (*env)->SetByteArrayRegion(env, res, 0, sizeof(header), (jbyte *) header);
+    return res;
 }
