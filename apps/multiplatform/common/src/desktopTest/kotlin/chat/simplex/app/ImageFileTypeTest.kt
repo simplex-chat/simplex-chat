@@ -220,11 +220,14 @@ class ImageFileTypeTest {
     chatImageBmpHeader = { bmp.copyOf(14) }
     chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
     val file = assertNotNull(transferredPictureFile(offeredAs("DIB", jdkWindowsBitmap(bmp.copyOfRange(14, bmp.size)))))
-    val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(file.toURI()))
-    assertEquals(listOf("file preview 14000"), picked.images)
-    assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(file.toURI())), picked.content)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(file.toURI()), PREVIEW_PICTURE_SIZE)), core.opened.toList())
-    file.delete()
+    try {
+      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(file.toURI()))
+      assertEquals(listOf("file preview 14000"), picked.images)
+      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(file.toURI())), picked.content)
+      assertEquals(listOf(PictureKey(PictureSource.PickedFile(file.toURI()), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+    } finally {
+      file.delete()
+    }
   }
 
   @Test
