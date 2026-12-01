@@ -21,7 +21,7 @@ import Data.Time.Clock (UTCTime)
 import Data.Word (Word32)
 import Network.HTTP.Types (Method, status200)
 import Network.Wai (Request, ResponseReceived, pathInfo, rawPathInfo, requestHeaders)
-import Simplex.Chat.PaymentService.Types (InvoiceId, ServicePaymentMethod)
+import Simplex.Chat.PaymentService.Types (InvoiceId, InvoiceStatus, ServicePaymentMethod)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Eth.Address (Address)
@@ -86,7 +86,7 @@ data NameCommand
   | NCCodeOrder {order :: SentFields, code :: Text, reveal :: RevealRequest}
   | NCFind
   | NCReadRegistration {registrationId :: RegistrationId, seenVersion :: Maybe Int64}
-  | NCReadInvoice {invoiceId :: InvoiceId, wait :: Maybe Text, seenVersion :: Maybe Int64, seenPaid :: Maybe Text, seenFull :: Maybe Bool}
+  | NCReadInvoice {invoiceId :: InvoiceId, wait :: Maybe InvoiceStatus, seenVersion :: Maybe Int64, seenPaid :: Maybe Text, seenFull :: Maybe Bool}
   | NCSelectName {registrationId :: RegistrationId, order :: SentFields, reveal :: RevealRequest}
   | NCReveal {registrationId :: RegistrationId, reveal :: RevealRequest}
   | NCRetry {registrationId :: RegistrationId}

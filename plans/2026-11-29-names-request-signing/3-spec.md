@@ -2,7 +2,10 @@
 
 Part 3 of the plan, for the agents who implement the work and for code reviewers. Rules: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md).
 
-Scope: the store service's HTTP API and the names page (simplex-chat/simplex.domains, branch `names`). The app and simplexmq are not changed (D18, D30). Badge invoices are unchanged (R6). Every request the service answers today keeps its path, payload and answer (R9, R11, D25), except a reveal with a malformed body for an unknown id, answered 400 in place of 404.
+Scope: the store service's HTTP API and the names page (simplex-chat/simplex.domains, branch `names`). The app and simplexmq are not changed (D18, D30). Badge invoices are unchanged (R6). Every request the service answers today keeps its path, payload and answer (R9, R11, D25), except:
+- a reveal with a malformed body for an unknown id is answered 400 in place of 404 (D40);
+- the badge RPC's `getBadgeInvoice`, which no client sends, takes the payment method as its text form (D42);
+- every per-client limit counts one network, with higher values (D43).
 
 ## 1. Types
 
@@ -153,7 +156,9 @@ flowchart TD
 
 ### Session
 
-`POST /api/session`, no body, limit `session` 30 a minute per client: `200 {"session": S}`, `S` the `StrEncoding` of 32 random bytes.
+`POST /api/session`, no body, limit `session` 50 a minute per client network: `200 {"session": S}`, `S` the `StrEncoding` of 32 random bytes.
+
+Every per-client limit counts the requests of one IPv4 /24 or IPv6 /48 network (D43).
 
 ### The new form
 
@@ -163,7 +168,7 @@ flowchart TD
 {"binding": "<StrEncoding of the binding>", "command": {"type": "order", "order": {…}, "method": "btc", "price": 10000, "reveal": {…}}}
 ```
 
-`command` is tagged by `type`: `order`, `codeOrder`, `find`, `readRegistration`, `readInvoice`, `selectName`, `reveal`, `retry`, `cancel`. Each command takes today's rate limit of its route: `order` the create and checkout limits, `codeOrder` code, `find` find, the reads and `reveal` read, `selectName`, `retry` and `cancel` create. A read with `seenVersion` holds as today's long poll.
+`command` is tagged by `type`: `order`, `codeOrder`, `find`, `readRegistration`, `readInvoice`, `selectName`, `reveal`, `retry`, `cancel`. Each command takes today's rate limit of its route: `order` the create and checkout limits, `codeOrder` code, `find` find, the reads and `reveal` read, `selectName`, `retry` and `cancel` create. A read with `seenVersion` holds as today's long poll. A read's `wait` is an invoice status, `open`, `paid` or `expired`, parsed with its `TextEncoding` (D42); another value refuses the request.
 
 Headers:
 - `SimpleX-Session`: `S`.
@@ -182,7 +187,7 @@ The name key signs, as an EIP-191 message, `"SimpleX names binding" <> smpEncode
 
 | Answer | When |
 |---|---|
-| `429 rate_limited` | over the route's 120 requests a minute per client, before the body is read, or over the command's own limit |
+| `429 rate_limited` | over the route's 240 requests a minute per client network, before the body is read, or over the command's own limit |
 | `401 session_expired` | the session missing, unknown or idle past 3600 s |
 | `400 bad_request` | the request, the binding or the signature refused, as section 2 states |
 | `404 not_found` | the id unknown, or its order owned by another than the request's owner, alike |
@@ -211,7 +216,7 @@ An answer that changes, as the legacy reveal's body is read before its order: a 
 |---|---|
 | `Names/Signatures.hs` | `NameCommandTag`, `RequestKeyBinding` and their encodings, the binding's JSON from its `StrEncoding`; `checkBinding`, which gives the binding's owner; `requestMessage`. |
 | `Names/Orders.hs` | `sentFields`, the format checks of `signedFields` without the timestamp and signature. |
-| `Web/Http.hs` | `heSessions :: TVar (Map ByteString UTCTime)`; `newSession`; `liveSession`, which checks and touches in one transaction; `maxSessions` 32768, reclaimed by `reclaim`, now taking the limit, the liveness and the order; `sessionLimit`, `namesLimit`; `requestToken`, the client's token of a limit, which `limitedWith` uses. |
+| `Web/Http.hs` | `heSessions :: TVar (Map ByteString UTCTime)`; `newSession`; `liveSession`, which checks and touches in one transaction; `maxSessions` 32768, reclaimed by `reclaim`, now taking the limit, the liveness and the order; `sessionLimit`, `namesLimit`; `requestToken`, the token of a limit for the client's network, which `limitedWith` uses; the limits' values of D43. |
 | `Web/Names.hs` | `NameRequest`, `NameCommand` and their derived JSON; `nameRequest`, the layer of section 2; `sessionHandler`. |
 | `Web/Server.hs` | `POST /api/session` and `POST /api/names`, beside `/api/invoice`; `namesHandler`, the dispatch of a command to its handler; the invoice read and cancel take a `Requester`. |
 | `Web/Names/Registration.hs`, `Web/Names/Owner.hs` | The handlers of the registration read, reveal and retry take a `Requester`; the selection takes the signer's address and its answer for another owner's order; `legacyRegistrationHandler` and `legacyRevealHandler` read the old request before them. |
@@ -237,14 +242,15 @@ An answer that changes, as the legacy reveal's body is read before its order: a 
 
 | Rule | Test |
 |---|---|
-| R9, R11 | Pull request 1: the tests of today's requests, changed only for its two answers. Pull request 2: the same tests, unchanged but for that reveal's answer; the page's existing contract cases, which send today's requests, unchanged in `names-e2e`. |
+| R9, R11 | Pull request 1: the tests of today's requests, changed only for its two answers. Pull request 2: the same tests, unchanged but for that reveal's answer and the limits of D43; the page's existing contract cases in `names-e2e`, their assertions unchanged, with today's requests built by test helpers. |
 | R10 | Page: e2e, a checkout and an order kept as the page before this change keeps them: the checkout's order is built anew, and the order is read and cancelled in the new form. |
 | R1 | Service: each command of the new form; one by another owner's binding and one for an unknown id answer the same `404`, a selection included. Page: e2e, every order request of a purchase in the new form. |
 | R2 | Service: a session refused after 3600 s without a request, kept by one at 3599 s; an unknown session `401`. Page: unit, `session_expired` gets a new session and sends once more. |
 | R3 | Page: unit, a new key with every binding, none shared between codes, bound again with 300 s left. |
 | R4 | Service: a binding refused when expired, more than 86400 s ahead, signed by another key or malformed; a signature refused when by another key, or when the session, path or body differs. Vectors: the service records `vectors-requests.json`, a binding's bytes, its EIP-191 digest and signature, and a request's signed bytes and Ed25519 signature; the page reproduces them. |
 | R8 | Service: an empty scope allows all; a scope without the command's tag refuses; an unknown tag allows nothing. |
-| R6 | Service: a badge invoice read and cancelled as before. |
+| R6 | Service: a badge invoice read and cancelled as before; in the new form, any binding's read or cancel of it answers `404`. |
+| D43 | Service: addresses of one IPv4 /24 or IPv6 /48 share a limit, an IPv4-mapped address its IPv4 network's; another network's do not. |
 
 ## 8. Order of work
 

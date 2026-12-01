@@ -66,7 +66,7 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Shapes: part 3, sections 4 and 6
 
 ### D25. Both APIs work; the old requests keep their paths
-- Decision: the old requests keep working with no disruption, on their paths and payloads; the new form is D32's.
+- Decision: the old requests keep working with no disruption, on their paths and payloads; the new form is D32's. D32 and D35 refine it: the new form has a path of its own, `POST /api/names`.
 - Date: 2026-11-29
 - Place: SimpleX channel, items 18616 and 18619
 - Words: "you propose to completely change API and to make it non-backward compatible? how are you going to deal with people who already have page loaded, and how are you going to deal with the state in the existing pages of users' browsers?" (item 18616); "yes, we cannot have any disruption, so both APIs must work. It's simpler to do by extending existing paths payloads than by having different paths" (item 18619)
@@ -164,7 +164,7 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Shapes: part 3, section 6
 
 ### D39. The names endpoint limits a client before it reads the body
-- Decision: every `POST /api/names` takes one token of a per-client limit at the route, 120 a minute, before its body is read; for a malformed request, the parser's message is logged, cut to 120 characters and escaped.
+- Decision: every `POST /api/names` takes one token of a per-client limit at the route, 120 a minute, before its body is read; for a malformed request, the parser's message is logged, cut to 120 characters and escaped. D43 refines the limit.
 - Date: 2026-11-30
 - Place: SimpleX channel, item 21855
 - Words: "> a per-client limit at the route before the body is read, with the logged text escaped and shortened. ok"
@@ -190,6 +190,13 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Place: SimpleX channel, items 22564, 22670 and 22693
 - Words: "fix json instances"; "add one line to contributing that as much as possible, standard encodings must be used" (item 22564); "if badge RPC is not used for invoices yet, it can change of course" (item 22670); "> My proposal is to make ServicePaymentMethod's own JSON its text form ok" (item 22693)
 - Shapes: part 3, sections 1 and 4
+
+### D43. Every per-client limit counts one network, with higher values
+- Decision: every per-client limit counts the requests of one IPv4 /24 or IPv6 /48 network, as the checkout limit does. The limits a minute: session 50, names 240, read 120, create 20, search 60, preview 40, code 20, find 10, records 20. The checkout limit and the ceilings shared by all clients are unchanged. This refines D39.
+- Date: 2026-12-01
+- Place: SimpleX channel, items 23164 to 23246
+- Words: "ok, agreed with per-network limit in all cases. Make it 50 just in case" (item 23164); "yes, but I'd losen them a bit - list all limits as now, and what you propose" (item 23209); "agreed, and do fixes" (item 23246)
+- Shapes: part 3, section 4
 
 ### D17. A page session expires 1 hour after its last request
 - Decision: every request, polls included, extends the session; it has no hard limit.

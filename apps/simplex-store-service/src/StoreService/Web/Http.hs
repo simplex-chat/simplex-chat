@@ -27,8 +27,6 @@ module StoreService.Web.Http
     recordsLimit,
     sessionLimit,
     namesLimit,
-    maxSessions,
-    sessionIdleSeconds,
     newSession,
     liveSession,
     checkoutLimit,
@@ -153,17 +151,17 @@ inSlot slots most action = bracket takeSlot releaseSlot $ \taken -> if taken the
     releaseSlot taken = when taken $ atomically $ modifyTVar' slots (subtract 1)
 
 readLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit :: Limit
-readLimit = Limit {lmName = "read", lmPerMinute = 60}
-createLimit = Limit {lmName = "create", lmPerMinute = 5}
-searchLimit = Limit {lmName = "search", lmPerMinute = 30}
-previewLimit = Limit {lmName = "preview", lmPerMinute = 20}
-codeLimit = Limit {lmName = "code", lmPerMinute = 10}
-findLimit = Limit {lmName = "find", lmPerMinute = 5}
-recordsLimit = Limit {lmName = "records", lmPerMinute = 10}
+readLimit = Limit {lmName = "read", lmPerMinute = 120}
+createLimit = Limit {lmName = "create", lmPerMinute = 20}
+searchLimit = Limit {lmName = "search", lmPerMinute = 60}
+previewLimit = Limit {lmName = "preview", lmPerMinute = 40}
+codeLimit = Limit {lmName = "code", lmPerMinute = 20}
+findLimit = Limit {lmName = "find", lmPerMinute = 10}
+recordsLimit = Limit {lmName = "records", lmPerMinute = 20}
 
 sessionLimit, namesLimit :: Limit
-sessionLimit = Limit {lmName = "session", lmPerMinute = 30}
-namesLimit = Limit {lmName = "names", lmPerMinute = 120}
+sessionLimit = Limit {lmName = "session", lmPerMinute = 50}
+namesLimit = Limit {lmName = "names", lmPerMinute = 240}
 
 maxSessions :: Int
 maxSessions = 32768
@@ -267,7 +265,7 @@ limitedWith refuse env limit req respond action =
     Just seconds -> respond (refuse seconds)
 
 requestToken :: HttpEnv -> Limit -> Request -> IO (Maybe Int)
-requestToken env limit req = takeToken env limit (clientKey hostPrefix env req)
+requestToken env limit req = takeToken env limit (clientKey networkPrefix env req)
 
 -- | The client network's limit and the one every client shares, taken just before the provider is asked, so refused requests do not use them.
 limitedCheckout :: HttpEnv -> CheckoutClient -> ServicePaymentMethod -> (Int -> IO a) -> IO a -> IO a
@@ -280,10 +278,6 @@ only method req respond action
   | otherwise = respond (methodNotAllowed method)
 
 data KeyPrefix = KeyPrefix {kpOctets :: Int, kpGroups :: Int}
-
--- | An IPv6 client is keyed by its /64, as one host holds a whole /64.
-hostPrefix :: KeyPrefix
-hostPrefix = KeyPrefix {kpOctets = 4, kpGroups = 4}
 
 networkPrefix :: KeyPrefix
 networkPrefix = KeyPrefix {kpOctets = 3, kpGroups = 3}

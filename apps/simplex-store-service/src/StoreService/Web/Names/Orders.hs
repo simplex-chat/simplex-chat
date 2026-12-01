@@ -7,7 +7,6 @@
 module StoreService.Web.Names.Orders
   ( Answer (..),
     Requester (..),
-    ownedBy,
     ownedRegistration,
     answerNow,
     refusalAnswer,
@@ -33,7 +32,6 @@ import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Aeson ((.:), (.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
-import qualified Data.Aeson.Types as JT
 import qualified Data.ByteString.Char8 as B
 import Data.Foldable (toList)
 import Data.Text (Text)
@@ -45,7 +43,7 @@ import Simplex.Chat.Badges.Code (parseNameCode)
 import Simplex.Chat.PaymentService.Types (CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
-import Simplex.Messaging.Encoding.String (strEncode, textParseJSON)
+import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.Parsers (defaultJSON)
@@ -81,11 +79,7 @@ data CodeOrder = CodeOrder {order :: SentOrder, code :: Text, reveal :: RevealRe
 $(JQ.deriveFromJSON defaultJSON ''CodeOrder)
 
 instance J.FromJSON InvoiceOrder where
-  parseJSON = J.withObject "order" $ \o -> InvoiceOrder <$> o .: "order" <*> JT.explicitParseField paymentMethod o "method" <*> o .: "price" <*> o .: "reveal"
-
-paymentMethod :: J.Value -> JT.Parser ServicePaymentMethod
-paymentMethod = textParseJSON "payment method"
-{-# INLINE paymentMethod #-}
+  parseJSON = J.withObject "order" $ \o -> InvoiceOrder <$> o .: "order" <*> o .: "method" <*> o .: "price" <*> o .: "reveal"
 
 -- | An order's answer and the work its commit leaves, both done after the name's turn, so a slow client holds no turn.
 data Answer = Answer {aResponse :: Either NameRefusal Response, aAfter :: IO ()}

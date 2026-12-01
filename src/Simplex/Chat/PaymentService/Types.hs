@@ -146,6 +146,9 @@ instance TextEncoding InvoiceStatus where
     "expired" -> Just ISExpired
     _ -> Nothing
 
+instance FromJSON InvoiceStatus where
+  parseJSON = textParseJSON "InvoiceStatus"
+
 instance FromField InvoiceStatus where fromField = fromTextField_ textDecode
 
 instance ToField InvoiceStatus where toField = toField . textEncode

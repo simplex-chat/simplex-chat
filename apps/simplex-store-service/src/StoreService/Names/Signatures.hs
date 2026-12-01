@@ -19,7 +19,6 @@ module StoreService.Names.Signatures
     parseAnyCaseAddress,
     NameCommandTag (..),
     RequestKeyBinding (..),
-    maxBindingSeconds,
     checkBinding,
     requestMessage,
   )
