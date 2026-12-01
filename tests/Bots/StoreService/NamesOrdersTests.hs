@@ -280,6 +280,7 @@ data Order = Order
     oOwner :: Text,
     oKey :: Secp256k1PrivateKey,
     oSecret :: Hex32,
+    oClearRecords :: Bool,
     oContact :: Maybe Text,
     oChannel :: Maybe Text,
     oCommitment :: Maybe Hex32,
@@ -299,6 +300,7 @@ aliceOrder =
       oOwner = ownerAText,
       oKey = keyA,
       oSecret = secretOf 1,
+      oClearRecords = False,
       oContact = Nothing,
       oChannel = Nothing,
       oCommitment = Nothing,
@@ -319,7 +321,7 @@ secretOf :: Int -> Hex32
 secretOf n = Hex32 $ C.sha256Hash $ BC.pack $ "commitment " <> show n
 
 orderRegistration :: Order -> Registration
-orderRegistration Order {oLabel, oOwner, oSecret, oContact, oChannel, oDuration} =
+orderRegistration Order {oLabel, oOwner, oSecret, oClearRecords, oContact, oChannel, oDuration} =
   Registration
     { rLabel = oLabel,
       rTLD = TLDSimplex,
@@ -327,6 +329,7 @@ orderRegistration Order {oLabel, oOwner, oSecret, oContact, oChannel, oDuration}
       rDuration = oDuration,
       rSecret = oSecret,
       rResolver = fakeResolver,
+      rClearRecords = oClearRecords,
       rContactLink = oContact,
       rChannelLink = oChannel
     }

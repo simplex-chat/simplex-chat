@@ -62,6 +62,7 @@ namesRevealTests = describe "StoreService names: reveal" $ do
   describe "accepted" $ do
     it "accepts a reveal with links, setting the label at a new version and waking a held poll" testWithLinks
     it "accepts a reveal without links" testWithoutLinks
+    it "accepts a reveal of the commitment's own form, with or without the cleared records, and refuses the other form's" testClearedForm
     it "accepts the reveal the page signs, as viem signs it" testViemReveal
     it "accepts a reveal with two records at the link bound, within the body cap" testRecordsAtBound
     it "answers an identical repeat in a later phase, and refuses a different one" testRepeats
@@ -135,6 +136,7 @@ alice =
       rDuration = oDuration aliceOrder,
       rSecret = Hex32 $ B.replicate 32 0x5a,
       rResolver = fakeResolver,
+      rClearRecords = False,
       rContactLink = Just contactLink,
       rChannelLink = Just channelLink
     }
@@ -359,6 +361,17 @@ testWithoutLinks = withReveals $ \Fx {fCtx = ctx} -> do
   ownerReveal ctx rid bare `shouldReturn` accepted
   fmap (\NameReveal {rvLabel, rvContactLink, rvChannelLink} -> (rvLabel, rvContactLink, rvChannelLink)) . nrReveal <$> stored ctx rid
     `shouldReturn` Just ("alicebakery", Nothing, Nothing)
+
+testClearedForm :: IO ()
+testClearedForm =
+  forM_ [(cleared, alice), (alice, cleared)] $ \(own, other) -> withReveals $ \Fx {fCtx = ctx} -> do
+    rid <- committedUnchecked ctx own
+    ownerReveal ctx rid other `shouldReturn` badRequest
+    nrReveal <$> stored ctx rid `shouldReturn` Nothing
+    ownerReveal ctx rid own `shouldReturn` accepted
+    fmap rvSecret . nrReveal <$> stored ctx rid `shouldReturn` Just (rSecret own)
+  where
+    cleared = alice {rClearRecords = True}
 
 -- | The webapp's dynamis order (NamesSignatureTests), revealed with viem 2.57.5's signTypedData by the webapp's wallet, account 0.
 testViemReveal :: IO ()

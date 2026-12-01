@@ -412,7 +412,7 @@ sendRegister w@Worker {wkOrders = OrdersEnv {oeConfig = cfg@NamesConfig {nChain 
       intentRefused w now r rv >>= \case
         Just next -> pure next
         Nothing ->
-          submitTransactionIf wkSender (TxRegistration RTRegister regId) (`lockRegistration` r) cSponsor (registerWithCreditCalldata $ intentOf cfg (nrOwner r) (nrDuration r) (nrDisputeDays r) rv) >>= \case
+          submitTransactionIf wkSender (TxRegistration RTRegister regId) (`lockRegistration` r) cSponsor (registerWithCreditCalldata $ intentOf cfg (nrOwner r) (nrDuration r) (nrCommitment r) (nrDisputeDays r) rv) >>= \case
             Right p -> registerSent w now r c p
             Left SEInFlight -> pure Again
             Left SEChanged -> pure Again
@@ -421,7 +421,7 @@ sendRegister w@Worker {wkOrders = OrdersEnv {oeConfig = cfg@NamesConfig {nChain 
 
 intentRefused :: Worker -> UTCTime -> NameRegistrationOrder -> NameReveal -> IO (Maybe Next)
 intentRefused w@Worker {wkOrders = OrdersEnv {oeConfig = cfg@NamesConfig {nChain = ChainConfig {cChainId, cSponsor}}}} now r rv =
-  verifyRegisterIntent (sponsorDomain cChainId cSponsor) now (intentOf cfg (nrOwner r) (nrDuration r) (nrDisputeDays r) rv) >>= \case
+  verifyRegisterIntent (sponsorDomain cChainId cSponsor) now (intentOf cfg (nrOwner r) (nrDuration r) (nrCommitment r) (nrDisputeDays r) rv) >>= \case
     Left refusal -> Just <$> inTurn w r (failOrder w now r FRSignatureRefused $ "its stored signature is refused under the service's current configuration, " <> T.pack refusal)
     Right () -> pure Nothing
 

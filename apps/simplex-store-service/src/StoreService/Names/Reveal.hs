@@ -39,7 +39,7 @@ import StoreService.Names.Orders (OrderRefusal (..), signedRequestSeconds)
 import StoreService.Names.Community (AcceptanceAsked (..), currentAcceptance)
 import StoreService.Names.Contracts (Contracts, sponsorNonce)
 import StoreService.Names.Label (validLabel)
-import StoreService.Names.Registration (DisputeDays, LinkKind (..), RegisterIntent (..), Registration (..), TermsAcceptance (..), makeCommitment, nameLink, policyDomain, sponsorDomain, termsKind, verifyAcceptance, verifyRegisterIntent)
+import StoreService.Names.Registration (Commitment, DisputeDays, LinkKind (..), RegisterIntent (..), Registration (..), TermsAcceptance (..), makeCommitment, nameLink, policyDomain, sponsorDomain, termsKind, verifyAcceptance, verifyRegisterIntent)
 import StoreService.Names.Signatures (OrderFields (..))
 import StoreService.Names.Store (NameReveal (..))
 
@@ -65,7 +65,7 @@ isRepeat RevealRequest {label, signature} NameReveal {rvLabel, rvSignature} = la
 checkReveal :: NamesConfig -> Contracts -> UTCTime -> Address -> OrderFields -> DisputeDays -> UTCTime -> RevealRequest -> IO (Either OrderRefusal NameReveal)
 checkReveal cfg ct now owner fields days earliest request = runExceptT $ do
   rv <- liftEither $ committedReveal cfg owner fields request
-  ExceptT $ checkIntent cfg ct now earliest (intentOf cfg owner (ofDuration fields) days rv)
+  ExceptT $ checkIntent cfg ct now earliest (intentOf cfg owner (ofDuration fields) (ofCommitment fields) days rv)
   ExceptT $ checkAcceptance cfg ct owner fields rv
   pure rv
 
@@ -78,7 +78,7 @@ committedReveal cfg@NamesConfig {nTLD} owner OrderFields {ofLabelHash, ofLength,
   label <- first (ORBadRequest . ("the label is not a name: " <>) . tshow) $ validLabel nTLD sentLabel
   unless (labelHash label == ofLabelHash && T.length label == nameLengthInt ofLength) $ Left $ ORBadRequest "the label is not the order's"
   let rv = NameReveal {rvLabel = label, rvSecret = secret, rvContactLink = contact, rvChannelLink = channel, rvNonce = nonce, rvDeadline = deadline, rvSignature = signature, rvAcceptance = acceptance}
-  unless (makeCommitment (registrationOf cfg owner ofDuration rv) == ofCommitment) $ Left $ ORBadRequest "the reveal is not the order's commitment"
+  unless (makeCommitment (registrationOf cfg owner ofDuration ofCommitment rv) == ofCommitment) $ Left $ ORBadRequest "the reveal is not the order's commitment"
   pure rv
 
 -- | The deadline and the owner's signature first, so a request nobody signed reads nothing from the chain.
@@ -112,10 +112,13 @@ refusedLink :: Maybe NameReveal -> NameReveal -> Maybe LinkKind
 refusedLink accepted rv =
   listToMaybe [kind | (kind, link_) <- [(LKContact, rvContactLink), (LKChannel, rvChannelLink)], Just link <- [link_ rv], (link_ =<< accepted) /= Just link, (fst <$> nameLink link) /= Just kind]
 
-intentOf :: NamesConfig -> Address -> Word64 -> DisputeDays -> NameReveal -> RegisterIntent
-intentOf cfg owner duration days rv@NameReveal {rvNonce, rvDeadline, rvSignature} =
-  RegisterIntent {riRegistration = registrationOf cfg owner duration rv, riDisputeDays = days, riNonce = rvNonce, riDeadline = rvDeadline, riSignature = rvSignature}
+intentOf :: NamesConfig -> Address -> Word64 -> Commitment -> DisputeDays -> NameReveal -> RegisterIntent
+intentOf cfg owner duration commitment days rv@NameReveal {rvNonce, rvDeadline, rvSignature} =
+  RegisterIntent {riRegistration = registrationOf cfg owner duration commitment rv, riDisputeDays = days, riNonce = rvNonce, riDeadline = rvDeadline, riSignature = rvSignature}
 
-registrationOf :: NamesConfig -> Address -> Word64 -> NameReveal -> Registration
-registrationOf NamesConfig {nTLD, nChain = ChainConfig {cResolver}} owner duration NameReveal {rvLabel, rvSecret, rvContactLink, rvChannelLink} =
-  Registration {rLabel = rvLabel, rTLD = nTLD, rOwner = owner, rDuration = duration, rSecret = rvSecret, rResolver = cResolver, rContactLink = rvContactLink, rChannelLink = rvChannelLink}
+registrationOf :: NamesConfig -> Address -> Word64 -> Commitment -> NameReveal -> Registration
+registrationOf NamesConfig {nTLD, nChain = ChainConfig {cResolver}} owner duration commitment NameReveal {rvLabel, rvSecret, rvContactLink, rvChannelLink}
+  | makeCommitment cleared == commitment = cleared
+  | otherwise = cleared {rClearRecords = False}
+  where
+    cleared = Registration {rLabel = rvLabel, rTLD = nTLD, rOwner = owner, rDuration = duration, rSecret = rvSecret, rResolver = cResolver, rClearRecords = True, rContactLink = rvContactLink, rChannelLink = rvChannelLink}

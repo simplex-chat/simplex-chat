@@ -44,6 +44,9 @@ namesSignatureTests = describe "StoreService names: signatures" $ do
       keccak256 registerNameType `shouldBe` hx "0x799a78e785584cefb5f76cae6faf2327553af45ef5da9491d690f7d4b851e444"
     it "hashes RegisterName" $
       registerIntentDigest (sponsorDomain chainId sponsor) dynamis maxDisputeDays 0 (RoundedSystemTime 1800000000) `shouldBe` hx "0x6e2dce655c34df0e1009fa20673a51c5fb81347127b850fab6db9813dba5429c"
+    it "commits to a registration with its records cleared first, and hashes its RegisterName" $ do
+      makeCommitment cleared `shouldBe` h32 "0x43de2796e55e38b630e658cab21d2daefd6608112fdca59f0836a01a9761ad8b"
+      registerIntentDigest (sponsorDomain chainId sponsor) cleared maxDisputeDays 0 (RoundedSystemTime 1800000000) `shouldBe` hx "0x73100e644ffdaf81edcd87bbf712b0f9ecef1aad03ba34bcac6414c5fed2114e"
     it "hashes SetText" $
       setTextDigest (resolverDomain chainId resolver) (namehash TLDSimplex "dynamis") LKContact "https://x" 3 (RoundedSystemTime 99) `shouldBe` hx "0xa62d4320889eed3713462d725dc298cd96885572b8e6b424e93a205a96b96fb5"
   describe "EIP-191 messages" $ do
@@ -172,8 +175,9 @@ testVectorsFixture =
           .= [ J.object ["kind" .= kind, "terms" .= (textEncode . ofAgreedTerms <$> fields), "text" .= decodeLatin1 text, "digest" .= digest, "signature" .= signature]
                | (_, kind, fields, _, text, digest, signature) <- messageVectors
              ],
-        "registerName" .= registerNameVector maxDisputeDays,
-        "registerNameCode" .= registerNameVector codeDisputeDays,
+        "registerName" .= registerNameVector dynamis maxDisputeDays,
+        "registerNameCode" .= registerNameVector dynamis codeDisputeDays,
+        "registerNameCleared" .= registerNameVector cleared maxDisputeDays,
         "setText"
           .= J.object
             [ "chainId" .= chainId,
@@ -188,22 +192,22 @@ testVectorsFixture =
       ]
   where
     LabelHash lh = ofLabelHash termsOrder
-    registerNameVector days =
+    registerNameVector r days =
       J.object
         [ "chainId" .= chainId,
           "sponsor" .= sponsor,
-          "label" .= rLabel dynamis,
-          "owner" .= rOwner dynamis,
-          "duration" .= rDuration dynamis,
-          "secret" .= rSecret dynamis,
-          "resolver" .= rResolver dynamis,
-          "contact" .= rContactLink dynamis,
-          "channel" .= rChannelLink dynamis,
-          "commitment" .= makeCommitment dynamis,
+          "label" .= rLabel r,
+          "owner" .= rOwner r,
+          "duration" .= rDuration r,
+          "secret" .= rSecret r,
+          "resolver" .= rResolver r,
+          "contact" .= rContactLink r,
+          "channel" .= rChannelLink r,
+          "commitment" .= makeCommitment r,
           "disputeDays" .= days,
           "nonce" .= (0 :: Int),
           "deadline" .= (1800000000 :: Word64),
-          "digest" .= Hex32 (registerIntentDigest (sponsorDomain chainId sponsor) dynamis days 0 (RoundedSystemTime 1800000000))
+          "digest" .= Hex32 (registerIntentDigest (sponsorDomain chainId sponsor) r days 0 (RoundedSystemTime 1800000000))
         ]
 
 testHighS :: IO ()
@@ -227,9 +231,13 @@ dynamis =
       rDuration = duration,
       rSecret = Hex32 $ B.replicate 32 0x11,
       rResolver = resolver,
+      rClearRecords = False,
       rContactLink = Just "https://smp8.simplex.im/a#contact",
       rChannelLink = Nothing
     }
+
+cleared :: Registration
+cleared = dynamis {rClearRecords = True}
 
 -- Appendix C's derived inputs: alicebakery with no links, its commitment as the webapp builds it, and a new seal under the fixture seed and a zero IV
 termsOrder :: OrderFields
