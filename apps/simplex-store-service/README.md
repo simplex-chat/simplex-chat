@@ -1286,7 +1286,7 @@ A body that is not such an object answers `400 bad_request`. Its answers have
 without a preflight. A client has 10 checks a minute, and the label is not logged. Without `[names]`, the
 route is not found.
 
-Pages of app.simplex.domains that ask the service send no registration without its answer, so a service
+Pages of app.simplex.domains that ask the service begin no registration without its answer, so a service
 with this route is deployed before them, and an earlier build is not deployed while they are in use.
 
 ### Dispute days

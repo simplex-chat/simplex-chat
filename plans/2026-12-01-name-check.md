@@ -29,7 +29,7 @@ content-type text/plain
 
 - Each answer above except 404 has the header `Access-Control-Allow-Origin: https://app.simplex.domains`.
 - The service with this route is deployed before the pages that ask it, and an earlier build is not deployed
-  while they are in use: without an answer, the pages send no registration.
+  while they are in use: without an answer, the pages begin no registration.
 - A `text/plain` request with `POST` is sent by browsers without a preflight.
 - The label and the body are not logged.
 - The minimum length of a name is not checked.
