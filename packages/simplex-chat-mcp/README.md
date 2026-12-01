@@ -91,7 +91,7 @@ You need Node.js 22 or later, [opencode](https://opencode.ai), and the SimpleX C
 - With opencode, whoever can prompt can run every tool that its `permission` allows, without an approval. Its [security policy](https://github.com/anomalyco/opencode/blob/v1.19.5/SECURITY.md) says that the permission system "is not designed to provide security isolation". Run it in a container or a virtual machine when you need that.
 - A tool approved for the session runs without asking until the session ends or `/revoke`. Claude Code still asks where its own rules require it, such as before a change to `.git` or `.bashrc`.
 - Claude Code and opencode don't run `!` or `/` commands sent in the group.
-- Agents send files to the group only if the group allows them, and then without an approval.
+- Agents send files to the group only if the group allows them, and then without an approval. opencode's `read` rules don't apply to these files; with `"simplex_reply": "ask"` in `permission`, each call of `reply` asks.
 - Agents have no SimpleX address, so nobody can contact them first.
 
 ## Claude Code and opencode, for now

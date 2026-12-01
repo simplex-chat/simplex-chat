@@ -69,8 +69,6 @@ const strictness = ["allow", "ask", "deny"]
 const instructionFiles = ["AGENTS.md", "CLAUDE.md", "CONTEXT.md"]
 // spec: spec/architecture.md#call-guard-references
 const fileReference = /(?<![\w`])@(\.?[^\s`,.]*(?:\.[^\s`,.]+)*)/g
-// spec: spec/architecture.md#call-guard-command
-const shells = /(?:^| )(?:\S*[\\/])?(?:(?:ba|da|z|k|fi|c|tc|a)?sh(?:\.exe)?(?= -| *$)|(?:pwsh|powershell|cmd)(?:\.exe)?(?= |$))/i
 // spec: spec/architecture.md#call-guard-plainsteps
 const keywords = /^(?:if|then|elif|else|fi|for|foreach|while|until|repeat|do|done|end|case|switch|esac|in|select|function|time|coproc|declare|typeset|integer|float|export|readonly|local|let|unset|unsetenv|eval|exec|source|\.|builtin|command|set|setenv|alias|trap|printf|test|read|mapfile|readarray|wait|getopts|enable|hash|compgen|complete|chdir|pushd|popd|push-location|set-location|sl)$/i
 // spec: spec/architecture.md#call-guard-plainsteps
@@ -323,7 +321,6 @@ export class CallGuard {
   // spec: spec/architecture.md#call-guard-command
   private wayToAsk(rules: Rule[]): string {
     if (evaluate(rules, "bash", "bash -c x") === "deny") return "Write it as plain steps."
-    if (evaluate(this.approved, "bash", "bash -c x") === "allow") return "opencode asks no more for bash -c, as it was always allowed there: write plain steps, or ask the person to restart opencode."
     return "Pass it to a shell, such as bash -c '...'."
   }
 
@@ -335,7 +332,7 @@ export class CallGuard {
   // spec: spec/architecture.md#call-guard-command
   private isAllowedStep(given: Rule[], {forms, folder}: Step, cwd: string): boolean {
     if (folder === undefined) {
-      const rules = forms.some(form => shells.test(form)) ? given : [...given, ...this.approved]
+      const rules = [...given, ...this.approved]
       const mayMatchOthers = /[*?]/.test(forms[0]) && rules.some(({permission, pattern, action}) => matches("bash", permission) && !/^\*+$/.test(pattern) && action !== "allow")
       return !mayMatchOthers && forms.every(form => evaluate(rules, "bash", form) === "allow")
     }

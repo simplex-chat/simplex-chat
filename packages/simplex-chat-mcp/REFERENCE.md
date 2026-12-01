@@ -911,7 +911,7 @@ The folders, and the files the service writes, are readable only by the user, ex
 
 ## opencode plugin
 
-The plugin gives every opencode session its own SimpleX group, as the [Claude Code plugin](#claude-code-plugin) does for Claude Code. [The Main group](#the-main-group), [the sessions' groups](#sessions-and-their-groups), the rights of their members, the cards and the texts of a turn are the same. Peers and groups see the profile `opencode`. It was checked with opencode 1.19.5.
+The plugin gives every opencode session its own SimpleX group, as the [Claude Code plugin](#claude-code-plugin) does for Claude Code. [The Main group](#the-main-group), [the sessions' groups](#sessions-and-their-groups), the rights of their members, the cards and the texts of a turn are the same. Peers and groups see the profile `opencode`. It was checked with opencode 1.19.5 and 1.19.6.
 
 ### Install in opencode
 
@@ -969,7 +969,7 @@ Where the plugin opens groups, it checks these calls of the agent by opencode's 
 
 - A command runs after a request, when the rules allow any command that no other rule names, or when it consists of plain steps and the rules allow each of them, those of "Allow always" included. Any other is refused, and the agent is told to pass it to a shell, such as `bash -c '...'`, or, when the rules deny that, to write plain steps. A plain step has words without variables, escapes and redirections, other than to `/dev/null`; with `*` or `?` only while no rule for `bash` asks for or denies particular commands; the first may be `cd` to a folder below the one of the call. A step is evaluated as written and without its quotes and repeated blanks. The commands that you type in opencode are not checked.
 - With rules that allow commands by default, such as `{"*": "allow", "rm *": "ask"}`, opencode alone evaluates the commands.
-- "Allow always" for a shell, such as `bash *`, applies to `bash FILE`. A shell that gets its command as an option or from its input, such as `bash -c`, is refused then until opencode is restarted, unless the configuration allows it. Prefer `/approve N all` in the group.
+- "Allow always" for a shell, such as `bash *`, allows any command that is passed to it, for everyone who prompts, until opencode ends.
 - A path argument of a tool that leads through a link is refused with the name of its real place, unless the rules allow that place. A link without a target is refused. The paths are checked again before an approval of the group is sent to opencode, and a line says when it is not sent.
 - A file is not moved by a patch to a place with stricter rules.
 - A file in a subfolder is not read when the instructions that opencode would add from there are a link to a place out of the project that the rules don't allow, or to one with stricter rules.
@@ -977,7 +977,7 @@ Where the plugin opens groups, it checks these calls of the agent by opencode's 
 - A reference with `@` in the prompt that the agent writes for a subagent is kept only when the rules allow the file, or every agent.
 - A subagent is continued only by the session that started it.
 
-The checks were made for opencode 1.19.5. They cover these calls, and they don't isolate the agent.
+The checks were made for opencode 1.19.5 and tested with 1.19.6. They cover these calls, and they don't isolate the agent.
 
 ### What differs from Claude Code
 

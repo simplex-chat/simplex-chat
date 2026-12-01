@@ -138,23 +138,19 @@ describe("commands", () => {
     expect(await runsIn("packages", `cd ${project} && git status`)).toBe(false)
   })
 
-  it("that start a shell run without a request only by the configured rules, and not since one was always allowed", async () => {
-    const always = async (pattern: string): Promise<void> => {
+  it("of a shell or of a program that starts one run without a request after it was always allowed", async () => {
+    for (const command of ["bash -c 'git push'", "bash script.sh", "env bash -c ls"]) expect([command, await runs(command)]).toEqual([command, false])
+    for (const pattern of ["bash *", "env *"]) {
       await bash("x")
       ask({always: [pattern]})
       guard.replied({requestID: "per_1", reply: "always"})
       await spawned()
     }
-    await always("bash *")
-    await always("/bin/sh *")
-    for (const command of ["bash -c 'git push'", "/bin/sh -c ls", "export A=1"]) {
+    for (const command of ["bash -c 'git push'", "bash -c 'export A=1; echo $A'", "bash", "bash -x a.sh", "bash script.sh", "env bash -c ls"]) expect([command, await runs(command)]).toEqual([command, true])
+    for (const command of ["/bin/sh -c ls", "echo a | bash", "export A=1", 'bash -c "echo $A"']) {
       await bash(command)
-      await expect(spawned()).rejects.toThrow("This command needs an approval. opencode asks no more for bash -c, as it was always allowed there: write plain steps, or ask the person to restart opencode.")
+      await expect(spawned()).rejects.toThrow("This command needs an approval. Pass it to a shell, such as bash -c '...'.")
     }
-    rules = [...asks, rule("bash", "bash *", "allow")]
-    expect(await runs("bash -c ls")).toBe(true)
-    await always("zsh-theme *")
-    expect(await runs("zsh-theme -c a")).toBe(true)
   })
 
   it("run without a request when the rules allow any command that no other rule names", async () => {
@@ -222,17 +218,6 @@ describe("commands", () => {
       await waiting("git status; export A=1", ["git status"], "ses_2")
       expect(await waited("ses_2")).toBe(true)
     })
-  })
-
-  it("that start a shell in another program are treated like a shell", async () => {
-    for (const pattern of ["env *", "bash *"]) {
-      await bash("x")
-      ask({always: [pattern]})
-      guard.replied({requestID: "per_1", reply: "always"})
-      await spawned()
-    }
-    for (const command of ["env bash -c 'git push'", "env /bin/sh -c ls", "bash", "bash -x a.sh"]) expect([command, await runs(command)]).toEqual([command, false])
-    for (const command of ["bash script.sh", "env python a.py"]) expect([command, await runs(command)]).toEqual([command, true])
   })
 
   it("are to be written as plain steps when the rules deny a shell", async () => {
