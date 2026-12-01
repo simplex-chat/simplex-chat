@@ -65,11 +65,11 @@ flowchart TD
 | Field | Value |
 |---|---|
 | tag | `<desktop.version_name>-<desktop.version_code>`, for example 7.1.4-176 |
-| desktop.version_code | sequential, committed in master; a bump commit, daily or by a person, raises it and starts an internal release |
-| desktop.version_name | as committed, unchanged by a bump commit |
+| desktop.version_code | sequential: one above master's and the last internal release's, written into the build's checkout; committed in master by a public release only |
+| desktop.version_name | as committed in master |
 | name | set |
 | body | set |
-| commit | one release per commit |
+| commit | one scheduled release per commit; a manual run releases a commit again |
 | asset names | as in simplex-chat/simplex-chat releases |
 
 ## Changes

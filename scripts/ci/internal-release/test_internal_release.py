@@ -478,9 +478,9 @@ class BuildNumbersTest(ScriptTest):
                 self.repo.set_numbers(properties().replace("\n", ending), pbxproj().replace("\n", ending))
                 result = self.build_numbers("set", json.dumps(numbered(400, 177, 374, "c1")))
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
-                self.assertEqual(self.repo.read(PROPERTIES), properties(400, 177).replace("\n", ending))
-                self.assertEqual(self.repo.read(PBXPROJ), pbxproj((374, 374, 374)).replace("\n", ending))
-                self.assertEqual(sorted(self.repo.git("status", "--porcelain").splitlines()), [f" M {PBXPROJ}", f" M {PROPERTIES}"])
+                self.assertEqual((self.repo.path / PROPERTIES).read_bytes(), properties(400, 177).replace("\n", ending).encode())
+                self.assertEqual((self.repo.path / PBXPROJ).read_bytes(), pbxproj((374, 374, 374)).replace("\n", ending).encode())
+                self.assertEqual(self.repo.git("diff", "--name-only").splitlines(), [PBXPROJ, PROPERTIES])
 
     def test_set_fails_when_a_build_number_is_not_written(self):
         self.repo.set_numbers(xcode=pbxproj().replace("CURRENT_PROJECT_VERSION = 373;", 'CURRENT_PROJECT_VERSION = "373";', 1))
