@@ -244,7 +244,7 @@ test("a prompt of the group runs in the session, with its text live and the end 
 }, 120_000)
 
 test("a permission is a card, approved in the group, with a line for the step", async () => {
-  const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Print hello`\n`echo hello`\n/))
+  const card = received(alice.chat, fromAgent(/^I want to use `bash`:\n`echo hello`\n/))
   await say("run")
   const step = updated(alice.chat, fromAgent(/^!- 💻 Print hello [\d.]+ m?s!$/))
   const answered = updated(alice.chat, fromAgent(/^Result: hello\n!- Done/))
@@ -256,7 +256,7 @@ test("a permission is a card, approved in the group, with a line for the step", 
 test("a card shows the folder of a command, without the wait for a permission relay of Claude Code", async () => {
   mkdirSync(join(dir, "work/sub"))
   const step = updated(alice.chat, fromAgent(/^!- 💻 Show folder!$/))
-  const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Show folder`\n`pwd`\n`workdir: sub`\n/))
+  const card = received(alice.chat, fromAgent(/^I want to use `bash`:\n`pwd`\n`workdir: sub`\n/))
   const times = Promise.all([step, card].map(item => item.then(() => Date.now())))
   await say("folder")
   const [stepAt, cardAt] = await times
@@ -270,7 +270,7 @@ test("a command without plain steps is refused, asks when it is passed to a shel
   const refused = updated(alice.chat, fromAgent(/^Result: This command needs an approval\. [\s\S]*!- Done/))
   await say("variable")
   await refused
-  const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Set a variable`\n`bash -c 'export A=1; echo \$A'`\n/))
+  const card = received(alice.chat, fromAgent(/^I want to use `bash`:\n`bash -c 'export A=1; echo \$A'`\n/))
   await say("wrapped")
   const answered = updated(alice.chat, fromAgent(/^Result: 1\n!- Done/))
   await say(`/approve ${cardNumber(await card)}`)
@@ -305,7 +305,7 @@ test.each([
 
 test.each([
   ["write", "notes.md", /\n`-old text`\n/],
-  ["write private", "private.env", /\n`A diff of \d+ lines is not shown\.`\n/],
+  ["write private", "private.env", /\n`content: new text`\n[\s\S]*`A diff of \d+ lines is not shown\.`\n/],
 ])("the card of an edit shows the diff when the rules allow to read the file (%s)", async (prompt, file, diff) => {
   writeFileSync(join(dir, "work", file), "old text\n")
   const card = received(alice.chat, fromAgent(new RegExp(`^I want to use \`edit\`:\\n\`\\S+/work/${file.replace(".", "\\.")}\`\\n`)))
@@ -407,7 +407,7 @@ test("the agent's SimpleX tools run in the session", async () => {
 
 test("a subagent has a message, and its permission is asked in the group; an approved tool is asked once", async () => {
   const started = received(alice.chat, fromAgent(/^!- 🤖 general · Look around!/))
-  const card = received(alice.chat, fromAgent(/^Subagent `general` asks to use `bash`: `Print child`\n`echo child`\n/))
+  const card = received(alice.chat, fromAgent(/^Subagent `general` asks to use `bash`:\n`echo child`\n/))
   await say("delegate")
   await started
   const ended = updated(alice.chat, fromAgent(/^!- 🤖 general · Look around · ✅/))
@@ -445,13 +445,13 @@ test("after a restart of opencode, the group reaches the same session", async ()
 
 test("each session of one process has its own group and its own approvals, and so has a second process of the project", async () => {
   const first = group
-  const all = received(alice.chat, fromAgent(/^I want to use `bash`: `Print hello`/))
+  const all = received(alice.chat, fromAgent(/^I want to use `bash`:\n`echo hello`/))
   await say("run")
   const approved = received(alice.chat, fromAgent(/^Approved `bash` for the rest of this session/))
   await say(`/approve ${cardNumber(await all)} all`)
   await approved
   group = await joinNext("2 · work", () => request("POST", "/session", {}))
-  const card = received(alice.chat, fromAgent(/^I want to use `bash`: `Print hello`/))
+  const card = received(alice.chat, fromAgent(/^I want to use `bash`:\n`echo hello`/))
   await say("run")
   const answered = updated(alice.chat, fromAgent(/^Result: hello\n!- Done/))
   await say(`/approve ${cardNumber(await card)}`)

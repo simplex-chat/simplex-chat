@@ -142,6 +142,7 @@ graph TD
   paths --> host
   service --> host
   tools --> host
+  tools --> paths
   files --> host
   user --> host
   hub --> protocol
@@ -231,7 +232,7 @@ graph TD
 | [`display.ts`](../src/display.ts) | plugin: the MessageDisplay hook, `dist/display.js` |
 | [`status-line.ts`](../src/status-line.ts) | plugin: the status line command, `dist/status-line.js`, and the plan's usage parts of the end line |
 | [`service-request.ts`](../src/service-request.ts) | plugin: one request to the running service within a time limit; `CLAUDE_PID` |
-| [`paths.ts`](../src/paths.ts) | plugin: the data root, the socket path and the token file's name, with Node modules only |
+| [`paths.ts`](../src/paths.ts) | plugin: the data root, the socket path and the token file's name, with Node modules and `host.ts` only |
 | [`owner.ts`](../src/owner.ts) | plugin: `link` and `reset-owners` |
 | [`config.ts`](../src/config.ts) | plugin: option variables to `Config`, validation |
 | [`host.ts`](../src/host.ts) | plugin: the applications whose sessions a service runs, Claude Code and opencode: names, data folder, rules |

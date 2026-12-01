@@ -394,7 +394,12 @@ export class Service {
     const write = startLines(res)
     write({version: this.deps.version, protocol: protocolVersion})
     entry.writers.set(write, request.pid)
-    agent.onLine = line => entry.writers.forEach((pid, writer) => writer(line.tools === undefined || pid === entry.pid ? line : {tools: []}))
+    agent.onLine = line => {
+      const newest = [...entry.writers.keys()].at(-1)
+      entry.writers.forEach((pid, writer) => {
+        if (line.prompt === undefined || host.oneSessionPerProcess || writer === newest) writer(line.tools === undefined || pid === entry.pid ? line : {tools: []})
+      })
+    }
     res.once("close", () => {
       entry.attached--
       entry.writers.delete(write)

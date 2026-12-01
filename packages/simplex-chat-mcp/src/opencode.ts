@@ -36,6 +36,7 @@ export interface PluginInput {
 export interface ToolContext {
   sessionID: string
   abort: AbortSignal
+  ask(request: {permission: string; patterns: string[]; always: string[]; metadata: Fields}): Promise<void>
 }
 
 // spec: spec/architecture.md#opencode-host-api
@@ -43,9 +44,9 @@ export interface Hooks {
   event?: (input: {event: OpencodeEvent}) => Promise<void>
   "chat.message"?: (input: {sessionID: string}, output: {message: {model?: {modelID: string; variant?: string}}; parts: Part[]}) => Promise<void>
   "tool.execute.before"?: (input: {tool: string; sessionID: string; callID: string}, output: {args?: Fields}) => Promise<void>
-  "shell.env"?: (input: {sessionID?: string; callID?: string; cwd: string}) => Promise<void>
+  "shell.env"?: (input: {sessionID?: string; callID?: string; cwd: string}, output: {env: {[name: string]: string}}) => Promise<void>
   "experimental.chat.system.transform"?: (input: {sessionID?: string}, output: {system: string[]}) => Promise<void>
-  "tool.definition"?: (input: {toolID: string}, output: {jsonSchema?: unknown}) => Promise<void>
+  "tool.definition"?: (input: {toolID: string}, output: {jsonSchema?: unknown; parameters?: unknown}) => Promise<void>
   tool?: {[name: string]: {description: string; args: Fields; execute: (args: unknown, context: ToolContext) => Promise<string>}}
   dispose?: () => Promise<void>
 }
@@ -353,6 +354,7 @@ class Plugin {
   private disposed = false
   private readonly sessions = new Map<string, Session>()
   private readonly children = new Map<string, {parent: string; agent: string}>()
+  private readonly toolFields = new Map<string, string[]>()
 
   constructor(
     private readonly context: PluginContext,
@@ -430,7 +432,7 @@ class Plugin {
       },
       "chat.message": async ({sessionID}, {message, parts}) => this.guard("prompt", () => this.onPrompt(sessionID, message.model, parts)),
       "tool.execute.before": async (call, {args}) => (args === undefined ? undefined : calls.call(call, args)),
-      "shell.env": call => calls.command(call),
+      "shell.env": (call, {env}) => calls.command(call, env),
       "experimental.chat.system.transform": async ({sessionID}, {system}) => {
         if (sessionID === undefined || this.sessionOf(sessionID) === undefined) return
         const base = instructions(opencode.agent, "SimpleX service")
@@ -439,6 +441,8 @@ class Plugin {
       "tool.definition": async ({toolID}, output) => {
         const schema = schemas.get(toolID)
         if (schema !== undefined) output.jsonSchema = schema
+        const names = fieldsOf(fieldsOf(output.jsonSchema).properties ?? fieldsOf(output.parameters).fields)
+        if (Object.keys(names).length > 0) this.toolFields.set(toolID, Object.keys(names))
       },
       tool: Object.fromEntries(tools.map(tool => [`${toolPrefix}${tool.name}`, {description: tool.description, args: {...(tool.inputSchema.properties as Fields)}, execute: (args, context) => this.call(tool, args, context)}])),
       dispose: async () => {
@@ -489,7 +493,8 @@ class Plugin {
         return role === "assistant" && agent !== undefined ? calls.message(sessionID, agent) : undefined
       }
       case "message.part.updated": {
-        const {sessionID, callID, state} = event.properties.part
+        const {id, sessionID, tool, callID, state} = event.properties.part
+        if (tool === "task" && state !== undefined) isEnded(state) ? calls.taskEnded(id) : calls.taskStarted(id)
         return callID !== undefined && state !== undefined && isEnded(state) ? calls.ended(sessionID, callID, state.time?.end ?? 0) : undefined
       }
       case "permission.asked":
@@ -581,13 +586,20 @@ class Plugin {
     if (session === undefined) return
     const {api, calls} = this.context
     const reply = (body: Fields): Promise<unknown> => api.post(`/permission/${id}/reply`, body)
-    const allow = (): Promise<unknown> => calls.recheck(sessionID, tool?.callID ?? "").then(() => reply({reply: "once"}), error => reply({reply: "reject", message: errorText(error)}))
+    const allow = async (): Promise<unknown> => {
+      const failed = await calls.recheck(sessionID, tool?.callID ?? "").then(() => undefined, errorText)
+      if (failed === undefined) return reply({reply: "once"})
+      session.refuse(failed)
+      return reply({reply: "reject", message: failed})
+    }
     const onceOnly = onceOnlyPermissions.includes(permission)
     if (!onceOnly && session.link.approvedBy(permission) !== undefined) {
       allow().catch(error => logError("opencode permission", error))
       return
     }
-    const input = tool === undefined ? {} : calls.input(sessionID, tool.callID)
+    const call = tool === undefined ? {tool: "", input: {}} : calls.known(sessionID, tool.callID)
+    const names = this.toolFields.get(call?.tool ?? "")
+    const input = call === undefined || names === undefined ? call?.input : Object.fromEntries(Object.entries(call.input).filter(([name]) => names.includes(name)))
     const showsDiff = stringOf(metadata.diff) === undefined || (await calls.mayShow(request, changedPaths(metadata)))
     if (!calls.isPending(id)) return
     const card = {...permissionCard(permission, patterns, metadata, input ?? {}, showsDiff), ...(input === undefined ? {terminalOnly: true as const} : {})}
@@ -619,11 +631,12 @@ class Plugin {
   }
 
   // spec: spec/architecture.md#opencode-plugin-call
-  private async call({name, inputSchema}: ToolDefinition, args: unknown, {sessionID, abort}: ToolContext): Promise<string> {
+  private async call({name, inputSchema}: ToolDefinition, args: unknown, {sessionID, abort, ask}: ToolContext): Promise<string> {
     const session = this.sessionOf(sessionID)
     if (session === undefined) throw new Error("This session has no SimpleX group.")
     const checked = await fromJsonSchema(inputSchema as JsonSchemaType)["~standard"].validate(args)
     if (checked.issues !== undefined) throw new Error(checked.issues.map(({message}) => message).join("\n"))
+    await ask({permission: `${toolPrefix}${name}`, patterns: ["*"], always: ["*"], metadata: {}})
     const called = await session.link.call(name, args, {signal: abort, progress: () => undefined})
     const text = called?.content.map(part => (part.type === "text" ? part.text : "")).join("\n") ?? "Cancelled."
     if (called === undefined || called.isError === true) throw new Error(text)
@@ -721,6 +734,11 @@ class Session {
         return ask.answer(decision)
       })
       .catch(error => this.log(error))
+  }
+
+  // spec: spec/architecture.md#opencode-session-ask
+  refuse(reason: string): void {
+    this.post({note: `⛔ The approval was not sent to opencode: ${shortened(firstLine(reason))}`, alert: true})
   }
 
   // spec: spec/architecture.md#opencode-session-ask
@@ -945,9 +963,9 @@ export function permissionCard(permission: string, patterns: string[], metadata:
   const diff = visible(stringOf(metadata.diff) ?? "")
   const changes = Array.isArray(files) ? files.map(changeLine) : []
   const subject = changes.length > 0 ? changes : [command, filepath].flatMap(value => stringOf(value) ?? []).slice(0, 1)
-  const shown = [...(typeof command === "string" ? ["command"] : []), ...(subject.length > 0 ? ["filePath"] : []), ...(diff === "" && permission !== "external_directory" ? [] : diffFields), ...(description !== "" && description === input.description ? ["description"] : [])]
+  const shown = [...(typeof command === "string" ? ["command"] : []), ...(subject.length > 0 ? ["filePath"] : []), ...((diff !== "" && showsDiff) || permission === "external_directory" ? diffFields : []), ...(description !== "" && description === input.description ? ["description"] : [])]
   const given = permission === "doom_loop" ? fieldsOf(metadata.input) : input
-  const fields = Object.entries(given).flatMap(([field, value]) => (permission !== "doom_loop" && shown.includes(field) ? [] : [`${field}: ${stringOf(value) ?? JSON.stringify(value)}`]))
+  const fields = Object.entries(given).flatMap(([field, value]) => (permission !== "doom_loop" && shown.includes(field) ? [] : [`${field}: ${(stringOf(value) ?? JSON.stringify(value)).replaceAll("\n", "\n  ")}`]))
   const repeated = permission === "doom_loop" ? [`${stringOf(metadata.tool) ?? "tool"}, called again with the same input:`] : []
   const request = visible([...(permission === "external_directory" ? patterns : []), ...subject, ...repeated, ...fields].join("\n") || patterns.join("\n"))
   if (!fits(`${permission}\n${request}`, maxRequestBytes, maxRequestLines)) return {description: "", preview: `${request.split("\n").slice(0, maxCutLines).join("\n").slice(0, maxCutLength)}\n…`, terminalOnly: true}

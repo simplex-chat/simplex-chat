@@ -38,7 +38,7 @@ export interface Call {
 type KnownCall = {state: "open" | "asked"; tool: string; input: Fields; agent: string | undefined; at: number} | {state: "over"}
 
 // spec: spec/architecture.md#call-guard-calls
-export interface Request {
+export interface PermissionRequest {
   id: string
   sessionID: string
   permission: string
@@ -70,7 +70,7 @@ const instructionFiles = ["AGENTS.md", "CLAUDE.md", "CONTEXT.md"]
 // spec: spec/architecture.md#call-guard-references
 const fileReference = /(?<![\w`])@(\.?[^\s`,.]*(?:\.[^\s`,.]+)*)/g
 // spec: spec/architecture.md#call-guard-command
-const shells = /^(?:\S*[\\/])?(?:ba|da|z|k|fi|c|tc|a)?sh(?:\.exe)?(?: |$)|^(?:\S*[\\/])?(?:pwsh|powershell|cmd)(?:\.exe)?(?: |$)/i
+const shells = /(?:^| )(?:\S*[\\/])?(?:(?:ba|da|z|k|fi|c|tc|a)?sh(?:\.exe)?(?= -| *$)|(?:pwsh|powershell|cmd)(?:\.exe)?(?= |$))/i
 // spec: spec/architecture.md#call-guard-plainsteps
 const keywords = /^(?:if|then|elif|else|fi|for|foreach|while|until|repeat|do|done|end|case|switch|esac|in|select|function|time|coproc|declare|typeset|integer|float|export|readonly|local|let|unset|unsetenv|eval|exec|source|\.|builtin|command|set|setenv|alias|trap|printf|test|read|mapfile|readarray|wait|getopts|enable|hash|compgen|complete|chdir|pushd|popd|push-location|set-location|sl)$/i
 // spec: spec/architecture.md#call-guard-plainsteps
@@ -81,7 +81,9 @@ const windowsWord = /(?!=)(?:[\w./:=,@+~*?-]|\\(?!")|"(?:(?!["$`%\\])[\x20-\x7e]
 // spec: spec/architecture.md#call-guard
 export class CallGuard {
   private readonly calls = new Map<string, KnownCall>()
-  private readonly requests = new Map<string, Request>()
+  private readonly requests = new Map<string, PermissionRequest>()
+  private readonly answeredByRules = new Set<string>()
+  private readonly ownTasks = new Set<string>()
   private readonly agents = new Map<string, string>()
   private readonly approved: Rule[] = []
   private readonly folders: Folder[]
@@ -103,6 +105,7 @@ export class CallGuard {
     const given = args[field]
     if (typeof given === "string" && given.split(/[\\/]/).includes("..") && !isPosixPathOnWindows(given)) args[field] = resolve(this.project.directory, given)
     await this.check(rules, tool, args)
+    if (this.ownTasks.has(callID)) return
     if (tool === "task" && typeof args.prompt === "string") args.prompt = await this.withoutReferences(rules, args.prompt)
     if (tool === "task" && typeof args.task_id === "string" && (await this.sessions.parent(args.task_id)) !== sessionID) delete args.task_id
   }
@@ -214,7 +217,7 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-calls
-  async mayShow({sessionID, tool}: Request, paths: string[]): Promise<boolean> {
+  async mayShow({sessionID, tool}: PermissionRequest, paths: string[]): Promise<boolean> {
     const call = this.calls.get(callKey(sessionID, tool?.callID ?? ""))
     const rules = await this.rules(sessionID, call === undefined || call.state === "over" ? this.agents.get(sessionID) : call.agent)()
     return paths.every(path => this.mayRead(rules, resolve(this.project.worktree, path)))
@@ -227,9 +230,19 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-calls
-  input(sessionID: string, callID: string): Fields | undefined {
+  known(sessionID: string, callID: string): {tool: string; input: Fields} | undefined {
     const call = this.calls.get(callKey(sessionID, callID))
-    return call === undefined || call.state === "over" ? undefined : call.input
+    return call === undefined || call.state === "over" ? undefined : call
+  }
+
+  // spec: spec/architecture.md#call-guard-references
+  taskStarted(partID: string): void {
+    this.ownTasks.add(partID)
+  }
+
+  // spec: spec/architecture.md#call-guard-references
+  taskEnded(partID: string): void {
+    this.ownTasks.delete(partID)
   }
 
   // spec: spec/architecture.md#call-guard-calls
@@ -243,10 +256,11 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-calls
-  asked(request: Request): void {
-    const {id, sessionID, permission, patterns, always, tool} = request
+  asked({id, sessionID, permission, patterns, always, tool}: PermissionRequest): void {
     this.requests.set(id, {id, sessionID, permission, patterns, always, tool})
-    if (permission === "bash") this.mark(request, "asked")
+    const key = callKey(sessionID, tool?.callID ?? "")
+    const call = this.calls.get(key)
+    if (permission === "bash" && call !== undefined && call.state !== "over") this.calls.set(key, {...call, state: "asked"})
   }
 
   // spec: spec/architecture.md#call-guard-calls
@@ -254,19 +268,22 @@ export class CallGuard {
     const request = this.requests.get(requestID)
     this.requests.delete(requestID)
     if (request === undefined) return
-    const {sessionID, permission, patterns, always, tool} = request
-    if (reply === "reject" && tool !== undefined) this.end(callKey(sessionID, tool.callID))
+    const {sessionID, permission, always, tool} = request
+    const key = callKey(sessionID, tool?.callID ?? "")
+    const call = this.calls.get(key)
+    if (reply === "reject" && call !== undefined) this.end(key)
     if (reply !== "always") return
-    const isCovered = patterns.every(pattern => evaluate(this.approved, permission, pattern) === "allow")
-    if (isCovered) this.mark(request, "open")
-    else this.approved.push(...always.map((pattern): Rule => ({permission, pattern, action: "allow"})))
+    if (this.answeredByRules.delete(requestID)) {
+      if (call?.state === "asked") this.calls.set(key, {...call, state: "open"})
+      return
+    }
+    this.approved.push(...always.map((pattern): Rule => ({permission, pattern, action: "allow"})))
+    for (const [id, other] of this.requests) if (other.sessionID === sessionID && this.isApproved(other)) this.answeredByRules.add(id)
   }
 
   // spec: spec/architecture.md#call-guard-calls
-  private mark({sessionID, tool}: Request, state: "open" | "asked"): void {
-    const key = callKey(sessionID, tool?.callID ?? "")
-    const call = this.calls.get(key)
-    if (call !== undefined && call.state !== "over") this.calls.set(key, {...call, state})
+  private isApproved({permission, patterns}: PermissionRequest): boolean {
+    return patterns.every(pattern => evaluate(this.approved, permission, pattern) === "allow")
   }
 
   // spec: spec/architecture.md#call-guard-calls
@@ -287,32 +304,34 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-command
-  async command({sessionID, callID, cwd}: {sessionID?: string; callID?: string; cwd: string}): Promise<void> {
+  async command({sessionID, callID, cwd}: {sessionID?: string; callID?: string; cwd: string}, env: {[name: string]: string}): Promise<void> {
     if (sessionID === undefined || callID === undefined) return
     const key = callKey(sessionID, callID)
     const call = this.calls.get(key)
     if (call === undefined) return
     this.end(key)
     if (call.state === "asked") return
-    const command = call.state === "open" ? String(call.input.command) : ""
-    const given = call.state === "open" ? await this.sessions.rules(sessionID, call.agent) : []
-    if (call.state === "open" && this.isAllowed(given, command, cwd)) return
-    const isShell = plainSteps(command)?.some(({forms: [text]}) => shells.test(text)) ?? false
-    throw new Error(isShell ? "This command needs an approval, for which opencode asks no more since a shell was always allowed in it. Ask the person to restart opencode, or write it as plain steps." : "This command needs an approval. Pass it to a shell, such as bash -c '...'.")
+    const rules = call.state === "open" ? await this.sessions.rules(sessionID, call.agent) : []
+    if (allowsByDefault(rules, "bash")) return
+    if (call.state === "open" && this.isAllowed(rules, String(call.input.command), cwd)) {
+      env.CDPATH = ""
+      return
+    }
+    const isShellAllowed = evaluate(this.approved, "bash", "bash -c x") === "allow"
+    throw new Error(`This command needs an approval. ${isShellAllowed ? "opencode asks no more for bash -c, as it was always allowed there: write plain steps, or ask the person to restart opencode." : "Pass it to a shell, such as bash -c '...'."}`)
   }
 
   // spec: spec/architecture.md#call-guard-command
   private isAllowed(given: Rule[], command: string, cwd: string): boolean {
-    if (allowsByDefault(given, "bash")) return true
-    const steps = plainSteps(command)
-    return steps !== undefined && steps.every(step => this.isAllowedStep(given, step, cwd))
+    return plainSteps(command)?.every(step => this.isAllowedStep(given, step, cwd)) ?? false
   }
 
   // spec: spec/architecture.md#call-guard-command
   private isAllowedStep(given: Rule[], {forms, folder}: Step, cwd: string): boolean {
     if (folder === undefined) {
       const rules = forms.some(form => shells.test(form)) ? given : [...given, ...this.approved]
-      return forms.every(form => evaluate(rules, "bash", form) === "allow")
+      const mayMatchOthers = /[*?]/.test(forms[0]) && rules.some(({permission, pattern, action}) => matches("bash", permission) && !/^\*+$/.test(pattern) && action !== "allow")
+      return !mayMatchOthers && forms.every(form => evaluate(rules, "bash", form) === "allow")
     }
     const path = resolve(cwd, folder)
     return contains(cwd, path) && this.inProject(realPath(path) ?? "") !== undefined
@@ -391,6 +410,15 @@ function isFolder(path: string): boolean {
 }
 
 // spec: spec/architecture.md#call-guard-link
+function isEntry(path: string): boolean {
+  try {
+    return lstatSync(path, {throwIfNoEntry: false}) !== undefined
+  } catch {
+    return false
+  }
+}
+
+// spec: spec/architecture.md#call-guard-link
 function isPosixPathOnWindows(path: string): boolean {
   return process.platform === "win32" && path.startsWith("/")
 }
@@ -400,7 +428,7 @@ function realPath(path: string): string | undefined {
   try {
     return realpathSync(path)
   } catch {
-    if (dirname(path) === path || lstatSync(path, {throwIfNoEntry: false}) !== undefined) return undefined
+    if (dirname(path) === path || isEntry(path)) return undefined
     const folder = realPath(dirname(path))
     return folder === undefined ? undefined : join(folder, basename(path))
   }

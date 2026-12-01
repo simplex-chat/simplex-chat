@@ -7,7 +7,7 @@ import {SpawnService} from "../../src/client"
 import {configVariables} from "../../src/config"
 import {serviceToken, sessionFolder, socketPath} from "../../src/files"
 import {logErrorsTo} from "../../src/log"
-import {Hooks, Http, OpencodeEvent, channelTag, opencodePlugin, permissionCard, sessionUuid} from "../../src/opencode"
+import {Hooks, Http, OpencodeEvent, ToolContext, channelTag, opencodePlugin, permissionCard, sessionUuid} from "../../src/opencode"
 import {AttachLine, Decision, protocolVersion} from "../../src/protocol"
 import {SocketError, listen, sendJson, startLines} from "../../src/socket"
 import {version} from "../../src/version"
@@ -790,7 +790,29 @@ describe("permissions", () => {
     expect(asks).toHaveLength(2)
   })
 
-  it("checks the paths of a call again before it sends an approval, and rejects a request whose path has changed", async () => {
+  it("shows what the agent gives for an edit whose diff the rules don't allow to show", () => {
+    const card = (input: object): string => permissionCard("edit", [".env"], {filepath: "/p/.env", diff: "-secret\n+new"}, {filePath: "/p/.env", ...input}, false).preview
+    expect(card({content: "new\nlines"})).toBe("/p/.env\ncontent: new\n  lines\nA diff of 2 lines is not shown.")
+    expect(card({oldString: "a", newString: "b", replaceAll: true})).toBe("/p/.env\noldString: a\nnewString: b\nreplaceAll: true\nA diff of 2 lines is not shown.")
+    expect(permissionCard("edit", [".env"], {filepath: "/p/.env", diff: "-a"}, {content: "x".repeat(5_000)}, false)).toMatchObject({terminalOnly: true})
+  })
+
+  it("shows the fields that a tool of opencode has, and every field of another tool, the lines of a value set off", async () => {
+    await open()
+    await hooks["tool.definition"]!({toolID: "bash"}, {parameters: {fields: {command: {}, timeout: {}, workdir: {}}}})
+    await hooks["tool.definition"]!({toolID: "other"}, {jsonSchema: {properties: {x: {}}}, parameters: {}})
+    const shown = async (id: string, tool: string, args: object, metadata: object = {}): Promise<{preview: string; description: string}> => {
+      await hooks["tool.execute.before"]!({tool, sessionID: "ses_1", callID: id}, {args: {...args}})
+      await permission({id, permission: tool, metadata, tool: {callID: id}})
+      await until(() => asks.some(({body}) => body.preview !== undefined && asks.at(-1)!.body.tool === tool))
+      return asks.at(-1)!.body
+    }
+    expect(await shown("call_1", "bash", {command: "rm a", description: "Show files", dryRun: true, note: "approved", workdir: "src"}, {command: "rm a"})).toMatchObject({description: "", preview: "rm a\nworkdir: src"})
+    expect(await shown("call_2", "other", {x: "1\nsandbox: read-only", y: 2})).toMatchObject({preview: "x: 1\n  sandbox: read-only"})
+    expect(await shown("call_3", "mcp_tool", {x: 1, y: 2})).toMatchObject({preview: "x: 1\ny: 2"})
+  })
+
+  it("checks the paths of a call again before it sends an approval, and rejects a request whose path has changed, with a line", async () => {
     const folder = join(dirname(root), "app")
     mkdirSync(folder)
     await open()
@@ -802,12 +824,28 @@ describe("permissions", () => {
     decide(0, {behavior: "allow"})
     await until(() => posts.length === 1)
     expect(posts[0]).toEqual({url: "/permission/per_1/reply", body: {reply: "reject", message: `${join(folder, "new/a.txt")} is a link to ${join(realpathSync(root), "a.txt")}. Use that path.`}})
+    await until(() => turns.length === 1)
+    expect(turns[0]).toMatchObject({alert: true, note: expect.stringMatching(/^⛔ The approval was not sent to opencode: \S+\/new\/a\.txt is a link to /)})
+  })
+
+  it("leaves the references of a command that the person typed, and checks those of the model", async () => {
+    await open()
+    rules = [{permission: "*", pattern: "*", action: "allow"}, {permission: "read", pattern: "*", action: "ask"}]
+    const prompt = async (callID: string): Promise<unknown> => {
+      const args = {prompt: "Look at @/etc/hostname"}
+      await hooks["tool.execute.before"]!({tool: "task", sessionID: "ses_1", callID}, {args})
+      return args.prompt
+    }
+    await part({id: "prt_own", type: "tool", tool: "task", callID: "01ABC", state: {status: "running", input: {}}})
+    expect(await prompt("prt_own")).toBe("Look at @/etc/hostname")
+    await part({id: "prt_own", type: "tool", tool: "task", callID: "01ABC", state: {status: "completed", input: {}, time: {start: 1, end: 2}}})
+    expect(await prompt("call_1")).toBe("Look at `@/etc/hostname")
   })
 
   it("runs a command that opencode asked for, or that the rules of the session's agent or the session allow, and refuses it otherwise", async () => {
     const before = (): Promise<void> => hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
-    const spawned = (): Promise<void> => hooks["shell.env"]!({sessionID: "ses_1", callID: "call_1", cwd: directory})
-    const run = (): Promise<void> => before().then(spawned)
+    const spawned = (): Promise<void> => hooks["shell.env"]!({sessionID: "ses_1", callID: "call_1", cwd: directory}, {env: {}})
+    const run =(): Promise<void> => before().then(spawned)
     await open()
     await run()
     rules = [{permission: "bash", pattern: "*", action: "ask"}]
@@ -822,7 +860,7 @@ describe("permissions", () => {
 
   it("passes the agent of the message, the answers and the ends of a call to the checks, in the order of the events", async () => {
     const before = (): Promise<void> => hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
-    const spawned = (): Promise<void> => hooks["shell.env"]!({sessionID: "ses_1", callID: "call_1", cwd: directory})
+    const spawned = (): Promise<void> => hooks["shell.env"]!({sessionID: "ses_1", callID: "call_1", cwd: directory}, {env: {}})
     await open()
     rules = [{permission: "bash", pattern: "*", action: "ask"}]
     await emit("message.updated", {info: {id: "msg_1", sessionID: "ses_1", role: "assistant", agent: "open"}})
@@ -895,7 +933,10 @@ describe("questions", () => {
 })
 
 describe("tools", () => {
-  const context = (): {sessionID: string; abort: AbortSignal} => ({sessionID: "ses_1", abort: new AbortController().signal})
+  let asked: object[]
+  const context = (): ToolContext => ({sessionID: "ses_1", abort: new AbortController().signal, ask: async request => void asked.push(request)})
+
+  beforeEach(() => (asked = []))
 
   it("has the SimpleX tools with their schemas, and the instructions in a session with a group and in its subagents", async () => {
     await open()
@@ -926,5 +967,12 @@ describe("tools", () => {
     await expect(hooks.tool!.simplex_leave.execute({}, context())).rejects.toThrow("chat")
     await expect(hooks.tool!.simplex_list.execute({}, {...context(), sessionID: "ses_unknown"})).rejects.toThrow("This session has no SimpleX group.")
     expect(calls).toEqual([{id: uuid, tool: "list", input: {}}, {id: uuid, tool: "leave", input: {chat: "@1"}}])
+    expect(asked).toEqual(["list", "leave"].map(name => ({permission: `simplex_${name}`, patterns: ["*"], always: ["*"], metadata: {}})))
+  })
+
+  it("asks opencode for the permission of its tools, and calls nothing without it", async () => {
+    await open()
+    await expect(hooks.tool!.simplex_list.execute({}, {...context(), ask: () => Promise.reject(new Error("rejected"))})).rejects.toThrow("rejected")
+    expect(calls).toEqual([])
   })
 })

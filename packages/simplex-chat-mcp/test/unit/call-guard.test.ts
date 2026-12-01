@@ -41,7 +41,7 @@ async function call(tool: string, args: Fields, callID = nextId()): Promise<Fiel
 }
 
 const bash = (command: string, callID?: string): Promise<Fields> => call("bash", {command}, callID)
-const spawned = (callID = `call_${lastCall}`): Promise<void> => guard.command({sessionID: "ses_1", callID, cwd: project})
+const spawned = (callID = `call_${lastCall}`, cwd = project, env: {[name: string]: string} = {}): Promise<void> => guard.command({sessionID: "ses_1", callID, cwd}, env)
 const ask = ({permission = "bash", id = "per_1", patterns = ["x"], always = [] as string[], callID = `call_${lastCall}`} = {}): void => guard.asked({id, sessionID: "ses_1", permission, patterns, always, tool: {callID}})
 async function runs(command: string): Promise<boolean> {
   await bash(command)
@@ -132,7 +132,7 @@ describe("commands", () => {
     for (const command of ["cd .. && git status", "cd link && git status", `cd ${dir} && git status`, "cd /", "cd src/../../other"]) expect([command, await runs(command)]).toEqual([command, false])
     const runsIn = async (folder: string, command: string): Promise<boolean> => {
       await bash(command)
-      return guard.command({sessionID: "ses_1", callID: `call_${lastCall}`, cwd: join(project, folder)}).then(() => true, () => false)
+      return spawned(`call_${lastCall}`, join(project, folder)).then(() => true, () => false)
     }
     expect(await runsIn("packages", "cd a && git status")).toBe(true)
     expect(await runsIn("packages", `cd ${project} && git status`)).toBe(false)
@@ -147,14 +147,14 @@ describe("commands", () => {
     }
     await always("bash *")
     await always("/bin/sh *")
-    for (const command of ["bash -c 'git push'", "/bin/sh -c ls", "bash script.sh"]) {
+    for (const command of ["bash -c 'git push'", "/bin/sh -c ls", "export A=1"]) {
       await bash(command)
-      await expect(spawned()).rejects.toThrow("Ask the person to restart opencode, or write it as plain steps.")
+      await expect(spawned()).rejects.toThrow("This command needs an approval. opencode asks no more for bash -c, as it was always allowed there: write plain steps, or ask the person to restart opencode.")
     }
     rules = [...asks, rule("bash", "bash *", "allow")]
-    expect(await runs("bash script.sh")).toBe(true)
+    expect(await runs("bash -c ls")).toBe(true)
     await always("zsh-theme *")
-    expect(await runs("zsh-theme a")).toBe(true)
+    expect(await runs("zsh-theme -c a")).toBe(true)
   })
 
   it("run without a request when the rules allow any command that no other rule names", async () => {
@@ -193,18 +193,69 @@ describe("commands", () => {
     expect(await runs("ls")).toBe(false)
   })
 
-  it("are evaluated when opencode answers their request by an earlier one", async () => {
-    const answered = async (command: string): Promise<boolean> => {
-      await bash(command)
-      ask({id: "per_2", patterns: ["git status"], always: ["rm *"]})
+  describe("with a request that waits while another one is always allowed", () => {
+    async function waiting(command: string, patterns: string[], sessionID = "ses_1"): Promise<void> {
+      await guard.call({tool: "bash", sessionID, callID: "waiting"}, {command})
+      guard.asked({id: "per_2", sessionID, permission: "bash", patterns, always: ["rm *"], tool: {callID: "waiting"}})
+      ask({always: ["git *"], callID: "first"})
+      guard.replied({requestID: "per_1", reply: "always"})
       guard.replied({requestID: "per_2", reply: "always"})
-      return spawned().then(() => true, () => false)
     }
-    ask({always: ["git *"], callID: "call_first"})
-    guard.replied({requestID: "per_1", reply: "always"})
-    expect(await answered("git status; export A=1")).toBe(false)
-    expect(await answered("git status; git log")).toBe(true)
-    expect(await runs("rm a")).toBe(false)
+    const waited = (sessionID = "ses_1"): Promise<boolean> => guard.command({sessionID, callID: "waiting", cwd: project}, {}).then(() => true, () => false)
+
+    it("are evaluated, when opencode answers it by the other one", async () => {
+      await waiting("git status; export A=1", ["git status"])
+      expect(await waited()).toBe(false)
+      expect(await runs("rm a")).toBe(false)
+    })
+
+    it("run when the rules allow them now", async () => {
+      await waiting("git status; git log", ["git status", "git log"])
+      expect(await waited()).toBe(true)
+    })
+
+    it("run when the person answers it, as the other one doesn't cover it or is of another session", async () => {
+      await waiting("git status; date; export A=1", ["git status", "date"])
+      expect(await waited()).toBe(true)
+      expect(await runs("rm a")).toBe(true)
+      guard = guardOf(project)
+      await waiting("git status; export A=1", ["git status"], "ses_2")
+      expect(await waited("ses_2")).toBe(true)
+    })
+  })
+
+  it("that start a shell in another program are treated like a shell", async () => {
+    for (const pattern of ["env *", "bash *"]) {
+      await bash("x")
+      ask({always: [pattern]})
+      guard.replied({requestID: "per_1", reply: "always"})
+      await spawned()
+    }
+    for (const command of ["env bash -c 'git push'", "env /bin/sh -c ls", "bash", "bash -x a.sh"]) expect([command, await runs(command)]).toEqual([command, false])
+    for (const command of ["bash script.sh", "env python a.py"]) expect([command, await runs(command)]).toEqual([command, true])
+  })
+
+  it("with * or ? run without a request only when no rule asks for or denies other commands", async () => {
+    rules = [...asks, rule("bash", "ls *", "allow")]
+    for (const command of ["ls *.ts", "ls a?"]) expect(await runs(command)).toBe(true)
+    rules = [...rules, rule("bash", "git push *", "deny")]
+    for (const command of ["ls *.ts", "ls a?"]) expect(await runs(command)).toBe(false)
+    expect(await runs("ls a.ts")).toBe(true)
+    rules = [...asks, rule("bash", "ls *", "allow"), rule("edit", "src/*", "deny"), rule("bash", "**", "ask"), rule("bash", "ls *", "allow")]
+    expect(await runs("ls *.ts")).toBe(true)
+  })
+
+  it("that change the folder don't take it from CDPATH, and others keep their environment", async () => {
+    rules = [...asks, rule("bash", "git *", "allow")]
+    const environment = async (command: string): Promise<object> => {
+      const env = {}
+      await bash(command)
+      await spawned(`call_${lastCall}`, project, env)
+      return env
+    }
+    expect(await environment("cd src && git status")).toEqual({CDPATH: ""})
+    rules = [all]
+    expect(await environment("cd src && git status")).toEqual({})
   })
 
   it("are refused when the rules can't be read", async () => {
@@ -215,7 +266,7 @@ describe("commands", () => {
 
   it("of the person are left alone, as they are no tool calls", async () => {
     await expect(spawned("call_of_the_person")).resolves.toBeUndefined()
-    await expect(guard.command({cwd: project})).resolves.toBeUndefined()
+    await expect(guard.command({cwd: project}, {})).resolves.toBeUndefined()
   })
 
   it("have the approvals of their own session", async () => {
@@ -229,7 +280,7 @@ describe("commands", () => {
     ["it was rejected", (): void => guard.replied({requestID: "per_1", reply: "reject"})],
     ["its call ended", (): void => guard.ended("ses_1", "id", Date.now() + 1)],
     ["its turn ended", (): void => guard.idle("ses_1")],
-    ["it started", (): void => void guard.command({sessionID: "ses_1", callID: "id", cwd: project})],
+    ["it started", (): void => void spawned("id")],
   ])("are refused after %s", async (_reason, end) => {
     rules = [all]
     await bash("ls", "id")
@@ -246,7 +297,7 @@ describe("the ID of a call", () => {
     await bash("ls", "id")
     ask({callID: "id"})
     for (const [tool, args] of [["bash", {command: "export A=1"}], ["read", {filePath: "src/a.ts"}], ["github_delete", {repo: "a"}]] as [string, Fields][]) await expect(call(tool, args, "id")).rejects.toThrow("Another call has the ID of this one.")
-    expect(guard.input("ses_1", "id")).toEqual({command: "ls"})
+    expect(guard.known("ses_1", "id")).toMatchObject({tool: "bash", input: {command: "ls"}})
   })
 
   it("has requests that are pending until their answer or the end of the turn", () => {
@@ -266,7 +317,7 @@ describe("the ID of a call", () => {
     ask({permission: "external_directory", callID: "id"})
     guard.replied({requestID: "per_1", reply: "once"})
     guard.ended("ses_1", "id", Date.now() - 1_000)
-    guard.idle("ses_10")
+    for (const id of ["ses_10", "ses", "ses_1 "]) guard.idle(id)
     expect(await isFree()).toBe(false)
     ask({callID: "id"})
     guard.replied({requestID: "per_1", reply: "reject"})
@@ -279,10 +330,10 @@ describe("the ID of a call", () => {
 
   it("has the input of the call until it is over", async () => {
     await call("github_create", {repo: "a"}, "id")
-    expect(guard.input("ses_1", "id")).toEqual({repo: "a"})
-    expect(guard.input("ses_2", "id")).toBeUndefined()
+    expect(guard.known("ses_1", "id")).toMatchObject({tool: "github_create", input: {repo: "a"}})
+    expect(guard.known("ses_2", "id")).toBeUndefined()
     guard.ended("ses_1", "id", Date.now() + 1)
-    expect(guard.input("ses_1", "id")).toBeUndefined()
+    expect(guard.known("ses_1", "id")).toBeUndefined()
   })
 })
 
@@ -346,12 +397,43 @@ describe("links", () => {
     await call("read", {filePath: "../../src/a.ts"})
   })
 
+  it("to a place that was always allowed are used", async () => {
+    link("other/notes.txt", "notes")
+    await expect(call("read", {filePath: "notes"})).rejects.toThrow("is a link to")
+    ask({permission: "external_directory", always: [other("*")]})
+    guard.replied({requestID: "per_1", reply: "always"})
+    await call("read", {filePath: "notes"})
+  })
+
+  it("are no links when a file out of the project is named by its own path, also a folder", async () => {
+    await call("read", {filePath: other("notes.txt")})
+    await call("glob", {pattern: "*", path: other("inner")})
+    await call("read", {filePath: join(project, "src/a.ts/none")})
+  })
+
+  it("to a folder need a rule for the folder itself", async () => {
+    link("other/inner", "folder")
+    rules = [...asks, rule("external_directory", other("inner/*"), "allow")]
+    await call("grep", {pattern: "x", path: "folder"})
+    rules = [...asks, rule("external_directory", other("*"), "allow"), rule("external_directory", other("inner/*"), "ask")]
+    await expect(call("grep", {pattern: "x", path: "folder"})).rejects.toThrow("is a link to")
+  })
+
+  it("of a patch need the rule for edits", async () => {
+    link("app/config", "open")
+    const patch = {patchText: "*** Begin Patch\n*** Add File: open/new\n+x\n*** End Patch"}
+    rules = [...asks, rule("read", "config/*", "deny")]
+    await call("apply_patch", {...patch})
+    rules = [...asks, rule("edit", "config/*", "deny")]
+    await expect(call("apply_patch", {...patch})).rejects.toThrow("is a link to")
+  })
+
   it("and .. are resolved as text, as opencode checks them", async () => {
     link("other/inner", "inner")
     expect(await call("read", {filePath: join(project, "inner") + "/../src/a.ts"})).toEqual({filePath: join(project, "src/a.ts")})
   })
 
-  it("without a target are refused, so that nothing is written through them", async () => {
+  it("without a target are refused", async () => {
     link("other/none.txt", "dangling")
     await expect(call("write", {filePath: "dangling"})).rejects.toThrow("dangling is a link without a target.")
     await expect(call("write", {filePath: "dangling/file"})).rejects.toThrow("is a link without a target.")
@@ -405,6 +487,10 @@ describe("links", () => {
     link("other", "new")
     await expect(guard.recheck("ses_1", "id")).rejects.toThrow("is a link to")
     await guard.recheck("ses_1", "unknown")
+    await call("bash", {command: "x", workdir: "later"}, "asked")
+    ask({callID: "asked"})
+    link("other", "later")
+    await expect(guard.recheck("ses_1", "asked")).rejects.toThrow("is a link to")
   })
 })
 
@@ -466,6 +552,16 @@ describe("the prompt of a subagent", () => {
     expect(await prompt("@explore")).toBe("`@explore")
     rules = [...asks, rule("task", "general", "deny"), rule("task", "*", "allow")]
     expect(await prompt("@explore")).toBe("@explore")
+  })
+
+  it("keeps the references and the session of a command that the person typed", async () => {
+    rules = [...asks, rule("read", "config/*", "ask")]
+    const args = {prompt: "Look at @config/development", task_id: "ses_other"}
+    guard.taskStarted("prt_1")
+    expect(await call("task", {...args}, "prt_1")).toEqual(args)
+    guard.taskEnded("prt_1")
+    guard.ended("ses_1", "prt_1", Date.now() + 1)
+    expect(await call("task", {...args}, "prt_1")).toEqual({prompt: "Look at `@config/development"})
   })
 
   it("is given to a subagent of the session only, and to a new one otherwise", async () => {
