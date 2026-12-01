@@ -113,8 +113,8 @@ The page's request key, per name code, in memory:
 | State | Event | Next |
 |---|---|---|
 | none | the code's first request | a random Ed25519 key, bound for 3600 s |
-| bound | a request with more than 300 s of the binding left | bound |
-| bound | a request with 300 s or less left | the same key, bound again for 3600 s |
+| bound | a request with more than 300 s and at most 86400 s of the binding left, by the service's clock | bound |
+| bound | a request with 300 s or less left, or more than 86400 s after a clock change | the same key, bound again for 3600 s |
 
 ## 3. Flows
 
@@ -224,7 +224,7 @@ An answer that changes, as the legacy reveal's body is read before its order: a 
 | File | Change |
 |---|---|
 | `src/crypto/wallet.ts` | The binding's bytes and their `StrEncoding`; the request's signed bytes; the Ed25519 request key, from `@noble/curves/ed25519`. |
-| `src/api.ts` | `RequestKey`, `Signer`; the page's session, asked once a load and again after `session_expired`; every order request a `NameRequest` to `/api/names` with its signer; `session_expired` among the refusals; one more send after `session_expired` or a clock change. |
+| `src/api.ts` | `RequestKey`, `Signer`; the page's session, asked once a load and again after `session_expired`; every order request a `NameRequest` to `/api/names` with its signer; `session_expired` among the refusals; one more send after `session_expired`, or after `bad_request` when the clock changed meanwhile. |
 | `src/flow.ts` | `signerOf(code)`; orders, selections and find without the name key's messages; `addOrder` records every order the code opens, an older invoice replaced by the order after it, and gives the link's order when it is one of them. |
 | `src/views/order.ts`, `src/screens/order.ts` | A link without a record shows the existing screen "The name code is not in this browser" before any read, whose button passes the link's reference to Check your code; `adoptSibling`, `nextOrder` and `replaceOlder` removed, as such a link is no longer read. |
 | `src/views/checkout.ts`, `search.ts`, `names.ts` | Each order's requests with its record's signer. |
