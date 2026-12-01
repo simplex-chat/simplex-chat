@@ -24,7 +24,7 @@ if (arch(i386) || arch(arm)) && os(linux)
 source-repository-package
     type: git
     location: https://github.com/evgeny-simplex/simplexmq.git
-    tag: 5ea8a7726908aa60d69af3116e47a471621f7be6
+    tag: 78967e216fb21310eb5298a795d27a6ac56e9e78
 
 source-repository-package
     type: git
@@ -91,5 +91,5 @@ source-repository-package
 -- the pin is removed when a release allows base 4.22, containers 0.8 and template-haskell 2.24
 source-repository-package
     type: git
-    location: https://github.com/evgeny-simplex/postgresql-simple.git
-    tag: 20070bac60fae73010171cfc1771ab121a51b02d
+    location: https://github.com/simplex-chat/postgresql-simple.git
+    tag: b82b7742b052d6a8588e03552f35e6d32a6e6d5d
