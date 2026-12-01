@@ -28,8 +28,7 @@ failure     a failed chain read is logged, and the next check is made in an hour
 
 - Subnames are not checked.
 - Each registration of a name is reported once while the checks find it listed, also over restarts. The
-  registrar sets `disputeUntil` at a registration and clears it when the registration is ended; a renewal
-  leaves it.
+  registrar changes `disputeUntil` only in `unregister` and in a later registration.
 - A name whose message was not sent, or not before an exit, is not reported again; it is logged as a warning.
 - The report requires no `metrics_port`, and reads no records and no subnames: 3 reads for each name and one
   more for each listed name, at most 16 at once.
@@ -74,6 +73,11 @@ StoreService.Names.Worker
   reportListedNames   Worker -> IO ()
   runListedReports    Worker -> IO (), a names lane with unavailable_file
 ```
+
+## Order
+
+A migration dated before 20261201, such as `20261125_invoice_address_proof` of #8344, is deployed first or
+renamed to a later date: a service does not start on a database where a later migration ran before it.
 
 ## Rollback
 
