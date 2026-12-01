@@ -20,8 +20,8 @@ constraints: zip +disable-bzip2 +disable-zstd, directory installed, QuickCheck =
 
 source-repository-package
     type: git
-    location: https://github.com/evgeny-simplex/simplexmq.git
-    tag: 9c6c46ac21253fe7dcb5e92cbf09a124337e3b74
+    location: https://github.com/simplex-chat/simplexmq.git
+    tag: f4cde4448c1462f6d589e505ce7a9e97a9e10e9b
 
 source-repository-package
     type: git
