@@ -920,7 +920,9 @@ simplex.domains {
 }
 ```
 
-- Both sites call `/api/*` on their own origin, so there is no CORS.
+- Both sites call `/api/*` on their own origin. The pages of app.simplex.domains call
+  `/api/name/check`, the only route whose answers have a CORS header (see
+  [Unavailable names](#unavailable-names)).
 - `/webhooks/*` is proxied on badges.simplex.chat only. BTCPay and Stripe send every event there,
   names payments included.
 - `/assets/*` file names carry a content hash, so they are kept a year, and only when found: a
@@ -1266,6 +1268,22 @@ order, its phase and its `disputeUntil`, for an unregister within the dispute pe
 rewrites the file without the entry. Both refuse an entry without letters or digits, and answer that
 nothing changed while `unavailable_file` is not set. Without `[names]`, both answer that names are not
 enabled.
+
+Registrations made at app.simplex.domains are sent from the wallet to the contracts, so its pages ask the
+service first:
+
+```
+POST /api/name/check
+Content-Type: text/plain
+
+{"label": "alicebakery"}
+```
+
+It answers `200 {"unavailable": true}` for a label that an order would refuse by the list, and for one
+over 63 characters, else `{"unavailable": false}`, as for every label while the list is empty or not set.
+A body that is not such an object answers `400 bad_request`. Every answer has
+`Access-Control-Allow-Origin: https://app.simplex.domains`, and a `text/plain` request is sent by browsers
+without a preflight. A client has 10 checks a minute, and the label is not logged.
 
 ### Dispute days
 

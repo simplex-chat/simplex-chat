@@ -2,17 +2,23 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-module StoreService.Web.Names (Route (..), namesRoutes, namesApp) where
+module StoreService.Web.Names (Route (..), namesRoutes, namesApp, nameCheckApp) where
 
+import Data.Aeson ((.:), (.=))
+import qualified Data.Aeson as J
+import qualified Data.Aeson.Types as JT
 import Data.Text (Text)
-import Network.HTTP.Types (Method)
-import Network.Wai (Request, ResponseReceived, pathInfo)
+import qualified Data.Text as T
+import Network.HTTP.Types (Method, status200)
+import Network.Wai (Application, Request, ResponseReceived, mapResponseHeaders, pathInfo)
+import Simplex.Chat.Badges.Code (maxNameLength)
 import StoreService.Names.Env (NamesEnv (..))
 import StoreService.Names.Orders (ordersEnv)
 import StoreService.Names.Phases (RegistrationId (..))
+import StoreService.Names.Unavailable (Unavailable, unavailableName)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Names.View (NameRefusal (..))
-import StoreService.Web.Http (HttpEnv, Limit, Respond, codeLimit, createLimit, findLimit, holdMicros, limitedWith, only, previewLimit, readLimit, recordsLimit, searchLimit)
+import StoreService.Web.Http (HttpEnv, Limit, Respond, badRequest, checkLimit, codeLimit, createLimit, findLimit, holdMicros, jsonResponse, limited, limitedWith, maxBodyBytes, only, previewLimit, readBoundedBody, readLimit, recordsLimit, searchLimit)
 import StoreService.Web.Names.Codes (codeCheckHandler)
 import StoreService.Web.Names.Orders (legacyCodeOrderHandler, refusalResponse)
 import StoreService.Web.Names.Owner (legacyFindHandler, legacySelectNameHandler)
@@ -50,3 +56,15 @@ namesApp http routes req respond = serve <$> routes (pathInfo req)
   where
     serve Route {rMethod, rLimit, rHandler} =
       only rMethod req respond $ limitedWith (refusalResponse . NRRateLimited) http rLimit req respond $ rHandler req respond
+
+nameCheckApp :: HttpEnv -> Unavailable -> Application
+nameCheckApp http unavailable req respond =
+  only "POST" req answer $ limited http checkLimit req answer $ do
+    body <- readBoundedBody maxBodyBytes req
+    case body >>= J.decode >>= JT.parseMaybe (.: "label") of
+      Nothing -> answer badRequest
+      Just label -> do
+        listed <- unavailableName unavailable label
+        answer $ jsonResponse status200 $ J.object ["unavailable" .= (listed || T.length label > maxNameLength)]
+  where
+    answer = respond . mapResponseHeaders (("Access-Control-Allow-Origin", "https://app.simplex.domains") :)

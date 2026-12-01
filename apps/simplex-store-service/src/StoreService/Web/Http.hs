@@ -24,6 +24,7 @@ module StoreService.Web.Http
     codeLimit,
     findLimit,
     recordsLimit,
+    checkLimit,
     checkoutLimit,
     invoicesLimit,
     limitedCheckout,
@@ -142,7 +143,7 @@ inSlot slots most action = bracket takeSlot releaseSlot $ \taken -> if taken the
     takeSlot = atomically $ stateTVar' slots $ \n -> if n < most then (True, n + 1) else (False, n)
     releaseSlot taken = when taken $ atomically $ modifyTVar' slots (subtract 1)
 
-readLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit :: Limit
+readLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit, checkLimit :: Limit
 readLimit = Limit {lmName = "read", lmPerMinute = 60}
 createLimit = Limit {lmName = "create", lmPerMinute = 5}
 searchLimit = Limit {lmName = "search", lmPerMinute = 30}
@@ -150,6 +151,7 @@ previewLimit = Limit {lmName = "preview", lmPerMinute = 20}
 codeLimit = Limit {lmName = "code", lmPerMinute = 10}
 findLimit = Limit {lmName = "find", lmPerMinute = 5}
 recordsLimit = Limit {lmName = "records", lmPerMinute = 10}
+checkLimit = Limit {lmName = "check", lmPerMinute = 10}
 
 checkoutLimit :: Limit
 checkoutLimit = Limit {lmName = "checkout", lmPerMinute = 5}
