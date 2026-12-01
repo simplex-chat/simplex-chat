@@ -136,8 +136,8 @@ class AnimatedImageBoundsTest {
     assertEquals(0, encodedFrameCount(gifHeader))
     assertEquals(3, encodedFrameCount(gifHeader + gifFrame * 3 + gifTrailer))
     assertEquals(3, encodedFrameCount(gifHeader + loopExtension + bytes(3, 1, 0, 0, 0) + gifFrame * 3 + gifTrailer))
-    assertTrue(frameCountWithinBounds(encodedFrameCount(gifHeader + gifFrame * 10_000 + gifTrailer)))
-    assertFalse(frameCountWithinBounds(encodedFrameCount(gifHeader + gifFrame * 10_001 + gifTrailer)))
+    assertTrue(frameCountWithinBounds(encodedFrameCount(gifHeader + gifFrame * 1_000 + gifTrailer)))
+    assertFalse(frameCountWithinBounds(encodedFrameCount(gifHeader + gifFrame * 1_001 + gifTrailer)))
     assertFalse(frameCountWithinBounds(encodedFrameCount(gifHeader + gifFrame * 100_000 + gifTrailer)))
   }
 
@@ -172,8 +172,8 @@ class AnimatedImageBoundsTest {
     val frame = chunk("ANMF", frameData)
     assertEquals(0, encodedFrameCount(header))
     assertEquals(3, encodedFrameCount(header + frame * 3))
-    assertTrue(frameCountWithinBounds(encodedFrameCount(header + frame * 10_000)))
-    assertFalse(frameCountWithinBounds(encodedFrameCount(header + frame * 10_001)))
+    assertTrue(frameCountWithinBounds(encodedFrameCount(header + frame * 1_000)))
+    assertFalse(frameCountWithinBounds(encodedFrameCount(header + frame * 1_001)))
     assertFalse(frameCountWithinBounds(encodedFrameCount(header + chunk("ANMF", frameData + frame * 100_000))))
   }
 
