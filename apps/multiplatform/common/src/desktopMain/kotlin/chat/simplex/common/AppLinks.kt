@@ -1,6 +1,7 @@
 package chat.simplex.common
 
 import androidx.compose.ui.platform.UriHandler
+import chat.simplex.common.platform.DesktopInstallation
 import chat.simplex.common.platform.DesktopPlatform
 import chat.simplex.common.platform.chatModel
 import chat.simplex.common.platform.xdgDefaultSchemeHandler
@@ -39,6 +40,7 @@ fun installOpenUriHandler() {
 
 internal fun desktopUriHandler(
   platform: DesktopPlatform,
+  installation: DesktopInstallation,
   parentUriHandler: UriHandler,
   run: (List<String>) -> String?,
   start: (List<String>) -> Unit,
@@ -50,7 +52,7 @@ internal fun desktopUriHandler(
       scheme == null || scheme == "http" || scheme == "https" -> parentUriHandler.openUri(uri)
       platform.isMac() -> if (run(listOf("open", uri)) == null) throw IOException()
       platform.isWindows() -> if (!shellOpen(uri)) throw IOException()
-      xdgDefaultSchemeHandler("x-scheme-handler/$scheme", run) == null -> throw IOException()
+      installation != DesktopInstallation.Flatpak && xdgDefaultSchemeHandler("x-scheme-handler/$scheme", run) == null -> throw IOException()
       else -> start(listOf("xdg-open", uri))
     }
   }

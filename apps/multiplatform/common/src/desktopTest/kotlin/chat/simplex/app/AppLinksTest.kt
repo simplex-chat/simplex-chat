@@ -19,6 +19,7 @@ import chat.simplex.common.MAX_LINK_BYTES
 import chat.simplex.common.linkFromArgs
 import chat.simplex.common.isAcceptedLink
 import chat.simplex.common.desktopUriHandler
+import chat.simplex.common.platform.DesktopInstallation
 import chat.simplex.common.platform.DesktopPlatform
 import chat.simplex.common.views.chat.item.contentModerationPostLink
 import chat.simplex.common.views.chat.item.showContentBlockedAlert
@@ -119,6 +120,13 @@ class AppLinksTest {
   }
 
   @Test
+  fun flatpakOpensOtherLinksWithXdgOpenForThePortal() {
+    val desktop = FakeDesktop(DesktopPlatform.LINUX_X86_64, DesktopInstallation.Flatpak, apps = setOf())
+    desktop.uriHandler.openUri("bitcoin:$BTC")
+    assertEquals(listOf("xdg-open bitcoin:$BTC"), desktop.opened)
+  }
+
+  @Test
   fun linksOfAlertsOpenWithTheDesktopHandler() = runComposeUiTest {
     val opened = openedWithDesktopHandler { AlertManager.shared.showInView() }
     showContentBlockedAlert("Blocked", "Not allowed")
@@ -153,14 +161,18 @@ class AppLinksTest {
 
 private val platforms = listOf(DesktopPlatform.MAC_AARCH64, DesktopPlatform.WINDOWS_X86_64, DesktopPlatform.LINUX_X86_64)
 
-private class FakeDesktop(platform: DesktopPlatform, private val apps: Set<String> = setOf("mailto", "tel", "bitcoin")) {
+private class FakeDesktop(
+  platform: DesktopPlatform,
+  installation: DesktopInstallation = DesktopInstallation.Unpackaged,
+  private val apps: Set<String> = setOf("mailto", "tel", "bitcoin")
+) {
   val opened = mutableListOf<String>()
 
   private val browser = object : UriHandler {
     override fun openUri(uri: String) { opened += "browser $uri" }
   }
 
-  val uriHandler: UriHandler = desktopUriHandler(platform, browser, ::runCommand, ::startCommand, ::shellOpen)
+  val uriHandler: UriHandler = desktopUriHandler(platform, installation, browser, ::runCommand, ::startCommand, ::shellOpen)
 
   private fun hasApp(link: String) = URI(link).scheme in apps
 

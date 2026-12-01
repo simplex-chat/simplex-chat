@@ -100,8 +100,11 @@ private fun realPathOrSelf(path: String): Path =
     Path.of(path)
   }
 
+internal fun thisInstallation(): DesktopInstallation =
+  desktopInstallation(desktopPlatform, System.getProperty("jpackage.app-path"), System.getenv())
+
 private fun registerForThisInstallation(): Boolean =
-  when (val installation = desktopInstallation(desktopPlatform, System.getProperty("jpackage.app-path"), System.getenv())) {
+  when (val installation = thisInstallation()) {
     // The bundle's Info.plist and the Flatpak's exported desktop entry register the schemes.
     DesktopInstallation.MacBundle, DesktopInstallation.Flatpak -> true
     is DesktopInstallation.WindowsExe -> registerWindowsSchemes(installation.path, SystemWindowsShell)
