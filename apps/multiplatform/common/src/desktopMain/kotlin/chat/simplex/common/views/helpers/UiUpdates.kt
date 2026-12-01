@@ -8,6 +8,7 @@ import chat.simplex.common.platform.uiReloadRequested
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.awt.Desktop
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -128,6 +129,14 @@ fun confirmUiUpdate() {
 fun keepConfirmedUiUpdate() {
   val dir = runningUiUpdateDir() ?: return
   if (uiUpdateState(dir) == UiUpdateState.RESTARTED) setUiUpdateState(dir, UiUpdateState.CONFIRMED)
+}
+
+fun keepConfirmedUiUpdateOnQuit() {
+  if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.APP_QUIT_HANDLER)) return
+  Desktop.getDesktop().setQuitHandler { _, response ->
+    keepConfirmedUiUpdate()
+    response.performQuit()
+  }
 }
 
 fun failRunningUiUpdate() {

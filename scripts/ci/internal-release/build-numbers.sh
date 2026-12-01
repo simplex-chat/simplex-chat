@@ -124,8 +124,8 @@ case "${1:-}" in
   bump)
     last=$(last_release)
     numbers=$(raise 2 "$last")
+    record "$numbers" >&2
     set_numbers "$numbers"
-    record "$numbers"
     jq -r '"\(.android.version_name): android \(.android.version_code), desktop \(.desktop.version_code), ios \(.ios.build)"' <<< "$numbers"
     ;;
   *)

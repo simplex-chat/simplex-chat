@@ -272,7 +272,7 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
   }
 }
 
-// Not invoked for macOS Cmd+Q — that goes through AWT's default QuitHandler and
+// Not invoked for macOS Cmd+Q — that goes through the QuitHandler of keepConfirmedUiUpdateOnQuit and
 // exits the process directly. Intentional: Cmd+Q is canonical "always quit" on macOS.
 private fun ApplicationScope.handleCloseRequest(closedByError: MutableState<Boolean>) {
   // Crash dispatch — bypass user-facing policy and exit; outer loop will restart.

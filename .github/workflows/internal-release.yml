@@ -564,6 +564,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Record the build numbers in simplex-chat-test before the uploads
+        id: record
         env:
           GH_TOKEN: ${{ secrets.SIMPLEX_CHAT_TEST_TOKEN }}
           NUMBERS: ${{ needs.start.outputs.numbers }}
@@ -600,7 +601,7 @@ jobs:
         run: scripts/ci/internal-release/google-play.sh "$RUNNER_TEMP/bundle/simplex.aab"
 
       - name: Sign the test APKs and UI updates, and publish
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.record.outcome == 'success' }}
         env:
           NUMBERS: ${{ needs.start.outputs.numbers }}
           PLAY_SHARING_URL: ${{ steps.play.outputs.url }}

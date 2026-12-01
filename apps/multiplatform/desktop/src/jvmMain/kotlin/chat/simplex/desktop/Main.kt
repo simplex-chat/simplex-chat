@@ -55,7 +55,10 @@ private fun startUi(args: Array<String>) {
     tmpDir.deleteOnExit()
     // installOpenUriHandler and showApp stay inside the try: whichever touches AWT first makes the process's
     // first AWT init, a known startup failure cause (#4146); later crashes go to showApp's WindowExceptionHandler.
-    if (desktopPlatform.isMac()) installOpenUriHandler()
+    if (desktopPlatform.isMac()) {
+      installOpenUriHandler()
+      keepConfirmedUiUpdateOnQuit()
+    }
     showApp()
   } catch (e: Throwable) {
     showStartupError(e) // the jpackage launcher otherwise hides the error behind "Failed to launch JVM" (#4146)

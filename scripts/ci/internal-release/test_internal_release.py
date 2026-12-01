@@ -5,6 +5,7 @@ import json
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -542,12 +543,19 @@ class BuildNumbersTest(ScriptTest):
         result = self.build_numbers("bump")
         self.assertEqual(
             (result.returncode, result.stdout, result.stderr),
-            (0, "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.6-177\n7.1.6: android 401, desktop 177, ios 374\n", ""),
+            (0, "7.1.6: android 401, desktop 177, ios 374\n", "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.6-177\n"),
         )
         self.assertEqual(self.repo.read(PROPERTIES), properties(401, 177, "7.1.6", "7.1.6"))
         self.assertEqual(self.repo.read(PBXPROJ), pbxproj((374, 374, 374), "7.1.6"))
         self.assertEqual(self.repo.head(), self.commit)
         self.assertEqual(self.written(), [{"message": "7.1.6-177", "content": compact_b64(numbered(401, 177, 374, "c0", "7.1.6")), "sha": "blob1"}])
+
+    def test_bump_changes_no_file_when_the_numbers_are_not_recorded(self):
+        last = last_release(numbered(398, 175, 372, "c0"))
+        self.respond("gh", last, last, None, last, None, last, None)
+        result = self.build_numbers("bump")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
 
     def test_bump_sets_the_build_numbers_one_above_the_last_release(self):
         last = last_release(numbered(405, 180, 378, "c1"))
@@ -555,7 +563,7 @@ class BuildNumbersTest(ScriptTest):
         result = self.build_numbers("bump")
         self.assertEqual(
             (result.returncode, result.stdout, result.stderr),
-            (0, "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.5-181\n7.1.5: android 406, desktop 181, ios 379\n", ""),
+            (0, "7.1.5: android 406, desktop 181, ios 379\n", "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.5-181\n"),
         )
         self.assertEqual(self.repo.read(PROPERTIES), properties(406, 181))
         self.assertEqual(self.repo.read(PBXPROJ), pbxproj((379, 379, 379)))
@@ -577,7 +585,7 @@ class EarlierRunTest(ScriptTest):
             "workflow_run": {"id": run, "head_branch": branch, "head_repository_id": repository, "head_sha": f"sha{run}"},
         }
 
-    def earlier_run(self, *responses: dict | None) -> subprocess.CompletedProcess:
+    def earlier_run(self, *responses: dict | None, event: str = "schedule", branch: str = "master") -> subprocess.CompletedProcess:
         self.respond("gh", *responses)
         return self.run_script(
             "../desktop-linux/earlier-run.sh",
@@ -585,21 +593,34 @@ class EarlierRunTest(ScriptTest):
             cwd=self.tmp,
             GITHUB_REPOSITORY=REPOSITORY,
             GITHUB_REPOSITORY_ID="1",
-            GITHUB_REF_NAME="master",
+            GITHUB_REF_NAME=branch,
+            GITHUB_EVENT_NAME=event,
             GITHUB_SHA="head",
             GITHUB_EVENT_PATH=str(self.tmp / "event.json"),
             GITHUB_OUTPUT=str(self.output),
         )
 
     @staticmethod
+    def run(path: str, event: str = "push") -> dict:
+        return {"path": f".github/workflows/{path}", "event": event}
+
+    @staticmethod
     def checks(run: int) -> list[list[str]]:
         return [
-            ["api", f"repos/{REPOSITORY}/actions/runs/{run}", "--jq", ".path"],
+            ["api", f"repos/{REPOSITORY}/actions/runs/{run}", "--jq", '"\\(.path) \\(.event)"'],
             ["api", f"repos/{REPOSITORY}/compare/sha{run}...head", "--jq", ".status"],
         ]
 
     def requests(self) -> list[list[str]]:
         return [call.argv for call in self.calls("gh")]
+
+    def two_runs(self, branch: str = "master") -> dict:
+        return {"artifacts": [self.artifact(1, "2026-11-01T00:00:00Z", branch), self.artifact(2, "2026-11-02T00:00:00Z", branch)]}
+
+    def assert_used(self, result: subprocess.CompletedProcess, run: int | None) -> None:
+        line = f"core-1: from run {run}\n" if run else "core-1: not built yet\n"
+        self.assertEqual((result.returncode, result.stdout), (0, line))
+        self.assertEqual(self.output.read_text(), f"run-id={run}\n" if run else "")
 
     def test_newest_run_of_this_branch_and_repository_is_used(self):
         artifacts = [
@@ -609,32 +630,38 @@ class EarlierRunTest(ScriptTest):
             self.artifact(4, "2026-11-04T00:00:00Z", repository=2),
             self.artifact(5, "2026-11-05T00:00:00Z", expired=True),
         ]
-        result = self.earlier_run({"artifacts": artifacts}, {"path": ".github/workflows/build.yml"}, {"status": "ahead"})
-        self.assertEqual((result.returncode, result.stdout), (0, "core-1: from run 2\n"))
-        self.assertEqual(self.output.read_text(), "run-id=2\n")
+        result = self.earlier_run({"artifacts": artifacts}, self.run("build.yml"), {"status": "ahead"})
+        self.assert_used(result, 2)
         self.assertEqual(self.requests(), [["api", f"repos/{REPOSITORY}/actions/artifacts?name=core-1&per_page=100"], *self.checks(2)])
 
     def test_runs_of_other_workflows_are_not_used(self):
-        artifacts = [self.artifact(1, "2026-11-01T00:00:00Z"), self.artifact(2, "2026-11-02T00:00:00Z")]
-        result = self.earlier_run(
-            {"artifacts": artifacts}, {"path": ".github/workflows/cla.yml"}, {"path": ".github/workflows/internal-release.yml"}, {"status": "identical"}
-        )
-        self.assertEqual((result.returncode, result.stdout), (0, "core-1: from run 1\n"))
-        self.assertEqual(self.output.read_text(), "run-id=1\n")
+        result = self.earlier_run(self.two_runs(), self.run("cla.yml"), self.run("internal-release.yml", "schedule"), {"status": "identical"})
+        self.assert_used(result, 1)
         self.assertEqual(self.requests()[1:], [self.checks(2)[0], *self.checks(1)])
 
+    def test_runs_of_other_events_are_not_used(self):
+        for event in ["pull_request", "issue_comment", "pull_request_target", "workflow_run"]:
+            with self.subTest(event):
+                shutil.rmtree(self.tmp / "responses" / "gh", ignore_errors=True)
+                shutil.rmtree(self.tmp / "calls")
+                (self.tmp / "calls").mkdir()
+                self.output.write_text("")
+                result = self.earlier_run(self.two_runs(), self.run("build.yml", event), self.run("android-emu.yml", "workflow_dispatch"), {"status": "ahead"})
+                self.assert_used(result, 1)
+
+    def test_a_pull_request_uses_the_runs_of_its_branch(self):
+        result = self.earlier_run(self.two_runs("feature"), self.run("build.yml", "pull_request"), {"status": "ahead"}, event="pull_request", branch="feature")
+        self.assert_used(result, 2)
+
     def test_runs_of_commits_outside_the_history_are_not_used(self):
-        artifacts = [self.artifact(1, "2026-11-01T00:00:00Z"), self.artifact(2, "2026-11-02T00:00:00Z")]
-        result = self.earlier_run(
-            {"artifacts": artifacts},
-            {"path": ".github/workflows/android-emu.yml"},
-            {"status": "diverged"},
-            {"path": ".github/workflows/desktop-linux.yml"},
-            {"status": "behind"},
-        )
-        self.assertEqual((result.returncode, result.stdout), (0, "core-1: not built yet\n"))
-        self.assertEqual(self.output.read_text(), "")
+        result = self.earlier_run(self.two_runs(), self.run("android-emu.yml"), {"status": "diverged"}, self.run("desktop-linux.yml"), {"status": "behind"})
+        self.assert_used(result, None)
         self.assertEqual(self.requests()[1:], [*self.checks(2), *self.checks(1)])
+
+    def test_a_failed_request_skips_the_run(self):
+        result = self.earlier_run(self.two_runs(), self.run("ios-sim.yml"), None, None)
+        self.assert_used(result, None)
+        self.assertEqual(self.requests()[1:], [*self.checks(2), self.checks(1)[0]])
 
     def test_the_ios_copy_is_the_same_script(self):
         scripts = ROOT / "scripts/ci"
