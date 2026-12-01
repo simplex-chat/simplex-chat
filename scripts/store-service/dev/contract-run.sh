@@ -120,7 +120,7 @@ EXCLUDED=(
   "Continue pressed while a link is checked is busy where it stands, says so, and goes on once the check ends" "$SEARCH"
   "a part payment on a closed invoice, once credited, says so and gets an invoice for the whole price of the same name in the main button's place" "$AMOUNTS"
   "an invoice past its rate window that part of the payment reached stays open, asks for no more, and registers once paid" "$OVERDUE"
-  "a browser restored before another browser made a new invoice carries on with that invoice" "$STATE"
+  "a browser restored before another browser made a new invoice carries on with that invoice once its name code is entered again" "$STATE"
   "a forgotten order whose code's lookup is rate limited waits as asked, then answers" "$SEARCH"
   "a code order's selection refused for its code says why in that refusal's words" "$CODE_STATE"
   "a code applied to the tab is taken off once Your names or Check your code reads it as one that cannot be used" "$CODE_STATE"
@@ -340,13 +340,14 @@ async function control(path, body) {
 // fetch has decoded and measured the body itself, so these headers no longer describe it
 const NOT_PASSED = new Set(["content-encoding", "content-length", "transfer-encoding", "connection"])
 
-// the case's client, so a case's own requests and its page's share the service's rate limits
-const forwardedFor = (req) => (req.headers["x-forwarded-for"] ? { "x-forwarded-for": req.headers["x-forwarded-for"] } : {})
+// the case's client, so a case's own requests and its page's share the service's rate limits, and a names request's session and signature
+const PASSED = ["x-forwarded-for", "simplex-session", "simplex-signature"]
+const passed = (req) => Object.fromEntries(PASSED.filter((name) => req.headers[name]).map((name) => [name, req.headers[name]]))
 
 async function proxy(req, res, body) {
   const answer = await fetch(`${service}${req.url}`, {
     method: req.method,
-    headers: { "content-type": req.headers["content-type"] ?? "application/json", ...forwardedFor(req) },
+    headers: { "content-type": req.headers["content-type"] ?? "application/json", ...passed(req) },
     body: req.method === "GET" ? undefined : body,
   })
   if (req.url === "/api/config") return json(res, answer.status, { ...(await answer.json()), stripePublishableKey: null })
