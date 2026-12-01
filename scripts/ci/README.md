@@ -285,7 +285,7 @@ Pushes start none of the app workflows. build.yml runs each for a pull request t
 | `claude` | scripted test, then Claude | scripted test, then Claude | scripted test, then Claude |
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
-| `armv7a` | — | — | off until the move to GHC 9.14: the armv7a outputs of flake.nix are commented out, so `core-armv7a` fails |
+| `armv7a` | — | — | off until the move to GHC 9.14: the armv7a outputs of flake.nix build with GHC 8.10.7, which no longer compiles the core, so `core-armv7a` fails |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 
