@@ -592,9 +592,9 @@ createNewRcvChatItem db user chatDirection RcvMessage {msgId, chatMsgEvent, msgS
           CDChannelRcv GroupInfo {membership = GroupMember {memberId = userMemberId}} _ ->
             (Just $ Just userMemberId == memberId, memberId)
 
-createNewChatItemNoMsg :: forall c d. MsgDirectionI d => DB.Connection -> User -> ChatDirection c d -> SendAs GroupMemberId -> CIContent d -> Maybe SharedMsgId -> Bool -> Maybe MsgVerified -> UTCTime -> UTCTime -> IO ChatItemId
-createNewChatItemNoMsg db user chatDirection sentAs ciContent sharedMsgId_ hasLink msgVerified itemTs =
-  createNewChatItem_ db user chatDirection sentAs Nothing sharedMsgId_ ciContent quoteRow Nothing Nothing False False MPNormal hasLink itemTs Nothing msgVerified Nothing Nothing
+createNewChatItemNoMsg :: forall c d. MsgDirectionI d => DB.Connection -> User -> ChatDirection c d -> ShowGroupAsSender -> CIContent d -> Maybe SharedMsgId -> Bool -> Maybe MsgVerified -> UTCTime -> UTCTime -> IO ChatItemId
+createNewChatItemNoMsg db user chatDirection showGroupAsSender ciContent sharedMsgId_ hasLink msgVerified itemTs =
+  createNewChatItem_ db user chatDirection (if showGroupAsSender then SAGroup else SAUser) Nothing sharedMsgId_ ciContent quoteRow Nothing Nothing False False MPNormal hasLink itemTs Nothing msgVerified Nothing Nothing
   where
     quoteRow :: NewQuoteRow
     quoteRow = (Nothing, Nothing, Nothing, Nothing, Nothing)
@@ -2463,13 +2463,10 @@ toGroupChatItem
         where
           ParsedMarkdown formattedText markdownBlocks = parsedCIContent content itemText
           sendAs :: SendAs GroupMember
-          sendAs = case chatDir of
-            CIGroupSnd
-              | showGroupAsSender -> SAGroup
-              | otherwise -> maybe SAUser SAMember member_
-            _
-              | showGroupAsSender -> SAGroup
-              | otherwise -> SAUser
+          sendAs
+            | showGroupAsSender = SAGroup
+            | CIGroupSnd <- chatDir = maybe SAUser SAMember member_
+            | otherwise = SAUser
       badItem = Left $ SEBadChatItem itemId (Just itemTs)
       ciMeta :: CIContent d -> CIStatus d -> SendAs GroupMember -> CIMeta 'CTGroup d
       ciMeta content status sendAs =
@@ -2480,10 +2477,7 @@ toGroupChatItem
               _ -> Just (maybe (CIDeleted @'CTGroup deletedTs) (CIModerated deletedTs) deletedByGroupMember_)
             itemEdited' = maybe False unBI itemEdited
             itemForwarded = toCIForwardedFrom forwardedFromRow
-            author = case sendAs of
-              SAMember m -> m
-              _ -> membership
-            window = groupItemWindow (memberRole' author) g
+            window = groupItemWindow (memberRole' $ fromMaybe membership $ sendAsMember sendAs) g
          in mkCIMeta itemId content itemText status (unBI <$> sentViaProxy) sharedMsgId itemForwarded itemDeleted' itemEdited' ciTimed (unBI <$> itemLive) userMention itemPriority hasLink window currentTs itemTs forwardedByMember sendAs msgSigned createdAt updatedAt
       ciTimed :: Maybe CITimed
       ciTimed = timedTTL >>= \ttl -> Just CITimed {ttl, deleteAt = timedDeleteAt}

@@ -384,10 +384,9 @@ timedDeleteAt' CITimed {deleteAt} = deleteAt
 
 chatItemMember :: GroupInfo -> ChatItem 'CTGroup d -> Maybe GroupMember
 chatItemMember GroupInfo {membership} ChatItem {chatDir, meta = CIMeta {sentAs}} = case chatDir of
-  CIGroupSnd -> case sentAs of
-    SAUser -> Just membership
-    SAGroup -> Nothing
-    SAMember m -> Just m
+  CIGroupSnd
+    | sentAs == SAGroup -> Nothing
+    | otherwise -> Just $ fromMaybe membership (sendAsMember sentAs)
   CIGroupRcv m -> Just m
   CIChannelRcv -> Nothing
 
@@ -567,9 +566,7 @@ highPriority CIMeta {priority} = priority == MPHigh
 mkCIMeta :: ChatItemId -> CIContent d -> Text -> CIStatus d -> Maybe Bool -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe (CIDeleted c) -> Bool -> Maybe CITimed -> Maybe Bool -> Bool -> MsgPriority -> Bool -> Maybe NominalDiffTime -> UTCTime -> ChatItemTs -> Maybe GroupMemberId -> SendAs GroupMember -> Maybe MsgVerified -> UTCTime -> UTCTime -> CIMeta c d
 mkCIMeta itemId itemContent itemText itemStatus sentViaProxy itemSharedMsgId itemForwarded itemDeleted itemEdited itemTimed itemLive userMention priority hasLink_ window currentTs itemTs forwardedByMember sentAs msgVerified createdAt updatedAt =
   let inWindow = deletable' itemContent itemDeleted window createdAt currentTs
-      deletable = case sentAs of
-        SAMember _ -> False
-        _ -> inWindow
+      deletable = inWindow && isNothing (sendAsMember sentAs)
       editable = inWindow && isNothing itemForwarded
       hasLink = BoolDef hasLink_
    in CIMeta {itemId, itemTs, itemText, itemStatus, sentViaProxy, itemSharedMsgId, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, userMention, priority, hasLink, deletable, editable, forwardedByMember, sentAs, msgVerified, createdAt, updatedAt}

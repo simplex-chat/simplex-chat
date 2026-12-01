@@ -2538,7 +2538,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             | isNothing sndMemberId_ && isOwner ->
                 (if onlyHistory then ($> Nothing) else id) $ delete cci True Nothing
             | otherwise -> messageError "x.msg.del: invalid channel message delete" $> Nothing
-          (CIGroupSnd, Just m) -> moderate m (case sentAs of SAMember author -> author; _ -> membership) cci
+          (CIGroupSnd, Just m) -> moderate m (fromMaybe membership $ sendAsMember sentAs) cci
           _ -> messageError "x.msg.del: invalid message deletion" $> Nothing
         Left e -> case m_ of
           Just m@GroupMember {memberId, memberRole = senderRole} -> do

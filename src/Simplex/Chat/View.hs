@@ -987,9 +987,8 @@ viewItemReaction showReactions chat CIReaction {chatDir, chatItem = CChatItem md
       _ -> []
       where
         from = ttyFromGroup g scopeInfo m_
-        reactionMsg mc = quoteText mc . ttyQuotedMember $ case sentAs of
-          SAGroup -> Nothing
-          _ -> sentBy
+        reactionMsg mc = quoteText mc . ttyQuotedMember $
+          if sentAs == SAGroup then Nothing else sentBy
     view from msg
       | showReactions = viewReceivedReaction from msg reactionText ts tz sentAt
       | otherwise = []
