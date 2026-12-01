@@ -635,8 +635,8 @@ and the file the owner of `config/`:
 
 ```
 sudo install -d -m 700 -o "$(stat -c %u config)" -g "$(stat -c %g config)" lists
-sudo install -m 600 -o "$(stat -c %u config)" -g "$(stat -c %g config)" config/unavailable.txt lists/unavailable.txt
-sudo rm config/unavailable.txt
+sudo mv config/unavailable.txt lists/
+sudo chown "$(stat -c %u:%g config)" lists/unavailable.txt
 ```
 
 On PostgreSQL the service holds an advisory lock on its database for as long as it runs, so a second
@@ -1281,8 +1281,8 @@ two slashes:
 order, its phase and its `disputeUntil`, for an unregister within the dispute period. `/available`
 rewrites the file without the entry. Both refuse an entry without letters or digits, and answer that
 nothing changed while `unavailable_file` is not set, and when the file cannot be changed or no longer exists
-while the list has entries. `/unavailable` needs a writable file, and `/available` also a writable folder.
-Without `[names]`, both answer that names are not enabled.
+while the list has entries. `/unavailable` needs a writable file, or a writable folder while the file does
+not exist, and `/available` a writable folder. Without `[names]`, both answer that names are not enabled.
 
 The start logs the number of entries read, or a warning that the file does not exist: then the list is
 empty, and the first `/unavailable` makes the file. A failed read of the file stops the start.
