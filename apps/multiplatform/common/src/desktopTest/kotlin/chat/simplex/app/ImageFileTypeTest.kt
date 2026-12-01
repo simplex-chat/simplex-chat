@@ -207,7 +207,7 @@ class ImageFileTypeTest {
     val dib = bmp.copyOfRange(14, bmp.size)
     val headerRequests = mutableListOf<ByteArray>()
     chatImageBmpHeader = { headerRequests += it; bmp.copyOf(14) }
-    val file = assertNotNull(transferredPictureFile(offeredAs("DIB", dib)))
+    val file = assertNotNull(transferredPictureFile(offeredAs("DIB", jdkWindowsBitmap(dib, paletteEntries = 2))))
     assertTrue(file.name.endsWith(".bmp"))
     assertContentEquals(bmp, file.readBytes())
     assertContentEquals(dib, headerRequests.single())
@@ -219,7 +219,7 @@ class ImageFileTypeTest {
     val bmp = encoded("bmp")
     chatImageBmpHeader = { bmp.copyOf(14) }
     chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
-    val file = assertNotNull(transferredPictureFile(offeredAs("DIB", bmp.copyOfRange(14, bmp.size))))
+    val file = assertNotNull(transferredPictureFile(offeredAs("DIB", jdkWindowsBitmap(bmp.copyOfRange(14, bmp.size)))))
     val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(file.toURI()))
     assertEquals(listOf("file preview 14000"), picked.images)
     assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(file.toURI())), picked.content)
@@ -248,6 +248,9 @@ class ImageFileTypeTest {
     val flavors = (SystemFlavorMap.getDefaultFlavorMap() as SystemFlavorMap).getFlavorsForNative(native)
     return transferable(*flavors.map { flavor -> flavor to { if (flavor.isRepresentationClassInputStream) ByteArrayInputStream(bytes) else error("decoded by the platform") } }.toTypedArray())
   }
+
+  private fun jdkWindowsBitmap(dib: ByteArray, paletteEntries: Int = 0): ByteArray =
+    byteArrayOf(0x00, 0x03, paletteEntries.toByte(), 0x00) + ByteArray(4 + 4 * paletteEntries) + dib
 
   private fun pickedMedia(vararg uris: URI): ComposePreview {
     val composeState = mutableStateOf(ComposeState(useLinkPreviews = false))
