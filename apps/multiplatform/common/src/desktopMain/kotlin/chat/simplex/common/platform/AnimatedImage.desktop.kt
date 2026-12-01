@@ -20,7 +20,7 @@ private const val MAX_ANIMATED_SIDE = 4096
 // Skia copies the encoded bytes into native memory and scans them to count frames
 private const val MAX_ANIMATED_FILE_SIZE = 32 * 1024 * 1024
 // Counting frames builds a table the codec holds while it plays, several times the file's size for minimal ones
-private const val MAX_ANIMATED_FRAMES = 10_000
+private const val MAX_ANIMATED_FRAMES = 1_000
 // 10ms or less is how "as fast as possible" is written, and browsers substitute 100ms for it
 private const val MAX_UNSPECIFIED_FRAME_DURATION_MS = 10
 private const val DEFAULT_FRAME_DURATION_MS = 100L

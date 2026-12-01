@@ -175,7 +175,7 @@ displayPlan box s header@Sandbox.ImageHeader {Sandbox.width, Sandbox.height, San
   where
     animated =
       frameCount >= 2
-        && frameCount <= 10000
+        && frameCount <= 1000
         && max width height <= 4096
         && width * height <= 1920 * 1920
         && B.length s <= 32 * 1048576
