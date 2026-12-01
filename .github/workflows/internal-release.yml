@@ -1,6 +1,9 @@
 name: internal-release
 
 on:
+  push:
+    branches:
+      - master-test-release
   schedule:
     - cron: "20 4 * * *"
   workflow_dispatch:
@@ -192,9 +195,9 @@ jobs:
 
       - name: Build the dmg, signed and notarized on master, and the UI update
         env:
-          APPLE_SIMPLEX_SIGNING_KEYCHAIN: ${{ github.ref == 'refs/heads/master' && secrets.APPLE_SIMPLEX_SIGNING_KEYCHAIN || '' }}
-          APPLE_SIMPLEX_NOTARIZATION_APPLE_ID: ${{ github.ref == 'refs/heads/master' && secrets.APPLE_SIMPLEX_NOTARIZATION_APPLE_ID || '' }}
-          APPLE_SIMPLEX_NOTARIZATION_PASSWORD: ${{ github.ref == 'refs/heads/master' && secrets.APPLE_SIMPLEX_NOTARIZATION_PASSWORD || '' }}
+          APPLE_SIMPLEX_SIGNING_KEYCHAIN: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/master-test-release') && secrets.APPLE_SIMPLEX_SIGNING_KEYCHAIN || '' }}
+          APPLE_SIMPLEX_NOTARIZATION_APPLE_ID: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/master-test-release') && secrets.APPLE_SIMPLEX_NOTARIZATION_APPLE_ID || '' }}
+          APPLE_SIMPLEX_NOTARIZATION_PASSWORD: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/master-test-release') && secrets.APPLE_SIMPLEX_NOTARIZATION_PASSWORD || '' }}
           ASSETS_DIR: ../../assets
           SKIP_LIB: 1
         run: scripts/ci/internal-release/build-macos-dmg.sh "${{ matrix.arch }}" "${{ matrix.compose }}" "${{ needs.start.outputs.core-hash }}"
