@@ -1,92 +1,96 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE DerivingVia #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TemplateHaskell #-}
 
 module StoreService.Names.Signatures
-  ( SignatureError (..),
-    AddressError (..),
+  ( AddressError (..),
     OrderFields (..),
+    AgreedTerms (..),
+    communityTermsPrefix,
     parseSignature,
     personalDigest,
     orderMessage,
     findMessage,
-    retargetMessage,
-    spendMessage,
+    selectionMessage,
     parseChecksumAddress,
     parseAnyCaseAddress,
+    NameCommandTag (..),
+    RequestKeyBinding (..),
+    checkBinding,
+    requestMessage,
   )
 where
 
-import Control.Monad (unless, when)
-import Crypto.Number.Serialize (os2ip)
-import qualified Crypto.PubKey.ECC.Types as ECC
+import Control.Applicative ((<|>))
+import Control.Monad (unless)
+import Data.Aeson (FromJSON)
+import qualified Data.Aeson.TH as JQ
+import qualified Data.Attoparsec.ByteString.Char8 as A
 import Data.Bifunctor (first)
-import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
-import Data.Char (isAsciiLower, isDigit, isHexDigit)
+import Data.Char (isAlphaNum, isAscii)
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Text.Encoding (encodeUtf8)
+import Data.Text.Encoding (decodeLatin1, encodeUtf8)
+import Data.Time.Clock (UTCTime, addUTCTime)
 import Data.Word (Word64)
+import Simplex.Chat.Badges.Code (NameLength, nameLengthInt)
+import Simplex.Messaging.Agent.Store.DB (FromField (..), ToField (..), fromTextField_)
 import Simplex.Messaging.Crypto (keccak256, sha256Hash)
-import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature (..))
-import Simplex.Messaging.Encoding.String (strDecode, strEncode)
-import Simplex.Messaging.Eth.Address (Address, unAddress)
+import qualified Simplex.Messaging.Crypto as C
+import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
+import Simplex.Messaging.Encoding (EncList (..), Encoding (..), Large (..))
+import Simplex.Messaging.Encoding.String (StrEncoding (..), StrJSON (..), TextEncoding (..))
+import Simplex.Messaging.Eth.Address (Address, recoverAddress, unAddress)
+import Simplex.Messaging.Parsers (defaultJSON)
 import Simplex.Messaging.SimplexName (LabelHash (..))
-import Simplex.Messaging.Util (tshow)
-import StoreService.Names.Abi (hex)
+import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
+import Simplex.Messaging.Util (eitherToMaybe, tshow, (<$?>))
+import StoreService.Names.Abi (abiWordSize, hex, lowerHexP, parseText)
+import StoreService.Names.Chain (Hex32 (..))
 import StoreService.Names.Phases (RegistrationId (..))
-
-data SignatureError
-  = SEFormat
-  | SERecoveryId
-  | SEHighS
-  deriving (Eq, Show)
+import StoreService.Names.Registration (Commitment, CommunityName, TermsHash)
 
 data AddressError
   = ADFormat
   | ADChecksum
   deriving (Eq, Show)
 
--- | The fields an owner signs in an order and in another name for it, with the terms the owner agreed to for that name.
+-- | The fields an owner signs in an order and in the selection of a name for it, with the terms the owner agreed to for that name.
 data OrderFields = OrderFields
   { ofLabelHash :: LabelHash,
-    ofLength :: Int,
+    ofLength :: NameLength,
     ofDuration :: Word64,
-    ofCommitment :: ByteString,
+    ofCommitment :: Commitment,
     ofSealed :: Text,
-    ofAgreedTerms :: Text
+    ofAgreedTerms :: AgreedTerms
   }
   deriving (Eq)
 
-signatureHexLength :: Int
-signatureHexLength = 130
+-- | The hash of the terms an order agreed to, the community terms for a name the policy lists.
+data AgreedTerms = AgreedTerms {communityName :: CommunityName, termsHash :: TermsHash}
+  deriving (Eq, Show)
 
-scalarSize :: Int
-scalarSize = 32
+-- | As the order signs it: the hash in 64 lowercase hex digits, after communityTermsPrefix for the community terms.
+instance TextEncoding AgreedTerms where
+  textEncode AgreedTerms {communityName, termsHash} = (if communityName then communityTermsPrefix else "") <> T.drop 2 (decodeLatin1 $ strEncode termsHash)
+  textDecode = eitherToMaybe . parseText (AgreedTerms <$> (True <$ A.string (encodeUtf8 communityTermsPrefix) <|> pure False) <*> (Hex32 <$> lowerHexP abiWordSize))
 
-addressHexLength :: Int
-addressHexLength = 40
+instance FromField AgreedTerms where fromField = fromTextField_ textDecode
 
--- the contracts' SignatureChecker refuses a higher s, though recovery accepts it
-maxS :: Integer
-maxS = ECC.ecc_n (ECC.common_curve $ ECC.getCurveByName ECC.SEC_p256k1) `div` 2
+instance ToField AgreedTerms where toField = toField . textEncode
 
-parseSignature :: Text -> Either SignatureError RecoverableSignature
-parseSignature t = do
-  h <- maybe (Left SEFormat) Right $ T.stripPrefix "0x" t
-  unless (T.length h == signatureHexLength && T.all isLowerHex h) $ Left SEFormat
-  sig <- first (const SEFormat) $ convertFromBase Base16 (encodeUtf8 h)
-  let (rsR, (rsS, v)) = B.splitAt scalarSize <$> B.splitAt scalarSize sig
-  rsRecId <- case B.unpack v of
-    [27] -> Right 0
-    [28] -> Right 1
-    _ -> Left SERecoveryId
-  when (os2ip rsS > maxS) $ Left SEHighS
-  pure RecoverableSignature {rsR, rsS, rsRecId}
-  where
-    isLowerHex c = isDigit c || (isAsciiLower c && isHexDigit c)
+communityTermsPrefix :: Text
+communityTermsPrefix = "community/"
+
+parseSignature :: Text -> Either String RecoverableSignature
+parseSignature = strDecode . encodeUtf8
+{-# INLINE parseSignature #-}
 
 -- | EIP-191 @personal_sign@ digest.
 personalDigest :: ByteString -> ByteString
@@ -97,29 +101,107 @@ orderMessage order timestamp = message $ ["order"] <> orderWords order <> [tshow
 
 findMessage :: Address -> Word64 -> ByteString
 findMessage owner timestamp = message ["find", hex $ unAddress owner, tshow timestamp]
+{-# INLINE findMessage #-}
 
-retargetMessage :: RegistrationId -> OrderFields -> Word64 -> ByteString
-retargetMessage (RegistrationId rid) order timestamp = message $ ["name", rid] <> orderWords order <> [tshow timestamp]
-
--- | The registration id is the order whose balance pays; the fields are the new order's.
-spendMessage :: RegistrationId -> OrderFields -> Word64 -> ByteString
-spendMessage (RegistrationId rid) order timestamp = message $ ["spend", rid] <> orderWords order <> [tshow timestamp]
+selectionMessage :: RegistrationId -> OrderFields -> Word64 -> ByteString
+selectionMessage (RegistrationId rid) order timestamp = message $ ["name", rid] <> orderWords order <> [tshow timestamp]
 
 message :: [Text] -> ByteString
 message = encodeUtf8 . T.unwords . ("simplex.domains" :)
+{-# INLINE message #-}
 
 orderWords :: OrderFields -> [Text]
-orderWords OrderFields {ofLabelHash = LabelHash labelHash, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} =
-  [hex labelHash, tshow ofLength, tshow ofDuration, hex ofCommitment, hex $ sha256Hash $ encodeUtf8 ofSealed, ofAgreedTerms]
+orderWords OrderFields {ofLabelHash = LabelHash lh, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} =
+  [hexText $ Hex32 lh, tshow (nameLengthInt ofLength), tshow ofDuration, hexText ofCommitment, hexText $ Hex32 $ sha256Hash $ encodeUtf8 ofSealed, textEncode ofAgreedTerms]
+  where
+    hexText = decodeLatin1 . strEncode
 
--- the address parser checks EIP-55 only on mixed-case hex, so one-case text is refused here by comparing the encoding
 parseChecksumAddress :: Text -> Either AddressError Address
 parseChecksumAddress t = do
   a <- parseAnyCaseAddress t
-  unless (strEncode a == encodeUtf8 t) $ Left ADChecksum
+  unless (decodeLatin1 (strEncode a) == t) $ Left ADChecksum
   pure a
 
 parseAnyCaseAddress :: Text -> Either AddressError Address
-parseAnyCaseAddress t = case T.stripPrefix "0x" t of
-  Just h | T.length h == addressHexLength && T.all isHexDigit h -> first (const ADFormat) $ strDecode $ encodeUtf8 $ T.toLower h
-  _ -> Left ADFormat
+parseAnyCaseAddress t
+  | "0x" `T.isPrefixOf` t = first (const ADFormat) $ strDecode $ encodeUtf8 $ T.toLower t
+  | otherwise = Left ADFormat
+
+data NameCommandTag
+  = NCTOrder
+  | NCTCodeOrder
+  | NCTFind
+  | NCTRead
+  | NCTSelectName
+  | NCTReveal
+  | NCTRetry
+  | NCTCancel
+  | NCTUnknown Text
+  deriving (Eq, Show)
+
+instance TextEncoding NameCommandTag where
+  textEncode = \case
+    NCTOrder -> "order"
+    NCTCodeOrder -> "codeOrder"
+    NCTFind -> "find"
+    NCTRead -> "read"
+    NCTSelectName -> "selectName"
+    NCTReveal -> "reveal"
+    NCTRetry -> "retry"
+    NCTCancel -> "cancel"
+    NCTUnknown t -> t
+  textDecode = \case
+    "order" -> Just NCTOrder
+    "codeOrder" -> Just NCTCodeOrder
+    "find" -> Just NCTFind
+    "read" -> Just NCTRead
+    "selectName" -> Just NCTSelectName
+    "reveal" -> Just NCTReveal
+    "retry" -> Just NCTRetry
+    "cancel" -> Just NCTCancel
+    t
+      | not (T.null t) && T.all (\c -> isAscii c && isAlphaNum c) t -> Just $ NCTUnknown t
+      | otherwise -> Nothing
+
+instance Encoding NameCommandTag where
+  smpEncode = smpEncode . textEncode
+  smpP = maybe (fail "bad command tag") pure . textDecode =<< smpP
+
+data RequestKeyBinding = RequestKeyBinding
+  { owner :: Address,
+    key :: C.PublicKeyEd25519,
+    keyScope :: [NameCommandTag],
+    expires :: SystemSeconds,
+    signature :: RecoverableSignature
+  }
+  deriving (FromJSON) via (StrJSON "RequestKeyBinding" RequestKeyBinding)
+
+instance Encoding RequestKeyBinding where
+  smpEncode RequestKeyBinding {owner, key, keyScope, expires, signature} = smpEncode (owner, key, EncList keyScope, roundedSeconds expires, signature)
+  smpP = do
+    (owner, key, EncList keyScope, expires, signature) <- smpP
+    pure RequestKeyBinding {owner, key, keyScope, expires = RoundedSystemTime expires, signature}
+
+instance StrEncoding RequestKeyBinding where
+  strEncode = strEncode . smpEncode
+  strP = smpDecode <$?> strP
+
+maxBindingSeconds :: Integer
+maxBindingSeconds = 86400
+
+checkBinding :: UTCTime -> NameCommandTag -> RequestKeyBinding -> IO (Either Text Address)
+checkBinding now tag RequestKeyBinding {owner, key, keyScope, expires, signature}
+  | expiresAt <= now = pure $ Left "the binding expired"
+  | expiresAt > addUTCTime (fromInteger maxBindingSeconds) now = pure $ Left "the binding expires too far ahead"
+  | not (null keyScope || tag `elem` keyScope) = pure $ Left "the binding's scope excludes the command"
+  | otherwise =
+      recoverAddress signature (personalDigest $ "SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires)) >>= \case
+        Right signer | signer == owner -> pure $ Right owner
+        _ -> pure $ Left "the binding is not signed by its owner"
+  where
+    expiresAt = roundedToUTCTime expires
+
+requestMessage :: ByteString -> ByteString -> ByteString -> ByteString
+requestMessage session path body = "SimpleX names request" <> smpEncode (session, "POST" :: ByteString, path, Large body)
+
+$(JQ.deriveJSON defaultJSON ''AgreedTerms)

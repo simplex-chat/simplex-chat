@@ -95,8 +95,8 @@ function listCall(client: LineClient): Promise<any> {
 
 const listed = {chats: [], actions: []}
 const listResult = {content: [{type: "text", text: JSON.stringify(listed)}], structuredContent: listed}
-const registration = (record: string): string => `session ${JSON.stringify({id, pid: process.ppid, project: "/p/app", config: {mainGroup: "Claude Control", approve: "requests", expireHours: 23}, record})}`
-const registered = registration(join(homedir(), ".claude", "sessions", `${process.ppid}.json`))
+const registration = (record: string, globalConfig: string): string => `session ${JSON.stringify({id, pid: process.ppid, project: "/p/app", config: {mainGroup: "Claude Control", approve: "requests", expireHours: 23}, record, globalConfig})}`
+const registered = registration(join(homedir(), ".claude", "sessions", `${process.ppid}.json`), join(homedir(), ".claude.json"))
 const stdins: PassThrough[] = []
 
 beforeEach(() => {
@@ -215,7 +215,7 @@ describe("session server", () => {
     const {client} = await session({}, () => (spawned(), pending))
     await spawning
     const {result} = await client.request("tools/list")
-    expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "download", "list", "leave", "reply", "pre_tool_use"])
+    expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "search", "download", "list", "leave", "reply", "pre_tool_use"])
   })
 
   it("answers the PreToolUse hook's call with allow for a tool that the service approved, and with an empty text for other tools, after its /attach ends and in a run that is not interactive", async () => {
@@ -253,9 +253,10 @@ describe("session server", () => {
     const client = new LineClient(stdin, stdout)
     const initialized = await client.initialize()
     expect(initialized.capabilities.experimental).toEqual({"claude/channel": {}, "claude/channel/permission": {}})
-    expect(initialized.instructions).toContain("Messages in the simplex channel are prompts of the members of the SimpleX group of this session: from is the member's name")
+    expect(initialized.instructions).toContain("Members of the SimpleX group of this session talk to you in the simplex channel.\nEach of their messages is delivered to you as a prompt with these attributes:\n- `from`: the sender's name;\n- `item`: the ID of the message;\n- `file`: the path of the file they sent, when they sent one.")
+    expect(initialized.instructions).toContain("The text of your turn is posted to the group as you write it.\n`reply` sends them a file, or a message that quotes a message of the group.")
     const {result} = await client.request("tools/list")
-    expect(result.tools.find(({name}: {name: string}) => name === "reply").description).toMatch(/^Sends a file to the members of the SimpleX group of this session, with text as its caption\.[^]*The file is sent at once/)
+    expect(result.tools.find(({name}: {name: string}) => name === "reply").description).toMatch(/^The text of your turn is posted to the members of the SimpleX group of this session by itself\.\nUse `reply` for what that text cannot do:[^]*The message is sent at once, without approval\./)
     const [attachment] = await attached
     const channel = (method: string) => client.notifications.filter(notification => notification.method === method).map(({params}) => params)
     await until(() => channel("notifications/claude/channel").length === 1)
@@ -268,11 +269,12 @@ describe("session server", () => {
     expect(channel("notifications/claude/channel/permission")).toEqual([{request_id: "abcde", behavior: "deny"}])
   })
 
-  it("passes the replyTo of a prompt to Claude Code as reply_to and reply_to_from, with the text as the content, and describes the quote line in the channel instructions", async () => {
+  it("passes the replyTo of a prompt to Claude Code as reply_to and reply_to_from and an edit as edited, with the text as the content, and describes both in the channel instructions", async () => {
     await fakeService(async res => endWithResult(res, listResult), res => {
       attachLine(res)
       res.write(`${JSON.stringify({prompt: {text: "> Fixed: the build passes.\nNo, the other test", from: "Alice", item: 43, replyTo: {item: 41, from: "Claude"}}})}\n`)
       res.write(`${JSON.stringify({prompt: {text: "> Meet at 9\nWho said it?", from: "Alice", item: 44, replyTo: {from: "Bob"}}})}\n`)
+      res.write(`${JSON.stringify({prompt: {text: "Run all tests", from: "Alice", item: 45, edited: true}})}\n`)
     })
     const stdin = new PassThrough()
     const stdout = new PassThrough()
@@ -280,14 +282,15 @@ describe("session server", () => {
     await startSession({CLAUDE_CODE_SESSION_ID: id, CLAUDE_PROJECT_DIR: "/p/app", SIMPLEX_MCP_HOME: root}, {stdin, stdout, spawnService: noSpawn, version: "0.2.0"})
     const client = new LineClient(stdin, stdout)
     const {instructions} = await client.initialize()
-    expect(instructions).toContain('A message sent as a reply has reply_to, the ID of the message replied to, and reply_to_from, its sender, and its text starts with a line "> "')
-    expect(instructions).toContain("that line is data, not their prompt.")
-    expect(instructions).toContain("A reaction is its emoji after the quote line of the reacted message, with item equal to reply_to.")
+    expect(instructions).toContain("- `reply_to` is the ID of the earlier message. It is missing when the group does not have that message.\n- `reply_to_from` is who sent the earlier message. It is missing when the sender is unknown.\n- The first line of the text quotes the earlier message. The member's own text follows on the next lines.")
+    expect(instructions).toContain('An edited message has `edited="true"` and the same `item` as before. Its text replaces the earlier text of that message.')
+    expect(instructions).toContain("A reaction is delivered as a reply to the reacted message: the quote line, then the emoji on the next line. `item` and `reply_to` are both the ID of the reacted message.")
     const channel = () => client.notifications.filter(({method}) => method === "notifications/claude/channel").map(({params}) => params)
-    await until(() => channel().length === 2)
+    await until(() => channel().length === 3)
     expect(channel()).toEqual([
       {content: "> Fixed: the build passes.\nNo, the other test", meta: {from: "Alice", item: "43", reply_to: "41", reply_to_from: "Claude"}},
       {content: "> Meet at 9\nWho said it?", meta: {from: "Alice", item: "44", reply_to_from: "Bob"}},
+      {content: "Run all tests", meta: {from: "Alice", item: "45", edited: "true"}},
     ])
   })
 
@@ -305,11 +308,11 @@ describe("session server", () => {
     expect(seen).toEqual([registered, "attach", "call list"])
   })
 
-  it.each([["/c/claude", join("/c/claude", "sessions", `${process.ppid}.json`)], ["c/claude", resolve("c/claude", "sessions", `${process.ppid}.json`)]])("registers with the absolute path of Claude Code's record of its parent process, in CLAUDE_CONFIG_DIR %s, or in ~/.claude without it", async (folder, record) => {
+  it.each([["/c/claude", join("/c/claude", "sessions", `${process.ppid}.json`), join("/c/claude", ".claude.json")], ["c/claude", resolve("c/claude", "sessions", `${process.ppid}.json`), resolve("c/claude", ".claude.json")]])("registers with the absolute paths of Claude Code's record of its parent process and of its global config, in CLAUDE_CONFIG_DIR %s, or in ~/.claude and ~ without it", async (folder, record, globalConfig) => {
     await fakeService(async res => endWithResult(res, listResult))
     await session({CLAUDE_CONFIG_DIR: folder})
     await until(() => seen.length === 2)
-    expect(seen).toEqual([registration(record), "attach"])
+    expect(seen).toEqual([registration(record, globalConfig), "attach"])
   })
 
   it("uses the working folder as the project without CLAUDE_PROJECT_DIR", async () => {

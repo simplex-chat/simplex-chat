@@ -64,10 +64,22 @@ func showAlert(
     actions: () -> [UIAlertAction] = { [okAlertAction] }
 ) {
     if let topController = getTopViewController() {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        for action in actions() { alert.addAction(action) }
-        topController.present(alert, animated: true)
+        topController.present(alertController(title, message: message, actions: actions()), animated: true)
     }
+}
+
+func alertController(_ title: String, message: String?, actions: [UIAlertAction]) -> UIAlertController {
+    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+    for action in actions { alert.addAction(action) }
+    return alert
+}
+
+func typeToConfirmPlaceholder(_ word: String) -> String {
+    String.localizedStringWithFormat(NSLocalizedString("Type %@", comment: "confirmation field placeholder"), word)
+}
+
+func typedWordConfirms(_ typed: String?, _ word: String) -> Bool {
+    typed?.trimmingCharacters(in: .whitespaces).lowercased() == word
 }
 
 func showSheet(
@@ -139,6 +151,7 @@ class OpenChatAlertViewController: UIViewController {
     private let profileName: String
     private let profileFullName: String
     private let profileImage: UIView
+    private let imageSize: CGFloat
     private let profileBadge: LocalBadge?
     private let nameCaption: String?
     private let subtitle: String?
@@ -155,6 +168,7 @@ class OpenChatAlertViewController: UIViewController {
         profileName: String,
         profileFullName: String,
         profileImage: UIView,
+        imageSize: CGFloat = alertProfileImageSize,
         profileBadge: LocalBadge? = nil,
         nameCaption: String? = nil,
         subtitle: String? = nil,
@@ -170,6 +184,7 @@ class OpenChatAlertViewController: UIViewController {
         self.profileName = profileName
         self.profileFullName = profileFullName
         self.profileImage = profileImage
+        self.imageSize = imageSize
         self.profileBadge = profileBadge
         self.nameCaption = nameCaption
         self.subtitle = subtitle
@@ -204,8 +219,8 @@ class OpenChatAlertViewController: UIViewController {
         // Profile image sizing
         profileImage.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            profileImage.widthAnchor.constraint(equalToConstant: alertProfileImageSize),
-            profileImage.heightAnchor.constraint(equalToConstant: alertProfileImageSize)
+            profileImage.widthAnchor.constraint(equalToConstant: imageSize),
+            profileImage.heightAnchor.constraint(equalToConstant: imageSize)
         ])
 
         // Name label
