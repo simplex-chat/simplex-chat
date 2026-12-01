@@ -2,7 +2,7 @@
 
 # The runtime glibc must be the same or newer.
 ARG UBUNTU_LIBS=22.04
-ARG GHC=9.6.3
+ARG GHC=9.14.1
 ARG CABAL=3.10.2.0
 ARG NODE=24
 

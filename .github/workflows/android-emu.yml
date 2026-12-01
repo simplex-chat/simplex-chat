@@ -34,7 +34,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GHC_VER: 9.6.3
+  GHC_VER: 9.14.1
   CABAL_VER: 3.10.2.0
   JAVA_VER: 17
   CORE_PKG: android-core-arm64-v8a.tar.gz
@@ -171,7 +171,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.core-run == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 360
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -203,7 +203,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.run-armv7a == 'true' && needs.plan.outputs.core32-run == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 360
     steps:
       - name: Checkout code
         uses: actions/checkout@v6

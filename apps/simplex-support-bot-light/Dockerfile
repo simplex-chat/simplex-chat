@@ -13,7 +13,7 @@ ARG UBUNTU=24.04
 # The released libs are built on 22.04; a lib built here has to load on a runtime
 # with the same glibc or newer, not the other way round.
 ARG UBUNTU_LIBS=22.04
-ARG GHC=9.6.3
+ARG GHC=9.14.1
 ARG CABAL=3.10.2.0
 
 # --------------------------------------------------------------------------- #

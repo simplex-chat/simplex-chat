@@ -376,12 +376,12 @@ library
     , ansi-terminal >=0.10 && <0.12
     , async ==2.2.*
     , attoparsec ==0.14.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , base64-bytestring >=1.0 && <1.3
-    , bytestring ==0.11.*
+    , bytestring ==0.12.*
     , composition ==1.0.*
-    , constraints >=0.12 && <0.15
-    , containers ==0.6.*
+    , constraints ==0.14.*
+    , containers ==0.8.*
     , crypton ==2.3.*
     , crypton-x509 ==1.11.*
     , data-default ==0.7.*
@@ -389,7 +389,7 @@ library
     , email-validate ==2.3.*
     , exceptions ==0.10.*
     , file-embed ==0.0.15.*
-    , filepath ==1.4.*
+    , filepath ==1.5.*
     , http-types ==0.12.*
     , http2 >=4.2.2 && <4.3
     , JuicyPixels ==3.3.*
@@ -398,7 +398,7 @@ library
     , JuicyPixels-stbir ==0.1.*
     , mtl >=2.3.1 && <3.0
     , network >=3.2.13 && <3.3
-    , network-transport >=0.5.6 && <0.6
+    , network-transport ==0.5.*
     , optparse-applicative >=0.15 && <0.17
     , process ==1.6.*
     , ram ==0.22.*
@@ -408,10 +408,10 @@ library
     , simplexmq >=6.3
     , socks ==0.6.*
     , stm ==2.5.*
-    , template-haskell ==2.20.*
+    , template-haskell ==2.24.*
     , terminal ==0.2.*
-    , text >=2.0.1 && <2.2
-    , time ==1.12.*
+    , text ==2.1.*
+    , time ==1.15.*
     , tls ==2.6.*
     , unliftio ==0.2.*
     , unliftio-core ==0.2.*
@@ -506,16 +506,16 @@ executable simplex-store-service
       aeson ==2.2.*
     , async ==2.2.*
     , attoparsec ==0.14.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , base64-bytestring >=1.0 && <1.3
-    , bytestring ==0.11.*
-    , containers ==0.6.*
+    , bytestring ==0.12.*
+    , containers ==0.8.*
     , crypton ==2.3.*
     , crypton-x509 ==1.11.*
     , crypton-x509-store ==1.10.*
     , crypton-x509-validation ==1.11.*
     , directory ==1.3.*
-    , filepath ==1.4.*
+    , filepath ==1.5.*
     , http-client ==0.7.*
     , http-client-tls ==0.4.*
     , http-types ==0.12.*
@@ -528,8 +528,8 @@ executable simplex-store-service
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
-    , text >=2.0.1 && <2.2
-    , time ==1.12.*
+    , text ==2.1.*
+    , time ==1.15.*
     , time-hourglass ==0.3.*
     , wai ==3.2.*
     , warp ==3.3.*
@@ -559,7 +559,7 @@ executable simplex-bot
       StrictData
   ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded
   build-depends:
-      base >=4.7 && <5
+      base >=4.22 && <5
     , directory ==1.3.*
     , simplex-chat
   default-language: Haskell2010
@@ -579,12 +579,12 @@ executable simplex-bot-advanced
   ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded
   build-depends:
       async ==2.2.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , directory ==1.3.*
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
-    , text >=2.0.1 && <2.2
+    , text ==2.1.*
   default-language: Haskell2010
   if flag(client_postgres)
     cpp-options: -DdbPostgres
@@ -605,13 +605,13 @@ executable simplex-broadcast-bot
   ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts
   build-depends:
       async ==2.2.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , directory ==1.3.*
     , optparse-applicative >=0.15 && <0.17
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
-    , text >=2.0.1 && <2.2
+    , text ==2.1.*
   default-language: Haskell2010
   if flag(client_postgres)
     cpp-options: -DdbPostgres
@@ -630,14 +630,14 @@ executable simplex-chat
   ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts
   build-depends:
       aeson ==2.2.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , directory ==1.3.*
     , mtl >=2.3.1 && <3.0
     , network ==3.2.*
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
-    , text >=2.0.1 && <2.2
+    , text ==2.1.*
     , unliftio ==0.2.*
     , websockets ==0.13.*
   default-language: Haskell2010
@@ -669,25 +669,25 @@ executable simplex-directory-service
       aeson ==2.2.*
     , async ==2.2.*
     , attoparsec ==0.14.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , base64-bytestring >=1.0 && <1.3
-    , bytestring ==0.11.*
+    , bytestring ==0.12.*
     , composition ==1.0.*
-    , containers ==0.6.*
+    , containers ==0.8.*
     , crypton ==2.3.*
     , directory ==1.3.*
-    , filepath ==1.4.*
+    , filepath ==1.5.*
     , mtl >=2.3.1 && <3.0
     , optparse-applicative >=0.15 && <0.17
-    , process >=1.6 && <1.6.18
+    , process ==1.6.*
     , ram ==0.22.*
     , random >=1.1 && <1.3
     , simple-logger ==0.1.*
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
-    , text >=2.0.1 && <2.2
-    , time ==1.12.*
+    , text ==2.1.*
+    , time ==1.15.*
     , unicode-transforms ==0.4.*
   default-language: Haskell2010
   if flag(client_postgres)
@@ -886,18 +886,18 @@ test-suite simplex-chat-test
     , ansi-terminal >=0.10 && <0.12
     , async ==2.2.*
     , attoparsec ==0.14.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , base64-bytestring >=1.0 && <1.3
-    , bytestring ==0.11.*
+    , bytestring ==0.12.*
     , composition ==1.0.*
-    , containers ==0.6.*
+    , containers ==0.8.*
     , crypton ==2.3.*
     , crypton-x509 ==1.11.*
     , crypton-x509-store ==1.10.*
     , crypton-x509-validation ==1.11.*
-    , deepseq ==1.4.*
+    , deepseq ==1.5.*
     , directory ==1.3.*
-    , filepath ==1.4.*
+    , filepath ==1.5.*
     , generic-random ==1.5.*
     , hspec ==2.11.*
     , http-client ==0.7.*
@@ -916,8 +916,8 @@ test-suite simplex-chat-test
     , simplexmq >=6.3
     , stm ==2.5.*
     , terminal ==0.2.*
-    , text >=2.0.1 && <2.2
-    , time ==1.12.*
+    , text ==2.1.*
+    , time ==1.15.*
     , time-hourglass ==0.3.*
     , unicode-transforms ==0.4.*
     , unliftio ==0.2.*

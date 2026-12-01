@@ -7,7 +7,7 @@ FROM ubuntu:${TAG}@${HASH} AS build
 
 # Ubuntu archive state that all apt packages are installed from; bump it to pick up package updates
 ARG UBUNTU_SNAPSHOT=20261021T000000Z
-ARG GHC=9.6.3
+ARG GHC=9.14.1
 ARG CABAL=3.10.2.0
 ARG GHCUP_VER=0.2.6.2
 ARG GHCUP_HASH_AMD64=9ed5da5449b48043a0d17e767c05d2ef585e25a639bb934329496c6d2fad9cf8

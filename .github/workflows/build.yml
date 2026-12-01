@@ -60,7 +60,7 @@ jobs:
   variables:
     runs-on: ubuntu-latest
     outputs:
-      GHC_VER: 9.6.3
+      GHC_VER: 9.14.1
       JAVA_VER: 17
     steps:
       - name: Dummy job when we have just simple variables
@@ -1680,8 +1680,8 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/android-emu.yml
-    # with:
-    #   armv7a: true
+    with:
+      armv7a: true
 
   desktop-linux:
     needs: maybe-release

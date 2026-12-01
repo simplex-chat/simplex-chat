@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GHC_VER: 9.6.3
+  GHC_VER: 9.14.1
   CABAL_VER: 3.10.2.0
   JAVA_VER: 17
   CORE_PKG: desktop-core-linux-x86_64.tar.gz

@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GHC_VER: 9.6.3
+  GHC_VER: 9.14.1
   CABAL_VER: 3.10.2.0
   CORE_PKG: pkg-ios-aarch64-swift-json.zip
   BACKEND_PKG: ios-sim-backend.zip
