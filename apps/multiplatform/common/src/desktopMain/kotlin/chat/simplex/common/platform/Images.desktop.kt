@@ -213,11 +213,13 @@ fun transferredPictureFile(transferable: Transferable?): File? {
   return try {
     when {
       bytes != null -> transferredFile(bytes.second).also { file -> (transferable.getTransferData(bytes.first) as InputStream).use { copyInputStreamToFile(it, file, MAX_FILE_SIZE_XFTP) } }
-      transferable.isDataFlavorSupported(windowsBitmapFlavor) -> transferredFile("bmp").also { file ->
+      transferable.isDataFlavorSupported(windowsBitmapFlavor) -> {
         val dib = (transferable.getTransferData(windowsBitmapFlavor) as InputStream).use(::dibAfterPalette)
-        file.outputStream().use {
-          it.write(chatImageBmpHeader(dib))
-          it.write(dib)
+        transferredFile("bmp").also { file ->
+          file.outputStream().use {
+            it.write(chatImageBmpHeader(dib))
+            it.write(dib)
+          }
         }
       }
       else -> null
