@@ -3,7 +3,8 @@
 # Starts the desktop app on a virtual display and runs the scripted UI cases with the ui helper: onboarding to the
 # chat list, a local group, then the chat list with the toolbar at the bottom (the default) and at the top, then
 # tests/fixtures/test.jpg, logo-large-rgba.png, webp/lossy.webp, webp/animated.webp and webp/animated-4097x128.webp
-# picked in the file dialog and sent in the group.
+# picked in the file dialog and sent in the group, then logo-large-rgba.png and test.jpg, as a Windows bitmap, pasted
+# from the clipboard and sent, and test.jpg offered only as TIFF not pasted.
 # Usage: scripts/ci/desktop-linux/smoke-test.sh <app dir> <output dir> [start|onboarding|layouts|setup|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list.
 # "setup" creates the group, makes the test SMP server (backend.sh) the one that resolves SimpleX names, and stops;
