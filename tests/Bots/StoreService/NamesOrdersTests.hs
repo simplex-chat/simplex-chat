@@ -166,7 +166,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "answers name_taken for a registered, reserved or being registered name" testNameTaken
     it "answers name_taken for a name containing an entry of the list, or equal to a short one, at a paid and a code order, before any provider call or code reservation, as entries are added and removed" testNameUnavailable
     it "reads a name's letters and digits in lower case, each digit as the letter it stands for, and matches an entry of 5 letters or more anywhere in it, a shorter one only as the whole name" testNormalizedNames
-    it "keeps the list in its file: an entry added is appended, one removed is left out, a repeat, one without letters or no file is refused, and a line without letters stops the start" testUnavailableFile
+    it "keeps the list in its file: an entry added is a line of its own, one removed is left out, a repeat, one without letters, no file or a change that cannot be written is refused, and a line without letters stops the start" testUnavailableFile
     it "answers name_check_unavailable when a status or price read fails, or the price is under the floor, reaching no provider" testNameCheckUnavailable
     it "refuses a body over 16384 bytes, accepting the longest order" testSizes
     it "refuses a malformed owner, an unknown method, price or kind, and an order outside 6-63 letters" testFormats
@@ -858,6 +858,15 @@ testUnavailableFile = do
     Right again <- readUnavailable (Just path)
     unavailableName again "boko-haram1" `shouldReturn` True
     unavailableName again "hamas1" `shouldReturn` False
+    TIO.writeFile path "bokoharam"
+    Right unended <- readUnavailable (Just path)
+    addUnavailable unended "Hamas" `shouldReturn` Right "hamas"
+    T.lines <$> TIO.readFile path `shouldReturn` ["bokoharam", "hamas"]
+    createDirectoryIfMissing True $ path <> ".new"
+    removeUnavailable unended "hamas" `shouldReturn` Left LRNotWritten
+    addUnavailable unended "taliban" `shouldReturn` Left LRNotWritten
+    mapM (unavailableName unended) ["hamas", "taliban"] `shouldReturn` [True, False]
+    T.lines <$> TIO.readFile path `shouldReturn` ["bokoharam", "hamas"]
     TIO.writeFile path "bokoharam\n\n--\n"
     either id (const "read") <$> readUnavailable (Just path) `shouldReturn` "names.unavailable_file: line 3 has no letters or digits"
   Right none <- readUnavailable Nothing

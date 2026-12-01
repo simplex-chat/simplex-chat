@@ -26,7 +26,7 @@ import System.Directory (doesFileExist, renameFile)
 
 data Unavailable = Unavailable {uFile :: Maybe FilePath, uEntries :: TVar (Set Text), uLock :: MVar ()}
 
-data ListRefusal = LRNoFile | LRNoLetters | LRListed Text | LRNotListed Text
+data ListRefusal = LRNoFile | LRNoLetters | LRListed Text | LRNotListed Text | LRNotWritten
   deriving (Eq, Show)
 
 normalizedName :: Text -> Text

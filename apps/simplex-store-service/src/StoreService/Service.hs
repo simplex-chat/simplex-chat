@@ -454,6 +454,7 @@ runNameListCmd chain_ unavailable cc cmd = case chain_ of
       LRNoLetters -> "Nothing changed: the name has no letters or digits."
       LRListed entry -> entry <> " is already listed."
       LRNotListed entry -> entry <> " is not listed."
+      LRNotWritten -> "Nothing changed: the list could not be written, its reason is in the service's log."
 
 runMoneyCmd :: CmdSource -> Turns -> Maybe (SimplexTLD, Int, ChainClient) -> ChatController -> MoneyCmd -> IO (Either T.Text T.Text)
 runMoneyCmd source turns chain_ cc = \case
