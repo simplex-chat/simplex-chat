@@ -82,13 +82,13 @@ webapp/dev/mock/service.ts
 
 | Test | Module |
 |---|---|
-| the hash of the `registerWithCredit` calldata of the cleared form, computed by a script that reproduces the module's viem vectors | NameRegistrationTests |
-| the `RegisterName` digest and commitment of the cleared form, recorded as the vector `registerNameCleared` | NamesSignatureTests |
+| the hash of the `registerWithCredit` calldata of the cleared form, as viem 2.57.5 encodes it | NameRegistrationTests |
+| the `RegisterName` digest and commitment of the cleared form, as viem 2.57.5 computes them, recorded as the vector `registerNameCleared` | NamesSignatureTests |
 | a reveal of the cleared form stored; one over the plain form for that commitment refused | NamesRevealTests |
 | a registration of the cleared form sent with `clearRecords` first; one of the plain form sent as before | NamesWorkerTests |
 | `recordCalls` and the commitment of both forms, against viem | webapp test/crypto.test.ts |
 | a new order in the cleared form; an order of the plain form opened and revealed in it | webapp test/flow.test.ts |
-| an order of the plain form accepted, revealed again and registered | webapp e2e/contract.spec.ts |
+| a registration of each form on chain, by the name's record version; an order of the plain form accepted, revealed again and registered | webapp e2e/contract.spec.ts |
 | the page's commitment and digest equal the recorded vector | webapp test/contract/vectors.test.ts |
 
 ## Deployment
@@ -96,4 +96,4 @@ webapp/dev/mock/service.ts
 1. The service of this plan.
 2. The page of this plan; `apps/simplex-domains` pinned to its merge commit in a later pull request, with the recorded vector `order` and its messages in the cleared form.
 
-The service of this plan serves the earlier page; the page of this plan is served only by the service of this plan. After step 2, an earlier service fails the stored orders of the cleared form at their relay or register, so it is not deployed again before they are completed.
+The service of this plan serves the earlier page; new orders of the page of this plan are accepted only by the service of this plan. After step 2, an earlier service fails the stored orders of the cleared form at their relay or register, so it is not deployed again before they are completed. An earlier page, also one still open in a tab, neither opens nor signs an order of the cleared form.
