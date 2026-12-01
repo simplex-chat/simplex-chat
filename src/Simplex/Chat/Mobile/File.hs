@@ -317,7 +317,7 @@ noImage :: StablePtr DisplayImage -> Bool
 noImage = (== nullPtr) . castStablePtrToPtr
 
 cChatImageBmpHeader :: Ptr Word8 -> CInt -> Ptr Word8 -> IO ()
-cChatImageBmpHeader _ _ _ = pure ()
+cChatImageBmpHeader dib len header = putByteString header . B.take 14 . Sandbox.bmpFromDib =<< getByteString dib len
 
 runCatchExceptT :: ExceptT String IO a -> IO (Either String a)
 runCatchExceptT action = runExceptT action `catchAll` (pure . Left . show)
