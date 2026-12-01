@@ -1314,6 +1314,9 @@ recorded: the chain could not be read; run //close again.` The view's phase of a
 This version runs against the contracts with the dispute period (ens-contracts #51): the service
 calls the sponsor's `registerWithCredit` with `disputeDays` and the registrar's `disputeUntil`.
 
+**Upgrading:** the service is deployed before a page whose registrations start with `clearRecords`. An
+earlier service fails that page's stored orders, so it is not deployed again before they are completed.
+
 ### Link edits
 
 Each "Edit links" save is one request, relayed by the service as one transaction whose gas it pays
@@ -1494,9 +1497,10 @@ reads, clears and logs its acceptance, as a community name's did:
   higher, the two-link register's about 6,813,500, and the gas limit the service sets, a fifth above
   the estimate, about 26,500 higher.
 - The figures also predate the cleared records of a registration. Its `clearRecords` is estimated, not
-  measured, at no less than 22,600 gas with links and 27,300 without: the name's first record version,
-  its event and the calldata, and without links also the first access to the version and to the
-  resolver. The gas limit is a fifth higher.
+  measured, for a name registered for the first time, at no less than 22,600 gas with links and 27,300
+  without: its first record version, the event and the calldata, and without links also the first
+  access to the version and to the resolver. The gas limit the service sets, a fifth above the
+  estimate, is at least 27,100 and 32,800 higher.
 - The service sets each transaction's gas limit a fifth above its estimate, within `gas_limit_cap`,
   and its max fee to at most `max_fee_per_gas` (default 5 gwei) and at most 0.01 ETH divided by its
   gas limit, so no transaction can cost more than 0.01 ETH. The node accepts a transaction only while
@@ -1514,7 +1518,7 @@ reads, clears and logs its acceptance, as a community name's did:
   with `max_fee_per_gas`.
 - A Save of both links in one `multicall` uses 26,906 gas less than the same two edits sent as two
   transactions with links of 4096 bytes, and 28,082 less with short links.
-- `gas_limit_cap` (default 8,000,000) must be at least 6,791,417, about 6,836,200 with the dispute
+- `gas_limit_cap` (default 8,000,000) must be at least 6,791,417, about 6,836,100 with the dispute
   period's write and the cleared records: a transaction whose estimate is above it is not sent.
 - The 0.01 ETH bound applies above 2,000,000 gas at 5 gwei: registers and edits with long links. It
   also keeps every transaction under reth's and geth's `--rpc.txfeecap`, 1 ETH by default, above which

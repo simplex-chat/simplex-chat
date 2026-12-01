@@ -366,10 +366,12 @@ testClearedForm :: IO ()
 testClearedForm =
   forM_ [(cleared, alice), (alice, cleared)] $ \(own, other) -> withReveals $ \Fx {fCtx = ctx} -> do
     rid <- committedUnchecked ctx own
-    ownerReveal ctx rid other `shouldReturn` badRequest
-    nrReveal <$> stored ctx rid `shouldReturn` Nothing
+    acceptance <- acceptanceOf ctx keyA own False fakeGeneralTerms 0 revealBefore
     sig <- signIntent ctx keyA own 0 revealBefore
-    ownerReveal ctx rid own `shouldReturn` accepted
+    otherSig <- signIntent ctx keyA other 0 revealBefore
+    reveal ctx rid (withAcceptance acceptance $ bodyOf otherSig own 0 revealBefore) `shouldReturn` badRequest
+    nrReveal <$> stored ctx rid `shouldReturn` Nothing
+    reveal ctx rid (withAcceptance acceptance $ bodyOf sig own 0 revealBefore) `shouldReturn` accepted
     fmap rvSignature . nrReveal <$> stored ctx rid `shouldReturn` Just sig
   where
     cleared = alice {rClearRecords = True}
