@@ -8,6 +8,7 @@ import chat.simplex.common.platform.PictureKey
 import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.platform.chatResizeImageFileUri
 import chat.simplex.common.platform.chatResizeImageUri
+import chat.simplex.common.platform.isImage
 import chat.simplex.common.platform.transferredPictureFile
 import chat.simplex.common.views.chat.ComposePreview
 import chat.simplex.common.views.chat.ComposeState
@@ -66,6 +67,11 @@ class ImageFileTypeTest {
   @Test
   fun testWebpImagesLoad() {
     assertTrue(ImageFileType.WEBP.matches(webpHeader))
+  }
+
+  @Test
+  fun testBmpFilesAreAttachedAsImages() {
+    assertTrue(isImage(File("picked.bmp").absoluteFile.toURI()))
   }
 
   @Test

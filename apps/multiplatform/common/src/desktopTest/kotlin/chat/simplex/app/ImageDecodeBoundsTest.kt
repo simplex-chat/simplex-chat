@@ -192,7 +192,7 @@ class ImageDecodeBoundsTest {
 
   @Test
   fun testPickedImageInAnotherFormatIsConvertedByThePlatform() = withTempDir { dir ->
-    val picked = dir.resolve("picked.bmp").toFile().apply { writeBytes(encodeImage(7, 5, "bmp")) }
+    val picked = dir.resolve("picked.tiff").toFile().apply { writeBytes(encodeImage(7, 5, "tiff")) }
     assertEquals(7, assertNotNull(getBitmapFromUri(picked.toURI(), withAlertOnException = false)).width)
   }
 
@@ -217,7 +217,7 @@ class ImageDecodeBoundsTest {
   @Test
   fun testWallpaperFileInAnotherFormatIsNotDrawn() {
     val fileName = "wallpaper-test-${UUID.randomUUID()}.jpg"
-    File(getWallpaperFilePath(fileName)).writeBytes(encodeImage(7, 5, "bmp"))
+    File(getWallpaperFilePath(fileName)).writeBytes(encodeImage(7, 5, "tiff"))
     try {
       assertNull(WallpaperType.Image(fileName, null, null).image)
     } finally {
@@ -238,9 +238,21 @@ class ImageDecodeBoundsTest {
   }
 
   @Test
+  fun testWallpaperPickedAsBmpIsSavedAsItsBytes() = withTempDir { dir ->
+    val picked = dir.resolve("picked.bmp").toFile().apply { writeBytes(encodeImage(7, 5, "bmp")) }
+    val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
+    try {
+      assertContentEquals(picked.readBytes(), File(getWallpaperFilePath(fileName)).readBytes())
+      assertEquals(listOf(), core.opened.toList())
+    } finally {
+      removeWallpaperFile(fileName)
+    }
+  }
+
+  @Test
   fun testWallpaperPickedInAnotherFormatIsSavedAsAJpegOfItsPixels() = withTempDir { dir ->
     chatResizeImage = { buffer, _, _ -> Base64.getEncoder().encodeToString(ByteArray(buffer.remaining()).also { buffer.get(it) }) }
-    val picked = dir.resolve("picked.bmp").toFile().apply { writeBytes(encodeImage(7, 5, "bmp")) }
+    val picked = dir.resolve("picked.tiff").toFile().apply { writeBytes(encodeImage(7, 5, "tiff")) }
     val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
     try {
       assertTrue(ImageFileType.JPEG.matches(File(getWallpaperFilePath(fileName)).readBytes()))
