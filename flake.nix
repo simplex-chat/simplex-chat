@@ -501,6 +501,7 @@
                   "chat_image_open_data_uri"
                   "chat_image_next_frame"
                   "chat_image_close"
+                  "chat_image_bmp_header"
                 ];
                 postInstall = ''
                   set -x
