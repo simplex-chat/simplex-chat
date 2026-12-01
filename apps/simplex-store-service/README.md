@@ -623,6 +623,10 @@ container runs as: `install -d webapps`.
 service account key when `[apple]` and `[google]` are configured. The folder must exist before
 `docker compose up`: compose refuses to start rather than create it empty.
 
+It mounts the folder `scripts/store-service/lists/` at `/var/lib/simplex-store-service`, for the file of
+`unavailable_file`, which the service writes (see [Unavailable names](#unavailable-names)). The folder must
+be owned by `USER_UID`: `install -d -m 700 lists`. Docker creates an absent one as root, where the service cannot write.
+
 On PostgreSQL the service holds an advisory lock on its database for as long as it runs, so a second
 process on the same database, `--run-cli` included, stops at start with `another store service holds
 this database`: two would send with the gas key's nonces and run the chat agent's queues together. Stop
@@ -809,7 +813,7 @@ git clone https://github.com/simplex-chat/simplex-chat && cd simplex-chat
 git submodule update --init apps/simplex-domains
 cd scripts/store-service
 printf '%s\n' COMPOSE_FILE=compose.yml:compose.dev.yml BADGE_DB_CONN=postgresql://simplex@127.0.0.1:5433/store_service > .env
-install -d webapps
+install -d lists webapps
 docker compose up -d --build
 ```
 
@@ -1261,10 +1265,10 @@ two slashes:
 /available <name>
 ```
 
-`/unavailable` appends the entry to the file and answers the sold names that match it: each name, its
+`/unavailable` adds the entry to the file and answers the sold names that match it: each name, its
 order, its phase and its `disputeUntil`, for an unregister within the dispute period. `/available`
 rewrites the file without the entry. Both refuse an entry without letters or digits, and answer that
-nothing changed while `unavailable_file` is not set. Without `[names]`, both answer that names are not
+nothing changed while `unavailable_file` is not set or cannot be written. Without `[names]`, both answer that names are not
 enabled.
 
 ### Dispute days
