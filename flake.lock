@@ -476,6 +476,23 @@
         "type": "github"
       }
     },
+    "hackage-deps": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795847282,
+        "narHash": "sha256-4jj6i2ToUQIwWvmfcJXjqg9vYm5ao39Jl9ukZAJYD2E=",
+        "owner": "ican-group",
+        "repo": "hackage.nix",
+        "rev": "422cf20757a2fcb127180c1883b66ade74f979a6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ican-group",
+        "ref": "for-stackage",
+        "repo": "hackage.nix",
+        "type": "github"
+      }
+    },
     "hackage-ghc8107": {
       "flake": false,
       "locked": {
@@ -1494,6 +1511,7 @@
       "inputs": {
         "flake-utils": "flake-utils",
         "hackage": "hackage",
+        "hackage-deps": "hackage-deps",
         "hackage-ghc8107": "hackage-ghc8107",
         "haskellNix": "haskellNix",
         "haskellNix-ghc8107": "haskellNix-ghc8107",

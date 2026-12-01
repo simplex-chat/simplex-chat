@@ -378,11 +378,12 @@ library
     , attoparsec ==0.14.*
     , base >=4.7 && <5
     , base64-bytestring >=1.0 && <1.3
+    , bytestring ==0.11.*
     , composition ==1.0.*
-    , constraints >=0.12 && <0.14
+    , constraints >=0.12 && <0.15
     , containers ==0.6.*
-    , crypton ==0.34.*
-    , crypton-x509 ==1.7.*
+    , crypton ==2.3.*
+    , crypton-x509 ==1.11.*
     , data-default ==0.7.*
     , directory ==1.3.*
     , email-validate ==2.3.*
@@ -395,20 +396,23 @@ library
     , JuicyPixels-jpeg-turbo ==0.1.*
     , JuicyPixels-spng ==0.1.*
     , JuicyPixels-stbir ==0.1.*
-    , memory ==0.18.*
     , mtl >=2.3.1 && <3.0
-    , network >=3.1.2.7 && <3.2
-    , network-transport ==0.5.6
+    , network >=3.2.13 && <3.3
+    , network-transport >=0.5.6 && <0.6
     , optparse-applicative >=0.15 && <0.17
+    , process ==1.6.*
+    , ram ==0.22.*
     , random >=1.1 && <1.3
     , record-hasfield ==1.0.*
     , simple-logger ==0.1.*
     , simplexmq >=6.3
     , socks ==0.6.*
     , stm ==2.5.*
+    , template-haskell ==2.20.*
     , terminal ==0.2.*
+    , text >=2.0.1 && <2.2
     , time ==1.12.*
-    , tls >=1.9.0 && <1.10
+    , tls ==2.6.*
     , unliftio ==0.2.*
     , unliftio-core ==0.2.*
     , uri-bytestring >=0.3.3.1 && <0.4
@@ -431,18 +435,6 @@ library
     build-depends:
         direct-sqlcipher ==2.3.*
       , sqlcipher-simple ==0.4.*
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        bytestring ==0.11.*
-      , process ==1.6.*
-      , template-haskell ==2.20.*
-      , text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        bytestring ==0.10.*
-      , process >=1.6 && <1.6.18
-      , template-haskell ==2.16.*
-      , text >=1.2.4.0 && <1.3
 
 executable simplex-store-service
   if flag(client_library)
@@ -516,27 +508,29 @@ executable simplex-store-service
     , attoparsec ==0.14.*
     , base >=4.7 && <5
     , base64-bytestring >=1.0 && <1.3
+    , bytestring ==0.11.*
     , containers ==0.6.*
-    , crypton ==0.34.*
-    , crypton-x509 ==1.7.*
-    , crypton-x509-store ==1.6.*
-    , crypton-x509-validation ==1.6.*
+    , crypton ==2.3.*
+    , crypton-x509 ==1.11.*
+    , crypton-x509-store ==1.10.*
+    , crypton-x509-validation ==1.11.*
     , directory ==1.3.*
     , filepath ==1.4.*
-    , hourglass ==0.2.*
     , http-client ==0.7.*
-    , http-client-tls ==0.3.*
+    , http-client-tls ==0.4.*
     , http-types ==0.12.*
-    , memory ==0.18.*
     , mtl >=2.3.1 && <3.0
-    , network ==3.1.*
+    , network ==3.2.*
     , optparse-applicative >=0.15 && <0.17
+    , ram ==0.22.*
     , scientific ==0.3.*
     , simple-logger ==0.1.*
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
+    , text >=2.0.1 && <2.2
     , time ==1.12.*
+    , time-hourglass ==0.3.*
     , wai ==3.2.*
     , warp ==3.3.*
   default-language: Haskell2010
@@ -552,14 +546,6 @@ executable simplex-store-service
         StoreService.Store.SQLite.Migrations
     build-depends:
         sqlcipher-simple ==0.4.*
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        bytestring ==0.11.*
-      , text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        bytestring ==0.10.*
-      , text >=1.2.4.0 && <1.3
 
 executable simplex-bot
   if flag(client_library)
@@ -598,15 +584,10 @@ executable simplex-bot-advanced
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
+    , text >=2.0.1 && <2.2
   default-language: Haskell2010
   if flag(client_postgres)
     cpp-options: -DdbPostgres
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        text >=1.2.4.0 && <1.3
 
 executable simplex-broadcast-bot
   if flag(client_library)
@@ -630,15 +611,10 @@ executable simplex-broadcast-bot
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
+    , text >=2.0.1 && <2.2
   default-language: Haskell2010
   if flag(client_postgres)
     cpp-options: -DdbPostgres
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        text >=1.2.4.0 && <1.3
 
 executable simplex-chat
   if flag(client_library)
@@ -657,21 +633,16 @@ executable simplex-chat
     , base >=4.7 && <5
     , directory ==1.3.*
     , mtl >=2.3.1 && <3.0
-    , network ==3.1.*
+    , network ==3.2.*
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
+    , text >=2.0.1 && <2.2
     , unliftio ==0.2.*
-    , websockets ==0.12.*
+    , websockets ==0.13.*
   default-language: Haskell2010
   if flag(client_postgres)
     cpp-options: -DdbPostgres
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        text >=1.2.4.0 && <1.3
 
 executable simplex-directory-service
   if flag(client_library)
@@ -700,20 +671,22 @@ executable simplex-directory-service
     , attoparsec ==0.14.*
     , base >=4.7 && <5
     , base64-bytestring >=1.0 && <1.3
+    , bytestring ==0.11.*
     , composition ==1.0.*
     , containers ==0.6.*
-    , crypton ==0.34.*
+    , crypton ==2.3.*
     , directory ==1.3.*
     , filepath ==1.4.*
-    , memory ==0.18.*
     , mtl >=2.3.1 && <3.0
     , optparse-applicative >=0.15 && <0.17
     , process >=1.6 && <1.6.18
+    , ram ==0.22.*
     , random >=1.1 && <1.3
     , simple-logger ==0.1.*
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
+    , text >=2.0.1 && <2.2
     , time ==1.12.*
     , unicode-transforms ==0.4.*
   default-language: Haskell2010
@@ -729,14 +702,6 @@ executable simplex-directory-service
         Directory.Store.SQLite.Migrations
     build-depends:
         sqlcipher-simple ==0.4.*
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        bytestring ==0.11.*
-      , text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        bytestring ==0.10.*
-      , text >=1.2.4.0 && <1.3
 
 test-suite simplex-chat-test
   if flag(swift)
@@ -923,24 +888,26 @@ test-suite simplex-chat-test
     , attoparsec ==0.14.*
     , base >=4.7 && <5
     , base64-bytestring >=1.0 && <1.3
+    , bytestring ==0.11.*
     , composition ==1.0.*
     , containers ==0.6.*
-    , crypton ==0.34.*
-    , crypton-x509 ==1.7.*
-    , crypton-x509-store ==1.6.*
-    , crypton-x509-validation ==1.6.*
+    , crypton ==2.3.*
+    , crypton-x509 ==1.11.*
+    , crypton-x509-store ==1.10.*
+    , crypton-x509-validation ==1.11.*
     , deepseq ==1.4.*
     , directory ==1.3.*
     , filepath ==1.4.*
     , generic-random ==1.5.*
-    , hourglass ==0.2.*
+    , hspec ==2.11.*
     , http-client ==0.7.*
-    , http-client-tls ==0.3.*
+    , http-client-tls ==0.4.*
     , http-types ==0.12.*
-    , memory ==0.18.*
     , mtl >=2.3.1 && <3.0
-    , network ==3.1.*
+    , network ==3.2.*
     , optparse-applicative >=0.15 && <0.17
+    , process ==1.6.*
+    , ram ==0.22.*
     , random >=1.1 && <1.3
     , scientific ==0.3.*
     , silently ==1.2.*
@@ -949,7 +916,9 @@ test-suite simplex-chat-test
     , simplexmq >=6.3
     , stm ==2.5.*
     , terminal ==0.2.*
+    , text >=2.0.1 && <2.2
     , time ==1.12.*
+    , time-hourglass ==0.3.*
     , unicode-transforms ==0.4.*
     , unliftio ==0.2.*
     , uri-bytestring >=0.3.3.1 && <0.4
@@ -970,16 +939,3 @@ test-suite simplex-chat-test
         Directory.Store.SQLite.Migrations
     build-depends:
         sqlcipher-simple ==0.4.*
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        bytestring ==0.11.*
-      , hspec ==2.11.*
-      , process ==1.6.*
-      , text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        bytestring ==0.10.*
-      , hspec ==2.7.*
-      , hspec-core ==2.7.*
-      , process >=1.6 && <1.6.18
-      , text >=1.2.4.0 && <1.3

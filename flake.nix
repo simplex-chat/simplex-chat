@@ -8,6 +8,10 @@
     flake = false;
   };
   inputs.haskellNix.inputs.hackage.follows = "hackage";
+  inputs.hackage-deps = {
+    url = "github:ican-group/hackage.nix?ref=for-stackage";
+    flake = false;
+  };
   # armv7a android is built with GHC 8.10.7; its toolchain is pinned by revision so updates of the inputs above don't move it.
   inputs.haskellNix-ghc8107.url = "github:input-output-hk/haskell.nix/ab5efd87ce3fd8ade38a01d97693d29a4f1ae7e4";
   inputs.nixpkgs-ghc8107.url = "github:angerman/nixpkgs/729469087592bdea58b360de59dadf6d58714c42";
@@ -18,7 +22,7 @@
   inputs.haskellNix-ghc8107.inputs.nixpkgs.follows = "nixpkgs-ghc8107";
   inputs.haskellNix-ghc8107.inputs.hackage.follows = "hackage-ghc8107";
   inputs.flake-utils.url = "github:numtide/flake-utils";
-  outputs = { self, haskellNix, haskellNix-ghc8107, nixpkgs, flake-utils, mac2ios, ... }:
+  outputs = { self, haskellNix, haskellNix-ghc8107, nixpkgs, flake-utils, mac2ios, hackage-deps, ... }:
     let systems = [ "x86_64-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin" ]; in
     flake-utils.lib.eachSystem systems (system:
       # this android26 overlay makes the pkgsCross.{aarch64-android,armv7a-android-prebuilt} to set stdVer to 26 (Android 8).
@@ -36,12 +40,18 @@
           };
         };
       }; in
+      let depsHackage = final: prev: {
+        haskell-nix = prev.haskell-nix // {
+          hackage = import hackage-deps;
+          indexStateHashesPath = hackage-deps + "/index-state-hashes.nix";
+        };
+      }; in
       # `appendOverlays` with a singleton is identical to `extend`.
-      let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26]; in
+      let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26 depsHackage]; in
       let pkgs8107 = haskellNix-ghc8107.legacyPackages.${system}.appendOverlays [android26]; in
       let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc963", ... }: pkgs'.haskell-nix.project {
         inherit compiler-nix-name;
-        index-state = "2023-12-12T00:00:00Z";
+        index-state = "2026-11-28T00:00:00Z";
         # We need this, to specify we want the cabal project.
         # If the stack.yaml was dropped, this would not be necessary.
         projectFileName = "cabal.project";
@@ -68,7 +78,18 @@
 
           ({ pkgs,lib, ... }: lib.mkIf (pkgs.stdenv.hostPlatform.isAndroid) {
             packages.simplex-chat.components.library.ghcOptions = [ "-pie" ];
+            packages.splitmix.patches = [ ./scripts/nix/splitmix-android-api.patch ];
           })
+
+          ({ pkgs, lib, ... }: lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+            packages.crypton.patches = [ ./scripts/nix/crypton-darwin-availability.patch ];
+          })
+
+          ({ pkgs, lib, ... }: lib.mkIf pkgs.stdenv.hostPlatform.isAarch64 {
+            packages.crypton.flags.use_target_attributes = false;
+          })
+
+          { cabal.compiler.isMhs = false; }
 
           ({ lib, ... }: {
             packages.JuicyPixels-spng.package.license = lib.mkForce "BSD-3-Clause AND BSD-2-Clause AND MIT";
@@ -436,6 +457,7 @@
                     (androidPkgs.openssl.override { static = true; })
                   ];
                   packages.process.configureFlags = [ "--configure-option=ac_cv_func_posix_spawnp=no" ];
+                  packages.unix-time.configureFlags = [ "--configure-option=ac_cv_func_strptime_l=no" ];
                   packages.entropy.package.buildType = pkgs.lib.mkForce "Simple";
                 }];
               }).simplex-chat.components.library.override (p: {
