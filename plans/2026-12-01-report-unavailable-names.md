@@ -20,7 +20,8 @@ stored      new inserted, and rows not listed now deleted, in one transaction
 message     logged as a warning, and posted in the managed group with [group]:
             names: registered on chain and on the unavailable list: alicebakery.simplex, bobsbakery.simplex
             one message for each 100 names
-name        <label>.<tld> for a label that the store sells, else node 0x<namehash>
+name        <label>.<tld> for a label that the store sells, else label hash 0x<keccak256 of the label>,
+            the name's token ID in the registrar
 failure     a failed chain read is logged, and the next check is made in an hour
 ```
 
@@ -45,19 +46,19 @@ Migration `20261201_listed_reports`, SQLite and Postgres:
 
 ```
 name_listed_reports
-  node   BLOB, BYTEA on Postgres, PRIMARY KEY
+  label_hash   BLOB, BYTEA on Postgres, PRIMARY KEY
 ```
 
 ## Code
 
 ```
 StoreService.Names.Census
-  registeredLabels    Contracts -> IO (Either ChainError [(Hex32, Text)])
-                      namehash and label, the first part of registeredNames
-  a label that is not UTF-8 is read with its other bytes replaced, in both
+  registeredLabels    Contracts -> IO (Either ChainError [(LabelHash, Text)])
+                      the names of registeredNames
+  labels of names and subnames are read with the bytes that are not UTF-8 replaced, in both
 
 StoreService.Names.Store
-  claimListedReports  DB.Connection -> Set Hex32 -> IO (Set Hex32)
+  claimListedReports  DB.Connection -> Set LabelHash -> IO (Set LabelHash)
                       the listed names not reported before
 
 StoreService.Names.Worker
@@ -74,9 +75,10 @@ to roll back `20261201_listed_reports`, and starts after `y`.
 
 | Test | Module |
 |---|---|
-| listed names reported once, also after a restart, by label or by node; an expired name and an unlisted one left out | NamesWorkerTests |
+| listed names reported once, also after a restart, by label or by label hash; an expired name and an unlisted one left out | NamesWorkerTests |
 | an entry added later; an entry removed and added again | NamesWorkerTests |
 | 150 listed names in two messages | NamesWorkerTests |
 | a failed read logged, reporting nothing | NamesWorkerTests |
 | the lane's report posted in the group at the start, without `metrics_port` | GroupIntegrationTests |
 | the migration down and up | NamesStoreTests |
+| a label of a subname with bytes that are not UTF-8 | NamesSignatureTests |

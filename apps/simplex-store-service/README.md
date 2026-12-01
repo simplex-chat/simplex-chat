@@ -1257,8 +1257,12 @@ With `unavailable_file` set, the service reads the labels of the names registere
 then every hour, and reports those that match an entry, whichever client registered them: a warning in the
 log, and with `[group]` a message in the managed group, for at most 100 names each. A name is reported once
 while it stays registered and listed; the reported names are kept in the database
-(`sx_badge_service_name_listed_reports`). A label that the store does not sell is shown by the name's node
-(its namehash). Subnames are not compared, and nothing is done to a name.
+(`sx_badge_service_name_listed_reports`). A label that the store does not sell is shown by its hash, which
+is the name's token ID in the registrar's `labelOf` and `ownerOf`. Subnames are not compared, and nothing is
+done to a name.
+
+A build without the migration `20261201_listed_reports` does not start on the migrated database with
+`--yes-migrate`, which `compose.yml` sets. Run once without it, it asks to roll the migration back.
 
 The group's admins and owners change the list while the service runs, and the console's operator with
 two slashes:

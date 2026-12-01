@@ -254,7 +254,7 @@ ALTER TABLE test_store_service_schema.sx_badge_service_name_late_credits ALTER C
 
 
 CREATE TABLE test_store_service_schema.sx_badge_service_name_listed_reports (
-    node bytea NOT NULL
+    label_hash bytea NOT NULL
 );
 
 
@@ -547,7 +547,7 @@ ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_late_credits
 
 
 ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_listed_reports
-    ADD CONSTRAINT sx_badge_service_name_listed_reports_pkey PRIMARY KEY (node);
+    ADD CONSTRAINT sx_badge_service_name_listed_reports_pkey PRIMARY KEY (label_hash);
 
 
 

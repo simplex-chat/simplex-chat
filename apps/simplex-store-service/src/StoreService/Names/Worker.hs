@@ -56,6 +56,7 @@ import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (strEncode, textEncode)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Chat.Badges.Ledger (addMonths)
+import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.TMap (TMap)
 import qualified Simplex.Messaging.TMap as TM
@@ -63,7 +64,7 @@ import Simplex.Messaging.Util (catchOwn', safeDecodeUtf8, toChunks, tshow, ($>>=
 import StoreService.Config (ChainConfig (..), NamesConfig (..))
 import StoreService.Names.Balances (RefundRecord (..), dollars)
 import StoreService.Names.Census (registeredLabels)
-import StoreService.Names.Chain (Block (..), BlockTag (..), ChainError (..), TxHash, blockAt, latestBlock)
+import StoreService.Names.Chain (Block (..), BlockTag (..), ChainError (..), Hex32 (..), TxHash, blockAt, latestBlock)
 import StoreService.Names.Codes (releaseCode)
 import StoreService.Names.Contracts (CommitmentAges (..), Contracts (..), acceptedTerms, commitmentAges, commitmentTime, communityName, confirmedTag, controllerAvailable, disputeUntil, forgetNamePolicy, namePolicy)
 import StoreService.Names.Orders (Landing (..), OrderRefusal, OrdersEnv (..), WriteRefusal (..), checkLanded, confirmLanded, versionWritten)
@@ -798,12 +799,12 @@ reportListedNames Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfig 
     Right registered -> do
       names <- filterM (unavailableName oeUnavailable . snd) registered
       new <- withTransaction oeStore (`claimListedReports` S.fromList (map fst names))
-      forM_ (toChunks namesInReport [shown name | name@(node, _) <- names, node `S.member` new]) $ \added -> do
+      forM_ (toChunks namesInReport [shown name | name@(labelHash, _) <- names, labelHash `S.member` new]) $ \added -> do
         let report = "names: registered on chain and on the unavailable list: " <> T.intercalate ", " (L.toList added)
         logWarn report
         oeReport report
   where
-    shown (node, label) = either (const $ "node " <> safeDecodeUtf8 (strEncode node)) (<> "." <> tldLabel nTLD) $ validLabel nTLD label
+    shown (LabelHash h, label) = either (const $ "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h)) (<> "." <> tldLabel nTLD) $ validLabel nTLD label
 
 runListedReports :: Worker -> IO ()
 runListedReports w = forever $ (reportListedNames w `catchOwn'` \e -> logError ("names: the check of registered names against the unavailable list failed; the next pass will run: " <> tshow e)) >> threadDelay listedCheckInterval

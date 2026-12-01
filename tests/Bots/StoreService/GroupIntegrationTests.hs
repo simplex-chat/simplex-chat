@@ -397,8 +397,7 @@ testListedReportBoot ps@TestParams {tmpPath} = withFakeEthNode $ \node@FakeEthNo
   B.writeFile list "bakery\n"
   mapM_
     answer
-    [ ("baseNode()", "", B.replicate 32 0x11),
-      ("totalSupply()", "", uint256 (1 :: Int)),
+    [ ("totalSupply()", "", uint256 (1 :: Int)),
       ("tokenByIndex(uint256)", uint256 (0 :: Int), token),
       ("nameExpires(uint256)", token, uint256 (4102444800 :: Int)),
       ("labelOf(uint256)", token, abiTuple [Dynamic $ abiBytes "alicebakery"])

@@ -13,7 +13,6 @@ where
 
 import Control.Concurrent.Async (mapConcurrently)
 import Control.Monad.Except (ExceptT (..), runExceptT)
-import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import qualified Data.List.NonEmpty as L
 import Data.Text (Text)
@@ -24,7 +23,7 @@ import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, toChunks)
 import StoreService.Names.Abi (AbiError, decodeAddress, decodeBytes, decodeBytes32, decodeLabels, decodeUint256, uint256)
-import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainConfig (..), ChainError, Hex32 (..), latestBlock)
+import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainConfig (..), ChainError, latestBlock)
 import StoreService.Names.Contracts (Contracts (ctChain), callAt, isZeroAddress, textRecordAt)
 import StoreService.Names.Registration (LinkKind (..), childNode, recordKey)
 
@@ -70,23 +69,24 @@ registeredNames ct = runExceptT $ do
   let at = AtBlock blockNumber
   registry <- ExceptT $ callAt ct at cBaseRegistrar ("ens()", "") decodeAddress
   subnames <- ExceptT $ callAt ct at cBaseRegistrar ("subnameHook()", "") decodeAddress
+  base <- ExceptT $ callAt ct at cBaseRegistrar ("baseNode()", "") decodeBytes32
   let env = ReadsAt {raContracts = ct, raAt = at, raRegistry = registry, raSubnames = subnames, raResolver = cResolver}
-  RegisteredNames blockNumber <$> (levels env 2 =<< liveNames ct block)
+  names <- liveNames ct block
+  RegisteredNames blockNumber <$> levels env 2 [(childNode base labelHash, label) | (labelHash, label) <- names]
   where
     c@ChainClient {ccConfig = ChainConfig {cBaseRegistrar, cResolver}} = ctChain ct
 
-registeredLabels :: Contracts -> IO (Either ChainError [(Hex32, Text)])
-registeredLabels ct = runExceptT $ map (first Hex32) <$> (liveNames ct =<< ExceptT (latestBlock $ ctChain ct))
+registeredLabels :: Contracts -> IO (Either ChainError [(LabelHash, Text)])
+registeredLabels ct = runExceptT $ liveNames ct =<< ExceptT (latestBlock $ ctChain ct)
 
-liveNames :: Contracts -> Block -> ExceptT ChainError IO [Node]
+liveNames :: Contracts -> Block -> ExceptT ChainError IO [(LabelHash, Text)]
 liveNames ct Block {blockNumber, blockTimestamp} = do
-  base <- ExceptT $ registrar ("baseNode()", "") decodeBytes32
   total <- ExceptT $ registrar ("totalSupply()", "") decodeUint256
   ids <- readAll [registrar ("tokenByIndex(uint256)", uint256 i) decodeUint256 | i <- [0 .. total - 1]]
   expiries <- readAll [registrar ("nameExpires(uint256)", uint256 i) decodeUint256 | i <- ids]
   let live = [i | (i, expiry) <- zip ids expiries, expiry > toInteger (roundedSeconds blockTimestamp)]
   labels <- readAll [registrar ("labelOf(uint256)", uint256 i) (fmap safeDecodeUtf8 . decodeBytes) | i <- live]
-  pure [(childNode base (LabelHash $ uint256 i), label) | (i, label) <- zip live labels]
+  pure [(LabelHash $ uint256 i, label) | (i, label) <- zip live labels]
   where
     registrar :: (ByteString, ByteString) -> (ByteString -> Either AbiError a) -> IO (Either ChainError a)
     registrar = callAt ct (AtBlock blockNumber) $ cBaseRegistrar $ ccConfig $ ctChain ct

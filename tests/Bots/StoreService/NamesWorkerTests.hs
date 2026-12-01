@@ -23,7 +23,6 @@ import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.STM (atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, retry, swapTVar)
 import Control.Monad (forM_, replicateM_, void, when)
 import Data.ByteString (ByteString)
-import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
@@ -145,7 +144,7 @@ workerTests = describe "StoreService names: worker" $ do
     it "logs a failed check of orders whose name is not registered 3 hours after its selection, claiming no alert, so the next check alerts" testUnregisteredAlertsFail
     it "logs a month pass that fails, so a pass failing from the start keeps the start's time past the alert's age, until a pass completes" testMonthPassFails
     it "reports once each order whose name is not registered 3 hours after its selection, a failed one included" testUnregisteredAlert
-    it "reports once each registered name on the unavailable list, also over restarts, in messages of 100, by its label or, for a label the store does not sell, by its node" testListedReported
+    it "reports once each registered name on the unavailable list, also over restarts, in messages of 100, by its label or, for a label the store does not sell, by its hash" testListedReported
     it "fails each order queued, committed or failed a calendar month after its payment or its code's reservation, once, reporting it, its name released, the money paid for a paid order added to its balance and a code order's code released" testMonthEnds
     it "counts the month and the 3-hour alert from the latest selection of a name, not from the payment" testMonthFromSelection
     it "ends the month on the last day of a shorter month" testMonthClipped
@@ -1339,24 +1338,22 @@ testListedReported :: IO ()
 testListedReported = withWorker $ \W {wCtx = Ctx {cNode, cOrders = cOrders@OrdersEnv {oeUnavailable}}, wSender} -> do
   reports <- newTVarIO []
   let restarted = newWorker cOrders {oeReport = \t -> atomically $ modifyTVar' reports (t :)} wSender
-      base = B.replicate 32 0x11
       live = seconds orderTime + 86400
       answer signature args = answerCall cNode fakeBaseRegistrar (selector signature <> args) . Returns
       onChain names = do
-        answer "baseNode()" "" base
         answer "totalSupply()" "" $ uint256 (length names)
         forM_ (zip [0 :: Int ..] names) $ \(i, (label, expires)) -> do
           let token = keccak256 label
           answer "tokenByIndex(uint256)" (uint256 i) token
           answer "nameExpires(uint256)" token $ uint256 (expires :: Word64)
           answer "labelOf(uint256)" token $ abiTuple [Dynamic (abiBytes label)]
-      node label = "node " <> safeDecodeUtf8 (strEncode $ Hex32 $ keccak256 $ base <> keccak256 label)
+      byHash label = "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 $ keccak256 label)
       reported = (restarted >>= reportListedNames) >> atomically (swapTVar reports [])
       report names = "names: registered on chain and on the unavailable list: " <> T.intercalate ", " names
   onChain [("alicebakery", live), ("bobsbakery", live), ("carolshop", live), ("oldbakery", seconds orderTime), ("bakery\nsee https://simplex.chat", live), ("bakery\xff", live)]
   reported `shouldReturn` []
   addUnavailable oeUnavailable "Bakery" `shouldReturn` Right "bakery"
-  reported `shouldReturn` [report ["alicebakery.simplex", "bobsbakery.simplex", node "bakery\nsee https://simplex.chat", node "bakery\xff"]]
+  reported `shouldReturn` [report ["alicebakery.simplex", "bobsbakery.simplex", byHash "bakery\nsee https://simplex.chat", byHash "bakery\xff"]]
   reported `shouldReturn` []
   addUnavailable oeUnavailable "Carol-Shop" `shouldReturn` Right "carolshop"
   reported `shouldReturn` [report ["carolshop.simplex"]]
