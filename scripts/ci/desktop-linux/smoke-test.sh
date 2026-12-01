@@ -415,9 +415,9 @@ paste_image() {
 
 paste_images() {
   local bmp=$UI_OUT/pasted.bmp dib=$UI_OUT/pasted.dib tiff=$UI_OUT/pasted.tiff
-  convert "$fixtures/test.jpg" "BMP3:$bmp"
+  convert "$fixtures/test.jpg" -resize 320x180 "BMP3:$bmp"
   { printf '\000\003\000\000\000\000\000\000'; tail -c +15 "$bmp"; } > "$dib"
-  convert "$fixtures/test.jpg" "$tiff"
+  convert "$fixtures/test.jpg" -resize 320x180 "$tiff"
   paste_image "$fixtures/logo-large-rgba.png" image/png png png-pasted
   paste_image "$dib" DIB jpg windows-bitmap-pasted
   "$ui" shot before-tiff-pasted
