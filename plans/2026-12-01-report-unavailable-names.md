@@ -26,8 +26,10 @@ failure     a failed chain read is logged, and the next check is made in an hour
 ```
 
 - Subnames are not checked.
-- A name is reported once while it stays registered and listed, also over restarts.
-- A name whose message could not be sent is not reported again.
+- A name is reported once while the checks find it registered and listed, also over restarts.
+- A name whose message was not sent, or not before an exit, is not reported again; the log has it.
+- A name that is ended and registered again between two checks is not reported again. The README tells the
+  operators to reserve a name on chain before its registration is ended.
 - The report requires no `metrics_port`, and reads no records and no subnames: 3 reads for each name, at most
   16 at once.
 - Nothing is done to the name.
@@ -37,7 +39,7 @@ stateDiagram-v2
   [*] --> unlisted
   unlisted --> listed: registered and matching an entry, reported
   listed --> listed: next checks and restarts
-  listed --> unlisted: expired, ended, or its entry removed
+  listed --> unlisted: found expired, ended or without its entry at a check
 ```
 
 ## Schema
