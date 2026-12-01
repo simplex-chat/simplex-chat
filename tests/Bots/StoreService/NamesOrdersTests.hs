@@ -865,11 +865,12 @@ testUnavailableFile = do
     Right unended <- readUnavailable (Just path)
     addUnavailable unended "Hamas" `shouldReturn` Right "hamas"
     T.lines <$> TIO.readFile path `shouldReturn` ["bokoharam", "hamas"]
+    TIO.appendFile path "h4m4s\n"
     counted <- capturingStderr $ void $ readUnavailable (Just path)
     counted `shouldSatisfy` T.isInfixOf "names: 2 entries in unavailable_file"
     createDirectoryIfMissing True $ path <> ".new"
     removeUnavailable unended "hamas" `shouldReturn` Left LRNotWritten
-    T.lines <$> TIO.readFile path `shouldReturn` ["bokoharam", "hamas"]
+    T.lines <$> TIO.readFile path `shouldReturn` ["bokoharam", "hamas", "h4m4s"]
     removeFile path
     addUnavailable unended "taliban" `shouldReturn` Left LRNotWritten
     doesFileExist path `shouldReturn` False

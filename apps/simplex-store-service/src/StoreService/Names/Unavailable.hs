@@ -65,7 +65,7 @@ readUnavailable uFile = do
         Nothing -> Right [] <$ logWarn ("names: unavailable_file " <> T.pack path <> " does not exist, the list is empty")
         Just text -> do
           let entries = concat <$> traverse entryOf (zip [1 :: Int ..] $ T.lines text)
-          entries <$ mapM_ (\es -> logNote $ "names: " <> tshow (length es) <> " entries in unavailable_file " <> T.pack path) entries
+          entries <$ mapM_ (\es -> logNote $ "names: " <> tshow (S.size $ S.fromList es) <> " entries in unavailable_file " <> T.pack path) entries
     entryOf (n, line)
       | T.null (T.strip line) = Right []
       | T.null entry = Left $ "names.unavailable_file: line " <> show n <> " has no letters or digits"

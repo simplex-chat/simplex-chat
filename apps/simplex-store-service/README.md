@@ -625,17 +625,17 @@ service account key when `[apple]` and `[google]` are configured. The folder mus
 
 It mounts the folder `scripts/store-service/lists/` at `/var/lib/simplex-store-service`, for the file of
 `unavailable_file`, which the service writes (see [Unavailable names](#unavailable-names)). The folder must
-be owned by `USER_UID`: `install -d -m 700 lists`, as that user. Docker creates an absent one as root, where
-the service cannot write.
+be owned by `USER_UID`, as `config/` is: `install -d -m 700 lists`, as that user. Docker creates an absent
+one as root, where the service cannot write.
 
 A deployment whose list is in `config/` moves it, with the service stopped, and then sets
 `unavailable_file = /var/lib/simplex-store-service/unavailable.txt`: a path set without the file moved is an
-empty list, which the start's log warns of. These commands also change the owner of a folder that Docker
-created:
+empty list, which the start's log warns of. These commands give the folder, also one that Docker created,
+and the file the owner of `config/`:
 
 ```
-sudo install -d -m 700 -o "${USER_UID:-1000}" -g "${USER_GID:-1000}" lists
-sudo install -m 600 -o "${USER_UID:-1000}" -g "${USER_GID:-1000}" config/unavailable.txt lists/unavailable.txt
+sudo install -d -m 700 -o "$(stat -c %u config)" -g "$(stat -c %g config)" lists
+sudo install -m 600 -o "$(stat -c %u config)" -g "$(stat -c %g config)" config/unavailable.txt lists/unavailable.txt
 sudo rm config/unavailable.txt
 ```
 
@@ -872,7 +872,7 @@ point at names on the chain. `./data` belongs to root and to Postgres's user, so
 
 ```
 docker compose down
-sudo rm -rf data config
+sudo rm -rf data config lists
 ```
 
 ### Caddy
@@ -1281,7 +1281,8 @@ two slashes:
 order, its phase and its `disputeUntil`, for an unregister within the dispute period. `/available`
 rewrites the file without the entry. Both refuse an entry without letters or digits, and answer that
 nothing changed while `unavailable_file` is not set, and when the file cannot be changed or no longer exists
-while the list has entries. Without `[names]`, both answer that names are not enabled.
+while the list has entries. `/unavailable` needs a writable file, and `/available` also a writable folder.
+Without `[names]`, both answer that names are not enabled.
 
 The start logs the number of entries read, or a warning that the file does not exist: then the list is
 empty, and the first `/unavailable` makes the file. A failed read of the file stops the start.
