@@ -120,20 +120,8 @@ checkChatType x = case testEquality (chatTypeI @c) (chatTypeI @c') of
 data GroupChatScope = GCSMemberSupport {groupMemberId_ :: Maybe GroupMemberId} -- Nothing means own conversation with support
   deriving (Eq, Show, Ord)
 
-data SendAs m = SAUser | SAGroup | SAMember m
+data SendAs m = SAUser | SAGroup | SAMember {groupMember :: m}
   deriving (Eq, Show, Functor, Foldable, Traversable)
-
-data JSONSendAs m
-  = JSAUser
-  | JSAGroup
-  | JSAMember {groupMember :: m}
-  deriving (Show)
-
-jsonSendAs :: SendAs m -> JSONSendAs m
-jsonSendAs = \case
-  SAUser -> JSAUser
-  SAGroup -> JSAGroup
-  SAMember m -> JSAMember m
 
 sendAsMember :: SendAs m -> Maybe m
 sendAsMember = \case
@@ -1533,19 +1521,7 @@ $(JQ.deriveJSON defaultJSON ''MemberDeliveryStatus)
 
 $(JQ.deriveJSON defaultJSON ''ChatItemVersion)
 
-$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "JSA") ''JSONSendAs)
-
-instance FromJSON m => FromJSON (SendAs m) where
-  parseJSON v = sendAs <$> J.parseJSON v
-    where
-      sendAs = \case
-        JSAUser -> SAUser
-        JSAGroup -> SAGroup
-        JSAMember m -> SAMember m
-
-instance ToJSON m => ToJSON (SendAs m) where
-  toJSON = J.toJSON . jsonSendAs
-  toEncoding = J.toEncoding . jsonSendAs
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "SA") ''SendAs)
 
 instance (ChatTypeI c, MsgDirectionI d) => FromJSON (CIMeta c d) where
   parseJSON = $(JQ.mkParseJSON defaultJSON ''CIMeta)
