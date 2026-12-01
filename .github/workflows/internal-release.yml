@@ -11,7 +11,6 @@ permissions:
 
 concurrency:
   group: internal-release-${{ github.ref }}
-  queue: max
 
 jobs:
   start:
@@ -94,7 +93,9 @@ jobs:
 
       - name: Core library name
         id: core
-        run: echo "name=desktop-linux-core-ubuntu-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh', 'scripts/ci/desktop-linux/build-core.sh', 'Dockerfile.build') }}" >> "$GITHUB_OUTPUT"
+        env:
+          IMAGE: ${{ matrix.hash }}
+        run: echo "name=desktop-linux-core-ubuntu-${{ matrix.os }}-${{ matrix.arch }}-${IMAGE:7:16}-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh', 'scripts/ci/desktop-linux/build-core.sh', 'Dockerfile.build') }}" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: earlier
@@ -517,18 +518,20 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     environment: internal-release
-    env:
-      HAS_TEST_TOKEN: ${{ secrets.SIMPLEX_CHAT_TEST_TOKEN != '' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
 
       - name: Record the build numbers in simplex-chat-test before the upload
-        if: env.HAS_TEST_TOKEN == 'true'
         env:
           GH_TOKEN: ${{ secrets.SIMPLEX_CHAT_TEST_TOKEN }}
           NUMBERS: ${{ needs.start.outputs.numbers }}
-        run: scripts/ci/internal-release/build-numbers.sh record "$NUMBERS"
+        run: |
+          if [ -n "$GH_TOKEN" ]; then
+            scripts/ci/internal-release/build-numbers.sh record "$NUMBERS"
+          else
+            echo "::notice title=simplex-chat-test::SIMPLEX_CHAT_TEST_TOKEN is not set: the build numbers are not recorded"
+          fi
 
       - name: Download the archive
         uses: actions/download-artifact@v8
@@ -559,6 +562,17 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+
+      - name: Record the build numbers in simplex-chat-test before the uploads
+        env:
+          GH_TOKEN: ${{ secrets.SIMPLEX_CHAT_TEST_TOKEN }}
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: |
+          if [ -n "$GH_TOKEN" ]; then
+            scripts/ci/internal-release/build-numbers.sh record "$NUMBERS"
+          else
+            echo "::notice title=simplex-chat-test::SIMPLEX_CHAT_TEST_TOKEN is not set: the build numbers are not recorded"
+          fi
 
       - name: Download the desktop apps
         uses: actions/download-artifact@v8

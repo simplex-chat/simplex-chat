@@ -92,6 +92,7 @@ fun showApp() {
     }
     if (!closedByError.value) break
   }
+  keepConfirmedUiUpdate()
   if (!simplexWindowState.reloading.value) exitProcess(0)
 }
 

@@ -56,7 +56,10 @@ last_release() {
 
 raise() {
   "$0" show | jq -c --argjson android_step "$1" --argjson last "${2:-null}" '
-    def above(number; step): [number + step, ($last.release | number // 0) + 1] | max;
+    def above(number; step):
+      ($last.release | number // 0) as $recorded
+      | if $recorded - number > 1000 then error("release.json has \($recorded), more than 1000 above \(number) in master")
+        else [number + step, $recorded + 1] | max end;
     .android.version_code = above(.android.version_code; $android_step)
     | .desktop.version_code = above(.desktop.version_code; 1)
     | .ios.build = above(.ios.build; 1)'
@@ -86,7 +89,13 @@ record() {
       return
     fi
     if jq -n --argjson numbers "$1" --argjson last "${last:-null}" --arg tag "$tag" '
-      {message: $tag, content: ($numbers | tojson | @base64)} + (if $last then {sha: $last.sha} else {} end)' |
+      def highest(number): [($numbers, $last.release) | number // 0] | max;
+      ($numbers
+        | .android.version_code = highest(.android.version_code)
+        | .desktop.version_code = highest(.desktop.version_code)
+        | .ios.build = highest(.ios.build)
+        | .commit = ($numbers.commit // $last.release.commit)) as $recorded
+      | {message: $tag, content: ($recorded | tojson | @base64)} + (if $last then {sha: $last.sha} else {} end)' |
       gh api -X PUT "repos/$repository/contents/release.json" --input - > /dev/null; then
       echo "::notice title=simplex-chat-test::release.json has the build numbers of $tag"
       return
@@ -116,6 +125,7 @@ case "${1:-}" in
     last=$(last_release)
     numbers=$(raise 2 "$last")
     set_numbers "$numbers"
+    record "$numbers"
     jq -r '"\(.android.version_name): android \(.android.version_code), desktop \(.desktop.version_code), ios \(.ios.build)"' <<< "$numbers"
     ;;
   *)

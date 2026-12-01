@@ -125,6 +125,11 @@ fun confirmUiUpdate() {
   }
 }
 
+fun keepConfirmedUiUpdate() {
+  val dir = runningUiUpdateDir() ?: return
+  if (uiUpdateState(dir) == UiUpdateState.RESTARTED) setUiUpdateState(dir, UiUpdateState.CONFIRMED)
+}
+
 fun failRunningUiUpdate() {
   runningUiUpdateDir()?.let { setUiUpdateState(it, UiUpdateState.FAILED) }
 }

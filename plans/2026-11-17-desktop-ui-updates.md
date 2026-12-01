@@ -95,6 +95,7 @@ stateDiagram-v2
   STARTED --> FAILED: second crash in a session
   CONFIRMED --> RESTARTED: start, valid
   RESTARTED --> CONFIRMED: chat running for 10 s, older ones deleted
+  RESTARTED --> CONFIRMED: app closed or UI reloaded
   RESTARTED --> FAILED: next start, not confirmed
   RESTARTED --> FAILED: second crash in a session
   CONFIRMED --> FAILED: second crash in a session
@@ -113,7 +114,7 @@ stateDiagram-v2
   REMOVED --> [*]: next start
 ```
 
-- Each start of a UI update is a trial: STARTED for its first, RESTARTED for a later one, until the chat has run for 10 s.
+- Each start of a UI update is a trial: STARTED for its first, RESTARTED for a later one, until the chat has run for 10 s. Closing the app or reloading the UI ends a later start's trial as confirmed, so that only a crash fails a confirmed update; a first start that ends before the chat has run for 10 s fails.
 - Removing writes REMOVED for a running UI update and for a folder that cannot be deleted.
 
 ## Start
@@ -184,7 +185,7 @@ flowchart TD
 | UiUpdates.kt | verification, staging, states, class loaders, start, confirmation, removal |
 | AppUpdater.kt | download of the zip, staging on Internal only, removal when the channel is not Internal |
 | Main.kt | startUiUpdate before the app starts; "Use the installed UI" |
-| DesktopApp.kt | confirmUiUpdate 10 s after the chat runs; a second crash marks the running UI update failed |
+| DesktopApp.kt | confirmUiUpdate 10 s after the chat runs; keepConfirmedUiUpdate when the app closes or reloads the UI; a second crash marks the running UI update failed |
 | DeveloperView.kt, Platform.kt, strings.xml | "Use the installed UI" while a UI update runs |
 | SingleInstance.kt | otherInstanceRunning |
 | common/build.gradle.kts, gradle.properties | DESKTOP_UI_UPDATE_KEY |

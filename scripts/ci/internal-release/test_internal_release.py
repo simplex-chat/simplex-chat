@@ -524,21 +524,122 @@ class BuildNumbersTest(ScriptTest):
         self.assertTrue(result.stderr.endswith(f"::error::release.json of {TEST_REPOSITORY} is not written\n"), result.stderr)
         self.assertEqual(self.requests(), [LAST_RELEASE, WRITE_RELEASE] * 3)
 
-    def test_bump_sets_android_two_above_master_for_f_droid(self):
+    def test_record_keeps_the_highest_of_each_build_number(self):
+        result = self.record(last_release(numbered(402, 176, 373, "c0")), {"commit": {"sha": "commit2"}})
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(self.written(), [{"message": "7.1.5-177", "content": compact_b64(numbered(402, 177, 374, "c1")), "sha": "blob1"}])
+
+    def test_next_fails_on_build_numbers_far_above_master(self):
+        self.respond("gh", last_release(numbered(1400, 177, 374, "c0")))
+        result = self.build_numbers("next")
+        self.assertEqual((result.returncode, result.stdout), (5, ""))
+        self.assertIn("release.json has 1400, more than 1000 above 399 in master", result.stderr)
+
+    def test_bump_sets_android_two_above_master_for_f_droid_and_records_the_numbers(self):
         self.repo.set_numbers(properties(android_name="7.1.6", desktop_name="7.1.6"), pbxproj(version="7.1.6"))
-        self.respond("gh", last_release(numbered(398, 175, 372, "c0")))
+        last = last_release(numbered(398, 175, 372, "c0"))
+        self.respond("gh", last, last, {"commit": {"sha": "commit2"}})
         result = self.build_numbers("bump")
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "7.1.6: android 401, desktop 177, ios 374\n", ""))
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr),
+            (0, "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.6-177\n7.1.6: android 401, desktop 177, ios 374\n", ""),
+        )
         self.assertEqual(self.repo.read(PROPERTIES), properties(401, 177, "7.1.6", "7.1.6"))
         self.assertEqual(self.repo.read(PBXPROJ), pbxproj((374, 374, 374), "7.1.6"))
         self.assertEqual(self.repo.head(), self.commit)
+        self.assertEqual(self.written(), [{"message": "7.1.6-177", "content": compact_b64(numbered(401, 177, 374, "c0", "7.1.6")), "sha": "blob1"}])
 
     def test_bump_sets_the_build_numbers_one_above_the_last_release(self):
-        self.respond("gh", last_release(numbered(405, 180, 378, "c1")))
+        last = last_release(numbered(405, 180, 378, "c1"))
+        self.respond("gh", last, last, {"commit": {"sha": "commit2"}})
         result = self.build_numbers("bump")
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "7.1.5: android 406, desktop 181, ios 379\n", ""))
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr),
+            (0, "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.5-181\n7.1.5: android 406, desktop 181, ios 379\n", ""),
+        )
         self.assertEqual(self.repo.read(PROPERTIES), properties(406, 181))
         self.assertEqual(self.repo.read(PBXPROJ), pbxproj((379, 379, 379)))
+
+
+class EarlierRunTest(ScriptTest):
+    def setUp(self):
+        super().setUp()
+        self.fake("gh", GH)
+        (self.tmp / "event.json").write_text("{}")
+        self.output = self.tmp / "output"
+        self.output.write_text("")
+
+    @staticmethod
+    def artifact(run: int, created: str, branch: str = "master", repository: int = 1, expired: bool = False) -> dict:
+        return {
+            "expired": expired,
+            "created_at": created,
+            "workflow_run": {"id": run, "head_branch": branch, "head_repository_id": repository, "head_sha": f"sha{run}"},
+        }
+
+    def earlier_run(self, *responses: dict | None) -> subprocess.CompletedProcess:
+        self.respond("gh", *responses)
+        return self.run_script(
+            "../desktop-linux/earlier-run.sh",
+            "core-1",
+            cwd=self.tmp,
+            GITHUB_REPOSITORY=REPOSITORY,
+            GITHUB_REPOSITORY_ID="1",
+            GITHUB_REF_NAME="master",
+            GITHUB_SHA="head",
+            GITHUB_EVENT_PATH=str(self.tmp / "event.json"),
+            GITHUB_OUTPUT=str(self.output),
+        )
+
+    @staticmethod
+    def checks(run: int) -> list[list[str]]:
+        return [
+            ["api", f"repos/{REPOSITORY}/actions/runs/{run}", "--jq", ".path"],
+            ["api", f"repos/{REPOSITORY}/compare/sha{run}...head", "--jq", ".status"],
+        ]
+
+    def requests(self) -> list[list[str]]:
+        return [call.argv for call in self.calls("gh")]
+
+    def test_newest_run_of_this_branch_and_repository_is_used(self):
+        artifacts = [
+            self.artifact(1, "2026-11-01T00:00:00Z"),
+            self.artifact(2, "2026-11-02T00:00:00Z"),
+            self.artifact(3, "2026-11-03T00:00:00Z", branch="other"),
+            self.artifact(4, "2026-11-04T00:00:00Z", repository=2),
+            self.artifact(5, "2026-11-05T00:00:00Z", expired=True),
+        ]
+        result = self.earlier_run({"artifacts": artifacts}, {"path": ".github/workflows/build.yml"}, {"status": "ahead"})
+        self.assertEqual((result.returncode, result.stdout), (0, "core-1: from run 2\n"))
+        self.assertEqual(self.output.read_text(), "run-id=2\n")
+        self.assertEqual(self.requests(), [["api", f"repos/{REPOSITORY}/actions/artifacts?name=core-1&per_page=100"], *self.checks(2)])
+
+    def test_runs_of_other_workflows_are_not_used(self):
+        artifacts = [self.artifact(1, "2026-11-01T00:00:00Z"), self.artifact(2, "2026-11-02T00:00:00Z")]
+        result = self.earlier_run(
+            {"artifacts": artifacts}, {"path": ".github/workflows/cla.yml"}, {"path": ".github/workflows/internal-release.yml"}, {"status": "identical"}
+        )
+        self.assertEqual((result.returncode, result.stdout), (0, "core-1: from run 1\n"))
+        self.assertEqual(self.output.read_text(), "run-id=1\n")
+        self.assertEqual(self.requests()[1:], [self.checks(2)[0], *self.checks(1)])
+
+    def test_runs_of_commits_outside_the_history_are_not_used(self):
+        artifacts = [self.artifact(1, "2026-11-01T00:00:00Z"), self.artifact(2, "2026-11-02T00:00:00Z")]
+        result = self.earlier_run(
+            {"artifacts": artifacts},
+            {"path": ".github/workflows/android-emu.yml"},
+            {"status": "diverged"},
+            {"path": ".github/workflows/desktop-linux.yml"},
+            {"status": "behind"},
+        )
+        self.assertEqual((result.returncode, result.stdout), (0, "core-1: not built yet\n"))
+        self.assertEqual(self.output.read_text(), "")
+        self.assertEqual(self.requests()[1:], [*self.checks(2), *self.checks(1)])
+
+    def test_the_ios_copy_is_the_same_script(self):
+        scripts = ROOT / "scripts/ci"
+        copy = (scripts / "ios-sim/earlier-run.sh").read_text().replace("ios-sim/earlier-run.sh", "desktop-linux/earlier-run.sh")
+        self.assertEqual(copy, (scripts / "desktop-linux/earlier-run.sh").read_text())
 
 
 class BuildPassedTest(ScriptTest):
@@ -841,8 +942,8 @@ class PublishTest(ScriptTest):
         )
         self.numbers = {**NUMBERS, "commit": self.commit}
 
-    def publish_release(self, last: dict | None = last_release(numbered(398, 175, 372, "c0"))) -> subprocess.CompletedProcess:
-        self.respond("gh", last, {"commit": {"sha": "commit2"}}, RELEASE_URL)
+    def publish_release(self) -> subprocess.CompletedProcess:
+        self.respond("gh", RELEASE_URL)
         return self.publish(**self.secrets)
 
     def publish(self, **secrets: str) -> subprocess.CompletedProcess:
@@ -866,14 +967,7 @@ class PublishTest(ScriptTest):
 
     def requests(self) -> list[list[str]]:
         files = [str(self.release / name) for name in self.released()]
-        return [
-            LAST_RELEASE,
-            WRITE_RELEASE,
-            ["release", "create", "7.1.5-176", *files, "--repo", TEST_REPOSITORY, "--title", "7.1.5-176", "--notes", self.notes],
-        ]
-
-    def written(self) -> list[dict]:
-        return [json.loads(call.stdin) for call in self.calls("gh") if call.argv == WRITE_RELEASE]
+        return [["release", "create", "7.1.5-176", *files, "--repo", TEST_REPOSITORY, "--title", "7.1.5-176", "--notes", self.notes]]
 
     def test_ui_update_signature_passes_the_app_verification(self):
         self.publish_release().check_returncode()
@@ -904,17 +998,9 @@ class PublishTest(ScriptTest):
 
     def test_release_is_published_to_simplex_chat_test(self):
         result = self.publish_release()
-        self.assertEqual(
-            (result.returncode, result.stdout),
-            (
-                0,
-                "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.5-176\n"
-                f"{RELEASE_URL}\n::notice title=simplex-chat-test::7.1.5-176 is published\n",
-            ),
-        )
+        self.assertEqual((result.returncode, result.stdout), (0, f"{RELEASE_URL}\n::notice title=simplex-chat-test::7.1.5-176 is published\n"))
         self.assertEqual(self.released(), sorted([*PACKAGES, self.ui_update, "simplex.apk", "simplex-armv7a.apk"]))
         self.assertEqual([call.argv for call in self.calls("gh")], self.requests())
-        self.assertEqual(self.written(), [{"message": "7.1.5-176", "content": compact_b64(self.numbers), "sha": "blob1"}])
         self.assertEqual({call.env("GH_TOKEN") for call in self.calls("gh")}, {"test token"})
         files = "".join(f"- `{name}`\n" for name in self.released())
         self.assertEqual(
@@ -932,7 +1018,7 @@ class PublishTest(ScriptTest):
         )
 
     def test_release_notes_link_the_google_play_build(self):
-        self.respond("gh", None, {"commit": {"sha": "commit2"}}, RELEASE_URL)
+        self.respond("gh", RELEASE_URL)
         self.publish(**self.secrets, PLAY_SHARING_URL=SHARING_URL).check_returncode()
         notes = (
             f"{self.notes}\n\nGoogle Play, internal app sharing, valid for 60 days: {SHARING_URL}\n"
@@ -941,11 +1027,6 @@ class PublishTest(ScriptTest):
         [create] = [call.argv for call in self.calls("gh") if call.argv[0] == "release"]
         self.assertEqual(create[create.index("--notes") + 1], notes)
         self.assertIn(f"\n{notes}\n", (self.tmp / "summary.md").read_text())
-
-    def test_release_json_is_created_when_absent(self):
-        self.publish_release(None).check_returncode()
-        self.assertEqual([call.argv for call in self.calls("gh")], self.requests())
-        self.assertEqual(self.written(), [{"message": "7.1.5-176", "content": compact_b64(self.numbers)}])
 
     def test_each_step_without_its_secret_is_skipped_with_a_notice(self):
         result = self.publish(**{name: "" for name in self.secrets})

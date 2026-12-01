@@ -295,7 +295,7 @@ The app built from a branch, its core included, driven on a device by scripts an
 | website | [website/test](../../website/test), `node --test` of src/js/simplex-lib.jsc | `npm test` in website |
 | badge-web | [apps/simplex-store-service/web/test](../../apps/simplex-store-service/web/test), `node --test` of the compiled tests, in UTC | `npm ci`, `npm test` in apps/simplex-store-service/web |
 | ci-scripts | [scripts/ci/test_packages_release.py](../../scripts/ci/test_packages_release.py), unittest of packages_release.py | `python3 scripts/ci/test_packages_release.py` |
-| internal-release | [scripts/ci/internal-release/test_internal_release.py](../../scripts/ci/internal-release/test_internal_release.py), unittest: the release scripts in temporary git repositories, with openssl and fake gh, curl, sleep, apksigner, jarsigner, keytool, xcodebuild, security and plutil; the scripts of the macOS jobs, found from the workflows, checked for features newer than bash 3.2 | `scripts/ci/scope-tests.sh internal-release` |
+| internal-release | [scripts/ci/internal-release/test_internal_release.py](../../scripts/ci/internal-release/test_internal_release.py), unittest: the release scripts in temporary git repositories, with openssl and fake gh, curl, sleep, apksigner, jarsigner, keytool, xcodebuild, security and plutil; the scripts of the macOS jobs, found from the workflows, checked for a list of features newer than bash 3.2; earlier-run.sh with fake gh | `scripts/ci/scope-tests.sh internal-release` |
 
 CI of each scope: [CI guide, Scopes](../../scripts/ci/README.md#scopes). Scopes lacking CI tests, with tests run locally:
 

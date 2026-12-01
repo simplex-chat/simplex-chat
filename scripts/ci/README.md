@@ -249,7 +249,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - scripts/ci/desktop-linux/ui-update.py
   - apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt: the base of `testUiBase` is also the expected base of ui-update.py for the same inputs.
   - .github/workflows/android-emu.yml, desktop-linux.yml and ios-sim.yml, scripts/ci/ios-sim/**, scripts/ci/desktop-linux/earlier-run.sh, scripts/ci/build-desktop-mac.sh, scripts/desktop/build-lib-mac.sh, scripts/desktop/prepare-vlc-mac.sh and scripts/ios/**: the workflows and scripts of the macOS jobs, for the check of their shell.
-- CI, in build-linux: `scope-tests.sh internal-release` (step "Test changed scopes"): scripts/ci/internal-release/test_internal_release.py runs the scripts of [Internal releases](#internal-releases) in temporary git repositories, with openssl, and with fake gh, curl, sleep, apksigner, keytool, jarsigner, xcodebuild, security and plutil, and fakes of the build scripts and Gradle, that record their arguments. It also checks that the shell scripts of the macOS jobs of internal-release.yml and of the workflows it calls, and the scripts they call, use no feature missing from bash 3.2, the `/bin/bash` of macOS.
+- CI, in build-linux: `scope-tests.sh internal-release` (step "Test changed scopes"): scripts/ci/internal-release/test_internal_release.py runs the scripts of [Internal releases](#internal-releases) in temporary git repositories, with openssl, and with fake gh, curl, sleep, apksigner, keytool, jarsigner, xcodebuild, security and plutil, and fakes of the build scripts and Gradle, that record their arguments. It also checks that the shell scripts of the macOS jobs of internal-release.yml and of the workflows it calls, and the scripts they call, use none of the listed features of bash 4 and 5 (`BASH_3_2_MISSING`), as `/bin/bash` of macOS is bash 3.2.
 - Local: `scripts/ci/scope-tests.sh internal-release`, with git, jq, openssl 3, zip, unzip and perl.
 
 #### Scopes lacking CI tests
@@ -348,7 +348,7 @@ flowchart LR
 
 A release starts only when build.yml passed in its push run on the commit. The job `start` waits up to 3 hours for that run to complete (scripts/ci/internal-release/build-passed.sh).
 
-GitHub runs a scheduled workflow only from the default branch, master. A run waits while an earlier run of the branch is unfinished (`queue: max`).
+GitHub runs a scheduled workflow only from the default branch, master. A run waits while an earlier run of the branch is unfinished, and a newer run replaces a waiting one, so that the latest commit is released.
 
 ### Build numbers
 
@@ -359,12 +359,13 @@ GitHub runs a scheduled workflow only from the default branch, master. A run wai
 | `CURRENT_PROJECT_VERSION`, apps/ios/SimpleX.xcodeproj/project.pbxproj | one above master's and release.json's | one above master's and release.json's |
 
 - The job `start` computes the numbers of a release (`scripts/ci/internal-release/build-numbers.sh next`), and each build job writes them into its checkout (`build-numbers.sh set`). The version names are master's.
-- The jobs `ios` and `publish` write the numbers to release.json before their uploads, unless it has the same or higher numbers (`build-numbers.sh record`), so that a later release takes no number of an upload again.
-- A public release commit changes the version names, then takes its numbers from `scripts/ci/internal-release/build-numbers.sh bump`, which writes them into the files and prints the commit subject, as `7.1.6: android 402, desktop 179, ios 376`. App Store Connect refuses a build number used before in a version, TestFlight's included.
+- The jobs `ios` and `publish` write the numbers to release.json in their first step, before any upload, each number the higher of release.json's and the run's, unless release.json has the same or higher numbers (`build-numbers.sh record`), so that a later release takes no number of an upload again.
+- A release stops in the job `start` when a number of release.json is more than 1000 above master's.
+- A public release commit changes the version names, then takes its numbers from `scripts/ci/internal-release/build-numbers.sh bump`, run with the GitHub CLI of an account that can push to simplex-chat-test: it writes the numbers into the files, records them in release.json and prints the commit subject, as `7.1.6: android 402, desktop 179, ios 376`. App Store Connect refuses a build number used before in a version, TestFlight's included.
 
 ### Jobs
 
-The builds use the scripts of build.yml's tag builds. Each core library is an artifact named after a hash of its sources and toolchain, which a later run reuses, found by `earlier-run.sh` as the app workflows find theirs (30 days); the Android cores are those of android-emu. The jobs `ios` and `publish` run in the environment `internal-release`, and start after a reviewer approves them, both at once, when every build and the app workflows have passed.
+The builds use the scripts of build.yml's tag builds. Each core library is an artifact named after a hash of its sources and toolchain, which a later run reuses, found by `earlier-run.sh` as the app workflows find theirs (30 days), only from a run of build.yml, internal-release.yml or an app workflow whose commit is in the history of the released one; the Android cores are those of android-emu. The jobs `ios` and `publish` run in the environment `internal-release`, and start after a reviewer approves them, both at once, when every build and the app workflows have passed.
 
 | Job | Builds or does | Core library artifact | Secrets |
 |---|---|---|---|
@@ -375,7 +376,7 @@ The builds use the scripts of build.yml's tag builds. Each core library is an ar
 | `android-build` | the foss APKs (`assembleFossRelease`) and the Play bundle (`bundleGoogleRelease`), unsigned | android-emu's `android-core-<hash>` and `android-core-armeabi-v7a-<hash>` | |
 | `ios-build` | the iOS archive: scripts/ci/internal-release/ios-archive.sh, with the brand assets of simplex-chat-art, and each bundle signed ad hoc with its entitlements | `ios-core-<hash>`: the Nix job `aarch64-darwin-ios:lib:simplex-chat` | `SIMPLEX_ART_SSH_KEY`, a repository secret: a read-only deploy key of simplex-chat-art; without it, the archive lacks the illustrations that the app draws with the compilation condition SIMPLEX_ASSETS |
 | `ios` | the build numbers written to release.json; the archive exported with the certificate of `IOS_DISTRIBUTION_CERTIFICATE`, named by its SHA-1 in ExportOptions.plist, and uploaded for internal testing only (`testFlightInternalTestingOnly`) | | `SIMPLEX_CHAT_TEST_TOKEN`, `IOS_*`, `APP_STORE_CONNECT_*` |
-| `publish` | the Play bundle signed with a key made for the run and uploaded to Google Play's internal app sharing (scripts/ci/internal-release/google-play.sh), whose link, valid for 60 days, is in the job summary and the release notes; the `ui.json` of each `simplex-desktop-ui-<base>.zip` signed; the test APKs signed as `simplex.apk` and `simplex-armv7a.apk`; in simplex-chat-test, `release.json` with the version names, the build numbers and the commit, and the release `<desktop.version_name>-<desktop.version_code>` with the desktop apps, their UI updates and the APKs. A failed Play upload leaves the link out of the release and fails the job | | `GOOGLE_PLAY_SERVICE_ACCOUNT`, `DESKTOP_UI_UPDATE_KEY`, `ANDROID_TEST_*`, `SIMPLEX_CHAT_TEST_TOKEN` |
+| `publish` | the build numbers written to release.json; the Play bundle signed with a key made for the run and uploaded to Google Play's internal app sharing (scripts/ci/internal-release/google-play.sh), whose link, valid for 60 days, is in the job summary and the release notes; the `ui.json` of each `simplex-desktop-ui-<base>.zip` signed; the test APKs signed as `simplex.apk` and `simplex-armv7a.apk`; in simplex-chat-test, `release.json` with the version names, the build numbers and the commit, and the release `<desktop.version_name>-<desktop.version_code>` with the desktop apps, their UI updates and the APKs. A failed Play upload leaves the link out of the release and fails the job | | `GOOGLE_PLAY_SERVICE_ACCOUNT`, `DESKTOP_UI_UPDATE_KEY`, `ANDROID_TEST_*`, `SIMPLEX_CHAT_TEST_TOKEN` |
 
 A step without its secrets skips with a notice, so that the workflow runs in a fork without keys. The `ios` job is skipped with a notice while `MARKETING_VERSION` is not above the version in the App Store, whose TestFlight train is closed (scripts/ci/internal-release/testflight-train.sh).
 

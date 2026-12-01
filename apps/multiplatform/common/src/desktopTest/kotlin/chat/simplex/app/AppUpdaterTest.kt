@@ -555,6 +555,22 @@ class AppUpdaterTest {
   }
 
   @Test
+  fun closingTheAppKeepsAConfirmedUiUpdateConfirmed() {
+    val running = runningUiUpdate(nextCode, UiUpdateState.RESTARTED)
+    keepConfirmedUiUpdate()
+    assertEquals(UiUpdateState.CONFIRMED, uiUpdateState(running))
+  }
+
+  @Test
+  fun closingTheAppKeepsTheFirstStartOfAUiUpdateOnTrial() {
+    for (state in listOf(UiUpdateState.STARTED, UiUpdateState.FAILED)) {
+      val running = runningUiUpdate(nextCode, state)
+      keepConfirmedUiUpdate()
+      assertEquals(state, uiUpdateState(running))
+    }
+  }
+
+  @Test
   fun failingMarksOnlyTheRunningUiUpdate() {
     val other = bundleDir(nextCode, root = uiUpdatesDir)
     val running = runningUiUpdate(nextCode + 1, UiUpdateState.STARTED)

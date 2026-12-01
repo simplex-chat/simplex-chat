@@ -71,6 +71,5 @@ if [ -z "${SIMPLEX_CHAT_TEST_TOKEN:-}" ]; then
 fi
 
 export GH_TOKEN=$SIMPLEX_CHAT_TEST_TOKEN
-scripts/ci/internal-release/build-numbers.sh record "$numbers"
 gh release create "$tag" "$release"/* --repo "$repository" --title "$tag" --notes "$notes"
 echo "::notice title=simplex-chat-test::$tag is published"
