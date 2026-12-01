@@ -7,12 +7,15 @@ module StoreService.Names.Census
     RecordsSet (..),
     recordsLabel,
     registeredNames,
-    registeredLabels,
+    ListedName (..),
+    listedNames,
   )
 where
 
 import Control.Concurrent.Async (mapConcurrently)
+import Control.Monad (filterM)
 import Control.Monad.Except (ExceptT (..), runExceptT)
+import Control.Monad.IO.Class (liftIO)
 import Data.ByteString (ByteString)
 import qualified Data.List.NonEmpty as L
 import Data.Text (Text)
@@ -20,11 +23,11 @@ import qualified Data.Text as T
 import Data.Word (Word64)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.SimplexName (LabelHash (..))
-import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
+import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
 import Simplex.Messaging.Util (safeDecodeUtf8, toChunks)
 import StoreService.Names.Abi (AbiError, decodeAddress, decodeBytes, decodeBytes32, decodeLabels, decodeUint256, uint256)
 import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainConfig (..), ChainError, latestBlock)
-import StoreService.Names.Contracts (Contracts (ctChain), callAt, isZeroAddress, textRecordAt)
+import StoreService.Names.Contracts (Contracts (ctChain), callAt, disputeUntil, isZeroAddress, textRecordAt)
 import StoreService.Names.Registration (LinkKind (..), childNode, recordKey)
 
 data RecordsSet = RNone | RContact | RChannel | RBoth | ROtherResolver
@@ -76,8 +79,14 @@ registeredNames ct = runExceptT $ do
   where
     c@ChainClient {ccConfig = ChainConfig {cBaseRegistrar, cResolver}} = ctChain ct
 
-registeredLabels :: Contracts -> IO (Either ChainError [(LabelHash, Text)])
-registeredLabels ct = runExceptT $ liveNames ct =<< ExceptT (latestBlock $ ctChain ct)
+data ListedName = ListedName {lnLabelHash :: LabelHash, lnLabel :: Text, lnDisputeUntil :: Maybe SystemSeconds}
+
+listedNames :: Contracts -> (Text -> IO Bool) -> IO (Either ChainError [ListedName])
+listedNames ct isListed = runExceptT $ do
+  block@Block {blockNumber} <- ExceptT $ latestBlock $ ctChain ct
+  listed <- liftIO . filterM (isListed . snd) =<< liveNames ct block
+  disputeEnds <- readAll [disputeUntil ct (AtBlock blockNumber) labelHash | (labelHash, _) <- listed]
+  pure [ListedName labelHash label disputeEnd | ((labelHash, label), disputeEnd) <- zip listed disputeEnds]
 
 liveNames :: Contracts -> Block -> ExceptT ChainError IO [(LabelHash, Text)]
 liveNames ct Block {blockNumber, blockTimestamp} = do

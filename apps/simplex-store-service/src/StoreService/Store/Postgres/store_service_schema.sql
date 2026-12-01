@@ -254,7 +254,8 @@ ALTER TABLE test_store_service_schema.sx_badge_service_name_late_credits ALTER C
 
 
 CREATE TABLE test_store_service_schema.sx_badge_service_name_listed_reports (
-    label_hash bytea NOT NULL
+    label_hash bytea NOT NULL,
+    dispute_until bigint
 );
 
 

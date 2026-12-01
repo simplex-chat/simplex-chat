@@ -15,7 +15,8 @@ Every hour, and at the start, with `unavailable_file` set:
 ```
 labels      the names registered at the latest block, not expired, with their labels
 listed      those whose label matches an entry of the list, by the comparison of an order
-new         those absent from name_listed_reports
+            with the disputeUntil of each at that block
+new         those absent from name_listed_reports, or there with another dispute_until
 stored      new inserted, and rows not listed now deleted, in one transaction
 message     logged as a warning, and posted in the managed group with [group]:
             names: registered on chain and on the unavailable list: alicebakery.simplex, bobsbakery.simplex
@@ -26,12 +27,12 @@ failure     a failed chain read is logged, and the next check is made in an hour
 ```
 
 - Subnames are not checked.
-- A name is reported once while the checks find it registered and listed, also over restarts.
-- A name whose message was not sent, or not before an exit, is not reported again; the log has it.
-- A name that is ended and registered again between two checks is not reported again. The README tells the
-  operators to reserve a name on chain before its registration is ended.
-- The report requires no `metrics_port`, and reads no records and no subnames: 3 reads for each name, at most
-  16 at once.
+- Each registration of a name is reported once while the checks find it listed, also over restarts. The
+  registrar sets `disputeUntil` at a registration and clears it when the registration is ended; a renewal
+  leaves it.
+- A name whose message was not sent, or not before an exit, is not reported again; it is logged as a warning.
+- The report requires no `metrics_port`, and reads no records and no subnames: 3 reads for each name and one
+  more for each listed name, at most 16 at once.
 - Nothing is done to the name.
 
 ```mermaid
@@ -39,6 +40,7 @@ stateDiagram-v2
   [*] --> unlisted
   unlisted --> listed: registered and matching an entry, reported
   listed --> listed: next checks and restarts
+  listed --> listed: registered again, reported
   listed --> unlisted: found expired, ended or without its entry at a check
 ```
 
@@ -48,20 +50,25 @@ Migration `20261201_listed_reports`, SQLite and Postgres:
 
 ```
 name_listed_reports
-  label_hash   BLOB, BYTEA on Postgres, PRIMARY KEY
+  label_hash      BLOB, BYTEA on Postgres, PRIMARY KEY
+  dispute_until   INTEGER, BIGINT on Postgres, NULL for a registration without a dispute period
 ```
 
 ## Code
 
 ```
 StoreService.Names.Census
-  registeredLabels    Contracts -> IO (Either ChainError [(LabelHash, Text)])
-                      the names of registeredNames
+  ListedName
+    lnLabelHash       LabelHash
+    lnLabel           Text
+    lnDisputeUntil    Maybe SystemSeconds
+  listedNames         Contracts -> (Text -> IO Bool) -> IO (Either ChainError [ListedName])
+                      the names of registeredNames whose label is listed
   labels of names and subnames are read with the bytes that are not UTF-8 replaced, in both
 
 StoreService.Names.Store
-  claimListedReports  DB.Connection -> Set LabelHash -> IO (Set LabelHash)
-                      the listed names not reported before
+  claimListedReports  DB.Connection -> Set (LabelHash, Maybe SystemSeconds) -> IO (Set (LabelHash, Maybe SystemSeconds))
+                      the listed registrations not reported before
 
 StoreService.Names.Worker
   reportListedNames   Worker -> IO ()
@@ -78,7 +85,7 @@ to roll back `20261201_listed_reports`, and starts after `y`.
 | Test | Module |
 |---|---|
 | listed names reported once, also after a restart, by label or by label hash; an expired name and an unlisted one left out | NamesWorkerTests |
-| an entry added later; an entry removed and added again | NamesWorkerTests |
+| an entry added later; an entry removed and added again; a name registered again | NamesWorkerTests |
 | 150 listed names in two messages | NamesWorkerTests |
 | a failed read logged, reporting nothing | NamesWorkerTests |
 | the lane's report posted in the group at the start, without `metrics_port` | GroupIntegrationTests |

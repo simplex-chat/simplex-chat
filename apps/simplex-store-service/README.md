@@ -1255,11 +1255,10 @@ line without letters or digits stops the start, naming its line number and not i
 
 With `unavailable_file` set, the service reads the labels of the names registered on chain, at start and
 then every hour, and reports those that match an entry, whichever client registered them: a warning in the
-log, and with `[group]` a message in the managed group, for at most 100 names each. A name is reported once
-while the checks find it registered and listed; the reported names are kept in the database
-(`sx_badge_service_name_listed_reports`). A message not sent before an exit is not repeated, and the log has
-its names. A name that is ended and registered again between two checks is not reported again: to prevent
-it, reserve the name on chain (`addReservedNames` of the name policy) before its registration is ended. A
+log, and with `[group]` a message in the managed group, for at most 100 names each. Each registration of a
+name is reported once while the checks find it listed: the reported names are kept in the database with their
+`disputeUntil` (`sx_badge_service_name_listed_reports`), which the registrar sets at a registration and
+clears at its end. A message not sent before an exit is not repeated; its names are logged as a warning. A
 label that the store does not sell is shown by its hash, which is the name's token ID in the registrar's
 `labelOf` and `ownerOf`. Subnames are not compared, and nothing is done to a name.
 

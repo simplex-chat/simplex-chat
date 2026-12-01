@@ -144,7 +144,7 @@ workerTests = describe "StoreService names: worker" $ do
     it "logs a failed check of orders whose name is not registered 3 hours after its selection, claiming no alert, so the next check alerts" testUnregisteredAlertsFail
     it "logs a month pass that fails, so a pass failing from the start keeps the start's time past the alert's age, until a pass completes" testMonthPassFails
     it "reports once each order whose name is not registered 3 hours after its selection, a failed one included" testUnregisteredAlert
-    it "reports once each registered name on the unavailable list, also over restarts, in messages of 100, by its label or, for a label the store does not sell, by its hash" testListedReported
+    it "reports once each registration of a name on the unavailable list, also over restarts, in messages of 100, by its label or, for a label the store does not sell, by its hash" testListedReported
     it "fails each order queued, committed or failed a calendar month after its payment or its code's reservation, once, reporting it, its name released, the money paid for a paid order added to its balance and a code order's code released" testMonthEnds
     it "counts the month and the 3-hour alert from the latest selection of a name, not from the payment" testMonthFromSelection
     it "ends the month on the last day of a shorter month" testMonthClipped
@@ -1361,6 +1361,9 @@ testListedReported = withWorker $ \W {wCtx = Ctx {cNode, cOrders = cOrders@Order
   reported `shouldReturn` []
   addUnavailable oeUnavailable "carolshop" `shouldReturn` Right "carolshop"
   reported `shouldReturn` [report ["carolshop.simplex"]]
+  answer "disputeUntil(uint256)" (keccak256 "carolshop") $ uint256 live
+  reported `shouldReturn` [report ["carolshop.simplex"]]
+  reported `shouldReturn` []
   onChain [("bakery" <> BC.pack (show i), live) | i <- [100 .. 249 :: Int]]
   map (T.count ".simplex") <$> reported `shouldReturn` [50, 100]
   setFault cNode "eth_getBlockByNumber" HttpFailure

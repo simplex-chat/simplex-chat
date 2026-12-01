@@ -564,7 +564,8 @@ m20261201_listed_reports =
     servicePrefix
     [sql|
 CREATE TABLE @name_listed_reports(
-  label_hash BLOB NOT NULL PRIMARY KEY
+  label_hash BLOB NOT NULL PRIMARY KEY,
+  dispute_until INTEGER
 ) STRICT;
 |]
 

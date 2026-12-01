@@ -400,7 +400,8 @@ testListedReportBoot ps@TestParams {tmpPath} = withFakeEthNode $ \node@FakeEthNo
     [ ("totalSupply()", "", uint256 (1 :: Int)),
       ("tokenByIndex(uint256)", uint256 (0 :: Int), token),
       ("nameExpires(uint256)", token, uint256 (4102444800 :: Int)),
-      ("labelOf(uint256)", token, abiTuple [Dynamic $ abiBytes "alicebakery"])
+      ("labelOf(uint256)", token, abiTuple [Dynamic $ abiBytes "alicebakery"]),
+      ("disputeUntil(uint256)", token, uint256 (0 :: Int))
     ]
   runGroupService svc {gsIniSections = "" : namesSection <> ["unavailable_file = " <> T.pack list] <> withRpcUrl (T.pack fnUrl)} $ \cc _ _ ->
     waitStoredItem cc "names: registered on chain and on the unavailable list: alicebakery.testing"

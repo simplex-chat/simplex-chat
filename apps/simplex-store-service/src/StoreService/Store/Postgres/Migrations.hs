@@ -563,7 +563,8 @@ m20261201_listed_reports =
     servicePrefix
     [r|
 CREATE TABLE @name_listed_reports(
-  label_hash BYTEA NOT NULL PRIMARY KEY
+  label_hash BYTEA NOT NULL PRIMARY KEY,
+  dispute_until BIGINT
 );
 |]
 
