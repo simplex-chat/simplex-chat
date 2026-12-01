@@ -55,11 +55,11 @@ final class ImageDecodingTests: XCTestCase {
 
     func testRefusedDataURIsHaveNoImage() async throws {
         let truncated = try truncatedJpegURI()
-        let bmp = try bmpURI()
+        let tiff = try tiffURI()
         guard case .refused? = await DecodedImages.shared.decode(base64ImageRequest(truncated)) else { return XCTFail("truncated JPEG") }
-        guard case .unsupported? = await DecodedImages.shared.decode(base64ImageRequest(bmp)) else { return XCTFail("BMP") }
+        guard case .unsupported? = await DecodedImages.shared.decode(base64ImageRequest(tiff)) else { return XCTFail("TIFF") }
         XCTAssertNil(cachedImageFromBase64(truncated))
-        XCTAssertNil(cachedImageFromBase64(bmp))
+        XCTAssertNil(cachedImageFromBase64(tiff))
     }
 
     func testAnimationIsDecodedAsItsFirstFrame() throws {
@@ -440,7 +440,7 @@ final class ImageDecodingTests: XCTestCase {
 
     @MainActor
     func testPickedFileInAnotherFormatIsConverted() throws {
-        let url = try pickedFile(try imageData(12, 8, "com.microsoft.bmp"))
+        let url = try pickedFile(try imageData(12, 8, "public.tiff"))
         images.add(.pickedFile(url), .unsupported)
         guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("converted image") }
         defer { removeTempFile(copy) }
@@ -449,7 +449,7 @@ final class ImageDecodingTests: XCTestCase {
 
     @MainActor
     func testLargePickedFileInAnotherFormatIsConvertedWithinTheMaximumSize() throws {
-        let url = try pickedFile(try imageData(MAX_IMAGE_DIMENSION + 80, 20, "com.microsoft.bmp"))
+        let url = try pickedFile(try imageData(MAX_IMAGE_DIMENSION + 80, 20, "public.tiff"))
         images.add(.pickedFile(url), .unsupported)
         guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("converted image") }
         defer { removeTempFile(copy) }
@@ -566,12 +566,12 @@ final class ImageDecodingTests: XCTestCase {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let jpeg = try imageData(2, 2, "public.jpeg")
         chatResizeImage = { _, _, _ in jpeg.base64EncodedString() }
-        let bmp = try pickedFile(try imageData(12, 8, "com.microsoft.bmp"))
-        images.add(.pickedFile(bmp), .unsupported)
+        let tiff = try pickedFile(try imageData(12, 8, "public.tiff"))
+        images.add(.pickedFile(tiff), .unsupported)
         let still = try XCTUnwrap(saveSharedImage(fixtureURL("test.jpg"), maxSize: 1024))
         let animation = try XCTUnwrap(saveSharedImage(fixtureURL("webp/animated.webp"), maxSize: 1024))
         let outsideTheBounds = try XCTUnwrap(saveSharedImage(fixtureURL("webp/animated-4097x128.webp"), maxSize: 1024))
-        let converted = try XCTUnwrap(saveSharedImage(bmp, maxSize: 1024))
+        let converted = try XCTUnwrap(saveSharedImage(tiff, maxSize: 1024))
         defer { [still.file, animation.file, outsideTheBounds.file, converted.file].forEach { try? FileManager.default.removeItem(at: getAppFilePath($0.filePath)) } }
         XCTAssertNil(saveSharedImage(fixtureURL("missing.jpg"), maxSize: 1024))
         XCTAssertEqual(still.image.size, CGSize(width: 1024, height: 576))
@@ -690,8 +690,8 @@ final class ImageDecodingTests: XCTestCase {
         try XCTUnwrap(dataURIs("jpg").last)
     }
 
-    private func bmpURI() throws -> String {
-        try XCTUnwrap(dataURIs("bmp").first)
+    private func tiffURI() throws -> String {
+        try XCTUnwrap(dataURIs("tiff").first)
     }
 
     private func gifRequest() throws -> ImageRequest {
