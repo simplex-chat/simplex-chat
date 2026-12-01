@@ -698,7 +698,7 @@ About 500 changed lines of Haskell and 350 of core tests; about 450 lines of the
 area                       implementation
 send chain (6.1)           a pending profile update may be sent with a message sent as a member
 MemberInfo.v (5.5)         x.grp.mem.new of a member via V omits v: memberInfo takes v from the connection
-bot API (6.5)              SendRef is documented as before; nodejs and python helpers for sendAs and apiAddSubmember are absent
+bot API (6.5)              in the next PR, decided by the maintainer on 2026-12-01; SendRef is documented as before
 send and update as member  require the user to be admin; files and quotes as a member are refused
 receivers                  refuse via in channels, an x.grp.mem.intro whose via is the receiver, and x.grp.mem.fwd of a member via another member
 restrictions               restrictions of x.grp.mem.intro are stored for a member via another member
