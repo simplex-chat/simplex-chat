@@ -8,7 +8,7 @@
 module StoreService.Names.Orders
   ( OrdersEnv (..),
     ordersEnv,
-    OrderRequest (..),
+    LegacyOrderRequest (..),
     OrderRefusal (..),
     ExistingOrder (..),
     ClosedOrder (..),
@@ -20,7 +20,7 @@ module StoreService.Names.Orders
     SentFields (..),
     SignedFields (..),
     SentOrder (..),
-    orderRequest,
+    legacyOrderRequest,
     signedFields,
     parseBody,
     textWith,
@@ -104,7 +104,7 @@ ordersEnv NamesEnv {neStore, neConfig, neContracts, neTurns, nePhases, neReport,
 {-# INLINE ordersEnv #-}
 
 -- | The fields both kinds of order carry, with the owner's signature over them.
-data OrderRequest = OrderRequest
+data LegacyOrderRequest = LegacyOrderRequest
   { orOwner :: Address,
     orFields :: OrderFields,
     orTimestamp :: Word64,
@@ -183,9 +183,9 @@ $(JQ.deriveFromJSON defaultJSON ''SignedFields)
 instance J.FromJSON SentOrder where
   parseJSON = J.withObject "order" $ \o -> SentOrder <$> JT.explicitParseField (textWith $ first show . parseChecksumAddress) o "owner" <*> J.parseJSON (J.Object o)
 
-orderRequest :: SentOrder -> Either OrderRefusal OrderRequest
-orderRequest SentOrder {soOwner, soSigned} = (\(orFields, orTimestamp, orSignature) -> OrderRequest {orOwner = soOwner, orFields, orTimestamp, orSignature}) <$> signedFields soSigned
-{-# INLINE orderRequest #-}
+legacyOrderRequest :: SentOrder -> Either OrderRefusal LegacyOrderRequest
+legacyOrderRequest SentOrder {soOwner, soSigned} = (\(orFields, orTimestamp, orSignature) -> LegacyOrderRequest {orOwner = soOwner, orFields, orTimestamp, orSignature}) <$> signedFields soSigned
+{-# INLINE legacyOrderRequest #-}
 
 -- | Every format check; the length's range refuses after the formats a kind of order adds.
 signedFields :: SignedFields -> Either OrderRefusal SignedOrderFields
@@ -209,30 +209,30 @@ checkSigner owner msg signature =
     Right signer | signer == owner -> pure $ Right ()
     _ -> pure $ Left $ ORBadRequest "the signature is not the owner's"
 
-existingOrder :: DB.Connection -> OrderRequest -> OrderHash -> UTCTime -> IO ExistingOrder
-existingOrder db req hash now =
+existingOrder :: DB.Connection -> Address -> OrderFields -> OrderHash -> UTCTime -> IO ExistingOrder
+existingOrder db owner order hash now =
   getRegistrationByOrderHash db hash >>= \case
     Just r -> pure $ EOResent r
-    Nothing -> maybe EOMeets (const EONew) <$> overdueOrdersMet db req now
+    Nothing -> maybe EOMeets (const EONew) <$> overdueOrdersMet db owner order now
 
 -- | The live orders of the request's commitment, or of its owner and label hash, when all are overdue orders of the same wallet and name;
 -- Nothing when any other live order holds them.
-overdueOrdersMet :: DB.Connection -> OrderRequest -> UTCTime -> IO (Maybe [NameRegistrationOrder])
-overdueOrdersMet db OrderRequest {orOwner, orFields = OrderFields {ofLabelHash, ofCommitment}} now = do
-  orders <- getLiveOrders db ofCommitment orOwner ofLabelHash now
+overdueOrdersMet :: DB.Connection -> Address -> OrderFields -> UTCTime -> IO (Maybe [NameRegistrationOrder])
+overdueOrdersMet db owner OrderFields {ofLabelHash, ofCommitment} now = do
+  orders <- getLiveOrders db ofCommitment owner ofLabelHash now
   pure $ if all closable orders then Just (map loRegistration orders) else Nothing
   where
     closable LiveOrder {loRegistration = NameRegistrationOrder {nrOwner, nrLabelHash}, loOverdue} =
-      loOverdue && nrOwner == orOwner && nrLabelHash == ofLabelHash
+      loOverdue && nrOwner == owner && nrLabelHash == ofLabelHash
 
 -- | In one transaction, the overdue orders the request meets are closed, then the order is inserted.
 -- Refused, changing nothing, when it meets an order it cannot close, or the insert refuses.
-placeOrder :: OrdersEnv -> UTCTime -> OrderRequest -> (DB.Connection -> UTCTime -> IO (Either OrderRefusal ())) -> IO (Either OrderRefusal [ClosedOrder])
-placeOrder OrdersEnv {oeStore} now req insert =
+placeOrder :: OrdersEnv -> UTCTime -> Address -> OrderFields -> (DB.Connection -> UTCTime -> IO (Either OrderRefusal ())) -> IO (Either OrderRefusal [ClosedOrder])
+placeOrder OrdersEnv {oeStore} now owner order insert =
   first (\(OrderRefused refusal) -> refusal) <$> E.try (withTransaction oeStore $ \db -> transaction db)
   where
     transaction db =
-      overdueOrdersMet db req now >>= \case
+      overdueOrdersMet db owner order now >>= \case
         Just overdue -> do
           closed <- mapM (close db) overdue
           insert db now >>= either (E.throwIO . OrderRefused) (const $ pure closed)
@@ -243,15 +243,15 @@ placeOrder OrdersEnv {oeStore} now req insert =
         Nothing -> E.throwIO $ OrderRefused OROrderExists
 
 -- | In the code's turn, the code as it reads there must cover the registration's name; the write then reserves it.
-placeCodeOrder :: OrdersEnv -> OrderRequest -> RegistrationId -> Maybe UTCTime -> PrepaidCode -> (PrepaidCode -> DB.Connection -> UTCTime -> IO (Either OrderRefusal ())) -> IO (Either OrderRefusal [ClosedOrder])
-placeCodeOrder env@OrdersEnv {oeStore, oeTurns, oeNow} req@OrderRequest {orFields = OrderFields {ofLength}} rid takenAt PrepaidCode {pcCodeHash} write =
+placeCodeOrder :: OrdersEnv -> Address -> OrderFields -> RegistrationId -> Maybe UTCTime -> PrepaidCode -> (PrepaidCode -> DB.Connection -> UTCTime -> IO (Either OrderRefusal ())) -> IO (Either OrderRefusal [ClosedOrder])
+placeCodeOrder env@OrdersEnv {oeStore, oeTurns, oeNow} owner order@OrderFields {ofLength} rid takenAt PrepaidCode {pcCodeHash} write =
   withCodeTurn oeTurns pcCodeHash $ do
     now <- oeNow
     withTransaction oeStore (`getPrepaidCode` pcCodeHash) >>= \case
       Nothing -> pure $ Left $ ORCode CRInvalid
       Just code
         | Just refusal <- codeRefusal now rid takenAt ofLength code -> pure $ Left $ ORCode refusal
-        | otherwise -> placeOrder env now req $ write code
+        | otherwise -> placeOrder env now owner order $ write code
 
 -- | The code was checked in its turn, so only a writer outside this process can make its reservation fail.
 codeOrderInsert :: NewRegistration -> PrepaidCode -> DB.Connection -> UTCTime -> IO (Either OrderRefusal ())
@@ -323,16 +323,16 @@ orderFieldsOf NameRegistrationOrder {nrLabelHash, nrLength, nrDuration, nrCommit
 -- | A name selected for a taken order, written as a new order is placed, a compare-and-set on the version read: a paid order's price
 -- is spent from its own balance in the balance's turn, and a code order's code is checked and reserved in the code's turn, good past its expiry
 -- until a month after the take.
-selectName :: OrdersEnv -> OrderRequest -> NameRegistrationOrder -> UTCTime -> NameReveal -> IO (Either WriteRefusal [ClosedOrder])
-selectName env@OrdersEnv {oeStore, oeTurns, oeNow} req@OrderRequest {orFields = fields@OrderFields {ofLength}} r@NameRegistrationOrder {nrId, nrPayment, nrPrice} takenAt reveal =
+selectName :: OrdersEnv -> Address -> OrderFields -> NameRegistrationOrder -> UTCTime -> NameReveal -> IO (Either WriteRefusal [ClosedOrder])
+selectName env@OrdersEnv {oeStore, oeTurns, oeNow} owner fields@OrderFields {ofLength} r@NameRegistrationOrder {nrId, nrPayment, nrPrice} takenAt reveal =
   E.handle (\(RegistrationChanged _) -> pure $ Left WRChanged) $
     first WRRefused <$> case nrPayment of
       OPInvoice {} -> do
         now <- oeNow
-        withBalanceTurn oeTurns nrId $ placeOrder env now req $ \db at -> write db at $>>= \() -> spent db at
+        withBalanceTurn oeTurns nrId $ placeOrder env now owner fields $ \db at -> write db at $>>= \() -> spent db at
       OPCode codeId -> do
         code <- withTransaction oeStore (`getPrepaidCodeById` codeId)
-        placeCodeOrder env req nrId (Just takenAt) code $ \PrepaidCode {pcId, pcCodeHash} db at -> write db at $>>= \() -> reserved db at pcId pcCodeHash
+        placeCodeOrder env owner fields nrId (Just takenAt) code $ \PrepaidCode {pcId, pcCodeHash} db at -> write db at $>>= \() -> reserved db at pcId pcCodeHash
   where
     write db at = selectRegistration db r fields reveal at >>= either changed (\_ -> pure $ Right ()) . versionWritten
     changed = \case
