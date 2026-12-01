@@ -163,10 +163,6 @@ See [API Commands and Responses](./api/COMMANDS.md) reference about specific com
 - "interactive" - all or some network requests will complete before command response is sent to the bot,
 - "background" - command response will be sent to the bot before scheduled network requests are sent.
 
-### Message priority
-
-`"priority"` in [ComposedMessage](./api/TYPES.md#composedmessage) and [UpdatedMessage](./api/TYPES.md#updatedmessage): -1 is silent (no notification), 0 or absent is normal, 1 is high (notifies as a mention; in groups only from roles allowed by the "Message priority" preference). An update without it makes the message normal.
-
 ## Processing events
 
 Chat event is a WebSocket message in this format:
