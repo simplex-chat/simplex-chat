@@ -436,7 +436,7 @@ class Plugin {
       "experimental.chat.system.transform": async ({sessionID}, {system}) => {
         if (sessionID === undefined || this.sessionOf(sessionID) === undefined) return
         const base = instructions(opencode.agent, "SimpleX service")
-        system.push(this.sessions.has(sessionID) ? `${base}\n${channelInstructions}` : base)
+        system.push(this.sessions.has(sessionID) ? `${base}\n\n${channelInstructions}` : base)
       },
       "tool.definition": async ({toolID}, output) => {
         const schema = schemas.get(toolID)

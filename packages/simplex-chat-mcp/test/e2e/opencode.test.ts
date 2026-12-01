@@ -238,7 +238,7 @@ test("a prompt of the group runs in the session, with its text live and the end 
   await answered
   const prompt = requests.find(({tools = []}) => tools.length > 0)!
   expect(lastText(prompt, "user")).toMatch(/^<channel source="plugin:simplex:simplex" from="Alice" item="\d+">\nhello\n<\/channel>$/)
-  expect(prompt.messages.filter(({role}) => role === "system").map(({content}) => textOf(content)).join("\n")).toContain("You act in SimpleX chats through these tools, as the agent opencode.")
+  expect(prompt.messages.filter(({role}) => role === "system").map(({content}) => textOf(content)).join("\n")).toContain("These tools let you talk on SimpleX, as the agent opencode, with people, businesses, bots, groups and channels.")
   expect(prompt.tools!.map(({function: {name}}) => name).filter(name => name.startsWith("simplex_")).sort()).toEqual(["connect", "download", "leave", "list", "receive", "reply", "search", "send"].map(name => `simplex_${name}`))
   expect(prompt.tools!.find(({function: {name}}) => name === "simplex_send")!.function.parameters).toMatchObject({required: ["chat"]})
 }, 120_000)

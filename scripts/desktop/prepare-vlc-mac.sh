@@ -41,6 +41,7 @@ for lib in $(ls *.dylib); do
     install_name_tool -add_rpath "@loader_path/../../" $lib 2> /dev/null || true
 done
 cd ..
+codesign --force --sign - lib/*.dylib plugins/*.dylib
 ../../../vlc-cache-gen plugins
 cp lib/* $vlc_dir/
 cp -r -p plugins/ $vlc_dir/vlc/plugins
