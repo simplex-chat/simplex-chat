@@ -122,10 +122,8 @@ class AnimatedImageBoundsTest {
     assertFalse(frameCountWithinBounds(1))
     assertFalse(frameCountWithinBounds(-1))
     assertTrue(frameCountWithinBounds(2))
-    // The longest animation in this repository, and the bound itself
-    assertTrue(frameCountWithinBounds(1041))
-    assertTrue(frameCountWithinBounds(10_000))
-    assertFalse(frameCountWithinBounds(10_001))
+    assertTrue(frameCountWithinBounds(1_000))
+    assertFalse(frameCountWithinBounds(1_001))
   }
 
   private val gifHeader = "GIF89a".toByteArray() + bytes(2, 0, 2, 0, 0x80, 0, 0) + bytes(0, 0, 0, 0xFF, 0xFF, 0xFF)

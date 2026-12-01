@@ -132,7 +132,7 @@ fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, lin
         ?: if (linkMode == SimplexLinkMode.DESCRIPTION) ft.format.linkType.description else null
       if (t != null) "$t ${ft.format.viaHosts}" else ft.text
     }
-    is Format.ChainAddressLink -> ft.format.chainAddress.linkText(ft.format.showText, messageSigned).shown
+    is Format.ChainAddressLink -> ft.format.linkText(messageSigned).shown
     is Format.Command -> ft.text
     is Format.Escape -> ""
     is Format.Markup -> ft.format.token.drawnText
@@ -434,13 +434,14 @@ fun MarkdownText (
                 append(ft.text)
               } else {
                 hasLinks = true
-                val linkText = ft.format.chainAddress.linkText(ft.format.showText, messageSigned)
-                val ftStyle = if (linkText.warning) Format.linkStyle.copy(color = WarningOrange) else Format.linkStyle
+                val linkText = ft.format.linkText(messageSigned)
+                val ftStyle = if (linkText.warning != null) Format.linkStyle.copy(color = WarningOrange) else Format.linkStyle
                 withAnnotation(tag = "CHAIN_ADDRESS", annotation = i.toString()) {
                   if (linkText.label != null) withStyle(ftStyle) { append("${linkText.label} ") }
-                  if (linkText.sign != null) withStyle(ftStyle.copy(fontWeight = FontWeight.SemiBold, textDecoration = if (linkText.label == null) TextDecoration.None else ftStyle.textDecoration)) { append("${linkText.sign}\u00A0") }
+                  if (linkText.signs.isNotEmpty()) withStyle(ftStyle.copy(fontWeight = FontWeight.SemiBold, textDecoration = if (linkText.label == null) TextDecoration.None else ftStyle.textDecoration)) { linkText.signs.forEach { append("$it\u00A0") } }
                   withStyle(ftStyle) { append(linkText.text) }
                   if (linkText.chainName != null) withStyle(ftStyle.copy(fontStyle = FontStyle.Italic)) { append(" (${linkText.chainName})") }
+                  if (linkText.warning != null) withStyle(ftStyle) { append(" (${linkText.warning})") }
                 }
               }
             is Format.Email -> {
@@ -754,7 +755,7 @@ fun openBrowserAlert(uri: String, uriHandler: UriHandler) {
 }
 
 fun showOpenWalletAlert(link: Format.ChainAddressLink, messageSigned: Boolean, uriHandler: UriHandler, clipboard: ClipboardManager) {
-  val linkText = link.chainAddress.linkText(link.showText, messageSigned)
+  val linkText = link.linkText(messageSigned)
   AlertManager.shared.showAlertDialogButtonsColumn(
     title = generalGetString(MR.strings.open_in_wallet_question),
     text = AnnotatedString(linkText.toAddress?.let { String.format(generalGetString(MR.strings.chain_address_to_address), linkText.shown, it) } ?: linkText.shown),
@@ -764,9 +765,9 @@ fun showOpenWalletAlert(link: Format.ChainAddressLink, messageSigned: Boolean, u
         TextButton(onClick = {
           AlertManager.shared.hideAlert()
           try {
-            uriHandler.openUri(link.chainAddress.walletUri)
+            uriHandler.openUri(link.walletUri)
           } catch (_: Exception) {
-            showNoWalletAlert(link.chainAddress, clipboard)
+            showNoWalletAlert(link.walletUri, clipboard)
           }
         }) { Text(generalGetString(MR.strings.open_verb)) }
       }
@@ -774,16 +775,16 @@ fun showOpenWalletAlert(link: Format.ChainAddressLink, messageSigned: Boolean, u
   )
 }
 
-fun showNoWalletAlert(chainAddress: ChainAddress, clipboard: ClipboardManager) {
+fun showNoWalletAlert(walletUri: String, clipboard: ClipboardManager) {
   AlertManager.shared.showAlertDialogButtonsColumn(
     title = generalGetString(MR.strings.no_wallet_app),
     text = generalGetString(MR.strings.no_wallet_app_desc),
-    belowTextContent = { QRCode(chainAddress.walletUri, withLogo = false) },
+    belowTextContent = { QRCode(walletUri, withLogo = false) },
     buttons = {
       Column {
         SectionItemView({
           AlertManager.shared.hideAlert()
-          clipboard.setText(AnnotatedString(chainAddress.walletUri))
+          clipboard.setText(AnnotatedString(walletUri))
           showToast(generalGetString(MR.strings.copied))
         }) {
           Text(generalGetString(MR.strings.copy_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)

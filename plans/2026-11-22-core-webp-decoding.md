@@ -81,6 +81,9 @@ Decided by the product owner, 2026-11-24:
 - the desktop picker in this pull request (D11): "We need to have desktop picker to test sending and receiving";
 - the libwebp commit (Q1): "so I think we should clone/fork webp and use the same commit in our branch, and reference chrome using the same commit."
 
+Decided by the product owner, 2026-11-30, after an audit of the changes of libwebp main from `68dd1c30` to `d7bc35d2`:
+- the commits after `68dd1c30` (Q4 b), on "(b) Chrome's commit, as today": "this, obviously".
+
 The other rows are recommendations to the product owner.
 
 | ID | Choice | Options, recommended first |
@@ -100,11 +103,9 @@ The other rows are recommendations to the product owner.
 ```mermaid
 flowchart TD
   Q1["Q1 libwebp commit:<br>68dd1c30, decided"] --> FK["fork of libwebp in simplex-chat"]
-  FK --> Q4{"Q4 five commits after 68dd1c30"}
-  Q4 -->|"a, recommended: all five"| F5["submodule: the fork's commit of 68dd1c30, the five and WEBP_ALWAYS_INLINE"]
-  Q4 -->|"b: none"| F0["submodule: 68dd1c30 in the fork"]
-  F5 --> B["merge"]
-  F0 --> B
+  FK --> Q4["Q4 commits after 68dd1c30:<br>none, decided"]
+  Q4 --> F0["submodule: 68dd1c30 in the fork"]
+  F0 --> B["merge"]
   Q3{"Q3 desktop picker<br>after this pull request"} -->|"a, recommended: kept"| B
   Q3 -->|"b: commented out"| P["separate pull request"]
 ```
@@ -114,9 +115,9 @@ flowchart TD
 | Q1 | libwebp commit | (a) the release `v1.6.0`.<br>(b) `v1.6.0` until a release with `e7a90451`, `4391fdb0` and `bb3ad5bc`, then that release.<br>(c) main at `68dd1c30`, the commit of Chrome stable.<br>(d) `v1.6.0` with backported commits. | decided (c) by the product owner |
 | Q2 | Desktop picker in this pull request | (a) core only: desktop keeps the alert for every WebP image.<br>(b) core and desktop picker (D11): about 20 lines of Kotlin, desktopTest cases and WebP cases in the desktop-linux smoke test. | decided (b) by the product owner |
 | Q3 | Desktop picker after this pull request | (a) kept: a still WebP sent as JPEG or PNG, an animated WebP as its file, so that recipients of every version receive the kinds of images of master.<br>(b) commented out until the next version, in a separate pull request, as the product owner proposed. | (a) |
-| Q4 | Commits of libwebp main after `68dd1c30` in the fork's commit | (a) the `src` and `sharpyuv` changes of `1844042d`, `85755959`, `90ffd412`, `f9c049d5` and `5c8c69eb`, in this order, with the definition of `WEBP_ALWAYS_INLINE` in src/webp/types.h from `bd19f549`, 7 lines, which `90ffd412` uses and `68dd1c30` lacks: 13 files changed, none added or removed, `utils.c` unchanged; their `tests/fuzzer` changes conflict with `68dd1c30` and are left out; `JuicyPixels-libwebp` of hs-jpeg-turbo branch `ep/webp-measure` is built with them, and its tests and the armv7 and sanitizer checks pass in CI ([run](https://github.com/evgeny-simplex/hs-jpeg-turbo/actions/runs/45529153591)).<br>(b) `68dd1c30` alone, the commit of Chrome 158 and 159. | (a) |
+| Q4 | Commits of libwebp main after `68dd1c30` in the fork's commit | (a) the `src` and `sharpyuv` changes of `1844042d`, `85755959`, `90ffd412`, `f9c049d5` and `5c8c69eb`, in this order, with the definition of `WEBP_ALWAYS_INLINE` in src/webp/types.h from `bd19f549`, 7 lines, which `90ffd412` uses and `68dd1c30` lacks: 13 files changed, none added or removed, `utils.c` unchanged; their `tests/fuzzer` changes conflict with `68dd1c30` and are left out; `JuicyPixels-libwebp` of hs-jpeg-turbo branch `ep/webp-measure` is built with them, and its tests and the armv7 and sanitizer checks pass in CI ([run](https://github.com/evgeny-simplex/hs-jpeg-turbo/actions/runs/45529153591)).<br>(b) `68dd1c30` alone, the commit of Chrome 158 and 159. | decided (b) by the product owner |
 
-Implemented with Q1 (c), Q2 (b) and Q4 (b) until the fork exists; with Q4 (a), only the submodule's URL and commit change.
+Implemented with Q1 (c), Q2 (b) and Q4 (b).
 
 ### Q1: libwebp commit
 
@@ -126,8 +127,6 @@ Decided (c), main at `68dd1c30` (9 Oct 2026). The product owner, 2026-11-24: "so
 - The submodule's URL stays `https://github.com/webmproject/libwebp` until the fork exists in simplex-chat; `68dd1c30` is an ancestor of its main.
 - The 49 C files of libwebp's decoder and demuxer exist at `68dd1c30`; from `v1.6.0`, `src/utils/bounds_safety.h` and `sharpyuv/sharpyuv_avx2.c` are the files added in `src` and `sharpyuv`, and none is removed; `COPYING` and `PATENTS` are unchanged.
 - At `68dd1c30`, the pixel buffers of a lossless frame and of lossless-coded alpha hold a window of rows (vp8l_dec.c:1200-1222, 1846-1894), and the alpha plane of a lossy frame a window of rows (frame_dec.c:729-731, alpha_dec.c:129-146).
-- Q4 tested: the jobs `later-fixes-tests` and `later-fixes-check` of `ep/webp-measure` apply the changes of Q4 (a) onto the submodule from github.com/webmproject/libwebp, then run the tests of `JuicyPixels-libwebp` and `webp-check.sh` ([run](https://github.com/evgeny-simplex/hs-jpeg-turbo/actions/runs/45529153591)); without `WEBP_ALWAYS_INLINE`, src/dsp/dsp.h of `90ffd412` does not compile at `68dd1c30` ([run](https://github.com/evgeny-simplex/hs-jpeg-turbo/actions/runs/45514832350)).
-
 ## Apps (Q2 b)
 
 ```mermaid

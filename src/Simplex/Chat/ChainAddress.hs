@@ -8,11 +8,12 @@
 
 module Simplex.Chat.ChainAddress
   ( ChainAddress (..),
-    ChainCurrency (..),
-    UnknownCurrency (..),
+    TokenChain (..),
     bareAddress,
     hyperlinkLabel,
     isChainScheme,
+    shortenAddress,
+    toWalletUri,
     uriAddress,
   )
 where
@@ -43,35 +44,34 @@ import Data.Word (Word64)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Eth.Address (Address)
-import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, parseAll, sumTypeJSON)
+import Simplex.Messaging.Parsers (dropPrefix, parseAll, sumTypeJSON)
 import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, tshow, (<$$>), (<$?>))
 import qualified URI.ByteString as U
 
-data ChainAddress = ChainAddress
-  { currency :: ChainCurrency,
-    address :: Text,
-    walletUri :: Text
-  }
+data ChainAddress
+  = CASymbol {symbol :: Text}
+  | CATicker {ticker :: Text, chainName :: Maybe Text}
+  | CAUnknownChain {chainId :: Int64}
+  | CAUnknownToken {tokenChain :: TokenChain}
   deriving (Eq, Show)
 
-data ChainCurrency
-  = CYSymbol {symbol :: Text, amount :: Maybe Text}
-  | CYTicker {ticker :: Text, chainName :: Maybe Text, amount :: Maybe Text}
-  | CYUnknown {unknown :: UnknownCurrency}
+data TokenChain
+  = TCListed {chainName :: Maybe Text}
+  | TCUnlisted {chainId :: Int64}
   deriving (Eq, Show)
 
-data UnknownCurrency = UCChain | UCToken | UCChainAndToken
-  deriving (Eq, Show)
-
-hyperlinkLabel :: Text -> Text -> ChainAddress -> Maybe (Maybe Text)
-hyperlinkLabel t l ChainAddress {address, walletUri}
+hyperlinkLabel :: Text -> Text -> Text -> Maybe (Maybe Text)
+hyperlinkLabel t l address
   | t == l = Just Nothing
   | hasOtherAddress addresses t = Nothing
   | otherwise = Just $ mfilter (not . hasAddress addresses) (Just t)
   where
-    addresses = address :| filter (addressLike . encodeUtf8) (T.split (not . isAsciiAlphaNum) walletUri)
+    addresses = address :| filter (addressLike . encodeUtf8) (T.split (not . isAsciiAlphaNum) l)
 
-bareAddress :: ByteString -> Maybe (Maybe ChainAddress)
+shortenAddress :: Text -> Text
+shortenAddress a = if T.length a > 10 then T.take 6 a <> "…\x2060" <> T.takeEnd 4 a else a
+
+bareAddress :: ByteString -> Maybe (Maybe ((ChainAddress, Text, Maybe Text), Text))
 bareAddress w =
   guard (B.length w >= 14)
     *> A.choice
@@ -82,18 +82,22 @@ bareAddress w =
         link "litecoin" (coin "LTC") <$$> (segwit "ltc" w <|> base58Check ["L", "M"] ["\48", "\50"] w),
         link "dogecoin" (coin "DOGE") <$$> dogecoin w,
         link "bitcoincash" (coin "BCH") <$$> cashAddr w,
-        link "ethereum" (CYUnknown UCChain) <$$> (evm w <* guard (not $ singleCase $ B.drop 2 w)),
+        link "ethereum" (coin "ETH") <$$> (evm w <* guard (not $ singleCase $ B.drop 2 w)),
         link "flux" (coin "FLUX") <$$> sapling "za" w
       ]
     <* guard (B.all isAsciiAlphaNum w)
   where
-    link scheme currency address = ChainAddress currency address $ safeDecodeUtf8 $ scheme <> ":" <> w
-    coin ticker = CYTicker ticker Nothing Nothing
+    link scheme (currency, amount) address = ((currency, address, amount), safeDecodeUtf8 $ scheme <> ":" <> w)
+    coin ticker = (CATicker ticker Nothing, Nothing)
 
-uriAddress :: U.URI -> Maybe ChainAddress
+uriAddress :: U.URI -> Maybe (ChainAddress, Text, Maybe Text)
 uriAddress uri@U.URI {uriScheme = U.Scheme s} = uriAddress_ s >>= ($ uri)
 
-uriAddress_ :: ByteString -> Maybe (U.URI -> Maybe ChainAddress)
+toWalletUri :: U.URI -> Text
+toWalletUri U.URI {uriScheme = U.Scheme s, uriAuthority, uriPath, uriQuery = U.Query q} =
+  safeDecodeUtf8 $ U.serializeURIRef' $ U.URI (U.Scheme $ B.map toLower s) Nothing (maybe uriPath (U.hostBS . U.authorityHost) uriAuthority) (U.Query $ map (first $ B.map toLower) q) Nothing
+
+uriAddress_ :: ByteString -> Maybe (U.URI -> Maybe (ChainAddress, Text, Maybe Text))
 uriAddress_ s = case scheme of
   "bitcoin" -> uri (bip21Keys <> ["lightning", "lno"]) $ bitcoinLink <$> optional (addressP bitcoinAddress)
   "lightning" -> uri [] $ lightningLink <$> addressP (\w -> lightningAddress w <|> (,Nothing) <$$> offer w)
@@ -112,7 +116,7 @@ uriAddress_ s = case scheme of
     bip21Keys = ["amount", "label", "message"]
     zip321Keys = bip21Keys <> ["address", "memo"]
     fluxKeys = zip321Keys <> ["action", "coin", "callback"]
-    uri :: [ByteString] -> Parser (U.Query -> Parser (Text -> ChainAddress)) -> Maybe (U.URI -> Maybe ChainAddress)
+    uri :: [ByteString] -> Parser (U.Query -> Parser (ChainAddress, Text, Maybe Text)) -> Maybe (U.URI -> Maybe (ChainAddress, Text, Maybe Text))
     uri keys pathP = Just $ \U.URI {uriAuthority, uriPath, uriQuery = U.Query q, uriFragment} -> do
       guard $ isNothing uriFragment
       path <- case uriAuthority of
@@ -122,7 +126,7 @@ uriAddress_ s = case scheme of
       query <- U.Query <$> traverse (\(k, v) -> (,v) <$> knownKey k) q
       let oneValueKeys = [k | (k, _) <- U.queryPairs query, k `elem` keys, k `notElem` ["lightning", "lno"]]
       guard $ nubOrd oneValueKeys == oneValueKeys
-      ($ walletUri path query) <$> eitherToMaybe (parseAll (pathP >>= ($ query)) path)
+      eitherToMaybe (parseAll (pathP >>= ($ query)) path)
       where
         knownKey k
           | "req-" `B.isPrefixOf` lowerKey = Nothing
@@ -130,7 +134,6 @@ uriAddress_ s = case scheme of
           | otherwise = Just k
           where
             lowerKey = B.map toLower k
-    walletUri path query = safeDecodeUtf8 $ U.serializeURIRef' $ U.URI (U.Scheme scheme) Nothing path query Nothing
 
 isChainScheme :: ByteString -> Bool
 isChainScheme s = isJust (uriAddress_ s)
@@ -144,12 +147,12 @@ params p key (U.Query q) = traverse (either fail pure . parseAll p) [v | (k, v) 
 textParam :: ByteString -> U.Query -> Parser (Maybe Text)
 textParam key query = join <$> param uriTextP key query
 
-chainLink :: ChainCurrency -> NonEmpty Text -> [Maybe Text] -> Parser (Text -> ChainAddress)
-chainLink currency addresses@(address :| _) texts
+chainLink :: (ChainAddress, Maybe Text) -> NonEmpty Text -> [Maybe Text] -> Parser (ChainAddress, Text, Maybe Text)
+chainLink (currency, amount) addresses@(address :| _) texts
   | any (hasOtherAddress addresses) (catMaybes texts) = fail "other address in label or message"
-  | otherwise = pure $ ChainAddress currency address
+  | otherwise = pure (currency, address, amount)
 
-bitcoinLink :: Maybe Text -> U.Query -> Parser (Text -> ChainAddress)
+bitcoinLink :: Maybe Text -> U.Query -> Parser (ChainAddress, Text, Maybe Text)
 bitcoinLink address query = do
   instructions <- (<>) <$> params (addressP lightningAddress) "lightning" query <*> params ((,Nothing) <$> addressP offer) "lno" query
   case (address, instructions) of
@@ -157,88 +160,89 @@ bitcoinLink address query = do
     (Nothing, (a, invoiceAmount) : more) -> bip21Link (lightning . (<|> invoiceAmount)) (a :| map fst more) [] query
     (Nothing, []) -> fail "no address"
 
-bitcoin :: Maybe Text -> ChainCurrency
-bitcoin = CYSymbol "₿"
+bitcoin :: Maybe Text -> (ChainAddress, Maybe Text)
+bitcoin = (CASymbol "\8383",)
 
-lightning :: Maybe Text -> ChainCurrency
-lightning = CYSymbol "ϟ"
+lightning :: Maybe Text -> (ChainAddress, Maybe Text)
+lightning = (CASymbol "ϟ",)
 
-coinLink :: Text -> Text -> U.Query -> Parser (Text -> ChainAddress)
-coinLink ticker address = bip21Link (CYTicker ticker Nothing) (address :| []) []
+coinLink :: Text -> Text -> U.Query -> Parser (ChainAddress, Text, Maybe Text)
+coinLink ticker address = bip21Link (CATicker ticker Nothing,) (address :| []) []
 
-bip21Link :: (Maybe Text -> ChainCurrency) -> NonEmpty Text -> [Maybe Text] -> U.Query -> Parser (Text -> ChainAddress)
+bip21Link :: (Maybe Text -> (ChainAddress, Maybe Text)) -> NonEmpty Text -> [Maybe Text] -> U.Query -> Parser (ChainAddress, Text, Maybe Text)
 bip21Link currency addresses texts query = do
   amount <- param (amountP 8) "amount" query
   label <- textParam "label" query
   message <- textParam "message" query
   chainLink (currency amount) addresses (label : message : texts)
 
-lightningLink :: (Text, Maybe Text) -> U.Query -> Parser (Text -> ChainAddress)
+lightningLink :: (Text, Maybe Text) -> U.Query -> Parser (ChainAddress, Text, Maybe Text)
 lightningLink (address, amount) _ = chainLink (lightning amount) (address :| []) []
 
-ethereumP :: Parser (U.Query -> Parser (Text -> ChainAddress))
+ethereumP :: Parser (U.Query -> Parser (ChainAddress, Text, Maybe Text))
 ethereumP = do
   target <- optional (A.string "pay-") *> addressP evm
-  chain <- (>>= (`lookup` evmChains)) <$> optional (A.char '@' *> chainIdP)
+  chainId <- A.option 1 (A.char '@' *> chainIdP)
+  let chain = maybe (Left chainId) Right $ lookup chainId evmChains
   transferLink target chain <$ A.string "/transfer" <|> pure (valueLink target chain)
   where
-    chainIdP = mfilter (inRange (1, toInteger (maxBound :: Int64))) A.decimal
+    chainIdP = fromInteger <$> mfilter (inRange (1, toInteger (maxBound :: Int64))) A.decimal
 
-valueLink :: Text -> Maybe ChainInfo -> U.Query -> Parser (Text -> ChainAddress)
+valueLink :: Text -> Either Int64 ChainInfo -> U.Query -> Parser (ChainAddress, Text, Maybe Text)
 valueLink address chain query = do
   value <- param evmIntegerP "value" query
-  let currency = maybe (CYUnknown UCChain) (\ChainInfo {chainName, coin} -> CYTicker coin chainName $ decimalText 18 <$> value) chain
-  chainLink currency (address :| []) []
+  let currency = either CAUnknownChain (\ChainInfo {chainName, coin} -> CATicker coin chainName) chain
+  chainLink (currency, decimalText 18 <$> value) (address :| []) []
 
-transferLink :: Text -> Maybe ChainInfo -> U.Query -> Parser (Text -> ChainAddress)
+transferLink :: Text -> Either Int64 ChainInfo -> U.Query -> Parser (ChainAddress, Text, Maybe Text)
 transferLink token chain query@(U.Query q) = do
   guard $ isNothing $ lookup "value" q
   address <- maybe (fail "no address") pure =<< param (addressP evm) "address" query
   units <- param evmIntegerP "uint256" query
   let currency = case chain of
-        Just ChainInfo {chainName, tokens} -> maybe (CYUnknown UCToken) (\ChainToken {ticker, decimals} -> CYTicker ticker chainName $ decimalText decimals <$> units) $ lookup token tokens
-        Nothing -> CYUnknown UCChainAndToken
+        Right ChainInfo {chainName, tokens} -> maybe (CAUnknownToken $ TCListed chainName, Nothing) (\ChainToken {ticker, decimals} -> (CATicker ticker chainName, decimalText decimals <$> units)) $ lookup token tokens
+        Left chainId -> (CAUnknownToken $ TCUnlisted chainId, Nothing)
   chainLink currency (address :| [token]) []
 
-moneroLink :: Text -> U.Query -> Parser (Text -> ChainAddress)
+moneroLink :: Text -> U.Query -> Parser (ChainAddress, Text, Maybe Text)
 moneroLink address query@(U.Query q) = do
   guard $ all (B.notElem ';' . snd) q
   amount <- param (amountP 12) "tx_amount" query
   label <- textParam "recipient_name" query
   message <- textParam "tx_description" query
-  chainLink (CYTicker "XMR" Nothing amount) (address :| []) [label, message]
+  chainLink (CATicker "XMR" Nothing, amount) (address :| []) [label, message]
 
-zip321Link :: Text -> (ByteString -> Maybe (Maybe (Text, Bool))) -> Maybe (Text, Bool) -> U.Query -> Parser (Text -> ChainAddress)
+zip321Link :: Text -> (ByteString -> Maybe (Maybe (Text, Bool))) -> Maybe (Text, Bool) -> U.Query -> Parser (ChainAddress, Text, Maybe Text)
 zip321Link ticker coinAddress path query@(U.Query q) = do
   guard $ not $ any (B.elem '.' . fst) q
   (address, shielded) <- oneAddress =<< param (addressP coinAddress) "address" query
   memo <- param memoP "memo" query
   guard $ shielded || isNothing memo
-  bip21Link (CYTicker ticker Nothing) (address :| []) [join memo] query
+  bip21Link (CATicker ticker Nothing,) (address :| []) [join memo] query
   where
     oneAddress addressParam = case (path, addressParam) of
       (Just a, Nothing) -> pure a
       (Nothing, Just a) -> pure a
       _ -> fail "one address required"
 
-fluxLink :: Maybe (Text, Bool) -> U.Query -> Parser (Text -> ChainAddress)
+fluxLink :: Maybe (Text, Bool) -> U.Query -> Parser (ChainAddress, Text, Maybe Text)
 fluxLink path query@(U.Query q) = do
   _ <- param (A.stringCI "pay") "action" query
   guard $ isNothing $ lookup "callback" q
   _ <- param (mfilter (`elem` ["flux", "zelcash", "zel"]) $ B.map toLower <$> A.takeByteString) "coin" query
   zip321Link "FLUX" fluxAddress path query
 
-zelLink :: Maybe (Text, Bool) -> U.Query -> Parser (Text -> ChainAddress)
+zelLink :: Maybe (Text, Bool) -> U.Query -> Parser (ChainAddress, Text, Maybe Text)
 zelLink path query@(U.Query q) = do
   guard $ isJust path || isJust (lookup "coin" q)
   fluxLink path query
 
-solanaLink :: Text -> U.Query -> Parser (Text -> ChainAddress)
+solanaLink :: Text -> U.Query -> Parser (ChainAddress, Text, Maybe Text)
 solanaLink address query = do
   mint <- param (addressP solanaKey) "spl-token" query
   currency <- case mint of
-    Nothing -> CYTicker "SOL" Nothing <$> amountWith 9
-    Just m -> maybe (CYUnknown UCToken <$ amountWith maxBound) (\ChainToken {ticker, decimals} -> CYTicker ticker (Just "Solana") <$> amountWith decimals) $ lookup m solanaTokens
+    Nothing -> (CATicker "SOL" Nothing,) <$> amountWith 9
+    Just m -> maybe ((CAUnknownToken $ TCListed $ Just "Solana", Nothing) <$ amountWith maxBound) (\ChainToken {ticker, decimals} -> (CATicker ticker $ Just "Solana",) <$> amountWith decimals) $ lookup m solanaTokens
   label <- textParam "label" query
   message <- textParam "message" query
   memo <- textParam "memo" query
@@ -321,18 +325,19 @@ data ChainInfo = ChainInfo {chainName :: Maybe Text, coin :: Text, tokens :: [(T
 
 data ChainToken = ChainToken {ticker :: Text, decimals :: Int}
 
-evmChains :: [(Integer, ChainInfo)]
+evmChains :: [(Int64, ChainInfo)]
 evmChains =
   [ (1, ChainInfo Nothing "ETH" [usdt "0xdAC17F958D2ee523a2206206994597C13D831ec7" 6, usdc "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" 6]),
     (10, ChainInfo (Just "OP Mainnet") "ETH" [usdt "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58" 6, usdc "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85" 6]),
-    (56, ChainInfo (Just "BNB Smart Chain") "BNB" [usdt "0x55d398326f99059fF775485246999027B3197955" 18, usdc "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d" 18]),
-    (137, ChainInfo (Just "Polygon") "POL" [usdt "0xc2132D05D31c914a87C6611C10748AEb04B58e8F" 6, usdc "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359" 6]),
+    (56, ChainInfo (Just "BNB Smart Chain") "BNB" [usdt "0x55d398326f99059fF775485246999027B3197955" 18, usdc "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d" 18, eth "0x2170Ed0880ac9A755fd29B2688956BD959F933F8" 18]),
+    (137, ChainInfo (Just "Polygon") "POL" [usdt "0xc2132D05D31c914a87C6611C10748AEb04B58e8F" 6, usdc "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359" 6, eth "0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619" 18]),
     (8453, ChainInfo (Just "Base") "ETH" [usdt "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2" 6, usdc "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" 6]),
     (42161, ChainInfo (Just "Arbitrum One") "ETH" [usdt "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9" 6, usdc "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" 6])
   ]
   where
     usdt contract = (contract,) . ChainToken "USDT"
     usdc contract = (contract,) . ChainToken "USDC"
+    eth contract = (contract,) . ChainToken "ETH"
 
 solanaTokens :: [(Text, ChainToken)]
 solanaTokens =
@@ -533,8 +538,6 @@ lowerText = safeDecodeUtf8 . B.map toLower
 isAsciiAlphaNum :: Char -> Bool
 isAsciiAlphaNum c = isAscii c && isAlphaNum c
 
-$(JQ.deriveJSON (enumJSON $ dropPrefix "UC") ''UnknownCurrency)
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "TC") ''TokenChain)
 
-$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "CY") ''ChainCurrency)
-
-$(JQ.deriveJSON defaultJSON ''ChainAddress)
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "CA") ''ChainAddress)
