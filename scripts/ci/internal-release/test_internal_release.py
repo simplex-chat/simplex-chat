@@ -640,7 +640,7 @@ class EarlierRunTest(ScriptTest):
         )
 
     @staticmethod
-    def run(path: str, event: str = "push") -> dict:
+    def workflow_run(path: str, event: str = "push") -> dict:
         return {"path": f".github/workflows/{path}", "event": event}
 
     @staticmethod
@@ -669,12 +669,12 @@ class EarlierRunTest(ScriptTest):
             self.artifact(4, "2026-11-04T00:00:00Z", repository=2),
             self.artifact(5, "2026-11-05T00:00:00Z", expired=True),
         ]
-        result = self.earlier_run({"artifacts": artifacts}, self.run("build.yml"), {"status": "ahead"})
+        result = self.earlier_run({"artifacts": artifacts}, self.workflow_run("build.yml"), {"status": "ahead"})
         self.assert_used(result, 2)
         self.assertEqual(self.requests(), [["api", f"repos/{REPOSITORY}/actions/artifacts?name=core-1&per_page=100"], *self.checks(2)])
 
     def test_runs_of_other_workflows_are_not_used(self):
-        result = self.earlier_run(self.two_runs(), self.run("cla.yml"), self.run("internal-release.yml", "schedule"), {"status": "identical"})
+        result = self.earlier_run(self.two_runs(), self.workflow_run("cla.yml"), self.workflow_run("internal-release.yml", "schedule"), {"status": "identical"})
         self.assert_used(result, 1)
         self.assertEqual(self.requests()[1:], [self.checks(2)[0], *self.checks(1)])
 
@@ -685,20 +685,20 @@ class EarlierRunTest(ScriptTest):
                 shutil.rmtree(self.tmp / "calls")
                 (self.tmp / "calls").mkdir()
                 self.output.write_text("")
-                result = self.earlier_run(self.two_runs(), self.run("build.yml", event), self.run("android-emu.yml", "workflow_dispatch"), {"status": "ahead"})
+                result = self.earlier_run(self.two_runs(), self.workflow_run("build.yml", event), self.workflow_run("android-emu.yml", "workflow_dispatch"), {"status": "ahead"})
                 self.assert_used(result, 1)
 
     def test_a_pull_request_uses_the_runs_of_its_branch(self):
-        result = self.earlier_run(self.two_runs("feature"), self.run("build.yml", "pull_request"), {"status": "ahead"}, event="pull_request", branch="feature")
+        result = self.earlier_run(self.two_runs("feature"), self.workflow_run("build.yml", "pull_request"), {"status": "ahead"}, event="pull_request", branch="feature")
         self.assert_used(result, 2)
 
     def test_runs_of_commits_outside_the_history_are_not_used(self):
-        result = self.earlier_run(self.two_runs(), self.run("android-emu.yml"), {"status": "diverged"}, self.run("desktop-linux.yml"), {"status": "behind"})
+        result = self.earlier_run(self.two_runs(), self.workflow_run("android-emu.yml"), {"status": "diverged"}, self.workflow_run("desktop-linux.yml"), {"status": "behind"})
         self.assert_used(result, None)
         self.assertEqual(self.requests()[1:], [*self.checks(2), *self.checks(1)])
 
     def test_a_failed_request_skips_the_run(self):
-        result = self.earlier_run(self.two_runs(), self.run("ios-sim.yml"), None, None)
+        result = self.earlier_run(self.two_runs(), self.workflow_run("ios-sim.yml"), None, None)
         self.assert_used(result, None)
         self.assertEqual(self.requests()[1:], [*self.checks(2), self.checks(1)[0]])
 
