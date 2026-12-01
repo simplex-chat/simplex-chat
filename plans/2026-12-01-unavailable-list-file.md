@@ -35,8 +35,8 @@ ini examples
   unavailable_file = /var/lib/simplex-store-service/unavailable.txt
 ```
 
-A deployment with the list at another path is started as before. The move of a list from `config/` is in the
-README, "Deployment".
+A deployment with the list at another path is started as before. The move of a list from `config/`, also
+into a folder that Docker created as root, is in the README, "Deployment".
 
 ```mermaid
 flowchart LR
