@@ -237,7 +237,8 @@ private fun transferredFile(ext: String): File {
 }
 
 private fun dibAfterPalette(stream: InputStream): ByteArray {
-  val palette = stream.readNBytes(8)
-  stream.skipNBytes(4L * ((palette[2].toInt() and 0xFF) or ((palette[3].toInt() and 0xFF) shl 8)))
+  val logPalette = stream.readNBytes(8)
+  val paletteEntries = (logPalette[2].toInt() and 0xFF) or ((logPalette[3].toInt() and 0xFF) shl 8)
+  stream.skipNBytes(4L * paletteEntries)
   return stream.readBytes()
 }
