@@ -157,8 +157,9 @@ All JNI declarations reside in [`Core.kt`](../common/src/commonMain/kotlin/chat/
 | 29 | [`chatImageNextFrameBitmap()`](../common/src/commonMain/kotlin/chat/simplex/common/platform/Core.kt#L57) | `external fun chatImageNextFrameBitmap(image: Long, bitmap: Any): Int` | 57 | Android: write the next frame into an ARGB_8888 `android.graphics.Bitmap` of the width and height in `info` of the open, the first frame again after the last; returns its duration in ms, 0 for a still picture, −1 for an error |
 | 30 | [`chatImageNextFramePixels()`](../common/src/commonMain/kotlin/chat/simplex/common/platform/Core.kt#L58) | `external fun chatImageNextFramePixels(image: Long, pixels: Long, rowBytes: Int, format: Int): Int` | 58 | Desktop: write the next frame to the pixel address of a Skia bitmap, premultiplied, `format` 0 RGBA or 1 BGRA; returns as `chatImageNextFrameBitmap` |
 | 31 | [`chatImageClose()`](../common/src/commonMain/kotlin/chat/simplex/common/platform/Core.kt#L59) | `@JvmName("chatImageClose") external fun nativeChatImageClose(image: Long)` | 59 | Free the handle |
+| 32 | [`chatImageBmpHeader()`](../common/src/commonMain/kotlin/chat/simplex/common/platform/Core.kt#L60) | `@JvmName("chatImageBmpHeader") external fun nativeChatImageBmpHeader(dib: ByteArray): ByteArray`, called through [`var chatImageBmpHeader`](../common/src/commonMain/kotlin/chat/simplex/common/platform/Core.kt#L61), which tests replace | 60 | Desktop: the 14-byte file header of a BMP file whose remaining bytes are `dib`, a Windows bitmap without its file header |
 
-**Total: 31 external native functions** (the `ChatCtrl` type alias at [line 23](../common/src/commonMain/kotlin/chat/simplex/common/platform/Core.kt#L23) is `Long`, representing the Haskell-side controller pointer).
+**Total: 32 external native functions** (the `ChatCtrl` type alias at [line 23](../common/src/commonMain/kotlin/chat/simplex/common/platform/Core.kt#L23) is `Long`, representing the Haskell-side controller pointer).
 
 <a id="initChatControllerOnStart"></a>
 <a id="chatInitTemporaryDatabase"></a>

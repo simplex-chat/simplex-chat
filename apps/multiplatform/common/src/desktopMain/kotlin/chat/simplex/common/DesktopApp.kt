@@ -35,6 +35,7 @@ fun showApp() {
   // Probe SystemTray off the EDT — the lazy's first read would otherwise block the
   // EDT during composition; JDK-8322750's GNOME detection forks a subprocess.
   trayIsAvailable
+  mapPictureFormatsToBytes()
   while (true) {
     val closedByError = mutableStateOf(false)
     application(exitProcessOnExit = false) {

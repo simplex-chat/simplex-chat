@@ -10,9 +10,9 @@ import chat.simplex.common.views.helpers.MAX_FILE_SIZE_XFTP
 import chat.simplex.common.views.helpers.copyInputStreamToFile
 import chat.simplex.res.*
 import org.jetbrains.skia.ColorType
-import java.awt.Image
 import java.awt.RenderingHints
 import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.SystemFlavorMap
 import java.awt.datatransfer.Transferable
 import java.awt.geom.AffineTransform
 import java.awt.image.AffineTransformOp
@@ -193,9 +193,17 @@ fun BufferedImage.flip(vertically: Boolean, horizontally: Boolean): BufferedImag
   return AffineTransformOp(tx, AffineTransformOp.TYPE_NEAREST_NEIGHBOR).filter(this, null)
 }
 
-private val transferredPictureTypes = listOf("image/png" to "png", "image/jpeg" to "jpg", "image/gif" to "gif", "image/webp" to "webp")
+private val transferredPictureTypes = listOf("image/png" to "png", "image/jpeg" to "jpg", "image/gif" to "gif", "image/webp" to "webp", "image/bmp" to "bmp")
 
-fun mapPictureFormatsToBytes() {}
+private val windowsBitmapFlavor = DataFlavor("image/x-dib; class=java.io.InputStream")
+
+fun mapPictureFormatsToBytes() {
+  (SystemFlavorMap.getDefaultFlavorMap() as SystemFlavorMap).run {
+    addFlavorForUnencodedNative("PNG", DataFlavor("image/png; class=java.io.InputStream"))
+    addFlavorForUnencodedNative("JFIF", DataFlavor("image/jpeg; class=java.io.InputStream"))
+    addFlavorForUnencodedNative("DIB", windowsBitmapFlavor)
+  }
+}
 
 fun transferredPictureFile(transferable: Transferable?): File? {
   if (transferable == null) return null
@@ -205,7 +213,13 @@ fun transferredPictureFile(transferable: Transferable?): File? {
   return try {
     when {
       bytes != null -> transferredFile(bytes.second).also { file -> (transferable.getTransferData(bytes.first) as InputStream).use { copyInputStreamToFile(it, file, MAX_FILE_SIZE_XFTP) } }
-      transferable.isDataFlavorSupported(DataFlavor.imageFlavor) -> transferredFile("png").also { ImageIO.write((transferable.getTransferData(DataFlavor.imageFlavor) as Image).toBufferedImage(), "png", it) }
+      transferable.isDataFlavorSupported(windowsBitmapFlavor) -> transferredFile("bmp").also { file ->
+        val dib = (transferable.getTransferData(windowsBitmapFlavor) as InputStream).use(::dibAfterPalette)
+        file.outputStream().use {
+          it.write(chatImageBmpHeader(dib))
+          it.write(dib)
+        }
+      }
       else -> null
     }
   } catch (e: Exception) {
@@ -222,9 +236,8 @@ private fun transferredFile(ext: String): File {
   }
 }
 
-private fun Image.toBufferedImage(): BufferedImage =
-  BufferedImage(getWidth(null), getHeight(null), BufferedImage.TYPE_INT_ARGB).also {
-    val graphics = it.createGraphics()
-    graphics.drawImage(this, 0, 0, null)
-    graphics.dispose()
-  }
+private fun dibAfterPalette(stream: InputStream): ByteArray {
+  val palette = stream.readNBytes(8)
+  stream.skipNBytes(4L * ((palette[2].toInt() and 0xFF) or ((palette[3].toInt() and 0xFF) shl 8)))
+  return stream.readBytes()
+}

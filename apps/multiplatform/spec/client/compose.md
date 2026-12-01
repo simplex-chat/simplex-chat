@@ -323,7 +323,7 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 **`onFilesAttached`** (line ~270):
 Groups dropped/pasted files into images and non-images; routes to `processPickedMedia` or `processPickedFile`.
 
-On desktop, a picture pasted or dropped without a file is written to a temporary file (`transferredPictureFile`) and passed to `processPickedMedia`: the PNG, JPEG, GIF or WebP bytes that the source app offers, or, when it offers none of them, a PNG of the pixels that Java decodes from the platform image.
+On desktop, a picture pasted or dropped without a file is written to a temporary file (`transferredPictureFile`) and passed to `processPickedMedia`: the PNG, JPEG, GIF, WebP or BMP bytes that the source app offers, or, when it offers none of them, a BMP file of a Windows bitmap (CF_DIB) with the 14-byte header that core makes (`chatImageBmpHeader`); a picture offered only in another format, such as TIFF, is not pasted. [`mapPictureFormatsToBytes()`](../../common/src/desktopMain/kotlin/chat/simplex/common/platform/Images.desktop.kt#L200-L206), called before the window opens, maps the clipboard formats PNG and JPEG of Windows and macOS (the JDK's natives `PNG` and `JFIF`) and CF_DIB of Windows (`DIB`) to streams of their bytes, which the JDK offers otherwise only as images that Java decodes; the JDK reads CF_DIB with the clipboard's palette (a `LOGPALETTE`) before the bitmap, which `transferredPictureFile` skips.
 
 ### Send Flow
 
