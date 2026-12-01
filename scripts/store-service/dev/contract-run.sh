@@ -53,6 +53,7 @@ AMOUNTS="expects the mock's coin amounts, a price at the invoice's rate, or its 
 PROFILES="expects the profiles the mock makes up for its links; the service reads a link's profile from the link's server, which these links are not on"
 MONERO="pays late in Monero, which the service credits only when BTCPay's Monero settled-confirmation threshold is 1 or more; the fake BTCPay's Monero fixture sets none"
 UNREGISTER="ends a registration with /control/unregister, which only the mock does; the service sets ended only in its hourly sweep or at a register check, which the run does not reach after an unregister"
+OLD_CODE_LIMIT="expects the code limit of 10 a minute of the page before simplex.domains#39; the service allows 20"
 
 EXCLUDED=(
   "the service's mode is at /api/config: open by default, codes once the mock takes codes only, the page the same in both" "$STATE"
@@ -120,7 +121,7 @@ EXCLUDED=(
   "Continue pressed while a link is checked is busy where it stands, says so, and goes on once the check ends" "$SEARCH"
   "a part payment on a closed invoice, once credited, says so and gets an invoice for the whole price of the same name in the main button's place" "$AMOUNTS"
   "an invoice past its rate window that part of the payment reached stays open, asks for no more, and registers once paid" "$OVERDUE"
-  "a browser restored before another browser made a new invoice carries on with that invoice once its name code is entered again" "$STATE"
+  "a browser restored before another browser made a new invoice carries on with that invoice" "$STATE"
   "a forgotten order whose code's lookup is rate limited waits as asked, then answers" "$SEARCH"
   "a code order's selection refused for its code says why in that refusal's words" "$CODE_STATE"
   "a code applied to the tab is taken off once Your names or Check your code reads it as one that cannot be used" "$CODE_STATE"
@@ -147,6 +148,8 @@ EXCLUDED=(
   "a whole payment after the close, once credited, says so and offers a new invoice beside the refund" "$MONERO"
   "a registration ended in its dispute period is shown with Register with code alone, as the other endings are" "$MODE"
   "a registration ended in its dispute period is shown as ended on its order's page, in Your names and in Edit links, and its name is available again" "$UNREGISTER"
+  "a client's code checks and code orders past the code limit in a minute are rate_limited with the wait, whatever each answered, and another client's are not" "$OLD_CODE_LIMIT"
+  "a code check past the service's limit counts down its wait, then checks the code again by itself" "$OLD_CODE_LIMIT"
 )
 
 RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/names-contract-run.XXXXXX")"
