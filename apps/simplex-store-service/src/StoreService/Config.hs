@@ -55,6 +55,7 @@ import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, decodeUtf8', encodeUtf8)
 import Data.Time.Clock (UTCTime, addUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
+import Data.Time.LocalTime (localTimeToUTC, utc)
 import Data.Word (Word64)
 import qualified Network.HTTP.Client as HTTP
 import Simplex.Chat.Badges.Code (maxNameLength, minNameLength, minNameYears)
@@ -669,7 +670,7 @@ parseConfig now ini = do
         other -> Left ("names.tld must be simplex or testing, not " <> T.unpack other)
     termStart =
       maybe (Left ("names.term_start must be an ISO 8601 UTC time such as " <> defaultTermStart)) Right $
-        iso8601ParseM (maybe defaultTermStart T.unpack (present "names" "term_start"))
+        localTimeToUTC utc <$> (iso8601ParseM . T.unpack =<< T.stripSuffix "Z" (fromMaybe (T.pack defaultTermStart) (present "names" "term_start")))
     communityList tld = M.fromList <$> mapM (communityEntry tld) (maybe [] M.keys (M.lookup "community" ini))
     communityEntry tld label = do
       let k = "community." <> T.unpack label
