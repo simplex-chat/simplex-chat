@@ -16,12 +16,12 @@ index-state: 2026-11-28T00:00:00Z
 package directory
     hsc2hs-options: --cflag=-D_FILE_OFFSET_BITS=64
 
-constraints: zip +disable-bzip2 +disable-zstd, directory installed
+constraints: zip +disable-bzip2 +disable-zstd, directory installed, QuickCheck ==2.14.*
 
 source-repository-package
     type: git
     location: https://github.com/evgeny-simplex/simplexmq.git
-    tag: 57329c2fb3e11eab17d670736594f8bdf251b769
+    tag: 07059f957fa483ef910f281c3e92c34ba09c0577
 
 source-repository-package
     type: git

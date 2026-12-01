@@ -1154,7 +1154,7 @@ jobs:
         timeout-minutes: 60
         shell: docker exec -t builder sh -eu {0}
         run: |
-          test=$(cabal list-bin --enable-tests --constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres' simplex-chat-test | tail -n 1)
+          test=$(cabal list-bin --constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres' simplex-chat-test | tail -n 1)
           "$test" --fail-on=empty -m "Supporter badges" -m "SimpleX store service" -m "StoreService names"
 
 # =================================

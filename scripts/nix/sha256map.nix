@@ -1,5 +1,5 @@
 {
-  "https://github.com/evgeny-simplex/simplexmq.git"."57329c2fb3e11eab17d670736594f8bdf251b769" = "1ww01n4fa7082i6faasbx8bd31n103j0p60hdziggxia27gsl7hc";
+  "https://github.com/evgeny-simplex/simplexmq.git"."07059f957fa483ef910f281c3e92c34ba09c0577" = "0rv5wng0ai0ywqcmgfmsm0vqdvs6zqa7pbl7dby5ijq3byan610l";
   "https://github.com/evgeny-simplex/hs-socks.git"."f32407dabab2f234afcd58e5991dcdcd2eb7f167" = "0iq0h8xlilnni6k6h73hc48rqdhfzyf5i3w37r67izgdfzkddqh6";
   "https://github.com/simplex-chat/direct-sqlcipher.git"."2330df3dc8c4b660674d3c02d76bb86f66c2abee" = "11pfj1vqsjdl26nplkr2l6z1xj7cn153qijj5gknmlzq3krn7x1i";
   "https://github.com/simplex-chat/sqlcipher-simple.git"."6bf2796de625dca678c70e98560010c6ec7ed635" = "0mgkm2d6c4vsv689niy2fi0q58pk13mpvm4idzmn0vhwyi2wmv1g";
