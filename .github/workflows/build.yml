@@ -715,11 +715,26 @@ jobs:
         shell: docker exec -t builder sh -eu {0}
         run: |
           cd apps/multiplatform
-          ./gradlew --no-daemon --max-workers=1 \
+          ./gradlew --no-daemon --max-workers=1 -Psimplex.assets.dir=../../assets \
             :common:desktopTest \
             :desktop:compileKotlinJvm -x :desktop:cmakeBuildAndCopy \
             :android:compileGoogleDebugKotlin \
             :android:testFossDebugUnitTest
+
+      - name: Compare desktop snapshots
+        id: snapshots
+        if: ${{ !cancelled() && hashFiles('apps/multiplatform/common/build/snapshots/index-desktop.json') != '' }}
+        shell: bash
+        run: python3 scripts/ci/snapshots-compare.py apps/multiplatform/common/src/desktopTest/snapshots apps/multiplatform/common/build/snapshots apps/multiplatform/common/build/snapshots-diff
+
+      - name: Upload desktop snapshots
+        if: ${{ !cancelled() && steps.snapshots.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-snapshots-ubuntu-${{ matrix.os }}
+          path: |
+            apps/multiplatform/common/build/snapshots
+            apps/multiplatform/common/build/snapshots-diff
 
       - name: Setup Node.js
         id: setup-node
@@ -1588,11 +1603,13 @@ jobs:
 
   ios-sim:
     needs: maybe-release
-    if: needs.maybe-release.outputs.ios-sim == 'true'
+    if: needs.maybe-release.outputs.ios-sim == 'true' || ((needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.core_changed == 'true') && github.event_name != 'push')
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/ios-sim.yml
+    with:
+      previews: ${{ needs.maybe-release.outputs.ios-sim != 'true' }}
 
 # =========================
 #      Windows Build
