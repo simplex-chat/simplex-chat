@@ -41,7 +41,7 @@ source-repository-package
 source-repository-package
     type: git
     location: https://github.com/evgeny-simplex/aeson.git
-    tag: ffdee36479b9e6401949374aa2af0d5ce40ad13c
+    tag: 576b60b1268a510b0bc9b30fd49d127ab93caf66
 
 source-repository-package
     type: git
