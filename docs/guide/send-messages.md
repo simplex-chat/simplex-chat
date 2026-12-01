@@ -111,7 +111,7 @@ To send a "live" message:
 
 While there are no stickers and GIFs in the app itself, you can send them using third-party (such as [GIPHY](https://apps.apple.com/us/app/giphy-the-gif-search-engine/id974748812) on iOS) or native (Android 13+) keyboards.
 
-An animation with more than 1,000 frames, a side longer than 4096 pixels, more pixels than 1920 × 1920 or a file larger than 32 MB is shown as its first frame and sent as a file.
+An animation with more than 1,000 frames, a side longer than 4096 pixels, more pixels than 1920 × 1920 or a file larger than 32 MB is shown as its first frame and sent as its original file.
 
 ### Message drafts
 
