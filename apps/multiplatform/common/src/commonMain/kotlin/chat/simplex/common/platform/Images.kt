@@ -127,7 +127,8 @@ enum class ImageFileType(val signatures: List<List<Int?>>) {
   JPEG(listOf(listOf(0xFF, 0xD8))),
   PNG(listOf(listOf(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))),
   GIF(listOf(ascii("GIF87a"), ascii("GIF89a"))),
-  WEBP(listOf(ascii("RIFF") + List(4) { null } + ascii("WEBP")));
+  WEBP(listOf(ascii("RIFF") + List(4) { null } + ascii("WEBP"))),
+  BMP(listOf(ascii("BM")));
 
   fun matches(data: ByteArray): Boolean = signatures.any { signature ->
     data.size >= signature.size && signature.withIndex().all { (i, b) -> b == null || b == data[i].toInt() and 0xFF }
