@@ -43,6 +43,7 @@ import Control.Concurrent.STM (TQueue, atomically, newTMVarIO, newTQueueIO, orEl
 import Control.Exception (IOException, bracket, catch, finally, throwIO, try)
 import Control.Monad (forM_, guard, mfilter, replicateM_, unless, void, when)
 import qualified Data.Aeson as J
+import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteArray as BA
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as LB
@@ -168,6 +169,7 @@ namesBootTests = do
   it "boots codes-only, refusing a malformed name order 400 and answering code orders and code checks, the badges shell as built and /api/config in codes mode" testNamesBootCodesOnly
   it "boots with [names] and [chain], routing fixed /api/name paths ahead of a search, find ahead of registrations, the community terms, the signing read and registrations to GET, the selection of a name, a reveal and a retry to POST, a path no route knows and a taken order's code to 404, and each route under its limit, shared by the routes of that limit" testNamesBoot
   it "searches with the configured price floor, answering a price at it and 503 to one cent under it" testNamesBootPriceFloor
+  it "checks a name against the list for the pages of app.simplex.domains, as the list is changed while the service runs, every name free without a list, and logs no label" testNameCheck
 
 testDevKeysWarned :: HasCallStack => TestParams -> IO ()
 testDevKeysWarned _ = do
@@ -320,7 +322,8 @@ testNamesBoot ps = do
             ("search", 30, [("GET", "/api/name/" <> T.unpack aliceHex <> "?length=5"), ("GET", "/api/name/" <> T.unpack aliceHex <> "/sign?owner=0x014f9c09"), ("GET", "/api/terms/0x12")]),
             ("preview", 20, [("POST", "/api/link/preview")]),
             ("find", 5, [("POST", "/api/registration/find")]),
-            ("records", 10, [("POST", "/api/name/records")])
+            ("records", 10, [("POST", "/api/name/records")]),
+            ("check", 10, [("POST", "/api/name/check")])
           ]
     forM_ (zip [1 :: Int ..] limits) $ \(i, (limit, perMinute, routes)) -> do
       let from (m, path) = do
@@ -373,6 +376,58 @@ testNamesBootPriceFloor ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
     answerCall node controller (rentPriceCall 11) $ Returns $ rentPriceAnswer 14999
     searched `shouldReturn` 503
     poll t >>= (`shouldSatisfy` isNothing)
+
+testNameCheck :: HasCallStack => TestParams -> IO ()
+testNameCheck ps@TestParams {tmpPath} = do
+  svc <- prepareGroupService ps
+  let list = tmpPath </> "unavailable.txt"
+      service names action = do
+        (t, cc, _, port) <- startGroupService svc {gsIniSections = "" : namesSection <> names <> sepoliaChain, gsListener = ["trust_forwarded_for = on"]} Nothing
+        flip finally (stopGroupService t cc >> pollUntilTrue (not <$> listening port)) $ do
+          pollUntilTrue (listening port)
+          mgr <- newManager defaultManagerSettings
+          action cc $ \verb path client body -> do
+            req <- parseRequest $ "http://127.0.0.1:" <> show port <> path
+            httpLbs req {method = verb, requestBody = RequestBodyLBS body, requestHeaders = [("X-Forwarded-For", fromString $ "203.0.113." <> show (client :: Int)), ("Content-Type", "text/plain;charset=UTF-8")]} mgr
+      labelBody label = J.encode $ J.object ["label" J..= (label :: Text)]
+      answered listed = (200, Just $ KM.singleton "unavailable" $ J.Bool listed)
+      originOf = lookup "Access-Control-Allow-Origin" . responseHeaders
+      forDapp status = (status, Just "https://app.simplex.domains")
+  B.writeFile list "bakery\nisis\n"
+  service ["unavailable_file = " <> T.pack list] $ \cc send' -> do
+    let post = send' "POST" "/api/name/check"
+        check client label = answerOf <$> post client (labelBody label)
+        labels =
+          [ ("bakery", True),
+            ("alicebak3ry", True),
+            ("alic-bakery", True),
+            ("isis", True),
+            ("i-s-i-s", True),
+            ("crisisplans", False),
+            ("alicebakers", False),
+            ("bread", False),
+            ("", False),
+            (T.replicate 63 "x", False),
+            (T.replicate 64 "x", True)
+          ]
+    forM_ (zip [1 ..] labels) $ \(client, (label, listed)) -> (label,) <$> check client label `shouldReturn` (label, answered listed)
+    operatorCmd cc "//available bakery" `shouldReturn` Right "Removed bakery."
+    check 20 "alicebakery" `shouldReturn` answered False
+    operatorCmd cc "//unavailable Alice Bakery" `shouldReturn` Right "Added alicebakery. Sold names containing it: none."
+    check 21 "alicebakery" `shouldReturn` answered True
+    forM_ ["", "not json", "[\"alicebakery\"]", "{}", "{\"label\": 7}", labelBody (T.replicate 8192 "x")] $ \body ->
+      (body,) . answerOf <$> post 22 body `shouldReturn` (body, refusedWith 400 "bad_request")
+    logs <- capturingStderr $ forM_ ["{\"label\": \"secretlabel\"", "{\"label\": [\"secretlabel\"]}", labelBody "secretlabel"] $ post 23
+    logs `shouldNotSatisfy` T.isInfixOf "secretlabel"
+    free <- post 24 $ labelBody "alicebakers"
+    malformed <- post 24 "{}"
+    byGet <- send' "GET" "/api/name/check" 24 ""
+    replicateM_ 8 $ post 24 "{}"
+    limited <- post 24 "{}"
+    map (\r -> (statusOf r, originOf r)) [free, malformed, byGet, limited] `shouldBe` map forDapp [200, 400, 405, 429]
+    search <- send' "GET" ("/api/name/" <> T.unpack aliceHex <> "?length=5") 25 ""
+    (statusOf search, originOf search) `shouldBe` (400, Nothing)
+  service [] $ \_ send' -> answerOf <$> send' "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` answered False
 
 -- | [names] with codes_only on, as an investors' launch runs.
 codesOnlyNames :: [Text]
