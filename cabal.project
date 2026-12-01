@@ -21,7 +21,7 @@ constraints: zip +disable-bzip2 +disable-zstd
 source-repository-package
     type: git
     location: https://github.com/simplex-chat/simplexmq.git
-    tag: afcf9ed75520f6491204268ed3521ed528a54f88
+    tag: da990822488f766759b1f1f1206511c5e5263169
 
 source-repository-package
     type: git
@@ -76,7 +76,7 @@ source-repository-package
 source-repository-package
     type: git
     location: https://github.com/evgeny-simplex/hs-jpeg-turbo.git
-    tag: 63863538a381af9b6201f5a6a63e8abd300d29a7
+    tag: a6f60ccb24796d19f58705f6398bbdd9100621aa
     subdir: JuicyPixels-jpeg-turbo JuicyPixels-sandbox JuicyPixels-spng jpeg-turbo
 
 source-repository-package
