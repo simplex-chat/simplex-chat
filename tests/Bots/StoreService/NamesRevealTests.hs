@@ -368,8 +368,9 @@ testClearedForm =
     rid <- committedUnchecked ctx own
     ownerReveal ctx rid other `shouldReturn` badRequest
     nrReveal <$> stored ctx rid `shouldReturn` Nothing
+    sig <- signIntent ctx keyA own 0 revealBefore
     ownerReveal ctx rid own `shouldReturn` accepted
-    fmap rvSecret . nrReveal <$> stored ctx rid `shouldReturn` Just (rSecret own)
+    fmap rvSignature . nrReveal <$> stored ctx rid `shouldReturn` Just sig
   where
     cleared = alice {rClearRecords = True}
 

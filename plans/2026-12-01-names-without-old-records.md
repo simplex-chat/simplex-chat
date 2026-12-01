@@ -23,7 +23,7 @@ A name bought in the web store starts without old records.
 
 ## Form of an order
 
-The form is found by the order's commitment; no field and no column is added.
+The form is found by the order's commitment; the requests and the tables are unchanged.
 
 ```mermaid
 flowchart LR
@@ -71,15 +71,18 @@ webapp/src/crypto/registration.ts
 
 webapp/src/flow.ts
   orderRequest          the cleared form
-  committedForm         the form whose commitment is the order's, or an error
+  committedForm         the cleared form when its commitment is the order's, else the plain form
   openOrder, revealFor  committedForm
+
+webapp/dev/mock/service.ts
+  registrationTuple     the form of the order's commitment, as the service
 ```
 
 ## Tests
 
 | Test | Module |
 |---|---|
-| `registerWithCredit` calldata of the cleared form, as viem encodes it | NameRegistrationTests |
+| the hash of the `registerWithCredit` calldata of the cleared form, computed by a script that reproduces the module's viem vectors | NameRegistrationTests |
 | the `RegisterName` digest and commitment of the cleared form, recorded as the vector `registerNameCleared` | NamesSignatureTests |
 | a reveal of the cleared form stored; one over the plain form for that commitment refused | NamesRevealTests |
 | a registration of the cleared form sent with `clearRecords` first; one of the plain form sent as before | NamesWorkerTests |
@@ -90,6 +93,6 @@ webapp/src/flow.ts
 ## Deployment
 
 1. The service of this plan.
-2. The page of this plan; `apps/simplex-domains` pinned to its merge commit in a later pull request.
+2. The page of this plan; `apps/simplex-domains` pinned to its merge commit in a later pull request, with the recorded vector `order` and its messages in the cleared form.
 
-The service of this plan serves the earlier page; the page of this plan is served only by the service of this plan.
+The service of this plan serves the earlier page; the page of this plan is served only by the service of this plan. After step 2, an earlier service fails the stored orders of the cleared form at their relay or register, so it is not deployed again before they are completed.

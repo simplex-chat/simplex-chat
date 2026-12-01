@@ -1493,6 +1493,9 @@ reads, clears and logs its acceptance, as a community name's did:
   the transaction, 2,100 (EIP-2200, EIP-2929). Each register's estimate is then about 22,100 gas
   higher, the two-link register's about 6,813,500, and the gas limit the service sets, a fifth above
   the estimate, about 26,500 higher.
+- The figures also predate the cleared records of a registration. Its `clearRecords` is estimated, not
+  measured, at about 22,100 gas for the name's first record version, and without links at about 27,000,
+  with the first call of the resolver, its event and the calldata. The gas limit is a fifth higher.
 - The service sets each transaction's gas limit a fifth above its estimate, within `gas_limit_cap`,
   and its max fee to at most `max_fee_per_gas` (default 5 gwei) and at most 0.01 ETH divided by its
   gas limit, so no transaction can cost more than 0.01 ETH. The node accepts a transaction only while
@@ -1503,7 +1506,7 @@ reads, clears and logs its acceptance, as a community name's did:
   `eth_maxPriorityFeePerGas` sample each block's cheapest transactions and answer near zero.
 - An order is one commit, one acceptance relay and one register: 0.0108 ETH at the cap with two
   links, 0.0036 ETH with none, and with none about 0.00013 ETH more for the dispute period's write,
-  its 26,500 more gas limit at 5 gwei. The expected orders × 0.0108 ETH, plus 0.01 ETH per expected
+  its 26,500 more gas limit at 5 gwei, and about 0.00016 ETH more for the cleared records. The expected orders × 0.0108 ETH, plus 0.01 ETH per expected
   Save of one or both links, pays for all of them even at the cap. A name's link edits are at most
   `record_edits_per_year` (3) a year, see [Link edits](#link-edits). Below 0.01 ETH the figures scale
   with `max_fee_per_gas`.
