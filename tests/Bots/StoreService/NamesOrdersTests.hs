@@ -2070,14 +2070,14 @@ bindingOf Ctx {cRandom, cClock} nameKey owner keyScope ahead = do
   signature <- either error id <$> signRecoverable cRandom nameKey (personalDigest $ "SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires))
   pure (pk, RequestKeyBinding {owner, key, keyScope, expires, signature})
 
-namesRequest :: Address -> RequestKeyBinding -> [Pair] -> J.Value
-namesRequest owner binding command = J.object ["owner" .= decodeLatin1 (strEncode owner), "binding" .= decodeLatin1 (strEncode binding), "command" .= J.object command]
+namesRequest :: RequestKeyBinding -> [Pair] -> J.Value
+namesRequest binding command = J.object ["binding" .= decodeLatin1 (strEncode binding), "command" .= J.object command]
 
 namesAs :: Ctx -> Secp256k1PrivateKey -> Address -> IO ([Pair] -> IO (Int, Maybe J.Object))
 namesAs ctx nameKey owner = do
   session <- newSessionOf ctx
   (pk, binding) <- bindingOf ctx nameKey owner [] 3600
-  pure $ sendNames ctx session pk . namesRequest owner binding
+  pure $ sendNames ctx session pk . namesRequest binding
 
 sendNames :: Ctx -> ByteString -> C.PrivateKeyEd25519 -> J.Value -> IO (Int, Maybe J.Object)
 sendNames ctx session pk = sendNamesSigned ctx session (strEncode . C.sign' pk . requestMessage session "/api/names")
@@ -2101,32 +2101,34 @@ testNewFormOwner :: IO ()
 testNewFormOwner = withOrders $ \ctx -> do
   session <- newSessionOf ctx
   (pk, binding) <- bindingOf ctx keyA ownerA [] 3600
-  (status, v) <- sendNames ctx session pk . namesRequest ownerA binding =<< orderCommand ctx aliceOrder
+  (status, v) <- sendNames ctx session pk . namesRequest binding =<< orderCommand ctx aliceOrder
   status `shouldBe` 200
   let invId = textOf "invoiceId" v
   RegistrationId rid <- nrId <$> invoiceRegistration ctx (InvoiceId invId)
-  textOf "invoiceId" . snd <$> sendNames ctx session pk (namesRequest ownerA binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId]) `shouldReturn` invId
-  fst <$> sendNames ctx session pk (namesRequest ownerA binding ["type" .= ("readRegistration" :: Text), "registrationId" .= rid]) `shouldReturn` 200
+  textOf "invoiceId" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId]) `shouldReturn` invId
+  fst <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readRegistration" :: Text), "registrationId" .= rid]) `shouldReturn` 200
   rv <- revealOf (cRandom ctx) aliceOrder
   (pkB, bindingB) <- bindingOf ctx keyB (addressOf ownerBText) [] 3600
-  let byB = sendNames ctx session pkB . namesRequest (addressOf ownerBText) bindingB
+  let byB = sendNames ctx session pkB . namesRequest bindingB
   forM_
     [ ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId],
       ["type" .= ("readRegistration" :: Text), "registrationId" .= rid],
       ["type" .= ("retry" :: Text), "registrationId" .= rid],
       ["type" .= ("reveal" :: Text), "registrationId" .= rid, "reveal" .= rv],
+      ["type" .= ("selectName" :: Text), "registrationId" .= rid, "order" .= fieldsJSON (fieldsOf aliceOrder), "reveal" .= rv],
       ["type" .= ("cancel" :: Text), "invoiceId" .= invId],
       ["type" .= ("readInvoice" :: Text), "invoiceId" .= ("unknown" :: Text)],
-      ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)]
+      ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)],
+      ["type" .= ("selectName" :: Text), "registrationId" .= ("unknown" :: Text), "order" .= fieldsJSON (fieldsOf aliceOrder), "reveal" .= rv]
     ]
     $ \command -> byB command `shouldReturn` refusedWith 404 "not_found"
-  textOf "status" . snd <$> sendNames ctx session pk (namesRequest ownerA binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId]) `shouldReturn` "open"
-  textOf "status" . snd <$> sendNames ctx session pk (namesRequest ownerA binding ["type" .= ("cancel" :: Text), "invoiceId" .= invId]) `shouldReturn` "expired"
+  textOf "status" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId]) `shouldReturn` "open"
+  textOf "status" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("cancel" :: Text), "invoiceId" .= invId]) `shouldReturn` "expired"
 
 testNewFormSessions :: IO ()
 testNewFormSessions = withOrders $ \ctx@Ctx {cClient, cWeb} -> do
   (pk, binding) <- bindingOf ctx keyA ownerA [] 3600
-  let find = namesRequest ownerA binding ["type" .= ("find" :: Text)]
+  let find = namesRequest binding ["type" .= ("find" :: Text)]
   answerOf <$> webRequestBody cClient "POST" "/api/names" [(hContentType, "application/json")] (J.encode find) `shouldReturn` refusedWith 401 "session_expired"
   unknown <- atomically $ C.randomBytes 32 (cRandom ctx)
   sendNames ctx unknown pk find `shouldReturn` refusedWith 401 "session_expired"
@@ -2142,21 +2144,19 @@ testNewFormSessions = withOrders $ \ctx@Ctx {cClient, cWeb} -> do
 testNewFormSignatures :: IO ()
 testNewFormSignatures = withOrders $ \ctx -> do
   session <- newSessionOf ctx
-  let find binding = namesRequest ownerA binding ["type" .= ("find" :: Text)]
+  let find binding = namesRequest binding ["type" .= ("find" :: Text)]
   forM_ [(keyA, ownerA, -1), (keyA, ownerA, 86401), (keyB, ownerA, 3600)] $ \(nameKey, owner, ahead) -> do
     (pk, binding) <- bindingOf ctx nameKey owner [] ahead
     sendNames ctx session pk (find binding) `shouldReturn` refusedWith 400 "bad_request"
-  (pkB, bindingB) <- bindingOf ctx keyB (addressOf ownerBText) [] 3600
-  sendNames ctx session pkB (find bindingB) `shouldReturn` refusedWith 400 "bad_request"
   (pk, binding) <- bindingOf ctx keyA ownerA [] 3600
   (otherKey, _) <- bindingOf ctx keyA ownerA [] 3600
   sendNames ctx session otherKey (find binding) `shouldReturn` refusedWith 400 "bad_request"
-  let otherBody = LB.toStrict $ J.encode $ namesRequest ownerA binding ["type" .= ("find" :: Text), "extra" .= True]
+  let otherBody = LB.toStrict $ J.encode $ namesRequest binding ["type" .= ("find" :: Text), "extra" .= True]
   sendNamesSigned ctx session (\_ -> strEncode $ C.sign' pk $ requestMessage session "/api/names" otherBody) (find binding) `shouldReturn` refusedWith 400 "bad_request"
   otherSession <- atomically $ C.randomBytes 32 (cRandom ctx)
   forM_ [(otherSession, "/api/names"), (session, "/api/other")] $ \(signedSession, path) ->
     sendNamesSigned ctx session (strEncode . C.sign' pk . requestMessage signedSession path) (find binding) `shouldReturn` refusedWith 400 "bad_request"
-  let malformed = J.object ["owner" .= decodeLatin1 (strEncode ownerA), "binding" .= ("AAAA" :: Text), "command" .= J.object ["type" .= ("find" :: Text)]]
+  let malformed = J.object ["binding" .= ("AAAA" :: Text), "command" .= J.object ["type" .= ("find" :: Text)]]
   sendNames ctx session pk malformed `shouldReturn` refusedWith 400 "bad_request"
   fst <$> sendNames ctx session pk (find binding) `shouldReturn` 200
 
@@ -2173,14 +2173,14 @@ testNewFormCodeOrder = withOrders $ \ctx -> do
 testNewFormScope :: IO ()
 testNewFormScope = withOrders $ \ctx -> do
   session <- newSessionOf ctx
-  let find binding = namesRequest ownerA binding ["type" .= ("find" :: Text)]
+  let find binding = namesRequest binding ["type" .= ("find" :: Text)]
   (pkFind, findOnly) <- bindingOf ctx keyA ownerA [NCTFind] 3600
   fst <$> sendNames ctx session pkFind (find findOnly) `shouldReturn` 200
-  sendNames ctx session pkFind (namesRequest ownerA findOnly ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)]) `shouldReturn` refusedWith 400 "bad_request"
+  sendNames ctx session pkFind (namesRequest findOnly ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)]) `shouldReturn` refusedWith 400 "bad_request"
   (pkUnknown, unknownOnly) <- bindingOf ctx keyA ownerA [NCTUnknown "later"] 3600
   sendNames ctx session pkUnknown (find unknownOnly) `shouldReturn` refusedWith 400 "bad_request"
   (pkAll, allowed) <- bindingOf ctx keyA ownerA [] 3600
-  sendNames ctx session pkAll (namesRequest ownerA allowed ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)]) `shouldReturn` refusedWith 404 "not_found"
+  sendNames ctx session pkAll (namesRequest allowed ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)]) `shouldReturn` refusedWith 404 "not_found"
 
 testNewFormRouteLimit :: IO ()
 testNewFormRouteLimit = withOrders $ \ctx@Ctx {cClient} -> do
