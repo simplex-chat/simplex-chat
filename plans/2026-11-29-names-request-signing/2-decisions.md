@@ -164,7 +164,7 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Shapes: part 3, section 6
 
 ### D39. The names endpoint limits a client before it reads the body
-- Decision: every `POST /api/names` takes one token of a per-client limit at the route, 120 a minute, before its body is read; a malformed request's text is logged escaped and cut to 120 characters.
+- Decision: every `POST /api/names` takes one token of a per-client limit at the route, 120 a minute, before its body is read; for a malformed request, the parser's message is logged, cut to 120 characters and escaped.
 - Date: 2026-11-30
 - Place: SimpleX channel, item 21855
 - Words: "> a per-client limit at the route before the body is read, with the logged text escaped and shortened. ok"

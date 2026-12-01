@@ -95,7 +95,6 @@ data NameCommandTag = NCTOrder | NCTRead | ... | NCTUnknown Text
 -- who made a request, as the layer between the router and the handlers finds it; the handlers serve both forms
 data Requester
   = RBound Address -- the binding's owner, its request key's signature verified
-  | RNameKey Address Word64 -- the name key's own signature and its timestamp, as pages loaded before the change send
   | RUnsigned -- a read, retry, cancel or reveal, as pages loaded before the change send
 ```
 
@@ -103,8 +102,8 @@ Where each channel puts the session, the binding and the signature:
 
 | | Session | Request | Signature |
 |---|---|---|---|
-| Page, HTTPS | Header `SimpleX-Session`: the value `POST /api/session` returns | `POST /api/names`: the owner, the binding and one command, of one command type for both APIs (D32); today's requests keep their paths (D25) | Header `SimpleX-Signature`: the request key's signature over the session, the path and the body |
-| App, SMP | The connection of the service request | The same owner, binding and command, as the payload of a names command | simplexmq's `RequestSignature` over the connection's binding and the payload, as it is |
+| Page, HTTPS | Header `SimpleX-Session`: the value `POST /api/session` returns | `POST /api/names`: the binding and one command, of one command type for both APIs (D32); today's requests keep their paths (D25) | Header `SimpleX-Signature`: the request key's signature over the session, the path and the body |
+| App, SMP | The connection of the service request | The same binding and command, as the payload of a names command | simplexmq's `RequestSignature` over the connection's binding and the payload, as it is |
 
 The service verifies the request's signature with the binding's key, and recovers the binding's signer to compare it with the order's owner; it checks that the binding has not expired.
 

@@ -1212,8 +1212,9 @@ who hold them before anyone can pay. It is `off` by default. While it is on:
   only codes. The badges site ignores it;
 - `POST /api/invoice` for a name answers
   `403 {"type": "codes_only"}` after its format, signature and timestamp checks,
+  and so does the `order` command of `POST /api/names` after its request's checks and its order's format,
   so no order takes money for a name;
-- search, the signing read, link previews, code checks, code orders (`POST /api/name/register`),
+- search, the signing read, link previews, code checks, code orders (`POST /api/name/register` and the `codeOrder` command),
   the registration view, `find`, the reveal, `/retry`, the selection of a name and record edits work as before. Webhooks and the
   poller still settle the invoices already open, and badges sell as before.
 
