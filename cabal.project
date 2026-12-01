@@ -23,8 +23,8 @@ if (arch(i386) || arch(arm)) && os(linux)
 
 source-repository-package
     type: git
-    location: https://github.com/evgeny-simplex/simplexmq.git
-    tag: 78967e216fb21310eb5298a795d27a6ac56e9e78
+    location: https://github.com/simplex-chat/simplexmq.git
+    tag: 2d1df2136a2b537b1f7261db7ac6089113575f4a
 
 source-repository-package
     type: git
@@ -53,8 +53,8 @@ source-repository-package
 
 source-repository-package
     type: git
-    location: https://github.com/evgeny-simplex/android-support.git
-    tag: b28e0c1152795fa18e3380751205ac9b850f7d65
+    location: https://github.com/simplex-chat/android-support.git
+    tag: 11fcd62ea4a72771063ab3214a3dc2c7a74c818d
 
 -- backported fork due http-5.0
 source-repository-package
