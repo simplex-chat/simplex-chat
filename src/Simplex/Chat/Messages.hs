@@ -564,45 +564,45 @@ highPriority :: CIMeta c d -> Bool
 highPriority CIMeta {priority} = priority == MPHigh
 
 mkCIMeta :: ChatItemId -> CIContent d -> Text -> CIStatus d -> Maybe Bool -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe (CIDeleted c) -> Bool -> Maybe CITimed -> Maybe Bool -> Bool -> MsgPriority -> Bool -> Maybe NominalDiffTime -> UTCTime -> ChatItemTs -> Maybe GroupMemberId -> SendAs GroupMember -> Maybe MsgVerified -> UTCTime -> UTCTime -> CIMeta c d
-mkCIMeta itemId itemContent itemText itemStatus sentViaProxy itemSharedMsgId itemForwarded itemDeleted itemEdited itemTimed itemLive userMention priority hasLink_ window currentTs itemTs forwardedByMember sentAs msgVerified createdAt updatedAt =
-  let inWindow = deletable' itemContent itemDeleted window createdAt currentTs
-      deletable = inWindow && isNothing (sendAsMember sentAs)
-      editable = inWindow && isNothing itemForwarded
+mkCIMeta itemId itemContent itemText itemStatus sentViaProxy itemSharedMsgId itemForwarded itemDeleted itemEdited itemTimed itemLive userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember sentAs msgVerified createdAt updatedAt =
+  let withinTimeLimit = deletable' itemContent itemDeleted editTimeLimit createdAt currentTs
+      deletable = withinTimeLimit && isNothing (sendAsMember sentAs)
+      editable = withinTimeLimit && isNothing itemForwarded
       hasLink = BoolDef hasLink_
    in CIMeta {itemId, itemTs, itemText, itemStatus, sentViaProxy, itemSharedMsgId, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, userMention, priority, hasLink, deletable, editable, forwardedByMember, sentAs, msgVerified, createdAt, updatedAt}
 
 deletable' :: CIContent d -> Maybe (CIDeleted c) -> Maybe NominalDiffTime -> UTCTime -> UTCTime -> Bool
-deletable' itemContent itemDeleted window createdAt currentTs =
+deletable' itemContent itemDeleted editTimeLimit createdAt currentTs =
   case itemContent of
-    CISndMsgContent _ -> withinItemWindow window createdAt currentTs && isNothing itemDeleted
+    CISndMsgContent _ -> withinEditTimeLimit editTimeLimit createdAt currentTs && isNothing itemDeleted
     _ -> False
 
-withinItemWindow :: Maybe NominalDiffTime -> UTCTime -> UTCTime -> Bool
-withinItemWindow window sinceTs ts = maybe True (diffUTCTime ts sinceTs <) window
+withinEditTimeLimit :: Maybe NominalDiffTime -> UTCTime -> UTCTime -> Bool
+withinEditTimeLimit editTimeLimit sentTs ts = maybe True (diffUTCTime ts sentTs <) editTimeLimit
 
-userItemWindow :: ChatInfo c -> Maybe NominalDiffTime
-userItemWindow = \case
-  DirectChat _ -> directItemWindow
-  GroupChat g@GroupInfo {membership} _ -> groupItemWindow (memberRole' membership) g
+userEditTimeLimit :: ChatInfo c -> Maybe NominalDiffTime
+userEditTimeLimit = \case
+  DirectChat _ -> directEditTimeLimit
+  GroupChat g@GroupInfo {membership} _ -> memberEditTimeLimit (memberRole' membership) g
   _ -> Nothing
 
-directItemWindow :: Maybe NominalDiffTime
-directItemWindow = Just nominalDay
+directEditTimeLimit :: Maybe NominalDiffTime
+directEditTimeLimit = Just nominalDay
 
-groupItemWindow :: GroupMemberRole -> GroupInfo -> Maybe NominalDiffTime
-groupItemWindow role GroupInfo {fullGroupPreferences = prefs@FullGroupPreferences {edits = EditsGroupPreference {duration}}}
+memberEditTimeLimit :: GroupMemberRole -> GroupInfo -> Maybe NominalDiffTime
+memberEditTimeLimit role GroupInfo {fullGroupPreferences = prefs@FullGroupPreferences {edits = EditsGroupPreference {duration}}}
   | groupFeatureMemberAllowed' SGFEdits role prefs = Nothing
   | otherwise = Just $ maybe nominalDay fromIntegral $ mfilter (>= 1) duration
 
 sndItemEditable :: Maybe NominalDiffTime -> UTCTime -> ChatItem c d -> Bool
-sndItemEditable window currentTs ChatItem {content, meta = CIMeta {itemForwarded, itemDeleted, createdAt}} =
-  deletable' content itemDeleted (sndItemWindow window) createdAt currentTs && isNothing itemForwarded
+sndItemEditable editTimeLimit currentTs ChatItem {content, meta = CIMeta {itemForwarded, itemDeleted, createdAt}} =
+  deletable' content itemDeleted (senderEditTimeLimit editTimeLimit) createdAt currentTs && isNothing itemForwarded
 
-sndItemWindow :: Maybe NominalDiffTime -> Maybe NominalDiffTime
-sndItemWindow = fmap (+ 6 * 3600)
+senderEditTimeLimit :: Maybe NominalDiffTime -> Maybe NominalDiffTime
+senderEditTimeLimit = fmap (+ 6 * 3600)
 
-rcvItemWindow :: Maybe NominalDiffTime -> Maybe NominalDiffTime
-rcvItemWindow = fmap (+ 54 * 3600)
+receiverEditTimeLimit :: Maybe NominalDiffTime -> Maybe NominalDiffTime
+receiverEditTimeLimit = fmap (+ 54 * 3600)
 
 dummyMeta :: ChatItemId -> UTCTime -> Text -> CIMeta c 'MDSnd
 dummyMeta itemId ts itemText =

@@ -827,7 +827,7 @@ processChatCommand cxt nm = \case
       currentTs <- liftIO getCurrentTime
       case cci of
         CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, priority}, content = ciContent} -> do
-          case (ciContent, itemSharedMsgId, sndItemEditable (userItemWindow $ DirectChat ct) currentTs ci) of
+          case (ciContent, itemSharedMsgId, sndItemEditable (userEditTimeLimit $ DirectChat ct) currentTs ci) of
             (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
               let changed = mc /= oldMC
                   priority' = allowedPriority False priority_
@@ -858,7 +858,7 @@ processChatCommand cxt nm = \case
           case cci of
             CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, sentAs, msgVerified, priority}, content = ciContent} -> do
               let author = fromMaybe membership $ sendAsMember sentAs
-              case (ciContent, itemSharedMsgId, sndItemEditable (groupItemWindow (memberRole' author) gInfo) currentTs ci) of
+              case (ciContent, itemSharedMsgId, sndItemEditable (memberEditTimeLimit (memberRole' author) gInfo) currentTs ci) of
                 (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
                   forM_ (sendAsMember sentAs) $ \m -> do
                     assertSendAsMember gInfo m
@@ -916,7 +916,7 @@ processChatCommand cxt nm = \case
         CIDMInternalMark -> markDirectCIsDeleted user ct items =<< liftIO getCurrentTime
         CIDMHistory -> throwChatError CEInvalidChatItemDelete
         CIDMBroadcast -> do
-          assertDeletable (userItemWindow $ DirectChat ct) items
+          assertDeletable (userEditTimeLimit $ DirectChat ct) items
           assertDirectAllowed user MDSnd ct XMsgDel_
           let msgIds = itemsMsgIds items
               events = map (\msgId -> XMsgDel msgId Nothing Nothing False) msgIds
@@ -938,7 +938,7 @@ processChatCommand cxt nm = \case
           markGroupCIsDeleted user gInfo chatScopeInfo items Nothing =<< liftIO getCurrentTime
         CIDMBroadcast -> do
           recipients <- getGroupRecipients cxt user gInfo chatScopeInfo groupKnockingVersion
-          assertDeletable (userItemWindow $ GroupChat gInfo chatScopeInfo) items
+          assertDeletable (userEditTimeLimit $ GroupChat gInfo chatScopeInfo) items
           assertUserGroupRole gInfo GRObserver -- can still delete messages sent earlier
           let signedEvents = L.nonEmpty $ mapMaybe (delEventSigned g chatScopeInfo False) items
           mapM_ (sendGroupSignedMessages user g Nothing False recipients) signedEvents
@@ -957,7 +957,7 @@ processChatCommand cxt nm = \case
     CTContactConnection -> throwCmdError "not supported"
     where
       assertDeletable :: forall c. Maybe NominalDiffTime -> [CChatItem c] -> CM ()
-      assertDeletable window items = do
+      assertDeletable editTimeLimit items = do
         currentTs <- liftIO getCurrentTime
         unless (all (itemDeletable currentTs) items) $ throwChatError CEInvalidChatItemDelete
         where
@@ -965,7 +965,7 @@ processChatCommand cxt nm = \case
           itemDeletable currentTs (CChatItem msgDir ChatItem {meta = CIMeta {itemSharedMsgId, createdAt, itemDeleted, sentAs}, content}) =
             case msgDir of
               -- We check with a 6 hour margin compared to CIMeta deletable to account for deletion on the border
-              SMDSnd -> isJust itemSharedMsgId && isNothing (sendAsMember sentAs) && deletable' content itemDeleted (sndItemWindow window) createdAt currentTs
+              SMDSnd -> isJust itemSharedMsgId && isNothing (sendAsMember sentAs) && deletable' content itemDeleted (senderEditTimeLimit editTimeLimit) createdAt currentTs
               SMDRcv -> False
       itemsMsgIds :: [CChatItem c] -> [SharedMsgId]
       itemsMsgIds = mapMaybe (\(CChatItem _ ChatItem {meta = CIMeta {itemSharedMsgId}}) -> itemSharedMsgId)

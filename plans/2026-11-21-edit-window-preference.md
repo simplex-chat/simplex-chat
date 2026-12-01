@@ -92,32 +92,32 @@ chat_items
 Core:
 ```
 Messages.hs
-  mkCIMeta                   new parameter window :: Maybe NominalDiffTime     Nothing: exempt
-                               deletable = deletable' content itemDeleted window createdAt currentTs
-  deletable'                 sent content, not deleted, withinItemWindow window createdAt currentTs
-  withinItemWindow           Nothing: True; Just w: ts - base < w
-  userItemWindow             window of the user's items in a chat: directItemWindow, groupItemWindow of the membership role, Nothing
-  directItemWindow           Just 24 h
-  groupItemWindow            Nothing when groupFeatureMemberAllowed' SGFEdits role; else W
-  sndItemEditable            deletable' with sndItemWindow, and not forwarded
-  sndItemWindow              W + 6 h
-  rcvItemWindow              W + 54 h
+  mkCIMeta                   new parameter editTimeLimit :: Maybe NominalDiffTime     Nothing: exempt
+                               deletable = deletable' content itemDeleted editTimeLimit createdAt currentTs
+  deletable'                 sent content, not deleted, withinEditTimeLimit editTimeLimit createdAt currentTs
+  withinEditTimeLimit        Nothing: True; Just w: ts - base < w
+  userEditTimeLimit          time limit of the user's messages in a chat: directEditTimeLimit, memberEditTimeLimit of the membership role, Nothing
+  directEditTimeLimit        Just 24 h
+  memberEditTimeLimit        Nothing when groupFeatureMemberAllowed' SGFEdits role; else W
+  sndItemEditable            deletable' with senderEditTimeLimit, and not forwarded
+  senderEditTimeLimit        W + 6 h
+  receiverEditTimeLimit      W + 54 h
 Store/Messages.hs
-  toDirectChatItem           window directItemWindow
-  toLocalChatItem            window Nothing
-  toGroupChatItem            window from its caller; getGroupChatItem and its callers take GroupInfo in place of GroupId
+  toDirectChatItem           directEditTimeLimit
+  toLocalChatItem            Nothing
+  toGroupChatItem            memberEditTimeLimit of the sender's role; getGroupChatItem and its callers take GroupInfo in place of GroupId
   getChatItemOriginalTs      COALESCE(item_original_ts, item_ts)
 Library/Internal.hs
-  mkChatItem_                userItemWindow of the chat
+  mkChatItem_                userEditTimeLimit of the chat
 Library/Commands.hs
-  APIUpdateChatItem          editable check replaced by sndItemEditable (userItemWindow of the chat) currentTs
-  assertDeletable            deletable' with sndItemWindow of userItemWindow of the chat
+  APIUpdateChatItem          editable check replaced by sndItemEditable (userEditTimeLimit of the chat) currentTs
+  assertDeletable            deletable' with senderEditTimeLimit of userEditTimeLimit of the chat
   delGroupChatItemsForMembers   moderation, unchanged
 Library/Subscriber.hs
-  rcvItemDeletable           withinItemWindow (rcvItemWindow window) base ts, and the item is deletable
-  contactItemWindow          Nothing for the welcome message of the prepared contact; else directItemWindow
-  groupRcvItemWindow         Nothing for the welcome message of the prepared group; else groupItemWindow of the sender's role
-  messageUpdate              withinItemWindow (rcvItemWindow window) before the update; otherwise messageError "x.msg.update: edit too late"
+  rcvItemDeletable           withinEditTimeLimit (receiverEditTimeLimit editTimeLimit) base ts, and the item is deletable
+  contactMsgEditTimeLimit    Nothing for the welcome message of the prepared contact; else directEditTimeLimit
+  memberMsgEditTimeLimit     Nothing for the welcome message of the prepared group; else memberEditTimeLimit of the sender's role
+  messageUpdate              withinEditTimeLimit (receiverEditTimeLimit editTimeLimit) before the update; otherwise messageError "x.msg.update: edit too late"
   updateCI                   the same, from getChatItemOriginalTs; sender = the item's member; channel posts: owner role
   messageDelete              rcvItemDeletable
   groupMessageDelete         rcvItemDeletable, from getChatItemOriginalTs

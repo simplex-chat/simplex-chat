@@ -3175,10 +3175,10 @@ mkChatItem cd showGroupAsSender ciId content file quotedItem sharedMsgId itemFor
 mkChatItem_ :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> SendAs GroupMember -> ChatItemId -> CIContent d -> (Text, ParsedMarkdown) -> Maybe (CIFile d) -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> MsgPriority -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> UTCTime -> ChatItem c d
 mkChatItem_ cd sendAs ciId content (itemText, ParsedMarkdown formattedText markdownBlocks) file quotedItem sharedMsgId itemForwarded itemTimed live userMention priority hasLink_ itemTs forwardedByMember msgVerified currentTs =
   let itemStatus = ciCreateStatus content
-      window = case (cd, sendAs) of
-        (CDGroupSnd g _, SAMember m) -> groupItemWindow (memberRole' m) g
-        _ -> userItemWindow $ toChatInfo cd
-      meta = mkCIMeta ciId content itemText itemStatus Nothing sharedMsgId itemForwarded Nothing False itemTimed (justTrue live) userMention priority hasLink_ window currentTs itemTs forwardedByMember sendAs msgVerified currentTs currentTs
+      editTimeLimit = case (cd, sendAs) of
+        (CDGroupSnd g _, SAMember m) -> memberEditTimeLimit (memberRole' m) g
+        _ -> userEditTimeLimit $ toChatInfo cd
+      meta = mkCIMeta ciId content itemText itemStatus Nothing sharedMsgId itemForwarded Nothing False itemTimed (justTrue live) userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember sendAs msgVerified currentTs currentTs
    in ChatItem {chatDir = toCIDirection cd, meta, content, mentions = M.empty, formattedText, markdownBlocks, quotedItem, reactions = [], file}
 
 ciContentHasLink :: CIContent d -> Maybe MarkdownList -> Bool

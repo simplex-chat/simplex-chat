@@ -2172,7 +2172,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           cci <- withStore $ \db -> getDirectChatItemBySharedMsgId db user contactId sharedMsgId
           case cci of
             CChatItem SMDRcv ci@ChatItem {meta = meta@CIMeta {itemTs, itemForwarded, itemLive, priority}, content = CIRcvMsgContent oldMC}
-              | not (withinItemWindow (rcvItemWindow $ contactItemWindow ct sharedMsgId) itemTs brokerTs) ->
+              | not (withinEditTimeLimit (receiverEditTimeLimit $ contactMsgEditTimeLimit ct sharedMsgId) itemTs brokerTs) ->
                   messageError "x.msg.update: edit too late"
               | isNothing itemForwarded -> do
                   let changed = mc /= oldMC
@@ -2200,7 +2200,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           cci@(CChatItem msgDir ci) <- withStore $ \db -> getDirectChatItemBySharedMsgId db user contactId sharedMsgId
           case msgDir of
             SMDRcv
-              | rcvItemDeletable (contactItemWindow ct sharedMsgId) (chatItemTs' ci) ci brokerTs -> do
+              | rcvItemDeletable (contactMsgEditTimeLimit ct sharedMsgId) (chatItemTs' ci) ci brokerTs -> do
                   deletions <-
                     if featureAllowed SCFFullDelete forContact ct
                       then deleteDirectCIs user ct [cci]
@@ -2210,18 +2210,18 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             SMDSnd -> messageError "x.msg.del: contact attempted invalid message delete"
 
     rcvItemDeletable :: Maybe NominalDiffTime -> UTCTime -> ChatItem c d -> UTCTime -> Bool
-    rcvItemDeletable window sinceTs ChatItem {meta = CIMeta {itemDeleted}} ts =
-      withinItemWindow (rcvItemWindow window) sinceTs ts && isNothing itemDeleted
+    rcvItemDeletable editTimeLimit sentTs ChatItem {meta = CIMeta {itemDeleted}} ts =
+      withinEditTimeLimit (receiverEditTimeLimit editTimeLimit) sentTs ts && isNothing itemDeleted
 
-    contactItemWindow :: Contact -> SharedMsgId -> Maybe NominalDiffTime
-    contactItemWindow Contact {preparedContact} sharedMsgId
+    contactMsgEditTimeLimit :: Contact -> SharedMsgId -> Maybe NominalDiffTime
+    contactMsgEditTimeLimit Contact {preparedContact} sharedMsgId
       | (preparedContact >>= \PreparedContact {welcomeSharedMsgId} -> welcomeSharedMsgId) == Just sharedMsgId = Nothing
-      | otherwise = directItemWindow
+      | otherwise = directEditTimeLimit
 
-    groupRcvItemWindow :: GroupInfo -> GroupMemberRole -> SharedMsgId -> Maybe NominalDiffTime
-    groupRcvItemWindow gInfo@GroupInfo {preparedGroup} role sharedMsgId
+    memberMsgEditTimeLimit :: GroupInfo -> GroupMemberRole -> SharedMsgId -> Maybe NominalDiffTime
+    memberMsgEditTimeLimit gInfo@GroupInfo {preparedGroup} role sharedMsgId
       | (preparedGroup >>= \PreparedGroup {welcomeSharedMsgId} -> welcomeSharedMsgId) == Just sharedMsgId = Nothing
-      | otherwise = groupItemWindow role gInfo
+      | otherwise = memberEditTimeLimit role gInfo
 
     directMsgReaction :: Contact -> SharedMsgId -> MsgReaction -> Bool -> RcvMessage -> MsgMeta -> CM ()
     directMsgReaction ct sharedMsgId reaction add RcvMessage {msgId} MsgMeta {broker = (_, brokerTs)} = do
@@ -2467,7 +2467,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               | otherwise = action
         updateCI :: ChatDirection 'CTGroup 'MDRcv -> ChatItem 'CTGroup 'MDRcv -> UTCTime -> MsgContent -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
         updateCI cd ci@ChatItem {meta = meta@CIMeta {itemDeleted, priority}} originalTs oldMC itemLive
-          | not (withinItemWindow (rcvItemWindow $ groupRcvItemWindow gInfo (maybe GROwner memberRole' itemMember_) sharedMsgId) originalTs brokerTs) =
+          | not (withinEditTimeLimit (receiverEditTimeLimit $ memberMsgEditTimeLimit gInfo (maybe GROwner memberRole' itemMember_) sharedMsgId) originalTs brokerTs) =
               messageError "x.msg.update: edit too late" $> Nothing
           | otherwise = do
               let changed = mc /= oldMC
@@ -2517,19 +2517,19 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           (CIGroupRcv mem, Just m@GroupMember {memberId, memberRole}) ->
             let msgMemberId = fromMaybe memberId sndMemberId_
                 isAuthor = sameMemberId memberId mem
-                window = groupRcvItemWindow gInfo memberRole sharedMsgId
+                editTimeLimit = memberMsgEditTimeLimit gInfo memberRole sharedMsgId
             in case sndMemberId_ of
               -- regular deletion
               Nothing
                 | isAuthor && onlyHistory && publicGroupEditor gInfo m ->
                     delete cci False Nothing $> Nothing
-                | isAuthor && not onlyHistory && rcvItemDeletable window originalTs ci brokerTs ->
+                | isAuthor && not onlyHistory && rcvItemDeletable editTimeLimit originalTs ci brokerTs ->
                     delete cci False Nothing
                 | otherwise ->
                     messageError "x.msg.del: member attempted invalid message delete" $> Nothing
               -- moderation (not limited by time)
               Just _
-                | isAuthor && msgMemberId == memberId && (memberRole >= GRModerator || withinItemWindow (rcvItemWindow window) originalTs brokerTs) ->
+                | isAuthor && msgMemberId == memberId && (memberRole >= GRModerator || withinEditTimeLimit (receiverEditTimeLimit editTimeLimit) originalTs brokerTs) ->
                     delete cci False (Just m)
                 | isAuthor && msgMemberId == memberId ->
                     messageError "x.msg.del: member attempted invalid message delete" $> Nothing
