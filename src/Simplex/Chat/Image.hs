@@ -212,6 +212,7 @@ displayDecodeSize (bw, bh) s Sandbox.ImageHeader {Sandbox.format, Sandbox.width,
   Sandbox.PNG -> (w1, h1)
   Sandbox.WebP -> (max w $ webpMinSide width, max h $ webpMinSide height)
   Sandbox.GIF -> (w1, h1)
+  Sandbox.BMP -> (w1, h1)
   where
     (w1, h1) = sizeWithin (bw, bh) (width, height)
     (w2, h2) = sizeWithin (bh, bw) (width, height)
