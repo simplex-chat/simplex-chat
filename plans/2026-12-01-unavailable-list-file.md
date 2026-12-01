@@ -52,7 +52,7 @@ flowchart LR
 StoreService.Names.Unavailable
   ListRefusal
     LRNotWritten
-  readList    FilePath -> IO (Maybe Text)
+  readListFile    FilePath -> IO (Maybe Text)
 ```
 
 ## Tests

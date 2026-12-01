@@ -61,7 +61,7 @@ readUnavailable uFile = do
   traverse (\es -> (\uEntries uLock -> Unavailable {uFile, uEntries, uLock}) <$> newTVarIO (S.fromList es) <*> newMVar ()) entries
   where
     fileEntries path =
-      readList path >>= \case
+      readListFile path >>= \case
         Nothing -> Right [] <$ logWarn ("names: unavailable_file " <> T.pack path <> " does not exist, the list is empty")
         Just text -> do
           let entries = concat <$> traverse entryOf (zip [1 :: Int ..] $ T.lines text)
@@ -81,7 +81,7 @@ addUnavailable u@Unavailable {uEntries} typed = changeList u typed $ \path entri
   if entry `S.member` entries
     then pure $ Left $ LRListed entry
     else do
-      text <- if S.null entries then fromMaybe "" <$> readList path else TIO.readFile path
+      text <- if S.null entries then fromMaybe "" <$> readListFile path else TIO.readFile path
       let lineEnd = if T.null text || "\n" `T.isSuffixOf` text then "" else "\n"
       TIO.appendFile path (lineEnd <> entry <> "\n")
       Right entry <$ atomically (modifyTVar' uEntries $ S.insert entry)
@@ -96,8 +96,8 @@ removeUnavailable u@Unavailable {uEntries} typed = changeList u typed $ \path en
       Right entry <$ atomically (modifyTVar' uEntries $ S.delete entry)
     else pure $ Left $ LRNotListed entry
 
-readList :: FilePath -> IO (Maybe Text)
-readList path = (Just <$> TIO.readFile path) `catch` \e -> if isDoesNotExistError e then pure Nothing else throwIO e
+readListFile :: FilePath -> IO (Maybe Text)
+readListFile path = (Just <$> TIO.readFile path) `catch` \e -> if isDoesNotExistError e then pure Nothing else throwIO e
 
 changeList :: Unavailable -> Text -> (FilePath -> Set Text -> Text -> IO (Either ListRefusal Text)) -> IO (Either ListRefusal Text)
 changeList Unavailable {uFile, uEntries, uLock} typed change = case uFile of
