@@ -10,7 +10,7 @@ import Data.ByteString.Char8 (ByteString)
 import Data.Int (Int64)
 import Data.Maybe (fromMaybe)
 import Data.Time.Clock (UTCTime)
-import Simplex.Chat.Messages (GroupChatScopeInfo (..), MessageId, ShowGroupAsSender)
+import Simplex.Chat.Messages (GroupChatScopeInfo (..), MessageId)
 import Simplex.Chat.Options.DB (FromField (..), ToField (..))
 import Simplex.Chat.Protocol
 import Simplex.Chat.Types
@@ -47,7 +47,7 @@ instance TextEncoding DeliveryWorkerScope where
 -- so jobs don't need this flag.
 data DeliveryTaskContext = DeliveryTaskContext
   { jobScope :: DeliveryJobScope,
-    sentAsGroup :: ShowGroupAsSender,
+    sentAsGroup :: Bool,
     updateNotification :: Bool
   }
   deriving (Show)
@@ -109,7 +109,7 @@ jobSpecImpliedPending = \case
   DJRelayRemoved -> True
   DJModerators -> False
 
-infoToDeliveryContext :: GroupInfo -> Maybe GroupChatScopeInfo -> ShowGroupAsSender -> DeliveryTaskContext
+infoToDeliveryContext :: GroupInfo -> Maybe GroupChatScopeInfo -> Bool -> DeliveryTaskContext
 infoToDeliveryContext GroupInfo {membership} scopeInfo sentAsGroup = DeliveryTaskContext {jobScope, sentAsGroup, updateNotification = False}
   where
     jobScope = case scopeInfo of

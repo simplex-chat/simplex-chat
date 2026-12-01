@@ -123,17 +123,28 @@ data GroupChatScope = GCSMemberSupport {groupMemberId_ :: Maybe GroupMemberId} -
 data SendAs m = SAUser | SAGroup | SAMember m
   deriving (Eq, Show, Functor, Foldable, Traversable)
 
+data JSONSendAs m
+  = JSAUser
+  | JSAGroup
+  | JSAMember {groupMember :: m}
+  deriving (Show)
+
+jsonSendAs :: SendAs m -> JSONSendAs m
+jsonSendAs = \case
+  SAUser -> JSAUser
+  SAGroup -> JSAGroup
+  SAMember m -> JSAMember m
+
 sendAsMember :: SendAs m -> Maybe m
 sendAsMember = \case
   SAMember m -> Just m
   _ -> Nothing
 
-sendAsGroupIf :: Bool -> SendAs m
-sendAsGroupIf asGroup = if asGroup then SAGroup else SAUser
-
 sendAsGroup' :: GroupInfo -> Maybe GroupChatScope -> SendAs m
 sendAsGroup' gInfo@GroupInfo {membership} scope = case scope of
-  Nothing -> sendAsGroupIf $ useRelays' gInfo && memberRole' membership == GROwner
+  Nothing
+    | useRelays' gInfo && memberRole' membership == GROwner -> SAGroup
+    | otherwise -> SAUser
   Just (GCSMemberSupport _) -> SAUser
 
 data GroupChatScopeTag
@@ -384,10 +395,11 @@ timedDeleteAt' :: CITimed -> Maybe UTCTime
 timedDeleteAt' CITimed {deleteAt} = deleteAt
 
 chatItemMember :: GroupInfo -> ChatItem 'CTGroup d -> Maybe GroupMember
-chatItemMember GroupInfo {membership} ChatItem {chatDir, meta = CIMeta {showGroupAsSender, sentAsMember}} = case chatDir of
-  CIGroupSnd
-    | showGroupAsSender -> Nothing
-    | otherwise -> Just $ fromMaybe membership sentAsMember
+chatItemMember GroupInfo {membership} ChatItem {chatDir, meta = CIMeta {sentAs}} = case chatDir of
+  CIGroupSnd -> case sentAs of
+    SAUser -> Just membership
+    SAGroup -> Nothing
+    SAMember m -> Just m
   CIGroupRcv m -> Just m
   CIChannelRcv -> Nothing
 
@@ -552,27 +564,25 @@ data CIMeta (c :: ChatType) (d :: MsgDirection) = CIMeta
     deletable :: Bool,
     editable :: Bool,
     forwardedByMember :: Maybe GroupMemberId,
-    showGroupAsSender :: ShowGroupAsSender,
-    sentAsMember :: Maybe GroupMember,
+    sentAs :: SendAs GroupMember,
     msgVerified :: Maybe MsgVerified,
     createdAt :: UTCTime,
     updatedAt :: UTCTime
   }
   deriving (Show)
 
-type ShowGroupAsSender = Bool
-
 highPriority :: CIMeta c d -> Bool
 highPriority CIMeta {priority} = priority == MPHigh
 
 mkCIMeta :: ChatItemId -> CIContent d -> Text -> CIStatus d -> Maybe Bool -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe (CIDeleted c) -> Bool -> Maybe CITimed -> Maybe Bool -> Bool -> MsgPriority -> Bool -> Maybe NominalDiffTime -> UTCTime -> ChatItemTs -> Maybe GroupMemberId -> SendAs GroupMember -> Maybe MsgVerified -> UTCTime -> UTCTime -> CIMeta c d
-mkCIMeta itemId itemContent itemText itemStatus sentViaProxy itemSharedMsgId itemForwarded itemDeleted itemEdited itemTimed itemLive userMention priority hasLink_ window currentTs itemTs forwardedByMember sendAs msgVerified createdAt updatedAt =
-  let deletable = deletable' itemContent itemDeleted window createdAt currentTs
-      editable = deletable && isNothing itemForwarded
+mkCIMeta itemId itemContent itemText itemStatus sentViaProxy itemSharedMsgId itemForwarded itemDeleted itemEdited itemTimed itemLive userMention priority hasLink_ window currentTs itemTs forwardedByMember sentAs msgVerified createdAt updatedAt =
+  let inWindow = deletable' itemContent itemDeleted window createdAt currentTs
+      deletable = case sentAs of
+        SAMember _ -> False
+        _ -> inWindow
+      editable = inWindow && isNothing itemForwarded
       hasLink = BoolDef hasLink_
-      showGroupAsSender = sendAs == SAGroup
-      sentAsMember = sendAsMember sendAs
-   in CIMeta {itemId, itemTs, itemText, itemStatus, sentViaProxy, itemSharedMsgId, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, userMention, priority, hasLink, deletable, editable, forwardedByMember, showGroupAsSender, sentAsMember, msgVerified, createdAt, updatedAt}
+   in CIMeta {itemId, itemTs, itemText, itemStatus, sentViaProxy, itemSharedMsgId, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, userMention, priority, hasLink, deletable, editable, forwardedByMember, sentAs, msgVerified, createdAt, updatedAt}
 
 deletable' :: CIContent d -> Maybe (CIDeleted c) -> Maybe NominalDiffTime -> UTCTime -> UTCTime -> Bool
 deletable' itemContent itemDeleted window createdAt currentTs =
@@ -627,8 +637,7 @@ dummyMeta itemId ts itemText =
       deletable = False,
       editable = False,
       forwardedByMember = Nothing,
-      showGroupAsSender = False,
-      sentAsMember = Nothing,
+      sentAs = SAUser,
       msgVerified = Nothing,
       createdAt = ts,
       updatedAt = ts
@@ -1523,6 +1532,20 @@ instance FromField GroupSndStatus where fromField = fromTextField_ $ eitherToMay
 $(JQ.deriveJSON defaultJSON ''MemberDeliveryStatus)
 
 $(JQ.deriveJSON defaultJSON ''ChatItemVersion)
+
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "JSA") ''JSONSendAs)
+
+instance FromJSON m => FromJSON (SendAs m) where
+  parseJSON v = sendAs <$> J.parseJSON v
+    where
+      sendAs = \case
+        JSAUser -> SAUser
+        JSAGroup -> SAGroup
+        JSAMember m -> SAMember m
+
+instance ToJSON m => ToJSON (SendAs m) where
+  toJSON = J.toJSON . jsonSendAs
+  toEncoding = J.toEncoding . jsonSendAs
 
 instance (ChatTypeI c, MsgDirectionI d) => FromJSON (CIMeta c d) where
   parseJSON = $(JQ.mkParseJSON defaultJSON ''CIMeta)

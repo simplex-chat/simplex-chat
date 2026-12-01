@@ -777,21 +777,12 @@ processChatCommand cxt nm = \case
       mapM_ assertNoMentions cms
       withContactLock "sendMessage" chatId $
         sendContactContentMessages user chatId live itemTTL (L.map composedMessageReq cms)
-    SRGroup chatId gsScope sendAs -> do
-      case (gsScope, sendAs) of
-        (Just (GCSMemberSupport _), SAGroup) -> throwCmdError "cannot send as group in support scope"
-        (Just (GCSMemberSupport _), SAMember _) -> throwCmdError "cannot send as member in support scope"
-        _ -> pure ()
+    SRGroup chatId gsScope sendAs ->
       withGroupLock "sendMessage" chatId $ do
-        (gInfo@(GIK g _), sendAs', cmrs) <- withFastStore $ \db -> do
+        (gInfo, cmrs) <- withFastStore $ \db -> do
           gik@(GIK g _) <- getGroupInfoKeys db cxt user chatId
-          sendAs' <- mapM (getGroupMember db cxt user chatId) sendAs
-          (gik,sendAs',) <$> mapM (composedMessageReqMentions db user g) cms
-        forM_ sendAs' $ \m -> do
-          assertSendAsMember g m
-          when (any (\ComposedMessage {fileSource, quotedItemId} -> isJust fileSource || isJust quotedItemId) cms) $
-            throwCmdError "files and quotes cannot be sent as member"
-        sendGroupContentMessages user gInfo gsScope sendAs' live itemTTL sign cmrs
+          (gik,) <$> mapM (composedMessageReqMentions db user g) cms
+        sendGroupContentMessages user gInfo gsScope sendAs live itemTTL sign cmrs
   APICreateChatTag (ChatTagData emoji text) -> withUser $ \user -> withFastStore' $ \db -> do
     _ <- createChatTag db user emoji text
     CRChatTags user <$> getUserChatTags db user
@@ -858,48 +849,50 @@ processChatCommand cxt nm = \case
       g@(GIK gInfo@GroupInfo {groupId, membership} _) <- withFastStore $ \db -> getGroupInfoKeys db cxt user chatId
       when (isNothing scope) $ assertUserGroupRole gInfo GRAuthor
       let (_, ParsedMarkdown ft_ _) = msgContentTexts mc
-      if prohibitedSimplexLinks gInfo membership mc ft_
-        then throwCmdError ("feature not allowed " <> T.unpack (groupFeatureNameText GFSimplexLinks))
-        else do
-          -- TODO [knocking] check chat item scope?
-          (cci, itemScopeInfo) <- withFastStore $ \db -> (,) <$> getGroupCIWithReactions db user gInfo itemId <*> getGroupChatScopeInfoForItem db cxt user gInfo itemId
-          currentTs <- liftIO getCurrentTime
-          case cci of
-            CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, sentAsMember, msgVerified, priority}, content = ciContent} -> do
-              case (ciContent, itemSharedMsgId, sndItemEditable (maybe (userItemWindow $ GroupChat gInfo Nothing) (\m -> groupItemWindow (memberRole' m) gInfo) sentAsMember) currentTs ci) of
-                (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
-                  forM_ sentAsMember $ assertSendAsMember gInfo
-                  chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
-                  recipients <- getGroupRecipients cxt user gInfo chatScopeInfo groupKnockingVersion
-                  let changed = mc /= oldMC
-                      newTs_ = if asNew && isNothing scope && isNothing itemScopeInfo then asNewItemTs (chatItemTs' ci) currentTs else Nothing
-                      priority' = allowedPriority (maybe (groupFeatureUserAllowed SGFMsgPriority gInfo) (\m -> groupFeatureMemberAllowed SGFMsgPriority m gInfo) sentAsMember) priority_
-                  if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_
-                    then do
-                      ciMentions <- withFastStore $ \db -> getCIMentions db user gInfo ft_ mentions
-                      let msgScope = toMsgScope gInfo <$> chatScopeInfo
-                          mentions' = M.map (\CIMention {memberId} -> MsgMention {memberId}) ciMentions
-                          event = XMsgUpdate itemSharedMId mc mentions' (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) msgScope (Just showGroupAsSender) (toMemberRef <$> sentAsMember) priority' (justTrue $ isJust newTs_)
-                          reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
-                          msgFlags = MsgFlags {notification = if isJust newTs_ then priority' /= MPSilent else priority' == MPHigh && priority /= MPHigh}
-                      SndMessage {msgId, signedMsg_} <- sendGroupMessageFlags user g scope recipients (reuseSign || maybe False hasChainAddress ft_) msgFlags event
-                      ci' <- withFastStore' $ \db -> do
-                        when changed $
-                          addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
-                        let edited = changed && itemLive /= Just True
-                        ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDSnd) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) (MSSVerified <$ signedMsg_)}} (CISndMsgContent mc) edited live $ Just msgId
-                        updateChatItemSignedMsg db itemId signedMsg_ Nothing
-                        ci'' <- updateGroupCIMentions db gInfo ci' ciMentions
-                        case newTs_ of
-                          Just newTs -> do
-                            void $ updateChatTsStats db cxt user (CDGroupSnd gInfo Nothing) currentTs Nothing
-                            setChatItemTs db ci'' newTs
-                          Nothing -> pure ci''
-                      startUpdatedTimedItemThread user (ChatRef CTGroup groupId scope) ci ci'
-                      pure $ CRChatItemUpdated user (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo) ci')
-                    else pure $ CRChatItemNotChanged user (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo) ci)
-                _ -> throwChatError CEInvalidChatItemUpdate
-            CChatItem SMDRcv _ -> throwChatError CEInvalidChatItemUpdate
+      -- TODO [knocking] check chat item scope?
+      (cci, itemScopeInfo) <- withFastStore $ \db -> (,) <$> getGroupCIWithReactions db user gInfo itemId <*> getGroupChatScopeInfoForItem db cxt user gInfo itemId
+      currentTs <- liftIO getCurrentTime
+      case cci of
+        CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, sentAs, msgVerified, priority}, content = ciContent} -> do
+          let author = case sentAs of
+                SAMember m -> m
+                _ -> membership
+          when (prohibitedSimplexLinks gInfo author mc ft_) $
+            throwCmdError ("feature not allowed " <> T.unpack (groupFeatureNameText GFSimplexLinks))
+          case (ciContent, itemSharedMsgId, sndItemEditable (groupItemWindow (memberRole' author) gInfo) currentTs ci) of
+            (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
+              forM_ (sendAsMember sentAs) $ assertSendAsMember gInfo
+              chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
+              recipients <- getGroupRecipients cxt user gInfo chatScopeInfo groupKnockingVersion
+              let changed = mc /= oldMC
+                  newTs_ = if asNew && isNothing scope && isNothing itemScopeInfo then asNewItemTs (chatItemTs' ci) currentTs else Nothing
+                  priority' = allowedPriority (groupFeatureMemberAllowed SGFMsgPriority author gInfo) priority_
+              if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_
+                then do
+                  ciMentions <- withFastStore $ \db -> getCIMentions db user gInfo ft_ mentions
+                  let msgScope = toMsgScope gInfo <$> chatScopeInfo
+                      mentions' = M.map (\CIMention {memberId} -> MsgMention {memberId}) ciMentions
+                      event = XMsgUpdate itemSharedMId mc mentions' (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) msgScope (Just $ sentAs == SAGroup) (toMemberRef <$> sendAsMember sentAs) priority' (justTrue $ isJust newTs_)
+                      reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
+                      msgFlags = MsgFlags {notification = if isJust newTs_ then priority' /= MPSilent else priority' == MPHigh && priority /= MPHigh}
+                  SndMessage {msgId, signedMsg_} <- sendGroupMessageFlags user g scope recipients (reuseSign || maybe False hasChainAddress ft_) msgFlags event
+                  ci' <- withFastStore' $ \db -> do
+                    when changed $
+                      addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
+                    let edited = changed && itemLive /= Just True
+                    ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDSnd) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) (MSSVerified <$ signedMsg_)}} (CISndMsgContent mc) edited live $ Just msgId
+                    updateChatItemSignedMsg db itemId signedMsg_ Nothing
+                    ci'' <- updateGroupCIMentions db gInfo ci' ciMentions
+                    case newTs_ of
+                      Just newTs -> do
+                        void $ updateChatTsStats db cxt user (CDGroupSnd gInfo Nothing) currentTs Nothing
+                        setChatItemTs db ci'' newTs
+                      Nothing -> pure ci''
+                  startUpdatedTimedItemThread user (ChatRef CTGroup groupId scope) ci ci'
+                  pure $ CRChatItemUpdated user (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo) ci')
+                else pure $ CRChatItemNotChanged user (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo) ci)
+            _ -> throwChatError CEInvalidChatItemUpdate
+        CChatItem SMDRcv _ -> throwChatError CEInvalidChatItemUpdate
     CTLocal -> do
       unless (null mentions) $ throwCmdError "mentions are not supported in this chat"
       (nf@NoteFolder {noteFolderId}, cci) <- withFastStore $ \db -> (,) <$> getNoteFolder db user chatId <*> getLocalChatItem db user chatId itemId
@@ -968,10 +961,12 @@ processChatCommand cxt nm = \case
         unless (all (itemDeletable currentTs) items) $ throwChatError CEInvalidChatItemDelete
         where
           itemDeletable :: UTCTime -> CChatItem c -> Bool
-          itemDeletable currentTs (CChatItem msgDir ChatItem {meta = CIMeta {itemSharedMsgId, createdAt, itemDeleted, sentAsMember}, content}) =
+          itemDeletable currentTs (CChatItem msgDir ChatItem {meta = CIMeta {itemSharedMsgId, createdAt, itemDeleted, sentAs}, content}) =
             case msgDir of
               -- We check with a 6 hour margin compared to CIMeta deletable to account for deletion on the border
-              SMDSnd -> isJust itemSharedMsgId && isNothing sentAsMember && deletable' content itemDeleted (sndItemWindow window) createdAt currentTs
+              SMDSnd -> case sentAs of
+                SAMember _ -> False
+                _ -> isJust itemSharedMsgId && deletable' content itemDeleted (sndItemWindow window) createdAt currentTs
               SMDRcv -> False
       itemsMsgIds :: [CChatItem c] -> [SharedMsgId]
       itemsMsgIds = mapMaybe (\(CChatItem _ ChatItem {meta = CIMeta {itemSharedMsgId}}) -> itemSharedMsgId)
@@ -1124,8 +1119,9 @@ processChatCommand cxt nm = \case
                 MCChat {} -> True
                 MCUnknown {} -> True
   -- TODO [knocking] forward from / to scope
-  APIForwardChatItems toChat@(ChatRef toCType toChatId toScope) sendAsGroup fromChat@(ChatRef fromCType fromChatId _fromScope) itemIds itemTTL -> withUser $ \user -> case toCType of
+  APIForwardChatItems toChat@(ChatRef toCType toChatId toScope) sendAs fromChat@(ChatRef fromCType fromChatId _fromScope) itemIds itemTTL -> withUser $ \user -> case toCType of
     CTDirect -> do
+      assertSendAsUser
       cmrs <- prepareForward user
       case L.nonEmpty cmrs of
         Just cmrs' ->
@@ -1138,9 +1134,10 @@ processChatCommand cxt nm = \case
         Just cmrs' ->
           withGroupLock "forwardChatItem, to group" toChatId $ do
             gInfo <- withFastStore $ \db -> getGroupInfoKeys db cxt user toChatId
-            sendGroupContentMessages user gInfo toScope (sendAsGroupIf sendAsGroup) False itemTTL False cmrs'
+            sendGroupContentMessages user gInfo toScope sendAs False itemTTL False cmrs'
         Nothing -> pure $ CRNewChatItems user []
     CTLocal -> do
+      assertSendAsUser
       cmrs <- prepareForward user
       case L.nonEmpty cmrs of
         Just cmrs' ->
@@ -1149,6 +1146,9 @@ processChatCommand cxt nm = \case
     CTContactRequest -> throwCmdError "not supported"
     CTContactConnection -> throwCmdError "not supported"
     where
+      assertSendAsUser = case sendAs of
+        SAUser -> pure ()
+        _ -> throwCmdError "forwarding as group or member is only supported to groups"
       prepareForward :: User -> CM [ComposedMessageReq]
       prepareForward user = case fromCType of
         CTDirect -> withContactLock "forwardChatItem, from contact" fromChatId $ do
@@ -2643,20 +2643,20 @@ processChatCommand cxt nm = \case
     contactId <- withFastStore $ \db -> getContactIdByName db user fromContactName
     forwardedItemId <- withFastStore $ \db -> getDirectChatItemIdByText' db user contactId forwardedMsg
     toChatRef <- getChatRef user toChatName
-    asGroup <- getSendAsGroup user toChatRef
-    processChatCommand cxt nm $ APIForwardChatItems toChatRef asGroup (ChatRef CTDirect contactId Nothing) (forwardedItemId :| []) Nothing
+    sendAs <- getSendAs user toChatRef
+    processChatCommand cxt nm $ APIForwardChatItems toChatRef sendAs (ChatRef CTDirect contactId Nothing) (forwardedItemId :| []) Nothing
   ForwardGroupMessage toChatName fromGroupName fromMemberName_ forwardedMsg -> withUser $ \user -> do
     groupId <- withFastStore $ \db -> getGroupIdByName db user fromGroupName
     forwardedItemId <- withFastStore $ \db -> getGroupChatItemIdByText db user groupId fromMemberName_ forwardedMsg
     toChatRef <- getChatRef user toChatName
-    asGroup <- getSendAsGroup user toChatRef
-    processChatCommand cxt nm $ APIForwardChatItems toChatRef asGroup (ChatRef CTGroup groupId Nothing) (forwardedItemId :| []) Nothing
+    sendAs <- getSendAs user toChatRef
+    processChatCommand cxt nm $ APIForwardChatItems toChatRef sendAs (ChatRef CTGroup groupId Nothing) (forwardedItemId :| []) Nothing
   ForwardLocalMessage toChatName forwardedMsg -> withUser $ \user -> do
     folderId <- withFastStore (`getUserNoteFolderId` user)
     forwardedItemId <- withFastStore $ \db -> getLocalChatItemIdByText' db user folderId forwardedMsg
     toChatRef <- getChatRef user toChatName
-    asGroup <- getSendAsGroup user toChatRef
-    processChatCommand cxt nm $ APIForwardChatItems toChatRef asGroup (ChatRef CTLocal folderId Nothing) (forwardedItemId :| []) Nothing
+    sendAs <- getSendAs user toChatRef
+    processChatCommand cxt nm $ APIForwardChatItems toChatRef sendAs (ChatRef CTLocal folderId Nothing) (forwardedItemId :| []) Nothing
   SharePublicGroup shareGroupName toChatName -> withUser $ \user -> do
     groupId <- withFastStore $ \db -> getGroupIdByName db user shareGroupName
     toChatRef <- getChatRef user toChatName
@@ -2664,7 +2664,7 @@ processChatCommand cxt nm = \case
       ChatRef CTDirect ctId _ -> pure $ SRDirect ctId
       ChatRef CTGroup gId scope_ -> do
         gInfo <- withFastStore $ \db -> getGroupInfo db cxt user gId
-        pure $ SRGroup gId scope_ (sendAsGroupIf $ useRelays' gInfo)
+        pure $ SRGroup gId scope_ (if useRelays' gInfo then SAGroup else SAUser)
       _ -> throwCmdError "unsupported share target"
     processChatCommand cxt nm (APIShareChatMsgContent (ChatRef CTGroup groupId Nothing) sendRef) >>= \case
       CRChatMsgContent _ mc ->
@@ -2676,7 +2676,7 @@ processChatCommand cxt nm = \case
       ChatRef CTDirect ctId _ -> pure $ SRDirect ctId
       ChatRef CTGroup gId scope_ -> do
         gInfo <- withFastStore $ \db -> getGroupInfo db cxt user gId
-        pure $ SRGroup gId scope_ (sendAsGroupIf $ useRelays' gInfo)
+        pure $ SRGroup gId scope_ (if useRelays' gInfo then SAGroup else SAUser)
       _ -> throwCmdError "unsupported share target"
     processChatCommand cxt nm (APIShareMyAddress sendRef) >>= \case
       CRChatMsgContent _ mc ->
@@ -3917,9 +3917,9 @@ processChatCommand cxt nm = \case
           | otherwise -> throwCmdError "not supported"
         _ -> throwCmdError "not supported"
       pure $ ChatRef cType chatId Nothing
-    getSendAsGroup :: User -> ChatRef -> CM ShowGroupAsSender
-    getSendAsGroup user' (ChatRef CTGroup chatId scope) = (\g -> sendAsGroup' g scope == SAGroup @GroupMemberId) <$> withFastStore (\db -> getGroupInfo db cxt user' chatId)
-    getSendAsGroup _ _ = pure False
+    getSendAs :: User -> ChatRef -> CM (SendAs GroupMemberId)
+    getSendAs user' (ChatRef CTGroup chatId scope) = (`sendAsGroup'` scope) <$> withFastStore (\db -> getGroupInfo db cxt user' chatId)
+    getSendAs _ _ = pure SAUser
     getChatRefAndMentions :: User -> ChatName -> Text -> CM (ChatRef, Map MemberName GroupMemberId)
     getChatRefAndMentions user cName msg = do
       chatRef@(ChatRef cType chatId _) <- getChatRef user cName
@@ -4392,10 +4392,12 @@ processChatCommand cxt nm = \case
         itemsMsgMemIds GroupInfo {membership = GroupMember {memberId = membershipMemId}} = mapMaybe itemMsgMemIds
           where
             itemMsgMemIds :: CChatItem 'CTGroup -> Maybe (SharedMsgId, Maybe MemberId)
-            itemMsgMemIds (CChatItem _ ChatItem {chatDir, meta = CIMeta {itemSharedMsgId, sentAsMember}}) =
+            itemMsgMemIds (CChatItem _ ChatItem {chatDir, meta = CIMeta {itemSharedMsgId, sentAs}}) =
               join <$> forM itemSharedMsgId $ \msgId -> Just $ case chatDir of
                 CIGroupRcv GroupMember {memberId} -> (msgId, Just memberId)
-                CIGroupSnd -> (msgId, Just $ maybe membershipMemId memberId' sentAsMember)
+                CIGroupSnd -> case sentAs of
+                  SAMember m -> (msgId, Just $ memberId' m)
+                  _ -> (msgId, Just membershipMemId)
                 CIChannelRcv -> (msgId, Nothing)
 
     delGroupChatItems :: User -> GroupInfo -> Maybe GroupChatScopeInfo -> [CChatItem 'CTGroup] -> Bool -> CM [ChatItemDeletion]
@@ -5143,8 +5145,17 @@ processChatCommand cxt nm = \case
                 quoteData ChatItem {content = CISndMsgContent qmc} = pure (qmc, CIQDirectSnd, True)
                 quoteData ChatItem {content = CIRcvMsgContent qmc} = pure (qmc, CIQDirectRcv, False)
                 quoteData _ = throwError SEInvalidQuote
-    sendGroupContentMessages :: User -> GroupInfoKeys -> Maybe GroupChatScope -> SendAs GroupMember -> Bool -> Maybe Int -> Bool -> NonEmpty ComposedMessageReq -> CM ChatResponse
-    sendGroupContentMessages user gInfo@(GIK g _) scope sendAs live itemTTL sign cmrs = do
+    sendGroupContentMessages :: User -> GroupInfoKeys -> Maybe GroupChatScope -> SendAs GroupMemberId -> Bool -> Maybe Int -> Bool -> NonEmpty ComposedMessageReq -> CM ChatResponse
+    sendGroupContentMessages user gInfo@(GIK g _) scope sendAsRef live itemTTL sign cmrs = do
+      case (scope, sendAsRef) of
+        (Just (GCSMemberSupport _), SAGroup) -> throwCmdError "cannot send as group in support scope"
+        (Just (GCSMemberSupport _), SAMember _) -> throwCmdError "cannot send as member in support scope"
+        _ -> pure ()
+      sendAs <- withFastStore $ \db -> mapM (getGroupMember db cxt user (groupId' g)) sendAsRef
+      forM_ sendAs $ \m -> do
+        assertSendAsMember g m
+        when (any (\(ComposedMessage {fileSource, quotedItemId}, _, _, _) -> isJust fileSource || isJust quotedItemId) cmrs) $
+          throwCmdError "files and quotes cannot be sent as member"
       assertMultiSendable live cmrs
       chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
       recipients <- getGroupRecipients cxt user g chatScopeInfo modsCompatVersion
@@ -5158,7 +5169,10 @@ processChatCommand cxt nm = \case
       assertGroupContentAllowed
       processComposedMessages
       where
-        showGroupAsSender = sendAs == SAGroup
+        sentAsGroup = sendAs == SAGroup
+        author = case sendAs of
+          SAMember m -> m
+          _ -> membership
         signMsgs = sign || groupFeatureAllowed SGFSignMessages gInfo || any (\(_, _, (_, ParsedMarkdown ft _), _) -> maybe False hasChainAddress ft) cmrs
         allowedRole :: Maybe GroupMemberRole
         allowedRole = case scope of
@@ -5176,7 +5190,7 @@ processChatCommand cxt nm = \case
             findProhibited :: [ComposedMessageReq] -> Maybe GroupFeature
             findProhibited =
               foldr'
-                (\(ComposedMessage {fileSource, msgContent = mc}, _, (_, ParsedMarkdown ft _), _) acc -> prohibitedGroupContent gInfo membership chatScopeInfo mc ft fileSource True <|> acc)
+                (\(ComposedMessage {fileSource, msgContent = mc}, _, (_, ParsedMarkdown ft _), _) acc -> prohibitedGroupContent gInfo author chatScopeInfo mc ft fileSource True <|> acc)
                 Nothing
         processComposedMessages ::  CM ChatResponse
         processComposedMessages = do
@@ -5184,7 +5198,7 @@ processChatCommand cxt nm = \case
           (fInvs_, ciFiles_) <- L.unzip <$> setupSndFileTransfers (length recipients)
           timed_ <- sndGroupCITimed live gInfo itemTTL
           (chatMsgEvents, quotedItems_) <- L.unzip <$> prepareMsgs (L.zip cmrs' fInvs_) timed_
-          (msgs_, gsr) <- sendGroupMessages user g Nothing showGroupAsSender recipients signMsgs chatMsgEvents
+          (msgs_, gsr) <- sendGroupMessages user g Nothing sentAsGroup recipients signMsgs chatMsgEvents
           let itemsData = prepareSndItemsData (L.toList cmrs') (L.toList ciFiles_) (L.toList quotedItems_) (L.toList msgs_)
           cis_ <- saveSndChatItems user (CDGroupSnd gInfo chatScopeInfo) sendAs itemsData timed_ live
           when (length cis_ /= length cmrs) $ logError "sendGroupContentMessages: cmrs and cis_ length mismatch"
@@ -5196,7 +5210,7 @@ processChatCommand cxt nm = \case
               startProximateTimedItemThread user (ChatRef CTGroup groupId scope, chatItemId' ci) deleteAt
           pure $ CRNewChatItems user (map (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo)) cis)
           where
-            cmrs' = L.map (limitSndPriority $ maybe (groupFeatureUserAllowed SGFMsgPriority gInfo) (\m -> groupFeatureMemberAllowed SGFMsgPriority m gInfo) (sendAsMember sendAs)) cmrs
+            cmrs' = L.map (limitSndPriority $ groupFeatureMemberAllowed SGFMsgPriority author gInfo) cmrs
             setupSndFileTransfers :: Int -> CM (NonEmpty (Maybe FileInvitation, Maybe (CIFile 'MDSnd)))
             setupSndFileTransfers n =
               forM cmrs $ \(ComposedMessage {fileSource = file_}, _, _, _) -> case file_ of
@@ -5204,7 +5218,7 @@ processChatCommand cxt nm = \case
                   let User {profile = LocalProfile {localBadge}} = user
                   fileSize <- checkSndFile (if incognitoMembership gInfo then Nothing else localBadge) file
                   needsBadge <- fileNeedsBadge fileSize
-                  let binding_ = if needsBadge && not (incognitoMembership gInfo) then sndGroupChatBinding gInfo showGroupAsSender else Nothing
+                  let binding_ = if needsBadge && not (incognitoMembership gInfo) then sndGroupChatBinding gInfo sentAsGroup else Nothing
                   (fInv, ciFile) <- xftpSndFileTransfer user file fileSize n (CGGroup gInfo recipients) binding_
                   fInv' <-
                     if signMsgs && useRelays' gInfo
@@ -6988,7 +7002,7 @@ chatCommandP =
       "/_reaction " *> (APIChatItemReaction <$> chatRefP <* A.space <*> A.decimal <* A.space <*> onOffP <* A.space <*> (knownReaction <$?> jsonP)),
       "/_reaction members " *> (APIGetReactionMembers <$> A.decimal <* " #" <*> A.decimal <* A.space <*> A.decimal <* A.space <*> (knownReaction <$?> jsonP)),
       "/_forward plan " *> (APIPlanForwardChatItems <$> chatRefP <*> _strP),
-      "/_forward " *> (APIForwardChatItems <$> chatRefP <*> (" as_group=" *> onOffP <|> pure False) <* A.space <*> chatRefP <*> _strP <*> sendMessageTTLP),
+      "/_forward " *> (APIForwardChatItems <$> chatRefP <*> (A.space *> sendAsP <|> pure SAUser) <* A.space <*> chatRefP <*> _strP <*> sendMessageTTLP),
       "/_share chat content " *> (APIShareChatMsgContent <$> chatRefP <* A.space <*> sendRefP),
       "/_share address " *> (APIShareMyAddress <$> sendRefP),
       "/_read user " *> (APIUserRead <$> A.decimal),
@@ -7479,11 +7493,16 @@ chatCommandP =
         cType -> (\chatId -> ChatRef cType chatId Nothing) <$> A.decimal
     sendRefP =
       (A.char '@' $> SRDirect <*> A.decimal)
-        <|> (A.char '#' $> SRGroup <*> A.decimal <*> optional gcScopeP <*> sendAsP)
+        <|> (A.char '#' $> SRGroup <*> A.decimal <*> optional gcScopeP <*> (A.char '(' *> sendAsP <* A.char ')' <|> pure SAUser))
     sendAsP =
-      ("(as_group=" *> (sendAsGroupIf <$> onOffP) <* A.char ')')
-        <|> ("(as_member=" *> (SAMember <$> A.decimal) <* A.char ')')
-        <|> pure SAUser
+      "as_" *> A.takeTill (== '=') <* A.char '=' >>= \case
+        "group" ->
+          A.takeWhile1 isAlpha >>= \case
+            "on" -> pure SAGroup
+            "off" -> pure SAUser
+            _ -> fail "bad as_group"
+        "member" -> SAMember <$> A.decimal
+        _ -> fail "bad send as"
     gcScopeP = "(_support" *> (GCSMemberSupport <$> optional (A.char ':' *> A.decimal)) <* A.char ')'
     sendNameP =
       (A.char '@' $> SNDirect <*> displayNameP)

@@ -961,7 +961,7 @@ viewItemDelete chat ci@ChatItem {chatDir, meta, content = deletedContent} toItem
     prohibited = [styled (colored Red) ("[unexpected message deletion, please report to developers]" :: String)]
 
 viewItemReaction :: forall c d. Bool -> ChatInfo c -> CIReaction c d -> Bool -> CurrentTime -> TimeZone -> [StyledString]
-viewItemReaction showReactions chat CIReaction {chatDir, chatItem = CChatItem md ChatItem {chatDir = itemDir, content, meta = CIMeta {showGroupAsSender}}, sentAt, reaction} added ts tz =
+viewItemReaction showReactions chat CIReaction {chatDir, chatItem = CChatItem md ChatItem {chatDir = itemDir, content, meta = CIMeta {sentAs}}, sentAt, reaction} added ts tz =
   case (chat, chatDir) of
     (DirectChat c, CIDirectRcv) -> case ciMsgContent content of
       Just mc -> view from $ reactionMsg mc
@@ -987,8 +987,9 @@ viewItemReaction showReactions chat CIReaction {chatDir, chatItem = CChatItem md
       _ -> []
       where
         from = ttyFromGroup g scopeInfo m_
-        reactionMsg mc = quoteText mc . ttyQuotedMember $
-          if showGroupAsSender then Nothing else sentBy
+        reactionMsg mc = quoteText mc . ttyQuotedMember $ case sentAs of
+          SAGroup -> Nothing
+          _ -> sentBy
     view from msg
       | showReactions = viewReceivedReaction from msg reactionText ts tz sentAt
       | otherwise = []

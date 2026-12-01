@@ -276,7 +276,7 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
                     -- we have 1 chunk - use it as URI whether it is redirect or not
                     ft' <- maybe (pure ft) (\fId -> withStore $ \db -> getFileTransferMeta db user fId) xftpRedirectFor
                     toView $ CEvtSndStandaloneFileComplete user ft' $ map (decodeLatin1 . strEncode . FD.fileDescriptionURI) rfds'
-            Just (AChatItem _ d cInfo _ci@ChatItem {meta = CIMeta {itemSharedMsgId = msgId_, itemDeleted, showGroupAsSender}}) ->
+            Just (AChatItem _ d cInfo _ci@ChatItem {meta = CIMeta {itemSharedMsgId = msgId_, itemDeleted, sentAs}}) ->
               case (msgId_, itemDeleted) of
                 (Just sharedMsgId, Nothing) -> do
                   when (length rfds < length sfts) $ throwChatError $ CEInternalError "not enough XFTP file descriptions to send"
@@ -307,7 +307,7 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
                           extraRFDs = drop (length rfdsMemberFTs) rfds
                           FileTransferMeta {fileSize} = ft
                       needsBadge <- fileNeedsBadge fileSize
-                      let binding_ = if needsBadge && not (incognitoMembership g) then sndGroupChatBinding g showGroupAsSender else Nothing
+                      let binding_ = if needsBadge && not (incognitoMembership g) then sndGroupChatBinding g (sentAs == SAGroup) else Nothing
                       descrBadge <- pure binding_ $>>= \chatBinding ->
                         let FD.ValidFileDescription fd = sndDescr
                          in sndBadgeProof user PHFileDescr {chatBinding, fileSize = fromInteger fileSize, descrHash = FD.sharedDescriptionHash fd, fileExpires}
@@ -2062,12 +2062,12 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             aci <- getChatItemByFileId db cxt user fileId
             pure (fileId, aci)
           case aci of
-            AChatItem SCTGroup SMDRcv (GroupChat _g scopeInfo) ChatItem {chatDir, meta = CIMeta {showGroupAsSender}}
+            AChatItem SCTGroup SMDRcv (GroupChat _g scopeInfo) ChatItem {chatDir}
               | validSender m_ chatDir -> do
                   -- in processFDMessage some paths are programmed as errors,
                   -- for example failure on not approved relays (CEFileNotApproved).
                   -- we catch error, so that even if processFDMessage fails, message can still be forwarded.
-                  processFDMessage (rcvGroupChatBinding g m_ showGroupAsSender fileBadge) fileId aci fileDescr fileExpires fileBadge `catchAllErrors` \_ -> pure ()
+                  processFDMessage (rcvGroupChatBinding g m_ (isChannelDir chatDir) fileBadge) fileId aci fileDescr fileExpires fileBadge `catchAllErrors` \_ -> pure ()
                   pure $ Just $ infoToDeliveryContext g scopeInfo (isChannelDir chatDir)
               | otherwise -> messageError "x.msg.file.descr: file/sender mismatch" $> Nothing
             _ -> messageError "x.msg.file.descr: invalid file description part" $> Nothing
@@ -2296,7 +2296,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     validSender m_ CIChannelRcv = maybe True (\m -> memberRole' m == GROwner) m_
     validSender _ _ = False
 
-    isChannelDir :: CIDirection 'CTGroup 'MDRcv -> ShowGroupAsSender
+    isChannelDir :: CIDirection 'CTGroup 'MDRcv -> Bool
     isChannelDir CIChannelRcv = True
     isChannelDir _ = False
 
@@ -2465,7 +2465,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     Just MSSSignedNoKey -> logWarn "x.msg.update: unverified update of a signed item (no key to verify), dropped" $> Nothing
                     Nothing -> createInternalChatItem user cd (CIRcvGroupEvent RGEMsgBadSignature) (Just brokerTs) $> Nothing
               | otherwise = action
-        updateCI :: ShowGroupAsSender -> ChatDirection 'CTGroup 'MDRcv -> ChatItem 'CTGroup 'MDRcv -> Maybe GroupChatScopeInfo -> UTCTime -> MsgContent -> Maybe Bool -> Maybe MemberId -> CM (Maybe DeliveryTaskContext)
+        updateCI :: Bool -> ChatDirection 'CTGroup 'MDRcv -> ChatItem 'CTGroup 'MDRcv -> Maybe GroupChatScopeInfo -> UTCTime -> MsgContent -> Maybe Bool -> Maybe MemberId -> CM (Maybe DeliveryTaskContext)
         updateCI showGroupAsSender cd ci@ChatItem {meta = meta@CIMeta {itemDeleted, priority}} scopeInfo originalTs oldMC itemLive memberId
           | not (withinItemWindow (rcvItemWindow $ groupRcvItemWindow gInfo (maybe GROwner memberRole' itemMember_) sharedMsgId) originalTs brokerTs) =
               messageError "x.msg.update: edit too late" $> Nothing
@@ -2511,7 +2511,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     groupMessageDelete :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> Maybe MemberId -> Maybe MsgScope -> Bool -> RcvMessage -> UTCTime -> CM (Maybe DeliveryTaskContext)
     groupMessageDelete gInfo@GroupInfo {membership} m_ sharedMsgId sndMemberId_ scope_ onlyHistory rcvMsg brokerTs =
       findItem >>= \case
-        Right (cci@(CChatItem _ ci@ChatItem {chatDir, meta = CIMeta {sentAsMember}}), originalTs) -> requireVerifiedDelete cci $ case (chatDir, m_) of
+        Right (cci@(CChatItem _ ci@ChatItem {chatDir, meta = CIMeta {sentAs}}), originalTs) -> requireVerifiedDelete cci $ case (chatDir, m_) of
           (CIGroupRcv mem, Just m@GroupMember {memberId, memberRole}) ->
             let msgMemberId = fromMaybe memberId sndMemberId_
                 isAuthor = sameMemberId memberId mem
@@ -2536,7 +2536,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             | isNothing sndMemberId_ && isOwner ->
                 (if onlyHistory then ($> Nothing) else id) $ delete cci True Nothing
             | otherwise -> messageError "x.msg.del: invalid channel message delete" $> Nothing
-          (CIGroupSnd, Just m) -> moderate m (fromMaybe membership sentAsMember) cci
+          (CIGroupSnd, Just m) -> moderate m (case sentAs of SAMember author -> author; _ -> membership) cci
           _ -> messageError "x.msg.del: invalid message deletion" $> Nothing
         Left e -> case m_ of
           Just m@GroupMember {memberId, memberRole = senderRole} -> do
