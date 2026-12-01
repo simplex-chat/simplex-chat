@@ -120,7 +120,7 @@ EXCLUDED=(
   "Continue pressed while a link is checked is busy where it stands, says so, and goes on once the check ends" "$SEARCH"
   "a part payment on a closed invoice, once credited, says so and gets an invoice for the whole price of the same name in the main button's place" "$AMOUNTS"
   "an invoice past its rate window that part of the payment reached stays open, asks for no more, and registers once paid" "$OVERDUE"
-  "a browser restored before another browser made a new invoice carries on with that invoice" "$STATE"
+  "a browser restored before another browser made a new invoice carries on with that invoice once its name code is entered again" "$STATE"
   "a forgotten order whose code's lookup is rate limited waits as asked, then answers" "$SEARCH"
   "a code order's selection refused for its code says why in that refusal's words" "$CODE_STATE"
   "a code applied to the tab is taken off once Your names or Check your code reads it as one that cannot be used" "$CODE_STATE"
