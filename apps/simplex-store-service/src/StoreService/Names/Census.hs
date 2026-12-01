@@ -13,6 +13,7 @@ where
 
 import Control.Concurrent.Async (mapConcurrently)
 import Control.Monad.Except (ExceptT (..), runExceptT)
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import qualified Data.List.NonEmpty as L
 import Data.Text (Text)
@@ -23,7 +24,7 @@ import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, toChunks)
 import StoreService.Names.Abi (AbiError, decodeAddress, decodeBytes, decodeBytes32, decodeLabels, decodeUint256, uint256)
-import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainConfig (..), ChainError, latestBlock)
+import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainConfig (..), ChainError, Hex32 (..), latestBlock)
 import StoreService.Names.Contracts (Contracts (ctChain), callAt, isZeroAddress, textRecordAt)
 import StoreService.Names.Registration (LinkKind (..), childNode, recordKey)
 
@@ -74,8 +75,8 @@ registeredNames ct = runExceptT $ do
   where
     c@ChainClient {ccConfig = ChainConfig {cBaseRegistrar, cResolver}} = ctChain ct
 
-registeredLabels :: Contracts -> IO (Either ChainError [Node])
-registeredLabels ct = runExceptT $ liveNames ct =<< ExceptT (latestBlock $ ctChain ct)
+registeredLabels :: Contracts -> IO (Either ChainError [(Hex32, Text)])
+registeredLabels ct = runExceptT $ map (first Hex32) <$> (liveNames ct =<< ExceptT (latestBlock $ ctChain ct))
 
 liveNames :: Contracts -> Block -> ExceptT ChainError IO [Node]
 liveNames ct Block {blockNumber, blockTimestamp} = do

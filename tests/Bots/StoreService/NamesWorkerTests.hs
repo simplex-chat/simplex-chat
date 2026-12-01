@@ -29,7 +29,6 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
 import Data.IORef (readIORef, writeIORef)
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing)
-import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
@@ -146,7 +145,7 @@ workerTests = describe "StoreService names: worker" $ do
     it "logs a failed check of orders whose name is not registered 3 hours after its selection, claiming no alert, so the next check alerts" testUnregisteredAlertsFail
     it "logs a month pass that fails, so a pass failing from the start keeps the start's time past the alert's age, until a pass completes" testMonthPassFails
     it "reports once each order whose name is not registered 3 hours after its selection, a failed one included" testUnregisteredAlert
-    it "reports once each registered name on the unavailable list, in messages of 100, by its label or, for a label the store does not sell, by its node" testListedReported
+    it "reports once each registered name on the unavailable list, also over restarts, in messages of 100, by its label or, for a label the store does not sell, by its node" testListedReported
     it "fails each order queued, committed or failed a calendar month after its payment or its code's reservation, once, reporting it, its name released, the money paid for a paid order added to its balance and a code order's code released" testMonthEnds
     it "counts the month and the 3-hour alert from the latest selection of a name, not from the payment" testMonthFromSelection
     it "ends the month on the last day of a shorter month" testMonthClipped
@@ -1339,9 +1338,8 @@ testUnregisteredAlert = withWorker $ \W {wCtx = ctx@Ctx {cOrders}, wSender} -> d
 testListedReported :: IO ()
 testListedReported = withWorker $ \W {wCtx = Ctx {cNode, cOrders = cOrders@OrdersEnv {oeUnavailable}}, wSender} -> do
   reports <- newTVarIO []
-  listed <- newTVarIO S.empty
-  worker <- newWorker cOrders {oeReport = \t -> atomically $ modifyTVar' reports (t :)} wSender
-  let base = B.replicate 32 0x11
+  let restarted = newWorker cOrders {oeReport = \t -> atomically $ modifyTVar' reports (t :)} wSender
+      base = B.replicate 32 0x11
       live = seconds orderTime + 86400
       answer signature args = answerCall cNode fakeBaseRegistrar (selector signature <> args) . Returns
       onChain names = do
@@ -1353,9 +1351,9 @@ testListedReported = withWorker $ \W {wCtx = Ctx {cNode, cOrders = cOrders@Order
           answer "nameExpires(uint256)" token $ uint256 (expires :: Word64)
           answer "labelOf(uint256)" token $ abiTuple [Dynamic (abiBytes label)]
       node label = "node " <> safeDecodeUtf8 (strEncode $ Hex32 $ keccak256 $ base <> keccak256 label)
-      reported = reportListedNames listed worker >> atomically (swapTVar reports [])
+      reported = (restarted >>= reportListedNames) >> atomically (swapTVar reports [])
       report names = "names: registered on chain and on the unavailable list: " <> T.intercalate ", " names
-  onChain [("alicebakery", live),("bobsbakery", live), ("carolshop", live), ("oldbakery", seconds orderTime), ("bakery\nsee https://simplex.chat", live), ("bakery\xff", live)]
+  onChain [("alicebakery", live), ("bobsbakery", live), ("carolshop", live), ("oldbakery", seconds orderTime), ("bakery\nsee https://simplex.chat", live), ("bakery\xff", live)]
   reported `shouldReturn` []
   addUnavailable oeUnavailable "Bakery" `shouldReturn` Right "bakery"
   reported `shouldReturn` [report ["alicebakery.simplex", "bobsbakery.simplex", node "bakery\nsee https://simplex.chat", node "bakery\xff"]]
@@ -1373,7 +1371,7 @@ testListedReported = withWorker $ \W {wCtx = Ctx {cNode, cOrders = cOrders@Order
   logs `shouldSatisfy` T.isInfixOf "names: the registered names could not be read for the unavailable list: "
 
 testMonthEnds :: IO ()
-testMonthEnds =withWorker $ \W {wCtx = ctx@Ctx {cStore, cOrders}, wSender} -> do
+testMonthEnds = withWorker $ \W {wCtx = ctx@Ctx {cStore, cOrders}, wSender} -> do
   reports <- newTVarIO []
   wWorker <- newWorker cOrders {oeReport = \t -> atomically $ modifyTVar' reports (t :)} wSender
   queued <- paidIn ctx aliceOrder id

@@ -253,6 +253,12 @@ ALTER TABLE test_store_service_schema.sx_badge_service_name_late_credits ALTER C
 
 
 
+CREATE TABLE test_store_service_schema.sx_badge_service_name_listed_reports (
+    node bytea NOT NULL
+);
+
+
+
 CREATE TABLE test_store_service_schema.sx_badge_service_name_prepaid_codes (
     name_prepaid_code_id bigint NOT NULL,
     code_hash bytea NOT NULL,
@@ -537,6 +543,11 @@ ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_late_credits
 
 ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_late_credits
     ADD CONSTRAINT sx_badge_service_name_late_credits_pkey PRIMARY KEY (name_late_credit_id);
+
+
+
+ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_listed_reports
+    ADD CONSTRAINT sx_badge_service_name_listed_reports_pkey PRIMARY KEY (node);
 
 
 

@@ -45,10 +45,8 @@ import Data.Bifunctor (first)
 import Data.Either (lefts)
 import Data.Functor ((<&>))
 import Data.Int (Int64)
-import Data.ByteString (ByteString)
 import qualified Data.List.NonEmpty as L
 import qualified Data.Map.Strict as M
-import Data.Set (Set)
 import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -65,7 +63,7 @@ import Simplex.Messaging.Util (catchOwn', safeDecodeUtf8, toChunks, tshow, ($>>=
 import StoreService.Config (ChainConfig (..), NamesConfig (..))
 import StoreService.Names.Balances (RefundRecord (..), dollars)
 import StoreService.Names.Census (registeredLabels)
-import StoreService.Names.Chain (Block (..), BlockTag (..), ChainError (..), Hex32 (..), TxHash, blockAt, latestBlock)
+import StoreService.Names.Chain (Block (..), BlockTag (..), ChainError (..), TxHash, blockAt, latestBlock)
 import StoreService.Names.Codes (releaseCode)
 import StoreService.Names.Contracts (CommitmentAges (..), Contracts (..), acceptedTerms, commitmentAges, commitmentTime, communityName, confirmedTag, controllerAvailable, disputeUntil, forgetNamePolicy, namePolicy)
 import StoreService.Names.Orders (Landing (..), OrderRefusal, OrdersEnv (..), WriteRefusal (..), checkLanded, confirmLanded, versionWritten)
@@ -793,21 +791,19 @@ listedCheckInterval = 3600 * 1000000
 namesInReport :: Int
 namesInReport = 100
 
-reportListedNames :: TVar (Set ByteString) -> Worker -> IO ()
-reportListedNames listed Worker {wkOrders = OrdersEnv {oeConfig = NamesConfig {nTLD}, oeContracts, oeReport, oeUnavailable}} =
+reportListedNames :: Worker -> IO ()
+reportListedNames Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeContracts, oeReport, oeUnavailable}} =
   registeredLabels oeContracts >>= \case
     Left e -> logWarn $ "names: the registered names could not be read for the unavailable list: " <> tshow e
     Right registered -> do
       names <- filterM (unavailableName oeUnavailable . snd) registered
-      before <- atomically $ swapTVar listed $ S.fromList $ map fst names
-      forM_ (toChunks namesInReport [shown name | name@(node, _) <- names, node `S.notMember` before]) $ \added -> do
+      new <- withTransaction oeStore (`claimListedReports` S.fromList (map fst names))
+      forM_ (toChunks namesInReport [shown name | name@(node, _) <- names, node `S.member` new]) $ \added -> do
         let report = "names: registered on chain and on the unavailable list: " <> T.intercalate ", " (L.toList added)
         logWarn report
         oeReport report
   where
-    shown (node, label) = either (const $ "node " <> safeDecodeUtf8 (strEncode $ Hex32 node)) (<> "." <> tldLabel nTLD) $ validLabel nTLD label
+    shown (node, label) = either (const $ "node " <> safeDecodeUtf8 (strEncode node)) (<> "." <> tldLabel nTLD) $ validLabel nTLD label
 
 runListedReports :: Worker -> IO ()
-runListedReports w = do
-  listed <- newTVarIO S.empty
-  forever $ (reportListedNames listed w `catchOwn'` \e -> logError ("names: the check of registered names against the unavailable list failed; the next pass will run: " <> tshow e)) >> threadDelay listedCheckInterval
+runListedReports w = forever $ (reportListedNames w `catchOwn'` \e -> logError ("names: the check of registered names against the unavailable list failed; the next pass will run: " <> tshow e)) >> threadDelay listedCheckInterval

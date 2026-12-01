@@ -295,6 +295,9 @@ CREATE TABLE sx_badge_service_name_terms(
   terms_hash BLOB NOT NULL PRIMARY KEY,
   terms_text BLOB NOT NULL
 ) STRICT;
+CREATE TABLE sx_badge_service_name_listed_reports(
+  node BLOB NOT NULL PRIMARY KEY
+) STRICT;
 CREATE INDEX sx_badge_service_idx_payments_invoice ON sx_badge_service_payments(
   invoice_id
 );
