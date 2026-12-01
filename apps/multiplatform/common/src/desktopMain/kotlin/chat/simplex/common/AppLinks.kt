@@ -44,6 +44,7 @@ internal fun desktopUriHandler(
   parentUriHandler: UriHandler,
   run: (List<String>) -> String?,
   start: (List<String>) -> Unit,
+  shellHasApp: (String) -> Boolean,
   shellOpen: (String) -> Boolean
 ): UriHandler = object: UriHandler {
   override fun openUri(uri: String) {
@@ -51,7 +52,7 @@ internal fun desktopUriHandler(
     when {
       scheme == null || scheme == "http" || scheme == "https" -> parentUriHandler.openUri(uri)
       platform.isMac() -> if (run(listOf("open", uri)) == null) throw IOException()
-      platform.isWindows() -> if (!shellOpen(uri)) throw IOException()
+      platform.isWindows() -> if (!shellHasApp(scheme) || !shellOpen(uri)) throw IOException()
       installation != DesktopInstallation.Flatpak && xdgDefaultSchemeHandler("x-scheme-handler/$scheme", run) == null -> throw IOException()
       else -> start(listOf("xdg-open", uri))
     }

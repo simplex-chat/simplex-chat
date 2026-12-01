@@ -172,7 +172,7 @@ private class FakeDesktop(
     override fun openUri(uri: String) { opened += "browser $uri" }
   }
 
-  val uriHandler: UriHandler = desktopUriHandler(platform, installation, browser, ::runCommand, ::startCommand, ::shellOpen)
+  val uriHandler: UriHandler = desktopUriHandler(platform, installation, browser, ::runCommand, ::startCommand, { it in apps }, ::shellOpen)
 
   private fun hasApp(link: String) = URI(link).scheme in apps
 
@@ -187,7 +187,10 @@ private class FakeDesktop(
     opened += command.joinToString(" ")
   }
 
-  private fun shellOpen(link: String): Boolean = hasApp(link).also { if (it) opened += "shell $link" }
+  private fun shellOpen(link: String): Boolean {
+    opened += "shell $link"
+    return true
+  }
 }
 
 @Composable

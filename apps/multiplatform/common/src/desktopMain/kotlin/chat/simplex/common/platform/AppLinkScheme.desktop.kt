@@ -35,6 +35,7 @@ private const val WINDOWS_FIRST_ICON_INDEX = 0
 // values from shlwapi.h, shlobj_core.h and shellapi.h
 private const val ASSOCF_IS_PROTOCOL = 0x1000
 private const val ASSOCSTR_EXECUTABLE = 2
+private const val ASSOCSTR_FRIENDLYAPPNAME = 4
 private const val S_OK = 0
 private const val S_FALSE = 1
 private const val SHCNE_ASSOCCHANGED = 0x08000000
@@ -379,6 +380,10 @@ internal fun runProcess(command: List<String>): String? {
 internal fun startProcess(command: List<String>) {
   ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start().outputStream.close()
 }
+
+internal fun windowsSchemeHasApp(scheme: String): Boolean =
+  NativeLibrary.getInstance("shlwapi").getFunction("AssocQueryStringW")
+    .invokeInt(arrayOf(ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, WString(scheme), null, null, IntByReference(0))) == S_FALSE
 
 internal fun windowsShellOpen(link: String): Boolean {
   val comInitialized = COMUtils.SUCCEEDED(Ole32.INSTANCE.CoInitializeEx(null, Ole32.COINIT_APARTMENTTHREADED or Ole32.COINIT_DISABLE_OLE1DDE))
