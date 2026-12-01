@@ -369,6 +369,22 @@ core_returned_no_image() {
   grep -c "core returned no image" "$UI_OUT/app.log" || true
 }
 
+compose_unchanged() {
+  ! compose_changed "$@"
+}
+
+send_shown_image() {
+  local ext=$1 label=$2 sent=$3 how=$4 no_image=$5
+  sleep 3
+  "$ui" shot "preview-$label"
+  check "$label: the compose area shows the $how image" compose_changed "before-$label" "preview-$label"
+  "$ui" click "$message_x" "$compose_y"
+  "$ui" key Return
+  check "$label: the image is sent as a .$ext file" sent_file "$ext" "$sent"
+  "$ui" shot "sent-$label"
+  check "$label: the core resized the image" [ "$(core_returned_no_image)" -eq "$no_image" ]
+}
+
 send_image() {
   local file=$1 ext=$2 label=$3 sent no_image x y
   sent=$(sent_files "$ext")
@@ -382,14 +398,34 @@ send_image() {
   "$ui" click $((x + 250)) "$y"
   "$ui" type "$fixtures/$file"
   "$ui" key Return
-  sleep 3
-  "$ui" shot "preview-$label"
-  check "$label: the compose area shows the picked image" compose_changed "before-$label" "preview-$label"
+  send_shown_image "$ext" "$label" "$sent" picked "$no_image"
+}
+
+paste_image() {
+  local file=$1 target=$2 ext=$3 label=$4 sent no_image
+  sent=$(sent_files "$ext")
+  no_image=$(core_returned_no_image)
+  "$ui" shot "before-$label"
+  "$ui" clip "$file" "$target"
   "$ui" click "$message_x" "$compose_y"
-  "$ui" key Return
-  check "$label: the image is sent as a .$ext file" sent_file "$ext" "$sent"
-  "$ui" shot "sent-$label"
-  check "$label: the core resized the image" [ "$(core_returned_no_image)" -eq "$no_image" ]
+  "$ui" key ctrl+v
+  send_shown_image "$ext" "$label" "$sent" pasted "$no_image"
+}
+
+paste_images() {
+  local bmp=$UI_OUT/pasted.bmp dib=$UI_OUT/pasted.dib tiff=$UI_OUT/pasted.tiff
+  convert "$fixtures/test.jpg" "BMP3:$bmp"
+  { printf '\000\003\000\000\000\000\000\000'; tail -c +15 "$bmp"; } > "$dib"
+  convert "$fixtures/test.jpg" "$tiff"
+  paste_image "$fixtures/logo-large-rgba.png" image/png png png-pasted
+  paste_image "$dib" DIB jpg windows-bitmap-pasted
+  "$ui" shot before-tiff-pasted
+  "$ui" clip "$tiff" image/tiff
+  "$ui" click "$message_x" "$compose_y"
+  "$ui" key ctrl+v
+  sleep 3
+  "$ui" shot preview-tiff-pasted
+  check "tiff-pasted: a picture offered only as TIFF is not pasted" compose_unchanged before-tiff-pasted preview-tiff-pasted
 }
 
 send_images() {
@@ -461,6 +497,7 @@ check_layout bottom
 use_top_toolbar
 check_layout top
 send_images
+paste_images
 
 if grep -q '^FAIL' "$checks"; then
   fail "the smoke test failed checks: $(grep -c '^FAIL' "$checks") of $(grep -cE '^(PASS|FAIL)' "$checks")"
