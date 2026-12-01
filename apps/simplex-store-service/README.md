@@ -1281,9 +1281,13 @@ Content-Type: text/plain
 
 It answers `200 {"unavailable": true}` for a label that an order would refuse by the list, and for one
 over 63 characters, else `{"unavailable": false}`, as for every label while the list is empty or not set.
-A body that is not such an object answers `400 bad_request`. Every answer has
+A body that is not such an object answers `400 bad_request`. Its answers have
 `Access-Control-Allow-Origin: https://app.simplex.domains`, and a `text/plain` request is sent by browsers
-without a preflight. A client has 10 checks a minute, and the label is not logged.
+without a preflight. A client has 10 checks a minute, and the label is not logged. Without `[names]`, the
+route is not found.
+
+Pages of app.simplex.domains that ask the service send no registration without its answer, so a service
+with this route is deployed before them, and an earlier build is not deployed while they are in use.
 
 ### Dispute days
 

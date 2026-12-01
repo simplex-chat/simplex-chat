@@ -169,7 +169,7 @@ namesBootTests = do
   it "boots codes-only, refusing a malformed name order 400 and answering code orders and code checks, the badges shell as built and /api/config in codes mode" testNamesBootCodesOnly
   it "boots with [names] and [chain], routing fixed /api/name paths ahead of a search, find ahead of registrations, the community terms, the signing read and registrations to GET, the selection of a name, a reveal and a retry to POST, a path no route knows and a taken order's code to 404, and each route under its limit, shared by the routes of that limit" testNamesBoot
   it "searches with the configured price floor, answering a price at it and 503 to one cent under it" testNamesBootPriceFloor
-  it "checks a name against the list for the pages of app.simplex.domains, as the list is changed while the service runs, every name free without a list, and logs no label" testNameCheck
+  it "checks a name against the list for the pages of app.simplex.domains, as the list is changed while the service runs, every name free without a list, and 404 without [names], and logs no label" testNameCheck
 
 testDevKeysWarned :: HasCallStack => TestParams -> IO ()
 testDevKeysWarned _ = do
@@ -381,8 +381,8 @@ testNameCheck :: HasCallStack => TestParams -> IO ()
 testNameCheck ps@TestParams {tmpPath} = do
   svc <- prepareGroupService ps
   let list = tmpPath </> "unavailable.txt"
-      service names action = do
-        (t, cc, _, port) <- startGroupService svc {gsIniSections = "" : namesSection <> names <> sepoliaChain, gsListener = ["trust_forwarded_for = on"]} Nothing
+      service sections action = do
+        (t, cc, _, port) <- startGroupService svc {gsIniSections = "" : sections, gsListener = ["trust_forwarded_for = on"]} Nothing
         flip finally (stopGroupService t cc >> pollUntilTrue (not <$> listening port)) $ do
           pollUntilTrue (listening port)
           mgr <- newManager defaultManagerSettings
@@ -394,7 +394,7 @@ testNameCheck ps@TestParams {tmpPath} = do
       originOf = lookup "Access-Control-Allow-Origin" . responseHeaders
       forDapp status = (status, Just "https://app.simplex.domains")
   B.writeFile list "bakery\nisis\n"
-  service ["unavailable_file = " <> T.pack list] $ \cc send' -> do
+  service (namesSection <> ["unavailable_file = " <> T.pack list] <> sepoliaChain) $ \cc send' -> do
     let post = send' "POST" "/api/name/check"
         check client label = answerOf <$> post client (labelBody label)
         labels =
@@ -427,7 +427,8 @@ testNameCheck ps@TestParams {tmpPath} = do
     map (\r -> (statusOf r, originOf r)) [free, malformed, byGet, limited] `shouldBe` map forDapp [200, 400, 405, 429]
     search <- send' "GET" ("/api/name/" <> T.unpack aliceHex <> "?length=5") 25 ""
     (statusOf search, originOf search) `shouldBe` (400, Nothing)
-  service [] $ \_ send' -> answerOf <$> send' "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` answered False
+  service (namesSection <> sepoliaChain) $ \_ send' -> answerOf <$> send' "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` answered False
+  service [] $ \_ send' -> answerOf <$> send' "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` refusedWith 404 "not_found"
 
 -- | [names] with codes_only on, as an investors' launch runs.
 codesOnlyNames :: [Text]

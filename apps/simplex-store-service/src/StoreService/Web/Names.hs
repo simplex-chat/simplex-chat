@@ -64,7 +64,7 @@ nameCheckApp http unavailable req respond =
     case body >>= J.decode >>= JT.parseMaybe (.: "label") of
       Nothing -> answer badRequest
       Just label -> do
-        listed <- unavailableName unavailable label
-        answer $ jsonResponse status200 $ J.object ["unavailable" .= (listed || T.length label > maxNameLength)]
+        listed <- if T.length label > maxNameLength then pure True else unavailableName unavailable label
+        answer $ jsonResponse status200 $ J.object ["unavailable" .= listed]
   where
     answer = respond . mapResponseHeaders (("Access-Control-Allow-Origin", "https://app.simplex.domains") :)

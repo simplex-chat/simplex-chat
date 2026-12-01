@@ -4,11 +4,10 @@ Repository: simplex-chat/simplex-chat, apps/simplex-store-service.
 Branch: `ab/name-check`, from `master`.
 Used by: simplex-chat/simplex-domains-app-v3, branch `ab/unavailable-names`.
 
-## Problem
+## Result
 
-Orders of names on the list of `[names] unavailable_file` are refused by the store (#8349). The same names
-are registered at app.simplex.domains, whose registrations are sent from the wallet to the contracts and are
-not seen by the store.
+The list of `[names] unavailable_file` (#8349) is applied to names at app.simplex.domains: its pages ask the
+service, by the comparison of an order, before a registration is sent from the wallet.
 
 ## Request
 
@@ -28,7 +27,9 @@ content-type text/plain
 | `429 {"type": "rate_limited", "retryAfter": <seconds>}` | over the limit `check`, 10 a minute per client |
 | `404 {"type": "not_found"}` | a service without `[names]` |
 
-- Every answer of the route has the header `Access-Control-Allow-Origin: https://app.simplex.domains`.
+- Each answer above except 404 has the header `Access-Control-Allow-Origin: https://app.simplex.domains`.
+- The service with this route is deployed before the pages that ask it, and an earlier build is not deployed
+  while they are in use: without an answer, the pages send no registration.
 - A `text/plain` request with `POST` is sent by browsers without a preflight.
 - The label and the body are not logged.
 - The minimum length of a name is not checked.
@@ -65,4 +66,4 @@ StoreService.Web.Server
 | the answer after `//available` and after `//unavailable`, without a restart | GroupIntegrationTests |
 | a malformed body, with its text absent from the log | GroupIntegrationTests |
 | the header on 200, 400, 405 and 429, and absent from another route's answer | GroupIntegrationTests |
-| every label free while `unavailable_file` is unset; the route in the table of limits | GroupIntegrationTests |
+| every label free while `unavailable_file` is unset; 404 without `[names]`; the route in the table of limits | GroupIntegrationTests |
