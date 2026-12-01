@@ -72,6 +72,10 @@ function deltas(request: ModelRequest): object[] {
         return toolCall("bash", {command: "cd . && git --version | head -1", description: "Show version"})
       case "link":
         return toolCall("read", {filePath: "link.txt"})
+      case "write":
+        return toolCall("write", {filePath: "notes.md", content: "new text\n"})
+      case "write private":
+        return toolCall("write", {filePath: "private.env", content: "new text\n"})
       case "place":
         return toolCall("read", {filePath: join(dir, "outside/notes.txt")})
       case "beside":
@@ -189,7 +193,7 @@ beforeAll(async () => {
   const baseURL = await startModel()
   const config = {
     model: "test/test",
-    permission: {"*": "allow", bash: {"*": "ask", "git *": "allow", "head *": "allow"}, external_directory: "ask"},
+    permission: {"*": "allow", bash: {"*": "ask", "git *": "allow", "head *": "allow"}, external_directory: "ask", edit: "ask", read: {"*": "allow", "*.env": "ask"}},
     plugin: [join(__dirname, "../..")],
     provider: {test: {npm: "@ai-sdk/openai-compatible", name: "Test", options: {baseURL}, models: {test: {name: "Test", tool_call: true, cost: {input: 1_000, output: 0}, limit: {context: 100_000, output: 1_000}}}}},
   }
@@ -290,13 +294,29 @@ test("a file outside of the project is read through its own name after a request
 }, 120_000)
 
 test.each([
-  ["beside", /^Result: \S+\/work\/linked\/AGENTS\.md is a link to \S+\/outside\/unread\.txt\. Use that path\.[\s\S]*!- Done/],
+  ["beside", /^Result: \S+\/work\/linked\/AGENTS\.md, the instructions beside this file, is a link to \S+\/outside\/unread\.txt\. [\s\S]*!- Done/],
   ["reference", /^Result: <task [\s\S]*!- Done/],
 ])("a file outside of the project is not added to what the model gets (%s)", async (prompt, text) => {
   const answered = updated(alice.chat, fromAgent(text))
   await say(prompt)
   await answered
   expect(JSON.stringify(requests)).not.toContain("unread text")
+}, 120_000)
+
+test.each([
+  ["write", "notes.md", /\n`-old text`\n/],
+  ["write private", "private.env", /\n`A diff of \d+ lines is not shown\.`\n/],
+])("the card of an edit shows the diff when the rules allow to read the file (%s)", async (prompt, file, diff) => {
+  writeFileSync(join(dir, "work", file), "old text\n")
+  const card = received(alice.chat, fromAgent(new RegExp(`^I want to use \`edit\`:\\n\`\\S+/work/${file.replace(".", "\\.")}\`\\n`)))
+  await say(prompt)
+  const {itemText} = (await card).chatItem.meta
+  expect(itemText).toMatch(diff)
+  expect(itemText.includes("old text")).toBe(prompt === "write")
+  const answered = updated(alice.chat, fromAgent(/^Result: Wrote file successfully\.[\s\S]*!- Done/))
+  await say(`/approve ${cardNumber(await card)}`)
+  await answered
+  expect(readFileSync(join(dir, "work", file), "utf8")).toBe("new text\n")
 }, 120_000)
 
 test.each([

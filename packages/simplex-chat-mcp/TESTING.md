@@ -205,6 +205,7 @@ The MCP server and the SessionStart, UserPromptSubmit, Stop, PostModelSwitch, Po
   - After a restart of opencode, the group reaches the same session.
   - A command without plain steps is refused, asks when it is passed to a shell, and one with plain steps runs when the rules allow them.
   - A file outside of the project is read by its own name after a request, and not through a link. It is added neither to a read beside instructions nor to the prompt of a subagent.
+  - The card of an edit shows the diff when the rules allow to read the file, and otherwise its number of lines.
   - The commands take `--opencode`, without which the service of opencode is refused. The link of the Main group stays out of the model's requests.
 
 ### Time of the display hook

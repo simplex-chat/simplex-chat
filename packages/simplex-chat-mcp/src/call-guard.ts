@@ -11,6 +11,9 @@ export interface Rule {
   action: "allow" | "ask" | "deny"
 }
 
+// spec: spec/architecture.md#call-guard-rule
+type Rules = () => Promise<Rule[]>
+
 // spec: spec/architecture.md#call-guard
 export interface Project {
   directory: string
@@ -52,7 +55,7 @@ interface Folder {
 
 // spec: spec/architecture.md#call-guard-plainsteps
 export interface Step {
-  text: string
+  forms: string[]
   folder?: string
 }
 
@@ -66,8 +69,10 @@ const strictness = ["allow", "ask", "deny"]
 const instructionFiles = ["AGENTS.md", "CLAUDE.md", "CONTEXT.md"]
 // spec: spec/architecture.md#call-guard-references
 const fileReference = /(?<![\w`])@(\.?[^\s`,.]*(?:\.[^\s`,.]+)*)/g
+// spec: spec/architecture.md#call-guard-command
+const shells = /^(?:\S*[\\/])?(?:ba|da|z|k|fi|c|tc|a)?sh(?:\.exe)?(?: |$)|^(?:\S*[\\/])?(?:pwsh|powershell|cmd)(?:\.exe)?(?: |$)/i
 // spec: spec/architecture.md#call-guard-plainsteps
-const keywords = /^(?:if|then|elif|else|fi|for|foreach|while|until|repeat|do|done|end|case|switch|esac|in|select|function|time|coproc|declare|typeset|integer|float|export|readonly|local|let|unset|unsetenv|eval|exec|source|\.|builtin|command|set|setenv|alias|trap|chdir|pushd|popd|push-location|set-location|sl)$/i
+const keywords = /^(?:if|then|elif|else|fi|for|foreach|while|until|repeat|do|done|end|case|switch|esac|in|select|function|time|coproc|declare|typeset|integer|float|export|readonly|local|let|unset|unsetenv|eval|exec|source|\.|builtin|command|set|setenv|alias|trap|printf|test|read|mapfile|readarray|wait|getopts|enable|hash|compgen|complete|chdir|pushd|popd|push-location|set-location|sl)$/i
 // spec: spec/architecture.md#call-guard-plainsteps
 const posixWord = /(?!=)(?:[\w./:=,@%+^~*?-]|'[^'!‘-‟]*'|"[^"$`\\!‘-‟]*")+/.source
 // spec: spec/architecture.md#call-guard-plainsteps
@@ -93,31 +98,46 @@ export class CallGuard {
   async call({tool, sessionID, callID}: Call, args: Fields): Promise<void> {
     const agent = this.agents.get(sessionID)
     this.begin(callKey(sessionID, callID), {state: "open", tool, input: args, agent, at: Date.now()})
-    const rules = (): Promise<Rule[]> => this.rules(sessionID, agent)
-    const {field, permission} = pathArguments[tool] ?? {field: ""}
+    const rules = this.rules(sessionID, agent)
+    const {field = ""} = pathArguments[tool] ?? {}
     const given = args[field]
-    if (typeof given === "string") {
-      const path = resolve(this.project.directory, given)
-      if (given.split(/[\\/]/).includes("..")) args[field] = path
-      await this.checkLink(rules, path, permission)
-      if (tool === "read") await this.checkInstructions(rules, path)
-    }
-    if (tool === "apply_patch" && typeof args.patchText === "string") await this.checkPatch(rules, args.patchText)
+    if (typeof given === "string" && given.split(/[\\/]/).includes("..") && !isPosixPathOnWindows(given)) args[field] = resolve(this.project.directory, given)
+    await this.check(rules, tool, args)
     if (tool === "task" && typeof args.prompt === "string") args.prompt = await this.withoutReferences(rules, args.prompt)
     if (tool === "task" && typeof args.task_id === "string" && (await this.sessions.parent(args.task_id)) !== sessionID) delete args.task_id
   }
 
+  // spec: spec/architecture.md#call-guard-call
+  async recheck(sessionID: string, callID: string): Promise<void> {
+    const call = this.calls.get(callKey(sessionID, callID))
+    if (call !== undefined && call.state !== "over") await this.check(this.rules(sessionID, call.agent), call.tool, call.input)
+  }
+
+  // spec: spec/architecture.md#call-guard-call
+  private async check(rules: Rules, tool: string, args: Fields): Promise<void> {
+    const {field = "", permission} = pathArguments[tool] ?? {}
+    const given = args[field]
+    if (typeof given === "string" && !isPosixPathOnWindows(given)) {
+      const path = resolve(this.project.directory, given)
+      await this.checkLink(rules, path, permission)
+      if (tool === "read" && !isFolder(path)) await this.checkInstructions(rules, path)
+    }
+    if (tool === "apply_patch" && typeof args.patchText === "string") await this.checkPatch(rules, args.patchText)
+  }
+
   // spec: spec/architecture.md#call-guard-rule
-  private async rules(sessionID: string, agent: string | undefined): Promise<Rule[]> {
-    return [...(await this.sessions.rules(sessionID, agent)), ...this.approved]
+  private rules(sessionID: string, agent: string | undefined): Rules {
+    let given: Promise<Rule[]> | undefined
+    return async () => [...(await (given ??= this.sessions.rules(sessionID, agent))), ...this.approved]
   }
 
   // spec: spec/architecture.md#call-guard-link
-  private async checkLink(rules: () => Promise<Rule[]>, path: string, permission?: string): Promise<void> {
+  private async checkLink(rules: Rules, path: string, permission?: string): Promise<void> {
     const real = realPath(path)
     if (real === undefined) throw new Error(`${path} is a link without a target.`)
-    if (this.inProject(real) === path || real === path || this.allows(await rules(), real, permission)) return
-    throw new Error(`${path} is a link to ${real}. Use that path.`)
+    const shown = this.inProject(real) ?? real
+    if (shown === path || real === path || this.allows(await rules(), real, permission)) return
+    throw new Error(`${path} is a link to ${shown}. Use that path.`)
   }
 
   // spec: spec/architecture.md#call-guard-link
@@ -128,10 +148,12 @@ export class CallGuard {
 
   // spec: spec/architecture.md#call-guard-link
   private allows(rules: Rule[], real: string, permission?: string): boolean {
-    const shown = this.inProject(real)
-    const place = statSync(real, {throwIfNoEntry: false})?.isDirectory() === true ? real : dirname(real)
-    const isReached = shown !== undefined || evaluate(rules.flatMap(withRealFolder), "external_directory", join(place, "*")) === "allow"
-    return isReached && (permission === undefined || this.action(rules, permission, shown ?? real) === "allow")
+    return this.reaches(rules, real) && (permission === undefined || this.action(rules, permission, this.inProject(real) ?? real) === "allow")
+  }
+
+  // spec: spec/architecture.md#call-guard-link
+  private reaches(rules: Rule[], real: string): boolean {
+    return this.inProject(real) !== undefined || evaluate(rules.flatMap(withRealFolder), "external_directory", join(isFolder(real) ? real : dirname(real), "*")) === "allow"
   }
 
   // spec: spec/architecture.md#call-guard-link
@@ -140,7 +162,12 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-link
-  private async checkPatch(rules: () => Promise<Rule[]>, patch: string): Promise<void> {
+  private isStricter(rules: Rule[], permission: string, path: string, than: string): boolean {
+    return strictness.indexOf(this.action(rules, permission, path)) > strictness.indexOf(this.action(rules, permission, than))
+  }
+
+  // spec: spec/architecture.md#call-guard-link
+  private async checkPatch(rules: Rules, patch: string): Promise<void> {
     let updated = ""
     for (const line of patch.split("\n")) {
       const [, kind, name = ""] = patchHeader.exec(line) ?? []
@@ -148,38 +175,49 @@ export class CallGuard {
       if (kind === undefined) continue
       await this.checkLink(rules, kind === "Delete File" ? dirname(path) : path, "edit")
       if (kind === "Update File") updated = path
-      if (kind === "Move to" && this.isStricter(await rules(), path, updated)) throw new Error(`${path} needs an approval of its own. Add that file and delete the other one.`)
+      if (kind === "Move to" && this.isStricter(await rules(), "edit", path, updated)) throw new Error(`${path} needs an approval of its own. Add that file and delete the other one.`)
     }
   }
 
-  // spec: spec/architecture.md#call-guard-link
-  private isStricter(rules: Rule[], path: string, than: string): boolean {
-    return strictness.indexOf(this.action(rules, "edit", path)) > strictness.indexOf(this.action(rules, "edit", than))
-  }
-
   // spec: spec/architecture.md#call-guard-instructions
-  private async checkInstructions(rules: () => Promise<Rule[]>, path: string): Promise<void> {
+  private async checkInstructions(rules: Rules, path: string): Promise<void> {
     const {directory} = this.project
     for (let folder = dirname(path); folder.startsWith(directory) && folder !== directory; folder = dirname(folder)) {
-      for (const file of instructionFiles.map(name => join(folder, name))) if (existsSync(file)) await this.checkLink(rules, file, "read")
+      const file = instructionFiles.map(name => join(folder, name)).find(existsSync)
+      const real = file === undefined || file === path ? file : realPath(file)
+      if (file === undefined || real === undefined || real === file) continue
+      const given = await rules()
+      const shown = this.inProject(real) ?? real
+      if (!this.reaches(given, real) || this.isStricter(given, "read", shown, file)) throw new Error(`${file}, the instructions beside this file, is a link to ${shown}. Read this file with a command.`)
     }
   }
 
   // spec: spec/architecture.md#call-guard-references
-  private async withoutReferences(rules: () => Promise<Rule[]>, prompt: string): Promise<string> {
+  private async withoutReferences(rules: Rules, prompt: string): Promise<string> {
     const refused = new Set<string>()
     for (const name of new Set([...prompt.matchAll(fileReference)].map(([, name]) => name))) if (name !== "" && !(await this.permitsReference(rules, name))) refused.add(name)
     return prompt.replace(fileReference, (reference, name: string) => (refused.has(name) ? `\`${reference.replace(/(?<![\w`])(?<!^)@/g, "`@")}` : reference))
   }
 
   // spec: spec/architecture.md#call-guard-references
-  private async permitsReference(rules: () => Promise<Rule[]>, name: string): Promise<boolean> {
+  private async permitsReference(rules: Rules, name: string): Promise<boolean> {
     const path = name.startsWith("~/") ? join(homedir(), name.slice(2)) : resolve(this.project.worktree, name)
     if (!existsSync(path)) return allowsEvery(await rules(), "task") || !(await this.sessions.agents()).includes(name)
+    if (!this.mayRead(await rules(), path)) return false
+    return isFolder(path) || this.checkInstructions(rules, path).then(() => true, () => false)
+  }
+
+  // spec: spec/architecture.md#call-guard-references
+  private mayRead(rules: Rule[], path: string): boolean {
     const real = realPath(path)
-    const given = await rules()
-    if (real === undefined || this.action(given, "read", path) !== "allow" || !this.allows(given, real, "read")) return false
-    return this.checkInstructions(rules, path).then(() => true, () => false)
+    return real !== undefined && this.action(rules, "read", path) === "allow" && this.allows(rules, real, "read")
+  }
+
+  // spec: spec/architecture.md#call-guard-calls
+  async mayShow({sessionID, tool}: Request, paths: string[]): Promise<boolean> {
+    const call = this.calls.get(callKey(sessionID, tool?.callID ?? ""))
+    const rules = await this.rules(sessionID, call === undefined || call.state === "over" ? this.agents.get(sessionID) : call.agent)()
+    return paths.every(path => this.mayRead(rules, resolve(this.project.worktree, path)))
   }
 
   // spec: spec/architecture.md#call-guard-calls
@@ -192,6 +230,11 @@ export class CallGuard {
   input(sessionID: string, callID: string): Fields | undefined {
     const call = this.calls.get(callKey(sessionID, callID))
     return call === undefined || call.state === "over" ? undefined : call.input
+  }
+
+  // spec: spec/architecture.md#call-guard-calls
+  isPending(requestID: string): boolean {
+    return this.requests.has(requestID)
   }
 
   // spec: spec/architecture.md#call-guard-calls
@@ -235,18 +278,8 @@ export class CallGuard {
 
   // spec: spec/architecture.md#call-guard-calls
   idle(sessionID: string): void {
-    for (const key of this.keysOf(sessionID)) this.end(key)
+    for (const key of this.calls.keys()) if (key.startsWith(callKey(sessionID, ""))) this.end(key)
     for (const [id, request] of this.requests) if (request.sessionID === sessionID) this.requests.delete(id)
-  }
-
-  // spec: spec/architecture.md#call-guard-calls
-  deleted(sessionID: string): void {
-    for (const key of this.keysOf(sessionID)) this.calls.delete(key)
-    this.agents.delete(sessionID)
-  }
-
-  private keysOf(sessionID: string): string[] {
-    return [...this.calls.keys()].filter(key => key.startsWith(callKey(sessionID, "")))
   }
 
   private end(key: string): void {
@@ -260,15 +293,29 @@ export class CallGuard {
     const call = this.calls.get(key)
     if (call === undefined) return
     this.end(key)
-    if (call.state === "asked" || (call.state === "open" && this.isAllowed(await this.rules(sessionID, call.agent), String(call.input.command), cwd))) return
-    throw new Error("This command needs an approval. Pass it to a shell, such as bash -c '...'.")
+    if (call.state === "asked") return
+    const command = call.state === "open" ? String(call.input.command) : ""
+    const given = call.state === "open" ? await this.sessions.rules(sessionID, call.agent) : []
+    if (call.state === "open" && this.isAllowed(given, command, cwd)) return
+    const isShell = plainSteps(command)?.some(({forms: [text]}) => shells.test(text)) ?? false
+    throw new Error(isShell ? "This command needs an approval, for which opencode asks no more since a shell was always allowed in it. Ask the person to restart opencode, or write it as plain steps." : "This command needs an approval. Pass it to a shell, such as bash -c '...'.")
   }
 
   // spec: spec/architecture.md#call-guard-command
-  private isAllowed(rules: Rule[], command: string, cwd: string): boolean {
-    if (allowsByDefault(rules, "bash")) return true
+  private isAllowed(given: Rule[], command: string, cwd: string): boolean {
+    if (allowsByDefault(given, "bash")) return true
     const steps = plainSteps(command)
-    return steps !== undefined && steps.every(({text, folder}) => (folder === undefined ? evaluate(rules, "bash", text) === "allow" : this.inProject(realPath(resolve(cwd, folder)) ?? "") !== undefined))
+    return steps !== undefined && steps.every(step => this.isAllowedStep(given, step, cwd))
+  }
+
+  // spec: spec/architecture.md#call-guard-command
+  private isAllowedStep(given: Rule[], {forms, folder}: Step, cwd: string): boolean {
+    if (folder === undefined) {
+      const rules = forms.some(form => shells.test(form)) ? given : [...given, ...this.approved]
+      return forms.every(form => evaluate(rules, "bash", form) === "allow")
+    }
+    const path = resolve(cwd, folder)
+    return contains(cwd, path) && this.inProject(realPath(path) ?? "") !== undefined
   }
 }
 
@@ -278,21 +325,24 @@ function callKey(sessionID: string, callID: string): string {
 
 // spec: spec/architecture.md#call-guard-plainsteps
 export function plainSteps(command: string, platform: string = process.platform): Step[] | undefined {
-  const word = platform === "win32" ? windowsWord : posixWord
-  const step = new RegExp(String.raw`(([\w./][\w./+-]*)((?:[ \t]+${word})*)(?:[ \t]+2>&1|[ \t]+2?>[ \t]*/dev/null)*)[ \t]*(&&|\|\||[;|\n]|$)[ \t\n]*`, "y")
+  const isWindows = platform === "win32"
+  const step = new RegExp(String.raw`(([\w./][\w./+-]*)((?:[ \t]+${isWindows ? windowsWord : posixWord})*)(?:[ \t]+2>&1|[ \t]+2?>[ \t]*/dev/null)*)[ \t]*(&&|\|\||[;|\n]|$)[ \t\n]*`, "y")
   const steps: Step[] = []
   let last = "&&"
   step.lastIndex = /^[ \t\n]*/.exec(command)![0].length
   while (step.lastIndex < command.length) {
     const [, text, name, words, end] = step.exec(command) ?? []
     if (text === undefined || keywords.test(name)) return undefined
-    const [, folder] = /^[ \t]+([\w./@][\w./@+-]*)$/.exec(words) ?? []
-    if (!/^cd$/i.test(name)) steps.push({text})
-    else if (steps.length === 0 && folder !== undefined && text === name + words) steps.push({text, folder})
+    const unquoted = text.replace(/'([^']*)'|"([^"]*)"|[ \t]+/g, (_part, single?: string, double?: string) => single ?? double ?? " ")
+    const forms = [text, unquoted, ...(isWindows ? [unquoted.replaceAll("\\", "")] : [])]
+    const [, folder] = /^[ \t]+((?!\S*\.\.)[\w./@][\w./@+-]*)$/.exec(words) ?? []
+    if (!/^cd$/i.test(name)) steps.push({forms})
+    else if (steps.length === 0 && folder !== undefined && text === name + words) steps.push({forms, folder})
     else return undefined
     last = end
   }
-  return ["&&", "||", "|"].includes(last) ? undefined : steps
+  const leavesFolder = steps[0]?.folder !== undefined && steps.some(({forms}) => /(?<![\w.])\.\.(?![\w.])/.test(forms[1]))
+  return leavesFolder || ["&&", "||", "|"].includes(last) ? undefined : steps
 }
 
 // spec: spec/architecture.md#call-guard-rule
@@ -333,6 +383,16 @@ function withRealFolder(rule: Rule): Rule[] {
 // spec: spec/architecture.md#call-guard-link
 function contains(folder: string, path: string): boolean {
   return path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep)
+}
+
+// spec: spec/architecture.md#call-guard-link
+function isFolder(path: string): boolean {
+  return statSync(path, {throwIfNoEntry: false})?.isDirectory() === true
+}
+
+// spec: spec/architecture.md#call-guard-link
+function isPosixPathOnWindows(path: string): boolean {
+  return process.platform === "win32" && path.startsWith("/")
 }
 
 // spec: spec/architecture.md#call-guard-link

@@ -91,7 +91,8 @@ sequenceDiagram
 - The link of the Main group is never passed to the model; `simplex-mcp link --opencode` prints it in a terminal.
 - A client refuses the service of another host, and leaves it running.
 - Files of both hosts' data folders are not sent.
-- The card of a permission shows the command and its folder, each file with its destination, the diff, the folders, the fields of the input.
+- The card of a permission shows the command and its folder, each file with its destination, the diff of files that the rules allow to read, the folders, the fields of the input.
+- The paths of a call are checked again before an approval is sent.
 - The variable `SIMPLEX_MCP_HOST` is set only in the service's environment, so that a Claude Code started from opencode uses its own service.
 
 ## Changes

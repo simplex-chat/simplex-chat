@@ -920,12 +920,12 @@ Add the plugin to `opencode.json`, with options when you want them, and the tool
 ```json
 {
   "plugin": [["@simplex-chat/mcp", {"main_group": "opencode Control", "expire_hours": 23}]],
-  "permission": {"bash": "ask", "edit": "ask", "webfetch": "ask"},
+  "permission": {"bash": "ask", "edit": "ask", "webfetch": "ask", "read": {"*": "allow", "*.env": "ask", "*.env.*": "ask", "*.env.example": "allow"}},
   "agent": {"plan": {"permission": {"edit": "deny"}}, "explore": {"permission": {"edit": "deny"}}}
 }
 ```
 
-opencode asks only for the tools that its `permission` names. Without it, it asks only for folders outside of the project, for `.env` files and for a call that the model repeats, and whoever can prompt in the group can have commands run and files changed without an approval. The last line keeps the agents `plan` and `explore` from editing, as `permission` replaces the rules of opencode's agents.
+opencode asks only for the tools that its `permission` names. Without it, it asks only for folders outside of the project, for `.env` files and for a call that the model repeats, and whoever can prompt in the group can have commands run and files changed without an approval. `permission` replaces the rules of opencode's agents: the rules of `read` apply to `explore` as well, which otherwise reads `.env` files without asking, and the last line keeps `plan` and `explore` from editing.
 
 opencode's [security policy](https://github.com/anomalyco/opencode/blob/v1.19.5/SECURITY.md) says of its permissions: "The permission system exists as a UX feature to help users stay aware of what actions the agent is taking - it prompts for confirmation before executing commands, writing files, etc. However, it is not designed to provide security isolation." and: "If you need true isolation, run OpenCode inside a Docker container or VM." An approval in the group is an answer to these prompts. Run opencode in a container or a virtual machine when people who may not approve can prompt it, or when it works on files you don't trust.
 
@@ -967,10 +967,13 @@ Groups are opened by the terminal interface, `opencode serve` and `opencode web`
 
 Where the plugin opens groups, it checks these calls of the agent by opencode's rules, in the main session and in subagents:
 
-- A command runs after a request, when the rules allow any command that no other rule names, or when it consists of plain steps and the rules allow each of them, those of "Allow always" included. Any other is refused, and the agent is told to pass it to a shell, such as `bash -c '...'`. A plain step has literal words without variables, escapes and redirections to files; the first may be `cd` to a folder of the project. The commands that you type in opencode are not checked.
-- A path argument of a tool that leads through a link is refused with the name of its real place, unless the rules allow that place. A link without a target is refused.
+- A command runs after a request, when the rules allow any command that no other rule names, or when it consists of plain steps and the rules allow each of them, those of "Allow always" included. Any other is refused, and the agent is told to pass it to a shell, such as `bash -c '...'`. A plain step has literal words without variables, escapes and redirections to files; the first may be `cd` to a folder below the one of the call. A step is evaluated as written and without its quotes and repeated blanks. The commands that you type in opencode are not checked.
+- With rules that allow commands by default, such as `{"*": "allow", "rm *": "ask"}`, opencode alone evaluates the commands.
+- "Allow always" for a shell, such as `bash *`, covers every command. The plugin refuses a command of a shell that only such an answer allows, until opencode is restarted, and runs one that the configuration allows. Prefer `/approve N all` in the group.
+- A path argument of a tool that leads through a link is refused with the name of its real place, unless the rules allow that place. A link without a target is refused. The paths are checked again before an approval of the group is sent to opencode.
 - A file is not moved by a patch to a place with stricter rules.
-- A file in a subfolder is not read when the `AGENTS.md`, `CLAUDE.md` or `CONTEXT.md` there is a link to a place that the rules don't allow.
+- A file in a subfolder is not read when the instructions that opencode would add from there are a link to a place out of the project that the rules don't allow, or to one with stricter rules.
+- A card shows the diff of a file only when the rules allow to read it.
 - A reference with `@` in the prompt of a subagent is kept only when the rules allow the file, or every agent.
 - A subagent is continued only by the session that started it.
 

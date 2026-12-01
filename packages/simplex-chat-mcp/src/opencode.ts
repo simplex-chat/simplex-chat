@@ -499,12 +499,12 @@ class Plugin {
       case "session.idle":
         return calls.idle(event.properties.sessionID)
       case "session.deleted":
-        return calls.deleted(event.properties.info.id)
+        return calls.idle(event.properties.info.id)
     }
   }
 
   // spec: spec/architecture.md#opencode-plugin-onevent
-  private onEvent(event: OpencodeEvent): void {
+  private onEvent(event: OpencodeEvent): void | Promise<void> {
     switch (event.type) {
       case "session.created": {
         const {id, parentID, agent} = event.properties.info
@@ -575,24 +575,28 @@ class Plugin {
   }
 
   // spec: spec/architecture.md#opencode-plugin-onpermission
-  private onPermission({id, sessionID, permission, patterns, metadata, tool}: PermissionAsked): void {
+  private async onPermission(request: PermissionAsked): Promise<void> {
+    const {id, sessionID, permission, patterns, metadata, tool} = request
     const session = this.sessionOf(sessionID)
     if (session === undefined) return
     const {api, calls} = this.context
     const reply = (body: Fields): Promise<unknown> => api.post(`/permission/${id}/reply`, body)
+    const allow = (): Promise<unknown> => calls.recheck(sessionID, tool?.callID ?? "").then(() => reply({reply: "once"}), error => reply({reply: "reject", message: errorText(error)}))
     const onceOnly = onceOnlyPermissions.includes(permission)
     if (!onceOnly && session.link.approvedBy(permission) !== undefined) {
-      reply({reply: "once"}).catch(error => logError("opencode permission", error))
+      allow().catch(error => logError("opencode permission", error))
       return
     }
     const input = tool === undefined ? {} : calls.input(sessionID, tool.callID)
-    const card = {...permissionCard(permission, patterns, metadata, input ?? {}), ...(input === undefined ? {terminalOnly: true as const} : {})}
+    const showsDiff = stringOf(metadata.diff) === undefined || (await calls.mayShow(request, changedPaths(metadata)))
+    if (!calls.isPending(id)) return
+    const card = {...permissionCard(permission, patterns, metadata, input ?? {}, showsDiff), ...(input === undefined ? {terminalOnly: true as const} : {})}
     const agent = this.children.get(sessionID)?.agent
     session.ask(id, {
       sessionID,
       callID: tool?.callID,
       prompt: {kind: "tool", tool: permission, ...card, ...(agent === undefined ? {} : {agent}), ...(onceOnly ? {onceOnly} : {})},
-      answer: decision => reply(decision.behavior === "allow" ? {reply: "once"} : {reply: "reject", message: decision.message}),
+      answer: decision => (decision.behavior === "allow" ? allow() : reply({reply: "reject", message: decision.message})),
       withdraw: () => reply({reply: "reject"}),
     })
   }
@@ -935,7 +939,7 @@ function isEnded({status}: ToolState): boolean {
 }
 
 // spec: spec/architecture.md#opencode-plugin-onpermission
-export function permissionCard(permission: string, patterns: string[], metadata: Fields, input: Fields): PermissionCard {
+export function permissionCard(permission: string, patterns: string[], metadata: Fields, input: Fields, showsDiff = true): PermissionCard {
   const {command, filepath, files} = metadata
   const description = visible(shortened(firstLine(stringOf(input.description) ?? "")))
   const diff = visible(stringOf(metadata.diff) ?? "")
@@ -948,12 +952,20 @@ export function permissionCard(permission: string, patterns: string[], metadata:
   const request = visible([...(permission === "external_directory" ? patterns : []), ...subject, ...repeated, ...fields].join("\n") || patterns.join("\n"))
   if (!fits(`${permission}\n${request}`, maxRequestBytes, maxRequestLines)) return {description: "", preview: `${request.split("\n").slice(0, maxCutLines).join("\n").slice(0, maxCutLength)}\n…`, terminalOnly: true}
   if (diff === "") return {description, preview: request}
-  return {description, preview: `${request}\n${fits(diff, maxDiffBytes, maxDiffLines) ? diff : `A diff of ${diff.split("\n").length} lines is not shown.`}`}
+  return {description, preview: `${request}\n${showsDiff && fits(diff, maxDiffBytes, maxDiffLines) ? diff : `A diff of ${diff.split("\n").length} lines is not shown.`}`}
 }
 
 // spec: spec/architecture.md#opencode-plugin-onpermission
 function visible(text: string): string {
-  return text.replaceAll("`", "ˋ").replace(/[^\n\t\P{C}]|[\p{Zl}\p{Zp}]/gu, char => `\\u{${char.codePointAt(0)!.toString(16)}}`)
+  return text
+    .replaceAll("`", "ˋ")
+    .replace(/[^\n\t\P{C}]|[\p{Zl}\p{Zp}ᅟᅠ⠀ㅤﾠ]|(?! )\p{Zs}/gu, char => `\\u{${char.codePointAt(0)!.toString(16)}}`)
+    .replace(/[ \t]{40,}/g, blanks => ` \\u{20}×${blanks.length} `)
+}
+
+// spec: spec/architecture.md#opencode-plugin-onpermission
+function changedPaths({filepath, files}: Fields): string[] {
+  return Array.isArray(files) ? files.map(fieldsOf).flatMap(({filePath, movePath}) => [filePath, movePath].flatMap(path => stringOf(path) ?? [])) : [stringOf(filepath) ?? ""]
 }
 
 // spec: spec/architecture.md#opencode-plugin-onpermission
@@ -964,7 +976,9 @@ function fits(text: string, bytes: number, lines: number): boolean {
 // spec: spec/architecture.md#opencode-plugin-onpermission
 function changeLine(change: unknown): string {
   const {type, filePath, movePath} = fieldsOf(change)
-  return `${stringOf(type) ?? "change"} ${stringOf(filePath) ?? ""}${typeof movePath === "string" ? ` → ${movePath}` : ""}`
+  const isReplaced = (path: unknown): boolean => typeof path === "string" && existsSync(path)
+  const kind = type === "add" && isReplaced(filePath) ? "replace" : (stringOf(type) ?? "change")
+  return `${kind} ${stringOf(filePath) ?? ""}${typeof movePath === "string" ? ` → ${movePath}${isReplaced(movePath) ? ", replaced" : ""}` : ""}`
 }
 
 // spec: spec/architecture.md#opencode-plugin-onpermission

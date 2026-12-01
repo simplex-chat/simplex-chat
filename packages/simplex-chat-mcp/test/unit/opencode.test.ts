@@ -1,4 +1,4 @@
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "fs"
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from "fs"
 import {Server, ServerResponse} from "http"
 import {tmpdir} from "os"
 import {dirname, join} from "path"
@@ -618,6 +618,7 @@ describe("permissions", () => {
     await hooks["tool.execute.before"]!({tool: "github_create_issue", sessionID: "ses_1", callID: "call_1"}, {args: {repo: "app", title: "Bug", labels: ["a"]}})
     await hooks["tool.execute.before"]!({tool: "github_create_issue", sessionID: "ses_child", callID: "call_1"}, {args: {repo: "other"}})
     await permission({id: "per_1", permission: "edit", patterns: ["a.txt"], metadata: {filepath: "/p/app/a.txt", diff: "-a"}, tool: undefined})
+    await until(() => asks.length === 1)
     await permission({id: "per_2", permission: "external_directory", patterns: ["/etc/*"], metadata: {command: "cat /etc/hosts"}, tool: undefined})
     await permission({id: "per_3", permission: "github_create_issue", patterns: ["*"], metadata: {}})
     await permission({id: "per_4", permission: "github_create_issue", patterns: ["*"], metadata: {}, sessionID: "ses_child"})
@@ -640,6 +641,11 @@ describe("permissions", () => {
     expect(preview("edit", ["a.txt"], {filepath: "/p/app/a.txt", diff: "-a\n+b"}, {filePath: "/p/app/a.txt", oldString: "a", newString: "b", replaceAll: true})).toBe("/p/app/a.txt\nreplaceAll: true\n-a\n+b")
     expect(preview("doom_loop", ["bash"], {tool: "bash", input: {command: "true", workdir: "/x"}}, {})).toBe("bash, called again with the same input:\ncommand: true\nworkdir: /x")
     expect(preview("read", ["secret.env"], {}, {})).toBe("secret.env")
+    const existing = join(root, "a.txt")
+    writeFileSync(existing, "x")
+    expect(preview("edit", ["a.txt"], {files: [{type: "add", filePath: existing}, {type: "move", filePath: "/p/b", movePath: existing}], diff: "+y"}, {patchText: "x"})).toBe(`replace ${existing}\nmove /p/b → ${existing}, replaced\n+y`)
+    expect(preview("bash", ["x"], {command: `git status${" ".repeat(2_800)}; touch x`}, {})).toBe("git status \\u{20}×2800 ; touch x")
+    expect(preview("bash", ["x"], {command: "aㅤ⠀ ᅟb"}, {})).toBe("a\\u{3164}\\u{2800}\\u{a0}\\u{115f}b")
     expect(permissionCard("external_directory", ["/p/other/*"], {filepath: "/p/other/a.txt"}, {filePath: "/p/other/a.txt", content: "x".repeat(5_000)})).toEqual({description: "", preview: "/p/other/*\n/p/other/a.txt"})
   })
 
@@ -768,6 +774,36 @@ describe("permissions", () => {
     expect(asks[2].body).toMatchObject({terminalOnly: true})
   })
 
+  it("shows the diff of an edit only when the rules allow to read the file, and no card when opencode is answered meanwhile", async () => {
+    await open()
+    rules = [{permission: "read", pattern: "*", action: "allow"}, {permission: "read", pattern: "*.env", action: "ask"}]
+    const edit = (id: string, file: string): Promise<void> => permission({id, permission: "edit", metadata: {filepath: `/p/app/${file}`, diff: "-secret\n+x"}, tool: undefined})
+    await edit("per_1", "a.txt")
+    await until(() => asks.length === 1)
+    expect(asks[0].body.preview).toBe("/p/app/a.txt\n-secret\n+x")
+    await edit("per_2", ".env")
+    await until(() => asks.length === 2)
+    expect(asks[1].body.preview).toBe("/p/app/.env\nA diff of 2 lines is not shown.")
+    void edit("per_3", "a.txt")
+    await emit("permission.replied", {sessionID: "ses_1", requestID: "per_3", reply: "once"})
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(asks).toHaveLength(2)
+  })
+
+  it("checks the paths of a call again before it sends an approval, and rejects a request whose path has changed", async () => {
+    const folder = join(dirname(root), "app")
+    mkdirSync(folder)
+    await open()
+    rules = [{permission: "*", pattern: "*", action: "allow"}, {permission: "external_directory", pattern: "*", action: "ask"}]
+    await hooks["tool.execute.before"]!({tool: "write", sessionID: "ses_1", callID: "call_1"}, {args: {filePath: join(folder, "new/a.txt")}})
+    await permission({permission: "edit", metadata: {filepath: join(folder, "new/a.txt")}})
+    await until(() => asks.length === 1)
+    symlinkSync(root, join(folder, "new"))
+    decide(0, {behavior: "allow"})
+    await until(() => posts.length === 1)
+    expect(posts[0]).toEqual({url: "/permission/per_1/reply", body: {reply: "reject", message: `${join(folder, "new/a.txt")} is a link to ${join(realpathSync(root), "a.txt")}. Use that path.`}})
+  })
+
   it("runs a command that opencode asked for, or that the rules of the session's agent or the session allow, and refuses it otherwise", async () => {
     const before = (): Promise<void> => hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
     const spawned = (): Promise<void> => hooks["shell.env"]!({sessionID: "ses_1", callID: "call_1", cwd: directory})
@@ -804,8 +840,7 @@ describe("permissions", () => {
       await before()
       await permission()
       void hooks.event!({event: {type, properties} as OpencodeEvent})
-      if (type === "session.deleted") await spawned()
-      else await expect(spawned()).rejects.toThrow("needs an approval")
+      await expect(spawned()).rejects.toThrow("needs an approval")
     }
   })
 

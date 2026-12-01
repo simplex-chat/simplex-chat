@@ -49,7 +49,7 @@ async function runs(command: string): Promise<boolean> {
 }
 
 describe("the steps of a plain command", () => {
-  const texts = (command: string, platform = "linux"): string[] | undefined => plainSteps(command, platform)?.map(({text}) => text)
+  const texts = (command: string, platform = "linux"): string[] | undefined => plainSteps(command, platform)?.map(({forms: [text]}) => text)
 
   it.each([
     ["ls", ["ls"]],
@@ -63,16 +63,22 @@ describe("the steps of a plain command", () => {
     ["7z i", ["7z i"]],
     ["echo 'a; b' \"c && d\"", ["echo 'a; b' \"c && d\""]],
     ['git --version "((" ; touch a ; echo "))"', ['git --version "(("', "touch a", 'echo "))"']],
-  ])("%j", (command, steps) => {
+  ])("are found (%#)", (command, steps) => {
     expect(texts(command)).toEqual(steps)
   })
 
-  it("name the folder of the first one, when it is a change to one folder", () => {
-    expect(plainSteps("cd ./packages/a-b && ls", "linux")).toEqual([{text: "cd ./packages/a-b", folder: "./packages/a-b"}, {text: "ls"}])
-    for (const command of ["cd", "cd -", "cd ~", "cd ~/a", "cd 'a'", "cd a*", "cd a b", "cd -P a", "cd a && cd b", "ls && cd a", "cd a 2>/dev/null", "CD", "pushd a", "popd", "chdir a"]) expect([command, plainSteps(command, "linux")]).toEqual([command, undefined])
+  it("have a form without quotes and with single blanks, and on Windows one without backslashes", () => {
+    expect(plainSteps("git  'push' o\"rig\"in", "linux")).toEqual([{forms: ["git  'push' o\"rig\"in", "git push origin"]}])
+    expect(plainSteps('git pu\\sh "a b"', "win32")).toEqual([{forms: ['git pu\\sh "a b"', "git pu\\sh a b", "git push a b"]}])
   })
 
-  it.each(["", " ", "A=1", "A=1 ls", "export A=1", "ls $(pwd)", "ls `pwd`", "echo $A", "echo ${A}", 'echo "$A"', 'echo "\\"', "if true; then ls; fi", "for a in b; do ls; done", "[[ -f a ]]", "((1))", "cd . > a", "ls > a", "ls >> a", "ls < a", "a && b > c d", "> a", "2> a", "ls &", "ls &&", "ls ||", "ls |", "; ls", "ls;; ls", "cat << END\nEND", "cat <(ls)", "{ ls; }", "(ls)", "! ls", "ls # a", "echo 'a", "ls\\\n> a", "ls \\; a", "ls\u00a0-a", "ls\r", "let a", "time ls", "exec ls", "EVAL ls", ". ./a", "ls =a", "ls a[0]", "echo 'a!b'", "echo 'a’; b; ’c'", 'echo "a”; b; ”c"'])("are none of %j", command => {
+  it("name the folder of the first one, when it is a change to one folder", () => {
+    expect(plainSteps("cd ./packages/a-b && ls", "linux")).toEqual([{forms: ["cd ./packages/a-b", "cd ./packages/a-b"], folder: "./packages/a-b"}, {forms: ["ls", "ls"]}])
+    expect(texts("cd a && git log v1..v2")).toEqual(["cd a", "git log v1..v2"])
+    for (const command of ["cd ..", "cd a/../..", "cd a && cat ../x", "cd a && cat '..'", "cd a && git -C .. log", "cd a && cat --file=../x", "cd", "cd -", "cd ~", "cd ~/a", "cd 'a'", "cd a*", "cd a b", "cd -P a", "cd a && cd b", "ls && cd a", "cd a 2>/dev/null", "CD", "pushd a", "popd", "chdir a"]) expect([command, plainSteps(command, "linux")]).toEqual([command, undefined])
+  })
+
+  it.each(["", " ", "A=1", "A=1 ls", "export A=1", "ls $(pwd)", "ls `pwd`", "echo $A", "echo ${A}", 'echo "$A"', 'echo "\\"', "if true; then ls; fi", "for a in b; do ls; done", "[[ -f a ]]", "((1))", "cd . > a", "ls > a", "ls >> a", "ls < a", "a && b > c d", "> a", "2> a", "ls &", "ls &&", "ls ||", "ls |", "; ls", "ls;; ls", "cat << END\nEND", "cat <(ls)", "{ ls; }", "(ls)", "! ls", "ls # a", "echo 'a", "ls\\\n> a", "ls \\; a", "ls\u00a0-a", "ls\r", "let a", "time ls", "exec ls", "EVAL ls", ". ./a", "ls =a", "ls a[0]", "echo 'a!b'", "echo 'a’; b; ’c'", 'echo "a”; b; ”c"', "printf a", "test -f a", "read a", "hash a"])("are none of other commands (%#)", command => {
     expect(plainSteps(command, "linux")).toBeUndefined()
   })
 
@@ -117,15 +123,38 @@ describe("commands", () => {
   it("run without a request when the rules allow each of their steps", async () => {
     rules = [...asks, rule("bash", "git *", "allow"), rule("bash", "head *", "allow"), rule("bash", "git push *", "deny")]
     for (const command of ["git status", "cd src && git log | head -5", "git", "cd src", `cd ${project}/src; git status`]) expect([command, await runs(command)]).toEqual([command, true])
-    for (const command of ["ls", "git status; ls", "git push", "git status && git push origin", "git status > a", 'git --version "((" ; touch a ; echo "))"', "git log $A", "(git status)"]) expect([command, await runs(command)]).toEqual([command, false])
+    for (const command of ["git  push", "git 'push'", "git p\"us\"h", "ls", "git status; ls", "git push", "git status && git push origin", "git status > a", 'git --version "((" ; touch a ; echo "))"', "git log $A", "(git status)"]) expect([command, await runs(command)]).toEqual([command, false])
   })
 
   it("run without a request in a folder of the project only", async () => {
     symlinkSync(join(dir, "other"), join(project, "link"))
     rules = [...asks, rule("bash", "git *", "allow"), rule("bash", "cd *", "allow")]
     for (const command of ["cd .. && git status", "cd link && git status", `cd ${dir} && git status`, "cd /", "cd src/../../other"]) expect([command, await runs(command)]).toEqual([command, false])
-    await bash("cd ../src && git status")
-    await expect(guard.command({sessionID: "ses_1", callID: `call_${lastCall}`, cwd: join(project, "packages")})).resolves.toBeUndefined()
+    const runsIn = async (folder: string, command: string): Promise<boolean> => {
+      await bash(command)
+      return guard.command({sessionID: "ses_1", callID: `call_${lastCall}`, cwd: join(project, folder)}).then(() => true, () => false)
+    }
+    expect(await runsIn("packages", "cd a && git status")).toBe(true)
+    expect(await runsIn("packages", `cd ${project} && git status`)).toBe(false)
+  })
+
+  it("that start a shell run without a request only by the configured rules, and not since one was always allowed", async () => {
+    const always = async (pattern: string): Promise<void> => {
+      await bash("x")
+      ask({always: [pattern]})
+      guard.replied({requestID: "per_1", reply: "always"})
+      await spawned()
+    }
+    await always("bash *")
+    await always("/bin/sh *")
+    for (const command of ["bash -c 'git push'", "/bin/sh -c ls", "bash script.sh"]) {
+      await bash(command)
+      await expect(spawned()).rejects.toThrow("Ask the person to restart opencode, or write it as plain steps.")
+    }
+    rules = [...asks, rule("bash", "bash *", "allow")]
+    expect(await runs("bash script.sh")).toBe(true)
+    await always("zsh-theme *")
+    expect(await runs("zsh-theme a")).toBe(true)
   })
 
   it("run without a request when the rules allow any command that no other rule names", async () => {
@@ -220,6 +249,18 @@ describe("the ID of a call", () => {
     expect(guard.input("ses_1", "id")).toEqual({command: "ls"})
   })
 
+  it("has requests that are pending until their answer or the end of the turn", () => {
+    ask({id: "per_1", callID: "a"})
+    ask({id: "per_2", callID: "b"})
+    expect(["per_1", "per_2", "per_3"].map(id => guard.isPending(id))).toEqual([true, true, false])
+    guard.replied({requestID: "per_1", reply: "once"})
+    expect(["per_1", "per_2"].map(id => guard.isPending(id))).toEqual([false, true])
+    guard.idle("ses_2")
+    expect(guard.isPending("per_2")).toBe(true)
+    guard.idle("ses_1")
+    expect(guard.isPending("per_2")).toBe(false)
+  })
+
   it("is free again after a rejection, the end of the call and the end of the turn, and not after an approval, an earlier end or the turn of another session", async () => {
     expect(await isFree()).toBe(true)
     ask({permission: "external_directory", callID: "id"})
@@ -261,7 +302,7 @@ describe("links", () => {
     ["apply_patch", {patchText: "*** Begin Patch\n*** Update File: notes\n@@\n-x\n+y\n*** End Patch"}],
     ["apply_patch", {patchText: "*** Begin Patch\n*** Update File: src/a.ts\n*** Move to: folder/a.ts\n*** End Patch"}],
     ["apply_patch", {patchText: "*** Begin Patch\n*** Delete File: folder/notes.txt\n*** End Patch"}],
-  ])("to a place for which opencode would ask are refused with its name: %s %j", async (tool, args) => {
+  ])("to a place for which opencode would ask are refused with its name (%s, %#)", async (tool, args) => {
     link("other/notes.txt", "notes")
     link("other", "folder")
     await expect(call(tool, args)).rejects.toThrow(new RegExp(`is a link to ${join(dir, "other")}\\S*\\. Use that path\\.`))
@@ -328,14 +369,54 @@ describe("links", () => {
     await call("read", {filePath: "src/a.ts"})
   })
 
-  it("as instructions in a subfolder are refused with the read beside them, and files are not", async () => {
+  it("as instructions in a subfolder are refused with the read of a file beside them, when the rules for their place are stricter", async () => {
     link("other/notes.txt", "packages/CLAUDE.md")
     link("app/src/a.ts", "src/AGENTS.md")
-    await expect(call("read", {filePath: "packages/a/b.ts"})).rejects.toThrow(`${join(project, "packages/CLAUDE.md")} is a link to ${other("notes.txt")}.`)
+    await expect(call("read", {filePath: "packages/a/b.ts"})).rejects.toThrow(`${join(project, "packages/CLAUDE.md")}, the instructions beside this file, is a link to ${other("notes.txt")}. Read this file with a command.`)
+    await call("read", {filePath: "packages/a"})
     await call("read", {filePath: "src/a.ts"})
     await call("read", {filePath: join(dir, "app-web/a.ts")})
+    rules = [...asks, rule("read", "*", "ask")]
+    await call("read", {filePath: "src/b.ts"})
     rules = [...asks, rule("read", "src/a.ts", "ask")]
-    await expect(call("read", {filePath: "src/b.ts"})).rejects.toThrow("AGENTS.md is a link to")
+    await expect(call("read", {filePath: "src/b.ts"})).rejects.toThrow("AGENTS.md, the instructions beside this file")
+  })
+
+  it("as instructions are used when opencode doesn't load them", async () => {
+    link("other/notes.txt", "packages/CLAUDE.md")
+    writeFileSync(join(project, "packages/AGENTS.md"), "x")
+    await call("read", {filePath: "packages/a/b.ts"})
+    link("other/notes.txt", "src/AGENTS.md")
+    rules = [...asks, rule("external_directory", other("*"), "allow"), rule("read", "*notes.txt", "allow")]
+    await call("read", {filePath: "src/AGENTS.md"})
+  })
+
+  it("are named by the project's own paths", async () => {
+    symlinkSync(project, join(dir, "linked"))
+    link("app/config", "open")
+    guard = guardOf(join(dir, "linked"))
+    rules = [...asks, rule("read", "config/*", "ask")]
+    await expect(call("read", {filePath: "open/development"})).rejects.toThrow(`is a link to ${join(dir, "linked/config/development")}.`)
+  })
+
+  it("that appear after the call are found by the second check, before an approval is sent", async () => {
+    await call("write", {filePath: "new/a.txt"}, "id")
+    await guard.recheck("ses_1", "id")
+    link("other", "new")
+    await expect(guard.recheck("ses_1", "id")).rejects.toThrow("is a link to")
+    await guard.recheck("ses_1", "unknown")
+  })
+})
+
+describe("the content of a file", () => {
+  const mayShow = (...paths: string[]): Promise<boolean> => guard.mayShow({id: "per_1", sessionID: "ses_1", permission: "edit", patterns: [], always: []}, paths)
+
+  it("is shown on a card only when the rules allow to read each file, by its own and its real path", async () => {
+    symlinkSync(join(dir, "other/notes.txt"), join(project, "notes"))
+    symlinkSync(join(project, "src/a.ts"), join(project, "config/a.ts"))
+    rules = [...asks, rule("read", "config/*", "ask")]
+    expect(await mayShow(join(project, "src/a.ts"), join(project, "src/new.ts"))).toBe(true)
+    for (const path of [join(project, "config/development"), join(project, "config/a.ts"), join(project, "notes"), join(dir, "other/notes.txt")]) expect([path, await mayShow(join(project, "src/a.ts"), path)]).toEqual([path, false])
   })
 })
 
@@ -367,6 +448,8 @@ describe("the prompt of a subagent", () => {
     symlinkSync(notes, join(project, "packages/AGENTS.md"))
     for (const name of ["config/development", "../other/notes.txt", notes, `~/${home}`, `~//${home}`, "notes", "packages/a/b.ts"]) expect(await prompt(`Look at @${name}`)).toBe(`Look at \`@${name}`)
     expect(await prompt("@notes and @src/a.ts")).toBe("`@notes and @src/a.ts")
+    symlinkSync(join(project, "src/a.ts"), join(project, "config/a.ts"))
+    expect(await prompt("@config/a.ts")).toBe("`@config/a.ts")
   })
 
   it("has none within a reference that is removed", async () => {
