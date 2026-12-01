@@ -388,6 +388,17 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(images.requests, [ImageRequest(.pickedFile(url), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)])
     }
 
+    @MainActor
+    func testPickedBmpFileIsDecodedByTheCore() throws {
+        let url = fixtureURL("test.bmp")
+        let request = ImageRequest(.pickedFile(url), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)
+        guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("image file") }
+        defer { removeTempFile(copy) }
+        XCTAssertEqual(try pixels(image), images.recorded(request)?.frames.first?.bgra)
+        XCTAssertEqual(try Data(contentsOf: copy), try Data(contentsOf: url))
+        XCTAssertEqual(images.requests, [request])
+    }
+
     func testPickedAnimationKeepsItsBytes() throws {
         let url = fixtureURL("webp/animated.webp")
         guard case let .animatedImage(image, data)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("animated image") }
