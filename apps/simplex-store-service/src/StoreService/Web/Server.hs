@@ -349,19 +349,20 @@ cancelInvoiceHandler env@WebEnv {weStore, weProviders} requester invId respond =
 
 namesHandler :: WebEnv -> OrdersEnv -> Request -> Respond -> IO ResponseReceived
 namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros} orders@OrdersEnv {oeNow} req respond =
-  oeNow >>= \now -> nameRequest weHttp now req >>= \case
-    Left refusal -> respond $ refusalResponse refusal
-    Right (owner, command) -> case command of
-      NCOrder {order, method, price, reveal} -> ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weProviders weWaiters owner fields method (fromIntegral price) reveal
-      NCCodeOrder {order, code, reveal} -> ordered order $ \fields -> codeOrderHandler orders weProviders weWaiters owner fields code reveal
-      NCFind -> findHandler orders owner >>= sendAnswer respond
-      NCReadRegistration {registrationId, seenVersion} -> registrationHandler orders weHttp weHoldMicros (RBound owner) registrationId seenVersion respond
-      NCReadInvoice {invoiceId, wait, seenVersion, seenPaid, seenFull} ->
-        readInvoiceHandler env (RBound owner) invoiceId InvoiceSeen {wait = wait >>= textDecode, seenVersion, seenPayment = (,fromMaybe False seenFull) <$> seenPaid} respond
-      NCSelectName {registrationId, order, reveal} -> ordered order $ \fields -> selectNameHandler orders weProviders weWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal
-      NCReveal {registrationId, reveal} -> revealHandler orders (RBound owner) registrationId reveal respond
-      NCRetry {registrationId} -> retryHandler orders (RBound owner) registrationId respond
-      NCCancel {invoiceId} -> cancelInvoiceHandler env (RBound owner) invoiceId respond
+  oeNow >>= \now ->
+    nameRequest weHttp now req >>= \case
+      Left refusal -> respond $ refusalResponse refusal
+      Right (owner, command) -> case command of
+        NCOrder {order, method, price, reveal} -> ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weProviders weWaiters owner fields method (fromIntegral price) reveal
+        NCCodeOrder {order, code, reveal} -> ordered order $ \fields -> codeOrderHandler orders weProviders weWaiters owner fields code reveal
+        NCFind -> findHandler orders owner >>= sendAnswer respond
+        NCReadRegistration {registrationId, seenVersion} -> registrationHandler orders weHttp weHoldMicros (RBound owner) registrationId seenVersion respond
+        NCReadInvoice {invoiceId, wait, seenVersion, seenPaid, seenFull} ->
+          readInvoiceHandler env (RBound owner) invoiceId InvoiceSeen {wait = wait >>= textDecode, seenVersion, seenPayment = (,fromMaybe False seenFull) <$> seenPaid} respond
+        NCSelectName {registrationId, order, reveal} -> ordered order $ \fields -> selectNameHandler orders weProviders weWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal
+        NCReveal {registrationId, reveal} -> revealHandler orders (RBound owner) registrationId reveal respond
+        NCRetry {registrationId} -> retryHandler orders (RBound owner) registrationId respond
+        NCCancel {invoiceId} -> cancelInvoiceHandler env (RBound owner) invoiceId respond
   where
     ordered sent handle = either (refused "POST /api/names") handle (sentFields sent) >>= sendAnswer respond
 

@@ -82,8 +82,8 @@ import Control.Monad (forM_, replicateM_, void)
 import Crypto.Random (ChaChaDRG)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
-import Data.Aeson.Types (Pair)
 import qualified Data.Aeson.KeyMap as KM
+import Data.Aeson.Types (Pair)
 import qualified Data.ByteArray as BA
 import Data.ByteString (ByteString)
 import qualified Data.ByteString.Char8 as BC
@@ -111,9 +111,9 @@ import Simplex.Messaging.Agent.Store.Common (DBStore, withConnection, withTransa
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (Secp256k1PrivateKey, mkPrivateKey, signRecoverable)
+import Simplex.Messaging.Encoding (EncList (..), Encoding (..))
 import Simplex.Messaging.Encoding.String (TextEncoding (textDecode), strDecode, strEncode)
 import Simplex.Messaging.Eth.Address (Address)
-import Simplex.Messaging.Encoding (EncList (..), Encoding (..))
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD (..), labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)

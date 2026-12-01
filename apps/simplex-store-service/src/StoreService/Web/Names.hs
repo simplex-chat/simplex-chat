@@ -24,8 +24,8 @@ import Network.Wai (Request, ResponseReceived, pathInfo, rawPathInfo, requestHea
 import Simplex.Chat.PaymentService.Types (InvoiceId, ServicePaymentMethod)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
-import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, taggedObjectJSON)
 import Simplex.Messaging.Eth.Address (Address)
+import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, taggedObjectJSON)
 import Simplex.Messaging.Util (eitherToMaybe, tshow)
 import StoreService.Names.Env (NamesEnv (..))
 import StoreService.Names.Orders (SentFields, ordersEnv)
