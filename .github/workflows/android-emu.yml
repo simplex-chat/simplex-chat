@@ -35,7 +35,7 @@ concurrency:
 
 env:
   GHC_VER: 9.14.1
-  CABAL_VER: 3.10.2.0
+  CABAL_VER: 3.16.1.0
   JAVA_VER: 17
   CORE_PKG: android-core-arm64-v8a.tar.gz
   CORE32_PKG: android-core-armeabi-v7a.tar.gz

@@ -14,7 +14,7 @@ ARG UBUNTU=24.04
 # with the same glibc or newer, not the other way round.
 ARG UBUNTU_LIBS=22.04
 ARG GHC=9.14.1
-ARG CABAL=3.10.2.0
+ARG CABAL=3.16.1.0
 
 # --------------------------------------------------------------------------- #
 # libsimplex — the cabal invocation of scripts/desktop/build-lib-linux.sh, which

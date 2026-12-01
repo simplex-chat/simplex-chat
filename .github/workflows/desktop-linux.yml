@@ -27,7 +27,7 @@ concurrency:
 
 env:
   GHC_VER: 9.14.1
-  CABAL_VER: 3.10.2.0
+  CABAL_VER: 3.16.1.0
   JAVA_VER: 17
   CORE_PKG: desktop-core-linux-x86_64.tar.gz
   BACKEND_PKG: desktop-linux-backend.tar.gz

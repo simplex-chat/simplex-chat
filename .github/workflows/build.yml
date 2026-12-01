@@ -1244,7 +1244,7 @@ jobs:
         id: toolchain-key
         if: matrix.should_run == true && env.release != 'true'
         shell: bash
-        run: echo "key=ghcup-${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}-cabal3.10.2.0-$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "key=ghcup-${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}-cabal3.16.1.0-$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore toolchain from cache
         id: restore-toolchain
@@ -1254,7 +1254,7 @@ jobs:
           path: |
             ~/.ghcup/ghc/${{ matrix.ghc }}
             ~/.ghcup/bin/*-${{ matrix.ghc }}
-            ~/.ghcup/bin/cabal-3.10.2.0
+            ~/.ghcup/bin/cabal-3.16.1.0
           key: ${{ steps.toolchain-key.outputs.key }}
 
       - name: Warn if toolchain not in cache
@@ -1277,7 +1277,7 @@ jobs:
           path: |
             ~/.ghcup/ghc/${{ matrix.ghc }}
             ~/.ghcup/bin/*-${{ matrix.ghc }}
-            ~/.ghcup/bin/cabal-3.10.2.0
+            ~/.ghcup/bin/cabal-3.16.1.0
           key: ${{ steps.toolchain-key.outputs.key }}
 
       - name: Install OpenSSL
