@@ -1,10 +1,10 @@
 #!/bin/bash
 
 set -euo pipefail
-shopt -s inherit_errexit
 
 properties=apps/multiplatform/gradle.properties
 pbxproj=apps/ios/SimpleX.xcodeproj/project.pbxproj
+repository=${GITHUB_REPOSITORY:-simplex-chat/simplex-chat}-test
 
 one() {
   if [ -z "$2" ] || [ "$(wc -l <<< "$2")" -ne 1 ]; then
@@ -15,23 +15,21 @@ one() {
 }
 
 property() {
-  one "$2" "$(sed -n "s/^${2//./\\.}=//p" <<< "$1")"
+  one "$1" "$(sed -n "s/^${1//./\\.}=//p" "$properties")"
 }
 
 setting() {
-  one "$2" "$(sed -n "s/^[[:space:]]*$2 = \(.*\);\$/\1/p" <<< "$1" | sort -u)"
+  one "$1" "$(sed -n "s/^[[:space:]]*$1 = \(.*\);[[:space:]]*\$/\1/p" "$pbxproj" | sort -u)"
 }
 
 show() {
-  local gradle xcode android_name android_code desktop_name desktop_code ios_name ios_build
-  gradle=$(git show "$1:$properties")
-  xcode=$(git show "$1:$pbxproj")
-  android_name=$(property "$gradle" android.version_name)
-  android_code=$(property "$gradle" android.version_code)
-  desktop_name=$(property "$gradle" desktop.version_name)
-  desktop_code=$(property "$gradle" desktop.version_code)
-  ios_name=$(setting "$xcode" MARKETING_VERSION)
-  ios_build=$(setting "$xcode" CURRENT_PROJECT_VERSION)
+  local android_name android_code desktop_name desktop_code ios_name ios_build
+  android_name=$(property android.version_name)
+  android_code=$(property android.version_code)
+  desktop_name=$(property desktop.version_name)
+  desktop_code=$(property desktop.version_code)
+  ios_name=$(setting MARKETING_VERSION)
+  ios_build=$(setting CURRENT_PROJECT_VERSION)
   jq -n \
     --arg android_name "$android_name" \
     --argjson android_code "$android_code" \
@@ -46,59 +44,82 @@ show() {
     }'
 }
 
-raised() {
-  local before after
-  before=$(show "$1")
-  after=$(show "$2")
-  jq -n -r --argjson before "$before" --argjson after "$after" '
-    def names: [.android.version_name, .desktop.version_name, .ios.version_name];
-    def numbers: [.android.version_code, .desktop.version_code, .ios.build];
-    if ($after | names) != ($before | names) then "names"
-    elif [($after | numbers), ($before | numbers)] | transpose | all(.[0] > .[1]) then "raised"
-    else "numbers"
-    end'
+last_release() {
+  local answer
+  if answer=$(gh api "repos/$repository/contents/release.json" --jq '{sha, release: (.content | @base64d | fromjson)}' 2>&1); then
+    echo "$answer"
+  elif [[ $answer != *"(HTTP 404)"* ]]; then
+    echo "::error::release.json of $repository is not read: $answer" >&2
+    return 1
+  fi
+}
+
+raise() {
+  "$0" show | jq -c --argjson android_step "$1" --argjson last "${2:-null}" '
+    def above(number; step): [number + step, ($last.release | number // 0) + 1] | max;
+    .android.version_code = above(.android.version_code; $android_step)
+    | .desktop.version_code = above(.desktop.version_code; 1)
+    | .ios.build = above(.ios.build; 1)'
+}
+
+set_numbers() {
+  local android desktop ios
+  read -r android desktop ios < <(jq -r '"\(.android.version_code) \(.desktop.version_code) \(.ios.build)"' <<< "$1")
+  ANDROID=$android DESKTOP=$desktop perl -pe 's/^(android\.version_code=)\d+/$1$ENV{ANDROID}/; s/^(desktop\.version_code=)\d+/$1$ENV{DESKTOP}/' "$properties" > "$properties.new"
+  mv "$properties.new" "$properties"
+  IOS=$ios perl -pe 's/(CURRENT_PROJECT_VERSION = )\d+;/$1$ENV{IOS};/' "$pbxproj" > "$pbxproj.new"
+  mv "$pbxproj.new" "$pbxproj"
+  if ! "$0" show | jq -e --argjson numbers "$1" '[.android.version_code, .desktop.version_code, .ios.build] == ($numbers | [.android.version_code, .desktop.version_code, .ios.build])' > /dev/null; then
+    echo "::error::the build numbers are not set to android $android, desktop $desktop, ios $ios" >&2
+    return 1
+  fi
+}
+
+record() {
+  local tag last
+  tag=$(jq -r '"\(.desktop.version_name)-\(.desktop.version_code)"' <<< "$1")
+  for _ in 1 2 3; do
+    last=$(last_release)
+    if [ -n "$last" ] && jq -e --argjson numbers "$1" '
+      [(.release, $numbers) | [.android.version_code, .desktop.version_code, .ios.build]] | transpose | all(.[0] >= .[1])' <<< "$last" > /dev/null; then
+      echo "::notice title=simplex-chat-test::release.json has the build numbers of $tag or higher"
+      return
+    fi
+    if jq -n --argjson numbers "$1" --argjson last "${last:-null}" --arg tag "$tag" '
+      {message: $tag, content: ($numbers | tojson | @base64)} + (if $last then {sha: $last.sha} else {} end)' |
+      gh api -X PUT "repos/$repository/contents/release.json" --input - > /dev/null; then
+      echo "::notice title=simplex-chat-test::release.json has the build numbers of $tag"
+      return
+    fi
+  done
+  echo "::error::release.json of $repository is not written" >&2
+  return 1
 }
 
 case "${1:-}" in
   show)
-    show "$2"
+    show
     ;;
-  raised)
-    result=$(raised "$2" "$3")
-    case $result in
-      raised)
-        echo "release=true"
-        ;;
-      names)
-        echo "::notice title=No internal release::the version names changed" >&2
-        echo "release=false"
-        ;;
-      numbers)
-        echo "::notice title=No internal release::not every build number is raised" >&2
-        echo "release=false"
-        ;;
-    esac
+  next)
+    last=$(last_release)
+    commit=$(git rev-parse HEAD)
+    raise 1 "$last" | jq -r --arg commit "$commit" --argjson last "${last:-null}" '
+      "numbers=\(. + {commit: $commit} | tojson)", "new=\($last.release.commit != $commit)"'
+    ;;
+  set)
+    set_numbers "$2"
+    ;;
+  record)
+    record "$2"
     ;;
   bump)
-    last=$(git log -1 --format=%H -G 'version_code=|CURRENT_PROJECT_VERSION = ' -- "$properties" "$pbxproj")
-    if [ "$last" = "$(git rev-parse HEAD)" ]; then
-      echo "::notice title=No bump::no commits after the build numbers changed in $last" >&2
-      exit 0
-    fi
-    numbers=$(show HEAD)
-    message=$(jq -r '"\(.android.version_name): android \(.android.version_code + 1), desktop \(.desktop.version_code + 1), ios \(.ios.build + 1)"' <<< "$numbers")
-    perl -pi -e 's/^((?:android|desktop)\.version_code=)(\d+)$/$1 . ($2 + 1)/e' "$properties"
-    perl -pi -e 's/(CURRENT_PROJECT_VERSION = )(\d+);/$1 . ($2 + 1) . ";"/e' "$pbxproj"
-    git commit -q -m "$message" -- "$properties" "$pbxproj"
-    result=$(raised HEAD^ HEAD)
-    if [ "$result" != raised ]; then
-      echo "::error::$message does not raise every build number" >&2
-      exit 1
-    fi
-    echo "bumped=true"
+    last=$(last_release)
+    numbers=$(raise 2 "$last")
+    set_numbers "$numbers"
+    jq -r '"\(.android.version_name): android \(.android.version_code), desktop \(.desktop.version_code), ios \(.ios.build)"' <<< "$numbers"
     ;;
   *)
-    echo "usage: build-numbers.sh show <commit> | raised <before> <after> | bump" >&2
+    echo "usage: build-numbers.sh show | next | set <numbers> | record <numbers> | bump" >&2
     exit 1
     ;;
 esac

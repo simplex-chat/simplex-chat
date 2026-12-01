@@ -2,7 +2,7 @@
 
 set -e
 
-version=$(scripts/ci/internal-release/build-numbers.sh show HEAD | jq -r .ios.version_name)
+version=$(scripts/ci/internal-release/build-numbers.sh show | jq -r .ios.version_name)
 released=$(curl -fsS --retry 3 "https://itunes.apple.com/lookup?bundleId=chat.simplex.app" | jq -r '.results[0].version // ""')
 if [ "$version" != "$released" ] && [ "$(printf '%s\n' "$released" "$version" | sort -V | tail -n 1)" = "$version" ]; then
   echo "open=true" >> "$GITHUB_OUTPUT"

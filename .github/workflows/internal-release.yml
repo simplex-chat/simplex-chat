@@ -1,12 +1,8 @@
 name: internal-release
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - apps/multiplatform/gradle.properties
-      - apps/ios/SimpleX.xcodeproj/project.pbxproj
+  schedule:
+    - cron: "20 4 * * *"
   workflow_dispatch:
 
 permissions:
@@ -23,26 +19,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 200
     outputs:
-      release: ${{ github.event_name == 'workflow_dispatch' || steps.raised.outputs.release == 'true' }}
+      release: ${{ github.event_name != 'schedule' || steps.numbers.outputs.new == 'true' }}
+      numbers: ${{ steps.numbers.outputs.numbers }}
       testflight: ${{ steps.testflight.outputs.open }}
       core-hash: ${{ steps.core-hash.outputs.hash }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
-        with:
-          fetch-depth: 2
 
-      - name: Build numbers raised, version names kept
-        id: raised
-        if: github.event_name == 'push'
+      - name: Build numbers above master and the last release
+        id: numbers
         env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          git fetch -q --depth=1 origin "$BEFORE"
-          scripts/ci/internal-release/build-numbers.sh raised "$BEFORE" HEAD >> "$GITHUB_OUTPUT"
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/build-numbers.sh next >> "$GITHUB_OUTPUT"
 
-      - name: build.yml passed on the commit, or on the commit before the bump
-        if: github.event_name == 'workflow_dispatch' || steps.raised.outputs.release == 'true'
+      - name: build.yml passed on the commit
+        if: github.event_name != 'schedule' || steps.numbers.outputs.new == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/internal-release/build-passed.sh
@@ -94,6 +86,11 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+
+      - name: Build numbers of the release
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
 
       - name: Core library name
         id: core
@@ -176,6 +173,11 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+
+      - name: Build numbers of the release
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
 
       - name: Point Command Line Tools SDK to Xcode SDK
         run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
@@ -262,6 +264,12 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+
+      - name: Build numbers of the release
+        shell: bash
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
 
       - name: Setup MSYS2
         uses: simplex-chat/setup-msys2@v2
@@ -367,7 +375,7 @@ jobs:
 
   android-build:
     name: Android APKs and Play bundle
-    needs: test-android
+    needs: [start, test-android]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -375,6 +383,11 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+
+      - name: Build numbers of the release
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -440,6 +453,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
+      - name: Build numbers of the release
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
+
       - name: Core library name
         id: core
         run: echo "name=ios-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**') }}" >> "$GITHUB_OUTPUT"
@@ -499,9 +517,18 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     environment: internal-release
+    env:
+      HAS_TEST_TOKEN: ${{ secrets.SIMPLEX_CHAT_TEST_TOKEN != '' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+
+      - name: Record the build numbers in simplex-chat-test before the upload
+        if: env.HAS_TEST_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SIMPLEX_CHAT_TEST_TOKEN }}
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: scripts/ci/internal-release/build-numbers.sh record "$NUMBERS"
 
       - name: Download the archive
         uses: actions/download-artifact@v8
@@ -525,7 +552,7 @@ jobs:
 
   publish:
     name: simplex-chat-test release
-    needs: [test-android, test-desktop, test-ios, ios-build, android-build, desktop-linux, desktop-macos, desktop-windows]
+    needs: [start, test-android, test-desktop, test-ios, ios-build, android-build, desktop-linux, desktop-macos, desktop-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: internal-release
@@ -561,6 +588,7 @@ jobs:
       - name: Sign the test APKs and UI updates, and publish
         if: ${{ !cancelled() }}
         env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
           PLAY_SHARING_URL: ${{ steps.play.outputs.url }}
           DESKTOP_UI_UPDATE_KEY: ${{ secrets.DESKTOP_UI_UPDATE_KEY }}
           ANDROID_TEST_KEYSTORE: ${{ secrets.ANDROID_TEST_KEYSTORE }}

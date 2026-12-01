@@ -42,7 +42,7 @@ else
   echo "::notice title=Android test APKs::ANDROID_TEST_KEYSTORE is not set: the release has no APKs"
 fi
 
-numbers=$(scripts/ci/internal-release/build-numbers.sh show HEAD | jq --arg commit "$GITHUB_SHA" '. + {commit: $commit}')
+numbers=$(jq . <<< "$NUMBERS")
 tag=$(jq -r '"\(.desktop.version_name)-\(.desktop.version_code)"' <<< "$numbers")
 notes=$(jq -r --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA" --arg play "${PLAY_SHARING_URL:-}" '
   "Internal build of \($url)\n\n" +
@@ -71,8 +71,6 @@ if [ -z "${SIMPLEX_CHAT_TEST_TOKEN:-}" ]; then
 fi
 
 export GH_TOKEN=$SIMPLEX_CHAT_TEST_TOKEN
-current=$(gh api "repos/$repository/contents/release.json" --jq .sha 2> /dev/null || true)
-commit=$(gh api -X PUT "repos/$repository/contents/release.json" \
-  -f message="$tag" -f content="$(base64 -w 0 <<< "$numbers")" ${current:+-f sha="$current"} --jq .commit.sha)
-gh release create "$tag" "$release"/* --repo "$repository" --target "$commit" --title "$tag" --notes "$notes"
+scripts/ci/internal-release/build-numbers.sh record "$numbers"
+gh release create "$tag" "$release"/* --repo "$repository" --title "$tag" --notes "$notes"
 echo "::notice title=simplex-chat-test::$tag is published"

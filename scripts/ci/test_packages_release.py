@@ -593,7 +593,7 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.values["scopes"], "names-e2e")
 
     def test_internal_release_change_tests_its_scope(self):
-        self.assertEqual(self.builds(".github/workflows/internal-release.yml", ".github/workflows/daily-bump.yml", "scripts/ci/internal-release/publish.sh"), set())
+        self.assertEqual(self.builds(".github/workflows/internal-release.yml", "scripts/ci/internal-release/publish.sh"), set())
         self.assertEqual(self.values["scopes"], "internal-release")
 
     def test_ui_update_script_change_runs_the_desktop_workflow_and_tests_the_internal_release_scope(self):

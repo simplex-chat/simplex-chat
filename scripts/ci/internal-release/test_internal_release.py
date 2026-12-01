@@ -89,6 +89,9 @@ NUMBERS = {
     "desktop": {"version_name": "7.1.5", "version_code": 176},
     "ios": {"version_name": "7.1.5", "build": 373},
 }
+LAST_RELEASE = ["api", f"repos/{TEST_REPOSITORY}/contents/release.json", "--jq", "{sha, release: (.content | @base64d | fromjson)}"]
+WRITE_RELEASE = ["api", "-X", "PUT", f"repos/{TEST_REPOSITORY}/contents/release.json", "--input", "-"]
+RECORDED = "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.5-177 or higher\n"
 
 FAKE = r"""#!/bin/bash
 set -euo pipefail
@@ -203,6 +206,23 @@ def pbxproj(builds: tuple[int, ...] = (373, 373, 373), version: str = "7.1.5") -
         f"\t\t\t\tMARKETING_VERSION = {version};\n"
         for build in builds
     )
+
+
+def numbered(android: int, desktop: int, ios: int, commit: str, name: str = "7.1.5") -> dict:
+    return {
+        "android": {"version_name": name, "version_code": android},
+        "desktop": {"version_name": name, "version_code": desktop},
+        "ios": {"version_name": name, "build": ios},
+        "commit": commit,
+    }
+
+
+def last_release(numbers: dict) -> dict:
+    return {"sha": "blob1", "content": b64(json.dumps(numbers))}
+
+
+def compact_b64(numbers: dict) -> str:
+    return b64(json.dumps(numbers, separators=(",", ":")))
 
 
 def app_store(version: str) -> dict:
@@ -389,110 +409,136 @@ class ScriptTest(unittest.TestCase):
 class BuildNumbersTest(ScriptTest):
     def setUp(self):
         super().setUp()
+        self.fake("gh", GH)
         self.repo = Repo(self.tmp / "repo", self.env)
         self.repo.set_numbers()
-        self.release = self.repo.commit("7.1.5")
+        self.commit = self.repo.commit("7.1.5")
 
     def build_numbers(self, *args: str) -> subprocess.CompletedProcess:
         return self.run_script("build-numbers.sh", *args, cwd=self.repo.path)
 
-    def raised(self, gradle: str, xcode: str) -> subprocess.CompletedProcess:
-        self.repo.set_numbers(gradle, xcode)
-        self.repo.commit("build numbers")
-        return self.build_numbers("raised", self.release, "HEAD")
+    def next_numbers(self, last: dict | None) -> tuple[dict, str]:
+        self.respond("gh", last)
+        result = self.build_numbers("next")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(self.requests(), [LAST_RELEASE])
+        numbers, new = result.stdout.splitlines()
+        return json.loads(numbers.removeprefix("numbers=")), new
 
-    def assert_no_bump(self) -> None:
-        head = self.repo.head()
-        result = self.build_numbers("bump")
-        self.assertEqual((result.returncode, result.stdout), (0, ""))
-        self.assertEqual(result.stderr, f"::notice title=No bump::no commits after the build numbers changed in {head}\n")
-        self.assertEqual(self.repo.head(), head)
+    def record(self, *responses: dict | None) -> subprocess.CompletedProcess:
+        self.respond("gh", *responses)
+        return self.build_numbers("record", json.dumps(numbered(400, 177, 374, "c1")))
+
+    def requests(self) -> list[list[str]]:
+        return [call.argv for call in self.calls("gh")]
+
+    def written(self) -> list[dict]:
+        return [json.loads(call.stdin) for call in self.calls("gh") if call.argv[:2] == ["api", "-X"]]
 
     def test_show_reads_the_version_names_and_build_numbers(self):
-        result = self.build_numbers("show", "HEAD")
+        result = self.build_numbers("show")
         self.assertEqual(json.loads(result.stdout), NUMBERS)
 
     def test_show_requires_one_value_of_each_number(self):
         self.repo.set_numbers(xcode=pbxproj((373, 374, 373)))
-        self.repo.commit("two iOS build numbers")
-        result = self.build_numbers("show", "HEAD")
+        result = self.build_numbers("show")
         self.assertEqual((result.returncode, result.stdout), (1, ""))
         self.assertEqual(result.stderr, "::error::expected one value of CURRENT_PROJECT_VERSION, found: 373\n374\n")
         self.repo.set_numbers(gradle=properties().replace("desktop.version_code=176\n", ""))
-        self.repo.commit("no desktop build number")
-        result = self.build_numbers("show", "HEAD")
+        result = self.build_numbers("show")
         self.assertEqual((result.returncode, result.stdout), (1, ""))
         self.assertEqual(result.stderr, "::error::expected one value of desktop.version_code, found: none\n")
 
-    def test_raised_releases_when_every_build_number_rises_and_the_version_names_stay(self):
-        result = self.raised(properties(400, 177), pbxproj((374, 374, 374)))
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "release=true\n", ""))
+    def test_first_release_is_one_above_master(self):
+        self.assertEqual(self.next_numbers(None), (numbered(400, 177, 374, self.commit), "new=true"))
 
-    def test_raised_requires_every_build_number_raised(self):
-        for kept, (android, desktop, ios) in {
-            "android kept": (399, 177, 374),
-            "android lowered": (398, 177, 374),
-            "desktop kept": (400, 176, 374),
-            "ios kept": (400, 177, 373),
-        }.items():
-            with self.subTest(kept):
-                result = self.raised(properties(android, desktop), pbxproj((ios, ios, ios)))
-                self.assertEqual((result.returncode, result.stdout), (0, "release=false\n"))
-                self.assertEqual(result.stderr, "::notice title=No internal release::not every build number is raised\n")
+    def test_release_is_one_above_the_last_release(self):
+        last = last_release(numbered(405, 180, 378, "c1"))
+        self.assertEqual(self.next_numbers(last), (numbered(406, 181, 379, self.commit), "new=true"))
 
-    def test_raised_requires_the_version_names_kept(self):
-        for changed, (gradle, xcode) in {
-            "android": (properties(400, 177, android_name="7.1.6"), pbxproj((374, 374, 374))),
-            "desktop": (properties(400, 177, desktop_name="7.1.6"), pbxproj((374, 374, 374))),
-            "ios": (properties(400, 177), pbxproj((374, 374, 374), "7.1.6")),
-        }.items():
-            with self.subTest(changed):
-                result = self.raised(gradle, xcode)
-                self.assertEqual((result.returncode, result.stdout), (0, "release=false\n"))
-                self.assertEqual(result.stderr, "::notice title=No internal release::the version names changed\n")
+    def test_release_after_a_public_release_is_one_above_master(self):
+        self.repo.set_numbers(properties(402, 179, "7.1.6", "7.1.6"), pbxproj((376, 376, 376), "7.1.6"))
+        commit = self.repo.commit("7.1.6: android 402, desktop 179, ios 376")
+        last = last_release(numbered(401, 178, 375, "c1"))
+        self.assertEqual(self.next_numbers(last), (numbered(403, 180, 377, commit, "7.1.6"), "new=true"))
 
-    def test_bump_raises_every_build_number_after_new_commits(self):
-        self.repo.write("README.md", "change")
-        self.repo.commit("change")
-        result = self.build_numbers("bump")
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "bumped=true\n", ""))
-        self.assertEqual(self.repo.git("log", "-1", "--format=%s"), "7.1.5: android 400, desktop 177, ios 374")
-        self.assertEqual(self.repo.git("show", "--name-only", "--format=", "HEAD").splitlines(), [PBXPROJ, PROPERTIES])
-        self.assertEqual(self.repo.read(PROPERTIES), properties(400, 177))
-        self.assertEqual(self.repo.read(PBXPROJ), pbxproj((374, 374, 374)))
-        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+    def test_commit_of_the_last_release_is_not_new(self):
+        last = last_release(numbered(400, 177, 374, self.commit))
+        self.assertEqual(self.next_numbers(last), (numbered(401, 178, 375, self.commit), "new=false"))
 
-    def test_bump_requires_commits_after_the_build_numbers_changed(self):
-        with self.subTest("release"):
-            self.assert_no_bump()
-        with self.subTest("iOS build number raised"):
-            self.repo.set_numbers(xcode=pbxproj((374, 374, 374)))
-            self.repo.commit("iOS build 374")
-            self.assert_no_bump()
-        with self.subTest("Android build number raised"):
-            self.repo.set_numbers(properties(400), pbxproj((374, 374, 374)))
-            self.repo.commit("Android build 400")
-            self.assert_no_bump()
-        with self.subTest("bump"):
-            self.repo.write("README.md", "change")
-            self.repo.commit("change")
-            self.assertEqual(self.build_numbers("bump").stdout, "bumped=true\n")
-            self.assert_no_bump()
-
-    def test_bump_follows_new_version_names(self):
-        self.repo.set_numbers(properties(android_name="7.1.6", desktop_name="7.1.6"), pbxproj(version="7.1.6"))
-        self.repo.commit("7.1.6")
-        self.assertEqual(self.build_numbers("bump").stdout, "bumped=true\n")
-        self.assertEqual(self.repo.git("log", "-1", "--format=%s"), "7.1.6: android 400, desktop 177, ios 374")
-
-    def test_bump_fails_when_a_build_number_is_not_raised(self):
-        self.repo.set_numbers(properties().replace("\n", "\r\n"))
-        self.repo.commit("CRLF")
-        self.repo.write("README.md", "change")
-        self.repo.commit("change")
-        result = self.build_numbers("bump")
+    def test_next_fails_when_release_json_is_not_read(self):
+        self.respond("gh", {"sha": "blob1", "content": b64("not json")})
+        result = self.build_numbers("next")
         self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertRegex(result.stderr, r"(?s)\A::error::7\.1\.5.: android 400, desktop 177, ios 374 does not raise every build number\n\Z")
+        self.assertTrue(result.stderr.startswith(f"::error::release.json of {TEST_REPOSITORY} is not read: "), result.stderr)
+
+    def test_set_writes_the_build_numbers(self):
+        for name, ending in {"LF": "\n", "CRLF": "\r\n"}.items():
+            with self.subTest(name):
+                self.repo.set_numbers(properties().replace("\n", ending), pbxproj().replace("\n", ending))
+                result = self.build_numbers("set", json.dumps(numbered(400, 177, 374, "c1")))
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+                self.assertEqual(self.repo.read(PROPERTIES), properties(400, 177).replace("\n", ending))
+                self.assertEqual(self.repo.read(PBXPROJ), pbxproj((374, 374, 374)).replace("\n", ending))
+                self.assertEqual(sorted(self.repo.git("status", "--porcelain").splitlines()), [f" M {PBXPROJ}", f" M {PROPERTIES}"])
+
+    def test_set_fails_when_a_build_number_is_not_written(self):
+        self.repo.set_numbers(xcode=pbxproj().replace("CURRENT_PROJECT_VERSION = 373;", 'CURRENT_PROJECT_VERSION = "373";', 1))
+        result = self.build_numbers("set", json.dumps(numbered(400, 177, 374, "c1")))
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(
+            result.stderr,
+            '::error::expected one value of CURRENT_PROJECT_VERSION, found: "373"\n374\n'
+            "::error::the build numbers are not set to android 400, desktop 177, ios 374\n",
+        )
+
+    def test_record_writes_release_json_when_absent(self):
+        result = self.record(None, {"commit": {"sha": "commit2"}})
+        self.assertEqual((result.returncode, result.stdout), (0, "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.5-177\n"))
+        self.assertEqual(self.requests(), [LAST_RELEASE, WRITE_RELEASE])
+        self.assertEqual(self.written(), [{"message": "7.1.5-177", "content": compact_b64(numbered(400, 177, 374, "c1"))}])
+
+    def test_record_replaces_lower_build_numbers(self):
+        result = self.record(last_release(numbered(399, 176, 373, "c0")), {"commit": {"sha": "commit2"}})
+        self.assertEqual((result.returncode, result.stdout), (0, "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.5-177\n"))
+        self.assertEqual(self.written(), [{"message": "7.1.5-177", "content": compact_b64(numbered(400, 177, 374, "c1")), "sha": "blob1"}])
+
+    def test_record_keeps_the_same_build_numbers(self):
+        result = self.record(last_release(numbered(400, 177, 374, "c1")))
+        self.assertEqual((result.returncode, result.stdout), (0, RECORDED))
+        self.assertEqual(self.requests(), [LAST_RELEASE])
+
+    def test_record_keeps_higher_build_numbers(self):
+        result = self.record(last_release(numbered(401, 178, 375, "c2")))
+        self.assertEqual((result.returncode, result.stdout), (0, RECORDED))
+        self.assertEqual(self.requests(), [LAST_RELEASE])
+
+    def test_record_reads_release_json_again_after_a_refused_write(self):
+        result = self.record(last_release(numbered(399, 176, 373, "c0")), None, last_release(numbered(400, 177, 374, "c1")))
+        self.assertEqual((result.returncode, result.stdout), (0, RECORDED))
+        self.assertEqual(self.requests(), [LAST_RELEASE, WRITE_RELEASE, LAST_RELEASE])
+
+    def test_record_fails_after_three_refused_writes(self):
+        result = self.record(*[None] * 6)
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertTrue(result.stderr.endswith(f"::error::release.json of {TEST_REPOSITORY} is not written\n"), result.stderr)
+        self.assertEqual(self.requests(), [LAST_RELEASE, WRITE_RELEASE] * 3)
+
+    def test_bump_sets_android_two_above_master_for_f_droid(self):
+        self.repo.set_numbers(properties(android_name="7.1.6", desktop_name="7.1.6"), pbxproj(version="7.1.6"))
+        self.respond("gh", last_release(numbered(398, 175, 372, "c0")))
+        result = self.build_numbers("bump")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "7.1.6: android 401, desktop 177, ios 374\n", ""))
+        self.assertEqual(self.repo.read(PROPERTIES), properties(401, 177, "7.1.6", "7.1.6"))
+        self.assertEqual(self.repo.read(PBXPROJ), pbxproj((374, 374, 374), "7.1.6"))
+        self.assertEqual(self.repo.head(), self.commit)
+
+    def test_bump_sets_the_build_numbers_one_above_the_last_release(self):
+        self.respond("gh", last_release(numbered(405, 180, 378, "c1")))
+        result = self.build_numbers("bump")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "7.1.5: android 406, desktop 181, ios 379\n", ""))
+        self.assertEqual(self.repo.read(PROPERTIES), properties(406, 181))
+        self.assertEqual(self.repo.read(PBXPROJ), pbxproj((379, 379, 379)))
 
 
 class BuildPassedTest(ScriptTest):
@@ -505,12 +551,6 @@ class BuildPassedTest(ScriptTest):
         self.repo.commit("7.1.5")
         self.repo.write("README.md", "change")
         self.change = self.repo.commit("change")
-
-    def bump(self, *other_files: str) -> str:
-        self.repo.set_numbers(properties(400, 177), pbxproj((374, 374, 374)))
-        for file in other_files:
-            self.repo.write(file, "bump")
-        return self.repo.commit("7.1.5: android 400, desktop 177, ios 374")
 
     def build_passed(self, *responses: dict | None) -> subprocess.CompletedProcess:
         self.respond("gh", *responses)
@@ -525,10 +565,6 @@ class BuildPassedTest(ScriptTest):
     @staticmethod
     def runs_request(sha: str) -> list[str]:
         return ["api", f"repos/{REPOSITORY}/actions/workflows/build.yml/runs?head_sha={sha}&event=push", "--jq", RUN_JQ]
-
-    @staticmethod
-    def count_request(sha: str) -> list[str]:
-        return ["api", f"repos/{REPOSITORY}/actions/workflows/build.yml/runs?head_sha={sha}&event=push", "--jq", ".total_count"]
 
     @staticmethod
     def runs(status: str, conclusion: str | None = None) -> dict:
@@ -561,31 +597,6 @@ class BuildPassedTest(ScriptTest):
         error = f"::error title=No internal release::build.yml of {self.change}: null null null\n"
         self.assertEqual((result.returncode, result.stdout), (1, error))
         self.assertEqual(self.requests(), [self.runs_request(self.change)])
-
-    def test_uses_the_parent_of_a_bump_without_a_push_run(self):
-        bump = self.bump()
-        result = self.build_passed({"total_count": 0, "workflow_runs": []}, self.runs("completed", "success"))
-        self.assertEqual((result.returncode, result.stdout), (0, f"build.yml passed on {self.change}: {RUN_URL}\n"))
-        self.assertEqual(self.requests(), [self.count_request(bump), self.runs_request(self.change)])
-
-    def test_uses_a_bump_with_its_own_push_run(self):
-        bump = self.bump()
-        result = self.build_passed(self.runs("completed", "success"), self.runs("completed", "success"))
-        self.assertEqual((result.returncode, result.stdout), (0, f"build.yml passed on {bump}: {RUN_URL}\n"))
-        self.assertEqual(self.requests(), [self.count_request(bump), self.runs_request(bump)])
-
-    def test_fails_on_a_bump_whose_push_runs_cannot_be_counted(self):
-        bump = self.bump()
-        result = self.build_passed(None, {"total_count": 0, "workflow_runs": []})
-        error = f"::error title=No internal release::build.yml of {bump}: null null null\n"
-        self.assertEqual((result.returncode, result.stdout), (1, error))
-        self.assertEqual(self.requests(), [self.count_request(bump), self.runs_request(bump)])
-
-    def test_uses_a_commit_that_changes_more_than_the_build_numbers(self):
-        commit = self.bump("README.md")
-        result = self.build_passed(self.runs("completed", "success"))
-        self.assertEqual((result.returncode, result.stdout), (0, f"build.yml passed on {commit}: {RUN_URL}\n"))
-        self.assertEqual(self.requests(), [self.runs_request(commit)])
 
 
 class TestFlightTrainTest(ScriptTest):
@@ -831,8 +842,8 @@ class PublishTest(ScriptTest):
         )
         self.numbers = {**NUMBERS, "commit": self.commit}
 
-    def publish_release(self, blob: str | None = "blob1") -> subprocess.CompletedProcess:
-        self.respond("gh", {"sha": blob} if blob else None, {"commit": {"sha": "commit2"}}, RELEASE_URL)
+    def publish_release(self, last: dict | None = last_release(numbered(398, 175, 372, "c0"))) -> subprocess.CompletedProcess:
+        self.respond("gh", last, {"commit": {"sha": "commit2"}}, RELEASE_URL)
         return self.publish(**self.secrets)
 
     def publish(self, **secrets: str) -> subprocess.CompletedProcess:
@@ -847,32 +858,23 @@ class PublishTest(ScriptTest):
             GITHUB_SERVER_URL="https://github.com",
             GITHUB_STEP_SUMMARY=str(self.tmp / "summary.md"),
             ANDROID_HOME=str(self.tmp / "android-sdk"),
+            NUMBERS=json.dumps(self.numbers),
             **secrets,
         )
 
     def released(self) -> list[str]:
         return sorted(os.listdir(self.release))
 
-    def requests(self, blob: str | None) -> list[list[str]]:
-        content = base64.b64encode(f"{json.dumps(self.numbers, indent=2)}\n".encode()).decode()
+    def requests(self) -> list[list[str]]:
         files = [str(self.release / name) for name in self.released()]
         return [
-            ["api", f"repos/{TEST_REPOSITORY}/contents/release.json", "--jq", ".sha"],
-            [
-                "api",
-                "-X",
-                "PUT",
-                f"repos/{TEST_REPOSITORY}/contents/release.json",
-                "-f",
-                "message=7.1.5-176",
-                "-f",
-                f"content={content}",
-                *(["-f", f"sha={blob}"] if blob else []),
-                "--jq",
-                ".commit.sha",
-            ],
-            ["release", "create", "7.1.5-176", *files, "--repo", TEST_REPOSITORY, "--target", "commit2", "--title", "7.1.5-176", "--notes", self.notes],
+            LAST_RELEASE,
+            WRITE_RELEASE,
+            ["release", "create", "7.1.5-176", *files, "--repo", TEST_REPOSITORY, "--title", "7.1.5-176", "--notes", self.notes],
         ]
+
+    def written(self) -> list[dict]:
+        return [json.loads(call.stdin) for call in self.calls("gh") if call.argv == WRITE_RELEASE]
 
     def test_ui_update_signature_passes_the_app_verification(self):
         self.publish_release().check_returncode()
@@ -903,9 +905,17 @@ class PublishTest(ScriptTest):
 
     def test_release_is_published_to_simplex_chat_test(self):
         result = self.publish_release()
-        self.assertEqual((result.returncode, result.stdout), (0, f"{RELEASE_URL}\n::notice title=simplex-chat-test::7.1.5-176 is published\n"))
+        self.assertEqual(
+            (result.returncode, result.stdout),
+            (
+                0,
+                "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.5-176\n"
+                f"{RELEASE_URL}\n::notice title=simplex-chat-test::7.1.5-176 is published\n",
+            ),
+        )
         self.assertEqual(self.released(), sorted([*PACKAGES, self.ui_update, "simplex.apk", "simplex-armv7a.apk"]))
-        self.assertEqual([call.argv for call in self.calls("gh")], self.requests("blob1"))
+        self.assertEqual([call.argv for call in self.calls("gh")], self.requests())
+        self.assertEqual(self.written(), [{"message": "7.1.5-176", "content": compact_b64(self.numbers), "sha": "blob1"}])
         self.assertEqual({call.env("GH_TOKEN") for call in self.calls("gh")}, {"test token"})
         files = "".join(f"- `{name}`\n" for name in self.released())
         self.assertEqual(
@@ -923,7 +933,7 @@ class PublishTest(ScriptTest):
         )
 
     def test_release_notes_link_the_google_play_build(self):
-        self.respond("gh", {"sha": "blob1"}, {"commit": {"sha": "commit2"}}, RELEASE_URL)
+        self.respond("gh", None, {"commit": {"sha": "commit2"}}, RELEASE_URL)
         self.publish(**self.secrets, PLAY_SHARING_URL=SHARING_URL).check_returncode()
         notes = (
             f"{self.notes}\n\nGoogle Play, internal app sharing, valid for 60 days: {SHARING_URL}\n"
@@ -934,8 +944,9 @@ class PublishTest(ScriptTest):
         self.assertIn(f"\n{notes}\n", (self.tmp / "summary.md").read_text())
 
     def test_release_json_is_created_when_absent(self):
-        self.publish_release(blob=None).check_returncode()
-        self.assertEqual([call.argv for call in self.calls("gh")], self.requests(None))
+        self.publish_release(None).check_returncode()
+        self.assertEqual([call.argv for call in self.calls("gh")], self.requests())
+        self.assertEqual(self.written(), [{"message": "7.1.5-176", "content": compact_b64(self.numbers)}])
 
     def test_each_step_without_its_secret_is_skipped_with_a_notice(self):
         result = self.publish(**{name: "" for name in self.secrets})
@@ -1190,6 +1201,7 @@ class MacosScriptsTest(unittest.TestCase):
         known = {
             "scripts/ci/internal-release/testflight.sh",
             "scripts/ci/internal-release/ios-archive.sh",
+            "scripts/ci/internal-release/build-numbers.sh",
             "scripts/ci/internal-release/build-macos-dmg.sh",
             "scripts/ci/build-desktop-mac.sh",
             "scripts/ci/ios-sim/ui",

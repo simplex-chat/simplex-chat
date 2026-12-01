@@ -113,7 +113,6 @@ SCOPE_CHANGES = {
     "names-e2e": ["apps/simplex-store-service/**", "tests/Bots/StoreService/**", "tests/fixtures/store-service/rest-api/**", "apps/simplex-domains", "scripts/store-service/**"],
     "internal-release": [
         ".github/workflows/internal-release.yml",
-        ".github/workflows/daily-bump.yml",
         "scripts/ci/internal-release/**",
         "scripts/ci/desktop-linux/ui-update.py",
         "apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt",

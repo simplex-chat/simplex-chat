@@ -255,7 +255,6 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 - Globs:
   - .github/workflows/internal-release.yml
-  - .github/workflows/daily-bump.yml
   - scripts/ci/internal-release/**
   - scripts/ci/desktop-linux/ui-update.py
   - apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt: the base of `testUiBase` is also the expected base of ui-update.py for the same inputs.
@@ -331,14 +330,13 @@ It needs the GitHub environment `app-sim-claude` with the secret `CLAUDE_CODE_OA
 
 ## Internal releases
 
-`internal-release.yml` releases a master commit to the testers: TestFlight's internal group, a link of Google Play's internal app sharing, and a release of simplex-chat/simplex-chat-test with the desktop apps, the test APKs and that link. `daily-bump.yml` raises the build numbers each day and starts it.
+`internal-release.yml` releases master's latest commit to the testers: TestFlight's internal group, a link of Google Play's internal app sharing, and a release of simplex-chat/simplex-chat-test with the desktop apps, the test APKs and that link. It commits nothing to master.
 
 ```mermaid
 flowchart LR
-  D[daily-bump.yml] -->|commit: build numbers + 1| M[master]
-  D -->|workflow_dispatch| R
-  P[Person] -->|push: build numbers + 1| M
-  M -->|push: every build number raised,<br>version names kept| R[internal-release.yml:<br>build.yml passed<br>on the commit or the one before]
+  D[04:20 UTC: master's latest commit<br>is not the commit of release.json] --> R
+  P[Person: manual run] --> R[internal-release.yml:<br>build numbers above master's<br>and release.json's;<br>build.yml passed on the commit]
+  N[release.json of simplex-chat-test] -->|build numbers| R
   R --> B[desktop, Android and iOS builds,<br>macOS apps signed and notarized on master]
   R --> S[android-emu, desktop-linux and ios-sim<br>on the commit]
   S -->|approval| I
@@ -348,20 +346,31 @@ flowchart LR
   B -->|approval| A[Play internal app sharing]
   B -->|approval| T[simplex-chat-test release]
   A -->|link| T
+  I -->|build numbers,<br>before the upload| N
+  T -->|build numbers,<br>before the release| N
 ```
 
 ### Start
 
-| Workflow | Starts on | Does |
+| Starts on | Does |
+|---|---|
+| 04:20 UTC, when master's latest commit is not the commit of release.json in simplex-chat-test<br>a manual run | builds the commit with the release scripts of build.yml and runs the app workflows on it, then signs and uploads the apps |
+
+A release starts only when build.yml passed in its push run on the commit. The job `start` waits up to 3 hours for that run to complete (scripts/ci/internal-release/build-passed.sh).
+
+GitHub runs a scheduled workflow only from the default branch, master. A run waits while an earlier run of the branch is unfinished (`queue: max`).
+
+### Build numbers
+
+| Number | Of an internal release | Of a public release |
 |---|---|---|
-| `daily-bump.yml` | 04:20 UTC<br>a manual run, input `branch`, default master | when the branch has commits after the last change of a build number: commits + 1 to `android.version_code` and `desktop.version_code` (apps/multiplatform/gradle.properties) and to every `CURRENT_PROJECT_VERSION` (apps/ios/SimpleX.xcodeproj/project.pbxproj), pushes with GITHUB_TOKEN, then starts `internal-release.yml` on the branch, as GitHub starts no workflow for that push |
-| `internal-release.yml` | a push to master that raises the three build numbers and keeps `android.version_name`, `desktop.version_name` and `MARKETING_VERSION`<br>a manual run | builds the commit with the release scripts of build.yml and runs the app workflows on it, then signs and uploads the apps |
+| `android.version_code`, apps/multiplatform/gradle.properties | one above master's and release.json's | two above master's, as F-Droid uses two version codes, and one above release.json's |
+| `desktop.version_code`, apps/multiplatform/gradle.properties | one above master's and release.json's | one above master's and release.json's |
+| `CURRENT_PROJECT_VERSION`, apps/ios/SimpleX.xcodeproj/project.pbxproj | one above master's and release.json's | one above master's and release.json's |
 
-A release starts only when build.yml passed in its push run on the commit, or on the parent of a commit that changes only the build numbers and has no push run of its own, as a commit of `daily-bump.yml`. The job `start` waits up to 3 hours for that run to complete (scripts/ci/internal-release/build-passed.sh).
-
-GitHub runs a scheduled workflow only from the default branch, master.
-
-`scripts/ci/internal-release/build-numbers.sh` reads, compares and raises the build numbers. A run waits while an earlier run of the branch is unfinished (`queue: max`).
+- The job `start` computes the numbers of a release (`scripts/ci/internal-release/build-numbers.sh next`), and each build job writes them into its checkout (`build-numbers.sh set`). The version names are master's.
+- The jobs `ios` and `publish` write the numbers to release.json before their uploads, unless it has the same or higher numbers (`build-numbers.sh record`), so that a later release takes no number of an upload again.
+- A public release commit changes the version names, then takes its numbers from `scripts/ci/internal-release/build-numbers.sh bump`, which writes them into the files and prints the commit subject, as `7.1.6: android 402, desktop 179, ios 376`. App Store Connect refuses a build number used before in a version, TestFlight's included.
 
 ### Jobs
 
@@ -375,8 +384,8 @@ The builds use the scripts of build.yml's tag builds. Each core library is an ar
 | `desktop-windows` | the msi: `packageMsi` | `desktop-windows-core-<toolchain>-<hash>`: scripts/desktop/build-lib-windows.sh | |
 | `android-build` | the foss APKs (`assembleFossRelease`) and the Play bundle (`bundleGoogleRelease`), unsigned | android-emu's `android-core-<hash>` and `android-core-armeabi-v7a-<hash>` | |
 | `ios-build` | the iOS archive: scripts/ci/internal-release/ios-archive.sh, with the brand assets of simplex-chat-art, and each bundle signed ad hoc with its entitlements | `ios-core-<hash>`: the Nix job `aarch64-darwin-ios:lib:simplex-chat` | `SIMPLEX_ART_SSH_KEY`, a repository secret: a read-only deploy key of simplex-chat-art; without it, the archive lacks the illustrations that the app draws with the compilation condition SIMPLEX_ASSETS |
-| `ios` | the archive exported with the certificate of `IOS_DISTRIBUTION_CERTIFICATE`, named by its SHA-1 in ExportOptions.plist, and uploaded for internal testing only (`testFlightInternalTestingOnly`) | | `IOS_*`, `APP_STORE_CONNECT_*` |
-| `publish` | the Play bundle signed with a key made for the run and uploaded to Google Play's internal app sharing (scripts/ci/internal-release/google-play.sh), whose link, valid for 60 days, is in the job summary and the release notes; the `ui.json` of each `simplex-desktop-ui-<base>.zip` signed; the test APKs signed as `simplex.apk` and `simplex-armv7a.apk`; in simplex-chat-test, a commit of `release.json` with the version names, the build numbers and the commit, and the release `<desktop.version_name>-<desktop.version_code>` with the desktop apps, their UI updates and the APKs. A failed Play upload leaves the link out of the release and fails the job | | `GOOGLE_PLAY_SERVICE_ACCOUNT`, `DESKTOP_UI_UPDATE_KEY`, `ANDROID_TEST_*`, `SIMPLEX_CHAT_TEST_TOKEN` |
+| `ios` | the build numbers written to release.json; the archive exported with the certificate of `IOS_DISTRIBUTION_CERTIFICATE`, named by its SHA-1 in ExportOptions.plist, and uploaded for internal testing only (`testFlightInternalTestingOnly`) | | `SIMPLEX_CHAT_TEST_TOKEN`, `IOS_*`, `APP_STORE_CONNECT_*` |
+| `publish` | the Play bundle signed with a key made for the run and uploaded to Google Play's internal app sharing (scripts/ci/internal-release/google-play.sh), whose link, valid for 60 days, is in the job summary and the release notes; the `ui.json` of each `simplex-desktop-ui-<base>.zip` signed; the test APKs signed as `simplex.apk` and `simplex-armv7a.apk`; in simplex-chat-test, `release.json` with the version names, the build numbers and the commit, and the release `<desktop.version_name>-<desktop.version_code>` with the desktop apps, their UI updates and the APKs. A failed Play upload leaves the link out of the release and fails the job | | `GOOGLE_PLAY_SERVICE_ACCOUNT`, `DESKTOP_UI_UPDATE_KEY`, `ANDROID_TEST_*`, `SIMPLEX_CHAT_TEST_TOKEN` |
 
 A step without its secrets skips with a notice, so that the workflow runs in a fork without keys. The `ios` job is skipped with a notice while `MARKETING_VERSION` is not above the version in the App Store, whose TestFlight train is closed (scripts/ci/internal-release/testflight-train.sh).
 
@@ -421,7 +430,6 @@ The msi version of an internal release is `<major>.<minor>.<desktop.version_code
 
 ### Running by hand
 
-- `gh workflow run daily-bump.yml`: raises the build numbers of master and releases it.
-- `gh workflow run internal-release.yml --ref master`: releases master with its current build numbers.
-- A failed run: "Re-run failed jobs" on its page, which uses the run's builds; a new run builds again, and TestFlight and simplex-chat-test refuse the build numbers and the tag of the uploads that succeeded, while internal app sharing accepts a version code again.
-- In a fork, after a push run of each workflow on a branch, `gh workflow run daily-bump.yml --ref <branch> -f branch=<branch>` raises the build numbers of the branch and runs the release up to the signing steps, which print their notices; the job `start` requires a push run of build.yml on the branch, which a fork runs on master and stable.
+- `gh workflow run internal-release.yml --ref master`: releases master's latest commit with the next build numbers, also a commit released before.
+- A failed run: "Re-run failed jobs" on its page, which uses the run's builds and build numbers; a new run builds again with the next build numbers.
+- In a fork with internal-release.yml on its default branch, `gh workflow run internal-release.yml --ref <branch>` runs the release of the branch up to the signing steps, which print their notices; the job `start` requires a push run of build.yml on the branch, which a fork runs on master and stable.
