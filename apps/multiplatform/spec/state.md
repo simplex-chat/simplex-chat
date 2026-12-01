@@ -240,7 +240,7 @@ This tracks the scroll position and unread item accounting for the lazy-loaded c
 
 ## 4. Chat
 
-Defined at [`ChatModel.kt line 1328`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L1328):
+Defined at [`ChatModel.kt line 1510`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L1510):
 
 ```kotlin
 @Serializable @Stable
@@ -248,7 +248,9 @@ data class Chat(
     val remoteHostId: Long?,
     val chatInfo: ChatInfo,
     val chatItems: List<ChatItem>,
-    val chatStats: ChatStats = ChatStats()
+    val chatStats: ChatStats = ChatStats(),
+    @Transient
+    val countedItemId: Long? = null
 )
 ```
 
@@ -260,6 +262,7 @@ data class Chat(
 | `chatInfo` | `ChatInfo` | Sealed class: `Direct`, `Group`, `Local`, `ContactRequest`, `ContactConnection`, `InvalidJSON` |
 | `chatItems` | `List<ChatItem>` | Latest chat items (summary; full list is in `ChatsContext.chatItems`) |
 | `chatStats` | `ChatStats` | Unread counts and stats |
+| `countedItemId` | `Long?` | The preview item's ID as `updateChats` loaded it; `addChatItem` does not count again a received item with this ID or a lower one, which `chatStats` already counts |
 
 <a id="ChatStats"></a>
 
@@ -483,13 +486,14 @@ val appPrefs: AppPreferences by lazy { AppPreferences() }
 | `migrationToStage` | `String?` | null | Migration-to-device progress |
 | `migrationFromStage` | `String?` | null | Migration-from-device progress |
 
-#### Updates and Versioning (lines 184-186, 235-237)
+#### Updates and Versioning (lines 209-212, 262-264)
 
 | Key | Type | Default | Purpose |
 |---|---|---|---|
-| `appUpdateChannel` | `AppUpdatesChannel` | `DISABLED` | DISABLED / STABLE / BETA |
+| `appUpdateChannel` | `AppUpdatesChannel` | `DISABLED` | DISABLED / STABLE / BETA / INTERNAL |
 | `appSkippedUpdate` | `String` | `""` | Skipped update version |
 | `appUpdateNoticeShown` | `Boolean` | `false` | Update notice shown |
+| `allowInternalBuilds` | `Boolean` | `false` | INTERNAL offered in the update channels (desktop) |
 | `whatsNewVersion` | `String?` | null | Last "What's New" version seen |
 | `lastMigratedVersionCode` | `Int` | `0` | Last app version code for data migrations |
 | `customDisappearingMessageTime` | `Int` | `300` | Custom disappearing message time (seconds) |

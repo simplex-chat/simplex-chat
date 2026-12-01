@@ -68,4 +68,4 @@ It writes what it seeded to `<work dir>/seed.md` (the Claude sessions get it) an
 ## Other files
 
 - `use-macos26-sdk.sh`: runner images from 20261013 add Command Line Tools with a macOS 27 SDK that Xcode 26.6's linker can't read; every macOS job points the default SDK back at macOS 26.5. The pinned `macos-26` label runs such an image.
-- `earlier-run.sh <artifact name>`: finds the newest run of this branch with that artifact, of the pull request's head repository or else of this repository; artifacts of other branches and repositories are never used.
+- `earlier-run.sh <artifact name>`: finds the newest run of this branch with that artifact, of the pull request's head repository or else of this repository, of build.yml, internal-release.yml or an app workflow, on a push, a schedule, a dispatch or, for a pull request, a pull request, whose commit is in the history of the current one; artifacts of other branches, repositories, workflows, events and commits are never used.

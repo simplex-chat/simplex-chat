@@ -526,17 +526,18 @@ object ChatModel {
     }
 
     fun updateChats(newChats: List<Chat>, keepingChatId: String? = null) {
+      val loadedChats = newChats.map { it.copy(countedItemId = it.chatItems.lastOrNull()?.id) }
       if (keepingChatId != null) {
         val chatToKeep = getChat(keepingChatId)
         val indexToRemove = newChats.indexOfFirst { it.id == keepingChatId }
         if (chatToKeep != null && indexToRemove != -1) {
-          val remainingNewChats = newChats.toMutableList().apply { removeAt(indexToRemove) }
+          val remainingNewChats = loadedChats.toMutableList().apply { removeAt(indexToRemove) }
           chats.replaceAll(listOf(chatToKeep) + remainingNewChats)
         } else {
-          chats.replaceAll(newChats)
+          chats.replaceAll(loadedChats)
         }
       } else {
-        chats.replaceAll(newChats)
+        chats.replaceAll(loadedChats)
       }
       popChatCollector.clear()
 
@@ -616,7 +617,7 @@ object ChatModel {
           chats[i] = chat.copy(
             chatItems = arrayListOf(newPreviewItem),
             chatStats =
-            if (cItem.meta.itemStatus is CIStatus.RcvNew && secondaryContextFilter == null) {
+            if (cItem.meta.itemStatus is CIStatus.RcvNew && secondaryContextFilter == null && (chat.countedItemId == null || cItem.id > chat.countedItemId)) {
               increaseUnreadCounter(rhId, currentUser.value!!)
               chat.chatStats.copy(unreadCount = chat.chatStats.unreadCount + 1, unreadMentions = if (cItem.meta.userMention) chat.chatStats.unreadMentions + 1 else chat.chatStats.unreadMentions)
             } else
@@ -1510,7 +1511,9 @@ data class Chat(
   val remoteHostId: Long?,
   val chatInfo: ChatInfo,
   val chatItems: List<ChatItem>,
-  val chatStats: ChatStats = ChatStats()
+  val chatStats: ChatStats = ChatStats(),
+  @Transient
+  val countedItemId: Long? = null
 ) {
   @Transient
   var popTs: Instant? = null

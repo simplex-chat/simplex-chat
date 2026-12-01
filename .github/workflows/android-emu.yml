@@ -2,7 +2,7 @@ name: android-emu
 
 on:
   workflow_dispatch:
-    inputs:
+    inputs: &inputs
       claude:
         description: Also run the Claude job, which spends the Claude subscription's usage limits
         type: boolean
@@ -19,18 +19,32 @@ on:
         description: Also build the core library for 32-bit Arm (armeabi-v7a)
         type: boolean
         default: false
-  workflow_call:
-    inputs:
-      armv7a:
+      rebuild-core:
+        description: Build the core libraries in this run, without the ones of earlier runs
         type: boolean
         default: false
+  workflow_call:
+    inputs: *inputs
+    outputs:
+      core:
+        value: ${{ jobs.plan.outputs.core }}
+      core-run:
+        value: ${{ jobs.plan.outputs.core-run }}
+      core32:
+        value: ${{ jobs.plan.outputs.core32 }}
+      core32-run:
+        value: ${{ jobs.plan.outputs.core32-run }}
+      core-digests:
+        value: ${{ jobs.core.outputs.digests }}
+      core32-digests:
+        value: ${{ jobs.core-armv7a.outputs.digests }}
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: android-emu-${{ github.ref }}
+  group: android-emu-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -75,7 +89,7 @@ jobs:
           echo "armv7a=$ARMV7A" | tee -a "$GITHUB_OUTPUT"
 
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Claude scope
         id: scope
@@ -108,13 +122,14 @@ jobs:
 
       - name: Find core library
         id: core
+        if: ${{ !inputs.rebuild-core }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core }}"
 
       - name: Find core library for armv7a
         id: core32
-        if: steps.jobs.outputs.armv7a == 'true'
+        if: steps.jobs.outputs.armv7a == 'true' && !inputs.rebuild-core
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core32 }}"
@@ -134,7 +149,7 @@ jobs:
     timeout-minutes: 150
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Show runner
         run: |
@@ -144,7 +159,7 @@ jobs:
           df -h /
 
       - name: Setup Haskell
-        uses: simplex-chat/setup-haskell-action@v2
+        uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
         with:
           ghc-version: ${{ env.GHC_VER }}
           cabal-version: ${{ env.CABAL_VER }}
@@ -158,7 +173,7 @@ jobs:
         run: scripts/ci/desktop-linux/build-backend.sh ~/backend/${{ env.BACKEND_PKG }}
 
       - name: Upload backend
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ needs.plan.outputs.backend }}
           path: ~/backend/${{ env.BACKEND_PKG }}
@@ -172,9 +187,11 @@ jobs:
     if: needs.plan.outputs.core-run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    outputs:
+      digests: ${{ steps.digests.outputs.digests }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           fetch-depth: 0
           filter: tree:0
@@ -189,8 +206,12 @@ jobs:
       - name: Build core library
         run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE_PKG }}
 
+      - name: Digest of the core library
+        id: digests
+        run: python3 scripts/ci/internal-release/digests.py print ~/core/${{ env.CORE_PKG }} digests >> "$GITHUB_OUTPUT"
+
       - name: Upload core library
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ needs.plan.outputs.core }}
           path: ~/core/${{ env.CORE_PKG }}
@@ -204,9 +225,11 @@ jobs:
     if: needs.plan.outputs.run-armv7a == 'true' && needs.plan.outputs.core32-run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    outputs:
+      digests: ${{ steps.digests.outputs.digests }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           fetch-depth: 0
           filter: tree:0
@@ -221,8 +244,12 @@ jobs:
       - name: Build core library
         run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE32_PKG }} armv7a
 
+      - name: Digest of the core library
+        id: digests
+        run: python3 scripts/ci/internal-release/digests.py print ~/core/${{ env.CORE32_PKG }} digests >> "$GITHUB_OUTPUT"
+
       - name: Upload core library
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ needs.plan.outputs.core32 }}
           path: ~/core/${{ env.CORE32_PKG }}
@@ -238,12 +265,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           submodules: recursive
 
       - name: Download core library
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ needs.plan.outputs.core32 }}
           path: ~/core
@@ -254,7 +281,7 @@ jobs:
         run: scripts/ci/android/install-core.sh ~/core/${{ env.CORE32_PKG }} armeabi-v7a
 
       - name: Setup Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: corretto
           java-version: ${{ env.JAVA_VER }}
@@ -270,7 +297,7 @@ jobs:
           unzip -l "$RUNNER_TEMP/apk/$APK32" | grep -E ' lib/'
 
       - name: Upload app
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: android-app-armeabi-v7a
           path: ${{ runner.temp }}/apk/${{ env.APK32 }}
@@ -287,7 +314,7 @@ jobs:
     timeout-minutes: 75
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           submodules: recursive
 
@@ -308,7 +335,7 @@ jobs:
           dpkg-query -W libpulse0 libegl1 imagemagick sqlite3 fonts-dejavu-core
 
       - name: Download core library
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ needs.plan.outputs.core }}
           path: ~/core
@@ -321,7 +348,7 @@ jobs:
 
       - name: Download backend
         if: needs.plan.outputs.run-backend == 'true'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ needs.plan.outputs.backend }}
           path: ~/backend
@@ -337,7 +364,7 @@ jobs:
       # the app and its tests are still built when the backend fails
       - name: Setup Java
         if: ${{ !cancelled() && steps.core.outcome == 'success' }}
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: corretto
           java-version: ${{ env.JAVA_VER }}
@@ -356,7 +383,7 @@ jobs:
 
       - name: Upload app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: android-app
           path: ${{ runner.temp }}/apk/${{ env.APK }}
@@ -414,7 +441,7 @@ jobs:
 
       - name: Upload smoke test results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: android-smoke-test
           path: ${{ runner.temp }}/smoke-test
@@ -423,7 +450,7 @@ jobs:
 
       - name: Upload backend logs
         if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: android-backend-logs
           path: ${{ runner.temp }}/backend/*.log
@@ -451,7 +478,7 @@ jobs:
       CLAUDE_MODEL: claude-haiku-5-5
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
 
@@ -462,14 +489,14 @@ jobs:
           dpkg-query -W libpulse0 libegl1 imagemagick sqlite3 fonts-dejavu-core
 
       - name: Download app
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: android-app
           path: ${{ runner.temp }}/apk
 
       - name: Download backend
         if: needs.plan.outputs.claude-backend == 'yes'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ needs.plan.outputs.backend }}
           path: ~/backend
@@ -530,7 +557,7 @@ jobs:
 
       - name: Upload Claude test results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: android-claude-test
           path: |
@@ -544,7 +571,7 @@ jobs:
 
       - name: Upload backend logs
         if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: android-claude-backend-logs
           path: ${{ runner.temp }}/backend/*.log
@@ -560,7 +587,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           fetch-depth: 0
           filter: tree:0
@@ -585,7 +612,7 @@ jobs:
 
       - name: Upload smoke test results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: android-release-smoke-test
           path: ${{ runner.temp }}/smoke-test

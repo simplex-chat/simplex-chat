@@ -66,6 +66,7 @@ private val settingsThemesProps =
 
 private const val lock = "settingsSaver"
 actual val settings: Settings = PropertiesSettings(settingsProps) {
+  if (simplexWindowState.reloading.value) return@PropertiesSettings
   synchronized(lock) {
     try {
       createTmpFileAndDelete(preferencesTmpDir) { tmpFile ->
@@ -80,6 +81,7 @@ actual val settings: Settings = PropertiesSettings(settingsProps) {
   }
 }
 actual val settingsThemes: Settings = PropertiesSettings(settingsThemesProps) {
+  if (simplexWindowState.reloading.value) return@PropertiesSettings
   synchronized(lock) {
     try {
       createTmpFileAndDelete(preferencesTmpDir) { tmpFile ->

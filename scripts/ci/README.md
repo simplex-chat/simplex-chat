@@ -103,7 +103,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 #### app workflows
 
-- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core.
+- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh` and `scripts/ci/internal-release/digests.py`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core.
 - CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds the 32-bit core and app (`armv7a`). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
 
@@ -241,6 +241,17 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - on a failure, the run's folder (logs, the service's database, Playwright's results and traces) uploaded as the artifact `names-e2e`, kept 14 days (step "Names page cases' results").
 - Local: `scripts/ci/scope-tests.sh names-e2e`, with Docker; or contract-run.sh with anvil and the compiled contracts, as the README states.
 
+#### internal-release
+
+- Globs:
+  - .github/workflows/internal-release.yml
+  - scripts/ci/internal-release/**
+  - scripts/ci/desktop-linux/ui-update.py
+  - apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt: the base of `testUiBase` is also the expected base of ui-update.py for the same inputs.
+  - .github/workflows/android-emu.yml, desktop-linux.yml and ios-sim.yml, scripts/ci/ios-sim/**, scripts/ci/desktop-linux/earlier-run.sh, scripts/ci/build-desktop-mac.sh, scripts/desktop/build-lib-mac.sh, scripts/desktop/prepare-vlc-mac.sh and scripts/ios/**: the workflows and scripts of the macOS jobs, for the check of their shell.
+- CI, in build-linux: `scope-tests.sh internal-release` (step "Test changed scopes"): scripts/ci/internal-release/test_internal_release.py runs the scripts of [Internal releases](#internal-releases) in temporary git repositories, with openssl, and with fake gh, curl, sleep, apksigner, keytool, jarsigner, xcodebuild, security and plutil, and fakes of the build scripts and Gradle, that record their arguments. It also checks that the shell scripts of the macOS jobs of internal-release.yml and of the workflows it calls, and the scripts they call, use none of the listed features of bash 4 and 5 (`BASH_3_2_MISSING`), as `/bin/bash` of macOS is bash 3.2.
+- Local: `scripts/ci/scope-tests.sh internal-release`, with git, jq, openssl 3, zip, unzip and perl.
+
 #### Scopes lacking CI tests
 
 | Scope | Paths | CI |
@@ -276,6 +287,7 @@ Pushes start none of the app workflows. build.yml runs each for a pull request t
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
 | `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), uploaded without a test |
+| `rebuild-core` | — | — | the core libraries built in the run, without those of earlier runs |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 
@@ -306,3 +318,123 @@ An agent that runs these workflows in a fork follows [app-tests-agent.md](app-te
 ## The Claude job
 
 It needs the GitHub environment `app-sim-claude` with the secret `CLAUDE_CODE_OAUTH_TOKEN`, a Claude subscription token. The environment's branch rule alone decides which branches may use it: on a branch it doesn't allow, a run that asks for Claude fails at the Claude job's environment check, and the scripted test runs as usual. Each run spends the subscription's usage limits; the job summary gives its tokens and cost estimated at API prices.
+
+## Internal releases
+
+`internal-release.yml` releases master's latest commit to the testers: TestFlight's internal group, a link of Google Play's internal app sharing, and a release of simplex-chat/simplex-chat-test with the desktop apps, the test APKs and that link. It commits nothing to master.
+
+```mermaid
+flowchart LR
+  D[04:20 UTC: master's latest commit,<br>not the commit of release.json<br>and not approved or rejected before] --> R
+  P[Person: manual run] --> R[internal-release.yml:<br>build numbers above master's<br>and release.json's;<br>build.yml passed on the commit]
+  N[release.json of simplex-chat-test] -->|build numbers| R
+  R --> B[desktop, Android and iOS builds,<br>macOS apps signed and notarized on master]
+  R --> S[android-emu, desktop-linux and ios-sim<br>on the commit]
+  S -->|approval| I
+  S -->|approval| A
+  S -->|approval| T
+  B -->|approval| I[TestFlight internal testing]
+  B -->|approval| A[Play internal app sharing]
+  B -->|approval| T[simplex-chat-test release]
+  A -->|link| T
+  I -->|build numbers,<br>before the upload| N
+  T -->|build numbers,<br>before the release| N
+```
+
+### Start
+
+| Starts on | Does |
+|---|---|
+| 04:20 UTC, when master's latest commit is not the commit of release.json in simplex-chat-test, and no scheduled run of it was approved or rejected<br>a manual run | builds the commit with the release scripts of build.yml and runs the app workflows on it, then signs and uploads the apps |
+
+A release starts only when build.yml passed in its push run on the commit. The job `start` waits up to 3 hours for that run to complete (scripts/ci/internal-release/build-passed.sh).
+
+GitHub runs a scheduled workflow only from the default branch, master. A run waits while an earlier run is unfinished, and a newer run replaces a waiting one, so that the latest commit is released.
+
+The summary of the job `start` shows the reviewer the commit, the link to its changes since the commit of release.json, the build numbers, the event and the account that started the run.
+
+### Build numbers
+
+| Number | Of an internal release | Of a public release |
+|---|---|---|
+| `android.version_code`, apps/multiplatform/gradle.properties | one above master's and release.json's | two above master's, as F-Droid uses two version codes, and one above release.json's |
+| `desktop.version_code`, apps/multiplatform/gradle.properties | one above master's and release.json's | one above master's and release.json's |
+| `CURRENT_PROJECT_VERSION`, apps/ios/SimpleX.xcodeproj/project.pbxproj | one above master's and release.json's | one above master's and release.json's |
+
+- The job `start` computes the numbers of a release (`scripts/ci/internal-release/build-numbers.sh next`), and each build job writes them into its checkout (`build-numbers.sh set`). The version names are master's.
+- The jobs `ios` and `publish` write the numbers to release.json in their first step, before any upload, each number the higher of release.json's and the run's, unless release.json has the same or higher numbers (`build-numbers.sh record`), so that a later release takes no number of an upload again.
+- A release stops in the job `start` when a number of release.json is more than 1000 above master's.
+- A public release commit changes the version names, then takes its numbers from `scripts/ci/internal-release/build-numbers.sh bump`, run with the GitHub CLI of an account that can push to simplex-chat-test: it records the numbers in release.json, writes them into the files and prints the commit subject, as `7.1.6: android 402, desktop 179, ios 376`. App Store Connect refuses a build number used before in a version, TestFlight's included.
+
+### Jobs
+
+The builds use the scripts of build.yml's tag builds. Each core library is built in the run; the Android cores by android-emu, with the input `rebuild-core`. Each build job gives the SHA-256 of each file it uploads as a job output (`scripts/ci/internal-release/digests.py print`). The jobs `ios` and `publish` check the downloaded files against them before the first upload, and a missing, added or changed file fails the job (`digests.py check`). They run in the environment `internal-release`, and start after a reviewer approves them, both at once, when every build and the app workflows have passed.
+
+internal-release.yml and the app workflows it calls use each action at the commit of its tag:
+
+| Action | Tag |
+|---|---|
+| actions/checkout | v6.1.0 |
+| actions/upload-artifact | v7.0.2 |
+| actions/download-artifact | v8.0.2 |
+| actions/setup-java | v5.7.0 |
+| simplex-chat/setup-haskell-action | v2.7.10 |
+| simplex-chat/setup-msys2 | v2.27.0 |
+| simplex-chat/configure-pagefile-action | v1.4 |
+
+| Job | Builds or does | Core library | Secrets |
+|---|---|---|---|
+| `test-android`, `test-desktop`, `test-ios` | android-emu (with `armv7a`), desktop-linux and ios-sim on the commit, as a manual run of each does | their own | |
+| `desktop-linux` | the desktop deb of Ubuntu 22.04 and 24.04, x86_64 and aarch64, and the AppImage of 22.04: scripts/desktop/make-deb-linux.sh and make-appimage-linux.sh in the Dockerfile.build container (scripts/ci/internal-release/build-linux-packages.sh), named by scripts/ci/internal-release/name-linux-packages.sh | scripts/ci/desktop-linux/build-core.sh in the container, then install-core.sh | |
+| `desktop-macos` | the dmg of aarch64 and x86_64: scripts/ci/build-desktop-mac.sh, signed with the Developer ID and notarized on master; unsigned elsewhere (scripts/ci/internal-release/build-macos-dmg.sh) | scripts/desktop/build-lib-mac.sh | `APPLE_SIMPLEX_*`, the repository secrets of build.yml |
+| `desktop-windows` | the msi: `packageMsi` | scripts/desktop/build-lib-windows.sh | |
+| `android-build` | the foss APKs (`assembleFossRelease`) and the Play bundle (`bundleGoogleRelease`), unsigned | android-emu's `android-core-<hash>` and `android-core-armeabi-v7a-<hash>`, checked against the digests of android-emu's jobs | |
+| `ios-build` | the iOS archive: scripts/ci/internal-release/ios-archive.sh, with the brand assets of simplex-chat-art, and each bundle signed ad hoc with its entitlements | the Nix job `aarch64-darwin-ios:lib:simplex-chat` | `SIMPLEX_ART_SSH_KEY`, a repository secret: a read-only deploy key of simplex-chat-art; without it, the archive lacks the illustrations that the app draws with the compilation condition SIMPLEX_ASSETS |
+| `ios` | the build numbers written to release.json; the archive exported with the certificate of `IOS_DISTRIBUTION_CERTIFICATE`, named by its SHA-1 in ExportOptions.plist, and uploaded for internal testing only (`testFlightInternalTestingOnly`) | | `SIMPLEX_CHAT_TEST_TOKEN`, `IOS_*`, `APP_STORE_CONNECT_*` |
+| `publish` | the build numbers written to release.json; the Play bundle signed with a key made for the run and uploaded to Google Play's internal app sharing (scripts/ci/internal-release/google-play.sh), whose link, valid for 60 days, is in the job summary and the release notes; the `ui.json` of each `simplex-desktop-ui-<base>.zip` signed; the test APKs signed as `simplex.apk` and `simplex-armv7a.apk`; in simplex-chat-test, `release.json` with the version names, the build numbers and the commit, and the release `<desktop.version_name>-<desktop.version_code>` with the desktop apps, their UI updates and the APKs. A failed Play upload leaves the link out of the release and fails the job | | `GOOGLE_PLAY_SERVICE_ACCOUNT`, `DESKTOP_UI_UPDATE_KEY`, `ANDROID_TEST_*`, `SIMPLEX_CHAT_TEST_TOKEN` |
+
+A step without its secrets skips with a notice, so that the workflow runs in a fork without keys. The `ios` job is skipped with a notice while `MARKETING_VERSION` is not above the version in the App Store, whose TestFlight train is closed (scripts/ci/internal-release/testflight-train.sh).
+
+Each desktop job writes `core-hash` into the app's resources: a hash of the core's sources, of its JNI library and of the app's fixed part (job `start`). After the package, scripts/ci/internal-release/ui-zip.py saves `simplex-desktop-ui-<base>.zip`: the app's own jars and `ui.json`, with the base of the package's app as scripts/ci/desktop-linux/ui-update.py computes it. An app on the Internal channel with the same base offers the zip as the first button of its update alert, before the packages, and downloads it when the tester taps it.
+
+The msi version of an internal release is `<major>.<minor>.<desktop.version_code>` (`SIMPLEX_INTERNAL_RELEASE` in apps/multiplatform/desktop/build.gradle.kts); public releases keep `<major>.<minor>.<patch>`. jpackage derives the msi's product code from its version, and Windows Installer refuses an msi whose product is installed from another msi. jpackage's msi removes an installed build of any other version, higher or lower, so a public msi replaces an internal one.
+
+### Setup
+
+1. The environment, with a reviewer, for master only:
+   ```sh
+   gh api -X PUT repos/simplex-chat/simplex-chat/environments/internal-release --input - << EOF
+   {"reviewers": [{"type": "User", "id": $(gh api users/<reviewer> --jq .id)}],
+    "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+   EOF
+   gh api -X POST repos/simplex-chat/simplex-chat/environments/internal-release/deployment-branch-policies -f name=master -f type=branch
+   ```
+2. The secrets of the environment. `gh secret set` reads the value from its standard input, or asks for it:
+
+   | Secret | Value | Command |
+   |---|---|---|
+   | `IOS_DISTRIBUTION_CERTIFICATE` | a distribution certificate of the team, of either type, Apple Distribution or iOS Distribution, with its private key, a .p12 file, in base64; the export signs with it by its SHA-1, and the three profiles below are made for it | `base64 < distribution.p12 \| gh secret set IOS_DISTRIBUTION_CERTIFICATE --env internal-release` |
+   | `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | the password of the .p12 file | `gh secret set IOS_DISTRIBUTION_CERTIFICATE_PASSWORD --env internal-release` |
+   | `IOS_PROFILE_APP` | the App Store profile of chat.simplex.app, in base64 | `base64 < app.mobileprovision \| gh secret set IOS_PROFILE_APP --env internal-release` |
+   | `IOS_PROFILE_NSE` | the App Store profile of chat.simplex.app.SimpleX-NSE, in base64 | `base64 < nse.mobileprovision \| gh secret set IOS_PROFILE_NSE --env internal-release` |
+   | `IOS_PROFILE_SE` | the App Store profile of chat.simplex.app.SimpleX-SE, in base64 | `base64 < se.mobileprovision \| gh secret set IOS_PROFILE_SE --env internal-release` |
+   | `APP_STORE_CONNECT_KEY` | a team key of App Store Connect with the role Developer, the .p8 file | `gh secret set APP_STORE_CONNECT_KEY --env internal-release < AuthKey_<key id>.p8` |
+   | `APP_STORE_CONNECT_KEY_ID` | its key ID | `gh secret set APP_STORE_CONNECT_KEY_ID --env internal-release --body <key id>` |
+   | `APP_STORE_CONNECT_ISSUER_ID` | the issuer ID of the team keys | `gh secret set APP_STORE_CONNECT_ISSUER_ID --env internal-release --body <issuer id>` |
+   | `GOOGLE_PLAY_SERVICE_ACCOUNT` | the JSON key of a service account with the permissions "View app information (read-only)" and "Release apps to testing tracks" for chat.simplex.app; the second authorizes uploads to internal app sharing | `gh secret set GOOGLE_PLAY_SERVICE_ACCOUNT --env internal-release < service-account.json` |
+   | `ANDROID_TEST_KEYSTORE` | the keystore of the test key, in base64 | `base64 < test.jks \| gh secret set ANDROID_TEST_KEYSTORE --env internal-release` |
+   | `ANDROID_TEST_KEYSTORE_PASSWORD` | its password, also of the key, as a PKCS12 keystore has one password | `gh secret set ANDROID_TEST_KEYSTORE_PASSWORD --env internal-release` |
+   | `ANDROID_TEST_KEY_ALIAS` | the alias of the test key | `gh secret set ANDROID_TEST_KEY_ALIAS --env internal-release --body <alias>` |
+   | `SIMPLEX_CHAT_TEST_TOKEN` | a fine-grained token, resource owner simplex-chat, repository simplex-chat-test only, permission Contents read and write | `gh secret set SIMPLEX_CHAT_TEST_TOKEN --env internal-release` |
+   | `DESKTOP_UI_UPDATE_KEY` | the Ed25519 key that signs the UI updates, PEM; its public key, `openssl pkey -in ui-update.pem -pubout -outform DER \| base64`, is `desktop.ui_update_key` in apps/multiplatform/gradle.properties; made with OpenSSL 3, as the openssl of macOS, LibreSSL 3.3.6, lacks Ed25519 | `openssl genpkey -algorithm ed25519 -out ui-update.pem`, then `gh secret set DESKTOP_UI_UPDATE_KEY --env internal-release < ui-update.pem` |
+
+   The macOS jobs use the repository secrets `APPLE_SIMPLEX_SIGNING_KEYCHAIN`, `APPLE_SIMPLEX_NOTARIZATION_APPLE_ID` and `APPLE_SIMPLEX_NOTARIZATION_PASSWORD` of build.yml, and the iOS job the repository secret `SIMPLEX_ART_SSH_KEY`.
+3. In App Store Connect, a TestFlight internal group that receives new builds automatically; its testers are users of the team with the role Developer, limited to the app.
+4. In Google Cloud, the Google Play Developer API enabled in the project of the service account; in Play Console, Users and permissions, the service account invited with "View app information (read-only)" and "Release apps to testing tracks" for chat.simplex.app, a service account of its own, not the one of the store service.
+5. In simplex-chat/simplex-chat-test, every account that can push publishes releases that the desktop apps on Internal offer, as the token does: `gh api "repos/simplex-chat/simplex-chat-test/collaborators?affiliation=all" --jq '.[] | select(.permissions.push) | .login'` lists them.
+
+### Running by hand
+
+- `gh workflow run internal-release.yml --ref master`: releases master's latest commit with the next build numbers, also a commit released before.
+- A failed run: "Re-run failed jobs" on its page, which uses the run's builds and build numbers; a new run builds again with the next build numbers.
+- In a fork with internal-release.yml on its default branch, `gh workflow run internal-release.yml --ref <branch>` runs the release of the branch up to the signing steps, which print their notices; the job `start` requires a push run of build.yml on the branch, which a fork runs on master and stable.

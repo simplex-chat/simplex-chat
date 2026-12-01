@@ -2,7 +2,7 @@ name: desktop-linux
 
 on:
   workflow_dispatch:
-    inputs:
+    inputs: &inputs
       claude:
         description: Also run the Claude job, which spends the Claude subscription's usage limits
         type: boolean
@@ -16,13 +16,14 @@ on:
         type: boolean
         default: false
   workflow_call:
+    inputs: *inputs
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: desktop-linux-${{ github.ref }}
+  group: desktop-linux-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -59,7 +60,7 @@ jobs:
           echo "release=$RELEASE" | tee -a "$GITHUB_OUTPUT"
 
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Claude scope
         id: scope
@@ -108,7 +109,7 @@ jobs:
     timeout-minutes: 150
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Show runner
         run: |
@@ -118,7 +119,7 @@ jobs:
           df -h /
 
       - name: Setup Haskell
-        uses: simplex-chat/setup-haskell-action@v2
+        uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
         with:
           ghc-version: ${{ env.GHC_VER }}
           cabal-version: ${{ env.CABAL_VER }}
@@ -132,7 +133,7 @@ jobs:
         run: scripts/ci/desktop-linux/build-backend.sh ~/backend/${{ env.BACKEND_PKG }}
 
       - name: Upload backend
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ needs.plan.outputs.backend }}
           path: ~/backend/${{ env.BACKEND_PKG }}
@@ -148,7 +149,7 @@ jobs:
     timeout-minutes: 150
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Show runner
         run: |
@@ -158,7 +159,7 @@ jobs:
           df -h /
 
       - name: Setup Haskell
-        uses: simplex-chat/setup-haskell-action@v2
+        uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
         with:
           ghc-version: ${{ env.GHC_VER }}
           cabal-version: ${{ env.CABAL_VER }}
@@ -172,7 +173,7 @@ jobs:
         run: scripts/ci/desktop-linux/build-core.sh ~/core/${{ env.CORE_PKG }}
 
       - name: Upload core library
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ needs.plan.outputs.core }}
           path: ~/core/${{ env.CORE_PKG }}
@@ -189,7 +190,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           submodules: recursive
 
@@ -209,7 +210,7 @@ jobs:
           dpkg-query -W xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core
 
       - name: Download core library
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ needs.plan.outputs.core }}
           path: ~/core
@@ -225,7 +226,7 @@ jobs:
 
       - name: Download backend
         if: needs.plan.outputs.run-backend == 'true'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ needs.plan.outputs.backend }}
           path: ~/backend
@@ -241,19 +242,28 @@ jobs:
       # the app and its tests are still built when the backend fails
       - name: Setup Java
         if: ${{ !cancelled() && steps.core.outcome == 'success' }}
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: corretto
           java-version: ${{ env.JAVA_VER }}
+
+      - name: UI update key
+        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
+        run: |
+          openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/ui-update-key.pem"
+          echo "UI_UPDATE_KEY=$(openssl pkey -in "$RUNNER_TEMP/ui-update-key.pem" -pubout -outform DER | base64 -w 0)" >> "$GITHUB_ENV"
 
       # the Kotlin compiler daemon otherwise gets gradle.properties' 2 GB, which compiling :common runs out of
       - name: Build app
         id: build
         if: ${{ !cancelled() && steps.core.outcome == 'success' }}
         working-directory: apps/multiplatform
+        env:
+          CORE: ${{ needs.plan.outputs.core }}
         run: |
-          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g -Pdesktop.ui_update_key="$UI_UPDATE_KEY" :desktop:createDistributable
           app=release/main/app/simplex
+          echo "$CORE" > "$app/lib/app/resources/core-hash"
           ls -la "$app/bin" "$app/lib/app/resources"
           du -sh "$app"
           LD_LIBRARY_PATH="$app/lib/app/resources" ldd "$app/lib/app/resources/libapp-lib.so"
@@ -265,7 +275,7 @@ jobs:
 
       - name: Upload app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-app
           path: ${{ runner.temp }}/desktop-app.tar.gz
@@ -278,7 +288,7 @@ jobs:
         working-directory: apps/multiplatform
         env:
           SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
-        run: ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :common:desktopTest
+        run: ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g -Pdesktop.ui_update_key="$UI_UPDATE_KEY" :common:desktopTest
 
       - name: Report desktop tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -288,10 +298,23 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python3 scripts/ci/snapshots-compare.py apps/multiplatform/common/src/desktopTest/snapshots "$RUNNER_TEMP/snapshots" "$RUNNER_TEMP/snapshots-diff"
 
+      - name: Build UI update
+        id: ui-update
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: apps/multiplatform
+        run: |
+          code=$(sed -n 's/^desktop.version_code=//p' gradle.properties)
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g -Pdesktop.ui_update_key="$UI_UPDATE_KEY" -Pdesktop.version_code=$((code + 1)) :common:desktopJar :desktop:jvmJar :external:nanohttpd:jar
+          mkdir -p "$RUNNER_TEMP/ui-update-jars"
+          cp common/build/libs/common-desktop-*.jar desktop/build/libs/desktop-jvm-*.jar external/nanohttpd/build/libs/nanohttpd-*.jar "$RUNNER_TEMP/ui-update-jars"
+          ls -la "$RUNNER_TEMP/ui-update-jars"
+
       - name: Run smoke test
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.backend.outcome != 'failure' }}
         env:
           BACKEND: ${{ steps.backend.outcome }}
+          UI_UPDATE_JARS: ${{ steps.ui-update.outcome == 'success' && format('{0}/ui-update-jars', runner.temp) || '' }}
+          UI_UPDATE_KEY_FILE: ${{ runner.temp }}/ui-update-key.pem
         run: |
           if [ "$BACKEND" = success ]; then
             export NAMES_SERVER=$(cat "$RUNNER_TEMP/backend/names-server")
@@ -305,7 +328,7 @@ jobs:
 
       - name: Upload smoke test results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-smoke-test
           path: ${{ runner.temp }}/smoke-test
@@ -314,7 +337,7 @@ jobs:
 
       - name: Upload desktop test report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-test-report
           path: |
@@ -325,7 +348,7 @@ jobs:
 
       - name: Upload snapshots
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-snapshots
           path: |
@@ -336,7 +359,7 @@ jobs:
 
       - name: Upload backend logs
         if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-backend-logs
           path: ${{ runner.temp }}/backend/*.log
@@ -364,7 +387,7 @@ jobs:
       CLAUDE_MODEL: claude-haiku-5-5
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
 
@@ -375,7 +398,7 @@ jobs:
           dpkg-query -W xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core
 
       - name: Download app
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: desktop-app
           path: ${{ runner.temp }}
@@ -387,7 +410,7 @@ jobs:
 
       - name: Download backend
         if: needs.plan.outputs.claude-backend == 'yes'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ needs.plan.outputs.backend }}
           path: ~/backend
@@ -436,7 +459,7 @@ jobs:
 
       - name: Upload Claude test results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-claude-test
           path: |
@@ -450,7 +473,7 @@ jobs:
 
       - name: Upload backend logs
         if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-claude-backend-logs
           path: ${{ runner.temp }}/backend/*.log
@@ -466,7 +489,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           fetch-depth: 0
           filter: tree:0
@@ -485,7 +508,7 @@ jobs:
 
       - name: Upload smoke test results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-release-smoke-test
           path: ${{ runner.temp }}/smoke-test
