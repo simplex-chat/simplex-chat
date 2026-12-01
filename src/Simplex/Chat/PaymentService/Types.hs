@@ -24,14 +24,14 @@ module Simplex.Chat.PaymentService.Types
     PaymentStatus (..),
   ) where
 
-import Data.Aeson (FromJSON, ToJSON)
+import Data.Aeson (FromJSON (..), ToJSON (..))
 import qualified Data.Aeson.TH as JQ
 import Data.ByteString.Char8 (ByteString)
 import Data.Text (Text)
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word32)
 import Simplex.Messaging.Agent.Store.DB (fromTextField_)
-import Simplex.Messaging.Encoding.String (TextEncoding (..))
+import Simplex.Messaging.Encoding.String (TextEncoding (..), textParseJSON, textToEncoding, textToJSON)
 import Simplex.Messaging.Parsers (dropPrefix, enumJSON, taggedObjectJSON)
 #if defined(dbPostgres)
 import Database.PostgreSQL.Simple.FromField (FromField (..))
@@ -220,6 +220,11 @@ $(JQ.deriveJSON (enumJSON $ dropPrefix "CP") ''CardProvider)
 
 $(JQ.deriveJSON (enumJSON $ dropPrefix "CC") ''CryptoCurrency)
 
-$(JQ.deriveJSON (taggedObjectJSON $ dropPrefix "SPM") ''ServicePaymentMethod)
+instance FromJSON ServicePaymentMethod where
+  parseJSON = textParseJSON "ServicePaymentMethod"
+
+instance ToJSON ServicePaymentMethod where
+  toJSON = textToJSON
+  toEncoding = textToEncoding
 
 $(JQ.deriveJSON (taggedObjectJSON $ dropPrefix "SPD") ''ServicePaymentDestination)
