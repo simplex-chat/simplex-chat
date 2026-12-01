@@ -2296,7 +2296,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     validSender m_ CIChannelRcv = maybe True (\m -> memberRole' m == GROwner) m_
     validSender _ _ = False
 
-    isChannelDir :: CIDirection 'CTGroup 'MDRcv -> Bool
+    isChannelDir :: CIDirection 'CTGroup 'MDRcv -> ShowGroupAsSender
     isChannelDir CIChannelRcv = True
     isChannelDir _ = False
 

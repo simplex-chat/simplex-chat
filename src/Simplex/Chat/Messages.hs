@@ -559,6 +559,8 @@ data CIMeta (c :: ChatType) (d :: MsgDirection) = CIMeta
   }
   deriving (Show)
 
+type ShowGroupAsSender = Bool
+
 highPriority :: CIMeta c d -> Bool
 highPriority CIMeta {priority} = priority == MPHigh
 

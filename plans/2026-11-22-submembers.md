@@ -428,7 +428,7 @@ sentAs :: SendAs GroupMember
 
 - sendGroupContentMessages takes `SendAs GroupMemberId` from APISendMessages and APIForwardChatItems and traverses it into `SendAs GroupMember`, checking 6.3.
 - `SendAs GroupMember`: sendGroupContentMessages_, prepareGroupMsg (asGroup only for SAGroup), saveSndChatItems, mkChatItem, mkChatItem_ and mkCIMeta; `SendAs GroupMemberId`: createNewSndChatItem, createNewChatItemNoMsg and createNewChatItem_ (group_member_id for SAMember).
-- Bool where only the group or the user is the sender: the chat binding (sndGroupChatBinding), sendGroupMessages, sendGroupSignedMessages and sendGroupProfileUpdate; received, internal and channel items; delivery tasks.
+- ShowGroupAsSender where only the group or the user is the sender: the chat binding (sndGroupChatBinding), sendGroupMessages, sendGroupSignedMessages and sendGroupProfileUpdate; received, internal and channel items; delivery tasks.
 - Boundaries: the protocol (asGroup, asMember) and the database (show_group_as_sender, group_member_id).
 - sendAsGroup' returns `SendAs a`.
 - prepareGroupMsg sets `asMember` for an SAMember send and `asGroup` for SAGroup; APIUpdateChatItem sends x.msg.update with `asMember` of the item's sentAs (4.4).
