@@ -563,6 +563,7 @@
                   packages.direct-sqlcipher.flags.commoncrypto = true;
                   packages.simplexmq.flags.commoncrypto = true;
                   packages.entropy.flags.DoNotGetEntropy = true;
+                  packages.JuicyPixels-sandbox.flags.grow-memory = true;
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
@@ -580,6 +581,7 @@
                   packages.direct-sqlcipher.flags.commoncrypto = true;
                   packages.simplexmq.flags.commoncrypto = true;
                   packages.entropy.flags.DoNotGetEntropy = true;
+                  packages.JuicyPixels-sandbox.flags.grow-memory = true;
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
@@ -600,6 +602,7 @@
                   packages.direct-sqlcipher.flags.commoncrypto = true;
                   packages.simplexmq.flags.commoncrypto = true;
                   packages.entropy.flags.DoNotGetEntropy = true;
+                  packages.JuicyPixels-sandbox.flags.grow-memory = true;
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
@@ -616,6 +619,7 @@
                   packages.direct-sqlcipher.flags.commoncrypto = true;
                   packages.simplexmq.flags.commoncrypto = true;
                   packages.entropy.flags.DoNotGetEntropy = true;
+                  packages.JuicyPixels-sandbox.flags.grow-memory = true;
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
