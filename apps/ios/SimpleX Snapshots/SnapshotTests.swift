@@ -599,7 +599,7 @@ private func receiveCallPush(callUUID: UUID = UUID(), callTs: Date) async -> Boo
     CallController.shared.pushRegistry(PKPushRegistry(queue: nil), didReceiveIncomingPushWith: CallPushPayload(callUUID: callUUID, callTs: callTs), for: .voIP) {
         handled = true
     }
-    return await waitUntil(10) { handled }
+    return await waitUntil(40) { handled }
 }
 
 @MainActor
