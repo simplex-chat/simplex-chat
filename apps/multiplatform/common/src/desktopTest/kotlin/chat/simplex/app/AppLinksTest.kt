@@ -1,10 +1,14 @@
 package chat.simplex.app
 
+import androidx.compose.ui.platform.UriHandler
 import chat.simplex.common.MAX_LINK_BYTES
 import chat.simplex.common.linkFromArgs
 import chat.simplex.common.isAcceptedLink
+import chat.simplex.common.macUriHandler
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -68,4 +72,28 @@ class AppLinksTest {
     // The link has 4213 characters but 8413 bytes, so a bound counted in characters would accept it.
     assertNull(linkFromArgs(arrayOf("simplexchat:/" + "é".repeat(4200))))
   }
+
+  @Test
+  fun macOpensWebLinksInTheBrowserAndOtherLinksWithOpen() {
+    val opened = mutableListOf<String>()
+    val browser = object : UriHandler {
+      override fun openUri(uri: String) { opened += "browser $uri" }
+    }
+    val handler = macUriHandler(browser) { command -> opened += command.joinToString(" "); "" }
+    listOf("https://simplex.chat", "http://example.com", "HTTPS://simplex.chat", "mailto:alice@example.com", "tel:+447700900123", "bitcoin:$BTC").forEach(handler::openUri)
+    assertEquals(
+      listOf("browser https://simplex.chat", "browser http://example.com", "browser HTTPS://simplex.chat", "open mailto:alice@example.com", "open tel:+447700900123", "open bitcoin:$BTC"),
+      opened
+    )
+  }
+
+  @Test
+  fun macThrowsWhenOpenFails() {
+    val browser = object : UriHandler {
+      override fun openUri(uri: String) {}
+    }
+    assertFailsWith<IOException> { macUriHandler(browser) { null }.openUri("mailto:alice@example.com") }
+  }
 }
+
+private const val BTC = "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
