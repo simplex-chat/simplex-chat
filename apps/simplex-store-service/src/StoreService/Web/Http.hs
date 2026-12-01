@@ -12,6 +12,7 @@ module StoreService.Web.Http
     takeToken,
     limited,
     limitedWith,
+    requestToken,
     only,
     CheckoutClient,
     checkoutClient,
@@ -25,6 +26,10 @@ module StoreService.Web.Http
     findLimit,
     recordsLimit,
     checkLimit,
+    sessionLimit,
+    namesLimit,
+    newSession,
+    liveSession,
     checkoutLimit,
     invoicesLimit,
     limitedCheckout,
@@ -63,6 +68,7 @@ where
 import Control.Concurrent.STM
 import Control.Exception (bracket)
 import Control.Monad (foldM, when)
+import Crypto.Random (getRandomBytes)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import Data.Aeson.Types (Pair)
@@ -98,7 +104,8 @@ data HttpEnv = HttpEnv
     -- | the long polls held now, of every client
     heHolds :: TVar Int,
     -- | the name searches reading the chain now, of every client
-    heSearches :: TVar Int
+    heSearches :: TVar Int,
+    heSessions :: TVar (Map ByteString UTCTime)
   }
 
 newHttpEnv :: ListenerConfig -> IO HttpEnv
@@ -106,7 +113,8 @@ newHttpEnv ListenerConfig {lTrustForwardedFor} = do
   heBuckets <- newTVarIO Map.empty
   heHolds <- newTVarIO 0
   heSearches <- newTVarIO 0
-  pure HttpEnv {heBuckets, heTrustForwardedFor = lTrustForwardedFor, heHolds, heSearches}
+  heSessions <- newTVarIO Map.empty
+  pure HttpEnv {heBuckets, heTrustForwardedFor = lTrustForwardedFor, heHolds, heSearches, heSessions}
 
 type Respond = Response -> IO ResponseReceived
 
@@ -144,14 +152,42 @@ inSlot slots most action = bracket takeSlot releaseSlot $ \taken -> if taken the
     releaseSlot taken = when taken $ atomically $ modifyTVar' slots (subtract 1)
 
 readLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit, checkLimit :: Limit
-readLimit = Limit {lmName = "read", lmPerMinute = 60}
-createLimit = Limit {lmName = "create", lmPerMinute = 5}
-searchLimit = Limit {lmName = "search", lmPerMinute = 30}
-previewLimit = Limit {lmName = "preview", lmPerMinute = 20}
-codeLimit = Limit {lmName = "code", lmPerMinute = 10}
-findLimit = Limit {lmName = "find", lmPerMinute = 5}
-recordsLimit = Limit {lmName = "records", lmPerMinute = 10}
-checkLimit = Limit {lmName = "check", lmPerMinute = 10}
+readLimit = Limit {lmName = "read", lmPerMinute = 120}
+createLimit = Limit {lmName = "create", lmPerMinute = 20}
+searchLimit = Limit {lmName = "search", lmPerMinute = 60}
+previewLimit = Limit {lmName = "preview", lmPerMinute = 40}
+codeLimit = Limit {lmName = "code", lmPerMinute = 20}
+findLimit = Limit {lmName = "find", lmPerMinute = 10}
+recordsLimit = Limit {lmName = "records", lmPerMinute = 20}
+checkLimit = Limit {lmName = "check", lmPerMinute = 20}
+
+sessionLimit, namesLimit :: Limit
+sessionLimit = Limit {lmName = "session", lmPerMinute = 50}
+namesLimit = Limit {lmName = "names", lmPerMinute = 240}
+
+maxSessions :: Int
+maxSessions = 32768
+
+sessionIdleSeconds :: NominalDiffTime
+sessionIdleSeconds = 3600
+
+newSession :: HttpEnv -> IO ByteString
+newSession HttpEnv {heSessions} = do
+  session <- getRandomBytes 32
+  now <- getCurrentTime
+  atomically $ modifyTVar' heSessions $ Map.insert session now . reclaim maxSessions (active now) id
+  pure session
+
+active :: UTCTime -> UTCTime -> Bool
+active now lastAt = diffUTCTime now lastAt < sessionIdleSeconds
+
+liveSession :: HttpEnv -> ByteString -> IO Bool
+liveSession HttpEnv {heSessions} session = do
+  now <- getCurrentTime
+  atomically $ stateTVar' heSessions $ \sessions -> case Map.lookup session sessions of
+    Just lastAt | active now lastAt -> (True, Map.insert session now sessions)
+    Just _ -> (False, Map.delete session sessions)
+    Nothing -> (False, sessions)
 
 checkoutLimit :: Limit
 checkoutLimit = Limit {lmName = "checkout", lmPerMinute = 5}
@@ -187,13 +223,13 @@ limitWindow = 60
 maxBuckets :: Int
 maxBuckets = 32768
 
-reclaim :: UTCTime -> Map Text Bucket -> Map Text Bucket
-reclaim now buckets
-  | Map.size buckets < maxBuckets = buckets
-  | Map.size live * 2 <= maxBuckets = live
-  | otherwise = Map.fromList (drop (Map.size live `div` 2) (sortOn (bkCount . snd) (Map.toList live)))
+reclaim :: (Ord k, Ord o) => Int -> (a -> Bool) -> (a -> o) -> Map k a -> Map k a
+reclaim most current order entries
+  | Map.size entries < most = entries
+  | Map.size live * 2 <= most = live
+  | otherwise = Map.fromList (drop (Map.size live `div` 2) (sortOn (order . snd) (Map.toList live)))
   where
-    live = Map.filter (fresh now) buckets
+    live = Map.filter current entries
 
 fresh :: UTCTime -> Bucket -> Bool
 fresh now Bucket {bkStarted} = diffUTCTime now bkStarted < limitWindow
@@ -212,7 +248,7 @@ takeTokens :: HttpEnv -> [(Limit, Text)] -> IO (Maybe Int)
 takeTokens HttpEnv {heBuckets} limits = do
   now <- getCurrentTime
   atomically $ do
-    buckets <- reclaim now <$> readTVar heBuckets
+    buckets <- reclaim maxBuckets (fresh now) bkCount <$> readTVar heBuckets
     let takeOne taken (Limit {lmName, lmPerMinute}, client) =
           let key = lmName <> "\t" <> client
            in (\bucket -> Map.insert key bucket taken) <$> takeFrom lmPerMinute now (Map.lookup key taken)
@@ -226,9 +262,12 @@ limited = limitedWith rateLimited
 
 limitedWith :: (Int -> Response) -> HttpEnv -> Limit -> Request -> Respond -> IO ResponseReceived -> IO ResponseReceived
 limitedWith refuse env limit req respond action =
-  takeToken env limit (clientKey hostPrefix env req) >>= \case
+  requestToken env limit req >>= \case
     Nothing -> action
     Just seconds -> respond (refuse seconds)
+
+requestToken :: HttpEnv -> Limit -> Request -> IO (Maybe Int)
+requestToken env limit req = takeToken env limit (clientKey networkPrefix env req)
 
 -- | The client network's limit and the one every client shares, taken just before the provider is asked, so refused requests do not use them.
 limitedCheckout :: HttpEnv -> CheckoutClient -> ServicePaymentMethod -> (Int -> IO a) -> IO a -> IO a
@@ -241,10 +280,6 @@ only method req respond action
   | otherwise = respond (methodNotAllowed method)
 
 data KeyPrefix = KeyPrefix {kpOctets :: Int, kpGroups :: Int}
-
--- | An IPv6 client is keyed by its /64, as one host holds a whole /64.
-hostPrefix :: KeyPrefix
-hostPrefix = KeyPrefix {kpOctets = 4, kpGroups = 4}
 
 networkPrefix :: KeyPrefix
 networkPrefix = KeyPrefix {kpOctets = 3, kpGroups = 3}

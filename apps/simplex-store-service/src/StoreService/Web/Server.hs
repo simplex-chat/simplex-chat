@@ -4,6 +4,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TemplateHaskell #-}
+{-# LANGUAGE TupleSections #-}
 
 module StoreService.Web.Server
   ( WebEnv (..),
@@ -23,20 +24,21 @@ import StoreService.Catalog (PricedOffer (..), priceOffer)
 import StoreService.Config (ChainConfig (..), ListenerConfig (..), NamesConfig (..), ServiceConfig (..), StripeConfig (..), isLoopbackHost)
 import StoreService.Names.Balances (reverseOrder, warnOfFraud)
 import StoreService.Names.Env (NamesEnv)
-import StoreService.Names.Orders (OrdersEnv (..), noteRead, ordersEnv)
+import StoreService.Names.Orders (OrdersEnv (..), noteRead, ordersEnv, sentFields)
 import StoreService.Names.Phases (RegistrationId, awaitChange)
 import StoreService.Names.Registration (tldLabel)
-import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), getRegistration, namePhase)
-import StoreService.Names.View (lapseMoment, registrationVersion)
+import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), namePhase)
+import StoreService.Names.View (NameRefusal (..), lapseMoment, registrationVersion)
 import StoreService.Orders (RegistrationChanged (..), cancelOpenInvoice)
 import StoreService.Poller (ReadHints, queueReadHint)
 import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), WebhookError (..), WebhookEvent (..), providerErrorText, providerNamed)
 import StoreService.Store.Invoices (CreateError (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), codeHashExists, createInvoiceRows, currentSecond, getInvoice, getInvoiceByProviderRef, newInvoiceId, paymentHolds, readCatalogRows, truncateToSecond)
 import StoreService.Waiters (Seen, Waiters, awaitStatus)
 import StoreService.Web.Http
-import StoreService.Web.Names (nameCheckApp, namesApp, namesRoutes)
-import StoreService.Web.Names.Orders (legacyNameInvoiceHandler, nameInvoiceView, refusalResponse)
-import StoreService.Web.Names.Registration (heldFor, registrationChanged, versionParam)
+import StoreService.Web.Names (NameCommand (..), nameCheckApp, nameRequest, namesApp, namesRoutes, sessionHandler)
+import StoreService.Web.Names.Orders (Requester (..), codeOrderHandler, legacyNameInvoiceHandler, nameInvoiceHandler, nameInvoiceView, ownedRegistration, refusalAnswer, refusalResponse, refused, sendAnswer)
+import StoreService.Web.Names.Owner (findHandler, selectNameHandler)
+import StoreService.Web.Names.Registration (heldFor, registrationChanged, registrationHandler, retryHandler, revealHandler, versionParam)
 import Control.Concurrent.Async (race)
 import Control.Concurrent.STM (atomically)
 import qualified Control.Exception as E
@@ -50,6 +52,7 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString.Lazy as LB
 import Data.Char (toLower)
 import Data.Functor ((<&>))
+import Data.Int (Int64)
 import Data.List (isPrefixOf)
 import Data.Maybe (catMaybes, fromMaybe, isJust)
 import Data.String (fromString)
@@ -65,14 +68,14 @@ import qualified Network.Wai.Handler.Warp as Warp
 import Simplex.Chat.Badges (BadgeType)
 import Simplex.Chat.Badges.Types (BadgeOfferId (..), BadgePriceId (..))
 import Simplex.Chat.PaymentService.Types (InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
-import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
+import Simplex.Messaging.Agent.Store.Common (DBStore)
 import Simplex.Messaging.Encoding.String (textDecode, textEncode)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Parsers (defaultJSON)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
 import Simplex.Messaging.TMap (TMap)
 import qualified Simplex.Messaging.TMap as TM
-import Simplex.Messaging.Util (catchOwn', raceAny_, tshow)
+import Simplex.Messaging.Util (catchOwn', raceAny_, tshow, ($>>=))
 import System.Directory (canonicalizePath, doesDirectoryExist, doesFileExist)
 import System.FilePath (pathSeparator, takeExtension, (</>))
 
@@ -146,9 +149,11 @@ siteApp env@WebEnv {weHttp} served req respond = case pathInfo req of
   path | Just site <- served, sitePath path -> only "GET" req respond $ serveSite site path respond
   ["api", "config"] -> only "GET" req respond $ limited weHttp readLimit req respond $ respond $ jsonResponse status200 $ siteConfig $ weConfig env
   ["api", "invoice"] -> only "POST" req respond $ limited weHttp createLimit req respond $ createInvoiceHandler env req respond
-  ["api", "invoice", iid] -> only "GET" req respond $ limited weHttp readLimit req respond $ readInvoiceHandler env (InvoiceId iid) req respond
-  ["api", "invoice", iid, "cancel"] -> only "POST" req respond $ limited weHttp createLimit req respond $ cancelInvoiceHandler env (InvoiceId iid) respond
+  ["api", "invoice", iid] -> only "GET" req respond $ limited weHttp readLimit req respond $ readInvoiceHandler env RUnsigned (InvoiceId iid) (invoiceSeen req) respond
+  ["api", "invoice", iid, "cancel"] -> only "POST" req respond $ limited weHttp createLimit req respond $ cancelInvoiceHandler env RUnsigned (InvoiceId iid) respond
   ["api", "name", "check"] | Just OrdersEnv {oeUnavailable} <- weOrders env -> nameCheckApp weHttp oeUnavailable req respond
+  ["api", "session"] | isJust (weOrders env) -> only "POST" req respond $ limited weHttp sessionLimit req respond $ sessionHandler weHttp req respond
+  ["api", "names"] | Just orders <- weOrders env -> only "POST" req respond $ limited weHttp namesLimit req respond $ namesHandler env orders req respond
   ["webhooks", "btcpay"] -> only "POST" req respond $ webhookHandler env PPCrypto "POST /webhooks/btcpay" req respond
   ["webhooks", "stripe"] -> only "POST" req respond $ webhookHandler env PPStripe "POST /webhooks/stripe" req respond
   _ -> fromMaybe (respond notFound) names
@@ -219,38 +224,43 @@ contentTypeFor file = case map toLower (takeExtension file) of
   ".txt" -> "text/plain; charset=utf-8"
   _ -> "application/octet-stream"
 
-readInvoiceHandler :: WebEnv -> InvoiceId -> Request -> Respond -> IO ResponseReceived
-readInvoiceHandler env@WebEnv {weStore} invId req respond =
+data InvoiceSeen = InvoiceSeen {wait :: Maybe InvoiceStatus, seenVersion :: Maybe Int64, seenPayment :: Maybe (Text, Bool)}
+
+invoiceSeen :: Request -> InvoiceSeen
+invoiceSeen req = InvoiceSeen {wait = waitParam req, seenVersion = versionParam req, seenPayment = paidParam req}
+
+readInvoiceHandler :: WebEnv -> Requester -> InvoiceId -> InvoiceSeen -> Respond -> IO ResponseReceived
+readInvoiceHandler env@WebEnv {weStore} requester invId seen@InvoiceSeen {wait, seenPayment} respond =
   getInvoice weStore invId >>= \case
     Nothing -> respond notFound
-    Just row@InvoiceRow {irProduct = IPName rid} | Just orders <- weOrders env -> readNameInvoice env orders row rid req respond
-    Just row -> case holdFor row of
+    Just row@InvoiceRow {irProduct = IPName rid} | Just orders <- weOrders env -> readNameInvoice env orders requester row rid seen respond
+    Just row | RUnsigned <- requester -> case holdFor row of
       Nothing -> respondInvoice env row respond
-      Just seen ->
+      Just held ->
         -- Settlement publishes after it commits, so the row read below is at least as new as whatever woke us.
-        withHoldSlot (weHttp env) (awaitStatus (weWaiters env) invId (readSeen env invId (pure id)) seen (weHoldMicros env))
+        withHoldSlot (weHttp env) (awaitStatus (weWaiters env) invId (readSeen env invId (pure id)) held (weHoldMicros env))
           >>= maybe (respond holdsFull) (const $ respondCurrent env invId respond)
+    Just _ -> respond notFound
   where
     holdFor :: InvoiceRow -> Maybe Seen
-    holdFor row@InvoiceRow {irStatus} = case waitParam req of
-      Just seen | seen == irStatus, seen /= ISPaid, samePayment req row -> Just (seenOf row)
+    holdFor row@InvoiceRow {irStatus} = case wait of
+      Just w | w == irStatus, w /= ISPaid, samePayment seenPayment row -> Just (seenOf row)
       _ -> Nothing
 
 -- | A name invoice also holds while its registration's version is seenVersion, a paid one on that alone,
 -- except one paid after its order closed, which has nothing more to wait for.
-readNameInvoice :: WebEnv -> OrdersEnv -> InvoiceRow -> RegistrationId -> Request -> Respond -> IO ResponseReceived
-readNameInvoice env@WebEnv {weConfig, weWaiters, weHoldMicros, weHttp} orders@OrdersEnv {oeStore, oeNow, oePhases} stored@InvoiceRow {irInvoiceId = invId} rid req respond =
-  readName orders stored rid >>= \case
+readNameInvoice :: WebEnv -> OrdersEnv -> Requester -> InvoiceRow -> RegistrationId -> InvoiceSeen -> Respond -> IO ResponseReceived
+readNameInvoice env@WebEnv {weConfig, weWaiters, weHoldMicros, weHttp} orders@OrdersEnv {oeStore, oeNow, oePhases} requester stored@InvoiceRow {irInvoiceId = invId} rid InvoiceSeen {wait, seenVersion, seenPayment} respond =
+  readName orders requester stored rid >>= \case
     Nothing -> respond notFound
-    Just (now, row, r) -> case waitParam req of
-      Just wait | holds wait row r -> withHoldSlot weHttp (hold now row r) >>= maybe (respond holdsFull) (const $ respondCurrent env invId respond)
+    Just (now, row, r) -> case wait of
+      Just w | holds w row r -> withHoldSlot weHttp (hold now row r) >>= maybe (respond holdsFull) (const $ respondCurrent env invId respond)
       _ -> respond . jsonResponse status200 =<< nameInvoiceView orders (confirmationsFor weConfig) row r
   where
-    seenVersion = versionParam req
-    holds wait row@InvoiceRow {irStatus} NameRegistrationOrder {nrPhase, nrVersion} =
-      wait == irStatus
+    holds w row@InvoiceRow {irStatus} NameRegistrationOrder {nrPhase, nrVersion} =
+      w == irStatus
         && not (irStatus == ISPaid && namePhase nrPhase `elem` [PUnpaid, PClosed])
-        && samePayment req row
+        && samePayment seenPayment row
         && maybe (irStatus /= ISPaid) (== nrVersion) seenVersion
     hold now row r = do
       let micros = heldFor weHoldMicros now $ catMaybes [expiryMoment row, lapseMoment r]
@@ -262,14 +272,14 @@ readNameInvoice env@WebEnv {weConfig, weWaiters, weHoldMicros, weHttp} orders@Or
         (_, Nothing) -> void onStatus
 
 -- | The invoice and its registration as a read now shows them.
-readName :: OrdersEnv -> InvoiceRow -> RegistrationId -> IO (Maybe (UTCTime, InvoiceRow, NameRegistrationOrder))
-readName OrdersEnv {oeStore, oeNow} row rid = do
+readName :: OrdersEnv -> Requester -> InvoiceRow -> RegistrationId -> IO (Maybe (UTCTime, InvoiceRow, NameRegistrationOrder))
+readName orders@OrdersEnv {oeStore, oeNow} requester row rid = do
   now <- oeNow
-  withTransaction oeStore (`getRegistration` rid) >>= traverse (\r -> (now, invoiceAt now row, r) <$ noteRead oeStore now r)
+  ownedRegistration orders requester rid >>= traverse (\r -> (now, invoiceAt now row, r) <$ noteRead oeStore now r)
 
 -- | The counter a hold watches starts at zero, so a payment recorded before this request arrived cannot wake it.
-samePayment :: Request -> InvoiceRow -> Bool
-samePayment req row = maybe True (== paymentMark row) (paidParam req)
+samePayment :: Maybe (Text, Bool) -> InvoiceRow -> Bool
+samePayment seenPayment row = maybe True (== paymentMark row) seenPayment
 
 seenOf :: InvoiceRow -> Seen
 seenOf row@InvoiceRow {irStatus} = (irStatus, paymentMark row)
@@ -297,7 +307,7 @@ invoiceViewOf env@WebEnv {weConfig} row@InvoiceRow {irProviderRef, irProduct} = 
   IPName rid -> case weOrders env of
     Nothing -> Left providerUnavailable <$ namesOff irProviderRef
     Just orders ->
-      readName orders row rid >>= \case
+      readName orders RUnsigned row rid >>= \case
         Nothing -> pure $ Left notFound
         Just (_, row', r) -> Right <$> nameInvoiceView orders (confirmationsFor weConfig) row' r
 
@@ -310,9 +320,9 @@ paymentMark InvoiceRow {irPayment} =
   (maybe "" (fromMaybe "" . ipCryptoPaid) irPayment, maybe False ipPaidInFull irPayment)
 
 -- | The provider is cancelled first, because cancelling our record first would leave an address the buyer can still pay into with nothing watching it.
-cancelInvoiceHandler :: WebEnv -> InvoiceId -> Respond -> IO ResponseReceived
-cancelInvoiceHandler env@WebEnv {weStore, weProviders} invId respond =
-  getInvoice weStore invId >>= \case
+cancelInvoiceHandler :: WebEnv -> Requester -> InvoiceId -> Respond -> IO ResponseReceived
+cancelInvoiceHandler env@WebEnv {weStore, weProviders} requester invId respond =
+  getInvoice weStore invId $>>= ownedRow >>= \case
     Nothing -> respond notFound
     Just InvoiceRow {irStatus} | irStatus /= ISOpen -> respond (jsonError status409 "not_open")
     Just row | funded row -> respond (jsonError status409 "funded")
@@ -327,12 +337,35 @@ cancelInvoiceHandler env@WebEnv {weStore, weProviders} invId respond =
             respond providerUnavailable
           Right () -> finish
   where
+    ownedRow row@InvoiceRow {irProduct} = case (requester, irProduct, weOrders env) of
+      (RBound _, IPName rid, Just orders) -> (row <$) <$> ownedRegistration orders requester rid
+      (RBound _, _, _) -> pure Nothing
+      _ -> pure $ Just row
     funded InvoiceRow {irPayment} = maybe False paymentHolds irPayment
     finish = do
       now <- currentSecond
       E.try (cancelOpenInvoice weStore (weWaiters env) (oePhases <$> weOrders env) invId now) >>= \case
         Left (RegistrationChanged rid) -> maybe (pure providerUnavailable) (fmap refusalResponse . (`registrationChanged` rid)) (weOrders env) >>= respond
         Right _ -> respondCurrent env invId respond
+
+namesHandler :: WebEnv -> OrdersEnv -> Request -> Respond -> IO ResponseReceived
+namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros} orders@OrdersEnv {oeNow} req respond =
+  oeNow >>= \now ->
+    nameRequest weHttp now req >>= \case
+      Left refusal -> respond $ refusalResponse refusal
+      Right (owner, command) -> case command of
+        NCOrder {order, method, price, reveal} -> ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weProviders weWaiters owner fields method (fromIntegral price) reveal
+        NCCodeOrder {order, code, reveal} -> ordered order $ \fields -> codeOrderHandler orders weProviders weWaiters owner fields code reveal
+        NCFind -> findHandler orders owner >>= sendAnswer respond
+        NCReadRegistration {registrationId, seenVersion} -> registrationHandler orders weHttp weHoldMicros (RBound owner) registrationId seenVersion respond
+        NCReadInvoice {invoiceId, wait, seenVersion, seenPaid, seenFull} ->
+          readInvoiceHandler env (RBound owner) invoiceId InvoiceSeen {wait, seenVersion, seenPayment = (,fromMaybe False seenFull) <$> seenPaid} respond
+        NCSelectName {registrationId, order, reveal} -> ordered order $ \fields -> selectNameHandler orders weProviders weWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal
+        NCReveal {registrationId, reveal} -> revealHandler orders (RBound owner) registrationId reveal respond
+        NCRetry {registrationId} -> retryHandler orders (RBound owner) registrationId respond
+        NCCancel {invoiceId} -> cancelInvoiceHandler env (RBound owner) invoiceId respond
+  where
+    ordered sent handle = either (refused "POST /api/names") handle (sentFields sent) >>= sendAnswer respond
 
 paidParam :: Request -> Maybe (Text, Bool)
 paidParam req = case lookup "seenPaid" (queryString req) of

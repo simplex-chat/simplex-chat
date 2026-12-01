@@ -24,7 +24,7 @@ content-type text/plain
 | `200 {"unavailable": false}` | any other label; every label of up to 63 characters while the list is empty or unset |
 | `400 {"type": "bad_request"}` | the body is over 8192 bytes, is not a JSON object, or its `label` is not a string |
 | `405 {"type": "method_not_allowed"}` | another method |
-| `429 {"type": "rate_limited", "retryAfter": <seconds>}` | over the limit `check`, 10 a minute per client |
+| `429 {"type": "rate_limited", "retryAfter": <seconds>}` | over the limit `check`, 20 a minute per client network |
 | `404 {"type": "not_found"}` | a service without `[names]` |
 
 - Each answer above except 404 has the header `Access-Control-Allow-Origin: https://app.simplex.domains`.
@@ -49,7 +49,7 @@ sequenceDiagram
 
 ```
 StoreService.Web.Http
-  checkLimit     Limit, "check", 10 a minute
+  checkLimit     Limit, "check", 20 a minute
 
 StoreService.Web.Names
   nameCheckApp   HttpEnv -> Unavailable -> Application

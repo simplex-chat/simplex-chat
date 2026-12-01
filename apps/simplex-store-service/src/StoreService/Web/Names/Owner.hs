@@ -5,7 +5,7 @@
 {-# LANGUAGE TupleSections #-}
 
 -- | The requests only the owner code can sign: find and the selection of a name.
-module StoreService.Web.Names.Owner (legacyFindHandler, legacySelectNameHandler) where
+module StoreService.Web.Names.Owner (legacyFindHandler, findHandler, legacySelectNameHandler, selectNameHandler) where
 
 import Control.Concurrent.STM (atomically)
 import Control.Logger.Simple (logError)
@@ -112,16 +112,16 @@ legacySelectNameHandler env@OrdersEnv {oeNow} providers waiters rid req respond 
       now <- oeNow
       recoverAddress signature (personalDigest $ selectionMessage rid fields timestamp) >>= \case
         Left _ -> refuse $ ORBadRequest "the signature is not readable"
-        Right signer -> either refuse (\() -> selectNameHandler env providers waiters rid signer fields reveal) $ checkTimestamp now timestamp
+        Right signer -> either refuse (\() -> selectNameHandler env providers waiters rid signer (refuse $ ORBadRequest "the order is another owner's") fields reveal) $ checkTimestamp now timestamp
     refuse = refused "POST /api/registration/:id/name"
 
 -- | POST /api/registration/:id/name, a name selected for a taken order, under the turns of both names, with a new order's checks.
-selectNameHandler :: OrdersEnv -> [Provider] -> Waiters -> RegistrationId -> Address -> OrderFields -> RevealRequest -> IO Answer
-selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow} providers waiters rid@(RegistrationId ridText) owner order reveal =
+selectNameHandler :: OrdersEnv -> [Provider] -> Waiters -> RegistrationId -> Address -> IO Answer -> OrderFields -> RevealRequest -> IO Answer
+selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow} providers waiters rid@(RegistrationId ridText) owner otherOwner order reveal =
   withTransaction oeStore (`getRegistration` rid) >>= \case
     Nothing -> pure $ refusalAnswer NRNotFound
     Just r@NameRegistrationOrder {nrOwner}
-      | nrOwner /= owner -> refuse $ ORBadRequest "the order is another owner's"
+      | nrOwner /= owner -> otherOwner
       | otherwise ->
           withRegistrationTurns oeStore oeTurns r (ofLabelHash order) inTurns
             >>= maybe (pure $ refusalAnswer NRNotFound) (either (const changed) pure)
