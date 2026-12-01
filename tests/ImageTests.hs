@@ -2,7 +2,7 @@
 
 module ImageTests where
 
-import Codec.Picture (DynamicImage (..), GifDelay, GifLooping (..), Image (..), Palette, Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, generateImage, pixelAt)
+import Codec.Picture (DynamicImage (..), GifDelay, GifLooping (..), Image (..), Palette, Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeTiff, generateImage, pixelAt)
 import Codec.Picture.Gif (GifDisposalMethod (..), GifEncode (..), GifFrame (..), encodeComplexGifImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
@@ -77,6 +77,9 @@ imageTests = do
   describe "GIF decoding" $ do
     it "should decode the first frame of GIF" testGifFirstFrame
     it "should decode GIF at the display size" testGifDisplaySize
+  describe "BMP decoding" $ do
+    it "should decode BMP as JuicyPixels does" testBmpDecoding
+    it "should decode BMP at the display size" testBmpDisplaySize
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -324,7 +327,7 @@ testPngRefused =
     inputs =
       [ (pngShortImageData, "IDAT stream too short"),
         (pngSideAbove16384, "image width exceeds user limit"),
-        (LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16, "unsupported image format")
+        (LB.toStrict $ encodeTiff $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16, "unsupported image format")
       ]
 
 testPngDisplaySize :: IO ()
@@ -558,6 +561,23 @@ gifPalette = generateImage (\i _ -> gifColours !! i) (length gifColours) 1
 
 gifColours :: [PixelRGB8]
 gifColours = [PixelRGB8 255 0 0, PixelRGB8 0 255 0, PixelRGB8 0 0 255]
+
+testBmpDecoding :: IO ()
+testBmpDecoding =
+  forM_ [(encodeBitmap gradient, "data:image/jpg;base64,"), (encodeBitmap transparentGradient, "data:image/png;base64,")] $ \(encoded, prefix) -> do
+    let bmp = LB.toStrict encoded
+    Right (img@(ImageRGBA8 rgba), CPNone) <- decodeResizable bmp
+    Right reference <- pure $ decodeImage bmp
+    imageData rgba `shouldBe` imageData (convertRGBA8 reference)
+    Right uri <- resizeImageDataUri 14000 img CPNone
+    uri `shouldSatisfy` (prefix `LB.isPrefixOf`)
+
+testBmpDisplaySize :: IO ()
+testBmpDisplaySize =
+  forM_ [((8640, 8), (4320, 4)), ((8, 8640), (4, 4320)), ((4321, 16), (2160, 8))] $ \((w, h), (w', h')) -> do
+    Right (ImageRGBA8 img, CPNone) <- decodeResizable $ LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> blue) w h
+    (imageWidth img, imageHeight img) `shouldBe` (w', h')
+    pixelFold (\allBlue _ _ (PixelRGBA8 r g b a) -> allBlue && r <= 2 && g <= 2 && b >= 253 && a == 255) True img `shouldBe` True
 
 testScaleResearch :: IO ()
 testScaleResearch = do

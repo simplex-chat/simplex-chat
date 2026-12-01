@@ -12,7 +12,7 @@ module MobileTests (mobileTests) where
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import Codec.Picture (DynamicImage (ImageRGB8, ImageRGBA8), GifLooping (..), Image (..), PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, generateImage)
+import Codec.Picture (DynamicImage (ImageRGB8, ImageRGBA8), GifLooping (..), Image (..), PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, encodeTiff, generateImage)
 import Codec.Picture.Gif (GifFrame (..))
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
@@ -123,6 +123,7 @@ mobileTests = do
       it "should apply EXIF orientation via C API" testImageOrientationCApi
       it "should decode JPEG at the scale that fits the box in its orientation via C API" testImageJpegScaleCApi
       it "should return the status of pictures that do not open via C API" testImageStatusCApi
+      it "should open BMP pictures via C API" testImageBmpCApi
       it "should open encrypted picture files via C API" testImageEncryptedFileCApi
       it "should apply the limits of pictures from others and of picked pictures via C API" testImageLimitsCApi
       it "should read pictures from a pipe up to the limit via C API" testImagePipeCApi
@@ -577,14 +578,14 @@ testImageJpegScaleCApi _ = do
 
 testImageStatusCApi :: TestParams -> IO ()
 testImageStatusCApi ps = do
-  let bmp = LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16
-      bmpPath = tmpPath ps </> "test.bmp"
-  B.writeFile bmpPath bmp
+  let tiff = LB.toStrict $ encodeTiff $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16
+      tiffPath = tmpPath ps </> "test.tiff"
+  B.writeFile tiffPath tiff
   jpeg <- B.readFile "./tests/fixtures/test.jpg"
   forM_
-    [ openImageFile bmpPath 64 64,
-      openPickedFile bmpPath 64 64,
-      openDataUri ("data:image/bmp;base64," <> B64.encode bmp) 64 64,
+    [ openImageFile tiffPath 64 64,
+      openPickedFile tiffPath 64 64,
+      openDataUri ("data:image/tiff;base64," <> B64.encode tiff) 64 64,
       openDataUri ("data:image/webp;base64," <> B64.encode ("RIFF" <> littleEndianInt 4 24 <> "WAVEfmt " <> B.replicate 16 0)) 64 64,
       openImageFile "./tests/fixtures/test.pdf" 64 64
     ]
@@ -600,6 +601,7 @@ testImageStatusCApi ps = do
       openDataUri ("data:image/png;base64," <> B64.encode pngShortImageData) 64 64,
       openDataUri ("data:image/jpg;base64," <> B.take 100 (B64.encode jpeg)) 64 64,
       openDataUri ("data:image/jpg;base64," <> B64.encode "\xFF\xD8") 64 64,
+      openDataUri ("data:image/bmp;base64," <> B64.encode "BM") 64 64,
       openDataUri "data:image/jpg;base64,***" 64 64,
       openDataUri ("data:text/plain;base64," <> B64.encode jpeg) 64 64,
       openDataUri (B64.encode jpeg) 64 64
@@ -608,6 +610,24 @@ testImageStatusCApi ps = do
       (info, image) <- open
       info `shouldBe` OIRefused
       castStablePtrToPtr image `shouldBe` nullPtr
+
+testImageBmpCApi :: TestParams -> IO ()
+testImageBmpCApi ps = do
+  let bmp = LB.toStrict $ encodeBitmap $ generateImage quadrant 64 32
+      path = tmpPath ps </> "test.bmp"
+      rgba = B.pack $ concat [[r, g, b, 255] | y <- [0 .. 31], x <- [0 .. 63], let PixelRGB8 r g b = quadrant x y]
+  B.writeFile path bmp
+  forM_ [openImageFile path 64 64, openPickedFile path 64 64, openDataUri ("data:image/bmp;base64," <> B64.encode bmp) 64 64] $ \open -> do
+    (info, image) <- open
+    info `shouldBe` OIOpened ImageInfo {frameWidth = 64, frameHeight = 32, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
+    readFrame image 64 32 0 `shouldReturn` (0, rgba)
+    readFrame image 64 32 1 `shouldReturn` (0, swapRedBlue rgba)
+    cChatImageClose image
+  (OIOpened ImageInfo {frameWidth, frameHeight}, scaled) <- openImageFile path 16 16
+  (frameWidth, frameHeight) `shouldBe` (16, 8)
+  (0, frame) <- readFrame scaled 16 8 0
+  quadrants (ImageRGBA8 $ Image 16 8 $ VS.fromList $ B.unpack frame) `shouldBe` [red, green, blue, white]
+  cChatImageClose scaled
 
 testImageEncryptedFileCApi :: TestParams -> IO ()
 testImageEncryptedFileCApi ps = do
@@ -804,7 +824,8 @@ testImageFixturesCApi _ = do
       [ "data:image/gif;base64," <> B64.encode (gifAnimation (4, 2) (LoopingRepeat 2) [gifFrame (4, 2) delay $ \_ _ -> colour | (colour, delay) <- [(0, 10), (1, 25), (2, 0)]]),
         "data:image/jpg;base64," <> B64.encode rotated,
         "data:image/jpg;base64," <> B.take 100 (B64.encode rotated),
-        "data:image/bmp;base64," <> B64.encode (LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16)
+        "data:image/bmp;base64," <> B64.encode (LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16),
+        "data:image/tiff;base64," <> B64.encode (LB.toStrict $ encodeTiff $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16)
       ]
     rotated = jpegWithExif False 8 6 $ baselineJpeg $ generateImage quadrant 64 32
     recordOpens open = J.object <$> forM [(16, 16), (1024, 1024), (4320, 4320)] (\(w, h) -> (JK.fromString (show w <> "x" <> show h) J..=) <$> recordOpen (open w h))
