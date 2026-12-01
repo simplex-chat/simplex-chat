@@ -45,8 +45,8 @@ cabal build exe:simplex-store-service
 ### Tests on PostgreSQL
 
 The tests are built with `+client_postgres` and run against a PostgreSQL server with
-`max_connections=1500`, with `PGHOST` set to its host and `LANG=C.UTF-8`, as CI's job
-`test-store-postgres` (`.github/workflows/build.yml`) runs them. They connect as `test_chat_user`
+`max_connections=3000`, with `PGHOST` set to its host and `LANG=C.UTF-8`, as CI's job
+`test-postgres` (`.github/workflows/build.yml`) runs them. They connect as `test_chat_user`
 to `test_chat_db`, which they create and drop. With the default 100 connections, examples fail with
 "remaining connection slots are reserved"; without a UTF-8 locale, reading the label vectors fails.
 
@@ -190,15 +190,15 @@ cabal run simplex-store-service -- \
 `simplex-chat badge keygen` pair: startup refuses a key no client could verify against.
 
 `trust_forwarded_for` decides what the rate limiter counts. Behind a reverse proxy it must be
-`on`, or every request keys on the proxy's address and the whole service shares one bucket of 60
+`on`, or every request keys on the proxy's address and the whole service shares one bucket of 120
 reads and 5 checkouts a minute. Where the listener is reached directly it must be `off`, because
 then the header is whatever the caller wrote. The last entry is the one read, which is the one a
 proxy appends.
-An IPv6 client is counted by its /64, since one host gets a whole /64, and an IPv4-mapped address
-by its IPv4 address.
+A client is counted by its network: an IPv4 /24 or an IPv6 /48, and an IPv4-mapped address by its
+IPv4 /24.
 Checkouts that reach the provider (`POST /api/invoice`, each a provider invoice or card
 PaymentIntent) are also capped at 5 a minute for
-each IPv4 /24 or IPv6 /48, and at 60 card and 30 BTCPay checkouts a minute for all clients together.
+each network, and at 60 card and 30 BTCPay checkouts a minute for all clients together.
 A call to BTCPay or Stripe, its body read included, fails as a provider error after 10 seconds, and
 after 30 seconds when it creates a checkout's invoice or card payment, which a buyer waits on; the
 lookup of the provider's host name is outside that bound. After a timed-out read, cancel or rate
@@ -1211,9 +1211,10 @@ who hold them before anyone can pay. It is `off` by default. While it is on:
 - `GET /api/config` answers `"names": {"codesOnly": true, …}`, and the names page then offers
   only codes. The badges site ignores it;
 - `POST /api/invoice` for a name answers
-  `403 {"type": "codes_only"}`, before it reads the order,
+  `403 {"type": "codes_only"}` after its format, signature and timestamp checks,
+  and so does the `order` command of `POST /api/names` after its request's checks and its order's format,
   so no order takes money for a name;
-- search, the signing read, link previews, code checks, code orders (`POST /api/name/register`),
+- search, the signing read, link previews, code checks, code orders (`POST /api/name/register` and the `codeOrder` command),
   the registration view, `find`, the reveal, `/retry`, the selection of a name and record edits work as before. Webhooks and the
   poller still settle the invoices already open, and badges sell as before.
 

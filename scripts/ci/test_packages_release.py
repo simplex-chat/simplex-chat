@@ -28,7 +28,6 @@ from packages_release import (
     TYPES_README,
     ADDON_PLATFORMS,
     BUILD_CHANGES,
-    SCOPE_CHANGES,
     LIBS_ASSETS,
     Package,
     Pins,
@@ -246,14 +245,14 @@ class PlanTest(unittest.TestCase):
 
 
 class BuildPlanTest(unittest.TestCase):
-    def test_build_yml_runs_for_the_paths_of_its_builds(self):
+    def test_all_ok_needs_every_other_job_of_build_yml(self):
         workflow = (packages_release.ROOT / ".github/workflows/build.yml").read_text()
-        found = re.search(r'^  pull_request:\n    paths:\n((?:      - ".*"\n)+)', workflow, re.M)
-        self.assertIsNotNone(found, "no pull_request paths in build.yml")
-        paths = re.findall(r'^      - "(.*)"$', found[1], re.M)
-        globs = {path for build in (BUILD_CHANGES | SCOPE_CHANGES).values() for path in build if not path.startswith(":")}
-        self.assertEqual(sorted(paths), sorted(globs))
-        self.assertEqual(len(paths), len(set(paths)), "duplicate pull_request paths in build.yml")
+        jobs = re.findall(r"^  ([A-Za-z0-9_-]+):$", workflow.split("\njobs:\n", 1)[1], re.M)
+        found = re.search(r"^  all-ok:\n    needs: \[(.*)\]$", workflow, re.M)
+        self.assertIsNotNone(found, "no all-ok job with its needs in build.yml")
+        needs = [job.strip() for job in found[1].split(",")]
+        self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "all-ok"))
+        self.assertEqual(len(needs), len(set(needs)), "duplicate needs of all-ok in build.yml")
 
     def test_matrix_names_the_runner_of_each_platform(self):
         self.assertEqual(
@@ -504,16 +503,34 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("flake.lock", "scripts/nix/sha256map.nix"), {"android"})
 
     def test_dependency_change_builds_the_core_and_runs_the_android_workflow(self):
-        self.assertEqual(self.builds("cabal.project"), {"haskell", "android"})
+        self.assertEqual(self.builds("cabal.project"), {"haskell", "android", "store-service"})
 
     def test_app_test_docs_and_shared_ci_files_build_nothing(self):
         self.assertEqual(self.builds("scripts/ci/android/README.md", "scripts/ci/desktop-linux/README.md", "scripts/ci/ios-sim/README.md", "scripts/ci/snapshots-compare.py", "scripts/ci/README.md"), set())
+
+    def test_vlc_packaging_change_builds_the_core_and_tests_the_vlc_bundles(self):
+        self.assertEqual(self.builds("scripts/desktop/prepare-vlc-mac.sh", "scripts/desktop/vlc-plugins.txt"), {"haskell", "vlc"})
+
+    def test_vlc_test_change_tests_only_the_vlc_bundles(self):
+        self.assertEqual(self.builds("scripts/ci/vlc-test.py"), {"vlc"})
+
+    def test_vlc_media_change_builds_the_core_and_tests_the_vlc_bundles(self):
+        self.assertEqual(self.builds("tests/fixtures/vlc/h264.mp4"), {"haskell", "vlc"})
+
+    def test_vlc_action_change_builds_the_core_and_kotlin_and_tests_the_vlc_bundles(self):
+        self.assertEqual(self.builds(".github/actions/vlc-test/action.yml"), {"haskell", "kotlin", "vlc"})
+
+    def test_desktop_player_change_builds_kotlin_and_tests_the_vlc_bundles(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt"), {"kotlin", "vlc"})
+
+    def test_other_desktop_script_does_not_test_the_vlc_bundles(self):
+        self.assertEqual(self.builds("scripts/desktop/build-lib-linux.sh"), {"haskell"})
 
     def test_build_image_change_builds_the_core_and_kotlin(self):
         self.assertEqual(self.builds("Dockerfile.build"), {"haskell", "kotlin"})
 
     def test_workflow_change_builds_the_core_and_kotlin(self):
-        self.assertEqual(self.builds(".github/workflows/build.yml"), {"haskell", "kotlin"})
+        self.assertEqual(self.builds(".github/workflows/build.yml"), {"haskell", "kotlin", "store-service"})
 
     def test_build_action_change_builds_the_core_and_kotlin(self):
         self.assertEqual(self.builds(".github/actions/prepare-build/action.yml"), {"haskell", "kotlin"})
@@ -528,7 +545,7 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("packages/simplex-chat-python/src/simplex_chat/client.py"), {"packages"})
 
     def test_badge_web_change_builds_the_core_and_tests_its_scope(self):
-        self.assertEqual(self.builds("apps/simplex-store-service/web/src/catalog.ts"), {"haskell"})
+        self.assertEqual(self.builds("apps/simplex-store-service/web/src/catalog.ts"), {"haskell", "store-service"})
         self.assertEqual(self.values["scopes"], "badge-web names-e2e")
 
     def test_release_script_change_tests_the_ci_scripts(self):
@@ -568,12 +585,15 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.values["scopes"], "badge-web names-page names-e2e")
 
     def test_store_service_change_builds_the_core_and_tests_the_names_page_against_it(self):
-        self.assertEqual(self.builds("apps/simplex-store-service/src/StoreService/Service.hs"), {"haskell"})
+        self.assertEqual(self.builds("apps/simplex-store-service/src/StoreService/Service.hs"), {"haskell", "store-service"})
         self.assertEqual(self.values["scopes"], "names-e2e")
 
     def test_store_service_test_or_script_change_builds_the_core_and_tests_the_names_page_against_the_service(self):
-        self.assertEqual(self.builds("tests/Bots/StoreService/FakeStripe.hs", "scripts/store-service/dev/contract-run.sh"), {"haskell"})
+        self.assertEqual(self.builds("tests/Bots/StoreService/FakeStripe.hs", "scripts/store-service/dev/contract-run.sh"), {"haskell", "store-service"})
         self.assertEqual(self.values["scopes"], "names-e2e")
+
+    def test_core_badge_or_payment_change_builds_the_core_and_tests_the_store_service(self):
+        self.assertEqual(self.builds("src/Simplex/Chat/Badges.hs", "src/Simplex/Chat/PaymentService/Types.hs"), {"haskell", "store-service"})
 
 
 class PackageStateTest(GitRepoTest):

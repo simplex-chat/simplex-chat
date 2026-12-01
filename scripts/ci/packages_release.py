@@ -50,7 +50,7 @@ RELEASE_FILE = f"{NODEJS_DIR}/src/release.ts"
 PYTHON_VERSION_FILE = f"{PYTHON_DIR}/src/simplex_chat/_version.py"
 ADDON_SOURCES = [f"{NODEJS_DIR}/binding.gyp", f"{NODEJS_DIR}/cpp"]
 CORE_SOURCES = ["src", "simplex-chat.cabal", "cabal.project"]
-# The pull_request paths of build.yml are the union of the globs of BUILD_CHANGES and SCOPE_CHANGES; ":!" excludes a path from its build.
+# ":!" excludes a path from its build.
 BUILD_CHANGES = {
     "haskell": [
         "src/**",
@@ -94,6 +94,25 @@ BUILD_CHANGES = {
     ],
     "desktop-linux": [".github/workflows/desktop-linux.yml", "scripts/ci/desktop-linux/**", ":!scripts/ci/desktop-linux/README.md"],
     "ios-sim": [".github/workflows/ios-sim.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md"],
+    "vlc": [
+        "scripts/desktop/*vlc*",
+        "scripts/ci/vlc-test.py",
+        "tests/fixtures/vlc/**",
+        ".github/actions/vlc-test/**",
+        "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt",
+    ],
+    "store-service": [
+        "apps/simplex-store-service/**",
+        "tests/Bots/StoreService/**",
+        "tests/Test.hs",
+        "src/Simplex/Chat/Badges.hs",
+        "src/Simplex/Chat/Badges/**",
+        "src/Simplex/Chat/PaymentService.hs",
+        "src/Simplex/Chat/PaymentService/**",
+        "cabal.project",
+        "simplex-chat.cabal",
+        ".github/workflows/build.yml",
+    ],
 }
 SCOPE_CHANGES = {
     "badge-web": ["apps/simplex-store-service/web/**", "tests/fixtures/store-service/rest-api/**"],

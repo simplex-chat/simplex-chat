@@ -165,7 +165,7 @@ namesBootTests = do
   it "refuses unverified store receipts with an issuer key clients trust, and takes them with a dev key" testUnverifiedReceiptsKey
   it "refuses a second instance on the same Postgres database until the first ends, exits when the lock's connection fails, and takes no lock on SQLite" testInstanceLock
   it "exits before the chat core starts while a pending transaction was signed by another key" testOtherKeyPendingStops
-  it "boots codes-only, refusing paid name orders 403 codes_only and answering code orders and code checks, the badges shell as built and /api/config in codes mode" testNamesBootCodesOnly
+  it "boots codes-only, refusing a malformed name order 400 and answering code orders and code checks, the badges shell as built and /api/config in codes mode" testNamesBootCodesOnly
   it "boots with [names] and [chain], routing fixed /api/name paths ahead of a search, find ahead of registrations, the community terms, the signing read and registrations to GET, the selection of a name, a reveal and a retry to POST, a path no route knows and a taken order's code to 404, and each route under its limit, shared by the routes of that limit" testNamesBoot
   it "searches with the configured price floor, answering a price at it and 503 to one cent under it" testNamesBootPriceFloor
 
@@ -304,7 +304,7 @@ testNamesBoot ps = do
     coded <- request "/api/registration/t2Jk8RmQ4vXw9NcP3yLb6g/code"
     answer coded {method = "POST", requestBody = RequestBodyLBS "{}"} `shouldReturn` refusedWith 404 "not_found"
     revealed <- request "/api/registration/t2Jk8RmQ4vXw9NcP3yLb6g/reveal"
-    answer revealed {method = "POST", requestBody = RequestBodyLBS "{}"} `shouldReturn` refusedWith 404 "not_found"
+    answer revealed {method = "POST", requestBody = RequestBodyLBS "{}"} `shouldReturn` refusedWith 400 "bad_request"
     revealedByGet <- httpLbs revealed mgr
     (statusOf revealedByGet, lookup "Allow" $ responseHeaders revealedByGet) `shouldBe` (405, Just "POST")
     retried <- request "/api/registration/t2Jk8RmQ4vXw9NcP3yLb6g/retry"
@@ -314,13 +314,13 @@ testNamesBoot ps = do
     -- each limit's routes share one client's minute, whatever they answer; a client of its own per limit
     let rid = "/api/registration/t2Jk8RmQ4vXw9NcP3yLb6g"
         limits =
-          [ ("create", 5, [("POST", rid <> "/name"), ("POST", rid <> "/retry")]),
-            ("code", 10, [("POST", "/api/name/register"), ("POST", "/api/code/check")]),
-            ("read", 60, [("GET", rid), ("POST", rid <> "/reveal")]),
-            ("search", 30, [("GET", "/api/name/" <> T.unpack aliceHex <> "?length=5"), ("GET", "/api/name/" <> T.unpack aliceHex <> "/sign?owner=0x014f9c09"), ("GET", "/api/terms/0x12")]),
-            ("preview", 20, [("POST", "/api/link/preview")]),
-            ("find", 5, [("POST", "/api/registration/find")]),
-            ("records", 10, [("POST", "/api/name/records")])
+          [ ("create", 20, [("POST", rid <> "/name"), ("POST", rid <> "/retry")]),
+            ("code", 20, [("POST", "/api/name/register"), ("POST", "/api/code/check")]),
+            ("read", 120, [("GET", rid), ("POST", rid <> "/reveal")]),
+            ("search", 60, [("GET", "/api/name/" <> T.unpack aliceHex <> "?length=5"), ("GET", "/api/name/" <> T.unpack aliceHex <> "/sign?owner=0x014f9c09"), ("GET", "/api/terms/0x12")]),
+            ("preview", 40, [("POST", "/api/link/preview")]),
+            ("find", 10, [("POST", "/api/registration/find")]),
+            ("records", 20, [("POST", "/api/name/records")])
           ]
     forM_ (zip [1 :: Int ..] limits) $ \(i, (limit, perMinute, routes)) -> do
       let from (m, path) = do
@@ -343,7 +343,7 @@ testNamesBootCodesOnly ps = withFakeEthNode $ \FakeEthNode {fnUrl} -> do
     let posted path body = do
           req <- parseRequest $ "http://127.0.0.1:" <> show port <> path
           answerOf <$> httpLbs req {method = "POST", requestBody = RequestBodyLBS body} mgr
-    posted "/api/invoice" "{\"kind\":\"name\"}" `shouldReturn` refusedWith 403 "codes_only"
+    posted "/api/invoice" "{\"kind\":\"name\"}" `shouldReturn` refusedWith 400 "bad_request"
     posted "/api/name/register" "{}" `shouldReturn` refusedWith 400 "bad_request"
     posted "/api/code/check" "{}" `shouldReturn` refusedWith 400 "bad_request"
     badgesShell <- parseRequest ("http://127.0.0.1:" <> show port <> "/") >>= (`httpLbs` mgr)

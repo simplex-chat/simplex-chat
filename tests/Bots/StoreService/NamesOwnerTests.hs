@@ -77,8 +77,8 @@ import StoreService.Providers (PaymentSignal (..), Received (..))
 import StoreService.Store (RevokeResult (..))
 import StoreService.Web.Http (createLimit, findLimit, holdMicros, readLimit)
 import StoreService.Web.Names (Route (..), namesApp)
-import StoreService.Web.Names.Owner (findHandler, selectNameHandler)
-import StoreService.Web.Names.Registration (registrationHandler)
+import StoreService.Web.Names.Owner (legacyFindHandler, legacySelectNameHandler)
+import StoreService.Web.Names.Registration (legacyRegistrationHandler)
 import StoreService.Store.Invoices (InvoiceRow (..), getInvoice)
 import StoreService.Web.Server (WebEnv (..), webApp)
 import Test.Hspec
@@ -92,9 +92,10 @@ namesOwnerTests = describe "StoreService names: owner" $ do
     it "refuses a selection for every phase but taken, a failed order and a lapsed one included" testSelectRefusedPhases
     it "selects a name for a taken order however long after its reset, its taken phase in the view having no other field" testSelectAnyTime
     it "selects a name for a taken order at its price, spending its balance, its own name too, and no name another paid order holds" testSelectAccepted
+    it "selects a name for a taken order its owner sends in the new form" testSelectNewForm
     it "takes a stored link the link check now refuses, as accepted at the order, and refuses another such link" testSelectStoredLink
     it "cancels another buyer's open invoice for the name once a selection holds it" testSelectHoldsName
-    it "answers a body equal to the current fields with the view unchanged, whatever its timestamp" testSelectRepeat
+    it "answers a body equal to the current fields with the view unchanged, signed within the timestamp window" testSelectRepeat
     it "selects a name by a body differing only in terms, storing them" testSelectTermsOnly
     it "answers terms_changed for an old version, other terms or the other kind, listed or not, a body differing only in terms included, and selects under the community terms, storing them" testSelectTermsChanged
     it "checks a code order's community name for 2 years, and its next name for its code's years again" testSelectCommunityYears
@@ -135,9 +136,9 @@ serveOwner ctx@Ctx {cOrders = orders, cWeb = web, cHandlers} action = do
 
 ownerRoutes :: OrdersEnv -> WebEnv -> [Text] -> Maybe Route
 ownerRoutes orders WebEnv {weHttp, weProviders, weWaiters} = \case
-  ["api", "registration", "find"] -> Just Route {rMethod = "POST", rLimit = findLimit, rHandler = findHandler orders}
-  ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler orders weHttp holdMicros (RegistrationId rid)}
-  ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = selectNameHandler orders weProviders weWaiters (RegistrationId rid)}
+  ["api", "registration", "find"] -> Just Route {rMethod = "POST", rLimit = findLimit, rHandler = legacyFindHandler orders}
+  ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = legacyRegistrationHandler orders weHttp holdMicros (RegistrationId rid)}
+  ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler orders weProviders weWaiters (RegistrationId rid)}
   _ -> Nothing
 
 signWith :: Ctx -> Secp256k1PrivateKey -> ByteString -> IO Text
@@ -447,6 +448,18 @@ testSelectStoredLink = withOwner $ \ctx -> do
   fieldsIn v [("phase", phaseValue "queued" []), ("labelHash", labelHashText "alicebakers")]
   (rvContactLink <=< nrReveal) <$> stored ctx r `shouldReturn` Just refusedNow
 
+testSelectNewForm :: IO ()
+testSelectNewForm = withOwner $ \ctx -> do
+  answerFree ctx "alicebakers"
+  takenOrder <- takenIn ctx aliceOrder id
+  to <- selectionOf ctx "alicebakers" 10
+  rv <- revealOf (cRandom ctx) to
+  byA <- namesAs ctx keyA ownerA
+  let RegistrationId rid = nrId takenOrder
+  (200, Just v) <- byA ["type" J..= ("selectName" :: Text), "registrationId" J..= rid, "order" J..= fieldsJSON (fieldsOf to), "reveal" J..= rv]
+  fieldsIn v [("phase", phaseValue "queued" []), ("label", J.String "alicebakers"), ("price", J.Number 10000)]
+  nrPhase <$> stored ctx takenOrder `shouldReturn` OQueued
+
 testSelectAccepted :: IO ()
 testSelectAccepted = withOwner $ \ctx -> do
   answerFree ctx "alicebakers"
@@ -490,11 +503,11 @@ testSelectRepeat = withOwner $ \ctx -> do
   fst first' `shouldBe` 200
   selectedOnce <- stored ctx r
   advance ctx 3600
-  postSelection ctx (nrId r) body `shouldReturn` first'
+  postSelection ctx (nrId r) body `shouldReturn` refusedWith 400 "bad_request"
   resigned <- selectionBody ctx keyA (nrId r) to
   postSelection ctx (nrId r) resigned `shouldReturn` first'
   setGeneralTerms (cNode ctx) fakeNewGeneralTermsText
-  postSelection ctx (nrId r) body `shouldReturn` first'
+  postSelection ctx (nrId r) resigned `shouldReturn` first'
   stored ctx r `shouldReturn` selectedOnce
   nrAgreedTerms selectedOnce `shouldBe` agreed plainTerms
 

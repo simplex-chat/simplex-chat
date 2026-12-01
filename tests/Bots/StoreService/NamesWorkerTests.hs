@@ -11,7 +11,7 @@ import Bots.StoreService.NamesContractsTests (availableCall, maxCommitmentAgeCal
 import Bots.StoreService.NamesOrdersTests
 import Bots.StoreService.NamesOwnerTests (answerDisputeUntil, answerExpiry, answerFree, answerOwner, answerUnowned, byB, codeIn, committedPhase, dynamisOrder, failedPhase, labelBytes, ownerOfSelector, paidIn, rewrite, select, selectionOf, sentRegister, stored)
 import Bots.StoreService.NamesPhasesTests (held, prompt, registrationPath, woken)
-import Bots.StoreService.NamesStoreTests (hashFixture, reveal)
+import Bots.StoreService.NamesStoreTests (hashFixture, ownerA, reveal)
 import Bots.StoreService.WebTests (answerOf, blockedInSTM, capturingStderr, fieldOf, jsonObject, lengthOf, phaseOf, phaseValue, refusedWith, renameTable, statusOf, storeFixture, stubCalls, webGet, withApp)
 import Control.Applicative ((<|>))
 import Control.Arrow ((&&&))
@@ -62,8 +62,9 @@ import StoreService.Providers (PaymentSignal (..), Received (..), Reversal (..))
 import StoreService.Store.Invoices (InvoiceRow (..), getInvoice)
 import StoreService.Web.Http (createLimit, holdMicros, readLimit)
 import StoreService.Web.Names (Route (..), namesApp)
-import StoreService.Web.Names.Owner (selectNameHandler)
-import StoreService.Web.Names.Registration (registrationHandler, retryHandler)
+import StoreService.Web.Names.Orders (Requester (..))
+import StoreService.Web.Names.Owner (legacySelectNameHandler)
+import StoreService.Web.Names.Registration (legacyRegistrationHandler, retryHandler)
 import StoreService.Web.Server (WebEnv (..), webApp)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -163,6 +164,7 @@ workerTests = describe "StoreService names: worker" $ do
   describe "retry" $ do
     it "refuses /retry of any order but a lapsed unsigned one with bad_request, a failed or signed one included, changing nothing, and answers an unknown order 404" testRetryNotFailed
     it "requeues a lapsed committed order, whose view says it lapsed, answering an old version at once after it and keeping its code" testRetryLapsed
+    it "requeues a lapsed committed order its owner retries in the new form" testRetryLapsedNewForm
     it "runs in the name's turn, answering registration_changed for an order whose name was selected meanwhile" testRetryInNameTurn
   describe "close" $ do
     it "closes a failed paid order taken, not live, its price credited and refunded, its reveal cleared, then refuses /retry, a selection of a name and a second refund, and accepts a new order for the name" testCloseFailed
@@ -198,9 +200,9 @@ withWorkerAs settings action = withOrders $ \open -> do
   let web = cWeb {weOrders = Just cOrders}
       routes path = registrationRoute path <|> codeRoutes cOrders (weProviders web) (weWaiters web) path
       registrationRoute = \case
-        ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler cOrders (weHttp web) holdMicros (RegistrationId rid)}
-        ["api", "registration", rid, "retry"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = retryHandler cOrders (RegistrationId rid)}
-        ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = selectNameHandler cOrders (weProviders web) (weWaiters web) (RegistrationId rid)}
+        ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = legacyRegistrationHandler cOrders (weHttp web) holdMicros (RegistrationId rid)}
+        ["api", "registration", rid, "retry"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = const $ retryHandler cOrders RUnsigned (RegistrationId rid)}
+        ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler cOrders (weProviders web) (weWaiters web) (RegistrationId rid)}
         _ -> Nothing
       app req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) routes req respond)
   withApp (recordingHandlers cHandlers app) $ \client -> started ctx {cWeb = web, cClient = client} >>= action
@@ -1681,6 +1683,16 @@ testRetryNotFailed = withWorker $ \W {wCtx = ctx} -> do
     (nrPhase r,) <$> retryOf ctx r `shouldReturn` (nrPhase r, refusedWith 400 "bad_request")
     stored ctx r `shouldReturn` r
   retryOf ctx queued {nrId = RegistrationId "t2Jk8RmQ4vXw9NcP3yLb6g"} `shouldReturn` refusedWith 404 "not_found"
+
+testRetryLapsedNewForm :: IO ()
+testRetryLapsedNewForm = withWorker $ \W {wCtx = ctx} -> do
+  (r, _) <- codeIn ctx 8 aliceOrder committedPhase
+  advance ctx $ day + 1
+  byA <- namesAs ctx keyA ownerA
+  let RegistrationId rid = nrId r
+  (status, v) <- byA ["type" J..= ("retry" :: Text), "registrationId" J..= rid]
+  (status, (`fieldOf` "phase") =<< v) `shouldBe` (200, Just $ phaseValue "queued" [])
+  nrPhase <$> stored ctx r `shouldReturn` OQueued
 
 testRetryLapsed :: IO ()
 testRetryLapsed = withWorker $ \w@W {wCtx = ctx@Ctx {cClient}} -> do
