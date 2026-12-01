@@ -21,12 +21,12 @@ constraints: zip +disable-bzip2 +disable-zstd, directory installed, QuickCheck =
 source-repository-package
     type: git
     location: https://github.com/evgeny-simplex/simplexmq.git
-    tag: 07059f957fa483ef910f281c3e92c34ba09c0577
+    tag: 9c6c46ac21253fe7dcb5e92cbf09a124337e3b74
 
 source-repository-package
     type: git
-    location: https://github.com/evgeny-simplex/hs-socks.git
-    tag: f32407dabab2f234afcd58e5991dcdcd2eb7f167
+    location: https://github.com/simplex-chat/hs-socks.git
+    tag: d57ec13063c7542d46eaeb85be40d05989a2155b
 
 source-repository-package
     type: git
@@ -40,8 +40,8 @@ source-repository-package
 
 source-repository-package
     type: git
-    location: https://github.com/evgeny-simplex/aeson.git
-    tag: 576b60b1268a510b0bc9b30fd49d127ab93caf66
+    location: https://github.com/simplex-chat/aeson.git
+    tag: ffd6c0d89ab02b06991d8157724ba95885a72b34
 
 source-repository-package
     type: git
@@ -56,8 +56,8 @@ source-repository-package
 -- backported fork due http-5.0
 source-repository-package
     type: git
-    location: https://github.com/evgeny-simplex/wai.git
-    tag: 4f0c4cb76c2cc77e2f61b0d0010b0c463c4b28d2
+    location: https://github.com/simplex-chat/wai.git
+    tag: 5642f69c9ac59b48af8828c5c48ebf800cb07f72
     subdir: warp
 
 source-repository-package
@@ -76,6 +76,8 @@ source-repository-package
     location: https://github.com/simplex-chat/wide-word.git
     tag: ea975840f57f44d6bd376ce32aa4de2bd1b2ec31
 
+-- Hackage cborg 0.2.10.0 and serialise 0.2.6.1 support neither GHC 9.14 nor 32-bit targets, this commit does;
+-- the pin is removed when they are released with these fixes
 source-repository-package
     type: git
     location: https://github.com/well-typed/cborg.git
