@@ -524,13 +524,13 @@ row height         the lower of the item's bottom and the avatar's bottom
 
 A date change does not repeat the sender row.
 
-`sameSender`: when either item is posted as the channel (`ChannelRcv`, or `GroupSnd` with `meta.showGroupAsSender`), both must be; two `GroupRcv` items need the same `memberId`; other items need the same direction class.
+`sameSender`: when either item is posted as the channel (`ChannelRcv`, or `GroupSnd` with `meta.sentAs` `SendAs.Group`), both must be; two `GroupRcv` items need the same `memberId`; other items need the same direction class.
 
 ### Sender Resolution
 
 | Direction | Name and badge | Role label | Avatar | Avatar click | Own colour |
 |---|---|---|---|---|---|
-| `ChannelRcv`, `GroupSnd` with `showGroupAsSender` | Channel name | "channel" (`channel_role_label`) | `ProfileImage` of the group, `toEdge` | `showChatInfo` | For `GroupSnd` |
+| `ChannelRcv`, `GroupSnd` with `sentAs` `SendAs.Group` | Channel name | "channel" (`channel_role_label`) | `ProfileImage` of the group, `toEdge` | `showChatInfo` | For `GroupSnd` |
 | `DirectRcv` | Contact display name and badge | None | None | None | No |
 | `GroupRcv` | `memberNames` of the merged members; badge and "via <name>" (`memberViaName`) for one member | Member role when above `Member`, for one member | `MemberImage`, `toEdge` | `showMemberInfo` | No |
 | `GroupSnd` | `groupInfo.membership` display name and badge | Membership role when above `Member` | `MemberImage(membership)`, `toEdge` | None | Yes |

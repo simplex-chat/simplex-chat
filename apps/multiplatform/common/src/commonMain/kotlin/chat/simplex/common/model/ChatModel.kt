@@ -4028,7 +4028,7 @@ data class ChatItem (
           deletable = false,
           editable = false,
           userMention = false,
-          showGroupAsSender = false,
+          sentAs = SendAs.User,
         ),
         content = CIContent.RcvDeleted(deleteMode = CIDeleteMode.cidmBroadcast),
         quotedItem = null,
@@ -4054,7 +4054,7 @@ data class ChatItem (
           deletable = false,
           editable = false,
           userMention = false,
-          showGroupAsSender = false
+          sentAs = SendAs.User
         ),
         content = CIContent.SndMsgContent(MsgContent.MCText("")),
         quotedItem = null,
@@ -4189,6 +4189,13 @@ sealed class CIDirection {
 }
 
 @Serializable
+sealed class SendAs {
+  @Serializable @SerialName("user") object User: SendAs()
+  @Serializable @SerialName("group") object Group: SendAs()
+  @Serializable @SerialName("member") data class Member(val groupMember: GroupMember): SendAs()
+}
+
+@Serializable
 data class CIMeta (
   val itemId: Long,
   val itemTs: Instant,
@@ -4205,10 +4212,9 @@ data class CIMeta (
   val userMention: Boolean,
   val deletable: Boolean,
   val editable: Boolean,
-  val showGroupAsSender: Boolean,
+  val sentAs: SendAs,
   val msgVerified: MsgVerified? = null,
-  val priority: Int? = null,
-  val sentAsMember: GroupMember? = null
+  val priority: Int? = null
 ) {
   val timestampText: String get() = getTimestampText(itemTs, true)
 
@@ -4249,7 +4255,7 @@ data class CIMeta (
         deletable = deletable,
         editable = editable,
         userMention = false,
-        showGroupAsSender = false,
+        sentAs = SendAs.User,
         priority = priority
       )
 
@@ -4271,7 +4277,7 @@ data class CIMeta (
         deletable = false,
         editable = false,
         userMention = false,
-        showGroupAsSender = false
+        sentAs = SendAs.User
       )
   }
 }

@@ -33,7 +33,10 @@ final class SubmemberTests: XCTestCase {
     func testItemSentAsMemberIsDecoded() async throws {
         try replay("submembers/members")
         let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 1))
-        XCTAssertEqual(chat.chatItems.first?.meta.sentAsMember?.memberProfile.displayName, "reviewer")
+        guard case let .member(reviewer)? = chat.chatItems.first?.meta.sentAs else {
+            return XCTFail("no item sent as a member: \(chat.chatItems)")
+        }
+        XCTAssertEqual(reviewer.memberProfile.displayName, "reviewer")
     }
 
     @MainActor
@@ -119,7 +122,7 @@ final class SubmemberTests: XCTestCase {
     func testSubmemberIsRemovedWhenUserIsRemoved() async throws {
         let events = try recordedEvents("submembers/user-removed")
         guard case let .chatItemReaction(_, _, reaction) = events[0], case let .group(groupInfo, _) = reaction.chatInfo,
-              let reviewer = reaction.chatReaction.chatItem.meta.sentAsMember else {
+              case let .member(reviewer) = reaction.chatReaction.chatItem.meta.sentAs else {
             return XCTFail("no item sent as a submember: \(events[0].responseType)")
         }
         ChatModel.shared.currentUser = User.sampleData

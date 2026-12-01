@@ -10,7 +10,7 @@ class SilentMessageTest {
   private fun rcvItem(priority: String): ChatItem {
     val meta = json.decodeFromString(
       CIMeta.serializer(),
-      """{"itemId":1,"itemTs":"2026-11-13T10:00:00Z","itemText":"hi","itemStatus":{"type":"rcvNew"},"itemEdited":false,"userMention":false,$priority"hasLink":false,"deletable":false,"editable":false,"showGroupAsSender":false,"createdAt":"2026-11-13T10:00:00Z","updatedAt":"2026-11-13T10:00:00Z"}"""
+      """{"itemId":1,"itemTs":"2026-11-13T10:00:00Z","itemText":"hi","itemStatus":{"type":"rcvNew"},"itemEdited":false,"userMention":false,$priority"hasLink":false,"deletable":false,"editable":false,"sentAs":{"type":"user"},"createdAt":"2026-11-13T10:00:00Z","updatedAt":"2026-11-13T10:00:00Z"}"""
     )
     return ChatItem(CIDirection.DirectRcv(), meta, CIContent.RcvMsgContent(MsgContent.MCText("hi")), reactions = listOf())
   }

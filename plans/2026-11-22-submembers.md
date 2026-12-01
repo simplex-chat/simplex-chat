@@ -303,7 +303,7 @@ Existing queries by group_member_id then select these items:
 - the user's own items exclude them (`group_member_id IS NULL`, Store/Messages.hs:226, 712, 2939, 3008, 3102);
 - the member record is kept on removal while it has items (checkGroupMemberHasItems in deleteOrUpdateMemberRecordIO, Internal.hs:2254-2265).
 
-Reading: for sent items, toGroupChatItem discards the member row today (Store/Messages.hs:2405-2409); with this change it sets `CIMeta.sentAsMember` from that row.
+Reading: for sent items, toGroupChatItem discards the member row today (Store/Messages.hs:2405-2409); with this change `CIMeta.sentAs` is `SAMember` of that row.
 
 ### 5.3 Ownership
 
@@ -351,7 +351,7 @@ sends as a member                  prepareGroupMsg                 asMember in x
 signing                            groupMsgSigning                 unchanged: V's binding and key
 history                            sendHistory                     items of a submember sent as V's messages with asMember (4.5)
 quote by the user                  Internal.hs:235-242             quoteData: an item sent as member M -> CIQGroupRcv M, sent = False, memberId M
-item author                        Messages.hs:374-380             chatItemMember: CIGroupSnd with sentAsMember M -> M
+item author                        Messages.hs:374-380             chatItemMember: CIGroupSnd with sentAs SAMember M -> M
 forwarding by admins               Subscriber.hs:4476-4503         unchanged: readyMemberConn excludes members via V
 role change                        Commands.hs:3033-3122           unchanged: x.grp.mem.role from the user
 removal                            Commands.hs:3241-3279           unchanged for a submember; the submembers of a removed or leaving member removed with it (4.5)
@@ -367,7 +367,7 @@ view                               member via V
 APIListMembers                     listed with memberVia (both sides)
 groupSummary.currentMembers        counted: the trigger counts by status (chat_schema.sql:1594-1625)
 delivery receipts limit            counted toward 20 current members (smallGroupsRcptsMemLimit, Subscriber.hs:114-115, 1156-1161)
-V's chat items                     sent items with sentAsMember
+V's chat items                     sent items with sentAs SAMember
 unread counts                      unchanged: V's items are sent items
 V's item delivery statuses         per member, from the delivery receipts of x.msg.new
 apps                               memberVia decoded and shown as stated in Q2 C; the optional field is ignored by earlier app versions
@@ -409,7 +409,7 @@ via :: Maybe MemberId
 -- Types.hs, GroupMember; proposed comment: "member via which this member is in the group: its messages are sent by that member"
 memberVia :: Maybe MemberId
 
--- Messages.hs, replaces the ShowGroupAsSender (Bool, Messages.hs:547) parameters of the send and save chain
+-- Messages.hs, replaces the ShowGroupAsSender (Bool) parameters where a member can be the sender
 data SendAs m = SAUser | SAGroup | SAMember m
   deriving (Eq, Show, Functor, Foldable, Traversable)
 
@@ -422,14 +422,16 @@ data SendRef
 APIAddSubmember {groupId :: GroupId, memberRole :: GroupMemberRole, profile :: Profile}
 CRSubmemberAdded {user :: User, groupInfo :: GroupInfo, member :: GroupMember}
 
--- Messages.hs:523-547, CIMeta: showGroupAsSender stays for the apps' JSON
-sentAsMember :: Maybe GroupMember
+-- Messages.hs, CIMeta: replaces showGroupAsSender
+sentAs :: SendAs GroupMember
 ```
 
-- The command handler traverses `SendAs GroupMemberId` into `SendAs GroupMember`, checking 6.3.
-- `SendAs GroupMember` replaces the Bool parameter of sendGroupContentMessages, sendGroupContentMessages_ (Commands.hs:5044-5116), sendGroupMessages, sendGroupSignedMessages, sendGroupProfileUpdate (Internal.hs:2761-2794), prepareGroupMsg (Internal.hs:214-233, asGroup only for SAGroup), saveSndChatItems, createNewSndChatItem, createNewChatItem_ (group_member_id for SAMember), mkChatItem_ and mkCIMeta, which sets both CIMeta fields.
-- sendAsGroup' (Messages.hs:122-125) returns `SendAs a`; APIForwardChatItems keeps its Bool (Controller.hs:436).
-- prepareGroupMsg sets `asMember` for an SAMember send and `asGroup` for SAGroup; APIUpdateChatItem sends x.msg.update with `asMember` of the item's sentAsMember (4.4).
+- sendGroupContentMessages takes `SendAs GroupMemberId` from APISendMessages and APIForwardChatItems and traverses it into `SendAs GroupMember`, checking 6.3.
+- `SendAs GroupMember`: sendGroupContentMessages_, prepareGroupMsg (asGroup only for SAGroup), saveSndChatItems, mkChatItem, mkChatItem_ and mkCIMeta; `SendAs GroupMemberId`: createNewSndChatItem, createNewChatItemNoMsg and createNewChatItem_ (group_member_id for SAMember).
+- Bool where only the group or the user is the sender: the chat binding (sndGroupChatBinding), sendGroupMessages, sendGroupSignedMessages and sendGroupProfileUpdate; received, internal and channel items; delivery tasks.
+- Boundaries: the protocol (asGroup, asMember) and the database (show_group_as_sender, group_member_id).
+- sendAsGroup' returns `SendAs a`.
+- prepareGroupMsg sets `asMember` for an SAMember send and `asGroup` for SAGroup; APIUpdateChatItem sends x.msg.update with `asMember` of the item's sentAs (4.4).
 
 ### 6.2 Commands
 
@@ -471,7 +473,7 @@ delete of its item    broadcast or history mode                         CEInvali
 operation                       stage      core
 add a member via the user       1          APIAddSubmember (new)
 send as member                  1, 2       APISendMessages with SAMember; live=on for step lines
-update its item                 2          APIUpdateChatItem: the item's sentAsMember selects the envelope (Commands.hs:850-885)
+update its item                 2          APIUpdateChatItem: the item's sentAs selects the envelope (Commands.hs:850-885)
 remove                          1          APIRemoveMembers
 replies, mentions, reactions    3          existing resolution (5.2); CIMention by member ID (Store/Groups.hs:1182-1185)
 ```
@@ -484,7 +486,7 @@ Generated by tests/APIDocs.hs: bots/api/COMMANDS.md, TYPES.md, packages/simplex-
 - APIAddSubmember and CRSubmemberAdded documented (bots/src/API/Docs/Commands.hs, Responses.hs).
 - SendRef documented as a record of chatType, chatId, chatScope and sendAs (bots/src/API/TypeInfo.hs:189 maps it to ChatRef today), with syntax `<chatType><chatId>[<chatScope>][<sendAs>]`.
 - SendAs: `Choice` syntax, as ChatDeleteMode (bots/src/API/Docs/Types.hs:238): group `(as_group=on)`, member `(as_member=<groupMemberId>)`.
-- GroupMember gets memberVia; CIMeta gets sentAsMember.
+- GroupMember gets memberVia; CIMeta.sentAs (SendAs GroupMember) replaces showGroupAsSender.
 - simplex-chat-nodejs: apiSendMessages accepts the SendRef with sendAs (api.ts:448-462); new apiAddSubmember.
 
 ## 7. Plugin
@@ -532,7 +534,7 @@ member not created, or 20 teammates                 Claude's notes, as on master
 
 - A message that replies to an item of a teammate (quotedItem with direction groupRcv of a member via Claude, 5.2), mentions a teammate (CIMention with its group member ID) or reacts to its item gets `to: NAME` in the prompt (AttachLine, protocol.ts:180-185; deliver, hub.ts:797-815) and the channel meta `to` (session.ts:236).
 - Channel instructions (session.ts:25) add: "A message with to is for that teammate: forward it unchanged with SendMessage."
-- itemSender (messages.ts:320-333) names the member for sent items with sentAsMember, so history (receive with history, tools.ts:1379-1383) and replies name the teammate.
+- itemSender (messages.ts:320-333) names the member for sent items with sentAs member, so history (receive with history, tools.ts:1379-1383) and replies name the teammate.
 
 ### 7.4 Removed from the plugin
 
@@ -667,13 +669,13 @@ Q11. At each leave and removal, the member rows of the group are read in getSubm
 file                                                  change
 src/Simplex/Chat/Protocol.hs                          comment of chat version 23
 src/Simplex/Chat/Types.hs                             MemberInfo.via; GroupMember.memberVia
-src/Simplex/Chat/Messages.hs                          SendAs; CIMeta.sentAsMember; mkCIMeta; chatItemMember; sendAsGroup'
+src/Simplex/Chat/Messages.hs                          SendAs; CIMeta.sentAs; mkCIMeta; chatItemMember; sendAsGroup'
 src/Simplex/Chat/Controller.hs                        SendRef; APIAddSubmember; CRSubmemberAdded
 src/Simplex/Chat/Library/Commands.hs                  command, checks, send and update as member, delete refusal, parsers; removeSubmembers in APIRemoveMembers and APILeaveGroup
 src/Simplex/Chat/Library/Internal.hs                  memberSendAction, memberIntroEvt, memberInfo, sendHistory, quoteData, createSndMessages, send chain; removeSubmembers; updateMemberRecordDeletedIO
 src/Simplex/Chat/Library/Subscriber.hs                xGrpMemNew, xGrpMemIntro, xGrpMemInv and xGrpMemFwd for members via V; checkSendAsMember; removeSubmembers in xGrpLeave and xGrpMemDel
 src/Simplex/Chat/Store/Groups.hs                      createSubmember; member_via in member creation; getSubmembers
-src/Simplex/Chat/Store/{Shared,Messages,Connections}.hs   member_via in the member column lists; createNewChatItem_ group_member_id; toGroupChatItem sentAsMember
+src/Simplex/Chat/Store/{Shared,Messages,Connections}.hs   member_via in the member column lists; createNewChatItem_ group_member_id; toGroupChatItem sentAs
 src/Simplex/Chat/Store/{SQLite,Postgres}/Migrations   M20261113_item_priority: member_via, idx_group_members_member_via; chat_schema.sql
 src/Simplex/Chat/View.hs                              "via <name>"; CRSubmemberAdded
 bots/src/API/{TypeInfo.hs,Docs/*.hs}                  6.5
@@ -692,11 +694,9 @@ About 500 changed lines of Haskell and 350 of core tests; about 450 lines of the
 
 ## 12. Implementation compared with this plan
 
-Accepted by the maintainer, 2026-11-22.
-
 ```
 area                       implementation
-send chain (6.1)           sendGroupMessages keeps the Bool showGroupAsSender; a pending profile update may be sent with a message sent as a member
+send chain (6.1)           a pending profile update may be sent with a message sent as a member
 MemberInfo.v (5.5)         x.grp.mem.new of a member via V omits v: memberInfo takes v from the connection
 bot API (6.5)              SendRef is documented as before; nodejs and python helpers for sendAs and apiAddSubmember are absent
 send and update as member  require the user to be admin; files and quotes as a member are refused
@@ -714,8 +714,8 @@ The core part is on `ep/omnibus` (#8314). Messages of submembers are V's message
 ```
 operation                  command                                                                                         response
 add a teammate             /_add submember #<groupId> <role> json <profile>                                                      submemberAdded: member.groupMemberId = M
-post as the teammate       /_send #<groupId>(as_member=<M>)[ live=on][ ttl=<seconds>][ sign=on] json [<composedMessage>]   newChatItems: sent items, meta.sentAsMember = the member M
-edit its item              /_update item #<groupId> <itemId>[ live=on][ as_new=on] json <updatedMessage>                   chatItemUpdated: sent as M, the item's meta.sentAsMember
+post as the teammate       /_send #<groupId>(as_member=<M>)[ live=on][ ttl=<seconds>][ sign=on] json [<composedMessage>]   newChatItems: sent items, meta.sentAs = member M
+edit its item              /_update item #<groupId> <itemId>[ live=on][ as_new=on] json <updatedMessage>                   chatItemUpdated: sent as M, the item's meta.sentAs
 end the teammate           /_remove #<groupId> <M>                                                                         userDeletedMembers; members see "<user> removed <name>"
 re-adopt after a restart   /_members #<groupId>                                                                            groupMembers: members with memberVia = membership.memberId, status connected
 ```

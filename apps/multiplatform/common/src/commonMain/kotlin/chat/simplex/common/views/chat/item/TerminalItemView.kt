@@ -133,7 +133,7 @@ private fun afterPause(item: ChatItem, older: ChatItem): Boolean =
   item.meta.itemTs.epochSeconds - older.meta.itemTs.epochSeconds >= TERMINAL_NAME_REPEAT_SECONDS
 
 private val ChatItem.channelIsSender: Boolean get() =
-  chatDir is CIDirection.ChannelRcv || (chatDir is CIDirection.GroupSnd && meta.showGroupAsSender)
+  chatDir is CIDirection.ChannelRcv || (chatDir is CIDirection.GroupSnd && meta.sentAs is SendAs.Group)
 
 fun terminalRowGap(item: ChatItem, older: ChatItem?, separated: Boolean, largeGap: Boolean, hasSenderRow: Boolean): TextUnit =
   if (older != null && !separated && (largeGap || hasSenderRow || !item.isOneLine || !older.isOneLine)) TERMINAL_PARAGRAPH_GAP else 0.sp

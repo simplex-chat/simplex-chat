@@ -75,7 +75,7 @@ class SubmemberTest {
   fun submemberIsRemovedWhenUserIsRemoved() = recorded("submembers/user-removed") { events ->
     val reaction = (events.first().result as CR.ChatItemReaction).reaction
     val groupInfo = (reaction.chatInfo as ChatInfo.Group).groupInfo
-    val reviewer = assertNotNull(reaction.chatReaction.chatItem.meta.sentAsMember)
+    val reviewer = assertIs<SendAs.Member>(reaction.chatReaction.chatItem.meta.sentAs).groupMember
     ChatModel.currentUser.value = User.sampleData
     ChatModel.users.add(UserInfo(User.sampleData, 0))
     withContext(Dispatchers.Main) {
@@ -97,7 +97,7 @@ class SubmemberTest {
   fun itemSentAsMemberIsDecoded() = runBlocking {
     replay("submembers/members")
     val (chat, _) = assertNotNull(ChatController.apiGetChat(null, ChatType.Group, 1, null, pagination = ChatPagination.Last(1)))
-    assertEquals("reviewer", chat.chatItems.single().meta.sentAsMember?.memberProfile?.displayName)
+    assertEquals("reviewer", assertIs<SendAs.Member>(chat.chatItems.single().meta.sentAs).groupMember.memberProfile.displayName)
   }
 
   @Test

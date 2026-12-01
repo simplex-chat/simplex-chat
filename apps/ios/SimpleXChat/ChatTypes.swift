@@ -4285,7 +4285,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
     public var channelIsSender: Bool {
         switch chatDir {
         case .channelRcv: true
-        case .groupSnd: meta.showGroupAsSender
+        case .groupSnd: meta.sentAs == .group
         default: false
         }
     }
@@ -4418,7 +4418,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
                 userMention: false,
                 deletable: false,
                 editable: false,
-                showGroupAsSender: false,
+                sentAs: .user,
                 msgVerified: nil
             ),
             content: .sndMsgContent(msgContent: .report(text: text, reason: reason)),
@@ -4443,7 +4443,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
                 userMention: false,
                 deletable: false,
                 editable: false,
-                showGroupAsSender: false,
+                sentAs: .user,
                 msgVerified: nil
             ),
             content: .rcvDeleted(deleteMode: .cidmBroadcast),
@@ -4468,7 +4468,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
                 userMention: false,
                 deletable: false,
                 editable: false,
-                showGroupAsSender: false,
+                sentAs: .user,
                 msgVerified: nil
             ),
             content: .sndMsgContent(msgContent: .text("")),
@@ -4539,6 +4539,12 @@ public enum CIDirection: Decodable, Hashable {
     }
 }
 
+public enum SendAs: Decodable, Hashable {
+    case user
+    case group
+    case member(groupMember: GroupMember)
+}
+
 public struct CIMeta: Decodable, Hashable {
     public var itemId: Int64
     public var itemTs: Date
@@ -4556,10 +4562,9 @@ public struct CIMeta: Decodable, Hashable {
     public var deletable: Bool
     public var editable: Bool
     public var forwardedByMember: Int64?
-    public var showGroupAsSender: Bool
+    public var sentAs: SendAs
     public var msgVerified: MsgVerified?
     public var priority: Int?
-    public var sentAsMember: GroupMember?
 
     public var timestampText: Text { Text(formatTimestampMeta(itemTs)) }
     public var recent: Bool { updatedAt + 10 > .now }
@@ -4587,7 +4592,7 @@ public struct CIMeta: Decodable, Hashable {
             userMention: false,
             deletable: deletable,
             editable: editable,
-            showGroupAsSender: false,
+            sentAs: .user,
             msgVerified: nil,
             priority: priority
         )
@@ -4607,7 +4612,7 @@ public struct CIMeta: Decodable, Hashable {
             userMention: false,
             deletable: false,
             editable: false,
-            showGroupAsSender: false,
+            sentAs: .user,
             msgVerified: nil
         )
     }

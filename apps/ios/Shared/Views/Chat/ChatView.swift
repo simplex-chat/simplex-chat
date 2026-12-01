@@ -2069,9 +2069,9 @@ struct ChatView: View {
                                 } else {
                                     (nil, 1)
                                 }
-                                let via = memCount == 1 && !ci.meta.showGroupAsSender ? m.memberViaName(member) : nil
-                                if memCount == 1 && (member.memberRole > .member || ci.meta.showGroupAsSender) {
-                                    let (name, role) = if ci.meta.showGroupAsSender {
+                                let via = memCount == 1 && ci.meta.sentAs != .group ? m.memberViaName(member) : nil
+                                if memCount == 1 && (member.memberRole > .member || ci.meta.sentAs == .group) {
+                                    let (name, role) = if ci.meta.sentAs == .group {
                                         (groupInfo.chatViewName, NSLocalizedString("group", comment: "shown on group welcome message"))
                                     } else {
                                         (member.chatViewName, member.memberRole.text(isChannel: groupInfo.isChannel))
@@ -2079,7 +2079,7 @@ struct ChatView: View {
                                     Group {
                                         if #available(iOS 16.0, *) {
                                             MemberLayout(spacing: 16, msgWidth: msgWidth) {
-                                                NameWithBadge(Text(name), ci.meta.showGroupAsSender ? nil : member.nameBadge, .caption1, via: via)
+                                                NameWithBadge(Text(name), ci.meta.sentAs == .group ? nil : member.nameBadge, .caption1, via: via)
                                                     .lineLimit(1)
                                                 Text(role)
                                                     .fontWeight(.semibold)
@@ -2088,7 +2088,7 @@ struct ChatView: View {
                                             }
                                         } else {
                                             HStack(spacing: 16) {
-                                                NameWithBadge(Text(name), ci.meta.showGroupAsSender ? nil : member.nameBadge, .caption1, via: via)
+                                                NameWithBadge(Text(name), ci.meta.sentAs == .group ? nil : member.nameBadge, .caption1, via: via)
                                                     .lineLimit(1)
                                                 Text(role)
                                                     .fontWeight(.semibold)
@@ -2117,7 +2117,7 @@ struct ChatView: View {
                                     .padding(.trailing, 12)
                             }
                             HStack(alignment: .top, spacing: 10) {
-                                if ci.meta.showGroupAsSender {
+                                if ci.meta.sentAs == .group {
                                     ProfileImage(imageStr: groupInfo.image, icon: Image(systemName: groupInfo.chatIconName), size: memberImageSize, backgroundColor: theme.colors.background)
                                         .simultaneousGesture(TapGesture().onEnded {
                                             showChatInfoSheet = true
@@ -2231,7 +2231,7 @@ struct ChatView: View {
             case (.directRcv, _):
                 return ChatItemSender(name: Text(cInfo.displayName), badge: cInfo.nameBadge, own: false)
             case let (.groupRcv(member), .group(groupInfo, _)):
-                if ci.meta.showGroupAsSender {
+                if ci.meta.sentAs == .group {
                     return ChatItemSender(name: Text(groupInfo.chatViewName), role: NSLocalizedString("group", comment: "shown on group welcome message"), own: false, image: groupSenderImage(groupInfo))
                 }
                 let (prevMember, memCount): (GroupMember?, Int) = if let range { m.getPrevHiddenMember(member, range) } else { (nil, 1) }
