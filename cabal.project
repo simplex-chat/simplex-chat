@@ -13,12 +13,15 @@ packages: .
 
 index-state: 2026-11-28T00:00:00Z
 
+package directory
+    hsc2hs-options: --cflag=-D_FILE_OFFSET_BITS=64
+
 constraints: zip +disable-bzip2 +disable-zstd, directory installed
 
 source-repository-package
     type: git
     location: https://github.com/evgeny-simplex/simplexmq.git
-    tag: e3f9804a423dab0bfdc885b2d90001497e6d2606
+    tag: 57329c2fb3e11eab17d670736594f8bdf251b769
 
 source-repository-package
     type: git
@@ -77,3 +80,9 @@ source-repository-package
     type: git
     location: https://github.com/simplex-chat/wide-word.git
     tag: ea975840f57f44d6bd376ce32aa4de2bd1b2ec31
+
+source-repository-package
+    type: git
+    location: https://github.com/well-typed/cborg.git
+    tag: 60b6b2fe5a0277d03cf48c0d18fc8dcc09c3fb72
+    subdir: cborg serialise
