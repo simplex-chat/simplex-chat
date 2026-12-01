@@ -93,7 +93,7 @@ EXCLUDED=(
   "the marker stands where the mockup draws it on Check your order" "$COMMUNITY"
   "the marker stands where the mockup draws it in Your names" "$COMMUNITY"
   "a name selected for a taken order asks for that name's terms first, a community name's on their own step in place of the general terms' box, and signs them anew after they changed" "$COMMUNITY"
-  "an order is answered again only for an exact resend, at any age of its signature; anything else meeting it is order_exists" "$LIMIT"
+  "an order is answered again only for an exact resend signed within the window, the same fields signed again included; anything else meeting it is order_exists" "$LIMIT"
   "an order refuses a wrong signer, a stale timestamp, free days off the term, a missing or oversized sealed, and a price the chain does not quote" "$LIMIT"
   "an order past its invoice's expiry is closed by the next order of its wallet and name only while nothing has reached it" "$OVERDUE"
   "a code order closes an overdue invoice of its wallet and name with nothing received" "$OVERDUE"
