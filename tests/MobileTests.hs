@@ -723,8 +723,8 @@ testImageAnimationBoundsCApi ps = do
   forM_
     [ (pixelFrames (1, 1) 2, (2, AllFrames)),
       (pixelFrames (1, 1) 1, (1, AllFrames)),
-      (pixelFrames (1, 1) 10000, (10000, AllFrames)),
-      (pixelFrames (1, 1) 10001, (1, FirstFrame)),
+      (pixelFrames (1, 1) 1000, (1000, AllFrames)),
+      (pixelFrames (1, 1) 1001, (1, FirstFrame)),
       (pixelFrames (4096, 900) 2, (2, AllFrames)),
       (pixelFrames (4096, 901) 2, (1, FirstFrame)),
       (pixelFrames (4097, 16) 2, (1, FirstFrame)),

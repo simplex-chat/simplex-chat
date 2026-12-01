@@ -120,10 +120,8 @@ class AnimatedImageBoundsTest {
     assertFalse(frameCountWithinBounds(1))
     assertFalse(frameCountWithinBounds(-1))
     assertTrue(frameCountWithinBounds(2))
-    // The longest animation in this repository, and the bound itself
-    assertTrue(frameCountWithinBounds(1041))
-    assertTrue(frameCountWithinBounds(10_000))
-    assertFalse(frameCountWithinBounds(10_001))
+    assertTrue(frameCountWithinBounds(1_000))
+    assertFalse(frameCountWithinBounds(1_001))
   }
 
   @Test
