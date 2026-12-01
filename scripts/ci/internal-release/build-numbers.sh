@@ -65,6 +65,23 @@ raise() {
     | .ios.build = above(.ios.build; 1)'
 }
 
+offered() {
+  local run
+  for run in $(gh api "repos/${repository%-test}/actions/workflows/internal-release.yml/runs?head_sha=$1&event=schedule&status=completed" --jq '.workflow_runs[].id'); do
+    [ "$(gh api "repos/${repository%-test}/actions/runs/$run/approvals" --jq length)" = 0 ] || return 0
+  done
+  return 1
+}
+
+approval_summary() {
+  jq -r --arg since "$2" --arg compare "${GITHUB_SERVER_URL:-https://github.com}/${repository%-test}/compare" --arg actor "${GITHUB_ACTOR:-}" --arg event "${GITHUB_EVENT_NAME:-}" '
+    "### Internal release of \(.commit)",
+    "",
+    "- Started by \($actor), event \($event)",
+    (if $since == "" then "- The first internal release" else "- Changes since the last release: \($compare)/\($since)...\(.commit)" end),
+    "- Android \(.android.version_name) (\(.android.version_code)), desktop \(.desktop.version_name) (\(.desktop.version_code)), iOS \(.ios.version_name) (\(.ios.build))"' <<< "$1"
+}
+
 set_numbers() {
   local android desktop ios
   read -r android desktop ios < <(jq -r '"\(.android.version_code) \(.desktop.version_code) \(.ios.build)"' <<< "$1")
@@ -112,8 +129,17 @@ case "${1:-}" in
   next)
     last=$(last_release)
     commit=$(git rev-parse HEAD)
-    raise 1 "$last" | jq -r --arg commit "$commit" --argjson last "${last:-null}" '
-      "numbers=\(. + {commit: $commit} | tojson)", "new=\($last.release.commit != $commit)"'
+    numbers=$(raise 1 "$last" | jq -c --arg commit "$commit" '. + {commit: $commit}')
+    since=$(jq -r '.release.commit // ""' <<< "${last:-null}")
+    new=false
+    if [ "$since" != "$commit" ] && ! offered "$commit"; then
+      new=true
+    fi
+    echo "numbers=$numbers"
+    echo "new=$new"
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+      approval_summary "$numbers" "$since" >> "$GITHUB_STEP_SUMMARY"
+    fi
     ;;
   set)
     set_numbers "$2"

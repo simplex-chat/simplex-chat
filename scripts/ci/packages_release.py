@@ -87,6 +87,7 @@ BUILD_CHANGES = {
         "scripts/ci/android/**",
         ":!scripts/ci/android/README.md",
         "scripts/ci/desktop-linux/earlier-run.sh",
+        "scripts/ci/internal-release/digests.py",
         "flake.nix",
         "flake.lock",
         "scripts/nix/**",

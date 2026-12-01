@@ -415,16 +415,23 @@ class BuildNumbersTest(ScriptTest):
         self.repo.set_numbers()
         self.commit = self.repo.commit("7.1.5")
 
-    def build_numbers(self, *args: str) -> subprocess.CompletedProcess:
-        return self.run_script("build-numbers.sh", *args, cwd=self.repo.path)
+    def build_numbers(self, *args: str, **env: str) -> subprocess.CompletedProcess:
+        return self.run_script("build-numbers.sh", *args, cwd=self.repo.path, **env)
 
-    def next_numbers(self, last: dict | None) -> tuple[dict, str]:
-        self.respond("gh", last)
-        result = self.build_numbers("next")
+    def next_numbers(self, last: dict | None, *responses: dict | list, **env: str) -> tuple[dict, str]:
+        self.respond("gh", last, *(responses or [{"workflow_runs": []}]))
+        result = self.build_numbers("next", **env)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
-        self.assertEqual(self.requests(), [LAST_RELEASE])
+        self.assertEqual(self.requests()[0], LAST_RELEASE)
         numbers, new = result.stdout.splitlines()
         return json.loads(numbers.removeprefix("numbers=")), new
+
+    def scheduled_runs(self) -> list[str]:
+        return ["api", f"repos/{REPOSITORY}/actions/workflows/internal-release.yml/runs?head_sha={self.commit}&event=schedule&status=completed", "--jq", ".workflow_runs[].id"]
+
+    @staticmethod
+    def approvals(run: int) -> list[str]:
+        return ["api", f"repos/{REPOSITORY}/actions/runs/{run}/approvals", "--jq", "length"]
 
     def record(self, *responses: dict | None) -> subprocess.CompletedProcess:
         self.respond("gh", *responses)
@@ -466,6 +473,38 @@ class BuildNumbersTest(ScriptTest):
     def test_commit_of_the_last_release_is_not_new(self):
         last = last_release(numbered(400, 177, 374, self.commit))
         self.assertEqual(self.next_numbers(last), (numbered(401, 178, 375, self.commit), "new=false"))
+        self.assertEqual(self.requests(), [LAST_RELEASE])
+
+    def test_commit_whose_scheduled_run_reached_the_approval_is_not_new(self):
+        last = last_release(numbered(400, 177, 374, "c0"))
+        result = self.next_numbers(last, {"workflow_runs": [{"id": 7}, {"id": 8}]}, [], [{"state": "rejected"}])
+        self.assertEqual(result, (numbered(401, 178, 375, self.commit), "new=false"))
+        self.assertEqual(self.requests(), [LAST_RELEASE, self.scheduled_runs(), self.approvals(7), self.approvals(8)])
+
+    def test_commit_whose_scheduled_runs_ended_before_the_approval_is_new(self):
+        last = last_release(numbered(400, 177, 374, "c0"))
+        result = self.next_numbers(last, {"workflow_runs": [{"id": 7}]}, [])
+        self.assertEqual(result, (numbered(401, 178, 375, self.commit), "new=true"))
+        self.assertEqual(self.requests(), [LAST_RELEASE, self.scheduled_runs(), self.approvals(7)])
+
+    def test_next_writes_the_approval_summary(self):
+        summary = self.tmp / "summary.md"
+        last = last_release(numbered(400, 177, 374, "c0"))
+        env = {"GITHUB_STEP_SUMMARY": str(summary), "GITHUB_ACTOR": "epoberezkin", "GITHUB_EVENT_NAME": "schedule", "GITHUB_SERVER_URL": "https://github.com"}
+        self.next_numbers(last, **env)
+        self.assertEqual(
+            summary.read_text(),
+            f"### Internal release of {self.commit}\n"
+            "\n"
+            "- Started by epoberezkin, event schedule\n"
+            f"- Changes since the last release: https://github.com/{REPOSITORY}/compare/c0...{self.commit}\n"
+            "- Android 7.1.5 (401), desktop 7.1.5 (178), iOS 7.1.5 (375)\n",
+        )
+
+    def test_approval_summary_of_the_first_release_has_no_changes_link(self):
+        summary = self.tmp / "summary.md"
+        self.next_numbers(None, GITHUB_STEP_SUMMARY=str(summary), GITHUB_ACTOR="epoberezkin", GITHUB_EVENT_NAME="workflow_dispatch")
+        self.assertIn("\n- The first internal release\n", summary.read_text())
 
     def test_next_fails_when_release_json_is_not_read(self):
         self.respond("gh", {"sha": "blob1", "content": b64("not json")})
@@ -928,6 +967,61 @@ class BuildMacosDmgTest(ScriptTest):
         self.assertEqual(gradlew.cwd, self.tree / "apps/multiplatform")
         self.assertEqual((gradlew.directory / "core-hash").read_text(), "core1\n")
         self.assert_release("x86_64", "x64")
+
+
+class DigestsTest(ScriptTest):
+    def setUp(self):
+        super().setUp()
+        self.downloaded = self.tmp / "downloaded"
+        self.downloaded.mkdir()
+        self.ubuntu_22_04 = self.built("ubuntu-22_04-x86_64", {"simplex-desktop-ubuntu-22_04-x86_64.deb": "deb 22.04", "simplex-desktop-ui-1.zip": "ui 22.04"})
+        self.ubuntu_24_04 = self.built("ubuntu-24_04-x86_64", {"simplex-desktop-ubuntu-24_04-x86_64.deb": "deb 24.04", "simplex-desktop-ui-1.zip": "ui 24.04"})
+
+    def built(self, output: str, files: dict[str, str]) -> str:
+        folder = self.tmp / output
+        folder.mkdir()
+        for name, text in files.items():
+            (folder / name).write_text(text)
+            (self.downloaded / name).write_text(text)
+        result = self.run_script("digests.py", "print", folder, output, cwd=self.tmp)
+        result.check_returncode()
+        name, digests = result.stdout.removesuffix("\n").split("=", 1)
+        self.assertEqual(name, output)
+        return digests
+
+    def check(self, *built: str) -> tuple[int, str]:
+        result = self.run_script("digests.py", "check", self.downloaded, *built, cwd=self.tmp)
+        return result.returncode, result.stderr
+
+    def test_files_of_the_build_jobs_pass_with_a_file_of_either_job_of_its_name(self):
+        self.assertEqual(self.check(self.ubuntu_22_04, self.ubuntu_24_04), (0, ""))
+
+    def test_file_of_no_build_job_fails(self):
+        (self.downloaded / "packages").mkdir()
+        (self.downloaded / "packages/simplex-desktop-ui-2.zip").write_text("ui")
+        error = "::error::packages/simplex-desktop-ui-2.zip: made by no build job of the run\n"
+        self.assertEqual(self.check(self.ubuntu_22_04, self.ubuntu_24_04), (1, error))
+
+    def test_missing_file_fails(self):
+        (self.downloaded / "simplex-desktop-ubuntu-24_04-x86_64.deb").unlink()
+        error = "::error::simplex-desktop-ubuntu-24_04-x86_64.deb: missing from the artifacts\n"
+        self.assertEqual(self.check(self.ubuntu_22_04, self.ubuntu_24_04), (1, error))
+
+    def test_changed_file_fails(self):
+        (self.downloaded / "simplex-desktop-ui-1.zip").write_text("ui")
+        error = "::error::simplex-desktop-ui-1.zip: differs from the file of its build job\n"
+        self.assertEqual(self.check(self.ubuntu_22_04, self.ubuntu_24_04), (1, error))
+
+    def test_check_without_the_digests_of_a_build_job_fails(self):
+        self.assertEqual(self.check(self.ubuntu_22_04, ""), (1, "::error::a build job gave no digests of its files\n"))
+
+    def test_digest_of_a_file_is_named_by_the_file_alone(self):
+        archive = self.tmp / "ios/SimpleX.xcarchive.zip"
+        archive.parent.mkdir()
+        archive.write_text("archive")
+        (self.tmp / "ios/pkg-ios-aarch64-swift-json.zip").write_text("core")
+        result = self.run_script("digests.py", "print", archive, "archive", cwd=self.tmp)
+        self.assertEqual(result.stdout, f"archive={json.dumps({'SimpleX.xcarchive.zip': sha256(archive)})}\n")
 
 
 class PublishTest(ScriptTest):
