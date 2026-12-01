@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE DerivingVia #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -25,6 +27,7 @@ where
 
 import Control.Applicative ((<|>))
 import Control.Monad (unless)
+import Data.Aeson (FromJSON)
 import qualified Data.Aeson.TH as JQ
 import qualified Data.Attoparsec.ByteString.Char8 as A
 import Data.Bifunctor (first)
@@ -43,7 +46,7 @@ import Simplex.Messaging.Crypto (keccak256, sha256Hash)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
 import Simplex.Messaging.Encoding (EncList (..), Encoding (..), Large (..))
-import Simplex.Messaging.Encoding.String (StrEncoding (..), TextEncoding (..))
+import Simplex.Messaging.Encoding.String (StrEncoding (..), StrJSON (..), TextEncoding (..))
 import Simplex.Messaging.Eth.Address (Address, recoverAddress, unAddress)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.Parsers (defaultJSON)
@@ -172,6 +175,7 @@ data RequestKeyBinding = RequestKeyBinding
     expires :: SystemSeconds,
     signature :: RecoverableSignature
   }
+  deriving (FromJSON) via (StrJSON "RequestKeyBinding" RequestKeyBinding)
 
 instance Encoding RequestKeyBinding where
   smpEncode RequestKeyBinding {owner, key, keyScope, expires, signature} = smpEncode (owner, key, EncList keyScope, roundedSeconds expires, signature)

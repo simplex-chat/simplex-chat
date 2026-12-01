@@ -2,6 +2,7 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TemplateHaskell #-}
 
 module StoreService.Web.Names (Route (..), namesRoutes, namesApp, NameRequest (..), NameCommand (..), sessionHandler, nameRequest) where
 
@@ -9,14 +10,13 @@ import Control.Logger.Simple (logNote)
 import Control.Monad (unless)
 import Control.Monad.Except (ExceptT, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
-import Data.Aeson ((.:), (.:?), (.=))
+import Data.Aeson ((.=))
 import qualified Data.Aeson as J
-import qualified Data.Aeson.Types as JT
+import qualified Data.Aeson.TH as JQ
 import Data.ByteString (ByteString)
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
 import Data.Text (Text)
-import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1)
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word32)
@@ -24,8 +24,8 @@ import Network.HTTP.Types (Method, status200)
 import Network.Wai (Request, ResponseReceived, pathInfo, rawPathInfo, requestHeaders)
 import Simplex.Chat.PaymentService.Types (InvoiceId, ServicePaymentMethod)
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Encoding.String (StrEncoding (..), strParseJSON, textParseJSON)
-import Simplex.Messaging.Parsers (parseAll)
+import Simplex.Messaging.Encoding.String (StrEncoding (..))
+import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, taggedObjectJSON)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Util (eitherToMaybe, tshow)
 import StoreService.Names.Env (NamesEnv (..))
@@ -93,25 +93,9 @@ data NameCommand
   | NCRetry {registrationId :: RegistrationId}
   | NCCancel {invoiceId :: InvoiceId}
 
-instance J.FromJSON NameRequest where
-  parseJSON = J.withObject "names request" $ \o ->
-    NameRequest
-      <$> JT.explicitParseField (strParseJSON "binding") o "binding"
-      <*> o .: "command"
+$(JQ.deriveFromJSON (taggedObjectJSON $ dropPrefix "NC") ''NameCommand)
 
-instance J.FromJSON NameCommand where
-  parseJSON = J.withObject "names command" $ \o ->
-    o .: "type" >>= \case
-      "order" -> NCOrder <$> o .: "order" <*> JT.explicitParseField (textParseJSON "payment method") o "method" <*> o .: "price" <*> o .: "reveal"
-      "codeOrder" -> NCCodeOrder <$> o .: "order" <*> o .: "code" <*> o .: "reveal"
-      "find" -> pure NCFind
-      "readRegistration" -> NCReadRegistration <$> o .: "registrationId" <*> o .:? "seenVersion"
-      "readInvoice" -> NCReadInvoice <$> o .: "invoiceId" <*> o .:? "wait" <*> o .:? "seenVersion" <*> o .:? "seenPaid" <*> o .:? "seenFull"
-      "selectName" -> NCSelectName <$> o .: "registrationId" <*> o .: "order" <*> o .: "reveal"
-      "reveal" -> NCReveal <$> o .: "registrationId" <*> o .: "reveal"
-      "retry" -> NCRetry <$> o .: "registrationId"
-      "cancel" -> NCCancel <$> o .: "invoiceId"
-      t -> fail $ "unknown command " <> T.unpack t
+$(JQ.deriveFromJSON defaultJSON ''NameRequest)
 
 commandScope :: NameCommand -> (NameCommandTag, Limit)
 commandScope = \case
