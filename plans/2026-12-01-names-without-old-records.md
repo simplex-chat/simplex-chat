@@ -71,7 +71,7 @@ webapp/src/crypto/registration.ts
 
 webapp/src/flow.ts
   orderRequest          the cleared form
-  committedForm         the cleared form when its commitment is the order's, else the plain form
+  committedForm         the plain form when its commitment is the order's, else the cleared form
   openOrder, revealFor  committedForm
 
 webapp/dev/mock/service.ts
@@ -86,8 +86,9 @@ webapp/dev/mock/service.ts
 | the `RegisterName` digest and commitment of the cleared form, recorded as the vector `registerNameCleared` | NamesSignatureTests |
 | a reveal of the cleared form stored; one over the plain form for that commitment refused | NamesRevealTests |
 | a registration of the cleared form sent with `clearRecords` first; one of the plain form sent as before | NamesWorkerTests |
-| `recordCalls`, the commitment and `RegisterName` of both forms, against viem | webapp test/crypto.test.ts |
+| `recordCalls` and the commitment of both forms, against viem | webapp test/crypto.test.ts |
 | a new order in the cleared form; an order of the plain form opened and revealed in it | webapp test/flow.test.ts |
+| an order of the plain form accepted, revealed again and registered | webapp e2e/contract.spec.ts |
 | the page's commitment and digest equal the recorded vector | webapp test/contract/vectors.test.ts |
 
 ## Deployment
