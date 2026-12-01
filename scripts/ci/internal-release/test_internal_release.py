@@ -832,7 +832,6 @@ class PublishTest(ScriptTest):
             "ANDROID_TEST_KEYSTORE": b64("test keystore"),
             "ANDROID_TEST_KEYSTORE_PASSWORD": "keystore password",
             "ANDROID_TEST_KEY_ALIAS": "test",
-            "ANDROID_TEST_KEY_PASSWORD": "key password",
             "SIMPLEX_CHAT_TEST_TOKEN": "test token",
         }
         self.notes = (
@@ -895,7 +894,7 @@ class PublishTest(ScriptTest):
         aarch64, armv7a, verify = self.calls("apksigner-35.0.0")
         keystore = aarch64.argv[aarch64.argv.index("--ks") + 1]
         self.assertEqual(aarch64.file(keystore), b"test keystore")
-        key = ["--ks", keystore, "--ks-pass", "env:ANDROID_TEST_KEYSTORE_PASSWORD", "--ks-key-alias", "test", "--key-pass", "env:ANDROID_TEST_KEY_PASSWORD"]
+        key = ["--ks", keystore, "--ks-pass", "env:ANDROID_TEST_KEYSTORE_PASSWORD", "--ks-key-alias", "test", "--key-pass", "env:ANDROID_TEST_KEYSTORE_PASSWORD"]
         self.assertEqual(aarch64.argv, ["sign", "--alignment-preserved", *key, "--out", f"{self.release}/simplex.apk", f"{self.android}/simplex-aarch64.apk"])
         self.assertEqual(armv7a.argv, ["sign", "--alignment-preserved", *key, "--out", f"{self.release}/simplex-armv7a.apk", f"{self.android}/simplex-armv7a.apk"])
         self.assertEqual(verify.argv, ["verify", "--print-certs", f"{self.release}/simplex.apk"])

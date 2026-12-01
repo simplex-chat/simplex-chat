@@ -32,7 +32,7 @@ if [ -n "${ANDROID_TEST_KEYSTORE:-}" ]; then
   sign_apk() {
     "$apksigner" sign --alignment-preserved \
       --ks "$work/test.keystore" --ks-pass env:ANDROID_TEST_KEYSTORE_PASSWORD \
-      --ks-key-alias "$ANDROID_TEST_KEY_ALIAS" --key-pass env:ANDROID_TEST_KEY_PASSWORD \
+      --ks-key-alias "$ANDROID_TEST_KEY_ALIAS" --key-pass env:ANDROID_TEST_KEYSTORE_PASSWORD \
       --out "$release/$2" "$android/$1"
   }
   sign_apk simplex-aarch64.apk simplex.apk

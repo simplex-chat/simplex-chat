@@ -594,6 +594,5 @@ jobs:
           ANDROID_TEST_KEYSTORE: ${{ secrets.ANDROID_TEST_KEYSTORE }}
           ANDROID_TEST_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
           ANDROID_TEST_KEY_ALIAS: ${{ secrets.ANDROID_TEST_KEY_ALIAS }}
-          ANDROID_TEST_KEY_PASSWORD: ${{ secrets.ANDROID_TEST_KEY_PASSWORD }}
           SIMPLEX_CHAT_TEST_TOKEN: ${{ secrets.SIMPLEX_CHAT_TEST_TOKEN }}
         run: scripts/ci/internal-release/publish.sh "$RUNNER_TEMP/desktop" "$RUNNER_TEMP/android" "$RUNNER_TEMP/release"
