@@ -170,6 +170,27 @@ The owner's decisions that bind this plan, for the agents who implement and revi
 - Words: "> a per-client limit at the route before the body is read, with the logged text escaped and shortened. ok"
 - Shapes: part 3, section 4
 
+### D40. A reveal for an unknown id with a malformed body is answered 400
+- Decision: the reveal's body is read before its order, so a malformed or oversized body for an unknown id is answered `400 bad_request`, not `404 not_found`.
+- Date: 2026-11-30
+- Place: SimpleX channel, item 20497
+- Words: "> Recommendation: accept the 400. ok, sure"
+- Shapes: part 3, opening paragraph
+
+### D41. The handlers compare the order's owner with the request's
+- Decision: the handlers that read an order compare its owner with the binding's owner, so the order is read once; the layer checks the session, binding and signature only.
+- Date: 2026-12-01
+- Place: SimpleX channel, item 22578
+- Words: "on handlers - yes, what you did makes sense, double read is worse"
+- Shapes: part 3, sections 1 and 6
+
+### D42. JSON instances use standard encodings; the payment method's is its text form
+- Decision: JSON instances are derived or built on a type's `StrEncoding` or `TextEncoding`, as docs/contributing/CODE.md states; the JSON of `ServicePaymentMethod` is its text form, `card`, `btc` or `xmr`, in the names requests, the web requests and the badge RPC.
+- Date: 2026-12-01
+- Place: SimpleX channel, items 22564, 22670 and 22693
+- Words: "fix json instances"; "add one line to contributing that as much as possible, standard encodings must be used" (item 22564); "if badge RPC is not used for invoices yet, it can change of course" (item 22670); "> My proposal is to make ServicePaymentMethod's own JSON its text form ok" (item 22693)
+- Shapes: part 3, sections 1 and 4
+
 ### D17. A page session expires 1 hour after its last request
 - Decision: every request, polls included, extends the session; it has no hard limit.
 - Date: 2026-11-29
