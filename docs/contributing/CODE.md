@@ -40,6 +40,8 @@ Some files that use CPP language extension cannot be formatted as a whole, so in
 - Use qualified imports with short aliases (e.g., `import qualified Data.ByteString.Char8 as B`)
 - Use record syntax for types with multiple fields
 - Prefer explicit pattern matching over partial functions
+- You MUST use `Encoding` and `StrEncoding` instances for binary and human-readable forms of types, following the rules and the different defaults of decoders and parsers in [simplexmq's code guide](https://github.com/simplex-chat/simplexmq/blob/master/contributing/CODE.md).
+- You MUST use standard encodings for all other instances as much as possible: derive JSON instances with simplexmq's options (`defaultJSON`, `taggedObjectJSON`, `enumJSON`) or from a type's `StrEncoding` and `TextEncoding` (`StrJSON`, `strParseJSON`, `textParseJSON`), and write an instance by hand only when no standard encoding gives the required form.
 
 **Comments policy:**
 - Avoid redundant comments that restate what the code already says

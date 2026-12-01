@@ -731,8 +731,9 @@ fun UserProfileButton(image: String?, allRead: Boolean, onButtonClicked: () -> U
       Box {
         ProfileImage(
           image = image,
-          size = 37.dp * fontSizeSqrtMultiplier,
-          color = MaterialTheme.colors.secondaryVariant.mixWith(MaterialTheme.colors.onBackground, 0.97f)
+          size = 31.dp * fontSizeSqrtMultiplier,
+          color = MaterialTheme.colors.secondaryVariant.mixWith(MaterialTheme.colors.onBackground, 0.97f),
+          modifier = Modifier.centeredIn(37.dp * fontSizeSqrtMultiplier)
         )
         if (!allRead) {
           unreadBadge()
@@ -1193,7 +1194,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
 
 // Default top-level part used to complete a bare name typed in the search field (search field only;
 // the message parser and the wire format are unchanged).
-private const val DEFAULT_NAME_TLD = "testing"
+private const val DEFAULT_NAME_TLD = "simplex"
 // Shortest name that offers the button, so it is discoverable but does not flash on short prefixes.
 private const val MIN_NAME_LENGTH = 5
 // Wait this long after the last keystroke before the local name search runs.
