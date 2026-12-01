@@ -24,7 +24,7 @@ if (arch(i386) || arch(arm)) && os(linux)
 source-repository-package
     type: git
     location: https://github.com/evgeny-simplex/simplexmq.git
-    tag: 0b12845ad9d39b3edf28eb3c505df5e313655851
+    tag: 5ea8a7726908aa60d69af3116e47a471621f7be6
 
 source-repository-package
     type: git
@@ -86,3 +86,10 @@ source-repository-package
     location: https://github.com/well-typed/cborg.git
     tag: 60b6b2fe5a0277d03cf48c0d18fc8dcc09c3fb72
     subdir: cborg serialise
+
+-- Hackage postgresql-simple 0.7.0.1 requires base <4.22, this commit raises its bounds for GHC 9.14;
+-- the pin is removed when a release allows base 4.22, containers 0.8 and template-haskell 2.24
+source-repository-package
+    type: git
+    location: https://github.com/evgeny-simplex/postgresql-simple.git
+    tag: 20070bac60fae73010171cfc1771ab121a51b02d
