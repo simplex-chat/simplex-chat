@@ -103,7 +103,7 @@ export class CallGuard {
     const rules = this.rules(sessionID, agent)
     const {field = ""} = pathArguments[tool] ?? {}
     const given = args[field]
-    if (typeof given === "string" && given.split(/[\\/]/).includes("..") && !isPosixPathOnWindows(given)) args[field] = resolve(this.project.directory, given)
+    if (typeof given === "string" && given.split(/[\\/]/).includes("..") && !isPosixFolderOnWindows(tool, given)) args[field] = resolve(this.project.directory, given)
     await this.check(rules, tool, args)
     if (this.ownTasks.has(callID)) return
     if (tool === "task" && typeof args.prompt === "string") args.prompt = await this.withoutReferences(rules, args.prompt)
@@ -120,7 +120,7 @@ export class CallGuard {
   private async check(rules: Rules, tool: string, args: Fields): Promise<void> {
     const {field = "", permission} = pathArguments[tool] ?? {}
     const given = args[field]
-    if (typeof given === "string" && !isPosixPathOnWindows(given)) {
+    if (typeof given === "string" && !isPosixFolderOnWindows(tool, given)) {
       const path = resolve(this.project.directory, given)
       await this.checkLink(rules, path, permission)
       if (tool === "read" && !isFolder(path)) await this.checkInstructions(rules, path)
@@ -187,7 +187,7 @@ export class CallGuard {
     const {directory} = this.project
     for (let folder = dirname(path); folder.startsWith(directory) && folder !== directory; folder = dirname(folder)) {
       const file = instructionFiles.map(name => join(folder, name)).find(existsSync)
-      const real = file === undefined || file === path ? file : realPath(file)
+      const real = file === undefined ? undefined : realPath(file)
       if (file === undefined || real === undefined || real === file) continue
       const given = await rules()
       const shown = this.inProject(real) ?? real
@@ -317,8 +317,14 @@ export class CallGuard {
       env.CDPATH = ""
       return
     }
-    const isShellAllowed = evaluate(this.approved, "bash", "bash -c x") === "allow"
-    throw new Error(`This command needs an approval. ${isShellAllowed ? "opencode asks no more for bash -c, as it was always allowed there: write plain steps, or ask the person to restart opencode." : "Pass it to a shell, such as bash -c '...'."}`)
+    throw new Error(`This command needs an approval. ${this.wayToAsk(rules)}`)
+  }
+
+  // spec: spec/architecture.md#call-guard-command
+  private wayToAsk(rules: Rule[]): string {
+    if (evaluate(rules, "bash", "bash -c x") === "deny") return "Write it as plain steps."
+    if (evaluate(this.approved, "bash", "bash -c x") === "allow") return "opencode asks no more for bash -c, as it was always allowed there: write plain steps, or ask the person to restart opencode."
+    return "Pass it to a shell, such as bash -c '...'."
   }
 
   // spec: spec/architecture.md#call-guard-command
@@ -419,8 +425,8 @@ function isEntry(path: string): boolean {
 }
 
 // spec: spec/architecture.md#call-guard-link
-function isPosixPathOnWindows(path: string): boolean {
-  return process.platform === "win32" && path.startsWith("/")
+function isPosixFolderOnWindows(tool: string, path: string): boolean {
+  return process.platform === "win32" && tool === "bash" && path.startsWith("/")
 }
 
 // spec: spec/architecture.md#call-guard-link

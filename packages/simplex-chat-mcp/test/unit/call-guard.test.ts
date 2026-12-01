@@ -235,6 +235,22 @@ describe("commands", () => {
     for (const command of ["bash script.sh", "env python a.py"]) expect([command, await runs(command)]).toEqual([command, true])
   })
 
+  it("are to be written as plain steps when the rules deny a shell", async () => {
+    rules = [all, rule("bash", "*", "deny"), rule("bash", "git *", "allow")]
+    await bash("git show $A")
+    await expect(spawned()).rejects.toThrow("This command needs an approval. Write it as plain steps.")
+    rules = [...rules, rule("bash", "bash *", "ask")]
+    await bash("git show $A")
+    await expect(spawned()).rejects.toThrow("This command needs an approval. Pass it to a shell, such as bash -c '...'.")
+  })
+
+  it("have no approval by a request that comes after the end of their call", async () => {
+    await bash("ls", "id")
+    guard.ended("ses_1", "id", Date.now() + 1)
+    ask({callID: "id"})
+    await expect(spawned("id")).rejects.toThrow("needs an approval")
+  })
+
   it("with * or ? run without a request only when no rule asks for or denies other commands", async () => {
     rules = [...asks, rule("bash", "ls *", "allow")]
     for (const command of ["ls *.ts", "ls a?"]) expect(await runs(command)).toBe(true)
@@ -395,6 +411,26 @@ describe("links", () => {
     await call("read", {filePath: "src/a.ts"})
     guard = guardOf(join(dir, "linked/packages/a"), join(dir, "linked"))
     await call("read", {filePath: "../../src/a.ts"})
+  })
+
+  it("are no links when a file of a project that is reached through one is named by its real path", async () => {
+    symlinkSync(project, join(dir, "linked"))
+    guard = guardOf(join(dir, "linked"))
+    rules = [...asks, rule("read", "src/*", "ask")]
+    await call("read", {filePath: join(project, "src/a.ts")})
+  })
+
+  it("are refused on Windows also behind a path that starts with a slash, which only the folder of a command has from its shell", async () => {
+    link("other", "folder")
+    const {platform} = process
+    Object.defineProperty(process, "platform", {value: "win32"})
+    try {
+      for (const [tool, field] of [["read", "filePath"], ["write", "filePath"], ["edit", "filePath"], ["grep", "path"], ["glob", "path"]]) await expect(call(tool, {[field]: join(project, "folder")})).rejects.toThrow("is a link to")
+      const workdir = `${join(project, "folder")}/../src`
+      expect(await call("bash", {command: "ls", workdir})).toEqual({command: "ls", workdir})
+    } finally {
+      Object.defineProperty(process, "platform", {value: platform})
+    }
   })
 
   it("to a place that was always allowed are used", async () => {
@@ -562,6 +598,11 @@ describe("the prompt of a subagent", () => {
     guard.taskEnded("prt_1")
     guard.ended("ses_1", "prt_1", Date.now() + 1)
     expect(await call("task", {...args}, "prt_1")).toEqual({prompt: "Look at `@config/development"})
+  })
+
+  it("keeps an @ without a name", async () => {
+    rules = [...asks, rule("read", "*", "ask")]
+    expect(await call("task", {prompt: "a @ b, @"})).toEqual({prompt: "a @ b, @"})
   })
 
   it("is given to a subagent of the session only, and to a new one otherwise", async () => {

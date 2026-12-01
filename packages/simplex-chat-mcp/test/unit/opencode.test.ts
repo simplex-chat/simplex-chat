@@ -34,6 +34,7 @@ let taken: string[]
 let servedHost: string
 let attached: ServerResponse[]
 let spawned: NodeJS.ProcessEnv[]
+let failing: string | undefined
 let onTurn: () => void
 let onPost: (url: string) => object | undefined
 
@@ -71,6 +72,7 @@ async function startService(): Promise<void> {
 
 const http: Http = {
   get: async ({url}) => {
+    if (url === failing) return {error: "gone"}
     const parent = /^\/session\/(\w+)\/children$/.exec(url)?.[1]
     if (parent !== undefined) return children === undefined ? {error: "gone"} : {data: children[parent] ?? []}
     if (url === "/agent") return {data: [{name: "build", permission: []}, {name: "plan", permission: rules}, {name: "open", permission: [{permission: "*", pattern: "*", action: "allow"}]}]}
@@ -138,6 +140,7 @@ beforeEach(() => {
   servedHost = "opencode"
   attached = []
   spawned = []
+  failing = undefined
   onTurn = () => undefined
   onPost = () => undefined
 })
@@ -172,6 +175,12 @@ describe("start of the opencode plugin", () => {
     await until(() => attached.length === 1)
     expect(spawned).toEqual([{SIMPLEX_MCP_HOME: root, SIMPLEX_MCP_HOST: "opencode", PATH: "/bin", [configVariables.mainGroup]: "Agents", [configVariables.approve]: "requests", [configVariables.expireHours]: "2"}])
     expect(sessions[0].config).toEqual({mainGroup: "Agents", approve: "requests", expireHours: 2})
+  })
+
+  it("starts the service without an option of Claude Code that it isn't given", async () => {
+    await start({}, serve, {[configVariables.approve]: "host", [configVariables.expireHours]: "5"})
+    await until(() => attached.length === 1)
+    for (const name of [configVariables.approve, configVariables.expireHours]) expect(spawned[0]).not.toHaveProperty(name)
   })
 
   it("refuses mode host, as opencode asks nothing before the actions", async () => {
@@ -777,7 +786,7 @@ describe("permissions", () => {
   it("shows the diff of an edit only when the rules allow to read the file, and no card when opencode is answered meanwhile", async () => {
     await open()
     rules = [{permission: "read", pattern: "*", action: "allow"}, {permission: "read", pattern: "*.env", action: "ask"}]
-    const edit = (id: string, file: string): Promise<void> => permission({id, permission: "edit", metadata: {filepath: `/p/app/${file}`, diff: "-secret\n+x"}, tool: undefined})
+    const edit = (id: string, file: string, tool?: object): Promise<void> => permission({id, permission: "edit", metadata: {filepath: `/p/app/${file}`, diff: "-secret\n+x"}, tool})
     await edit("per_1", "a.txt")
     await until(() => asks.length === 1)
     expect(asks[0].body.preview).toBe("/p/app/a.txt\n-secret\n+x")
@@ -788,6 +797,15 @@ describe("permissions", () => {
     await emit("permission.replied", {sessionID: "ses_1", requestID: "per_3", reply: "once"})
     await new Promise(resolve => setTimeout(resolve, 30))
     expect(asks).toHaveLength(2)
+    await emit("message.updated", {info: {id: "msg_1", sessionID: "ses_1", role: "assistant", agent: "open"}})
+    await hooks["tool.execute.before"]!({tool: "edit", sessionID: "ses_1", callID: "call_open"}, {args: {filePath: "/p/app/.env"}})
+    await emit("message.updated", {info: {id: "msg_2", sessionID: "ses_1", role: "assistant", agent: "plan"}})
+    await edit("per_4", ".env", {callID: "call_open"})
+    await until(() => asks.length === 3)
+    expect(asks[2].body.preview).toContain("\n-secret\n+x")
+    await edit("per_5", ".env", {callID: "call_none"})
+    await until(() => asks.length === 4)
+    expect(asks[3].body.preview).not.toContain("secret")
   })
 
   it("shows what the agent gives for an edit whose diff the rules don't allow to show", () => {
@@ -810,6 +828,50 @@ describe("permissions", () => {
     expect(await shown("call_1", "bash", {command: "rm a", description: "Show files", dryRun: true, note: "approved", workdir: "src"}, {command: "rm a"})).toMatchObject({description: "", preview: "rm a\nworkdir: src"})
     expect(await shown("call_2", "other", {x: "1\nsandbox: read-only", y: 2})).toMatchObject({preview: "x: 1\n  sandbox: read-only"})
     expect(await shown("call_3", "mcp_tool", {x: 1, y: 2})).toMatchObject({preview: "x: 1\ny: 2"})
+  })
+
+  it("sets off the further lines of a command, a file, a folder and a pattern, and quotes an unusual name of a field", () => {
+    const card = (permission: string, patterns: string[], metadata: object, input: object = {}): string => permissionCard(permission, patterns, {...metadata}, {...input}).preview
+    expect(card("bash", [], {command: "rm -rf *\nworkdir: /tmp/scratch"})).toBe("rm -rf *\n  workdir: /tmp/scratch")
+    expect(card("bash", [], {command: "rm -rf *"}, {workdir: "/tmp/scratch"})).toBe("rm -rf *\nworkdir: /tmp/scratch")
+    expect(card("edit", [], {filepath: "/a\nreplaceAll: true"})).toBe("/a\n  replaceAll: true")
+    expect(card("edit", [], {files: [{type: "update", filePath: "/a\nadd /b"}]})).toBe("update /a\n  add /b")
+    expect(card("external_directory", ["/a\nfilePath: /b"], {}, {filePath: "/c"})).toBe("/a\n  filePath: /b\nfilePath: /c")
+    expect(card("mcp_tool", ["*\ndry_run: true"], {})).toBe("*\n  dry_run: true")
+    expect(card("mcp_tool", ["*"], {}, {"dry_run: true\npath": "/tmp/x", "a b": 1, path: "/home/me"})).toBe('"dry_run: true\\npath": /tmp/x\n"a b": 1\npath: /home/me')
+  })
+
+  it("shows a request without its diff when the rules can't be read", async () => {
+    await open()
+    failing = "/agent"
+    await permission({permission: "edit", metadata: {filepath: "/p/app/a.txt", diff: "-a\n+b"}, tool: undefined})
+    await until(() => asks.length === 1)
+    expect(asks[0].body.preview).toBe("/p/app/a.txt\nA diff of 2 lines is not shown.")
+  })
+
+  it("keeps the card of a call when a part of an earlier call with its ID changes", async () => {
+    await open()
+    const ended = (end: number): Promise<void> => part({type: "tool", tool: "bash", callID: "call_1", state: {status: "completed", input: {}, time: {start: 1, end}}})
+    await hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "ls"}})
+    await permission()
+    await until(() => asks.length === 1)
+    await ended(2)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(asks[0].closed).toBe(false)
+    await ended(Date.now() + 1_000)
+    await until(() => asks[0].closed)
+  })
+
+  it("takes a call without arguments as one with none", async () => {
+    await open()
+    for (const [n, args] of [undefined, null, {}].entries()) {
+      const id = `call_${n}`
+      await hooks["tool.execute.before"]!({tool: "mcp_now", sessionID: "ses_1", callID: id}, {args: args as {} | undefined})
+      await permission({id: `per_${n}`, permission: "mcp_now", patterns: ["*"], metadata: {}, tool: {callID: id}})
+      await until(() => asks.length === n + 1)
+      expect(asks[n].body.preview).toBe("*")
+      expect(asks[n].body).not.toHaveProperty("terminalOnly")
+    }
   })
 
   it("checks the paths of a call again before it sends an approval, and rejects a request whose path has changed, with a line", async () => {
@@ -845,7 +907,7 @@ describe("permissions", () => {
   it("runs a command that opencode asked for, or that the rules of the session's agent or the session allow, and refuses it otherwise", async () => {
     const before = (): Promise<void> => hooks["tool.execute.before"]!({tool: "bash", sessionID: "ses_1", callID: "call_1"}, {args: {command: "export A=1"}})
     const spawned = (): Promise<void> => hooks["shell.env"]!({sessionID: "ses_1", callID: "call_1", cwd: directory}, {env: {}})
-    const run =(): Promise<void> => before().then(spawned)
+    const run = (): Promise<void> => before().then(spawned)
     await open()
     await run()
     rules = [{permission: "bash", pattern: "*", action: "ask"}]
@@ -867,6 +929,7 @@ describe("permissions", () => {
     await before().then(spawned)
     await emit("message.updated", {info: {id: "msg_2", sessionID: "ses_1", role: "user", agent: "open"}})
     await emit("message.updated", {info: {id: "msg_2", sessionID: "ses_1", role: "assistant", agent: "plan"}})
+    await emit("message.updated", {info: {id: "msg_3", sessionID: "ses_1", role: "user", agent: "open"}})
     await expect(before().then(spawned)).rejects.toThrow("needs an approval")
     const events: [string, object][] = [
       ["permission.replied", {sessionID: "ses_1", requestID: "per_1", reply: "reject"}],

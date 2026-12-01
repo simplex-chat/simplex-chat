@@ -431,7 +431,7 @@ class Plugin {
         this.guard(event.type, () => this.onEvent(event))
       },
       "chat.message": async ({sessionID}, {message, parts}) => this.guard("prompt", () => this.onPrompt(sessionID, message.model, parts)),
-      "tool.execute.before": async (call, {args}) => (args === undefined ? undefined : calls.call(call, args)),
+      "tool.execute.before": (call, {args}) => calls.call(call, fieldsOf(args)),
       "shell.env": (call, {env}) => calls.command(call, env),
       "experimental.chat.system.transform": async ({sessionID}, {system}) => {
         if (sessionID === undefined || this.sessionOf(sessionID) === undefined) return
@@ -494,7 +494,10 @@ class Plugin {
       }
       case "message.part.updated": {
         const {id, sessionID, tool, callID, state} = event.properties.part
-        if (tool === "task" && state !== undefined) isEnded(state) ? calls.taskEnded(id) : calls.taskStarted(id)
+        if (tool === "task" && state !== undefined) {
+          if (isEnded(state)) calls.taskEnded(id)
+          else calls.taskStarted(id)
+        }
         return callID !== undefined && state !== undefined && isEnded(state) ? calls.ended(sessionID, callID, state.time?.end ?? 0) : undefined
       }
       case "permission.asked":
@@ -573,7 +576,7 @@ class Plugin {
     const child = this.children.has(sessionID) ? sessionID : undefined
     if (part.type === "text" && child === undefined) return session.text(part)
     if (part.type !== "tool" || tool === undefined || state === undefined) return
-    if (callID !== undefined && isEnded(state)) session.withdraw(ask => ask.sessionID === sessionID && ask.callID === callID)
+    if (callID !== undefined && isEnded(state) && this.context.calls.known(sessionID, callID) === undefined) session.withdraw(ask => ask.sessionID === sessionID && ask.callID === callID)
     if (tool === "task") return session.task({id, tool, state})
     if (tool === "question" || tool.startsWith(toolPrefix)) return
     session.step({id, tool, state}, child)
@@ -600,7 +603,7 @@ class Plugin {
     const call = tool === undefined ? {tool: "", input: {}} : calls.known(sessionID, tool.callID)
     const names = this.toolFields.get(call?.tool ?? "")
     const input = call === undefined || names === undefined ? call?.input : Object.fromEntries(Object.entries(call.input).filter(([name]) => names.includes(name)))
-    const showsDiff = stringOf(metadata.diff) === undefined || (await calls.mayShow(request, changedPaths(metadata)))
+    const showsDiff = stringOf(metadata.diff) === undefined || (await calls.mayShow(request, changedPaths(metadata)).catch(() => false))
     if (!calls.isPending(id)) return
     const card = {...permissionCard(permission, patterns, metadata, input ?? {}, showsDiff), ...(input === undefined ? {terminalOnly: true as const} : {})}
     const agent = this.children.get(sessionID)?.agent
@@ -965,19 +968,25 @@ export function permissionCard(permission: string, patterns: string[], metadata:
   const subject = changes.length > 0 ? changes : [command, filepath].flatMap(value => stringOf(value) ?? []).slice(0, 1)
   const shown = [...(typeof command === "string" ? ["command"] : []), ...(subject.length > 0 ? ["filePath"] : []), ...((diff !== "" && showsDiff) || permission === "external_directory" ? diffFields : []), ...(description !== "" && description === input.description ? ["description"] : [])]
   const given = permission === "doom_loop" ? fieldsOf(metadata.input) : input
-  const fields = Object.entries(given).flatMap(([field, value]) => (permission !== "doom_loop" && shown.includes(field) ? [] : [`${field}: ${(stringOf(value) ?? JSON.stringify(value)).replaceAll("\n", "\n  ")}`]))
+  const fields = Object.entries(given).flatMap(([field, value]) => (permission !== "doom_loop" && shown.includes(field) ? [] : [`${fieldName(field)}: ${stringOf(value) ?? JSON.stringify(value)}`]))
   const repeated = permission === "doom_loop" ? [`${stringOf(metadata.tool) ?? "tool"}, called again with the same input:`] : []
-  const request = visible([...(permission === "external_directory" ? patterns : []), ...subject, ...repeated, ...fields].join("\n") || patterns.join("\n"))
+  const entries = [...(permission === "external_directory" ? patterns : []), ...subject, ...repeated, ...fields].filter(entry => entry !== "")
+  const request = visible((entries.length > 0 ? entries : patterns).map(entry => entry.replaceAll("\n", "\n  ")).join("\n"))
   if (!fits(`${permission}\n${request}`, maxRequestBytes, maxRequestLines)) return {description: "", preview: `${request.split("\n").slice(0, maxCutLines).join("\n").slice(0, maxCutLength)}\n…`, terminalOnly: true}
   if (diff === "") return {description, preview: request}
   return {description, preview: `${request}\n${showsDiff && fits(diff, maxDiffBytes, maxDiffLines) ? diff : `A diff of ${diff.split("\n").length} lines is not shown.`}`}
 }
 
 // spec: spec/architecture.md#opencode-plugin-onpermission
+function fieldName(field: string): string {
+  return /^[\w.$-]+$/.test(field) ? field : JSON.stringify(field)
+}
+
+// spec: spec/architecture.md#opencode-plugin-onpermission
 function visible(text: string): string {
   return text
     .replaceAll("`", "ˋ")
-    .replace(/[^\n\t\P{C}]|[\p{Zl}\p{Zp}ᅟᅠ⠀ㅤﾠ]|(?! )\p{Zs}/gu, char => `\\u{${char.codePointAt(0)!.toString(16)}}`)
+    .replace(/[^\n\t\P{C}]|[\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}⠀]|(?! )\p{Zs}/gu, char => `\\u{${char.codePointAt(0)!.toString(16)}}`)
     .replace(/[ \t]{40,}/g, blanks => ` \\u{20}×${blanks.length} `)
 }
 
