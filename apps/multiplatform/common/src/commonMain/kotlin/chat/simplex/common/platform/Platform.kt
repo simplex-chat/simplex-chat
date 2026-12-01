@@ -57,7 +57,7 @@ interface PlatformInterface {
   @Composable fun desktopShowAppUpdateNotice() {}
   fun desktopSetupUpdateChecker() {}
   fun desktopRunningUiUpdate(): Boolean = false
-  fun desktopUseInstalledUi(): Boolean = false
+  fun desktopUseInstalledUi() {}
   fun desktopReloadUi() {}
 }
 /**

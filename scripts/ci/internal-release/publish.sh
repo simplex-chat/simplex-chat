@@ -18,6 +18,10 @@ if [ -n "${DESKTOP_UI_UPDATE_KEY:-}" ]; then
   for zip in "$release"/simplex-desktop-ui-*.zip; do
     [ -e "$zip" ] || continue
     unzip -p "$zip" ui.json > "$work/ui.json"
+    if ! jq -e --argjson numbers "$NUMBERS" '.version_code == $numbers.desktop.version_code' "$work/ui.json" > /dev/null; then
+      echo "::error::$(basename "$zip"): ui.json has version_code $(jq .version_code "$work/ui.json"), not the release's desktop build $(jq .desktop.version_code <<< "$NUMBERS")" >&2
+      exit 1
+    fi
     openssl pkeyutl -sign -inkey "$work/ui-update.pem" -rawin -in "$work/ui.json" -out "$work/ui.json.sig"
     (cd "$work" && zip -q "$zip" ui.json.sig)
   done

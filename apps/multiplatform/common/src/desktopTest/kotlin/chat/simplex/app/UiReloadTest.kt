@@ -10,6 +10,7 @@ import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.platform.ChatCtrl
 import chat.simplex.common.platform.chatRecvMsgWait
 import chat.simplex.common.platform.chatSendCmdRetry
+import chat.simplex.common.platform.desktopPlatform
 import chat.simplex.common.platform.initChatController
 import chat.simplex.common.platform.reloadedChatCtrl
 import chat.simplex.common.platform.reloadedChatDbEncrypted
@@ -45,6 +46,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardOpenOption.CREATE
@@ -324,6 +326,18 @@ class UiReloadTest {
     assertTrue(lock.isValid)
     handOffSingleInstance()
     assertSame(lock, reloadedInstanceLock)
+  }
+
+  @Test
+  fun outgoingUiStoresNoSettingsAfterTheReload() {
+    val file = File(desktopPlatform.configPath, "settings.properties")
+    val before = file.takeIf { it.exists() }?.readText()
+    val allowed = appPrefs.allowInternalBuilds.get()
+    simplexWindowState.reloading.value = true
+    appPrefs.allowInternalBuilds.set(!allowed)
+    val after = file.takeIf { it.exists() }?.readText()
+    appPrefs.allowInternalBuilds.set(allowed)
+    assertEquals(before, after, "the outgoing UI stored its settings after the reload")
   }
 
   private fun awaitTrue(condition: () -> Boolean) {

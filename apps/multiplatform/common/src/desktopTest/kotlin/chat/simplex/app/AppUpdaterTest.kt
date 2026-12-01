@@ -488,7 +488,8 @@ class AppUpdaterTest {
   }
 
   @Test
-  fun channelChangedDuringTheDownloadShowsNoReload() {
+  fun channelChangedDuringTheDownloadRemovesTheUiUpdatesAndShowsNoReload() {
+    val other = bundleDir(nextCode + 1, root = uiUpdatesDir)
     val zip = uiZip(bundle(nextCode, installedBase))
     serveUiUpdate(zip)
     served["/${uiZipName(installedBase)}"] = {
@@ -497,9 +498,9 @@ class AppUpdaterTest {
     }
     updateCheck(AppUpdatesChannel.INTERNAL) {
       press(uiDownloadButton(zip.size.toLong()))
-      waitUntil(timeoutMillis = 5_000) { uiUpdatesDir.resolve("$nextCode").exists() }
+      waitUntil(timeoutMillis = 5_000) { !other.exists() }
       waitForIdle()
-      assertEquals(UiUpdateState.STAGED, uiUpdateState(uiUpdatesDir.resolve("$nextCode")))
+      assertFalse(uiUpdatesDir.resolve("$nextCode").exists())
       assertFalse(AlertManager.shared.hasAlertsShown())
     }
   }
@@ -568,6 +569,27 @@ class AppUpdaterTest {
       keepConfirmedUiUpdate()
       assertEquals(state, uiUpdateState(running))
     }
+  }
+
+  @Test
+  fun aSecondCrashFailsOnlyAnUnconfirmedUiUpdate() {
+    for ((state, after) in listOf(
+      UiUpdateState.STARTED to UiUpdateState.FAILED,
+      UiUpdateState.RESTARTED to UiUpdateState.FAILED,
+      UiUpdateState.CONFIRMED to UiUpdateState.CONFIRMED
+    )) {
+      val running = runningUiUpdate(nextCode, state)
+      failUnconfirmedUiUpdate()
+      assertEquals(after, uiUpdateState(running), "$state")
+    }
+  }
+
+  @Test
+  fun failingADeletedUiUpdateWritesNothing() {
+    val running = runningUiUpdate(nextCode, UiUpdateState.STARTED)
+    running.deleteRecursively()
+    failRunningUiUpdate()
+    assertFalse(running.exists())
   }
 
   @Test

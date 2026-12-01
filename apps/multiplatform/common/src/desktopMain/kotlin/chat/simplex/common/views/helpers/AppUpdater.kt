@@ -244,7 +244,10 @@ fun checkForUpdate() {
                     showToast(generalGetString(MR.strings.app_check_for_updates_download_started))
                   }
                   val staged = uiDownload.downloadAndStage()
-                  if (appPrefs.appUpdateChannel.get() != channel) return@withLongRunningApi
+                  if (appPrefs.appUpdateChannel.get() != channel) {
+                    removeUiUpdates()
+                    return@withLongRunningApi
+                  }
                   if (staged) showUiUpdateStagedAlert() else showUpdateAlert(null)
                 }
               }) {

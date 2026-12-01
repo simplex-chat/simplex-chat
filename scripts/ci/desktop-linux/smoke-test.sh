@@ -526,7 +526,10 @@ use_installed_ui() {
   scroll_to "Use the installed UI" || fail "no \"Use the installed UI\" in Developer tools"
   "$ui" shot use-installed-ui
   "$ui" click-text "Use the installed UI" 10
-  "$ui" wait "Search or paste SimpleX link" 60 || fail "no chat list after \"Use the installed UI\" reloaded the UI"
+  "$ui" wait "Please restart the app." 10 || fail "no request to restart after \"Use the installed UI\""
+  "$ui" shot use-installed-ui-restart
+  "$ui" click-text OK 10
+  back_to_chat_list || fail "no chat list after \"Use the installed UI\""
 }
 
 app_build() {
@@ -647,7 +650,9 @@ check_ui_reload() {
   check "the UI reloads again from the UI update $next" app_build $((code + 1))
   use_installed_ui
   check "\"Use the installed UI\" marks the UI update $next failed" ui_update_state $next FAILED
-  check "\"Use the installed UI\" reloads the installed UI of build $code" app_build "$code"
+  check "\"Use the installed UI\" keeps the UI update $next running until a restart" app_build $((code + 1))
+  reload_ui third
+  check "a reload after \"Use the installed UI\" runs the installed UI of build $code" app_build "$code"
   sleep 15
   check "the installed UI in a class loader of its own writes no state file into the app" [ ! -e "$app_dir/lib/app/state" ]
   check "the app logs the three reloads" [ "$(ui_reloads)" -eq $((reloads + 3)) ]

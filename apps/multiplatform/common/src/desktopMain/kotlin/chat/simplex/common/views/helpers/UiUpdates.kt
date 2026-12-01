@@ -143,6 +143,11 @@ fun failRunningUiUpdate() {
   runningUiUpdateDir()?.let { setUiUpdateState(it, UiUpdateState.FAILED) }
 }
 
+fun failUnconfirmedUiUpdate() {
+  val dir = runningUiUpdateDir() ?: return
+  if (uiUpdateState(dir) in listOf(UiUpdateState.STARTED, UiUpdateState.RESTARTED)) setUiUpdateState(dir, UiUpdateState.FAILED)
+}
+
 fun useInstalledUi() {
   val running = runningUiUpdateDir()
   uiUpdateDirs().filter { it != running }.forEach { it.deleteRecursively() }
@@ -271,7 +276,7 @@ internal fun uiUpdateState(dir: File): UiUpdateState {
 }
 
 internal fun setUiUpdateState(dir: File, state: UiUpdateState) {
-  File(dir, UI_UPDATE_STATE).writeText(state.name)
+  if (dir.isDirectory) File(dir, UI_UPDATE_STATE).writeText(state.name)
 }
 
 internal fun uiBase(coreHash: String, dependencies: List<String>, runtime: List<String>, options: List<String>): String {

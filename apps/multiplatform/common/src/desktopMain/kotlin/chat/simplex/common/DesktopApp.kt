@@ -50,7 +50,7 @@ fun showApp() {
               shareText = true
             )
             Log.e(TAG, "App crashed, thread name: " + Thread.currentThread().name + ", exception: " + e.stackTraceToString())
-            if (++crashes > 1) failRunningUiUpdate()
+            if (++crashes > 1) failUnconfirmedUiUpdate()
             // Must precede dispatchEvent — handleCloseRequest reads this flag.
             closedByError.value = true
             window.dispatchEvent(WindowEvent(window, WindowEvent.WINDOW_CLOSING))

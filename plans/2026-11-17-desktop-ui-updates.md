@@ -10,7 +10,7 @@ Testers on the Internal update channel download and install a full package for e
 - An app on the Internal channel offers the zip whose base equals its own as the first button of the update alert, "Download UI update (<size>)"; after the tester's tap it downloads the zip, verifies it into its data folder and shows "Installed successfully" with "Reload now".
 - Without such a zip, or when its download or verification fails, the app offers the packages, as before.
 - At each start, the installed app verifies the staged UI updates again and runs the newest valid one.
-- A UI update that fails to start, or crashes twice in one session, is marked failed: the next valid one runs, else the installed UI.
+- A UI update that fails to start, or crashes twice in one session before its confirmation, is marked failed: the next valid one runs, else the installed UI.
 - Leaving Internal removes the UI updates.
 - Developer tools' "Use the installed UI" marks the running UI update failed and removes the others; the installed UI runs after a restart.
 
@@ -98,7 +98,6 @@ stateDiagram-v2
   RESTARTED --> CONFIRMED: app closed or UI reloaded
   RESTARTED --> FAILED: next start, not confirmed
   RESTARTED --> FAILED: second crash in a session
-  CONFIRMED --> FAILED: second crash in a session
   STARTED --> FAILED: Use the installed UI
   RESTARTED --> FAILED: Use the installed UI
   CONFIRMED --> FAILED: Use the installed UI

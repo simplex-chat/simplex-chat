@@ -97,7 +97,7 @@ sequenceDiagram
 - A UI that fails in a reload marks its UI update failed, and the process exits; the next start runs an older UI.
 - With a self-destruct passcode, the controller starts only after the passcode is entered, and the handed-off one would serve the decoy profile, so the reload is refused.
 - `simplex.ui_update` names the running UI update's directory; the installed own jars run with the property cleared, so they confirm and fail nothing.
-- "Use the installed UI" marks the running UI update failed and reloads; the update alert offers "Reload now".
+- "Use the installed UI" marks the running UI update failed and asks for a restart, as the update's code runs until the process ends; the update alert offers "Reload now".
 
 ## Rule for UI code
 
@@ -106,11 +106,11 @@ UI code loads classes and resources through its own classes, never through the t
 ## What breaks
 
 - The UI state in memory: the open chat, scroll positions, drafts, modals; the new UI opens on the chat list.
-- An event that the old receiver took before its cancellation is processed by the old UI only.
-- Jobs and threads of the old UI run until they end; its commands fail without the controller.
+- An event that the old UI processed before the reload stays processed by it; one that it took and did not process reaches the new UI.
+- Jobs and threads of the old UI run until they end; its commands fail without the controller, and its settings are no longer stored.
 - Each reload keeps the old UI's classes while a thread, a listener or Compose's global state references them; the log has the heap after each reload.
 - The old UI's system notifications stay, with its actions.
-- A reload before a UI update's confirmation marks the update failed.
+- A reload before a UI update's first confirmation marks the update failed; a reload of a confirmed one keeps it confirmed.
 - The launch arguments, a link among them, are handled again by each UI.
 - The UI's temporary folder is emptied at each reload.
 - spec/*.md reference Core.kt for the JNI declarations.
@@ -126,6 +126,6 @@ UI code loads classes and resources through its own classes, never through the t
 | SingleInstance.kt | the lock handed off and taken over |
 | UiUpdates.kt | runReloadedUis, runUi, installedUiMain, uiMain; CoreKt visible to UI class loaders |
 | AppUpdater.kt | "Reload now" for a staged UI update |
-| Main.kt | startUi; runReloadedUis after it; loadCoreLibrary; "Use the installed UI" reloads |
+| Main.kt | startUi; runReloadedUis after it; loadCoreLibrary; "Use the installed UI" |
 | DeveloperView.kt, Platform.kt, strings.xml | "Reload UI" in the desktop developer options; "Reload now" |
 | smoke-test.sh | reloads from the installed UI to a UI update, between UI updates, and to the installed own jars |

@@ -1009,6 +1009,13 @@ class PublishTest(ScriptTest):
         )
         self.assertEqual(verified, b"Signature Verified Successfully\n")
 
+    def test_ui_update_of_another_build_is_not_signed(self):
+        self.numbers["desktop"] = {**self.numbers["desktop"], "version_code": 177}
+        result = self.publish(**self.secrets)
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(result.stderr, f"::error::{self.ui_update}: ui.json has version_code 176, not the release's desktop build 177\n")
+        self.assertEqual(self.calls(), [])
+
     def test_apks_are_signed_with_the_test_key_by_the_newest_apksigner(self):
         self.publish_release().check_returncode()
         self.assertEqual(self.calls("apksigner-9.0.0"), [])

@@ -11,7 +11,6 @@ import androidx.compose.ui.input.pointer.*
 import chat.simplex.common.acquireSingleInstance
 import chat.simplex.common.installOpenUriHandler
 import chat.simplex.common.linkFromArgs
-import chat.simplex.common.reloadUi
 import chat.simplex.common.reloadUiOrAlert
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.size
@@ -114,9 +113,8 @@ private fun initHaskell() {
 
     override fun desktopRunningUiUpdate(): Boolean = runningUiUpdateDir() != null
 
-    override fun desktopUseInstalledUi(): Boolean {
+    override fun desktopUseInstalledUi() {
       useInstalledUi()
-      return reloadUi()
     }
 
     override fun desktopReloadUi() {
