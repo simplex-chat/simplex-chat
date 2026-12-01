@@ -53,11 +53,6 @@ source-repository-package
     location: https://github.com/simplex-chat/android-support.git
     tag: 9aa09f148089d6752ce563b14c2df1895718d806
 
-source-repository-package
-    type: git
-    location: https://github.com/simplex-chat/zip.git
-    tag: 2eff156c3aac389e35d38bf10a52733d7061640a
-
 -- backported fork due http-5.0
 source-repository-package
     type: git
