@@ -1280,7 +1280,8 @@ Content-Type: text/plain
 ```
 
 It answers `200 {"unavailable": true}` for a label that an order would refuse by the list, and for one
-over 63 characters, else `{"unavailable": false}`, as for every label while the list is empty or not set.
+over 63 characters, else `{"unavailable": false}`, as for every label of up to 63 characters while the list
+is empty or not set.
 A body that is not such an object answers `400 bad_request`. Its answers have
 `Access-Control-Allow-Origin: https://app.simplex.domains`, and a `text/plain` request is sent by browsers
 without a preflight. A client has 10 checks a minute, and the label is not logged. Without `[names]`, the
