@@ -69,7 +69,7 @@ void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 - `colour_profile`: 1 for an ICC profile with the primaries of Display P3, 0 otherwise; the pixels keep the picture's colours, and the apps tag their bitmaps with the profile.
 - `next_frame` writes the next frame, premultiplied, as RGBA (`format` 0) or BGRA (1) rows of `row_bytes`, and returns its duration in milliseconds as the file declares it, 0 for a still picture, or -1 for an error. After the last frame the first follows; a still picture is written again at each call.
 - `close` frees the handle. Each function may be called from any thread, with different handles at the same time.
-- `bmp_header` writes the 14-byte file header of a BMP file whose remaining `len` bytes are `dib`, a BMP without its file header, as in the Windows clipboard formats CF_DIB and CF_DIBV5. The desktop app writes the header and the DIB of a pasted bitmap into a file, which it opens and sends as a picked file; the core opens no DIB without that header.
+- `bmp_header` writes the 14-byte file header of a BMP file whose remaining `len` bytes are `dib`, a BMP without its file header, as in the Windows clipboard formats CF_DIB and CF_DIBV5. The desktop app writes the header and the DIB of a pasted bitmap into a file, which it opens and sends as a picked file; for a DIB without that header, the core returns status 1.
 
 ```mermaid
 sequenceDiagram
