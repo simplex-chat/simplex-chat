@@ -12,7 +12,7 @@ module MobileTests (mobileTests) where
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import Codec.Picture (DynamicImage (ImageRGB8, ImageRGBA8), GifLooping (..), Image (..), PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, encodeTiff, generateImage)
+import Codec.Picture (DynamicImage (ImageRGB8, ImageRGBA8), GifLooping (..), Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, encodeTiff, generateImage)
 import Codec.Picture.Gif (GifFrame (..))
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
@@ -124,6 +124,7 @@ mobileTests = do
       it "should decode JPEG at the scale that fits the box in its orientation via C API" testImageJpegScaleCApi
       it "should return the status of pictures that do not open via C API" testImageStatusCApi
       it "should open BMP pictures via C API" testImageBmpCApi
+      it "should return the BMP file header of a DIB via C API" testImageBmpHeaderCApi
       it "should open encrypted picture files via C API" testImageEncryptedFileCApi
       it "should apply the limits of pictures from others and of picked pictures via C API" testImageLimitsCApi
       it "should read pictures from a pipe up to the limit via C API" testImagePipeCApi
@@ -628,6 +629,20 @@ testImageBmpCApi ps = do
   (0, frame) <- readFrame scaled 16 8 0
   quadrants (ImageRGBA8 $ Image 16 8 $ VS.fromList $ B.unpack frame) `shouldBe` [red, green, blue, white]
   cChatImageClose scaled
+
+testImageBmpHeaderCApi :: TestParams -> IO ()
+testImageBmpHeaderCApi _ =
+  forM_ bitmaps $ \bmp -> do
+    (dib, len) <- cBuffer $ B.drop 14 bmp
+    allocaBytes 14 $ \header -> do
+      cChatImageBmpHeader dib len header
+      B.packCStringLen (castPtr header, 14) `shouldReturn` B.take 14 bmp
+  where
+    bitmaps =
+      [ LB.toStrict $ encodeBitmap $ generateImage quadrant 64 32,
+        LB.toStrict $ encodeBitmap $ generateImage (\x y -> PixelRGBA8 (fromIntegral x) (fromIntegral y) 128 (fromIntegral $ x + y)) 37 23,
+        LB.toStrict $ encodeBitmap (generateImage (\x y -> fromIntegral $ x * 5 + y * 3) 37 23 :: Image Pixel8)
+      ]
 
 testImageEncryptedFileCApi :: TestParams -> IO ()
 testImageEncryptedFileCApi ps = do

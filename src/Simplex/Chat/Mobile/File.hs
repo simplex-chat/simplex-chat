@@ -21,6 +21,7 @@ module Simplex.Chat.Mobile.File
     cChatImageOpenDataUri,
     cChatImageNextFrame,
     cChatImageClose,
+    cChatImageBmpHeader,
     DisplayImage,
     ImageInfo (..),
     OpenedImage (..),
@@ -314,6 +315,9 @@ cChatImageClose image = unless (noImage image) $ do
 
 noImage :: StablePtr DisplayImage -> Bool
 noImage = (== nullPtr) . castStablePtrToPtr
+
+cChatImageBmpHeader :: Ptr Word8 -> CInt -> Ptr Word8 -> IO ()
+cChatImageBmpHeader _ _ _ = pure ()
 
 runCatchExceptT :: ExceptT String IO a -> IO (Either String a)
 runCatchExceptT action = runExceptT action `catchAll` (pure . Left . show)
