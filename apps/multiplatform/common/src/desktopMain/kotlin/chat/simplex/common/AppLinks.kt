@@ -1,7 +1,9 @@
 package chat.simplex.common
 
 import androidx.compose.ui.platform.UriHandler
+import chat.simplex.common.platform.DesktopPlatform
 import chat.simplex.common.platform.chatModel
+import chat.simplex.common.platform.xdgDefaultSchemeHandler
 import chat.simplex.common.views.chatlist.isAppLink
 import chat.simplex.common.views.chatlist.isConnectionLink
 import java.awt.Desktop
@@ -35,11 +37,21 @@ fun installOpenUriHandler() {
   }
 }
 
-internal fun macUriHandler(parentUriHandler: UriHandler, run: (List<String>) -> String?): UriHandler = object: UriHandler {
+internal fun desktopUriHandler(
+  platform: DesktopPlatform,
+  parentUriHandler: UriHandler,
+  run: (List<String>) -> String?,
+  start: (List<String>) -> Unit,
+  shellOpen: (String) -> Boolean
+): UriHandler = object: UriHandler {
   override fun openUri(uri: String) {
-    when (URI(uri).scheme?.lowercase()) {
-      null, "http", "https" -> parentUriHandler.openUri(uri)
-      else -> if (run(listOf("open", uri)) == null) throw IOException()
+    val scheme = URI(uri).scheme?.lowercase()
+    when {
+      scheme == null || scheme == "http" || scheme == "https" -> parentUriHandler.openUri(uri)
+      platform.isMac() -> if (run(listOf("open", uri)) == null) throw IOException()
+      platform.isWindows() -> if (!shellOpen(uri)) throw IOException()
+      xdgDefaultSchemeHandler("x-scheme-handler/$scheme", run) == null -> throw IOException()
+      else -> start(listOf("xdg-open", uri))
     }
   }
 }

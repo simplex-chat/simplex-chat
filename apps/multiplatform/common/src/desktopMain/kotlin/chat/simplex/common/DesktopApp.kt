@@ -133,7 +133,7 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
 //      val hardwareAccelerationDisabled = remember { listOf(GraphicsApi.SOFTWARE_FAST, GraphicsApi.SOFTWARE_COMPAT, GraphicsApi.UNKNOWN).contains(window.renderApi) }
       simplexWindowState.window = window
       val parentUriHandler = LocalUriHandler.current
-      CompositionLocalProvider(LocalUriHandler provides remember { if (desktopPlatform.isMac()) macUriHandler(parentUriHandler, ::runProcess) else parentUriHandler }) {
+      CompositionLocalProvider(LocalUriHandler provides remember { desktopUriHandler(desktopPlatform, parentUriHandler, ::runProcess, ::startProcess, ::windowsShellOpen) }) {
         AppScreen()
       }
       if (simplexWindowState.openDialog.isAwaiting) {
