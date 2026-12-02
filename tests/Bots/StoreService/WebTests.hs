@@ -286,10 +286,10 @@ badgeWebTests = do
     it "answers at once when it holds a payment the page has not seen" testHoldAnswersAPaymentThePageHasNotSeen
     it "answers a verdict that arrived with no figure to go with it" testHoldAnswersAVerdictWithNoFigure
     it "holds ?wait=open, and is woken by publish rather than polled" testHoldIsWokenNotPolled
-    it "refuses over sixty reads a minute from one IP, with the wait in Retry-After and retryAfter" testReadRateLimit
+    it "refuses over 120 reads a minute from one network, with the wait in Retry-After and retryAfter" testReadRateLimit
     it "takes the client from X-Forwarded-For only when it is trusted" testForwardedForOnlyWhenTrusted
     it "uses a forwarded client only when it parses as an IP address, an IPv4 one in its canonical form" testForwardedForMustBeAnAddress
-    it "keys an IPv6 client by its /64 and an IPv4-mapped one by its IPv4 address" testIPv6ClientKey
+    it "keys a client by its IPv4 /24 or IPv6 /48, an IPv4-mapped one by its IPv4 /24" testIPv6ClientKey
     it "caps checkouts of every client together, counting only those that reach the provider" testInvoicesLimitForAll
     it "caps checkouts per IPv4 /24 and IPv6 /48 before the shared cap, so the refused ones take none of it" testCheckoutLimitPerNetwork
     it "admits a card checkout while the BTCPay ones are used up, the refused BTCPay ones taking none of the network's" testCardCheckoutPastSpentBTCPay
@@ -410,7 +410,7 @@ badgeWebTests = do
     it "refuses a body over the size cap before reading it all" testOversizedBodyCostsNothing
     it "answers method card with provider_unavailable when no Stripe provider is configured" testCardUnconfigured503
     it "answers a provider that failed to create with provider_unavailable, writing nothing" testProviderFailureWritesNothing
-    it "refuses the sixth create in a minute, with the wait in Retry-After and retryAfter, without reaching the provider" testCreateRateLimit
+    it "refuses a create past 20 a minute from one network, refused ones included, with the wait in Retry-After and retryAfter, without reaching the provider" testCreateRateLimit
   describe "store service card" $ do
     it "creates a Stripe PaymentIntent, carrying its clientSecret and a stripe invoice row" testCardCreatesSession
     it "cancels an overdue card order's intent at Stripe before expiring it" testCardSweepCancelsTheIntent
@@ -1896,7 +1896,7 @@ testForwardedForOnlyWhenTrusted :: IO ()
 testForwardedForOnlyWhenTrusted = bounded "forwarded-for" $ do
   let target = "/api/invoice/no-such-invoice"
       forgedBy i = ("X-Forwarded-For", BC.pack ("203.0.113." <> show (i :: Int)) <> ", 10.0.0.1")
-      proxiedFor i = ("X-Forwarded-For", BC.pack ("10.0.0." <> show (i :: Int)))
+      proxiedFor i = ("X-Forwarded-For", BC.pack ("10.0." <> show (i :: Int) <> ".1"))
   withWebApp $ \_ client -> do
     forged <- mapM (\i -> statusOf <$> webRequest client "GET" target [forgedBy i]) [1 .. readsPerMinute]
     forged `shouldSatisfy` all (== 404)
@@ -1938,13 +1938,14 @@ testIPv6ClientKey :: IO ()
 testIPv6ClientKey = bounded "IPv6 client key" $ withWebAppForwarded True $ \_ client -> do
   let target = "/api/invoice/no-such-invoice"
       from v = statusOf <$> webRequest client "GET" target [("X-Forwarded-For", v)]
-  -- addresses in one /64, written in different forms
-  statuses <- mapM from (take readsPerMinute $ cycle ["2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff", "2001:0db8:0001:0002:0:0:0:9"])
+  -- addresses in one /48, written in different forms
+  statuses <- mapM from (take readsPerMinute $ cycle ["2001:db8:1:2::1", "2001:db8:1:ffff:ffff:ffff:ffff:ffff", "2001:0db8:0001:0003:0:0:0:9"])
   statuses `shouldSatisfy` all (== 404)
-  from "2001:db8:1:2::abcd" `shouldReturn` 429
-  from "2001:db8:1:3::1" `shouldReturn` 404
+  from "2001:db8:1:4::abcd" `shouldReturn` 429
+  from "2001:db8:2::1" `shouldReturn` 404
   replicateM_ readsPerMinute $ from "192.0.2.44" `shouldReturn` 404
-  from "::ffff:192.0.2.44" `shouldReturn` 429
+  from "::ffff:192.0.2.45" `shouldReturn` 429
+  from "192.0.3.44" `shouldReturn` 404
 
 testInvoicesLimitForAll :: IO ()
 testInvoicesLimitForAll = bounded "checkouts for all" $ withSeededCheckout $ \client -> do
@@ -2109,7 +2110,7 @@ testHandlerExceptionIsLogged = bounded "handler exception logged" $ withWebAppEx
   filter (not . ("[ERROR " `T.isPrefixOf`)) (filter ("badge_code_invoices" `T.isInfixOf`) (T.lines logs)) `shouldBe` []
 
 createsPerMinute :: Int
-createsPerMinute = 5
+createsPerMinute = 20
 
 testExpiryMinutes :: Int
 testExpiryMinutes = 45
@@ -2556,9 +2557,11 @@ distinctProviderRefs ref =
 testCreateRateLimit :: IO ()
 testCreateRateLimit = bounded "create rate limit" $ withCheckoutProvider distinctProviderRefs $ \ref env client -> do
   let attempt n = postCreateAs client 20 (createBody supporterPriceId Nothing "btc" (codeHashText (sampleCode <> T.pack (show (n :: Int)))))
-  allowed <- mapM (fmap statusOf . attempt) [1 .. createsPerMinute]
+      checkouts = lmPerMinute checkoutLimit
+  allowed <- mapM (fmap statusOf . attempt) [1 .. checkouts]
   allowed `shouldSatisfy` all (== 200)
-  refused <- attempt (createsPerMinute + 1)
+  replicateM_ (createsPerMinute - checkouts) $ statusOf <$> postCreateAs client 20 "{}" `shouldReturn` 400
+  refused <- postCreateAs client 20 "{}"
   statusOf refused `shouldBe` 429
   J.decode (responseBody refused) `shouldBe` Just (J.object ["type" .= ("rate_limited" :: Text), "retryAfter" .= (headerOf refused "Retry-After" >>= readMaybe . BC.unpack :: Maybe Int)])
   storeFixture "invoice-rate-limited" (statusOf refused) (J.Object . KM.delete "retryAfter" <$> J.decode (responseBody refused)) Nothing
@@ -2566,8 +2569,8 @@ testCreateRateLimit = bounded "create rate limit" $ withCheckoutProvider distinc
   case headerOf refused "Retry-After" >>= (readMaybe . BC.unpack) of
     Just seconds -> seconds `shouldSatisfy` \s -> s >= (1 :: Int) && s <= 60
     Nothing -> expectationFailure ("Retry-After is " <> show (headerOf refused "Retry-After"))
-  length <$> stubCalls ref `shouldReturn` createsPerMinute
-  invoiceCount (weStore env) `shouldReturn` createsPerMinute
+  length <$> stubCalls ref `shouldReturn` checkouts
+  invoiceCount (weStore env) `shouldReturn` checkouts
 
 settleAt :: UTCTime
 settleAt = UTCTime (fromGregorian 2026 9 2) (secondsToDiffTime (12 * 3600 + 34 * 60 + 56))

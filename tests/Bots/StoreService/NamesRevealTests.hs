@@ -9,7 +9,7 @@ module Bots.StoreService.NamesRevealTests (namesRevealTests) where
 
 import Bots.StoreService.FakeEthNode
 import Bots.StoreService.NamesContractsTests (noncesCall)
-import Bots.StoreService.NamesOrdersTests (Ctx (..), Order (..), aliceOrder, blockedRequests, communityTerms, invoiceRegistration, keyA, orderSeconds, orderTime, placed, post, recordingHandlers, registrationOf, settleNow, settled, withOrders)
+import Bots.StoreService.NamesOrdersTests (Ctx (..), Order (..), aliceOrder, blockedRequests, communityTerms, invoiceRegistration, keyA, namesAs, orderSeconds, orderTime, placed, post, recordingHandlers, registrationOf, settleNow, settled, withOrders)
 import Bots.StoreService.NamesOwnerTests (answerFree, postSelection, selectionBody, selectionOf)
 import Bots.StoreService.NamesPhasesTests (change, held, registrationPath, seenVersion, woken)
 import Bots.StoreService.NamesStoreTests (hashFixture, ownerA)
@@ -52,7 +52,7 @@ import StoreService.Names.Store (Commit (..), FailReason (..), NameRegistrationO
 import StoreService.Web.Http (createLimit, holdMicros, maxBodyBytes, readLimit)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Owner (legacySelectNameHandler)
-import StoreService.Web.Names.Registration (registrationHandler, revealHandler)
+import StoreService.Web.Names.Registration (legacyRegistrationHandler, legacyRevealHandler)
 import StoreService.Web.Server (WebEnv (..), webApp)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -62,6 +62,7 @@ namesRevealTests = describe "StoreService names: reveal" $ do
   describe "accepted" $ do
     it "accepts a reveal with links, setting the label at a new version and waking a held poll" testWithLinks
     it "accepts a reveal without links" testWithoutLinks
+    it "accepts the owner's reveal in the new form" testRevealNewForm
     it "accepts a reveal of the commitment's own form, with or without the cleared records, and refuses the other form's" testClearedForm
     it "accepts the reveal the page signs, as viem signs it" testViemReveal
     it "accepts a reveal with two records at the link bound, within the body cap" testRecordsAtBound
@@ -96,8 +97,8 @@ withReveals action = withOrders $ \ctx@Ctx {cNode, cOrders, cWeb, cHandlers} -> 
   answerCall cNode fakeSponsor noncesCall $ Returns $ uint256 (0 :: Int)
   let web = cWeb {weOrders = Just cOrders}
       routes = \case
-        ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler cOrders (weHttp web) holdMicros (RegistrationId rid)}
-        ["api", "registration", rid, "reveal"] -> Just Route {rMethod = "POST", rLimit = readLimit, rHandler = revealHandler cOrders (RegistrationId rid)}
+        ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = legacyRegistrationHandler cOrders (weHttp web) holdMicros (RegistrationId rid)}
+        ["api", "registration", rid, "reveal"] -> Just Route {rMethod = "POST", rLimit = readLimit, rHandler = legacyRevealHandler cOrders (RegistrationId rid)}
         ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler cOrders (weProviders web) (weWaiters web) (RegistrationId rid)}
         _ -> Nothing
       app req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) routes req respond)
@@ -361,6 +362,15 @@ testWithoutLinks = withReveals $ \Fx {fCtx = ctx} -> do
   ownerReveal ctx rid bare `shouldReturn` accepted
   fmap (\NameReveal {rvLabel, rvContactLink, rvChannelLink} -> (rvLabel, rvContactLink, rvChannelLink)) . nrReveal <$> stored ctx rid
     `shouldReturn` Just ("alicebakery", Nothing, Nothing)
+
+testRevealNewForm :: IO ()
+testRevealNewForm = withReveals $ \Fx {fCtx = ctx} -> do
+  let bare = alice {rContactLink = Nothing, rChannelLink = Nothing}
+  rid@(RegistrationId ridText) <- committed ctx (orderOf bare)
+  body <- ownerBody ctx bare
+  byA <- namesAs ctx keyA ownerA
+  byA ["type" .= ("reveal" :: Text), "registrationId" .= ridText, "reveal" .= body] `shouldReturn` accepted
+  fmap rvLabel . nrReveal <$> stored ctx rid `shouldReturn` Just "alicebakery"
 
 testClearedForm :: IO ()
 testClearedForm =

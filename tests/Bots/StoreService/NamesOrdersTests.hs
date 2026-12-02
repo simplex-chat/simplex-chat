@@ -62,6 +62,7 @@ module Bots.StoreService.NamesOrdersTests
     termsEntry,
     otherCommunityTerms,
     listOnChain,
+    namesAs,
   )
 where
 
@@ -82,6 +83,7 @@ import Crypto.Random (ChaChaDRG)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
+import Data.Aeson.Types (Pair)
 import qualified Data.ByteArray as BA
 import Data.ByteString (ByteString)
 import qualified Data.ByteString.Char8 as BC
@@ -92,12 +94,13 @@ import qualified Data.Map.Strict as M
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
+import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import qualified Data.Text.IO as TIO
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime, getCurrentTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Data.Word (Word64)
 import Network.HTTP.Client (defaultManagerSettings, newManager, responseHeaders)
-import Network.HTTP.Types (hContentType, status404)
+import Network.HTTP.Types (Header, hContentType, status404)
 import Network.Wai (Application, requestHeaders)
 import qualified Network.Wai.Handler.Warp as Warp
 import Simplex.Chat.Badges.Code (formatNameCode, nameLength, nameLengthInt, randomNamePrepaidCode)
@@ -108,9 +111,9 @@ import Simplex.Messaging.Agent.Store.Common (DBStore, withConnection, withTransa
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (Secp256k1PrivateKey, mkPrivateKey, signRecoverable)
-import Simplex.Messaging.Encoding.String (TextEncoding (textDecode), strEncode)
+import Simplex.Messaging.Encoding (EncList (..), Encoding (..))
+import Simplex.Messaging.Encoding.String (TextEncoding (textDecode), strDecode, strEncode)
 import Simplex.Messaging.Eth.Address (Address)
-import Simplex.Messaging.Encoding (Encoding (..))
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD (..), labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
@@ -125,7 +128,7 @@ import StoreService.Names.Orders (OrdersEnv (..))
 import qualified StoreService.Names.Orders as Orders
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, newPhases)
 import StoreService.Names.Registration (DisputeDays, Registration (..), acceptanceDigest, makeCommitment, methodDisputeDays, minDisputeDays, policyDomain, registerIntentDigest, sponsorDomain, termsKind)
-import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), orderMessage, parseChecksumAddress, personalDigest)
+import StoreService.Names.Signatures (AgreedTerms (..), NameCommandTag (..), OrderFields (..), RequestKeyBinding (..), orderMessage, parseChecksumAddress, personalDigest, requestMessage)
 import StoreService.Names.Store
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.Unavailable (ListRefusal (..), addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable, unavailableName)
@@ -136,7 +139,7 @@ import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Providers (Funded (..), OrderDraft (..), PaymentSignal (..), Provider (..), ProviderError (..), ProviderInvoice (..))
 import StoreService.Store.Invoices (CreateError (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), OverdueInvoice (..), createInvoiceRows, getInvoice, getInvoiceByProviderRef, overdueInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, newWaiters)
-import StoreService.Web.Http (Limit (..), codeLimit, invoicesLimit, takeToken)
+import StoreService.Web.Http (HttpEnv (..), Limit (..), codeLimit, invoicesLimit, takeToken)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Codes (codeCheckHandler)
 import StoreService.Web.Names.Orders (legacyCodeOrderHandler)
@@ -168,7 +171,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads a name's letters and digits in lower case, each digit as the letter it stands for, and matches an entry of 5 letters or more anywhere in it, a shorter one only as the whole name" testNormalizedNames
     it "keeps the list in its file: an entry added is appended, one removed is left out, a repeat, one without letters or no file is refused, and a line without letters stops the start" testUnavailableFile
     it "answers name_check_unavailable when a status or price read fails, or the price is under the floor, reaching no provider" testNameCheckUnavailable
-    it "refuses a body over 16384 bytes, accepting the longest order" testSizes
+    it "refuses a body over 16384 bytes, accepting the longest order in the old and the new form" testSizes
     it "refuses a malformed owner, an unknown method, price or kind, and an order outside 6-63 letters" testFormats
     it "parses an order only with every field well formed, sealed of at most 11095 characters and terms of the agreed format" testOrderFormats
     it "answers after the name's turn, so a slow reader of one answer holds no other order for the name, paid or by code, answered at once" testSlowReaderHoldsNoTurn
@@ -234,6 +237,13 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads the intent nonce and the acceptance of the terms of the name's kind only while a committed order awaits its signature, unread when either read fails" testViewReads
     it "reads the chain only in a free view slot and within one deadline, else answers unread" testViewReadsBounded
     it "reads the order's balance, none before its first credit, and its refunded cents after a refund" testViewBalance
+  describe "the new form" $ do
+    it "places an order whose invoice and registration its owner reads and cancels, refusing an unknown wait, and another owner's binding reads, retries, reveals and cancels as an unknown id, as any binding a badge invoice" testNewFormOwner
+    it "places a code order of its owner" testNewFormCodeOrder
+    it "refuses a missing, unknown or idle session with session_expired" testNewFormSessions
+    it "refuses a binding expired, over a day ahead, signed by another key or malformed, and a signature by another key or over another body, session or path" testNewFormSignatures
+    it "allows every command with an empty scope, only the listed ones otherwise, and none for an unknown tag" testNewFormScope
+    it "limits a client's requests at the route, before it reads the body" testNewFormRouteLimit
 
 -- fixtures
 
@@ -538,10 +548,14 @@ dynamisReservedCall = unhex "389c074878b602f03f164366531da963764c1f2fdfd588d0487
 
 -- | Each request from its own client network, so the create and checkout limits count none twice.
 post :: Ctx -> String -> LB.ByteString -> IO (Int, Maybe J.Object)
-post Ctx {cClient, cIps} path body = do
+post ctx@Ctx {cClient} path body = do
+  client <- clientHeader ctx
+  answerOf <$> webRequestBody cClient "POST" path [(hContentType, "application/json"), client] body
+
+clientHeader :: Ctx -> IO Header
+clientHeader Ctx {cIps} = do
   n <- atomicModifyIORef' cIps (\i -> (i + 1, i))
-  let ip = "198." <> show (n `div` 250) <> "." <> show (n `mod` 250 + 1) <> ".1"
-  answerOf <$> webRequestBody cClient "POST" path [(hContentType, "application/json"), ("X-Forwarded-For", BC.pack ip)] body
+  pure ("X-Forwarded-For", BC.pack $ "198." <> show (n `div` 250) <> "." <> show (n `mod` 250 + 1) <> ".1")
 
 postOrder :: Ctx -> J.Object -> IO (Int, Maybe J.Object)
 postOrder ctx = post ctx "/api/invoice" . J.encode
@@ -885,6 +899,9 @@ testSizes = withOrders $ \ctx -> do
   longest <- signedBody (cRandom ctx) aliceOrder {oSealed = T.replicate 11095 "a"}
   LB.length (J.encode longest) `shouldSatisfy` (< 16384)
   fst <$> postOrder ctx longest `shouldReturn` 200
+  byA <- namesAs ctx keyA ownerA
+  longestCommand <- orderCommand ctx aliceOrder {oLabel = "dynamis", oPrice = 20000, oSecret = secretOf 2, oSealed = T.replicate 11095 "a"}
+  fst <$> byA longestCommand `shouldReturn` 200
 
 testOrderFormats :: IO ()
 testOrderFormats = do
@@ -2044,3 +2061,144 @@ testViewBalance = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   v <- viewOf "source" t0
   balanceOf v `shouldBe` (Just $ balance 0 15000, Just invoicePaid)
   fieldOf v "version" `shouldBe` Just (J.toJSON version)
+
+newSessionOf :: Ctx -> IO ByteString
+newSessionOf ctx =
+  post ctx "/api/session" "" >>= \case
+    (200, Just v) | Just (J.String s) <- KM.lookup "session" v -> either error pure $ strDecode $ encodeUtf8 s
+    other -> error $ "no session: " <> show other
+
+bindingOf :: Ctx -> Secp256k1PrivateKey -> Address -> [NameCommandTag] -> NominalDiffTime -> IO (C.PrivateKeyEd25519, RequestKeyBinding)
+bindingOf Ctx {cRandom, cClock} nameKey owner keyScope ahead = do
+  (key, pk) <- atomically $ C.generateKeyPair cRandom
+  now <- readIORef cClock
+  let expires = RoundedSystemTime $ round $ utcTimeToPOSIXSeconds $ addUTCTime ahead now
+  signature <- either error id <$> signRecoverable cRandom nameKey (personalDigest $ "SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires))
+  pure (pk, RequestKeyBinding {owner, key, keyScope, expires, signature})
+
+namesRequest :: RequestKeyBinding -> [Pair] -> J.Value
+namesRequest binding command = J.object ["binding" .= decodeLatin1 (strEncode binding), "command" .= J.object command]
+
+namesAs :: Ctx -> Secp256k1PrivateKey -> Address -> IO ([Pair] -> IO (Int, Maybe J.Object))
+namesAs ctx nameKey owner = do
+  session <- newSessionOf ctx
+  (pk, binding) <- bindingOf ctx nameKey owner [] 3600
+  pure $ sendNames ctx session pk . namesRequest binding
+
+sendNames :: Ctx -> ByteString -> C.PrivateKeyEd25519 -> J.Value -> IO (Int, Maybe J.Object)
+sendNames ctx session pk = sendNamesSigned ctx session (strEncode . C.sign' pk . requestMessage session "/api/names")
+
+sendNamesSigned :: Ctx -> ByteString -> (ByteString -> ByteString) -> J.Value -> IO (Int, Maybe J.Object)
+sendNamesSigned ctx@Ctx {cClient} session sign v = do
+  client <- clientHeader ctx
+  answerOf <$> webRequestBody cClient "POST" "/api/names" [(hContentType, "application/json"), client, ("SimpleX-Session", strEncode session), ("SimpleX-Signature", sign body)] (LB.fromStrict body)
+  where
+    body = LB.toStrict $ J.encode v
+
+orderCommand :: Ctx -> Order -> IO [Pair]
+orderCommand Ctx {cRandom} o@Order {oMethod, oPrice} = do
+  rv <- revealOf cRandom o
+  pure ["type" .= ("order" :: Text), "order" .= fieldsJSON (fieldsOf o), "method" .= oMethod, "price" .= oPrice, "reveal" .= rv]
+
+addressOf :: Text -> Address
+addressOf = either (error . show) id . parseChecksumAddress
+
+testNewFormOwner :: IO ()
+testNewFormOwner = withOrders $ \ctx -> do
+  session <- newSessionOf ctx
+  (pk, binding) <- bindingOf ctx keyA ownerA [] 3600
+  (status, v) <- sendNames ctx session pk . namesRequest binding =<< orderCommand ctx aliceOrder
+  status `shouldBe` 200
+  let invId = textOf "invoiceId" v
+  RegistrationId rid <- nrId <$> invoiceRegistration ctx (InvoiceId invId)
+  textOf "invoiceId" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId]) `shouldReturn` invId
+  textOf "status" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId, "wait" .= ("paid" :: Text)]) `shouldReturn` "open"
+  sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId, "wait" .= ("unpaid" :: Text)]) `shouldReturn` refusedWith 400 "bad_request"
+  fst <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readRegistration" :: Text), "registrationId" .= rid]) `shouldReturn` 200
+  seedBadgePrice (cStore ctx) "price1"
+  createInvoiceRows (cStore ctx) sampleInvoice `shouldReturn` Right ()
+  let InvoiceId badgeInvoice = niInvoiceId sampleInvoice
+  forM_ [["type" .= ("readInvoice" :: Text), "invoiceId" .= badgeInvoice], ["type" .= ("cancel" :: Text), "invoiceId" .= badgeInvoice]] $ \command ->
+    sendNames ctx session pk (namesRequest binding command) `shouldReturn` refusedWith 404 "not_found"
+  rv <- revealOf (cRandom ctx) aliceOrder
+  (pkB, bindingB) <- bindingOf ctx keyB (addressOf ownerBText) [] 3600
+  let byB = sendNames ctx session pkB . namesRequest bindingB
+  forM_
+    [ ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId],
+      ["type" .= ("readRegistration" :: Text), "registrationId" .= rid],
+      ["type" .= ("retry" :: Text), "registrationId" .= rid],
+      ["type" .= ("reveal" :: Text), "registrationId" .= rid, "reveal" .= rv],
+      ["type" .= ("selectName" :: Text), "registrationId" .= rid, "order" .= fieldsJSON (fieldsOf aliceOrder), "reveal" .= rv],
+      ["type" .= ("cancel" :: Text), "invoiceId" .= invId],
+      ["type" .= ("readInvoice" :: Text), "invoiceId" .= ("unknown" :: Text)],
+      ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)],
+      ["type" .= ("selectName" :: Text), "registrationId" .= ("unknown" :: Text), "order" .= fieldsJSON (fieldsOf aliceOrder), "reveal" .= rv]
+    ]
+    $ \command -> byB command `shouldReturn` refusedWith 404 "not_found"
+  textOf "status" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId]) `shouldReturn` "open"
+  textOf "status" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("cancel" :: Text), "invoiceId" .= invId]) `shouldReturn` "expired"
+
+testNewFormSessions :: IO ()
+testNewFormSessions = withOrders $ \ctx@Ctx {cClient, cWeb} -> do
+  (pk, binding) <- bindingOf ctx keyA ownerA [] 3600
+  let find = namesRequest binding ["type" .= ("find" :: Text)]
+  answerOf <$> webRequestBody cClient "POST" "/api/names" [(hContentType, "application/json")] (J.encode find) `shouldReturn` refusedWith 401 "session_expired"
+  unknown <- atomically $ C.randomBytes 32 (cRandom ctx)
+  sendNames ctx unknown pk find `shouldReturn` refusedWith 401 "session_expired"
+  session <- newSessionOf ctx
+  fst <$> sendNames ctx session pk find `shouldReturn` 200
+  let HttpEnv {heSessions} = weHttp cWeb
+  atomically $ modifyTVar' heSessions $ M.adjust (addUTCTime (-3599)) session
+  fst <$> sendNames ctx session pk find `shouldReturn` 200
+  atomically $ modifyTVar' heSessions $ M.adjust (addUTCTime (-3601)) session
+  sendNames ctx session pk find `shouldReturn` refusedWith 401 "session_expired"
+  sendNames ctx session pk find `shouldReturn` refusedWith 401 "session_expired"
+
+testNewFormSignatures :: IO ()
+testNewFormSignatures = withOrders $ \ctx -> do
+  session <- newSessionOf ctx
+  let find binding = namesRequest binding ["type" .= ("find" :: Text)]
+  forM_ [(keyA, ownerA, -1), (keyA, ownerA, 86401), (keyB, ownerA, 3600)] $ \(nameKey, owner, ahead) -> do
+    (pk, binding) <- bindingOf ctx nameKey owner [] ahead
+    sendNames ctx session pk (find binding) `shouldReturn` refusedWith 400 "bad_request"
+  (pk, binding) <- bindingOf ctx keyA ownerA [] 3600
+  (otherKey, _) <- bindingOf ctx keyA ownerA [] 3600
+  sendNames ctx session otherKey (find binding) `shouldReturn` refusedWith 400 "bad_request"
+  let otherBody = LB.toStrict $ J.encode $ namesRequest binding ["type" .= ("find" :: Text), "extra" .= True]
+  sendNamesSigned ctx session (\_ -> strEncode $ C.sign' pk $ requestMessage session "/api/names" otherBody) (find binding) `shouldReturn` refusedWith 400 "bad_request"
+  otherSession <- atomically $ C.randomBytes 32 (cRandom ctx)
+  forM_ [(otherSession, "/api/names"), (session, "/api/other")] $ \(signedSession, path) ->
+    sendNamesSigned ctx session (strEncode . C.sign' pk . requestMessage signedSession path) (find binding) `shouldReturn` refusedWith 400 "bad_request"
+  let malformed = J.object ["binding" .= ("AAAA" :: Text), "command" .= J.object ["type" .= ("find" :: Text)]]
+  sendNames ctx session pk malformed `shouldReturn` refusedWith 400 "bad_request"
+  fst <$> sendNames ctx session pk (find binding) `shouldReturn` 200
+
+testNewFormCodeOrder :: IO ()
+testNewFormCodeOrder = withOrders $ \ctx -> do
+  (code, PrepaidCode {pcId}) <- issueCode ctx 8 2 id
+  rv <- revealOf (cRandom ctx) aliceOrder
+  byA <- namesAs ctx keyA ownerA
+  (status, v) <- byA ["type" .= ("codeOrder" :: Text), "order" .= fieldsJSON (fieldsOf aliceOrder), "code" .= code, "reveal" .= rv]
+  status `shouldBe` 200
+  r <- registrationById ctx $ RegistrationId $ textOf "registrationId" v
+  (nrPhase r, nrOwner r, nrPayment r) `shouldBe` (OQueued, ownerA, OPCode pcId)
+
+testNewFormScope :: IO ()
+testNewFormScope = withOrders $ \ctx -> do
+  session <- newSessionOf ctx
+  let find binding = namesRequest binding ["type" .= ("find" :: Text)]
+  (pkFind, findOnly) <- bindingOf ctx keyA ownerA [NCTFind] 3600
+  fst <$> sendNames ctx session pkFind (find findOnly) `shouldReturn` 200
+  sendNames ctx session pkFind (namesRequest findOnly ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)]) `shouldReturn` refusedWith 400 "bad_request"
+  (pkUnknown, unknownOnly) <- bindingOf ctx keyA ownerA [NCTUnknown "later"] 3600
+  sendNames ctx session pkUnknown (find unknownOnly) `shouldReturn` refusedWith 400 "bad_request"
+  (pkAll, allowed) <- bindingOf ctx keyA ownerA [] 3600
+  sendNames ctx session pkAll (namesRequest allowed ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)]) `shouldReturn` refusedWith 404 "not_found"
+
+testNewFormRouteLimit :: IO ()
+testNewFormRouteLimit = withOrders $ \ctx@Ctx {cClient} -> do
+  client <- clientHeader ctx
+  let send = answerOf <$> webRequestBody cClient "POST" "/api/names" [(hContentType, "application/json"), client] "{"
+  replicateM_ 240 $ send `shouldReturn` refusedWith 401 "session_expired"
+  limitedAnswer <- send
+  fmap (KM.delete "retryAfter") <$> limitedAnswer `shouldBe` refusedWith 429 "rate_limited"

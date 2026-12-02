@@ -6,7 +6,9 @@ module Bots.StoreService.NamesSignatureTests (namesSignatureTests) where
 
 import Bots.StoreService.WebTests (lengthOf)
 import ChatTests.Utils (writeFixture)
-import Control.Monad (forM_)
+import Control.Monad (forM, forM_)
+import Crypto.Error (eitherCryptoError)
+import qualified Crypto.PubKey.Ed25519 as Ed25519
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
@@ -17,19 +19,23 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Word (Word64)
 import Simplex.Chat.Badges.Code (nameLengthInt)
 import Simplex.Messaging.Crypto (keccak256, sha256Hash)
+import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature (..))
-import Simplex.Messaging.Encoding.String (TextEncoding (..), strDecode)
+import Simplex.Messaging.Encoding (EncList (..), Encoding (..))
+import Simplex.Messaging.Encoding.String (StrEncoding (..), TextEncoding (..))
 import Simplex.Messaging.Eth.Address (Address, recoverAddress)
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD (..), labelHash)
-import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
+import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
 import StoreService.Names.Abi (AbiError (..), AbiValue (..), abiBytes, abiTuple, decodeAddress, decodeBool, decodeBytes, decodeBytes32, decodeLabels, decodeString, decodeUint256, uint256)
 import StoreService.Names.Chain (Hex32 (..))
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Registration
-import StoreService.Names.Signatures
+import StoreService.Names.Signatures (RequestKeyBinding)
+import StoreService.Names.Signatures hiding (RequestKeyBinding (..))
 import Test.Hspec
 
 namesSignatureTests :: Spec
@@ -53,6 +59,8 @@ namesSignatureTests = describe "StoreService names: signatures" $ do
     -- the contract's Appendix C, which the webapp computed with viem; the page's tests read them from the recorded vectors
     forM_ messageVectors $ \(what, _, _, built, text, digest, signature) -> it ("signs " <> what) $ testMessage built text digest signature
     it "records the vectors the names page's tests read" testVectorsFixture
+  describe "request keys" $
+    it "checks the page's bindings and signed request, and records them for the names page's tests" testRequestVectors
   describe "signature format" $ do
     it "refuses a high s, though recovery accepts it" testHighS
     it "refuses v other than 27 or 28" $
@@ -209,6 +217,73 @@ testVectorsFixture =
           "deadline" .= (1800000000 :: Word64),
           "digest" .= Hex32 (registerIntentDigest (sponsorDomain chainId sponsor) r days 0 (RoundedSystemTime 1800000000))
         ]
+
+testRequestVectors :: IO ()
+testRequestVectors = do
+  sk <- either (fail . show) pure $ eitherCryptoError $ Ed25519.secretKey $ B.replicate 32 0x22
+  let pk = C.PrivateKeyEd25519 sk
+      key = C.publicKey pk
+      now = posixSecondsToUTCTime $ fromIntegral timestamp
+  bindings <- forM bindingVectors $ \(scope, fields, digest, signature, text) -> do
+    smpEncode (owner, key, EncList scope, roundedSeconds bindingExpires) `shouldBe` hx fields
+    personalDigest ("SimpleX names binding" <> hx fields) `shouldBe` hx digest
+    binding <- either fail pure (strDecode $ encodeUtf8 text :: Either String RequestKeyBinding)
+    smpEncode binding `shouldBe` hx fields <> hx signature
+    decodeLatin1 (strEncode binding) `shouldBe` text
+    checkBinding now NCTFind binding `shouldReturn` Right owner
+    pure $ J.object ["scope" .= map textEncode scope, "fields" .= fields, "digest" .= digest, "signature" .= signature, "text" .= text]
+  forM_ (drop 1 bindingVectors) $ \(_, _, _, _, text) ->
+    either fail (checkBinding now NCTCancel) (strDecode $ encodeUtf8 text) `shouldReturn` Left "the binding's scope excludes the command"
+  requestMessage requestSession "/api/names" (encodeUtf8 requestBody) `shouldBe` hx requestSigned
+  let signature = C.sign' pk $ hx requestSigned
+  decodeLatin1 (strEncode signature) `shouldBe` requestSignature
+  C.verify' key signature (hx requestSigned) `shouldBe` True
+  writeFixture "store-service/rest-api/vectors-requests" $
+    J.object
+      [ "owner" .= ownerText,
+        "requestKey" .= ("0x" <> T.replicate 32 "22"),
+        "expires" .= roundedSeconds bindingExpires,
+        "bindings" .= bindings,
+        "request"
+          .= J.object
+            [ "session" .= decodeLatin1 (strEncode requestSession),
+              "path" .= ("/api/names" :: Text),
+              "body" .= requestBody,
+              "signed" .= requestSigned,
+              "signature" .= requestSignature
+            ]
+      ]
+
+bindingVectors :: [([NameCommandTag], Text, Text, Text, Text)]
+bindingVectors =
+  [ ( [],
+      "0x014f9c09cceedef1b713110d04d3a07d5b5d9b732c302a300506032b6570032100a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f000000000006ad890a4",
+      "0x8ed94b6a933e89a2db5c2d597f16c4a4a16d54f331e2bd43c9c6c5b9bc30c016",
+      "0x899ef42b42bb6ce436ce8c3995c4b01ec8b825a36faf7f1c8301583754fce46c150ae9b35939875e72d069be94ef9c1783cb09a50056f2f0ea7a7ab83dadccc11b",
+      "AU-cCczu3vG3ExENBNOgfVtdm3MsMCowBQYDK2VwAyEAoJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPAAAAAAAGrYkKSJnvQrQrts5DbOjDmVxLAeyLglo2-vfxyDAVg3VPzkbBUK6bNZOYdectBpvpTvnBeDywmlAFby8Op6erg9rczBGw=="
+    ),
+    ( [NCTOrder, NCTFind],
+      "0x014f9c09cceedef1b713110d04d3a07d5b5d9b732c302a300506032b6570032100a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f002056f726465720466696e64000000006ad890a4",
+      "0xd82a1b2671c982c5aa04cfb66c83e11d06e82f36889dec99132fa048d796f232",
+      "0x83367c9b448c4f79f10baaf04f954a1f7c0ce55197e3e2e929dfa17f427aef8557efed55179d542eb3d77ec62c2c7f920188857ee202c291be0bf7125477be471b",
+      "AU-cCczu3vG3ExENBNOgfVtdm3MsMCowBQYDK2VwAyEAoJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPACBW9yZGVyBGZpbmQAAAAAatiQpIM2fJtEjE958Quq8E-VSh98DOVRl-Pi6SnfoX9Ceu-FV-_tVRedVC6z137GLCx_kgGIhX7iAsKRvgv3ElR3vkcb"
+    )
+  ]
+
+bindingExpires :: SystemSeconds
+bindingExpires = RoundedSystemTime 1792577700
+
+requestSession :: ByteString
+requestSession = B.replicate 32 0x33
+
+requestBody :: Text
+requestBody = "{\"binding\":\"AU-cCczu3vG3ExENBNOgfVtdm3MsMCowBQYDK2VwAyEAoJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPAAAAAAAGrYkKSJnvQrQrts5DbOjDmVxLAeyLglo2-vfxyDAVg3VPzkbBUK6bNZOYdectBpvpTvnBeDywmlAFby8Op6erg9rczBGw==\",\"command\":{\"type\":\"find\"}}"
+
+requestSigned :: Text
+requestSigned = "0x53696d706c6558206e616d6573207265717565737420333333333333333333333333333333333333333333333333333333333333333304504f53540a2f6170692f6e616d657300e47b2262696e64696e67223a2241552d6343637a75337647334578454e424e4f67665674646d334d734d436f77425159444b325677417945416f4a716c3948706e575941762d56583433433071464b584a6e534f2d6c5f686b456e5f354f4452567050414141414141414772596b4b534a6e765172517274733544624f6a446d56784c4165794c676c6f322d76667879444156673356507a6b6242554b36624e5a4f59646563744270767054766e42654479776d6c41466279384f70366572673972637a4247773d3d222c22636f6d6d616e64223a7b2274797065223a2266696e64227d7d"
+
+requestSignature :: Text
+requestSignature = "6uxA2f7x7jJ-W6BLRGoEjWMabPJdEz0ZgeZvfRVuXx6NlF87Ek6Bf4UXDaPVc3H7vs8cnqPTLjAMZHz4__bVCw=="
 
 testHighS :: IO ()
 testHighS = do

@@ -22,6 +22,7 @@ module StoreService.Names.Orders
     SentOrder (..),
     legacyOrderRequest,
     signedFields,
+    sentFields,
     parseBody,
     textWith,
     checkSigner,
@@ -189,10 +190,13 @@ legacyOrderRequest SentOrder {soOwner, soSigned} = (\(orFields, orTimestamp, orS
 
 -- | Every format check; the length's range refuses after the formats a kind of order adds.
 signedFields :: SignedFields -> Either OrderRefusal SignedOrderFields
-signedFields SignedFields {fields = SentFields {sfLabelHash, sfLength, sfDuration, sfCommitment, sfSealed, sfTerms}, timestamp, signature}
+signedFields SignedFields {fields, timestamp, signature} = (,timestamp,signature) <$> sentFields fields
+
+sentFields :: SentFields -> Either OrderRefusal OrderFields
+sentFields SentFields {sfLabelHash, sfLength, sfDuration, sfCommitment, sfSealed, sfTerms}
   | T.length sfSealed > maxSealedChars = Left $ ORBadRequest "a malformed order: the sealed name is longer than its limit"
   | otherwise = case nameLength sfLength of
-      Just ofLength -> Right (OrderFields {ofLabelHash = LabelHash $ unHex32 sfLabelHash, ofLength, ofDuration = sfDuration, ofCommitment = sfCommitment, ofSealed = sfSealed, ofAgreedTerms = sfTerms}, timestamp, signature)
+      Just ofLength -> Right OrderFields {ofLabelHash = LabelHash $ unHex32 sfLabelHash, ofLength, ofDuration = sfDuration, ofCommitment = sfCommitment, ofSealed = sfSealed, ofAgreedTerms = sfTerms}
       Nothing -> Left ORInvalidName
 
 parseBody :: J.FromJSON a => Text -> J.Value -> Either OrderRefusal a
