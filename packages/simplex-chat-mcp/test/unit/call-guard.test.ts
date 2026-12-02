@@ -659,6 +659,34 @@ describe("calls of opencode 2", () => {
     await call2("read", {path: "inner/c.txt"})
   })
 
+  it("keep asking for a whole command while its request waits, also when a saved approval of another request covers it, and keep a deny after its approval", async () => {
+    const evaluated = (id: string, effect: Rule["action"], resources: string[]): Promise<Rule["action"]> => guard.evaluated({sessionID: "ses_1", action: "shell", resources, source: {id}, effect})
+    await call2("shell", {command: "ls > o ; touch pwned"}, "call_w")
+    guard.asked({id: "per_w", sessionID: "ses_1", permission: "shell", patterns: ["ls > o ; touch pwned"], always: [], tool: {callID: "call_w"}})
+    expect(await evaluated("call_w", "allow", ["ls > o ; touch pwned"])).toBe("ask")
+    expect(await evaluated("call_w", "deny", ["ls > o ; touch pwned"])).toBe("deny")
+    await call2("shell", {command: "ls -la"}, "call_p")
+    guard.asked({id: "per_p", sessionID: "ses_1", permission: "shell", patterns: ["ls -la"], always: [], tool: {callID: "call_p"}})
+    expect(await evaluated("call_p", "allow", ["ls -la"])).toBe("allow")
+    guard.approveWhole("ses_1", "call_w")
+    expect(await evaluated("call_w", "ask", ["ls > o", "touch pwned"])).toBe("allow")
+    expect(await evaluated("call_w", "deny", ["ls > o", "touch pwned"])).toBe("deny")
+  })
+
+  it("ask for a change of folder as a whole command while CDPATH is set", async () => {
+    const before = process.env.CDPATH
+    process.env.CDPATH = "/tmp"
+    try {
+      await call2("shell", {command: "cd src && git status"}, "call_c")
+      expect(await guard.wholeCommand("ses_1", "call_c")).toEqual({command: "cd src && git status", savable: true})
+    } finally {
+      if (before === undefined) delete process.env.CDPATH
+      else process.env.CDPATH = before
+    }
+    await call2("shell", {command: "cd src && git status"}, "call_d")
+    expect(await guard.wholeCommand("ses_1", "call_d")).toBeUndefined()
+  })
+
   it("ask for a command that is not plain steps as a whole while the rules ask for particular commands, and then allow its parts", async () => {
     const evaluated = (id: string, effect: Rule["action"], resources = ["git status"], action = "shell"): Promise<Rule["action"]> => guard.evaluated({sessionID: "ses_1", action, resources, source: {id}, effect})
     await call2("shell", {command: "git status | head -1"}, "call_a")
