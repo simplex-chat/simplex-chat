@@ -3,8 +3,8 @@
 # Starts the desktop app on a virtual display and runs the scripted UI cases with the ui helper: onboarding to the
 # chat list, a local group, then the chat list with the toolbar at the bottom (the default) and at the top, then
 # tests/fixtures/test.jpg, logo-large-rgba.png, webp/lossy.webp, webp/animated.webp and webp/animated-4097x128.webp
-# picked in the file dialog and sent in the group, then logo-large-rgba.png and test.jpg, as a Windows bitmap, pasted
-# from the clipboard and sent, and test.jpg offered only as TIFF not pasted.
+# picked in the file dialog and sent in the group, then logo-large-rgba.png, and test.jpg as a Windows bitmap and as
+# TIFF, pasted from the clipboard and sent.
 # Usage: scripts/ci/desktop-linux/smoke-test.sh <app dir> <output dir> [start|onboarding|layouts|setup|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list.
 # "setup" creates the group, makes the test SMP server (backend.sh) the one that resolves SimpleX names, and stops;
@@ -370,10 +370,6 @@ core_returned_no_image() {
   grep -c "core returned no image" "$UI_OUT/app.log" || true
 }
 
-compose_unchanged() {
-  ! compose_changed "$@"
-}
-
 send_shown_image() {
   local ext=$1 label=$2 sent=$3 how=$4 no_image=$5
   sleep 3
@@ -417,16 +413,10 @@ paste_images() {
   local bmp=$UI_OUT/pasted.bmp dib=$UI_OUT/pasted.dib tiff=$UI_OUT/pasted.tiff
   convert "$fixtures/test.jpg" -resize 320x180 "BMP3:$bmp"
   { printf '\000\003\000\000\000\000\000\000'; tail -c +15 "$bmp"; } > "$dib"
-  convert "$fixtures/test.jpg" -resize 320x180 "$tiff"
+  convert "$fixtures/test.jpg" -resize 320x180 -compress None -endian MSB "$tiff"
   paste_image "$fixtures/logo-large-rgba.png" image/png png png-pasted
   paste_image "$dib" DIB jpg windows-bitmap-pasted
-  "$ui" shot before-tiff-pasted
-  "$ui" clip "$tiff" image/tiff
-  "$ui" click "$message_x" "$compose_y"
-  "$ui" key ctrl+v
-  sleep 3
-  "$ui" shot preview-tiff-pasted
-  check "tiff-pasted: a picture offered only as TIFF is not pasted" compose_unchanged before-tiff-pasted preview-tiff-pasted
+  paste_image "$tiff" image/tiff jpg tiff-pasted
 }
 
 send_images() {
