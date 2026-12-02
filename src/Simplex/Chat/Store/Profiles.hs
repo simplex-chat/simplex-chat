@@ -94,6 +94,7 @@ import Control.Monad.Except
 import Control.Monad.IO.Class
 import qualified Data.Aeson.TH as J
 import Data.Functor (($>))
+import qualified Data.Functor as F
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (catMaybes, fromMaybe, isJust)
@@ -311,7 +312,7 @@ updateUserPrivacy db User {userId, showNtfs, viewPwdHash} =
     |]
     (hashSalt viewPwdHash :. (BI showNtfs, userId))
   where
-    hashSalt = maybe (Nothing, Nothing) $ \UserPwdHash {hash, salt} -> (Just hash, Just salt)
+    hashSalt = F.unzip . fmap (\UserPwdHash {hash, salt} -> (hash, salt))
 
 updateClientService :: DB.Connection -> UserId -> Bool -> IO ()
 updateClientService db userId enable =
