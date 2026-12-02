@@ -1281,8 +1281,9 @@ registration. A message not sent before an exit is not repeated; its names are l
 other than lower-case ASCII letters and digits joined by single hyphens is shown by its hash, which is the
 name's token ID in the registrar's `labelOf` and `ownerOf`, and a registration with a dispute period is
 followed by `(disputeUntil <seconds>)`, until which it can be unregistered. Subnames are not compared, and
-nothing is done to a name. While the list is empty, the chain is not read. A failed check is logged as a
-warning, and the third failed check in a row is also posted in the group.
+nothing is done to a name. A name renewed in its grace period, after its expiry, is reported again. While the
+list is empty, the chain is not read. A failed check is logged as a warning, or as an error when it throws, and
+the third failed check in a row is also posted in the group.
 
 A build without the migration `20261201_listed_reports` does not start on the migrated database with
 `--yes-migrate`, which `compose.yml` sets. Run once without it, it asks to roll the migration back.
@@ -1302,7 +1303,7 @@ nothing changed while `unavailable_file` is not set, and when the file cannot be
 while the list has entries. `/unavailable` needs a writable file, or a writable folder while the file does
 not exist, and `/available` a writable folder. Without `[names]`, both answer that names are not enabled.
 
-The start logs the number of entries read, or a warning that the file does not exist: then the list is
+The start logs the number of distinct entries read, or a warning that the file does not exist: then the list is
 empty, and the first `/unavailable` makes the file. A failed read of the file stops the start.
 
 Registrations made at app.simplex.domains are sent from the wallet to the contracts, so its pages ask the

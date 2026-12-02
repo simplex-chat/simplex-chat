@@ -66,6 +66,7 @@ sequenceDiagram
 | a client | ask about many labels, to learn the list's entries or the names paid for | 60 checks a minute per client network; the same answers come from orders and from the search's `taken` |
 | a client | send large or malformed bodies | 8192 bytes; labels over 63 characters answered without a comparison |
 | a third-party page | ask through its visitors' browsers, using up the checks of their networks | a request with another `Origin`, which browsers set and pages cannot change, refused before the limit; the answer given only to app.simplex.domains |
+| an admin or owner of the managed group | refuse names in the pages by an entry of the list, as for orders | the group's admins and owners are operators; each change of the list is logged |
 | a registrant | register a refused name past the pages, at the contracts | the operators' report of registered names on the list |
 | a registrant | register a look-alike of a listed name in letters other than ASCII | SimpleX clients resolve only ASCII labels (`nameLabelP` of simplexmq) |
 | the service | learn a label, its client's network and the time before the commit, and so register the label first, or link the network to the wallet whose commit follows | the owner's decision: accepted, without text on the pages; the label is not logged |
