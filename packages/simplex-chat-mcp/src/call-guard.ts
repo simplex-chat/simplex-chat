@@ -44,6 +44,7 @@ export interface Tools {
   patch: string
   patchLines(patch: string): string[]
   leftToShell(tool: string, given: string): boolean
+  namesEnvironment(given: string): boolean
   paths(project: Project, given: string): string[]
   resource(project: Project, path: string): string
   ignoresCase(permission: string): boolean
@@ -111,6 +112,7 @@ export const opencode1Tools: Tools = {
   patch: "apply_patch",
   patchLines: patch => patch.split("\n"),
   leftToShell: (tool, given) => process.platform === "win32" && tool === "bash" && given.startsWith("/"),
+  namesEnvironment: () => false,
   paths: ({directory}, given) => [resolve(directory, given)],
   resource: ({worktree}, path) => relative(worktree, path),
   ignoresCase: () => false,
@@ -130,12 +132,16 @@ export const opencode2Tools: Tools = {
     grep: [{field: "path"}],
     generate_image: [{field: "path", permission: "edit", extensions: [".png", ".jpg", ".webp", ".gif"]}, {field: "images", permission: "read", urls: true}],
     generate_video: [{field: "path", permission: "edit"}, {field: "start", permission: "read", urls: true}, {field: "end", permission: "read", urls: true}, {field: "references", permission: "read", urls: true}],
+    opencode_session_move: [{field: "directory"}],
+    machine_copy: [{field: "from", permission: "read"}, {field: "to", permission: "edit"}],
+    machine_move: [{field: "from", permission: "read"}, {field: "from", permission: "edit"}, {field: "to", permission: "edit"}],
   },
   refused: {cd: "This session's folder stays the project's. Set the folder of a command with its workdir."},
   shell: "shell",
   patch: "patch",
   patchLines: patch => patch.split("\n").map(line => line.trim()),
   leftToShell: () => false,
+  namesEnvironment: given => /^(?:wrk_[^:/\\]+|[a-z][a-z0-9-]{1,62}):(?:[/~\\]|[A-Za-z]:[\\/])/.test(given),
   paths: ({directory}, given) => {
     const local = /^local:(?=\/|~)/.test(given) ? [given.slice("local:".length)] : []
     return [given, ...local].map(text => resolvePath(directory, windowsPath(text)))
@@ -188,7 +194,7 @@ export class CallGuard {
     this.begin(callKey(sessionID, callID), {state: "open", tool, input: args, agent, nested, at: Date.now()})
     const rules = this.rules(sessionID, agent)
     for (const {field, urls} of own(this.tools.fields, tool) ?? []) {
-      const lexical = (given: unknown): unknown => (typeof given === "string" && given.split(/[\\/]/).includes("..") && !(urls === true && isUrl(given)) && !this.tools.leftToShell(tool, given) ? this.tools.paths(this.project, given)[0] : given)
+      const lexical = (given: unknown): unknown => (typeof given === "string" && given.split(/[\\/]/).includes("..") && !(urls === true && isUrl(given)) && !this.tools.leftToShell(tool, given) && !this.tools.namesEnvironment(given) ? this.tools.paths(this.project, given)[0] : given)
       const given = args[field]
       if (Array.isArray(given)) args[field] = given.map(lexical)
       else if (typeof given === "string") args[field] = lexical(given)
@@ -203,6 +209,13 @@ export class CallGuard {
   async recheck(sessionID: string, callID: string): Promise<void> {
     const call = this.calls.get(callKey(sessionID, callID))
     if (call !== undefined && call.state !== "over") await this.check(this.rules(sessionID, call.agent), call.tool, call.input)
+  }
+
+  // spec: spec/architecture.md#call-guard-call
+  async recheckOpen(sessionID: string, callID: string): Promise<void> {
+    await this.recheck(sessionID, callID)
+    const nested = [...this.calls].filter(([key, call]) => key.startsWith(callKey(sessionID, "")) && call.state !== "over" && call.nested)
+    for (const [key] of nested) await this.recheck(sessionID, key.slice(callKey(sessionID, "").length))
   }
 
   // spec: spec/architecture.md#call-guard-call
@@ -538,9 +551,9 @@ function allowsEvery(rules: Rule[], permission: string): boolean {
 
 // spec: spec/architecture.md#call-guard-rule
 function fromDefault(rules: Rule[], permission: string): Rule[] {
-  const own = rules.filter(rule => matches(permission, rule.permission))
-  const index = own.map(({pattern}) => /^\*+$/.test(pattern)).lastIndexOf(true)
-  return index < 0 ? [] : own.slice(index)
+  const relevant = rules.filter(rule => matches(permission, rule.permission))
+  const index = relevant.map(({pattern}) => /^\*+$/.test(pattern)).lastIndexOf(true)
+  return index < 0 ? [] : relevant.slice(index)
 }
 
 // spec: spec/architecture.md#call-guard-rule

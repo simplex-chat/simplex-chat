@@ -20,7 +20,7 @@ type Fields = {[field: string]: unknown}
 
 // spec: spec/architecture.md#opencode2-host-api
 export interface Context {
-  location: {directory: string; project: {directory: string}}
+  location: Location & {project: {directory: string}}
   options: Fields
   event: {subscribe(options: {signal: AbortSignal; types: OpencodeEvent["type"][]}): AsyncIterable<OpencodeEvent>}
   session: {
@@ -28,7 +28,7 @@ export interface Context {
     create(input: {location: {directory: string}}): Promise<SessionInfo>
     get(input: {sessionID: string}): Promise<SessionInfo>
     prompt(input: {sessionID: string; text: string}): Promise<unknown>
-    hook(name: "prompt", callback: (input: {sessionID: string; prompt: {text: string}}) => Promise<void>): Promise<unknown>
+    hook(name: "prompt", callback: (input: {sessionID: string; prompt: {text: string}; metadata?: Fields}) => Promise<void>): Promise<unknown>
     hook(name: "context", callback: (input: {sessionID: string; system: {type: "text"; text: string}[]}) => void): Promise<unknown>
   }
   agent: {list(): Promise<{data: {id: string; permissions: PermissionRule[]}[]}>}
@@ -46,9 +46,9 @@ export interface Context {
 
 // spec: spec/architecture.md#opencode2-host-api
 export type OpencodeEvent = {created: number} & (
-  | {type: "session.created"; data: {sessionID: string; parentID?: string; agent?: string; model?: ModelRef; location: {directory: string}}}
+  | {type: "session.created"; data: {sessionID: string; parentID?: string; agent?: string; model?: ModelRef; location: Location}}
   | {type: "session.deleted" | "session.execution.started" | "session.execution.succeeded" | "session.compaction.ended"; data: {sessionID: string}}
-  | {type: "session.moved"; data: {sessionID: string; location: {directory: string}}}
+  | {type: "session.moved"; data: {sessionID: string; location: Location}}
   | {type: "session.execution.failed" | "session.retry.scheduled"; data: {sessionID: string; error: {type: string; message: string}}}
   | {type: "session.execution.interrupted"; data: {sessionID: string}}
   | {type: "session.model.selected"; data: {sessionID: string; model: ModelRef}}
@@ -64,6 +64,12 @@ export type OpencodeEvent = {created: number} & (
   | {type: "permission.asked"; data: PermissionAsked}
   | {type: "permission.replied"; data: {sessionID: string; requestID: string; reply: string}}
 )
+
+// spec: spec/architecture.md#opencode2-host-api
+interface Location {
+  directory: string
+  workspaceID?: string
+}
 
 // spec: spec/architecture.md#opencode2-host-api
 interface SessionInfo {
@@ -278,6 +284,7 @@ class Plugin {
   private readonly sessions = new Map<string, Session>()
   private readonly children = new Map<string, Child>()
   private readonly models = new Map<string, ModelRef>()
+  private readonly automated = new Set<string>()
   private readonly toolCalls = new Map<string, ToolCall>()
   private readonly toolFields = new Map<string, string[]>()
   private readonly events = new AbortController()
@@ -333,16 +340,19 @@ class Plugin {
         return evaluation.effect === "allow" ? "ask" : evaluation.effect
       })
       const {sessionID, action, metadata, source} = evaluation
-      if (evaluation.effect !== "ask" || source === undefined || !calls.isDirect(sessionID, source.id) || metadata?.unattended === true || isRunSession(sessionID)) return
+      if (evaluation.effect !== "ask" || source === undefined || !calls.isDirect(sessionID, source.id) || metadata?.unattended === true) return
+      if (this.isAutomated(sessionID) || calls.known(sessionID, source.id)?.tool.startsWith("automation_")) return
       if (onceOnlyPermissions.includes(action) || this.sessionOf(sessionID)?.link.approvedBy(action) === undefined) return
-      if (await calls.recheck(sessionID, source.id).then(() => true, () => false)) evaluation.effect = "allow"
+      if (await calls.recheckOpen(sessionID, source.id).then(() => true, () => false)) evaluation.effect = "allow"
     })
-    await ctx.session.hook("prompt", ({sessionID, prompt}) =>
-      this.known(sessionID).then(
+    await ctx.session.hook("prompt", ({sessionID, prompt, metadata}) => {
+      if (metadata?.automation === undefined) this.automated.delete(sessionID)
+      else this.automated.add(sessionID)
+      return this.known(sessionID).then(
         session => session?.prompt(prompt.text, this.modelOf(sessionID)),
         error => logError("opencode prompt", error),
-      ),
-    )
+      )
+    })
     await ctx.session.hook("context", ({sessionID, system}) => {
       if (this.sessionOf(sessionID) === undefined) return
       const base = instructions(opencode.agent, "SimpleX service")
@@ -381,7 +391,7 @@ class Plugin {
   private async start(): Promise<void> {
     const {client, root, spawn} = this.context
     const status = await client.ensureService(version, spawn)
-    if (!(await this.openFirst(root))) await this.create()
+    if (this.ctx.location.workspaceID === undefined && !(await this.openFirst(root))) await this.create()
     this.phase = "ready"
     if (!this.disposed) await this.show({notice: ownerNotice(status)})
   }
@@ -474,6 +484,17 @@ class Plugin {
     return child === undefined ? this.sessions.get(id) : this.sessionOf(child.parent)
   }
 
+  // spec: spec/architecture.md#opencode2-plugin-onevent
+  private isOwn({directory, workspaceID}: Location): boolean {
+    return directory === this.ctx.location.directory && workspaceID === this.ctx.location.workspaceID
+  }
+
+  // spec: spec/architecture.md#opencode2-plugin-hooks
+  private isAutomated(id: string): boolean {
+    const child = this.children.get(id)
+    return isRunSession(id) || this.automated.has(id) || (child !== undefined && this.isAutomated(child.parent))
+  }
+
   // spec: spec/architecture.md#opencode2-plugin-open
   private async known(id: string): Promise<Session | undefined> {
     if (this.sessions.has(id) || this.children.has(id) || this.phase === "loaded") return this.sessions.get(id)
@@ -518,7 +539,7 @@ class Plugin {
       case "session.created": {
         const {sessionID, parentID, agent, model, location} = event.data
         if (parentID !== undefined && this.sessionOf(parentID) !== undefined) this.children.set(sessionID, {parent: parentID, agent: agent ?? "subagent", report: ""})
-        if (parentID !== undefined || location.directory !== this.context.directory) return
+        if (parentID !== undefined || !this.isOwn(location)) return
         if (model !== undefined) this.models.set(sessionID, model)
         this.open(sessionID)
         return
@@ -527,11 +548,12 @@ class Plugin {
         const {sessionID} = event.data
         this.sessionOf(sessionID)?.withdraw(ask => ask.sessionID === sessionID)
         this.children.delete(sessionID)
+        this.automated.delete(sessionID)
         return this.close(sessionID)
       }
       case "session.moved": {
         const {sessionID, location} = event.data
-        if (location.directory !== this.context.directory) {
+        if (!this.isOwn(location)) {
           this.sessions.get(sessionID)?.withdraw(() => true)
           return this.close(sessionID)
         }
@@ -585,7 +607,7 @@ class Plugin {
 
   // spec: spec/architecture.md#opencode2-plugin-onevent
   private ended(sessionID: string, at: number, outcome: Outcome): void {
-    this.sessionOf(sessionID)?.withdraw(ask => ask.sessionID === sessionID)
+    this.sessionOf(sessionID)?.withdraw(ask => ask.sessionID === sessionID && ask.callID !== undefined)
     const child = this.children.get(sessionID)
     if (child?.task !== undefined) {
       this.sessionOf(child.parent)?.agentEnded(child.task.toolUse, sessionID, outcome.type === "succeeded", outcome.type === "failed" ? outcome.error.message : child.report, at - child.task.start)
@@ -683,7 +705,7 @@ class Plugin {
     const onceOnly = onceOnlyPermissions.includes(action)
     session.ask(id, {
       sessionID,
-      callID: source?.id,
+      callID: known === undefined ? undefined : source?.id,
       prompt: {kind: "tool", tool: action, ...card, ...(agent === undefined ? {} : {agent}), ...(onceOnly ? {onceOnly} : {})},
       answer: decision => (decision.behavior === "allow" ? allow() : reply("reject", decision.message)),
       withdraw: () => reply("reject").catch(error => (/not found/i.test(errorText(error)) ? undefined : Promise.reject(error))),
@@ -722,7 +744,7 @@ class Plugin {
 
 // spec: spec/architecture.md#opencode2-question
 function answered(questions: QuestionInput["questions"], given: {[question: string]: string}): QuestionAnswer {
-  const answers = questions.map(({question}) => [given[question] ?? ""])
+  const answers = questions.map(({question}) => (given[question] ? [given[question]] : []))
   const content = `User has answered your questions: ${questions.map(({question}, i) => `"${question}"="${answers[i].join(", ") || "Unanswered"}"`).join(", ")}. You can now continue with the user's answers in mind.`
   return {result: {output: {answers}, content, metadata: {answers}}}
 }
