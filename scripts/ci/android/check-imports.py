@@ -5,7 +5,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-CORE_LIBS = ("libsimplex.so", "libsupport.so")
+CORE_LIBS = ("libsimplex.so",)
 SYSTEM_LIBS = ("libc.so", "libm.so", "libdl.so")
 SHT_DYNSYM = 11
 STB_GLOBAL = 1

@@ -54,11 +54,6 @@ source-repository-package
     location: https://github.com/simplex-chat/haskell-terminal.git
     tag: f708b00009b54890172068f168bf98508ffcd495
 
-source-repository-package
-    type: git
-    location: https://github.com/simplex-chat/android-support.git
-    tag: 11fcd62ea4a72771063ab3214a3dc2c7a74c818d
-
 -- backported fork due http-5.0
 source-repository-package
     type: git
