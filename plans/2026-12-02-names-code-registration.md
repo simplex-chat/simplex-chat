@@ -28,7 +28,7 @@ Part 3's recommendations are applied: Q47 b, Q55 a, Q51 a, Q39 b, Q50 a, Q53 a, 
 
 ## 3. Types
 
-Moved into the library, unchanged, as part 3 section 1.1 lists, with FromJSON beside ToJSON and an unknown alternative for each sum the service may extend:
+Moved into the library, unchanged, as part 3 section 1.1 lists, with FromJSON beside ToJSON. A service answer the core cannot decode leaves the order at its last stage:
 
 | Module | Types |
 |---|---|
@@ -36,7 +36,7 @@ Moved into the library, unchanged, as part 3 section 1.1 lists, with FromJSON be
 | `Simplex.Chat.Names.Registration` | `Registration`, `RegisterIntent`, `DisputeDays`, `TermsAcceptance`, `LinkKind`, `makeCommitment`, `registerIntentDigest`, `acceptanceDigest`, the domains |
 | `Simplex.Chat.Names.Service` | `RegistrationId`, `AgreedTerms`, `NameCommandTag`, `RequestKeyBinding`, `SentFields`, `RevealRequest`, `RevealLinks`, `NameRequest`, `NameCommand`, `RegistrationView`, `PhaseView`, `Signing`, `ToSign`, `PaidWith`, `BalanceView`, `NameRefusal`, `FailReason`, `InvoiceClose`, `LateWait`, `Community`, `TermsLink`, `AcceptanceAsked`, `CodeState`, `NamesDeployment` |
 
-The service's modules re-export what moved (Q50 a).
+The service imports `Abi` and `Registration` from the library; its modules from which other types moved re-export them (Q50 a).
 
 The store service's SMP commands, in `Simplex.Chat.StoreService`:
 
@@ -67,12 +67,12 @@ The app API, in `Simplex.Chat.Names.Types`:
 ```haskell
 data NameOrder = NameOrder
   { nameOrderId :: Int64,
-    simplexDomain :: SimplexDomain,
+    simplexDomain :: StrJSON "SimplexDomain" SimplexDomain,
     opens :: NameOpens,
     account :: WalletAddress,
     kind :: NameOrderKind,
     stage :: NameOrderStage,
-    until :: Maybe UTCTime,
+    termEnds :: UTCTime,
     terms :: NameTermsText,
     createdAt :: UTCTime
   }
@@ -94,7 +94,7 @@ data RegistrationStage
   | RGTaken
   | RGNotRegistered {reason :: Text}
 
-data NameSearch = NameSearch {simplexDomain :: SimplexDomain, availability :: NameAvailability}
+data NameSearch = NameSearch {simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, availability :: NameAvailability}
 
 data NameAvailability
   = NAAvailable {terms :: Maybe NameTermsText}
@@ -105,6 +105,20 @@ data NameAvailability
 data NameTermsText = NameTermsText {community :: Bool, link :: Text, termsHash :: Hex32, text :: Text}
 
 data NameCodeCheck = NameCodeCheck {minLength :: Int, years :: Int, state :: CodeState}
+
+data NameOrderError
+  = NOEServiceNotConfigured
+  | NOEHiddenProfile
+  | NOENameNotOrderable
+  | NOENoAddressLink
+  | NOEInvalidCode
+  | NOECodeNotUsable {state :: CodeState}
+  | NOECodeNotCovering {minLength :: Int}
+  | NOETermsNotCurrent
+  | NOEDeploymentNotPinned
+  | NOEOrderNotDraft
+  | NOEServiceRefused {refusal :: Text, retryAfter :: Maybe Int}
+  | NOEInvalidResponse {message :: Text}
 ```
 
 ## 4. Order of an app's name
@@ -176,15 +190,17 @@ sequenceDiagram
 | Command | CLI |
 |---|---|
 | `APICheckNameCode {userId, code}` → `CRNameCodeCheck` | `/_name code <userId> <code>` |
-| `APISearchName {userId, simplexDomain}` → `CRNameSearch` | `/_name search <userId> <name>` |
-| `APICreateNameOrder {userId, simplexDomain, opens, code}` → `CRNameOrder` | `/_name order <userId> <name> <address\|nothing> <code>` |
+| `APISearchName {userId, simplexName}` → `CRNameSearch` | `/_name search <userId> <name>` |
+| `APICreateNameOrder {userId, simplexName, opens, code}` → `CRNameOrder` | `/_name order <userId> <name> <address\|nothing> <code>` |
 | `APIRegisterNameWithCode {userId, nameOrderId, termsHash}` → `CRNameOrder` | `/_name register <userId> <nameOrderId> <termsHash>` |
 | `APIGetNameOrders {userId}` → `CRNameOrders {nameOrders, wordsShown}` | `/_name orders <userId>` |
 
 The CLI forms of the active profile: `/name code <code>`, `/name search <name>`, `/name register <name> <code> [nothing] terms=<hash>`, `/name orders`.
 
 - Event `CEvtNameOrderChanged {user, nameOrder}`; error `CENameOrderError {nameOrderError}`.
+- The code is parsed and kept in its canonical form; a text that is not a name code is refused before any request.
 - A hidden profile is refused, and a profile whose address has no short link with data.
+- A new order without a wallet on the device creates the wallet; each order has its own account of it.
 - From a paired device, every names command is refused.
 - `APIExportWalletMnemonic` records `words_shown_at`; `WalletInfo` gains `wordsShown`.
 - Signing, `Simplex.Chat.Names.Sign`: the account key from the wallet; the account's seed HMAC-SHA256 of the BIP-39 seed and `SimpleX names account <index>` (Q39 b); the commitment secret and `sealed` as the page derives them from a seed; the request key bound for 3600 s by the service's clock, held in memory per order.
@@ -197,22 +213,26 @@ CREATE TABLE name_orders (
   name_order_id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
   wallet_account_id INTEGER NOT NULL REFERENCES wallet_accounts(wallet_account_id) ON DELETE CASCADE,
-  label TEXT NOT NULL,
+  address BLOB NOT NULL,
+  simplex_domain TEXT NOT NULL,
   opens TEXT NOT NULL,
   contact_link TEXT,
   code TEXT NOT NULL,
   years INTEGER NOT NULL,
-  until TEXT,
+  term_ends TEXT NOT NULL,
   terms TEXT NOT NULL,
   sent_order TEXT,
   stage TEXT NOT NULL,
   registration_id TEXT,
+  refusal TEXT,
   last_view TEXT,
   shown INTEGER NOT NULL DEFAULT 0,
-  refusal TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 ) STRICT;
+CREATE UNIQUE INDEX idx_name_orders_wallet_account_id ON name_orders(wallet_account_id);
+CREATE UNIQUE INDEX idx_name_orders_registration_id ON name_orders(registration_id);
+CREATE INDEX idx_name_orders_user_id ON name_orders(user_id);
 ALTER TABLE wallet_seeds ADD COLUMN words_shown_at TEXT;
 ```
 
@@ -220,21 +240,22 @@ ALTER TABLE wallet_seeds ADD COLUMN words_shown_at TEXT;
 
 | Screen | View |
 |---|---|
-| 1·1 the address row: Get SimpleX name, or the name and its stage | `UserAddressView` |
-| Welcome | `NamesWelcomeView` |
-| 2·1 Enter your code | `NameCodeSheet` |
+| 1·1 the address row: Get SimpleX name, or the name and its stage | `UserAddressView`, `NameOrderRow` |
+| Welcome: I have a code, I already have a name (the screen that sets a name by hand) | `NamesWelcomeView` |
+| 2·1 Enter your code | `NameCodeView` |
 | 2·2 the search with the code | `NameSearchView` |
 | 1·4, 1·4a the recovery key | `RecoveryKeyView` |
-| 2·3 Check your order, 1·5a the conditions | `NameOrderView` |
+| 2·3 Check your order, 1·5a the conditions | `NameOrderView`, `NameConditionsView` |
 | 1·7, 1·8, 2·4 | `NameRegistrationView` |
+
+The views are in `views/names/NamesViews.kt`, the model in `model/Names.kt`.
 
 ## 7. Tests
 
 | Test | Checks |
 |---|---|
-| store service, over SMP in process | each names command and refusal |
-| core, `ChatTests/Names.hs` | the code path from the CLI against a test client answering as the service (Q53 a); the recordings of `tests/fixtures/api/names` |
-| core, `WalletTests.hs` | the page's signing vectors reproduced |
-| Kotlin, `NamesTest.kt` | the views on the recordings |
+| store service and core over SMP, `GroupIntegrationTests.hs` | the code check, the draft with the terms and the address, the signed order placed holding the code, the order read; the recordings `tests/fixtures/api/names/code-check.json` and `code-order.json` |
+| store service, `NamesOrdersTests.hs` | the webapp wallet's account 0 derived; the app's signed code order and request key binding accepted by the service's own checks; the terms text checked against the link and its hash |
+| Kotlin, `NamesTest.kt` | the code check and the placed order on the recordings, the registration view, the order event |
 | desktop snapshots | each view's previews |
 | local run | anvil with the names contracts, simplexmq's resolver behind an SMP server, the store service with issued codes (#8249's `names-chain`), the CLI and the Android app in an emulator: a name registered with a code, a screenshot of each screen |

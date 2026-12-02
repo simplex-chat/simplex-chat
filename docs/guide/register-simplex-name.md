@@ -92,7 +92,8 @@ finishes the setup.
 Set the name on the same profile the record points at.
 
 - For your **contact address**, open your SimpleX address, tap **Get SimpleX
-  name (BETA)**, enter the full name, for example `@name.testing`, and save.
+  name (BETA)**, then **I already have a name**, enter the full name, for example
+  `@name.testing`, and save.
 - For your **channel**, open the channel information, tap **Get SimpleX name
   (BETA)** (under **Channel link**), enter the full name, for example
   `#name.testing`, and save.
@@ -118,6 +119,36 @@ means that the verification failed. To verify a name, tap **Verify name** next
 to it. To verify names automatically when you open the chat info, turn on
 **Verify SimpleX names** in **Your privacy** > **More privacy**. It is off by
 default.
+
+## Registering a name with a code in the app
+
+A prepaid code from SimpleX registers one name for your contact address in the
+Android and desktop app, without a website or a wallet app. The code pays for
+the name: the app shows what it covers and no price.
+
+1. Open your SimpleX address, tap **Get SimpleX name (BETA)**, then **I have a
+   code**.
+2. Paste the code. The app shows the shortest name and the years it covers. Tap
+   **Use this code**.
+3. Type the name. When it is available, tap **Register**.
+4. The first time, the app creates the key that holds your names on this device:
+   tap **Create a new key**. **Show** shows its words: write them down, in
+   order, and keep them safe, as anyone with them can take your names. You can
+   save them later from the name's screen.
+5. On **Check your order**, the name opens your address; tap the cross to
+   register it without a link. Accept the conditions and tap **Register with
+   your code**.
+6. The name is ordered, then waits about a minute, then is registered. You can
+   close the screen; the app finishes when it is open. Once registered, the app
+   sets the name on your address.
+
+If someone registers the name just before your order, the screen says so and
+shows the order reference: contact SimpleX support with it to use the code for
+another name.
+
+In the terminal app, `/name code <code>` checks a code, `/name search <name>`
+shows whether a name is available and the hash of its conditions, `/name register
+<name> <code> terms=<hash>` registers it, and `/name orders` shows your orders.
 
 ## If something doesn't work
 
