@@ -1278,8 +1278,9 @@ log, and with `[group]` a message in the managed group, for at most 100 names ea
 name is reported once while the checks find it listed: the reported names are kept in the database with their
 `disputeUntil` (`sx_badge_service_name_listed_reports`), which is changed only by `unregister` and by a later
 registration. A message not sent before an exit is not repeated; its names are logged as a warning. A label
-that the store does not sell is shown by its hash, which is the name's token ID in the registrar's `labelOf`
-and `ownerOf`. Subnames are not compared, and nothing is done to a name.
+of other characters than ASCII letters, digits and hyphens is shown by its hash, which is the name's token ID
+in the registrar's `labelOf` and `ownerOf`. Subnames are not compared, and nothing is done to a name. A check
+whose chain read fails is logged as a warning, and the third failed check in a row is also posted in the group.
 
 A build without the migration `20261201_listed_reports` does not start on the migrated database with
 `--yes-migrate`, which `compose.yml` sets. Run once without it, it asks to roll the migration back.
@@ -1317,7 +1318,9 @@ paid order here holds, as an order's check and the search's `taken` find it, and
 else `{"unavailable": false}`. A paid order holds its label from its payment until it is registered, taken,
 ended or cancelled on a reversal of its payment, or its month ends. A name registered on chain is refused by
 the pages' own chain reads.
-A body that is not such an object answers `400 bad_request`. Its answers have
+A body that is not such an object answers `400 bad_request`. A request with an `Origin` other than
+`https://app.simplex.domains`, which browsers set for another site's page, answers `403 forbidden` and takes
+none of the checks of its network. Its answers have
 `Access-Control-Allow-Origin: https://app.simplex.domains`, and a `text/plain` request is sent by browsers
 without a preflight. A client's network has 60 checks a minute, and the label is not logged. Without
 `[names]`, the route is not found.
