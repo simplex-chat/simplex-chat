@@ -296,6 +296,10 @@ CREATE TABLE sx_badge_service_name_terms(
   terms_hash BLOB NOT NULL PRIMARY KEY,
   terms_text BLOB NOT NULL
 ) STRICT;
+CREATE TABLE sx_badge_service_name_sale(
+  sale_on INTEGER NOT NULL,
+  test_on INTEGER NOT NULL
+) STRICT;
 CREATE INDEX sx_badge_service_idx_payments_invoice ON sx_badge_service_payments(
   invoice_id
 );
@@ -423,10 +427,6 @@ CREATE INDEX sx_badge_service_idx_name_transactions_status ON sx_badge_service_n
 CREATE UNIQUE INDEX sx_badge_service_idx_invoices_provider_ref ON sx_badge_service_invoices(
   provider_ref
 );
-CREATE TABLE sx_badge_service_name_sale(
-  sale_on INTEGER NOT NULL,
-  test_on INTEGER NOT NULL
-) STRICT;
 CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON sx_badge_service_name_registrations(
   label_hash
 ) WHERE live = 1 AND phase NOT IN(

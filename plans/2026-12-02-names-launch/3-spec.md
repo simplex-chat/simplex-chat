@@ -6,14 +6,14 @@ Part 3 of the plan: the second pull request, in two parts, the store service (si
 
 ```haskell
 -- [names] settings, StoreService.Config.NamesConfig: added
-nSaleStart :: Maybe UTCTime
-nPresaleHours :: Int
-nTestingTokens :: [TestingToken]
-nInvoicesAtOnce :: Int
+nSale :: Maybe SaleConfig
 
-data TestingToken = TestingToken
-  { ttName :: Text,
-    ttSecret :: Text
+data SaleConfig = SaleConfig
+  { scStart :: UTCTime,
+    scPresaleHours :: Int,
+    -- tester's name, token
+    scTestingTokens :: [(Text, Text)],
+    scInvoicesAtOnce :: Int
   }
 
 -- the two switches, kept in the database
@@ -65,10 +65,13 @@ An order is taken:
 
 ```
 codesOnly                                   -> refused, codes_only, as today
-token valid                                 -> taken, at any time
-now >= saleStart - presaleHours             -> taken
+the rule above holds, and no order waits    -> its invoice at once, as today
+token valid                                 -> waits, at any time
+now >= saleStart - presaleHours             -> waits
 otherwise                                   -> refused, codes_only, as today
 ```
+
+A token that is not in `testing_tokens` counts as none.
 
 ```mermaid
 flowchart LR
@@ -108,7 +111,8 @@ The order's page:
 
 - `GET /api/config`: `names.sale` is present when `sale_start` is set.
 - An order's view: `phase` `{"type": "waiting", "place": n, "waiting": m}`.
-- `NCOrder`: optional `testingToken`. A wrong token is refused as `codes_only` is, so it says nothing about which tokens exist.
+- `NCOrder`: optional `testingToken`. A wrong token counts as none, so the answer says nothing about which tokens exist.
+- The answer to a waiting order is `{"registrationId": ...}`, as to a code order. When its invoice is made, the page finds the invoice id with `find`.
 - Old requests and answers keep working (P2).
 
 ## 5. Database
@@ -118,11 +122,11 @@ One migration, for SQLite and PostgreSQL, dated after master's newest:
 ```sql
 CREATE TABLE sx_badge_service_name_sale (
   sale_on SMALLINT NOT NULL,
-  test_on SMALLINT NOT NULL,
-  updated_at TIMESTAMP NOT NULL
+  test_on SMALLINT NOT NULL
 );
-INSERT INTO sx_badge_service_name_sale VALUES (1, 0, now);
-ALTER TABLE sx_badge_service_name_registrations ADD COLUMN testing_token TEXT;
+INSERT INTO sx_badge_service_name_sale VALUES (1, 0);
+-- the name of the testing token a waiting order came with
+ALTER TABLE sx_badge_service_name_registrations ADD COLUMN tester TEXT;
 DROP INDEX sx_badge_service_idx_name_registrations_held_label;
 CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label
   ON sx_badge_service_name_registrations (label_hash)
@@ -135,11 +139,12 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label
 |---|---|
 | `Config.hs` | the four settings |
 | `Names/Store.hs` | `OWaiting`, `OPAwaiting`, the switches' reads and writes, the queue's order |
-| `Web/Names/Orders.hs` | the rule for taking an order; a waiting order written without an invoice |
-| a new invoice worker | waiting orders in arrival order, `invoices_at_once` at a time, within the shared ceilings |
+| `Names/Sale.hs` | the rule for taking an order, the sale's opening, testers' tokens |
+| `Web/Names/Orders.hs` | a waiting order written without an invoice; the invoice of a waiting order at its turn |
+| `Web/Names/Queue.hs` | the queue lane: waiting orders in arrival order, `invoices_at_once` at a time, within the shared ceilings |
 | `Names/View.hs` | `PVWaiting` |
 | `Web/Server.hs` | `sale` in the config answer |
-| `Group/Command.hs`, `Service.hs` | `/sale`, `/sale on`, `/sale off`, `/test on`, `/test off`, for owners |
+| `Group/Command.hs`, `Group.hs`, `Service.hs` | `/sale`, `/sale on`, `/sale off`, `/test on`, `/test off`, for owners; `/sale` answers the switches, the times, and the counts of waiting and unpaid orders |
 | page `config.ts`, `screens/order.ts`, `views/order.ts`, `views/search.ts`, the home | the presale home, the waiting order's page, the counts, the testing link |
 
 ## 7. Tests
