@@ -889,8 +889,14 @@ processChatCommand cxt nm = \case
                             void $ updateChatTsStats db cxt user (CDGroupSnd gInfo Nothing) currentTs Nothing
                             setChatItemTs db ci'' newTs
                           Nothing -> pure ci''
-                      startUpdatedTimedItemThread user (ChatRef CTGroup groupId scope) ci ci'
-                      pure $ CRChatItemUpdated user (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo) ci')
+                      ci'' :: ChatItem 'CTGroup 'MDSnd <- case newTs_ of
+                        Just _ ->
+                          withFastStore (\db -> getGroupCIWithReactions db user gInfo itemId) >>= \case
+                            CChatItem SMDSnd moved -> pure moved
+                            _ -> throwChatError CEInvalidChatItemUpdate
+                        Nothing -> pure ci'
+                      startUpdatedTimedItemThread user (ChatRef CTGroup groupId scope) ci ci''
+                      pure $ CRChatItemUpdated user (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo) ci'')
                     else pure $ CRChatItemNotChanged user (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo) ci)
                 _ -> throwChatError CEInvalidChatItemUpdate
             CChatItem SMDRcv _ -> throwChatError CEInvalidChatItemUpdate
