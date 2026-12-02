@@ -1187,6 +1187,41 @@ export interface CITimed {
   deleteAt?: string // ISO-8601 timestamp
 }
 
+export type ChainAddress = 
+  | ChainAddress.Symbol
+  | ChainAddress.Ticker
+  | ChainAddress.UnknownChain
+  | ChainAddress.UnknownToken
+
+export namespace ChainAddress {
+  export type Tag = "symbol" | "ticker" | "unknownChain" | "unknownToken"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface Symbol extends Interface {
+    type: "symbol"
+    symbol: string
+  }
+
+  export interface Ticker extends Interface {
+    type: "ticker"
+    ticker: string
+    chainName?: string
+  }
+
+  export interface UnknownChain extends Interface {
+    type: "unknownChain"
+    chainId: number // int64
+  }
+
+  export interface UnknownToken extends Interface {
+    type: "unknownToken"
+    tokenChain: TokenChain
+  }
+}
+
 export type ChatBotCommand = ChatBotCommand.Command | ChatBotCommand.Menu
 
 export namespace ChatBotCommand {
@@ -1210,10 +1245,14 @@ export namespace ChatBotCommand {
   }
 }
 
-export type ChatDeleteMode = ChatDeleteMode.Full | ChatDeleteMode.Entity | ChatDeleteMode.Messages
+export type ChatDeleteMode = 
+  | ChatDeleteMode.Full
+  | ChatDeleteMode.Entity
+  | ChatDeleteMode.Messages
+  | ChatDeleteMode.Archive
 
 export namespace ChatDeleteMode {
-  export type Tag = "full" | "entity" | "messages"
+  export type Tag = "full" | "entity" | "messages" | "archive"
 
   interface Interface {
     type: Tag
@@ -1233,8 +1272,12 @@ export namespace ChatDeleteMode {
     type: "messages"
   }
 
+  export interface Archive extends Interface {
+    type: "archive"
+  }
+
   export function cmdString(self: ChatDeleteMode): string {
-    return self.type + (self.type == 'messages' ? '' : (!self.notify ? ' notify=off' : ''))
+    return self.type + (self.type == 'messages' ? '' : self.type == 'archive' ? '' : (!self.notify ? ' notify=off' : ''))
   }
 }
 
@@ -1290,6 +1333,7 @@ export type ChatErrorType =
   | ChatErrorType.NotResolvedLocally
   | ChatErrorType.UnsupportedConnReq
   | ChatErrorType.ConnReqMessageProhibited
+  | ChatErrorType.LinkNotice
   | ChatErrorType.ContactNotReady
   | ChatErrorType.ContactNotActive
   | ChatErrorType.ContactDisabled
@@ -1370,6 +1414,7 @@ export namespace ChatErrorType {
     | "notResolvedLocally"
     | "unsupportedConnReq"
     | "connReqMessageProhibited"
+    | "linkNotice"
     | "contactNotReady"
     | "contactNotActive"
     | "contactDisabled"
@@ -1539,6 +1584,11 @@ export namespace ChatErrorType {
 
   export interface ConnReqMessageProhibited extends Interface {
     type: "connReqMessageProhibited"
+  }
+
+  export interface LinkNotice extends Interface {
+    type: "linkNotice"
+    expiresAt?: string // ISO-8601 timestamp
   }
 
   export interface ContactNotReady extends Interface {
@@ -2393,6 +2443,7 @@ export type ContactAddressPlan =
   | ContactAddressPlan.ConnectingProhibit
   | ContactAddressPlan.Known
   | ContactAddressPlan.ContactViaAddress
+  | ContactAddressPlan.LinkNotice
 
 export namespace ContactAddressPlan {
   export type Tag = 
@@ -2402,6 +2453,7 @@ export namespace ContactAddressPlan {
     | "connectingProhibit"
     | "known"
     | "contactViaAddress"
+    | "linkNotice"
 
   interface Interface {
     type: Tag
@@ -2434,6 +2486,12 @@ export namespace ContactAddressPlan {
   export interface ContactViaAddress extends Interface {
     type: "contactViaAddress"
     contact: Contact
+  }
+
+  export interface LinkNotice extends Interface {
+    type: "linkNotice"
+    expiresAt?: string // ISO-8601 timestamp
+    contactSLinkData_?: ContactShortLinkData
   }
 }
 
@@ -2791,6 +2849,7 @@ export type Format =
   | Format.HyperLink
   | Format.SimplexLink
   | Format.SimplexName
+  | Format.ChainAddressLink
   | Format.Command
   | Format.Mention
   | Format.Email
@@ -2811,6 +2870,7 @@ export namespace Format {
     | "hyperLink"
     | "simplexLink"
     | "simplexName"
+    | "chainAddressLink"
     | "command"
     | "mention"
     | "email"
@@ -2873,6 +2933,15 @@ export namespace Format {
   export interface SimplexName extends Interface {
     type: "simplexName"
     nameInfo: SimplexNameInfo
+  }
+
+  export interface ChainAddressLink extends Interface {
+    type: "chainAddressLink"
+    showText?: string
+    chainAddress: ChainAddress
+    shortAddress: string
+    amount?: string
+    walletUri: string
   }
 
   export interface Command extends Interface {
@@ -3053,6 +3122,7 @@ export type GroupLinkPlan =
   | GroupLinkPlan.Known
   | GroupLinkPlan.NoRelays
   | GroupLinkPlan.UpdateRequired
+  | GroupLinkPlan.LinkNotice
 
 export namespace GroupLinkPlan {
   export type Tag = 
@@ -3063,6 +3133,7 @@ export namespace GroupLinkPlan {
     | "known"
     | "noRelays"
     | "updateRequired"
+    | "linkNotice"
 
   interface Interface {
     type: Tag
@@ -3105,6 +3176,11 @@ export namespace GroupLinkPlan {
   export interface UpdateRequired extends Interface {
     type: "updateRequired"
     groupSLinkData_?: GroupShortLinkData
+  }
+
+  export interface LinkNotice extends Interface {
+    type: "linkNotice"
+    expiresAt?: string // ISO-8601 timestamp
   }
 }
 
@@ -3435,6 +3511,11 @@ export namespace LinkContent {
     tag: string
     json: object
   }
+}
+// The app of the removed member or deleted contact does not join or connect via the link for `ttl` seconds, rounded up to a whole hour; a notice without `ttl` does not expire. `ttl` must be positive.
+
+export interface LinkNotice {
+  ttl?: number // int64
 }
 
 export interface LinkOwnerSig {
@@ -5753,6 +5834,26 @@ export interface TimedMessagesGroupPreference {
 export interface TimedMessagesPreference {
   allow: FeatureAllowed
   ttl?: number // int
+}
+
+export type TokenChain = TokenChain.Listed | TokenChain.Unlisted
+
+export namespace TokenChain {
+  export type Tag = "listed" | "unlisted"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface Listed extends Interface {
+    type: "listed"
+    chainName?: string
+  }
+
+  export interface Unlisted extends Interface {
+    type: "unlisted"
+    chainId: number // int64
+  }
 }
 
 export type TransportError = 
