@@ -118,7 +118,7 @@ import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD (..), labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
-import StoreService.Config (ChainConfig (..), NamesConfig (..), ServiceConfig (..))
+import StoreService.Config (ChainConfig (..), NamesConfig (..), SaleConfig (..), ServiceConfig (..))
 import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, hex, selector, uint256)
 import StoreService.Names.Chain (Hex32 (..), TxHash (..))
 import StoreService.Names.Contracts (Contracts (ctDeadline, ctViewSlots), newContracts)
@@ -142,7 +142,8 @@ import StoreService.Waiters (Waiters, newWaiters)
 import StoreService.Web.Http (HttpEnv (..), Limit (..), codeLimit, invoicesLimit, takeToken)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Codes (codeCheckHandler)
-import StoreService.Web.Names.Orders (legacyCodeOrderHandler)
+import StoreService.Web.Names.Orders (Invoicing (..), legacyCodeOrderHandler)
+import StoreService.Web.Names.Queue (QueueStep (..), queuePass)
 import StoreService.Web.Server (WebEnv (..), newWebEnv, webApp, webSettings)
 import System.Directory (createDirectoryIfMissing)
 import System.Timeout (timeout)
@@ -226,6 +227,14 @@ namesOrdersTests = describe "StoreService names: orders" $ do
   describe "codes only" $ do
     it "answers a name invoice 403 codes_only after its format and signature checks, reaching no provider and writing nothing" testInvoiceCodesOnly
     it "sells a badge as before" testBadgeCodesOnly
+  describe "sale" $ do
+    it "refuses a paid order before the presale, also with an unknown testing token, and takes a code order" testBeforePresale
+    it "keeps a paid order in the presale waiting without an invoice, answering its id, as again to its resend" testPresaleWaits
+    it "makes the invoices once the sale is open, in the order placed, invoices_at_once a pass, for two orders of one name, the later payment ending taken" testSaleOpens
+    it "closes a waiting order at its turn when a payment holds its name" testHeldAtTurn
+    it "keeps the orders waiting past the sale time while the sale is off" testSaleOff
+    it "takes a tester's order before the presale, invoiced at once without an opening time, else from it, while its tester is in the settings" testTesterBeforePresale
+    it "makes a tester's invoice while earlier orders wait for the sale" testTesterBehindWaiting
   describe "invoice side" $ do
     it "finds each product's invoice by its provider ref, and refuses a second invoice of one ref" testProviderRefs
     it "reads and sweeps name invoices with the badge ones" testPollerQueries
@@ -1617,6 +1626,126 @@ testInvoiceCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx 
   registrationsOf ctx ownerA `shouldReturn` []
   -- nothing the refusals left meets the same order placed with codes_only off
   void $ placed open aliceOrder
+
+-- | The sale the given seconds after orderTime, its presale 24 hours before it, one tester, 2 invoices a pass.
+saleIn :: NominalDiffTime -> NamesConfig -> NamesConfig
+saleIn opensIn cfg = cfg {nSale = Just SaleConfig {scStart = addUTCTime opensIn orderTime, scPresaleHours = 24, scTestingTokens = [("tester", testerToken)], scInvoicesAtOnce = 2}}
+
+testerToken :: Text
+testerToken = "tester-token-0123456789abcdef"
+
+dynamisOrder :: Order
+dynamisOrder = aliceOrder {oLabel = "dynamis", oPrice = 20000, oSealed = "sealed-dynamis-1"}
+
+queueOnce :: Ctx -> IO [QueueStep]
+queueOnce Ctx {cOrders, cWeb} = queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weProviders cWeb) (fromJust $ nSale $ oeConfig cOrders)
+
+waited :: Ctx -> Order -> IO RegistrationId
+waited ctx o =
+  placeOrder ctx o >>= \case
+    (200, Just v) | [("registrationId", J.String rid)] <- KM.toList v -> pure $ RegistrationId rid
+    other -> error $ "order not waiting: " <> show other
+
+testerOrder :: Ctx -> Order -> [Pair] -> IO (Int, Maybe J.Object)
+testerOrder ctx o testing = do
+  orderAs <- namesAs ctx (oKey o) (addressOf $ oOwner o)
+  command <- orderCommand ctx o
+  orderAs (command <> testing)
+
+invoiceOf :: Ctx -> RegistrationId -> IO InvoiceId
+invoiceOf ctx rid =
+  nrPhase <$> registrationById ctx rid >>= \case
+    OUnpaid invId -> pure invId
+    phase -> error $ "no invoice: " <> show phase
+
+testBeforePresale :: IO ()
+testBeforePresale = withOrders $ \ctx -> withSettings (saleIn $ 48 * 3600) ctx $ \ctx' -> do
+  placeOrder ctx' aliceOrder `shouldReturn` refusedWith 403 "codes_only"
+  testerOrder ctx' aliceOrder ["testingToken" .= ("unknown-token-0123456789abcdef" :: Text)] `shouldReturn` refusedWith 403 "codes_only"
+  stubCalls (cStub ctx') `shouldReturn` []
+  registrationsOf ctx' ownerA `shouldReturn` []
+  (code, _) <- issueCode ctx' 8 2 id
+  rid <- registered ctx' code aliceOrder
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OQueued
+
+testPresaleWaits :: IO ()
+testPresaleWaits = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  rid <- waited ctx' aliceOrder
+  r <- registrationById ctx' rid
+  (nrPhase r, nrPayment r, nrPrice r) `shouldBe` (OWaiting, OPAwaiting btc, alicePrice)
+  placeOrder ctx' aliceOrder `shouldReturn` registrationAnswer rid
+  queueOnce ctx' `shouldReturn` []
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
+  stubCalls (cStub ctx') `shouldReturn` []
+
+testSaleOpens :: IO ()
+testSaleOpens = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  [aliceRid, bobRid, dynamisRid] <- mapM (waited ctx') [aliceOrder, bobOrder 2, dynamisOrder]
+  queueOnce ctx' `shouldReturn` []
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` [QSDone INWritten, QSDone INWritten]
+  nrPhase <$> registrationById ctx' dynamisRid `shouldReturn` OWaiting
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' dynamisRid
+  aliceInv <- invoiceOf ctx' aliceRid
+  bobInv <- invoiceOf ctx' bobRid
+  settleNow ctx' aliceInv settled `shouldReturn` ISPaid
+  settleNow ctx' bobInv settled `shouldReturn` ISPaid
+  nrPhase <$> registrationById ctx' aliceRid `shouldReturn` OQueued
+  nrPhase <$> registrationById ctx' bobRid >>= \case
+    OTaken _ -> pure ()
+    phase -> expectationFailure $ "not taken: " <> show phase
+  queueOnce ctx' `shouldReturn` []
+
+testHeldAtTurn :: IO ()
+testHeldAtTurn = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  [aliceRid, _, bobRid] <- mapM (waited ctx') [aliceOrder, dynamisOrder, bobOrder 2]
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` [QSDone INWritten, QSDone INWritten]
+  aliceInv <- invoiceOf ctx' aliceRid
+  settleNow ctx' aliceInv settled `shouldReturn` ISPaid
+  creates <- length . filter (\case StubCreate {} -> True; _ -> False) <$> stubCalls (cStub ctx')
+  queueOnce ctx' `shouldReturn` [QSDone INClosed]
+  nrPhase <$> registrationById ctx' bobRid `shouldReturn` OClosed ICCancelled
+  length . filter (\case StubCreate {} -> True; _ -> False) <$> stubCalls (cStub ctx') `shouldReturn` creates
+
+testSaleOff :: IO ()
+testSaleOff = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore} -> do
+  rid <- waited ctx' aliceOrder
+  withTransaction cStore getSaleOn `shouldReturn` True
+  withTransaction cStore (`setSaleOn` False)
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` []
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
+  withTransaction cStore getSaleOn `shouldReturn` False
+  withTransaction cStore (`setSaleOn` True)
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' rid
+
+testTesterBeforePresale :: IO ()
+testTesterBeforePresale = withOrders $ \ctx -> withSettings (saleIn $ 48 * 3600) ctx $ \ctx' -> do
+  (status, v) <- testerOrder ctx' dynamisOrder ["testingToken" .= testerToken]
+  (status, isJust $ (`fieldOf` "invoiceId") =<< v) `shouldBe` (200, True)
+  (_, w) <- testerOrder ctx' aliceOrder ["testingToken" .= testerToken, "testingOpensAt" .= (seconds orderTime + 600)]
+  let rid = RegistrationId $ textOf "registrationId" w
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
+  queueOnce ctx' `shouldReturn` []
+  advance ctx' 600
+  queueOnce (configured withoutTesters ctx') `shouldReturn` []
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' rid
+  where
+    withoutTesters cfg = cfg {nSale = (\sale -> sale {scTestingTokens = []}) <$> nSale cfg}
+
+testTesterBehindWaiting :: IO ()
+testTesterBehindWaiting = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  earlier <- waited ctx' dynamisOrder
+  (_, w) <- testerOrder ctx' aliceOrder ["testingToken" .= testerToken]
+  let tester = RegistrationId $ textOf "registrationId" w
+  nrPhase <$> registrationById ctx' tester `shouldReturn` OWaiting
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' tester
+  nrPhase <$> registrationById ctx' earlier `shouldReturn` OWaiting
 
 testBadgeCodesOnly :: IO ()
 testBadgeCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx@Ctx {cStore} -> do
