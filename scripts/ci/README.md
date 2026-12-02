@@ -105,7 +105,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 - Globs: `BUILD_CHANGES["macos-clipboard"]` in packages_release.py: the desktop app's clipboard code (Images.desktop.kt), its tests (ImageFileTypeTest.kt), both also in the kotlin globs, and scripts/ci/macos-copy-image.swift.
 - CI, in build-ios, whose iOS steps run only for the ios scope:
-  - macos-copy-image.swift puts tests/fixtures/logo-large-rgba.png on the pasteboard as Safari copies an image: only a TIFF of its pixels, written by `CGImageDestination`, under the legacy TIFF type of NSPasteboard (`Pasteboard::write` in WebKit's PasteboardMac.mm); the TIFF is also saved to a file (step "Copy an image as Safari does");
+  - macos-copy-image.swift puts on the pasteboard a TIFF of the pixels of tests/fixtures/logo-large-rgba.png, written by `CGImageDestination`, under the legacy TIFF type of NSPasteboard, as WebKit writes the picture of a copied image (`Pasteboard::write` in PasteboardMac.mm), and no other type; the TIFF is also saved to a file (step "Copy an image as Safari does");
   - `testTiffOnTheMacosPasteboardIsTakenAsItsBytes` of ImageFileTypeTest reads the pasteboard with the desktop app's clipboard code, with Corretto 17, and checks that the picture is taken as a TIFF file of those bytes (step "Paste it with the desktop app's clipboard code"). It runs when `MACOS_PASTEBOARD_TIFF` names the saved TIFF, and is skipped otherwise; the step fails when it is skipped.
 - Local, on macOS, which replaces the pasteboard's contents:
   ```sh
