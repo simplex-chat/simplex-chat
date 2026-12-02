@@ -144,7 +144,7 @@ import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Codes (codeCheckHandler)
 import StoreService.Web.Names.Orders (legacyCodeOrderHandler)
 import StoreService.Web.Server (WebEnv (..), newWebEnv, webApp, webSettings)
-import System.Directory (createDirectoryIfMissing)
+import System.Directory (createDirectoryIfMissing, doesFileExist, removeFile)
 import System.Timeout (timeout)
 import Test.Hspec
 import UnliftIO.Temporary (withTempDirectory)
@@ -169,7 +169,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "answers name_taken for a registered, reserved or being registered name" testNameTaken
     it "answers name_taken for a name containing an entry of the list, or equal to a short one, at a paid and a code order, before any provider call or code reservation, as entries are added and removed" testNameUnavailable
     it "reads a name's letters and digits in lower case, each digit as the letter it stands for, and matches an entry of 5 letters or more anywhere in it, a shorter one only as the whole name" testNormalizedNames
-    it "keeps the list in its file: an entry added is appended, one removed is left out, a repeat, one without letters or no file is refused, and a line without letters stops the start" testUnavailableFile
+    it "keeps the list in its file: an entry added is a line of its own, one removed is left out, a repeat, one without letters, no file, a change that cannot be written or a file gone since the start is refused, the start logs the number of entries or that the file does not exist, and a line without letters or a failed read stops it" testUnavailableFile
     it "answers name_check_unavailable when a status or price read fails, or the price is under the floor, reaching no provider" testNameCheckUnavailable
     it "refuses a body over 16384 bytes, accepting the longest order in the old and the new form" testSizes
     it "refuses a malformed owner, an unknown method, price or kind, and an order outside 6-63 letters" testFormats
@@ -861,6 +861,9 @@ testUnavailableFile = do
   createDirectoryIfMissing True "tests/tmp"
   withTempDirectory "tests/tmp" "unavailable" $ \dir -> do
     let path = dir <> "/unavailable.txt"
+    absent <- capturingStderr $ void $ readUnavailable (Just path)
+    absent `shouldSatisfy` T.isInfixOf "unavailable.txt does not exist, the list is empty"
+    readUnavailable (Just dir) `shouldThrow` anyIOException
     Right u <- readUnavailable (Just path)
     addUnavailable u "Hamas" `shouldReturn` Right "hamas"
     addUnavailable u "Boko-Haram" `shouldReturn` Right "bokoharam"
@@ -872,6 +875,20 @@ testUnavailableFile = do
     Right again <- readUnavailable (Just path)
     unavailableName again "boko-haram1" `shouldReturn` True
     unavailableName again "hamas1" `shouldReturn` False
+    TIO.writeFile path "bokoharam"
+    Right unended <- readUnavailable (Just path)
+    addUnavailable unended "Hamas" `shouldReturn` Right "hamas"
+    T.lines <$> TIO.readFile path `shouldReturn` ["bokoharam", "hamas"]
+    TIO.appendFile path "h4m4s\n"
+    counted <- capturingStderr $ void $ readUnavailable (Just path)
+    counted `shouldSatisfy` T.isInfixOf "names: 2 entries in unavailable_file"
+    createDirectoryIfMissing True $ path <> ".new"
+    removeUnavailable unended "hamas" `shouldReturn` Left LRNotWritten
+    T.lines <$> TIO.readFile path `shouldReturn` ["bokoharam", "hamas", "h4m4s"]
+    removeFile path
+    addUnavailable unended "taliban" `shouldReturn` Left LRNotWritten
+    doesFileExist path `shouldReturn` False
+    mapM (unavailableName unended) ["hamas", "taliban"] `shouldReturn` [True, False]
     TIO.writeFile path "bokoharam\n\n--\n"
     either id (const "read") <$> readUnavailable (Just path) `shouldReturn` "names.unavailable_file: line 3 has no letters or digits"
   Right none <- readUnavailable Nothing

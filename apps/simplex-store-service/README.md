@@ -623,6 +623,22 @@ container runs as: `install -d webapps`.
 service account key when `[apple]` and `[google]` are configured. The folder must exist before
 `docker compose up`: compose refuses to start rather than create it empty.
 
+It mounts the folder `scripts/store-service/lists/` at `/var/lib/simplex-store-service`, for the file of
+`unavailable_file`, which the service writes (see [Unavailable names](#unavailable-names)). The folder must
+be owned by `USER_UID`, as `config/` is: `install -d -m 700 lists`, as that user. Docker creates an absent
+one as root, where the service cannot write.
+
+A deployment whose list is in `config/` moves it, with the service stopped, and then sets
+`unavailable_file = /var/lib/simplex-store-service/unavailable.txt`: a path set without the file moved is an
+empty list, which the start's log warns of. These commands give the folder, also one that Docker created,
+and the file the owner of `config/`:
+
+```
+sudo install -d -m 700 -o "$(stat -c %u config)" -g "$(stat -c %g config)" lists
+sudo mv config/unavailable.txt lists/
+sudo chown "$(stat -c %u:%g config)" lists/unavailable.txt
+```
+
 On PostgreSQL the service holds an advisory lock on its database for as long as it runs, so a second
 process on the same database, `--run-cli` included, stops at start with `another store service holds
 this database`: two would send with the gas key's nonces and run the chat agent's queues together. Stop
@@ -809,7 +825,7 @@ git clone https://github.com/simplex-chat/simplex-chat && cd simplex-chat
 git submodule update --init apps/simplex-domains
 cd scripts/store-service
 printf '%s\n' COMPOSE_FILE=compose.yml:compose.dev.yml BADGE_DB_CONN=postgresql://simplex@127.0.0.1:5433/store_service > .env
-install -d webapps
+install -d lists webapps
 docker compose up -d --build
 ```
 
@@ -856,7 +872,7 @@ point at names on the chain. `./data` belongs to root and to Postgres's user, so
 
 ```
 docker compose down
-sudo rm -rf data config
+sudo rm -rf data config lists
 ```
 
 ### Caddy
@@ -1279,8 +1295,12 @@ two slashes:
 `/unavailable` appends the entry to the file and answers the sold names that match it: each name, its
 order, its phase and its `disputeUntil`, for an unregister within the dispute period. `/available`
 rewrites the file without the entry. Both refuse an entry without letters or digits, and answer that
-nothing changed while `unavailable_file` is not set. Without `[names]`, both answer that names are not
-enabled.
+nothing changed while `unavailable_file` is not set, and when the file cannot be changed or no longer exists
+while the list has entries. `/unavailable` needs a writable file, or a writable folder while the file does
+not exist, and `/available` a writable folder. Without `[names]`, both answer that names are not enabled.
+
+The start logs the number of entries read, or a warning that the file does not exist: then the list is
+empty, and the first `/unavailable` makes the file. A failed read of the file stops the start.
 
 Registrations made at app.simplex.domains are sent from the wallet to the contracts, so its pages ask the
 service first:
