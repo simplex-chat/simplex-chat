@@ -164,6 +164,7 @@ chatDirectTests = do
 #if !defined(dbPostgres)
     it "should stop a name completion at its time limit" testNameCompletionTimeLimit
 #endif
+    it "should measure post-quantum cost" $ withTestOutput testDebugPQ
   describe "connection switch" $ do
     it "switch contact to a different queue" testSwitchContact
     it "stop switching contact to a different queue" testAbortSwitchContact
@@ -3208,6 +3209,17 @@ testAppSettings ps =
     -- read back
     alice ##> "/_get app settings"
     alice <## ("app settings: " <> settingsApp)
+
+testDebugPQ :: HasCallStack => TestParams -> IO ()
+testDebugPQ ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice -> do
+    alice ##> "/debug pq 20"
+    alice <## "post-quantum cost, ms, average of 20 rounds:"
+    alice <##. "sntrup761 key pair: "
+    alice <##. "sntrup761 encapsulation: "
+    alice <##. "sntrup761 decapsulation: "
+    alice <##. "ratchet step: "
+    alice <##. "ratchet step with KEM: "
 
 #if !defined(dbPostgres)
 testNameCompletionTimeLimit :: HasCallStack => TestParams -> IO ()

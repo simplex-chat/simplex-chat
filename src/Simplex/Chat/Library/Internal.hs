@@ -54,6 +54,8 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (addUTCTime)
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime (..), diffUTCTime, getCurrentTime, nominalDiffTimeToSeconds, secondsToDiffTime)
+import Data.Word (Word64)
+import GHC.Clock (getMonotonicTimeNSec)
 import Simplex.Chat.Badges (BadgeCredential (..), BadgeInfo (..), ProofPresHeader (..), BadgeProof (..), BadgeProofKind (..), BadgeStatus (..), FileSizeLimits (..), LocalBadge (..), acceptedProof, badgeSndGraceInterval, generateBadgeProof, localBadgeStatus, maxXFTPFileSize, mkBadgeStatus, verifyBadge)
 import Simplex.Chat.Names (SimplexDomainClaim (..), claimDomain)
 import Simplex.Chat.Call
@@ -100,6 +102,7 @@ import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), pattern PQEncOff, pattern PQEncOn, pattern PQSupportOff, pattern PQSupportOn)
 import qualified Simplex.Messaging.Crypto.Ratchet as CR
+import Simplex.Messaging.Crypto.SNTRUP761.Bindings (sntrup761Dec, sntrup761Enc, sntrup761Keypair)
 import Simplex.Messaging.Crypto.BBS (BBSPresHeader (..))
 import Simplex.Messaging.Encoding (smpDecode, smpEncode)
 import Simplex.Messaging.Encoding.String
@@ -3576,3 +3579,56 @@ epochStart = UTCTime (fromGregorian 1970 1 1) (secondsToDiffTime 0)
 
 drgRandomBytes :: Int -> CM ByteString
 drgRandomBytes n = asks random >>= atomically . C.randomBytes n
+
+measurePQCost :: TVar ChaChaDRG -> Int -> ExceptT C.CryptoError IO PQCost
+measurePQCost g n = do
+  (kemKeyPairMs, (pk, sk)) <- timedAvg $ sntrup761Keypair g
+  (kemEncapsulateMs, (ct, _)) <- timedAvg $ sntrup761Enc g pk
+  (kemDecapsulateMs, _) <- timedAvg $ sntrup761Dec ct sk
+  ratchetStepMs <- ratchetStepAvg PQSupportOff
+  ratchetStepPQMs <- ratchetStepAvg PQSupportOn
+  pure PQCost {rounds, kemKeyPairMs, kemEncapsulateMs, kemDecapsulateMs, ratchetStepMs, ratchetStepPQMs}
+  where
+    rounds = max 1 n
+    timedAvg :: IO a -> ExceptT C.CryptoError IO (Double, a)
+    timedAvg action = liftIO $ do
+      r <- action
+      start <- getMonotonicTimeNSec
+      replicateM_ rounds action
+      end <- getMonotonicTimeNSec
+      pure (perRound (end - start) rounds, r)
+    ratchetStepAvg :: PQSupport -> ExceptT C.CryptoError IO Double
+    ratchetStepAvg pq = do
+      (alice, bob) <- initRatchets pq
+      t <- steps (CR.pqSupportToEnc pq) (2 * rounds) bob alice
+      pure $ perRound t (2 * rounds)
+    steps :: PQEncryption -> Int -> CR.RatchetX448 -> CR.RatchetX448 -> ExceptT C.CryptoError IO Word64
+    steps pqEnc i sndRc rcvRc
+      | i <= 0 = pure 0
+      | otherwise = do
+          (msg, sndRc') <- encrypt pqEnc sndRc
+          start <- liftIO getMonotonicTimeNSec
+          rcvRc' <- decrypt rcvRc msg
+          end <- liftIO getMonotonicTimeNSec
+          (end - start +) <$> steps pqEnc (i - 1) rcvRc' sndRc'
+    initRatchets :: PQSupport -> ExceptT C.CryptoError IO (CR.RatchetX448, CR.RatchetX448)
+    initRatchets pq = do
+      let v = CR.currentE2EEncryptVersion
+          vs = CR.RatchetVersions v v
+      (pksAlice@(_, pkAlice2, _), e2eAlice@(CR.E2ERatchetParams _ _ _ kemAlice_)) <- liftIO $ CR.generateRcvE2EParams g v pq
+      (pksBob, CR.AE2ERatchetParams _ e2eBob) <- liftIO $ CR.generateSndE2EParams g v $ CR.replyKEM_ kemAlice_ pq
+      paramsBob <- liftEither $ CR.pqX3dhSnd pksBob e2eAlice
+      paramsAlice <- CR.pqX3dhRcv pksAlice e2eBob
+      (_, pkBob3) <- atomically $ C.generateKeyPair g
+      pure (CR.initRcvRatchet vs pkAlice2 paramsAlice pq, CR.initSndRatchet vs (C.publicKey pkAlice2) pkBob3 paramsBob)
+    encrypt :: PQEncryption -> CR.RatchetX448 -> ExceptT C.CryptoError IO (ByteString, CR.RatchetX448)
+    encrypt pqEnc rc = do
+      (mek, rc') <- CR.rcEncryptHeader rc (Just pqEnc) CR.currentE2EEncryptVersion
+      (,rc') <$> CR.rcEncryptMsg mek (e2eEncAgentMsgLength $ CR.pqEncToSupport pqEnc) "message"
+    decrypt :: CR.RatchetX448 -> ByteString -> ExceptT C.CryptoError IO CR.RatchetX448
+    decrypt rc msg =
+      CR.rcDecrypt g rc M.empty msg >>= \case
+        (Right _, rc', _) -> pure rc'
+        (Left e, _, _) -> throwError e
+    perRound :: Word64 -> Int -> Double
+    perRound t k = fromIntegral t / 1e6 / fromIntegral k

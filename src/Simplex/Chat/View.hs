@@ -330,6 +330,14 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
       "chat entity locks: " <> viewJSON chatEntityLocks,
       "agent locks: " <> viewJSON agentLocks
     ]
+  CRDebugPQ PQCost {rounds, kemKeyPairMs, kemEncapsulateMs, kemDecapsulateMs, ratchetStepMs, ratchetStepPQMs} ->
+    [ "post-quantum cost, ms, average of " <> sShow rounds <> " rounds:",
+      "sntrup761 key pair: " <> sShow kemKeyPairMs,
+      "sntrup761 encapsulation: " <> sShow kemEncapsulateMs,
+      "sntrup761 decapsulation: " <> sShow kemDecapsulateMs,
+      "ratchet step: " <> sShow ratchetStepMs,
+      "ratchet step with KEM: " <> sShow ratchetStepPQMs
+    ]
   CRAgentSubsTotal u subsTotal _ -> ttyUser u ["total subscriptions: " <> sShow subsTotal]
   CRAgentServersSummary u serversSummary -> ttyUser u ["agent servers summary: " <> viewJSON serversSummary]
   CRAgentSubs {activeSubs, pendingSubs, removedSubs} ->

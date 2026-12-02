@@ -171,6 +171,7 @@ undocumentedResponses =
     "CRCurrentRemoteHost",
     "CRCustomChatResponse",
     "CRDebugLocks",
+    "CRDebugPQ",
     "CRFileTransferStatus",
     "CRFileTransferStatusXFTP",
     "CRForwardPlan",

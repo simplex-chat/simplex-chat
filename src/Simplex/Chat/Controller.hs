@@ -712,6 +712,7 @@ data ChatCommand
   | QuitChat
   | ShowVersion
   | DebugLocks
+  | DebugPQ Int
   | DebugEvent ChatEvent
   | GetAgentSubsTotal UserId
   | GetAgentServersSummary UserId
@@ -975,6 +976,7 @@ data ChatResponse
   | CRSlowSQLQueries {chatQueries :: [SlowSQLQuery], agentQueries :: [SlowSQLQuery]}
 #endif
   | CRDebugLocks {chatLockName :: Maybe Text, chatEntityLocks :: Map Text Text, agentLocks :: AgentLocks}
+  | CRDebugPQ {pqCost :: PQCost}
   | CRAgentSubsTotal {user :: User, subsTotal :: SMPServerSubs, hasSession :: Bool}
   | CRAgentServersSummary {user :: User, serversSummary :: PresentedServersSummary}
   | CRAgentWorkersDetails {agentWorkersDetails :: AgentWorkersDetails}
@@ -1509,6 +1511,16 @@ data CoreVersionInfo = CoreVersionInfo
   }
   deriving (Show)
 
+data PQCost = PQCost
+  { rounds :: Int,
+    kemKeyPairMs :: Double,
+    kemEncapsulateMs :: Double,
+    kemDecapsulateMs :: Double,
+    ratchetStepMs :: Double,
+    ratchetStepPQMs :: Double
+  }
+  deriving (Show)
+
 #if !defined(dbPostgres)
 data SlowSQLQuery = SlowSQLQuery
   { query :: Text,
@@ -1962,6 +1974,8 @@ $(JQ.deriveJSON defaultJSON ''ChatItemDeletion)
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "ServiceSub") ''ServiceSubEvent)
 
 $(JQ.deriveJSON defaultJSON ''CoreVersionInfo)
+
+$(JQ.deriveJSON defaultJSON ''PQCost)
 
 #if !defined(dbPostgres)
 $(JQ.deriveJSON defaultJSON ''SlowSQLQuery)
