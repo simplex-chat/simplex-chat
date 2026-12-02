@@ -1189,6 +1189,12 @@ SEARCH q USING INDEX idx_rcv_queues_to_subscribe (to_subscribe=? AND host=? AND 
 SEARCH c USING PRIMARY KEY (conn_id=?)
 SEARCH s USING PRIMARY KEY (host=? AND port=?)
 
+Query: ALTER TABLE commands RENAME TO commands_
+Plan:
+
+Query: ALTER TABLE commands_ RENAME TO commands
+Error: SQLite3 returned ErrorError while attempting to perform prepare "explain query plan ALTER TABLE commands_ RENAME TO commands": no such table: commands_
+
 Query: ALTER TABLE snd_files RENAME COLUMN prefix_path TO prefix_path_renamed
 Plan:
 
@@ -1561,6 +1567,10 @@ SEARCH connections USING PRIMARY KEY (conn_id=?)
 Query: UPDATE connections SET enable_ntfs = ? WHERE conn_id = ?
 Plan:
 SEARCH connections USING PRIMARY KEY (conn_id=?)
+
+Query: UPDATE connections SET last_external_snd_msg_id = last_external_snd_msg_id - 1
+Plan:
+SCAN connections USING COVERING INDEX idx_connections_deleted
 
 Query: UPDATE connections SET pq_support = ? WHERE conn_id = ?
 Plan:
