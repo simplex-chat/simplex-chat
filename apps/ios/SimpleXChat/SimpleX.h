@@ -70,7 +70,7 @@ typedef struct {
   int32_t colour_profile;
 } chat_image_info;
 
-// chat_image_open_file opens the picture of the file at path, decrypted with key and nonce unless both are NULL, within the limits of pictures from others and at its size fitted within max_w x max_h, writes info with status 0 (opened), 1 (a format other than JPEG, PNG, WebP, GIF and BMP), 2 (refused or stopped) or 3 (an animation outside the bounds, opened as its first frame), and returns the picture, or NULL unless status is 0 or 3
+// chat_image_open_file opens the picture of the file at path, decrypted with key and nonce unless both are NULL, within the limits of pictures from others and at its size fitted within max_w x max_h, writes info with status 0 (opened), 1 (a format other than JPEG, PNG, WebP, GIF, BMP and TIFF), 2 (refused or stopped) or 3 (an animation outside the bounds, opened as its first frame), and returns the picture, or NULL unless status is 0 or 3
 extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
 
 // chat_image_open_picked_file is chat_image_open_file for the plain file at path that the user picked, within the limits of picked pictures
