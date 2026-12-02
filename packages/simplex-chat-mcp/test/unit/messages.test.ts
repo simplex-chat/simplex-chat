@@ -1119,6 +1119,12 @@ describe("connect", () => {
     expect(known({connId: 207, connStatus: {type: "joined"}})).toMatchObject({known: {type: "direct"}})
   })
 
+  it("takes a name link with or without the slash after the scheme as the SimpleX name", () => {
+    const join = (target: string): object => classifyPlan([{type: "groupLink", groupLinkPlan: {type: "ok"}} as T.ConnectionPlan, {connFullLink: link}], {target})
+    expect(join("simplex:/name#alice.simplex")).toMatchObject({join: {simplexName: "simplex:/name#alice.simplex"}})
+    expect(join("simplex:name#alice.simplex")).toMatchObject({join: {simplexName: "simplex:name#alice.simplex"}})
+  })
+
   it("reports an unregistered name as the apps word it", async () => {
     const chat = new FakeChat()
     chat.sendChatCmd = async () => {
@@ -1592,14 +1598,14 @@ describe("download", () => {
     await jest.advanceTimersByTimeAsync(0)
     actions.approve(actions.get(1)!, "Alice")
     await jest.advanceTimersByTimeAsync(0)
-    const getChat = chat.apiGetChat
-    chat.apiGetChat = async () => {
+    const send = chat.sendChatCmd
+    chat.sendChatCmd = async () => {
       throw new Error("database busy")
     }
     await jest.advanceTimersByTimeAsync(60_000)
     expect(actions.get(1)!.state).toBe("performing")
     expect(errors).toHaveBeenCalledWith("download of file 7: database busy\n")
-    chat.apiGetChat = getChat
+    chat.sendChatCmd = send
     tools.onFile(completed(downloaded))
     expect((await downloading)!.structuredContent).toMatchObject({status: "done", path: downloaded})
   })

@@ -24,6 +24,7 @@ import chat.simplex.common.views.chat.*
 import chat.simplex.common.views.chat.group.*
 import chat.simplex.common.views.chat.item.*
 import chat.simplex.common.views.chatlist.*
+import chat.simplex.common.views.contacts.PreviewArchivedContactMenu
 import chat.simplex.common.views.database.*
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.views.newchat.*
@@ -60,6 +61,16 @@ private val previewScenes = listOf(
   SnapshotScene("TerminalView.PreviewTerminalLayout") { PreviewTerminalLayout() },
   SnapshotScene("IncomingCallAlertView.PreviewIncomingCallAlertLayout") { PreviewIncomingCallAlertLayout() },
   SnapshotScene("ChatInfoView.PreviewChatInfoLayout") { chat.simplex.common.views.chat.PreviewChatInfoLayout() },
+  SnapshotScene("ChatInfoView.PreviewDeleteContactDialogNotify") { PreviewDeleteContactDialogNotify() },
+  SnapshotScene("ChatInfoView.PreviewDeleteContactDialogAsk") { PreviewDeleteContactDialogAsk() },
+  SnapshotScene("ChatInfoView.PreviewDeleteContactKeepConversationDialog") { PreviewDeleteContactKeepConversationDialog() },
+  SnapshotScene("ChatInfoView.PreviewContactArchivedAlert") { PreviewContactArchivedAlert() },
+  SnapshotScene("ChatInfoView.PreviewDeletedContactArchivedAlert") { PreviewDeletedContactArchivedAlert() },
+  SnapshotScene("ChatInfoView.PreviewContactDeletedFromArchiveAlert") { PreviewContactDeletedFromArchiveAlert() },
+  SnapshotScene("ChatInfoView.PreviewChatInfoLayoutDeleteAndBan") { PreviewChatInfoLayoutDeleteAndBan() },
+  SnapshotScene("ChatInfoView.PreviewDeleteAndBanContactDialog") { PreviewDeleteAndBanContactDialog() },
+  SnapshotScene("ChatInfoView.PreviewDeleteAndBanKeepConversationDialog") { PreviewDeleteAndBanKeepConversationDialog() },
+  SnapshotScene("ChatInfoView.PreviewDeleteAndBanContactForeverDialog") { PreviewDeleteAndBanContactForeverDialog() },
   SnapshotScene("ChatView.PreviewChatLayout") { PreviewChatLayout() },
   SnapshotScene("ChatView.PreviewGroupChatLayout") { PreviewGroupChatLayout() },
   SnapshotScene("ChatView.PreviewGroupChatLayoutTerminal", chatItemFontScales) { PreviewGroupChatLayoutTerminal() },
@@ -77,7 +88,36 @@ private val previewScenes = listOf(
   SnapshotScene("SendMsgView.PreviewSendMsgViewInProgress") { PreviewSendMsgViewInProgress() },
   SnapshotScene("AddGroupMembersView.PreviewAddGroupMembersLayout") { PreviewAddGroupMembersLayout() },
   SnapshotScene("GroupChatInfoView.PreviewGroupChatInfoLayout") { PreviewGroupChatInfoLayout() },
+  SnapshotScene("GroupChatInfoView.PreviewDeleteGroupDialog") { PreviewDeleteGroupDialog() },
+  SnapshotScene("GroupChatInfoView.PreviewDeleteGroupKeepConversationDialog") { PreviewDeleteGroupKeepConversationDialog() },
+  SnapshotScene("GroupChatInfoView.PreviewDeleteChannelDialog") { PreviewDeleteChannelDialog() },
+  SnapshotScene("GroupChatInfoView.PreviewDeleteChannelKeepConversationDialog") { PreviewDeleteChannelKeepConversationDialog() },
+  SnapshotScene("GroupChatInfoView.PreviewDeleteBusinessChatDialog") { PreviewDeleteBusinessChatDialog() },
+  SnapshotScene("GroupChatInfoView.PreviewDeleteBusinessChatKeepConversationDialog") { PreviewDeleteBusinessChatKeepConversationDialog() },
+  SnapshotScene("GroupChatInfoView.PreviewBusinessChatInfoLayout") { PreviewBusinessChatInfoLayout() },
+  SnapshotScene("GroupChatInfoView.PreviewDeleteAndBanCustomerDialog") { PreviewDeleteAndBanCustomerDialog() },
+  SnapshotScene("GroupChatInfoView.PreviewCantBanCustomerAlert") { PreviewCantBanCustomerAlert() },
+  SnapshotScene("GroupChatInfoView.PreviewRemoveMembersPreviousVersion") { PreviewRemoveMembersPreviousVersion() },
+  SnapshotScene("GroupChatInfoView.PreviewMemberMenuOwner") { PreviewMemberMenuOwner() },
+  SnapshotScene("GroupChatInfoView.PreviewBannedMemberMenuOwner") { PreviewBannedMemberMenuOwner() },
+  SnapshotScene("GroupChatInfoView.PreviewMemberMenuMember") { PreviewMemberMenuMember() },
   SnapshotScene("GroupMemberInfoView.PreviewGroupMemberInfoLayout") { PreviewGroupMemberInfoLayout() },
+  SnapshotScene("GroupMemberInfoView.PreviewBanMemberDialog") { PreviewBanMemberDialog() },
+  SnapshotScene("GroupMemberInfoView.PreviewBanMemberDialogModerator") { PreviewBanMemberDialogModerator() },
+  SnapshotScene("GroupMemberInfoView.PreviewBanMembersDialog") { PreviewBanMembersDialog() },
+  SnapshotScene("GroupMemberInfoView.PreviewBanMembersDialogPreviousVersion") { PreviewBanMembersDialogPreviousVersion() },
+  SnapshotScene("GroupMemberInfoView.PreviewRemoveBannedMemberDialog") { PreviewRemoveBannedMemberDialog() },
+  SnapshotScene("GroupMemberInfoView.PreviewRemoveBannedMembersDialog") { PreviewRemoveBannedMembersDialog() },
+  SnapshotScene("GroupMemberInfoView.PreviewRemoveForeverDialog") { PreviewRemoveForeverDialog() },
+  SnapshotScene("GroupMemberInfoView.PreviewLiftBanAlert") { PreviewLiftBanAlert() },
+  SnapshotScene("GroupMemberInfoView.PreviewLiftBanMembersAlert") { PreviewLiftBanMembersAlert() },
+  SnapshotScene("GroupMemberInfoView.PreviewHideMessagesAlert") { PreviewHideMessagesAlert() },
+  SnapshotScene("GroupMemberInfoView.PreviewShowMessagesAlert") { PreviewShowMessagesAlert() },
+  SnapshotScene("GroupMemberInfoView.PreviewBanSubscriberDialog") { PreviewBanSubscriberDialog() },
+  SnapshotScene("GroupMemberInfoView.PreviewBanSubscriberDialogModerator") { PreviewBanSubscriberDialogModerator() },
+  SnapshotScene("GroupMemberInfoView.PreviewRemoveBannedSubscriberDialog") { PreviewRemoveBannedSubscriberDialog() },
+  SnapshotScene("GroupMemberInfoView.PreviewRemoveSubscriberForeverDialog") { PreviewRemoveSubscriberForeverDialog() },
+  SnapshotScene("GroupMemberInfoView.PreviewLiftBanSubscriberAlert") { PreviewLiftBanSubscriberAlert() },
   SnapshotScene("GroupMemberInfoView.PreviewPeerTypePlaceholders") { PreviewPeerTypePlaceholders() },
   SnapshotScene("CIEventView.CIEventViewPreview", chatItemFontScales) { CIEventViewPreview() },
   SnapshotScene("CIGroupInvitationView.PendingCIGroupInvitationViewPreview", chatItemFontScales) { PendingCIGroupInvitationViewPreview() },
@@ -104,7 +144,12 @@ private val previewScenes = listOf(
   SnapshotScene("ChatListNavLinkView.PreviewChatListNavLinkDirect") { PreviewChatListNavLinkDirect() },
   SnapshotScene("ChatListNavLinkView.PreviewChatListNavLinkGroup") { PreviewChatListNavLinkGroup() },
   SnapshotScene("ChatListNavLinkView.PreviewChatListNavLinkContactRequest") { PreviewChatListNavLinkContactRequest() },
+  SnapshotScene("ChatListNavLinkView.PreviewContactMenu") { PreviewContactMenu() },
+  SnapshotScene("ChatListNavLinkView.PreviewGroupMenu") { PreviewGroupMenu() },
+  SnapshotScene("ChatListNavLinkView.PreviewBusinessChatMenu") { PreviewBusinessChatMenu() },
+  SnapshotScene("ContactListNavView.PreviewArchivedContactMenu") { PreviewArchivedContactMenu() },
   SnapshotScene("ChatPreviewView.PreviewChatPreviewView") { PreviewChatPreviewView() },
+  SnapshotScene("TagListView.PreviewTagListView") { PreviewTagListView() },
   SnapshotScene("DatabaseEncryptionView.PreviewDatabaseEncryptionLayout") { PreviewDatabaseEncryptionLayout() },
   SnapshotScene("DatabaseErrorView.PreviewChatInfoLayout") { chat.simplex.common.views.database.PreviewChatInfoLayout() },
   SnapshotScene("DatabaseView.PreviewDatabaseLayout") { PreviewDatabaseLayout() },
@@ -113,6 +158,8 @@ private val previewScenes = listOf(
   SnapshotScene("LinkPreviews.PreviewComposeLinkView") { PreviewComposeLinkView() },
   SnapshotScene("LinkPreviews.PreviewComposeLinkViewLoading") { PreviewComposeLinkViewLoading() },
   SnapshotScene("SimpleButton.PreviewShareButton") { PreviewShareButton() },
+  SnapshotScene("ConnectPlan.PreviewLinkNoticeAlertGroup") { PreviewLinkNoticeAlertGroup() },
+  SnapshotScene("ConnectPlan.PreviewLinkNoticeAlertContact") { PreviewLinkNoticeAlertContact() },
   SnapshotScene("ContactConnectionInfoView.PreviewContactConnectionInfoView") { PreviewContactConnectionInfoView() },
   SnapshotScene("NewChatSheet.PreviewNewChatSheet") { PreviewNewChatSheet() },
   SnapshotScene("QRCode.PreviewQRCode") { PreviewQRCode() },
@@ -124,6 +171,7 @@ private val previewScenes = listOf(
   SnapshotScene("HelpView.PreviewHelpView") { PreviewHelpView() },
   SnapshotScene("MarkdownHelpView.PreviewMarkdownHelpView") { PreviewMarkdownHelpView() },
   SnapshotScene("SettingsView.PreviewSettingsLayout") { PreviewSettingsLayout() },
+  SnapshotScene("PrivacySettings.PreviewPrivacySettingsView") { PreviewPrivacySettingsView() },
   SnapshotScene("UserAddressView.PreviewUserAddressLayoutNoAddress") { PreviewUserAddressLayoutNoAddress() },
   SnapshotScene("UserAddressView.PreviewUserAddressLayoutAddressCreated") { PreviewUserAddressLayoutAddressCreated() },
   SnapshotScene("AdvancedNetworkSettings.PreviewAdvancedNetworkSettingsLayout") { PreviewAdvancedNetworkSettingsLayout() },
@@ -142,6 +190,14 @@ private val avatarScenes = listOf(
 
 private val roundnessScenes = listOf(
   SnapshotScene("Roundness.TerminalDefects", roundness = 0.3f) { PreviewGroupChatLayoutTerminalDefects() },
+)
+
+private val chainAddressScenes = listOf(
+  SnapshotScene("ChainAddresses.Messages", chatItemFontScales) { ChainAddressMessages() },
+  SnapshotScene("ChainAddresses.MessagesTerminal", chatItemFontScales) { CompositionLocalProvider(LocalTerminalLayout provides true) { ChainAddressMessages() } },
+  SnapshotScene("ChainAddresses.OpenInWalletAlert") { OpenInWalletAlertPreview() },
+  SnapshotScene("ChainAddresses.NoWalletAlert") { NoWalletAlertPreview() },
+  SnapshotScene("ChainAddresses.AddressSigningNotice") { AddressSigningNoticePreview() },
 )
 
 private val previewsCallingCore = listOf(
@@ -194,7 +250,7 @@ class SnapshotTest {
       for (base in listOf(DefaultTheme.LIGHT, DefaultTheme.DARK)) {
         ThemeManager.applyTheme(base.themeName)
         val themeName = base.name.lowercase()
-        for (scene in previewScenes + avatarScenes + roundnessScenes) {
+        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes) {
           appPrefs.chatItemRoundness.set(scene.roundness)
           for (scale in scene.fontScales) {
             appPrefs.fontScale.set(scale)
