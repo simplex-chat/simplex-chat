@@ -15,12 +15,14 @@ import API.Docs.Types
 import API.TypeInfo
 import Control.Monad
 import Data.Containers.ListUtils (nubOrd)
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.List (foldl', intercalate, sort, (\\))
 import qualified Data.Set as S
 import qualified Data.Text as T
 import qualified Data.Text.IO as T
 import Simplex.Messaging.Util (ifM)
 import System.Directory (doesFileExist)
+import System.IO.Unsafe (unsafePerformIO)
 import Test.Hspec
 
 apiDocsTest :: Spec
@@ -150,8 +152,17 @@ testCommandsHaveResponses = do
   unless (null undocResps) $ expectationFailure $ "Undocumented command responses: " <> intercalate ", " undocResps
   unless (null extraResps) $ expectationFailure $ "Unused documented command responses: " <> intercalate ", " extraResps
 
+changedFiles :: IORef [FilePath]
+changedFiles = unsafePerformIO $ newIORef []
+{-# NOINLINE changedFiles #-}
+
 testGenerate :: FilePath -> T.Text -> IO ()
 testGenerate file text = do
   current <- ifM (doesFileExist file) (T.readFile file) (pure "")
   T.writeFile file text
-  text `shouldBe` current
+  when (text /= current) $ atomicModifyIORef' changedFiles $ \fs -> (file : fs, ())
+
+checkGeneratedFiles :: IO ()
+checkGeneratedFiles = do
+  fs <- readIORef changedFiles
+  unless (null fs) $ expectationFailure $ "changed generated files: " <> unwords (sort fs)
