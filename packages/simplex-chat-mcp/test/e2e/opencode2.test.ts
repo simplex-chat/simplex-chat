@@ -425,6 +425,17 @@ test("a subagent has a message, and its permission is asked in the group; an app
   await again
 }, 120_000)
 
+test("a turn that a watch of OpenCode Console wakes asks for a tool approved for the session, until a person prompts again", async () => {
+  const id = await rootSession()
+  const card = received(alice.chat, fromAgent(/^I want to use `shell`:\n`echo hello`\n/))
+  await request("POST", `/api/session/${id}/synthetic`, {text: "run", metadata: {source: "console.watch", events: ["evt_e2e"]}})
+  await say(`/approve ${cardNumber(await card)}`)
+  await request("POST", `/api/experimental/session/${id}/wait`)
+  const again = updated(alice.chat, fromAgent(/^Result: hello\n!- Done/))
+  await say("run")
+  await again
+}, 120_000)
+
 test("a failure is posted with its text", async () => {
   const failed = received(alice.chat, fromAgent(/^⛔ opencode stopped: .*\nSend a message here to try again\.$/))
   await say("fail")
