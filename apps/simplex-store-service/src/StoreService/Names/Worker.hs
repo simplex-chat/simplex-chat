@@ -77,7 +77,7 @@ import StoreService.Names.Revert (RevertName (..), RevertReason (..))
 import StoreService.Names.Sender (PendingTx, SendError (..), Sender, awaitOutcome, inFlightTransaction, ptHash, submitTransaction, submitTransactionIf)
 import StoreService.Names.Store
 import StoreService.Names.Turns (Turns, withBalanceTurn, withLabelTurn, withRegistrationTurn)
-import StoreService.Names.Unavailable (unavailableName)
+import StoreService.Names.Unavailable (unavailableNow)
 import StoreService.Names.View (lapseMoment, lapsedAt, registrationVersion)
 
 data Worker = Worker
@@ -794,17 +794,16 @@ namesInReport = 100
 
 reportListedNames :: Worker -> IO ()
 reportListedNames Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeContracts, oeReport, oeUnavailable}} =
-  listedNames oeContracts (unavailableName oeUnavailable) >>= \case
+  unavailableNow oeUnavailable >>= listedNames oeContracts >>= \case
     Left e -> logWarn $ "names: the registered names could not be read for the unavailable list: " <> tshow e
     Right names -> do
-      new <- withTransaction oeStore (`claimListedReports` S.fromList (map registration names))
-      forM_ (toChunks namesInReport [shown name | name <- names, registration name `S.member` new]) $ \added -> do
+      new <- withTransaction oeStore (`claimListedReports` S.fromList (map lnRegistration names))
+      forM_ (toChunks namesInReport [shown name | name <- names, lnRegistration name `S.member` new]) $ \added -> do
         let report = "names: registered on chain and on the unavailable list: " <> T.intercalate ", " (L.toList added)
         logWarn report
         oeReport report
   where
-    registration ListedName {lnLabelHash, lnDisputeUntil} = (lnLabelHash, lnDisputeUntil)
-    shown ListedName {lnLabelHash = LabelHash h, lnLabel} = either (const $ "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h)) (<> "." <> tldLabel nTLD) $ validLabel nTLD lnLabel
+    shown ListedName {lnRegistration = ListedRegistration {lrLabelHash = LabelHash h}, lnLabel} =either (const $ "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h)) (<> "." <> tldLabel nTLD) $ validLabel nTLD lnLabel
 
 runListedReports :: Worker -> IO ()
 runListedReports w = forever $ (reportListedNames w `catchOwn'` \e -> logError ("names: the check of registered names against the unavailable list failed; the next pass will run: " <> tshow e)) >> threadDelay listedCheckInterval

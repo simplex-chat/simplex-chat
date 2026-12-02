@@ -7,6 +7,7 @@ module StoreService.Names.Unavailable
     ListRefusal (..),
     readUnavailable,
     unavailableName,
+    unavailableNow,
     addUnavailable,
     removeUnavailable,
     normalizedName,
@@ -74,7 +75,10 @@ readUnavailable uFile = do
         entry = normalizedName line
 
 unavailableName :: Unavailable -> Text -> IO Bool
-unavailableName Unavailable {uEntries} label = any (matchesEntry $ normalizedName label) <$> readTVarIO uEntries
+unavailableName u label = ($ label) <$> unavailableNow u
+
+unavailableNow :: Unavailable -> IO (Text -> Bool)
+unavailableNow Unavailable {uEntries} = (\entries label -> any (matchesEntry $ normalizedName label) entries) <$> readTVarIO uEntries
 
 addUnavailable :: Unavailable -> Text -> IO (Either ListRefusal Text)
 addUnavailable u@Unavailable {uEntries} typed = changeList u typed $ \path entries entry ->

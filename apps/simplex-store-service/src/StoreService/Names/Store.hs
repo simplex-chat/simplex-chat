@@ -84,6 +84,7 @@ module StoreService.Names.Store
     monthCandidates,
     markRead,
     claimUnregisteredAlert,
+    ListedRegistration (..),
     claimListedReports,
     AttemptStage (..),
     NameAttempt (..),
@@ -1151,12 +1152,15 @@ claimUnregisteredAlert :: DB.Connection -> RegistrationId -> UTCTime -> IO Bool
 claimUnregisteredAlert db (RegistrationId rid) now =
   (> 0) <$> executeChanging db (mkQuery "UPDATE @name_registrations SET unregistered_alerted_at = ? WHERE registration_id = ? AND unregistered_alerted_at IS NULL") (now, rid)
 
-claimListedReports :: DB.Connection -> Set (LabelHash, Maybe SystemSeconds) -> IO (Set (LabelHash, Maybe SystemSeconds))
+data ListedRegistration = ListedRegistration {lrLabelHash :: LabelHash, lrDisputeUntil :: Maybe SystemSeconds}
+  deriving (Eq, Ord)
+
+claimListedReports :: DB.Connection -> Set ListedRegistration -> IO (Set ListedRegistration)
 claimListedReports db listed = do
-  reported <- S.fromList <$> DB.query_ db (mkQuery "SELECT label_hash, dispute_until FROM @name_listed_reports")
+  reported <- S.fromList . map (uncurry ListedRegistration) <$> DB.query_ db (mkQuery "SELECT label_hash, dispute_until FROM @name_listed_reports")
   let new = listed S.\\ reported
-  forM_ (reported S.\\ listed) $ DB.execute db (mkQuery "DELETE FROM @name_listed_reports WHERE label_hash = ?") . Only . fst
-  forM_ new $ DB.execute db (mkQuery "INSERT INTO @name_listed_reports (label_hash, dispute_until) VALUES (?,?)")
+  forM_ (reported S.\\ listed) $ DB.execute db (mkQuery "DELETE FROM @name_listed_reports WHERE label_hash = ?") . Only . lrLabelHash
+  forM_ new $ \ListedRegistration {lrLabelHash, lrDisputeUntil} -> DB.execute db (mkQuery "INSERT INTO @name_listed_reports (label_hash, dispute_until) VALUES (?,?)") (lrLabelHash, lrDisputeUntil)
   pure new
 
 recordAttempt :: DB.Connection -> RegistrationId -> Bool -> NameAttempt -> IO Int

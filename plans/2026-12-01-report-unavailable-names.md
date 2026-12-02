@@ -1,7 +1,7 @@
 # Names: operators are told of registered names on the unavailable list
 
 Repository: simplex-chat/simplex-chat, apps/simplex-store-service.
-Branch: `ab/report-unavailable-names`, from `master`.
+Branch: `ab/name-check`, from `master`, with the name check and the list's file.
 
 ## Result
 
@@ -14,8 +14,8 @@ Every hour, and at the start, with `unavailable_file` set:
 
 ```
 labels      the names registered at the latest block, not expired, with their labels
-listed      those whose label matches an entry of the list, by the comparison of an order
-            with the disputeUntil of each at that block
+listed      those whose label matches an entry of the list as it is when the check starts,
+            by the comparison of an order, with the disputeUntil of each at that block
 new         those absent from name_listed_reports, or there with another dispute_until
 stored      new inserted, and rows not listed now deleted, in one transaction
 message     logged as a warning, and posted in the managed group with [group]:
@@ -58,21 +58,36 @@ name_listed_reports
 ```
 StoreService.Names.Census
   ListedName
-    lnLabelHash       LabelHash
+    lnRegistration    ListedRegistration
     lnLabel           Text
-    lnDisputeUntil    Maybe SystemSeconds
-  listedNames         Contracts -> (Text -> IO Bool) -> IO (Either ChainError [ListedName])
+  listedNames         Contracts -> (Text -> Bool) -> IO (Either ChainError [ListedName])
                       the names of registeredNames whose label is listed
   labels of names and subnames are read with the bytes that are not UTF-8 replaced, in both
 
 StoreService.Names.Store
-  claimListedReports  DB.Connection -> Set (LabelHash, Maybe SystemSeconds) -> IO (Set (LabelHash, Maybe SystemSeconds))
+  ListedRegistration
+    lrLabelHash       LabelHash
+    lrDisputeUntil    Maybe SystemSeconds
+  claimListedReports  DB.Connection -> Set ListedRegistration -> IO (Set ListedRegistration)
                       the listed registrations not reported before
+
+StoreService.Names.Unavailable
+  unavailableNow      Unavailable -> IO (Text -> Bool), the list as it is now
 
 StoreService.Names.Worker
   reportListedNames   Worker -> IO ()
   runListedReports    Worker -> IO (), a names lane with unavailable_file
 ```
+
+## Threat model
+
+| Who | Can | Limited by |
+|---|---|---|
+| a registrant | put any text in a label, to be shown to the operators | a label the store would not sell shown by its hash |
+| a registrant | register many listed names, to flood the group | the rent of each name; one message for each 100 names |
+| a registrant | stop the hourly check by a label that is not UTF-8 | such bytes replaced |
+| the service's node | answer wrongly, or fail | a report is a notice, and nothing is done to a name; a failed read reports nothing |
+| the operators | learn which registered names are listed | the labels are public on chain |
 
 ## Order
 
@@ -91,7 +106,7 @@ to roll back `20261201_listed_reports`, and starts after `y`.
 | listed names reported once, also after a restart, by label or by label hash; an expired name and an unlisted one left out | NamesWorkerTests |
 | an entry added later; an entry removed and added again; a name registered again | NamesWorkerTests |
 | 150 listed names in two messages | NamesWorkerTests |
-| a failed read logged, reporting nothing | NamesWorkerTests |
+| a failed read logged, reporting nothing, and the next check reporting nothing again | NamesWorkerTests |
 | the lane's report posted in the group at the start, without `metrics_port` | GroupIntegrationTests |
 | the migration down and up | NamesStoreTests |
 | a label of a subname with bytes that are not UTF-8 | NamesSignatureTests |
