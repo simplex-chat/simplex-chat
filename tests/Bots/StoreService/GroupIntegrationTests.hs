@@ -1909,7 +1909,7 @@ backdateTrackerItem :: ChatController -> Int64 -> IO ()
 backdateTrackerItem cc citemId = do
   past <- addUTCTime pastEditWindow <$> getCurrentTime
   withTransaction (chatStore cc) $ \db ->
-    DB.execute db "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE chat_item_id = ?" (past, past, citemId)
+    DB.execute db "UPDATE chat_items SET item_ts = ? WHERE chat_item_id = ?" (past, citemId)
 
 -- Below author the core refuses every send from the bot.
 setBotRole :: ChatController -> Text -> IO ()

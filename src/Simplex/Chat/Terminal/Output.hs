@@ -178,12 +178,18 @@ chatEventNotification t@ChatTerminal {sendNotification} cc = \case
   CEvtNewChatItems u ((AChatItem _ SMDRcv cInfo ci@ChatItem {chatDir, content = CIRcvMsgContent mc, formattedText, meta = CIMeta {priority}}) : _) ->
     when (chatDirNtf u cInfo chatDir (isUserMention ci) && priority /= MPSilent) $ do
       whenCurrUser cc u $ setActiveChat t cInfo
-      msgNtf cInfo chatDir $ msgText mc formattedText
-  CEvtChatItemUpdated u (AChatItemUpdate _ SMDRcv cInfo ci@ChatItem {chatDir, content = CIRcvMsgContent mc, formattedText, meta = meta@CIMeta {priority, itemTs}} ChatItem {meta = prevMeta@CIMeta {itemTs = prevItemTs}}) ->
-    when (chatDirNtf u cInfo chatDir (isUserMention ci) && priority /= MPSilent) $ do
-      whenCurrUser cc u $ setActiveChat t cInfo
-      when (highPriority meta && not (highPriority prevMeta) || itemTs /= prevItemTs) $
-        msgNtf cInfo chatDir $ msgText mc formattedText
+      case (cInfo, chatDir) of
+        (DirectChat ct, _) -> sendNtf (viewContactName ct <> "> ", text)
+        (GroupChat g scopeInfo, CIGroupRcv m) -> sendNtf (fromGroup_ g scopeInfo (Just m), text)
+        (GroupChat g scopeInfo, CIChannelRcv) -> sendNtf (fromGroup_ g scopeInfo Nothing, text)
+        _ -> pure ()
+    where
+      text = msgText mc formattedText
+  CEvtChatItemUpdated u (AChatItemUpdate cType SMDRcv cInfo ci@ChatItem {meta = meta@CIMeta {itemTs}} ChatItem {meta = prevMeta@CIMeta {itemTs = prevItemTs}})
+    | highPriority meta && not (highPriority prevMeta) || itemTs /= prevItemTs ->
+        chatEventNotification t cc $ CEvtNewChatItems u [AChatItem cType SMDRcv cInfo ci]
+  CEvtChatItemUpdated u (AChatItemUpdate _ SMDRcv cInfo ci@ChatItem {chatDir, content = CIRcvMsgContent _, meta = CIMeta {priority}} _) ->
+    whenCurrUser cc u $ when (chatDirNtf u cInfo chatDir (isUserMention ci) && priority /= MPSilent) $ setActiveChat t cInfo
   CEvtContactConnected u ct _ -> when (contactNtf u ct False) $ do
     whenCurrUser cc u $ setActiveContact t ct
     sendNtf (viewContactName ct <> "> ", "connected")
@@ -214,12 +220,6 @@ chatEventNotification t@ChatTerminal {sendNotification} cc = \case
   _ -> pure ()
   where
     sendNtf = maybe (\_ -> pure ()) (. uncurry Notification) sendNotification
-    msgNtf :: ChatInfo c -> CIDirection c d -> Text -> IO ()
-    msgNtf cInfo chatDir text = case (cInfo, chatDir) of
-      (DirectChat ct, _) -> sendNtf (viewContactName ct <> "> ", text)
-      (GroupChat g scopeInfo, CIGroupRcv m) -> sendNtf (fromGroup_ g scopeInfo (Just m), text)
-      (GroupChat g scopeInfo, CIChannelRcv) -> sendNtf (fromGroup_ g scopeInfo Nothing, text)
-      _ -> pure ()
 
 chatResponseNotification :: ChatTerminal -> Either ChatError ChatResponse -> IO ()
 chatResponseNotification ChatTerminal {sendNotification} = \case
