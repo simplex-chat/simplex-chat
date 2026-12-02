@@ -32,6 +32,7 @@ What comes next for Claude Code in SimpleX Chat.
 ## More agents
 
 - ✅ opencode, alongside Claude Code.
+- ✅ opencode 2, with the same package.
 - The title and the goal of an opencode session in the list of sessions.
 - Codex and other agents.
 - Claude's subagents and teammates join the session's group with their own profiles, and a mention of one by name sends it a message.

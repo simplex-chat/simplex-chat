@@ -49,7 +49,7 @@ A member's deletion of their newest prompt withdraws it:
 - or it stops the turn that works on it;
 - and Claude gets a notice when it had the prompt.
 
-The package is a plugin of opencode as well. It runs in opencode's process and uses a service of its own, with the profile `opencode`, the Main group `opencode Control` and the data root `~/.simplex-mcp-opencode`. It passes the group's prompts to opencode's sessions, posts their prompts, texts, steps, subagents and answers, and asks opencode's permissions and questions in the group. It gives the sessions the tools with the prefix `simplex_`.
+The package is a plugin of opencode 1 and opencode 2 as well. It runs in opencode's process, for opencode 2 in its server with a part in each terminal, and uses a service of its own, with the profile `opencode`, the Main group `opencode Control` and the data root `~/.simplex-mcp-opencode`. It passes the group's prompts to opencode's sessions, posts their prompts, texts, steps, subagents and answers, and asks opencode's permissions and questions in the group. It gives the sessions the tools with the prefix `simplex_`.
 
 ---
 
@@ -158,6 +158,15 @@ graph TD
   session --> protocol
   opencode --> owner
   opencode --> protocol
+  opencode2["opencode2.ts"] --> opencode
+  opencode2 --> callGuard
+  opencode2 --> client
+  opencode2 --> config
+  opencode2 --> files
+  opencode2 --> host
+  opencode2 --> session
+  opencode2 --> tools
+  opencode2 --> owner
   cli --> hostOption["host-option.ts"]
   serviceRequest --> paths
   files --> paths
@@ -248,8 +257,9 @@ graph TD
 | [`host-option.ts`](../src/host-option.ts) | plugin: `--opencode` of the command line, set before the other modules read the host |
 | [`opencode.ts`](../src/opencode.ts) | plugin of opencode: hooks, events, permissions, questions and tools of opencode to the service |
 | [`call-guard.ts`](../src/call-guard.ts) | plugin of opencode: the checks of its tool calls |
+| [`opencode2.ts`](../src/opencode2.ts) | plugin of opencode 2, its server part: hooks, events, permissions, questions and tools of opencode 2 to the sessions of `opencode.ts` |
 
-opencode uses [`opencode/simplex.mjs`](../opencode/simplex.mjs), the package's `main`, described in [Architecture 8.2](architecture.md#82-modules).
+opencode 1 and 2 use [`opencode/simplex.mjs`](../opencode/simplex.mjs), the package's `main`, and opencode 2 also [`opencode/tui.mjs`](../opencode/tui.mjs) in its terminal, described in [Architecture 8.2](architecture.md#82-modules).
 
 Claude Code uses these files of the plugin, described in [API 4.8](api.md#48-plugin-options-files-and-hook-output):
 - [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json)

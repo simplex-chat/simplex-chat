@@ -1,6 +1,6 @@
 import {existsSync, lstatSync, realpathSync, statSync} from "fs"
 import {homedir} from "os"
-import {basename, dirname, join, relative, resolve, sep} from "path"
+import {basename, dirname, join, parse, relative, resolve, sep} from "path"
 
 type Fields = {[field: string]: unknown}
 
@@ -32,10 +32,29 @@ export interface Call {
   tool: string
   sessionID: string
   callID: string
+  agent?: string
+}
+
+// spec: spec/architecture.md#call-guard-tools
+export interface Tools {
+  paths: {[tool: string]: {field: string; permission?: string}}
+  shell: string
+  patch: string
+  path(project: Project, given: string): string
+  resource(project: Project, path: string): string
+  instructions(project: Project, path: string): string[]
 }
 
 // spec: spec/architecture.md#call-guard-calls
-type KnownCall = {state: "open" | "asked"; tool: string; input: Fields; agent: string | undefined; at: number} | {state: "over"}
+type KnownCall = {state: "open" | "asked" | "approved"; tool: string; input: Fields; agent: string | undefined; at: number} | {state: "over"}
+
+// spec: spec/architecture.md#call-guard-whole
+export interface Evaluation {
+  sessionID: string
+  action: string
+  source?: {id: string}
+  effect: Rule["action"]
+}
 
 // spec: spec/architecture.md#call-guard-calls
 export interface PermissionRequest {
@@ -59,14 +78,36 @@ export interface Step {
   folder?: string
 }
 
-// spec: spec/architecture.md#call-guard-link
-const pathArguments: {[tool: string]: {field: string; permission?: string}} = {bash: {field: "workdir"}, read: {field: "filePath", permission: "read"}, edit: {field: "filePath", permission: "edit"}, write: {field: "filePath", permission: "edit"}, lsp: {field: "filePath"}, glob: {field: "path"}, grep: {field: "path"}}
+// spec: spec/architecture.md#call-guard-tools
+export const opencode1Tools: Tools = {
+  paths: {bash: {field: "workdir"}, read: {field: "filePath", permission: "read"}, edit: {field: "filePath", permission: "edit"}, write: {field: "filePath", permission: "edit"}, lsp: {field: "filePath"}, glob: {field: "path"}, grep: {field: "path"}},
+  shell: "bash",
+  patch: "apply_patch",
+  path: ({directory}, given) => resolve(directory, given),
+  resource: ({worktree}, path) => relative(worktree, path),
+  instructions: ({directory}, path) => {
+    const folders = isFolder(path) ? [] : foldersUp(dirname(path), folder => !folder.startsWith(directory) || folder === directory)
+    return folders.flatMap(folder => firstFile(folder, ["AGENTS.md", "CLAUDE.md", "CONTEXT.md"]) ?? []).filter(file => realPath(file) !== file)
+  },
+}
+// spec: spec/architecture.md#call-guard-tools
+export const opencode2Tools: Tools = {
+  paths: {shell: {field: "workdir"}, read: {field: "path", permission: "read"}, edit: {field: "path", permission: "edit"}, write: {field: "path", permission: "edit"}, glob: {field: "path"}, grep: {field: "path"}},
+  shell: "shell",
+  patch: "patch",
+  path: ({directory}, given) => resolve(directory, /^~(?=$|\/)/.test(given) ? join(homedir(), given.slice(1)) : given),
+  resource: (project, path) => (isInternal(project, path) ? (relative(project.directory, path) || ".").replaceAll(sep, "/") : path.replaceAll(sep, "/")),
+  instructions: (project, path) => {
+    const real = realPath(path)
+    const root = realPath(project.directory) ?? project.directory
+    const folders = real === undefined || !isInternal(project, path) ? [] : foldersUp(isFolder(real) ? real : dirname(real), folder => contains(folder, root))
+    return folders.flatMap(folder => firstFile(folder, ["AGENTS.md", "CLAUDE.md"]) ?? []).filter(file => file !== real)
+  },
+}
 // spec: spec/architecture.md#call-guard-link
 const patchHeader = /^\*\*\* (Add File|Delete File|Update File|Move to):([\s\S]*)$/
 // spec: spec/architecture.md#call-guard-link
 const strictness = ["allow", "ask", "deny"]
-// spec: spec/architecture.md#call-guard-instructions
-const instructionFiles = ["AGENTS.md", "CLAUDE.md", "CONTEXT.md"]
 // spec: spec/architecture.md#call-guard-references
 const fileReference = /(?<![\w`])@(\.?[^\s`,.]*(?:\.[^\s`,.]+)*)/g
 // spec: spec/architecture.md#call-guard-plainsteps
@@ -89,19 +130,19 @@ export class CallGuard {
   constructor(
     private readonly project: Project,
     private readonly sessions: Sessions,
+    private readonly tools: Tools = opencode1Tools,
   ) {
     const {directory, worktree} = project
     this.folders = [directory, ...(worktree === "/" ? [] : [worktree])].map(shown => ({shown, real: realPath(shown) ?? shown}))
   }
 
   // spec: spec/architecture.md#call-guard-call
-  async call({tool, sessionID, callID}: Call, args: Fields): Promise<void> {
-    const agent = this.agents.get(sessionID)
+  async call({tool, sessionID, callID, agent = this.agents.get(sessionID)}: Call, args: Fields): Promise<void> {
     this.begin(callKey(sessionID, callID), {state: "open", tool, input: args, agent, at: Date.now()})
     const rules = this.rules(sessionID, agent)
-    const {field = ""} = pathArguments[tool] ?? {}
+    const {field = ""} = this.tools.paths[tool] ?? {}
     const given = args[field]
-    if (typeof given === "string" && given.split(/[\\/]/).includes("..") && !isPosixFolderOnWindows(tool, given)) args[field] = resolve(this.project.directory, given)
+    if (typeof given === "string" && given.split(/[\\/]/).includes("..") && !this.isPosixFolderOnWindows(tool, given)) args[field] = this.tools.path(this.project, given)
     await this.check(rules, tool, args)
     if (this.ownTasks.has(callID)) return
     if (tool === "task" && typeof args.prompt === "string") args.prompt = await this.withoutReferences(rules, args.prompt)
@@ -116,14 +157,19 @@ export class CallGuard {
 
   // spec: spec/architecture.md#call-guard-call
   private async check(rules: Rules, tool: string, args: Fields): Promise<void> {
-    const {field = "", permission} = pathArguments[tool] ?? {}
+    const {field = "", permission} = this.tools.paths[tool] ?? {}
     const given = args[field]
-    if (typeof given === "string" && !isPosixFolderOnWindows(tool, given)) {
-      const path = resolve(this.project.directory, given)
+    if (typeof given === "string" && !this.isPosixFolderOnWindows(tool, given)) {
+      const path = this.tools.path(this.project, given)
       await this.checkLink(rules, path, permission)
-      if (tool === "read" && !isFolder(path)) await this.checkInstructions(rules, path)
+      if (tool === "read") await this.checkInstructions(rules, path)
     }
-    if (tool === "apply_patch" && typeof args.patchText === "string") await this.checkPatch(rules, args.patchText)
+    if (tool === this.tools.patch && typeof args.patchText === "string") await this.checkPatch(rules, args.patchText)
+  }
+
+  // spec: spec/architecture.md#call-guard-link
+  private isPosixFolderOnWindows(tool: string, path: string): boolean {
+    return process.platform === "win32" && tool === this.tools.shell && path.startsWith("/")
   }
 
   // spec: spec/architecture.md#call-guard-rule
@@ -159,7 +205,7 @@ export class CallGuard {
 
   // spec: spec/architecture.md#call-guard-link
   private action(rules: Rule[], permission: string, path: string): Rule["action"] {
-    return evaluate(rules, permission, relative(this.project.worktree, path))
+    return evaluate(rules, permission, this.tools.resource(this.project, path))
   }
 
   // spec: spec/architecture.md#call-guard-link
@@ -172,7 +218,7 @@ export class CallGuard {
     let updated = ""
     for (const line of patch.split("\n")) {
       const [, kind, name = ""] = patchHeader.exec(line) ?? []
-      const path = resolve(this.project.directory, name.trim())
+      const path = this.tools.path(this.project, name.trim())
       if (kind === undefined) continue
       await this.checkLink(rules, kind === "Delete File" ? dirname(path) : path, "edit")
       if (kind === "Update File") updated = path
@@ -182,14 +228,13 @@ export class CallGuard {
 
   // spec: spec/architecture.md#call-guard-instructions
   private async checkInstructions(rules: Rules, path: string): Promise<void> {
-    const {directory} = this.project
-    for (let folder = dirname(path); folder.startsWith(directory) && folder !== directory; folder = dirname(folder)) {
-      const file = instructionFiles.map(name => join(folder, name)).find(existsSync)
-      const real = file === undefined ? undefined : realPath(file)
-      if (file === undefined || real === undefined || real === file) continue
+    for (const file of this.tools.instructions(this.project, path)) {
+      const real = realPath(file)
+      if (real === undefined) continue
       const given = await rules()
       const shown = this.inProject(real) ?? real
-      if (!this.reaches(given, real) || this.isStricter(given, "read", shown, file)) throw new Error(`${file}, the instructions beside this file, is a link to ${shown}. Read this file with a command.`)
+      if (this.reaches(given, real) && !this.isStricter(given, "read", shown, file)) continue
+      throw new Error(`${file}, the instructions beside this file, ${real === file ? "is out of the project" : `is a link to ${shown}`}. Read this file with a command.`)
     }
   }
 
@@ -333,11 +378,34 @@ export class CallGuard {
   private isAllowedStep(given: Rule[], {forms, folder}: Step, cwd: string): boolean {
     if (folder === undefined) {
       const rules = [...given, ...this.approved]
-      const mayMatchOthers = /[*?]/.test(forms[0]) && rules.some(({permission, pattern, action}) => matches("bash", permission) && !/^\*+$/.test(pattern) && action !== "allow")
-      return !mayMatchOthers && forms.every(form => evaluate(rules, "bash", form) === "allow")
+      return !mayMatchOthers(rules, "bash", forms[0]) && forms.every(form => evaluate(rules, "bash", form) === "allow")
     }
     const path = resolve(cwd, folder)
     return contains(cwd, path) && this.inProject(realPath(path) ?? "") !== undefined
+  }
+
+  // spec: spec/architecture.md#call-guard-whole
+  async wholeCommand(sessionID: string, callID: string): Promise<string | undefined> {
+    const call = this.calls.get(callKey(sessionID, callID))
+    if (call?.state !== "open" || call.tool !== this.tools.shell || typeof call.input.command !== "string") return undefined
+    const {command} = call.input
+    const rules = await this.sessions.rules(sessionID, call.agent)
+    const isPlain = plainSteps(command)?.every(({forms, folder}) => folder !== undefined || !mayMatchOthers(rules, this.tools.shell, forms[0])) ?? false
+    return isPlain || allowsByDefault(rules, this.tools.shell) ? undefined : command
+  }
+
+  // spec: spec/architecture.md#call-guard-whole
+  approveWhole(sessionID: string, callID: string): void {
+    const key = callKey(sessionID, callID)
+    const call = this.calls.get(key)
+    if (call?.state === "open") this.calls.set(key, {...call, state: "approved"})
+  }
+
+  // spec: spec/architecture.md#call-guard-whole
+  async evaluated({sessionID, action, source, effect}: Evaluation): Promise<Rule["action"]> {
+    if (action !== this.tools.shell || source === undefined) return effect
+    if (this.calls.get(callKey(sessionID, source.id))?.state === "approved") return "allow"
+    return effect === "allow" && (await this.wholeCommand(sessionID, source.id)) !== undefined ? "ask" : effect
   }
 }
 
@@ -375,6 +443,11 @@ export function evaluate(rules: Rule[], permission: string, pattern: string): Ru
 // spec: spec/architecture.md#call-guard-rule
 function allowsByDefault(rules: Rule[], permission: string): boolean {
   return fromDefault(rules, permission)[0]?.action === "allow"
+}
+
+// spec: spec/architecture.md#call-guard-command
+function mayMatchOthers(rules: Rule[], shell: string, step: string): boolean {
+  return /[*?]/.test(step) && rules.some(({permission, pattern, action}) => matches(shell, permission) && !/^\*+$/.test(pattern) && action !== "allow")
 }
 
 // spec: spec/architecture.md#call-guard-rule
@@ -421,9 +494,21 @@ function isEntry(path: string): boolean {
   }
 }
 
-// spec: spec/architecture.md#call-guard-link
-function isPosixFolderOnWindows(tool: string, path: string): boolean {
-  return process.platform === "win32" && tool === "bash" && path.startsWith("/")
+// spec: spec/architecture.md#call-guard-tools
+function isInternal({directory, worktree}: Project, path: string): boolean {
+  return contains(directory, path) || (worktree !== parse(worktree).root && contains(worktree, path))
+}
+
+// spec: spec/architecture.md#call-guard-instructions
+function foldersUp(start: string, isEnd: (folder: string) => boolean): string[] {
+  const folders: string[] = []
+  for (let folder = start; !isEnd(folder) && !folders.includes(folder); folder = dirname(folder)) folders.push(folder)
+  return folders
+}
+
+// spec: spec/architecture.md#call-guard-instructions
+function firstFile(folder: string, names: string[]): string | undefined {
+  return names.map(name => join(folder, name)).find(existsSync)
 }
 
 // spec: spec/architecture.md#call-guard-link

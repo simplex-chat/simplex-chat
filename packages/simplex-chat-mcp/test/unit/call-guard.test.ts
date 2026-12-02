@@ -1,7 +1,7 @@
 import {mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync} from "fs"
 import {homedir, tmpdir} from "os"
 import {join, relative} from "path"
-import {CallGuard, Rule, Sessions, evaluate, plainSteps} from "../../src/call-guard"
+import {CallGuard, Rule, Sessions, evaluate, opencode2Tools, plainSteps} from "../../src/call-guard"
 
 type Fields = {[field: string]: unknown}
 
@@ -600,5 +600,69 @@ describe("the prompt of a subagent", () => {
 describe("other calls", () => {
   it("are left alone, and so are values of another type", async () => {
     for (const [tool, args] of [["webfetch", {url: "https://example.com"}], ["simplex_send", {file: "/a", path: "src"}], ["glob", {pattern: "*"}], ["task", {}], ["bash", {command: 1}], ["read", {filePath: null}], ["apply_patch", {}]] as [string, Fields][]) expect(await call(tool, {...args})).toEqual(args)
+  })
+})
+
+describe("calls of opencode 2", () => {
+  const link = (target: string, path: string): void => symlinkSync(join(dir, target), join(project, path))
+  const call2 = async (tool: string, args: Fields, callID = nextId()): Promise<Fields> => {
+    await guard.call({tool, sessionID: "ses_1", callID, agent: "build"}, args)
+    return args
+  }
+
+  beforeEach(() => {
+    guard = new CallGuard({directory: project, worktree: project}, sessions, opencode2Tools)
+    rules = [all, outside, rule("shell", "*", "ask"), rule("shell", "git *", "allow"), rule("shell", "head *", "allow")]
+  })
+
+  it("check the path argument of each tool through its links, with ~ as the home folder", async () => {
+    link("other/notes.txt", "notes.txt")
+    for (const [tool, field] of [["read", "path"], ["write", "path"], ["edit", "path"], ["glob", "path"], ["grep", "path"]]) await expect(call2(tool, {[field]: "notes.txt"})).rejects.toThrow(`${join(project, "notes.txt")} is a link to ${join(dir, "other/notes.txt")}. Use that path.`)
+    await call2("read", {path: "src/a.ts"})
+    await expect(call2("shell", {command: "ls", workdir: "~"})).resolves.toEqual({command: "ls", workdir: "~"})
+    expect(opencode2Tools.path({directory: project, worktree: project}, "~/a")).toBe(join(homedir(), "a"))
+  })
+
+  it("evaluate the rules of a path relative to the project's folder, and of a path out of it as it is", async () => {
+    link("other/inner", "inner")
+    rules = [all, rule("external_directory", `${join(dir, "other")}/*`, "allow"), rule("read", "*", "allow"), rule("read", `${join(dir, "other/inner")}/*`, "deny")]
+    await expect(call2("read", {path: "inner/c.txt"})).rejects.toThrow("is a link to")
+    rules = [all, rule("external_directory", `${join(dir, "other")}/*`, "allow"), rule("read", "inner/*", "deny")]
+    await call2("read", {path: join(dir, "other/inner/c.txt")})
+    expect(opencode2Tools.resource({directory: join(project, "src"), worktree: project}, join(project, "config/development"))).toBe("../config/development")
+  })
+
+  it("refuse a read whose instructions are a link to a place that the rules don't allow, or out of the project from the read's real place", async () => {
+    link("other/notes.txt", "packages/AGENTS.md")
+    await expect(call2("read", {path: "packages/a/b.ts"})).rejects.toThrow(`${join(project, "packages/AGENTS.md")}, the instructions beside this file, is a link to ${join(dir, "other/notes.txt")}. Read this file with a command.`)
+    await expect(call2("read", {path: "packages/a"})).rejects.toThrow("is a link to")
+    await call2("read", {path: "src/a.ts"})
+    link("other/inner", "inner")
+    writeFileSync(join(dir, "other/AGENTS.md"), "x")
+    rules = [all, rule("external_directory", `${join(dir, "other/inner")}/*`, "allow"), outside]
+    rules = [all, outside, rule("external_directory", `${join(dir, "other/inner")}/*`, "allow")]
+    await expect(call2("read", {path: "inner/c.txt"})).rejects.toThrow(`${join(dir, "other/AGENTS.md")}, the instructions beside this file, is out of the project. Read this file with a command.`)
+    rules = [all, outside, rule("external_directory", `${join(dir, "other")}/*`, "allow")]
+    await call2("read", {path: "inner/c.txt"})
+  })
+
+  it("ask for a command that is not plain steps as a whole while the rules ask for particular commands, and then allow its parts", async () => {
+    await call2("shell", {command: "git status | head -1"}, "call_a")
+    expect(await guard.wholeCommand("ses_1", "call_a")).toBeUndefined()
+    expect(await guard.evaluated({sessionID: "ses_1", action: "shell", source: {id: "call_a"}, effect: "allow"})).toBe("allow")
+    await call2("shell", {command: "git status > out"}, "call_b")
+    expect(await guard.wholeCommand("ses_1", "call_b")).toBe("git status > out")
+    expect(await guard.evaluated({sessionID: "ses_1", action: "shell", source: {id: "call_b"}, effect: "allow"})).toBe("ask")
+    guard.approveWhole("ses_1", "call_b")
+    expect(await guard.evaluated({sessionID: "ses_1", action: "shell", source: {id: "call_b"}, effect: "ask"})).toBe("allow")
+    await call2("shell", {command: "git log *.ts"}, "call_c")
+    expect(await guard.wholeCommand("ses_1", "call_c")).toBeUndefined()
+    rules = [...rules, rule("shell", "git push *", "deny")]
+    await call2("shell", {command: "git log *.ts"}, "call_e")
+    expect(await guard.wholeCommand("ses_1", "call_e")).toBe("git log *.ts")
+    rules = [all, outside]
+    await call2("shell", {command: "git status > out"}, "call_d")
+    expect(await guard.wholeCommand("ses_1", "call_d")).toBeUndefined()
+    expect(await guard.evaluated({sessionID: "ses_1", action: "edit", source: {id: "call_d"}, effect: "allow"})).toBe("allow")
   })
 })

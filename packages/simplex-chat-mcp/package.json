@@ -3,6 +3,11 @@
   "version": "0.3.1",
   "description": "MCP server and plugins of Claude Code and opencode that give AI agents a SimpleX profile, approved in your app",
   "main": "opencode/simplex.mjs",
+  "exports": {
+    ".": "./opencode/simplex.mjs",
+    "./tui": "./opencode/tui.mjs",
+    "./package.json": "./package.json"
+  },
   "bin": {
     "simplex-mcp": "dist/cli.js"
   },
