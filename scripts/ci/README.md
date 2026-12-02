@@ -233,6 +233,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - tests/fixtures/store-service/rest-api/**
   - apps/simplex-domains
   - scripts/store-service/**
+  - src/Simplex/Chat/Names/**
 
   These paths are also in the core globs, as the cases run against the service of the core build.
 - CI, in build-linux: core build, then `scope-tests.sh names-e2e` (step "Test changed scopes"):
