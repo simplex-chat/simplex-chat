@@ -122,6 +122,9 @@ private fun startOrder(rhId: Long?, user: User, code: String, name: String, dept
 private suspend fun draftOrder(rhId: Long?, user: User, code: String, name: String, depth: Int) {
   val draft = chatModel.controller.apiCreateNameOrder(rhId, user.userId, name, NameOpens.Address, code)
   val noAddressLink = draft is NameResult.Failed && (draft.err as? ChatError.ChatErrorChat)?.errorType.let { it is ChatErrorType.CENameOrderError && it.nameOrderError is NameOrderError.NoAddressLink }
+  if (noAddressLink) {
+    AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.names_order_opens), text = generalGetString(MR.strings.names_opens_nothing_no_link))
+  }
   when (val r = if (noAddressLink) chatModel.controller.apiCreateNameOrder(rhId, user.userId, name, NameOpens.Empty, code) else draft) {
     is NameResult.Ok -> withContext(Dispatchers.Main) {
       val order = mutableStateOf(r.value)
@@ -603,6 +606,9 @@ private fun NameRegistrationLayout(profileName: String, order: NameOrder, now: k
       stage is NameOrderStage.Refused -> {
         NamesTitle(stringResource(MR.strings.names_refused_title))
         NamesText(chatModel.controller.nameRefusalText(stage.refusal), Modifier.padding(horizontal = DEFAULT_PADDING))
+        if (stage.reference != null) {
+          NameNote(stringResource(MR.strings.names_refused_contact_support), MaterialTheme.colors.error)
+        }
       }
       registration is RegistrationStage.Registered -> {
         NamesTitle(String.format(stringResource(MR.strings.names_yours_title), name))

@@ -149,7 +149,8 @@ another name.
 In the terminal app, `/name code <code>` checks a code, `/name search <name>`
 shows whether a name is available, `/name register <name> <code>` shows the
 order with its conditions and their hash, `/name register <name> <code>
-terms=<hash>` registers it, and `/name orders` shows your orders.
+terms=<hash>` registers it, and `/name orders` shows your orders. Add
+` nothing` after the code for a name that opens nothing yet.
 
 ## If something doesn't work
 

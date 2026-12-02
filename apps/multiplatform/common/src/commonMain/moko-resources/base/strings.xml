@@ -3492,6 +3492,8 @@
   <string name="names_code_unpaid">This code is not paid yet.</string>
   <string name="names_code_unknown">This code cannot be used now: %s.</string>
   <string name="names_refused_code_not_covering">This code does not cover this name.</string>
+  <string name="names_refused_contact_support">Your code stays with this order. Contact SimpleX support with the order reference.</string>
+  <string name="names_opens_nothing_no_link">Your address has no short link, so the name opens nothing. To open your address, add a short link to it and order again.</string>
   <string name="names_failed_registry_refused">the registry refused it</string>
   <string name="names_failed_signature_refused">the registry refused its signature</string>
   <string name="names_failed_month_ended">the order expired</string>

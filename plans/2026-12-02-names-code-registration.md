@@ -22,17 +22,17 @@ Part 3's recommendations are applied: Q47 b, Q55 a, Q51 a, Q39 b, Q50 a, Q53 a, 
 | C1 | The Welcome screen offers I have a code alone; Register a name comes with payment. |
 | C2 | 2·4 Taken shows the order reference for support; the code stays with the order (R7) until U5. |
 | C3 | The address row of a profile with a name set by hand keeps today's screen (Q42 is decided with PR13). |
-| C4 | The core takes an order's terms from the store service, as the deployed resolver answers none (`snrc-resolve.py` sends no terms); a search takes none. |
+| C4 | The core takes an order's terms from the store service; a search takes none. |
 | C5 | A test build pins the local chain's deployment, the local store service and the local SMP server with the names role, in a commit of a test branch that is never merged. |
 | C6 | A reveal the service clears, or a failed read, is signed again by the worker when its terms are the ones signed and its deployment is pinned (Q40 a); otherwise the order is refused `terms_changed`. |
 | C7 | An order is `sending` from its signature until the service answers; the worker sends it again, and the service answers an exact resend with the same registration. |
-| C8 | A community name registers for `communityYears`, as the service orders it. |
+| C8 | A community name registers for `communityYears`. |
 | C9 | The address row shows an order in progress; Welcome shows the last order that ended. |
 | C10 | A name the service reports registered is the order's only when the SMP router's lookup names the order's account as its owner and a pinned resolver; until then the order stays registering and is read again. |
 | C11 | A refused order keeps its registration as the order reference for support. |
 | C12 | A refusal that a resend cannot change is final; rate limits, unavailable reads, an expired session or nonce, internal errors and refusals the core does not know leave the order sending. |
-| C13 | A resend refused `bad_request` whose duration differs from the current one is signed again with the current duration: the service answers an exact resend from its order before checking the order, so that refusal shows no order of the old fields. |
-| C14 | A terms link is a `.md` file of the SimpleX repository at a commit, on git.simplex.chat or raw.githubusercontent.com, or on 127.0.0.1 for the local chain 31337, as the names page accepts it. |
+| C13 | A resend refused `bad_request` whose duration differs from the current one is signed again with the current duration. |
+| C14 | A terms link is a `.md` file of the SimpleX repository at a commit, on git.simplex.chat or raw.githubusercontent.com, or on 127.0.0.1 for the local chain 31337. |
 | C15 | A second signature asked under another name policy leaves the order placed and is read again; only changed terms refuse it. |
 
 ## 3. Types
@@ -124,7 +124,7 @@ data NameAvailability
 
 data NameTermsText = NameTermsText {community :: Bool, link :: Text, termsHash :: Hex32, text :: Text}
 
-data NameCodeCheck = NameCodeCheck {minLength :: Int, years :: Int, state :: CodeState}
+data NameCodeCheck = NameCodeCheck {codeShown :: Text, minLength :: Int, years :: Int, state :: CodeState}
 
 data NameOrderError
   = NOEServiceNotConfigured

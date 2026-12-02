@@ -6217,10 +6217,13 @@ readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, 
       pure $ claim == ClaimWaitsActivation
   where
     ownedNameClaim =
-      nameOwnership user order >>= \case
-        OwnedByAccount -> claimName user order
-        NotResolved -> pure ClaimNotSet
-        OwnedByOther -> ClaimNotSet <$ logError ("name order " <> tshow nameOrderId <> ": the lookup names another owner")
+      claimWaitsActivation user order >>= \case
+        True -> pure ClaimWaitsActivation
+        False ->
+          nameOwnership user order >>= \case
+            OwnedByAccount -> claimName user order
+            NotResolved -> pure ClaimNotSet
+            OwnedByOther -> ClaimNotSet <$ logError ("name order " <> tshow nameOrderId <> ": the lookup names another owner")
     readView = do
       key <- orderRequestKey nameOrderId (orderAccount accountIndex)
       view <- registrationCommand key NCReadRegistration {registrationId, seenVersion = Nothing}
@@ -6259,17 +6262,21 @@ refuseSentNameOrder nameOrderId refusal = do
 data NameClaim = ClaimSet | ClaimNotSet | ClaimWaitsActivation
   deriving (Eq)
 
+claimWaitsActivation :: User -> NameOrder -> CM Bool
+claimWaitsActivation User {userId} NameOrder {opens} = case opens of
+  NONothing -> pure False
+  NOAddress -> maybe True (\User {userId = activeUserId} -> activeUserId /= userId) <$> (readTVarIO =<< asks currentUser)
+
 claimName :: User -> NameOrder -> CM NameClaim
-claimName User {userId} NameOrder {simplexDomain, opens} = case opens of
+claimName user@User {userId} order@NameOrder {simplexDomain, opens} = case opens of
   NONothing -> pure ClaimSet
   NOAddress ->
-    (readTVarIO =<< asks currentUser) >>= \case
-      Just User {userId = activeUserId}
-        | activeUserId == userId -> do
-            cxt <- chatStoreCxt
-            (ClaimSet <$ processChatCommand cxt NRMBackground (APISetUserDomain userId $ Just simplexDomain))
-              `catchAllErrors` \e -> ClaimNotSet <$ logNote ("name claim not set yet: " <> tshow e)
-      _ -> pure ClaimWaitsActivation
+    claimWaitsActivation user order >>= \case
+      True -> pure ClaimWaitsActivation
+      False -> do
+        cxt <- chatStoreCxt
+        (ClaimSet <$ processChatCommand cxt NRMBackground (APISetUserDomain userId $ Just simplexDomain))
+          `catchAllErrors` \e -> ClaimNotSet <$ logNote ("name claim not set yet: " <> tshow e)
 
 -- | The only clock badge code reads, so a test can move the client and the service together.
 badgeNow :: CM UTCTime
