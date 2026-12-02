@@ -74,8 +74,20 @@ class ImageFileTypeTest {
   }
 
   @Test
+  fun testTiffImagesLoad() {
+    assertTrue(ImageFileType.TIFF.matches(encoded("tiff")))
+    assertTrue(ImageFileType.TIFF.matches(littleEndianTiffHeader))
+  }
+
+  @Test
   fun testBmpFilesAreAttachedAsImages() {
     assertTrue(isImage(File("picked.bmp").absoluteFile.toURI()))
+  }
+
+  @Test
+  fun testTiffFilesAreAttachedAsImages() {
+    assertTrue(isImage(File("picked.tif").absoluteFile.toURI()))
+    assertTrue(isImage(File("picked.tiff").absoluteFile.toURI()))
   }
 
   @Test
@@ -213,6 +225,26 @@ class ImageFileTypeTest {
   }
 
   @Test
+  fun testTiffOfTheMacosClipboardIsTakenAsItsBytes() {
+    val tiff = fixtureFile("test.tiff").readBytes()
+    assertTakenAsFile(offeredAs("TIFF", tiff), "tiff", tiff)
+  }
+
+  @Test
+  fun testPastedTiffIsSentAsAnImage() = withFakeCoreImages { core ->
+    chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
+    val file = assertNotNull(transferredPictureFile(offeredAs("TIFF", fixtureFile("test.tiff").readBytes())))
+    try {
+      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(file.toURI()))
+      assertEquals(listOf("file preview 14000"), picked.images)
+      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(file.toURI())), picked.content)
+      assertEquals(listOf(PictureKey(PictureSource.PickedFile(file.toURI()), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+    } finally {
+      file.delete()
+    }
+  }
+
+  @Test
   fun testTransferredPictureWithoutItsBytesIsNotTaken() {
     assertNull(transferredPictureFile(transferable(DataFlavor.imageFlavor to { BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB) })))
   }
@@ -262,4 +294,6 @@ class ImageFileTypeTest {
   }
 
   private val webpHeader = listOf(0x52, 0x49, 0x46, 0x46, 0x36, 0xC8, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x58).map { it.toByte() }.toByteArray()
+
+  private val littleEndianTiffHeader = byteArrayOf(0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00)
 }

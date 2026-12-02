@@ -234,6 +234,11 @@ class ImageDecodeBoundsTest {
   }
 
   @Test
+  fun testWallpaperPickedAsTiffIsSavedAsItsBytes() = withTempDir { dir ->
+    assertPickedWallpaperIsSavedAsItsBytes(dir.resolve("picked.tiff").toFile().apply { writeBytes(encodeImage(7, 5, "tiff")) })
+  }
+
+  @Test
   fun testWallpaperPickedInAnotherFormatIsSavedAsAJpegOfItsPixels() = withTempDir { dir ->
     chatResizeImage = { buffer, _, _ -> Base64.getEncoder().encodeToString(ByteArray(buffer.remaining()).also { buffer.get(it) }) }
     val picked = dir.resolve("picked.wbmp").toFile().apply { writeBytes(binaryImage(7, 5, "wbmp")) }
