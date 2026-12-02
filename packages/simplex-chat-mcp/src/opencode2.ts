@@ -155,11 +155,13 @@ export interface PluginDeps {
   spawnService: (env: NodeJS.ProcessEnv) => SpawnService
   argv: string[]
   retryMs: number
+  attended: Set<string>
 }
 
 // spec: spec/architecture.md#opencode2-plugin
-interface PluginContext extends SessionContext {
+interface PluginContext extends Omit<SessionContext, "config"> {
   calls: CallGuard
+  config: Config | ConfigError
 }
 
 // spec: spec/architecture.md#opencode2-subagent
@@ -183,7 +185,7 @@ interface ToolCall {
   input?: Fields
 }
 
-const defaultDeps: PluginDeps = {spawnService: env => root => spawnService(root, serviceCommand(), env), argv: process.argv, retryMs: 1_000}
+const defaultDeps: PluginDeps = {spawnService: env => root => spawnService(root, serviceCommand(), env), argv: process.argv, retryMs: 1_000, attended: new Set()}
 // spec: spec/architecture.md#opencode2-plugin-onevent
 const eventTypes: OpencodeEvent["type"][] = [
   "session.created",
@@ -224,6 +226,21 @@ export function serverPlugin(env: NodeJS.ProcessEnv = process.env, deps: Partial
 // spec: spec/architecture.md#opencode2-attended
 function isPrivate(argv: string[]): boolean {
   return argv.includes("--stdio")
+}
+
+// spec: spec/architecture.md#opencode2-attended
+function locationKey({directory, workspaceID}: Location): string {
+  return JSON.stringify([directory, workspaceID ?? null])
+}
+
+// spec: spec/architecture.md#opencode2-plugin
+function configOf(env: NodeJS.ProcessEnv): Config | ConfigError {
+  try {
+    return readConfig(env)
+  } catch (error) {
+    if (error instanceof ConfigError) return error
+    throw error
+  }
 }
 
 // spec: spec/architecture.md#opencode2-plugin-hooks
@@ -292,28 +309,21 @@ class Plugin {
   private constructor(
     private readonly ctx: Context,
     private readonly context: PluginContext,
+    private readonly attended: Set<string> | undefined,
   ) {}
 
   // spec: spec/architecture.md#opencode2-plugin
-  static async load(ctx: Context, env: NodeJS.ProcessEnv, {spawnService, argv, retryMs}: PluginDeps): Promise<Plugin | undefined> {
+  static async load(ctx: Context, env: NodeJS.ProcessEnv, {spawnService, argv, retryMs, attended}: PluginDeps): Promise<Plugin> {
     const serviceEnv = {...defined(env, name => !Object.values<string>(configVariables).includes(name)), SIMPLEX_MCP_HOST: opencode.id, ...optionVariables(ctx.options)}
     const root = dataRoot(serviceEnv)
     createDataFolder(root)
     logErrorsTo(line => appendFileSync(logFile(root), line, {mode: 0o600}))
-    let config: Config
-    try {
-      config = readConfig(serviceEnv)
-    } catch (error) {
-      if (!(error instanceof ConfigError)) throw error
-      await ctx.rpc.register(rpcDefinition, {attach: async () => ({notice: error.message})})
-      return undefined
-    }
     const {directory, project} = ctx.location
     const api = new Api(ctx)
     const calls = new CallGuard({directory, worktree: project.directory}, api, opencode2Tools)
-    const plugin = new Plugin(ctx, {api, calls, client: ServiceClient.forRoot(root, opencode), root, directory, config, spawn: spawnService(serviceEnv), retryMs})
+    const plugin = new Plugin(ctx, {api, calls, client: ServiceClient.forRoot(root, opencode), root, directory, config: configOf(serviceEnv), spawn: spawnService(serviceEnv), retryMs}, isPrivate(argv) ? attended : undefined)
     await plugin.register()
-    if (!isPrivate(argv)) plugin.begin()
+    if (!isPrivate(argv) || attended.has(locationKey(ctx.location))) plugin.begin()
     return plugin
   }
 
@@ -323,6 +333,9 @@ class Plugin {
     const {calls} = this.context
     const {events} = await ctx.rpc.register(rpcDefinition, {
       attach: async () => {
+        const {config} = this.context
+        if (config instanceof ConfigError) return {notice: config.message}
+        this.attended?.add(locationKey(ctx.location))
         this.begin()
         this.attached = true
         const status = this.phase === "ready" ? await this.context.client.request<StatusReply>("GET", "/status").catch(error => logError("opencode status", error)) : undefined
@@ -358,15 +371,16 @@ class Plugin {
       const base = instructions(opencode.agent, "SimpleX service")
       system.push({type: "text", text: this.sessions.has(sessionID) ? `${base}\n\n${channelInstructions}` : base})
     })
-    await ctx.tool.transform(editor => {
-      for (const tool of [...definitions, replyTool]) editor.add({name: `${toolPrefix}${tool.name}`, description: tool.description, input: tool.inputSchema, options: {codemode: false}, execute: (input, context) => this.call(tool, input, context)})
-    })
+    if (!(this.context.config instanceof ConfigError))
+      await ctx.tool.transform(editor => {
+        for (const tool of [...definitions, replyTool]) editor.add({name: `${toolPrefix}${tool.name}`, description: tool.description, input: tool.inputSchema, options: {codemode: false}, execute: (input, context) => this.call(tool, input, context)})
+      })
     void this.subscribe()
   }
 
   // spec: spec/architecture.md#opencode2-plugin-start
   private begin(): void {
-    if (this.phase !== "loaded" || this.disposed) return
+    if (this.phase !== "loaded" || this.disposed || this.context.config instanceof ConfigError) return
     this.phase = "starting"
     this.run().catch(error => logError("opencode start", error))
   }
@@ -459,7 +473,9 @@ class Plugin {
 
   // spec: spec/architecture.md#opencode2-plugin-open
   private session(id: string): Session {
-    const session = this.sessions.get(id) ?? new Session(this.context, id)
+    const {config} = this.context
+    if (config instanceof ConfigError) throw config
+    const session = this.sessions.get(id) ?? new Session({...this.context, config}, id)
     this.sessions.set(id, session)
     return session
   }
@@ -527,7 +543,6 @@ class Plugin {
       case "session.execution.failed":
       case "session.execution.interrupted":
       case "session.deleted":
-        calls.idle(event.data.sessionID, event.created)
         return calls.forget(event.data.sessionID, event.created)
     }
   }
@@ -668,12 +683,13 @@ class Plugin {
     const {calls} = this.context
     const args = fieldsOf(input)
     const names = Object.keys(fieldsOf(info?.input?.fields ?? info?.input?.properties))
-    if (names.length > 0) this.toolFields.set(tool, names)
-    await calls.call({tool, sessionID, callID: id, agent, nested: codemode}, args)
+    const registered = tool.replaceAll(".", "_")
+    if (names.length > 0) this.toolFields.set(registered, names)
+    await calls.call({tool: registered, sessionID, callID: id, agent, nested: codemode}, args)
     const whole = await calls.wholeCommand(sessionID, id)
     if (whole === undefined) return
     if (codemode) throw new Error("This command needs an approval. Run it as a call of its own.")
-    await this.ctx.permission.assert({sessionID, agent, action: tool, resources: [whole.command], ...(whole.savable ? {save: [whole.command]} : {}), source: {type: "tool", messageID, id}})
+    await this.ctx.permission.assert({sessionID, agent, action: registered, resources: [whole.command], ...(whole.savable ? {save: [whole.command]} : {}), source: {type: "tool", messageID, id}})
     calls.approveWhole(sessionID, id)
   }
 
@@ -708,7 +724,7 @@ class Plugin {
       callID: known === undefined ? undefined : source?.id,
       prompt: {kind: "tool", tool: action, ...card, ...(agent === undefined ? {} : {agent}), ...(onceOnly ? {onceOnly} : {})},
       answer: decision => (decision.behavior === "allow" ? allow() : reply("reject", decision.message)),
-      withdraw: () => reply("reject").catch(error => (/not found/i.test(errorText(error)) ? undefined : Promise.reject(error))),
+      withdraw: async () => undefined,
     })
   }
 

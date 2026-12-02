@@ -133,8 +133,6 @@ export const opencode2Tools: Tools = {
     generate_image: [{field: "path", permission: "edit", extensions: [".png", ".jpg", ".webp", ".gif"]}, {field: "images", permission: "read", urls: true}],
     generate_video: [{field: "path", permission: "edit"}, {field: "start", permission: "read", urls: true}, {field: "end", permission: "read", urls: true}, {field: "references", permission: "read", urls: true}],
     opencode_session_move: [{field: "directory"}],
-    machine_copy: [{field: "from", permission: "read"}, {field: "to", permission: "edit"}],
-    machine_move: [{field: "from", permission: "read"}, {field: "from", permission: "edit"}, {field: "to", permission: "edit"}],
   },
   refused: {cd: "This session's folder stays the project's. Set the folder of a command with its workdir."},
   shell: "shell",
@@ -403,8 +401,8 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-calls
-  idle(sessionID: string, at = Infinity): void {
-    for (const [key, call] of this.calls) if (key.startsWith(callKey(sessionID, "")) && (call.state === "over" || call.at <= at)) this.end(key)
+  idle(sessionID: string): void {
+    for (const key of this.calls.keys()) if (key.startsWith(callKey(sessionID, ""))) this.end(key)
     for (const [id, request] of this.requests) if (request.sessionID === sessionID) this.requests.delete(id)
   }
 
@@ -500,6 +498,7 @@ export class CallGuard {
   // spec: spec/architecture.md#call-guard-calls
   forget(sessionID: string, at: number): void {
     for (const [key, call] of this.calls) if (key.startsWith(callKey(sessionID, "")) && (call.state === "over" || call.at <= at)) this.calls.delete(key)
+    for (const [id, request] of this.requests) if (request.sessionID === sessionID && !this.calls.has(callKey(sessionID, request.tool?.callID ?? ""))) this.requests.delete(id)
   }
 }
 
