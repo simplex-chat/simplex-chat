@@ -84,6 +84,7 @@ imageTests = do
     it "should decode TIFF as JuicyPixels does" testTiffDecoding
     it "should decode TIFF at the display size" $ testDisplaySizeOf $ LB.toStrict . encodeTiff . blueImage
     it "should apply the orientation of TIFF" testTiffOrientation
+    it "should decode Deflate, JPEG and floating-point TIFF" testTiffLayouts
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -628,6 +629,13 @@ orientedTiff littleEndian orientation img@Image {imageWidth = w, imageHeight = h
     entry tag kind count value = word 2 tag <> word 2 kind <> word 4 count <> value
     short v = word 2 v <> word 2 0
     word n = (if littleEndian then B.reverse else id) . bigEndian n
+
+testTiffLayouts :: IO ()
+testTiffLayouts =
+  forM_ ["deflate.tiff", "jpeg.tiff", "float.tiff"] $ \file -> do
+    Right (img, CPNone) <- decodeResizable =<< B.readFile ("tests/fixtures/tiff" </> file)
+    imageSize img `shouldBe` (16, 16)
+    quadrants img `shouldBe` [red, green, blue, white]
 
 testScaleResearch :: IO ()
 testScaleResearch = do
