@@ -45,7 +45,7 @@ import Foreign.Storable (peek)
 import GHC.IO.Encoding (setLocaleEncoding, setFileSystemEncoding, setForeignEncoding)
 import qualified GHC.IO.FD as FD
 import GHC.IO.Handle.FD (fdToHandle)
-import ImageTests (baselineJpeg, blue, gifAnimation, gifColours, gifFrame, green, iccChunk, iccProfile, jpegWithExif, littleEndianInt, p3Primaries, p3Profile, pngShortImageData, pngSideAbove16384, pngWithIccProfile, quadrant, quadrants, red, webpAnimation, webpChunk, webpContainer, webpVp8x, white, withIccProfile)
+import ImageTests (avifFixture, baselineJpeg, blue, gifAnimation, gifColours, gifFrame, green, iccChunk, iccProfile, jpegWithExif, littleEndianInt, orientedTiff, p3Primaries, p3Profile, pngShortImageData, pngSideAbove16384, pngWithIccProfile, quadrant, quadrants, red, webpAnimation, webpChunk, webpContainer, webpVp8x, white, withIccProfile)
 import JSONFixtures
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
@@ -123,7 +123,9 @@ mobileTests = do
       it "should apply EXIF orientation via C API" testImageOrientationCApi
       it "should decode JPEG at the scale that fits the box in its orientation via C API" testImageJpegScaleCApi
       it "should return the status of pictures that do not open via C API" testImageStatusCApi
-      it "should open BMP pictures via C API" testImageBmpCApi
+      it "should open BMP pictures via C API" $ testImageFormatCApi "bmp" encodeBitmap
+      it "should open TIFF pictures via C API" $ testImageFormatCApi "tiff" encodeTiff
+      it "should decode TIFF in its orientation at the size that fits the box via C API" testImageTiffOrientationCApi
       it "should return the BMP file header of a DIB via C API" testImageBmpHeaderCApi
       it "should open encrypted picture files via C API" testImageEncryptedFileCApi
       it "should apply the limits of pictures from others and of picked pictures via C API" testImageLimitsCApi
@@ -578,15 +580,14 @@ testImageJpegScaleCApi _ = do
       ((frameWidth, frameHeight), frame) <$ cChatImageClose image
 
 testImageStatusCApi :: TestParams -> IO ()
-testImageStatusCApi ps = do
-  let tiff = LB.toStrict $ encodeTiff $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16
-      tiffPath = tmpPath ps </> "test.tiff"
-  B.writeFile tiffPath tiff
+testImageStatusCApi _ = do
+  avif <- B.readFile avifFixture
   jpeg <- B.readFile "./tests/fixtures/test.jpg"
   forM_
-    [ openImageFile tiffPath 64 64,
-      openPickedFile tiffPath 64 64,
-      openDataUri ("data:image/tiff;base64," <> B64.encode tiff) 64 64,
+    [ openImageFile avifFixture 64 64,
+      openPickedFile avifFixture 64 64,
+      openDataUri ("data:image/avif;base64," <> B64.encode avif) 64 64,
+      openDataUri ("data:image/tiff;base64," <> B64.encode "II+\0") 64 64,
       openDataUri ("data:image/webp;base64," <> B64.encode ("RIFF" <> littleEndianInt 4 24 <> "WAVEfmt " <> B.replicate 16 0)) 64 64,
       openImageFile "./tests/fixtures/test.pdf" 64 64
     ]
@@ -603,6 +604,7 @@ testImageStatusCApi ps = do
       openDataUri ("data:image/jpg;base64," <> B.take 100 (B64.encode jpeg)) 64 64,
       openDataUri ("data:image/jpg;base64," <> B64.encode "\xFF\xD8") 64 64,
       openDataUri ("data:image/bmp;base64," <> B64.encode "BM") 64 64,
+      openDataUri ("data:image/tiff;base64," <> B64.encode "II*\0") 64 64,
       openDataUri "data:image/jpg;base64,***" 64 64,
       openDataUri ("data:text/plain;base64," <> B64.encode jpeg) 64 64,
       openDataUri (B64.encode jpeg) 64 64
@@ -612,13 +614,13 @@ testImageStatusCApi ps = do
       info `shouldBe` OIRefused
       castStablePtrToPtr image `shouldBe` nullPtr
 
-testImageBmpCApi :: TestParams -> IO ()
-testImageBmpCApi ps = do
-  let bmp = LB.toStrict $ encodeBitmap $ generateImage quadrant 64 32
-      path = tmpPath ps </> "test.bmp"
+testImageFormatCApi :: String -> (Image PixelRGB8 -> LB.ByteString) -> TestParams -> IO ()
+testImageFormatCApi format encode ps = do
+  let picture = LB.toStrict $ encode $ generateImage quadrant 64 32
+      path = tmpPath ps </> ("test." <> format)
       rgba = B.pack $ concat [[r, g, b, 255] | y <- [0 .. 31], x <- [0 .. 63], let PixelRGB8 r g b = quadrant x y]
-  B.writeFile path bmp
-  forM_ [openImageFile path 64 64, openPickedFile path 64 64, openDataUri ("data:image/bmp;base64," <> B64.encode bmp) 64 64] $ \open -> do
+  B.writeFile path picture
+  forM_ [openImageFile path 64 64, openPickedFile path 64 64, openDataUri ("data:image/" <> BS.pack format <> ";base64," <> B64.encode picture) 64 64] $ \open -> do
     (info, image) <- open
     info `shouldBe` OIOpened ImageInfo {frameWidth = 64, frameHeight = 32, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
     readFrame image 64 32 0 `shouldReturn` (0, rgba)
@@ -629,6 +631,18 @@ testImageBmpCApi ps = do
   (0, frame) <- readFrame scaled 16 8 0
   quadrants (ImageRGBA8 $ Image 16 8 $ VS.fromList $ B.unpack frame) `shouldBe` [red, green, blue, white]
   cChatImageClose scaled
+
+testImageTiffOrientationCApi :: TestParams -> IO ()
+testImageTiffOrientationCApi _ =
+  forM_ [True, False] $ \littleEndian -> do
+    (info, image) <- openDataUri ("data:image/tiff;base64," <> B64.encode (orientedTiff littleEndian 6 $ generateImage pixel 64 32)) 32 64
+    info `shouldBe` OIOpened ImageInfo {frameWidth = 32, frameHeight = 64, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
+    readFrame image 32 64 0 `shouldReturn` (0, B.pack $ concat [rgba $ pixel y (31 - x) | y <- [0 .. 63], x <- [0 .. 31]])
+    cChatImageClose image
+  where
+    pixel :: Int -> Int -> PixelRGB8
+    pixel x y = PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 8) (fromIntegral $ x * y)
+    rgba (PixelRGB8 r g b) = [r, g, b, 255]
 
 testImageBmpHeaderCApi :: TestParams -> IO ()
 testImageBmpHeaderCApi _ =
@@ -828,19 +842,20 @@ testImageColourProfileCApi _ = do
 
 testImageFixturesCApi :: TestParams -> IO ()
 testImageFixturesCApi _ = do
+  avif <- B.readFile avifFixture
   fileOpens <- forM files $ \file -> (JK.fromString file J..=) <$> recordOpens (\w h info -> withCString (fixture file) $ \path -> cChatImageOpenFile path nullPtr nullPtr w h info)
   pickedOpens <- forM files $ \file -> (JK.fromString file J..=) <$> recordOpens (\w h info -> withCString (fixture file) $ \path -> cChatImageOpenPickedFile path w h info)
-  uriOpens <- forM uris $ \uri -> (JK.fromString (BS.unpack uri) J..=) <$> recordOpens (\w h info -> B.useAsCString uri $ \cUri -> cChatImageOpenDataUri cUri w h info)
+  uriOpens <- forM (uris avif) $ \uri -> (JK.fromString (BS.unpack uri) J..=) <$> recordOpens (\w h info -> B.useAsCString uri $ \cUri -> cChatImageOpenDataUri cUri w h info)
   writeFixture "api/images/open-frames" $ J.object ["chat_image_open_file" J..= J.object fileOpens, "chat_image_open_picked_file" J..= J.object pickedOpens, "chat_image_open_data_uri" J..= J.object uriOpens]
   where
-    files = ["test.jpg", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp", "webp/animated-4097x128.webp", "test.pdf", "missing.jpg"]
+    files = ["test.jpg", "test.bmp", "test.tiff", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp", "webp/animated-4097x128.webp", "test.pdf", "missing.jpg"]
     fixture = ("./tests/fixtures/" <>)
-    uris =
+    uris avif =
       [ "data:image/gif;base64," <> B64.encode (gifAnimation (4, 2) (LoopingRepeat 2) [gifFrame (4, 2) delay $ \_ _ -> colour | (colour, delay) <- [(0, 10), (1, 25), (2, 0)]]),
         "data:image/jpg;base64," <> B64.encode rotated,
         "data:image/jpg;base64," <> B.take 100 (B64.encode rotated),
         "data:image/bmp;base64," <> B64.encode (LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16),
-        "data:image/tiff;base64," <> B64.encode (LB.toStrict $ encodeTiff $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16)
+        "data:image/avif;base64," <> B64.encode avif
       ]
     rotated = jpegWithExif False 8 6 $ baselineJpeg $ generateImage quadrant 64 32
     recordOpens open = J.object <$> forM [(16, 16), (1024, 1024), (4320, 4320)] (\(w, h) -> (JK.fromString (show w <> "x" <> show h) J..=) <$> recordOpen (open w h))
