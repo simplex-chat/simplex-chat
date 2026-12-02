@@ -16,11 +16,8 @@ data SaleConfig = SaleConfig
     scInvoicesAtOnce :: Int
   }
 
--- the two switches, kept in the database
-data SaleSwitches = SaleSwitches
-  { saleOn :: Bool,
-    testOn :: Bool
-  }
+-- the sale switch, kept in the database
+saleOn :: Bool
 
 -- StoreService.Names.Store.OrderPhase: added before OUnpaid
 | OWaiting
@@ -41,8 +38,9 @@ data SaleView = SaleView
     waiting :: Int
   }
 
--- the order commands NCOrder and the old POST /api/invoice: added
+-- the order command NCOrder: added
 testingToken :: Maybe Text
+testingOpensAt :: Maybe SystemSeconds
 
 -- StoreService.Group.Command.GroupCmd: added
 | GCSale SaleCmd
@@ -50,7 +48,6 @@ testingToken :: Maybe Text
 data SaleCmd
   = SCStatus
   | SCSale Bool
-  | SCTest Bool
 ```
 
 ## 2. The rule
@@ -58,7 +55,7 @@ data SaleCmd
 A waiting order gets its invoice when:
 
 ```
-(saleOn && now >= saleStart) || (testOn && order has a valid testing token)
+(saleOn && now >= saleStart) || (order has a valid testing token && now >= its testingOpensAt, or its placing without one)
 ```
 
 An order is taken:
@@ -111,7 +108,8 @@ The order's page:
 
 - `GET /api/config`: `names.sale` is present when `sale_start` is set.
 - An order's view: `phase` `{"type": "waiting", "place": n, "waiting": m}`.
-- `NCOrder`: optional `testingToken`. A wrong token counts as none, so the answer says nothing about which tokens exist.
+- `NCOrder`: optional `testingToken` and `testingOpensAt`, in seconds. A wrong token counts as none, so the answer says nothing about which tokens exist; `testingOpensAt` without a valid token is ignored.
+- The testing link: `/register#token=<token>&opens=<ISO 8601 UTC time>`. The page keeps both for the tab's session, shows the presale as if it had started, and counts down to `opens`.
 - The answer to a waiting order is `{"registrationId": ...}`, as to a code order. When its invoice is made, the page finds the invoice id with `find`.
 - Old requests and answers keep working (P2).
 
@@ -121,12 +119,12 @@ One migration, for SQLite and PostgreSQL, dated after master's newest:
 
 ```sql
 CREATE TABLE sx_badge_service_name_sale (
-  sale_on SMALLINT NOT NULL,
-  test_on SMALLINT NOT NULL
+  sale_on SMALLINT NOT NULL
 );
-INSERT INTO sx_badge_service_name_sale VALUES (1, 0);
--- the name of the testing token a waiting order came with
+INSERT INTO sx_badge_service_name_sale VALUES (1);
+-- the name of the testing token a waiting order came with, and its opening time
 ALTER TABLE sx_badge_service_name_registrations ADD COLUMN tester TEXT;
+ALTER TABLE sx_badge_service_name_registrations ADD COLUMN tester_opens_at TIMESTAMPTZ;
 DROP INDEX sx_badge_service_idx_name_registrations_held_label;
 CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label
   ON sx_badge_service_name_registrations (label_hash)
@@ -138,26 +136,26 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label
 | Module | Change |
 |---|---|
 | `Config.hs` | the four settings |
-| `Names/Store.hs` | `OWaiting`, `OPAwaiting`, the switches' reads and writes, the queue's order |
+| `Names/Store.hs` | `OWaiting`, `OPAwaiting`, the switch's read and write, the queue's order, testers' orders past their opening time |
 | `Names/Sale.hs` | the rule for taking an order, the sale's opening, testers' tokens |
 | `Web/Names/Orders.hs` | a waiting order written without an invoice; the invoice of a waiting order at its turn |
 | `Web/Names/Queue.hs` | the queue lane: waiting orders in arrival order, `invoices_at_once` at a time, within the shared ceilings |
 | `Names/View.hs` | `PVWaiting` |
 | `Web/Server.hs` | `sale` in the config answer |
-| `Group/Command.hs`, `Group.hs`, `Service.hs` | `/sale`, `/sale on`, `/sale off`, `/test on`, `/test off`, for owners; `/sale` answers the switches, the times, and the counts of waiting and unpaid orders |
+| `Group/Command.hs`, `Group.hs`, `Service.hs` | `/sale`, `/sale on`, `/sale off`, for owners; `/sale` answers the sale's state, the times, the count of testers, and the counts of waiting and unpaid orders |
 | page `config.ts`, `screens/order.ts`, `views/order.ts`, `views/search.ts`, the home | the presale home, the waiting order's page, the counts, the testing link |
 
 ## 7. Tests
 
 | Rule | Test |
 |---|---|
-| R4 | a code order registers while the sale is off and while testing is on |
-| R5 | before the sale, an order waits with no invoice; with testing on, a token order gets one |
+| R4 | a code order registers while the sale is off |
+| R5 | before the sale, an order waits with no invoice; a token order gets one from its opening time |
 | R6 | waiting orders get invoices in arrival order, at most `invoices_at_once` at a time |
 | R7 | two waiting orders for one name both get invoices; the second payment gets "taken" |
 | R8 | a token order waits behind earlier orders; a wrong token is refused as `codes_only` |
 | R10 | `/sale off` leaves open invoices payable and their orders registering |
-| D13 | `/test on` refused while the sale is open; the switches kept across a restart |
+| D13 | the switch kept across a restart; the sale opens at its time with no command |
 
 ## 8. Order of work
 

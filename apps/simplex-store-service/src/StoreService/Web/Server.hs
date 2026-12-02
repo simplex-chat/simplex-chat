@@ -28,7 +28,7 @@ import StoreService.Names.Orders (OrdersEnv (..), noteRead, ordersEnv, sentField
 import StoreService.Names.Phases (RegistrationId, awaitChange)
 import StoreService.Names.Registration (tldLabel)
 import StoreService.Names.Sale (presaleStart, saleOpen)
-import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), getSaleSwitches, namePhase, phaseCount)
+import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), getSaleOn, namePhase, phaseCount)
 import StoreService.Names.View (NameRefusal (..), lapseMoment, registrationVersion)
 import StoreService.Orders (RegistrationChanged (..), cancelOpenInvoice)
 import StoreService.Poller (ReadHints, queueReadHint)
@@ -73,7 +73,7 @@ import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (textDecode, textEncode)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Parsers (defaultJSON)
-import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
+import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.TMap (TMap)
 import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Util (catchOwn', raceAny_, tshow, ($>>=))
@@ -195,8 +195,8 @@ siteConfig st ServiceConfig {names, stripe} = do
       pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale}
     saleView sc@SaleConfig {scStart} = do
       now <- getCurrentTime
-      (switches, waiting) <- withTransaction st $ \db -> (,) <$> getSaleSwitches db <*> phaseCount db PWaiting
-      pure SaleView {presaleAt = seconds $ presaleStart sc, opensAt = seconds scStart, open = saleOpen sc switches now, waiting}
+      (saleOn, waiting) <- withTransaction st $ \db -> (,) <$> getSaleOn db <*> phaseCount db PWaiting
+      pure SaleView {presaleAt = seconds $ presaleStart sc, opensAt = seconds scStart, open = saleOpen sc saleOn now, waiting}
     seconds = RoundedSystemTime . systemSeconds . utcToSystemTime
 
 resolveInside :: FilePath -> [Text] -> IO (Maybe (FilePath, FilePath))
@@ -368,7 +368,9 @@ namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros}
     nameRequest weHttp now req >>= \case
       Left refusal -> respond $ refusalResponse refusal
       Right (owner, command) -> case command of
-        NCOrder {order, method, price, reveal, testingToken} -> ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weProviders weWaiters owner fields method (fromIntegral price) reveal testingToken
+        NCOrder {order, method, price, reveal, testingToken, testingOpensAt} ->
+          let testing = (,roundedToUTCTime <$> testingOpensAt) <$> testingToken
+           in ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weProviders weWaiters owner fields method (fromIntegral price) reveal testing
         NCCodeOrder {order, code, reveal} -> ordered order $ \fields -> codeOrderHandler orders weProviders weWaiters owner fields code reveal
         NCFind -> findHandler orders owner >>= sendAnswer respond
         NCReadRegistration {registrationId, seenVersion} -> registrationHandler orders weHttp weHoldMicros (RBound owner) registrationId seenVersion respond

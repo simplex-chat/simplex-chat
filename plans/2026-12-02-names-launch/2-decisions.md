@@ -59,13 +59,13 @@ The owner's decisions, each with the words it follows. All were made on 2026-12-
 - Words: "same limit as now per order"
 
 ### D12. Testing tokens
-- Decision: a secret token in the address's fragment, set in the service's settings, allows a purchase before the sale; testers' orders go through the same queue.
-- Words: "if parameter with correct code/token is present then pay buttons are available"; "token should allow purchase, not skip the queue"
+- Decision: a secret token in the address's fragment, set in the service's settings, allows a purchase before the sale; testers' orders go through the same queue. The link may name the tester's own opening time: the page counts down to it, and the tester's orders get invoices from it, or at once without it. The tokens in the settings are the only switch of test sales.
+- Words: "if parameter with correct code/token is present then pay buttons are available"; "token should allow purchase, not skip the queue"; "Maybe just a single override parameter in the URI? That would change both the countdown clock and would open test sale, provided token is correct? We can then see it in action"; "I think testing can simply pass that parameter?"; on the tokens as the switch: "yes, agreed"
 - Shapes: R8
 
-### D13. Two switches
-- Decision: a sale switch and a test switch, changed by owners' commands in the service's group; nothing changes at the sale time itself.
-- Words: "sale on/off - switch scheduled/closed before sale, open/close after; test on/off - switch test on/of before sale or when sale is closed, not allowed while sale is open."; "I think start by itself is fine, keep it"; "that's what I thought it would be"
+### D13. The sale switch
+- Decision: a sale switch, changed by owners' commands in the service's group; the sale opens by itself at its time while the switch is on.
+- Words: "sale on/off - switch scheduled/closed before sale, open/close after"; "I think start by itself is fine, keep it"; "that's what I thought it would be"
 - Shapes: P3, R5
 
 ### D14. Closing sales

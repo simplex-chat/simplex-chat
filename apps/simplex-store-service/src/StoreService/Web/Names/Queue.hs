@@ -16,7 +16,7 @@ import StoreService.Config (SaleConfig (..), ServiceConfig)
 import StoreService.Names.Orders (OrdersEnv (..))
 import StoreService.Names.Phases (RegistrationId)
 import StoreService.Names.Sale (invoiceableTester, saleOpen)
-import StoreService.Names.Store (NameRegistrationOrder (..), OrderPayment (..), OrderPhase (..), SaleSwitches (..), getRegistration, getSaleSwitches, nextWaiting, testersWaiting)
+import StoreService.Names.Store (NameRegistrationOrder (..), OrderPayment (..), OrderPhase (..), getRegistration, getSaleOn, nextWaiting, testersDue)
 import StoreService.Names.Turns (withRegistrationTurn)
 import StoreService.Providers (Provider)
 import StoreService.Web.Http (HttpEnv, invoicesLimit, takeToken)
@@ -50,14 +50,14 @@ runInvoiceQueue env http cfg providers sale =
       _ -> True
 
 queuePass :: OrdersEnv -> HttpEnv -> ServiceConfig -> [Provider] -> SaleConfig -> IO [QueueStep]
-queuePass env@OrdersEnv {oeStore, oeNow} http cfg providers sale@SaleConfig {scInvoicesAtOnce} = do
+queuePass env@OrdersEnv {oeStore, oeNow} http cfg providers sale@SaleConfig {scInvoicesAtOnce, scTestingTokens} = do
   now <- oeNow
   batch <- withTransaction oeStore $ \db -> do
-    switches@SaleSwitches {testOn} <- getSaleSwitches db
+    saleOn <- getSaleOn db
     if
-      | saleOpen sale switches now -> nextWaiting db scInvoicesAtOnce
-      | testOn -> take scInvoicesAtOnce . map fst . filter (invoiceableTester sale . snd) <$> testersWaiting db
-      | otherwise -> pure []
+      | saleOpen sale saleOn now -> nextWaiting db scInvoicesAtOnce
+      | null scTestingTokens -> pure []
+      | otherwise -> take scInvoicesAtOnce . map fst . filter (invoiceableTester sale . snd) <$> testersDue db now
   forConcurrently batch $ queueStep env http cfg providers
 
 queueStep :: OrdersEnv -> HttpEnv -> ServiceConfig -> [Provider] -> RegistrationId -> IO QueueStep

@@ -56,7 +56,7 @@ import StoreService.Names.Records (runRecordEdits)
 import StoreService.Names.Registration (tldLabel)
 import StoreService.Names.Sender (checkPendingSignatures, runSender)
 import StoreService.Names.Sale (presaleStart, saleOpen)
-import StoreService.Names.Store (Balance (..), BalanceLink (..), CmdSource (..), LateCredit (..), NamePhase (..), OrderPayment (..), SaleSwitches (..), balanceByReference, balanceLink, creditCents, getSaleSwitches, labelledOrders, phaseCount, setSaleSwitches)
+import StoreService.Names.Store (Balance (..), BalanceLink (..), CmdSource (..), LateCredit (..), NamePhase (..), OrderPayment (..), balanceByReference, balanceLink, creditCents, getSaleOn, labelledOrders, phaseCount, setSaleOn)
 import StoreService.Names.Turns (Turns, newTurns)
 import StoreService.Names.Unavailable (ListRefusal (..), Unavailable, addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable)
 import StoreService.Names.View (addressText)
@@ -466,32 +466,25 @@ runSaleCmd names_ ChatController {chatStore} cmd = case nSale =<< names_ of
     withTransaction chatStore (saleCmd sale now) `catchOwn'` \e -> Left "The sale could not be read." <$ logError ("names: a sale command failed: " <> tshow e)
   where
     saleCmd sale now db = do
-      switches <- getSaleSwitches db
-      case switched sale now switches of
-        Left refusal -> pure $ Left refusal
-        Right switches'@SaleSwitches {saleOn, testOn} -> do
-          when (switches' /= switches) $ do
-            setSaleSwitches db switches'
-            logNote $ "names: sale " <> onOff saleOn <> ", test payments " <> onOff testOn
-          Right <$> saleText sale now switches' db
-    switched sale now switches = case cmd of
-      SCStatus -> Right switches
-      SCSale {turnOn} -> Right switches {saleOn = turnOn}
-      SCTest {turnOn}
-        | saleOpen sale switches now -> Left "Test payments switch only before the sale time or while the sale is off."
-        | otherwise -> Right switches {testOn = turnOn}
-    saleText sale@SaleConfig {scStart} now switches@SaleSwitches {saleOn, testOn} db = do
+      saleOn <- getSaleOn db
+      let saleOn' = case cmd of
+            SCStatus -> saleOn
+            SCSale {turnOn} -> turnOn
+      when (saleOn' /= saleOn) $ do
+        setSaleOn db saleOn'
+        logNote $ "names: sale " <> if saleOn' then "on" else "off"
+      Right <$> saleText sale now saleOn' db
+    saleText sale@SaleConfig {scStart, scTestingTokens} now saleOn db = do
       waiting <- phaseCount db PWaiting
       unpaid <- phaseCount db PUnpaid
       pure $
-        "Sale: " <> state <> ". Test payments: " <> onOff testOn <> ". Presale from " <> fmtTime (presaleStart sale) <> ", sale from " <> fmtTime scStart
+        "Sale: " <> state <> ". Presale from " <> fmtTime (presaleStart sale) <> ", sale from " <> fmtTime scStart <> ". Testers: " <> tshow (length scTestingTokens)
           <> ". Waiting orders: " <> tshow waiting <> ", unpaid orders: " <> tshow unpaid <> "."
       where
         state
-          | saleOpen sale switches now = "open"
+          | saleOpen sale saleOn now = "open"
           | saleOn = "scheduled"
           | otherwise = "closed"
-    onOff on = if on then "on" else "off"
 
 runMoneyCmd :: CmdSource -> Turns -> Maybe (SimplexTLD, Int, ChainClient) -> ChatController -> MoneyCmd -> IO (Either T.Text T.Text)
 runMoneyCmd source turns chain_ cc = \case

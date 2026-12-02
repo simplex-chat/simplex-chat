@@ -17,19 +17,18 @@ import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (UTCTime, addUTCTime)
 import StoreService.Config (SaleConfig (..))
-import StoreService.Names.Store (SaleSwitches (..))
 
 data OrderGate = OGRefused | OGWaits | OGInvoiceable
   deriving (Eq, Show)
 
-orderGate :: SaleConfig -> SaleSwitches -> UTCTime -> Maybe Text -> OrderGate
-orderGate sale switches@SaleSwitches {testOn} now tester
-  | saleOpen sale switches now || (testOn && isJust tester) = OGInvoiceable
-  | isJust tester || now >= presaleStart sale = OGWaits
+orderGate :: SaleConfig -> Bool -> UTCTime -> Maybe UTCTime -> OrderGate
+orderGate sale saleOn now testerOpens
+  | saleOpen sale saleOn now || any (<= now) testerOpens = OGInvoiceable
+  | isJust testerOpens || now >= presaleStart sale = OGWaits
   | otherwise = OGRefused
 
-saleOpen :: SaleConfig -> SaleSwitches -> UTCTime -> Bool
-saleOpen SaleConfig {scStart} SaleSwitches {saleOn} now = saleOn && now >= scStart
+saleOpen :: SaleConfig -> Bool -> UTCTime -> Bool
+saleOpen SaleConfig {scStart} saleOn now = saleOn && now >= scStart
 
 presaleStart :: SaleConfig -> UTCTime
 presaleStart SaleConfig {scStart, scPresaleHours} = addUTCTime (fromIntegral $ negate $ scPresaleHours * 3600) scStart

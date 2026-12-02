@@ -36,6 +36,7 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.ByteString.Char8 as B
 import Data.Foldable (toList)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Time.Clock (UTCTime, addUTCTime)
 import Data.Word (Word32)
@@ -60,7 +61,7 @@ import StoreService.Names.Registration (DisputeDays, codeDisputeDays, methodDisp
 import StoreService.Names.Reveal (RevealRequest, orderReveal)
 import StoreService.Names.Signatures (OrderFields (..), orderMessage)
 import StoreService.Names.Sale (OrderGate (..), orderGate, testerOf)
-import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), NamePhase (..), NameRegistrationOrder (..), NameReveal (..), NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), OrderTerms (..), PaidOrder (..), PrepaidCode (..), VersionWrite (..), createPaidRegistration, createWaitingRegistration, getRegistration, getSaleSwitches, invoiceWaitingRegistration, newRegistrationId, orderHash, paymentInvoice, phaseCount, updateRegistration)
+import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), NamePhase (..), NameRegistrationOrder (..), NameReveal (..), NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), OrderTerms (..), PaidOrder (..), PrepaidCode (..), VersionWrite (..), createPaidRegistration, createWaitingRegistration, getRegistration, getSaleOn, invoiceWaitingRegistration, newRegistrationId, orderHash, paymentInvoice, phaseCount, updateRegistration)
 import StoreService.Names.Turns (withLabelTurn)
 import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Names.View (NameRefusal (..), registrationView)
@@ -155,8 +156,8 @@ legacyNameInvoiceHandler env http client cfg providers waiters body respond =
     refuse = refused "POST /api/invoice (name)"
     invoiceOrder InvoiceOrder {ioOrder, ioMethod, ioPrice, ioReveal} = (\req -> (req, ioMethod, fromIntegral ioPrice, ioReveal)) <$> legacyOrderRequest ioOrder
 
-nameInvoiceHandler :: OrdersEnv -> HttpEnv -> CheckoutClient -> ServiceConfig -> [Provider] -> Waiters -> Address -> OrderFields -> ServicePaymentMethod -> USDCents -> RevealRequest -> Maybe Text -> IO Answer
-nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig} http client cfg providers waiters owner order method price reveal token
+nameInvoiceHandler :: OrdersEnv -> HttpEnv -> CheckoutClient -> ServiceConfig -> [Provider] -> Waiters -> Address -> OrderFields -> ServicePaymentMethod -> USDCents -> RevealRequest -> Maybe (Text, Maybe UTCTime) -> IO Answer
+nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig} http client cfg providers waiters owner order method price reveal testing
   | nCodesOnly oeConfig = refuse ORCodesOnly
   | otherwise = answerOrder env what owner order (OTInvoice method price) (resentOrder env cfg) newOrder
   where
@@ -165,9 +166,9 @@ nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig} http client cfg providers w
     newOrder hash now = case nSale oeConfig of
       Nothing -> checked hash now invoiced
       Just sale -> do
-        switches <- withTransaction oeStore getSaleSwitches
-        let tester = testerOf sale =<< token
-        case orderGate sale switches now tester of
+        saleOn <- withTransaction oeStore getSaleOn
+        let tester = testing >>= \(token, opensAt) -> (,fromMaybe now opensAt) <$> testerOf sale token
+        case orderGate sale saleOn now (snd <$> tester) of
           OGRefused -> refuse ORCodesOnly
           OGWaits -> checked hash now $ waiting tester
           OGInvoiceable ->

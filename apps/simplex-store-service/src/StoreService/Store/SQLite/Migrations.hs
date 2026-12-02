@@ -564,13 +564,14 @@ m20261202_names_sale =
     servicePrefix
     [sql|
 CREATE TABLE @name_sale(
-  sale_on INTEGER NOT NULL,
-  test_on INTEGER NOT NULL
+  sale_on INTEGER NOT NULL
 ) STRICT;
 
-INSERT INTO @name_sale (sale_on, test_on) VALUES (1, 0);
+INSERT INTO @name_sale (sale_on) VALUES (1);
 
 ALTER TABLE @name_registrations ADD COLUMN tester TEXT;
+
+ALTER TABLE @name_registrations ADD COLUMN tester_opens_at TEXT;
 
 DROP INDEX @idx_name_registrations_held_label;
 
@@ -588,6 +589,8 @@ WHERE method IS NOT NULL AND NOT EXISTS (SELECT 1 FROM @name_invoices ni WHERE n
 DROP INDEX @idx_name_registrations_held_label;
 
 CREATE UNIQUE INDEX @idx_name_registrations_held_label ON @name_registrations(label_hash) WHERE live = 1 AND phase <> 'unpaid';
+
+ALTER TABLE @name_registrations DROP COLUMN tester_opens_at;
 
 ALTER TABLE @name_registrations DROP COLUMN tester;
 

@@ -222,6 +222,7 @@ CREATE TABLE sx_badge_service_name_registrations(
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   tester TEXT,
+  tester_opens_at TEXT,
   UNIQUE(registration_id)
 ) STRICT;
 CREATE TABLE sx_badge_service_name_balances(
@@ -296,10 +297,7 @@ CREATE TABLE sx_badge_service_name_terms(
   terms_hash BLOB NOT NULL PRIMARY KEY,
   terms_text BLOB NOT NULL
 ) STRICT;
-CREATE TABLE sx_badge_service_name_sale(
-  sale_on INTEGER NOT NULL,
-  test_on INTEGER NOT NULL
-) STRICT;
+CREATE TABLE sx_badge_service_name_sale(sale_on INTEGER NOT NULL) STRICT;
 CREATE INDEX sx_badge_service_idx_payments_invoice ON sx_badge_service_payments(
   invoice_id
 );

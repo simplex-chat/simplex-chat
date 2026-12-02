@@ -58,7 +58,7 @@ data GroupCmd
 data MoneyCmd = MCBalance Text | MCRecordRefund Text USDCents | MCClose Text
   deriving (Eq, Show)
 
-data SaleCmd = SCStatus | SCSale {turnOn :: Bool} | SCTest {turnOn :: Bool}
+data SaleCmd = SCStatus | SCSale {turnOn :: Bool}
   deriving (Eq, Show)
 
 data NameListCmd = NLUnavailable Text | NLAvailable Text
@@ -115,11 +115,9 @@ cmdArgsP source = \case
   CTClose -> GCMoney <$> closeArgsP
   CTUnavailable -> GCNameList . NLUnavailable <$> nameArgP
   CTAvailable -> GCNameList . NLAvailable <$> nameArgP
-  CTSale -> GCSale . SCSale <$> switchP
-  CTTest -> GCSale . SCTest <$> switchP
+  CTSale -> GCSale . SCSale <$> (True <$ A.string "on" <|> False <$ A.string "off")
   where
     nameArgP = safeDecodeUtf8 <$> A.takeWhile1 (const True)
-    switchP = True <$ A.string "on" <|> False <$ A.string "off"
     countP = A.space *> optValueP countOpt
     statusP statuses = A.option CPSFree (A.space *> mfilter (`elem` statuses) textTokenP)
 
@@ -218,7 +216,7 @@ textTokenP = do
   maybe (fail "invalid value") pure $ textDecode $ safeDecodeUtf8 t
 
 -- The advertised menu lists the commands in this order.
-data CmdTag = CTIssue | CTBulk | CTRevoke | CTBalance | CTRecordRefund | CTClose | CTUnavailable | CTAvailable | CTSale | CTTest
+data CmdTag = CTIssue | CTBulk | CTRevoke | CTBalance | CTRecordRefund | CTClose | CTUnavailable | CTAvailable | CTSale
   deriving (Bounded, Enum)
 
 sourceTags :: CmdSource -> [CmdTag]
@@ -242,7 +240,6 @@ cmdName = \case
   CTUnavailable -> "unavailable"
   CTAvailable -> "available"
   CTSale -> "sale"
-  CTTest -> "test"
 
 cmdLabel :: CmdTag -> Text
 cmdLabel = \case
@@ -255,7 +252,6 @@ cmdLabel = \case
   CTUnavailable -> "Make a name unavailable"
   CTAvailable -> "Make a name available again"
   CTSale -> "Show or switch the sale"
-  CTTest -> "Switch test payments"
 
 -- The menu hints and the usage replies are built from the same kinds, options and bounds, so they cannot drift apart.
 cmdParams :: CmdSource -> CmdTag -> Text
@@ -268,12 +264,10 @@ cmdParams source = \case
   CTClose -> referenceArg
   CTUnavailable -> nameParam
   CTAvailable -> nameParam
-  CTSale -> "[" <> switchArg <> "]"
-  CTTest -> "<" <> switchArg <> ">"
+  CTSale -> "[on|off]"
   where
     referenceArg = "<reference>"
     nameParam = "<name>"
-    switchArg = "on|off"
     kindParams kinds opts = "<" <> T.intercalate "|" kinds <> "> [" <> T.intercalate "|" (map optKey opts) <> " <N>]"
 
 cmdUsage :: CmdSource -> CmdTag -> Text
@@ -293,7 +287,6 @@ cmdUsage source = \case
   CTUnavailable -> plainUsage CTUnavailable
   CTAvailable -> plainUsage CTAvailable
   CTSale -> plainUsage CTSale
-  CTTest -> plainUsage CTTest
   where
     plainUsage tag = "Usage: " <> cmdText source tag (cmdParams source tag)
     badgeKindsText = T.intercalate ", " badgeKinds
@@ -338,7 +331,6 @@ cmdMinRole = \case
   CTUnavailable -> GRAdmin
   CTAvailable -> GRAdmin
   CTSale -> GROwner
-  CTTest -> GROwner
 
 -- | This is the reply to a well-formed command from a sender who may not run it; Nothing means silence.
 cmdRefusal :: CmdTag -> Maybe Text
@@ -353,4 +345,3 @@ cmdRefusal = \case
   CTUnavailable -> Nothing
   CTAvailable -> Nothing
   CTSale -> Nothing
-  CTTest -> Nothing
