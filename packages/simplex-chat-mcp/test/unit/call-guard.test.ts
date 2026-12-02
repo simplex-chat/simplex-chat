@@ -1,7 +1,7 @@
 import {mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync} from "fs"
 import {homedir, tmpdir} from "os"
-import {join, relative} from "path"
-import {CallGuard, Rule, Sessions, evaluate, opencode2Tools, plainSteps} from "../../src/call-guard"
+import {join, relative, resolve} from "path"
+import {CallGuard, Rule, Sessions, evaluate, opencode1Tools, opencode2Tools, plainSteps} from "../../src/call-guard"
 
 type Fields = {[field: string]: unknown}
 
@@ -665,7 +665,7 @@ describe("calls of opencode 2", () => {
     expect(await guard.wholeCommand("ses_1", "call_a")).toBeUndefined()
     expect(await evaluated("call_a", "allow")).toBe("allow")
     await call2("shell", {command: "git status > out"}, "call_b")
-    expect(await guard.wholeCommand("ses_1", "call_b")).toBe("git status > out")
+    expect(await guard.wholeCommand("ses_1", "call_b")).toEqual({command: "git status > out", savable: false})
     expect(await evaluated("call_b", "allow", ["git status > out"])).toBe("ask")
     expect(await evaluated("call_b", "allow", ["make > out"])).toBe("allow")
     guard.approveWhole("ses_1", "call_b")
@@ -687,7 +687,7 @@ describe("calls of opencode 2", () => {
     const whole = async (command: string): Promise<string | undefined> => {
       const callID = nextId()
       await call2("shell", {command}, callID)
-      return guard.wholeCommand("ses_1", callID)
+      return (await guard.wholeCommand("ses_1", callID))?.command
     }
     for (const command of ['git "push" origin main', "git  push origin main", "git log *.ts", "cd out && git status", "cd .. && git status"]) expect([command, await whole(command)]).toEqual([command, command])
     for (const command of ["git status", "cd src && git status", "git log -1 | head -1"]) expect([command, await whole(command)]).toEqual([command, undefined])
@@ -695,7 +695,38 @@ describe("calls of opencode 2", () => {
     expect(await whole('"rm" -rf src')).toBe('"rm" -rf src')
     rules = [all, outside, rule("shell", "git reset *", "deny")]
     await expect(whole('git "reset" --hard')).rejects.toThrow("The rules deny this command.")
-    expect(await whole("x=$(git status)")).toBeUndefined()
+    expect(await whole("x=$(git status)")).toBe("x=$(git status)")
+    expect(await whole("git status | head -1")).toBeUndefined()
+    rules = [all, outside, rule("shell", "git push *", "ask")]
+    for (const command of ['eval "git push --force"', "git status > out"]) expect([command, await whole(command)]).toEqual([command, command])
+    expect(await whole("git status | head -1")).toBeUndefined()
+    rules = [all, outside, rule("shell", "*", "allow")]
+    expect(await whole('eval "git push --force"')).toBeUndefined()
+  })
+
+  it("offer to save only a whole command that would match itself alone and that the configured rules don't allow", async () => {
+    const savable = async (command: string): Promise<boolean | undefined> => {
+      const callID = nextId()
+      await call2("shell", {command}, callID)
+      return (await guard.wholeCommand("ses_1", callID))?.savable
+    }
+    expect(await savable("make > out.txt")).toBe(true)
+    expect(await savable("ls *.md | wc -l > out")).toBe(false)
+    expect(await savable("make > a\\b")).toBe(false)
+    expect(await savable("git status > out")).toBe(false)
+  })
+
+  it("resolve the paths of a drive as opencode 2 does on Windows", () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!
+    Object.defineProperty(process, "platform", {value: "win32"})
+    try {
+      for (const given of ["/c/proj/a.txt", "/c:/proj/a.txt", "/cygdrive/c/proj/a.txt", "/mnt/c/proj/a.txt"]) expect([given, opencode2Tools.paths({directory: project, worktree: project}, given)]).toEqual([given, [resolve(project, "C:/proj/a.txt")]])
+      expect(opencode2Tools.paths({directory: project, worktree: project}, "~\\a.txt")).toEqual([join(homedir(), "a.txt")])
+      expect(opencode2Tools.leftToShell("shell", "/c/proj")).toBe(false)
+      expect(opencode1Tools.leftToShell("bash", "/c/proj")).toBe(true)
+    } finally {
+      Object.defineProperty(process, "platform", platform)
+    }
   })
 
   it("find the instructions of a folder among its files only", async () => {
@@ -725,10 +756,15 @@ describe("calls of opencode 2", () => {
     for (const tool of ["constructor", "toString", "__proto__", "hasOwnProperty"]) await call2(tool, {path: "x"})
   })
 
-  it("forget the calls of a session", async () => {
+  it("forget the calls of a session that began before its execution ended", async () => {
     await call2("shell", {command: "git status > out"}, "call_a")
-    guard.forget("ses_1")
+    const ended = Date.now()
+    guard.forget("ses_1", ended)
     expect(guard.known("ses_1", "call_a")).toBeUndefined()
     await call2("shell", {command: "git status > out"}, "call_a")
+    await call2("shell", {command: "git status > out"}, "call_b")
+    guard.idle("ses_1", ended - 1)
+    guard.forget("ses_1", ended - 1)
+    expect(await guard.wholeCommand("ses_1", "call_b")).toEqual({command: "git status > out", savable: false})
   })
 })

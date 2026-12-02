@@ -220,6 +220,11 @@ function isPrivate(argv: string[]): boolean {
   return argv.includes("--stdio")
 }
 
+// spec: spec/architecture.md#opencode2-plugin-hooks
+function isRunSession(sessionID: string): boolean {
+  return sessionID.startsWith("ses_aut_")
+}
+
 // spec: spec/architecture.md#opencode2-api
 class Api implements Sessions, SessionApi {
   constructor(private readonly ctx: Context) {}
@@ -327,8 +332,10 @@ class Plugin {
         logError("opencode evaluate", error)
         return evaluation.effect === "allow" ? "ask" : evaluation.effect
       })
-      const unattended = evaluation.metadata?.unattended === true
-      if (evaluation.effect === "ask" && !unattended && !onceOnlyPermissions.includes(evaluation.action) && this.sessionOf(evaluation.sessionID)?.link.approvedBy(evaluation.action) !== undefined) evaluation.effect = "allow"
+      const {sessionID, action, metadata, source} = evaluation
+      if (evaluation.effect !== "ask" || source === undefined || !calls.isDirect(sessionID, source.id) || metadata?.unattended === true || isRunSession(sessionID)) return
+      if (onceOnlyPermissions.includes(action) || this.sessionOf(sessionID)?.link.approvedBy(action) === undefined) return
+      if (await calls.recheck(sessionID, source.id).then(() => true, () => false)) evaluation.effect = "allow"
     })
     await ctx.session.hook("prompt", ({sessionID, prompt}) =>
       this.known(sessionID).then(
@@ -499,8 +506,8 @@ class Plugin {
       case "session.execution.failed":
       case "session.execution.interrupted":
       case "session.deleted":
-        calls.idle(event.data.sessionID)
-        return calls.forget(event.data.sessionID)
+        calls.idle(event.data.sessionID, event.created)
+        return calls.forget(event.data.sessionID, event.created)
     }
   }
 
@@ -640,11 +647,11 @@ class Plugin {
     const args = fieldsOf(input)
     const names = Object.keys(fieldsOf(info?.input?.fields ?? info?.input?.properties))
     if (names.length > 0) this.toolFields.set(tool, names)
-    await calls.call({tool, sessionID, callID: id, agent}, args)
+    await calls.call({tool, sessionID, callID: id, agent, nested: codemode}, args)
     const whole = await calls.wholeCommand(sessionID, id)
     if (whole === undefined) return
     if (codemode) throw new Error("This command needs an approval. Run it as a call of its own.")
-    await this.ctx.permission.assert({sessionID, agent, action: tool, resources: [whole], source: {type: "tool", messageID, id}})
+    await this.ctx.permission.assert({sessionID, agent, action: tool, resources: [whole.command], ...(whole.savable ? {save: [whole.command]} : {}), source: {type: "tool", messageID, id}})
     calls.approveWhole(sessionID, id)
   }
 

@@ -73,6 +73,8 @@ function deltas(request: ModelRequest): object[] {
         return toolCall("shell", {command: "cat README.md"})
       case "hidden":
         return toolCall("shell", {command: 'cat README.md "$(touch hidden.txt)"'})
+      case "listing":
+        return toolCall("shell", {command: "ls > listing.txt"})
       case "steps":
         return toolCall("shell", {command: "git --version | head -1"})
       case "link":
@@ -294,6 +296,22 @@ test("a step of a command that a saved approval of its first program doesn't cov
   await say(`/reject ${cardNumber(await hidden)}`)
   await answered
   expect(existsSync(join(dir, "work/hidden.txt"))).toBe(false)
+}, 120_000)
+
+test("a command asked for as a whole and allowed always in opencode runs again without a question", async () => {
+  const id = await rootSession()
+  const card = received(alice.chat, fromAgent(/^I want to use `shell`:\n`ls > listing\.txt`\n/))
+  await say("listing")
+  await card
+  let pending: {id: string}[] = []
+  await until(async () => (pending = (await request<{data: {id: string}[]}>("GET", `/api/session/${id}/permission`)).data).length > 0)
+  const done = updated(alice.chat, fromAgent(/^Result: [\s\S]*!- Done/))
+  await request("POST", `/api/session/${id}/permission/${pending[0].id}/reply`, {decision: "always"})
+  await done
+  rmSync(join(dir, "work/listing.txt"))
+  await say("listing")
+  await until(() => existsSync(join(dir, "work/listing.txt")))
+  expect((await request<{data: unknown[]}>("GET", `/api/session/${id}/permission`)).data).toEqual([])
 }, 120_000)
 
 test("a file outside of the project is read through its own name after a request, and not through a link", async () => {
