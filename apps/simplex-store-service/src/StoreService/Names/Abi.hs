@@ -46,7 +46,6 @@ import Simplex.Messaging.Encoding (Encoding (..))
 import Simplex.Messaging.Eth.Address (Address, unAddress)
 import Simplex.Messaging.Parsers (parseAll)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
-import Simplex.Messaging.Util (safeDecodeUtf8)
 
 data AbiValue = Static ByteString | Dynamic ByteString
 
@@ -152,7 +151,7 @@ decodeLabels ret = do
   (labelCount, labelsStart) <- offsetAt abiWordSize ret >>= arrayAt
   unless (hashCount == labelCount) $ Left AEOffset
   hashes <- mapM (\i -> wordAt (hashesStart + i * abiWordSize) ret) [0 .. hashCount - 1]
-  labels <- mapM (\i -> offsetAt (labelsStart + i * abiWordSize) ret >>= fmap safeDecodeUtf8 . bytesAt ret . (labelsStart +)) [0 .. labelCount - 1]
+  labels <- mapM (\i -> offsetAt (labelsStart + i * abiWordSize) ret >>= bytesAt ret . (labelsStart +) >>= first (const AENotUtf8) . decodeUtf8') [0 .. labelCount - 1]
   pure $ zip hashes labels
   where
     arrayAt o = (,o + abiWordSize) <$> offsetAt o ret
