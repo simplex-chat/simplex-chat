@@ -79,6 +79,7 @@ module StoreService.Names.Store
     selectRegistration,
     findRegistrations,
     labelHolder,
+    labelHeld,
     setSettledAt,
     unregisteredSelectedBefore,
     monthCandidates,
@@ -1123,6 +1124,9 @@ labelHolder :: DB.Connection -> LabelHash -> IO (Maybe RegistrationId)
 labelHolder db lh =
   maybeFirstRow (RegistrationId . fromOnly) $
     DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE label_hash = ? AND live = 1 AND phase <> ? LIMIT 1") (lh, PUnpaid)
+
+labelHeld :: DB.Connection -> LabelHash -> IO Bool
+labelHeld db lh = isJust <$> labelHolder db lh
 
 setSettledAt :: DB.Connection -> RegistrationId -> UTCTime -> IO ()
 setSettledAt db (RegistrationId rid) settledAt =
