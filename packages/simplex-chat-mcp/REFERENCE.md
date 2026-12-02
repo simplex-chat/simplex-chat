@@ -994,7 +994,7 @@ The same entry, `"plugin": ["@simplex-chat/mcp"]` or `"plugins": ["@simplex-chat
 
 | When | What happens |
 |---|---|
-| opencode's background service, its web or desktop app opens a project | The plugin of that project connects the group of the newest session that has one and that no other process has, or else creates a session with a group. |
+| opencode's background service loads a project, for a terminal, the web or desktop app, `opencode run`, an automation or the move of a session | The plugin of that project connects the group of the newest session that has one and that no other process has, or else creates a session with a group. |
 | The first terminal opens the project and shows no session | It shows the session that the plugin created, when the plugin created one. |
 | The plugin has a notice, such as the command of the Main group link | Each terminal of the project shows it. |
 | The last terminal of the background service is closed | The groups stay connected, and prompts of the groups run, until opencode unloads the project, 60 minutes after its last activity by default (`experimental.location_idle_timeout`). |
@@ -1020,6 +1020,7 @@ The same entry, `"plugin": ["@simplex-chat/mcp"]` or `"plugins": ["@simplex-chat
 - The cost in the end line includes the requests for the session's title, as opencode 2 counts them.
 - The SimpleX tools are called directly, not from a program of Code Mode.
 - The checks cover the calls of tools. With opencode's flag `full_codemode`, a program of Code Mode also reads and writes files itself, without such calls.
+- The checks apply in every session, also in one without a group, such as one of `opencode run --standalone`, `opencode acp` or an automation. `opencode run` rejects their requests, also that for a command as a whole, unless it runs with `--auto`, which approves each of them.
 
 ### Data folder of opencode
 

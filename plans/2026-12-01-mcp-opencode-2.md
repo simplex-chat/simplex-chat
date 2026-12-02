@@ -12,6 +12,9 @@ opencode 2 doesn't run plugins of opencode 1, so a person who uses opencode 2 ca
 - "Allow always", given in opencode, is opencode 2's: kept per project, shown and removed in opencode.
 - The cost at the end of a turn contains the requests for the session's title, as opencode 2 counts them.
 - Sessions of `opencode run` get a group when they run in the background service, as the plugin can't tell them from other sessions, and none in a private server.
+- Each load of a project in the background service opens a session with a group, also a load for `opencode run`, an automation or the move of a session.
+- `/approve N all` doesn't cover the requests of opencode's automations.
+- The checks of calls apply in every session, also without a group.
 
 ## Parts
 
