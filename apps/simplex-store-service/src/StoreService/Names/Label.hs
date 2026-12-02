@@ -28,4 +28,4 @@ validLabel tld label
       _ -> Left LEChars
 
 plainLabel :: Text -> Bool
-plainLabel label = not (T.null label) && T.all (\c -> isAsciiLower c || isDigit c || c == '-') label
+plainLabel = all (\part -> not (T.null part) && T.all (\c -> isAsciiLower c || isDigit c) part) . T.splitOn "-"

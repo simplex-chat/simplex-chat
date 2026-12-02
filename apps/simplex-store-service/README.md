@@ -1278,7 +1278,7 @@ log, and with `[group]` a message in the managed group, for at most 100 names ea
 name is reported once while the checks find it listed: the reported names are kept in the database with their
 `disputeUntil` (`sx_badge_service_name_listed_reports`), which is changed only by `unregister` and by a later
 registration. A message not sent before an exit is not repeated; its names are logged as a warning. A label
-of other characters than lower-case ASCII letters, digits and hyphens is shown by its hash, which is the
+other than lower-case ASCII letters and digits joined by single hyphens is shown by its hash, which is the
 name's token ID in the registrar's `labelOf` and `ownerOf`, and a registration with a dispute period is
 followed by `(disputeUntil <seconds>)`, until which it can be unregistered. Subnames are not compared, and
 nothing is done to a name. While the list is empty, the chain is not read. A failed check is logged as a

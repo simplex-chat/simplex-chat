@@ -21,8 +21,8 @@ stored      new inserted, and rows not listed now deleted, in one transaction
 message     logged as a warning, and posted in the managed group with [group]:
             names: registered on chain and on the unavailable list: alicebakery.simplex, bobsbakery.simplex
             one message for each 100 names
-name        <label>.<tld> for a label of lower-case ASCII letters, digits and hyphens,
-            else label hash 0x<keccak256 of the label>, the name's token ID in the registrar;
+name        <label>.<tld> for a label of lower-case ASCII letters and digits joined by single hyphens,
+            as SimpleX clients parse a label, else label hash 0x<keccak256 of the label>, the name's token ID in the registrar;
             followed by (disputeUntil <seconds>) for a registration with a dispute period
 empty list  no chain reads; the stored names are deleted, as none is listed
 failure     a failed check is logged, and the next check is made in an hour;
@@ -78,7 +78,7 @@ StoreService.Names.Unavailable
   unavailableNow      Unavailable -> IO (Maybe (Text -> Bool)), the list as it is now, Nothing when empty
 
 StoreService.Names.Label
-  plainLabel          Text -> Bool, lower-case ASCII letters, digits and hyphens
+  plainLabel          Text -> Bool, lower-case ASCII letters and digits joined by single hyphens
 
 StoreService.Names.Worker
   reportListedNames   Worker -> Int -> IO Int, the checks failed in a row before and after it
@@ -90,10 +90,11 @@ StoreService.Names.Worker
 
 | Who | Can | Limited by |
 |---|---|---|
-| a registrant | put any text in a label, to be shown to the operators | a label other than lower-case ASCII letters, digits and hyphens shown by its hash, so a shown name is the one clients resolve |
+| a registrant | put any text in a label, to be shown to the operators | a label other than lower-case ASCII letters and digits joined by single hyphens shown by its hash, so a shown name is the one clients resolve |
 | a registrant | register many listed names, to flood the group | the rent of each name; one message for each 100 names |
 | a registrant | stop the hourly check by a label that is not UTF-8 | such bytes replaced |
 | the service's node | answer wrongly, or fail | a report is a notice, and nothing is done to a name; a failed read reports nothing, and the 3rd failed check in a row is posted in the group |
+| the service's node | answer a huge `totalSupply`, so that the check reads without end | the node is trusted, as for every chain decision of the service |
 | the operators | learn which registered names are listed | the labels are public on chain |
 
 ## Order
@@ -112,6 +113,7 @@ to roll back `20261201_listed_reports`, and starts after `y`.
 |---|---|
 | listed names reported once, also after a restart, by label or by label hash; a short label by its label, the same in capitals by its hash; an expired name and an unlisted one left out | NamesWorkerTests |
 | a registration with a dispute period reported with its `disputeUntil` | NamesWorkerTests |
+| no chain read while the list is empty; the list emptied, then an entry added again, reporting its names again | NamesWorkerTests |
 | an entry added later; an entry removed and added again; a name registered again | NamesWorkerTests |
 | 150 listed names in two messages | NamesWorkerTests |
 | a failed read logged, reporting nothing; the 3rd failed check in a row posted; the next check reporting nothing again | NamesWorkerTests |
