@@ -1,0 +1,161 @@
+# SimpleX names launch: specification of the presale, the queue and testers
+
+Part 3 of the plan: the second pull request, in two parts, the store service (simplex-chat) and the page (simplex.domains). Parts 1 and 2 hold the reasons and decisions.
+
+## 1. Types
+
+```haskell
+-- [names] settings, StoreService.Config.NamesConfig: added
+nSaleStart :: Maybe UTCTime
+nPresaleHours :: Int
+nTestingTokens :: [TestingToken]
+nInvoicesAtOnce :: Int
+
+data TestingToken = TestingToken
+  { ttName :: Text,
+    ttSecret :: Text
+  }
+
+-- the two switches, kept in the database
+data SaleSwitches = SaleSwitches
+  { saleOn :: Bool,
+    testOn :: Bool
+  }
+
+-- StoreService.Names.Store.OrderPhase: added before OUnpaid
+| OWaiting
+
+-- StoreService.Names.Store.OrderPayment: added
+| OPAwaiting ServicePaymentMethod
+
+-- StoreService.Names.View.PhaseView: added
+| PVWaiting {place :: Int, waiting :: Int}
+
+-- GET /api/config, NamesSite: added
+sale :: Maybe SaleView
+
+data SaleView = SaleView
+  { presaleAt :: SystemSeconds,
+    opensAt :: SystemSeconds,
+    open :: Bool,
+    waiting :: Int
+  }
+
+-- the order commands NCOrder and the old POST /api/invoice: added
+testingToken :: Maybe Text
+
+-- StoreService.Group.Command.GroupCmd: added
+| GCSale SaleCmd
+
+data SaleCmd
+  = SCStatus
+  | SCSale Bool
+  | SCTest Bool
+```
+
+## 2. The rule
+
+A waiting order gets its invoice when:
+
+```
+(saleOn && now >= saleStart) || (testOn && order has a valid testing token)
+```
+
+An order is taken:
+
+```
+codesOnly                                   -> refused, codes_only, as today
+token valid                                 -> taken, at any time
+now >= saleStart - presaleHours             -> taken
+otherwise                                   -> refused, codes_only, as today
+```
+
+```mermaid
+flowchart LR
+  P["Pay"] --> T{"taken?"}
+  T -- "no" --> R["refused: codes only"]
+  T -- "yes" --> W["waiting: no invoice"]
+  W --> Q{"the rule holds, and the order is first in the queue?"}
+  Q -- "no" --> W
+  Q -- "yes" --> F{"the name is free?"}
+  F -- "no" --> X["closed: taken while waiting"]
+  F -- "yes" --> U["unpaid: its invoice made"]
+  U --> REST["the phases of today: paid, queued, committing, ..."]
+```
+
+## 3. State machines
+
+The order, in the service:
+
+| From | To | When |
+|---|---|---|
+| (new) | waiting | an order taken by the rule above |
+| waiting | unpaid | its turn comes and its invoice is made |
+| waiting | closed | its turn comes and its name is held by a paid order |
+| unpaid | (as today) | |
+
+The order's page:
+
+| Service phase | The page shows |
+|---|---|
+| waiting, the sale time ahead | the countdown, the order's place and how many wait |
+| waiting, the sale time past, the sale off | the sale as about to open, and the order's place |
+| waiting, the sale open | the order's place, until its invoice comes |
+| unpaid | the payment, as today |
+| closed by a take while waiting | the name taken while waiting, and a link to search again |
+
+## 4. Protocol and API
+
+- `GET /api/config`: `names.sale` is present when `sale_start` is set.
+- An order's view: `phase` `{"type": "waiting", "place": n, "waiting": m}`.
+- `NCOrder`: optional `testingToken`. A wrong token is refused as `codes_only` is, so it says nothing about which tokens exist.
+- Old requests and answers keep working (P2).
+
+## 5. Database
+
+One migration, for SQLite and PostgreSQL, dated after master's newest:
+
+```sql
+CREATE TABLE sx_badge_service_name_sale (
+  sale_on SMALLINT NOT NULL,
+  test_on SMALLINT NOT NULL,
+  updated_at TIMESTAMP NOT NULL
+);
+INSERT INTO sx_badge_service_name_sale VALUES (1, 0, now);
+ALTER TABLE sx_badge_service_name_registrations ADD COLUMN testing_token TEXT;
+DROP INDEX sx_badge_service_idx_name_registrations_held_label;
+CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label
+  ON sx_badge_service_name_registrations (label_hash)
+  WHERE live = 1 AND phase NOT IN ('unpaid', 'waiting');
+```
+
+## 6. Changes by module
+
+| Module | Change |
+|---|---|
+| `Config.hs` | the four settings |
+| `Names/Store.hs` | `OWaiting`, `OPAwaiting`, the switches' reads and writes, the queue's order |
+| `Web/Names/Orders.hs` | the rule for taking an order; a waiting order written without an invoice |
+| a new invoice worker | waiting orders in arrival order, `invoices_at_once` at a time, within the shared ceilings |
+| `Names/View.hs` | `PVWaiting` |
+| `Web/Server.hs` | `sale` in the config answer |
+| `Group/Command.hs`, `Service.hs` | `/sale`, `/sale on`, `/sale off`, `/test on`, `/test off`, for owners |
+| page `config.ts`, `screens/order.ts`, `views/order.ts`, `views/search.ts`, the home | the presale home, the waiting order's page, the counts, the testing link |
+
+## 7. Tests
+
+| Rule | Test |
+|---|---|
+| R4 | a code order registers while the sale is off and while testing is on |
+| R5 | before the sale, an order waits with no invoice; with testing on, a token order gets one |
+| R6 | waiting orders get invoices in arrival order, at most `invoices_at_once` at a time |
+| R7 | two waiting orders for one name both get invoices; the second payment gets "taken" |
+| R8 | a token order waits behind earlier orders; a wrong token is refused as `codes_only` |
+| R10 | `/sale off` leaves open invoices payable and their orders registering |
+| D13 | `/test on` refused while the sale is open; the switches kept across a restart |
+
+## 8. Order of work
+
+1. simplex-chat: the service, with its tests.
+2. simplex.domains: the page, on the service's API, with its screens.
+3. simplex-chat: the page's pin.
