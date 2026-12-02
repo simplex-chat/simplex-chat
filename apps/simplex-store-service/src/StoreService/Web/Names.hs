@@ -79,9 +79,9 @@ namesApp http routes req respond = serve <$> routes (pathInfo req)
     serve Route {rMethod, rLimit, rHandler} =
       only rMethod req respond $ limitedWith (refusalResponse . NRRateLimited) http rLimit req respond $ rHandler req respond
 
-data NameCheck = NameCheck {ncLabel :: Text}
+newtype NameCheck = NameCheck {ncLabel :: Text}
 
-data NameCheckAnswer = NameCheckAnswer {ncaUnavailable :: Bool}
+newtype NameCheckAnswer = NameCheckAnswer {ncaUnavailable :: Bool}
 
 $(JQ.deriveFromJSON defaultJSON {J.fieldLabelModifier = dropPrefix "nc"} ''NameCheck)
 
