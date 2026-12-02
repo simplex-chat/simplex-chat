@@ -937,7 +937,7 @@ simplex.domains {
 ```
 
 - Both sites call `/api/*` on their own origin. The pages of app.simplex.domains call
-  `/api/name/check`, the only route whose answers have a CORS header (see
+  `/api/name/check` on badges.simplex.chat, the only route whose answers have a CORS header (see
   [Unavailable names](#unavailable-names)).
 - `/webhooks/*` is proxied on badges.simplex.chat only. BTCPay and Stripe send every event there,
   names payments included.
@@ -1032,7 +1032,8 @@ warning. When the metrics port cannot be listened on, the failure is logged as a
 With `[names]`, the service also counts every name on chain, however it was registered, at start and
 then every hour, under the metric names of the former `simplex-names-exporter`. At the latest
 block it reads the base registrar's names (`totalSupply`, `tokenByIndex`), keeps those whose
-`nameExpires` is after the block's time, takes each label from `labelOf`, then walks the subname
+`nameExpires` is after the block's time, takes each label from `labelOf`, its bytes that are not
+UTF-8 read as `?`, then walks the subname
 registrar (`subnameHook()`) level by level with `getChildren`, keeping subnames whose `ownerOf` is
 not zero. For each name it reads `resolver(node)` on the registry and, on the configured resolver,
 its `simplex.contact` and `simplex.channel` texts. The reads run 16 at a time at that one block. A
@@ -1282,8 +1283,10 @@ other than lower-case ASCII letters and digits joined by single hyphens is shown
 name's token ID in the registrar's `labelOf` and `ownerOf`, and a registration with a dispute period is
 followed by `(disputeUntil <seconds>)`, until which it can be unregistered. Subnames are not compared, and
 nothing is done to a name. A name renewed in its grace period, after its expiry, is reported again. While the
-list is empty, the chain is not read. A failed check is logged as a warning, or as an error when it throws, and
-the third failed check in a row is also posted in the group.
+list is empty, the chain is not read and the stored reports are deleted, so after a start with the file missing
+the listed names are reported again once the file is back. Each check reads the token, expiry and label of every
+registered name, and one failed read fails the check. A failed check is logged as a warning, or as an error when
+it throws, and the third failed check in a row is also posted in the group.
 
 A build without the migration `20261201_listed_reports` does not start on the migrated database with
 `--yes-migrate`, which `compose.yml` sets. Run once without it, it asks to roll the migration back.
@@ -1307,7 +1310,7 @@ The start logs the number of distinct entries read, or a warning that the file d
 empty, and the first `/unavailable` makes the file. A failed read of the file stops the start.
 
 Registrations made at app.simplex.domains are sent from the wallet to the contracts, so its pages ask the
-service first:
+service first, at `https://badges.simplex.chat`, which its build sets:
 
 ```
 POST /api/name/check
