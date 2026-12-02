@@ -169,15 +169,15 @@ shownCode code = case T.splitOn "-" code of
   groups@(_ : _ : _ : _) -> T.intercalate "-" (take 2 groups) <> "…" <> last groups
   _ -> code
 
-setNameOrderSending :: DB.Connection -> Int64 -> SentFields -> UTCTime -> IO Bool
+setNameOrderSending :: DB.Connection -> Int64 -> SentFields -> UTCTime -> UTCTime -> IO Bool
 setNameOrderSending db = sentFieldsWritten db "draft"
 
-setNameOrderResent :: DB.Connection -> Int64 -> SentFields -> UTCTime -> IO Bool
+setNameOrderResent :: DB.Connection -> Int64 -> SentFields -> UTCTime -> UTCTime -> IO Bool
 setNameOrderResent db = sentFieldsWritten db "sending"
 
-sentFieldsWritten :: DB.Connection -> Text -> Int64 -> SentFields -> UTCTime -> IO Bool
-sentFieldsWritten db stage nameOrderId sent now =
-  not . null <$> (DB.query db "UPDATE name_orders SET stage = 'sending', sent_order = ?, updated_at = ? WHERE name_order_id = ? AND stage = ? RETURNING name_order_id" (encodeJSON sent, now, nameOrderId, stage) :: IO [Only Int64])
+sentFieldsWritten :: DB.Connection -> Text -> Int64 -> SentFields -> UTCTime -> UTCTime -> IO Bool
+sentFieldsWritten db stage nameOrderId sent termEnds now =
+  not . null <$> (DB.query db "UPDATE name_orders SET stage = 'sending', sent_order = ?, term_ends = ?, updated_at = ? WHERE name_order_id = ? AND stage = ? RETURNING name_order_id" (encodeJSON sent, termEnds, now, nameOrderId, stage) :: IO [Only Int64])
 
 setNameOrderPlaced :: DB.Connection -> Int64 -> RegistrationId -> UTCTime -> IO ()
 setNameOrderPlaced db nameOrderId (RegistrationId rid) now =

@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsNotEnabled
 import chat.simplex.common.model.*
 import chat.simplex.common.views.helpers.LocalAppBarHandler
 import chat.simplex.common.views.helpers.rememberAppBarHandler
@@ -92,8 +92,21 @@ class NamesTest : RecordedApiTest() {
     onNodeWithText("Check your order").assertExists()
     onNodeWithText("alicebakery.testing").assertExists()
     onNodeWithText("SN8-CODE…SHOWN").assertExists()
-    onNodeWithText("Register with your code").performClick()
-    waitForIdle()
+    onNodeWithText("Register with your code").assertIsNotEnabled()
+  }
+
+  @Test
+  fun staleTermsRefused() = recorded("names/code-draft") {
+    val r = runBlocking { ChatController.apiRegisterNameWithCode(null, 1, 1, "0x" + "0".repeat(64)) }
+    val err = assertIs<NameResult.Failed>(r).err
+    assertEquals("The conditions changed. Search the name again.", ChatController.nameErrorText(err))
+  }
+
+  @Test
+  fun walletOfOrder() = recorded("names/code-draft") {
+    val r = runBlocking { ChatController.apiGetWallet(null, 1) }
+    val wallet = assertIs<NameResult.Ok<WalletInfo?>>(r).value
+    assertEquals(WalletInfo(accountIndexes = listOf(1), nextAccountIndex = 2, wordsShown = false), wallet)
   }
 
   @Test

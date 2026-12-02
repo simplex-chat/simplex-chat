@@ -26,8 +26,10 @@ where
 import qualified Data.Aeson.TH as JQ
 import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.ByteString (ByteString)
-import Data.Char (isAscii, isPrint)
+import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.Int (Int64)
+import Data.Word (Word64)
+import Text.Read (readMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
@@ -127,9 +129,9 @@ data NameOrderError
   | NOEInvalidResponse {message :: Text}
   deriving (Show)
 
-nameTermsText :: Bool -> TermsLink -> Text -> Either String NameTermsText
-nameTermsText community TermsLink {link, hash = termsHash@(Hex32 h)} text
-  | not (T.all (\c -> isAscii c && isPrint c && c /= ' ') link) || not ("https://" `T.isPrefixOf` link || "http://" `T.isPrefixOf` link) = Left "the terms link is not a printable web link"
+nameTermsText :: Word64 -> Bool -> TermsLink -> Text -> Either String NameTermsText
+nameTermsText chainId community TermsLink {link, hash = termsHash@(Hex32 h)} text
+  | not (termsLinkAllowed chainId link) = Left "the terms link is not a terms file of the SimpleX repository"
   | keccak256 (encodeUtf8 link) /= h = Left "the terms hash is not of the terms link"
   | otherwise = case T.breakOnEnd "#sha256=" link of
       (named, digest)
@@ -138,6 +140,29 @@ nameTermsText community TermsLink {link, hash = termsHash@(Hex32 h)} text
           sha256Hash (encodeUtf8 text) == d ->
             Right NameTermsText {community, link, termsHash, text}
       _ -> Left "the terms text is not the one the link names"
+
+termsLinkAllowed :: Word64 -> Text -> Bool
+termsLinkAllowed chainId link = case T.breakOn "#sha256=" link of
+  (file, digest)
+    | T.length digest == 72 && T.all lowerHex (T.drop 8 digest) -> maybe False validPath $ termsPath file
+  _ -> False
+  where
+    termsPath file
+      | Just rest <- T.stripPrefix "https://git.simplex.chat/simplex-chat/simplex-chat/raw/commit/" file = commitPath rest
+      | Just rest <- T.stripPrefix "https://raw.githubusercontent.com/simplex-chat/simplex-chat/" file = commitPath rest
+      | chainId == 31337, Just rest <- T.stripPrefix "http://127.0.0.1:" file = case T.breakOn "/" rest of
+          (port, path) | validPort port -> T.stripPrefix "/" path
+          _ -> Nothing
+      | otherwise = Nothing
+    commitPath rest = case T.breakOn "/" rest of
+      (commit, path) | T.length commit == 40 && T.all lowerHex commit -> T.stripPrefix "/" path
+      _ -> Nothing
+    validPort port = case T.uncons port of
+      Just (c, _) | c /= '0' && T.length port <= 5 -> maybe False (<= (65535 :: Int)) $ readMaybe $ T.unpack port
+      _ -> False
+    validPath path = ".md" `T.isSuffixOf` path && path /= ".md" && T.all pathChar path && all (`notElem` ["", ".", ".."]) (T.splitOn "/" path)
+    pathChar c = isAscii c && (isAlphaNum c || c `elem` ("_./-" :: String))
+    lowerHex c = isDigit c || (c >= 'a' && c <= 'f')
 
 nameOrderActive :: NameOrder -> Bool
 nameOrderActive NameOrder {stage} = case stage of

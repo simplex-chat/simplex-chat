@@ -467,7 +467,7 @@ testAppNameOrder ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
       alice <## "to accept the terms and register, repeat the command with terms=<terms hash>"
       sendChatCmdStr (chatController alice) "/_name orders 1" >>= \case
         Right (CRNameOrders _ [NameOrder {account = W.WalletAddress {W.address = accountAddress}, kind = NOKCode {codeShown = shown}, termEnds = ends}] _) ->
-          apiFixture "names/code-draft" alice (orderPlaceholders accountAddress shown ends) FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name order 1 alicebakery.testing address " <> codeText]}
+          apiFixture "names/code-draft" alice (orderPlaceholders accountAddress shown ends) FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name order 1 alicebakery.testing address " <> codeText, "/_name register 1 1 0x" <> replicate 64 '0', "/_wallet 1"]}
         r -> error $ "unexpected name orders: " <> show (() <$ r)
       alice ##> ("/_name register 1 1 0x" <> replicate 64 '0')
       alice <## "cannot order name: the terms changed, search the name again"

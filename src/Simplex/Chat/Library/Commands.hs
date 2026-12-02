@@ -5872,10 +5872,10 @@ searchName nm user sDomain@SimplexDomain {domain = label} = do
           | otherwise -> NAAvailable
   pure NameSearch {simplexDomain = StrJSON sDomain, availability}
 
-readNameTerms :: NetworkRequestMode -> User -> Text -> CM NameTermsText
-readNameTerms nm user label =
+readNameTerms :: NetworkRequestMode -> User -> Word64 -> Text -> CM NameTermsText
+readNameTerms nm user chainId label =
   nameServiceRequest nm user Nothing STCGetNameTerms {labelHash = Hex32 lh} >>= \case
-    STPNameTerms {community, terms, text} -> either (throwNameOrderError . NOEInvalidResponse . T.pack) pure $ nameTermsText community terms text
+    STPNameTerms {community, terms, text} -> either (throwNameOrderError . NOEInvalidResponse . T.pack) pure $ nameTermsText chainId community terms text
     r -> nameServiceRefused r
   where
     LabelHash lh = SN.labelHash label
@@ -5888,9 +5888,9 @@ draftNameOrder nm user@User {viewPwdHash} sDomain@SimplexDomain {nameTLD, domain
   NameCodeCheck {minLength, years = codeYears, state} <- checkNameCode nm user code
   unless (state == CSUnused) $ throwNameOrderError NOECodeNotUsable {state}
   when (T.length label < minLength) $ throwNameOrderError NOECodeNotCovering {minLength}
-  (NamesDeployment {tld}, termStart) <- namesConfig nm user
+  (NamesDeployment {chainId, tld}, termStart) <- namesConfig nm user
   unless (tld == nameTLD) $ throwNameOrderError NOENameNotOrderable
-  terms@NameTermsText {community} <- readNameTerms nm user label
+  terms@NameTermsText {community} <- readNameTerms nm user chainId label
   contactLink <- case opens of
     NOAddress -> Just <$> addressLinkText user
     NONothing -> pure Nothing
@@ -5930,7 +5930,7 @@ registerNameWithCode nm user@User {viewPwdHash} nameOrderId shownHash = do
   toSign@(_, asked) <- nameToSign nm user (sfLabelHash sent) address
   mapM_ throwNameOrderError $ acceptanceError terms deployment asked
   reveal <- signOrderReveal deployment account r toSign
-  sending <- withStore' $ \db -> setNameOrderSending db nameOrderId sent now
+  sending <- withStore' $ \db -> setNameOrderSending db nameOrderId sent (orderTermEnds years termStart serviceNow) now
   unless sending $ throwNameOrderError NOEOrderNotDraft
   sendNameOrder nm user nameOrderId account sent code reveal >>= mapM_ (refuseSentNameOrder nameOrderId)
   lift $ startNameOrderWork user
@@ -6177,12 +6177,12 @@ resendNameOrder user StoredNameOrder {nameOrder = NameOrder {nameOrderId, simple
     serviceNow <- namesNow
     let duration = orderDuration years termStart serviceNow
     sendNameOrder NRMBackground user nameOrderId account sent code reveal >>= \case
-      Just NRBadRequest | max duration sfDuration - min duration sfDuration > 1800 -> do
+      Just NRBadRequest | duration /= sfDuration -> do
         (r, reveal') <- signed duration
         g <- asks random
         sent' <- liftIO (orderFields g account r AgreedTerms {communityName = community, termsHash}) >>= either (throwChatError . CEInternalError) pure
         now <- liftIO getCurrentTime
-        whenM (withStore' $ \db -> setNameOrderResent db nameOrderId sent' now) $
+        whenM (withStore' $ \db -> setNameOrderResent db nameOrderId sent' (orderTermEnds years termStart serviceNow) now) $
           refuse =<< sendNameOrder NRMBackground user nameOrderId account sent' code reveal'
       refusal_ -> refuse refusal_
 
@@ -6226,7 +6226,7 @@ readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, 
       case vwPhase view of
         PVCommitted {signature = SLapsed} -> Just <$> registrationCommand key NCRetry {registrationId}
         PVCommitted {signature = SAwaiting {toSign = TSRead {intentNonce, acceptance}}} -> revealAgain key view (intentNonce, acceptance)
-        PVFailed {reason = FRUnread} -> revealAgain key view =<< nameToSign NRMBackground user (vwLabelHash view) address
+        PVFailed {reason = FRUnread} -> maybe (pure $ Just view) (\SentFields {sfLabelHash} -> revealAgain key view =<< nameToSign NRMBackground user sfLabelHash address) sentOrder
         _ -> pure $ Just view
     registrationCommand key command =
       nameServiceRequest NRMBackground user (Just key) (nameRequestCommand key command) >>= \case
@@ -6240,9 +6240,10 @@ readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, 
           let r = nameRegistration deployment account label RevealLinks {contact = contactLink, channel = Nothing} sfDuration
           reveal <- signOrderReveal deployment account r toSign
           Just <$> registrationCommand key NCReveal {registrationId, reveal}
-        (Just _, _) -> do
+        (Just NOETermsNotCurrent, _) -> do
           now <- liftIO getCurrentTime
           Nothing <$ withStore' (\db -> setPlacedNameOrderRefused db nameOrderId "terms_changed" now)
+        (Just e, _) -> throwNameOrderError e
         (Nothing, Nothing) -> pure $ Just view
 
 refuseSentNameOrder :: Int64 -> NameRefusal -> CM ()

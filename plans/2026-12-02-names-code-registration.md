@@ -31,7 +31,9 @@ Part 3's recommendations are applied: Q47 b, Q55 a, Q51 a, Q39 b, Q50 a, Q53 a, 
 | C10 | A name the service reports registered is the order's only when the SMP router's lookup names the order's account as its owner and a pinned resolver; until then the order stays registering and is read again. |
 | C11 | A refused order keeps its registration as the order reference for support. |
 | C12 | A refusal that a resend cannot change is final; rate limits, unavailable reads, an expired session or nonce, internal errors and refusals the core does not know leave the order sending. |
-| C13 | A resend refused `bad_request` whose duration is more than 1800 s from the current one is signed again with the current duration: the service answers an exact resend from its order before checking the order, so that refusal shows no order of the old fields. |
+| C13 | A resend refused `bad_request` whose duration differs from the current one is signed again with the current duration: the service answers an exact resend from its order before checking the order, so that refusal shows no order of the old fields. |
+| C14 | A terms link is a `.md` file of the SimpleX repository at a commit, on git.simplex.chat or raw.githubusercontent.com, or on 127.0.0.1 for the local chain 31337, as the names page accepts it. |
+| C15 | A second signature asked under another name policy leaves the order placed and is read again; only changed terms refuse it. |
 
 ## 3. Types
 
@@ -222,7 +224,8 @@ The CLI forms of the active profile: `/name code <code>`, `/name search <name>`,
 - Event `CEvtNameOrderChanged {user, nameOrder}`; error `CENameOrderError {nameOrderError}`.
 - The code is parsed and kept in its canonical form; a text that is not a name code is refused before any request.
 - A hidden profile is refused at the order and at its registration, and a profile whose address has no short link with data; the app offers the code flow only to a profile that is not hidden, on this device.
-- An unsent draft is reused only for the same name; a draft of another name is deleted, and the new one has a new account, so that the service links no two names to one account.
+- An unsent draft is reused only for the same name; a draft of another name is deleted, and the new one has a new account, as a register that failed after its signing read has named the account with its name to the service.
+- The term end is written again with the signed duration when the order is sent.
 - A tag or a state of the service that the core does not know is kept to 32 letters, digits and underscores; a terms link is a printable web link.
 - An order becomes sending only from a draft, in one write; a refusal is written only to the stage it answers.
 - The wallet is not deleted while a sending or placed order holds its keys.

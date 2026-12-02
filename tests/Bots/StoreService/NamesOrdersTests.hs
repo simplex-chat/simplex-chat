@@ -2207,10 +2207,18 @@ testAppTermsText = do
   let link = fakeTermsLink fakeGeneralTermsText
       general = TermsLink {link, hash = Hex32 fakeGeneralTerms}
       text = decodeLatin1 fakeGeneralTermsText
-  nameTermsText False general text `shouldBe` Right NameTermsText {community = False, link, termsHash = Hex32 fakeGeneralTerms, text}
-  nameTermsText False general (decodeLatin1 fakeNewGeneralTermsText) `shouldBe` Left "the terms text is not the one the link names"
-  nameTermsText False general {hash = Hex32 fakeNewGeneralTerms} text `shouldBe` Left "the terms hash is not of the terms link"
-  nameTermsText False TermsLink {link = T.takeWhile (/= '#') link, hash = Hex32 $ C.keccak256 $ encodeUtf8 $ T.takeWhile (/= '#') link} text `shouldBe` Left "the terms text is not the one the link names"
+  nameTermsText 1 False general text `shouldBe` Right NameTermsText {community = False, link, termsHash = Hex32 fakeGeneralTerms, text}
+  nameTermsText 1 False general (decodeLatin1 fakeNewGeneralTermsText) `shouldBe` Left "the terms text is not the one the link names"
+  nameTermsText 1 False general {hash = Hex32 fakeNewGeneralTerms} text `shouldBe` Left "the terms hash is not of the terms link"
+  let linked l = TermsLink {link = l, hash = Hex32 $ C.keccak256 $ encodeUtf8 l}
+      local = fakeTermsLinkAt "http://127.0.0.1:8098" fakeGeneralTermsText
+      refusedLink = Left "the terms link is not a terms file of the SimpleX repository"
+  nameTermsText 1 False (linked $ T.takeWhile (/= '#') link) text `shouldBe` refusedLink
+  nameTermsText 31337 False (linked local) text `shouldBe` Right NameTermsText {community = False, link = local, termsHash = Hex32 $ C.keccak256 $ encodeUtf8 local, text}
+  nameTermsText 1 False (linked local) text `shouldBe` refusedLink
+  nameTermsText 1 False (linked $ "https://host.example" <> T.dropWhile (/= '/') (T.drop 8 link)) text `shouldBe` refusedLink
+  nameTermsText 1 False (linked $ T.replace "/docs/terms.md" "/docs/../terms.md" link) text `shouldBe` refusedLink
+  nameTermsText 1 False (linked $ T.replace "terms.md" "terms.txt" link) text `shouldBe` refusedLink
 
 testRegistrationStage :: IO ()
 testRegistrationStage = do
@@ -2248,6 +2256,7 @@ testUnknownAlternatives = do
   J.fromJSON (J.String "fro\nzen") `shouldBe` J.Success (CSUnknown "frozen")
   J.fromJSON (J.String $ T.replicate 40 "a") `shouldBe` J.Success (CSUnknown $ T.replicate 32 "a")
   J.fromJSON (J.String "\ESC") `shouldBe` J.Success (CSUnknown "unknown")
+  J.fromJSON (J.String "un-used") `shouldBe` J.Success (CSUnknown "unknown")
   (J.fromJSON (J.Object $ KM.fromList ["type" .= ("committed" :: Text)]) :: J.Result PhaseView) `shouldBe` J.Success (PVUnknown "committed" $ KM.fromList ["type" .= ("committed" :: Text)])
   (J.fromJSON (J.String "queued") :: J.Result PhaseView) `shouldSatisfy` \case J.Error _ -> True; _ -> False
 

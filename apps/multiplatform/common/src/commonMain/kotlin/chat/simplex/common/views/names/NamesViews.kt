@@ -120,7 +120,9 @@ private fun startOrder(rhId: Long?, user: User, code: String, name: String, dept
 }
 
 private suspend fun draftOrder(rhId: Long?, user: User, code: String, name: String, depth: Int) {
-  when (val r = chatModel.controller.apiCreateNameOrder(rhId, user.userId, name, NameOpens.Address, code)) {
+  val draft = chatModel.controller.apiCreateNameOrder(rhId, user.userId, name, NameOpens.Address, code)
+  val noAddressLink = draft is NameResult.Failed && (draft.err as? ChatError.ChatErrorChat)?.errorType.let { it is ChatErrorType.CENameOrderError && it.nameOrderError is NameOrderError.NoAddressLink }
+  when (val r = if (noAddressLink) chatModel.controller.apiCreateNameOrder(rhId, user.userId, name, NameOpens.Empty, code) else draft) {
     is NameResult.Ok -> withContext(Dispatchers.Main) {
       val order = mutableStateOf(r.value)
       val accepted = mutableStateOf(false)
@@ -140,12 +142,18 @@ private fun showNameErrorAlert(err: ChatError?) {
   AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.names_error_title), text = chatModel.controller.nameErrorText(err))
 }
 
+private fun nameCodePrefix(letters: String): Int = Regex("^SN[0-9]+").find(letters)?.value?.length ?: 3
+
 fun shownNameCode(code: String): String {
   val letters = code.filter { it.isLetterOrDigit() }.uppercase()
-  return if (letters.length >= 13) "${letters.take(3)}-${letters.substring(3, 8)}…${letters.takeLast(5)}" else "…"
+  val prefix = nameCodePrefix(letters)
+  return if (letters.length >= prefix + 10) "${letters.take(prefix)}-${letters.substring(prefix, prefix + 5)}…${letters.takeLast(5)}" else "…"
 }
 
-private fun nameCodeComplete(text: String): Boolean = text.count { it.isLetterOrDigit() } >= 23
+private fun nameCodeComplete(text: String): Boolean {
+  val letters = text.filter { it.isLetterOrDigit() }.uppercase()
+  return letters.length >= nameCodePrefix(letters) + 20
+}
 
 private fun nameLabel(text: String): String =
   text.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }.take(63)

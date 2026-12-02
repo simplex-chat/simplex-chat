@@ -50,7 +50,7 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
 import Data.Char (isAlphaNum, isAscii)
 import Data.Int (Int64)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
@@ -174,6 +174,15 @@ unknownText t = case T.filter (\c -> isAscii c && (isAlphaNum c || c == '_')) (T
   "" -> "unknown"
   t' -> t'
 
+unknownState :: TextEncoding a => (Text -> a) -> Text -> a
+unknownState unknown t = case textDecode t of
+  Just state -> state
+  Nothing
+    | isJust (textDecode t' `asTypeOf` Just (unknown t')) -> unknown "unknown"
+    | otherwise -> unknown t'
+  where
+    t' = unknownText t
+
 data SentFields = SentFields
   { sfLabelHash :: Hex32,
     sfLength :: Int,
@@ -237,7 +246,7 @@ instance ToJSON CodeState where
   toEncoding = textToEncoding
 
 instance FromJSON CodeState where
-  parseJSON = J.withText "CodeState" $ \t -> pure $ fromMaybe (CSUnknown $ unknownText t) $ textDecode t
+  parseJSON = J.withText "CodeState" $ pure . unknownState CSUnknown
 
 data FailReason = FRRegistryRefused | FRSignatureRefused | FRMonthEnded | FRUnread
   deriving (Eq, Show, Enum, Bounded)
@@ -296,7 +305,7 @@ instance TextEncoding LateWait where
 instance ToJSON LateWait where toJSON = textToJSON
 
 instance FromJSON LateWait where
-  parseJSON = J.withText "LateWait" $ \t -> pure $ fromMaybe (LWUnknown $ unknownText t) $ textDecode t
+  parseJSON = J.withText "LateWait" $ pure . unknownState LWUnknown
 
 data Community = Community {for :: Maybe Text, years :: Int}
   deriving (Eq, Show)

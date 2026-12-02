@@ -44,6 +44,7 @@ module Bots.StoreService.FakeEthNode
     servedText,
     fetchedTexts,
     fakeTermsLink,
+    fakeTermsLinkAt,
     fakeTermsPath,
     fakeTermsHash,
     plainTerms,

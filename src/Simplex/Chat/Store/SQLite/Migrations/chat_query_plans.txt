@@ -9107,7 +9107,7 @@ Query: UPDATE name_orders SET stage = 'placed', registration_id = ?, updated_at 
 Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 
-Query: UPDATE name_orders SET stage = 'sending', sent_order = ?, updated_at = ? WHERE name_order_id = ? AND stage = ? RETURNING name_order_id
+Query: UPDATE name_orders SET stage = 'sending', sent_order = ?, term_ends = ?, updated_at = ? WHERE name_order_id = ? AND stage = ? RETURNING name_order_id
 Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 

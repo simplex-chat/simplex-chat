@@ -3560,7 +3560,7 @@
   <string name="names_error_invalid_code">This is not a name code.</string>
   <string name="names_error_code_not_covering">This code is for names of %d or more characters.</string>
   <string name="names_error_terms_not_current">The conditions changed. Search the name again.</string>
-  <string name="names_error_deployment_not_pinned">The service uses a registry this app does not know.</string>
+  <string name="names_error_deployment_not_pinned">The service uses a registry this app does not know. Update the app.</string>
   <string name="names_error_order_not_draft">This order is placed already.</string>
   <string name="names_error_invalid_response">Invalid service response: %s</string>
   <string name="names_error_unknown">unknown error</string>
