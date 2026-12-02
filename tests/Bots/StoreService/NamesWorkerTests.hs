@@ -1352,7 +1352,7 @@ testListedReported = withWorker $ \W {wCtx = Ctx {cNode, cOrders = cOrders@Order
       byHash label = "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 $ keccak256 label)
       reported = (restarted >>= (`reportListedNames` 0)) >> atomically (swapTVar reports [])
       report names = "names: registered on chain and on the unavailable list: " <> T.intercalate ", " names
-  onChain [("alicebakery", live), ("bobsbakery", live), ("carolshop", live), ("oldbakery", seconds orderTime), ("bakery\nsee https://simplex.chat", live), ("bakery\xff", live), ("ISIS", live)]
+  onChain [("alicebakery", live), ("bobsbakery", live), ("carolshop", live), ("oldbakery", seconds orderTime), ("bakery\nsee https://simplex.chat", live), ("bakery\xff", live), ("isis", live), ("ISIS", live)]
   reported `shouldReturn` []
   addUnavailable oeUnavailable "Bakery" `shouldReturn` Right "bakery"
   reported `shouldReturn` [report ["alicebakery.simplex", "bobsbakery.simplex", byHash "bakery\nsee https://simplex.chat", byHash "bakery\xff"]]
@@ -1364,17 +1364,17 @@ testListedReported = withWorker $ \W {wCtx = Ctx {cNode, cOrders = cOrders@Order
   addUnavailable oeUnavailable "carolshop" `shouldReturn` Right "carolshop"
   reported `shouldReturn` [report ["carolshop.simplex"]]
   answer "disputeUntil(uint256)" (keccak256 "carolshop") $ uint256 live
-  reported `shouldReturn` [report ["carolshop.simplex"]]
+  reported `shouldReturn` [report ["carolshop.simplex (disputeUntil " <> tshow live <> ")"]]
   reported `shouldReturn` []
   addUnavailable oeUnavailable "isis" `shouldReturn` Right "isis"
-  reported `shouldReturn` [report ["ISIS.simplex"]]
+  reported `shouldReturn` [report ["isis.simplex", byHash "ISIS"]]
   onChain [("bakery" <> BC.pack (show i), live) | i <- [100 .. 249 :: Int]]
   map (T.count ".simplex") <$> reported `shouldReturn` [50, 100]
   setFault cNode "eth_getBlockByNumber" HttpFailure
   logs <- capturingStderr $ reported `shouldReturn` []
-  logs `shouldSatisfy` T.isInfixOf "names: the registered names could not be read for the unavailable list: "
+  logs `shouldSatisfy` T.isInfixOf "names: the check of registered names against the unavailable list failed: "
   (restarted >>= (`reportListedNames` 2)) `shouldReturn` 3
-  map (T.isPrefixOf "names: the registered names could not be read for the unavailable list in 3 checks in a row, the last time: ") <$> atomically (swapTVar reports []) `shouldReturn` [True]
+  map (T.isPrefixOf "names: the check of registered names against the unavailable list failed 3 times in a row, the last time: ") <$> atomically (swapTVar reports []) `shouldReturn` [True]
   clearFault cNode "eth_getBlockByNumber"
   (restarted >>= (`reportListedNames` 3)) `shouldReturn` 0
   atomically (swapTVar reports []) `shouldReturn` []

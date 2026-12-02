@@ -8,7 +8,7 @@ module StoreService.Names.Label
   )
 where
 
-import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
+import Data.Char (isAsciiLower, isDigit)
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -28,4 +28,4 @@ validLabel tld label
       _ -> Left LEChars
 
 plainLabel :: Text -> Bool
-plainLabel label = not (T.null label) && T.all (\c -> isAsciiLower c || isAsciiUpper c || isDigit c || c == '-') label
+plainLabel label = not (T.null label) && T.all (\c -> isAsciiLower c || isDigit c || c == '-') label

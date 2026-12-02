@@ -151,7 +151,6 @@ import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (isJust, isNothing, listToMaybe)
-import Data.Set (Set)
 import qualified Data.Set as S
 import Data.String (fromString)
 import Data.Text (Text)
@@ -1159,13 +1158,14 @@ claimUnregisteredAlert db (RegistrationId rid) now =
 data ListedRegistration = ListedRegistration {lrLabelHash :: LabelHash, lrDisputeUntil :: Maybe SystemSeconds}
   deriving (Eq, Ord)
 
-claimListedReports :: DB.Connection -> Set ListedRegistration -> IO (Set ListedRegistration)
-claimListedReports db listed = do
+claimListedReports :: DB.Connection -> (a -> ListedRegistration) -> [a] -> IO [a]
+claimListedReports db registrationOf items = do
   reported <- S.fromList . map (uncurry ListedRegistration) <$> DB.query_ db (mkQuery "SELECT label_hash, dispute_until FROM @name_listed_reports")
-  let new = listed S.\\ reported
+  let listed = S.fromList $ map registrationOf items
+      new = listed S.\\ reported
   forM_ (reported S.\\ listed) $ DB.execute db (mkQuery "DELETE FROM @name_listed_reports WHERE label_hash = ?") . Only . lrLabelHash
   forM_ new $ \ListedRegistration {lrLabelHash, lrDisputeUntil} -> DB.execute db (mkQuery "INSERT INTO @name_listed_reports (label_hash, dispute_until) VALUES (?,?)") (lrLabelHash, lrDisputeUntil)
-  pure new
+  pure $ filter ((`S.member` new) . registrationOf) items
 
 recordAttempt :: DB.Connection -> RegistrationId -> Bool -> NameAttempt -> IO Int
 recordAttempt db (RegistrationId rid) counted NameAttempt {naTx, naStage, naReason, naAt} =

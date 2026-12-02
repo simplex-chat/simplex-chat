@@ -47,7 +47,6 @@ import Data.Functor ((<&>))
 import Data.Int (Int64)
 import qualified Data.List.NonEmpty as L
 import qualified Data.Map.Strict as M
-import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
@@ -796,30 +795,33 @@ listedFailuresReported :: Int
 listedFailuresReported = 3
 
 reportListedNames :: Worker -> Int -> IO Int
-reportListedNames Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeContracts, oeReport, oeUnavailable}} failed =
-  unavailableNow oeUnavailable >>= listedNames oeContracts >>= \case
-    Left e -> do
-      let failedNow = failed + 1
-      logWarn $ "names: the registered names could not be read for the unavailable list: " <> tshow e
-      when (failedNow == listedFailuresReported) $
-        oeReport $ "names: the registered names could not be read for the unavailable list in " <> tshow failedNow <> " checks in a row, the last time: " <> tshow e
-      pure failedNow
+reportListedNames w@Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeContracts, oeReport, oeUnavailable}} failed =
+  unavailableNow oeUnavailable >>= maybe (pure $ Right []) (listedNames oeContracts) >>= \case
+    Left e -> listedCheckFailed w failed $ tshow e
     Right names -> do
-      new <- withTransaction oeStore (`claimListedReports` S.fromList (map lnRegistration names))
-      forM_ (toChunks namesInReport [shown name | name <- names, lnRegistration name `S.member` new]) $ \added -> do
+      new <- withTransaction oeStore $ \db -> claimListedReports db lnRegistration names
+      forM_ (toChunks namesInReport $ map shown new) $ \added -> do
         let report = "names: registered on chain and on the unavailable list: " <> T.intercalate ", " (L.toList added)
         logWarn report
         oeReport report
       pure 0
   where
-    shown ListedName {lnRegistration = ListedRegistration {lrLabelHash = LabelHash h}, lnLabel}
-      | plainLabel lnLabel = lnLabel <> "." <> tldLabel nTLD
-      | otherwise = "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h)
+    shown ListedName {lnRegistration = ListedRegistration {lrLabelHash = LabelHash h, lrDisputeUntil}, lnLabel} =
+      (if plainLabel lnLabel then lnLabel <> "." <> tldLabel nTLD else "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h))
+        <> foldMap (\end -> " (disputeUntil " <> tshow (roundedSeconds end) <> ")") lrDisputeUntil
+
+listedCheckFailed :: Worker -> Int -> Text -> IO Int
+listedCheckFailed Worker {wkOrders = OrdersEnv {oeReport}} failed why = do
+  let failedNow = failed + 1
+  logWarn $ "names: the check of registered names against the unavailable list failed: " <> why
+  when (failedNow == listedFailuresReported) $
+    oeReport $ "names: the check of registered names against the unavailable list failed " <> tshow failedNow <> " times in a row, the last time: " <> why
+  pure failedNow
 
 runListedReports :: Worker -> IO ()
 runListedReports w = checkFrom 0
   where
     checkFrom failed = do
-      failed' <- reportListedNames w failed `catchOwn'` \e -> failed <$ logError ("names: the check of registered names against the unavailable list failed; the next pass will run: " <> tshow e)
+      failed' <- reportListedNames w failed `catchOwn'` (listedCheckFailed w failed . tshow)
       threadDelay listedCheckInterval
       checkFrom failed'

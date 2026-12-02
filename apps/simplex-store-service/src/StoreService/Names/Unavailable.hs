@@ -75,10 +75,14 @@ readUnavailable uFile = do
         entry = normalizedName line
 
 unavailableName :: Unavailable -> Text -> IO Bool
-unavailableName u label = ($ label) <$> unavailableNow u
+unavailableName u label = maybe False ($ label) <$> unavailableNow u
 
-unavailableNow :: Unavailable -> IO (Text -> Bool)
-unavailableNow Unavailable {uEntries} = (\entries label -> any (matchesEntry $ normalizedName label) entries) <$> readTVarIO uEntries
+unavailableNow :: Unavailable -> IO (Maybe (Text -> Bool))
+unavailableNow Unavailable {uEntries} = listed <$> readTVarIO uEntries
+  where
+    listed entries
+      | S.null entries = Nothing
+      | otherwise = Just $ \label -> any (matchesEntry $ normalizedName label) entries
 
 addUnavailable :: Unavailable -> Text -> IO (Either ListRefusal Text)
 addUnavailable u@Unavailable {uEntries} typed = changeList u typed $ \path entries entry ->
