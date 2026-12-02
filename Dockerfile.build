@@ -28,6 +28,7 @@ ARG USER_NAME=builder
 # apt still verifies every index against the GPG-signed InRelease files.
 RUN sed -i -E "s#http://(archive|security|ports)\.ubuntu\.com/ubuntu(-ports)?/?#https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}/#" \
         $(grep -rlsE 'http://(archive|security|ports)\.ubuntu\.com' /etc/apt/sources.list /etc/apt/sources.list.d) && \
+    echo 'Acquire::Retries "10";' > /etc/apt/apt.conf.d/80-retries && \
     apt-get -o Acquire::https::Verify-Peer=false update --error-on=any && \
     apt-get -o Acquire::https::Verify-Peer=false install -y ca-certificates
 
@@ -62,8 +63,8 @@ RUN apt-get update --error-on=any && \
                        python3 \
                        python3-venv \
                        xz-utils \
-                       unzip &&\
-    ln -s /bin/fusermount /bin/fusermount3 || :
+                       unzip && \
+    { ln -s /bin/fusermount /bin/fusermount3 || :; }
 
 # Install Java Coretto
 # Required, because official Java in Ubuntu
