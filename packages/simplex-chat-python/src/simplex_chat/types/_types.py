@@ -1194,6 +1194,10 @@ class ChatErrorType_badgeRedeemError(TypedDict):
     type: Literal["badgeRedeemError"]
     badgeRedeemError: "BadgeRedeemError"
 
+class ChatErrorType_nameOrderError(TypedDict):
+    type: Literal["nameOrderError"]
+    nameOrderError: "NameOrderError"
+
 class ChatErrorType_agentCommandError(TypedDict):
     type: Literal["agentCommandError"]
     message: str
@@ -1294,6 +1298,7 @@ ChatErrorType = (
     | ChatErrorType_agentNoSubResult
     | ChatErrorType_commandError
     | ChatErrorType_badgeRedeemError
+    | ChatErrorType_nameOrderError
     | ChatErrorType_agentCommandError
     | ChatErrorType_invalidFileDescription
     | ChatErrorType_connectionIncognitoChangeProhibited
@@ -1304,7 +1309,7 @@ ChatErrorType = (
     | ChatErrorType_exception
 )
 
-ChatErrorType_Tag = Literal["noActiveUser", "noConnectionUser", "noSndFileUser", "noRcvFileUser", "userUnknown", "userExists", "chatRelayExists", "differentActiveUser", "cantDeleteActiveUser", "cantDeleteLastUser", "cantHideLastUser", "hiddenUserAlwaysMuted", "emptyUserPassword", "userAlreadyHidden", "userNotHidden", "invalidDisplayName", "chatNotStarted", "chatNotStopped", "chatStoreChanged", "invalidConnReq", "simplexDomainNotReady", "notResolvedLocally", "unsupportedConnReq", "connReqMessageProhibited", "linkNotice", "contactNotReady", "contactNotActive", "contactDisabled", "connectionDisabled", "groupUserRole", "groupMemberInitialRole", "contactIncognitoCantInvite", "groupIncognitoCantInvite", "groupContactRole", "groupDuplicateMember", "groupDuplicateMemberId", "groupNotJoined", "groupMemberNotActive", "cantBlockMemberForSelf", "groupMemberUserRemoved", "groupMemberNotFound", "groupCantResendInvitation", "groupInternal", "fileNotFound", "fileSize", "fileAlreadyReceiving", "fileCancelled", "fileCancel", "fileAlreadyExists", "fileWrite", "fileSend", "fileRcvChunk", "fileInternal", "fileImageType", "fileImageSize", "fileNotReceived", "fileNotApproved", "fallbackToSMPProhibited", "inlineFileProhibited", "invalidForward", "invalidChatItemUpdate", "invalidChatItemDelete", "hasCurrentCall", "noCurrentCall", "callContact", "directMessagesProhibited", "agentVersion", "agentNoSubResult", "commandError", "badgeRedeemError", "agentCommandError", "invalidFileDescription", "connectionIncognitoChangeProhibited", "connectionUserChangeProhibited", "peerChatVRangeIncompatible", "relayTestError", "internalError", "exception"]
+ChatErrorType_Tag = Literal["noActiveUser", "noConnectionUser", "noSndFileUser", "noRcvFileUser", "userUnknown", "userExists", "chatRelayExists", "differentActiveUser", "cantDeleteActiveUser", "cantDeleteLastUser", "cantHideLastUser", "hiddenUserAlwaysMuted", "emptyUserPassword", "userAlreadyHidden", "userNotHidden", "invalidDisplayName", "chatNotStarted", "chatNotStopped", "chatStoreChanged", "invalidConnReq", "simplexDomainNotReady", "notResolvedLocally", "unsupportedConnReq", "connReqMessageProhibited", "linkNotice", "contactNotReady", "contactNotActive", "contactDisabled", "connectionDisabled", "groupUserRole", "groupMemberInitialRole", "contactIncognitoCantInvite", "groupIncognitoCantInvite", "groupContactRole", "groupDuplicateMember", "groupDuplicateMemberId", "groupNotJoined", "groupMemberNotActive", "cantBlockMemberForSelf", "groupMemberUserRemoved", "groupMemberNotFound", "groupCantResendInvitation", "groupInternal", "fileNotFound", "fileSize", "fileAlreadyReceiving", "fileCancelled", "fileCancel", "fileAlreadyExists", "fileWrite", "fileSend", "fileRcvChunk", "fileInternal", "fileImageType", "fileImageSize", "fileNotReceived", "fileNotApproved", "fallbackToSMPProhibited", "inlineFileProhibited", "invalidForward", "invalidChatItemUpdate", "invalidChatItemDelete", "hasCurrentCall", "noCurrentCall", "callContact", "directMessagesProhibited", "agentVersion", "agentNoSubResult", "commandError", "badgeRedeemError", "nameOrderError", "agentCommandError", "invalidFileDescription", "connectionIncognitoChangeProhibited", "connectionUserChangeProhibited", "peerChatVRangeIncompatible", "relayTestError", "internalError", "exception"]
 
 ChatFeature = Literal["timedMessages", "fullDelete", "reactions", "voice", "files", "calls", "sessions"]
 
@@ -1465,6 +1470,8 @@ ChatWallpaperScale = Literal["fill", "fit", "repeat"]
 
 class ClientNotice(TypedDict):
     ttl: NotRequired[int]  # int64
+
+CodeState = Literal["unused", "reserved", "used", "revoked", "expired", "unpaid"]
 
 Color = Literal["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]
 
@@ -2730,6 +2737,64 @@ NameErrorType = NameErrorType_NO_RESOLVER | NameErrorType_NOT_FOUND | NameErrorT
 
 NameErrorType_Tag = Literal["NO_RESOLVER", "NOT_FOUND", "RESOLVER"]
 
+class NameOrderError_serviceNotConfigured(TypedDict):
+    type: Literal["serviceNotConfigured"]
+
+class NameOrderError_hiddenProfile(TypedDict):
+    type: Literal["hiddenProfile"]
+
+class NameOrderError_nameNotOrderable(TypedDict):
+    type: Literal["nameNotOrderable"]
+
+class NameOrderError_noAddressLink(TypedDict):
+    type: Literal["noAddressLink"]
+
+class NameOrderError_invalidCode(TypedDict):
+    type: Literal["invalidCode"]
+
+class NameOrderError_codeNotUsable(TypedDict):
+    type: Literal["codeNotUsable"]
+    state: "CodeState"
+
+class NameOrderError_codeNotCovering(TypedDict):
+    type: Literal["codeNotCovering"]
+    minLength: int  # int
+
+class NameOrderError_termsNotCurrent(TypedDict):
+    type: Literal["termsNotCurrent"]
+
+class NameOrderError_deploymentNotPinned(TypedDict):
+    type: Literal["deploymentNotPinned"]
+
+class NameOrderError_orderNotDraft(TypedDict):
+    type: Literal["orderNotDraft"]
+
+class NameOrderError_serviceRefused(TypedDict):
+    type: Literal["serviceRefused"]
+    refusal: str
+    retryAfter: NotRequired[int]  # int
+
+class NameOrderError_invalidResponse(TypedDict):
+    type: Literal["invalidResponse"]
+    message: str
+
+NameOrderError = (
+    NameOrderError_serviceNotConfigured
+    | NameOrderError_hiddenProfile
+    | NameOrderError_nameNotOrderable
+    | NameOrderError_noAddressLink
+    | NameOrderError_invalidCode
+    | NameOrderError_codeNotUsable
+    | NameOrderError_codeNotCovering
+    | NameOrderError_termsNotCurrent
+    | NameOrderError_deploymentNotPinned
+    | NameOrderError_orderNotDraft
+    | NameOrderError_serviceRefused
+    | NameOrderError_invalidResponse
+)
+
+NameOrderError_Tag = Literal["serviceNotConfigured", "hiddenProfile", "nameNotOrderable", "noAddressLink", "invalidCode", "codeNotUsable", "codeNotCovering", "termsNotCurrent", "deploymentNotPinned", "orderNotDraft", "serviceRefused", "invalidResponse"]
+
 class NamePrice(TypedDict):
     amount: int  # int64
     years: int  # int
@@ -3938,6 +4003,10 @@ class StoreError_walletNotFound(TypedDict):
 class StoreError_duplicateWallet(TypedDict):
     type: Literal["duplicateWallet"]
 
+class StoreError_nameOrderNotFound(TypedDict):
+    type: Literal["nameOrderNotFound"]
+    nameOrderId: int  # int64
+
 class StoreError_workItemError(TypedDict):
     type: Literal["workItemError"]
     errContext: str
@@ -4033,10 +4102,11 @@ StoreError = (
     | StoreError_deliveryJobNotFound
     | StoreError_walletNotFound
     | StoreError_duplicateWallet
+    | StoreError_nameOrderNotFound
     | StoreError_workItemError
 )
 
-StoreError_Tag = Literal["duplicateName", "userNotFound", "relayUserNotFound", "userNotFoundByName", "userNotFoundByContactId", "userNotFoundByGroupId", "userNotFoundByFileId", "userNotFoundByContactRequestId", "contactNotFound", "contactNotFoundByName", "contactNotFoundByMemberId", "contactNotReady", "duplicateContactLink", "userContactLinkNotFound", "contactRequestNotFound", "contactRequestNotFoundByName", "invalidContactRequestEntity", "invalidBusinessChatContactRequest", "groupNotFound", "groupNotFoundByName", "groupMemberNameNotFound", "groupMemberNotFound", "groupMemberNotFoundByIndex", "memberRelationsVectorNotFound", "groupHostMemberNotFound", "groupMemberNotFoundByMemberId", "memberContactGroupMemberNotFound", "invalidMemberRelationUpdate", "groupWithoutUser", "duplicateGroupMember", "duplicateMemberId", "groupAlreadyJoined", "groupInvitationNotFound", "noteFolderAlreadyExists", "noteFolderNotFound", "userNoteFolderNotFound", "sndFileNotFound", "sndFileInvalid", "rcvFileNotFound", "rcvFileDescrNotFound", "fileNotFound", "rcvFileInvalid", "rcvFileInvalidDescrPart", "localFileNoTransfer", "sharedMsgIdNotFoundByFileId", "fileIdNotFoundBySharedMsgId", "sndFileNotFoundXFTP", "rcvFileNotFoundXFTP", "connectionNotFound", "connectionNotFoundById", "connectionNotFoundByMemberId", "pendingConnectionNotFound", "uniqueID", "largeMsg", "internalError", "dBException", "dBBusyError", "badChatItem", "chatItemNotFound", "chatItemNotFoundByText", "chatItemSharedMsgIdNotFound", "chatItemNotFoundByFileId", "chatItemNotFoundByContactId", "chatItemNotFoundByGroupId", "profileNotFound", "duplicateGroupLink", "groupLinkNotFound", "hostMemberIdNotFound", "contactNotFoundByFileId", "noGroupSndStatus", "duplicateGroupMessage", "remoteHostNotFound", "remoteHostUnknown", "remoteHostDuplicateCA", "remoteCtrlNotFound", "remoteCtrlDuplicateCA", "prohibitedDeleteUser", "operatorNotFound", "usageConditionsNotFound", "userChatRelayNotFound", "groupRelayNotFound", "groupRelayNotFoundByMemberId", "invalidQuote", "invalidMention", "invalidDeliveryTask", "deliveryTaskNotFound", "invalidDeliveryJob", "deliveryJobNotFound", "walletNotFound", "duplicateWallet", "workItemError"]
+StoreError_Tag = Literal["duplicateName", "userNotFound", "relayUserNotFound", "userNotFoundByName", "userNotFoundByContactId", "userNotFoundByGroupId", "userNotFoundByFileId", "userNotFoundByContactRequestId", "contactNotFound", "contactNotFoundByName", "contactNotFoundByMemberId", "contactNotReady", "duplicateContactLink", "userContactLinkNotFound", "contactRequestNotFound", "contactRequestNotFoundByName", "invalidContactRequestEntity", "invalidBusinessChatContactRequest", "groupNotFound", "groupNotFoundByName", "groupMemberNameNotFound", "groupMemberNotFound", "groupMemberNotFoundByIndex", "memberRelationsVectorNotFound", "groupHostMemberNotFound", "groupMemberNotFoundByMemberId", "memberContactGroupMemberNotFound", "invalidMemberRelationUpdate", "groupWithoutUser", "duplicateGroupMember", "duplicateMemberId", "groupAlreadyJoined", "groupInvitationNotFound", "noteFolderAlreadyExists", "noteFolderNotFound", "userNoteFolderNotFound", "sndFileNotFound", "sndFileInvalid", "rcvFileNotFound", "rcvFileDescrNotFound", "fileNotFound", "rcvFileInvalid", "rcvFileInvalidDescrPart", "localFileNoTransfer", "sharedMsgIdNotFoundByFileId", "fileIdNotFoundBySharedMsgId", "sndFileNotFoundXFTP", "rcvFileNotFoundXFTP", "connectionNotFound", "connectionNotFoundById", "connectionNotFoundByMemberId", "pendingConnectionNotFound", "uniqueID", "largeMsg", "internalError", "dBException", "dBBusyError", "badChatItem", "chatItemNotFound", "chatItemNotFoundByText", "chatItemSharedMsgIdNotFound", "chatItemNotFoundByFileId", "chatItemNotFoundByContactId", "chatItemNotFoundByGroupId", "profileNotFound", "duplicateGroupLink", "groupLinkNotFound", "hostMemberIdNotFound", "contactNotFoundByFileId", "noGroupSndStatus", "duplicateGroupMessage", "remoteHostNotFound", "remoteHostUnknown", "remoteHostDuplicateCA", "remoteCtrlNotFound", "remoteCtrlDuplicateCA", "prohibitedDeleteUser", "operatorNotFound", "usageConditionsNotFound", "userChatRelayNotFound", "groupRelayNotFound", "groupRelayNotFoundByMemberId", "invalidQuote", "invalidMention", "invalidDeliveryTask", "deliveryTaskNotFound", "invalidDeliveryJob", "deliveryJobNotFound", "walletNotFound", "duplicateWallet", "nameOrderNotFound", "workItemError"]
 
 StoreServiceErrorCode = Literal["bad_request", "unsupported_version", "unknown_purchase_key", "unknown_offer_id", "offer_disabled", "offer_mismatch", "product_unavailable", "payment_not_entitled", "payment_pending", "provider_unavailable", "provider_not_configured", "rate_limited", "code_invalid", "code_used", "code_expired", "receipt_invalid", "receipt_used", "transfer_limited", "test_purchase", "internal"]
 

@@ -100,7 +100,7 @@ import Simplex.Messaging.Eth.Transaction (Eip1559Tx (..))
 import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.Util (eitherToMaybe)
 import StoreService.Config (ChainConfig (..))
-import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, addressWord, hex, selector, uint256)
+import Simplex.Chat.Names.Abi (AbiValue (..), abiBytes, abiTuple, addressWord, hex, selector, uint256)
 import StoreService.Names.Chain (ChainClient (..), decodeSignedTx, newChainClient)
 import System.Timeout (timeout)
 

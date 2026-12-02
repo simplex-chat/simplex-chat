@@ -26,6 +26,7 @@ import Control.Monad.Except
 import Control.Monad.IO.Unlift
 import Control.Monad.Reader
 import qualified Data.Aeson as J
+import qualified Data.Aeson.KeyMap as KM
 import Data.Attoparsec.ByteString.Char8 (Parser)
 import qualified Data.Attoparsec.ByteString.Char8 as A
 import qualified Data.Attoparsec.Combinator as A
@@ -51,9 +52,9 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Time (NominalDiffTime, addUTCTime, defaultTimeLocale, formatTime)
-import Data.Word (Word32)
+import Data.Word (Word32, Word64)
 import Data.Time.Clock (UTCTime, diffUTCTime, getCurrentTime, nominalDay)
-import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Data.Type.Equality
 import qualified Data.UUID as UUID
 import qualified Data.UUID.V4 as V4
@@ -63,11 +64,17 @@ import Simplex.Messaging.Session (SessionVar (..), withGetSessVar')
 import Simplex.Chat.Badges (BadgeCredential (..), BadgeInfo (..), BadgeMasterKey, BadgeType (..), LocalBadge (..), ProofPresHeader (..), badgeGraceInterval, badgeServerCredential, mkBadgeStatus, maxSndXFTPFileSize, verifyCredential)
 import qualified Simplex.Chat.Badges.Ledger as L
 import Simplex.Chat.Badges.Types (BadgeAlert (..), BadgeAlertKind (..), BadgeIssueError (..), BadgeIssueFailure (..), BadgeState (..), BadgeSubscription (..), OpenStorePurchase (..), StoreReceiptOrigin (..))
-import Simplex.Chat.Badges.Code (badgeCodeText, minNameYears, parseBadgeCode)
+import Simplex.Chat.Badges.Code (badgeCodeText, formatNameCode, minNameYears, parseBadgeCode, parseNameCode)
 import Simplex.Chat.StoreService (BadgeBalance (..), BadgeStatement (..), StatementDebitType (..), StatementEntry (..), StatementEntryType (..), StoreServiceCommand (..), StoreServiceErrorCode (..), StoreServiceRequest (..), StoreServiceResponse (..), SubscriptionState (..), currentStoreServiceVersion)
 import Simplex.Chat.Badges.StorePlan (storePlan)
 import Simplex.Chat.Names (SimplexDomainProof (..), SimplexDomainClaim (..), claimDomain, mkDomainClaim)
-import Simplex.Chat.Wallet (deriveAccount, masterMnemonic, newEntropy)
+import Simplex.Chat.Names.Abi (Hex32 (..))
+import Simplex.Chat.Names.Registration (codeDisputeDays)
+import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms (..), CodeState (..), NameCommand (..), NameRefusal (..), NameRequest (..), NamesDeployment (..), PhaseView (..), RegistrationView (..), RequestKeyBinding (..), RevealLinks (..), SentFields (..), Signing (..), ToSign (..))
+import Simplex.Chat.Names.Sign (NameAccount, NameRequestKey (..), bindRequestKey, nameAccount, nameRegistration, orderFields, signReveal)
+import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameTermsText (..), RegistrationStage (..), nameOrderActive, nameTermsText)
+import Simplex.Chat.Store.Names (NewNameOrder (..), StoredNameOrder (..), createNameOrder, getNameOrder, getNameOrders, getUnsentDraftNameOrder, setNameOrderPlaced, setNameOrderRefused, setNameOrderSent, setNameOrderView, updateDraftNameOrder)
+import Simplex.Chat.Wallet (WalletAddress (..), WalletInfo (..), deriveAccount, masterMnemonic, newEntropy)
 import Simplex.Chat.Call
 import Simplex.Chat.Controller
 import Simplex.Chat.Delivery (DeliveryJobScope (..), DeliveryJobSpec (..), DeliveryWorkerScope (..))
@@ -132,7 +139,11 @@ import Simplex.Messaging.Parsers (base64P)
 import Simplex.Messaging.Protocol (AProtoServerWithAuth (..), AProtocolType (..), ErrorType (NAME), MsgFlags (..), NamePricing (..), NameRecord (..), NameRegistration (..), NameReservedReason (..), NameResponse (..), NtfServer, ProtoServerWithAuth (..), ProtocolServer, ProtocolType (..), ProtocolTypeI (..), SProtocolType (..), SubscriptionMode (..), USDCents (..), UserProtocol, userProtocol)
 import qualified Simplex.Messaging.Protocol as SMP
 import Simplex.Messaging.ServiceScheme (ServiceScheme (..))
-import Simplex.Messaging.SystemTime (SystemSeconds, getSystemSeconds, roundedToUTCTime)
+import Simplex.Messaging.Crypto.BIP44 (AccountIndex)
+import Simplex.Messaging.Eth.Address (Address)
+import Simplex.Messaging.SimplexName (LabelHash (..))
+import qualified Simplex.Messaging.SimplexName as SN
+import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, getSystemSeconds, roundedToUTCTime)
 import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Transport.Client (defaultSocksProxyWithAuth)
 import Simplex.Messaging.Util
@@ -285,6 +296,7 @@ startChatController mainApp enableSndFiles serviceRequests = do
           startCleanupManager
           mapM_ startBadgeWork users
           startStoreReceiptWorkers users
+          startNameOrderWorkers users
           void $ forkIO $ mapM_ startExpireCIs users
           startRelayChecks users
           startWebPreview users
@@ -306,6 +318,10 @@ startChatController mainApp enableSndFiles serviceRequests = do
     startStoreReceiptWorkers users =
       runExceptT (mapM_ startStoreReceiptWork users) >>= \case
         Left e -> liftIO $ putStrLn $ "Error starting store receipt workers: " <> show e
+        Right _ -> pure ()
+    startNameOrderWorkers users =
+      runExceptT (mapM_ resumeNameOrderWork users) >>= \case
+        Left e -> liftIO $ putStrLn $ "Error starting name order workers: " <> show e
         Right _ -> pure ()
     startCleanupManager = do
       cleanupAsync <- asks cleanupManagerAsync
@@ -635,6 +651,7 @@ processChatCommand cxt nm = \case
         setAllExpireCIFlags True
         mapM_ startBadgeWork users
       mapM_ startStoreReceiptWork users
+      mapM_ resumeNameOrderWork users
     ok_
   APISuspendChat t -> do
     chatWriteVar chatActivated False
@@ -1568,12 +1585,33 @@ processChatCommand cxt nm = \case
     entropy <- liftIO . newEntropy =<< asks random
     CRWallet user <$> withFastStore (`createWallet` entropy)
   APICreateWalletAccount userId -> withUserId userId $ \user -> do
-    (entropy, n) <- withFastStore (`createAccount` user)
+    (entropy, n, _) <- withFastStore (`createAccount` user)
     g <- asks random
     CRWalletAddress user <$> liftError' (ChatError . CEInternalError) (deriveAccount g entropy n)
-  APIExportWalletMnemonic -> withUser $ \user ->
-    CRWalletMnemonic user . masterMnemonic <$> withFastStore getWalletEntropy
+  APIExportWalletMnemonic -> withUser $ \user -> do
+    now <- liftIO getCurrentTime
+    CRWalletMnemonic user . masterMnemonic <$> withFastStore (\db -> setWalletWordsShown db now >> getWalletEntropy db)
   APIDeleteWallet -> withUser_ $ withFastStore deleteWallet >> ok_
+  APICheckNameCode userId code -> withUserId userId $ \user ->
+    CRNameCodeCheck user <$> checkNameCode nm user code
+  APISearchName userId (StrJSON domain) -> withUserId userId $ \user ->
+    CRNameSearch user <$> searchName nm user domain
+  APICreateNameOrder userId (StrJSON domain) opens code -> withUserId userId $ \user ->
+    CRNameOrder user <$> draftNameOrder nm user domain opens code
+  APIRegisterNameWithCode userId nameOrderId termsHash -> withUserId userId $ \user ->
+    CRNameOrder user <$> registerNameWithCode nm user nameOrderId termsHash
+  APIGetNameOrders userId -> withUserId userId $ \user -> do
+    now <- liftIO getCurrentTime
+    orders <- withFastStore $ \db -> getNameOrders db user now
+    wordsShown <- either (const False) (\WalletInfo {wordsShown} -> wordsShown) <$> withFastStore' (\db -> runExceptT $ getWalletInfo db user)
+    when (any (nameOrderActive . storedNameOrder) orders) $ lift $ startNameOrderWork user
+    pure $ CRNameOrders user (map storedNameOrder orders) wordsShown
+  CheckNameCode code -> withUser $ \User {userId} -> processChatCommand cxt nm $ APICheckNameCode userId code
+  SearchName domain -> withUser $ \User {userId} -> processChatCommand cxt nm $ APISearchName userId domain
+  RegisterName (StrJSON domain) code opens termsHash -> withUser $ \user@User {userId} -> do
+    NameOrder {nameOrderId} <- draftNameOrder nm user domain opens code
+    processChatCommand cxt nm $ APIRegisterNameWithCode userId nameOrderId termsHash
+  GetNameOrders -> withUser $ \User {userId} -> processChatCommand cxt nm $ APIGetNameOrders userId
   APISendCallInvitation contactId callType -> withUser $ \user -> do
     -- party initiating call
     ct <- withFastStore $ \db -> getContact db cxt user contactId
@@ -5805,6 +5843,306 @@ boundedServiceText unknown allowed t = case T.filter allowed (T.take 32 t) of
   t' | not (T.null t') && textDecode t' == Just (unknown t') -> unknown t'
   _ -> unknown "unknown"
 
+checkNameCode :: NetworkRequestMode -> User -> Text -> CM NameCodeCheck
+checkNameCode nm user codeText = do
+  code <- nameCodeText codeText
+  nameServiceRequest nm user Nothing STCCheckNameCode {code} >>= \case
+    STPNameCode {minLength, years, state} -> pure NameCodeCheck {minLength, years, state}
+    r -> nameServiceRefused r
+
+nameCodeText :: Text -> CM Text
+nameCodeText = maybe (throwNameOrderError NOEInvalidCode) (pure . formatNameCode) . parseNameCode
+
+searchName :: NetworkRequestMode -> User -> SimplexDomain -> CM NameSearch
+searchName nm user sDomain@SimplexDomain {domain = label} = do
+  NameResponse {registration} <- withAgent $ \a -> resolveSimplexName a nm (aUserId user) sDomain
+  availability <- case registration of
+    NRRegistered {} -> pure NARegistered
+    NRReserved {} -> pure NAReserved
+    NRAvailable {pricing = NamePricing {minLabelLength}}
+      | T.length label < minLabelLength -> pure NATooShort {minLength = minLabelLength}
+      | otherwise -> NAAvailable . eitherToMaybe <$> tryAllErrors (readNameTerms nm user label)
+  pure NameSearch {simplexDomain = StrJSON sDomain, availability}
+
+readNameTerms :: NetworkRequestMode -> User -> Text -> CM NameTermsText
+readNameTerms nm user label =
+  nameServiceRequest nm user Nothing STCGetNameTerms {labelHash = Hex32 lh} >>= \case
+    STPNameTerms {community, terms, text} -> either (throwNameOrderError . NOEInvalidResponse . T.pack) pure $ nameTermsText community terms text
+    r -> nameServiceRefused r
+  where
+    LabelHash lh = SN.labelHash label
+
+draftNameOrder :: NetworkRequestMode -> User -> SimplexDomain -> NameOpens -> Text -> CM NameOrder
+draftNameOrder nm user@User {viewPwdHash} sDomain@SimplexDomain {nameTLD, domain = label, subDomain} opens codeText = do
+  when (isJust viewPwdHash) $ throwNameOrderError NOEHiddenProfile
+  unless (null subDomain) $ throwNameOrderError NOENameNotOrderable
+  code <- nameCodeText codeText
+  NameCodeCheck {minLength, years, state} <- checkNameCode nm user code
+  unless (state == CSUnused) $ throwNameOrderError NOECodeNotUsable {state}
+  when (T.length label < minLength) $ throwNameOrderError NOECodeNotCovering {minLength}
+  (NamesDeployment {tld}, termStart) <- namesConfig nm user
+  unless (tld == nameTLD) $ throwNameOrderError NOENameNotOrderable
+  terms <- readNameTerms nm user label
+  contactLink <- case opens of
+    NOAddress -> Just <$> addressLinkText user
+    NONothing -> pure Nothing
+  serviceNow <- namesNow
+  now <- liftIO getCurrentTime
+  g <- asks random
+  let termEnds = addUTCTime (fromIntegral $ orderDuration years termStart serviceNow) serviceNow
+      new = NewNameOrder {simplexDomain = sDomain, opens, contactLink, code, years, termEnds, terms}
+  nameOrderId <- withStore $ \db ->
+    liftIO (getUnsentDraftNameOrder db user) >>= \case
+      Just draftId -> draftId <$ liftIO (updateDraftNameOrder db draftId new now)
+      Nothing -> do
+        liftIO (runExceptT $ getWalletEntropy db) >>= \case
+          Left SEWalletNotFound -> void . createWallet db =<< liftIO (newEntropy g)
+          _ -> pure ()
+        (entropy, n, walletAccountId) <- createAccount db user
+        WalletAddress {address} <- liftIO (deriveAccount g entropy n) >>= either (throwError . SEInternalError) pure
+        createNameOrder db user walletAccountId address new now
+  storedNameOrder <$> withStore (\db -> getNameOrder db user now nameOrderId)
+
+registerNameWithCode :: NetworkRequestMode -> User -> Int64 -> Hex32 -> CM NameOrder
+registerNameWithCode nm user nameOrderId shownHash = do
+  now <- liftIO getCurrentTime
+  StoredNameOrder {nameOrder = NameOrder {simplexDomain = StrJSON SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, kind = NOKCode {years}, stage, terms = NameTermsText {community, termsHash}}, code, contactLink, sentOrder} <-
+    withStore $ \db -> getNameOrder db user now nameOrderId
+  unless (stage == NOSDraft) $ throwNameOrderError NOEOrderNotDraft
+  unless (shownHash == termsHash) $ throwNameOrderError NOETermsNotCurrent
+  (deployment@NamesDeployment {namePolicy}, termStart) <- namesConfig nm user
+  account <- orderAccount accountIndex
+  serviceNow <- namesNow
+  g <- asks random
+  let duration = maybe (orderDuration years termStart serviceNow) sfDuration sentOrder
+      r = nameRegistration deployment account label RevealLinks {contact = contactLink, channel = Nothing} duration
+  sent <- case sentOrder of
+    Just sent -> pure sent
+    Nothing -> do
+      sent <- liftIO (orderFields g account r AgreedTerms {communityName = community, termsHash}) >>= either (throwChatError . CEInternalError) pure
+      sent <$ withStore' (\db -> setNameOrderSent db nameOrderId sent now)
+  (intentNonce, asked) <- nameToSign nm user (sfLabelHash sent) address
+  let AcceptanceAsked {community = askedCommunity, policy, termsHash = askedHash} = asked
+  unless (askedCommunity == community && askedHash == termsHash) $ throwNameOrderError NOETermsNotCurrent
+  unless (policy == namePolicy) $ throwNameOrderError NOEDeploymentNotPinned
+  reveal <- liftIO (signReveal g deployment account r codeDisputeDays intentNonce asked $ systemSeconds $ addUTCTime revealSeconds serviceNow) >>= either (throwChatError . CEInternalError) pure
+  key <- orderRequestKey nameOrderId (pure account)
+  nameServiceRequest nm user (Just key) (nameRequestCommand key NCCodeOrder {order = sent, code, reveal}) >>= \case
+    STPNameOrdered {registrationId} -> do
+      withStore' $ \db -> setNameOrderPlaced db nameOrderId registrationId now
+      lift $ startNameOrderWork user
+    STPNameRefused {refusal}
+      | nameRefusalFinal refusal -> withStore' $ \db -> setNameOrderRefused db nameOrderId (nameRefusalTag refusal) now
+    resp -> nameServiceRefused resp
+  storedNameOrder <$> withStore (\db -> getNameOrder db user now nameOrderId)
+
+storedNameOrder :: StoredNameOrder -> NameOrder
+storedNameOrder StoredNameOrder {nameOrder} = nameOrder
+
+nameToSign :: NetworkRequestMode -> User -> Hex32 -> Address -> CM (Word64, AcceptanceAsked)
+nameToSign nm user lh ownerAddress =
+  nameServiceRequest nm user Nothing STCGetNameToSign {labelHash = lh, owner = ownerAddress} >>= \case
+    STPNameToSign {toSign = TSRead {intentNonce, acceptance}} -> pure (intentNonce, acceptance)
+    STPNameToSign {toSign = TSUnread} -> throwNameOrderError NOEServiceRefused {refusal = nameRefusalTag NRNameCheckUnavailable, retryAfter = Nothing}
+    r -> nameServiceRefused r
+
+namesConfig :: NetworkRequestMode -> User -> CM (NamesDeployment, UTCTime)
+namesConfig nm user =
+  nameServiceRequest nm user Nothing STCGetNamesConfig >>= \case
+    STPNamesConfig {now, deployment, termStart} -> do
+      deviceNow <- liftIO getCurrentTime
+      offset <- asks namesClockOffset
+      atomically $ writeTVar offset $ Just $ diffUTCTime now deviceNow
+      pinned <- asks $ namesDeployments . config
+      unless (deployment `elem` pinned) $ throwNameOrderError NOEDeploymentNotPinned
+      pure (deployment, termStart)
+    r -> nameServiceRefused r
+
+namesNow :: CM UTCTime
+namesNow = do
+  offset <- fromMaybe 0 <$> (readTVarIO =<< asks namesClockOffset)
+  addUTCTime offset <$> liftIO getCurrentTime
+
+orderDuration :: Int -> UTCTime -> UTCTime -> Word64
+orderDuration years termStart now = fromIntegral years * nameYearSeconds + fromInteger (max 0 $ floor $ diffUTCTime termStart now)
+  where
+    nameYearSeconds = 365 * 86400
+
+revealSeconds :: NominalDiffTime
+revealSeconds = 7 * nominalDay
+
+systemSeconds :: UTCTime -> SystemSeconds
+systemSeconds = RoundedSystemTime . floor . utcTimeToPOSIXSeconds
+
+addressLinkText :: User -> CM Text
+addressLinkText user =
+  withStore' (\db -> runExceptT $ getUserAddress db user) >>= \case
+    Right UserContactLink {shortLinkDataSet = True, connLinkContact = CCLink _ (Just sl)} -> pure $ safeDecodeUtf8 $ strEncode sl
+    _ -> throwNameOrderError NOENoAddressLink
+
+orderAccount :: AccountIndex -> CM NameAccount
+orderAccount n = do
+  entropy <- withStore getWalletEntropy
+  g <- asks random
+  liftIO (nameAccount g entropy n) >>= either (throwChatError . CEInternalError) pure
+
+orderRequestKey :: Int64 -> CM NameAccount -> CM NameRequestKey
+orderRequestKey nameOrderId getAccount = do
+  keys <- asks nameRequestKeys
+  now <- namesNow
+  liftIO (TM.lookupIO nameOrderId keys) >>= \case
+    Just key@NameRequestKey {binding = RequestKeyBinding {expires}}
+      | bindingLasts now expires -> pure key
+    _ -> do
+      account <- getAccount
+      g <- asks random
+      key <- liftIO (bindRequestKey g account $ systemSeconds $ addUTCTime bindingSeconds now) >>= either (throwChatError . CEInternalError) pure
+      atomically $ TM.insert nameOrderId key keys
+      pure key
+  where
+    bindingSeconds = 3600
+    bindingLasts now expires =
+      let left = diffUTCTime (roundedToUTCTime expires) now
+       in left > 300 && left <= nominalDay
+
+nameRequestCommand :: NameRequestKey -> NameCommand -> StoreServiceCommand
+nameRequestCommand NameRequestKey {binding} command = STCNameRequest {nameRequest = NameRequest {binding, command}}
+
+nameServiceRequest :: NetworkRequestMode -> User -> Maybe NameRequestKey -> StoreServiceCommand -> CM StoreServiceResponse
+nameServiceRequest nm user key_ request = do
+  sendTarget <- asks (storeServiceAddress . config) >>= maybe (throwNameOrderError NOEServiceNotConfigured) pure
+  let purchaseKey = (\NameRequestKey {binding = RequestKeyBinding {key}} -> key) <$> key_
+  respBytes <- sendServiceRequestBytes nm user sendTarget Nothing ((\NameRequestKey {privateKey} -> privateKey) <$> key_) StoreServiceRequest {version = currentStoreServiceVersion, purchaseKey, request}
+  either (throwNameOrderError . NOEInvalidResponse . T.pack) pure $ J.eitherDecodeStrict' respBytes
+
+nameServiceRefused :: StoreServiceResponse -> CM a
+nameServiceRefused = \case
+  STPNameRefused {refusal} -> throwNameOrderError NOEServiceRefused {refusal = nameRefusalTag refusal, retryAfter = refusalRetryAfter refusal}
+  STPError {code, retryAfter} -> throwNameOrderError NOEServiceRefused {refusal = storeServiceErrorText code, retryAfter = fromIntegral <$> retryAfter}
+  _ -> throwNameOrderError $ NOEInvalidResponse "unexpected response type"
+  where
+    refusalRetryAfter = \case
+      NRRateLimited {retryAfter} -> Just retryAfter
+      NRTermsUnavailable {wait = seconds} -> seconds
+      _ -> Nothing
+
+nameRefusalTag :: NameRefusal -> Text
+nameRefusalTag refusal = case J.toJSON refusal of
+  J.Object o | Just (J.String tag) <- KM.lookup "type" o -> tag
+  _ -> "unknown"
+
+nameRefusalFinal :: NameRefusal -> Bool
+nameRefusalFinal = \case
+  NRCodeInvalid -> True
+  NRCodeUsed -> True
+  NRCodeReserved -> True
+  NRCodeExpired -> True
+  NRCodeNotCovering -> True
+  NRPaymentPending -> True
+  NRNameTaken -> True
+  NRInvalidName -> True
+  NRInvalidLink {} -> True
+  _ -> False
+
+throwNameOrderError :: NameOrderError -> CM a
+throwNameOrderError = throwChatError . CENameOrderError
+
+startNameOrderWork :: User -> CM' ()
+startNameOrderWork User {userId} = do
+  ws <- asks nameOrderWorkers
+  a <- asks smpAgent
+  void $ getAgentWorker "name_order" True a userId ws $ runNameOrderWorker userId
+
+resumeNameOrderWork :: User -> CM ()
+resumeNameOrderWork user = do
+  now <- liftIO getCurrentTime
+  orders <- withStore $ \db -> getNameOrders db user now
+  when (any (nameOrderActive . storedNameOrder) orders) $ lift $ startNameOrderWork user
+
+runNameOrderWorker :: UserId -> Worker -> CM ()
+runNameOrderWorker userId Worker {doWork} = do
+  ChatConfig {nameOrderReadInterval, nameOrderIdleInterval} <- asks config
+  scheduled <- newTVarIO False
+  forever $ do
+    lift $ waitForWork doWork
+    void $ atomically $ tryTakeTMVar doWork
+    lift waitChatStartedAndActivated
+    stages <- readNameOrders userId `catchAllErrors` \e -> [RGOrdering] <$ logError ("name orders: " <> tshow e)
+    now <- liftIO getCurrentTime
+    let stageDelay = \case
+          RGWaiting {registerAfter} -> min nameOrderIdleInterval $ max 1 $ diffUTCTime registerAfter now
+          RGRegistering -> nameOrderReadInterval
+          _ -> nameOrderIdleInterval
+    unless (null stages) $ do
+      new <- atomically $ stateTVar' scheduled (\s -> (not s, True))
+      when new . void . liftIO . forkIO $ do
+        threadDelay' $ diffToMicroseconds $ minimum $ map stageDelay stages
+        atomically $ writeTVar scheduled False
+        void $ atomically $ tryPutTMVar doWork ()
+
+readNameOrders :: UserId -> CM [RegistrationStage]
+readNameOrders userId = do
+  user <- withStore (`getUser` userId)
+  now <- liftIO getCurrentTime
+  orders <- withStore $ \db -> getNameOrders db user now
+  catMaybes <$> mapM (\o -> readNameOrder user o `catchAllErrors` \e -> Just RGOrdering <$ logError ("name order: " <> tshow e)) (filter (nameOrderActive . storedNameOrder) orders)
+
+readNameOrder :: User -> StoredNameOrder -> CM (Maybe RegistrationStage)
+readNameOrder user@User {userId} StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, account = WalletAddress {accountIndex}, stage = NOSPlaced {registrationId}}, contactLink, sentOrder, lastView, shown} = do
+  view' <- case lastView of
+    Just view@RegistrationView {vwPhase = PVRegistered {}} -> pure view
+    _ -> readView
+  shown' <- case vwPhase view' of
+    PVRegistered {} | not shown -> claimName user order
+    _ -> pure shown
+  now <- liftIO getCurrentTime
+  withStore' $ \db -> setNameOrderView db nameOrderId view' shown' now
+  StoredNameOrder {nameOrder = order'} <- withStore $ \db -> getNameOrder db user now nameOrderId
+  when (stageOf order' /= stageOf order) $ do
+    user' <- withStore (`getUser` userId)
+    toView $ CEvtNameOrderChanged user' order'
+  pure $ case order' of
+    NameOrder {stage = NOSPlaced {registration}} | nameOrderActive order' -> Just registration
+    _ -> Nothing
+  where
+    stageOf NameOrder {stage} = stage
+    readView = do
+      key <- orderRequestKey nameOrderId (orderAccount accountIndex)
+      view <- registrationCommand key NCReadRegistration {registrationId, seenVersion = Nothing}
+      case vwPhase view of
+        PVCommitted {signature = SLapsed} -> registrationCommand key NCRetry {registrationId}
+        PVCommitted {signature = SAwaiting {toSign = TSRead {intentNonce, acceptance}}} ->
+          revealAgain intentNonce acceptance >>= maybe (pure view) (\reveal -> registrationCommand key NCReveal {registrationId, reveal})
+        _ -> pure view
+    registrationCommand key command =
+      nameServiceRequest NRMBackground user (Just key) (nameRequestCommand key command) >>= \case
+        STPNameRegistration {registration} -> pure registration
+        r -> nameServiceRefused r
+    revealAgain intentNonce asked@AcceptanceAsked {community = askedCommunity, policy, termsHash = askedHash} = do
+      (deployment@NamesDeployment {namePolicy}, _) <- namesConfig NRMBackground user
+      case (order, sentOrder) of
+        (NameOrder {simplexDomain = StrJSON SimplexDomain {domain = label}, terms = NameTermsText {community, termsHash}}, Just SentFields {sfDuration})
+          | askedCommunity == community && askedHash == termsHash && policy == namePolicy -> do
+              account <- orderAccount accountIndex
+              serviceNow <- namesNow
+              g <- asks random
+              let r = nameRegistration deployment account label RevealLinks {contact = contactLink, channel = Nothing} sfDuration
+              Just <$> (liftIO (signReveal g deployment account r codeDisputeDays intentNonce asked $ systemSeconds $ addUTCTime revealSeconds serviceNow) >>= either (throwChatError . CEInternalError) pure)
+        _ -> pure Nothing
+readNameOrder _ _ = pure Nothing
+
+claimName :: User -> NameOrder -> CM Bool
+claimName User {userId} NameOrder {simplexDomain, opens} = case opens of
+  NONothing -> pure True
+  NOAddress ->
+    (readTVarIO =<< asks currentUser) >>= \case
+      Just User {userId = activeUserId}
+        | activeUserId == userId -> do
+            cxt <- chatStoreCxt
+            (True <$ processChatCommand cxt NRMBackground (APISetUserDomain userId $ Just simplexDomain))
+              `catchAllErrors` \e -> False <$ logNote ("name claim not set yet: " <> tshow e)
+      _ -> pure False
+
 -- | The only clock badge code reads, so a test can move the client and the service together.
 badgeNow :: CM UTCTime
 badgeNow = asks (badgeCurrentTime . config) >>= liftIO
@@ -6984,6 +7322,15 @@ chatCommandP =
       "/_wallet export master" $> APIExportWalletMnemonic,
       "/_wallet delete" $> APIDeleteWallet,
       "/_wallet " *> (APIGetWallet <$> A.decimal),
+      "/_name code " *> (APICheckNameCode <$> A.decimal <* A.space <*> textP),
+      "/_name search " *> (APISearchName <$> A.decimal <* A.space <*> (StrJSON <$> strP)),
+      "/_name order " *> (APICreateNameOrder <$> A.decimal <* A.space <*> (StrJSON <$> strP) <* A.space <*> (maybe (Left "bad name opens") Right . textDecode <$?> (safeDecodeUtf8 <$> A.takeTill (== ' '))) <* A.space <*> textP),
+      "/_name register " *> (APIRegisterNameWithCode <$> A.decimal <* A.space <*> A.decimal <* A.space <*> strP),
+      "/_name orders " *> (APIGetNameOrders <$> A.decimal),
+      "/name code " *> (CheckNameCode <$> textP),
+      "/name search " *> (SearchName . StrJSON <$> strP),
+      "/name register " *> (RegisterName <$> (StrJSON <$> strP) <* A.space <*> (safeDecodeUtf8 <$> A.takeTill (== ' ')) <*> (" nothing" $> NONothing <|> pure NOAddress) <* " terms=" <*> strP),
+      "/name orders" $> GetNameOrders,
       "/_call invite @" *> (APISendCallInvitation <$> A.decimal <* A.space <*> jsonP),
       "/call " *> char_ '@' *> (SendCallInvitation <$> displayNameP <*> pure defaultCallType),
       "/_call reject @" *> (APIRejectCall <$> A.decimal),

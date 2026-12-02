@@ -119,7 +119,7 @@ import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD (..), labelHash
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
 import StoreService.Config (ChainConfig (..), NamesConfig (..), ServiceConfig (..))
-import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, hex, selector, uint256)
+import Simplex.Chat.Names.Abi (AbiValue (..), abiBytes, abiTuple, hex, selector, uint256)
 import StoreService.Names.Chain (Hex32 (..), TxHash (..))
 import StoreService.Names.Contracts (Contracts (ctDeadline, ctViewSlots), newContracts)
 import StoreService.Names.Codes (CodeRefusal (..), prepaidCodeHash)
@@ -127,8 +127,14 @@ import StoreService.Names.Community (AcceptanceAsked (..))
 import StoreService.Names.Orders (OrdersEnv (..))
 import qualified StoreService.Names.Orders as Orders
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, newPhases)
-import StoreService.Names.Registration (DisputeDays, Registration (..), acceptanceDigest, makeCommitment, methodDisputeDays, minDisputeDays, policyDomain, registerIntentDigest, sponsorDomain, termsKind)
-import StoreService.Names.Signatures (AgreedTerms (..), NameCommandTag (..), OrderFields (..), RequestKeyBinding (..), orderMessage, parseChecksumAddress, personalDigest, requestMessage)
+import Simplex.Chat.Names.Registration (DisputeDays, Registration (..), acceptanceDigest, codeDisputeDays, makeCommitment, methodDisputeDays, minDisputeDays, policyDomain, registerIntentDigest, sponsorDomain, termsKind)
+import Simplex.Chat.Names.Service (NamesDeployment (..), RevealLinks (..), TermsLink (..))
+import Simplex.Chat.Names.Sign (NameAccount (..), NameRequestKey (NameRequestKey, binding), bindRequestKey, nameAccount, nameRegistration, orderFields, signReveal)
+import Simplex.Chat.Names.Types (NameTermsText (..), nameTermsText)
+import Simplex.Chat.Wallet (WalletAddress (..))
+import Simplex.Messaging.Crypto.BIP39 (mkEntropy)
+import Simplex.Messaging.Crypto.BIP44 (mkAccountIndex)
+import StoreService.Names.Signatures (AgreedTerms (..), NameCommandTag (..), OrderFields (..), RequestKeyBinding (..), checkBinding, orderMessage, parseChecksumAddress, personalDigest, requestMessage)
 import StoreService.Names.Store
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.Unavailable (ListRefusal (..), addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable, unavailableName)
@@ -142,7 +148,7 @@ import StoreService.Waiters (Waiters, newWaiters)
 import StoreService.Web.Http (HttpEnv (..), Limit (..), codeLimit, invoicesLimit, takeToken)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Codes (codeCheckHandler)
-import StoreService.Web.Names.Orders (legacyCodeOrderHandler)
+import StoreService.Web.Names.Orders (Answer (..), codeOrderHandler, legacyCodeOrderHandler)
 import StoreService.Web.Server (WebEnv (..), newWebEnv, webApp, webSettings)
 import System.Directory (createDirectoryIfMissing)
 import System.Timeout (timeout)
@@ -189,6 +195,9 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "refuses a body over 16384 bytes, a missing or malformed code and a malformed order, accepting the longest order" testCodeSizes
     it "runs code orders in the code's turn, one of two spending one code for two names winning, the other answered code_reserved" testConcurrentCodeOrders
     it "answers the code's refusal when its reservation fails in the insert, writing nothing" testCodeNotReservable
+  describe "app orders" $ do
+    it "places a code order the app signs with the webapp wallet's account 0, binding its request key to the account" testAppCodeOrder
+    it "takes the terms text the app shows only with the link's hash and the link's digest of the text" testAppTermsText
   describe "terms" $ do
     it "answers terms_changed with the current terms and community, listed or not, creating nothing, and takes an ini-only name under the general terms" testTermsChanged
     it "takes only the current terms of the name's kind: not an old version, other terms or the other kind, listed or not" testCheckTerms
@@ -2169,6 +2178,37 @@ testNewFormSignatures = withOrders $ \ctx -> do
   let malformed = J.object ["binding" .= ("AAAA" :: Text), "command" .= J.object ["type" .= ("find" :: Text)]]
   sendNames ctx session pk malformed `shouldReturn` refusedWith 400 "bad_request"
   fst <$> sendNames ctx session pk (find binding) `shouldReturn` 200
+
+testAppCodeOrder :: IO ()
+testAppCodeOrder = withOrders $ \ctx@Ctx {cOrders = env@OrdersEnv {oeConfig = NamesConfig {nTLD, nChain = ChainConfig {cChainId, cSponsor, cResolver}}}, cRandom} -> do
+  (code, PrepaidCode {pcId}) <- issueCode ctx 8 2 id
+  entropy <- either fail pure $ mkEntropy $ BA.convert $ unhex "6f2d1c9a4b7e3f80d15a2c6e9b04f7a3"
+  index <- either fail pure $ mkAccountIndex 0
+  account@NameAccount {account = WalletAddress {address = accountAddress}} <- either fail pure =<< nameAccount cRandom entropy index
+  accountAddress `shouldBe` ownerA
+  let deployment = NamesDeployment {chainId = cChainId, tld = nTLD, sponsor = cSponsor, resolver = cResolver, namePolicy = fakeNamePolicy}
+      r = nameRegistration deployment account "alicebakery" RevealLinks {contact = Nothing, channel = Nothing} (yearsDuration 2 orderTime)
+      asked = AcceptanceAsked {community = False, policy = fakeNamePolicy, termsHash = Hex32 fakeGeneralTerms, nonce = 0}
+  sent <- either fail pure =<< orderFields cRandom account r AgreedTerms {communityName = False, termsHash = Hex32 fakeGeneralTerms}
+  appReveal <- either fail pure =<< signReveal cRandom deployment account r codeDisputeDays 0 asked (RoundedSystemTime $ fromIntegral orderSeconds + 7 * 86400)
+  NameRequestKey {binding} <- either fail pure =<< bindRequestKey cRandom account (RoundedSystemTime $ fromIntegral orderSeconds + 3600)
+  checkBinding orderTime NCTCodeOrder binding `shouldReturn` Right ownerA
+  fields <- either (fail . show) pure $ Orders.sentFields sent
+  waiters <- newWaiters
+  Answer {aResponse} <- codeOrderHandler env [] waiters ownerA fields code appReveal
+  rid <- either (fail . show) pure aResponse
+  placedOrder <- registrationById ctx rid
+  (nrPhase placedOrder, nrOwner placedOrder, nrPayment placedOrder) `shouldBe` (OQueued, ownerA, OPCode pcId)
+
+testAppTermsText :: IO ()
+testAppTermsText = do
+  let link = fakeTermsLink fakeGeneralTermsText
+      general = TermsLink {link, hash = Hex32 fakeGeneralTerms}
+      text = decodeLatin1 fakeGeneralTermsText
+  nameTermsText False general text `shouldBe` Right NameTermsText {community = False, link, termsHash = Hex32 fakeGeneralTerms, text}
+  nameTermsText False general (decodeLatin1 fakeNewGeneralTermsText) `shouldBe` Left "the terms text is not the one the link names"
+  nameTermsText False general {hash = Hex32 fakeNewGeneralTerms} text `shouldBe` Left "the terms hash is not of the terms link"
+  nameTermsText False TermsLink {link = T.takeWhile (/= '#') link, hash = Hex32 $ C.keccak256 $ encodeUtf8 $ T.takeWhile (/= '#') link} text `shouldBe` Left "the terms text is not the one the link names"
 
 testNewFormCodeOrder :: IO ()
 testNewFormCodeOrder = withOrders $ \ctx -> do

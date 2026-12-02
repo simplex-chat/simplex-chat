@@ -8,7 +8,7 @@
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TypeApplications #-}
 
-module StoreService.Names.Registration
+module Simplex.Chat.Names.Registration
   ( Registration (..),
     RegisterIntent (..),
     DisputeDays,
@@ -66,6 +66,7 @@ import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word64)
+import Simplex.Chat.Names.Abi (AbiValue (..), Hex32 (..), abiArray, abiBytes, abiTuple, addressWord, selector, uint256)
 import Simplex.Chat.PaymentService.Types (ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Protocol (ConnShortLink (..), ConnectionMode (..), ContactConnType (..))
 import Simplex.Messaging.Crypto (keccak256)
@@ -77,8 +78,6 @@ import Simplex.Messaging.Eth.EIP712 (Eip712Domain (..), Eip712Value (..), hashTy
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON)
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD (..), labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
-import StoreService.Names.Abi (AbiValue (..), abiArray, abiBytes, abiTuple, addressWord, selector, uint256)
-import StoreService.Names.Chain (Hex32 (..))
 
 data Registration = Registration
   { rLabel :: Text,
@@ -142,6 +141,9 @@ data RegisterIntent = RegisterIntent
 newtype DisputeDays = DisputeDays Int
   deriving (Eq, Ord, Show)
   deriving newtype (J.ToJSON)
+
+instance J.FromJSON DisputeDays where
+  parseJSON v = J.parseJSON v >>= maybe (fail "dispute days outside the contract's bounds") pure . mkDisputeDays
 
 mkDisputeDays :: Int -> Maybe DisputeDays
 mkDisputeDays n
@@ -347,4 +349,4 @@ tldLabel TLDWeb = ""
 
 $(JQ.deriveJSON (enumJSON $ dropPrefix "LK") ''LinkKind)
 
-$(JQ.deriveFromJSON defaultJSON ''TermsAcceptance)
+$(JQ.deriveJSON defaultJSON ''TermsAcceptance)

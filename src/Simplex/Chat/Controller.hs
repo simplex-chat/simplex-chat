@@ -69,6 +69,10 @@ import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme
 import Simplex.Chat.Util (liftIOEither)
+import Simplex.Chat.Names.Abi (Hex32)
+import Simplex.Chat.Names.Service (NamesDeployment)
+import Simplex.Chat.Names.Sign (NameRequestKey)
+import Simplex.Chat.Names.Types (NameCodeCheck, NameOpens, NameOrder, NameOrderError, NameSearch)
 import Simplex.Chat.Wallet (WalletAddress, WalletInfo)
 import Simplex.FileTransfer.Description (FileDescriptionURI)
 import Simplex.Messaging.Server.Information (ServerPublicInfo)
@@ -162,6 +166,9 @@ data ChatConfig = ChatConfig
     -- Local testing only: the badge worker treats a request as due this often, instead of near the
     -- credential's expiry, so a renewal can be watched without waiting weeks.
     badgeDevRequestInterval :: Maybe NominalDiffTime,
+    namesDeployments :: [NamesDeployment],
+    nameOrderReadInterval :: NominalDiffTime,
+    nameOrderIdleInterval :: NominalDiffTime,
     confirmMigrations :: MigrationConfirmation,
     presetServers :: PresetServers,
     shortLinkPresetServers :: NonEmpty SMPServer,
@@ -340,6 +347,9 @@ data ChatController = ChatController
     -- one badge worker per user: badge state is per profile, and one profile must not stall another
     badgeWorkers :: TMap UserId (SessionVar BadgeWorker),
     storeReceiptWorkers :: TMap UserId Worker,
+    nameOrderWorkers :: TMap UserId Worker,
+    nameRequestKeys :: TMap Int64 NameRequestKey,
+    namesClockOffset :: TVar (Maybe NominalDiffTime),
     badgeSeq :: TVar Int,
     relayGroupLinkChecksAsync :: TVar (Maybe (Async ())),
     webPreviewState :: Maybe WebPreviewState,
@@ -454,6 +464,15 @@ data ChatCommand
   | APICreateWalletAccount {userId :: UserId}
   | APIExportWalletMnemonic
   | APIDeleteWallet
+  | APICheckNameCode {userId :: UserId, code :: Text}
+  | APISearchName {userId :: UserId, simplexName :: StrJSON "SimplexDomain" SimplexDomain}
+  | APICreateNameOrder {userId :: UserId, simplexName :: StrJSON "SimplexDomain" SimplexDomain, opens :: NameOpens, code :: Text}
+  | APIRegisterNameWithCode {userId :: UserId, nameOrderId :: Int64, termsHash :: Hex32}
+  | APIGetNameOrders {userId :: UserId}
+  | CheckNameCode Text
+  | SearchName (StrJSON "SimplexDomain" SimplexDomain)
+  | RegisterName (StrJSON "SimplexDomain" SimplexDomain) Text NameOpens Hex32
+  | GetNameOrders
   | APISendCallInvitation ContactId CallType
   | SendCallInvitation ContactName CallType
   | APIRejectCall ContactId
@@ -767,6 +786,15 @@ allowRemoteCommand = \case
   APICreateWallet -> False
   APIExportWalletMnemonic -> False
   APIDeleteWallet -> False
+  APICheckNameCode {} -> False
+  APISearchName {} -> False
+  APICreateNameOrder {} -> False
+  APIRegisterNameWithCode {} -> False
+  APIGetNameOrders {} -> False
+  CheckNameCode _ -> False
+  SearchName _ -> False
+  RegisterName {} -> False
+  GetNameOrders -> False
 #if !defined(dbPostgres)
   APIExportArchive _ -> False
   APIImportArchive _ -> False
@@ -903,6 +931,10 @@ data ChatResponse
   | CRBadgeLedger {user :: User, badgeLedger :: [StatementEntry]}
   | CRWallet {user :: User, walletInfo :: WalletInfo}
   | CRWalletMnemonic {user :: User, mnemonic :: Text}
+  | CRNameCodeCheck {user :: User, nameCodeCheck :: NameCodeCheck}
+  | CRNameSearch {user :: User, nameSearch :: NameSearch}
+  | CRNameOrder {user :: User, nameOrder :: NameOrder}
+  | CRNameOrders {user :: User, nameOrders :: [NameOrder], wordsShown :: Bool}
   | CRWalletAddress {user :: User, walletAddress :: WalletAddress}
   | CRUserAcceptedGroupSent {user :: User, groupInfo :: GroupInfo, hostContact :: Maybe Contact}
   | CRUserDeletedMembers {user :: User, groupInfo :: GroupInfo, members :: [GroupMember], withMessages :: Bool, msgSigned :: Bool}
@@ -1024,6 +1056,7 @@ data ChatEvent
   | CEvtServiceRequest {user :: User, requestId :: AgentInvId, signerKey :: Maybe C.PublicKeyEd25519, requestData :: J.Object}
   | CEvtServiceReplySent {connectionId :: AgentConnId}
   | CEvtBadgeChanged {user :: User, badgeState :: Maybe BadgeState} -- badge state changed, including a renewal that arrived without a command
+  | CEvtNameOrderChanged {user :: User, nameOrder :: NameOrder}
   | CEvtBadgeAlert {user :: User, badgeAlert :: BadgeAlert}
   | CEvtStorePurchaseCredited {user :: User, invoiceId :: Text} -- the held store receipt of this invoice was credited, so its store transaction can be finished
   | CEvtStorePurchaseRefused {user :: User, invoiceId :: Text, refusal :: BadgeIssueFailure} -- the held store receipt of this invoice was refused
@@ -1632,6 +1665,7 @@ data ChatErrorType
   | CEAgentNoSubResult {agentConnId :: AgentConnId}
   | CECommandError {message :: String}
   | CEBadgeRedeemError {badgeRedeemError :: BadgeRedeemError}
+  | CENameOrderError {nameOrderError :: NameOrderError}
   | CEServerProtocol {serverProtocol :: AProtocolType}
   | CEAgentCommandError {message :: String}
   | CEInvalidFileDescription {message :: String}

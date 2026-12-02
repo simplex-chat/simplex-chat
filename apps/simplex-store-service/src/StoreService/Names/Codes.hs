@@ -30,19 +30,16 @@ import Simplex.Chat.Badges.Ledger (addMonths)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.Bot.Store (withDB')
 import Simplex.Chat.Controller (ChatController (..))
+import Simplex.Chat.Names.Abi (Hex32 (..))
+import Simplex.Chat.Names.Service (CodeState (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
-import Simplex.Messaging.Encoding.String (TextEncoding (..))
 import StoreService.Group.Command (maxNameYears)
-import StoreService.Names.Chain (Hex32 (..))
 import StoreService.Names.Phases (RegistrationId)
 import StoreService.Names.Store (CmdSource, CodeHash, CodeHashTaken (..), CodeId, NewPrepaidCode (..), PrepaidCode (..), getPrepaidCode, getPrepaidCodeById, insertPrepaidCode, releasePrepaidCode, revokePrepaidCode, spendLandedPrepaidCode)
 import StoreService.Names.Turns (Turns, withCodeTurn)
 import StoreService.Store (RevokeResult (..))
 import StoreService.Store.Invoices (currentSecond)
-
-data CodeState = CSUnused | CSReserved | CSUsed | CSRevoked | CSExpired | CSUnpaid
-  deriving (Eq, Show, Enum, Bounded)
 
 -- | A code revoked while its order held it can still be spent by that order, so a spent code reads as used.
 codeState :: UTCTime -> PrepaidCode -> CodeState
@@ -55,23 +52,6 @@ codeState now PrepaidCode {pcReservedBy, pcHolderTakenAt, pcSpentAt, pcRevokedAt
   | otherwise = CSUnused
   where
     expired = maybe False (<= now) pcExpiresAt
-
-instance TextEncoding CodeState where
-  textEncode = \case
-    CSUnused -> "unused"
-    CSReserved -> "reserved"
-    CSUsed -> "used"
-    CSRevoked -> "revoked"
-    CSExpired -> "expired"
-    CSUnpaid -> "unpaid"
-  textDecode = \case
-    "unused" -> Just CSUnused
-    "reserved" -> Just CSReserved
-    "used" -> Just CSUsed
-    "revoked" -> Just CSRevoked
-    "expired" -> Just CSExpired
-    "unpaid" -> Just CSUnpaid
-    _ -> Nothing
 
 data CodeRefusal = CRInvalid | CRUsed | CRReserved | CRExpired | CRPaymentPending | CRNotCovering
   deriving (Eq, Show)

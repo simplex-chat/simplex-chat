@@ -20,7 +20,7 @@ import qualified Data.Text as T
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word64)
 import Network.HTTP.Types (status200)
-import Network.Wai (Request, ResponseReceived)
+import Network.Wai (Request, Response, ResponseReceived)
 import Simplex.Chat.PaymentService.Types (InvoiceId)
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
@@ -85,7 +85,7 @@ legacyFindHandler env@OrdersEnv {oeNow} req respond =
     refuse = refused "POST /api/registration/find"
 
 -- | POST /api/registration/find, the owner's orders newest first.
-findHandler :: OrdersEnv -> Address -> IO Answer
+findHandler :: OrdersEnv -> Address -> IO (Answer Response)
 findHandler OrdersEnv {oeStore} owner = do
   rs <- withTransaction oeStore (`findRegistrations` owner)
   pure $ answerNow $ jsonResponse status200 $ J.toJSON FindAnswer {registrations = map foundOrder rs}
@@ -116,7 +116,7 @@ legacySelectNameHandler env@OrdersEnv {oeNow} providers waiters rid req respond 
     refuse = refused "POST /api/registration/:id/name"
 
 -- | POST /api/registration/:id/name, a name selected for a taken order, under the turns of both names, with a new order's checks.
-selectNameHandler :: OrdersEnv -> [Provider] -> Waiters -> RegistrationId -> Address -> IO Answer -> OrderFields -> RevealRequest -> IO Answer
+selectNameHandler :: OrdersEnv -> [Provider] -> Waiters -> RegistrationId -> Address -> IO (Answer Response) -> OrderFields -> RevealRequest -> IO (Answer Response)
 selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow} providers waiters rid@(RegistrationId ridText) owner otherOwner order reveal =
   withTransaction oeStore (`getRegistration` rid) >>= \case
     Nothing -> pure $ refusalAnswer NRNotFound
@@ -154,7 +154,7 @@ selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow}
     refuse = refused what
 
 -- | Published after the turn, as the answer is sent.
-written :: OrdersEnv -> RegistrationId -> Int64 -> Answer -> Answer
+written :: OrdersEnv -> RegistrationId -> Int64 -> Answer a -> Answer a
 written OrdersEnv {oePhases} rid v a = a {aAfter = atomically $ publish oePhases rid v}
 {-# INLINE written #-}
 

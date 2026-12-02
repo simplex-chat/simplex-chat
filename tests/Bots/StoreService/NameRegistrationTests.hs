@@ -5,7 +5,7 @@
 module Bots.StoreService.NameRegistrationTests (badgeNameRegistrationTests) where
 
 import StoreService.Names.Chain
-import StoreService.Names.Registration
+import Simplex.Chat.Names.Registration
 import StoreService.Names.Revert (RevertName (..), RevertReason (..))
 import StoreService.Names.Signatures (parseSignature)
 import Bots.StoreService.FakeEthNode

@@ -15,7 +15,7 @@ module Bots.StoreService.WebUIMock
   )
 where
 
-import StoreService.Names.Registration (DisputeDays, RegisterIntent (..), Registration, registerIntentDigest)
+import Simplex.Chat.Names.Registration (DisputeDays, RegisterIntent (..), Registration, registerIntentDigest)
 import Control.Concurrent.STM (TVar, atomically)
 import Control.Monad (guard)
 import Crypto.Number.Serialize (i2ospOf_, os2ip)

@@ -43,7 +43,7 @@ import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Util (tshow)
 import StoreService.Config (ListenerConfig (..))
 import StoreService.Metrics
-import StoreService.Names.Abi (AbiValue (..), abiArray, abiBytes, abiTuple, addressWord, selector, uint256)
+import Simplex.Chat.Names.Abi (AbiValue (..), abiArray, abiBytes, abiTuple, addressWord, selector, uint256)
 import StoreService.Names.Census (RegisteredNames (..))
 import StoreService.Names.Chain (TxHash (..))
 import StoreService.Names.Contracts (newContracts, termsOf, termsText)

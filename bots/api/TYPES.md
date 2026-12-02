@@ -64,6 +64,7 @@ This file is generated automatically.
 - [ChatWallpaper](#chatwallpaper)
 - [ChatWallpaperScale](#chatwallpaperscale)
 - [ClientNotice](#clientnotice)
+- [CodeState](#codestate)
 - [Color](#color)
 - [CommandError](#commanderror)
 - [CommandErrorType](#commanderrortype)
@@ -164,6 +165,7 @@ This file is generated automatically.
 - [MsgVerified](#msgverified)
 - [NameChange](#namechange)
 - [NameErrorType](#nameerrortype)
+- [NameOrderError](#nameordererror)
 - [NamePrice](#nameprice)
 - [NameWarning](#namewarning)
 - [NavigationInfo](#navigationinfo)
@@ -1547,6 +1549,10 @@ BadgeRedeemError:
 - type: "badgeRedeemError"
 - badgeRedeemError: [BadgeRedeemError](#badgeredeemerror)
 
+NameOrderError:
+- type: "nameOrderError"
+- nameOrderError: [NameOrderError](#nameordererror)
+
 AgentCommandError:
 - type: "agentCommandError"
 - message: string
@@ -1851,6 +1857,19 @@ self == 'direct' ? '@' : self == 'group' ? '#' : self == 'local' ? '*' : '' // J
 
 **Record type**:
 - ttl: int64?
+
+
+---
+
+## CodeState
+
+**Enum type**:
+- "unused"
+- "reserved"
+- "used"
+- "revoked"
+- "expired"
+- "unpaid"
 
 
 ---
@@ -3562,6 +3581,54 @@ RESOLVER:
 
 ---
 
+## NameOrderError
+
+**Discriminated union type**:
+
+ServiceNotConfigured:
+- type: "serviceNotConfigured"
+
+HiddenProfile:
+- type: "hiddenProfile"
+
+NameNotOrderable:
+- type: "nameNotOrderable"
+
+NoAddressLink:
+- type: "noAddressLink"
+
+InvalidCode:
+- type: "invalidCode"
+
+CodeNotUsable:
+- type: "codeNotUsable"
+- state: [CodeState](#codestate)
+
+CodeNotCovering:
+- type: "codeNotCovering"
+- minLength: int
+
+TermsNotCurrent:
+- type: "termsNotCurrent"
+
+DeploymentNotPinned:
+- type: "deploymentNotPinned"
+
+OrderNotDraft:
+- type: "orderNotDraft"
+
+ServiceRefused:
+- type: "serviceRefused"
+- refusal: string
+- retryAfter: int?
+
+InvalidResponse:
+- type: "invalidResponse"
+- message: string
+
+
+---
+
 ## NamePrice
 
 **Record type**:
@@ -5060,6 +5127,10 @@ WalletNotFound:
 
 DuplicateWallet:
 - type: "duplicateWallet"
+
+NameOrderNotFound:
+- type: "nameOrderNotFound"
+- nameOrderId: int64
 
 WorkItemError:
 - type: "workItemError"

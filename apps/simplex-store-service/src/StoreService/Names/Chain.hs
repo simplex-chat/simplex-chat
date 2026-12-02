@@ -49,9 +49,8 @@ import Data.Aeson ((.:), (.:?), (.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Types as JT
 import qualified Data.Attoparsec.ByteString.Char8 as A
-import Data.ByteArray.Encoding (Base (Base16), convertFromBase, convertToBase)
+import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.ByteString (ByteString)
-import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as LB
 import Data.Char (isHexDigit)
 import Data.List (foldl', sort)
@@ -65,15 +64,13 @@ import qualified Network.HTTP.Client as HTTP
 import Network.HTTP.Client.TLS (newTlsManager)
 import Network.HTTP.Types (hContentType, methodPost, statusCode, statusIsSuccessful)
 import Numeric (showHex)
-import Simplex.Messaging.Agent.Store.DB (Binary (..), FromField (..), ToField (..), blobFieldDecoder)
+import Simplex.Chat.Names.Abi (Hex32 (..), TxHash (..), hex, parseText)
 import Simplex.Messaging.Crypto (keccak256)
 import Simplex.Messaging.Crypto.Secp256k1 (Secp256k1PrivateKey)
-import Simplex.Messaging.Encoding.String (StrEncoding (..), StrJSON (..))
 import Simplex.Messaging.Eth.Address (Address, addressFromPrivateKey, recoverAddress)
 import Simplex.Messaging.Eth.Transaction (Eip1559Tx (..), decodeEip1559Tx, eip1559SigningHash, signEip1559Tx)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
 import Simplex.Messaging.Util (AnyError (..), tryAllOwnErrors', tshow)
-import StoreService.Names.Abi (abiWordSize, hex, lowerHexP, parseText)
 import StoreService.Names.Revert (RevertReason (..), decodeRevert, maxNodeMessageLength)
 import System.Timeout (timeout)
 
@@ -110,28 +107,6 @@ data ChainError
 
 instance AnyError ChainError where
   fromSomeException = ChainUnavailable . tshow
-
--- | A 32-byte value whose text form is 0x and 64 lowercase hex digits, stored as its bytes.
-newtype Hex32 = Hex32 {unHex32 :: ByteString}
-  deriving (Eq, Ord, Show)
-  deriving (J.ToJSON, J.FromJSON) via (StrJSON "Hex32" Hex32)
-
-instance StrEncoding Hex32 where
-  strEncode (Hex32 b) = "0x" <> convertToBase Base16 b
-  strP = Hex32 <$> (A.string "0x" *> lowerHexP abiWordSize)
-
-instance FromField Hex32 where fromField = blobFieldDecoder hex32
-
-instance ToField Hex32 where toField (Hex32 b) = toField (Binary b)
-
-hex32 :: ByteString -> Either String Hex32
-hex32 b
-  | B.length b == abiWordSize = Right $ Hex32 b
-  | otherwise = Left "not 32 bytes"
-
-newtype TxHash = TxHash Hex32
-  deriving (Eq, Show)
-  deriving newtype (StrEncoding, J.ToJSON, J.FromJSON, FromField, ToField)
 
 data SignedTx = SignedTx {stRaw :: ByteString, stHash :: TxHash}
   deriving (Eq, Show)

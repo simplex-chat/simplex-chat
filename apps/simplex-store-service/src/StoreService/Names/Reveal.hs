@@ -2,7 +2,6 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE TemplateHaskell #-}
 
 -- | The reveal's checks, in the contract's order: the signed label, the order's own label and links,
 -- the commitment, the owner's intent, the terms acceptance, and the links' kinds last.
@@ -18,46 +17,26 @@ where
 import Control.Logger.Simple (logWarn)
 import Control.Monad (unless)
 import Control.Monad.Except (ExceptT (..), liftEither, runExceptT)
-import qualified Data.Aeson.TH as JQ
 import Data.Bifunctor (first)
 import Data.Functor ((<&>))
 import Data.Maybe (listToMaybe)
-import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (UTCTime, addUTCTime)
 import Data.Word (Word64)
 import Simplex.Chat.Badges.Code (nameLengthInt)
-import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
+import Simplex.Chat.Names.Registration (DisputeDays, LinkKind (..), RegisterIntent (..), Registration (..), TermsAcceptance (..), makeCommitment, nameLink, policyDomain, sponsorDomain, termsKind, verifyAcceptance, verifyRegisterIntent)
+import Simplex.Chat.Names.Service (RevealLinks (..), RevealRequest (..))
 import Simplex.Messaging.Eth.Address (Address)
-import Simplex.Messaging.Parsers (defaultJSON)
 import Simplex.Messaging.SimplexName (labelHash)
-import Simplex.Messaging.SystemTime (SystemSeconds, roundedToUTCTime)
+import Simplex.Messaging.SystemTime (roundedToUTCTime)
 import Simplex.Messaging.Util (tshow)
 import StoreService.Config (ChainConfig (..), NamesConfig (..))
-import StoreService.Names.Chain (Hex32)
 import StoreService.Names.Orders (OrderRefusal (..), signedRequestSeconds)
 import StoreService.Names.Community (AcceptanceAsked (..), currentAcceptance)
 import StoreService.Names.Contracts (Contracts, sponsorNonce)
 import StoreService.Names.Label (validLabel)
-import StoreService.Names.Registration (DisputeDays, LinkKind (..), RegisterIntent (..), Registration (..), TermsAcceptance (..), makeCommitment, nameLink, policyDomain, sponsorDomain, termsKind, verifyAcceptance, verifyRegisterIntent)
 import StoreService.Names.Signatures (OrderFields (..))
 import StoreService.Names.Store (NameReveal (..))
-
-data RevealRequest = RevealRequest
-  { label :: Text,
-    signature :: RecoverableSignature,
-    secret :: Hex32,
-    records :: RevealLinks,
-    nonce :: Word64,
-    deadline :: SystemSeconds,
-    acceptance :: TermsAcceptance
-  }
-
-data RevealLinks = RevealLinks {contact :: Maybe Text, channel :: Maybe Text}
-
-$(JQ.deriveFromJSON defaultJSON ''RevealLinks)
-
-$(JQ.deriveFromJSON defaultJSON ''RevealRequest)
 
 isRepeat :: RevealRequest -> NameReveal -> Bool
 isRepeat RevealRequest {label, signature} NameReveal {rvLabel, rvSignature} = label == rvLabel && signature == rvSignature
