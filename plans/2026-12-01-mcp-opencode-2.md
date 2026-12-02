@@ -13,7 +13,7 @@ opencode 2 doesn't run plugins of opencode 1, so a person who uses opencode 2 ca
 - The cost at the end of a turn contains the requests for the session's title, as opencode 2 counts them.
 - Sessions of `opencode run` get a group when they run in the background service, as the plugin can't tell them from other sessions, and none in a private server.
 - Each load of a project in the background service opens a session with a group, also a load for `opencode run`, an automation or the move of a session.
-- `/approve N all` doesn't cover the requests of opencode's automations.
+- `/approve N all` doesn't cover the requests of opencode's automations, nor the turns that a watch of OpenCode Console wakes, until a person prompts the session.
 - The checks of calls apply in every session, also without a group.
 
 ## Parts
@@ -82,7 +82,7 @@ sequenceDiagram
   end
   O->>P: hook evaluate: action, resources, effect allow or ask
   P->>P: a command that is not plain steps, with effect allow by a rule for single commands: ask
-  P->>P: tool approved for the session: allow
+  P->>P: tool approved for the session, in a step after a person's prompt: allow
   P-->>O: effect
   opt effect is ask
     O->>P: event permission.asked
@@ -102,7 +102,15 @@ sequenceDiagram
 
 - A path argument that leads through a link is refused with the name of its real place, unless the rules allow that place, as in version 1; also for `glob`, `grep`, `generate_image`, `generate_video`, `opencode_session_move`, also called by its Code Mode name, the headers of a patch and the instruction files beside a read file. `cd` is refused.
 - A command whose form, as written or without quotes and repeated blanks, the rules for the shell deny is refused. Unless these rules allow every command, a command that is not plain steps, whose forms the rules treat differently, or that changes to a folder out of the project is asked for as a whole. Version 1 refuses these; version 2 asks.
-- `/approve N all` covers the calls that the model makes in live turns, after a recheck of their paths; requests of automations are excluded, also the turns after an automation's prompt.
+- `/approve N all` covers the calls that the model makes in live turns, after a recheck of their paths; requests of automations are excluded, also the steps after an automation's prompt or after a message of OpenCode Console's watches, until a step after a person's prompt. Before each step, the newest of these messages decides; a person's prompt is known by its ID from the hook `prompt`, while the plugin runs, the others by their metadata `automation` and `source: "console.watch"`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> attended
+  attended --> unattended: step after an automation's prompt or a message of a watch
+  unattended --> attended: step after a person's prompt
+  note right of unattended: also the session's subagents; the sessions ses_aut_ of automations' runs always
+```
 - References in prompts of subagents: no check, as opencode 2 doesn't expand them.
 - A failing `execute.before` hook refuses its call; when the rules can't be read at `evaluate`, a request that would be allowed asks.
 - Code Mode: the program is not asked for; each request, file, MCP tool and command in it is, by its own rule.
@@ -119,6 +127,6 @@ sequenceDiagram
 
 - `test/unit/opencode2.test.ts`: the server part against a fake service and a fake context of version 2: start, terminal state, prompts, texts, turns, steps, subagents, permissions, whole commands, questions, tools.
 - `test/unit/call-guard.test.ts`: the checks of version 2's calls.
-- `test/e2e/opencode2.test.ts`: opencode 2.4.3 from npm, pinned by its checksum, as `opencode serve` without a terminal: prompt and text from both sides, permissions, commands, links, instructions, edits, interrupts, rejections, questions from both sides, the SimpleX tools, a subagent with an approval for the session, a failure, a restart, a second session.
+- `test/e2e/opencode2.test.ts`: opencode 2.4.3 from npm, pinned by its checksum, as `opencode serve` without a terminal: prompt and text from both sides, permissions, commands, links, instructions, edits, interrupts, rejections, questions from both sides, the SimpleX tools, a subagent with an approval for the session, a turn woken by a message with the metadata of a watch of OpenCode Console, a failure, a restart, a second session.
 - The terminal part, by hand in opencode 2.4.3 and 1.19.5 in containers without network: the notice is a toast.
 - The scenarios of version 1 are unchanged and run with the same entry, with opencode 1.19.5 and 1.19.6.

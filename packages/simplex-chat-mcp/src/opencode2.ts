@@ -28,8 +28,8 @@ export interface Context {
     create(input: {location: {directory: string}}): Promise<SessionInfo>
     get(input: {sessionID: string}): Promise<SessionInfo>
     prompt(input: {sessionID: string; text: string}): Promise<unknown>
-    hook(name: "prompt", callback: (input: {sessionID: string; prompt: {text: string}; metadata?: Fields}) => Promise<void>): Promise<unknown>
-    hook(name: "context", callback: (input: {sessionID: string; system: {type: "text"; text: string}[]}) => void): Promise<unknown>
+    hook(name: "prompt", callback: (input: {sessionID: string; messageID: string; prompt: {text: string}; metadata?: Fields}) => Promise<void>): Promise<unknown>
+    hook(name: "context", callback: (input: {sessionID: string; system: {type: "text"; text: string}[]; messages: RequestMessage[]}) => void): Promise<unknown>
   }
   agent: {list(): Promise<{data: {id: string; permissions: PermissionRule[]}[]}>}
   permission: {
@@ -79,6 +79,12 @@ interface SessionInfo {
   model?: ModelRef
   cost: number
   permissions?: PermissionRule[]
+}
+
+// spec: spec/architecture.md#opencode2-host-api
+interface RequestMessage {
+  id?: string
+  metadata?: Fields
 }
 
 // spec: spec/architecture.md#opencode2-host-api
@@ -301,7 +307,8 @@ class Plugin {
   private readonly sessions = new Map<string, Session>()
   private readonly children = new Map<string, Child>()
   private readonly models = new Map<string, ModelRef>()
-  private readonly automated = new Set<string>()
+  private readonly unattended = new Set<string>()
+  private readonly prompted = new Map<string, Set<string>>()
   private readonly toolCalls = new Map<string, ToolCall>()
   private readonly toolFields = new Map<string, string[]>()
   private readonly events = new AbortController()
@@ -354,19 +361,23 @@ class Plugin {
       })
       const {sessionID, action, metadata, source} = evaluation
       if (evaluation.effect !== "ask" || source === undefined || !calls.isDirect(sessionID, source.id) || metadata?.unattended === true) return
-      if (this.isAutomated(sessionID) || calls.known(sessionID, source.id)?.tool.startsWith("automation_")) return
+      if (this.isUnattended(sessionID) || calls.known(sessionID, source.id)?.tool.startsWith("automation_")) return
       if (onceOnlyPermissions.includes(action) || this.sessionOf(sessionID)?.link.approvedBy(action) === undefined) return
       if (await calls.recheckOpen(sessionID, source.id).then(() => true, () => false)) evaluation.effect = "allow"
     })
-    await ctx.session.hook("prompt", ({sessionID, prompt, metadata}) => {
-      if (metadata?.automation === undefined) this.automated.delete(sessionID)
-      else this.automated.add(sessionID)
+    await ctx.session.hook("prompt", ({sessionID, messageID, prompt, metadata}) => {
+      if (metadata?.automation === undefined) this.prompted.set(sessionID, (this.prompted.get(sessionID) ?? new Set()).add(messageID))
       return this.known(sessionID).then(
         session => session?.prompt(prompt.text, this.modelOf(sessionID)),
         error => logError("opencode prompt", error),
       )
     })
-    await ctx.session.hook("context", ({sessionID, system}) => {
+    await ctx.session.hook("context", ({sessionID, system, messages}) => {
+      const people = this.prompted.get(sessionID)
+      const byPerson = ({id}: RequestMessage): boolean => id !== undefined && people?.has(id) === true
+      const last = [...messages].reverse().find(message => byPerson(message) || message.metadata?.automation !== undefined || message.metadata?.source === "console.watch")
+      if (last === undefined || byPerson(last)) this.unattended.delete(sessionID)
+      else this.unattended.add(sessionID)
       if (this.sessionOf(sessionID) === undefined) return
       const base = instructions(opencode.agent, "SimpleX service")
       system.push({type: "text", text: this.sessions.has(sessionID) ? `${base}\n\n${channelInstructions}` : base})
@@ -506,9 +517,9 @@ class Plugin {
   }
 
   // spec: spec/architecture.md#opencode2-plugin-hooks
-  private isAutomated(id: string): boolean {
+  private isUnattended(id: string): boolean {
     const child = this.children.get(id)
-    return isRunSession(id) || this.automated.has(id) || (child !== undefined && this.isAutomated(child.parent))
+    return isRunSession(id) || this.unattended.has(id) || (child !== undefined && this.isUnattended(child.parent))
   }
 
   // spec: spec/architecture.md#opencode2-plugin-open
@@ -539,10 +550,13 @@ class Plugin {
         return calls.asked(requestOf(event.data))
       case "permission.replied":
         return calls.replied(event.data)
+      case "session.deleted":
+        this.unattended.delete(event.data.sessionID)
+        this.prompted.delete(event.data.sessionID)
+        return calls.forget(event.data.sessionID, event.created)
       case "session.execution.succeeded":
       case "session.execution.failed":
       case "session.execution.interrupted":
-      case "session.deleted":
         return calls.forget(event.data.sessionID, event.created)
     }
   }
@@ -563,7 +577,6 @@ class Plugin {
         const {sessionID} = event.data
         this.sessionOf(sessionID)?.withdraw(ask => ask.sessionID === sessionID)
         this.children.delete(sessionID)
-        this.automated.delete(sessionID)
         return this.close(sessionID)
       }
       case "session.moved": {
