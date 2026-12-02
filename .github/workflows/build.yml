@@ -1593,7 +1593,7 @@ jobs:
         env:
           MACOS_PASTEBOARD_TIFF: ${{ runner.temp }}/copied.tiff
         run: |
-          ./gradlew --no-daemon --console=plain -Pkotlin.daemon.jvmargs=-Xmx4g :common:desktopTest --tests chat.simplex.app.ImageFileTypeTest.testTiffOnTheMacosPasteboardIsTakenAsItsBytes
+          ./gradlew --no-daemon --console=plain :common:desktopTest --tests chat.simplex.app.ImageFileTypeTest.testTiffOnTheMacosPasteboardIsTakenAsItsBytes
           grep -q 'skipped="0"' common/build/test-results/desktopTest/TEST-chat.simplex.app.ImageFileTypeTest.xml || { echo "::error::the pasteboard test was skipped"; exit 1; }
 
 # =========================
