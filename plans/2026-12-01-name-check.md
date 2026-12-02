@@ -26,6 +26,7 @@ content-type text/plain
 |---|---|
 | `200 {"unavailable": true}` | the label matches an entry of the list<br>a paid order of the store holds the label<br>the label is longer than 63 characters |
 | `200 {"unavailable": false}` | any other label |
+| `403 {"type": "forbidden"}` | the request has an `Origin` other than `https://app.simplex.domains`; answered before the method and the limit |
 | `400 {"type": "bad_request"}` | the body is over 8192 bytes, is not a JSON object, or its `label` is not a string |
 | `405 {"type": "method_not_allowed"}` | another method |
 | `429 {"type": "rate_limited", "retryAfter": <seconds>}` | over the limit `check`, 60 a minute per client network |
@@ -35,6 +36,7 @@ content-type text/plain
   by invoice or prepaid code, until it is registered, taken, ended or cancelled on a reversal of its
   payment, or its month ends.
   The label's hash is keccak-256 of the lowercased label (`labelHash` of simplexmq).
+- A request without `Origin`, as from a client other than a browser, is answered as one from the pages.
 - Each answer above except 404 has the header `Access-Control-Allow-Origin: https://app.simplex.domains`, and
   only this one. Another origin of the pages is a change of this code.
 - The service with this route is deployed before the pages that ask it, and an earlier build is not deployed
@@ -50,7 +52,7 @@ sequenceDiagram
   participant L as Unavailable list
   participant S as Store database
   D->>W: POST /api/name/check, the label
-  W->>W: method, limit, body
+  W->>W: Origin, method, limit, body
   W->>L: the label against the entries, as for an order
   W->>S: the label's hash against the paid orders
   W-->>D: unavailable, true when either holds it
@@ -62,7 +64,7 @@ sequenceDiagram
 |---|---|---|
 | a client | ask about many labels, to learn the list's entries or the names paid for | 60 checks a minute per client network; the same answers come from orders and from the search's `taken` |
 | a client | send large or malformed bodies | 8192 bytes; labels over 63 characters answered without a comparison |
-| a third-party page | ask through its visitors' browsers | browsers give the answer only to app.simplex.domains; other clients are limited per network |
+| a third-party page | ask through its visitors' browsers, using up the checks of their networks | a request with another `Origin`, which browsers set and pages cannot change, refused before the limit; the answer given only to app.simplex.domains |
 | a registrant | register a refused name past the pages, at the contracts | the operators' report of registered names on the list |
 | the service | learn a label, its client's network and the time before the commit | the owner's decision: accepted, without text on the pages; the label is not logged |
 | the service | refuse any name to the pages | the pages are one client of the contracts; the build without the service's URL asks nothing |
@@ -71,10 +73,14 @@ sequenceDiagram
 
 ```
 StoreService.Web.Http
-  checkLimit     Limit, "check", 60 a minute
+  nameCheckLimit Limit, "check", 60 a minute
 
 StoreService.Web.Names
   nameCheckApp   HttpEnv -> OrdersEnv -> Application
+
+StoreService.Names.Store
+  labelHeld      DB.Connection -> LabelHash -> IO Bool, also for an order's check, a paid order's queueing
+                 and the search
 
 StoreService.Web.Server
   siteApp        ["api", "name", "check"], above the names routes, with weOrders
@@ -88,5 +94,6 @@ StoreService.Web.Server
 | the answer after `//available` and after `//unavailable`, without a restart | GroupIntegrationTests |
 | a malformed body, with its text absent from the log | GroupIntegrationTests |
 | the header, exactly once, on 200, 400, 405 and 429, and absent from another route's answer | GroupIntegrationTests |
+| 60 requests with another `Origin` refused 403, the network's next check answered; the pages' `Origin` answered | GroupIntegrationTests |
 | every label free while `unavailable_file` is unset; 404 without `[names]`; the route in the table of limits | GroupIntegrationTests |
 | the label of an unpaid order free, of a paid order unavailable, also in capitals, and free again once its month ends | GroupIntegrationTests |

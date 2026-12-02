@@ -397,16 +397,17 @@ testNameCheck ps@TestParams {tmpPath} = do
         flip finally (stopGroupService t cc >> pollUntilTrue (not <$> listening port)) $ do
           pollUntilTrue (listening port)
           mgr <- newManager defaultManagerSettings
-          action cc $ \verb path client body -> do
+          action cc $ \extraHeaders verb path client body -> do
             req <- parseRequest $ "http://127.0.0.1:" <> show port <> path
-            httpLbs req {method = verb, requestBody = RequestBodyLBS body, requestHeaders = [("X-Forwarded-For", fromString $ "203.0." <> show (client :: Int) <> ".1"), ("Content-Type", "text/plain;charset=UTF-8")]} mgr
+            httpLbs req {method = verb, requestBody = RequestBodyLBS body, requestHeaders = extraHeaders <> [("X-Forwarded-For", fromString $ "203.0." <> show (client :: Int) <> ".1"), ("Content-Type", "text/plain;charset=UTF-8")]} mgr
       labelBody label = J.encode $ J.object ["label" J..= (label :: Text)]
       answered listed = (200, Just $ KM.singleton "unavailable" $ J.Bool listed)
       originOf r = [v | (k, v) <- responseHeaders r, k == "Access-Control-Allow-Origin"]
       forDapp status = (status, ["https://app.simplex.domains"])
   B.writeFile list "bakery\nisis\n"
-  service (namesSection <> ["unavailable_file = " <> T.pack list] <> sepoliaChain) $ \cc send' -> do
-    let post = send' "POST" "/api/name/check"
+  service (namesSection <> ["unavailable_file = " <> T.pack list] <> sepoliaChain) $ \cc sendWith -> do
+    let send' = sendWith []
+        post = send' "POST" "/api/name/check"
         check client label = answerOf <$> post client (labelBody label)
         labels =
           [ ("bakery", True),
@@ -438,6 +439,11 @@ testNameCheck ps@TestParams {tmpPath} = do
     map (\r -> (statusOf r, originOf r)) [free, malformed, byGet, limited] `shouldBe` map forDapp [200, 400, 405, 429]
     search <- send' "GET" ("/api/name/" <> T.unpack aliceHex <> "?length=5") 25 ""
     (statusOf search, originOf search) `shouldBe` (400, [])
+    let fromElsewhere = sendWith [("Origin", "https://evil.example")] "POST" "/api/name/check" 27 (labelBody "alicebakers")
+    replicateM_ 59 fromElsewhere
+    answerOf <$> fromElsewhere `shouldReturn` refusedWith 403 "forbidden"
+    check 27 "alicebakers" `shouldReturn` answered False
+    answerOf <$> sendWith [("Origin", "https://app.simplex.domains")] "POST" "/api/name/check" 28 (labelBody "alicebakers") `shouldReturn` answered False
     let st = chatStore cc
     now <- getCurrentTime
     Balances.placeOrderRow st "heldname" False 10000 (addUTCTime 3600 now)
@@ -449,8 +455,8 @@ testNameCheck ps@TestParams {tmpPath} = do
     failed <- reg st "heldname"
     write st failed {nrPhase = OFailed t0 FRMonthEnded} `shouldReturn` Written 3
     check 26 "heldname" `shouldReturn` answered False
-  service (namesSection <> sepoliaChain) $ \_ send' -> answerOf <$> send' "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` answered False
-  service [] $ \_ send' -> answerOf <$> send' "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` refusedWith 404 "not_found"
+  service (namesSection <> sepoliaChain) $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` answered False
+  service [] $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` refusedWith 404 "not_found"
 
 -- | [names] with codes_only on, as an investors' launch runs.
 codesOnlyNames :: [Text]

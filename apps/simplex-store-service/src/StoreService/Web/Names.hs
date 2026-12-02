@@ -16,13 +16,12 @@ import qualified Data.Aeson.TH as JQ
 import qualified Data.Aeson.Types as JT
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
-import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1)
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word32)
-import Network.HTTP.Types (Method, status200)
+import Network.HTTP.Types (Method, status200, status403)
 import Network.Wai (Application, Request, ResponseReceived, mapResponseHeaders, pathInfo, rawPathInfo, requestHeaders)
 import Simplex.Chat.Badges.Code (maxNameLength)
 import Simplex.Chat.PaymentService.Types (InvoiceId, InvoiceStatus, ServicePaymentMethod)
@@ -38,11 +37,11 @@ import StoreService.Names.Orders (OrdersEnv (..), SentFields, ordersEnv)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Reveal (RevealRequest)
 import StoreService.Names.Signatures (NameCommandTag (..), RequestKeyBinding (..), checkBinding, requestMessage)
-import StoreService.Names.Store (labelHolder)
+import StoreService.Names.Store (labelHeld)
 import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Names.View (NameRefusal (..))
-import StoreService.Web.Http (HttpEnv, Limit, Respond, badRequest, checkLimit, codeLimit, createLimit, findLimit, holdMicros, jsonResponse, limited, limitedWith, liveSession, maxBodyBytes, nameBodyBytes, newSession, only, previewLimit, readBoundedBody, readLimit, recordsLimit, requestToken, searchLimit)
+import StoreService.Web.Http (HttpEnv, Limit, Respond, badRequest, codeLimit, createLimit, findLimit, holdMicros, jsonError, jsonResponse, limited, limitedWith, liveSession, maxBodyBytes, nameBodyBytes, nameCheckLimit, newSession, only, previewLimit, readBoundedBody, readLimit, recordsLimit, requestToken, searchLimit)
 import StoreService.Web.Names.Codes (codeCheckHandler)
 import StoreService.Web.Names.Orders (Requester (..), legacyCodeOrderHandler, refusalResponse)
 import StoreService.Web.Names.Owner (legacyFindHandler, legacySelectNameHandler)
@@ -82,8 +81,9 @@ namesApp http routes req respond = serve <$> routes (pathInfo req)
       only rMethod req respond $ limitedWith (refusalResponse . NRRateLimited) http rLimit req respond $ rHandler req respond
 
 nameCheckApp :: HttpEnv -> OrdersEnv -> Application
-nameCheckApp http OrdersEnv {oeStore, oeUnavailable} req respond =
-  only "POST" req answer $ limited http checkLimit req answer $ do
+nameCheckApp http OrdersEnv {oeStore, oeUnavailable} req respond = case lookup "Origin" (requestHeaders req) of
+  Just origin | origin /= dappOrigin -> answer $ jsonError status403 "forbidden"
+  _ -> only "POST" req answer $ limited http nameCheckLimit req answer $ do
     body <- readBoundedBody maxBodyBytes req
     case body >>= J.decode >>= JT.parseMaybe (.: "label") of
       Nothing -> answer badRequest
@@ -91,8 +91,9 @@ nameCheckApp http OrdersEnv {oeStore, oeUnavailable} req respond =
         unavailable <- if T.length label > maxNameLength then pure True else (||) <$> unavailableName oeUnavailable label <*> held label
         answer $ jsonResponse status200 $ J.object ["unavailable" .= unavailable]
   where
-    answer = respond . mapResponseHeaders (("Access-Control-Allow-Origin", "https://app.simplex.domains") :)
-    held label = isJust <$> withTransaction oeStore (`labelHolder` labelHash label)
+    dappOrigin = "https://app.simplex.domains"
+    answer = respond . mapResponseHeaders (("Access-Control-Allow-Origin", dappOrigin) :)
+    held label = withTransaction oeStore (`labelHeld` labelHash label)
 
 sessionHandler :: HttpEnv -> Request -> Respond -> IO ResponseReceived
 sessionHandler http _ respond = newSession http >>= \session -> respond $ jsonResponse status200 $ J.object ["session" .= decodeLatin1 (strEncode session)]
