@@ -21,7 +21,7 @@ import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
 import Data.Bifunctor (bimap)
 import qualified Data.Map.Strict as M
 import Data.Text (Text)
-import Simplex.Chat.Names.Registration (CommunityName)
+import Simplex.Chat.Names.Registration (CommunityName, communityYears, yearsFor)
 import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms (AgreedTerms), Community (..), TermsLink (..))
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.SimplexName (LabelHash)
@@ -40,13 +40,6 @@ termsFor community Terms {tmHash} = AgreedTerms community tmHash
 -- | Nothing for plain terms.
 communityOf :: NamesConfig -> LabelHash -> CommunityName -> Maybe Community
 communityOf cfg lh community = if community then Just Community {for = communityFor cfg lh, years = communityYears} else Nothing
-
--- | The paid years of a community name, whatever years its code or [names] years gives.
-communityYears :: Int
-communityYears = 2
-
-yearsFor :: CommunityName -> Int -> Int
-yearsFor community years = if community then communityYears else years
 
 termsLink :: Terms -> TermsLink
 termsLink Terms {tmLink, tmHash} = TermsLink {link = tmLink, hash = tmHash}

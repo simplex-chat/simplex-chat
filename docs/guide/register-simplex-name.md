@@ -147,8 +147,9 @@ shows the order reference: contact SimpleX support with it to use the code for
 another name.
 
 In the terminal app, `/name code <code>` checks a code, `/name search <name>`
-shows whether a name is available and the hash of its conditions, `/name register
-<name> <code> terms=<hash>` registers it, and `/name orders` shows your orders.
+shows whether a name is available, `/name register <name> <code>` shows the
+order with its conditions and their hash, `/name register <name> <code>
+terms=<hash>` registers it, and `/name orders` shows your orders.
 
 ## If something doesn't work
 

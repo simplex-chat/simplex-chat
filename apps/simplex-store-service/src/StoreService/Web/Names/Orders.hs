@@ -139,6 +139,7 @@ refusalResponse r = responseLBS status (retryAfterHeader <> apiHeaders) (J.encod
       NRProviderUnavailable -> status503
       NRTermsUnavailable {} -> status503
       NREditPending -> status504
+      NRUnknown {} -> status500
     retryAfterHeader = case r of
       NRRateLimited {retryAfter} -> [("Retry-After", B.pack $ show retryAfter)]
       NRTermsUnavailable {wait = Just seconds} -> [("Retry-After", B.pack $ show seconds)]

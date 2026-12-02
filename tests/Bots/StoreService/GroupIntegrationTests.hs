@@ -453,6 +453,7 @@ testAppNameOrder ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
       alice <##. "opens your address, code "
       alice <## ("terms: " <> T.unpack termsLink)
       alice <## ("terms hash: " <> termsHash)
+      alice <## "to accept the terms and register, repeat the command with terms=<terms hash>"
       alice ##> ("/_name register 1 1 " <> termsHash)
       alice <## "name order 1 alicebakery.testing: ordering"
       alice <##. "opens your address, code "

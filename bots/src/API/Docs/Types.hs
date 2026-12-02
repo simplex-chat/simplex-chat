@@ -263,7 +263,7 @@ chatTypesDocsData =
     (sti @CIReactionCount, STRecord, "", [], "", ""),
     (sti @CITimed, STRecord, "", [], "", ""),
     (sti @ClientNotice, STRecord, "", [], "", ""),
-    (sti @CodeState, STEnum, "CS", [], "", ""),
+    (sti @CodeState, STEnum, "CS", ["CSUnknown"], "", ""),
     (sti @CtrlAppInfo, STRecord, "", [], "", "Remote controller application info."),
     (sti @Color, STEnum, "", [], "", ""),
     (sti @CommandError, STUnion, "", [], "", ""),

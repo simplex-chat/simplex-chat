@@ -44,7 +44,7 @@ import StoreService.Names.Records (EditsLeft, nameEditsLeft)
 import Simplex.Chat.Names.Registration (CommunityName, LinkKind (..), nameLink)
 import StoreService.Names.Signatures (parseChecksumAddress)
 import StoreService.Names.Store (labelHolder)
-import StoreService.Names.View (NameRefusal (NRBadRequest, NRInvalidLink, NRInvalidName, NRNameCheckUnavailable, NRNotFound, NRProviderUnavailable, NRRateLimited, NRTermsUnavailable), ToSign (..), readToSign)
+import StoreService.Names.View (NameRefusal (NRBadRequest, NRInternal, NRInvalidLink, NRInvalidName, NRNameCheckUnavailable, NRNotFound, NRProviderUnavailable, NRRateLimited, NRTermsUnavailable), ToSign (..), readToSign)
 import StoreService.Web.Http (HttpEnv, Respond, jsonResponse, maxBodyBytes, readBoundedBody, searchSlot)
 import StoreService.Web.Names.Orders (refusalResponse)
 import System.Timeout (timeout)
@@ -106,6 +106,7 @@ signHandler ct hashText req respond = case (LabelHash . unHex32 <$> strDecode (e
     readToSign ct "a signing read" owner lh >>= \case
       toSign@TSRead {} -> respond $ jsonResponse status200 toSign
       TSUnread -> respond $ refusalResponse NRNameCheckUnavailable
+      TSUnknown {} -> respond $ refusalResponse NRInternal
   _ -> respond $ refusalResponse NRBadRequest
   where
     queryOwner = join (lookup "owner" $ queryString req) >>= eitherToMaybe . parseChecksumAddress . decodeLatin1

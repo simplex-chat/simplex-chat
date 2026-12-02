@@ -43,12 +43,14 @@ import Control.Applicative ((<|>))
 import Data.Aeson (FromJSON (..), ToJSON (..))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
+import qualified Data.Aeson.Types as JT
 import qualified Data.Attoparsec.ByteString.Char8 as A
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
 import Data.Char (isAlphaNum, isAscii)
 import Data.Int (Int64)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
@@ -62,7 +64,7 @@ import Simplex.Messaging.Crypto (keccak256)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
 import Simplex.Messaging.Encoding (EncList (..), Encoding (..))
-import Simplex.Messaging.Encoding.String (StrEncoding (..), StrJSON (..), TextEncoding (..), textParseJSON, textToEncoding, textToJSON)
+import Simplex.Messaging.Encoding.String (StrEncoding (..), StrJSON (..), TextEncoding (..), textToEncoding, textToJSON)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, taggedObjectJSON)
@@ -156,6 +158,11 @@ instance StrEncoding RequestKeyBinding where
 bindingMessage :: Address -> C.PublicKeyEd25519 -> [NameCommandTag] -> SystemSeconds -> ByteString
 bindingMessage owner key keyScope expires = "SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires)
 
+withUnknown :: String -> (Text -> J.Object -> a) -> (J.Value -> JT.Parser a) -> J.Value -> JT.Parser a
+withUnknown name unknown known v = case v of
+  J.Object j -> known v <|> (unknown <$> j J..: "type" <*> pure j)
+  _ -> JT.prependFailure ("bad " <> name <> ", ") (JT.typeMismatch "Object" v)
+
 data SentFields = SentFields
   { sfLabelHash :: Hex32,
     sfLength :: Int,
@@ -193,8 +200,8 @@ data NameCommand
   | NCRetry {registrationId :: RegistrationId}
   | NCCancel {invoiceId :: InvoiceId}
 
-data CodeState = CSUnused | CSReserved | CSUsed | CSRevoked | CSExpired | CSUnpaid
-  deriving (Eq, Show, Enum, Bounded)
+data CodeState = CSUnused | CSReserved | CSUsed | CSRevoked | CSExpired | CSUnpaid | CSUnknown Text
+  deriving (Eq, Show)
 
 instance TextEncoding CodeState where
   textEncode = \case
@@ -204,6 +211,7 @@ instance TextEncoding CodeState where
     CSRevoked -> "revoked"
     CSExpired -> "expired"
     CSUnpaid -> "unpaid"
+    CSUnknown t -> t
   textDecode = \case
     "unused" -> Just CSUnused
     "reserved" -> Just CSReserved
@@ -218,7 +226,7 @@ instance ToJSON CodeState where
   toEncoding = textToEncoding
 
 instance FromJSON CodeState where
-  parseJSON = textParseJSON "CodeState"
+  parseJSON = J.withText "CodeState" $ \t -> pure $ fromMaybe (CSUnknown t) $ textDecode t
 
 data FailReason = FRRegistryRefused | FRSignatureRefused | FRMonthEnded | FRUnread
   deriving (Eq, Show, Enum, Bounded)
@@ -259,14 +267,15 @@ instance FromField InvoiceClose where fromField = fromTextField_ textDecode
 instance ToField InvoiceClose where toField = toField . textEncode
 
 -- | What a closed order's late money waits on, for the view: confirmation, the credit, or support.
-data LateWait = LWConfirming | LWCrediting | LWSupport
-  deriving (Eq, Show, Enum, Bounded)
+data LateWait = LWConfirming | LWCrediting | LWSupport | LWUnknown Text
+  deriving (Eq, Show)
 
 instance TextEncoding LateWait where
   textEncode = \case
     LWConfirming -> "confirming"
     LWCrediting -> "crediting"
     LWSupport -> "support"
+    LWUnknown t -> t
   textDecode = \case
     "confirming" -> Just LWConfirming
     "crediting" -> Just LWCrediting
@@ -275,7 +284,8 @@ instance TextEncoding LateWait where
 
 instance ToJSON LateWait where toJSON = textToJSON
 
-instance FromJSON LateWait where parseJSON = textParseJSON "LateWait"
+instance FromJSON LateWait where
+  parseJSON = J.withText "LateWait" $ \t -> pure $ fromMaybe (LWUnknown t) $ textDecode t
 
 data Community = Community {for :: Maybe Text, years :: Int}
   deriving (Eq, Show)
@@ -290,6 +300,7 @@ data AcceptanceAsked = AcceptanceAsked {community :: CommunityName, policy :: Ad
 data PaidWith
   = PWInvoice {method :: Text}
   | PWCode
+  | PWUnknown {tag :: Text, json :: J.Object}
   deriving (Eq, Show)
 
 data BalanceView = BalanceView {amount :: USDCents, refunded :: USDCents}
@@ -306,13 +317,14 @@ data PhaseView
   | PVTaken
   | PVFailed {reason :: FailReason, heldUntil :: Maybe UTCTime}
   | PVEnded
+  | PVUnknown {tag :: Text, json :: J.Object}
   deriving (Eq, Show)
 
-data Signing = SAwaiting {toSign :: ToSign} | SSigned | SLapsed
+data Signing = SAwaiting {toSign :: ToSign} | SSigned | SLapsed | SUnknown {tag :: Text, json :: J.Object}
   deriving (Eq, Show)
 
 -- | What the owner signs with the reveal; unread when either chain read failed.
-data ToSign = TSUnread | TSRead {intentNonce :: Word64, acceptance :: AcceptanceAsked}
+data ToSign = TSUnread | TSRead {intentNonce :: Word64, acceptance :: AcceptanceAsked} | TSUnknown {tag :: Text, json :: J.Object}
   deriving (Eq, Show)
 
 data RegistrationView = RegistrationView
@@ -365,6 +377,7 @@ data NameRefusal
   | NRProviderUnavailable
   | NRTermsUnavailable {wait :: Maybe Int}
   | NREditPending
+  | NRUnknown {tag :: Text, json :: J.Object}
   deriving (Eq, Show)
 
 data NamesDeployment = NamesDeployment
@@ -398,18 +411,48 @@ $(JQ.deriveJSON defaultJSON ''TermsLink)
 
 $(JQ.deriveJSON defaultJSON ''AcceptanceAsked)
 
-$(JQ.deriveJSON (taggedObjectJSON $ dropPrefix "PW") ''PaidWith)
+instance FromJSON PaidWith where
+  parseJSON = withUnknown "PaidWith" PWUnknown $(JQ.mkParseJSON (taggedObjectJSON $ dropPrefix "PW") ''PaidWith)
+
+instance ToJSON PaidWith where
+  toJSON = \case
+    PWUnknown _ j -> J.Object j
+    v -> $(JQ.mkToJSON (taggedObjectJSON $ dropPrefix "PW") ''PaidWith) v
 
 $(JQ.deriveJSON defaultJSON {J.omitNothingFields = False} ''BalanceView)
 
-$(JQ.deriveJSON (taggedObjectJSON $ dropPrefix "TS") ''ToSign)
+instance FromJSON ToSign where
+  parseJSON = withUnknown "ToSign" TSUnknown $(JQ.mkParseJSON (taggedObjectJSON $ dropPrefix "TS") ''ToSign)
 
-$(JQ.deriveJSON (taggedObjectJSON $ dropPrefix "S") ''Signing)
+instance ToJSON ToSign where
+  toJSON = \case
+    TSUnknown _ j -> J.Object j
+    v -> $(JQ.mkToJSON (taggedObjectJSON $ dropPrefix "TS") ''ToSign) v
 
-$(JQ.deriveJSON (taggedObjectJSON $ dropPrefix "PV") ''PhaseView)
+instance FromJSON Signing where
+  parseJSON = withUnknown "Signing" SUnknown $(JQ.mkParseJSON (taggedObjectJSON $ dropPrefix "S") ''Signing)
+
+instance ToJSON Signing where
+  toJSON = \case
+    SUnknown _ j -> J.Object j
+    v -> $(JQ.mkToJSON (taggedObjectJSON $ dropPrefix "S") ''Signing) v
+
+instance FromJSON PhaseView where
+  parseJSON = withUnknown "PhaseView" PVUnknown $(JQ.mkParseJSON (taggedObjectJSON $ dropPrefix "PV") ''PhaseView)
+
+instance ToJSON PhaseView where
+  toJSON = \case
+    PVUnknown _ j -> J.Object j
+    v -> $(JQ.mkToJSON (taggedObjectJSON $ dropPrefix "PV") ''PhaseView) v
 
 $(JQ.deriveJSON defaultJSON {J.omitNothingFields = False, J.fieldLabelModifier = dropPrefix "vw"} ''RegistrationView)
 
-$(JQ.deriveJSON (taggedObjectJSON $ J.camelTo2 '_' . dropPrefix "NR") {J.omitNothingFields = False} ''NameRefusal)
+instance FromJSON NameRefusal where
+  parseJSON = withUnknown "NameRefusal" NRUnknown $(JQ.mkParseJSON (taggedObjectJSON $ J.camelTo2 '_' . dropPrefix "NR") {J.omitNothingFields = False} ''NameRefusal)
+
+instance ToJSON NameRefusal where
+  toJSON = \case
+    NRUnknown _ j -> J.Object j
+    v -> $(JQ.mkToJSON (taggedObjectJSON $ J.camelTo2 '_' . dropPrefix "NR") {J.omitNothingFields = False} ''NameRefusal) v
 
 $(JQ.deriveJSON defaultJSON ''NamesDeployment)

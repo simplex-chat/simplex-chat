@@ -9087,11 +9087,11 @@ Query: UPDATE groups SET via_group_link_uri = ?, via_group_link_uri_hash = ?, co
 Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
 
-Query: UPDATE name_orders SET sent_order = ?, updated_at = ? WHERE name_order_id = ?
+Query: UPDATE name_orders SET stage = 'placed', registration_id = ?, updated_at = ? WHERE name_order_id = ?
 Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 
-Query: UPDATE name_orders SET stage = 'placed', registration_id = ?, updated_at = ? WHERE name_order_id = ?
+Query: UPDATE name_orders SET stage = 'sending', sent_order = ?, updated_at = ? WHERE name_order_id = ? AND stage IN ('draft', 'sending')
 Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 

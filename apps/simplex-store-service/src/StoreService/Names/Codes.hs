@@ -79,6 +79,7 @@ stateRefusal = \case
   CSRevoked -> Just CRInvalid
   CSExpired -> Just CRExpired
   CSUnpaid -> Just CRPaymentPending
+  CSUnknown _ -> Just CRInvalid
 
 -- | Why a conditional reservation of the code refused it, as the code reads now.
 reserveRefusal :: DB.Connection -> UTCTime -> CodeHash -> RegistrationId -> Maybe UTCTime -> NameLength -> IO CodeRefusal

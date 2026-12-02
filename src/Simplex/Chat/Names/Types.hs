@@ -11,6 +11,7 @@ module Simplex.Chat.Names.Types
     NameOrderKind (..),
     NameOrderStage (..),
     RegistrationStage (..),
+    NotRegisteredReason (..),
     NameSearch (..),
     NameAvailability (..),
     NameTermsText (..),
@@ -31,13 +32,13 @@ import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (UTCTime)
 import Simplex.Chat.Names.Abi (Hex32 (..))
-import Simplex.Chat.Names.Service (CodeState, PhaseView (..), RegistrationId, Signing (..), TermsLink (..))
+import Simplex.Chat.Names.Service (CodeState, FailReason (..), InvoiceClose, PhaseView (..), RegistrationId, Signing (..), TermsLink (..))
 import Simplex.Chat.Wallet (WalletAddress)
 import Simplex.Messaging.Agent.Protocol (SimplexDomain)
 import Simplex.Messaging.Agent.Store.DB (FromField (..), ToField (..), fromTextField_)
 import Simplex.Messaging.Crypto (keccak256, sha256Hash)
 import Simplex.Messaging.Encoding.String (StrJSON, TextEncoding (..))
-import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, sumTypeJSON)
+import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
 import Simplex.Messaging.SystemTime (roundedToUTCTime)
 
 data NameOrder = NameOrder
@@ -74,6 +75,7 @@ data NameOrderKind = NOKCode {codeShown :: Text, years :: Int}
 
 data NameOrderStage
   = NOSDraft
+  | NOSSending
   | NOSPlaced {registrationId :: RegistrationId, registration :: RegistrationStage}
   | NOSRefused {refusal :: Text}
   deriving (Eq, Show)
@@ -84,14 +86,20 @@ data RegistrationStage
   | RGRegistering
   | RGRegistered {expiresAt :: UTCTime}
   | RGTaken
-  | RGNotRegistered {reason :: Text}
+  | RGNotRegistered {reason :: NotRegisteredReason}
+  deriving (Eq, Show)
+
+data NotRegisteredReason
+  = RNFailed {failReason :: FailReason}
+  | RNEnded
+  | RNClosed {closedBy :: InvoiceClose}
   deriving (Eq, Show)
 
 data NameSearch = NameSearch {simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, availability :: NameAvailability}
   deriving (Show)
 
 data NameAvailability
-  = NAAvailable {terms :: Maybe NameTermsText}
+  = NAAvailable
   | NARegistered
   | NAReserved
   | NATooShort {minLength :: Int}
@@ -138,6 +146,7 @@ nameOrderActive NameOrder {stage} = case stage of
     RGOrdering -> True
     RGWaiting {} -> True
     RGRegistering -> True
+  NOSSending -> True
   NOSDraft -> False
   NOSRefused {} -> False
 
@@ -156,13 +165,17 @@ registrationStage now shown = \case
     | shown -> RGRegistered {expiresAt = roundedToUTCTime expiresAt}
     | otherwise -> RGRegistering
   PVTaken -> RGTaken
-  PVFailed {reason} -> RGNotRegistered {reason = textEncode reason}
-  PVEnded -> RGNotRegistered {reason = "ended"}
-  PVClosed {closedBy} -> RGNotRegistered {reason = textEncode closedBy}
+  PVFailed {reason = FRUnread} -> RGRegistering
+  PVFailed {reason} -> RGNotRegistered {reason = RNFailed reason}
+  PVEnded -> RGNotRegistered {reason = RNEnded}
+  PVClosed {closedBy} -> RGNotRegistered {reason = RNClosed closedBy}
+  PVUnknown {} -> RGRegistering
 
-$(JQ.deriveJSON (enumJSON $ dropPrefix "NO") ''NameOpens)
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "NO") ''NameOpens)
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "NOK") ''NameOrderKind)
+
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "RN") ''NotRegisteredReason)
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "RG") ''RegistrationStage)
 

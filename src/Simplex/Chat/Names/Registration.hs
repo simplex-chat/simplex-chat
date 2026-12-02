@@ -23,6 +23,8 @@ module Simplex.Chat.Names.Registration
     TermsHash,
     TermsAcceptance (..),
     CommunityName,
+    communityYears,
+    yearsFor,
     termsKindText,
     TermsKind (..),
     termsKind,
@@ -194,6 +196,13 @@ data TermsAcceptance = TermsAcceptance
   deriving (Eq, Show)
 
 type CommunityName = Bool
+
+-- | The paid years of a community name, whatever years its code or [names] years gives.
+communityYears :: Int
+communityYears = 2
+
+yearsFor :: CommunityName -> Int -> Int
+yearsFor community years = if community then communityYears else years
 
 termsKindText :: CommunityName -> Text
 termsKindText community = if community then "community" else "general"

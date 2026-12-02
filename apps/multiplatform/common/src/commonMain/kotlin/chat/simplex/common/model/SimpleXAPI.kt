@@ -751,25 +751,40 @@ object ChatController {
     return "${generalGetString(MR.strings.error_prefix)}: ${err?.string ?: generalGetString(MR.strings.names_error_unknown)}"
   }
 
-  fun nameCodeStateText(state: NameCodeState): String = generalGetString(
-    when (state) {
-      NameCodeState.Unused -> MR.strings.names_code_unused
-      NameCodeState.Reserved -> MR.strings.names_code_reserved
-      NameCodeState.Used -> MR.strings.names_code_used
-      NameCodeState.Revoked -> MR.strings.names_code_revoked
-      NameCodeState.Expired -> MR.strings.names_code_expired
-      NameCodeState.Unpaid -> MR.strings.names_code_unpaid
-    }
-  )
+  fun nameCodeStateText(state: NameCodeState): String = when (state) {
+    is NameCodeState.Unused -> generalGetString(MR.strings.names_code_unused)
+    is NameCodeState.Reserved -> generalGetString(MR.strings.names_code_reserved)
+    is NameCodeState.Used -> generalGetString(MR.strings.names_code_used)
+    is NameCodeState.Revoked -> generalGetString(MR.strings.names_code_revoked)
+    is NameCodeState.Expired -> generalGetString(MR.strings.names_code_expired)
+    is NameCodeState.Unpaid -> generalGetString(MR.strings.names_code_unpaid)
+    is NameCodeState.Unknown -> String.format(generalGetString(MR.strings.names_code_unknown), state.state)
+  }
 
-  private fun nameRefusalText(refusal: String): String = when (refusal) {
+  fun nameRefusalText(refusal: String): String = when (refusal) {
     "code_invalid" -> generalGetString(MR.strings.names_error_invalid_code)
     "code_used" -> generalGetString(MR.strings.names_code_used)
     "code_reserved" -> generalGetString(MR.strings.names_code_reserved)
     "code_expired" -> generalGetString(MR.strings.names_code_expired)
+    "code_not_covering" -> generalGetString(MR.strings.names_refused_code_not_covering)
+    "payment_pending" -> generalGetString(MR.strings.names_code_unpaid)
     "name_taken" -> generalGetString(MR.strings.names_error_name_taken)
+    "invalid_name" -> generalGetString(MR.strings.names_error_name_not_orderable)
+    "invalid_link" -> generalGetString(MR.strings.names_error_no_address_link)
+    "terms_changed" -> generalGetString(MR.strings.names_error_terms_not_current)
     "rate_limited" -> generalGetString(MR.strings.names_error_rate_limited)
     else -> String.format(generalGetString(MR.strings.names_error_service_refused), refusal)
+  }
+
+  fun notRegisteredText(reason: NotRegisteredReason): String = when (reason) {
+    is NotRegisteredReason.Failed -> when (reason.failReason) {
+      "registry_refused" -> generalGetString(MR.strings.names_failed_registry_refused)
+      "signature_refused" -> generalGetString(MR.strings.names_failed_signature_refused)
+      "month_ended" -> generalGetString(MR.strings.names_failed_month_ended)
+      else -> reason.failReason
+    }
+    is NotRegisteredReason.Ended -> generalGetString(MR.strings.names_failed_ended)
+    is NotRegisteredReason.Closed -> generalGetString(MR.strings.names_failed_ended)
   }
 
   suspend fun apiGetBadgeState(rh: Long?, userId: Long): Pair<BadgeState?, List<OpenStorePurchase>> {

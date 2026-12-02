@@ -14,7 +14,7 @@ module Simplex.Chat.Store.Names
     getUnsentDraftNameOrder,
     getNameOrder,
     getNameOrders,
-    setNameOrderSent,
+    setNameOrderSending,
     setNameOrderPlaced,
     setNameOrderRefused,
     setNameOrderView,
@@ -123,6 +123,7 @@ toStoredNameOrder now ((nameOrderId, simplexDomain, opens, accountIndex, address
   terms <- maybe (Left $ SEInternalError $ "name order " <> show nameOrderId <> " has unreadable terms") Right $ decodeJSON termsJSON
   orderStage <- case (stage, registrationId) of
     ("draft", _) -> Right NOSDraft
+    ("sending", _) -> Right NOSSending
     ("placed", Just rid) -> Right NOSPlaced {registrationId = RegistrationId rid, registration = maybe RGOrdering (registrationStage now shown . vwPhase) view}
     ("refused", _) -> Right NOSRefused {refusal = fromMaybe "" refusal}
     _ -> Left $ SEInternalError $ "name order " <> show nameOrderId <> " has an unknown stage"
@@ -154,9 +155,9 @@ shownCode code = case T.splitOn "-" code of
   groups@(_ : _ : _ : _) -> T.intercalate "-" (take 2 groups) <> "…" <> last groups
   _ -> code
 
-setNameOrderSent :: DB.Connection -> Int64 -> SentFields -> UTCTime -> IO ()
-setNameOrderSent db nameOrderId sent now =
-  DB.execute db "UPDATE name_orders SET sent_order = ?, updated_at = ? WHERE name_order_id = ?" (encodeJSON sent, now, nameOrderId)
+setNameOrderSending :: DB.Connection -> Int64 -> SentFields -> UTCTime -> IO ()
+setNameOrderSending db nameOrderId sent now =
+  DB.execute db "UPDATE name_orders SET stage = 'sending', sent_order = ?, updated_at = ? WHERE name_order_id = ? AND stage IN ('draft', 'sending')" (encodeJSON sent, now, nameOrderId)
 
 setNameOrderPlaced :: DB.Connection -> Int64 -> RegistrationId -> UTCTime -> IO ()
 setNameOrderPlaced db nameOrderId (RegistrationId rid) now =

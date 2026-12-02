@@ -377,7 +377,7 @@ private fun UserAddressLayout(
 
           SectionDividerSpaced()
           val domain = user?.profile?.contactDomain?.domain
-          val nameOrder = NamesModel.placed.takeIf { user != null && NamesModel.rhId.value == user.remoteHostId && NamesModel.userId.value == user.userId }
+          val nameOrder = NamesModel.current.takeIf { user != null && NamesModel.rhId.value == user.remoteHostId && NamesModel.userId.value == user.userId }
           val setNameByHand = {
             ModalManager.start.showCustomModal { close ->
               SetSimplexDomainView(

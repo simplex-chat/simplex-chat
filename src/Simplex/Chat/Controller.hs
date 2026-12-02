@@ -471,7 +471,7 @@ data ChatCommand
   | APIGetNameOrders {userId :: UserId}
   | CheckNameCode Text
   | SearchName (StrJSON "SimplexDomain" SimplexDomain)
-  | RegisterName (StrJSON "SimplexDomain" SimplexDomain) Text NameOpens Hex32
+  | RegisterName (StrJSON "SimplexDomain" SimplexDomain) Text NameOpens (Maybe Hex32)
   | GetNameOrders
   | APISendCallInvitation ContactId CallType
   | SendCallInvitation ContactName CallType

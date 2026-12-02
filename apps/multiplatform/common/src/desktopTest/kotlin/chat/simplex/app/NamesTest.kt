@@ -39,7 +39,8 @@ class NamesTest : RecordedApiTest() {
     assertEquals(NameTermsText(community = false, link = "TERMS_LINK", termsHash = "TERMS_HASH", text = "SimpleX general terms v1"), order.terms)
     assertTrue(order.active)
     assertFalse(NamesModel.wordsShown.value)
-    assertSame(order, NamesModel.placed)
+    assertSame(order, NamesModel.current)
+    assertNull(NamesModel.ended)
     setContent {
       CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
         NameRegistrationView(null, User.sampleData, order.nameOrderId, close = {})
@@ -63,5 +64,17 @@ class NamesTest : RecordedApiTest() {
     val order = NamesModel.orders.value.single()
     assertEquals(RegistrationStage.Registered(Instant.parse("2030-01-01T00:00:00Z")), order.registration)
     assertFalse(order.active)
+    assertSame(order, NamesModel.current)
+    val taken = placed.copy(stage = NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Taken))
+    NamesModel.update(null, User.sampleData.userId, taken)
+    assertNull(NamesModel.current)
+    assertSame(taken, NamesModel.ended)
+  }
+
+  @Test
+  fun unknownCodeState() {
+    val check = json.decodeFromString<NameCodeCheck>("""{"minLength": 8, "years": 2, "state": "frozen"}""")
+    assertEquals(NameCodeState.Unknown("frozen"), check.state)
+    assertEquals(""""frozen"""", json.encodeToString(NameCodeState.serializer(), check.state))
   }
 }

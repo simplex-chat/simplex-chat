@@ -56,7 +56,7 @@ import Simplex.Chat.Remote.Types
 import Simplex.Chat.Store (AddressSettings (..), AutoAccept (..), StoreError (..), UserContactLink (..))
 import Simplex.Chat.Styled
 import Simplex.Chat.Names (SimplexDomainClaim (..), claimDomain)
-import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameTermsText (..), RegistrationStage (..))
+import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameTermsText (..), NotRegisteredReason (..), RegistrationStage (..))
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
@@ -1929,7 +1929,7 @@ viewNameCodeCheck NameCodeCheck {minLength, years, state} =
 
 viewNameSearch :: NameSearch -> [StyledString]
 viewNameSearch NameSearch {simplexDomain = StrJSON d, availability} = case availability of
-  NAAvailable {terms} -> plain (name <> " is available") : maybe ["the terms could not be read"] viewNameTerms terms
+  NAAvailable -> [plain (name <> " is available, to see its terms: ") <> highlight ("/name register " <> name <> " <code>")]
   NARegistered -> [plain $ name <> " is registered"]
   NAReserved -> [plain $ name <> " is reserved"]
   NATooShort {minLength} -> [plain $ name <> " is too short, names have " <> tshow minLength <> " characters or more"]
@@ -1943,15 +1943,17 @@ viewNameTerms NameTermsText {community, link, termsHash} =
   ]
 
 viewNameOrder :: NameOrder -> [StyledString]
-viewNameOrder order@NameOrder {opens, kind = NOKCode {codeShown, years}, termEnds, terms} =
+viewNameOrder order@NameOrder {opens, kind = NOKCode {codeShown, years}, stage, termEnds, terms} =
   [ viewNameOrderStage order,
     plain $ "opens " <> (case opens of NOAddress -> "your address"; NONothing -> "nothing") <> ", code " <> codeShown <> ", " <> tshow years <> " years, until " <> tshow termEnds
   ]
     <> viewNameTerms terms
+    <> ["to accept the terms and register, repeat the command with " <> highlight' "terms=<terms hash>" | stage == NOSDraft]
 
 viewNameOrders :: [NameOrder] -> Bool -> [StyledString]
+viewNameOrders [] _ = ["no name orders"]
 viewNameOrders orders wordsShown =
-  map viewNameOrderStage orders <> ["the wallet words are not shown yet, to show: " <> highlight' "/_wallet export master" | not wordsShown, not (null orders)]
+  map viewNameOrderStage orders <> ["the wallet words are not shown yet, to show: " <> highlight' "/_wallet export master" | not wordsShown]
 
 viewNameOrderStage :: NameOrder -> StyledString
 viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, stage} =
@@ -1959,6 +1961,7 @@ viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, stage} =
   where
     stageText = case stage of
       NOSDraft -> "draft"
+      NOSSending -> "sending the order"
       NOSRefused {refusal} -> "refused, " <> refusal
       NOSPlaced {registration} -> case registration of
         RGOrdering -> "ordering"
@@ -1966,7 +1969,10 @@ viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, stage} =
         RGRegistering -> "registering"
         RGRegistered {expiresAt} -> "registered until " <> tshow expiresAt
         RGTaken -> "taken by another order"
-        RGNotRegistered {reason} -> "not registered, " <> reason
+        RGNotRegistered {reason} -> "not registered, " <> case reason of
+          RNFailed {failReason} -> "failed: " <> textEncode failReason
+          RNEnded -> "ended"
+          RNClosed {closedBy} -> "closed: " <> textEncode closedBy
 
 viewContactInfo :: Contact -> Maybe ConnectionStats -> Maybe Profile -> [StyledString]
 viewContactInfo ct@Contact {contactId, profile = LocalProfile {localAlias, contactLink, localBadge, contactDomain, contactDomainVerified, description}, activeConn, uiThemes, chatLayout, customData} stats incognitoProfile =

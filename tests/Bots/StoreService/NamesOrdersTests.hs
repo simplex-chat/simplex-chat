@@ -128,9 +128,9 @@ import StoreService.Names.Orders (OrdersEnv (..))
 import qualified StoreService.Names.Orders as Orders
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, newPhases)
 import Simplex.Chat.Names.Registration (DisputeDays, Registration (..), acceptanceDigest, codeDisputeDays, makeCommitment, methodDisputeDays, minDisputeDays, policyDomain, registerIntentDigest, sponsorDomain, termsKind)
-import Simplex.Chat.Names.Service (NamesDeployment (..), RevealLinks (..), TermsLink (..))
+import Simplex.Chat.Names.Service (CodeState (..), NameRefusal (NRUnknown), NamesDeployment (..), RevealLinks (..), TermsLink (..))
 import Simplex.Chat.Names.Sign (NameAccount (..), NameRequestKey (NameRequestKey, binding), bindRequestKey, nameAccount, nameRegistration, orderFields, signReveal)
-import Simplex.Chat.Names.Types (NameTermsText (..), nameTermsText)
+import Simplex.Chat.Names.Types (NameTermsText (..), NotRegisteredReason (..), RegistrationStage (..), nameTermsText, registrationStage)
 import Simplex.Chat.Wallet (WalletAddress (..))
 import Simplex.Messaging.Crypto.BIP39 (mkEntropy)
 import Simplex.Messaging.Crypto.BIP44 (mkAccountIndex)
@@ -138,7 +138,7 @@ import StoreService.Names.Signatures (AgreedTerms (..), NameCommandTag (..), Ord
 import StoreService.Names.Store
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.Unavailable (ListRefusal (..), addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable, unavailableName)
-import StoreService.Names.View (PaidWith (PWInvoice), PhaseView (PVClosed, PVCommitted, PVEnded, PVFailed, PVRegistered, PVTaken, PVUnpaid), RegistrationView (..), Signing (SAwaiting, SLapsed, SSigned), ToSign (TSRead, TSUnread), phaseView, readToSign, registrationView, toRegistrationView)
+import StoreService.Names.View (PaidWith (PWInvoice, PWUnknown), PhaseView (PVClosed, PVCommitted, PVCommitting, PVEnded, PVFailed, PVQueued, PVRegistered, PVTaken, PVUnknown, PVUnpaid), RegistrationView (..), Signing (SAwaiting, SLapsed, SSigned, SUnknown), ToSign (TSRead, TSUnknown, TSUnread), phaseView, readToSign, registrationView, toRegistrationView)
 import StoreService.Orders (cancelOpenInvoice, expireOverdue, settleOrder)
 import StoreService.Poller (cleanupInterval, cleanupReadsPerPass, cleanupUnpaid, drainHints, newPollerEnv, newReadHints, queueReadHint, runOnePass, unpaidRetention)
 import StoreService.Providers.BTCPay (btcpayProvider)
@@ -198,6 +198,8 @@ namesOrdersTests = describe "StoreService names: orders" $ do
   describe "app orders" $ do
     it "places a code order the app signs with the webapp wallet's account 0, binding its request key to the account" testAppCodeOrder
     it "takes the terms text the app shows only with the link's hash and the link's digest of the text" testAppTermsText
+    it "shows the registration stage of each phase: waiting only while signed before the reveal, registered once shown, registering on a failed read and an unknown phase" testRegistrationStage
+    it "reads an unknown phase, signing, refusal and code state of a newer service, keeping their text" testUnknownAlternatives
   describe "terms" $ do
     it "answers terms_changed with the current terms and community, listed or not, creating nothing, and takes an ini-only name under the general terms" testTermsChanged
     it "takes only the current terms of the name's kind: not an old version, other terms or the other kind, listed or not" testCheckTerms
@@ -2035,7 +2037,7 @@ testViewReadsBounded = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   atomically $ writeTVar (ctViewSlots ct) 0
   readToSignOf ct committed `shouldReturn` TSUnread
   atomically $ writeTVar (ctViewSlots ct) 1
-  (\case TSRead n _ -> Just n; TSUnread -> Nothing) <$> readToSignOf ct committed `shouldReturn` Just 4
+  (\case TSRead n _ -> Just n; _ -> Nothing) <$> readToSignOf ct committed `shouldReturn` Just 4
   setFault node "eth_call" Hang
   started <- getCurrentTime
   readToSignOf ct committed `shouldReturn` TSUnread
@@ -2209,6 +2211,40 @@ testAppTermsText = do
   nameTermsText False general (decodeLatin1 fakeNewGeneralTermsText) `shouldBe` Left "the terms text is not the one the link names"
   nameTermsText False general {hash = Hex32 fakeNewGeneralTerms} text `shouldBe` Left "the terms hash is not of the terms link"
   nameTermsText False TermsLink {link = T.takeWhile (/= '#') link, hash = Hex32 $ C.keccak256 $ encodeUtf8 $ T.takeWhile (/= '#') link} text `shouldBe` Left "the terms text is not the one the link names"
+
+testRegistrationStage :: IO ()
+testRegistrationStage = do
+  let at s = RoundedSystemTime $ floor (utcTimeToPOSIXSeconds t0) + s
+      later = at 60
+      stage = registrationStage t0
+      committed = PVCommitted later (at 600)
+  map (stage False) [PVUnpaid, PVQueued, PVCommitting] `shouldBe` replicate 3 RGOrdering
+  stage False (committed SSigned) `shouldBe` RGWaiting {registerAfter = roundedToUTCTime later}
+  registrationStage (roundedToUTCTime later) False (committed SSigned) `shouldBe` RGRegistering
+  map (stage False . committed) [SLapsed, SAwaiting TSUnread] `shouldBe` [RGRegistering, RGRegistering]
+  stage False (PVRegistered later Nothing) `shouldBe` RGRegistering
+  stage True (PVRegistered later Nothing) `shouldBe` RGRegistered {expiresAt = roundedToUTCTime later}
+  stage False PVTaken `shouldBe` RGTaken
+  stage False (PVFailed FRUnread Nothing) `shouldBe` RGRegistering
+  stage False (PVFailed FRRegistryRefused Nothing) `shouldBe` RGNotRegistered {reason = RNFailed FRRegistryRefused}
+  stage False PVEnded `shouldBe` RGNotRegistered {reason = RNEnded}
+  stage False (PVClosed ICReversed) `shouldBe` RGNotRegistered {reason = RNClosed ICReversed}
+  stage False (PVUnknown "disputed" $ KM.fromList ["type" .= ("disputed" :: Text)]) `shouldBe` RGRegistering
+
+testUnknownAlternatives :: IO ()
+testUnknownAlternatives = do
+  let newer = KM.fromList ["type" .= ("disputed" :: Text), "until" .= (1 :: Int)]
+  J.fromJSON (J.Object newer) `shouldBe` J.Success (PVUnknown "disputed" newer)
+  J.fromJSON (J.Object newer) `shouldBe` J.Success (SUnknown "disputed" newer)
+  J.fromJSON (J.Object newer) `shouldBe` J.Success (TSUnknown "disputed" newer)
+  J.fromJSON (J.Object newer) `shouldBe` J.Success (NRUnknown "disputed" newer)
+  J.fromJSON (J.Object newer) `shouldBe` J.Success (PWUnknown "disputed" newer)
+  J.toJSON (PVUnknown "disputed" newer) `shouldBe` J.Object newer
+  J.fromJSON (J.String "frozen") `shouldBe` J.Success (CSUnknown "frozen")
+  J.fromJSON (J.String "unused") `shouldBe` J.Success CSUnused
+  J.fromJSON (J.String "refunding") `shouldBe` J.Success (LWUnknown "refunding")
+  (J.fromJSON (J.Object $ KM.fromList ["type" .= ("committed" :: Text)]) :: J.Result PhaseView) `shouldBe` J.Success (PVUnknown "committed" $ KM.fromList ["type" .= ("committed" :: Text)])
+  (J.fromJSON (J.String "queued") :: J.Result PhaseView) `shouldSatisfy` \case J.Error _ -> True; _ -> False
 
 testNewFormCodeOrder :: IO ()
 testNewFormCodeOrder = withOrders $ \ctx -> do

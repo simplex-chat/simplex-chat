@@ -16,7 +16,9 @@
               "years": 2
             },
             "nameOrderId": 1,
-            "opens": "address",
+            "opens": {
+              "type": "address"
+            },
             "simplexDomain": "alicebakery.testing",
             "stage": {
               "registration": {

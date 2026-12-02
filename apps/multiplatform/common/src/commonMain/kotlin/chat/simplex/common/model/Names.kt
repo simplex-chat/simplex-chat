@@ -2,23 +2,62 @@ package chat.simplex.common.model
 
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.datetime.Instant
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 @Serializable
-enum class NameOpens(val cmdString: String) {
-  @SerialName("address") Address("address"),
-  @SerialName("nothing") Empty("nothing");
+sealed class NameOpens {
+  @Serializable @SerialName("address") object Address: NameOpens()
+  @Serializable @SerialName("nothing") object Empty: NameOpens()
+
+  val cmdString: String
+    get() = when (this) {
+      is Address -> "address"
+      is Empty -> "nothing"
+    }
 }
 
-@Serializable
-enum class NameCodeState {
-  @SerialName("unused") Unused,
-  @SerialName("reserved") Reserved,
-  @SerialName("used") Used,
-  @SerialName("revoked") Revoked,
-  @SerialName("expired") Expired,
-  @SerialName("unpaid") Unpaid;
+@Serializable(with = NameCodeStateSerializer::class)
+sealed class NameCodeState {
+  object Unused: NameCodeState()
+  object Reserved: NameCodeState()
+  object Used: NameCodeState()
+  object Revoked: NameCodeState()
+  object Expired: NameCodeState()
+  object Unpaid: NameCodeState()
+  data class Unknown(val state: String): NameCodeState()
+
+  val text: String
+    get() = when (this) {
+      is Unused -> "unused"
+      is Reserved -> "reserved"
+      is Used -> "used"
+      is Revoked -> "revoked"
+      is Expired -> "expired"
+      is Unpaid -> "unpaid"
+      is Unknown -> state
+    }
+}
+
+object NameCodeStateSerializer : KSerializer<NameCodeState> {
+  override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("NameCodeState", PrimitiveKind.STRING)
+  override fun deserialize(decoder: Decoder): NameCodeState =
+    when (val v = decoder.decodeString()) {
+      "unused" -> NameCodeState.Unused
+      "reserved" -> NameCodeState.Reserved
+      "used" -> NameCodeState.Used
+      "revoked" -> NameCodeState.Revoked
+      "expired" -> NameCodeState.Expired
+      "unpaid" -> NameCodeState.Unpaid
+      else -> NameCodeState.Unknown(v)
+    }
+  override fun serialize(encoder: Encoder, value: NameCodeState) = encoder.encodeString(value.text)
 }
 
 @Serializable
@@ -29,7 +68,7 @@ data class NameTermsText(val community: Boolean, val link: String, val termsHash
 
 @Serializable
 sealed class NameAvailability {
-  @Serializable @SerialName("available") data class Available(val terms: NameTermsText? = null): NameAvailability()
+  @Serializable @SerialName("available") object Available: NameAvailability()
   @Serializable @SerialName("registered") object Registered: NameAvailability()
   @Serializable @SerialName("reserved") object Reserved: NameAvailability()
   @Serializable @SerialName("tooShort") data class TooShort(val minLength: Int): NameAvailability()
@@ -44,18 +83,26 @@ sealed class NameOrderKind {
 }
 
 @Serializable
+sealed class NotRegisteredReason {
+  @Serializable @SerialName("failed") data class Failed(val failReason: String): NotRegisteredReason()
+  @Serializable @SerialName("ended") object Ended: NotRegisteredReason()
+  @Serializable @SerialName("closed") data class Closed(val closedBy: String): NotRegisteredReason()
+}
+
+@Serializable
 sealed class RegistrationStage {
   @Serializable @SerialName("ordering") object Ordering: RegistrationStage()
   @Serializable @SerialName("waiting") data class Waiting(val registerAfter: Instant): RegistrationStage()
   @Serializable @SerialName("registering") object Registering: RegistrationStage()
   @Serializable @SerialName("registered") data class Registered(val expiresAt: Instant): RegistrationStage()
   @Serializable @SerialName("taken") object Taken: RegistrationStage()
-  @Serializable @SerialName("notRegistered") data class NotRegistered(val reason: String): RegistrationStage()
+  @Serializable @SerialName("notRegistered") data class NotRegistered(val reason: NotRegisteredReason): RegistrationStage()
 }
 
 @Serializable
 sealed class NameOrderStage {
   @Serializable @SerialName("draft") object Draft: NameOrderStage()
+  @Serializable @SerialName("sending") object Sending: NameOrderStage()
   @Serializable @SerialName("placed") data class Placed(val registrationId: String, val registration: RegistrationStage): NameOrderStage()
   @Serializable @SerialName("refused") data class Refused(val refusal: String): NameOrderStage()
 }
@@ -80,7 +127,7 @@ data class NameOrder(
 ) {
   val registration: RegistrationStage? get() = (stage as? NameOrderStage.Placed)?.registration
 
-  val active: Boolean get() = when (registration) {
+  val active: Boolean get() = stage is NameOrderStage.Sending || when (registration) {
     is RegistrationStage.Ordering, is RegistrationStage.Waiting, is RegistrationStage.Registering -> true
     else -> false
   }
@@ -94,7 +141,7 @@ sealed class NameOrderError {
     is NameNotOrderable -> "nameNotOrderable"
     is NoAddressLink -> "noAddressLink"
     is InvalidCode -> "invalidCode"
-    is CodeNotUsable -> "codeNotUsable ${state.name}"
+    is CodeNotUsable -> "codeNotUsable ${state.text}"
     is CodeNotCovering -> "codeNotCovering $minLength"
     is TermsNotCurrent -> "termsNotCurrent"
     is DeploymentNotPinned -> "deploymentNotPinned"
@@ -143,5 +190,7 @@ object NamesModel {
 
   fun order(nameOrderId: Long): NameOrder? = orders.value.firstOrNull { it.nameOrderId == nameOrderId }
 
-  val placed: NameOrder? get() = orders.value.firstOrNull { it.stage is NameOrderStage.Placed }
+  val current: NameOrder? get() = orders.value.firstOrNull { it.active || it.registration is RegistrationStage.Registered }
+
+  val ended: NameOrder? get() = orders.value.firstOrNull { it.stage !is NameOrderStage.Draft }?.takeIf { !it.active && it.registration !is RegistrationStage.Registered }
 }
