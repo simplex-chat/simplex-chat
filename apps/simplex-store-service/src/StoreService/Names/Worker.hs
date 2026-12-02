@@ -67,7 +67,7 @@ import StoreService.Names.Chain (Block (..), BlockTag (..), ChainError (..), Hex
 import StoreService.Names.Codes (releaseCode)
 import StoreService.Names.Contracts (CommitmentAges (..), Contracts (..), acceptedTerms, commitmentAges, commitmentTime, communityName, confirmedTag, controllerAvailable, disputeUntil, forgetNamePolicy, namePolicy)
 import StoreService.Names.Orders (Landing (..), OrderRefusal, OrdersEnv (..), WriteRefusal (..), checkLanded, confirmLanded, versionWritten)
-import StoreService.Names.Label (plainLabel)
+import StoreService.Names.Label (clientLabel)
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, publish)
 import StoreService.Names.Records (deepBlock)
 import StoreService.Names.Registration (TermsAcceptance (..), acceptCalldata, commitCalldata, disputeSeconds, policyDomain, registerWithCreditCalldata, sponsorDomain, termsKind, tldLabel, verifyAcceptance, verifyRegisterIntent)
@@ -797,7 +797,7 @@ listedFailuresReported = 3
 reportListedNames :: Worker -> Int -> IO Int
 reportListedNames w@Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeContracts, oeReport, oeUnavailable}} failed =
   unavailableNow oeUnavailable >>= maybe (pure $ Right []) (listedNames oeContracts) >>= \case
-    Left e -> listedCheckFailed w failed $ tshow e
+    Left e -> listedCheckFailed w logWarn failed $ tshow e
     Right names -> do
       new <- withTransaction oeStore $ \db -> claimListedReports db lnRegistration names
       forM_ (toChunks namesInReport $ map shown new) $ \added -> do
@@ -807,13 +807,13 @@ reportListedNames w@Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfi
       pure 0
   where
     shown ListedName {lnRegistration = ListedRegistration {lrLabelHash = LabelHash h, lrDisputeUntil}, lnLabel} =
-      (if plainLabel lnLabel then lnLabel <> "." <> tldLabel nTLD else "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h))
+      (if clientLabel nTLD lnLabel then lnLabel <> "." <> tldLabel nTLD else "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h))
         <> foldMap (\end -> " (disputeUntil " <> tshow (roundedSeconds end) <> ")") lrDisputeUntil
 
-listedCheckFailed :: Worker -> Int -> Text -> IO Int
-listedCheckFailed Worker {wkOrders = OrdersEnv {oeReport}} failed why = do
+listedCheckFailed :: Worker -> (Text -> IO ()) -> Int -> Text -> IO Int
+listedCheckFailed Worker {wkOrders = OrdersEnv {oeReport}} logFailure failed why = do
   let failedNow = failed + 1
-  logWarn $ "names: the check of registered names against the unavailable list failed: " <> why
+  logFailure $ "names: the check of registered names against the unavailable list failed: " <> why
   when (failedNow == listedFailuresReported) $
     oeReport $ "names: the check of registered names against the unavailable list failed " <> tshow failedNow <> " times in a row, the last time: " <> why
   pure failedNow
@@ -822,6 +822,6 @@ runListedReports :: Worker -> IO ()
 runListedReports w = checkFrom 0
   where
     checkFrom failed = do
-      failed' <- reportListedNames w failed `catchOwn'` (listedCheckFailed w failed . tshow)
+      failed' <- reportListedNames w failed `catchOwn'` (listedCheckFailed w logError failed . tshow)
       threadDelay listedCheckInterval
       checkFrom failed'

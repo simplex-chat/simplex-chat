@@ -78,12 +78,13 @@ StoreService.Names.Unavailable
   unavailableNow      Unavailable -> IO (Maybe (Text -> Bool)), the list as it is now, Nothing when empty
 
 StoreService.Names.Label
-  plainLabel          Text -> Bool, lower-case ASCII letters and digits joined by single hyphens
+  clientLabel         SimplexTLD -> Text -> Bool, a label as SimpleX clients parse it, lower-case;
+                      validLabel adds the store's lengths
 
 StoreService.Names.Worker
   reportListedNames   Worker -> Int -> IO Int, the checks failed in a row before and after it
-  listedCheckFailed   Worker -> Int -> Text -> IO Int, logged, and posted at the 3rd in a row
-  runListedReports    Worker -> IO (), a names lane with unavailable_file; an exception is a failed check
+  listedCheckFailed   Worker -> (Text -> IO ()) -> Int -> Text -> IO Int, logged, and posted at the 3rd in a row
+  runListedReports    Worker -> IO (), a names lane; an exception is a failed check, logged as an error
 ```
 
 ## Threat model
