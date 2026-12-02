@@ -94,6 +94,7 @@ chatDirectTests = do
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
     it "chain addresses in a received message" testChainAddressesMessage
+    it "phone link" testPhoneLink
     it "initial chat pagination" testChatPaginationInitial
   describe "batch send messages" $ do
     it "send multiple messages api" testSendMulti
@@ -1279,6 +1280,11 @@ testChainAddressesMessage ps =
     ethAddr = "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a"
     xmrAddr = "8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c"
     lnInvoice = "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
+
+testPhoneLink :: HasCallStack => TestParams -> IO ()
+testPhoneLink ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    apiFixture "links/phone" alice [] FixtureRequests {frMarkdown = ["+44 7700 900123"], frUris = [], frCommands = []}
 
 testSendMulti :: HasCallStack => TestParams -> IO ()
 testSendMulti =

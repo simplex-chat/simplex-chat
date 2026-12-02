@@ -6,13 +6,17 @@
 
 module StoreService.Web.Names.Orders
   ( Answer (..),
+    Requester (..),
+    ownedRegistration,
     answerNow,
     refusalAnswer,
     sendAnswer,
     refusalResponse,
     refused,
     legacyNameInvoiceHandler,
+    nameInvoiceHandler,
     legacyCodeOrderHandler,
+    codeOrderHandler,
     orderChecked,
     announceHeld,
     nameInvoiceView,
@@ -23,24 +27,23 @@ where
 import Control.Concurrent.STM (atomically)
 import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, mfilter, unless)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Aeson ((.:), (.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
-import qualified Data.Aeson.Types as JT
 import qualified Data.ByteString.Char8 as B
 import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Time.Clock (UTCTime, addUTCTime)
 import Data.Word (Word32)
-import Network.HTTP.Types (status200, status400, status403, status404, status409, status429, status500, status503, status504)
+import Network.HTTP.Types (status200, status400, status401, status403, status404, status409, status429, status500, status503, status504)
 import Network.Wai (Request, Response, ResponseReceived, responseLBS)
 import Simplex.Chat.Badges.Code (parseNameCode)
 import Simplex.Chat.PaymentService.Types (CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
-import Simplex.Messaging.Encoding.String (strEncode, textParseJSON)
+import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.Parsers (defaultJSON)
@@ -76,14 +79,20 @@ data CodeOrder = CodeOrder {order :: SentOrder, code :: Text, reveal :: RevealRe
 $(JQ.deriveFromJSON defaultJSON ''CodeOrder)
 
 instance J.FromJSON InvoiceOrder where
-  parseJSON = J.withObject "order" $ \o -> InvoiceOrder <$> o .: "order" <*> JT.explicitParseField paymentMethod o "method" <*> o .: "price" <*> o .: "reveal"
-
-paymentMethod :: J.Value -> JT.Parser ServicePaymentMethod
-paymentMethod = textParseJSON "payment method"
-{-# INLINE paymentMethod #-}
+  parseJSON = J.withObject "order" $ \o -> InvoiceOrder <$> o .: "order" <*> o .: "method" <*> o .: "price" <*> o .: "reveal"
 
 -- | An order's answer and the work its commit leaves, both done after the name's turn, so a slow client holds no turn.
 data Answer = Answer {aResponse :: Either NameRefusal Response, aAfter :: IO ()}
+
+data Requester = RBound Address | RUnsigned
+
+ownedBy :: Requester -> NameRegistrationOrder -> Bool
+ownedBy = \case
+  RBound owner -> (== owner) . nrOwner
+  RUnsigned -> const True
+
+ownedRegistration :: OrdersEnv -> Requester -> RegistrationId -> IO (Maybe NameRegistrationOrder)
+ownedRegistration OrdersEnv {oeStore} requester rid = mfilter (ownedBy requester) <$> withTransaction oeStore (`getRegistration` rid)
 
 answerNow :: Response -> Answer
 answerNow r = Answer {aResponse = Right r, aAfter = pure ()}
@@ -105,6 +114,7 @@ refusalResponse r = responseLBS status (retryAfterHeader <> apiHeaders) (J.encod
       NRInvalidName -> status400
       NRInvalidLink {} -> status400
       NRNotFound -> status404
+      NRSessionExpired -> status401
       NRInternal -> status500
       NROrderExists -> status409
       NRNameTaken -> status409

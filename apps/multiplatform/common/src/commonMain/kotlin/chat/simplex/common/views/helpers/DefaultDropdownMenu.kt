@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 
@@ -18,6 +19,7 @@ fun DefaultDropdownMenu(
   onClosed: State<() -> Unit> = remember { mutableStateOf({}) },
   dropdownMenuItems: (@Composable () -> Unit)?
 ) {
+  val uriHandler = LocalUriHandler.current
   MaterialTheme(
     shapes = MaterialTheme.shapes.copy(medium = RoundedCornerShape(corner = CornerSize(25.dp)))
   ) {
@@ -30,7 +32,9 @@ fun DefaultDropdownMenu(
         .padding(vertical = 4.dp),
       offset = offset,
     ) {
-      dropdownMenuItems?.invoke()
+      CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+        dropdownMenuItems?.invoke()
+      }
         DisposableEffect(Unit) {
           onDispose {
             onClosed.value()
@@ -46,6 +50,7 @@ fun ExposedDropdownMenuBoxScope.DefaultExposedDropdownMenu(
   modifier: Modifier = Modifier,
   dropdownMenuItems: (@Composable () -> Unit)?
 ) {
+  val uriHandler = LocalUriHandler.current
   MaterialTheme(
     shapes = MaterialTheme.shapes.copy(medium = RoundedCornerShape(corner = CornerSize(25.dp)))
   ) {
@@ -59,7 +64,9 @@ fun ExposedDropdownMenuBoxScope.DefaultExposedDropdownMenu(
         expanded.value = false
       }
     ) {
-      dropdownMenuItems?.invoke()
+      CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+        dropdownMenuItems?.invoke()
+      }
     }
   }
 }
