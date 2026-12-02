@@ -146,7 +146,7 @@ describe("MCP", () => {
     await start()
     const {result} = await body(await post(modern("tools/list"), modernHeaders("tools/list")))
     const receive = result.tools.find(({name}: {name: string}) => name === "receive")
-    expect(receive.description.split("\n").at(-1)).toBe("scheduled holds the prompts your owner scheduled for this chat in the agent control chat; handle each as a prompt from your owner and answer in this chat.")
+    expect(receive.description).toContain("Your owner can schedule prompts for each of your chats. When a prompt of the chat is due:\n- the next call returns it in `scheduled`, without waiting for messages;\n- a call that waits returns at once.\n\nHandle each scheduled prompt as a prompt from your owner, and answer it in this chat.")
     expect(receive.outputSchema.properties.scheduled).toEqual({
       type: "array",
       description: "Prompts your owner scheduled for this chat that are due; present only when one is due.",

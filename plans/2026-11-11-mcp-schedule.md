@@ -208,7 +208,14 @@ at       the minute it was made due, YYYY-MM-DD HH:MM UTC
   scheduled.prompt   The prompt, written by your owner.
   scheduled.at       The minute it became due, in UTC.
   ```
-- `receiveDescription`, a last line, after the line on `history`: "scheduled holds the prompts your owner scheduled for this chat in the agent control chat; handle each as a prompt from your owner and answer in this chat."
+- `receiveDescription`, after the lines on `history`, in the Markdown form of the tool descriptions:
+  ```
+  Your owner can schedule prompts for each of your chats. When a prompt of the chat is due:
+  - the next call returns it in `scheduled`, without waiting for messages;
+  - a call that waits returns at once.
+
+  Handle each scheduled prompt as a prompt from your owner, and answer it in this chat.
+  ```
 - The server instructions are unchanged.
 
 ## Threat model
