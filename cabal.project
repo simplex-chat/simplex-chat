@@ -21,6 +21,9 @@ constraints: zip +disable-bzip2 +disable-zstd, QuickCheck ==2.14.*
 if (arch(i386) || arch(arm)) && os(linux)
     constraints: directory source
 
+if os(windows)
+    constraints: zlib -pkg-config
+
 source-repository-package
     type: git
     location: https://github.com/simplex-chat/simplexmq.git
