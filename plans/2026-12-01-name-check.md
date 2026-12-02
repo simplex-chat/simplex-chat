@@ -34,8 +34,9 @@ content-type text/plain
 - A paid order holds its label as for an order's check and the search's `taken` (`labelHolder`): from its payment,
   by invoice or prepaid code, until it is registered, taken, ended or cancelled on a reversal of its
   payment, or its month ends.
-  The label's hash is keccak-256 of the lowercased label, as the registry keys it.
-- Each answer above except 404 has the header `Access-Control-Allow-Origin: https://app.simplex.domains`.
+  The label's hash is keccak-256 of the lowercased label (`labelHash` of simplexmq).
+- Each answer above except 404 has the header `Access-Control-Allow-Origin: https://app.simplex.domains`, and
+  only this one. Another origin of the pages is a change of this code.
 - The service with this route is deployed before the pages that ask it, and an earlier build is not deployed
   while they are in use: without an answer, the pages begin no registration.
 - A `text/plain` request with `POST` is sent by browsers without a preflight.
@@ -54,6 +55,17 @@ sequenceDiagram
   W->>S: the label's hash against the paid orders
   W-->>D: unavailable, true when either holds it
 ```
+
+## Threat model
+
+| Who | Can | Limited by |
+|---|---|---|
+| a client | ask about many labels, to learn the list's entries or the names paid for | 60 checks a minute per client network; the same answers come from orders and from the search's `taken` |
+| a client | send large or malformed bodies | 8192 bytes; labels over 63 characters answered without a comparison |
+| a third-party page | ask through its visitors' browsers | browsers give the answer only to app.simplex.domains; other clients are limited per network |
+| a registrant | register a refused name past the pages, at the contracts | the operators' report of registered names on the list |
+| the service | learn a label, its client's network and the time before the commit | the owner's decision: accepted, without text on the pages; the label is not logged |
+| the service | refuse any name to the pages | the pages are one client of the contracts; the build without the service's URL asks nothing |
 
 ## Code
 
@@ -75,6 +87,6 @@ StoreService.Web.Server
 | labels that contain an entry of 5 letters or more, that equal a shorter one, and others; 63 and 64 characters; the empty label | GroupIntegrationTests |
 | the answer after `//available` and after `//unavailable`, without a restart | GroupIntegrationTests |
 | a malformed body, with its text absent from the log | GroupIntegrationTests |
-| the header on 200, 400, 405 and 429, and absent from another route's answer | GroupIntegrationTests |
+| the header, exactly once, on 200, 400, 405 and 429, and absent from another route's answer | GroupIntegrationTests |
 | every label free while `unavailable_file` is unset; 404 without `[names]`; the route in the table of limits | GroupIntegrationTests |
 | the label of an unpaid order free, of a paid order unavailable, also in capitals, and free again once its month ends | GroupIntegrationTests |

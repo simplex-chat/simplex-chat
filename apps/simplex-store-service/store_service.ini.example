@@ -128,7 +128,9 @@ idle_seconds = 60
 ;
 ; a file of entries, one per line, which /unavailable and /available change: an order of a name that
 ; contains an entry of 5 letters or more, or equals a shorter one, is answered 409 name_taken before
-; any payment; a search answers the name as any other
+; any payment; a search answers the name as any other; POST /api/name/check answers it unavailable to
+; app.simplex.domains; each registered name on the list is logged once, by an hourly check, and posted in
+; the group with [group]
 ;unavailable_file = /var/lib/simplex-store-service/unavailable.txt
 ;
 ; what each community name is for, with [names] only (the name policy on chain lists the names):

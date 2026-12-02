@@ -1,7 +1,7 @@
 # Names: changes of the unavailable list are kept and answered
 
 Repository: simplex-chat/simplex-chat, apps/simplex-store-service, scripts/store-service.
-Branch: `ab/unavailable-list-write`, from `master`.
+Branch: `ab/name-check`, from `master`, with the name check and the report.
 
 ## Result
 
@@ -45,6 +45,13 @@ flowchart LR
   file -->|"changed"| mem["list in memory"]
   file -->|"not changed"| refused["answered: nothing changed"]
 ```
+
+## Threat model
+
+| Who | Can | Limited by |
+|---|---|---|
+| an operator | change the list | the commands of the console and of the managed group, as before |
+| the service | write to its folders | `./lists` writable, `./config` read-only, so the ini and the keys stay unchanged |
 
 ## Code
 
