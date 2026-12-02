@@ -120,9 +120,9 @@ const context = (options: Fields = {}): Context => ({
   },
 })
 
-async function start(options: Fields = {}, argv = serve): Promise<void> {
+async function start(options: Fields = {}, argv = serve, attended = new Set<string>()): Promise<void> {
   const spawnService = (): SpawnService => async () => startService()
-  plugin = serverPlugin({SIMPLEX_MCP_HOME: root}, {spawnService, argv, retryMs: 5})
+  plugin = serverPlugin({SIMPLEX_MCP_HOME: root}, {spawnService, argv, retryMs: 5, attended})
   cleanup = await plugin.setup(context(options))
 }
 
@@ -249,11 +249,25 @@ describe("start of the plugin of opencode 2", () => {
     expect((await attach()).notice).toBe(`To supervise your agents in "opencode Control", run in a terminal: npx -y @simplex-chat/mcp@${version} link --opencode`)
   })
 
-  it("gives an invalid option as the notice and opens nothing", async () => {
+  it("gives an invalid option as the notice, opens nothing and still checks the calls", async () => {
     await start({expire_hours: 48})
     expect(await attach()).toEqual({notice: "Plugin option expire_hours: hours from 1 to 23 expected, got 48. Change it in the plugin's options in opencode.json."})
-    expect(hooks).toEqual({})
     expect(server).toBeUndefined()
+    expect(tools).toEqual([])
+    agentRules = [{action: "*", resource: "*", effect: "allow"}, {action: "shell", resource: "*", effect: "ask"}, {action: "shell", resource: "git *", effect: "allow"}]
+    refusal = new Error("Rejected.")
+    await expect(call("shell", {command: "git status > out.txt"})).rejects.toThrow("Rejected.")
+    expect(server).toBeUndefined()
+  })
+
+  it("starts again when a private server loads its location anew after a terminal part attached", async () => {
+    const attended = new Set<string>()
+    await start({}, ["bun", "/$bunfs/root/opencode", "serve", "--stdio", "--port", "0"], attended)
+    await attach()
+    await until(() => attached.length === 1)
+    cleanup?.()
+    await start({}, ["bun", "/$bunfs/root/opencode", "serve", "--stdio", "--port", "0"], attended)
+    await until(() => attached.length === 2)
   })
 
   it("opens a root session of its project when it is created, and none of another project, of a workspace or for a subagent", async () => {
@@ -411,22 +425,22 @@ describe("permissions", () => {
     expect(replies).toHaveLength(1)
   })
 
-  it("ends the cards of a call that ended and of a turn that ended, and rejects their requests", async () => {
+  it("ends the cards of a call that ended and of a turn that ended, and leaves their requests to opencode", async () => {
     await open()
     await call("shell", {command: "ls -la"})
     asked()
     await until(() => asks.length === 1)
     emit("session.tool.input.started", {sessionID: "ses_1", assistantMessageID: "msg_1", id: "call_1", name: "shell"})
     emit("session.tool.failed", {sessionID: "ses_1", assistantMessageID: "msg_1", id: "call_1", error: {message: "stopped"}})
-    await until(() => asks[0].closed && replies.length === 1)
+    await until(() => asks[0].closed)
     await call("shell", {command: "ls -la"}, {id: "call_2"})
     asked({id: "per_2", source: {messageID: "msg_1", id: "call_2"}})
     await until(() => asks.length === 2)
     asked({id: "per_3", action: "edit", resources: ["a.png"], source: {messageID: "msg_0", id: "call_0"}})
     await until(() => asks.length === 3)
     emit("session.execution.interrupted", {sessionID: "ses_1", reason: "user"})
-    await until(() => asks[1].closed && replies.length === 2)
-    expect(replies.map(({decision}) => decision)).toEqual(["reject", "reject"])
+    await until(() => asks[1].closed)
+    expect(replies).toEqual([])
     expect(asks[2].closed).toBe(false)
   })
 
@@ -477,6 +491,8 @@ describe("permissions", () => {
     expect(await evaluate({sessionID: "ses_grandchild", source: {id: "call_5"}})).toBe("ask")
     await call("automation_create", {name: "nightly"}, {id: "call_6"})
     expect(await evaluate({action: "subagent", resources: ["general"], source: {id: "call_6"}})).toBe("ask")
+    await call("automation.create", {name: "nightly"}, {id: "call_8"})
+    expect(await evaluate({action: "subagent", resources: ["general"], source: {id: "call_8"}})).toBe("ask")
     await Promise.resolve(hooks.prompt({sessionID: "ses_1", prompt: {text: "check"}, metadata: {automation: {id: "aut_a"}}}))
     await call("shell", {command: "git status"}, {id: "call_7"})
     expect(await evaluate({source: {id: "call_7"}})).toBe("ask")
