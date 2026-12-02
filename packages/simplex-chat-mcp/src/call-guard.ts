@@ -53,6 +53,7 @@ interface PathField {
   field: string
   permission?: string
   extensions?: string[]
+  urls?: true
 }
 
 // spec: spec/architecture.md#call-guard-calls
@@ -61,11 +62,22 @@ type KnownCall = {state: "open" | "asked" | "approved"; tool: string; input: Fie
 // spec: spec/architecture.md#call-guard-whole
 export interface Evaluation {
   sessionID: string
+  agent?: string
   action: string
   resources: readonly string[]
+  metadata?: Fields
   source?: {id: string}
   effect: Rule["action"]
 }
+
+// spec: spec/architecture.md#call-guard-whole
+export interface WholeCommand {
+  command: string
+  savable: boolean
+}
+
+// spec: spec/architecture.md#call-guard-whole
+type CommandCheck = "rules" | "whole" | "denied"
 
 // spec: spec/architecture.md#call-guard-calls
 export interface PermissionRequest {
@@ -113,8 +125,8 @@ export const opencode2Tools: Tools = {
     write: [{field: "path", permission: "edit"}],
     glob: [{field: "path"}],
     grep: [{field: "path"}],
-    generate_image: [{field: "path", permission: "edit", extensions: [".png", ".jpg", ".webp", ".gif"]}, {field: "images", permission: "read"}],
-    generate_video: [{field: "path", permission: "edit"}, {field: "start", permission: "read"}, {field: "end", permission: "read"}, {field: "references", permission: "read"}],
+    generate_image: [{field: "path", permission: "edit", extensions: [".png", ".jpg", ".webp", ".gif"]}, {field: "images", permission: "read", urls: true}],
+    generate_video: [{field: "path", permission: "edit"}, {field: "start", permission: "read", urls: true}, {field: "end", permission: "read", urls: true}, {field: "references", permission: "read", urls: true}],
   },
   refused: {cd: "This session's folder stays the project's. Set the folder of a command with its workdir."},
   shell: "shell",
@@ -167,15 +179,15 @@ export class CallGuard {
 
   // spec: spec/architecture.md#call-guard-call
   async call({tool, sessionID, callID, agent = this.agents.get(sessionID)}: Call, args: Fields): Promise<void> {
-    const refusal = this.tools.refused[tool]
+    const refusal = own(this.tools.refused, tool)
     if (refusal !== undefined) throw new Error(refusal)
     this.begin(callKey(sessionID, callID), {state: "open", tool, input: args, agent, at: Date.now()})
     const rules = this.rules(sessionID, agent)
-    const lexical = (given: string): string => (given.split(/[\\/]/).includes("..") && !this.isPosixFolderOnWindows(tool, given) ? this.tools.paths(this.project, given)[0] : given)
-    for (const {field} of this.tools.fields[tool] ?? []) {
+    for (const {field, urls} of own(this.tools.fields, tool) ?? []) {
+      const lexical = (given: unknown): unknown => (typeof given === "string" && given.split(/[\\/]/).includes("..") && !(urls === true && isUrl(given)) && !this.isPosixFolderOnWindows(tool, given) ? this.tools.paths(this.project, given)[0] : given)
       const given = args[field]
-      if (typeof given === "string") args[field] = lexical(given)
-      else if (Array.isArray(given)) args[field] = given.map(value => (typeof value === "string" && !isUrl(value) ? lexical(value) : value))
+      if (Array.isArray(given)) args[field] = given.map(lexical)
+      else if (typeof given === "string") args[field] = lexical(given)
     }
     await this.check(rules, tool, args)
     if (this.ownTasks.has(callID)) return
@@ -191,8 +203,8 @@ export class CallGuard {
 
   // spec: spec/architecture.md#call-guard-call
   private async check(rules: Rules, tool: string, args: Fields): Promise<void> {
-    for (const {field, permission, extensions = []} of this.tools.fields[tool] ?? []) {
-      const values = [args[field]].flat().filter((value): value is string => typeof value === "string" && !isUrl(value) && !this.isPosixFolderOnWindows(tool, value))
+    for (const {field, permission, extensions = [], urls} of own(this.tools.fields, tool) ?? []) {
+      const values = [args[field]].flat().filter((value): value is string => typeof value === "string" && !(urls === true && isUrl(value)) && !this.isPosixFolderOnWindows(tool, value))
       for (const path of values.flatMap(value => this.tools.paths(this.project, value))) {
         const stem = path.slice(0, path.length - extname(path).length)
         for (const written of [path, ...extensions.map(extension => stem + extension)]) await this.checkLink(rules, written, permission)
@@ -421,21 +433,23 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-whole
-  async wholeCommand(sessionID: string, callID: string): Promise<string | undefined> {
+  async wholeCommand(sessionID: string, callID: string): Promise<WholeCommand | undefined> {
     const call = this.calls.get(callKey(sessionID, callID))
     if (call?.state !== "open" || call.tool !== this.tools.shell || typeof call.input.command !== "string") return undefined
     const {command, workdir} = call.input
     const rules = await this.sessions.rules(sessionID, call.agent)
-    if (allowsByDefault(rules, this.tools.shell)) return undefined
+    const check = this.commandCheck(rules, command, this.tools.paths(this.project, typeof workdir === "string" ? workdir : ".")[0])
+    if (check === "denied") throw new Error("The rules deny this command.")
+    return check === "whole" ? {command, savable: !/[*?\\]/.test(command) && evaluate(rules, this.tools.shell, command) !== "allow"} : undefined
+  }
+
+  // spec: spec/architecture.md#call-guard-whole
+  private commandCheck(rules: Rule[], command: string, cwd: string): CommandCheck {
     const steps = plainSteps(command)
-    if (steps === undefined) return command
-    const cwd = this.tools.paths(this.project, typeof workdir === "string" ? workdir : ".")[0]
-    for (const step of steps) {
-      const effects = new Set(step.forms.map(form => evaluate(rules, this.tools.shell, form)))
-      if (effects.has("deny")) throw new Error("The rules deny this command.")
-      if (step.folder !== undefined ? !this.isAllowedStep(rules, step, cwd) : effects.size > 1 || mayMatchOthers(rules, this.tools.shell, step.forms[0])) return command
-    }
-    return undefined
+    if (steps?.some(({forms}) => forms.some(form => evaluate(rules, this.tools.shell, form) === "deny"))) return "denied"
+    if (allowsByDefault(rules, this.tools.shell)) return "rules"
+    const isPlain = steps?.every(step => (step.folder !== undefined ? this.isAllowedStep(rules, step, cwd) : new Set(step.forms.map(form => evaluate(rules, this.tools.shell, form))).size === 1 && !mayMatchOthers(rules, this.tools.shell, step.forms[0])))
+    return isPlain === true ? "rules" : "whole"
   }
 
   // spec: spec/architecture.md#call-guard-whole
@@ -446,13 +460,23 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-whole
-  async evaluated({sessionID, action, resources, source, effect}: Evaluation): Promise<Rule["action"]> {
-    if (action !== this.tools.shell || source === undefined) return effect
+  async evaluated({sessionID, agent, action, resources, metadata, source, effect}: Evaluation): Promise<Rule["action"]> {
+    if (action !== this.tools.shell) return effect
+    if (metadata?.unattended === true && typeof metadata.command === "string") {
+      const rules = await this.sessions.rules(sessionID, agent)
+      const check = this.commandCheck(rules, metadata.command, this.project.directory)
+      return check === "denied" ? "deny" : check === "whole" && effect === "allow" ? "ask" : effect
+    }
+    if (source === undefined) return effect
     const call = this.calls.get(callKey(sessionID, source.id))
     if (call?.state === "approved") return "allow"
     if (call?.state !== "open" || effect !== "allow" || (await this.wholeCommand(sessionID, source.id)) === undefined) return effect
-    const rules = await this.sessions.rules(sessionID, call.agent)
-    return resources.every(resource => evaluate(rules, this.tools.shell, resource) === "allow") ? "ask" : effect
+    return this.isConfigured(await this.sessions.rules(sessionID, call.agent), resources) ? "ask" : effect
+  }
+
+  // spec: spec/architecture.md#call-guard-whole
+  private isConfigured(rules: Rule[], resources: readonly string[]): boolean {
+    return resources.every(resource => evaluate(rules, this.tools.shell, resource) === "allow")
   }
 
   // spec: spec/architecture.md#call-guard-calls
@@ -523,6 +547,11 @@ function matches(text: string, pattern: string, ignoreCase = false): boolean {
 // spec: spec/architecture.md#call-guard-link
 function isUrl(text: string): boolean {
   return /^https?:\/\//i.test(text)
+}
+
+// spec: spec/architecture.md#call-guard-tools
+function own<T>(table: {[key: string]: T}, key: string): T | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined
 }
 
 // spec: spec/architecture.md#call-guard-link

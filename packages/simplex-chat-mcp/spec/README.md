@@ -158,6 +158,11 @@ graph TD
   opencode2 --> session
   opencode2 --> tools
   opencode2 --> owner
+  opencode2 --> hook
+  opencode2 --> log
+  opencode2 --> protocol
+  opencode2 --> socket
+  opencode2 --> version
   cli --> hostOption["host-option.ts"]
   serviceRequest --> paths
   files --> paths

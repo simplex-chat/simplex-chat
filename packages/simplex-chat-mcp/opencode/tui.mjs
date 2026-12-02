@@ -1,6 +1,8 @@
 import definition from "./rpc.json" with {type: "json"}
 
 const toastMs = 30_000
+const firstRetryMs = 1_000
+const lastRetryMs = 30_000
 
 export default {
   id: "simplex",
@@ -15,11 +17,20 @@ export default {
       if (session !== undefined && session !== shown.session && context.ui.router.current().type === "home") context.ui.router.navigate({type: "session", sessionID: session})
       Object.assign(shown, {session, notice})
     }
-    const watched = (async () => {
+    const watch = async () => {
       for await (const event of rpc.events.subscribe("state", {signal: controller.signal})) if (event.location?.directory === location.directory) show(event.data)
-    })()
-    watched.catch(() => undefined)
-    show(await rpc.attach({}, {location}))
+    }
+    const attach = async () => {
+      for (let delay = firstRetryMs; !controller.signal.aborted; delay = Math.min(delay * 2, lastRetryMs)) {
+        try {
+          return show(await rpc.attach({}, {location, signal: controller.signal}))
+        } catch {
+          await new Promise(resolve => setTimeout(resolve, delay))
+        }
+      }
+    }
+    watch().catch(() => undefined)
+    attach()
     return () => controller.abort()
   },
 }

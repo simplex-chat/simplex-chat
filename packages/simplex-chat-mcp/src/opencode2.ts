@@ -60,7 +60,7 @@ export type OpencodeEvent = {created: number} & (
   | {type: "session.tool.input.started"; data: {sessionID: string; assistantMessageID: string; id: string; name: string}}
   | {type: "session.tool.called"; data: {sessionID: string; assistantMessageID: string; id: string; input: Fields}}
   | {type: "session.tool.success"; data: {sessionID: string; assistantMessageID: string; id: string; metadata?: Fields}}
-  | {type: "session.tool.failed"; data: {sessionID: string; assistantMessageID: string; id: string; error: {message: string}}}
+  | {type: "session.tool.failed"; data: {sessionID: string; assistantMessageID: string; id: string; error: {type: string; message: string}}}
   | {type: "permission.asked"; data: PermissionAsked}
   | {type: "permission.replied"; data: {sessionID: string; requestID: string; reply: string}}
 )
@@ -235,8 +235,8 @@ class Api implements Sessions, SessionApi {
     return (await this.ctx.agent.list()).data.map(({id}) => id)
   }
 
-  async send(sessionID: string, text: string): Promise<void> {
-    await this.ctx.session.prompt({sessionID, text})
+  async prompt(sessionID: string): Promise<(text: string) => Promise<unknown>> {
+    return text => this.ctx.session.prompt({sessionID, text})
   }
 
   // spec: spec/architecture.md#opencode2-cost
@@ -310,7 +310,8 @@ class Plugin {
       attach: async () => {
         this.begin()
         this.attached = true
-        const notice = this.ready ? ownerNotice(await this.context.client.request<StatusReply>("GET", "/status")) : this.state.notice
+        const status = this.ready ? await this.context.client.request<StatusReply>("GET", "/status").catch(error => logError("opencode status", error)) : undefined
+        const notice = status === undefined ? this.state.notice : ownerNotice(status)
         const state = stateOf({...this.state, notice})
         this.state = stateOf({notice})
         return state
@@ -323,7 +324,8 @@ class Plugin {
         logError("opencode evaluate", error)
         return evaluation.effect === "allow" ? "ask" : evaluation.effect
       })
-      if (evaluation.effect === "ask" && !onceOnlyPermissions.includes(evaluation.action) && this.sessionOf(evaluation.sessionID)?.link.approvedBy(evaluation.action) !== undefined) evaluation.effect = "allow"
+      const unattended = evaluation.metadata?.unattended === true
+      if (evaluation.effect === "ask" && !unattended && !onceOnlyPermissions.includes(evaluation.action) && this.sessionOf(evaluation.sessionID)?.link.approvedBy(evaluation.action) !== undefined) evaluation.effect = "allow"
     })
     await ctx.session.hook("prompt", ({sessionID, prompt}) =>
       this.known(sessionID).then(
@@ -607,7 +609,7 @@ class Plugin {
     if (event.type === "session.tool.input.started") this.toolCalls.set(key, {tool: event.data.name, start: event.created})
     const call = this.toolCalls.get(key)
     if (call === undefined) return
-    if (event.type === "session.tool.called") call.input = event.data.input
+    if (event.type === "session.tool.called") Object.assign(call, {input: event.data.input, start: event.created})
     const ended = event.type === "session.tool.success" || event.type === "session.tool.failed"
     if (ended) {
       this.toolCalls.delete(key)
@@ -617,7 +619,7 @@ class Plugin {
     if (tool === "subagent") return this.onSubagent(event, key, call)
     if (tool === "question" || tool.startsWith(toolPrefix)) return
     const status = event.type === "session.tool.success" ? "completed" : event.type === "session.tool.failed" ? "error" : event.type === "session.tool.called" ? "running" : "pending"
-    const error = event.type === "session.tool.failed" ? event.data.error.message : undefined
+    const error = event.type === "session.tool.failed" ? `${event.data.error.type}: ${event.data.error.message}` : undefined
     session.step({id: key, tool, state: {status, input, error, time: ended ? {start, end: event.created} : {start}}}, this.children.has(sessionID) ? sessionID : undefined)
   }
 
@@ -635,12 +637,13 @@ class Plugin {
   private async onCall({tool, info, codemode, sessionID, agent, messageID, id, input}: ExecuteBefore): Promise<void> {
     const {calls} = this.context
     const args = fieldsOf(input)
-    this.toolFields.set(tool, Object.keys(fieldsOf(info?.input?.fields ?? info?.input?.properties)))
+    const names = Object.keys(fieldsOf(info?.input?.fields ?? info?.input?.properties))
+    if (names.length > 0) this.toolFields.set(tool, names)
     await calls.call({tool, sessionID, callID: id, agent}, args)
     const whole = await calls.wholeCommand(sessionID, id)
     if (whole === undefined) return
     if (codemode) throw new Error("This command needs an approval. Run it as a call of its own.")
-    await this.ctx.permission.assert({sessionID, agent, action: tool, resources: [whole], save: [whole], source: {type: "tool", messageID, id}})
+    await this.ctx.permission.assert({sessionID, agent, action: tool, resources: [whole.command], ...(whole.savable ? {save: [whole.command]} : {}), source: {type: "tool", messageID, id}})
     calls.approveWhole(sessionID, id)
   }
 

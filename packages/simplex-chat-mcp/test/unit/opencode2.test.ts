@@ -333,7 +333,7 @@ describe("prompts, texts and turns", () => {
     await settled()
     expect(withoutAt().slice(1)).toEqual([
       {id: uuid, step: {id: "msg_1 call_1", text: "!- 💻 echo hi!"}},
-      {id: uuid, step: {id: "msg_1 call_1", text: "!- 💻 echo hi 500 ms!", end: true}},
+      {id: uuid, step: {id: "msg_1 call_1", text: "!- 💻 echo hi 400 ms!", end: true}},
     ])
   })
 
@@ -441,6 +441,7 @@ describe("permissions", () => {
     expect(await evaluate({action: "external_directory"})).toBe("ask")
     expect(await evaluate({action: "edit"})).toBe("ask")
     expect(await evaluate({action: "edit", effect: "allow"})).toBe("allow")
+    expect(await evaluate({agent: "build", metadata: {automation: "nightly", unattended: true, command: "git status"}})).toBe("ask")
   })
 
   it("asks for a command that is not plain steps as a whole when the rules ask for particular commands, and then allows its parts", async () => {
@@ -452,7 +453,9 @@ describe("permissions", () => {
     expect(asserted).toEqual([])
     expect(await evaluate({effect: "allow", source: {id: "call_2"}})).toBe("allow")
     await call("shell", {command: "git status > out.txt"}, {id: "call_3"})
-    expect(asserted).toEqual([{sessionID: "ses_1", agent: "build", action: "shell", resources: ["git status > out.txt"], save: ["git status > out.txt"], source: {type: "tool", messageID: "msg_1", id: "call_3"}}])
+    expect(asserted).toEqual([{sessionID: "ses_1", agent: "build", action: "shell", resources: ["git status > out.txt"], source: {type: "tool", messageID: "msg_1", id: "call_3"}}])
+    await call("shell", {command: "make > out.txt"}, {id: "call_6"})
+    expect(asserted.at(-1)).toEqual({sessionID: "ses_1", agent: "build", action: "shell", resources: ["make > out.txt"], save: ["make > out.txt"], source: {type: "tool", messageID: "msg_1", id: "call_6"}})
     expect(await evaluate({effect: "ask", source: {id: "call_3"}})).toBe("allow")
     refusal = new Error("Alice rejected this in the SimpleX group.")
     await expect(call("shell", {command: "x=$(git status)"}, {id: "call_4"})).rejects.toThrow("Alice rejected")

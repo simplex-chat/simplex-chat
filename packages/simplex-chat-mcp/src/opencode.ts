@@ -214,7 +214,7 @@ export interface SessionContext {
 
 // spec: spec/architecture.md#opencode-session
 export interface SessionApi {
-  send(sessionID: string, text: string): Promise<void>
+  prompt(sessionID: string): Promise<(text: string) => Promise<unknown>>
   cost(sessionID: string): Promise<number>
 }
 
@@ -350,10 +350,10 @@ class Api implements Sessions, SessionApi {
   }
 
   // spec: spec/architecture.md#opencode-session-online
-  async send(sessionID: string, text: string): Promise<void> {
+  async prompt(sessionID: string): Promise<(text: string) => Promise<unknown>> {
     const {agent, model} = await this.get<SessionInfo>(`/session/${sessionID}`)
     const chosen = model === undefined ? {} : {model: {providerID: model.providerID, modelID: model.id}, variant: model.variant === "default" ? undefined : model.variant}
-    await this.post(`/session/${sessionID}/prompt_async`, {agent, ...chosen, parts: [{type: "text", text}]})
+    return text => this.post(`/session/${sessionID}/prompt_async`, {agent, ...chosen, parts: [{type: "text", text}]})
   }
 
   // spec: spec/architecture.md#opencode-session-cost
@@ -804,8 +804,9 @@ export class Session {
 
   // spec: spec/architecture.md#opencode-session-online
   private async send(text: string): Promise<void> {
+    const prompt = await this.context.api.prompt(this.id)
     if (this.turn.state === "idle") this.turn = {state: "idle", promptedAt: Date.now()}
-    await this.context.api.send(this.id, text)
+    await prompt(text)
   }
 
   // spec: spec/architecture.md#opencode-session-prompt

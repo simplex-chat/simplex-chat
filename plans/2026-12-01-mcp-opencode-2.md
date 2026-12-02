@@ -11,7 +11,7 @@ opencode 2 doesn't run plugins of opencode 1, so a person who uses opencode 2 ca
 - A session keeps its group connected after the terminal is closed, until opencode unloads its project: 60 minutes after its last activity, or `experimental.location_idle_timeout`.
 - "Allow always", given in opencode, is opencode 2's: kept per project, shown and removed in opencode.
 - The cost at the end of a turn contains the requests for the session's title, as opencode 2 counts them.
-- Sessions of `opencode run` get no group.
+- Sessions of `opencode run` get a group when they run in the background service, as the plugin can't tell them from other sessions, and none in a private server.
 
 ## Parts
 
