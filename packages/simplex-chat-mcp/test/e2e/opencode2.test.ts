@@ -69,6 +69,10 @@ function deltas(request: ModelRequest): object[] {
         return toolCall("shell", {command: "git --version > version.txt"})
       case "quoted":
         return toolCall("shell", {command: 'git "push" origin main'})
+      case "cat":
+        return toolCall("shell", {command: "cat README.md"})
+      case "hidden":
+        return toolCall("shell", {command: 'cat README.md "$(touch hidden.txt)"'})
       case "steps":
         return toolCall("shell", {command: "git --version | head -1"})
       case "link":
@@ -271,6 +275,25 @@ test("a command that is not plain steps is asked for as a whole, and one with pl
   const refused = updated(alice.chat, fromAgent(/^Result: .*The rules deny this command\.[\s\S]*!- Done/))
   await say("quoted")
   await refused
+}, 120_000)
+
+test("a step of a command that a saved approval of its first program doesn't cover is asked for", async () => {
+  const id = await rootSession()
+  writeFileSync(join(dir, "work/README.md"), "readme\n")
+  const card = received(alice.chat, fromAgent(/^I want to use `shell`:\n`cat README.md`\n/))
+  await say("cat")
+  await card
+  let pending: {id: string}[] = []
+  await until(async () => (pending = (await request<{data: {id: string}[]}>("GET", `/api/session/${id}/permission`)).data).length > 0)
+  const done = updated(alice.chat, fromAgent(/^Result: readme[\s\S]*!- Done/))
+  await request("POST", `/api/session/${id}/permission/${pending[0].id}/reply`, {decision: "always"})
+  await done
+  const hidden = received(alice.chat, fromAgent(/^I want to use `shell`:\n`cat README\.md "\$\(touch hidden\.txt\)"`\n/))
+  await say("hidden")
+  const answered = updated(alice.chat, fromAgent(/Result: .*Alice rejected this in the SimpleX group\.[\s\S]*!- Done/))
+  await say(`/reject ${cardNumber(await hidden)}`)
+  await answered
+  expect(existsSync(join(dir, "work/hidden.txt"))).toBe(false)
 }, 120_000)
 
 test("a file outside of the project is read through its own name after a request, and not through a link", async () => {

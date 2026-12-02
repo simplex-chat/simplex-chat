@@ -4,6 +4,8 @@ const toastMs = 30_000
 const firstRetryMs = 1_000
 const lastRetryMs = 30_000
 
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+
 export default {
   id: "simplex",
   tui: async () => undefined,
@@ -18,18 +20,23 @@ export default {
       Object.assign(shown, {session, notice})
     }
     const watch = async () => {
-      for await (const event of rpc.events.subscribe("state", {signal: controller.signal})) if (event.location?.directory === location.directory) show(event.data)
+      while (!controller.signal.aborted) {
+        try {
+          for await (const event of rpc.events.subscribe("state", {signal: controller.signal})) if (event.location?.directory === location.directory) show(event.data)
+        } catch {}
+        await pause(firstRetryMs)
+      }
     }
     const attach = async () => {
       for (let delay = firstRetryMs; !controller.signal.aborted; delay = Math.min(delay * 2, lastRetryMs)) {
         try {
           return show(await rpc.attach({}, {location, signal: controller.signal}))
         } catch {
-          await new Promise(resolve => setTimeout(resolve, delay))
+          await pause(delay)
         }
       }
     }
-    watch().catch(() => undefined)
+    watch()
     attach()
     return () => controller.abort()
   },

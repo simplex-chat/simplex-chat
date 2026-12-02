@@ -71,12 +71,6 @@ export interface Evaluation {
 }
 
 // spec: spec/architecture.md#call-guard-whole
-export interface WholeCommand {
-  command: string
-  savable: boolean
-}
-
-// spec: spec/architecture.md#call-guard-whole
 type CommandCheck = "rules" | "whole" | "denied"
 
 // spec: spec/architecture.md#call-guard-calls
@@ -113,7 +107,7 @@ export const opencode1Tools: Tools = {
   ignoresCase: () => false,
   instructions: ({directory}, path) => {
     const folders = isFolder(path) ? [] : foldersUp(dirname(path), folder => !folder.startsWith(directory) || folder === directory)
-    return folders.flatMap(folder => firstFile(folder, ["AGENTS.md", "CLAUDE.md", "CONTEXT.md"]) ?? []).filter(file => realPath(file) !== file)
+    return folders.flatMap(folder => firstFile(folder, ["AGENTS.md", "CLAUDE.md", "CONTEXT.md"], existsSync) ?? []).filter(file => realPath(file) !== file)
   },
 }
 // spec: spec/architecture.md#call-guard-tools
@@ -142,7 +136,7 @@ export const opencode2Tools: Tools = {
     const real = realPath(path)
     const root = realPath(project.directory) ?? project.directory
     const folders = real === undefined || !isInternal(project, path) ? [] : foldersUp(isFolder(real) ? real : dirname(real), folder => contains(folder, root))
-    return folders.flatMap(folder => firstFile(folder, ["AGENTS.md", "CLAUDE.md"]) ?? []).filter(file => file !== real)
+    return folders.flatMap(folder => firstFile(folder, ["AGENTS.md", "CLAUDE.md"], isFile) ?? []).filter(file => file !== real)
   },
 }
 // spec: spec/architecture.md#call-guard-link
@@ -351,7 +345,7 @@ export class CallGuard {
     this.requests.set(id, {id, sessionID, permission, patterns, always, tool})
     const key = callKey(sessionID, tool?.callID ?? "")
     const call = this.calls.get(key)
-    if (permission === "bash" && call !== undefined && call.state !== "over") this.calls.set(key, {...call, state: "asked"})
+    if (permission === this.tools.shell && call !== undefined && call.state !== "over") this.calls.set(key, {...call, state: "asked"})
   }
 
   // spec: spec/architecture.md#call-guard-calls
@@ -433,14 +427,14 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-whole
-  async wholeCommand(sessionID: string, callID: string): Promise<WholeCommand | undefined> {
+  async wholeCommand(sessionID: string, callID: string): Promise<string | undefined> {
     const call = this.calls.get(callKey(sessionID, callID))
     if (call?.state !== "open" || call.tool !== this.tools.shell || typeof call.input.command !== "string") return undefined
     const {command, workdir} = call.input
     const rules = await this.sessions.rules(sessionID, call.agent)
     const check = this.commandCheck(rules, command, this.tools.paths(this.project, typeof workdir === "string" ? workdir : ".")[0])
     if (check === "denied") throw new Error("The rules deny this command.")
-    return check === "whole" ? {command, savable: !/[*?\\]/.test(command) && evaluate(rules, this.tools.shell, command) !== "allow"} : undefined
+    return check === "whole" ? command : undefined
   }
 
   // spec: spec/architecture.md#call-guard-whole
@@ -456,7 +450,7 @@ export class CallGuard {
   approveWhole(sessionID: string, callID: string): void {
     const key = callKey(sessionID, callID)
     const call = this.calls.get(key)
-    if (call?.state === "open") this.calls.set(key, {...call, state: "approved"})
+    if (call?.state === "asked") this.calls.set(key, {...call, state: "approved"})
   }
 
   // spec: spec/architecture.md#call-guard-whole
@@ -593,8 +587,17 @@ function foldersUp(start: string, isEnd: (folder: string) => boolean): string[] 
 }
 
 // spec: spec/architecture.md#call-guard-instructions
-function firstFile(folder: string, names: string[]): string | undefined {
-  return names.map(name => join(folder, name)).find(existsSync)
+function firstFile(folder: string, names: string[], isFound: (path: string) => boolean): string | undefined {
+  return names.map(name => join(folder, name)).find(isFound)
+}
+
+// spec: spec/architecture.md#call-guard-instructions
+function isFile(path: string): boolean {
+  try {
+    return statSync(path, {throwIfNoEntry: false})?.isFile() === true
+  } catch {
+    return false
+  }
 }
 
 // spec: spec/architecture.md#call-guard-link
