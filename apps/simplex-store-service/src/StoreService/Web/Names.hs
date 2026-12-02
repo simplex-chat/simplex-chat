@@ -88,12 +88,15 @@ nameCheckApp http OrdersEnv {oeStore, oeUnavailable} req respond = case lookup "
     case body >>= J.decode >>= JT.parseMaybe (.: "label") of
       Nothing -> answer badRequest
       Just label -> do
-        unavailable <- if T.length label > maxNameLength then pure True else (||) <$> unavailableName oeUnavailable label <*> held label
+        unavailable <- if T.length label > maxNameLength then pure True else listedOrHeld label
         answer $ jsonResponse status200 $ J.object ["unavailable" .= unavailable]
   where
     dappOrigin = "https://app.simplex.domains"
     answer = respond . mapResponseHeaders (("Access-Control-Allow-Origin", dappOrigin) :)
-    held label = withTransaction oeStore (`labelHeld` labelHash label)
+    listedOrHeld label =
+      unavailableName oeUnavailable label >>= \case
+        True -> pure True
+        False -> withTransaction oeStore (`labelHeld` labelHash label)
 
 sessionHandler :: HttpEnv -> Request -> Respond -> IO ResponseReceived
 sessionHandler http _ respond = newSession http >>= \session -> respond $ jsonResponse status200 $ J.object ["session" .= decodeLatin1 (strEncode session)]

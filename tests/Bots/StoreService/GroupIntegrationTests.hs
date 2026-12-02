@@ -441,7 +441,8 @@ testNameCheck ps@TestParams {tmpPath} = do
     (statusOf search, originOf search) `shouldBe` (400, [])
     let fromElsewhere = sendWith [("Origin", "https://evil.example")] "POST" "/api/name/check" 27 (labelBody "alicebakers")
     replicateM_ 59 fromElsewhere
-    answerOf <$> fromElsewhere `shouldReturn` refusedWith 403 "forbidden"
+    refused <- fromElsewhere
+    (answerOf refused, originOf refused) `shouldBe` (refusedWith 403 "forbidden", ["https://app.simplex.domains"])
     check 27 "alicebakers" `shouldReturn` answered False
     answerOf <$> sendWith [("Origin", "https://app.simplex.domains")] "POST" "/api/name/check" 28 (labelBody "alicebakers") `shouldReturn` answered False
     let st = chatStore cc
