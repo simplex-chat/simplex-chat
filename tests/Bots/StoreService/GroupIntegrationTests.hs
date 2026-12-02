@@ -67,7 +67,9 @@ import Simplex.Chat.Badges.Ledger (addMonths)
 import Simplex.Chat.Badges.Code (NamePrepaidCode, formatBadgeCode, formatNameCode, nameLength, nameLengthInt, namePrepaidCodeLength, parseBadgeCode, parseNameCode, randomBadgeCode, randomNamePrepaidCode)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.StoreService
-import Simplex.Chat.Controller (ChatCommand (APIDeleteChatItem, APIGroupInfo), ChatConfig (..), ChatController (..), ChatResponse (CRChatItemsDeleted, CRCustomChatResponse, CRGroupCreated, CRGroupInfo, CRUserContactLink))
+import Simplex.Chat.Controller (ChatCommand (APIDeleteChatItem, APIGroupInfo), ChatConfig (..), ChatController (..), ChatResponse (CRChatItemsDeleted, CRCustomChatResponse, CRGroupCreated, CRGroupInfo, CRNameOrders, CRUserContactLink))
+import Simplex.Chat.Names.Types (NameOrder (..), NameOrderKind (..))
+import qualified Simplex.Chat.Wallet as W
 import Simplex.Chat.Core (sendChatCmd, sendChatCmdStr)
 import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTGroup))
 import Simplex.Chat.Messages.CIContent (CIDeleteMode (CIDMInternal))
@@ -445,6 +447,7 @@ testAppNameOrder ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
       _ <- getContactLinks alice True
       alice ##> ("/_name code 1 " <> codeText)
       alice <## "name code unused: 2 years, names of 8 characters or more"
+      apiFixture "names/code-check" alice [(codeText, "NAME_CODE")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name code 1 " <> codeText]}
       alice ##> ("/_name order 1 alicebakery.testing address " <> codeText)
       alice <## "name order 1 alicebakery.testing: draft"
       alice <##. "opens your address, code "
@@ -461,6 +464,18 @@ testAppNameOrder ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
       alice ##> "/_name orders 1"
       alice <## "name order 1 alicebakery.testing: ordering"
       alice <## "the wallet words are not shown yet, to show: /_wallet export master"
+      sendChatCmdStr (chatController alice) "/_name orders 1" >>= \case
+        Right (CRNameOrders _ [NameOrder {account = W.WalletAddress {W.address = accountAddress}, kind = NOKCode {codeShown = shown}, termEnds = ends}] _) -> do
+          let placeholders =
+                [ (T.unpack $ decodeLatin1 $ strEncode accountAddress, "0x014f9c09CcEeDEF1B713110d04D3a07d5B5D9b73"),
+                  (T.unpack shown, "SN8-CODE…SHOWN"),
+                  (T.unpack $ T.dropAround (== '"') $ decodeLatin1 $ LB.toStrict $ J.encode ends, "2030-01-01T00:00:00Z"),
+                  (T.unpack rid, "REGISTRATION_ID"),
+                  (T.unpack termsLink, "TERMS_LINK"),
+                  (termsHash, "TERMS_HASH")
+                ]
+          apiFixture "names/code-order" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+        r -> error $ "unexpected name orders: " <> show (() <$ r)
     poll t >>= (`shouldSatisfy` isNothing)
 
 namesCodesChatTests :: SpecWith TestParams

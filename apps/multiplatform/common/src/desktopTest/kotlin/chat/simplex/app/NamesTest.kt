@@ -1,0 +1,67 @@
+package chat.simplex.app
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
+import chat.simplex.common.model.*
+import chat.simplex.common.views.helpers.LocalAppBarHandler
+import chat.simplex.common.views.helpers.rememberAppBarHandler
+import chat.simplex.common.views.names.NameRegistrationView
+import chat.simplex.common.views.names.loadNameOrders
+import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.Instant
+import kotlin.test.*
+
+@OptIn(ExperimentalTestApi::class)
+class NamesTest : RecordedApiTest() {
+  @AfterTest
+  fun clearNames() {
+    NamesModel.set(null, 0, emptyList(), wordsShown = false)
+    NamesModel.userId.value = null
+  }
+
+  @Test
+  fun codeCheck() = recorded("names/code-check") {
+    val r = runBlocking { ChatController.apiCheckNameCode(null, 1, "NAME_CODE") }
+    assertEquals(NameCodeCheck(minLength = 8, years = 2, state = NameCodeState.Unused), assertIs<NameResult.Ok<NameCodeCheck>>(r).value)
+  }
+
+  @Test
+  fun placedOrder() = recorded("names/code-order") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertEquals("alicebakery.testing", order.simplexDomain)
+    assertEquals(NameOpens.Address, order.opens)
+    assertEquals(NameOrderKind.Code(codeShown = "SN8-CODE…SHOWN", years = 2), order.kind)
+    assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Ordering), order.stage)
+    assertEquals(Instant.parse("2030-01-01T00:00:00Z"), order.termEnds)
+    assertEquals(NameTermsText(community = false, link = "TERMS_LINK", termsHash = "TERMS_HASH", text = "SimpleX general terms v1"), order.terms)
+    assertTrue(order.active)
+    assertFalse(NamesModel.wordsShown.value)
+    assertSame(order, NamesModel.placed)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameRegistrationView(null, User.sampleData, order.nameOrderId, close = {})
+      }
+    }
+    onNodeWithText("Registering alicebakery.testing").assertExists()
+    onNodeWithText("Ordering").assertExists()
+    onNodeWithText("REGISTRATION_ID").assertExists()
+    onNodeWithText("SN8-CODE…SHOWN").assertExists()
+  }
+
+  @Test
+  fun orderChangedEvent() = recorded("names/code-order") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val placed = NamesModel.orders.value.single()
+    val registered = placed.copy(stage = NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Registered(Instant.parse("2030-01-01T00:00:00Z"))))
+    val event = json.decodeFromString<API>("""{"result": ${json.encodeToString(CR.serializer(), CR.NameOrderChanged(User.sampleData, registered))}}""")
+    runBlocking { ChatController.processReceivedMsg(event) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertEquals(RegistrationStage.Registered(Instant.parse("2030-01-01T00:00:00Z")), order.registration)
+    assertFalse(order.active)
+  }
+}
