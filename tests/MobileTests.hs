@@ -833,7 +833,7 @@ testImageFixturesCApi _ = do
   uriOpens <- forM uris $ \uri -> (JK.fromString (BS.unpack uri) J..=) <$> recordOpens (\w h info -> B.useAsCString uri $ \cUri -> cChatImageOpenDataUri cUri w h info)
   writeFixture "api/images/open-frames" $ J.object ["chat_image_open_file" J..= J.object fileOpens, "chat_image_open_picked_file" J..= J.object pickedOpens, "chat_image_open_data_uri" J..= J.object uriOpens]
   where
-    files = ["test.jpg", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp", "webp/animated-4097x128.webp", "test.pdf", "missing.jpg"]
+    files = ["test.jpg", "test.bmp", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp", "webp/animated-4097x128.webp", "test.pdf", "missing.jpg"]
     fixture = ("./tests/fixtures/" <>)
     uris =
       [ "data:image/gif;base64," <> B64.encode (gifAnimation (4, 2) (LoopingRepeat 2) [gifFrame (4, 2) delay $ \_ _ -> colour | (colour, delay) <- [(0, 10), (1, 25), (2, 0)]]),
