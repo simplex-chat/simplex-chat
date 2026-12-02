@@ -61,7 +61,7 @@ storeMetricsTests = describe "StoreService: metrics" $ do
   it "counts name orders by phase, the oldest change among the orders the service moves on, pending transactions by nonce, open name invoices and pending record edits" testNamesCounts
   it "reads the registrar's funds, the latest block and which terms texts are held, and keeps each part while a read fails" $ testChainRead g
   it "answers GET /metrics with the service metrics alone without names, and with the names metrics while the node holds the chain read" $ testScrape g
-  it "counts live names and owned subnames by level and records, with their label lengths, and keeps the last read while one fails" $ testRegisteredNames g
+  it "counts live names, one labelled with bytes that are not UTF-8 among them, and owned subnames by level and records, with their label lengths, and keeps the last read while one fails" $ testRegisteredNames g
   it "runs on when its port is taken, and reports the failure once" testPortTaken
 
 testPortTaken :: IO ()
@@ -110,6 +110,7 @@ testRegisteredNames g = withServiceStore $ \st -> withFakeEthNode $ \node -> do
     answer censusRegistry "resolver(bytes32)" n $ addressWord (maybe censusOtherResolver (const fakeResolver) records)
     mapM_ (texts n) records
     answer censusSubnames "childrenLength(bytes32)" n $ uint256 (if n == aliceNode then 2 else 0 :: Int)
+  answer fakeBaseRegistrar "labelOf(uint256)" (keccak256 "carolshop") $ abiTuple [Dynamic (abiBytes "carolsho\xff")]
   answer censusSubnames "getChildren(bytes32,uint256,uint256)" (aliceNode <> uint256 (0 :: Int) <> uint256 (100 :: Int)) $
     abiTuple [Dynamic (uint256 (2 :: Int) <> keccak256 "shop" <> keccak256 "old"), Dynamic (abiArray [abiBytes "shop", abiBytes "old"])]
   answer censusSubnames "ownerOf(uint256)" shopNode $ addressWord censusOwner

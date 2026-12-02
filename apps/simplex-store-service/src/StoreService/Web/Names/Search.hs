@@ -17,7 +17,7 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.Aeson.Types as JT
 import Data.List (find)
-import Data.Maybe (catMaybes, isJust, mapMaybe)
+import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Time.Clock (UTCTime)
@@ -43,7 +43,7 @@ import StoreService.Names.Profiles (Entity, Profiles, linkEntity, linkPreview)
 import StoreService.Names.Records (EditsLeft, nameEditsLeft)
 import StoreService.Names.Registration (CommunityName, LinkKind (..), nameLink)
 import StoreService.Names.Signatures (parseChecksumAddress)
-import StoreService.Names.Store (labelHolder)
+import StoreService.Names.Store (labelHeld)
 import StoreService.Names.View (NameRefusal (NRBadRequest, NRInvalidLink, NRInvalidName, NRNameCheckUnavailable, NRNotFound, NRProviderUnavailable, NRRateLimited, NRTermsUnavailable), ToSign (..), readToSign)
 import StoreService.Web.Http (HttpEnv, Respond, jsonResponse, maxBodyBytes, readBoundedBody, searchSlot)
 import StoreService.Web.Names.Orders (refusalResponse)
@@ -79,7 +79,7 @@ searchHandler cfg@NamesConfig {nYears} http st ct ps clock hashText req respond 
   Right lh -> case queryLength req of
     Nothing -> respond $ refusalResponse NRInvalidName
     Just len -> do
-      held <- isJust <$> withTransaction st (`labelHolder` lh)
+      held <- withTransaction st (`labelHeld` lh)
       searchSlot http (timeout (ctDeadline ct) (runExceptT $ found lh len held)) >>= \case
         Nothing -> respond $ refusalResponse $ NRRateLimited 1
         Just (Just (Right (f, community))) -> respond =<< searchAnswer cfg st ps clock lh community f

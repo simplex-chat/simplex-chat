@@ -4,7 +4,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
 
-module StoreService.Web.Names (Route (..), namesRoutes, namesApp, NameRequest (..), NameCommand (..), sessionHandler, nameRequest) where
+module StoreService.Web.Names (Route (..), namesRoutes, namesApp, nameCheckApp, NameRequest (..), NameCommand (..), sessionHandler, nameRequest) where
 
 import Control.Logger.Simple (logNote)
 import Control.Monad (unless)
@@ -16,25 +16,31 @@ import qualified Data.Aeson.TH as JQ
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
 import Data.Text (Text)
+import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1)
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word32)
-import Network.HTTP.Types (Method, status200)
-import Network.Wai (Request, ResponseReceived, pathInfo, rawPathInfo, requestHeaders)
+import Network.HTTP.Types (Method, status200, status403)
+import Network.Wai (Application, Request, ResponseReceived, mapResponseHeaders, pathInfo, rawPathInfo, requestHeaders)
+import Simplex.Chat.Badges.Code (maxNameLength)
 import Simplex.Chat.PaymentService.Types (InvoiceId, InvoiceStatus, ServicePaymentMethod)
+import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, taggedObjectJSON)
-import Simplex.Messaging.Util (eitherToMaybe, tshow)
+import Simplex.Messaging.SimplexName (labelHash)
+import Simplex.Messaging.Util (anyM, eitherToMaybe, tshow)
 import StoreService.Names.Env (NamesEnv (..))
-import StoreService.Names.Orders (SentFields, ordersEnv)
+import StoreService.Names.Orders (OrdersEnv (..), SentFields, ordersEnv)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Reveal (RevealRequest)
 import StoreService.Names.Signatures (NameCommandTag (..), RequestKeyBinding (..), checkBinding, requestMessage)
+import StoreService.Names.Store (labelHeld)
+import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Names.View (NameRefusal (..))
-import StoreService.Web.Http (HttpEnv, Limit, Respond, codeLimit, createLimit, findLimit, holdMicros, jsonResponse, limitedWith, liveSession, nameBodyBytes, newSession, only, previewLimit, readBoundedBody, readLimit, recordsLimit, requestToken, searchLimit)
+import StoreService.Web.Http (HttpEnv, Limit, Respond, badRequest, codeLimit, createLimit, findLimit, holdMicros, jsonError, jsonResponse, limited, limitedWith, liveSession, maxBodyBytes, nameBodyBytes, nameCheckLimit, newSession, only, previewLimit, readBoundedBody, readLimit, recordsLimit, requestToken, searchLimit)
 import StoreService.Web.Names.Codes (codeCheckHandler)
 import StoreService.Web.Names.Orders (Requester (..), legacyCodeOrderHandler, refusalResponse)
 import StoreService.Web.Names.Owner (legacyFindHandler, legacySelectNameHandler)
@@ -72,6 +78,29 @@ namesApp http routes req respond = serve <$> routes (pathInfo req)
   where
     serve Route {rMethod, rLimit, rHandler} =
       only rMethod req respond $ limitedWith (refusalResponse . NRRateLimited) http rLimit req respond $ rHandler req respond
+
+newtype NameCheck = NameCheck {ncLabel :: Text}
+
+newtype NameCheckAnswer = NameCheckAnswer {ncaUnavailable :: Bool}
+
+$(JQ.deriveFromJSON defaultJSON {J.fieldLabelModifier = dropPrefix "nc"} ''NameCheck)
+
+$(JQ.deriveToJSON defaultJSON {J.fieldLabelModifier = dropPrefix "nca"} ''NameCheckAnswer)
+
+nameCheckApp :: HttpEnv -> OrdersEnv -> Application
+nameCheckApp http OrdersEnv {oeStore, oeUnavailable} req respond = case lookup "Origin" (requestHeaders req) of
+  Just origin | origin /= dappOrigin -> answer $ jsonError status403 "forbidden"
+  _ -> only "POST" req answer $ limited http nameCheckLimit req answer $ do
+    body <- readBoundedBody maxBodyBytes req
+    case body >>= J.decode of
+      Nothing -> answer badRequest
+      Just NameCheck {ncLabel} -> do
+        unavailable <- if T.length ncLabel > maxNameLength then pure True else listedOrHeld ncLabel
+        answer $ jsonResponse status200 NameCheckAnswer {ncaUnavailable = unavailable}
+  where
+    dappOrigin = "https://app.simplex.domains"
+    answer = respond . mapResponseHeaders (("Access-Control-Allow-Origin", dappOrigin) :)
+    listedOrHeld label = anyM [unavailableName oeUnavailable label, withTransaction oeStore (`labelHeld` labelHash label)]
 
 sessionHandler :: HttpEnv -> Request -> Respond -> IO ResponseReceived
 sessionHandler http _ respond = newSession http >>= \session -> respond $ jsonResponse status200 $ J.object ["session" .= decodeLatin1 (strEncode session)]

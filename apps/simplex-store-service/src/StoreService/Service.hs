@@ -59,7 +59,7 @@ import StoreService.Names.Store (Balance (..), BalanceLink (..), CmdSource (..),
 import StoreService.Names.Turns (Turns, newTurns)
 import StoreService.Names.Unavailable (ListRefusal (..), Unavailable, addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable)
 import StoreService.Names.View (addressText)
-import StoreService.Names.Worker (CloseRefusal (..), Closed (..), closeRegistration, newWorker, runEndedSweep, runMonthEnds, runUnregisteredAlerts, runWorkers)
+import StoreService.Names.Worker (CloseRefusal (..), Closed (..), closeRegistration, newWorker, runEndedSweep, runListedReports, runMonthEnds, runUnregisteredAlerts, runWorkers)
 import StoreService.Options
 import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk), newPollerEnv, newReadHints, runPoller)
 import StoreService.Providers (Provider (pProvider))
@@ -362,11 +362,11 @@ logNamePolicy NamesConfig {nCommunity} ct =
       Nothing -> logWarn $ "names: the name policy has no " <> what <> " the service takes, so " <> sold <> " cannot be ordered until the owner sets them"
       Just Terms {tmLink, tmHash} -> logNote $ "names: " <> what <> " " <> tmLink <> ", hash " <> safeDecodeUtf8 (strEncode tmHash)
 
--- | The workers resume every registration in their phases, and the ended sweep and the terms fetch run at the start and then hourly.
+-- | The workers resume every registration in their phases, and the ended sweep, the terms fetch and the listed reports run at the start and then hourly.
 namesLanes :: TVar UTCTime -> TVar UTCTime -> NamesEnv -> IO [IO ()]
 namesLanes monthPassAt endedPassAt ne@NamesEnv {neContracts, neSender, neRecords} = do
   worker <- newWorker (ordersEnv ne) neSender
-  pure [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts]
+  pure [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts, runListedReports worker]
 
 seedServiceCatalog :: DBStore -> IO ()
 seedServiceCatalog st = do
@@ -454,6 +454,7 @@ runNameListCmd chain_ unavailable cc cmd = case chain_ of
       LRNoLetters -> "Nothing changed: the name has no letters or digits."
       LRListed entry -> entry <> " is already listed."
       LRNotListed entry -> entry <> " is not listed."
+      LRNotWritten -> "Nothing changed: the list's file could not be changed, the reason is in the service's log."
 
 runMoneyCmd :: CmdSource -> Turns -> Maybe (SimplexTLD, Int, ChainClient) -> ChatController -> MoneyCmd -> IO (Either T.Text T.Text)
 runMoneyCmd source turns chain_ cc = \case

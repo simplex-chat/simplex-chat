@@ -79,11 +79,15 @@ module StoreService.Names.Store
     selectRegistration,
     findRegistrations,
     labelHolder,
+    labelHeld,
     setSettledAt,
     unregisteredSelectedBefore,
     monthCandidates,
     markRead,
     claimUnregisteredAlert,
+    ListedRegistration (..),
+    ListedName (..),
+    claimListedReports,
     AttemptStage (..),
     NameAttempt (..),
     recordAttempt,
@@ -140,7 +144,7 @@ module StoreService.Names.Store
 where
 
 import qualified Control.Exception as E
-import Control.Monad (when)
+import Control.Monad (forM_, when)
 import Data.Aeson (ToJSON (toJSON))
 import qualified Data.Aeson.TH as JQ
 import Data.ByteString (ByteString)
@@ -148,6 +152,7 @@ import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (isJust, isNothing, listToMaybe)
+import qualified Data.Set as S
 import Data.String (fromString)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -1120,6 +1125,9 @@ labelHolder db lh =
   maybeFirstRow (RegistrationId . fromOnly) $
     DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE label_hash = ? AND live = 1 AND phase <> ? LIMIT 1") (lh, PUnpaid)
 
+labelHeld :: DB.Connection -> LabelHash -> IO Bool
+labelHeld db lh = isJust <$> labelHolder db lh
+
 setSettledAt :: DB.Connection -> RegistrationId -> UTCTime -> IO ()
 setSettledAt db (RegistrationId rid) settledAt =
   DB.execute db (mkQuery "UPDATE @name_registrations SET settled_at = ?, selected_at = ? WHERE registration_id = ? AND settled_at IS NULL") (settledAt, settledAt, rid)
@@ -1147,6 +1155,20 @@ monthCandidates db cutoff =
 claimUnregisteredAlert :: DB.Connection -> RegistrationId -> UTCTime -> IO Bool
 claimUnregisteredAlert db (RegistrationId rid) now =
   (> 0) <$> executeChanging db (mkQuery "UPDATE @name_registrations SET unregistered_alerted_at = ? WHERE registration_id = ? AND unregistered_alerted_at IS NULL") (now, rid)
+
+data ListedRegistration = ListedRegistration {lrLabelHash :: LabelHash, lrDisputeUntil :: Maybe SystemSeconds}
+  deriving (Eq, Ord)
+
+data ListedName = ListedName {lnRegistration :: ListedRegistration, lnLabel :: Text}
+
+claimListedReports :: DB.Connection -> [ListedName] -> IO [ListedName]
+claimListedReports db names = do
+  reported <- S.fromList . map (uncurry ListedRegistration) <$> DB.query_ db (mkQuery "SELECT label_hash, dispute_until FROM @name_listed_reports")
+  let listed = S.fromList $ map lnRegistration names
+      new = listed S.\\ reported
+  forM_ (reported S.\\ listed) $ DB.execute db (mkQuery "DELETE FROM @name_listed_reports WHERE label_hash = ?") . Only . lrLabelHash
+  forM_ new $ \ListedRegistration {lrLabelHash, lrDisputeUntil} -> DB.execute db (mkQuery "INSERT INTO @name_listed_reports (label_hash, dispute_until) VALUES (?,?)") (lrLabelHash, lrDisputeUntil)
+  pure $ filter ((`S.member` new) . lnRegistration) names
 
 recordAttempt :: DB.Connection -> RegistrationId -> Bool -> NameAttempt -> IO Int
 recordAttempt db (RegistrationId rid) counted NameAttempt {naTx, naStage, naReason, naAt} =

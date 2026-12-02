@@ -21,7 +21,8 @@ schemaMigrations =
     ("20260918_badge_group_ops", m20260918_badge_group_ops, Just down_m20260918_badge_group_ops),
     ("20260925_badge_store_receipts", m20260925_badge_store_receipts, Just down_m20260925_badge_store_receipts),
     ("20261012_badge_subscriptions", m20261012_badge_subscriptions, Just down_m20261012_badge_subscriptions),
-    ("20261013_names", m20261013_names, Just down_m20261013_names)
+    ("20261013_names", m20261013_names, Just down_m20261013_names),
+    ("20261201_listed_reports", m20261201_listed_reports, Just down_m20261201_listed_reports)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -554,6 +555,25 @@ ALTER TABLE @name_prepaid_codes DROP COLUMN reserved_by;
 DROP TABLE @name_registrations;
 
 DROP TABLE @name_prepaid_codes;
+|]
+
+m20261201_listed_reports :: Text
+m20261201_listed_reports =
+  withPrefix
+    servicePrefix
+    [r|
+CREATE TABLE @name_listed_reports(
+  label_hash BYTEA NOT NULL PRIMARY KEY,
+  dispute_until BIGINT
+);
+|]
+
+down_m20261201_listed_reports :: Text
+down_m20261201_listed_reports =
+  withPrefix
+    servicePrefix
+    [r|
+DROP TABLE @name_listed_reports;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.

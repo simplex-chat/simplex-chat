@@ -4,6 +4,7 @@
 module StoreService.Names.Label
   ( LabelError (..),
     validLabel,
+    isClientLabel,
   )
 where
 
@@ -21,6 +22,10 @@ data LabelError = LELength | LEChars
 validLabel :: SimplexTLD -> Text -> Either LabelError Text
 validLabel tld label
   | isNothing (nameLength $ T.length label) = Left LELength
-  | otherwise = case strDecode (encodeUtf8 $ label <> decodeLatin1 (strEncode tld)) of
-      Right SimplexDomain {domain, subDomain = []} | domain == label -> Right label
-      _ -> Left LEChars
+  | isClientLabel tld label = Right label
+  | otherwise = Left LEChars
+
+isClientLabel :: SimplexTLD -> Text -> Bool
+isClientLabel tld label = case strDecode (encodeUtf8 $ label <> decodeLatin1 (strEncode tld)) of
+  Right SimplexDomain {domain, subDomain = []} -> domain == label
+  _ -> False

@@ -19,6 +19,8 @@ module StoreService.Names.Worker
     runMonthEnds,
     sweepEndedRegistrations,
     runEndedSweep,
+    reportListedNames,
+    runListedReports,
     Retried (..),
     RetryRefusal (..),
     retryRegistration,
@@ -43,25 +45,29 @@ import Data.Bifunctor (first)
 import Data.Either (lefts)
 import Data.Functor ((<&>))
 import Data.Int (Int64)
+import qualified Data.List.NonEmpty as L
 import qualified Data.Map.Strict as M
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
-import Simplex.Messaging.Encoding.String (textEncode)
+import Simplex.Messaging.Encoding.String (strEncode, textEncode)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Chat.Badges.Ledger (addMonths)
+import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.TMap (TMap)
 import qualified Simplex.Messaging.TMap as TM
-import Simplex.Messaging.Util (catchOwn', tshow, ($>>=))
+import Simplex.Messaging.Util (catchOwn', safeDecodeUtf8, toChunks, tshow, ($>>=))
 import StoreService.Config (ChainConfig (..), NamesConfig (..))
 import StoreService.Names.Balances (RefundRecord (..), dollars)
-import StoreService.Names.Chain (Block (..), BlockTag (..), ChainError (..), TxHash, blockAt, latestBlock)
+import StoreService.Names.Census (listedNames)
+import StoreService.Names.Chain (Block (..), BlockTag (..), ChainError (..), Hex32 (..), TxHash, blockAt, latestBlock)
 import StoreService.Names.Codes (releaseCode)
 import StoreService.Names.Contracts (CommitmentAges (..), Contracts (..), acceptedTerms, commitmentAges, commitmentTime, communityName, confirmedTag, controllerAvailable, disputeUntil, forgetNamePolicy, namePolicy)
 import StoreService.Names.Orders (Landing (..), OrderRefusal, OrdersEnv (..), WriteRefusal (..), checkLanded, confirmLanded, versionWritten)
+import StoreService.Names.Label (isClientLabel)
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, publish)
 import StoreService.Names.Records (deepBlock)
 import StoreService.Names.Registration (TermsAcceptance (..), acceptCalldata, commitCalldata, disputeSeconds, policyDomain, registerWithCreditCalldata, sponsorDomain, termsKind, tldLabel, verifyAcceptance, verifyRegisterIntent)
@@ -70,6 +76,7 @@ import StoreService.Names.Revert (RevertName (..), RevertReason (..))
 import StoreService.Names.Sender (PendingTx, SendError (..), Sender, awaitOutcome, inFlightTransaction, ptHash, submitTransaction, submitTransactionIf)
 import StoreService.Names.Store
 import StoreService.Names.Turns (Turns, withBalanceTurn, withLabelTurn, withRegistrationTurn)
+import StoreService.Names.Unavailable (unavailableNow)
 import StoreService.Names.View (lapseMoment, lapsedAt, registrationVersion)
 
 data Worker = Worker
@@ -777,3 +784,44 @@ runEndedSweep passAt w@Worker {wkOrders = OrdersEnv {oeNow}} =
       started <- oeNow
       completed <- sweepEndedRegistrations w
       when completed $ atomically $ writeTVar passAt started
+
+listedCheckInterval :: Int
+listedCheckInterval = 3600 * 1000000
+
+namesInReport :: Int
+namesInReport = 100
+
+listedFailuresReported :: Int
+listedFailuresReported = 3
+
+reportListedNames :: Worker -> Int -> IO Int
+reportListedNames w@Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeContracts, oeReport, oeUnavailable}} failed =
+  unavailableNow oeUnavailable >>= maybe (pure $ Right []) (listedNames oeContracts) >>= \case
+    Left e -> listedCheckFailed w logWarn failed $ tshow e
+    Right names -> do
+      new <- withTransaction oeStore (`claimListedReports` names)
+      forM_ (toChunks namesInReport $ map shown new) $ \added -> do
+        let report = "names: registered on chain and on the unavailable list: " <> T.intercalate ", " (L.toList added)
+        logWarn report
+        oeReport report
+      pure 0
+  where
+    shown ListedName {lnRegistration = ListedRegistration {lrLabelHash = LabelHash h, lrDisputeUntil}, lnLabel} =
+      (if isClientLabel nTLD lnLabel then lnLabel <> "." <> tldLabel nTLD else "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h))
+        <> foldMap (\end -> " (disputeUntil " <> tshow (roundedSeconds end) <> ")") lrDisputeUntil
+
+listedCheckFailed :: Worker -> (Text -> IO ()) -> Int -> Text -> IO Int
+listedCheckFailed Worker {wkOrders = OrdersEnv {oeReport}} logFailure failed why = do
+  let failedNow = failed + 1
+  logFailure $ "names: the check of registered names against the unavailable list failed: " <> why
+  when (failedNow == listedFailuresReported) $
+    oeReport $ "names: the check of registered names against the unavailable list failed " <> tshow failedNow <> " times in a row, the last time: " <> why
+  pure failedNow
+
+runListedReports :: Worker -> IO ()
+runListedReports w = checkFrom 0
+  where
+    checkFrom failed = do
+      failed' <- reportListedNames w failed `catchOwn'` (listedCheckFailed w logError failed . tshow)
+      threadDelay listedCheckInterval
+      checkFrom failed'
