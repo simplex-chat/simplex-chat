@@ -2,7 +2,7 @@
 
 module ImageTests where
 
-import Codec.Picture (DynamicImage (..), GifDelay, GifLooping (..), Image (..), Palette, Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeTiff, generateImage, pixelAt)
+import Codec.Picture (DynamicImage (..), GifDelay, GifLooping (..), Image (..), Palette, Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeTiff, generateImage, pixelAt, pixelMap)
 import Codec.Picture.Gif (GifDisposalMethod (..), GifEncode (..), GifFrame (..), encodeComplexGifImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
@@ -76,10 +76,14 @@ imageTests = do
     it "should refuse malformed and oversized WebP" testWebpRefused
   describe "GIF decoding" $ do
     it "should decode the first frame of GIF" testGifFirstFrame
-    it "should decode GIF at the display size" testGifDisplaySize
+    it "should decode GIF at the display size" $ testDisplaySizeOf $ \(w, h) -> gifAnimation (w, h) LoopingNever [gifFrame (w, h) 0 $ \_ _ -> 2]
   describe "BMP decoding" $ do
     it "should decode BMP as JuicyPixels does" testBmpDecoding
-    it "should decode BMP at the display size" testBmpDisplaySize
+    it "should decode BMP at the display size" $ testDisplaySizeOf $ LB.toStrict . encodeBitmap . blueImage
+  describe "TIFF decoding" $ do
+    it "should decode TIFF as JuicyPixels does" testTiffDecoding
+    it "should decode TIFF at the display size" $ testDisplaySizeOf $ LB.toStrict . encodeTiff . blueImage
+    it "should apply the orientation of TIFF" testTiffOrientation
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -320,14 +324,14 @@ testPngDecoding = do
   imageData rgb `shouldBe` imageData (convertRGB8 reference')
 
 testPngRefused :: IO ()
-testPngRefused =
+testPngRefused = do
   forM_ inputs $ \(input, err) ->
     decodeError input `shouldReturn` Just err
+  (decodeError =<< B.readFile avifFixture) `shouldReturn` Just "unsupported image format"
   where
     inputs =
       [ (pngShortImageData, "IDAT stream too short"),
-        (pngSideAbove16384, "image width exceeds user limit"),
-        (LB.toStrict $ encodeTiff $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16, "unsupported image format")
+        (pngSideAbove16384, "image width exceeds user limit")
       ]
 
 testPngDisplaySize :: IO ()
@@ -503,6 +507,9 @@ testWebpRefused = do
 webpFixture :: FilePath -> FilePath
 webpFixture file = "tests/fixtures/webp" </> file
 
+avifFixture :: FilePath
+avifFixture = "tests/fixtures/avif/white_1x1.avif"
+
 netpbmMd5 :: DynamicImage -> Maybe String
 netpbmMd5 img = show . (hashlazy :: LB.ByteString -> Digest MD5) . BB.toLazyByteString <$> netpbm
   where
@@ -542,12 +549,15 @@ testGifFirstFrame = do
   Right pngUri <- resizeImageDataUri 14000 transparent CPNone
   pngUri `shouldSatisfy` ("data:image/png;base64," `LB.isPrefixOf`)
 
-testGifDisplaySize :: IO ()
-testGifDisplaySize =
+testDisplaySizeOf :: ((Int, Int) -> B.ByteString) -> IO ()
+testDisplaySizeOf encode =
   forM_ [((8640, 8), (4320, 4)), ((8, 8640), (4, 4320)), ((4321, 16), (2160, 8))] $ \((w, h), (w', h')) -> do
-    Right (ImageRGBA8 img, CPNone) <- decodeResizable $ gifAnimation (w, h) LoopingNever [gifFrame (w, h) 0 $ \_ _ -> 2]
+    Right (ImageRGBA8 img, CPNone) <- decodeResizable $ encode (w, h)
     (imageWidth img, imageHeight img) `shouldBe` (w', h')
     pixelFold (\allBlue _ _ (PixelRGBA8 r g b a) -> allBlue && r <= 2 && g <= 2 && b >= 253 && a == 255) True img `shouldBe` True
+
+blueImage :: (Int, Int) -> Image PixelRGB8
+blueImage (w, h) = generateImage (\_ _ -> blue) w h
 
 gifAnimation :: (Int, Int) -> GifLooping -> [GifFrame] -> B.ByteString
 gifAnimation (w, h) looping frames =
@@ -572,12 +582,52 @@ testBmpDecoding =
     Right uri <- resizeImageDataUri 14000 img CPNone
     uri `shouldSatisfy` (prefix `LB.isPrefixOf`)
 
-testBmpDisplaySize :: IO ()
-testBmpDisplaySize =
-  forM_ [((8640, 8), (4320, 4)), ((8, 8640), (4, 4320)), ((4321, 16), (2160, 8))] $ \((w, h), (w', h')) -> do
-    Right (ImageRGBA8 img, CPNone) <- decodeResizable $ LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> blue) w h
-    (imageWidth img, imageHeight img) `shouldBe` (w', h')
-    pixelFold (\allBlue _ _ (PixelRGBA8 r g b a) -> allBlue && r <= 2 && g <= 2 && b >= 253 && a == 255) True img `shouldBe` True
+testTiffDecoding :: IO ()
+testTiffDecoding =
+  forM_ [(encodeTiff gradient, "data:image/jpg;base64,"), (encodeTiff transparentGradient, "data:image/png;base64,")] $ \(encoded, prefix) -> do
+    let tiff = LB.toStrict encoded
+    Right (img@(ImageRGBA8 rgba), CPNone) <- decodeResizable tiff
+    Right reference <- pure $ decodeImage tiff
+    imageData (premultiplied rgba) `shouldBe` imageData (premultiplied $ convertRGBA8 reference)
+    Right uri <- resizeImageDataUri 14000 img CPNone
+    uri `shouldSatisfy` (prefix `LB.isPrefixOf`)
+  where
+    premultiplied = pixelMap $ \(PixelRGBA8 r g b a) ->
+      let multiply c = fromIntegral ((fromIntegral c * fromIntegral a + 127) `div` 255 :: Int)
+       in PixelRGBA8 (multiply r) (multiply g) (multiply b) a
+
+testTiffOrientation :: IO ()
+testTiffOrientation =
+  forM_ orientations $ \(littleEndian, orientation, size, colours) -> do
+    Right (img, CPNone) <- decodeResizable $ orientedTiff littleEndian orientation $ generateImage quadrant 64 32
+    imageSize img `shouldBe` size
+    quadrants img `shouldBe` colours
+  where
+    orientations :: [(Bool, Int, (Int, Int), [PixelRGB8])]
+    orientations =
+      [ (True, 6, (32, 64), [blue, red, white, green]),
+        (False, 8, (32, 64), [green, white, red, blue])
+      ]
+
+orientedTiff :: Bool -> Int -> Image PixelRGB8 -> B.ByteString
+orientedTiff littleEndian orientation img@Image {imageWidth = w, imageHeight = h} =
+  B.concat [if littleEndian then "II" else "MM", word 2 42, word 4 8, word 2 (length entries), B.concat entries, word 4 0, B.concat (replicate 3 $ word 2 8), pixels]
+  where
+    entries =
+      [ entry 256 4 1 $ word 4 w,
+        entry 257 4 1 $ word 4 h,
+        entry 258 3 3 $ word 4 bitsOffset,
+        entry 262 3 1 $ short 2,
+        entry 273 4 1 $ word 4 (bitsOffset + 6),
+        entry 274 3 1 $ short orientation,
+        entry 277 3 1 $ short 3,
+        entry 279 4 1 $ word 4 (B.length pixels)
+      ]
+    bitsOffset = 14 + 12 * length entries
+    pixels = B.pack [c | y <- [0 .. h - 1], x <- [0 .. w - 1], let PixelRGB8 r g b = pixelAt img x y, c <- [r, g, b]]
+    entry tag kind count value = word 2 tag <> word 2 kind <> word 4 count <> value
+    short v = word 2 v <> word 2 0
+    word n = (if littleEndian then B.reverse else id) . bigEndian n
 
 testScaleResearch :: IO ()
 testScaleResearch = do

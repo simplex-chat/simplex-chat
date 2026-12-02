@@ -143,7 +143,7 @@ dctScaled scale side = (side + scale - 1) `div` scale
 
 hasSandboxSignature :: ByteString -> Bool
 hasSandboxSignature s =
-  any (`B.isPrefixOf` s) ["\xFF\xD8", "\x89PNG\r\n\x1a\n", "GIF87a", "GIF89a", "BM"]
+  any (`B.isPrefixOf` s) ["\xFF\xD8", "\x89PNG\r\n\x1a\n", "GIF87a", "GIF89a", "BM", "II*\0", "MM\0*"]
     || ("RIFF" `B.isPrefixOf` s && "WEBP" `B.isPrefixOf` B.drop 8 s)
 
 openDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)
@@ -213,6 +213,7 @@ displayDecodeSize (bw, bh) s Sandbox.ImageHeader {Sandbox.format, Sandbox.width,
   Sandbox.WebP -> (max w $ webpMinSide width, max h $ webpMinSide height)
   Sandbox.GIF -> (w1, h1)
   Sandbox.BMP -> (w1, h1)
+  Sandbox.TIFF -> sizeWithin (orientedSize (exifOrientation $ Just s) (bw, bh)) (width, height)
   where
     (w1, h1) = sizeWithin (bw, bh) (width, height)
     (w2, h2) = sizeWithin (bh, bw) (width, height)
