@@ -209,7 +209,7 @@ In apps/multiplatform:
 | android/src/androidTest | `connectedFossDebugAndroidTest`, with a device or an emulator | a template test, `ExampleInstrumentedTest` |
 
 - Run: `./gradlew :common:desktopTest`; one class: `./gradlew :common:desktopTest --tests chat.simplex.app.ChatItemUpdateTest`. The CI command: [CI guide, kotlin](../../scripts/ci/README.md#kotlin).
-- CI: build.yml, step "Build and test Kotlin apps" (kotlin scope); desktop-linux, app job.
+- CI: build.yml, step "Build and test Kotlin apps" (kotlin scope); desktop-linux, app job; on macOS, the test of a picture copied as Safari copies it ([CI guide, macos-clipboard](../../scripts/ci/README.md#macos-clipboard)).
 - Pitfalls:
   - The working directory is apps/multiplatform/common: recordings are read from `../../../tests/fixtures/api`, sources from `src/`.
   - The tests use the app's singletons, such as `ChatModel`, `appPrefs` and `simplexWindowState`: they are restored in `@AfterTest`.

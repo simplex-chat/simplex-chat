@@ -21,6 +21,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.AssumptionViolatedException
+import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.SystemFlavorMap
 import java.awt.datatransfer.Transferable
@@ -228,6 +230,13 @@ class ImageFileTypeTest {
   fun testTiffOfTheMacosClipboardIsTakenAsItsBytes() {
     val tiff = fixtureFile("test.tiff").readBytes()
     assertTakenAsFile(offeredAs("TIFF", tiff), "tiff", tiff)
+  }
+
+  @Test
+  fun testTiffOnTheMacosPasteboardIsTakenAsItsBytes() {
+    val copied = System.getenv("MACOS_PASTEBOARD_TIFF") ?: throw AssumptionViolatedException("no TIFF picture on the macOS pasteboard")
+    mapPictureFormatsToBytes()
+    assertTakenAsFile(Toolkit.getDefaultToolkit().systemClipboard.getContents(null), "tiff", File(copied).readBytes())
   }
 
   @Test

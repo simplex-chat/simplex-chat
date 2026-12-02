@@ -40,7 +40,7 @@ Results:
 
 ### Scopes
 
-The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim.
+The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios and macos-clipboard. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim.
 
 #### core
 
@@ -100,6 +100,19 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - scripts/ci/ios-stub-libs.sh
 - CI: build-ios: stub libraries, then xcodebuild for the iOS Simulator without signing (step "Build iOS app"), then the target SimpleX Unit Tests, hosted by the app, in a new simulator (step "Run iOS unit tests"). The stubs of `chat_migrate_init` and `chat_migrate_init_key` return an empty string, so the app opens its database error screen and calls the core no more.
 - Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of the steps "Build iOS app" and "Run iOS unit tests" of build-ios.
+
+#### macos-clipboard
+
+- Globs: `BUILD_CHANGES["macos-clipboard"]` in packages_release.py: the desktop app's clipboard code (Images.desktop.kt), its tests (ImageFileTypeTest.kt), both also in the kotlin globs, and scripts/ci/macos-copy-image.swift.
+- CI, in build-ios, whose iOS steps run only for the ios scope:
+  - macos-copy-image.swift puts tests/fixtures/logo-large-rgba.png on the pasteboard as Safari copies an image: only a TIFF of its pixels, written by `CGImageDestination`, under the legacy TIFF type of NSPasteboard (`Pasteboard::write` in WebKit's PasteboardMac.mm); the TIFF is also saved to a file (step "Copy an image as Safari does");
+  - `testTiffOnTheMacosPasteboardIsTakenAsItsBytes` of ImageFileTypeTest reads the pasteboard with the desktop app's clipboard code, with Corretto 17, and checks that the picture is taken as a TIFF file of those bytes (step "Paste it with the desktop app's clipboard code"). It runs when `MACOS_PASTEBOARD_TIFF` names the saved TIFF, and is skipped otherwise; the step fails when it is skipped.
+- Local, on macOS, which replaces the pasteboard's contents:
+  ```sh
+  swift scripts/ci/macos-copy-image.swift tests/fixtures/logo-large-rgba.png /tmp/copied.tiff
+  cd apps/multiplatform
+  MACOS_PASTEBOARD_TIFF=/tmp/copied.tiff ./gradlew :common:desktopTest --tests chat.simplex.app.ImageFileTypeTest.testTiffOnTheMacosPasteboardIsTakenAsItsBytes
+  ```
 
 #### app workflows
 

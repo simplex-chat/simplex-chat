@@ -91,6 +91,7 @@ jobs:
       haskell: ${{ steps.changes.outputs.haskell }}
       kotlin: ${{ steps.changes.outputs.kotlin }}
       ios: ${{ steps.changes.outputs.ios }}
+      macos-clipboard: ${{ steps.changes.outputs.macos-clipboard }}
       android: ${{ steps.changes.outputs.android }}
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
@@ -1506,9 +1507,9 @@ jobs:
           key: ${{ steps.keys.outputs.dist }}-O0-${{ env.branch }}-${{ github.sha }}
 
   build-ios:
-    name: "macos-latest (iOS)"
-    needs: maybe-release
-    if: needs.maybe-release.outputs.ios == 'true'
+    name: "macos-latest (iOS, desktop clipboard)"
+    needs: [maybe-release, variables]
+    if: needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.macos-clipboard == 'true'
     runs-on: macos-latest
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-ios
@@ -1522,10 +1523,12 @@ jobs:
         run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
 
       - name: Check the previews listed in the snapshot tests
+        if: needs.maybe-release.outputs.ios == 'true'
         shell: bash
         run: python3 "apps/ios/SimpleX Snapshots/check-previews.py"
 
       - name: Build iOS app
+        if: needs.maybe-release.outputs.ios == 'true'
         timeout-minutes: 60
         shell: bash
         run: |
@@ -1542,6 +1545,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Run iOS unit tests
+        if: needs.maybe-release.outputs.ios == 'true'
         timeout-minutes: 30
         shell: bash
         run: |
@@ -1563,6 +1567,34 @@ jobs:
             CODE_SIGN_IDENTITY=- \
             DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER=
+
+      - name: Check out the nanohttpd sources of the desktop app
+        if: ${{ !cancelled() && needs.maybe-release.outputs.macos-clipboard == 'true' }}
+        shell: bash
+        run: git submodule update --init apps/multiplatform/external/nanohttpd/upstream
+
+      - name: Setup Java
+        if: ${{ !cancelled() && needs.maybe-release.outputs.macos-clipboard == 'true' }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ needs.variables.outputs.JAVA_VER }}
+
+      - name: Copy an image as Safari does
+        if: ${{ !cancelled() && needs.maybe-release.outputs.macos-clipboard == 'true' }}
+        shell: bash
+        run: swift scripts/ci/macos-copy-image.swift tests/fixtures/logo-large-rgba.png "$RUNNER_TEMP/copied.tiff"
+
+      - name: Paste it with the desktop app's clipboard code
+        if: ${{ !cancelled() && needs.maybe-release.outputs.macos-clipboard == 'true' }}
+        timeout-minutes: 45
+        shell: bash
+        working-directory: apps/multiplatform
+        env:
+          MACOS_PASTEBOARD_TIFF: ${{ runner.temp }}/copied.tiff
+        run: |
+          ./gradlew --no-daemon --console=plain -Pkotlin.daemon.jvmargs=-Xmx4g :common:desktopTest --tests chat.simplex.app.ImageFileTypeTest.testTiffOnTheMacosPasteboardIsTakenAsItsBytes
+          grep -q 'skipped="0"' common/build/test-results/desktopTest/TEST-chat.simplex.app.ImageFileTypeTest.xml || { echo "::error::the pasteboard test was skipped"; exit 1; }
 
 # =========================
 #      App workflows
