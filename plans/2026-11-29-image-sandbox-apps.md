@@ -24,7 +24,7 @@ It follows [2026-11-28-core-image-sandbox.md](2026-11-28-core-image-sandbox.md),
 
 | Repository | Contents |
 |---|---|
-| hs-jpeg-turbo | sessions that stay open across frames; animated WebP by libwebp's animation decoder; GIF by Wuffs 0.3.6, the decoder of Chrome 158; BMP by the BMP decoder of Wuffs at the same commit; TIFF by libtiff 4.7.2 with the codecs none, LZW, PackBits, Deflate by zlib's inflate and JPEG by the module's libjpeg-turbo, and floating-point samples converted to 8 bits |
+| hs-jpeg-turbo | sessions that stay open across frames; animated WebP by libwebp's animation decoder; GIF by Wuffs 0.3.6, the decoder of Chrome 158; BMP by the BMP decoder of Wuffs at the same commit; TIFF by libtiff 4.7.2 with the codecs none, LZW, PackBits, Deflate (zlib's inflate), JPEG and old-style JPEG (the module's libjpeg-turbo), its floating-point samples converted to 8 bits |
 | simplex-chat, core | the image API below, with the two limit sets |
 | simplex-chat, android and desktop | every picture through the core; one animation player for both; a cache of decoded pictures |
 | simplex-chat, ios | every picture through the core; an animation view on the core's frames; a cache of decoded pictures |
@@ -124,5 +124,5 @@ Out of scope: videos, which the platform players play; icons and preset wallpape
 ## Tests
 
 - hs-jpeg-turbo: every frame of animations made from libwebp's test images and of the GIF test suite, the files of BMP Suite, the TIFF test images of libtiff and the TIFF files that macOS writes for copied images, against native builds of the same decoder sources, in the C harness of its CI; per-frame budget and deadline; still sessions at 4320 x 4320 within 128 MiB; the outputs equal to those of the reference build with the C compilers of the core's Android and iOS builds; sanitizers.
-- Core: `/Mobile API Tests/` for each function, each status, both limit sets, animations, colour profiles, BMP pictures, TIFF pictures uncompressed, with Deflate or JPEG compression and with floating-point samples, the BMP file header of a DIB, and the decode size of JPEG and of TIFF in its orientation; `/Image resize/` for BMP pictures and TIFF pictures of the same layouts resized for sending; the results recorded in tests/fixtures/api for the app tests.
+- Core: `/Mobile API Tests/` for each function, each status, both limit sets, animations, colour profiles, BMP and TIFF pictures, the BMP file header of a DIB, and the decode size of JPEG and of TIFF in its orientation; `/Image resize/` for BMP and TIFF pictures resized for sending; both for TIFF pictures with Deflate or JPEG compression and with floating-point samples; the results recorded in tests/fixtures/api for the app tests.
 - Apps: desktopTest and SimpleX Unit Tests on the recorded results; desktop-linux and ios-sim with picked pictures and an animation; android-emu with picked pictures, and the 32-bit core and app built.
