@@ -16,12 +16,18 @@ index-state: 2026-11-28T00:00:00Z
 package directory
     hsc2hs-options: --cflag=-D_FILE_OFFSET_BITS=64
 
-constraints: zip +disable-bzip2 +disable-zstd, directory installed, QuickCheck ==2.14.*
+constraints: zip +disable-bzip2 +disable-zstd, QuickCheck ==2.14.*
+
+if (arch(i386) || arch(arm)) && os(linux)
+    constraints: directory source
+
+if os(windows)
+    constraints: zlib -pkg-config
 
 source-repository-package
     type: git
     location: https://github.com/simplex-chat/simplexmq.git
-    tag: f4cde4448c1462f6d589e505ce7a9e97a9e10e9b
+    tag: 2d1df2136a2b537b1f7261db7ac6089113575f4a
 
 source-repository-package
     type: git
@@ -51,7 +57,7 @@ source-repository-package
 source-repository-package
     type: git
     location: https://github.com/simplex-chat/android-support.git
-    tag: 9aa09f148089d6752ce563b14c2df1895718d806
+    tag: 11fcd62ea4a72771063ab3214a3dc2c7a74c818d
 
 -- backported fork due http-5.0
 source-repository-package
@@ -83,3 +89,10 @@ source-repository-package
     location: https://github.com/well-typed/cborg.git
     tag: 60b6b2fe5a0277d03cf48c0d18fc8dcc09c3fb72
     subdir: cborg serialise
+
+-- Hackage postgresql-simple 0.7.0.1 requires base <4.22, this commit raises its bounds for GHC 9.14;
+-- the pin is removed when a release allows base 4.22, containers 0.8 and template-haskell 2.24
+source-repository-package
+    type: git
+    location: https://github.com/simplex-chat/postgresql-simple.git
+    tag: b82b7742b052d6a8588e03552f35e6d32a6e6d5d
