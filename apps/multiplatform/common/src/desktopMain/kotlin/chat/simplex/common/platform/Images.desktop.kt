@@ -131,7 +131,9 @@ actual fun isImage(uri: URI): Boolean {
       path.endsWith(".png") ||
       path.endsWith(".jpg") ||
       path.endsWith(".jpeg") ||
-      path.endsWith(".bmp")
+      path.endsWith(".bmp") ||
+      path.endsWith(".tif") ||
+      path.endsWith(".tiff")
 }
 
 internal actual fun writeNativeFrame(image: Long, frame: ImageBitmap): Int {

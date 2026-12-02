@@ -30,7 +30,7 @@ At each level, individual color properties can be overridden. Unspecified proper
 
 Wallpapers follow the same cascade, with additional support for preset wallpapers (built-in patterns like `SCHOOL`) and custom images. Wallpaper presets can define their own color overrides that sit between the global override and the base preset.
 
-A custom image is a file of the wallpapers folder, drawn after the core decodes it in its sandbox as a picked picture (`WallpaperType.image`). A picked image in JPEG, PNG, GIF, WebP or BMP is saved as its bytes; an image in another format is converted by the platform when it is picked and saved as the core's JPEG of its pixels (`savePickedWallpaperFile`). A file of the folder in another format, such as one saved by an earlier version, is not drawn, and the chat shows the background colour alone.
+A custom image is a file of the wallpapers folder, drawn after the core decodes it in its sandbox as a picked picture (`WallpaperType.image`). A picked image in JPEG, PNG, GIF, WebP, BMP or TIFF is saved as its bytes; an image in another format is converted by the platform when it is picked and saved as the core's JPEG of its pixels (`savePickedWallpaperFile`). A file of the folder in another format, such as one saved by an earlier version, is not drawn, and the chat shows the background colour alone.
 
 ---
 
