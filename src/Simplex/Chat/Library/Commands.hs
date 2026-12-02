@@ -962,10 +962,10 @@ processChatCommand cxt nm = \case
         unless (all (itemDeletable currentTs) items) $ throwChatError CEInvalidChatItemDelete
         where
           itemDeletable :: UTCTime -> CChatItem c -> Bool
-          itemDeletable currentTs (CChatItem msgDir ChatItem {meta = CIMeta {itemSharedMsgId, createdAt, itemDeleted, sentAs}, content}) =
+          itemDeletable currentTs (CChatItem msgDir ChatItem {meta = CIMeta {itemSharedMsgId, itemTs, itemDeleted, sentAs}, content}) =
             case msgDir of
               -- We check with a 6 hour margin compared to CIMeta deletable to account for deletion on the border
-              SMDSnd -> isJust itemSharedMsgId && isNothing (sendAsMember sentAs) && deletable' content itemDeleted (senderEditTimeLimit editTimeLimit) createdAt currentTs
+              SMDSnd -> isJust itemSharedMsgId && isNothing (sendAsMember sentAs) && deletable' content itemDeleted (senderEditTimeLimit editTimeLimit) itemTs currentTs
               SMDRcv -> False
       itemsMsgIds :: [CChatItem c] -> [SharedMsgId]
       itemsMsgIds = mapMaybe (\(CChatItem _ ChatItem {meta = CIMeta {itemSharedMsgId}}) -> itemSharedMsgId)

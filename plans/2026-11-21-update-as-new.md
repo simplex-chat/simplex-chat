@@ -158,7 +158,7 @@ response   CRChatItemUpdated with the item at its new time
 ```
 
 - `newTs_` requires the main scope: an update as new in a member support scope is an edit in place.
-- The edit limits of `2026-11-21-edit-window-preference.md` apply. The sender's core measures them from `created_at` of its item, which `setChatItemTs` keeps, so an update as new keeps the limits of the original send.
+- The edit limits of `2026-11-21-edit-window-preference.md` apply from `item_ts`, so an update as new restarts them (the maintainer, 2026-12-01).
 
 ## 6. Core: receiving
 
@@ -234,16 +234,12 @@ flowchart LR
 `Store/Messages.hs`, new:
 ```
 setGroupChatItemAsNew :: DB.Connection -> ChatItem 'CTGroup 'MDRcv -> UTCTime -> IO (ChatItem 'CTGroup 'MDRcv)
-  UPDATE chat_items
-  SET item_original_ts = COALESCE(item_original_ts, item_ts), item_ts = ?, item_status = ?, item_viewed = 0
-  WHERE chat_item_id = ?
+  UPDATE chat_items SET item_ts = ?, item_status = ?, item_viewed = 0 WHERE chat_item_id = ?
   item_status = rcv_new; returns the item with meta.itemTs and meta.itemStatus set
 setChatItemTs :: DB.Connection -> ChatItem c d -> UTCTime -> IO (ChatItem c d)
   UPDATE chat_items SET item_ts = ? WHERE chat_item_id = ?
-getChatItemOriginalTs :: DB.Connection -> ChatItemId -> ExceptT StoreError IO UTCTime
-  SELECT COALESCE(item_original_ts, item_ts) FROM chat_items WHERE chat_item_id = ?
 ```
-`item_priority` and `user_mention` are written by `updateGroupChatItem_` of #8195. `item_original_ts` is the column of `2026-11-21-edit-window-preference.md`, added by migration `M20261113_item_priority` of #8195, one migration for both features, after `delivery_tasks.update_notification` (section 4); the down migration drops them in reverse order. The new queries are added to `tests/chat_query_plans.txt` by the query plan test.
+`item_priority` and `user_mention` are written by `updateGroupChatItem_` of #8195. The new queries are added to `tests/chat_query_plans.txt` by the query plan test.
 
 State of a received group item, read from the last row; `-` is unchanged:
 
@@ -278,7 +274,7 @@ replies to the item         resolved by shared_msg_id (:702-748)                
 forward of the item         a new item with the content                              none
 expiration by chat TTL      item_ts <= cutoff AND created_at <= cutoff (:3662): kept a TTL after the update   none
 disappearing messages       deleteAt of an item read before the update continues     none
-edit and delete limits      sender from created_at, receivers from item_original_ts, kept across updates as new   2026-11-21-edit-window-preference.md
+edit and delete limits      from item_ts: restarted by an update as new               2026-11-21-edit-window-preference.md
 item info                   "sent at" shows the time of the update; versions keep the earlier texts and times   none
 terminal view               viewItemUpdate (View.hs:870) as for an edit                none
 ```

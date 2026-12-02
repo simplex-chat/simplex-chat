@@ -74,19 +74,11 @@ channel post deletion     -                           as now                  as
 age at the sender     now - base
 age at a receiver     time of the update - base
 time of the update    broker time of the update; fwdBrokerTs when forwarded by a relay or host
-base                  sender: created_at of its item, its local send time; an update as new keeps it
-                      receiver: COALESCE(item_original_ts, item_ts) of its item
-                        broker time of x.msg.new, or fwdBrokerTs when forwarded, or the item time of history
-                        an update as new sets item_original_ts once, so it keeps the window of the send
+base                  item_ts of the item, as on master; an update as new sets it, so it restarts the limits
+                        (the maintainer, 2026-12-01)
 no limit              the welcome message of an address and of a business address, updated on acceptance
                         (Commands.hs:1500; Subscriber.hs:772, :1344), possibly days after the item:
                         the item with the shared message ID of welcomeSharedMsgId of the prepared contact or group
-```
-
-Storage, migration `M20261113_item_priority` of #8195, SQLite and Postgres, one `ADD COLUMN`, without an index:
-```
-chat_items
-  item_original_ts    TEXT / TIMESTAMPTZ, nullable    set by setGroupChatItemAsNew: COALESCE(item_original_ts, item_ts)
 ```
 
 Core:
@@ -106,7 +98,6 @@ Store/Messages.hs
   toDirectChatItem           directEditTimeLimit
   toLocalChatItem            Nothing
   toGroupChatItem            memberEditTimeLimit of the sender's role; getGroupChatItem and its callers take GroupInfo in place of GroupId
-  getChatItemOriginalTs      COALESCE(item_original_ts, item_ts)
 Library/Internal.hs
   mkChatItem_                userEditTimeLimit of the chat
 Library/Commands.hs
@@ -118,9 +109,9 @@ Library/Subscriber.hs
   contactMsgEditTimeLimit    Nothing for the welcome message of the prepared contact; else directEditTimeLimit
   memberMsgEditTimeLimit     Nothing for the welcome message of the prepared group; else memberEditTimeLimit of the sender's role
   messageUpdate              withinEditTimeLimit (receiverEditTimeLimit editTimeLimit) before the update; otherwise messageError "x.msg.update: edit too late"
-  updateCI                   the same, from getChatItemOriginalTs; sender = the item's member; channel posts: owner role
+  updateCI                   the same; sender = the item's member; channel posts: owner role
   messageDelete              rcvItemDeletable
-  groupMessageDelete         rcvItemDeletable, from getChatItemOriginalTs
+  groupMessageDelete         rcvItemDeletable
 ```
 
 Receiving an edit, read from the last row; `-` is unchanged:
@@ -166,7 +157,7 @@ apps before 7.2            the preference unseen; editable and deletable from th
 ## 5. Interaction with as_new
 
 - An update as new is an edit: the sender's core and the receivers apply the limits of section 3 to it, from the base.
-- The sender's `created_at` and the receivers' `item_original_ts` keep the base of the send across updates as new.
+- An update as new sets `item_ts`, so it restarts the limits for the sender and the receivers (the maintainer, 2026-12-01).
 - The plugin creates its groups with `"edits": {"enable": "on", "role": "owner"}`, and updates its list with `as_new=on` and priority -1 at any age (a later pull request). Receivers on earlier releases apply the edits at any age, in place.
 
 ## 6. Tests
@@ -179,13 +170,11 @@ test                                                  steps                     
 exempt owner edits and deletes an old message         edits on for owners; alice's item aged 100 h        alice: "cannot update this item"
                                                        in every core; alice edits, then deletes
 member edits within W + 6 h, update as new            bob's item aged 25 h in bob's core: update as new   bob: "cannot update this item" at 25 h
-  keeps the window                                     accepted; created_at aged 31 h: "cannot update this item"
+  restarts the limit                                   accepted; created_at aged 31 h: the next edit accepted
 receiver drops an edit after 78 h                     bob's item aged 79 h in cath's core only;           cath applies the edit
                                                        bob edits; alice gets it, cath logs the error
 receiver drops a deletion after W + 54 h              W = 1 h; bob's item aged 56 h in cath's core;        cath deletes it (78 h)
                                                        bob deletes for everyone
-update as new keeps the window for receivers          bob updates as new; item_original_ts aged 79 h       as_new unparsed
-                                                       in cath's core; bob edits: cath logs the error
 hidden preference                                     /_group_profile with edits: no feature items         the key unparsed
                                                        for alice and bob; then a profile JSON without
                                                        edits keeps it (/_get chat)

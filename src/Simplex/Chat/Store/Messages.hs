@@ -64,7 +64,6 @@ module Simplex.Chat.Store.Messages
     updateGroupChatItem,
     setChatItemTs,
     setGroupChatItemAsNew,
-    getChatItemOriginalTs,
     updateChatItemSignedMsg,
     createGroupCIMentions,
     updateGroupCIMentions,
@@ -2828,16 +2827,8 @@ setChatItemTs db ci@ChatItem {meta} itemTs = do
 
 setGroupChatItemAsNew :: DB.Connection -> ChatItem 'CTGroup 'MDRcv -> UTCTime -> IO (ChatItem 'CTGroup 'MDRcv)
 setGroupChatItemAsNew db ci@ChatItem {meta} itemTs = do
-  DB.execute
-    db
-    "UPDATE chat_items SET item_original_ts = COALESCE(item_original_ts, item_ts), item_ts = ?, item_status = ?, item_viewed = 0 WHERE chat_item_id = ?"
-    (itemTs, CISRcvNew, chatItemId' ci)
+  DB.execute db "UPDATE chat_items SET item_ts = ?, item_status = ?, item_viewed = 0 WHERE chat_item_id = ?" (itemTs, CISRcvNew, chatItemId' ci)
   pure ci {meta = meta {itemTs, itemStatus = CISRcvNew}}
-
-getChatItemOriginalTs :: DB.Connection -> ChatItemId -> ExceptT StoreError IO UTCTime
-getChatItemOriginalTs db itemId =
-  ExceptT . firstRow fromOnly (SEChatItemNotFound itemId) $
-    DB.query db "SELECT COALESCE(item_original_ts, item_ts) FROM chat_items WHERE chat_item_id = ?" (Only itemId)
 
 -- overwrite the stored signed bytes and author when a signed edit is applied, so sendHistory forwards the latest signed content
 updateChatItemSignedMsg :: DB.Connection -> ChatItemId -> Maybe SignedMsg -> Maybe GroupMemberId -> IO ()

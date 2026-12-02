@@ -2200,7 +2200,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           cci@(CChatItem msgDir ci) <- withStore $ \db -> getDirectChatItemBySharedMsgId db user contactId sharedMsgId
           case msgDir of
             SMDRcv
-              | rcvItemDeletable (contactMsgEditTimeLimit ct sharedMsgId) (chatItemTs' ci) ci brokerTs -> do
+              | rcvItemDeletable (contactMsgEditTimeLimit ct sharedMsgId) ci brokerTs -> do
                   deletions <-
                     if featureAllowed SCFFullDelete forContact ct
                       then deleteDirectCIs user ct [cci]
@@ -2209,9 +2209,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               | otherwise -> messageError "x.msg.del: contact attempted invalid message delete"
             SMDSnd -> messageError "x.msg.del: contact attempted invalid message delete"
 
-    rcvItemDeletable :: Maybe NominalDiffTime -> UTCTime -> ChatItem c d -> UTCTime -> Bool
-    rcvItemDeletable editTimeLimit sentTs ChatItem {meta = CIMeta {itemDeleted}} ts =
-      withinEditTimeLimit (receiverEditTimeLimit editTimeLimit) sentTs ts && isNothing itemDeleted
+    rcvItemDeletable :: Maybe NominalDiffTime -> ChatItem c d -> UTCTime -> Bool
+    rcvItemDeletable editTimeLimit ChatItem {meta = CIMeta {itemTs, itemDeleted}} ts =
+      withinEditTimeLimit (receiverEditTimeLimit editTimeLimit) itemTs ts && isNothing itemDeleted
 
     contactMsgEditTimeLimit :: Contact -> SharedMsgId -> Maybe NominalDiffTime
     contactMsgEditTimeLimit Contact {preparedContact} sharedMsgId
@@ -2438,20 +2438,20 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         ts@(_, ParsedMarkdown ft_ _) = msgContentTexts mc
         live = fromMaybe False live_
         updateRcvChatItem = do
-          (cci, scopeInfo, originalTs) <- withStore $ \db -> do
+          (cci, scopeInfo) <- withStore $ \db -> do
             cci <-
               if asGroup_ == Just True
                 then getGroupChatItemBySharedMsgId db user gInfo Nothing sharedMsgId
                 else case m_ of
                   Just m -> getGroupMemberCIBySharedMsgId db user gInfo (memberId' m) sharedMsgId
                   Nothing -> getGroupChatItemBySharedMsgId db user gInfo Nothing sharedMsgId
-            (cci,,) <$> getGroupChatScopeInfoForItem db cxt user gInfo (cChatItemId cci) <*> getChatItemOriginalTs db (cChatItemId cci)
+            (cci,) <$> getGroupChatScopeInfoForItem db cxt user gInfo (cChatItemId cci)
           case cci of
             CChatItem SMDRcv ci@ChatItem {chatDir = CIGroupRcv m', meta = CIMeta {itemLive, msgVerified = itemVerified}, content = CIRcvMsgContent oldMC}
-              | isSender m' -> let cd = CDGroupRcv gInfo scopeInfo m' in requireVerifiedEdit cd itemVerified $ updateCI cd ci originalTs oldMC itemLive
+              | isSender m' -> let cd = CDGroupRcv gInfo scopeInfo m' in requireVerifiedEdit cd itemVerified $ updateCI cd ci oldMC itemLive
               | otherwise -> messageError "x.msg.update: group member attempted to update a message of another member" $> Nothing
             CChatItem SMDRcv ci@ChatItem {chatDir = CIChannelRcv, meta = CIMeta {itemLive, msgVerified = itemVerified}, content = CIRcvMsgContent oldMC}
-              | maybe True (\m -> memberRole' m == GROwner) m_ -> let cd = CDChannelRcv gInfo scopeInfo in requireVerifiedEdit cd itemVerified $ updateCI cd ci originalTs oldMC itemLive
+              | maybe True (\m -> memberRole' m == GROwner) m_ -> let cd = CDChannelRcv gInfo scopeInfo in requireVerifiedEdit cd itemVerified $ updateCI cd ci oldMC itemLive
               | otherwise -> messageError "x.msg.update: member attempted to update channel message" $> Nothing
             _ -> messageError "x.msg.update: invalid message update" $> Nothing
           where
@@ -2465,9 +2465,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     Just MSSSignedNoKey -> logWarn "x.msg.update: unverified update of a signed item (no key to verify), dropped" $> Nothing
                     Nothing -> createInternalChatItem user cd (CIRcvGroupEvent RGEMsgBadSignature) (Just brokerTs) $> Nothing
               | otherwise = action
-        updateCI :: ChatDirection 'CTGroup 'MDRcv -> ChatItem 'CTGroup 'MDRcv -> UTCTime -> MsgContent -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
-        updateCI cd ci@ChatItem {meta = meta@CIMeta {itemDeleted, priority}} originalTs oldMC itemLive
-          | not (withinEditTimeLimit (receiverEditTimeLimit $ memberMsgEditTimeLimit gInfo (maybe GROwner memberRole' itemMember_) sharedMsgId) originalTs brokerTs) =
+        updateCI :: ChatDirection 'CTGroup 'MDRcv -> ChatItem 'CTGroup 'MDRcv -> MsgContent -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
+        updateCI cd ci@ChatItem {meta = meta@CIMeta {itemTs, itemDeleted, priority}} oldMC itemLive
+          | not (withinEditTimeLimit (receiverEditTimeLimit $ memberMsgEditTimeLimit gInfo (maybe GROwner memberRole' itemMember_) sharedMsgId) itemTs brokerTs) =
               messageError "x.msg.update: edit too late" $> Nothing
           | otherwise = do
               let changed = mc /= oldMC
@@ -2513,7 +2513,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     groupMessageDelete :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> Maybe MemberId -> Maybe MsgScope -> Bool -> RcvMessage -> UTCTime -> CM (Maybe DeliveryTaskContext)
     groupMessageDelete gInfo@GroupInfo {membership} m_ sharedMsgId sndMemberId_ scope_ onlyHistory rcvMsg brokerTs =
       findItem >>= \case
-        Right (cci@(CChatItem _ ci@ChatItem {chatDir, meta = CIMeta {sentAs}}), originalTs) -> requireVerifiedDelete cci $ case (chatDir, m_) of
+        Right cci@(CChatItem _ ci@ChatItem {chatDir, meta = CIMeta {sentAs}}) -> requireVerifiedDelete cci $ case (chatDir, m_) of
           (CIGroupRcv mem, Just m@GroupMember {memberId, memberRole}) ->
             let msgMemberId = fromMaybe memberId sndMemberId_
                 isAuthor = sameMemberId memberId mem
@@ -2523,13 +2523,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               Nothing
                 | isAuthor && onlyHistory && publicGroupEditor gInfo m ->
                     delete cci False Nothing $> Nothing
-                | isAuthor && not onlyHistory && rcvItemDeletable editTimeLimit originalTs ci brokerTs ->
+                | isAuthor && not onlyHistory && rcvItemDeletable editTimeLimit ci brokerTs ->
                     delete cci False Nothing
                 | otherwise ->
                     messageError "x.msg.del: member attempted invalid message delete" $> Nothing
               -- moderation (not limited by time)
               Just _
-                | isAuthor && msgMemberId == memberId && (memberRole >= GRModerator || withinEditTimeLimit (receiverEditTimeLimit editTimeLimit) originalTs brokerTs) ->
+                | isAuthor && msgMemberId == memberId && (memberRole >= GRModerator || withinEditTimeLimit (receiverEditTimeLimit editTimeLimit) (chatItemTs' ci) brokerTs) ->
                     delete cci False (Just m)
                 | isAuthor && msgMemberId == memberId ->
                     messageError "x.msg.del: member attempted invalid message delete" $> Nothing
@@ -2568,10 +2568,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         RcvMessage {msgId, msgSigned} = rcvMsg
         findItem = do
           let tryMemberLookup mId =
-                withStore' (\db -> runExceptT $ getGroupMemberCIBySharedMsgId db user gInfo mId sharedMsgId >>= withOriginalTs db)
+                withStore' (\db -> runExceptT $ getGroupMemberCIBySharedMsgId db user gInfo mId sharedMsgId)
               tryChannelLookup =
-                withStore' (\db -> runExceptT $ getGroupChatItemBySharedMsgId db user gInfo Nothing sharedMsgId >>= withOriginalTs db)
-              withOriginalTs db cci = (cci,) <$> getChatItemOriginalTs db (cChatItemId cci)
+                withStore' (\db -> runExceptT $ getGroupChatItemBySharedMsgId db user gInfo Nothing sharedMsgId)
           case sndMemberId_ of
             Just sId -> tryMemberLookup sId
             Nothing -> case m_ of

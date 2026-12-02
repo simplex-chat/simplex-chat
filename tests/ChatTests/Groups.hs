@@ -355,11 +355,10 @@ chatGroupTests = do
     it "forward update as new with notification flag of a new message" testGroupMsgForwardUpdateAsNew
     it "forward update as new of an item the forwarder marked deleted" testGroupMsgForwardUpdateAsNewDeletedItem
     it "update as new of a missing item creates a new item and is forwarded as a new message" testGroupMsgForwardUpdateAsNewMissingItem
-    it "update as new keeps the window of the message for receivers" testGroupUpdateAsNewReceiverWindow
     it "update as new in a support chat is applied in place" testGroupUpdateAsNewSupportScope
   describe "edit window" $ do
     it "exempt owner edits and deletes an old message" testGroupEditsExemptOwner
-    it "member edits within the window margin and update as new keeps the window" testGroupEditsMemberWindow
+    it "member edits within the sender's time limit and update as new restarts it" testGroupEditsMemberWindow
     it "receiver drops an edit after 78 hours" testGroupEditReceiverLimit
     it "receiver drops a deletion after the window of the preference" testGroupDeleteReceiverLimit
     it "own message deletion with member ID applies the window below moderator role" testGroupDeleteOwnMemberIdWindow
@@ -7528,28 +7527,6 @@ testGroupMsgForwardUpdateAsNewMissingItem =
       cath <# "#team bob> [edited] status 2"
       lastSndMsgFlags alice cathConnId 1 `shouldReturn` ["T"]
 
-testGroupUpdateAsNewReceiverWindow :: HasCallStack => TestParams -> IO ()
-testGroupUpdateAsNewReceiverWindow =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
-      threadDelay 1000000
-      bob #> "#team status"
-      [alice, cath] *<# "#team bob> status"
-      statusId <- lastItemId bob
-      cathStatusId <- lastItemId cath
-      bob ##> ("/_update item #1 " <> statusId <> " as_new=on text status 2")
-      bob <# "#team [edited] status 2"
-      [alice, cath] *<# "#team bob> [edited] status 2"
-      sentTs <- addUTCTime (-79 * 3600) <$> getCurrentTime
-      withCCTransaction cath $ \db ->
-        DB.execute db "UPDATE chat_items SET item_original_ts = ? WHERE chat_item_id = ?" (sentTs, read cathStatusId :: Int64)
-      bob ##> ("/_update item #1 " <> statusId <> " text status 3")
-      bob <# "#team [edited] status 3"
-      alice <# "#team bob> [edited] status 3"
-      cath <## "error: x.msg.update: edit too late"
-      getItemText cath cathStatusId `shouldReturn` "status 2"
-
 testGroupUpdateAsNewSupportScope :: HasCallStack => TestParams -> IO ()
 testGroupUpdateAsNewSupportScope =
   testChat2 aliceProfile bobProfile $
@@ -7609,7 +7586,8 @@ testGroupEditsMemberWindow =
       withCCTransaction bob $ \db ->
         DB.execute db "UPDATE chat_items SET created_at = ? WHERE chat_item_id = ?" (sentTs, read helloId :: Int64)
       bob ##> ("/_update item #1 " <> helloId <> " text hello again")
-      bob <## "cannot update this item"
+      bob <# "#team [edited] hello again"
+      [alice, cath] *<# "#team bob> [edited] hello again"
 
 testGroupEditReceiverLimit :: HasCallStack => TestParams -> IO ()
 testGroupEditReceiverLimit =
