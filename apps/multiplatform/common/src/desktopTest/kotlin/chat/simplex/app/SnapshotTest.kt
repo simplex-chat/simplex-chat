@@ -27,6 +27,7 @@ import chat.simplex.common.views.chatlist.*
 import chat.simplex.common.views.contacts.PreviewArchivedContactMenu
 import chat.simplex.common.views.database.*
 import chat.simplex.common.views.helpers.*
+import chat.simplex.common.views.names.*
 import chat.simplex.common.views.newchat.*
 import chat.simplex.common.views.onboarding.*
 import chat.simplex.common.views.usersettings.*
@@ -168,6 +169,14 @@ private val previewScenes = listOf(
   SnapshotScene("WhatsNewView.PreviewWhatsNewView") { PreviewWhatsNewView() },
   SnapshotScene("SetNotificationsMode.PreviewSetNotificationsMode") { PreviewSetNotificationsMode() },
   SnapshotScene("BadgesHowLongView.PreviewPeriodCards") { PreviewPeriodCards() },
+  SnapshotScene("NamesViews.PreviewNamesWelcome") { PreviewNamesWelcome() },
+  SnapshotScene("NamesViews.PreviewNameCode") { PreviewNameCode() },
+  SnapshotScene("NamesViews.PreviewNameSearch") { PreviewNameSearch() },
+  SnapshotScene("NamesViews.PreviewRecoveryKey") { PreviewRecoveryKey() },
+  SnapshotScene("NamesViews.PreviewNameOrder") { PreviewNameOrder() },
+  SnapshotScene("NamesViews.PreviewNameRegistering") { PreviewNameRegistering() },
+  SnapshotScene("NamesViews.PreviewNameRegistered") { PreviewNameRegistered() },
+  SnapshotScene("NamesViews.PreviewNameTaken") { PreviewNameTaken() },
   SnapshotScene("HelpView.PreviewHelpView") { PreviewHelpView() },
   SnapshotScene("MarkdownHelpView.PreviewMarkdownHelpView") { PreviewMarkdownHelpView() },
   SnapshotScene("SettingsView.PreviewSettingsLayout") { PreviewSettingsLayout() },
