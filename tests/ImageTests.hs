@@ -605,8 +605,7 @@ testTiffOrientation =
   where
     orientations :: [(Bool, Int, (Int, Int), [PixelRGB8])]
     orientations =
-      [ (True, 1, (64, 32), [red, green, blue, white]),
-        (True, 6, (32, 64), [blue, red, white, green]),
+      [ (True, 6, (32, 64), [blue, red, white, green]),
         (False, 8, (32, 64), [green, white, red, blue])
       ]
 

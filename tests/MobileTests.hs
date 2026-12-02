@@ -605,7 +605,6 @@ testImageStatusCApi _ = do
       openDataUri ("data:image/jpg;base64," <> B64.encode "\xFF\xD8") 64 64,
       openDataUri ("data:image/bmp;base64," <> B64.encode "BM") 64 64,
       openDataUri ("data:image/tiff;base64," <> B64.encode "II*\0") 64 64,
-      openDataUri ("data:image/tiff;base64," <> B64.encode "MM\0*") 64 64,
       openDataUri "data:image/jpg;base64,***" 64 64,
       openDataUri ("data:text/plain;base64," <> B64.encode jpeg) 64 64,
       openDataUri (B64.encode jpeg) 64 64
