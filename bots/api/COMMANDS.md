@@ -397,7 +397,7 @@ ChatCmdError: Command error (only used in WebSockets API).
 
 ### APIUpdateChatItem
 
-Update message. In groups, as_new=on makes the message new: last in the chat, unread and notified by its priority, with the time of the update set by each member; ignored in other chats.
+Update message. In groups, as_new=on moves it to the end of the chat.
 
 *Network usage*: background.
 
@@ -826,7 +826,7 @@ ChatCmdError: Command error (only used in WebSockets API).
 
 ### APIAddSubmember
 
-Add submember of bot, without a connection: bot sends submember's messages with /_send #<groupId>(as_member=<groupMemberId>). Requires bot to have Admin role and a role not lower than submember role, not supported in channels.
+Add submember sending via bot. Requires bot to have Admin role.
 
 *Network usage*: background.
 

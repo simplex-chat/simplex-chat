@@ -519,8 +519,7 @@ CREATE TABLE test_chat_schema.chat_items (
     fwd_from_public_group_id bytea,
     fwd_from_member_id bytea,
     fwd_from_shared_msg_id bytea,
-    item_priority smallint DEFAULT 0 NOT NULL,
-    item_original_ts timestamp with time zone
+    item_priority smallint DEFAULT 0 NOT NULL
 );
 
 
