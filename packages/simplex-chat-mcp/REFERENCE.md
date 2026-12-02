@@ -995,16 +995,19 @@ The same entry, `"plugin": ["@simplex-chat/mcp"]` or `"plugins": ["@simplex-chat
 | When | What happens |
 |---|---|
 | opencode's background service, its web or desktop app opens a project | The plugin of that project connects the group of the newest session that has one and that no other process has, or else creates a session with a group. |
-| A terminal opens the project and shows no session | It shows the session that the plugin created, when the plugin created one. |
+| The first terminal opens the project and shows no session | It shows the session that the plugin created, when the plugin created one. |
 | The plugin has a notice, such as the command of the Main group link | Each terminal of the project shows it. |
 | The last terminal is closed | The groups stay connected, and prompts of the groups run, until opencode unloads the project, 60 minutes after its last activity by default (`experimental.location_idle_timeout`). |
 | `opencode --standalone` starts | Its private server opens groups once its terminal is there. |
-| `opencode run` runs a prompt | Its session gets no group. |
+| `opencode run` runs a prompt while the background service runs | Its session gets a group, as it runs in the service. |
+| `opencode run --standalone` runs a prompt, or `opencode run` without the service | Its session gets no group. |
 
 - "Allow always", given in opencode, is kept by opencode for the project, also after a restart, and is shown and removed there. `/approve N all` in the group is kept by the service, as with opencode 1.
 - A question is answered in the group or in opencode's form; the first answer applies, and the other one ends.
-- A command that is not plain steps is asked for as a whole, while the rules for `shell` ask for or deny particular commands, such as `[{"action": "shell", "resource": "*", "effect": "ask"}, {"action": "shell", "resource": "git *", "effect": "allow"}]`; opencode's own requests for its parts are then allowed. Inside a program of Code Mode, such a command is refused.
-- A path that starts with `~` is in the home folder. The instructions that opencode adds after a read, `AGENTS.md` or `CLAUDE.md`, are checked in the folders from the real place of the file up to the project.
+- While the rules for `shell` ask for or deny particular commands, such as `[{"action": "shell", "resource": "*", "effect": "ask"}, {"action": "shell", "resource": "git *", "effect": "allow"}]`, a command is checked by its steps, each as written and without its quotes and repeated blanks. One that the rules deny in either form is refused. One that is not plain steps, one whose forms the rules treat differently, one with `*` or `?`, and one that changes to a folder out of the project are asked for as the whole command, and opencode's own requests for its parts are then allowed; "Allow always" saves that command. Inside a program of Code Mode, such a command is refused.
+- The paths of `generate_image` and `generate_video`, the images and videos they read and the file they write, are checked as well. The tool `cd` of opencode's flag `machines` is refused, as the checks resolve paths in the project's folder; set the folder of a command with its `workdir`.
+- A path that starts with `~` is in the home folder. The instructions that opencode adds after a read, `AGENTS.md` or `CLAUDE.md`, are checked in the folders from the real place of the file up to the project. On macOS, the rules for paths ignore case, as opencode's do.
+- opencode 2 doesn't add the files of `@` references in the prompt of a subagent, so the plugin leaves them as they are. A subagent is continued only by the session that started it, which opencode checks itself.
 - A subagent runs in the background: it is shown from the start of its session to the end of its work.
 - The cost in the end line includes the requests for the session's title, as opencode 2 counts them.
 - The SimpleX tools are called directly, not from a program of Code Mode.

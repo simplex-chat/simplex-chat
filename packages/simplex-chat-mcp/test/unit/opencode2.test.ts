@@ -145,7 +145,7 @@ const typed = (text: string, sessionID = "ses_1"): Promise<unknown> => Promise.r
 const line = (value: object): boolean => attached.at(-1)!.write(`${JSON.stringify(value)}\n`)
 const call = (tool: string, input: Fields, fields: Fields = {}): Promise<unknown> => Promise.resolve(hooks["execute.before"]({tool, input, codemode: false, sessionID: "ses_1", agent: "build", messageID: "msg_1", id: "call_1", info: {input: {fields: Object.fromEntries(Object.keys(input).map(name => [name, {}]))}}, ...fields}))
 const evaluate = async (fields: Fields): Promise<string> => {
-  const evaluation = {sessionID: "ses_1", action: "shell", effect: "ask", source: {id: "call_1"}, ...fields}
+  const evaluation = {sessionID: "ses_1", action: "shell", resources: ["git status"], effect: "ask", source: {id: "call_1"}, ...fields}
   await hooks.evaluate(evaluation)
   return evaluation.effect
 }
@@ -215,6 +215,26 @@ describe("start of the plugin of opencode 2", () => {
     await attach()
     await until(() => attached.length === 1)
     expect(created).toHaveLength(1)
+  })
+
+  it("gives the created session to the first terminal only, and drops the notice of the link once the Main group has an owner", async () => {
+    owners = []
+    await start()
+    await until(() => states.some(({notice}) => notice !== undefined))
+    expect(await attach()).toMatchObject({session: "ses_new", notice: expect.stringContaining("link --opencode")})
+    owners = ["Alice"]
+    expect(await attach()).toEqual({})
+  })
+
+  it("opens a session moved into its project and closes one moved out of it", async () => {
+    await open()
+    let closed = false
+    attached[0].once("close", () => (closed = true))
+    emit("session.moved", {sessionID: "ses_1", location: {directory: "/p/other"}})
+    await until(() => closed)
+    emit("session.moved", {sessionID: "ses_2", location: {directory}})
+    await until(() => attached.length === 2)
+    expect(sessions.at(-1).id).toBe(sessionUuid("ses_2"))
   })
 
   it("names the command of the link in a notice while the Main group has no owner", async () => {
@@ -338,6 +358,22 @@ describe("prompts, texts and turns", () => {
       {id: uuid, agent: {id: "ses_child", stop: "Found it."}, task: {toolUse: "msg_1 call_1", status: "completed", ms: 2_000}},
     ])
   })
+
+  it("shows a follow-up to a running subagent as part of its run", async () => {
+    await open()
+    await typed("delegate")
+    emit("session.execution.started", {sessionID: "ses_1"})
+    emit("session.created", {sessionID: "ses_child", parentID: "ses_1", agent: "general", location: {directory}})
+    for (const id of ["call_1", "call_2"]) {
+      emit("session.tool.input.started", {sessionID: "ses_1", assistantMessageID: "msg_1", id, name: "subagent"}, 1_000)
+      emit("session.tool.called", {sessionID: "ses_1", assistantMessageID: "msg_1", id, input: {agent: "general", description: "Look around", prompt: "go"}}, 1_000)
+      emit("session.tool.success", {sessionID: "ses_1", assistantMessageID: "msg_1", id, metadata: {sessionID: "ses_child", status: "running"}}, 1_100)
+    }
+    emit("session.execution.succeeded", {sessionID: "ses_child"}, 3_000)
+    await until(() => turns.length === 3)
+    await settled()
+    expect(withoutAt().slice(1).map(turn => Object.keys((turn as Fields).agent))).toEqual([["id", "start"], ["id", "stop"]])
+  })
 })
 
 describe("permissions", () => {
@@ -416,7 +452,7 @@ describe("permissions", () => {
     expect(asserted).toEqual([])
     expect(await evaluate({effect: "allow", source: {id: "call_2"}})).toBe("allow")
     await call("shell", {command: "git status > out.txt"}, {id: "call_3"})
-    expect(asserted).toEqual([{sessionID: "ses_1", agent: "build", action: "shell", resources: ["git status > out.txt"], source: {type: "tool", messageID: "msg_1", id: "call_3"}}])
+    expect(asserted).toEqual([{sessionID: "ses_1", agent: "build", action: "shell", resources: ["git status > out.txt"], save: ["git status > out.txt"], source: {type: "tool", messageID: "msg_1", id: "call_3"}}])
     expect(await evaluate({effect: "ask", source: {id: "call_3"}})).toBe("allow")
     refusal = new Error("Alice rejected this in the SimpleX group.")
     await expect(call("shell", {command: "x=$(git status)"}, {id: "call_4"})).rejects.toThrow("Alice rejected")
