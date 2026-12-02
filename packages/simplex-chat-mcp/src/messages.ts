@@ -1,12 +1,13 @@
 import {existsSync} from "fs"
 import {extname, join} from "path"
-import {T} from "@simplex-chat/types"
+import {CC, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {fileError} from "./log"
 
 const progressInterval = 60_000
 const maxTimer = 2_147_483_647
 const pageSize = 100
+const searchPages = 10
 const maxCollected = 100
 const prohibitedNameChars = ".,;/\\#@'\"`~"
 export const maxNameLength = 50
@@ -333,8 +334,11 @@ function itemSender(chatInfo: T.ChatInfo, chatDir: T.CIDirection, self: Sender):
 }
 
 // spec: spec/architecture.md#messages-getchat
-export async function getChat(chat: api.ChatApi, ref: string, pagination: T.ChatPagination | number): Promise<T.AChat> {
-  return chat.apiGetChat(chatType(ref), chatNumber(ref), pagination)
+export async function getChat(chat: api.ChatApi, ref: string, pagination: T.ChatPagination | number, search?: string): Promise<T.AChat> {
+  const chatPagination: T.ChatPagination = typeof pagination === "number" ? {type: "last", count: pagination} : pagination
+  const r = await chat.sendChatCmd(CC.APIGetChat.cmdString({chatRef: {chatType: chatType(ref), chatId: chatNumber(ref)}, chatPagination, search}))
+  if (r.type === "apiChat") return r.chat
+  throw new api.ChatCommandError("error getting chat", r)
 }
 
 // spec: spec/architecture.md#messages-getchat
@@ -377,6 +381,17 @@ export async function historyItems(chat: api.ChatApi, ref: string, before: numbe
     const page: T.ChatItem[] = (await getChat(chat, ref, pagination)).chatItems
     items.unshift(...page.filter(item => isMessageItem(item) && !isNew(item) && !isLive(item) && item.meta.itemDeleted === undefined))
     if (items.length >= count || page.length < pageSize) return items.slice(-count)
+    pagination = {type: "before", chatItemId: page[0].meta.itemId, count: pageSize}
+  }
+}
+
+// spec: spec/architecture.md#messages-matchingitems
+export async function matchingItems(chat: api.ChatApi, ref: string, search: string, before: number | undefined, count: number): Promise<T.ChatItem[]> {
+  const items: T.ChatItem[] = []
+  for (let pagination: T.ChatPagination = before === undefined ? {type: "last", count: pageSize} : {type: "before", chatItemId: before, count: pageSize}, pages = 1; ; pages++) {
+    const page: T.ChatItem[] = (await getChat(chat, ref, pagination, search)).chatItems
+    items.unshift(...page.filter(item => isMessageItem(item) && item.meta.itemDeleted === undefined))
+    if (items.length >= count || page.length < pageSize || pages === searchPages) return items.slice(-count)
     pagination = {type: "before", chatItemId: page[0].meta.itemId, count: pageSize}
   }
 }
