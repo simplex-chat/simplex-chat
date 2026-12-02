@@ -14,7 +14,7 @@ import StoreService.Config (BadgeIssuerKey (..), ChainConfig (cChainId, cControl
 import StoreService.Group (GroupAction (..), GroupEvent (..), codeInTracker, ensureManagedGroup, fmtTime, joinerAcceptance)
 import StoreService.Group.Command (maxUses)
 import StoreService.Names.Codes (issueNameCode, prepaidCodeHash, revokeNameCode)
-import StoreService.Names.Abi (addressWord, selector, uint256)
+import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, addressWord, selector, uint256)
 import StoreService.Names.Chain (Hex32 (..), SignedTx (..), TxHash (..), newChainClient, signTransaction)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Store (CmdSource (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OFailed), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode)
@@ -79,6 +79,7 @@ import Simplex.Messaging.Agent (disposeAgentClient)
 import Simplex.Messaging.Agent.Protocol (AConnShortLink (..), ConnShortLink (..), ContactConnType (..))
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Crypto (keccak256)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (mkPrivateKey)
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
@@ -449,7 +450,28 @@ sepoliaChain :: [Text]
 sepoliaChain = withChainId "11155111"
 
 namesWorkerBootTests :: SpecWith TestParams
-namesWorkerBootTests = it "starts the workers and the terms fetch with the service, sending the commit of an order queued after the start and storing both terms texts" testWorkerBoot
+namesWorkerBootTests = do
+  it "starts the workers and the terms fetch with the service, sending the commit of an order queued after the start and storing both terms texts" testWorkerBoot
+  it "posts in the group, at the start and without metrics_port, a registered name on the unavailable list" testListedReportBoot
+
+testListedReportBoot :: HasCallStack => TestParams -> IO ()
+testListedReportBoot ps@TestParams {tmpPath} = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
+  svc <- prepareGroupService ps
+  let list = tmpPath </> "unavailable.txt"
+      registrar = address $ encodeUtf8 registrarAddr
+      token = keccak256 "alicebakery"
+      answer (signature, args, value) = answerCall node registrar (selector signature <> args) $ Returns value
+  B.writeFile list "bakery\n"
+  mapM_
+    answer
+    [ ("totalSupply()", "", uint256 (1 :: Int)),
+      ("tokenByIndex(uint256)", uint256 (0 :: Int), token),
+      ("nameExpires(uint256)", token, uint256 (4102444800 :: Int)),
+      ("labelOf(uint256)", token, abiTuple [Dynamic $ abiBytes "alicebakery"]),
+      ("disputeUntil(uint256)", token, uint256 (0 :: Int))
+    ]
+  runGroupService svc {gsIniSections = "" : namesSection <> ["unavailable_file = " <> T.pack list] <> withRpcUrl (T.pack fnUrl)} $ \cc _ _ ->
+    waitStoredItem cc "names: registered on chain and on the unavailable list: alicebakery.testing"
 
 testWorkerBoot :: HasCallStack => TestParams -> IO ()
 testWorkerBoot ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do

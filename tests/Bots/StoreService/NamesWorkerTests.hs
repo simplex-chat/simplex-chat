@@ -20,9 +20,10 @@ import qualified Control.Concurrent.Async as Async
 import Control.Concurrent.Async (asyncThreadId, wait, withAsync)
 import qualified Control.Exception as E
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
-import Control.Concurrent.STM (atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, retry)
+import Control.Concurrent.STM (atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, retry, swapTVar)
 import Control.Monad (forM_, replicateM_, void, when)
 import Data.ByteString (ByteString)
+import qualified Data.ByteString.Char8 as BC
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
 import Data.IORef (readIORef, writeIORef)
@@ -43,7 +44,8 @@ import Simplex.Messaging.Eth.Transaction (Eip1559Tx (..))
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SimplexName (labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
-import Simplex.Messaging.Util (tshow)
+import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
 import StoreService.Config (ChainConfig (..), NamesConfig (..))
 import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, addressWord, selector, uint256)
 import StoreService.Names.Balances (RefundRecord (..), RefundRefusal (..), recordRefund)
@@ -57,6 +59,7 @@ import StoreService.Names.Revert (RevertName (..), RevertReason (..), actedRever
 import StoreService.Names.Sender
 import StoreService.Names.Store
 import StoreService.Names.Turns (withBalanceTurn, withLabelTurn)
+import StoreService.Names.Unavailable (addUnavailable, removeUnavailable)
 import StoreService.Names.Worker
 import StoreService.Providers (PaymentSignal (..), Received (..), Reversal (..))
 import StoreService.Store.Invoices (InvoiceRow (..), getInvoice)
@@ -142,6 +145,7 @@ workerTests = describe "StoreService names: worker" $ do
     it "logs a failed check of orders whose name is not registered 3 hours after its selection, claiming no alert, so the next check alerts" testUnregisteredAlertsFail
     it "logs a month pass that fails, so a pass failing from the start keeps the start's time past the alert's age, until a pass completes" testMonthPassFails
     it "reports once each order whose name is not registered 3 hours after its selection, a failed one included" testUnregisteredAlert
+    it "reports once each registration of a name on the unavailable list, also over restarts, in messages of 100, by its label or, for a label the store does not sell, by its hash" testListedReported
     it "fails each order queued, committed or failed a calendar month after its payment or its code's reservation, once, reporting it, its name released, the money paid for a paid order added to its balance and a code order's code released" testMonthEnds
     it "counts the month and the 3-hour alert from the latest selection of a name, not from the payment" testMonthFromSelection
     it "ends the month on the last day of a shorter month" testMonthClipped
@@ -1331,6 +1335,42 @@ testUnregisteredAlert = withWorker $ \W {wCtx = ctx@Ctx {cOrders}, wSender} -> d
   let named NameRegistrationOrder {nrId = RegistrationId rid} = any (T.isInfixOf rid)
   sent' <- readTVarIO reports
   (length sent', named paid sent', named code sent', named failedOrder sent') `shouldBe` (3, True, True, True)
+
+testListedReported :: IO ()
+testListedReported = withWorker $ \W {wCtx = Ctx {cNode, cOrders = cOrders@OrdersEnv {oeUnavailable}}, wSender} -> do
+  reports <- newTVarIO []
+  let restarted = newWorker cOrders {oeReport = \t -> atomically $ modifyTVar' reports (t :)} wSender
+      live = seconds orderTime + 86400
+      answer signature args = answerCall cNode fakeBaseRegistrar (selector signature <> args) . Returns
+      onChain names = do
+        answer "totalSupply()" "" $ uint256 (length names)
+        forM_ (zip [0 :: Int ..] names) $ \(i, (label, expires)) -> do
+          let token = keccak256 label
+          answer "tokenByIndex(uint256)" (uint256 i) token
+          answer "nameExpires(uint256)" token $ uint256 (expires :: Word64)
+          answer "labelOf(uint256)" token $ abiTuple [Dynamic (abiBytes label)]
+      byHash label = "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 $ keccak256 label)
+      reported = (restarted >>= reportListedNames) >> atomically (swapTVar reports [])
+      report names = "names: registered on chain and on the unavailable list: " <> T.intercalate ", " names
+  onChain [("alicebakery", live), ("bobsbakery", live), ("carolshop", live), ("oldbakery", seconds orderTime), ("bakery\nsee https://simplex.chat", live), ("bakery\xff", live)]
+  reported `shouldReturn` []
+  addUnavailable oeUnavailable "Bakery" `shouldReturn` Right "bakery"
+  reported `shouldReturn` [report ["alicebakery.simplex", "bobsbakery.simplex", byHash "bakery\nsee https://simplex.chat", byHash "bakery\xff"]]
+  reported `shouldReturn` []
+  addUnavailable oeUnavailable "Carol-Shop" `shouldReturn` Right "carolshop"
+  reported `shouldReturn` [report ["carolshop.simplex"]]
+  removeUnavailable oeUnavailable "carolshop" `shouldReturn` Right "carolshop"
+  reported `shouldReturn` []
+  addUnavailable oeUnavailable "carolshop" `shouldReturn` Right "carolshop"
+  reported `shouldReturn` [report ["carolshop.simplex"]]
+  answer "disputeUntil(uint256)" (keccak256 "carolshop") $ uint256 live
+  reported `shouldReturn` [report ["carolshop.simplex"]]
+  reported `shouldReturn` []
+  onChain [("bakery" <> BC.pack (show i), live) | i <- [100 .. 249 :: Int]]
+  map (T.count ".simplex") <$> reported `shouldReturn` [50, 100]
+  setFault cNode "eth_getBlockByNumber" HttpFailure
+  logs <- capturingStderr $ reported `shouldReturn` []
+  logs `shouldSatisfy` T.isInfixOf "names: the registered names could not be read for the unavailable list: "
 
 testMonthEnds :: IO ()
 testMonthEnds = withWorker $ \W {wCtx = ctx@Ctx {cStore, cOrders}, wSender} -> do

@@ -1256,6 +1256,18 @@ matching name answers `409 name_taken` before any payment: a paid order, a code 
 a name after a reset. A search answers such a name as any other, as it receives only the name's hash. A
 line without letters or digits stops the start, naming its line number and not its text.
 
+With `unavailable_file` set, the service reads the labels of the names registered on chain, at start and
+then every hour, and reports those that match an entry, whichever client registered them: a warning in the
+log, and with `[group]` a message in the managed group, for at most 100 names each. Each registration of a
+name is reported once while the checks find it listed: the reported names are kept in the database with their
+`disputeUntil` (`sx_badge_service_name_listed_reports`), which is changed only by `unregister` and by a later
+registration. A message not sent before an exit is not repeated; its names are logged as a warning. A label
+that the store does not sell is shown by its hash, which is the name's token ID in the registrar's `labelOf`
+and `ownerOf`. Subnames are not compared, and nothing is done to a name.
+
+A build without the migration `20261201_listed_reports` does not start on the migrated database with
+`--yes-migrate`, which `compose.yml` sets. Run once without it, it asks to roll the migration back.
+
 The group's admins and owners change the list while the service runs, and the console's operator with
 two slashes:
 

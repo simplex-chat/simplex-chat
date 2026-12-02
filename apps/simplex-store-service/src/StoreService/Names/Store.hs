@@ -84,6 +84,7 @@ module StoreService.Names.Store
     monthCandidates,
     markRead,
     claimUnregisteredAlert,
+    claimListedReports,
     AttemptStage (..),
     NameAttempt (..),
     recordAttempt,
@@ -140,7 +141,7 @@ module StoreService.Names.Store
 where
 
 import qualified Control.Exception as E
-import Control.Monad (when)
+import Control.Monad (forM_, when)
 import Data.Aeson (ToJSON (toJSON))
 import qualified Data.Aeson.TH as JQ
 import Data.ByteString (ByteString)
@@ -148,6 +149,8 @@ import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (isJust, isNothing, listToMaybe)
+import Data.Set (Set)
+import qualified Data.Set as S
 import Data.String (fromString)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -1147,6 +1150,14 @@ monthCandidates db cutoff =
 claimUnregisteredAlert :: DB.Connection -> RegistrationId -> UTCTime -> IO Bool
 claimUnregisteredAlert db (RegistrationId rid) now =
   (> 0) <$> executeChanging db (mkQuery "UPDATE @name_registrations SET unregistered_alerted_at = ? WHERE registration_id = ? AND unregistered_alerted_at IS NULL") (now, rid)
+
+claimListedReports :: DB.Connection -> Set (LabelHash, Maybe SystemSeconds) -> IO (Set (LabelHash, Maybe SystemSeconds))
+claimListedReports db listed = do
+  reported <- S.fromList <$> DB.query_ db (mkQuery "SELECT label_hash, dispute_until FROM @name_listed_reports")
+  let new = listed S.\\ reported
+  forM_ (reported S.\\ listed) $ DB.execute db (mkQuery "DELETE FROM @name_listed_reports WHERE label_hash = ?") . Only . fst
+  forM_ new $ DB.execute db (mkQuery "INSERT INTO @name_listed_reports (label_hash, dispute_until) VALUES (?,?)")
+  pure new
 
 recordAttempt :: DB.Connection -> RegistrationId -> Bool -> NameAttempt -> IO Int
 recordAttempt db (RegistrationId rid) counted NameAttempt {naTx, naStage, naReason, naAt} =
