@@ -454,7 +454,7 @@ fun MarkdownText (
             is Format.Phone -> {
               hasLinks = true
               val ftStyle = Format.linkStyle
-              withAnnotation(tag = "OTHER_URL", annotation = "tel:${ft.text}") {
+              withAnnotation(tag = "OTHER_URL", annotation = "tel:${ft.text.replace(" ", "")}") {
                 withStyle(ftStyle) { append(ft.text) }
               }
             }
