@@ -62,7 +62,7 @@ import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Util (catchOwn', safeDecodeUtf8, toChunks, tshow, ($>>=))
 import StoreService.Config (ChainConfig (..), NamesConfig (..))
 import StoreService.Names.Balances (RefundRecord (..), dollars)
-import StoreService.Names.Census (ListedName (..), listedNames)
+import StoreService.Names.Census (listedNames)
 import StoreService.Names.Chain (Block (..), BlockTag (..), ChainError (..), Hex32 (..), TxHash, blockAt, latestBlock)
 import StoreService.Names.Codes (releaseCode)
 import StoreService.Names.Contracts (CommitmentAges (..), Contracts (..), acceptedTerms, commitmentAges, commitmentTime, communityName, confirmedTag, controllerAvailable, disputeUntil, forgetNamePolicy, namePolicy)
@@ -799,7 +799,7 @@ reportListedNames w@Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfi
   unavailableNow oeUnavailable >>= maybe (pure $ Right []) (listedNames oeContracts) >>= \case
     Left e -> listedCheckFailed w logWarn failed $ tshow e
     Right names -> do
-      new <- withTransaction oeStore $ \db -> claimListedReports db lnRegistration names
+      new <- withTransaction oeStore (`claimListedReports` names)
       forM_ (toChunks namesInReport $ map shown new) $ \added -> do
         let report = "names: registered on chain and on the unavailable list: " <> T.intercalate ", " (L.toList added)
         logWarn report

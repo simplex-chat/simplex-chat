@@ -86,6 +86,7 @@ module StoreService.Names.Store
     markRead,
     claimUnregisteredAlert,
     ListedRegistration (..),
+    ListedName (..),
     claimListedReports,
     AttemptStage (..),
     NameAttempt (..),
@@ -1158,14 +1159,16 @@ claimUnregisteredAlert db (RegistrationId rid) now =
 data ListedRegistration = ListedRegistration {lrLabelHash :: LabelHash, lrDisputeUntil :: Maybe SystemSeconds}
   deriving (Eq, Ord)
 
-claimListedReports :: DB.Connection -> (a -> ListedRegistration) -> [a] -> IO [a]
-claimListedReports db registrationOf items = do
+data ListedName = ListedName {lnRegistration :: ListedRegistration, lnLabel :: Text}
+
+claimListedReports :: DB.Connection -> [ListedName] -> IO [ListedName]
+claimListedReports db names = do
   reported <- S.fromList . map (uncurry ListedRegistration) <$> DB.query_ db (mkQuery "SELECT label_hash, dispute_until FROM @name_listed_reports")
-  let listed = S.fromList $ map registrationOf items
+  let listed = S.fromList $ map lnRegistration names
       new = listed S.\\ reported
   forM_ (reported S.\\ listed) $ DB.execute db (mkQuery "DELETE FROM @name_listed_reports WHERE label_hash = ?") . Only . lrLabelHash
   forM_ new $ \ListedRegistration {lrLabelHash, lrDisputeUntil} -> DB.execute db (mkQuery "INSERT INTO @name_listed_reports (label_hash, dispute_until) VALUES (?,?)") (lrLabelHash, lrDisputeUntil)
-  pure $ filter ((`S.member` new) . registrationOf) items
+  pure $ filter ((`S.member` new) . lnRegistration) names
 
 recordAttempt :: DB.Connection -> RegistrationId -> Bool -> NameAttempt -> IO Int
 recordAttempt db (RegistrationId rid) counted NameAttempt {naTx, naStage, naReason, naAt} =

@@ -13,7 +13,8 @@ The operators' group is told of each registered name that matches an entry of `[
 Every hour, and at the start, with `unavailable_file` set:
 
 ```
-labels      the names registered at the latest block, not expired, with their labels
+labels      the names registered at the latest block, not expired, with their labels;
+            a name renewed in its grace period, after its expiry, is reported again
 listed      those whose label matches an entry of the list as it is when the check starts,
             by the comparison of an order, with the disputeUntil of each at that block
 new         those absent from name_listed_reports, or there with another dispute_until
@@ -60,9 +61,6 @@ name_listed_reports
 
 ```
 StoreService.Names.Census
-  ListedName
-    lnRegistration    ListedRegistration
-    lnLabel           Text
   listedNames         Contracts -> (Text -> Bool) -> IO (Either ChainError [ListedName])
                       the names of registeredNames whose label is listed
   labels of names are read with the bytes that are not UTF-8 replaced, also for the metrics
@@ -71,8 +69,11 @@ StoreService.Names.Store
   ListedRegistration
     lrLabelHash       LabelHash
     lrDisputeUntil    Maybe SystemSeconds
-  claimListedReports  DB.Connection -> (a -> ListedRegistration) -> [a] -> IO [a]
-                      the items whose registration was not reported before, in their order
+  ListedName
+    lnRegistration    ListedRegistration
+    lnLabel           Text
+  claimListedReports  DB.Connection -> [ListedName] -> IO [ListedName]
+                      the names whose registration was not reported before, in their order
 
 StoreService.Names.Unavailable
   unavailableNow      Unavailable -> IO (Maybe (Text -> Bool)), the list as it is now, Nothing when empty

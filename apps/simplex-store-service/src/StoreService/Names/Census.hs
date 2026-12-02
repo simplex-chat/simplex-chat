@@ -7,7 +7,6 @@ module StoreService.Names.Census
     RecordsSet (..),
     recordsLabel,
     registeredNames,
-    ListedName (..),
     listedNames,
   )
 where
@@ -27,7 +26,7 @@ import StoreService.Names.Abi (AbiError, decodeAddress, decodeBytes, decodeBytes
 import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainConfig (..), ChainError, latestBlock)
 import StoreService.Names.Contracts (Contracts (ctChain), callAt, disputeUntil, isZeroAddress, textRecordAt)
 import StoreService.Names.Registration (LinkKind (..), childNode, recordKey)
-import StoreService.Names.Store (ListedRegistration (..))
+import StoreService.Names.Store (ListedName (..), ListedRegistration (..))
 
 data RecordsSet = RNone | RContact | RChannel | RBoth | ROtherResolver
   deriving (Eq, Ord, Show, Enum, Bounded)
@@ -77,8 +76,6 @@ registeredNames ct = runExceptT $ do
   RegisteredNames blockNumber <$> levels env 2 [(childNode base labelHash, label) | (labelHash, label) <- names]
   where
     c@ChainClient {ccConfig = ChainConfig {cBaseRegistrar, cResolver}} = ctChain ct
-
-data ListedName = ListedName {lnRegistration :: ListedRegistration, lnLabel :: Text}
 
 listedNames :: Contracts -> (Text -> Bool) -> IO (Either ChainError [ListedName])
 listedNames ct isListed = runExceptT $ do
