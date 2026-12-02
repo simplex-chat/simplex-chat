@@ -24,7 +24,7 @@ It follows [2026-11-28-core-image-sandbox.md](2026-11-28-core-image-sandbox.md),
 
 | Repository | Contents |
 |---|---|
-| hs-jpeg-turbo | sessions that stay open across frames; animated WebP by libwebp's animation decoder; GIF by Wuffs 0.3.6, the decoder of Chrome 158; BMP by the BMP decoder of Wuffs at the same commit; TIFF by libtiff 4.7.2 with the codecs none, LZW and PackBits |
+| hs-jpeg-turbo | sessions that stay open across frames; animated WebP by libwebp's animation decoder; GIF by Wuffs 0.3.6, the decoder of Chrome 158; BMP by the BMP decoder of Wuffs at the same commit; TIFF by libtiff 4.7.2 with the codecs none, LZW, PackBits, Deflate by zlib's inflate and JPEG by the module's libjpeg-turbo, and floating-point samples converted to 8 bits |
 | simplex-chat, core | the image API below, with the two limit sets |
 | simplex-chat, android and desktop | every picture through the core; one animation player for both; a cache of decoded pictures |
 | simplex-chat, ios | every picture through the core; an animation view on the core's frames; a cache of decoded pictures |
@@ -100,7 +100,7 @@ sequenceDiagram
 | file | the memory limit | 128 MiB |
 | memory of a decode | 512 MiB in the phone apps, 1024 MiB on desktop | 128 MiB |
 | deadline | 10 s each for reading the header, starting the decode and each frame | as picked pictures |
-| work budget | 1 Mi, 16 per input byte, and per pixel of the picture and of the frame: JPEG 256, PNG, WebP, GIF, BMP and TIFF 64; for the start and for each frame | as picked pictures |
+| work budget | 1 Mi, 16 per input byte, and per pixel of the picture and of the frame: JPEG and TIFF 256, PNG, WebP, GIF and BMP 64; for the start and for each frame | as picked pictures |
 
 Animations: canvas sides of at most 4096, a canvas of at most 1920 x 1920 pixels, a file of at most 32 MiB, and 2 to 1,000 frames; any other animation opens as its first frame.
 
@@ -115,14 +115,14 @@ Animations: canvas sides of at most 4096, a canvas of at most 1920 x 1920 pixels
 | a user shown a Display P3 photo | colour-managed by the platform | colour-managed by the platform, from the core's profile |
 | a user shown a photo with an ICC profile other than sRGB and Display P3 | colour-managed by the platform | its colours shown as sRGB |
 | a user who picks a picture in another format, such as HEIC on iOS | converted by the platform | converted by the platform after the core's status 1 |
-| a user who picks a TIFF picture | decoded by the platform where it decodes TIFF | decoded in the sandbox; refused when the sandbox refuses its layout, such as Deflate or JPEG compression or floating-point samples; a BigTIFF, a format that the sandbox does not decode, is converted by the platform after the core's status 1 |
+| a user who picks a TIFF picture | decoded by the platform where it decodes TIFF | decoded in the sandbox; refused when the sandbox refuses its layout, such as CCITT, LZMA or ZSTD compression or floating-point samples of 24 or 64 bits; a BigTIFF, a format that the sandbox does not decode, is converted by the platform after the core's status 1 |
 | a user who picks a GIF or WebP animation outside the bounds of animations | sent as its file | sent as its file, after the core's status 3, and shown as its first frame |
-| a user who pastes or drops on desktop a picture that the source app offers only as a bitmap | decoded by Java | read as its clipboard bytes and decoded in the sandbox, a Windows bitmap as a BMP file and a macOS one as TIFF; a TIFF of floating-point samples, which macOS writes for an EXR or HDR picture, is refused |
+| a user who pastes or drops on desktop a picture that the source app offers only as a bitmap | decoded by Java | read as its clipboard bytes and decoded in the sandbox, a Windows bitmap as a BMP file and a macOS one as TIFF; a TIFF of floating-point samples, which macOS writes for an EXR or HDR picture, is converted to 8-bit samples, from linear light to sRGB when its colour profile is linear |
 
 Out of scope: videos, which the platform players play; icons and preset wallpapers that the apps ship; QR codes that the apps draw; photos that the iOS camera returns as pixels; the icon of the Android app that opens a file; decodes in other processes, such as the system share sheet.
 
 ## Tests
 
 - hs-jpeg-turbo: every frame of animations made from libwebp's test images and of the GIF test suite, the files of BMP Suite, the TIFF test images of libtiff and the TIFF files that macOS writes for copied images, against native builds of the same decoder sources, in the C harness of its CI; per-frame budget and deadline; still sessions at 4320 x 4320 within 128 MiB; the outputs equal to those of the reference build with the C compilers of the core's Android and iOS builds; sanitizers.
-- Core: `/Mobile API Tests/` for each function, each status, both limit sets, animations, colour profiles, BMP and TIFF pictures, the BMP file header of a DIB, and the decode size of JPEG and of TIFF in its orientation; `/Image resize/` for BMP and TIFF pictures resized for sending; the results recorded in tests/fixtures/api for the app tests.
+- Core: `/Mobile API Tests/` for each function, each status, both limit sets, animations, colour profiles, BMP pictures, TIFF pictures uncompressed, with Deflate or JPEG compression and with floating-point samples, the BMP file header of a DIB, and the decode size of JPEG and of TIFF in its orientation; `/Image resize/` for BMP pictures and TIFF pictures of the same layouts resized for sending; the results recorded in tests/fixtures/api for the app tests.
 - Apps: desktopTest and SimpleX Unit Tests on the recorded results; desktop-linux and ios-sim with picked pictures and an animation; android-emu with picked pictures, and the 32-bit core and app built.
