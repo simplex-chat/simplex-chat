@@ -452,6 +452,13 @@ Each answer below follows from a picture of the existing UX design, named as its
 - Words: "I'd swap 2 and 3, as actual payments require production release, while test versions can use web in all stores. Google does allow real payments in test version, but still. also 3 covers foss version that people use a lot. otherwise agreed."; "I am not sure I agree name list is the same list - it seems quite simple, in comparison"
 - Shapes: part 3, order of work
 
+### D73 (Q34). Two streams, the API first
+- Decision: the work runs as two streams, split at the core's API to the apps: the store service, the core and the command line in one; the apps, with the page's work for them and the test backend, in the other. The API is settled first; then its implementation and the apps' screens proceed in parallel.
+- Date: 2026-12-02
+- Place: Claude Code session
+- Words: "I think two many streams would be confusing. I'd probably split to two, so what is the natural split line?"; "ok, for the apps it means then settling on the API first, and then implementing it and doing UI in parallel."
+- Shapes: part 3, order of work
+
 ### D71. Recovery comes in its own release
 - Decision: a restore from the 24 words, with 1·4's I already have a key and 5·3's Look for my names, comes in a release after the purchase.
 - Date: 2026-11-28
