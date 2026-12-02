@@ -141,8 +141,8 @@ private fun showNameErrorAlert(err: ChatError?) {
 }
 
 fun shownNameCode(code: String): String {
-  val groups = code.trim().uppercase().split("-")
-  return if (groups.size >= 3) "${groups[0]}-${groups[1]}…${groups.last()}" else code
+  val letters = code.filter { it.isLetterOrDigit() }.uppercase()
+  return if (letters.length >= 13) "${letters.take(3)}-${letters.substring(3, 8)}…${letters.takeLast(5)}" else "…"
 }
 
 private fun nameCodeComplete(text: String): Boolean = text.count { it.isLetterOrDigit() } >= 23

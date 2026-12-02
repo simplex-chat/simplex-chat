@@ -74,7 +74,13 @@ import Simplex.Messaging.Util (eitherToMaybe, (<$?>))
 
 newtype RegistrationId = RegistrationId Text
   deriving (Eq, Ord, Show)
-  deriving newtype (J.ToJSON, J.FromJSON)
+  deriving newtype (J.ToJSON)
+
+instance J.FromJSON RegistrationId where
+  parseJSON = J.withText "RegistrationId" $ \t ->
+    if not (T.null t) && T.length t <= 64 && T.all (\c -> isAscii c && (isAlphaNum c || c == '_' || c == '-')) t
+      then pure $ RegistrationId t
+      else fail "bad registration id"
 
 -- | The hash of the terms an order agreed to, the community terms for a name the policy lists.
 data AgreedTerms = AgreedTerms {communityName :: CommunityName, termsHash :: TermsHash}

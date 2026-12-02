@@ -8497,6 +8497,10 @@ Query: SELECT silently_removed FROM groups WHERE group_id = ?
 Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: SELECT stage, registration_id FROM name_orders
+Plan:
+SCAN name_orders
+
 Query: SELECT stored_roster_version FROM groups WHERE group_id = ?
 Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
@@ -9094,6 +9098,10 @@ SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
 Query: UPDATE groups SET via_group_link_uri = ?, via_group_link_uri_hash = ?, conn_link_prepared_connection = ?, public_member_count = ?, updated_at = ? WHERE group_id = ?
 Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE name_orders SET last_view = ?, shown = ?, updated_at = ? WHERE name_order_id = ?
+Plan:
+SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: UPDATE name_orders SET stage = 'placed', registration_id = ?, updated_at = ? WHERE name_order_id = ? AND stage = 'sending'
 Plan:

@@ -6042,7 +6042,7 @@ nameServiceRequest nm user key_ request = do
   sendTarget <- asks (storeServiceAddress . config) >>= maybe (throwNameOrderError NOEServiceNotConfigured) pure
   let purchaseKey = (\NameRequestKey {binding = RequestKeyBinding {key}} -> key) <$> key_
   respBytes <- sendServiceRequestBytes nm user sendTarget Nothing ((\NameRequestKey {privateKey} -> privateKey) <$> key_) StoreServiceRequest {version = currentStoreServiceVersion, purchaseKey, request}
-  either (throwNameOrderError . NOEInvalidResponse . T.pack) pure $ J.eitherDecodeStrict' respBytes
+  either (throwNameOrderError . NOEInvalidResponse . T.take 200 . T.filter (not . isControl) . T.pack) pure $ J.eitherDecodeStrict' respBytes
 
 nameServiceRefused :: StoreServiceResponse -> CM a
 nameServiceRefused = \case

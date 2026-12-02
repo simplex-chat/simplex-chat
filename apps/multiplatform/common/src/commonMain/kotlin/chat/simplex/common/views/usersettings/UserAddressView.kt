@@ -121,7 +121,7 @@ fun UserAddressView(
     }
   }
   LaunchedEffect(user.value?.remoteHostId, user.value?.userId) {
-    user.value?.let { loadNameOrders(it.remoteHostId, it) }
+    user.value?.takeIf { it.remoteHostId == null && !it.hidden }?.let { loadNameOrders(it.remoteHostId, it) }
   }
   val userAddress = remember { chatModel.userAddress }
   val uriHandler = LocalUriHandler.current

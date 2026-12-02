@@ -190,7 +190,7 @@ object NamesModel {
 
   fun order(nameOrderId: Long): NameOrder? = orders.value.firstOrNull { it.nameOrderId == nameOrderId }
 
-  val current: NameOrder? get() = orders.value.firstOrNull { it.active || it.registration is RegistrationStage.Registered }
+  val current: NameOrder? get() = orders.value.firstOrNull { it.active }
 
-  val ended: NameOrder? get() = orders.value.firstOrNull { it.stage !is NameOrderStage.Draft }?.takeIf { !it.active && it.registration !is RegistrationStage.Registered }
+  val ended: NameOrder? get() = orders.value.firstOrNull { it.stage !is NameOrderStage.Draft }?.takeIf { !it.active }
 }

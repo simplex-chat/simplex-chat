@@ -57,22 +57,24 @@ class NamesTest : RecordedApiTest() {
   }
 
   @Test
-  fun orderChangedEvent() = recorded("names/code-order") {
+  fun orderTakenEvent() = recorded("names/code-order") {
     runBlocking { loadNameOrders(null, User.sampleData) }
     waitForIdle()
-    val placed = NamesModel.orders.value.single()
-    val registered = placed.copy(stage = NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Registered(Instant.parse("2030-01-01T00:00:00Z"))))
-    val event = json.decodeFromString<API>("""{"result": ${json.encodeToString(CR.serializer(), CR.NameOrderChanged(User.sampleData, registered))}}""")
-    runBlocking { ChatController.processReceivedMsg(event) }
+    val events = json.decodeFromString<List<API>>(fixtureText("names/order-taken"))
+    runBlocking { events.forEach { ChatController.processReceivedMsg(it) } }
     waitForIdle()
     val order = NamesModel.orders.value.single()
-    assertEquals(RegistrationStage.Registered(Instant.parse("2030-01-01T00:00:00Z")), order.registration)
+    assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Taken), order.stage)
     assertFalse(order.active)
-    assertSame(order, NamesModel.current)
-    val taken = placed.copy(stage = NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Taken))
-    NamesModel.update(null, User.sampleData.userId, taken)
     assertNull(NamesModel.current)
-    assertSame(taken, NamesModel.ended)
+    assertSame(order, NamesModel.ended)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameRegistrationView(null, User.sampleData, order.nameOrderId, close = {})
+      }
+    }
+    onNodeWithText("Someone registered it first").assertExists()
+    onNodeWithText("REGISTRATION_ID").assertExists()
   }
 
   @Test

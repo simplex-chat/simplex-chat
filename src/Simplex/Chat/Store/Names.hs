@@ -194,7 +194,7 @@ nameOrderRefused db stage nameOrderId refusal now =
   DB.execute db "UPDATE name_orders SET stage = 'refused', refusal = ?, updated_at = ? WHERE name_order_id = ? AND stage = ?" (refusal, now, nameOrderId, stage)
 
 hasNameOrders :: DB.Connection -> IO Bool
-hasNameOrders db = not . null <$> (DB.query_ db "SELECT 1 FROM name_orders LIMIT 1" :: IO [Only Int])
+hasNameOrders db = not . null <$> (DB.query_ db "SELECT 1 FROM name_orders WHERE stage IN ('sending', 'placed') LIMIT 1" :: IO [Only Int])
 
 deleteDraftNameOrder :: DB.Connection -> Int64 -> IO ()
 deleteDraftNameOrder db nameOrderId =

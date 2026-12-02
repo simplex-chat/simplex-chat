@@ -22,16 +22,16 @@ Part 3's recommendations are applied: Q47 b, Q55 a, Q51 a, Q39 b, Q50 a, Q53 a, 
 | C1 | The Welcome screen offers I have a code alone; Register a name comes with payment. |
 | C2 | 2·4 Taken shows the order reference for support; the code stays with the order (R7) until U5. |
 | C3 | The address row of a profile with a name set by hand keeps today's screen (Q42 is decided with PR13). |
-| C4 | The order reads the terms from the store service, as the lookup answers none (`snrc-resolve.py` sends no terms); the search reads none. |
+| C4 | The core takes an order's terms from the store service, as the lookup answers none (`snrc-resolve.py` sends no terms); a search takes none. |
 | C5 | A test build pins the local chain's deployment, the local store service and the local SMP server with the names role, in a commit of a test branch that is never merged. |
 | C6 | A reveal the service clears, or a failed read, is signed again by the worker when its terms are the ones signed and its deployment is pinned (Q40 a); otherwise the order is refused `terms_changed`. |
 | C7 | An order is `sending` from its signature until the service answers; the worker sends it again, and the service answers an exact resend with the same registration. |
 | C8 | A community name registers for `communityYears`, as the service orders it. |
-| C9 | The address row shows an order in progress or registered; Welcome shows the last order that ended without a name. |
+| C9 | The address row shows an order in progress; Welcome shows the last order that ended. |
 | C10 | A name the service reports registered is the order's only when the SMP router's lookup names the order's account as its owner and a pinned resolver; until then the order stays registering and is read again. |
 | C11 | A refused order keeps its registration as the order reference for support. |
 | C12 | A refusal that a resend cannot change is final; rate limits, unavailable reads, an expired session or nonce, internal errors and refusals the core does not know leave the order sending. |
-| C13 | A resend refused `bad_request` whose duration is more than 1800 s from the current one is signed again with the current duration: the service answers an exact resend from its order before any check, so that refusal shows no order of the old fields. |
+| C13 | A resend refused `bad_request` whose duration is more than 1800 s from the current one is signed again with the current duration: the service answers an exact resend from its order before checking the order, so that refusal shows no order of the old fields. |
 
 ## 3. Types
 
@@ -144,7 +144,7 @@ data NameOrderError
 ```mermaid
 stateDiagram-v2
   [*] --> draft: APICreateNameOrder, a new wallet account
-  draft --> draft: APICreateNameOrder for another name, the same account
+  draft --> draft: APICreateNameOrder for the same name, the same account
   draft --> sending: APIRegisterNameWithCode, signed
   sending --> sending: no answer, sent again by the worker
   sending --> placed: STPNameOrdered
@@ -225,7 +225,8 @@ The CLI forms of the active profile: `/name code <code>`, `/name search <name>`,
 - An unsent draft is reused only for the same name; a draft of another name is deleted, and the new one has a new account, so that the service links no two names to one account.
 - A tag or a state of the service that the core does not know is kept to 32 letters, digits and underscores; a terms link is a printable web link.
 - An order becomes sending only from a draft, in one write; a refusal is written only to the stage it answers.
-- The wallet is not deleted while name orders hold its keys.
+- The wallet is not deleted while a sending or placed order holds its keys.
+- A registration id from the service is 1 to 64 letters, digits, `_` and `-`.
 - The CLI shows the draft's terms text, without control characters; the app shows the recovery words again only after the device's own check.
 - The term ends `years` × 365 days after the later of the service's `termStart` and its time now; the order's duration runs to it.
 - A new order without a wallet on the device creates the wallet; each order has its own account of it.
@@ -283,8 +284,8 @@ The views are in `views/names/NamesViews.kt`, the model in `model/Names.kt`.
 
 | Test | Checks |
 |---|---|
-| store service and core over SMP, `GroupIntegrationTests.hs` | the code check, the draft with the terms and the address, the signed order placed holding the code, the order read; the recordings `tests/fixtures/api/names/code-check.json` and `code-order.json` |
+| store service and core over SMP, `GroupIntegrationTests.hs` | the code check, the draft with the terms and the address, a stale terms hash refused, the signed order placed holding the code, the worker's read over SMP of the order taken and its event; the recordings `tests/fixtures/api/names/code-check.json`, `code-draft.json`, `code-order.json` and `order-taken.json` |
 | store service, `NamesOrdersTests.hs` | the webapp wallet's account 0 derived; the app's signed code order and request key binding accepted by the service's own checks; the terms text checked against the link and its hash; the stage of each phase; the unknown alternatives |
-| Kotlin, `NamesTest.kt` | the code check and the placed order on the recordings, the registration view, the order event, the current and ended order, an unknown code state |
+| Kotlin, `NamesTest.kt` | the code check, the draft and the placed order on the recordings, the order and registration views, the recorded taken event with the current and ended order, an unknown code state |
 | desktop snapshots | each view's previews |
 | local run | anvil with the names contracts, simplexmq's resolver behind an SMP server, the store service with issued codes (#8249's `names-chain`), the CLI and the Android app in an emulator: a name registered with a code, a screenshot of each screen |

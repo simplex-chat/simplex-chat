@@ -18,7 +18,7 @@ import Simplex.Chat.Names.Abi (addressWord, hex, selector, uint256)
 import Simplex.Chat.Names.Service (NamesDeployment (..))
 import StoreService.Names.Chain (Hex32 (..), SignedTx (..), TxHash (..), newChainClient, signTransaction)
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Store (CmdSource (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OFailed), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode)
+import StoreService.Names.Store (CmdSource (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OFailed, OTaken), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, getRegistration, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode, updateRegistration)
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.View (addressText)
 import StoreService.Options (StoreServiceOpts (..))
@@ -40,7 +40,7 @@ import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.Async (Async, async, asyncThreadId, cancel, poll, wait, waitCatchSTM)
-import Control.Concurrent.STM (TQueue, atomically, newTMVarIO, newTQueueIO, orElse, readTMVar, readTQueue, readTVarIO, tryReadTMVar, writeTQueue)
+import Control.Concurrent.STM (TQueue, atomically, newTMVarIO, newTQueueIO, newTVarIO, orElse, readTMVar, readTQueue, readTVar, readTVarIO, tryReadTMVar, writeTQueue)
 import Control.Exception (IOException, bracket, catch, finally, throwIO, try)
 import Control.Monad (forM_, guard, mfilter, replicateM_, unless, void, when)
 import qualified Data.Aeson as J
@@ -67,7 +67,7 @@ import Simplex.Chat.Badges.Ledger (addMonths)
 import Simplex.Chat.Badges.Code (NamePrepaidCode, formatBadgeCode, formatNameCode, nameLength, nameLengthInt, namePrepaidCodeLength, parseBadgeCode, parseNameCode, randomBadgeCode, randomNamePrepaidCode)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.StoreService
-import Simplex.Chat.Controller (ChatCommand (APIDeleteChatItem, APIGroupInfo), ChatConfig (..), ChatController (..), ChatResponse (CRChatItemsDeleted, CRCustomChatResponse, CRGroupCreated, CRGroupInfo, CRNameOrders, CRUserContactLink))
+import Simplex.Chat.Controller (ChatCommand (APIDeleteChatItem, APIGroupInfo), ChatConfig (..), ChatController (..), ChatHooks (..), ChatResponse (CRChatItemsDeleted, CRCustomChatResponse, CRGroupCreated, CRGroupInfo, CRNameOrders, CRUserContactLink), defaultChatHooks)
 import Simplex.Chat.Names.Types (NameOrder (..), NameOrderKind (..))
 import qualified Simplex.Chat.Wallet as W
 import Simplex.Chat.Core (sendChatCmd, sendChatCmdStr)
@@ -440,8 +440,10 @@ testAppNameOrder ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
         Right (CRUserContactLink _ UserContactLink {connLinkContact = CCLink _ (Just sl)}) -> pure sl
         r -> error $ "no service address: " <> show (() <$ r)
     code <- issueNameRaw cc "name 8"
+    events <- newTVarIO []
     let codeText = T.unpack $ formatNameCode code
-        clientCfg = testCfg {storeServiceAddress = Just $ CTShortContact $ CTLink serviceLink, namesDeployments = [deployment], nameOrderReadInterval = 1, nameOrderIdleInterval = 1}
+        hooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordNameOrderEvent events evt}
+        clientCfg = testCfg {storeServiceAddress = Just $ CTShortContact $ CTLink serviceLink, namesDeployments = [deployment], nameOrderReadInterval = 1, nameOrderIdleInterval = 1, chatHooks = hooks}
         orderPlaceholders accountAddress shown ends =
           [ (T.unpack $ decodeLatin1 $ strEncode accountAddress, "0x014f9c09CcEeDEF1B713110d04D3a07d5B5D9b73"),
             (codeText, "NAME_CODE"),
@@ -484,10 +486,23 @@ testAppNameOrder ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
       alice <## "name order 1 alicebakery.testing: ordering"
       alice <## "the wallet words are not shown yet, to show: /_wallet export master"
       sendChatCmdStr (chatController alice) "/_name orders 1" >>= \case
-        Right (CRNameOrders _ [NameOrder {account = W.WalletAddress {W.address = accountAddress}, kind = NOKCode {codeShown = shown}, termEnds = ends}] _) ->
-          apiFixture "names/code-order" alice ((T.unpack rid, "REGISTRATION_ID") : orderPlaceholders accountAddress shown ends) FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+        Right (CRNameOrders _ [NameOrder {account = W.WalletAddress {W.address = accountAddress}, kind = NOKCode {codeShown = shown}, termEnds = ends}] _) -> do
+          let placeholders = (T.unpack rid, "REGISTRATION_ID") : orderPlaceholders accountAddress shown ends
+          apiFixture "names/code-order" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+          eventsFixtureWith "names/order-taken" placeholders events $ do
+            takenOnService (chatStore cc) (RegistrationId rid)
+            alice <## "name order 1 alicebakery.testing: taken by another order"
+            atomically (length <$> readTVar events) `shouldReturn` 1
+          withCCTransaction alice (\db -> DB.query_ db "SELECT stage, registration_id FROM name_orders" :: IO [(Text, Maybe Text)]) `shouldReturn` [("placed", Just rid)]
         r -> error $ "unexpected name orders: " <> show (() <$ r)
     poll t >>= (`shouldSatisfy` isNothing)
+  where
+    takenOnService st rid = do
+      r <- fromMaybe (error "no registration") <$> withTransaction st (`getRegistration` rid)
+      now <- getCurrentTime
+      withTransaction st (\db -> updateRegistration db r {nrPhase = OTaken now} now) >>= \case
+        Written _ -> pure ()
+        _ -> takenOnService st rid
 
 namesCodesChatTests :: SpecWith TestParams
 namesCodesChatTests = describe "StoreService names: prepaid codes" $ do
