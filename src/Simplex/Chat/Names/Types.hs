@@ -77,7 +77,7 @@ data NameOrderStage
   = NOSDraft
   | NOSSending
   | NOSPlaced {registrationId :: RegistrationId, registration :: RegistrationStage}
-  | NOSRefused {refusal :: Text}
+  | NOSRefused {reference :: Maybe RegistrationId, refusal :: Text}
   deriving (Eq, Show)
 
 data RegistrationStage

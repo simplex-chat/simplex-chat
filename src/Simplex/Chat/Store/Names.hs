@@ -12,6 +12,7 @@ module Simplex.Chat.Store.Names
     createNameOrder,
     updateDraftNameOrder,
     getUnsentDraftNameOrder,
+    deleteDraftNameOrder,
     getNameOrder,
     getNameOrders,
     setNameOrderSending,
@@ -23,6 +24,7 @@ where
 
 import Control.Monad.Except
 import Control.Monad.IO.Class (liftIO)
+import Data.Aeson (FromJSON)
 import Data.Int (Int64)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -91,10 +93,10 @@ updateDraftNameOrder db nameOrderId NewNameOrder {simplexDomain, opens, contactL
     |]
     ((simplexDomain, opens, contactLink, code, years, termEnds, encodeJSON terms, now) :. Only nameOrderId)
 
-getUnsentDraftNameOrder :: DB.Connection -> User -> IO (Maybe Int64)
+getUnsentDraftNameOrder :: DB.Connection -> User -> IO (Maybe (Int64, SimplexDomain))
 getUnsentDraftNameOrder db User {userId} =
-  maybeFirstRow fromOnly $
-    DB.query db "SELECT name_order_id FROM name_orders WHERE user_id = ? AND stage = 'draft' AND sent_order IS NULL" (Only userId)
+  maybeFirstRow id $
+    DB.query db "SELECT name_order_id, simplex_domain FROM name_orders WHERE user_id = ? AND stage = 'draft' AND sent_order IS NULL" (Only userId)
 
 getNameOrder :: DB.Connection -> User -> UTCTime -> Int64 -> ExceptT StoreError IO StoredNameOrder
 getNameOrder db User {userId} now nameOrderId =
@@ -119,14 +121,20 @@ nameOrderQuery =
 type NameOrderRow = (Int64, SimplexDomain, NameOpens, AccountIndex, Address, Text, Int, UTCTime, Text, UTCTime) :. (Maybe Text, Maybe Text, Text, Maybe Text, Maybe Text, Maybe Text, BoolInt)
 
 toStoredNameOrder :: UTCTime -> NameOrderRow -> Either StoreError StoredNameOrder
-toStoredNameOrder now ((nameOrderId, simplexDomain, opens, accountIndex, address, code, years, termEnds, termsJSON, createdAt) :. (contactLink, sentOrder, stage, registrationId, refusal, lastView, BI shown)) = do
-  terms <- maybe (Left $ SEInternalError $ "name order " <> show nameOrderId <> " has unreadable terms") Right $ decodeJSON termsJSON
-  orderStage <- case (stage, registrationId) of
-    ("draft", _) -> Right NOSDraft
-    ("sending", _) -> Right NOSSending
-    ("placed", Just rid) -> Right NOSPlaced {registrationId = RegistrationId rid, registration = maybe RGOrdering (registrationStage now shown . vwPhase) view}
-    ("refused", _) -> Right NOSRefused {refusal = fromMaybe "" refusal}
-    _ -> Left $ SEInternalError $ "name order " <> show nameOrderId <> " has an unknown stage"
+toStoredNameOrder now ((nameOrderId, simplexDomain, opens, accountIndex, address, code, years, termEnds, termsJSON, createdAt) :. (contactLink, sentOrder_, stage, registrationId, refusal, lastView_, BI shown)) = do
+  terms <- decoded "terms" termsJSON
+  sentOrder <- traverse (decoded "sent order") sentOrder_
+  lastView <- traverse (decoded "registration view") lastView_
+  case (opens, contactLink) of
+    (NOAddress, Nothing) -> invalid "opens the address without its link"
+    (NONothing, Just _) -> invalid "opens nothing with a link"
+    _ -> Right ()
+  orderStage <- case (stage, registrationId, sentOrder) of
+    ("draft", _, _) -> Right NOSDraft
+    ("sending", _, Just _) -> Right NOSSending
+    ("placed", Just rid, Just _) -> Right NOSPlaced {registrationId = RegistrationId rid, registration = maybe RGOrdering (registrationStage now shown . vwPhase) lastView}
+    ("refused", _, _) -> Right NOSRefused {reference = RegistrationId <$> registrationId, refusal = fromMaybe "" refusal}
+    _ -> invalid $ "has the stage " <> T.unpack stage <> " without its order"
   pure
     StoredNameOrder
       { nameOrder =
@@ -143,12 +151,15 @@ toStoredNameOrder now ((nameOrderId, simplexDomain, opens, accountIndex, address
             },
         code,
         contactLink,
-        sentOrder = decodeJSON =<< sentOrder,
-        lastView = view,
+        sentOrder,
+        lastView,
         shown
       }
   where
-    view = decodeJSON =<< lastView
+    invalid :: String -> Either StoreError a
+    invalid e = Left $ SEInternalError $ "name order " <> show nameOrderId <> " " <> e
+    decoded :: FromJSON a => String -> Text -> Either StoreError a
+    decoded what = maybe (invalid $ "has an unreadable " <> what) Right . decodeJSON
 
 shownCode :: Text -> Text
 shownCode code = case T.splitOn "-" code of
@@ -161,11 +172,15 @@ setNameOrderSending db nameOrderId sent now =
 
 setNameOrderPlaced :: DB.Connection -> Int64 -> RegistrationId -> UTCTime -> IO ()
 setNameOrderPlaced db nameOrderId (RegistrationId rid) now =
-  DB.execute db "UPDATE name_orders SET stage = 'placed', registration_id = ?, updated_at = ? WHERE name_order_id = ?" (rid, now, nameOrderId)
+  DB.execute db "UPDATE name_orders SET stage = 'placed', registration_id = ?, updated_at = ? WHERE name_order_id = ? AND stage = 'sending'" (rid, now, nameOrderId)
 
 setNameOrderRefused :: DB.Connection -> Int64 -> Text -> UTCTime -> IO ()
 setNameOrderRefused db nameOrderId refusal now =
-  DB.execute db "UPDATE name_orders SET stage = 'refused', refusal = ?, updated_at = ? WHERE name_order_id = ?" (refusal, now, nameOrderId)
+  DB.execute db "UPDATE name_orders SET stage = 'refused', refusal = ?, updated_at = ? WHERE name_order_id = ? AND stage IN ('sending', 'placed')" (refusal, now, nameOrderId)
+
+deleteDraftNameOrder :: DB.Connection -> Int64 -> IO ()
+deleteDraftNameOrder db nameOrderId =
+  DB.execute db "DELETE FROM name_orders WHERE name_order_id = ? AND stage = 'draft'" (Only nameOrderId)
 
 setNameOrderView :: DB.Connection -> Int64 -> RegistrationView -> Bool -> UTCTime -> IO ()
 setNameOrderView db nameOrderId view shown now =

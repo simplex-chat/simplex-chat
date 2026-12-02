@@ -442,6 +442,14 @@ testAppNameOrder ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
     code <- issueNameRaw cc "name 8"
     let codeText = T.unpack $ formatNameCode code
         clientCfg = testCfg {storeServiceAddress = Just $ CTShortContact $ CTLink serviceLink, namesDeployments = [deployment], nameOrderReadInterval = 1, nameOrderIdleInterval = 1}
+        orderPlaceholders accountAddress shown ends =
+          [ (T.unpack $ decodeLatin1 $ strEncode accountAddress, "0x014f9c09CcEeDEF1B713110d04D3a07d5B5D9b73"),
+            (codeText, "NAME_CODE"),
+            (T.unpack shown, "SN8-CODE…SHOWN"),
+            (T.unpack $ T.dropAround (== '"') $ decodeLatin1 $ LB.toStrict $ J.encode ends, "2030-01-01T00:00:00Z"),
+            (T.unpack termsLink, "TERMS_LINK"),
+            (termsHash, "TERMS_HASH")
+          ]
     withNewTestChatCfg ps clientCfg "alice" aliceProfile $ \alice -> do
       alice ##> "/ad"
       _ <- getContactLinks alice True
@@ -454,6 +462,15 @@ testAppNameOrder ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
       alice <## ("terms: " <> T.unpack termsLink)
       alice <## ("terms hash: " <> termsHash)
       alice <## "to accept the terms and register, repeat the command with terms=<terms hash>"
+      sendChatCmdStr (chatController alice) "/_name orders 1" >>= \case
+        Right (CRNameOrders _ [NameOrder {account = W.WalletAddress {W.address = accountAddress}, kind = NOKCode {codeShown = shown}, termEnds = ends}] _) ->
+          apiFixture "names/code-draft" alice (orderPlaceholders accountAddress shown ends) FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name order 1 alicebakery.testing address " <> codeText]}
+        r -> error $ "unexpected name orders: " <> show (() <$ r)
+      alice ##> ("/_name register 1 1 0x" <> replicate 64 '0')
+      alice <## "cannot order name: the terms changed, search the name again"
+      alice ##> "/_name orders 1"
+      alice <## "name order 1 alicebakery.testing: draft"
+      alice <## "the wallet words are not shown yet, to show: /_wallet export master"
       alice ##> ("/_name register 1 1 " <> termsHash)
       alice <## "name order 1 alicebakery.testing: ordering"
       alice <##. "opens your address, code "
@@ -466,16 +483,8 @@ testAppNameOrder ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
       alice <## "name order 1 alicebakery.testing: ordering"
       alice <## "the wallet words are not shown yet, to show: /_wallet export master"
       sendChatCmdStr (chatController alice) "/_name orders 1" >>= \case
-        Right (CRNameOrders _ [NameOrder {account = W.WalletAddress {W.address = accountAddress}, kind = NOKCode {codeShown = shown}, termEnds = ends}] _) -> do
-          let placeholders =
-                [ (T.unpack $ decodeLatin1 $ strEncode accountAddress, "0x014f9c09CcEeDEF1B713110d04D3a07d5B5D9b73"),
-                  (T.unpack shown, "SN8-CODE…SHOWN"),
-                  (T.unpack $ T.dropAround (== '"') $ decodeLatin1 $ LB.toStrict $ J.encode ends, "2030-01-01T00:00:00Z"),
-                  (T.unpack rid, "REGISTRATION_ID"),
-                  (T.unpack termsLink, "TERMS_LINK"),
-                  (termsHash, "TERMS_HASH")
-                ]
-          apiFixture "names/code-order" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+        Right (CRNameOrders _ [NameOrder {account = W.WalletAddress {W.address = accountAddress}, kind = NOKCode {codeShown = shown}, termEnds = ends}] _) ->
+          apiFixture "names/code-order" alice ((T.unpack rid, "REGISTRATION_ID") : orderPlaceholders accountAddress shown ends) FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
         r -> error $ "unexpected name orders: " <> show (() <$ r)
     poll t >>= (`shouldSatisfy` isNothing)
 

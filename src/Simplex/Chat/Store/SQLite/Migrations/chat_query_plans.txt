@@ -8348,7 +8348,7 @@ Query: SELECT message_id FROM messages WHERE msg_sent = 0 AND hex(shared_msg_id)
 Plan:
 SCAN messages
 
-Query: SELECT name_order_id FROM name_orders WHERE user_id = ? AND stage = 'draft' AND sent_order IS NULL
+Query: SELECT name_order_id, simplex_domain FROM name_orders WHERE user_id = ? AND stage = 'draft' AND sent_order IS NULL
 Plan:
 SEARCH name_orders USING INDEX idx_name_orders_user_id (user_id=?)
 
@@ -9087,7 +9087,7 @@ Query: UPDATE groups SET via_group_link_uri = ?, via_group_link_uri_hash = ?, co
 Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
 
-Query: UPDATE name_orders SET stage = 'placed', registration_id = ?, updated_at = ? WHERE name_order_id = ?
+Query: UPDATE name_orders SET stage = 'placed', registration_id = ?, updated_at = ? WHERE name_order_id = ? AND stage = 'sending'
 Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 

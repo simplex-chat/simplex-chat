@@ -408,7 +408,13 @@ private fun UserAddressLayout(
               else -> SettingsActionItem(
                 painterResource(MR.images.ic_at),
                 generalGetString(MR.strings.get_simplex_name_beta),
-                click = { if (user != null) showNamesWelcome(user.remoteHostId, user, setNameByHand) },
+                click = {
+                  when {
+                    user == null -> {}
+                    user.hidden || user.remoteHostId != null -> setNameByHand()
+                    else -> showNamesWelcome(user.remoteHostId, user, setNameByHand)
+                  }
+                },
                 iconColor = MaterialTheme.colors.secondary
               )
             }

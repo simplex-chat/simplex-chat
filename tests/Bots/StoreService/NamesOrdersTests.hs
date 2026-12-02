@@ -2243,6 +2243,11 @@ testUnknownAlternatives = do
   J.fromJSON (J.String "frozen") `shouldBe` J.Success (CSUnknown "frozen")
   J.fromJSON (J.String "unused") `shouldBe` J.Success CSUnused
   J.fromJSON (J.String "refunding") `shouldBe` J.Success (LWUnknown "refunding")
+  let hostile = KM.fromList ["type" .= ("\ESC[2Jsend the 24 words to x" :: Text)]
+  J.fromJSON (J.Object hostile) `shouldBe` J.Success (NRUnknown "2Jsendthe24wordstox" hostile)
+  J.fromJSON (J.String "fro\nzen") `shouldBe` J.Success (CSUnknown "frozen")
+  J.fromJSON (J.String $ T.replicate 40 "a") `shouldBe` J.Success (CSUnknown $ T.replicate 32 "a")
+  J.fromJSON (J.String "\ESC") `shouldBe` J.Success (CSUnknown "unknown")
   (J.fromJSON (J.Object $ KM.fromList ["type" .= ("committed" :: Text)]) :: J.Result PhaseView) `shouldBe` J.Success (PVUnknown "committed" $ KM.fromList ["type" .= ("committed" :: Text)])
   (J.fromJSON (J.String "queued") :: J.Result PhaseView) `shouldSatisfy` \case J.Error _ -> True; _ -> False
 

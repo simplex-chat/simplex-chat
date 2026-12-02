@@ -1,11 +1,15 @@
 package chat.simplex.app
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import chat.simplex.common.model.*
 import chat.simplex.common.views.helpers.LocalAppBarHandler
 import chat.simplex.common.views.helpers.rememberAppBarHandler
+import chat.simplex.common.views.names.NameOrderView
 import chat.simplex.common.views.names.NameRegistrationView
 import chat.simplex.common.views.names.loadNameOrders
 import kotlinx.coroutines.runBlocking
@@ -69,6 +73,25 @@ class NamesTest : RecordedApiTest() {
     NamesModel.update(null, User.sampleData.userId, taken)
     assertNull(NamesModel.current)
     assertSame(taken, NamesModel.ended)
+  }
+
+  @Test
+  fun draftOrder() = recorded("names/code-draft") {
+    val r = runBlocking { ChatController.apiCreateNameOrder(null, 1, "alicebakery.testing", NameOpens.Address, "NAME_CODE") }
+    val order = assertIs<NameResult.Ok<NameOrder>>(r).value
+    assertEquals(NameOrderStage.Draft, order.stage)
+    assertEquals(NameOrderKind.Code(codeShown = "SN8-CODE…SHOWN", years = 2), order.kind)
+    assertEquals(NameTermsText(community = false, link = "TERMS_LINK", termsHash = "TERMS_HASH", text = "SimpleX general terms v1"), order.terms)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameOrderView(null, User.sampleData, "NAME_CODE", remember { mutableStateOf(order) }, remember { mutableStateOf(false) }, onPlaced = {})
+      }
+    }
+    onNodeWithText("Check your order").assertExists()
+    onNodeWithText("alicebakery.testing").assertExists()
+    onNodeWithText("SN8-CODE…SHOWN").assertExists()
+    onNodeWithText("Register with your code").performClick()
+    waitForIdle()
   }
 
   @Test

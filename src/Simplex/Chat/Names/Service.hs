@@ -160,8 +160,13 @@ bindingMessage owner key keyScope expires = "SimpleX names binding" <> smpEncode
 
 withUnknown :: String -> (Text -> J.Object -> a) -> (J.Value -> JT.Parser a) -> J.Value -> JT.Parser a
 withUnknown name unknown known v = case v of
-  J.Object j -> known v <|> (unknown <$> j J..: "type" <*> pure j)
+  J.Object j -> known v <|> (unknown . unknownText <$> j J..: "type" <*> pure j)
   _ -> JT.prependFailure ("bad " <> name <> ", ") (JT.typeMismatch "Object" v)
+
+unknownText :: Text -> Text
+unknownText t = case T.filter (\c -> isAscii c && (isAlphaNum c || c == '_')) (T.take 32 t) of
+  "" -> "unknown"
+  t' -> t'
 
 data SentFields = SentFields
   { sfLabelHash :: Hex32,
@@ -226,7 +231,7 @@ instance ToJSON CodeState where
   toEncoding = textToEncoding
 
 instance FromJSON CodeState where
-  parseJSON = J.withText "CodeState" $ \t -> pure $ fromMaybe (CSUnknown t) $ textDecode t
+  parseJSON = J.withText "CodeState" $ \t -> pure $ fromMaybe (CSUnknown $ unknownText t) $ textDecode t
 
 data FailReason = FRRegistryRefused | FRSignatureRefused | FRMonthEnded | FRUnread
   deriving (Eq, Show, Enum, Bounded)
@@ -285,7 +290,7 @@ instance TextEncoding LateWait where
 instance ToJSON LateWait where toJSON = textToJSON
 
 instance FromJSON LateWait where
-  parseJSON = J.withText "LateWait" $ \t -> pure $ fromMaybe (LWUnknown t) $ textDecode t
+  parseJSON = J.withText "LateWait" $ \t -> pure $ fromMaybe (LWUnknown $ unknownText t) $ textDecode t
 
 data Community = Community {for :: Maybe Text, years :: Int}
   deriving (Eq, Show)

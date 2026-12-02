@@ -1,6 +1,6 @@
 # A SimpleX name registered with a code, in the CLI and the Android and desktop app
 
-Story U2 of [names in the apps](2026-11-26-names-in-app/1-people.md) (#8423): a person with a prepaid code from SimpleX registers a name with it, sees what the code registers and no price, and the name opens their SimpleX address. One pull request into `app-names`, built on part 3 of #8423 (`3-spec.md`), cut to the code path.
+Story U2 of names in the apps, `plans/2026-11-26-names-in-app/1-people.md` of #8423: a person with a prepaid code from SimpleX registers a name with it, sees what the code registers and no price, and the name opens their SimpleX address. One pull request into `app-names`, built on part 3 of #8423 (`3-spec.md`), cut to the code path.
 
 ## 1. Scope
 
@@ -28,6 +28,9 @@ Part 3's recommendations are applied: Q47 b, Q55 a, Q51 a, Q39 b, Q50 a, Q53 a, 
 | C7 | An order is `sending` from its signature until the service answers; the worker sends it again, and the service answers an exact resend with the same registration. |
 | C8 | A community name registers for `communityYears`, as the service orders it. |
 | C9 | The address row shows an order in progress or registered; Welcome shows the last order that ended without a name. |
+| C10 | A name the service reports registered is the order's only when the SMP router's lookup names the order's account as its owner and a pinned resolver; another owner refuses the order `owner_mismatch`. |
+| C11 | A refused order keeps its registration as the order reference for support. |
+| C12 | A refusal that a resend cannot change is final; rate limits, unavailable reads, an expired session or nonce and internal errors leave the order sending. |
 
 ## 3. Types
 
@@ -93,7 +96,7 @@ data NameOrderStage
   = NOSDraft
   | NOSSending
   | NOSPlaced {registrationId :: RegistrationId, registration :: RegistrationStage}
-  | NOSRefused {refusal :: Text}
+  | NOSRefused {reference :: Maybe RegistrationId, refusal :: Text}
 
 data RegistrationStage
   = RGOrdering
@@ -145,12 +148,12 @@ stateDiagram-v2
   sending --> sending: no answer, sent again by the worker
   sending --> placed: STPNameOrdered
   sending --> refused: a refusal of the code or the name, or terms_changed
-  placed --> refused: terms_changed at a reveal
+  placed --> refused: terms_changed at a reveal, owner_mismatch at the claim
   state placed {
     [*] --> ordering
     ordering --> waiting: committed, before revealAfter
     waiting --> registering: revealAfter
-    registering --> registered: registered on chain, the claim set and read back
+    registering --> registered: registered on chain to the order's account, the claim set
     ordering --> taken
     waiting --> taken
     registering --> taken
@@ -167,7 +170,7 @@ stateDiagram-v2
 | committed, lapsed | registering; the worker sends `NCRetry` |
 | committed, awaiting a signature | registering; the worker sends `NCReveal` (C6) |
 | failed, the chain unread | registering; the worker sends `NCReveal` (C6) |
-| registered, the claim not set | registering; the worker sets the claim while the profile is active |
+| registered, the claim not set | registering; the worker checks the owner by the lookup (C10) and sets the claim while the profile is active |
 | registered, the claim set | registered |
 | taken | taken |
 | failed, ended, closed | not registered, with the reason |
@@ -217,13 +220,15 @@ The CLI forms of the active profile: `/name code <code>`, `/name search <name>`,
 
 - Event `CEvtNameOrderChanged {user, nameOrder}`; error `CENameOrderError {nameOrderError}`.
 - The code is parsed and kept in its canonical form; a text that is not a name code is refused before any request.
-- A hidden profile is refused at the order and at its registration, and a profile whose address has no short link with data.
+- A hidden profile is refused at the order and at its registration, and a profile whose address has no short link with data; the app offers the code flow only to a profile that is not hidden, on this device.
+- An unsent draft is reused only for the same name; a draft of another name is deleted, and the new one has a new account, so that the service links no two names to one account.
+- A tag or a state of the service that the core does not know is kept to 32 letters, digits and underscores.
 - The term ends `years` × 365 days after the later of the service's `termStart` and its time now; the order's duration runs to it.
 - A new order without a wallet on the device creates the wallet; each order has its own account of it.
 - From a paired device, every names command is refused.
 - `APIExportWalletMnemonic` records `words_shown_at`; `WalletInfo` gains `wordsShown`.
 - Signing, `Simplex.Chat.Names.Sign`: the account key from the wallet; the account's seed HMAC-SHA256 of the BIP-39 seed and `SimpleX names account <index>` (Q39 b); the commitment secret and `sealed` as the page derives them from a seed; the request key bound for 3600 s by the service's clock, held in memory per order.
-- The worker, one per profile, started at chat start, by `APIGetNameOrders`, by an order sent and by the profile's activation, reads each order when it is due: a new order at once, a waiting one at `revealAfter`, one that changed after 10 s, and one unchanged after twice its last delay, at most 60 s. An order registered while its profile is inactive waits for the activation.
+- The worker, one per profile, started at chat start, by `APIGetNameOrders`, by an order sent and by the profile's activation, reads each order when it is due: a new order at once, a waiting one at `revealAfter`, one that changed after 10 s, and one unchanged after twice its last delay, at most 60 s. An order registered while its profile is inactive waits for the activation. The worker waits while the agent is suspended or offline, and stops when its profile is deleted.
 - Chat stop cancels the workers and forgets the request keys.
 
 Table `name_orders`:

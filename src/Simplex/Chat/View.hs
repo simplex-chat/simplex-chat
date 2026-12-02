@@ -56,6 +56,7 @@ import Simplex.Chat.Remote.Types
 import Simplex.Chat.Store (AddressSettings (..), AutoAccept (..), StoreError (..), UserContactLink (..))
 import Simplex.Chat.Styled
 import Simplex.Chat.Names (SimplexDomainClaim (..), claimDomain)
+import Simplex.Chat.Names.Service (RegistrationId (..))
 import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameTermsText (..), NotRegisteredReason (..), RegistrationStage (..))
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
@@ -1962,7 +1963,7 @@ viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, stage} =
     stageText = case stage of
       NOSDraft -> "draft"
       NOSSending -> "sending the order"
-      NOSRefused {refusal} -> "refused, " <> refusal
+      NOSRefused {reference, refusal} -> "refused, " <> refusal <> maybe "" (\(RegistrationId rid) -> ", order reference " <> rid) reference
       NOSPlaced {registration} -> case registration of
         RGOrdering -> "ordering"
         RGWaiting {registerAfter} -> "waiting until " <> tshow registerAfter

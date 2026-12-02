@@ -73,7 +73,7 @@ import Simplex.Chat.Names.Registration (Registration, codeDisputeDays, yearsFor)
 import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms (..), CodeState (..), FailReason (..), NameCommand (..), NameRefusal (..), NameRequest (..), NamesDeployment (..), PhaseView (..), RegistrationId, RegistrationView (..), RequestKeyBinding (..), RevealLinks (..), RevealRequest, SentFields (..), Signing (..), ToSign (..))
 import Simplex.Chat.Names.Sign (NameAccount, NameRequestKey (..), bindRequestKey, nameAccount, nameRegistration, orderFields, signReveal)
 import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameTermsText (..), RegistrationStage (..), nameOrderActive, nameTermsText)
-import Simplex.Chat.Store.Names (NewNameOrder (..), StoredNameOrder (..), createNameOrder, getNameOrder, getNameOrders, getUnsentDraftNameOrder, setNameOrderPlaced, setNameOrderRefused, setNameOrderSending, setNameOrderView, updateDraftNameOrder)
+import Simplex.Chat.Store.Names (NewNameOrder (..), StoredNameOrder (..), createNameOrder, deleteDraftNameOrder, getNameOrder, getNameOrders, getUnsentDraftNameOrder, setNameOrderPlaced, setNameOrderRefused, setNameOrderSending, setNameOrderView, updateDraftNameOrder)
 import Simplex.Chat.Wallet (WalletAddress (..), WalletInfo (..), deriveAccount, masterMnemonic, newEntropy)
 import Simplex.Chat.Call
 import Simplex.Chat.Controller
@@ -1605,7 +1605,7 @@ processChatCommand cxt nm = \case
   APIRegisterNameWithCode userId nameOrderId termsHash -> withUserId userId $ \user ->
     CRNameOrder user <$> registerNameWithCode nm user nameOrderId termsHash
   APIGetNameOrders userId -> withUserId userId $ \user -> do
-    now <- liftIO getCurrentTime
+    now <- namesNow
     orders <- withFastStore $ \db -> getNameOrders db user now
     wordsShown <- either (const False) (\WalletInfo {wordsShown} -> wordsShown) <$> withFastStore' (\db -> runExceptT $ getWalletInfo db user)
     when (any (nameOrderActive . storedNameOrder) orders) $ lift $ startNameOrderWork user
@@ -5900,15 +5900,16 @@ draftNameOrder nm user@User {viewPwdHash} sDomain@SimplexDomain {nameTLD, domain
       new = NewNameOrder {simplexDomain = sDomain, opens, contactLink, code, years, termEnds, terms}
   nameOrderId <- withStore $ \db ->
     liftIO (getUnsentDraftNameOrder db user) >>= \case
-      Just draftId -> draftId <$ liftIO (updateDraftNameOrder db draftId new now)
-      Nothing -> do
+      Just (draftId, draftDomain) | draftDomain == sDomain -> draftId <$ liftIO (updateDraftNameOrder db draftId new now)
+      draft_ -> do
+        forM_ draft_ $ liftIO . deleteDraftNameOrder db . fst
         liftIO (runExceptT $ getWalletEntropy db) >>= \case
           Left SEWalletNotFound -> void . createWallet db =<< liftIO (newEntropy g)
           _ -> pure ()
         (entropy, n, walletAccountId) <- createAccount db user
         WalletAddress {address} <- liftIO (deriveAccount g entropy n) >>= either (throwError . SEInternalError) pure
         createNameOrder db user walletAccountId address new now
-  storedNameOrder <$> withStore (\db -> getNameOrder db user now nameOrderId)
+  storedNameOrder <$> withStore (\db -> getNameOrder db user serviceNow nameOrderId)
 
 registerNameWithCode :: NetworkRequestMode -> User -> Int64 -> Hex32 -> CM NameOrder
 registerNameWithCode nm user@User {viewPwdHash} nameOrderId shownHash = do
@@ -5929,7 +5930,8 @@ registerNameWithCode nm user@User {viewPwdHash} nameOrderId shownHash = do
   reveal <- signOrderReveal deployment account r toSign
   withStore' $ \db -> setNameOrderSending db nameOrderId sent now
   sendNameOrder nm user nameOrderId account sent code reveal
-  storedNameOrder <$> withStore (\db -> getNameOrder db user now nameOrderId)
+  serviceNow' <- namesNow
+  storedNameOrder <$> withStore (\db -> getNameOrder db user serviceNow' nameOrderId)
 
 sendNameOrder :: NetworkRequestMode -> User -> Int64 -> NameAccount -> SentFields -> Text -> RevealRequest -> CM ()
 sendNameOrder nm user nameOrderId account sent code reveal = do
@@ -6055,16 +6057,15 @@ nameRefusalTag refusal = case J.toJSON refusal of
 
 nameRefusalFinal :: NameRefusal -> Bool
 nameRefusalFinal = \case
-  NRCodeInvalid -> True
-  NRCodeUsed -> True
-  NRCodeReserved -> True
-  NRCodeExpired -> True
-  NRCodeNotCovering -> True
-  NRPaymentPending -> True
-  NRNameTaken -> True
-  NRInvalidName -> True
-  NRInvalidLink {} -> True
-  _ -> False
+  NRInternal -> False
+  NRSessionExpired -> False
+  NRNameCheckUnavailable -> False
+  NRStaleNonce -> False
+  NRRateLimited {} -> False
+  NRProviderUnavailable -> False
+  NRTermsUnavailable {} -> False
+  NREditPending -> False
+  _ -> True
 
 throwNameOrderError :: NameOrderError -> CM a
 throwNameOrderError = throwChatError . CENameOrderError
@@ -6089,6 +6090,9 @@ runNameOrderWorker userId Worker {doWork} = do
     lift $ waitForWork doWork
     void $ atomically $ tryTakeTMVar doWork
     lift waitChatStartedAndActivated
+    a <- asks smpAgent
+    liftIO $ waitWhileSuspended a
+    liftIO $ waitForUserNetwork a
     next <- readNameOrders userId dues `catchAllErrors` \e -> do
       logError $ "name orders: " <> tshow e
       ChatConfig {nameOrderIdleInterval} <- asks config
@@ -6102,10 +6106,16 @@ runNameOrderWorker userId Worker {doWork} = do
         void $ atomically $ tryPutTMVar doWork ()
 
 readNameOrders :: UserId -> TVar (Map Int64 (UTCTime, NominalDiffTime)) -> CM (Maybe UTCTime)
-readNameOrders userId dues = do
-  user <- withStore (`getUser` userId)
+readNameOrders userId dues =
+  withStore' (\db -> runExceptT $ getUser db userId) >>= \case
+    Left _ -> pure Nothing
+    Right user -> readUserNameOrders user dues
+
+readUserNameOrders :: User -> TVar (Map Int64 (UTCTime, NominalDiffTime)) -> CM (Maybe UTCTime)
+readUserNameOrders user dues = do
   now <- liftIO getCurrentTime
-  orders <- filter (nameOrderActive . storedNameOrder) <$> withStore (\db -> getNameOrders db user now)
+  serviceNow <- namesNow
+  orders <- filter (nameOrderActive . storedNameOrder) <$> withStore (\db -> getNameOrders db user serviceNow)
   ds <- readTVarIO dues
   let dueOf StoredNameOrder {nameOrder = NameOrder {nameOrderId}} = M.lookup nameOrderId ds
       isDue = maybe True ((<= now) . fst) . dueOf
@@ -6127,7 +6137,8 @@ readNameOrder user@User {userId} stored@StoredNameOrder {nameOrder = NameOrder {
     NOSPlaced {registrationId} -> readPlacedOrder user stored registrationId
     _ -> pure False
   now <- liftIO getCurrentTime
-  StoredNameOrder {nameOrder = order'@NameOrder {stage = stage'}, lastView = lastView'} <- withStore $ \db -> getNameOrder db user now nameOrderId
+  serviceNow <- namesNow
+  StoredNameOrder {nameOrder = order'@NameOrder {stage = stage'}, lastView = lastView'} <- withStore $ \db -> getNameOrder db user serviceNow nameOrderId
   when (stage' /= stage) $ do
     user' <- withStore (`getUser` userId)
     toView $ CEvtNameOrderChanged user' order'
@@ -6140,20 +6151,33 @@ readNameOrder user@User {userId} stored@StoredNameOrder {nameOrder = NameOrder {
     if waitsActivation || not (nameOrderActive order')
       then Nothing
       else Just $ case stage' of
-        NOSPlaced {registration = RGWaiting {registerAfter}} -> (max (addUTCTime 1 now) registerAfter, nameOrderReadInterval)
+        NOSPlaced {registration = RGWaiting {registerAfter}} -> (addUTCTime (max 1 $ diffUTCTime registerAfter serviceNow) now, nameOrderReadInterval)
         _ -> (addUTCTime delay now, delay)
 
 resendNameOrder :: User -> StoredNameOrder -> CM ()
-resendNameOrder user StoredNameOrder {nameOrder = NameOrder {nameOrderId, simplexDomain = StrJSON SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, terms}, code, contactLink, sentOrder} =
+resendNameOrder user StoredNameOrder {nameOrder = NameOrder {nameOrderId, simplexDomain = StrJSON SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, terms = NameTermsText {community, termsHash}}, code, contactLink, sentOrder} =
   forM_ sentOrder $ \sent@SentFields {sfDuration, sfLabelHash} -> do
-    (deployment, _) <- namesConfig NRMBackground user
+    (deployment@NamesDeployment {namePolicy}, _) <- namesConfig NRMBackground user
+    (intentNonce, AcceptanceAsked {policy, nonce}) <- nameToSign NRMBackground user sfLabelHash address
+    unless (policy == namePolicy) $ throwNameOrderError NOEDeploymentNotPinned
     account <- orderAccount accountIndex
-    toSign@(_, asked) <- nameToSign NRMBackground user sfLabelHash address
-    case acceptanceError terms deployment asked of
-      Just _ -> refuseChangedTerms nameOrderId
-      Nothing -> do
-        let r = nameRegistration deployment account label RevealLinks {contact = contactLink, channel = Nothing} sfDuration
-        sendNameOrder NRMBackground user nameOrderId account sent code =<< signOrderReveal deployment account r toSign
+    let r = nameRegistration deployment account label RevealLinks {contact = contactLink, channel = Nothing} sfDuration
+    reveal <- signOrderReveal deployment account r (intentNonce, AcceptanceAsked community policy termsHash nonce)
+    sendNameOrder NRMBackground user nameOrderId account sent code reveal
+
+data NameOwnership = OwnedByAccount | NotResolved | OwnedByOther
+
+nameOwnership :: User -> NameOrder -> CM NameOwnership
+nameOwnership user NameOrder {simplexDomain = StrJSON sDomain@SimplexDomain {nameTLD}, account = WalletAddress {address}} = do
+  NameResponse {registration} <- withAgent $ \a -> resolveSimplexName a NRMBackground (aUserId user) sDomain
+  pinned <- asks $ namesDeployments . config
+  pure $ case registration of
+    NRRegistered {nameRecord = NameRecord {nrOwner, nrResolver}}
+      | sameAddress nrOwner address && any (\NamesDeployment {tld, resolver} -> tld == nameTLD && sameAddress nrResolver resolver) pinned -> OwnedByAccount
+      | otherwise -> OwnedByOther
+    _ -> NotResolved
+  where
+    sameAddress t a = T.toLower t == T.toLower (safeDecodeUtf8 $ strEncode a)
 
 readPlacedOrder :: User -> StoredNameOrder -> RegistrationId -> CM Bool
 readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, simplexDomain = StrJSON SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, terms}, contactLink, sentOrder, lastView, shown} registrationId = do
@@ -6164,12 +6188,17 @@ readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, 
     Nothing -> pure False
     Just view -> do
       claim <- case vwPhase view of
-        PVRegistered {} | not shown -> claimName user order
+        PVRegistered {} | not shown -> ownedNameClaim
         _ -> pure $ Just shown
       now <- liftIO getCurrentTime
       withStore' $ \db -> setNameOrderView db nameOrderId view (fromMaybe False claim) now
       pure $ isNothing claim
   where
+    ownedNameClaim =
+      nameOwnership user order >>= \case
+        OwnedByAccount -> claimName user order
+        NotResolved -> pure $ Just False
+        OwnedByOther -> Just False <$ refuseNameOrder nameOrderId "owner_mismatch"
     readView = do
       key <- orderRequestKey nameOrderId (orderAccount accountIndex)
       view <- registrationCommand key NCReadRegistration {registrationId, seenVersion = Nothing}
@@ -6190,13 +6219,13 @@ readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, 
           let r = nameRegistration deployment account label RevealLinks {contact = contactLink, channel = Nothing} sfDuration
           reveal <- signOrderReveal deployment account r toSign
           Just <$> registrationCommand key NCReveal {registrationId, reveal}
-        (Just _, _) -> Nothing <$ refuseChangedTerms nameOrderId
+        (Just _, _) -> Nothing <$ refuseNameOrder nameOrderId "terms_changed"
         (Nothing, Nothing) -> pure $ Just view
 
-refuseChangedTerms :: Int64 -> CM ()
-refuseChangedTerms nameOrderId = do
+refuseNameOrder :: Int64 -> Text -> CM ()
+refuseNameOrder nameOrderId refusal = do
   now <- liftIO getCurrentTime
-  withStore' $ \db -> setNameOrderRefused db nameOrderId "terms_changed" now
+  withStore' $ \db -> setNameOrderRefused db nameOrderId refusal now
 
 claimName :: User -> NameOrder -> CM (Maybe Bool)
 claimName User {userId} NameOrder {simplexDomain, opens} = case opens of

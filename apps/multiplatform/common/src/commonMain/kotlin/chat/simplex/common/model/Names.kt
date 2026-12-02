@@ -104,7 +104,7 @@ sealed class NameOrderStage {
   @Serializable @SerialName("draft") object Draft: NameOrderStage()
   @Serializable @SerialName("sending") object Sending: NameOrderStage()
   @Serializable @SerialName("placed") data class Placed(val registrationId: String, val registration: RegistrationStage): NameOrderStage()
-  @Serializable @SerialName("refused") data class Refused(val refusal: String): NameOrderStage()
+  @Serializable @SerialName("refused") data class Refused(val reference: String? = null, val refusal: String): NameOrderStage()
 }
 
 @Serializable

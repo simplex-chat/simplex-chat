@@ -772,15 +772,16 @@ object ChatController {
     "invalid_name" -> generalGetString(MR.strings.names_error_name_not_orderable)
     "invalid_link" -> generalGetString(MR.strings.names_error_no_address_link)
     "terms_changed" -> generalGetString(MR.strings.names_error_terms_not_current)
+    "owner_mismatch" -> generalGetString(MR.strings.names_refused_owner_mismatch)
     "rate_limited" -> generalGetString(MR.strings.names_error_rate_limited)
     else -> String.format(generalGetString(MR.strings.names_error_service_refused), refusal)
   }
 
   fun notRegisteredText(reason: NotRegisteredReason): String = when (reason) {
     is NotRegisteredReason.Failed -> when (reason.failReason) {
-      "registry_refused" -> generalGetString(MR.strings.names_failed_registry_refused)
-      "signature_refused" -> generalGetString(MR.strings.names_failed_signature_refused)
-      "month_ended" -> generalGetString(MR.strings.names_failed_month_ended)
+      "registryRefused" -> generalGetString(MR.strings.names_failed_registry_refused)
+      "signatureRefused" -> generalGetString(MR.strings.names_failed_signature_refused)
+      "monthEnded" -> generalGetString(MR.strings.names_failed_month_ended)
       else -> reason.failReason
     }
     is NotRegisteredReason.Ended -> generalGetString(MR.strings.names_failed_ended)
