@@ -108,7 +108,7 @@ class ImageDecodeBoundsTest {
 
   @Test
   fun testReceivedImageOverThePixelLimitIsRefused() = runBlocking {
-    assertEquals(PictureResult.Refused, getLoadedImage(receivedFile(binaryPng(4321, 4320)), PREVIEW_PICTURE_SIZE))
+    assertEquals(PictureResult.Refused, getLoadedImage(receivedFile(binaryImage(4321, 4320, "png")), PREVIEW_PICTURE_SIZE))
   }
 
   @Test
@@ -192,7 +192,7 @@ class ImageDecodeBoundsTest {
 
   @Test
   fun testPickedImageInAnotherFormatIsConvertedByThePlatform() = withTempDir { dir ->
-    val picked = dir.resolve("picked.tiff").toFile().apply { writeBytes(encodeImage(7, 5, "tiff")) }
+    val picked = dir.resolve("picked.wbmp").toFile().apply { writeBytes(binaryImage(7, 5, "wbmp")) }
     assertEquals(7, assertNotNull(getBitmapFromUri(picked.toURI(), withAlertOnException = false)).width)
   }
 
@@ -217,7 +217,7 @@ class ImageDecodeBoundsTest {
   @Test
   fun testWallpaperFileInAnotherFormatIsNotDrawn() {
     val fileName = "wallpaper-test-${UUID.randomUUID()}.jpg"
-    File(getWallpaperFilePath(fileName)).writeBytes(encodeImage(7, 5, "tiff"))
+    File(getWallpaperFilePath(fileName)).writeBytes(binaryImage(7, 5, "wbmp"))
     try {
       assertNull(WallpaperType.Image(fileName, null, null).image)
     } finally {
@@ -252,7 +252,7 @@ class ImageDecodeBoundsTest {
   @Test
   fun testWallpaperPickedInAnotherFormatIsSavedAsAJpegOfItsPixels() = withTempDir { dir ->
     chatResizeImage = { buffer, _, _ -> Base64.getEncoder().encodeToString(ByteArray(buffer.remaining()).also { buffer.get(it) }) }
-    val picked = dir.resolve("picked.tiff").toFile().apply { writeBytes(encodeImage(7, 5, "tiff")) }
+    val picked = dir.resolve("picked.wbmp").toFile().apply { writeBytes(binaryImage(7, 5, "wbmp")) }
     val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
     try {
       assertTrue(ImageFileType.JPEG.matches(File(getWallpaperFilePath(fileName)).readBytes()))
@@ -304,9 +304,9 @@ class ImageDecodeBoundsTest {
 
   private fun encodePng(width: Int, height: Int): ByteArray = encodeImage(width, height, "png")
 
-  private fun binaryPng(width: Int, height: Int): ByteArray =
+  private fun binaryImage(width: Int, height: Int, format: String): ByteArray =
     ByteArrayOutputStream().use { out ->
-      ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_BYTE_BINARY), "png", out)
+      ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_BYTE_BINARY), format, out)
       out.toByteArray()
     }
 
