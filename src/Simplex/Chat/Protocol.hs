@@ -90,7 +90,7 @@ import Simplex.Messaging.Version hiding (version)
 -- 20 - p2p group member keys for signing (2026-07-26)
 -- 21 - command keywords with any characters (2026-09-27)
 -- 22 - owner-signed relay invitations, group invitations via member connections (2026-10-10)
--- 23 - link notices restricting reconnection via links, chain address links, message priority, updates as new, edit window, submembers (2026-10-20)
+-- 23 - link notices restricting reconnection via links, chain address links, message priority, updates as new, edit time limits, submembers (2026-10-20)
 
 -- This should not be used directly in code, instead use `maxVersion chatVRange` from ChatConfig.
 -- This indirection is needed for backward/forward compatibility testing.

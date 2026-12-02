@@ -611,9 +611,15 @@ updateACIGroupInfo gInfo' = \case
     AChatItem SCTGroup dir (GroupChat gInfo' chatScopeInfo) ci
   aci -> aci
 
+deleteGroupMemberCIs :: User -> GroupInfo -> GroupMember -> CM ()
+deleteGroupMemberCIs user gInfo member = deleteGroupMembersCIs user gInfo [member]
+
 deleteGroupMembersCIs :: User -> GroupInfo -> [GroupMember] -> CM ()
 deleteGroupMembersCIs user gInfo members = do
-  filesInfo <- withStore' $ \db -> fmap concat $ forM members $ deleteGroupMemberCIs_ db user gInfo
+  cxt <- chatStoreCxt
+  filesInfo <- withStore' $ \db -> do
+    members' <- (members <>) . concat <$> mapM (getSubmembers db cxt user) members
+    fmap concat $ forM members' $ deleteGroupMemberCIs_ db user gInfo
   deleteCIFiles user filesInfo
 
 deleteGroupMemberCIs_ :: DB.Connection -> User -> GroupInfo -> GroupMember -> IO [CIFileInfo]
@@ -665,10 +671,16 @@ markGroupCIsDeleted user gInfo chatScopeInfo items byGroupMember_ deletedTs = do
       ci' <- markGroupChatItemDeleted db user gInfo ci byGroupMember_ deletedTs
       pure $ groupDeletion md gInfo chatScopeInfo ci (Just ci')
 
+markGroupMemberCIsDeleted :: User -> GroupInfo -> GroupMember -> GroupMember -> CM ()
+markGroupMemberCIsDeleted user gInfo member = markGroupMembersCIsDeleted user gInfo [member]
+
 markGroupMembersCIsDeleted :: User -> GroupInfo -> [GroupMember] -> GroupMember -> CM ()
 markGroupMembersCIsDeleted user gInfo members byGroupMember = do
   deletedTs <- liftIO getCurrentTime
-  filesInfo <- withStore' $ \db -> fmap concat $ forM members $ \m -> markGroupMemberCIsDeleted_ db user gInfo m byGroupMember deletedTs
+  cxt <- chatStoreCxt
+  filesInfo <- withStore' $ \db -> do
+    members' <- (members <>) . concat <$> mapM (getSubmembers db cxt user) members
+    fmap concat $ forM members' $ \m -> markGroupMemberCIsDeleted_ db user gInfo m byGroupMember deletedTs
   cancelFilesInProgress user filesInfo
 
 markGroupMemberCIsDeleted_ :: DB.Connection -> User -> GroupInfo -> GroupMember -> GroupMember -> UTCTime -> IO [CIFileInfo]
@@ -1257,6 +1269,7 @@ introduceMember user gInfo@(GIK g _) toMember@GroupMember {activeConn = Just con
       updateToMemberVector reMembers
       updateReMembersVectors reMembers
       shuffledReMembers <- liftIO $ shuffleMembers reMembers
+      -- submembers after the members they are via
       let (submembers, otherMembers) = partition (isJust . memberVia) $ filter introducedToMember shuffledReMembers
           events = map (memberIntroEvt g) $ otherMembers <> submembers
       forM_ (L.nonEmpty events) $ \events' ->
@@ -2251,8 +2264,9 @@ deleteMemberConnection' GroupMember {activeConn} waitDelivery = do
     withStore' $ \db -> updateConnectionStatus db conn ConnDeleted
 
 deleteOrUpdateMemberRecord :: User -> GroupInfo -> GroupMember -> CM GroupInfo
-deleteOrUpdateMemberRecord user gInfo m =
-  withStore' $ \db -> deleteOrUpdateMemberRecordIO db user gInfo m
+deleteOrUpdateMemberRecord user gInfo m = do
+  cxt <- chatStoreCxt
+  withStore' $ \db -> deleteOrUpdateMemberRecordIO db user gInfo m >>= \gInfo' -> removeSubmembers db cxt user gInfo' m
 
 deleteOrUpdateMemberRecordIO :: DB.Connection -> User -> GroupInfo -> GroupMember -> IO GroupInfo
 deleteOrUpdateMemberRecordIO db user@User {userId} gInfo m = do
@@ -2268,6 +2282,11 @@ deleteOrUpdateMemberRecordIO db user@User {userId} gInfo m = do
   pure gInfo'
 
 -- Unlike deleteOrUpdateMemberRecord, skips checkGroupMemberHasItems.
+fullyDeleteMemberRecord :: User -> GroupInfo -> GroupMember -> CM GroupInfo
+fullyDeleteMemberRecord user gInfo m = do
+  cxt <- chatStoreCxt
+  withStore' $ \db -> fullyDeleteMemberRecordIO db user gInfo m >>= \gInfo' -> removeSubmembers db cxt user gInfo' m
+
 fullyDeleteMemberRecordIO :: DB.Connection -> User -> GroupInfo -> GroupMember -> IO GroupInfo
 fullyDeleteMemberRecordIO db user gInfo m = do
   (gInfo', m') <- deleteSupportChatIfExists db user gInfo m
@@ -2276,12 +2295,14 @@ fullyDeleteMemberRecordIO db user gInfo m = do
     else deleteGroupMember db user m'
   pure gInfo'
 
-updateMemberRecordDeletedIO :: DB.Connection -> User -> GroupInfo -> GroupMember -> GroupMemberStatus -> IO GroupInfo
-updateMemberRecordDeletedIO db user@User {userId} gInfo m newStatus = do
-  (gInfo', m') <- deleteSupportChatIfExists db user gInfo m
-  updateGroupMemberStatus db userId m' newStatus
-  deactivateRelay_ db m
-  pure gInfo'
+updateMemberRecordDeleted :: User -> GroupInfo -> GroupMember -> GroupMemberStatus -> CM GroupInfo
+updateMemberRecordDeleted user@User {userId} gInfo m newStatus = do
+  cxt <- chatStoreCxt
+  withStore' $ \db -> do
+    (gInfo', m') <- deleteSupportChatIfExists db user gInfo m
+    updateGroupMemberStatus db userId m' newStatus
+    deactivateRelay_ db m
+    removeSubmembers db cxt user gInfo' m
 
 removeSubmembers :: DB.Connection -> StoreCxt -> User -> GroupInfo -> GroupMember -> IO GroupInfo
 removeSubmembers db cxt user gInfo m =
@@ -2904,6 +2925,7 @@ data MemberSendAction = MSASend Connection | MSAPending | MSAForwarded
 
 memberSendAction :: GroupInfo -> NonEmpty (ChatMsgEvent e) -> [GroupMember] -> GroupMember -> Maybe MemberSendAction
 memberSendAction gInfo@GroupInfo {membership} events members m@GroupMember {memberStatus, memberVia}
+  -- submembers have no connections
   | isJust memberVia = Nothing
   -- groups with relays require newer version - we don't need to check member version for batching and forwarding support
   | useRelays' gInfo =
@@ -3098,6 +3120,7 @@ saveSndChatItems user cd sendAs itemsData itemTimed live = do
 roundDownToSecond :: UTCTime -> UTCTime
 roundDownToSecond t@UTCTime {utctDayTime} = t {utctDayTime = fromInteger (floor utctDayTime)}
 
+-- the end of the current second, after the items created in it
 asNewItemTs :: ChatItemTs -> UTCTime -> Maybe ChatItemTs
 asNewItemTs itemTs = mfilter (> itemTs) . Just . addUTCTime 0.999 . roundDownToSecond
 

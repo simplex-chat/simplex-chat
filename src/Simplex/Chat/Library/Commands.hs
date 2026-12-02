@@ -889,6 +889,7 @@ processChatCommand cxt nm = \case
                             void $ updateChatTsStats db cxt user (CDGroupSnd gInfo Nothing) currentTs Nothing
                             setChatItemTs db ci'' newTs
                           Nothing -> pure ci''
+                      -- reloaded for editable and deletable at the new item time
                       ci'' :: ChatItem 'CTGroup 'MDSnd <- case newTs_ of
                         Just _ ->
                           withFastStore (\db -> getGroupCIWithReactions db user gInfo itemId) >>= \case
@@ -3348,11 +3349,9 @@ processChatCommand cxt nm = \case
                 else void $ deleteOrUpdateMemberRecordIO db user gInfo m
               void $ removeSubmembers db cxt user gInfo m
               pure m {memberStatus = GSMemRemoved}
-      deleteMessages user gInfo@GroupInfo {membership} ms = do
-        delMems <- (ms <>) . concat <$> withFastStore' (\db -> mapM (getSubmembers db cxt user) ms)
-        if groupFeatureUserAllowed SGFFullDelete gInfo
-          then deleteGroupMembersCIs user gInfo delMems
-          else markGroupMembersCIsDeleted user gInfo delMems membership
+      deleteMessages user gInfo@GroupInfo {membership} ms
+        | groupFeatureUserAllowed SGFFullDelete gInfo = deleteGroupMembersCIs user gInfo ms
+        | otherwise = markGroupMembersCIsDeleted user gInfo ms membership
   APILeaveGroup groupId -> withUser $ \user@User {userId} -> do
     g@(GIK gInfo@GroupInfo {membership} _) <- withFastStore $ \db -> getGroupInfoKeys db cxt user groupId
     filesInfo <- withFastStore' $ \db -> getGroupFileInfo db user gInfo
@@ -7492,11 +7491,7 @@ chatCommandP =
         <|> (A.char '#' $> SRGroup <*> A.decimal <*> optional gcScopeP <*> (A.char '(' *> sendAsP <* A.char ')' <|> pure SAUser))
     sendAsP =
       "as_" *> A.takeTill (== '=') <* A.char '=' >>= \case
-        "group" ->
-          A.takeWhile1 isAlpha >>= \case
-            "on" -> pure SAGroup
-            "off" -> pure SAUser
-            _ -> fail "bad as_group"
+        "group" -> ("on" $> SAGroup) <|> ("off" $> SAUser)
         "member" -> SAMember <$> A.decimal
         _ -> fail "bad send as"
     gcScopeP = "(_support" *> (GCSMemberSupport <$> optional (A.char ':' *> A.decimal)) <* A.char ')'

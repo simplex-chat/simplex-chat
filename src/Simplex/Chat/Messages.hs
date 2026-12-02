@@ -566,6 +566,7 @@ highPriority CIMeta {priority} = priority == MPHigh
 mkCIMeta :: ChatItemId -> CIContent d -> Text -> CIStatus d -> Maybe Bool -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe (CIDeleted c) -> Bool -> Maybe CITimed -> Maybe Bool -> Bool -> MsgPriority -> Bool -> Maybe NominalDiffTime -> UTCTime -> ChatItemTs -> Maybe GroupMemberId -> SendAs GroupMember -> Maybe MsgVerified -> UTCTime -> UTCTime -> CIMeta c d
 mkCIMeta itemId itemContent itemText itemStatus sentViaProxy itemSharedMsgId itemForwarded itemDeleted itemEdited itemTimed itemLive userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember sentAs msgVerified createdAt updatedAt =
   let withinTimeLimit = deletable' itemContent itemDeleted editTimeLimit itemTs currentTs
+      -- items sent as a member are deleted only by moderation
       deletable = withinTimeLimit && isNothing (sendAsMember sentAs)
       editable = withinTimeLimit && isNothing itemForwarded
       hasLink = BoolDef hasLink_
