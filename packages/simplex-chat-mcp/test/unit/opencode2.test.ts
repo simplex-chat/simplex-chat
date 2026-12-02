@@ -256,10 +256,11 @@ describe("start of the plugin of opencode 2", () => {
     expect(server).toBeUndefined()
   })
 
-  it("opens a root session of its project when it is created, and none of another project or for a subagent", async () => {
+  it("opens a root session of its project when it is created, and none of another project, of a workspace or for a subagent", async () => {
     await open()
     emit("session.created", {sessionID: "ses_2", location: {directory}})
     emit("session.created", {sessionID: "ses_other", location: {directory: "/p/other"}})
+    emit("session.created", {sessionID: "ses_workspace", location: {directory, workspaceID: "wrk_1"}})
     emit("session.created", {sessionID: "ses_child", parentID: "ses_1", agent: "general", location: {directory}})
     await until(() => attached.length === 2)
     await settled()
@@ -418,11 +419,15 @@ describe("permissions", () => {
     emit("session.tool.input.started", {sessionID: "ses_1", assistantMessageID: "msg_1", id: "call_1", name: "shell"})
     emit("session.tool.failed", {sessionID: "ses_1", assistantMessageID: "msg_1", id: "call_1", error: {message: "stopped"}})
     await until(() => asks[0].closed && replies.length === 1)
+    await call("shell", {command: "ls -la"}, {id: "call_2"})
     asked({id: "per_2", source: {messageID: "msg_1", id: "call_2"}})
     await until(() => asks.length === 2)
+    asked({id: "per_3", action: "edit", resources: ["a.png"], source: {messageID: "msg_0", id: "call_0"}})
+    await until(() => asks.length === 3)
     emit("session.execution.interrupted", {sessionID: "ses_1", reason: "user"})
     await until(() => asks[1].closed && replies.length === 2)
     expect(replies.map(({decision}) => decision)).toEqual(["reject", "reject"])
+    expect(asks[2].closed).toBe(false)
   })
 
   it("shows the diff of a change when the rules allow to read the file, and its size otherwise", async () => {
@@ -466,6 +471,39 @@ describe("permissions", () => {
     await settled()
     await call("shell", {command: "git status"}, {id: "call_4", sessionID: "ses_child"})
     expect(await evaluate({sessionID: "ses_child", source: {id: "call_4"}})).toBe("allow")
+    emit("session.created", {sessionID: "ses_grandchild", parentID: "ses_aut_a_1", agent: "general", location: {directory}})
+    await settled()
+    await call("shell", {command: "git status"}, {id: "call_5", sessionID: "ses_grandchild"})
+    expect(await evaluate({sessionID: "ses_grandchild", source: {id: "call_5"}})).toBe("ask")
+    await call("automation_create", {name: "nightly"}, {id: "call_6"})
+    expect(await evaluate({action: "subagent", resources: ["general"], source: {id: "call_6"}})).toBe("ask")
+    await Promise.resolve(hooks.prompt({sessionID: "ses_1", prompt: {text: "check"}, metadata: {automation: {id: "aut_a"}}}))
+    await call("shell", {command: "git status"}, {id: "call_7"})
+    expect(await evaluate({source: {id: "call_7"}})).toBe("ask")
+    expect(await evaluate({sessionID: "ses_child", source: {id: "call_4"}})).toBe("ask")
+    await typed("go on")
+    expect(await evaluate({source: {id: "call_7"}})).toBe("allow")
+    emit("session.execution.succeeded", {sessionID: "ses_1"})
+    await settled()
+  })
+
+  it("checks the open calls of programs of Code Mode again before the approval for the session allows a request", async () => {
+    await open()
+    line({tools: [{tool: "read", approvedBy: "Alice"}]})
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "simplex-mcp-oc2-out-")))
+    for (const folder of ["open", "closed"]) mkdirSync(join(outside, folder))
+    writeFileSync(join(outside, "open/notes.txt"), "x")
+    writeFileSync(join(outside, "closed/notes.txt"), "x")
+    agentRules = [{action: "*", resource: "*", effect: "allow"}, {action: "external_directory", resource: "*", effect: "ask"}, {action: "external_directory", resource: `${join(outside, "open")}/*`, effect: "allow"}]
+    const path = join(outside, "open/notes.txt")
+    await call("execute", {code: "await tools.read({path})"}, {id: "call_x"})
+    await call("read", {path}, {id: "call_x_0", codemode: true})
+    expect(await evaluate({action: "read", resources: [path], source: {id: "call_x"}})).toBe("allow")
+    rmSync(path)
+    symlinkSync(join(outside, "closed/notes.txt"), path)
+    expect(await evaluate({action: "read", resources: [path], source: {id: "call_x"}})).toBe("ask")
+    rmSync(outside, {recursive: true})
   })
 
   it("checks the paths of a call again before the approval for the session allows its request", async () => {

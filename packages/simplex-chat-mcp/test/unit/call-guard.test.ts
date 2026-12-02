@@ -618,7 +618,7 @@ describe("calls of opencode 2", () => {
   it("check the path arguments of each tool through its links, with ~ as the home folder and the other names of a path", async () => {
     link("other/notes.txt", "notes.txt")
     const refusal = `${join(project, "notes.txt")} is a link to ${join(dir, "other/notes.txt")}. Use that path.`
-    for (const [tool, field] of [["read", "path"], ["write", "path"], ["edit", "path"], ["glob", "path"], ["grep", "path"], ["generate_video", "path"], ["generate_video", "start"]]) await expect(call2(tool, {[field]: "notes.txt"})).rejects.toThrow(refusal)
+    for (const [tool, field] of [["read", "path"], ["write", "path"], ["edit", "path"], ["glob", "path"], ["grep", "path"], ["generate_video", "path"], ["generate_video", "start"], ["machine_copy", "from"], ["machine_move", "to"]]) await expect(call2(tool, {[field]: "notes.txt"})).rejects.toThrow(refusal)
     await expect(call2("generate_image", {images: ["https://example.com/a.png", "notes.txt"]})).rejects.toThrow(refusal)
     await expect(call2("generate_video", {references: ["notes.txt"]})).rejects.toThrow(refusal)
     await expect(call2("read", {path: `local:${join(project, "notes.txt")}`})).rejects.toThrow(refusal)
@@ -750,6 +750,15 @@ describe("calls of opencode 2", () => {
     link("other/notes.txt", "https:/notes.txt")
     await expect(call2("read", {path: "https://notes.txt"})).rejects.toThrow(`${join(project, "https:/notes.txt")} is a link to`)
     await call2("generate_image", {images: ["https://notes.txt"]})
+  })
+
+  it("refuse a move of the session to a folder through a link, and keep the path of another machine as written", async () => {
+    link("other", "out")
+    await expect(call2("opencode_session_move", {directory: "out"})).rejects.toThrow(`${join(project, "out")} is a link to ${join(dir, "other")}. Use that path.`)
+    await call2("opencode_session_move", {directory: "src"})
+    await expect(call2("machine_copy", {from: `local:${join(project, "out/notes.txt")}`, to: "gpu:~/notes.txt"})).rejects.toThrow("is a link to")
+    for (const path of ["gpu:~/a/../b.txt", "local:/a/../b.txt", "wrk_1:/a/../b.txt"]) expect(await call2("read", {path})).toEqual({path})
+    expect(await call2("read", {path: "src/../src/a.ts"})).toEqual({path: join(project, "src/a.ts")})
   })
 
   it("take tools named like the members of an object as other tools", async () => {
