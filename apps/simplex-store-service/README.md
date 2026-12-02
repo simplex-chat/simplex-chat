@@ -1280,9 +1280,11 @@ Content-Type: text/plain
 {"label": "alicebakery"}
 ```
 
-It answers `200 {"unavailable": true}` for a label that an order would refuse by the list, and for one
-over 63 characters, else `{"unavailable": false}`, as for every label of up to 63 characters while the list
-is empty or not set.
+It answers `200 {"unavailable": true}` for a label that an order would refuse by the list, for one that a
+paid order here holds, as an order's check and the search's `taken` find it, and for one over 63 characters,
+else `{"unavailable": false}`. A paid order holds its label from its payment until it is registered, taken,
+ended or cancelled on a reversal of its payment, or its month ends. A name registered on chain is refused by
+the pages' own chain reads.
 A body that is not such an object answers `400 bad_request`. Its answers have
 `Access-Control-Allow-Origin: https://app.simplex.domains`, and a `text/plain` request is sent by browsers
 without a preflight. A client's network has 20 checks a minute, and the label is not logged. Without
