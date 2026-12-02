@@ -158,47 +158,32 @@ class ImageFileTypeTest {
   @Test
   fun testTransferredPictureIsTakenAsItsBytes() {
     val png = encoded("png")
-    val file = assertNotNull(transferredPictureFile(transferable(DataFlavor("image/png; class=java.io.InputStream") to { ByteArrayInputStream(png) })))
-    assertTrue(file.name.endsWith(".png"))
-    assertContentEquals(png, file.readBytes())
-    file.delete()
+    assertTakenAsFile(transferable(DataFlavor("image/png; class=java.io.InputStream") to { ByteArrayInputStream(png) }), "png", png)
   }
 
   @Test
   fun testTransferredPictureWithItsBytesIsNotDecodedByThePlatform() {
     val jpeg = encoded("jpg")
     val offered = transferable(DataFlavor.imageFlavor to { error("decoded by the platform") }, DataFlavor("image/jpeg; class=java.io.InputStream") to { ByteArrayInputStream(jpeg) })
-    val file = assertNotNull(transferredPictureFile(offered))
-    assertTrue(file.name.endsWith(".jpg"))
-    assertContentEquals(jpeg, file.readBytes())
-    file.delete()
+    assertTakenAsFile(offered, "jpg", jpeg)
   }
 
   @Test
   fun testTransferredBmpIsTakenAsItsBytes() {
     val bmp = encoded("bmp")
-    val file = assertNotNull(transferredPictureFile(transferable(DataFlavor("image/bmp; class=java.io.InputStream") to { ByteArrayInputStream(bmp) })))
-    assertTrue(file.name.endsWith(".bmp"))
-    assertContentEquals(bmp, file.readBytes())
-    file.delete()
+    assertTakenAsFile(transferable(DataFlavor("image/bmp; class=java.io.InputStream") to { ByteArrayInputStream(bmp) }), "bmp", bmp)
   }
 
   @Test
   fun testPngOfTheWindowsOrMacosClipboardIsTakenAsItsBytes() {
     val png = encoded("png")
-    val file = assertNotNull(transferredPictureFile(offeredAs("PNG", png)))
-    assertTrue(file.name.endsWith(".png"))
-    assertContentEquals(png, file.readBytes())
-    file.delete()
+    assertTakenAsFile(offeredAs("PNG", png), "png", png)
   }
 
   @Test
   fun testJpegOfTheWindowsOrMacosClipboardIsTakenAsItsBytes() {
     val jpeg = encoded("jpg")
-    val file = assertNotNull(transferredPictureFile(offeredAs("JFIF", jpeg)))
-    assertTrue(file.name.endsWith(".jpg"))
-    assertContentEquals(jpeg, file.readBytes())
-    file.delete()
+    assertTakenAsFile(offeredAs("JFIF", jpeg), "jpg", jpeg)
   }
 
   @Test
@@ -207,11 +192,8 @@ class ImageFileTypeTest {
     val dib = bmp.copyOfRange(14, bmp.size)
     val headerRequests = mutableListOf<ByteArray>()
     chatImageBmpHeader = { headerRequests += it; bmp.copyOf(14) }
-    val file = assertNotNull(transferredPictureFile(offeredAs("DIB", jdkWindowsBitmap(dib, paletteEntries = 2))))
-    assertTrue(file.name.endsWith(".bmp"))
-    assertContentEquals(bmp, file.readBytes())
+    assertTakenAsFile(offeredAs("DIB", jdkWindowsBitmap(dib, paletteEntries = 2)), "bmp", bmp)
     assertContentEquals(dib, headerRequests.single())
-    file.delete()
   }
 
   @Test
@@ -238,6 +220,16 @@ class ImageFileTypeTest {
   @Test
   fun testTransferredTextIsNotTakenAsAPicture() {
     assertNull(transferredPictureFile(transferable(DataFlavor.stringFlavor to { "text" })))
+  }
+
+  private fun assertTakenAsFile(offered: Transferable, ext: String, bytes: ByteArray) {
+    val file = assertNotNull(transferredPictureFile(offered))
+    try {
+      assertTrue(file.name.endsWith(".$ext"))
+      assertContentEquals(bytes, file.readBytes())
+    } finally {
+      file.delete()
+    }
   }
 
   private fun transferable(vararg offered: Pair<DataFlavor, () -> Any>): Transferable = object : Transferable {

@@ -226,27 +226,11 @@ class ImageDecodeBoundsTest {
   }
 
   @Test
-  fun testWallpaperPickedInAFormatOfTheCoreIsSavedAsItsBytes() {
-    val picked = fixtureFile("test.jpg")
-    val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
-    try {
-      assertContentEquals(picked.readBytes(), File(getWallpaperFilePath(fileName)).readBytes())
-      assertEquals(listOf(), core.opened.toList())
-    } finally {
-      removeWallpaperFile(fileName)
-    }
-  }
+  fun testWallpaperPickedInAFormatOfTheCoreIsSavedAsItsBytes() = assertPickedWallpaperIsSavedAsItsBytes(fixtureFile("test.jpg"))
 
   @Test
   fun testWallpaperPickedAsBmpIsSavedAsItsBytes() = withTempDir { dir ->
-    val picked = dir.resolve("picked.bmp").toFile().apply { writeBytes(encodeImage(7, 5, "bmp")) }
-    val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
-    try {
-      assertContentEquals(picked.readBytes(), File(getWallpaperFilePath(fileName)).readBytes())
-      assertEquals(listOf(), core.opened.toList())
-    } finally {
-      removeWallpaperFile(fileName)
-    }
+    assertPickedWallpaperIsSavedAsItsBytes(dir.resolve("picked.bmp").toFile().apply { writeBytes(encodeImage(7, 5, "bmp")) })
   }
 
   @Test
@@ -275,6 +259,16 @@ class ImageDecodeBoundsTest {
     try {
       val saved = ImageIO.read(File(getWallpaperFilePath(fileName)))
       assertEquals(1500 to 1000, saved.width to saved.height)
+    } finally {
+      removeWallpaperFile(fileName)
+    }
+  }
+
+  private fun assertPickedWallpaperIsSavedAsItsBytes(picked: File) {
+    val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
+    try {
+      assertContentEquals(picked.readBytes(), File(getWallpaperFilePath(fileName)).readBytes())
+      assertEquals(listOf(), core.opened.toList())
     } finally {
       removeWallpaperFile(fileName)
     }
