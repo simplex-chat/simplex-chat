@@ -146,7 +146,7 @@ toStoredNameOrder now ((nameOrderId, simplexDomain, opens, accountIndex, address
               simplexDomain = StrJSON simplexDomain,
               opens,
               account = walletAddress accountIndex address,
-              kind = NOKCode {codeShown = shownCode code, years},
+              kind = NOKCode {codeShown = shownNameCode code, years},
               stage = orderStage,
               termEnds,
               terms,
@@ -163,11 +163,6 @@ toStoredNameOrder now ((nameOrderId, simplexDomain, opens, accountIndex, address
     invalid e = Left $ SEInternalError $ "name order " <> show nameOrderId <> " " <> e
     decoded :: FromJSON a => String -> Text -> Either StoreError a
     decoded what = maybe (invalid $ "has an unreadable " <> what) Right . decodeJSON
-
-shownCode :: Text -> Text
-shownCode code = case T.splitOn "-" code of
-  groups@(_ : _ : _ : _) -> T.intercalate "-" (take 2 groups) <> "…" <> last groups
-  _ -> code
 
 setNameOrderSending :: DB.Connection -> Int64 -> SentFields -> UTCTime -> UTCTime -> IO Bool
 setNameOrderSending db = sentFieldsWritten db "draft"

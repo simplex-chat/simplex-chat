@@ -22,7 +22,7 @@ Part 3's recommendations are applied: Q47 b, Q55 a, Q51 a, Q39 b, Q50 a, Q53 a, 
 | C1 | The Welcome screen offers I have a code alone; Register a name comes with payment. |
 | C2 | 2·4 Taken shows the order reference for support; the code stays with the order (R7) until U5. |
 | C3 | The address row of a profile with a name set by hand keeps today's screen (Q42 is decided with PR13). |
-| C4 | The core takes an order's terms from the store service, as the lookup answers none (`snrc-resolve.py` sends no terms); a search takes none. |
+| C4 | The core takes an order's terms from the store service, as the deployed resolver answers none (`snrc-resolve.py` sends no terms); a search takes none. |
 | C5 | A test build pins the local chain's deployment, the local store service and the local SMP server with the names role, in a commit of a test branch that is never merged. |
 | C6 | A reveal the service clears, or a failed read, is signed again by the worker when its terms are the ones signed and its deployment is pinned (Q40 a); otherwise the order is refused `terms_changed`. |
 | C7 | An order is `sending` from its signature until the service answers; the worker sends it again, and the service answers an exact resend with the same registration. |
@@ -226,7 +226,10 @@ The CLI forms of the active profile: `/name code <code>`, `/name search <name>`,
 - A hidden profile is refused at the order and at its registration, and a profile whose address has no short link with data; the app offers the code flow only to a profile that is not hidden, on this device.
 - An unsent draft is reused only for the same name; a draft of another name is deleted, and the new one has a new account, as a register that failed after its signing read has named the account with its name to the service.
 - The term end is written again with the signed duration when the order is sent.
-- A tag or a state of the service that the core does not know is kept to 32 letters, digits and underscores; a terms link is a printable web link.
+- A tag or a state of the service that the core does not know is kept to 32 letters, digits and underscores, and reads as `unknown` when it filters to a known one.
+- The core parses the code and returns its shown form with the check; the app sends the check once the text holds 23 letters or digits.
+- A profile update writes the active user only when it is the profile updated, so that a claim in the background leaves another active profile as it is.
+- A read of a placed order refused `bad_request` clears the clock offset and the order's request key.
 - An order becomes sending only from a draft, in one write; a refusal is written only to the stage it answers.
 - The wallet is not deleted while a sending or placed order holds its keys.
 - A registration id from the service is 1 to 64 letters, digits, `_` and `-`.

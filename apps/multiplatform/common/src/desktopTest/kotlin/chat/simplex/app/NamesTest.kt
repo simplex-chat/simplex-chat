@@ -27,7 +27,7 @@ class NamesTest : RecordedApiTest() {
   @Test
   fun codeCheck() = recorded("names/code-check") {
     val r = runBlocking { ChatController.apiCheckNameCode(null, 1, "NAME_CODE") }
-    assertEquals(NameCodeCheck(minLength = 8, years = 2, state = NameCodeState.Unused), assertIs<NameResult.Ok<NameCodeCheck>>(r).value)
+    assertEquals(NameCodeCheck(codeShown = "SN8-CODE…SHOWN", minLength = 8, years = 2, state = NameCodeState.Unused), assertIs<NameResult.Ok<NameCodeCheck>>(r).value)
   }
 
   @Test
@@ -111,7 +111,7 @@ class NamesTest : RecordedApiTest() {
 
   @Test
   fun unknownCodeState() {
-    val check = json.decodeFromString<NameCodeCheck>("""{"minLength": 8, "years": 2, "state": "frozen"}""")
+    val check = json.decodeFromString<NameCodeCheck>("""{"codeShown": "SN8-CODE…SHOWN", "minLength": 8, "years": 2, "state": "frozen"}""")
     assertEquals(NameCodeState.Unknown("frozen"), check.state)
     assertEquals(""""frozen"""", json.encodeToString(NameCodeState.serializer(), check.state))
   }

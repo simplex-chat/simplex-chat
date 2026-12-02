@@ -72,7 +72,7 @@ import Simplex.Chat.Names.Abi (Hex32 (..))
 import Simplex.Chat.Names.Registration (Registration, codeDisputeDays, yearsFor)
 import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms (..), CodeState (..), FailReason (..), NameCommand (..), NameRefusal (..), NameRequest (..), NamesDeployment (..), PhaseView (..), RegistrationId, RegistrationView (..), RequestKeyBinding (..), RevealLinks (..), RevealRequest, SentFields (..), Signing (..), ToSign (..))
 import Simplex.Chat.Names.Sign (NameAccount, NameRequestKey (..), bindRequestKey, nameAccount, nameRegistration, orderFields, signReveal)
-import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameTermsText (..), RegistrationStage (..), nameOrderActive, nameTermsText)
+import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameTermsText (..), RegistrationStage (..), nameOrderActive, nameTermsText, shownNameCode)
 import Simplex.Chat.Store.Names (NewNameOrder (..), StoredNameOrder (..), createNameOrder, deleteDraftNameOrder, getNameOrder, hasNameOrders, getNameOrders, getUnsentDraftNameOrder, setNameOrderPlaced, setNameOrderResent, setNameOrderSending, setNameOrderView, setPlacedNameOrderRefused, setSentNameOrderRefused, updateDraftNameOrder)
 import Simplex.Chat.Wallet (WalletAddress (..), WalletInfo (..), deriveAccount, masterMnemonic, newEntropy)
 import Simplex.Chat.Call
@@ -1596,8 +1596,9 @@ processChatCommand cxt nm = \case
     now <- liftIO getCurrentTime
     CRWalletMnemonic user . masterMnemonic <$> withFastStore (\db -> setWalletWordsShown db now >> getWalletEntropy db)
   APIDeleteWallet -> withUser_ $ do
-    whenM (withFastStore' hasNameOrders) $ throwCmdError "the wallet holds the keys of name orders"
-    withFastStore deleteWallet >> ok_
+    deleted <- withFastStore $ \db -> ifM (liftIO $ hasNameOrders db) (pure False) (True <$ deleteWallet db)
+    unless deleted $ throwCmdError "the wallet holds the keys of name orders"
+    ok_
   APICheckNameCode userId code -> withUserId userId $ \user ->
     CRNameCodeCheck user <$> checkNameCode nm user code
   APISearchName userId (StrJSON domain) -> withUserId userId $ \user ->
@@ -4246,8 +4247,8 @@ processChatCommand cxt nm = \case
             setMyAddressData' (user :: User) {profile = updatedUserProfile user p' ts}
           -- read contacts before user update to correctly merge preferences
           contacts <- withFastStore' $ \db -> getUserContacts db cxt user
-          user' <- updateUser
-          asks currentUser >>= atomically . (`writeTVar` Just user')
+          user'@User {userId = updatedUserId} <- updateUser
+          asks currentUser >>= atomically . (`modifyTVar'` \case Just User {userId = activeUserId} | activeUserId == updatedUserId -> Just user'; u -> u)
           withChatLock "updateProfile" $ do
             summary <- sendUpdateToContacts user' contacts
             pure $ CRUserProfileUpdated user' (fromLocalProfile p) p' summary
@@ -5855,7 +5856,7 @@ checkNameCode :: NetworkRequestMode -> User -> Text -> CM NameCodeCheck
 checkNameCode nm user codeText = do
   code <- nameCodeText codeText
   nameServiceRequest nm user Nothing STCCheckNameCode {code} >>= \case
-    STPNameCode {minLength, years, state} -> pure NameCodeCheck {minLength, years, state}
+    STPNameCode {minLength, years, state} -> pure NameCodeCheck {codeShown = shownNameCode code, minLength, years, state}
     r -> nameServiceRefused r
 
 nameCodeText :: Text -> CM Text
@@ -6210,16 +6211,16 @@ readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, 
     Just view -> do
       claim <- case vwPhase view of
         PVRegistered {} | not shown -> ownedNameClaim
-        _ -> pure $ Just shown
+        _ -> pure $ if shown then ClaimSet else ClaimNotSet
       now <- liftIO getCurrentTime
-      withStore' $ \db -> setNameOrderView db nameOrderId view (fromMaybe False claim) now
-      pure $ isNothing claim
+      withStore' $ \db -> setNameOrderView db nameOrderId view (claim == ClaimSet) now
+      pure $ claim == ClaimWaitsActivation
   where
     ownedNameClaim =
       nameOwnership user order >>= \case
         OwnedByAccount -> claimName user order
-        NotResolved -> pure $ Just False
-        OwnedByOther -> Just False <$ logError ("name order " <> tshow nameOrderId <> ": the lookup names another owner")
+        NotResolved -> pure ClaimNotSet
+        OwnedByOther -> ClaimNotSet <$ logError ("name order " <> tshow nameOrderId <> ": the lookup names another owner")
     readView = do
       key <- orderRequestKey nameOrderId (orderAccount accountIndex)
       view <- registrationCommand key NCReadRegistration {registrationId, seenVersion = Nothing}
@@ -6231,6 +6232,10 @@ readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, 
     registrationCommand key command =
       nameServiceRequest NRMBackground user (Just key) (nameRequestCommand key command) >>= \case
         STPNameRegistration {registration} -> pure registration
+        r@STPNameRefused {refusal = NRBadRequest} -> do
+          asks namesClockOffset >>= atomically . (`writeTVar` Nothing)
+          asks nameRequestKeys >>= atomically . TM.delete nameOrderId
+          nameServiceRefused r
         r -> nameServiceRefused r
     revealAgain key view toSign@(_, asked) = do
       (deployment, _) <- namesConfig NRMBackground user
@@ -6251,17 +6256,20 @@ refuseSentNameOrder nameOrderId refusal = do
   now <- liftIO getCurrentTime
   withStore' $ \db -> setSentNameOrderRefused db nameOrderId (nameRefusalTag refusal) now
 
-claimName :: User -> NameOrder -> CM (Maybe Bool)
+data NameClaim = ClaimSet | ClaimNotSet | ClaimWaitsActivation
+  deriving (Eq)
+
+claimName :: User -> NameOrder -> CM NameClaim
 claimName User {userId} NameOrder {simplexDomain, opens} = case opens of
-  NONothing -> pure $ Just True
+  NONothing -> pure ClaimSet
   NOAddress ->
     (readTVarIO =<< asks currentUser) >>= \case
       Just User {userId = activeUserId}
         | activeUserId == userId -> do
             cxt <- chatStoreCxt
-            (Just True <$ processChatCommand cxt NRMBackground (APISetUserDomain userId $ Just simplexDomain))
-              `catchAllErrors` \e -> Just False <$ logNote ("name claim not set yet: " <> tshow e)
-      _ -> pure Nothing
+            (ClaimSet <$ processChatCommand cxt NRMBackground (APISetUserDomain userId $ Just simplexDomain))
+              `catchAllErrors` \e -> ClaimNotSet <$ logNote ("name claim not set yet: " <> tshow e)
+      _ -> pure ClaimWaitsActivation
 
 -- | The only clock badge code reads, so a test can move the client and the service together.
 badgeNow :: CM UTCTime

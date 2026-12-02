@@ -20,6 +20,7 @@ module Simplex.Chat.Names.Types
     nameTermsText,
     nameOrderActive,
     registrationStage,
+    shownNameCode,
   )
 where
 
@@ -111,7 +112,7 @@ data NameAvailability
 data NameTermsText = NameTermsText {community :: Bool, link :: Text, termsHash :: Hex32, text :: Text}
   deriving (Eq, Show)
 
-data NameCodeCheck = NameCodeCheck {minLength :: Int, years :: Int, state :: CodeState}
+data NameCodeCheck = NameCodeCheck {codeShown :: Text, minLength :: Int, years :: Int, state :: CodeState}
   deriving (Show)
 
 data NameOrderError
@@ -163,6 +164,11 @@ termsLinkAllowed chainId link = case T.breakOn "#sha256=" link of
     validPath path = ".md" `T.isSuffixOf` path && path /= ".md" && T.all pathChar path && all (`notElem` ["", ".", ".."]) (T.splitOn "/" path)
     pathChar c = isAscii c && (isAlphaNum c || c `elem` ("_./-" :: String))
     lowerHex c = isDigit c || (c >= 'a' && c <= 'f')
+
+shownNameCode :: Text -> Text
+shownNameCode code = case T.splitOn "-" code of
+  groups@(_ : _ : _ : _) -> T.intercalate "-" (take 2 groups) <> "…" <> last groups
+  _ -> code
 
 nameOrderActive :: NameOrder -> Bool
 nameOrderActive NameOrder {stage} = case stage of

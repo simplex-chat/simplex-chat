@@ -68,7 +68,7 @@ import Simplex.Chat.Badges.Code (NamePrepaidCode, formatBadgeCode, formatNameCod
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.StoreService
 import Simplex.Chat.Controller (ChatCommand (APIDeleteChatItem, APIGroupInfo), ChatConfig (..), ChatController (..), ChatHooks (..), ChatResponse (CRChatItemsDeleted, CRCustomChatResponse, CRGroupCreated, CRGroupInfo, CRNameOrders, CRUserContactLink), defaultChatHooks)
-import Simplex.Chat.Names.Types (NameOrder (..), NameOrderKind (..))
+import Simplex.Chat.Names.Types (NameOrder (..), NameOrderKind (..), shownNameCode)
 import qualified Simplex.Chat.Wallet as W
 import Simplex.Chat.Core (sendChatCmd, sendChatCmdStr)
 import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTGroup))
@@ -457,7 +457,7 @@ testAppNameOrder ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
       _ <- getContactLinks alice True
       alice ##> ("/_name code 1 " <> codeText)
       alice <## "name code unused: 2 years, names of 8 characters or more"
-      apiFixture "names/code-check" alice [(codeText, "NAME_CODE")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name code 1 " <> codeText]}
+      apiFixture "names/code-check" alice [(codeText, "NAME_CODE"), (T.unpack $ shownNameCode $ formatNameCode code, "SN8-CODE…SHOWN")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name code 1 " <> codeText]}
       alice ##> ("/_name order 1 alicebakery.testing address " <> codeText)
       alice <## "name order 1 alicebakery.testing: draft"
       alice <##. "opens your address, code "

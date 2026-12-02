@@ -61,7 +61,7 @@ object NameCodeStateSerializer : KSerializer<NameCodeState> {
 }
 
 @Serializable
-data class NameCodeCheck(val minLength: Int, val years: Int, val state: NameCodeState)
+data class NameCodeCheck(val codeShown: String, val minLength: Int, val years: Int, val state: NameCodeState)
 
 @Serializable
 data class NameTermsText(val community: Boolean, val link: String, val termsHash: String, val text: String)

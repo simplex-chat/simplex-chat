@@ -142,18 +142,7 @@ private fun showNameErrorAlert(err: ChatError?) {
   AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.names_error_title), text = chatModel.controller.nameErrorText(err))
 }
 
-private fun nameCodePrefix(letters: String): Int = Regex("^SN[0-9]+").find(letters)?.value?.length ?: 3
-
-fun shownNameCode(code: String): String {
-  val letters = code.filter { it.isLetterOrDigit() }.uppercase()
-  val prefix = nameCodePrefix(letters)
-  return if (letters.length >= prefix + 10) "${letters.take(prefix)}-${letters.substring(prefix, prefix + 5)}…${letters.takeLast(5)}" else "…"
-}
-
-private fun nameCodeComplete(text: String): Boolean {
-  val letters = text.filter { it.isLetterOrDigit() }.uppercase()
-  return letters.length >= nameCodePrefix(letters) + 20
-}
+private fun nameCodeComplete(text: String): Boolean = text.count { it.isLetterOrDigit() } >= 23
 
 private fun nameLabel(text: String): String =
   text.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }.take(63)
@@ -329,7 +318,7 @@ private fun NameSearchLayout(
       Text(nameTLD, color = MaterialTheme.colors.secondary)
     }
     Text(
-      String.format(stringResource(MR.strings.names_your_code_covers), shownNameCode(code), check.minLength),
+      String.format(stringResource(MR.strings.names_your_code_covers), check.codeShown, check.minLength),
       style = MaterialTheme.typography.caption,
       color = MaterialTheme.colors.secondary
     )
@@ -821,7 +810,7 @@ fun PreviewNamesWelcome() {
 @Composable
 fun PreviewNameCode() {
   SimpleXTheme {
-    NameCodeLayout(remember { mutableStateOf(TextFieldValue("SN8-4K2P7-9QW3E-MX6TR-8HJ52")) }, NameCodeCheck(minLength = 8, years = 5, state = NameCodeState.Unused), null, onUse = {})
+    NameCodeLayout(remember { mutableStateOf(TextFieldValue("SN8-4K2P7-9QW3E-MX6TR-8HJ52")) }, NameCodeCheck(codeShown = "SN8-4K2P7…8HJ52", minLength = 8, years = 5, state = NameCodeState.Unused), null, onUse = {})
   }
 }
 
@@ -832,7 +821,7 @@ fun PreviewNameSearch() {
     NameSearchLayout(
       remember { mutableStateOf(TextFieldValue("dynamism")) },
       "SN8-4K2P7-9QW3E-MX6TR-8HJ52",
-      NameCodeCheck(minLength = 8, years = 5, state = NameCodeState.Unused),
+      NameCodeCheck(codeShown = "SN8-4K2P7…8HJ52", minLength = 8, years = 5, state = NameCodeState.Unused),
       NameSearch("dynamism.simplex", NameAvailability.Available),
       null,
       ordering = false,

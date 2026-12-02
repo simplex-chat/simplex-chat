@@ -103,7 +103,7 @@ import Network.HTTP.Client (defaultManagerSettings, newManager, responseHeaders)
 import Network.HTTP.Types (Header, hContentType, status404)
 import Network.Wai (Application, requestHeaders)
 import qualified Network.Wai.Handler.Warp as Warp
-import Simplex.Chat.Badges.Code (formatNameCode, nameLength, nameLengthInt, randomNamePrepaidCode)
+import Simplex.Chat.Badges.Code (formatNameCode, nameLength, nameLengthInt, parseNameCode, randomNamePrepaidCode)
 import Simplex.Chat.Badges.Ledger (addMonths)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.PaymentService.Types (CardProvider (..), CryptoCurrency (..), CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
@@ -130,7 +130,7 @@ import StoreService.Names.Phases (RegistrationId (..), awaitChange, newPhases)
 import Simplex.Chat.Names.Registration (DisputeDays, Registration (..), acceptanceDigest, codeDisputeDays, makeCommitment, methodDisputeDays, minDisputeDays, policyDomain, registerIntentDigest, sponsorDomain, termsKind)
 import Simplex.Chat.Names.Service (CodeState (..), NameRefusal (NRUnknown), NamesDeployment (..), RevealLinks (..), TermsLink (..))
 import Simplex.Chat.Names.Sign (NameAccount (..), NameRequestKey (NameRequestKey, binding), bindRequestKey, nameAccount, nameRegistration, orderFields, signReveal)
-import Simplex.Chat.Names.Types (NameTermsText (..), NotRegisteredReason (..), RegistrationStage (..), nameTermsText, registrationStage)
+import Simplex.Chat.Names.Types (NameTermsText (..), NotRegisteredReason (..), RegistrationStage (..), nameTermsText, registrationStage, shownNameCode)
 import Simplex.Chat.Wallet (WalletAddress (..))
 import Simplex.Messaging.Crypto.BIP39 (mkEntropy)
 import Simplex.Messaging.Crypto.BIP44 (mkAccountIndex)
@@ -200,6 +200,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "takes the terms text the app shows only with the link's hash and the link's digest of the text" testAppTermsText
     it "shows the registration stage of each phase: waiting only while signed before the reveal, registered once shown, registering on a failed read and an unknown phase" testRegistrationStage
     it "reads an unknown phase, signing, refusal and code state of a newer service, keeping their text" testUnknownAlternatives
+    it "shows a code by its prefix, its first group and its last, for one and two digits of length" testShownNameCode
   describe "terms" $ do
     it "answers terms_changed with the current terms and community, listed or not, creating nothing, and takes an ini-only name under the general terms" testTermsChanged
     it "takes only the current terms of the name's kind: not an old version, other terms or the other kind, listed or not" testCheckTerms
@@ -2219,6 +2220,16 @@ testAppTermsText = do
   nameTermsText 1 False (linked $ "https://host.example" <> T.dropWhile (/= '/') (T.drop 8 link)) text `shouldBe` refusedLink
   nameTermsText 1 False (linked $ T.replace "/docs/terms.md" "/docs/../terms.md" link) text `shouldBe` refusedLink
   nameTermsText 1 False (linked $ T.replace "terms.md" "terms.txt" link) text `shouldBe` refusedLink
+
+testShownNameCode :: IO ()
+testShownNameCode = do
+  shownNameCode "SN8-4K2P7-9QW3E-MX6TR-8HJ52" `shouldBe` "SN8-4K2P7…8HJ52"
+  shownNameCode "SN10-ABCDE-FGHJK-MNPQR-STVWX" `shouldBe` "SN10-ABCDE…STVWX"
+  drg <- C.newRandom
+  forM_ [6, 9, 10, 63 :: Int] $ \len -> do
+    code <- formatNameCode <$> randomNamePrepaidCode drg (fromJust $ nameLength len)
+    (formatNameCode <$> parseNameCode (T.filter (/= '-') code)) `shouldBe` Just code
+    T.splitOn "…" (shownNameCode code) `shouldBe` [T.intercalate "-" $ take 2 $ T.splitOn "-" code, last $ T.splitOn "-" code]
 
 testRegistrationStage :: IO ()
 testRegistrationStage = do
