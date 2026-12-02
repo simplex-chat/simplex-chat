@@ -213,6 +213,7 @@ displayDecodeSize (bw, bh) s Sandbox.ImageHeader {Sandbox.format, Sandbox.width,
   Sandbox.WebP -> (max w $ webpMinSide width, max h $ webpMinSide height)
   Sandbox.GIF -> (w1, h1)
   Sandbox.BMP -> (w1, h1)
+  Sandbox.TIFF -> sizeWithin (orientedSize (exifOrientation $ Just s) (bw, bh)) (width, height)
   where
     (w1, h1) = sizeWithin (bw, bh) (width, height)
     (w2, h2) = sizeWithin (bh, bw) (width, height)
