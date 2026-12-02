@@ -34,6 +34,7 @@ let prompts: Fields[]
 let replies: Fields[]
 let asserted: Fields[]
 let refusal: Error | undefined
+let asking: boolean
 let states: TerminalState[]
 let hooks: {[name: string]: (input: any) => unknown}
 let tools: Fields[]
@@ -104,6 +105,9 @@ const context = (options: Fields = {}): Context => ({
     assert: async input => {
       asserted.push(input)
       if (refusal !== undefined) throw refusal
+      if (!asking) return
+      emit("permission.asked", {id: `per_${asserted.length}`, sessionID: input.sessionID, action: input.action, resources: input.resources, source: input.source})
+      await settled()
     },
     hook,
   },
@@ -169,6 +173,7 @@ beforeEach(() => {
   replies = []
   asserted = []
   refusal = undefined
+  asking = true
   states = []
   hooks = {}
   tools = []
@@ -454,9 +459,10 @@ describe("permissions", () => {
     expect(await evaluate({effect: "allow", source: {id: "call_2"}})).toBe("allow")
     await call("shell", {command: "git status > out.txt"}, {id: "call_3"})
     expect(asserted).toEqual([{sessionID: "ses_1", agent: "build", action: "shell", resources: ["git status > out.txt"], source: {type: "tool", messageID: "msg_1", id: "call_3"}}])
-    await call("shell", {command: "make > out.txt"}, {id: "call_6"})
-    expect(asserted.at(-1)).toEqual({sessionID: "ses_1", agent: "build", action: "shell", resources: ["make > out.txt"], save: ["make > out.txt"], source: {type: "tool", messageID: "msg_1", id: "call_6"}})
     expect(await evaluate({effect: "ask", source: {id: "call_3"}})).toBe("allow")
+    asking = false
+    await call("shell", {command: "make > out.txt"}, {id: "call_6"})
+    expect(await evaluate({effect: "ask", resources: ["make"], source: {id: "call_6"}})).toBe("ask")
     refusal = new Error("Alice rejected this in the SimpleX group.")
     await expect(call("shell", {command: "x=$(git status)"}, {id: "call_4"})).rejects.toThrow("Alice rejected")
     await expect(call("shell", {command: "git status > b"}, {id: "call_5", codemode: true})).rejects.toThrow("Run it as a call of its own.")

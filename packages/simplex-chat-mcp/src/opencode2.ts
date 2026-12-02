@@ -1,7 +1,7 @@
 import {appendFileSync, readFileSync} from "fs"
 import {join, resolve} from "path"
 import {JsonSchemaType, fromJsonSchema} from "@modelcontextprotocol/server"
-import {CallGuard, Evaluation, Rule, Sessions, opencode2Tools} from "./call-guard"
+import {CallGuard, Evaluation, PermissionRequest, Rule, Sessions, opencode2Tools} from "./call-guard"
 import {ProtocolError, ServiceClient, SpawnService, serviceCommand, spawnService} from "./client"
 import {Config, ConfigError, configVariables, readConfig} from "./config"
 import {createDataFolder, dataRoot, logFile, readSessionFile, sessionFolder} from "./files"
@@ -164,6 +164,9 @@ interface Child {
   task?: {toolUse: string; start: number}
 }
 
+// spec: spec/architecture.md#opencode2-plugin-start
+type Phase = "loaded" | "starting" | "ready"
+
 // spec: spec/architecture.md#opencode2-plugin-onevent
 type Outcome = {type: "succeeded"} | {type: "interrupted"} | {type: "failed"; error: {type: string; message: string}}
 
@@ -223,7 +226,8 @@ class Api implements Sessions, SessionApi {
 
   async rules(sessionID: string, agent: string | undefined): Promise<Rule[]> {
     const [{data: agents}, session] = await Promise.all([this.ctx.agent.list(), this.ctx.session.get({sessionID})])
-    const own = agents.find(({id}) => id === (agent ?? session.agent))?.permissions ?? [{action: "*", resource: "*", effect: "deny"}]
+    const named = agent ?? session.agent
+    const own = (named === undefined ? agents[0] : agents.find(({id}) => id === named))?.permissions ?? [{action: "*", resource: "*", effect: "deny"}]
     return [...own, ...(session.permissions ?? [])].map(({action, resource, effect}) => ({permission: action, pattern: resource, action: effect}))
   }
 
@@ -262,8 +266,7 @@ class Api implements Sessions, SessionApi {
 // spec: spec/architecture.md#opencode2-plugin
 class Plugin {
   private disposed = false
-  private started = false
-  private ready = false
+  private phase: Phase = "loaded"
   private attached = false
   private state: TerminalState = {}
   private emit: (state: TerminalState) => Promise<void> = async () => undefined
@@ -310,7 +313,7 @@ class Plugin {
       attach: async () => {
         this.begin()
         this.attached = true
-        const status = this.ready ? await this.context.client.request<StatusReply>("GET", "/status").catch(error => logError("opencode status", error)) : undefined
+        const status = this.phase === "ready" ? await this.context.client.request<StatusReply>("GET", "/status").catch(error => logError("opencode status", error)) : undefined
         const notice = status === undefined ? this.state.notice : ownerNotice(status)
         const state = stateOf({...this.state, notice})
         this.state = stateOf({notice})
@@ -346,8 +349,8 @@ class Plugin {
 
   // spec: spec/architecture.md#opencode2-plugin-start
   private begin(): void {
-    if (this.started || this.disposed) return
-    this.started = true
+    if (this.phase !== "loaded" || this.disposed) return
+    this.phase = "starting"
     this.run().catch(error => logError("opencode start", error))
   }
 
@@ -372,7 +375,7 @@ class Plugin {
     const {client, root, spawn} = this.context
     const status = await client.ensureService(version, spawn)
     if (!(await this.openFirst(root))) await this.create()
-    this.ready = true
+    this.phase = "ready"
     if (!this.disposed) await this.show({notice: ownerNotice(status)})
   }
 
@@ -466,7 +469,7 @@ class Plugin {
 
   // spec: spec/architecture.md#opencode2-plugin-open
   private async known(id: string): Promise<Session | undefined> {
-    if (this.sessions.has(id) || this.children.has(id) || !this.started) return this.sessions.get(id)
+    if (this.sessions.has(id) || this.children.has(id) || this.phase === "loaded") return this.sessions.get(id)
     const {parentID, agent, model} = await this.ctx.session.get({sessionID: id})
     if (this.disposed) return undefined
     if (model !== undefined) this.models.set(id, model)
@@ -488,10 +491,8 @@ class Plugin {
       case "session.tool.success":
       case "session.tool.failed":
         return calls.ended(event.data.sessionID, event.data.id, event.created)
-      case "permission.asked": {
-        const {id, sessionID, action, resources, source} = event.data
-        return calls.asked({id, sessionID, permission: action, patterns: resources, always: [], ...(source === undefined ? {} : {tool: {callID: source.id}})})
-      }
+      case "permission.asked":
+        return calls.asked(requestOf(event.data))
       case "permission.replied":
         return calls.replied(event.data)
       case "session.execution.succeeded":
@@ -505,7 +506,7 @@ class Plugin {
 
   // spec: spec/architecture.md#opencode2-plugin-onevent
   private onEvent(event: OpencodeEvent): void | Promise<void> {
-    if (!this.started) return
+    if (this.phase === "loaded") return
     switch (event.type) {
       case "session.created": {
         const {sessionID, parentID, agent, model, location} = event.data
@@ -581,7 +582,7 @@ class Plugin {
     const child = this.children.get(sessionID)
     if (child?.task !== undefined) {
       this.sessionOf(child.parent)?.agentEnded(child.task.toolUse, sessionID, outcome.type === "succeeded", outcome.type === "failed" ? outcome.error.message : child.report, at - child.task.start)
-      child.task = undefined
+      Object.assign(child, {task: undefined, report: ""})
     }
     const session = this.sessions.get(sessionID)
     if (session === undefined) return
@@ -643,7 +644,7 @@ class Plugin {
     const whole = await calls.wholeCommand(sessionID, id)
     if (whole === undefined) return
     if (codemode) throw new Error("This command needs an approval. Run it as a call of its own.")
-    await this.ctx.permission.assert({sessionID, agent, action: tool, resources: [whole.command], ...(whole.savable ? {save: [whole.command]} : {}), source: {type: "tool", messageID, id}})
+    await this.ctx.permission.assert({sessionID, agent, action: tool, resources: [whole], source: {type: "tool", messageID, id}})
     calls.approveWhole(sessionID, id)
   }
 
@@ -660,13 +661,14 @@ class Plugin {
       session.refuse(failed)
       return reply("reject", failed)
     }
-    const call = source === undefined ? undefined : calls.known(sessionID, source.id)
+    const known = source === undefined ? undefined : calls.known(sessionID, source.id)
+    const call = known?.tool === "execute" ? undefined : known
     const names = this.toolFields.get(call?.tool ?? "")
     const input = call === undefined || names === undefined ? call?.input : Object.fromEntries(Object.entries(call.input).filter(([name]) => names.includes(name)))
     const files = Array.isArray(metadata.files) ? metadata.files.map(fieldsOf) : []
     const diff = stringOf(metadata.diff) ?? files.flatMap(({patch}) => stringOf(patch) ?? []).join("\n")
     const changed = files.flatMap(({file}) => stringOf(file) ?? []).map(file => resolve(directory, file))
-    const showsDiff = diff === "" || (await calls.mayShow({id, sessionID, permission: action, patterns: resources, always: [], ...(source === undefined ? {} : {tool: {callID: source.id}})}, changed).catch(() => false))
+    const showsDiff = diff === "" || (await calls.mayShow(requestOf(request), changed).catch(() => false))
     if (!calls.isPending(id)) return
     const command = action === opencode2Tools.shell ? stringOf(input?.command) : undefined
     const card = {...permissionCard(action, resources, {...(command === undefined ? {} : {command}), ...(diff === "" ? {} : {diff})}, input ?? {}, showsDiff), ...(input === undefined ? {terminalOnly: true as const} : {})}
@@ -716,6 +718,11 @@ function answered(questions: QuestionInput["questions"], given: {[question: stri
   const answers = questions.map(({question}) => [given[question] ?? ""])
   const content = `User has answered your questions: ${questions.map(({question}, i) => `"${question}"="${answers[i].join(", ") || "Unanswered"}"`).join(", ")}. You can now continue with the user's answers in mind.`
   return {result: {output: {answers}, content, metadata: {answers}}}
+}
+
+// spec: spec/architecture.md#opencode2-permission
+function requestOf({id, sessionID, action, resources, source}: PermissionAsked): PermissionRequest {
+  return {id, sessionID, permission: action, patterns: resources, always: [], ...(source === undefined ? {} : {tool: {callID: source.id}})}
 }
 
 // spec: spec/architecture.md#opencode2-terminal-rpc

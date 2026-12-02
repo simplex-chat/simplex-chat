@@ -665,9 +665,12 @@ describe("calls of opencode 2", () => {
     expect(await guard.wholeCommand("ses_1", "call_a")).toBeUndefined()
     expect(await evaluated("call_a", "allow")).toBe("allow")
     await call2("shell", {command: "git status > out"}, "call_b")
-    expect(await guard.wholeCommand("ses_1", "call_b")).toEqual({command: "git status > out", savable: false})
+    expect(await guard.wholeCommand("ses_1", "call_b")).toBe("git status > out")
     expect(await evaluated("call_b", "allow", ["git status > out"])).toBe("ask")
     expect(await evaluated("call_b", "allow", ["make > out"])).toBe("allow")
+    guard.approveWhole("ses_1", "call_b")
+    expect(await evaluated("call_b", "ask")).toBe("ask")
+    guard.asked({id: "per_1", sessionID: "ses_1", permission: "shell", patterns: ["git status > out"], always: [], tool: {callID: "call_b"}})
     guard.approveWhole("ses_1", "call_b")
     expect(await evaluated("call_b", "ask")).toBe("allow")
     await call2("shell", {command: "git log *.ts"}, "call_c")
@@ -684,7 +687,7 @@ describe("calls of opencode 2", () => {
     const whole = async (command: string): Promise<string | undefined> => {
       const callID = nextId()
       await call2("shell", {command}, callID)
-      return (await guard.wholeCommand("ses_1", callID))?.command
+      return guard.wholeCommand("ses_1", callID)
     }
     for (const command of ['git "push" origin main', "git  push origin main", "git log *.ts", "cd out && git status", "cd .. && git status"]) expect([command, await whole(command)]).toEqual([command, command])
     for (const command of ["git status", "cd src && git status", "git log -1 | head -1"]) expect([command, await whole(command)]).toEqual([command, undefined])
@@ -695,16 +698,10 @@ describe("calls of opencode 2", () => {
     expect(await whole("x=$(git status)")).toBeUndefined()
   })
 
-  it("offer to save only a whole command that would match itself alone and that the configured rules don't allow", async () => {
-    const savable = async (command: string): Promise<boolean | undefined> => {
-      const callID = nextId()
-      await call2("shell", {command}, callID)
-      return (await guard.wholeCommand("ses_1", callID))?.savable
-    }
-    expect(await savable("make > out.txt")).toBe(true)
-    expect(await savable("ls *.md | wc -l > out")).toBe(false)
-    expect(await savable("make > a\\b")).toBe(false)
-    expect(await savable("git status > out")).toBe(false)
+  it("find the instructions of a folder among its files only", async () => {
+    mkdirSync(join(project, "packages/AGENTS.md"))
+    link("other/notes.txt", "packages/CLAUDE.md")
+    await expect(call2("read", {path: "packages/a/b.ts"})).rejects.toThrow(`${join(project, "packages/CLAUDE.md")}, the instructions beside this file, is a link to`)
   })
 
   it("ask for a command that an automation stores as a whole, and refuse one that the rules deny", async () => {

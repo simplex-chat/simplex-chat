@@ -35,7 +35,7 @@ graph LR
 ```
 
 - The service and its socket protocol are unchanged.
-- `src/opencode.ts` keeps `Session` (turn, texts, steps, cards, link), with the operations of its host as an interface: send a prompt, read the cost, answer a request. Version 1 and version 2 implement it.
+- `src/opencode.ts` keeps `Session` (turn, texts, steps, cards, link), with the operations of its host as an interface: send a prompt and read the cost. Version 1 and version 2 implement it; each version answers its requests through the cards' own functions.
 - `src/opencode2.ts`: the server part. An instance takes only the sessions of its own project, because each instance receives the events of all projects.
 - `opencode/tui.mjs`: the terminal part. It shows notices and the session created at the start, and tells the server part that a terminal is there.
 - `opencode/simplex.mjs`: the entry of both versions.
