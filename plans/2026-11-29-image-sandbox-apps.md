@@ -115,7 +115,7 @@ Animations: canvas sides of at most 4096, a canvas of at most 1920 x 1920 pixels
 | a user shown a Display P3 photo | colour-managed by the platform | colour-managed by the platform, from the core's profile |
 | a user shown a photo with an ICC profile other than sRGB and Display P3 | colour-managed by the platform | its colours shown as sRGB |
 | a user who picks a picture in another format, such as HEIC on iOS | converted by the platform | converted by the platform after the core's status 1 |
-| a user who picks a TIFF picture | decoded by the platform where it decodes TIFF | decoded in the sandbox; a TIFF with a codec other than none, LZW and PackBits, or with floating-point samples, is refused |
+| a user who picks a TIFF picture | decoded by the platform where it decodes TIFF | decoded in the sandbox; refused when the sandbox refuses its layout, such as Deflate or JPEG compression or floating-point samples; a BigTIFF, a format that the sandbox does not decode, converted by the platform after the core's status 1 |
 | a user who picks a GIF or WebP animation outside the bounds of animations | sent as its file | sent as its file, after the core's status 3, and shown as its first frame |
 | a user who pastes or drops on desktop a picture that the source app offers only as a bitmap | decoded by Java | read as its clipboard bytes and decoded in the sandbox, a Windows bitmap as a BMP file and a macOS one as TIFF; a TIFF of floating-point samples, which macOS writes for an EXR or HDR picture, is refused |
 
