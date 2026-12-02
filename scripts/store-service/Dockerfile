@@ -21,11 +21,12 @@ RUN npm run build
 # fonts and images, so the whole submodule is copied, not only webapp/.
 FROM node:${NODE}-bookworm-slim AS names
 
+ARG NAMES_MOVED_TO=""
 WORKDIR /names/webapp
 COPY apps/simplex-domains/webapp/package.json apps/simplex-domains/webapp/package-lock.json ./
 RUN npm ci
 COPY apps/simplex-domains /names
-RUN npm run build
+RUN VITE_MOVED_TO="$NAMES_MOVED_TO" npm run build
 
 # The webapps service: copies the two builds into the folder Caddy serves, mounted at /out.
 FROM ubuntu:${UBUNTU} AS webapps

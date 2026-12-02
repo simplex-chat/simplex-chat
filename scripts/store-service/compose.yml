@@ -34,6 +34,8 @@ services:
       context: ../..
       dockerfile: scripts/store-service/Dockerfile
       target: webapps
+      args:
+        NAMES_MOVED_TO: https://simplex.domains
     restart: "no"
     user: "${USER_UID:-1000}:${USER_GID:-1000}"
     network_mode: none
