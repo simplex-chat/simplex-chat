@@ -227,7 +227,7 @@ class ImageFileTypeTest {
   }
 
   @Test
-  fun testTiffOfTheMacosClipboardIsTakenAsItsBytes() {
+  fun testTiffOfTheWindowsOrMacosClipboardIsTakenAsItsBytes() {
     val tiff = fixtureFile("test.tiff").readBytes()
     assertTakenAsFile(offeredAs("TIFF", tiff), "tiff", tiff)
   }
