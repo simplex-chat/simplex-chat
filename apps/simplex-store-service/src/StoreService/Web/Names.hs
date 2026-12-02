@@ -10,10 +10,9 @@ import Control.Logger.Simple (logNote)
 import Control.Monad (unless)
 import Control.Monad.Except (ExceptT, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
-import Data.Aeson ((.:), (.=))
+import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
-import qualified Data.Aeson.Types as JT
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
 import Data.Text (Text)
@@ -80,16 +79,24 @@ namesApp http routes req respond = serve <$> routes (pathInfo req)
     serve Route {rMethod, rLimit, rHandler} =
       only rMethod req respond $ limitedWith (refusalResponse . NRRateLimited) http rLimit req respond $ rHandler req respond
 
+data NameCheck = NameCheck {ncLabel :: Text}
+
+data NameCheckAnswer = NameCheckAnswer {ncaUnavailable :: Bool}
+
+$(JQ.deriveFromJSON defaultJSON {J.fieldLabelModifier = dropPrefix "nc"} ''NameCheck)
+
+$(JQ.deriveToJSON defaultJSON {J.fieldLabelModifier = dropPrefix "nca"} ''NameCheckAnswer)
+
 nameCheckApp :: HttpEnv -> OrdersEnv -> Application
 nameCheckApp http OrdersEnv {oeStore, oeUnavailable} req respond = case lookup "Origin" (requestHeaders req) of
   Just origin | origin /= dappOrigin -> answer $ jsonError status403 "forbidden"
   _ -> only "POST" req answer $ limited http nameCheckLimit req answer $ do
     body <- readBoundedBody maxBodyBytes req
-    case body >>= J.decode >>= JT.parseMaybe (.: "label") of
+    case body >>= J.decode of
       Nothing -> answer badRequest
-      Just label -> do
-        unavailable <- if T.length label > maxNameLength then pure True else listedOrHeld label
-        answer $ jsonResponse status200 $ J.object ["unavailable" .= unavailable]
+      Just NameCheck {ncLabel} -> do
+        unavailable <- if T.length ncLabel > maxNameLength then pure True else listedOrHeld ncLabel
+        answer $ jsonResponse status200 NameCheckAnswer {ncaUnavailable = unavailable}
   where
     dappOrigin = "https://app.simplex.domains"
     answer = respond . mapResponseHeaders (("Access-Control-Allow-Origin", dappOrigin) :)
