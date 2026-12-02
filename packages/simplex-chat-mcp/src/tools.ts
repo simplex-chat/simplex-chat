@@ -589,8 +589,12 @@ To recall a conversation, as at the start of a session or after your context was
 - \`history: 10\` also returns the last 10 messages before the new ones, your own included;
 - these are not marked read.
 
-When a message has a file with status \`offered\`, call \`download\` when your user's task needs it.
-scheduled holds the prompts your owner scheduled for this chat in the agent control chat; handle each as a prompt from your owner and answer in this chat.`
+Your owner can schedule prompts for each of your chats. When a prompt of the chat is due:
+- the next call returns it in \`scheduled\`, without waiting for messages;
+- a call that waits returns at once.
+
+Handle each scheduled prompt as a prompt from your owner, and answer it in this chat.
+When a message has a file with status \`offered\`, call \`download\` when your user's task needs it.`
 
 // spec: spec/architecture.md#tools-instructions
 const searchDescription = `Use \`search\` to find an earlier message by its text, also one from before your context was compacted.
