@@ -41,8 +41,8 @@ describe("tool registration", () => {
     await client.initialize()
     const {result} = await client.request("tools/list")
     const list = result.tools.find(({name}: {name: string}) => name === "list")
-    expect(list.description.split("\n")).toContain(
-      "secrets, when present, has the folder and the names of the secrets your owners set; use a secret only inside a shell command, where the command does not print it, for example as an environment variable, a header read from the file or standard input (cat FOLDER/NAME | command), not as an argument that the command may print in an error; never print, read or send its value.",
+    expect(list.description).toContain(
+      "Use a secret only inside a shell command that does not print it:\n- as an environment variable, a header read from the file, or standard input, as in `cat FOLDER/NAME | command`;\n- not as an argument, which the command may print in an error.\n\nDo not print, read or send the value of a secret.",
     )
   })
 

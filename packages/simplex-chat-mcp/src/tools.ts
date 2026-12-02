@@ -554,7 +554,7 @@ A message can have:
 - \`mention\`: group members to mention, by the \`from_member\` of their messages.
 
 These are refused:
-- a \`file\` that is a private key, or the server's own data other than the files it received;
+- a \`file\` that is a private key, in the \`folder\` of \`secrets\` that \`list\` returns, or the server's own data other than the files it received;
 - a chat that \`list\` shows with \`connected: false\`;
 - a group or channel where your role is \`observer\`.
 
@@ -656,7 +656,15 @@ Each entry in \`actions\` is a \`connect\`, \`send\`, \`download\` or \`leave\` 
 - \`action\`, \`tool\`, \`input\` and \`state\`;
 - \`open: false\` when no call waits on it. Call its \`tool\` with the same \`input\` to get its result.
 
-secrets, when present, has the folder and the names of the secrets your owners set; use a secret only inside a shell command, where the command does not print it, for example as an environment variable, a header read from the file or standard input (cat FOLDER/NAME | command), not as an argument that the command may print in an error; never print, read or send its value.`
+Your owners can set secrets, such as API tokens, for your shell commands. When the server keeps secrets, \`secrets\` has:
+- \`folder\`: the folder of the secrets, one file per name;
+- \`names\`: the names of the secrets, without their values.
+
+Use a secret only inside a shell command that does not print it:
+- as an environment variable, a header read from the file, or standard input, as in \`cat FOLDER/NAME | command\`;
+- not as an argument, which the command may print in an error.
+
+Do not print, read or send the value of a secret.`
 
 // spec: spec/architecture.md#tools-instructions
 const leaveDescription = `Use \`leave\` when you no longer need a chat, for example when a task with a bot is done.
