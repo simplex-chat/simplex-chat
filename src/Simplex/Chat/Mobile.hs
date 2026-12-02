@@ -176,8 +176,6 @@ foreign export ccall "chat_resize_image_fd_uri" cChatResizeImageFdUri :: CInt ->
 
 foreign export ccall "chat_resize_image_fd" cChatResizeImageFd :: CInt -> CInt -> CInt -> IO CString
 
-foreign export ccall "setLineBuffering" cSetLineBuffering :: IO ()
-
 -- | check / migrate database and initialize chat controller on success
 -- For postgres first param is schema prefix, second param is database connection string.
 cChatMigrateInit :: CString -> CString -> CString -> Ptr (StablePtr ChatController) -> IO CJSONString
@@ -198,6 +196,8 @@ cChatMigrateInit_ fp key keepKey conf background queueSize ctrl = do
   setLocaleEncoding utf8
   setFileSystemEncoding utf8
   setForeignEncoding utf8
+  hSetBuffering stdout LineBuffering
+  hSetBuffering stderr LineBuffering
 
   chatDbOpts <- mobileDbOpts fp key
   confirm <- peekCAString conf
@@ -279,9 +279,6 @@ cChatParseBadgeCode cCode = do
 -- | returns length of JSON encoded string
 cChatJsonLength :: CString -> IO CInt
 cChatJsonLength s = fromIntegral . subtract 2 . LB.length . J.encode . safeDecodeUtf8 <$> B.packCString s
-
-cSetLineBuffering :: IO ()
-cSetLineBuffering = hSetBuffering stdout LineBuffering >> hSetBuffering stderr LineBuffering
 
 mobileQueueSize :: Int
 mobileQueueSize = 4096

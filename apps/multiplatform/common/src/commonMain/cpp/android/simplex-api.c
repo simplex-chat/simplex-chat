@@ -14,9 +14,6 @@ void free(void *ptr);
 // from the RTS
 void hs_init_with_rtsopts(int * argc, char **argv[]);
 
-// from simplex-chat
-void setLineBuffering(void);
-
 extern void __svfscanf(void){};
 extern void __vfwscanf(void){};
 extern void __memset_chk_fail(void){};
@@ -74,7 +71,6 @@ Java_chat_simplex_common_platform_CoreKt_initHS(__unused JNIEnv *env, __unused j
     };
     char **pargv = argv;
     hs_init_with_rtsopts(&argc, &pargv);
-    setLineBuffering();
 }
 
 // from simplex-chat
