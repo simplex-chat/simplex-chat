@@ -803,7 +803,7 @@ reportListedNames Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfig 
         logWarn report
         oeReport report
   where
-    shown ListedName {lnRegistration = ListedRegistration {lrLabelHash = LabelHash h}, lnLabel} =either (const $ "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h)) (<> "." <> tldLabel nTLD) $ validLabel nTLD lnLabel
+    shown ListedName {lnRegistration = ListedRegistration {lrLabelHash = LabelHash h}, lnLabel} = either (const $ "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h)) (<> "." <> tldLabel nTLD) $ validLabel nTLD lnLabel
 
 runListedReports :: Worker -> IO ()
 runListedReports w = forever $ (reportListedNames w `catchOwn'` \e -> logError ("names: the check of registered names against the unavailable list failed; the next pass will run: " <> tshow e)) >> threadDelay listedCheckInterval
