@@ -73,12 +73,12 @@ preferencesJSONTests = describe "preferences JSON" $ do
     groupPrefsFromRow (Just "{\"voice\":{\"enable\":\"on\"}}") (Just "{\"voice\":{\"enable\":\"sometimes\"}}")
       `shouldBe` groupPrefs_ "{\"voice\":{\"enable\":\"on\"}}"
   it "encodes and decodes the message editing preference" $ do
-    ps <- groupPrefs "{\"edits\":{\"enable\":\"on\",\"role\":\"owner\",\"duration\":3600}}"
-    getGroupPreference SGFEdits ps `shouldBe` EditsGroupPreference {enable = FEOn, role = Just GROwner, duration = Just 3600}
+    ps <- groupPrefs "{\"editing\":{\"enable\":\"on\",\"role\":\"owner\",\"duration\":3600}}"
+    getGroupPreference SGFEditing ps `shouldBe` EditingGroupPreference {enable = FEOn, role = Just GROwner, duration = Just 3600}
     storedJSON ps `shouldBe` Nothing
   it "decodes group preferences without the message editing preference to its default" $ do
     ps <- groupPrefs "{\"voice\":{\"enable\":\"on\"}}"
-    getGroupPreference SGFEdits ps `shouldBe` EditsGroupPreference {enable = FEOff, role = Nothing, duration = Nothing}
+    getGroupPreference SGFEditing ps `shouldBe` EditingGroupPreference {enable = FEOff, role = Nothing, duration = Nothing}
   where
     prefs :: ByteString -> IO Preferences
     prefs = either fail pure . J.eitherDecodeStrict'
@@ -205,7 +205,7 @@ testChatPreferences :: Maybe Preferences
 testChatPreferences = Just Preferences {voice = Just VoicePreference {allow = FAYes}, files = Nothing, fullDelete = Nothing, timedMessages = Nothing, calls = Nothing, reactions = Just ReactionsPreference {allow = FAYes}, sessions = Nothing, commands = Nothing, _json = NoJSON Nothing}
 
 testGroupPreferences :: Maybe GroupPreferences
-testGroupPreferences = Just GroupPreferences {timedMessages = Nothing, directMessages = Nothing, reactions = Just ReactionsGroupPreference {enable = FEOn}, voice = Just VoiceGroupPreference {enable = FEOn, role = Nothing}, files = Nothing, fullDelete = Nothing, simplexLinks = Nothing, history = Nothing, reports = Nothing, support = Nothing, sessions = Nothing, comments = Nothing, signMessages = Nothing, commands = Nothing, msgPriority = Nothing, edits = Nothing, _json = NoJSON Nothing}
+testGroupPreferences = Just GroupPreferences {timedMessages = Nothing, directMessages = Nothing, reactions = Just ReactionsGroupPreference {enable = FEOn}, voice = Just VoiceGroupPreference {enable = FEOn, role = Nothing}, files = Nothing, fullDelete = Nothing, simplexLinks = Nothing, history = Nothing, reports = Nothing, support = Nothing, sessions = Nothing, comments = Nothing, signMessages = Nothing, commands = Nothing, msgPriority = Nothing, editing = Nothing, _json = NoJSON Nothing}
 
 testMemberRef :: MemberRef
 testMemberRef = MemberRef {memberId = MemberId "\1\2\3\4", memberName = "reviewer"}

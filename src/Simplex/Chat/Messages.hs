@@ -590,8 +590,8 @@ directEditTimeLimit :: Maybe NominalDiffTime
 directEditTimeLimit = Just nominalDay
 
 memberEditTimeLimit :: GroupMemberRole -> GroupInfo -> Maybe NominalDiffTime
-memberEditTimeLimit role GroupInfo {fullGroupPreferences = prefs@FullGroupPreferences {edits = EditsGroupPreference {duration}}}
-  | groupFeatureMemberAllowed' SGFEdits role prefs = Nothing
+memberEditTimeLimit role GroupInfo {fullGroupPreferences = prefs@FullGroupPreferences {editing = EditingGroupPreference {duration}}}
+  | groupFeatureMemberAllowed' SGFEditing role prefs = Nothing
   | otherwise = Just $ maybe nominalDay fromIntegral $ mfilter (>= 1) duration
 
 sndItemEditable :: Maybe NominalDiffTime -> UTCTime -> ChatItem c d -> Bool

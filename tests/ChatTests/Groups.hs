@@ -54,7 +54,7 @@ import Simplex.Chat.Terminal.Notification (Notification (Notification))
 import Simplex.Chat.Terminal.Output (ChatTerminal (sendNotification), chatEventNotification)
 import Simplex.Chat.Types
 import Simplex.Chat.Types.MemberRelations (MemberRelation (..), getRelation, setRelation)
-import Simplex.Chat.Types.Preferences (EditsGroupPreference (..), FullGroupPreferences (FullGroupPreferences, edits), GroupFeatureEnabled (..))
+import Simplex.Chat.Types.Preferences (EditingGroupPreference (..), FullGroupPreferences (FullGroupPreferences, editing), GroupFeatureEnabled (..))
 import Simplex.Chat.Types.Shared (GroupMemberRole (..), GroupAcceptance (..))
 import Simplex.Chat.Types.UITheme (ChatLayout (..))
 import Simplex.Messaging.Agent (createConnection, joinConnection, prepareConnectionToJoin, sendMessages, vrValue)
@@ -356,15 +356,15 @@ chatGroupTests = do
     it "forward update as new of an item the forwarder marked deleted" testGroupMsgForwardUpdateAsNewDeletedItem
     it "update as new of a missing item creates a new item and is forwarded as a new message" testGroupMsgForwardUpdateAsNewMissingItem
     it "update as new in a support chat is applied in place" testGroupUpdateAsNewSupportScope
-  describe "edit window" $ do
-    it "exempt owner edits and deletes an old message" testGroupEditsExemptOwner
-    it "member edits within the sender's time limit and update as new restarts it" testGroupEditsMemberWindow
+  describe "edit time limits" $ do
+    it "exempt owner edits and deletes an old message" testGroupEditingExemptOwner
+    it "member edits within the sender's time limit and update as new restarts it" testGroupEditSenderLimit
     it "receiver drops an edit after 78 hours" testGroupEditReceiverLimit
-    it "receiver drops a deletion after the window of the preference" testGroupDeleteReceiverLimit
-    it "own message deletion with member ID applies the window below moderator role" testGroupDeleteOwnMemberIdWindow
-    it "sender deletes within the window margin" testGroupDeleteSenderWindow
-    it "sender edits within the custom duration" testGroupEditsCustomDuration
-    it "message editing preference is hidden and kept by profile updates" testGroupEditsPreferenceHidden
+    it "receiver drops a deletion after the time limit of the preference" testGroupDeleteReceiverLimit
+    it "own message deletion with member ID applies the time limit below moderator role" testGroupDeleteOwnMemberIdLimit
+    it "sender deletes within the sender's time limit" testGroupDeleteSenderLimit
+    it "sender edits within the custom duration" testGroupEditingCustomDuration
+    it "message editing preference is hidden and kept by profile updates" testGroupEditingPreferenceHidden
   describe "submembers" $ do
     it "announce user's submember and send messages as member" testSubmemberMessages
     it "update message sent as member" testSubmemberUpdate
@@ -7552,13 +7552,13 @@ testGroupUpdateAsNewSupportScope =
       alice <# "#team (support: bob) bob> [edited] help 3"
       alice #$> ("/_get chat #1(_support:2) count=2", chat, [(0, "help 3"), (1, "hi")])
 
-testGroupEditsExemptOwner :: HasCallStack => TestParams -> IO ()
-testGroupEditsExemptOwner =
+testGroupEditingExemptOwner :: HasCallStack => TestParams -> IO ()
+testGroupEditingExemptOwner =
   testChat3 aliceProfile bobProfile cathProfile $
     \alice bob cath -> do
       createGroup3 "team" alice bob cath
       threadDelay 1000000
-      setGroupEdits alice "{\"enable\": \"on\", \"role\": \"owner\"}"
+      setGroupEditing alice "{\"enable\": \"on\", \"role\": \"owner\"}"
       alice #> "#team hello"
       [bob, cath] *<# "#team alice> hello"
       helloIds@(helloId : _) <- mapM lastItemId [alice, bob, cath]
@@ -7569,8 +7569,8 @@ testGroupEditsExemptOwner =
       alice #$> ("/_delete item #1 " <> helloId <> " broadcast", id, "message marked deleted")
       [bob, cath] *<# "#team alice> [marked deleted] hello there"
 
-testGroupEditsMemberWindow :: HasCallStack => TestParams -> IO ()
-testGroupEditsMemberWindow =
+testGroupEditSenderLimit :: HasCallStack => TestParams -> IO ()
+testGroupEditSenderLimit =
   testChat3 aliceProfile bobProfile cathProfile $
     \alice bob cath -> do
       createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
@@ -7612,7 +7612,7 @@ testGroupDeleteReceiverLimit =
     \alice bob cath -> do
       createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
       threadDelay 1000000
-      setGroupEdits alice "{\"enable\": \"off\", \"duration\": 3600}"
+      setGroupEditing alice "{\"enable\": \"off\", \"duration\": 3600}"
       bob #> "#team hello"
       [alice, cath] *<# "#team bob> hello"
       helloId <- lastItemId bob
@@ -7623,8 +7623,8 @@ testGroupDeleteReceiverLimit =
       cath <## "error: x.msg.del: member attempted invalid message delete"
       itemDeletedFlag cath cathHelloId `shouldReturn` 0
 
-testGroupDeleteOwnMemberIdWindow :: HasCallStack => TestParams -> IO ()
-testGroupDeleteOwnMemberIdWindow =
+testGroupDeleteOwnMemberIdLimit :: HasCallStack => TestParams -> IO ()
+testGroupDeleteOwnMemberIdLimit =
   testChat3 aliceProfile bobProfile cathProfile $
     \alice bob cath -> do
       createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
@@ -7644,8 +7644,8 @@ testGroupDeleteOwnMemberIdWindow =
       cath <## "error: x.msg.del: member attempted invalid message delete"
       itemDeletedFlag cath cathHelloId `shouldReturn` 0
 
-testGroupDeleteSenderWindow :: HasCallStack => TestParams -> IO ()
-testGroupDeleteSenderWindow =
+testGroupDeleteSenderLimit :: HasCallStack => TestParams -> IO ()
+testGroupDeleteSenderLimit =
   testChat3 aliceProfile bobProfile cathProfile $
     \alice bob cath -> do
       createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
@@ -7660,13 +7660,13 @@ testGroupDeleteSenderWindow =
       bob #$> ("/_delete item #1 " <> helloId <> " broadcast", id, "message marked deleted")
       [alice, cath] *<# "#team bob> [marked deleted] hello"
 
-testGroupEditsCustomDuration :: HasCallStack => TestParams -> IO ()
-testGroupEditsCustomDuration =
+testGroupEditingCustomDuration :: HasCallStack => TestParams -> IO ()
+testGroupEditingCustomDuration =
   testChat3 aliceProfile bobProfile cathProfile $
     \alice bob cath -> do
       createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
       threadDelay 1000000
-      setGroupEdits alice "{\"enable\": \"off\", \"duration\": 3600}"
+      setGroupEditing alice "{\"enable\": \"off\", \"duration\": 3600}"
       bob #> "#team hello"
       [alice, cath] *<# "#team bob> hello"
       helloId <- lastItemId bob
@@ -7674,36 +7674,36 @@ testGroupEditsCustomDuration =
       bob ##> ("/_update item #1 " <> helloId <> " text hello there")
       bob <## "cannot update this item"
 
-testGroupEditsPreferenceHidden :: HasCallStack => TestParams -> IO ()
-testGroupEditsPreferenceHidden =
+testGroupEditingPreferenceHidden :: HasCallStack => TestParams -> IO ()
+testGroupEditingPreferenceHidden =
   testChat2 aliceProfile bobProfile $
     \alice bob -> do
       createGroup2 "team" alice bob
       threadDelay 1000000
-      setGroupEdits alice "{\"enable\": \"on\", \"role\": \"owner\"}"
+      setGroupEditing alice "{\"enable\": \"on\", \"role\": \"owner\"}"
       alice #$> ("/_get chat #1 count=100", chat, sndGroupFeatures <> [(0, "connected")])
       bob #$> ("/_get chat #1 count=100", chat, groupFeatures <> [(0, "connected")])
-      let ownersExempt = EditsGroupPreference {enable = FEOn, role = Just GROwner, duration = Nothing}
-      groupEditsPref bob `shouldReturn` ownersExempt
+      let ownersExempt = EditingGroupPreference {enable = FEOn, role = Just GROwner, duration = Nothing}
+      groupEditingPref bob `shouldReturn` ownersExempt
       alice ##> "/_group_profile #1 {\"displayName\": \"team\", \"fullName\": \"\", \"groupPreferences\": {\"directMessages\": {\"enable\": \"on\"}, \"history\": {\"enable\": \"on\"}, \"voice\": {\"enable\": \"off\"}}}"
       alice <## "updated group preferences:"
       alice <## "Voice messages: off"
       bob <## "alice updated group #team: (signed)"
       bob <## "updated group preferences:"
       bob <## "Voice messages: off"
-      forM_ [alice, bob] $ \cc -> groupEditsPref cc `shouldReturn` ownersExempt
+      forM_ [alice, bob] $ \cc -> groupEditingPref cc `shouldReturn` ownersExempt
 
-setGroupEdits :: HasCallStack => TestCC -> String -> IO ()
-setGroupEdits cc editsPref = do
-  cc ##> ("/_group_profile #1 {\"displayName\": \"team\", \"fullName\": \"\", \"groupPreferences\": {\"directMessages\": {\"enable\": \"on\"}, \"history\": {\"enable\": \"on\"}, \"edits\": " <> editsPref <> "}}")
+setGroupEditing :: HasCallStack => TestCC -> String -> IO ()
+setGroupEditing cc editingPref = do
+  cc ##> ("/_group_profile #1 {\"displayName\": \"team\", \"fullName\": \"\", \"groupPreferences\": {\"directMessages\": {\"enable\": \"on\"}, \"history\": {\"enable\": \"on\"}, \"editing\": " <> editingPref <> "}}")
   threadDelay 1000000
 
-groupEditsPref :: TestCC -> IO EditsGroupPreference
-groupEditsPref TestCC {chatController = cc} = do
+groupEditingPref :: TestCC -> IO EditingGroupPreference
+groupEditingPref TestCC {chatController = cc} = do
   r <- sendChatCmdStr cc "/_get chat #1 count=1"
   case r of
     Right (CRApiChat _ (AChat _ Chat {chatInfo}) _)
-      | JCInfoGroup GroupInfo {fullGroupPreferences = FullGroupPreferences {edits}} _ <- jsonChatInfo chatInfo -> pure edits
+      | JCInfoGroup GroupInfo {fullGroupPreferences = FullGroupPreferences {editing}} _ <- jsonChatInfo chatInfo -> pure editing
     _ -> fail $ show r
 
 itemDeletedFlag :: TestCC -> String -> IO Int
@@ -17328,7 +17328,7 @@ testSubmemberRoleRules =
     \alice bob -> do
       createGroup2 "team" alice bob
       threadDelay 1000000
-      setGroupEdits alice "{\"enable\": \"on\", \"role\": \"owner\"}"
+      setGroupEditing alice "{\"enable\": \"on\", \"role\": \"owner\"}"
       addSubmember alice "member"
       submemberAdded [bob]
       alice ##> "/_send #1(as_member=3) json [{\"msgContent\": {\"type\": \"text\", \"text\": \"hi\"}, \"priority\": 1}]"

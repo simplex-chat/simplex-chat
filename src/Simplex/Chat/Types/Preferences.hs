@@ -217,7 +217,7 @@ data GroupFeature
   | GFComments
   | GFSignMessages
   | GFMsgPriority
-  | GFEdits
+  | GFEditing
   deriving (Show)
 
 data SGroupFeature (f :: GroupFeature) where
@@ -235,7 +235,7 @@ data SGroupFeature (f :: GroupFeature) where
   SGFComments :: SGroupFeature 'GFComments
   SGFSignMessages :: SGroupFeature 'GFSignMessages
   SGFMsgPriority :: SGroupFeature 'GFMsgPriority
-  SGFEdits :: SGroupFeature 'GFEdits
+  SGFEditing :: SGroupFeature 'GFEditing
 
 deriving instance Show (SGroupFeature f)
 
@@ -267,7 +267,7 @@ groupFeatureNameText = \case
   GFComments -> "Comments"
   GFSignMessages -> "Sign messages"
   GFMsgPriority -> "Message priority"
-  GFEdits -> "Message editing"
+  GFEditing -> "Message editing"
 
 groupFeatureNameText' :: SGroupFeature f -> Text
 groupFeatureNameText' = groupFeatureNameText . toGroupFeature
@@ -319,7 +319,7 @@ groupFeatureInChannel = \case
   GFComments -> False
   GFSignMessages -> True
   GFMsgPriority -> True
-  GFEdits -> True
+  GFEditing -> True
 
 -- Regular groups show a subset of group features. Signing is channel-only for now
 -- (keys are not shared between members in regular groups), so it is excluded.
@@ -342,10 +342,10 @@ groupFeatureInRegularGroup = \case
   GFComments -> False
   GFSignMessages -> False
   GFMsgPriority -> True
-  GFEdits -> True
+  GFEditing -> True
 
 groupPrefSel :: SGroupFeature f -> GroupPreferences -> Maybe (GroupFeaturePreference f)
-groupPrefSel f GroupPreferences {timedMessages, directMessages, fullDelete, reactions, voice, files, simplexLinks, reports, history, support, sessions, comments, signMessages, msgPriority, edits} = case f of
+groupPrefSel f GroupPreferences {timedMessages, directMessages, fullDelete, reactions, voice, files, simplexLinks, reports, history, support, sessions, comments, signMessages, msgPriority, editing} = case f of
   SGFTimedMessages -> timedMessages
   SGFDirectMessages -> directMessages
   SGFFullDelete -> fullDelete
@@ -360,7 +360,7 @@ groupPrefSel f GroupPreferences {timedMessages, directMessages, fullDelete, reac
   SGFComments -> comments
   SGFSignMessages -> signMessages
   SGFMsgPriority -> msgPriority
-  SGFEdits -> edits
+  SGFEditing -> editing
 
 toGroupFeature :: SGroupFeature f -> GroupFeature
 toGroupFeature = \case
@@ -378,7 +378,7 @@ toGroupFeature = \case
   SGFComments -> GFComments
   SGFSignMessages -> GFSignMessages
   SGFMsgPriority -> GFMsgPriority
-  SGFEdits -> GFEdits
+  SGFEditing -> GFEditing
 
 class GroupPreferenceI p where
   getGroupPreference :: SGroupFeature f -> p -> GroupFeaturePreference f
@@ -390,7 +390,7 @@ instance GroupPreferenceI (Maybe GroupPreferences) where
   getGroupPreference pt prefs = fromMaybe (getGroupPreference pt defaultGroupPrefs) (groupPrefSel pt =<< prefs)
 
 instance GroupPreferenceI FullGroupPreferences where
-  getGroupPreference f FullGroupPreferences {timedMessages, directMessages, fullDelete, reactions, voice, files, simplexLinks, reports, history, support, sessions, comments, signMessages, msgPriority, edits} = case f of
+  getGroupPreference f FullGroupPreferences {timedMessages, directMessages, fullDelete, reactions, voice, files, simplexLinks, reports, history, support, sessions, comments, signMessages, msgPriority, editing} = case f of
     SGFTimedMessages -> timedMessages
     SGFDirectMessages -> directMessages
     SGFFullDelete -> fullDelete
@@ -405,7 +405,7 @@ instance GroupPreferenceI FullGroupPreferences where
     SGFComments -> comments
     SGFSignMessages -> signMessages
     SGFMsgPriority -> msgPriority
-    SGFEdits -> edits
+    SGFEditing -> editing
   {-# INLINE getGroupPreference #-}
 
 -- collection of optional group preferences
@@ -424,7 +424,7 @@ data GroupPreferences = GroupPreferences
     comments :: Maybe CommentsGroupPreference,
     signMessages :: Maybe SignMessagesGroupPreference,
     msgPriority :: Maybe MsgPriorityGroupPreference,
-    edits :: Maybe EditsGroupPreference,
+    editing :: Maybe EditingGroupPreference,
     commands :: Maybe [ChatBotCommand],
     _json :: PrefsJSON
   }
@@ -483,14 +483,14 @@ setGroupPreference_ f pref prefs =
     SGFComments -> prefs {comments = pref}
     SGFSignMessages -> prefs {signMessages = pref}
     SGFMsgPriority -> prefs {msgPriority = pref}
-    SGFEdits -> prefs {edits = pref}
+    SGFEditing -> prefs {editing = pref}
 
 keepHiddenGroupPrefs :: Maybe GroupPreferences -> GroupPreferences -> GroupPreferences
-keepHiddenGroupPrefs prefs_ prefs@GroupPreferences {sessions, comments, edits}
+keepHiddenGroupPrefs prefs_ prefs@GroupPreferences {sessions, comments, editing}
   | prefs' == prefs = prefs
   | otherwise = setField @"_json" prefs' (NoJSON Nothing)
   where
-    prefs' = (prefs :: GroupPreferences) {sessions = sessions <|> keep SGFSessions, comments = comments <|> keep SGFComments, edits = edits <|> keep SGFEdits}
+    prefs' = (prefs :: GroupPreferences) {sessions = sessions <|> keep SGFSessions, comments = comments <|> keep SGFComments, editing = editing <|> keep SGFEditing}
     keep :: SGroupFeature f -> Maybe (GroupFeaturePreference f)
     keep f = groupPrefSel f =<< prefs_
 
@@ -539,7 +539,7 @@ data FullGroupPreferences = FullGroupPreferences
     comments :: CommentsGroupPreference,
     signMessages :: SignMessagesGroupPreference,
     msgPriority :: MsgPriorityGroupPreference,
-    edits :: EditsGroupPreference,
+    editing :: EditingGroupPreference,
     commands :: ListDef ChatBotCommand
   }
   deriving (Eq, Show)
@@ -614,7 +614,7 @@ defaultGroupPrefs =
       comments = CommentsGroupPreference {enable = FEOff, duration = Nothing},
       signMessages = SignMessagesGroupPreference {enable = FEOff},
       msgPriority = MsgPriorityGroupPreference {enable = FEOn, role = Just GRAdmin},
-      edits = EditsGroupPreference {enable = FEOff, role = Nothing, duration = Nothing},
+      editing = EditingGroupPreference {enable = FEOff, role = Nothing, duration = Nothing},
       commands = ListDef []
     }
 
@@ -655,7 +655,7 @@ defaultBusinessGroupPrefs =
       comments = Just $ CommentsGroupPreference FEOff Nothing,
       signMessages = Just $ SignMessagesGroupPreference FEOff,
       msgPriority = Nothing,
-      edits = Nothing,
+      editing = Nothing,
       commands = Nothing,
       _json = NoJSON Nothing
     }
@@ -806,7 +806,7 @@ data MsgPriorityGroupPreference = MsgPriorityGroupPreference
 -- Message editing and deletion. `duration` is time in seconds since message creation within which members can edit
 -- and delete their messages; `Nothing` or a value below 1 means 86400, as when the preference is absent.
 -- With `enable` on, members with `role` or above (any member when `role` is `Nothing`) edit and delete without a time limit.
-data EditsGroupPreference = EditsGroupPreference
+data EditingGroupPreference = EditingGroupPreference
   {enable :: GroupFeatureEnabled, role :: Maybe GroupMemberRole, duration :: Maybe Int}
   deriving (Eq, Show)
 
@@ -873,8 +873,8 @@ instance HasField "enable" CommentsGroupPreference GroupFeatureEnabled where
 instance HasField "enable" MsgPriorityGroupPreference GroupFeatureEnabled where
   hasField p@MsgPriorityGroupPreference {enable} = (\e -> p {enable = e}, enable)
 
-instance HasField "enable" EditsGroupPreference GroupFeatureEnabled where
-  hasField p@EditsGroupPreference {enable} = (\e -> p {enable = e}, enable)
+instance HasField "enable" EditingGroupPreference GroupFeatureEnabled where
+  hasField p@EditingGroupPreference {enable} = (\e -> p {enable = e}, enable)
 
 instance GroupFeatureI 'GFTimedMessages where
   type GroupFeaturePreference 'GFTimedMessages = TimedMessagesGroupPreference
@@ -960,11 +960,11 @@ instance GroupFeatureI 'GFMsgPriority where
   groupPrefParam _ = Nothing
   groupPrefRole MsgPriorityGroupPreference {role} = role
 
-instance GroupFeatureI 'GFEdits where
-  type GroupFeaturePreference 'GFEdits = EditsGroupPreference
-  sGroupFeature = SGFEdits
-  groupPrefParam EditsGroupPreference {duration} = duration
-  groupPrefRole EditsGroupPreference {role} = role
+instance GroupFeatureI 'GFEditing where
+  type GroupFeaturePreference 'GFEditing = EditingGroupPreference
+  sGroupFeature = SGFEditing
+  groupPrefParam EditingGroupPreference {duration} = duration
+  groupPrefRole EditingGroupPreference {role} = role
 
 instance GroupFeatureNoRoleI 'GFTimedMessages
 
@@ -1003,8 +1003,8 @@ instance HasField "role" SessionsGroupPreference (Maybe GroupMemberRole) where
 instance HasField "role" MsgPriorityGroupPreference (Maybe GroupMemberRole) where
   hasField p@MsgPriorityGroupPreference {role} = (\r -> p {role = r}, role)
 
-instance HasField "role" EditsGroupPreference (Maybe GroupMemberRole) where
-  hasField p@EditsGroupPreference {role} = (\r -> p {role = r}, role)
+instance HasField "role" EditingGroupPreference (Maybe GroupMemberRole) where
+  hasField p@EditingGroupPreference {role} = (\r -> p {role = r}, role)
 
 instance GroupFeatureRoleI 'GFDirectMessages
 
@@ -1020,7 +1020,7 @@ instance GroupFeatureRoleI 'GFSessions
 
 instance GroupFeatureRoleI 'GFMsgPriority
 
-instance GroupFeatureRoleI 'GFEdits
+instance GroupFeatureRoleI 'GFEditing
 
 groupPrefStateText :: HasField "enable" p GroupFeatureEnabled => GroupFeature -> p -> Maybe Int -> Maybe GroupMemberRole -> Text
 groupPrefStateText feature pref param role =
@@ -1187,7 +1187,7 @@ mergeGroupPreferences groupPreferences =
       comments = pref SGFComments,
       signMessages = pref SGFSignMessages,
       msgPriority = pref SGFMsgPriority,
-      edits = pref SGFEdits,
+      editing = pref SGFEditing,
       commands = ListDef $ fromMaybe [] $ groupPreferences >>= commands_
     }
   where
@@ -1211,7 +1211,7 @@ toGroupPreferences groupPreferences@FullGroupPreferences {commands = ListDef cmd
       comments = pref SGFComments,
       signMessages = pref SGFSignMessages,
       msgPriority = pref SGFMsgPriority,
-      edits = pref SGFEdits,
+      editing = pref SGFEditing,
       commands = Just cmds,
       _json = NoJSON Nothing
     }
@@ -1370,11 +1370,11 @@ instance FromJSON MsgPriorityGroupPreference where
   parseJSON v = $(J.mkParseJSON defaultJSON ''MsgPriorityGroupPreference) v
   omittedField = Just MsgPriorityGroupPreference {enable = FEOn, role = Just GRAdmin}
 
-$(J.deriveToJSON defaultJSON ''EditsGroupPreference)
+$(J.deriveToJSON defaultJSON ''EditingGroupPreference)
 
-instance FromJSON EditsGroupPreference where
-  parseJSON v = $(J.mkParseJSON defaultJSON ''EditsGroupPreference) v
-  omittedField = Just EditsGroupPreference {enable = FEOff, role = Nothing, duration = Nothing}
+instance FromJSON EditingGroupPreference where
+  parseJSON v = $(J.mkParseJSON defaultJSON ''EditingGroupPreference) v
+  omittedField = Just EditingGroupPreference {enable = FEOff, role = Nothing, duration = Nothing}
 
 $(J.deriveToJSON defaultJSON ''CommentsGroupPreference)
 
