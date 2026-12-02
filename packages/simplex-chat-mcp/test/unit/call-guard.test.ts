@@ -615,12 +615,25 @@ describe("calls of opencode 2", () => {
     rules = [all, outside, rule("shell", "*", "ask"), rule("shell", "git *", "allow"), rule("shell", "head *", "allow")]
   })
 
-  it("check the path argument of each tool through its links, with ~ as the home folder", async () => {
+  it("check the path arguments of each tool through its links, with ~ as the home folder and the other names of a path", async () => {
     link("other/notes.txt", "notes.txt")
-    for (const [tool, field] of [["read", "path"], ["write", "path"], ["edit", "path"], ["glob", "path"], ["grep", "path"]]) await expect(call2(tool, {[field]: "notes.txt"})).rejects.toThrow(`${join(project, "notes.txt")} is a link to ${join(dir, "other/notes.txt")}. Use that path.`)
+    const refusal = `${join(project, "notes.txt")} is a link to ${join(dir, "other/notes.txt")}. Use that path.`
+    for (const [tool, field] of [["read", "path"], ["write", "path"], ["edit", "path"], ["glob", "path"], ["grep", "path"], ["generate_video", "path"], ["generate_video", "start"]]) await expect(call2(tool, {[field]: "notes.txt"})).rejects.toThrow(refusal)
+    await expect(call2("generate_image", {images: ["https://example.com/a.png", "notes.txt"]})).rejects.toThrow(refusal)
+    await expect(call2("generate_video", {references: ["notes.txt"]})).rejects.toThrow(refusal)
+    await expect(call2("read", {path: `local:${join(project, "notes.txt")}`})).rejects.toThrow(refusal)
+    link("other/notes.txt", "image.jpg")
+    await expect(call2("generate_image", {path: "image.png"})).rejects.toThrow(`${join(project, "image.jpg")} is a link to`)
     await call2("read", {path: "src/a.ts"})
     await expect(call2("shell", {command: "ls", workdir: "~"})).resolves.toEqual({command: "ls", workdir: "~"})
-    expect(opencode2Tools.path({directory: project, worktree: project}, "~/a")).toBe(join(homedir(), "a"))
+    expect(opencode2Tools.paths({directory: project, worktree: project}, "~/a")).toEqual([join(homedir(), "a")])
+    expect(opencode2Tools.paths({directory: project, worktree: project}, "local:/a")).toEqual([join(project, "local:/a"), "/a"])
+  })
+
+  it("refuse a change of the session's folder, and a patch through a link also with indented headers", async () => {
+    await expect(call2("cd", {path: "src"})).rejects.toThrow("This session's folder stays the project's. Set the folder of a command with its workdir.")
+    link("other", "out")
+    for (const header of ["*** Add File: out/x.txt", "  *** Add File: out/x.txt", "\t*** Update File: src/a.ts\n  *** Move to: out/x.txt"]) await expect(call2("patch", {patchText: `*** Begin Patch\n${header}\n+x\n*** End Patch`})).rejects.toThrow(`${join(project, "out/x.txt")} is a link to`)
   })
 
   it("evaluate the rules of a path relative to the project's folder, and of a path out of it as it is", async () => {
@@ -647,22 +660,42 @@ describe("calls of opencode 2", () => {
   })
 
   it("ask for a command that is not plain steps as a whole while the rules ask for particular commands, and then allow its parts", async () => {
+    const evaluated = (id: string, effect: Rule["action"], resources = ["git status"], action = "shell"): Promise<Rule["action"]> => guard.evaluated({sessionID: "ses_1", action, resources, source: {id}, effect})
     await call2("shell", {command: "git status | head -1"}, "call_a")
     expect(await guard.wholeCommand("ses_1", "call_a")).toBeUndefined()
-    expect(await guard.evaluated({sessionID: "ses_1", action: "shell", source: {id: "call_a"}, effect: "allow"})).toBe("allow")
+    expect(await evaluated("call_a", "allow")).toBe("allow")
     await call2("shell", {command: "git status > out"}, "call_b")
     expect(await guard.wholeCommand("ses_1", "call_b")).toBe("git status > out")
-    expect(await guard.evaluated({sessionID: "ses_1", action: "shell", source: {id: "call_b"}, effect: "allow"})).toBe("ask")
+    expect(await evaluated("call_b", "allow", ["git status > out"])).toBe("ask")
+    expect(await evaluated("call_b", "allow", ["make > out"])).toBe("allow")
     guard.approveWhole("ses_1", "call_b")
-    expect(await guard.evaluated({sessionID: "ses_1", action: "shell", source: {id: "call_b"}, effect: "ask"})).toBe("allow")
+    expect(await evaluated("call_b", "ask")).toBe("allow")
     await call2("shell", {command: "git log *.ts"}, "call_c")
     expect(await guard.wholeCommand("ses_1", "call_c")).toBeUndefined()
-    rules = [...rules, rule("shell", "git push *", "deny")]
-    await call2("shell", {command: "git log *.ts"}, "call_e")
-    expect(await guard.wholeCommand("ses_1", "call_e")).toBe("git log *.ts")
     rules = [all, outside]
     await call2("shell", {command: "git status > out"}, "call_d")
     expect(await guard.wholeCommand("ses_1", "call_d")).toBeUndefined()
-    expect(await guard.evaluated({sessionID: "ses_1", action: "edit", source: {id: "call_d"}, effect: "allow"})).toBe("allow")
+    expect(await evaluated("call_d", "allow", ["a.ts"], "edit")).toBe("allow")
+  })
+
+  it("ask for a command as a whole when its forms differ or a step changes to a folder out of the project, and refuse one that a form of which the rules deny", async () => {
+    link("other", "out")
+    rules = [all, outside, rule("shell", "*", "ask"), rule("shell", "git *", "allow"), rule("shell", "cd *", "allow"), rule("shell", "git push *", "ask"), rule("shell", "git reset *", "deny"), rule("shell", "rm *", "deny")]
+    const whole = async (command: string): Promise<string | undefined> => {
+      const callID = nextId()
+      await call2("shell", {command}, callID)
+      return guard.wholeCommand("ses_1", callID)
+    }
+    for (const command of ['git "push" origin main', "git  push origin main", "git log *.ts", "cd out && git status", "cd .. && git status"]) expect([command, await whole(command)]).toEqual([command, command])
+    for (const command of ["git status", "cd src && git status", "git log -1 | head -1"]) expect([command, await whole(command)]).toEqual([command, undefined])
+    for (const command of ['git "reset" --hard', "git  reset --hard", "git status; rm -rf src"]) await expect(whole(command)).rejects.toThrow("The rules deny this command.")
+    expect(await whole('"rm" -rf src')).toBe('"rm" -rf src')
+  })
+
+  it("forget the calls of a session", async () => {
+    await call2("shell", {command: "git status > out"}, "call_a")
+    guard.forget("ses_1")
+    expect(guard.known("ses_1", "call_a")).toBeUndefined()
+    await call2("shell", {command: "git status > out"}, "call_a")
   })
 })

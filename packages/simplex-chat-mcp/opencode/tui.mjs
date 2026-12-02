@@ -4,6 +4,7 @@ const toastMs = 30_000
 
 export default {
   id: "simplex",
+  tui: async () => undefined,
   setup: async context => {
     const location = context.location ?? context.data.location.default()
     const rpc = context.client.rpc(definition)

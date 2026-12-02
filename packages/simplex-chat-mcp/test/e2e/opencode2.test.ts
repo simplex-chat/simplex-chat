@@ -67,6 +67,8 @@ function deltas(request: ModelRequest): object[] {
         return toolCall("simplex_list", {})
       case "redirect":
         return toolCall("shell", {command: "git --version > version.txt"})
+      case "quoted":
+        return toolCall("shell", {command: 'git "push" origin main'})
       case "steps":
         return toolCall("shell", {command: "git --version | head -1"})
       case "link":
@@ -181,6 +183,7 @@ beforeAll(async () => {
       {action: "shell", resource: "*", effect: "ask"},
       {action: "shell", resource: "git *", effect: "allow"},
       {action: "shell", resource: "head *", effect: "allow"},
+      {action: "shell", resource: "git push *", effect: "deny"},
       {action: "edit", resource: "*", effect: "ask"},
     ],
     providers: {test: {package: "aisdk:@ai-sdk/openai-compatible", name: "Test", settings: {baseURL, apiKey: "x"}, models: {test: {name: "Test", capabilities: {tools: true, input: ["text"], output: ["text"]}, limit: {context: 100_000, output: 1_000}, cost: {input: 1_000, output: 0}}}}},
@@ -230,6 +233,12 @@ test("a prompt of the group runs in the session, with its text live and the end 
   expect(prompt.tools!.map(({function: {name}}) => name).filter(name => name.startsWith("simplex_")).sort()).toEqual(["connect", "download", "leave", "list", "receive", "reply", "search", "send"].map(name => `simplex_${name}`))
 }, 120_000)
 
+test("the first terminal of the project gets the session that the plugin created, and no notice while the Main group has an owner", async () => {
+  const attach = async (): Promise<object> => (await request<{output: object}>("POST", "/api/rpc/simplex/attach", {input: {}})).output
+  expect(await attach()).toEqual({session: await rootSession()})
+  expect(await attach()).toEqual({})
+}, 60_000)
+
 test("a permission is a card, approved in the group, with a line for the step", async () => {
   const card = received(alice.chat, fromAgent(/^I want to use `shell`:\n`echo hello`\n/))
   await say("run")
@@ -259,6 +268,9 @@ test("a command that is not plain steps is asked for as a whole, and one with pl
   const allowed = updated(alice.chat, fromAgent(/^Result: git version [\s\S]*!- Done/))
   await say("steps")
   await allowed
+  const refused = updated(alice.chat, fromAgent(/^Result: .*The rules deny this command\.[\s\S]*!- Done/))
+  await say("quoted")
+  await refused
 }, 120_000)
 
 test("a file outside of the project is read through its own name after a request, and not through a link", async () => {

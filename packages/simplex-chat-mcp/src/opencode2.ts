@@ -1,7 +1,7 @@
 import {appendFileSync, readFileSync} from "fs"
 import {join, resolve} from "path"
 import {JsonSchemaType, fromJsonSchema} from "@modelcontextprotocol/server"
-import {CallGuard, Rule, Sessions, opencode2Tools} from "./call-guard"
+import {CallGuard, Evaluation, Rule, Sessions, opencode2Tools} from "./call-guard"
 import {ProtocolError, ServiceClient, SpawnService, serviceCommand, spawnService} from "./client"
 import {Config, ConfigError, configVariables, readConfig} from "./config"
 import {createDataFolder, dataRoot, logFile, readSessionFile, sessionFolder} from "./files"
@@ -10,7 +10,7 @@ import {opencode} from "./host"
 import {errorText, logError, logErrorsTo} from "./log"
 import {Session, SessionApi, SessionContext, defined, fieldsOf, onceOnlyPermissions, optionVariables, permissionCard, sessionUuid, toolPrefix, wait} from "./opencode"
 import {linkCommandOf} from "./owner"
-import {Decision, otherProcessStatus} from "./protocol"
+import {Decision, StatusReply, otherProcessStatus} from "./protocol"
 import {channelInstructions, lastRetry} from "./session"
 import {SocketError} from "./socket"
 import {ToolDefinition, definitions, instructions, replyTool} from "./tools"
@@ -22,7 +22,7 @@ type Fields = {[field: string]: unknown}
 export interface Context {
   location: {directory: string; project: {directory: string}}
   options: Fields
-  event: {subscribe(options: {signal: AbortSignal}): AsyncIterable<OpencodeEvent>}
+  event: {subscribe(options: {signal: AbortSignal; types: OpencodeEvent["type"][]}): AsyncIterable<OpencodeEvent>}
   session: {
     list(input: {directory?: string; parentID: string | null; order?: "desc"; cursor?: string}): Promise<{data: SessionInfo[]; cursor: {next?: string | null}}>
     create(input: {location: {directory: string}}): Promise<SessionInfo>
@@ -48,6 +48,7 @@ export interface Context {
 export type OpencodeEvent = {created: number} & (
   | {type: "session.created"; data: {sessionID: string; parentID?: string; agent?: string; model?: ModelRef; location: {directory: string}}}
   | {type: "session.deleted" | "session.execution.started" | "session.execution.succeeded" | "session.compaction.ended"; data: {sessionID: string}}
+  | {type: "session.moved"; data: {sessionID: string; location: {directory: string}}}
   | {type: "session.execution.failed" | "session.retry.scheduled"; data: {sessionID: string; error: {type: string; message: string}}}
   | {type: "session.execution.interrupted"; data: {sessionID: string}}
   | {type: "session.model.selected"; data: {sessionID: string; model: ModelRef}}
@@ -103,14 +104,6 @@ interface PermissionAsked {
   resources: string[]
   metadata?: Fields
   source?: {messageID: string; id: string}
-}
-
-// spec: spec/architecture.md#opencode2-host-api
-interface Evaluation {
-  sessionID: string
-  action: string
-  source?: {id: string}
-  effect: Rule["action"]
 }
 
 // spec: spec/architecture.md#opencode2-host-api
@@ -182,6 +175,30 @@ interface ToolCall {
 }
 
 const defaultDeps: PluginDeps = {spawnService: env => root => spawnService(root, serviceCommand(), env), argv: process.argv, retryMs: 1_000}
+// spec: spec/architecture.md#opencode2-plugin-onevent
+const eventTypes: OpencodeEvent["type"][] = [
+  "session.created",
+  "session.deleted",
+  "session.moved",
+  "session.model.selected",
+  "session.execution.started",
+  "session.execution.succeeded",
+  "session.execution.failed",
+  "session.execution.interrupted",
+  "session.retry.scheduled",
+  "session.compaction.ended",
+  "session.step.started",
+  "session.step.ended",
+  "session.text.started",
+  "session.text.delta",
+  "session.text.ended",
+  "session.tool.input.started",
+  "session.tool.called",
+  "session.tool.success",
+  "session.tool.failed",
+  "permission.asked",
+  "permission.replied",
+]
 
 // spec: spec/architecture.md#opencode2-plugin
 export function serverPlugin(env: NodeJS.ProcessEnv = process.env, deps: Partial<PluginDeps> = {}): {setup(ctx: Context): Promise<() => void>; question(input: QuestionInput, context: {sessionID: string; id: string}, signal: AbortSignal): Promise<QuestionAnswer>} {
@@ -246,6 +263,8 @@ class Api implements Sessions, SessionApi {
 class Plugin {
   private disposed = false
   private started = false
+  private ready = false
+  private attached = false
   private state: TerminalState = {}
   private emit: (state: TerminalState) => Promise<void> = async () => undefined
   private readonly sessions = new Map<string, Session>()
@@ -290,13 +309,20 @@ class Plugin {
     const {events} = await ctx.rpc.register(rpcDefinition, {
       attach: async () => {
         this.begin()
-        return this.state
+        this.attached = true
+        const notice = this.ready ? ownerNotice(await this.context.client.request<StatusReply>("GET", "/status")) : this.state.notice
+        const state = stateOf({...this.state, notice})
+        this.state = stateOf({notice})
+        return state
       },
     })
     this.emit = state => events.emit("state", state)
     await ctx.tool.hook("execute.before", call => this.onCall(call))
     await ctx.permission.hook("evaluate", async evaluation => {
-      evaluation.effect = await calls.evaluated(evaluation)
+      evaluation.effect = await calls.evaluated(evaluation).catch(error => {
+        logError("opencode evaluate", error)
+        return evaluation.effect === "allow" ? "ask" : evaluation.effect
+      })
       if (evaluation.effect === "ask" && !onceOnlyPermissions.includes(evaluation.action) && this.sessionOf(evaluation.sessionID)?.link.approvedBy(evaluation.action) !== undefined) evaluation.effect = "allow"
     })
     await ctx.session.hook("prompt", ({sessionID, prompt}) =>
@@ -342,9 +368,10 @@ class Plugin {
   // spec: spec/architecture.md#opencode2-plugin-start
   private async start(): Promise<void> {
     const {client, root, spawn} = this.context
-    const {owner, mainGroup} = await client.ensureService(version, spawn)
+    const status = await client.ensureService(version, spawn)
     if (!(await this.openFirst(root))) await this.create()
-    if (owner.owners.length === 0 && !this.disposed) await this.show({notice: `To supervise your agents in "${mainGroup}", run in a terminal: ${linkCommandOf(opencode)}`})
+    this.ready = true
+    if (!this.disposed) await this.show({notice: ownerNotice(status)})
   }
 
   // spec: spec/architecture.md#opencode2-plugin-start
@@ -381,8 +408,9 @@ class Plugin {
 
   // spec: spec/architecture.md#opencode2-terminal-rpc
   private async show(change: TerminalState): Promise<void> {
-    this.state = {...this.state, ...change}
-    await this.emit(this.state).catch(error => logError("opencode terminal", error))
+    const state = stateOf({...this.state, ...change})
+    this.state = this.attached ? stateOf({notice: state.notice}) : state
+    await this.emit(state).catch(error => logError("opencode terminal", error))
   }
 
   // spec: spec/architecture.md#opencode2-plugin-hooks
@@ -394,13 +422,16 @@ class Plugin {
 
   // spec: spec/architecture.md#opencode2-plugin-onevent
   private async subscribe(): Promise<void> {
-    try {
-      for await (const event of this.ctx.event.subscribe({signal: this.events.signal})) {
-        this.observe(event)
-        await Promise.resolve(this.onEvent(event)).catch(error => logError(`opencode ${event.type}`, error))
+    while (!this.disposed) {
+      try {
+        for await (const event of this.ctx.event.subscribe({signal: this.events.signal, types: eventTypes})) {
+          this.observe(event)
+          await Promise.resolve(this.onEvent(event)).catch(error => logError(`opencode ${event.type}`, error))
+        }
+      } catch (error) {
+        if (!this.disposed) logError("opencode events", error)
       }
-    } catch (error) {
-      if (!this.disposed) logError("opencode events", error)
+      await wait(this.context.retryMs)
     }
   }
 
@@ -465,7 +496,8 @@ class Plugin {
       case "session.execution.failed":
       case "session.execution.interrupted":
       case "session.deleted":
-        return calls.idle(event.data.sessionID)
+        calls.idle(event.data.sessionID)
+        return calls.forget(event.data.sessionID)
     }
   }
 
@@ -486,6 +518,15 @@ class Plugin {
         this.sessionOf(sessionID)?.withdraw(ask => ask.sessionID === sessionID)
         this.children.delete(sessionID)
         return this.close(sessionID)
+      }
+      case "session.moved": {
+        const {sessionID, location} = event.data
+        if (location.directory !== this.context.directory) {
+          this.sessions.get(sessionID)?.withdraw(() => true)
+          return this.close(sessionID)
+        }
+        if (!this.children.has(sessionID)) this.open(sessionID)
+        return
       }
       case "session.model.selected":
         if (this.sessions.has(event.data.sessionID)) this.models.set(event.data.sessionID, event.data.model)
@@ -562,7 +603,7 @@ class Plugin {
     const {sessionID, assistantMessageID, id} = event.data
     const session = this.sessionOf(sessionID)
     if (session === undefined) return
-    const key = callKey(assistantMessageID, id)
+    const key = stepKey(assistantMessageID, id)
     if (event.type === "session.tool.input.started") this.toolCalls.set(key, {tool: event.data.name, start: event.created})
     const call = this.toolCalls.get(key)
     if (call === undefined) return
@@ -585,7 +626,7 @@ class Plugin {
     if (event.type !== "session.tool.success") return
     const child = stringOf(event.data.metadata?.sessionID)
     const known = child === undefined ? undefined : this.children.get(child)
-    if (child === undefined || known === undefined) return
+    if (child === undefined || known === undefined || known.task !== undefined) return
     known.task = {toolUse, start}
     this.sessionOf(known.parent)?.agentStarted(toolUse, child, stringOf(input.agent) ?? known.agent, stringOf(input.description) ?? "")
   }
@@ -599,7 +640,7 @@ class Plugin {
     const whole = await calls.wholeCommand(sessionID, id)
     if (whole === undefined) return
     if (codemode) throw new Error("This command needs an approval. Run it as a call of its own.")
-    await this.ctx.permission.assert({sessionID, agent, action: tool, resources: [whole], source: {type: "tool", messageID, id}})
+    await this.ctx.permission.assert({sessionID, agent, action: tool, resources: [whole], save: [whole], source: {type: "tool", messageID, id}})
     calls.approveWhole(sessionID, id)
   }
 
@@ -633,7 +674,7 @@ class Plugin {
       callID: source?.id,
       prompt: {kind: "tool", tool: action, ...card, ...(agent === undefined ? {} : {agent}), ...(onceOnly ? {onceOnly} : {})},
       answer: decision => (decision.behavior === "allow" ? allow() : reply("reject", decision.message)),
-      withdraw: () => reply("reject"),
+      withdraw: () => reply("reject").catch(error => (/not found/i.test(errorText(error)) ? undefined : Promise.reject(error))),
     })
   }
 
@@ -674,12 +715,22 @@ function answered(questions: QuestionInput["questions"], given: {[question: stri
   return {result: {output: {answers}, content, metadata: {answers}}}
 }
 
+// spec: spec/architecture.md#opencode2-terminal-rpc
+function stateOf({session, notice}: TerminalState): TerminalState {
+  return {...(session === undefined ? {} : {session}), ...(notice === undefined ? {} : {notice})}
+}
+
+// spec: spec/architecture.md#opencode2-terminal-rpc
+function ownerNotice({owner, mainGroup}: StatusReply): string | undefined {
+  return owner.owners.length === 0 ? `To supervise your agents in "${mainGroup}", run in a terminal: ${linkCommandOf(opencode)}` : undefined
+}
+
 // spec: spec/architecture.md#opencode2-text
 function textKey(messageID: string, ordinal: number): string {
   return `${messageID} ${ordinal}`
 }
 
 // spec: spec/architecture.md#opencode2-step
-function callKey(messageID: string, id: string): string {
+function stepKey(messageID: string, id: string): string {
   return `${messageID} ${id}`
 }

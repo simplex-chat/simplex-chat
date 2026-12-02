@@ -222,7 +222,7 @@ const defaultDeps: PluginDeps = {spawnService: env => root => spawnService(root,
 
 export const toolPrefix = "simplex_"
 // spec: spec/architecture.md#opencode-attended
-const commands =["acp", "mcp", "attach", "run", "generate", "debug", "console", "providers", "auth", "agent", "upgrade", "uninstall", "serve", "web", "models", "stats", "export", "import", "github", "pr", "session", "plugin", "db"]
+const commands = ["acp", "mcp", "attach", "run", "generate", "debug", "console", "providers", "auth", "agent", "upgrade", "uninstall", "serve", "web", "models", "stats", "export", "import", "github", "pr", "session", "plugin", "db"]
 // spec: spec/architecture.md#opencode-attended
 const attendedCommands = ["serve", "web"]
 // spec: spec/architecture.md#opencode-plugin-onpermission

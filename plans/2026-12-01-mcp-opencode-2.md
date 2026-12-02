@@ -61,7 +61,7 @@ graph LR
 | `message.updated`: tokens, model | `session.step.started`, `.ended` |
 | `permission.asked`, `POST /permission/ID/reply` | `permission.asked`, `ctx.permission.reply` |
 | `question.asked`, `POST /question/ID/reply` | the tool `question`, wrapped: the first answer of the form and the group counts |
-| `POST /session/ID/prompt_async` | `ctx.session.prompt`, with the message's metadata |
+| `POST /session/ID/prompt_async` | `ctx.session.prompt` |
 | toast, `/tui/select-session` | RPC events to the terminal part |
 | `argv`: terminal or command | RPC `attach` |
 
@@ -97,11 +97,10 @@ sequenceDiagram
 
 ## Checks of calls
 
-- A path argument that leads through a link is refused with the name of its real place, unless the rules allow that place, as in version 1; also for `glob`, `grep` and the instruction files beside a read file.
-- A command without plain steps is asked for when only rules for single commands allow it. Version 1 refuses it; version 2 asks.
-- A command that opencode 2 doesn't ask for is asked for by the plugin, unless the rules allow commands by default.
+- A path argument that leads through a link is refused with the name of its real place, unless the rules allow that place, as in version 1; also for `glob`, `grep`, `generate_image`, `generate_video`, the headers of a patch and the instruction files beside a read file. `cd` is refused.
+- While the rules for the shell ask for or deny particular commands: a command whose form, as written or without quotes and repeated blanks, the rules deny is refused; a command that is not plain steps, whose forms the rules treat differently, or that changes to a folder out of the project is asked for as a whole. Version 1 refuses these; version 2 asks.
 - References in prompts of subagents: no check, as opencode 2 doesn't expand them.
-- A hook that fails makes its call fail.
+- A failing `execute.before` hook refuses its call; when the rules can't be read at `evaluate`, a request that would be allowed asks.
 - Code Mode: the program is not asked for; each request, file, MCP tool and command in it is, by its own rule.
 
 ## Changes
@@ -114,6 +113,8 @@ sequenceDiagram
 
 ## Tests
 
-- `test/unit/opencode2.test.ts`: the cases of `opencode.test.ts`, against a fake service and a fake context of version 2.
-- `test/e2e/opencode2.test.ts`: the scenarios of `opencode.test.ts` with opencode 2.4.3, pinned by its checksum: prompt, permission, question and text from both sides, approval for the session, rejection, subagent, sent file, restart, two terminals, a closed terminal, `opencode run`, a project that is unloaded.
-- The scenarios of version 1 are unchanged and run with the same entry.
+- `test/unit/opencode2.test.ts`: the server part against a fake service and a fake context of version 2: start, terminal state, prompts, texts, turns, steps, subagents, permissions, whole commands, questions, tools.
+- `test/unit/call-guard.test.ts`: the checks of version 2's calls.
+- `test/e2e/opencode2.test.ts`: opencode 2.4.3 from npm, pinned by its checksum, as `opencode serve` without a terminal: prompt and text from both sides, permissions, commands, links, instructions, edits, interrupts, rejections, questions from both sides, the SimpleX tools, a subagent with an approval for the session, a failure, a restart, a second session.
+- The terminal part, by hand in opencode 2.4.3 and 1.19.5 in containers without network: the notice is a toast.
+- The scenarios of version 1 are unchanged and run with the same entry, with opencode 1.19.5 and 1.19.6.
