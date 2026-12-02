@@ -26,6 +26,7 @@ where
 import qualified Data.Aeson.TH as JQ
 import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.ByteString (ByteString)
+import Data.Char (isAscii, isPrint)
 import Data.Int (Int64)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -128,6 +129,7 @@ data NameOrderError
 
 nameTermsText :: Bool -> TermsLink -> Text -> Either String NameTermsText
 nameTermsText community TermsLink {link, hash = termsHash@(Hex32 h)} text
+  | not (T.all (\c -> isAscii c && isPrint c && c /= ' ') link) || not ("https://" `T.isPrefixOf` link || "http://" `T.isPrefixOf` link) = Left "the terms link is not a printable web link"
   | keccak256 (encodeUtf8 link) /= h = Left "the terms hash is not of the terms link"
   | otherwise = case T.breakOnEnd "#sha256=" link of
       (named, digest)

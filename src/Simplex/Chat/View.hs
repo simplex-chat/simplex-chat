@@ -19,7 +19,7 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
-import Data.Char (isSpace, toUpper)
+import Data.Char (isControl, isSpace, toUpper)
 import Data.Function (on)
 import Data.Int (Int64)
 import Data.List (groupBy, intercalate, intersperse, nub, sortOn)
@@ -1949,7 +1949,10 @@ viewNameOrder order@NameOrder {opens, kind = NOKCode {codeShown, years}, stage, 
     plain $ "opens " <> (case opens of NOAddress -> "your address"; NONothing -> "nothing") <> ", code " <> codeShown <> ", " <> tshow years <> " years, until " <> tshow termEnds
   ]
     <> viewNameTerms terms
-    <> ["to accept the terms and register, repeat the command with " <> highlight' "terms=<terms hash>" | stage == NOSDraft]
+    <> (if stage == NOSDraft then draftTerms else [])
+  where
+    NameTermsText {text} = terms
+    draftTerms = map plain (T.lines $ T.filter (\c -> c == '\n' || not (isControl c)) text) <> ["to accept the terms and register, repeat the command with " <> highlight' "terms=<terms hash>"]
 
 viewNameOrders :: [NameOrder] -> Bool -> [StyledString]
 viewNameOrders [] _ = ["no name orders"]

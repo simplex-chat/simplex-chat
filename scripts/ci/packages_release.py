@@ -110,6 +110,7 @@ BUILD_CHANGES = {
         "src/Simplex/Chat/PaymentService.hs",
         "src/Simplex/Chat/PaymentService/**",
         "src/Simplex/Chat/Names/**",
+        "src/Simplex/Chat/StoreService.hs",
         "cabal.project",
         "simplex-chat.cabal",
         ".github/workflows/build.yml",

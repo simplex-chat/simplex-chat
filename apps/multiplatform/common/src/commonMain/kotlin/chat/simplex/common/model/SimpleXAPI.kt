@@ -772,7 +772,6 @@ object ChatController {
     "invalid_name" -> generalGetString(MR.strings.names_error_name_not_orderable)
     "invalid_link" -> generalGetString(MR.strings.names_error_no_address_link)
     "terms_changed" -> generalGetString(MR.strings.names_error_terms_not_current)
-    "owner_mismatch" -> generalGetString(MR.strings.names_refused_owner_mismatch)
     "rate_limited" -> generalGetString(MR.strings.names_error_rate_limited)
     else -> String.format(generalGetString(MR.strings.names_error_service_refused), refusal)
   }

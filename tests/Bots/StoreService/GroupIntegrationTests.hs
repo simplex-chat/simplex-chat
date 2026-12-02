@@ -461,6 +461,7 @@ testAppNameOrder ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
       alice <##. "opens your address, code "
       alice <## ("terms: " <> T.unpack termsLink)
       alice <## ("terms hash: " <> termsHash)
+      alice <## "SimpleX general terms v1"
       alice <## "to accept the terms and register, repeat the command with terms=<terms hash>"
       sendChatCmdStr (chatController alice) "/_name orders 1" >>= \case
         Right (CRNameOrders _ [NameOrder {account = W.WalletAddress {W.address = accountAddress}, kind = NOKCode {codeShown = shown}, termEnds = ends}] _) ->

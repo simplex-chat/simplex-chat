@@ -28,9 +28,10 @@ Part 3's recommendations are applied: Q47 b, Q55 a, Q51 a, Q39 b, Q50 a, Q53 a, 
 | C7 | An order is `sending` from its signature until the service answers; the worker sends it again, and the service answers an exact resend with the same registration. |
 | C8 | A community name registers for `communityYears`, as the service orders it. |
 | C9 | The address row shows an order in progress or registered; Welcome shows the last order that ended without a name. |
-| C10 | A name the service reports registered is the order's only when the SMP router's lookup names the order's account as its owner and a pinned resolver; another owner refuses the order `owner_mismatch`. |
+| C10 | A name the service reports registered is the order's only when the SMP router's lookup names the order's account as its owner and a pinned resolver; until then the order stays registering and is read again. |
 | C11 | A refused order keeps its registration as the order reference for support. |
-| C12 | A refusal that a resend cannot change is final; rate limits, unavailable reads, an expired session or nonce and internal errors leave the order sending. |
+| C12 | A refusal that a resend cannot change is final; rate limits, unavailable reads, an expired session or nonce, internal errors and refusals the core does not know leave the order sending. |
+| C13 | A resend refused `bad_request` whose duration is more than 1800 s from the current one is signed again with the current duration: the service answers an exact resend from its order before any check, so that refusal shows no order of the old fields. |
 
 ## 3. Types
 
@@ -148,7 +149,7 @@ stateDiagram-v2
   sending --> sending: no answer, sent again by the worker
   sending --> placed: STPNameOrdered
   sending --> refused: a refusal of the code or the name, or terms_changed
-  placed --> refused: terms_changed at a reveal, owner_mismatch at the claim
+  placed --> refused: terms_changed at a reveal
   state placed {
     [*] --> ordering
     ordering --> waiting: committed, before revealAfter
@@ -222,13 +223,16 @@ The CLI forms of the active profile: `/name code <code>`, `/name search <name>`,
 - The code is parsed and kept in its canonical form; a text that is not a name code is refused before any request.
 - A hidden profile is refused at the order and at its registration, and a profile whose address has no short link with data; the app offers the code flow only to a profile that is not hidden, on this device.
 - An unsent draft is reused only for the same name; a draft of another name is deleted, and the new one has a new account, so that the service links no two names to one account.
-- A tag or a state of the service that the core does not know is kept to 32 letters, digits and underscores.
+- A tag or a state of the service that the core does not know is kept to 32 letters, digits and underscores; a terms link is a printable web link.
+- An order becomes sending only from a draft, in one write; a refusal is written only to the stage it answers.
+- The wallet is not deleted while name orders hold its keys.
+- The CLI shows the draft's terms text, without control characters; the app shows the recovery words again only after the device's own check.
 - The term ends `years` × 365 days after the later of the service's `termStart` and its time now; the order's duration runs to it.
 - A new order without a wallet on the device creates the wallet; each order has its own account of it.
 - From a paired device, every names command is refused.
 - `APIExportWalletMnemonic` records `words_shown_at`; `WalletInfo` gains `wordsShown`.
 - Signing, `Simplex.Chat.Names.Sign`: the account key from the wallet; the account's seed HMAC-SHA256 of the BIP-39 seed and `SimpleX names account <index>` (Q39 b); the commitment secret and `sealed` as the page derives them from a seed; the request key bound for 3600 s by the service's clock, held in memory per order.
-- The worker, one per profile, started at chat start, by `APIGetNameOrders`, by an order sent and by the profile's activation, reads each order when it is due: a new order at once, a waiting one at `revealAfter`, one that changed after 10 s, and one unchanged after twice its last delay, at most 60 s. An order registered while its profile is inactive waits for the activation. The worker waits while the agent is suspended or offline, and stops when its profile is deleted.
+- The worker, one per profile, started at chat start, by `APIGetNameOrders`, by an order sent and by the profile's activation, reads each order when it is due: a new order at once, a waiting one at `revealAfter`, one that changed after 10 s, and one unchanged after twice its last delay, at most 60 s. An order registered while its profile is inactive waits for the activation. The worker waits while the agent is suspended or offline, and schedules no read for a deleted profile.
 - Chat stop cancels the workers and forgets the request keys.
 
 Table `name_orders`:

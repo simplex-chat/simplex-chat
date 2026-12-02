@@ -5894,6 +5894,14 @@ Plan:
 SEARCH msg_deliveries USING INDEX idx_msg_deliveries_agent_msg_id (connection_id=? AND agent_msg_id=?)
 
 Query: 
+      UPDATE name_orders
+      SET simplex_domain = ?, opens = ?, contact_link = ?, code = ?, years = ?, term_ends = ?, terms = ?, updated_at = ?
+      WHERE name_order_id = ? AND stage = 'draft' AND sent_order IS NULL
+    
+Plan:
+SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
       UPDATE protocol_servers
       SET protocol = ?, host = ?, port = ?, key_hash = ?, basic_auth = ?,
           preset = ?, tested = ?, enabled = ?,
@@ -9091,7 +9099,7 @@ Query: UPDATE name_orders SET stage = 'placed', registration_id = ?, updated_at 
 Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 
-Query: UPDATE name_orders SET stage = 'sending', sent_order = ?, updated_at = ? WHERE name_order_id = ? AND stage IN ('draft', 'sending')
+Query: UPDATE name_orders SET stage = 'sending', sent_order = ?, updated_at = ? WHERE name_order_id = ? AND stage = ? RETURNING name_order_id
 Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 

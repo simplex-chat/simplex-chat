@@ -13,11 +13,14 @@ module Simplex.Chat.Store.Names
     updateDraftNameOrder,
     getUnsentDraftNameOrder,
     deleteDraftNameOrder,
+    hasNameOrders,
     getNameOrder,
     getNameOrders,
     setNameOrderSending,
+    setNameOrderResent,
     setNameOrderPlaced,
-    setNameOrderRefused,
+    setSentNameOrderRefused,
+    setPlacedNameOrderRefused,
     setNameOrderView,
   )
 where
@@ -166,17 +169,32 @@ shownCode code = case T.splitOn "-" code of
   groups@(_ : _ : _ : _) -> T.intercalate "-" (take 2 groups) <> "…" <> last groups
   _ -> code
 
-setNameOrderSending :: DB.Connection -> Int64 -> SentFields -> UTCTime -> IO ()
-setNameOrderSending db nameOrderId sent now =
-  DB.execute db "UPDATE name_orders SET stage = 'sending', sent_order = ?, updated_at = ? WHERE name_order_id = ? AND stage IN ('draft', 'sending')" (encodeJSON sent, now, nameOrderId)
+setNameOrderSending :: DB.Connection -> Int64 -> SentFields -> UTCTime -> IO Bool
+setNameOrderSending db = sentFieldsWritten db "draft"
+
+setNameOrderResent :: DB.Connection -> Int64 -> SentFields -> UTCTime -> IO Bool
+setNameOrderResent db = sentFieldsWritten db "sending"
+
+sentFieldsWritten :: DB.Connection -> Text -> Int64 -> SentFields -> UTCTime -> IO Bool
+sentFieldsWritten db stage nameOrderId sent now =
+  not . null <$> (DB.query db "UPDATE name_orders SET stage = 'sending', sent_order = ?, updated_at = ? WHERE name_order_id = ? AND stage = ? RETURNING name_order_id" (encodeJSON sent, now, nameOrderId, stage) :: IO [Only Int64])
 
 setNameOrderPlaced :: DB.Connection -> Int64 -> RegistrationId -> UTCTime -> IO ()
 setNameOrderPlaced db nameOrderId (RegistrationId rid) now =
   DB.execute db "UPDATE name_orders SET stage = 'placed', registration_id = ?, updated_at = ? WHERE name_order_id = ? AND stage = 'sending'" (rid, now, nameOrderId)
 
-setNameOrderRefused :: DB.Connection -> Int64 -> Text -> UTCTime -> IO ()
-setNameOrderRefused db nameOrderId refusal now =
-  DB.execute db "UPDATE name_orders SET stage = 'refused', refusal = ?, updated_at = ? WHERE name_order_id = ? AND stage IN ('sending', 'placed')" (refusal, now, nameOrderId)
+setSentNameOrderRefused :: DB.Connection -> Int64 -> Text -> UTCTime -> IO ()
+setSentNameOrderRefused db = nameOrderRefused db "sending"
+
+setPlacedNameOrderRefused :: DB.Connection -> Int64 -> Text -> UTCTime -> IO ()
+setPlacedNameOrderRefused db = nameOrderRefused db "placed"
+
+nameOrderRefused :: DB.Connection -> Text -> Int64 -> Text -> UTCTime -> IO ()
+nameOrderRefused db stage nameOrderId refusal now =
+  DB.execute db "UPDATE name_orders SET stage = 'refused', refusal = ?, updated_at = ? WHERE name_order_id = ? AND stage = ?" (refusal, now, nameOrderId, stage)
+
+hasNameOrders :: DB.Connection -> IO Bool
+hasNameOrders db = not . null <$> (DB.query_ db "SELECT 1 FROM name_orders LIMIT 1" :: IO [Only Int])
 
 deleteDraftNameOrder :: DB.Connection -> Int64 -> IO ()
 deleteDraftNameOrder db nameOrderId =

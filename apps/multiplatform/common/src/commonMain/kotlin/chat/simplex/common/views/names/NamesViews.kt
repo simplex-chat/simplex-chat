@@ -363,16 +363,23 @@ private fun NameSearchResult(search: NameSearch, years: Int) {
 @Composable
 fun RecoveryKeyView(rhId: Long?, created: Boolean, onContinue: () -> Unit) {
   val keyCreated = remember { mutableStateOf(created) }
+  val creating = remember { mutableStateOf(false) }
   val words = remember { mutableStateOf<List<String>?>(null) }
   fun createKey() {
+    if (creating.value) return
+    creating.value = true
     withBGApi {
-      when (val r = chatModel.controller.apiCreateWallet(rhId)) {
-        is NameResult.Ok -> withContext(Dispatchers.Main) { keyCreated.value = true }
-        is NameResult.Failed -> showNameErrorAlert(r.err)
+      val r = chatModel.controller.apiCreateWallet(rhId)
+      withContext(Dispatchers.Main) {
+        creating.value = false
+        when (r) {
+          is NameResult.Ok -> keyCreated.value = true
+          is NameResult.Failed -> showNameErrorAlert(r.err)
+        }
       }
     }
   }
-  fun showWords() {
+  fun exportWords() {
     withBGApi {
       when (val r = chatModel.controller.apiExportWalletMnemonic(rhId)) {
         is NameResult.Ok -> withContext(Dispatchers.Main) {
@@ -381,6 +388,15 @@ fun RecoveryKeyView(rhId: Long?, created: Boolean, onContinue: () -> Unit) {
         }
         is NameResult.Failed -> showNameErrorAlert(r.err)
       }
+    }
+  }
+  fun showWords() {
+    if (created) {
+      authenticate(generalGetString(MR.strings.names_save_your_key), "", oneTime = true) { laResult ->
+        if (laResult == LAResult.Success || laResult is LAResult.Unavailable) exportWords()
+      }
+    } else {
+      exportWords()
     }
   }
   RecoveryKeyLayout(keyCreated.value, words, ::createKey, ::showWords, onContinue)
@@ -516,6 +532,9 @@ private fun NameOrderLayout(
       NameRow(stringResource(MR.strings.names_order_code), (order.kind as NameOrderKind.Code).codeShown)
     }
     Text(stringResource(MR.strings.names_free_name), Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF), color = MaterialTheme.colors.secondary)
+    if (order.opens == NameOpens.Address) {
+      Text(stringResource(MR.strings.profile_update_will_be_sent_to_contacts), Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.secondary)
+    }
     Spacer(Modifier.weight(1f))
     Row(Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING), verticalAlignment = Alignment.CenterVertically) {
       Checkbox(accepted.value, { accepted.value = it }, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colors.primary))
