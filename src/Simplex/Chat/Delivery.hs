@@ -146,6 +146,7 @@ data DeliveryTaskStatus
   = DTSNew -- created for delivery task worker to pick up and convert into a delivery job
   | DTSProcessed -- processed by delivery task worker, delivery job created, task can be deleted
   | DTSError -- permanent error
+  | DTSHeld -- (group member link) the sender's message arrived before its introductions; becomes DTSNew at its CON
   deriving (Show)
 
 instance FromField DeliveryTaskStatus where fromField = fromTextField_ textDecode
@@ -157,11 +158,13 @@ instance TextEncoding DeliveryTaskStatus where
     "new" -> Just DTSNew
     "processed" -> Just DTSProcessed
     "error" -> Just DTSError
+    "held" -> Just DTSHeld
     _ -> Nothing
   textEncode = \case
     DTSNew -> "new"
     DTSProcessed -> "processed"
     DTSError -> "error"
+    DTSHeld -> "held"
 
 data MessageDeliveryJob = MessageDeliveryJob
   { jobId :: Int64,

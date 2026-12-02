@@ -2190,6 +2190,14 @@ class GroupInfo(TypedDict):
     viaGroupLinkUri: NotRequired[str]
     groupDomainVerified: NotRequired["DomainVerification"]
 
+class GroupInvLinkData(TypedDict):
+    groupProfile: "GroupProfile"
+    hostMemberId: str
+    hostRole: "GroupMemberRole"
+    hostProfile: "Profile"
+    invitedMemberId: str
+    invitedRole: "GroupMemberRole"
+
 class GroupLink(TypedDict):
     userContactLinkId: int  # int64
     connLinkContact: "CreatedConnLink"
@@ -2290,7 +2298,7 @@ GroupMemberRole = Literal["relay", "observer", "author", "member", "moderator", 
 class GroupMemberSettings(TypedDict):
     showMessages: bool
 
-GroupMemberStatus = Literal["rejected", "removed", "left", "deleted", "unknown", "invited", "pending_approval", "pending_review", "introduced", "intro-inv", "accepted", "announced", "connected", "complete", "creator"]
+GroupMemberStatus = Literal["rejected", "removed", "left", "deleted", "unknown", "invited", "pending_approval", "pending_review", "introduced", "intro-inv", "accepted", "joining", "announced", "connected", "complete", "creator"]
 
 class GroupOwnerContact(TypedDict):
     contactId: int  # int64
@@ -2423,14 +2431,20 @@ class InvitationLinkPlan_known(TypedDict):
     type: Literal["known"]
     contact: "Contact"
 
+class InvitationLinkPlan_groupMemberLink(TypedDict):
+    type: Literal["groupMemberLink"]
+    groupInvLinkData: "GroupInvLinkData"
+    ownerVerification: NotRequired["OwnerVerification"]
+
 InvitationLinkPlan = (
     InvitationLinkPlan_ok
     | InvitationLinkPlan_ownLink
     | InvitationLinkPlan_connecting
     | InvitationLinkPlan_known
+    | InvitationLinkPlan_groupMemberLink
 )
 
-InvitationLinkPlan_Tag = Literal["ok", "ownLink", "connecting", "known"]
+InvitationLinkPlan_Tag = Literal["ok", "ownLink", "connecting", "known", "groupMemberLink"]
 
 class InvitedBy_contact(TypedDict):
     type: Literal["contact"]

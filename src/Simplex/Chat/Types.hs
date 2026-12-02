@@ -590,7 +590,7 @@ setShortLinkType_ :: ContactConnType -> ShortLinkContact -> ShortLinkContact
 setShortLinkType_ ct (CSLContact sch _ srv k) = CSLContact sch ct srv k
 
 data PreparedGroup = PreparedGroup
-  { connLinkToConnect :: CreatedLinkContact,
+  { connLinkToConnect :: ACreatedConnLink, -- group link (contact address), or one-time invitation for a group member link
     connLinkPreparedConnection :: Bool,
     connLinkStartedConnection :: Bool,
     welcomeSharedMsgId :: Maybe SharedMsgId, -- it is stored only for business chats, and only if welcome message is specified
@@ -1446,6 +1446,7 @@ data GroupMemberStatus
   | GSMemIntroduced -- user received x.grp.mem.intro for this member (only with GCPreMember)
   | GSMemIntroInvited -- member is sent to or received from intro invitation
   | GSMemAccepted -- member accepted invitation (only User and Invitee)
+  | GSMemJoining -- user joined a group member link (one-time invitation) and can already send to the host; host has not confirmed yet (only User)
   | GSMemAnnounced -- host announced (x.grp.mem.new) a member (Invitee and PostMember) to the group - at this point this member can send messages and invite other members (if they have sufficient permissions)
   | GSMemConnected -- member created the group connection with the inviting member
   | GSMemComplete -- host confirmed (x.grp.mem.all) that a member (User, Invitee and PostMember) created group connections with all previous members
@@ -1483,6 +1484,7 @@ memberActive m = case memberStatus m of
   GSMemIntroduced -> False
   GSMemIntroInvited -> False
   GSMemAccepted -> False
+  GSMemJoining -> True
   GSMemAnnounced -> False
   GSMemConnected -> True
   GSMemComplete -> True
@@ -1516,6 +1518,7 @@ memberCurrent' = \case
   GSMemIntroduced -> True
   GSMemIntroInvited -> True
   GSMemAccepted -> True
+  GSMemJoining -> False -- user membership of a group member link before the host confirms; not in group_member_status_predicates (no fork migrations), see getGroupRecipients
   GSMemAnnounced -> True
   GSMemConnected -> True
   GSMemComplete -> True
@@ -1534,6 +1537,7 @@ memberRemoved m = case memberStatus m of
   GSMemIntroduced -> False
   GSMemIntroInvited -> False
   GSMemAccepted -> False
+  GSMemJoining -> False
   GSMemAnnounced -> False
   GSMemConnected -> False
   GSMemComplete -> False
@@ -1552,6 +1556,7 @@ instance TextEncoding GroupMemberStatus where
     "introduced" -> Just GSMemIntroduced
     "intro-inv" -> Just GSMemIntroInvited
     "accepted" -> Just GSMemAccepted
+    "joining" -> Just GSMemJoining
     "announced" -> Just GSMemAnnounced
     "connected" -> Just GSMemConnected
     "complete" -> Just GSMemComplete
@@ -1569,6 +1574,7 @@ instance TextEncoding GroupMemberStatus where
     GSMemIntroduced -> "introduced"
     GSMemIntroInvited -> "intro-inv"
     GSMemAccepted -> "accepted"
+    GSMemJoining -> "joining"
     GSMemAnnounced -> "announced"
     GSMemConnected -> "connected"
     GSMemComplete -> "complete"

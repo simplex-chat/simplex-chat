@@ -815,6 +815,17 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     allowAgentConnectionAsync user conn' confId (Just g) $ XGrpMemInfo (memberId' membership) membershipProfile
                     forM_ memProfile_ $ \memProfile -> processMemberProfileUpdate gInfo m' signedMsg_ memProfile Nothing
                 | otherwise -> messageError "x.grp.acpt: memberId is different from expected"
+              -- group member link: the invitee joined the one-time invitation and may already be sending;
+              -- its messages follow this confirmation and are processed as messages from this member
+              XGrpMemJoin memId profile
+                | sameMemberId memId m && memberStatus m == GSMemInvited && isNothing (memberContactId m) -> do
+                    m' <- withStore $ \db -> do
+                      m' <- updateMemberProfile db cxt user m Nothing profile
+                      liftIO $ updateGroupMemberStatus db userId m' GSMemAccepted
+                      pure m' {memberStatus = GSMemAccepted}
+                    allowAgentConnectionAsync user conn' confId (Just g) XOk
+                    toView $ CEvtJoinedGroupMemberConnecting user gInfo membership m'
+                | otherwise -> messageError "x.grp.mem.join: unexpected member"
               XGrpRelayAcpt relayLink relayCap
                 | memberRole' membership == GROwner && isRelay m -> do
                     withStore' $ \db -> do
@@ -837,7 +848,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     toView $ CEvtGroupRelayUpdated user gInfo m' relay'
                     toViewTE $ TERelayRejected user gInfo reason
                 | otherwise -> messageError "x.grp.relay.reject: only owner should receive relay rejection"
-              _ -> messageError "CONF from invited member must have x.grp.acpt"
+              _ -> messageError "CONF from invited member must have x.grp.acpt or x.grp.mem.join"
           GCHostMember ->
             case chatMsgEvent of
               XGrpLinkInv glInv@GroupLinkInvitation {groupProfile = GroupProfile {publicGroup = rcvPG}}
@@ -981,15 +992,20 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       GSMemPendingApproval -> pure ()
                       GSMemPendingReview -> pure ()
                       _ -> when (groupFeatureAllowed SGFHistory gInfo'') $ sendHistory user gInfo'' m'
-                  else case mStatus of
-                    GSMemPendingApproval -> pure ()
-                    GSMemPendingReview -> introduceToModerators cxt user (GIK gInfo'' gks) m'
-                    _ -> do
-                      introduceToAll cxt user (GIK gInfo'' gks) m'
-                      let memberIsCustomer = case businessChat gInfo'' of
-                            Just BusinessChatInfo {chatType = BCCustomer, customerId} -> memberId' m' == customerId
-                            _ -> False
-                      when (groupFeatureAllowed SGFHistory gInfo'' && not memberIsCustomer) $ sendHistory user gInfo'' m'
+                  else do
+                    case mStatus of
+                      GSMemPendingApproval -> pure ()
+                      GSMemPendingReview -> introduceToModerators cxt user (GIK gInfo'' gks) m'
+                      _ -> do
+                        introduceToAll cxt user (GIK gInfo'' gks) m'
+                        let memberIsCustomer = case businessChat gInfo'' of
+                              Just BusinessChatInfo {chatType = BCCustomer, customerId} -> memberId' m' == customerId
+                              _ -> False
+                        when (groupFeatureAllowed SGFHistory gInfo'' && not memberIsCustomer) $ sendHistory user gInfo'' m'
+                    -- group member link: forward what the joiner wrote before CON to the members it is now introduced to,
+                    -- in order and with the original broker timestamps (task ids and messages.broker_ts)
+                    workerScopes <- withStore' $ \db -> releaseHeldDeliveryTasks db gInfo'' m'
+                    lift $ forM_ workerScopes $ \workerScope -> getDeliveryTaskWorker True (groupId, workerScope)
             where
               sendXGrpLinkMem gInfo'' m' = do
                 let incognitoProfile = ExistingIncognito <$> incognitoMembershipProfile gInfo''
@@ -1174,22 +1190,34 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           createDeliveryTasks gInfo'@GroupInfo {groupId = gId} m' newDeliveryTasks = do
             let relayRemovedTask_ = find (\NewMessageDeliveryTask {taskContext = DeliveryTaskContext {jobScope}} -> isRelayRemoved jobScope) newDeliveryTasks
             createdDeliveryTasks <- case relayRemovedTask_ of
-              Nothing -> do
-                withStore' $ \db ->
-                  forM_ newDeliveryTasks $ \newTask ->
-                    createMsgDeliveryTask db gInfo' m' newTask
-                pure newDeliveryTasks
+              Nothing
+                -- group member link: the joiner writes before its CON, when it is introduced to no one yet,
+                -- so its messages would be forwarded to no one; they wait for the introductions at CON
+                | heldForIntroductions -> do
+                    withStore' $ \db ->
+                      forM_ newDeliveryTasks $ \newTask ->
+                        createMsgDeliveryTask db gInfo' m' DTSHeld newTask
+                    pure []
+                | otherwise -> do
+                    withStore' $ \db ->
+                      forM_ newDeliveryTasks $ \newTask ->
+                        createMsgDeliveryTask db gInfo' m' DTSNew newTask
+                    pure newDeliveryTasks
               Just relayRemovedTask -> do
                 -- if relay is removed, delete all other tasks and jobs
                 withStore' $ \db -> do
                   deleteGroupDeliveryTasks db gInfo'
                   deleteGroupDeliveryJobs db gInfo'
-                  createMsgDeliveryTask db gInfo' m' relayRemovedTask
+                  createMsgDeliveryTask db gInfo' m' DTSNew relayRemovedTask
                 pure [relayRemovedTask]
             lift $ forM_ (uniqueWorkerScopes createdDeliveryTasks) $ \workerScope ->
               getDeliveryTaskWorker True (gId, workerScope)
             pure $ isJust relayRemovedTask_
             where
+              heldForIntroductions =
+                not (useRelays' gInfo')
+                  && memberCategory m' == GCInviteeMember
+                  && memberStatus m' == GSMemAccepted
               uniqueWorkerScopes :: [NewMessageDeliveryTask] -> [DeliveryWorkerScope]
               uniqueWorkerScopes createdDeliveryTasks =
                 let workerScopes = map (\NewMessageDeliveryTask {taskContext = DeliveryTaskContext {jobScope}} -> toWorkerScope jobScope) createdDeliveryTasks

@@ -278,6 +278,7 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
   CRGroupDescription u g -> ttyUser u $ viewGroupDescription g
   CRGroupLinkCreated u g gLink -> ttyUser u $ groupLink_ showFullLinks "Group link is created!" g gLink
   CRGroupLink u g gLink -> ttyUser u $ groupLink_ showFullLinks "Group link:" g gLink
+  CRMemberLinkCreated u g _m ccLink -> ttyUser u $ ("member link for " <> ttyGroup' g <> " is created") : viewConnReqInvitation showFullLinks ccLink
   CRGroupLinkDeleted u g -> ttyUser u $ viewGroupLinkDeleted g
   CRNewMemberContact u _ g m -> ttyUser u ["contact for member " <> ttyGroup' g <> " " <> ttyMember m <> " is created"]
   CRNewMemberContactSentInv u _ct g m -> ttyUser u ["sent invitation to connect directly to member " <> ttyGroup' g <> " " <> ttyMember m]
@@ -2269,6 +2270,7 @@ viewConnectionPlan ChatConfig {logLevel, testView} _connLink planSimplexName = \
   CPInvitationLink ilp -> case ilp of
     ILPOk contactSLinkData ov -> [invOrBiz contactSLinkData "ok to connect"] <> viewSigVerification ov <> [viewJSON contactSLinkData | testView]
     ILPOwnLink -> [invLink "own link"]
+    ILPGroupMemberLink gld@GroupInvLinkData {groupProfile = GroupProfile {displayName}} ov -> [invLink ("member link to group " <> plain displayName <> ": ok to prepare")] <> viewSigVerification ov <> [viewJSON gld | testView]
     ILPConnecting Nothing -> [invLink "connecting"]
     ILPConnecting (Just ct) -> [invLink ("connecting to contact " <> ttyContact' ct)]
     ILPKnown ct

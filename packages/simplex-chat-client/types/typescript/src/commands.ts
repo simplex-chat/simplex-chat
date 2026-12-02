@@ -586,6 +586,20 @@ export namespace APIGetGroupLink {
   }
 }
 
+// Create group member link: a 1-time invitation link to the group for one member. The member can send messages before the host is online.
+// Network usage: interactive.
+export interface APICreateMemberLink {
+  groupId: number // int64
+}
+
+export namespace APICreateMemberLink {
+  export type Response = CR.MemberLinkCreated | CR.ChatCmdError
+
+  export function cmdString(self: APICreateMemberLink): string {
+    return '/_create member link #' + self.groupId
+  }
+}
+
 // Connection commands
 // These commands may be used to create connections. Most bots do not need to use them - bot users will connect via bot address with auto-accept enabled.
 
@@ -692,6 +706,22 @@ export namespace APIPrepareGroup {
 
   export function cmdString(self: APIPrepareGroup): string {
     return '/_prepare group ' + self.userId + ' ' + T.CreatedConnLink.cmdString(self.connLinkContact) + (!self.direct ? ' direct=off' : '') + (self.verifiedDomain ? ' domain=' + self.verifiedDomain : '') + ' ' + JSON.stringify(self.groupSLinkData)
+  }
+}
+
+// Prepare group chat from group member link data before connecting. Connect with APIConnectPreparedGroup.
+// Network usage: no.
+export interface APIPrepareMemberLinkGroup {
+  userId: number // int64
+  connLinkInvitation: T.CreatedConnLink
+  groupInvLinkData: T.GroupInvLinkData
+}
+
+export namespace APIPrepareMemberLinkGroup {
+  export type Response = CR.NewPreparedChat | CR.ChatCmdError
+
+  export function cmdString(self: APIPrepareMemberLinkGroup): string {
+    return '/_prepare member link ' + self.userId + ' ' + T.CreatedConnLink.cmdString(self.connLinkInvitation) + ' ' + JSON.stringify(self.groupInvLinkData)
   }
 }
 
