@@ -1371,6 +1371,8 @@ testListedReported = withWorker $ \W {wCtx = Ctx {cNode, cOrders = cOrders@Order
   setFault cNode "eth_getBlockByNumber" HttpFailure
   logs <- capturingStderr $ reported `shouldReturn` []
   logs `shouldSatisfy` T.isInfixOf "names: the registered names could not be read for the unavailable list: "
+  clearFault cNode "eth_getBlockByNumber"
+  reported `shouldReturn` []
 
 testMonthEnds :: IO ()
 testMonthEnds = withWorker $ \W {wCtx = ctx@Ctx {cStore, cOrders}, wSender} -> do

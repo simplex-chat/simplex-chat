@@ -402,8 +402,8 @@ testNameCheck ps@TestParams {tmpPath} = do
             httpLbs req {method = verb, requestBody = RequestBodyLBS body, requestHeaders = [("X-Forwarded-For", fromString $ "203.0." <> show (client :: Int) <> ".1"), ("Content-Type", "text/plain;charset=UTF-8")]} mgr
       labelBody label = J.encode $ J.object ["label" J..= (label :: Text)]
       answered listed = (200, Just $ KM.singleton "unavailable" $ J.Bool listed)
-      originOf = lookup "Access-Control-Allow-Origin" . responseHeaders
-      forDapp status = (status, Just "https://app.simplex.domains")
+      originOf r = [v | (k, v) <- responseHeaders r, k == "Access-Control-Allow-Origin"]
+      forDapp status = (status, ["https://app.simplex.domains"])
   B.writeFile list "bakery\nisis\n"
   service (namesSection <> ["unavailable_file = " <> T.pack list] <> sepoliaChain) $ \cc send' -> do
     let post = send' "POST" "/api/name/check"
@@ -437,7 +437,7 @@ testNameCheck ps@TestParams {tmpPath} = do
     limited <- post 24 "{}"
     map (\r -> (statusOf r, originOf r)) [free, malformed, byGet, limited] `shouldBe` map forDapp [200, 400, 405, 429]
     search <- send' "GET" ("/api/name/" <> T.unpack aliceHex <> "?length=5") 25 ""
-    (statusOf search, originOf search) `shouldBe` (400, Nothing)
+    (statusOf search, originOf search) `shouldBe` (400, [])
     let st = chatStore cc
     now <- getCurrentTime
     Balances.placeOrderRow st "heldname" False 10000 (addUTCTime 3600 now)
