@@ -195,7 +195,7 @@ fun BufferedImage.flip(vertically: Boolean, horizontally: Boolean): BufferedImag
   return AffineTransformOp(tx, AffineTransformOp.TYPE_NEAREST_NEIGHBOR).filter(this, null)
 }
 
-private val transferredPictureTypes = listOf("image/png" to "png", "image/jpeg" to "jpg", "image/gif" to "gif", "image/webp" to "webp", "image/bmp" to "bmp")
+private val transferredPictureTypes = listOf("image/png" to "png", "image/jpeg" to "jpg", "image/gif" to "gif", "image/webp" to "webp", "image/bmp" to "bmp", "image/tiff" to "tiff")
 
 private val windowsBitmapFlavor = DataFlavor("image/x-dib; class=java.io.InputStream")
 
@@ -204,6 +204,7 @@ fun mapPictureFormatsToBytes() {
     addFlavorForUnencodedNative("PNG", DataFlavor("image/png; class=java.io.InputStream"))
     addFlavorForUnencodedNative("JFIF", DataFlavor("image/jpeg; class=java.io.InputStream"))
     addFlavorForUnencodedNative("DIB", windowsBitmapFlavor)
+    addFlavorForUnencodedNative("TIFF", DataFlavor("image/tiff; class=java.io.InputStream"))
   }
 }
 

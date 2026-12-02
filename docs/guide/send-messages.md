@@ -47,9 +47,7 @@ On iOS you can also paste images from the clipboard.
 On iOS and Android, you can also share images, videos and files to a chat from
 other apps, with their share button.
 
-On desktop, you can also paste images and files, or drag them into the chat. An
-image that another app copies only in TIFF format cannot be pasted: save it,
-then attach its file.
+On desktop, you can also paste images and files, or drag them into the chat.
 
 Files can be up to 1 GB, or larger with a [supporter
 badge](./supporter-badges.md).
