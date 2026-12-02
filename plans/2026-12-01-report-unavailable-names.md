@@ -21,9 +21,10 @@ stored      new inserted, and rows not listed now deleted, in one transaction
 message     logged as a warning, and posted in the managed group with [group]:
             names: registered on chain and on the unavailable list: alicebakery.simplex, bobsbakery.simplex
             one message for each 100 names
-name        <label>.<tld> for a label that the store sells, else label hash 0x<keccak256 of the label>,
-            the name's token ID in the registrar
-failure     a failed chain read is logged, and the next check is made in an hour
+name        <label>.<tld> for a label of ASCII letters, digits and hyphens, as registered,
+            else label hash 0x<keccak256 of the label>, the name's token ID in the registrar
+failure     a failed chain read is logged, and the next check is made in an hour;
+            the 3rd failed check in a row is also posted in the group
 ```
 
 - Subnames are not checked.
@@ -62,7 +63,7 @@ StoreService.Names.Census
     lnLabel           Text
   listedNames         Contracts -> (Text -> Bool) -> IO (Either ChainError [ListedName])
                       the names of registeredNames whose label is listed
-  labels of names and subnames are read with the bytes that are not UTF-8 replaced, in both
+  labels of names are read with the bytes that are not UTF-8 replaced, also for the metrics
 
 StoreService.Names.Store
   ListedRegistration
@@ -74,8 +75,11 @@ StoreService.Names.Store
 StoreService.Names.Unavailable
   unavailableNow      Unavailable -> IO (Text -> Bool), the list as it is now
 
+StoreService.Names.Label
+  plainLabel          Text -> Bool, ASCII letters, digits and hyphens
+
 StoreService.Names.Worker
-  reportListedNames   Worker -> IO ()
+  reportListedNames   Worker -> Int -> IO Int, the checks failed in a row before and after it
   runListedReports    Worker -> IO (), a names lane with unavailable_file
 ```
 
@@ -83,10 +87,10 @@ StoreService.Names.Worker
 
 | Who | Can | Limited by |
 |---|---|---|
-| a registrant | put any text in a label, to be shown to the operators | a label the store would not sell shown by its hash |
+| a registrant | put any text in a label, to be shown to the operators | a label other than ASCII letters, digits and hyphens shown by its hash |
 | a registrant | register many listed names, to flood the group | the rent of each name; one message for each 100 names |
 | a registrant | stop the hourly check by a label that is not UTF-8 | such bytes replaced |
-| the service's node | answer wrongly, or fail | a report is a notice, and nothing is done to a name; a failed read reports nothing |
+| the service's node | answer wrongly, or fail | a report is a notice, and nothing is done to a name; a failed read reports nothing, and the 3rd failed check in a row is posted in the group |
 | the operators | learn which registered names are listed | the labels are public on chain |
 
 ## Order
@@ -103,10 +107,9 @@ to roll back `20261201_listed_reports`, and starts after `y`.
 
 | Test | Module |
 |---|---|
-| listed names reported once, also after a restart, by label or by label hash; an expired name and an unlisted one left out | NamesWorkerTests |
+| listed names reported once, also after a restart, by label or by label hash; a short label in capitals by its label; an expired name and an unlisted one left out | NamesWorkerTests |
 | an entry added later; an entry removed and added again; a name registered again | NamesWorkerTests |
 | 150 listed names in two messages | NamesWorkerTests |
-| a failed read logged, reporting nothing, and the next check reporting nothing again | NamesWorkerTests |
+| a failed read logged, reporting nothing; the 3rd failed check in a row posted; the next check reporting nothing again | NamesWorkerTests |
 | the lane's report posted in the group at the start, without `metrics_port` | GroupIntegrationTests |
 | the migration down and up | NamesStoreTests |
-| a label of a subname with bytes that are not UTF-8 | NamesSignatureTests |

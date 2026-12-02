@@ -68,7 +68,7 @@ import StoreService.Names.Chain (Block (..), BlockTag (..), ChainError (..), Hex
 import StoreService.Names.Codes (releaseCode)
 import StoreService.Names.Contracts (CommitmentAges (..), Contracts (..), acceptedTerms, commitmentAges, commitmentTime, communityName, confirmedTag, controllerAvailable, disputeUntil, forgetNamePolicy, namePolicy)
 import StoreService.Names.Orders (Landing (..), OrderRefusal, OrdersEnv (..), WriteRefusal (..), checkLanded, confirmLanded, versionWritten)
-import StoreService.Names.Label (validLabel)
+import StoreService.Names.Label (plainLabel)
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, publish)
 import StoreService.Names.Records (deepBlock)
 import StoreService.Names.Registration (TermsAcceptance (..), acceptCalldata, commitCalldata, disputeSeconds, policyDomain, registerWithCreditCalldata, sponsorDomain, termsKind, tldLabel, verifyAcceptance, verifyRegisterIntent)
@@ -792,18 +792,34 @@ listedCheckInterval = 3600 * 1000000
 namesInReport :: Int
 namesInReport = 100
 
-reportListedNames :: Worker -> IO ()
-reportListedNames Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeContracts, oeReport, oeUnavailable}} =
+listedFailuresReported :: Int
+listedFailuresReported = 3
+
+reportListedNames :: Worker -> Int -> IO Int
+reportListedNames Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeContracts, oeReport, oeUnavailable}} failed =
   unavailableNow oeUnavailable >>= listedNames oeContracts >>= \case
-    Left e -> logWarn $ "names: the registered names could not be read for the unavailable list: " <> tshow e
+    Left e -> do
+      let failedNow = failed + 1
+      logWarn $ "names: the registered names could not be read for the unavailable list: " <> tshow e
+      when (failedNow == listedFailuresReported) $
+        oeReport $ "names: the registered names could not be read for the unavailable list in " <> tshow failedNow <> " checks in a row, the last time: " <> tshow e
+      pure failedNow
     Right names -> do
       new <- withTransaction oeStore (`claimListedReports` S.fromList (map lnRegistration names))
       forM_ (toChunks namesInReport [shown name | name <- names, lnRegistration name `S.member` new]) $ \added -> do
         let report = "names: registered on chain and on the unavailable list: " <> T.intercalate ", " (L.toList added)
         logWarn report
         oeReport report
+      pure 0
   where
-    shown ListedName {lnRegistration = ListedRegistration {lrLabelHash = LabelHash h}, lnLabel} = either (const $ "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h)) (<> "." <> tldLabel nTLD) $ validLabel nTLD lnLabel
+    shown ListedName {lnRegistration = ListedRegistration {lrLabelHash = LabelHash h}, lnLabel}
+      | plainLabel lnLabel = lnLabel <> "." <> tldLabel nTLD
+      | otherwise = "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h)
 
 runListedReports :: Worker -> IO ()
-runListedReports w = forever $ (reportListedNames w `catchOwn'` \e -> logError ("names: the check of registered names against the unavailable list failed; the next pass will run: " <> tshow e)) >> threadDelay listedCheckInterval
+runListedReports w = checkFrom 0
+  where
+    checkFrom failed = do
+      failed' <- reportListedNames w failed `catchOwn'` \e -> failed <$ logError ("names: the check of registered names against the unavailable list failed; the next pass will run: " <> tshow e)
+      threadDelay listedCheckInterval
+      checkFrom failed'
