@@ -362,11 +362,11 @@ logNamePolicy NamesConfig {nCommunity} ct =
       Nothing -> logWarn $ "names: the name policy has no " <> what <> " the service takes, so " <> sold <> " cannot be ordered until the owner sets them"
       Just Terms {tmLink, tmHash} -> logNote $ "names: " <> what <> " " <> tmLink <> ", hash " <> safeDecodeUtf8 (strEncode tmHash)
 
--- | The workers resume every registration in their phases, and the ended sweep, the terms fetch and, with unavailable_file, the listed reports run at the start and then hourly.
+-- | The workers resume every registration in their phases, and the ended sweep, the terms fetch and the listed reports run at the start and then hourly.
 namesLanes :: TVar UTCTime -> TVar UTCTime -> NamesEnv -> IO [IO ()]
-namesLanes monthPassAt endedPassAt ne@NamesEnv {neConfig = NamesConfig {nUnavailableFile}, neContracts, neSender, neRecords} = do
+namesLanes monthPassAt endedPassAt ne@NamesEnv {neContracts, neSender, neRecords} = do
   worker <- newWorker (ordersEnv ne) neSender
-  pure $ [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts] <> [runListedReports worker | isJust nUnavailableFile]
+  pure [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts, runListedReports worker]
 
 seedServiceCatalog :: DBStore -> IO ()
 seedServiceCatalog st = do
