@@ -109,7 +109,7 @@ sequenceDiagram
 - `src/opencode2.ts`, `opencode/tui.mjs`: new.
 - `src/opencode.ts`: `Session` takes its host's operations as an interface.
 - `src/call-guard.ts`: `plainSteps`, `evaluate` and the path checks are used by both versions.
-- `opencode/simplex.mjs`, `package.json`: the entry of both versions, the exports `./server` and `./tui`.
+- `opencode/simplex.mjs`, `package.json`: the entry of both versions, as opencode 1 also loads `./server` when a package has it; the export `./tui`.
 - `README.md`, `REFERENCE.md`, `ROADMAP.md`, `spec/`, `scripts/ci/README.md`.
 
 ## Tests

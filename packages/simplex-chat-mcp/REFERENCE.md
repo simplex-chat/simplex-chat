@@ -988,6 +988,27 @@ The checks were made for opencode 1.19.5 and tested with 1.19.6. They cover thes
 - Prompts of the group run with the agent, the model and the variant that the session has.
 - The tools have the prefix `simplex_`, such as `simplex_send`.
 
+### opencode 2
+
+The same entry, `"plugin": ["@simplex-chat/mcp"]` or `"plugins": ["@simplex-chat/mcp"]`, loads the plugin in opencode 2, which reads the `permission` of opencode 1 as its `permissions`. It was checked with opencode 2.4.3. The groups, cards, texts and checks of opencode 1 apply, with these differences:
+
+| When | What happens |
+|---|---|
+| opencode's background service, its web or desktop app opens a project | The plugin of that project connects the group of the newest session that has one and that no other process has, or else creates a session with a group. |
+| A terminal opens the project and shows no session | It shows the session that the plugin created, when the plugin created one. |
+| The plugin has a notice, such as the command of the Main group link | Each terminal of the project shows it. |
+| The last terminal is closed | The groups stay connected, and prompts of the groups run, until opencode unloads the project, 60 minutes after its last activity by default (`experimental.location_idle_timeout`). |
+| `opencode --standalone` starts | Its private server opens groups once its terminal is there. |
+| `opencode run` runs a prompt | Its session gets no group. |
+
+- "Allow always", given in opencode, is kept by opencode for the project, also after a restart, and is shown and removed there. `/approve N all` in the group is kept by the service, as with opencode 1.
+- A question is answered in the group or in opencode's form; the first answer applies, and the other one ends.
+- A command that is not plain steps is asked for as a whole, while the rules for `shell` ask for or deny particular commands, such as `[{"action": "shell", "resource": "*", "effect": "ask"}, {"action": "shell", "resource": "git *", "effect": "allow"}]`; opencode's own requests for its parts are then allowed. Inside a program of Code Mode, such a command is refused.
+- A path that starts with `~` is in the home folder. The instructions that opencode adds after a read, `AGENTS.md` or `CLAUDE.md`, are checked in the folders from the real place of the file up to the project.
+- A subagent runs in the background: it is shown from the start of its session to the end of its work.
+- The cost in the end line includes the requests for the session's title, as opencode 2 counts them.
+- The SimpleX tools are called directly, not from a program of Code Mode.
+
 ### Data folder of opencode
 
 The data folder is `~/.simplex-mcp-opencode`, or `_opencode/` in the folder of `SIMPLEX_MCP_HOME`, so that Claude Code and opencode never share one. It has the files of [Claude Code's plugin](#plugin-data-folder), and `_records/` with the state of each session. Each machine and each container needs its own data folder, as with [Claude Code](#shared-settings).

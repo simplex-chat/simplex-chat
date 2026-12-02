@@ -66,10 +66,10 @@ export type OpencodeEvent =
   | {type: "question.replied" | "question.rejected"; properties: {sessionID: string; requestID: string}}
 
 // spec: spec/architecture.md#opencode-host-api
-type Status = {type: "idle"} | {type: "busy"} | {type: "retry"; message: string}
+export type Status = {type: "idle"} | {type: "busy"} | {type: "retry"; message: string}
 
 // spec: spec/architecture.md#opencode-host-api
-interface Part {
+export interface Part {
   id: string
   type: string
   messageID: string
@@ -83,7 +83,7 @@ interface Part {
 }
 
 // spec: spec/architecture.md#opencode-host-api
-interface ToolState {
+export interface ToolState {
   status: string
   input?: Fields
   output?: string
@@ -93,7 +93,7 @@ interface ToolState {
 }
 
 // spec: spec/architecture.md#opencode-host-api
-interface ToolPart {
+export interface ToolPart {
   id: string
   tool: string
   state: ToolState
@@ -118,7 +118,7 @@ interface AgentInfo {
 }
 
 // spec: spec/architecture.md#opencode-host-api
-interface MessageInfo {
+export interface MessageInfo {
   id: string
   sessionID: string
   role: string
@@ -129,7 +129,7 @@ interface MessageInfo {
 }
 
 // spec: spec/architecture.md#opencode-host-api
-interface SessionError {
+export interface SessionError {
   name: string
   data?: {message?: string}
 }
@@ -161,7 +161,7 @@ interface PermissionCard {
 }
 
 // spec: spec/architecture.md#opencode-session-ask
-interface Ask {
+export interface Ask {
   sessionID: string
   callID?: string
   prompt: Prompt
@@ -196,9 +196,14 @@ export interface PluginDeps {
 }
 
 // spec: spec/architecture.md#opencode-plugin
-interface PluginContext {
+interface PluginContext extends SessionContext {
   api: Api
   calls: CallGuard
+}
+
+// spec: spec/architecture.md#opencode-session
+export interface SessionContext {
+  api: SessionApi
   client: ServiceClient
   root: string
   directory: string
@@ -207,15 +212,21 @@ interface PluginContext {
   retryMs: number
 }
 
+// spec: spec/architecture.md#opencode-session
+export interface SessionApi {
+  send(sessionID: string, text: string): Promise<void>
+  cost(sessionID: string): Promise<number>
+}
+
 const defaultDeps: PluginDeps = {spawnService: env => root => spawnService(root, serviceCommand(), env), argv: process.argv, retryMs: 1_000, terminalMs: 2_000}
 
-const toolPrefix = "simplex_"
+export const toolPrefix = "simplex_"
 // spec: spec/architecture.md#opencode-attended
-const commands = ["acp", "mcp", "attach", "run", "generate", "debug", "console", "providers", "auth", "agent", "upgrade", "uninstall", "serve", "web", "models", "stats", "export", "import", "github", "pr", "session", "plugin", "db"]
+const commands =["acp", "mcp", "attach", "run", "generate", "debug", "console", "providers", "auth", "agent", "upgrade", "uninstall", "serve", "web", "models", "stats", "export", "import", "github", "pr", "session", "plugin", "db"]
 // spec: spec/architecture.md#opencode-attended
 const attendedCommands = ["serve", "web"]
 // spec: spec/architecture.md#opencode-plugin-onpermission
-const onceOnlyPermissions = ["external_directory", "doom_loop"]
+export const onceOnlyPermissions = ["external_directory", "doom_loop"]
 // spec: spec/architecture.md#opencode-plugin-onpermission
 const diffFields = ["content", "oldString", "newString", "patchText"]
 // spec: spec/architecture.md#opencode-plugin-onpermission
@@ -231,7 +242,7 @@ const maxCutLines = 20
 // spec: spec/architecture.md#opencode-plugin-onpermission
 const maxCutLength = 1_000
 // spec: spec/architecture.md#opencode-steptool
-const claudeTools: {[tool: string]: string} = {bash: "Bash", read: "Read", edit: "Edit", write: "Write", grep: "Grep", glob: "Glob", webfetch: "WebFetch", websearch: "WebSearch"}
+const claudeTools: {[tool: string]: string} = {bash: "Bash", shell: "Bash", read: "Read", edit: "Edit", write: "Write", grep: "Grep", glob: "Glob", webfetch: "WebFetch", websearch: "WebSearch"}
 // spec: spec/architecture.md#opencode-plugin
 const toastMs = 30_000
 // spec: spec/architecture.md#opencode-plugin-start
@@ -279,17 +290,17 @@ function inTerminal([, script = ""]: string[]): boolean {
 }
 
 // spec: spec/architecture.md#opencode-optionvariables
-function optionVariables({main_group, approve, expire_hours}: Fields): NodeJS.ProcessEnv {
+export function optionVariables({main_group, approve, expire_hours}: Fields): NodeJS.ProcessEnv {
   const text = (value: unknown): string | undefined => (value === undefined ? undefined : String(value))
   return defined({[configVariables.mainGroup]: text(main_group), [configVariables.approve]: text(approve), [configVariables.expireHours]: text(expire_hours)})
 }
 
 // spec: spec/architecture.md#opencode-optionvariables
-function defined(variables: NodeJS.ProcessEnv, included: (name: string) => boolean = () => true): NodeJS.ProcessEnv {
+export function defined(variables: NodeJS.ProcessEnv, included: (name: string) => boolean = () => true): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(variables).filter(([name, value]) => value !== undefined && included(name)))
 }
 
-function wait(ms: number): Promise<void> {
+export function wait(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms).unref())
 }
 
@@ -312,7 +323,7 @@ function attribute(value: string): string {
 }
 
 // spec: spec/architecture.md#opencode-api
-class Api implements Sessions {
+class Api implements Sessions, SessionApi {
   constructor(private readonly http: Http) {}
 
   async get<T>(url: string): Promise<T> {
@@ -336,6 +347,25 @@ class Api implements Sessions {
 
   async agents(): Promise<string[]> {
     return (await this.get<AgentInfo[]>("/agent")).map(({name}) => name)
+  }
+
+  // spec: spec/architecture.md#opencode-session-online
+  async send(sessionID: string, text: string): Promise<void> {
+    const {agent, model} = await this.get<SessionInfo>(`/session/${sessionID}`)
+    const chosen = model === undefined ? {} : {model: {providerID: model.providerID, modelID: model.id}, variant: model.variant === "default" ? undefined : model.variant}
+    await this.post(`/session/${sessionID}/prompt_async`, {agent, ...chosen, parts: [{type: "text", text}]})
+  }
+
+  // spec: spec/architecture.md#opencode-session-cost
+  async cost(sessionID: string): Promise<number> {
+    return this.costOf(await this.get<SessionInfo>(`/session/${sessionID}`))
+  }
+
+  // spec: spec/architecture.md#opencode-session-cost
+  private async costOf({id, cost = 0}: SessionInfo): Promise<number> {
+    const children = await this.get<SessionInfo[]>(`/session/${id}/children`)
+    const costs = await Promise.all(children.map(child => this.costOf(child)))
+    return costs.reduce((sum, childCost) => sum + childCost, cost)
   }
 
   toast(message: string): void {
@@ -648,7 +678,7 @@ class Plugin {
 }
 
 // spec: spec/architecture.md#opencode-session
-class Session {
+export class Session {
   readonly link: ServiceLink
   private readonly uuid: string
   private readonly record: string
@@ -664,7 +694,7 @@ class Session {
   private readonly asks = new Map<string, {ask: Ask; controller: AbortController}>()
 
   constructor(
-    private readonly context: PluginContext,
+    private readonly context: SessionContext,
     private readonly id: string,
   ) {
     const {client, root, directory, config, spawn} = context
@@ -774,11 +804,8 @@ class Session {
 
   // spec: spec/architecture.md#opencode-session-online
   private async send(text: string): Promise<void> {
-    const {api} = this.context
-    const {agent, model} = await api.get<SessionInfo>(`/session/${this.id}`)
     if (this.turn.state === "idle") this.turn = {state: "idle", promptedAt: Date.now()}
-    const chosen = model === undefined ? {} : {model: {providerID: model.providerID, modelID: model.id}, variant: model.variant === "default" ? undefined : model.variant}
-    await api.post(`/session/${this.id}/prompt_async`, {agent, ...chosen, parts: [{type: "text", text}]})
+    await this.context.api.send(this.id, text)
   }
 
   // spec: spec/architecture.md#opencode-session-prompt
@@ -809,11 +836,13 @@ class Session {
   }
 
   // spec: spec/architecture.md#opencode-session-turn
+  interrupted(): void {
+    if (this.turn.state === "running") this.turn.end = {type: "interrupted"}
+  }
+
+  // spec: spec/architecture.md#opencode-session-turn
   error({name, data}: SessionError): void {
-    if (name === "MessageAbortedError") {
-      if (this.turn.state === "running") this.turn.end = {type: "interrupted"}
-      return
-    }
+    if (name === "MessageAbortedError") return this.interrupted()
     const failure: Failure = {error: name, text: shortened(firstLine(data?.message ?? "")), autoContinue: false, menu: false}
     if (this.turn.state === "running") {
       if (this.turn.end.type !== "failure") this.turn.end = {type: name === "ContextOverflowError" ? "overflow" : "failure", failure}
@@ -858,19 +887,12 @@ class Session {
   // spec: spec/architecture.md#opencode-session-cost
   private async costText(): Promise<string> {
     try {
-      const cost = await this.costOf(await this.context.api.get<SessionInfo>(`/session/${this.id}`))
+      const cost = await this.context.api.cost(this.id)
       return cost === 0 ? "" : ` · session cost ${(cost < 0.01 ? smallAmount : amount).format(cost)}`
     } catch (error) {
       this.log(error)
       return ""
     }
-  }
-
-  // spec: spec/architecture.md#opencode-session-cost
-  private async costOf({id, cost = 0}: SessionInfo): Promise<number> {
-    const children = await this.context.api.get<SessionInfo[]>(`/session/${id}/children`)
-    const costs = await Promise.all(children.map(child => this.costOf(child)))
-    return costs.reduce((sum, childCost) => sum + childCost, cost)
   }
 
   // spec: spec/architecture.md#opencode-session-message
@@ -930,14 +952,21 @@ class Session {
   task({id: toolUse, state}: ToolPart): void {
     const {status, input = {}, output, error, metadata, time} = state
     const child = stringOf(metadata?.sessionId)
-    if (child !== undefined && status === "running" && !this.tasks.has(toolUse)) {
-      this.tasks.add(toolUse)
-      this.post({agent: {id: child, start: {type: stringOf(input.subagent_type) ?? "agent", description: shortened(firstLine(stringOf(input.description) ?? "")), toolUse, transcript: ""}}})
-    } else if (isEnded(state) && this.tasks.delete(toolUse)) {
-      const report = /<task_result>\n?([\s\S]*?)<\/task_result>/.exec(output ?? "")?.[1] ?? error ?? ""
-      const ms = time?.end === undefined ? undefined : time.end - time.start
-      this.post({...(child === undefined ? {} : {agent: {id: child, stop: shortened(firstLine(report))}}), task: {toolUse, status: status === "completed" ? "completed" : "failed", ms}})
-    }
+    if (child !== undefined && status === "running") this.agentStarted(toolUse, child, stringOf(input.subagent_type) ?? "agent", stringOf(input.description) ?? "")
+    else if (isEnded(state)) this.agentEnded(toolUse, child, status === "completed", /<task_result>\n?([\s\S]*?)<\/task_result>/.exec(output ?? "")?.[1] ?? error ?? "", time?.end === undefined ? undefined : time.end - time.start)
+  }
+
+  // spec: spec/architecture.md#opencode-session-task
+  agentStarted(toolUse: string, child: string, type: string, description: string): void {
+    if (this.tasks.has(toolUse)) return
+    this.tasks.add(toolUse)
+    this.post({agent: {id: child, start: {type, description: shortened(firstLine(description)), toolUse, transcript: ""}}})
+  }
+
+  // spec: spec/architecture.md#opencode-session-task
+  agentEnded(toolUse: string, child: string | undefined, completed: boolean, report: string, ms: number | undefined): void {
+    if (!this.tasks.delete(toolUse)) return
+    this.post({...(child === undefined ? {} : {agent: {id: child, stop: shortened(firstLine(report))}}), task: {toolUse, status: completed ? "completed" : "failed", ms}})
   }
 
   // spec: spec/architecture.md#opencode-session-turn
@@ -951,7 +980,7 @@ class Session {
 
 // spec: spec/architecture.md#opencode-steptool
 function stepTool(tool: string, input: Fields): [string, Fields] {
-  return [claudeTools[tool] ?? tool, {...input, file_path: input.filePath ?? input.file_path}]
+  return [claudeTools[tool] ?? tool, {...input, file_path: input.filePath ?? input.file_path ?? input.path}]
 }
 
 // spec: spec/architecture.md#opencode-steptool
@@ -1009,6 +1038,6 @@ function changeLine(change: unknown): string {
 }
 
 // spec: spec/architecture.md#opencode-plugin-onpermission
-function fieldsOf(value: unknown): Fields {
+export function fieldsOf(value: unknown): Fields {
   return typeof value === "object" && value !== null ? (value as Fields) : {}
 }

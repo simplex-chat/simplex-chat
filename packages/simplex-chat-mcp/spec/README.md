@@ -43,7 +43,7 @@ Claude posts a member's rights at each join and each role change. Claude posts t
 
 The session server is also a Claude Code channel. The plugin passes each message in the session group to the running session as a prompt, except the messages of `User` and one-line `/` texts. It passes a reaction with one of the apps' eight emoji, of a member whose role sends, other than `User`, as the emoji after the quote line of the reacted message. It replies `This reaction is not supported.` to any other reaction, once for each member and reacted message. It passes a member's edit of a passed prompt as a new prompt with the same item and `edited`, and a message typed in live mode once, at its final version. Claude Code runs no command from such a prompt. The plugin posts Claude Code's permission prompts in the group as cards. An admin or owner can approve a tool for the rest of the session there, and a PreToolUse hook of the plugin then allows its uses, while Claude Code's own rules still apply. The plugin's hooks post the terminal prompts and Claude's text as Claude writes it in the group, and end each answer with the end line of its turn, with its usage. The hooks keep the model and the effort level in the group's short description, and post their switches. An optional status line command adds the plan's usage to the end line.
 
-The package is a plugin of opencode as well. It runs in opencode's process and uses a service of its own, with the profile `opencode`, the Main group `opencode Control` and the data root `~/.simplex-mcp-opencode`. It passes the group's prompts to opencode's sessions, posts their prompts, texts, steps, subagents and answers, and asks opencode's permissions and questions in the group. It gives the sessions the tools with the prefix `simplex_`.
+The package is a plugin of opencode 1 and opencode 2 as well. It runs in opencode's process, for opencode 2 in its server with a part in each terminal, and uses a service of its own, with the profile `opencode`, the Main group `opencode Control` and the data root `~/.simplex-mcp-opencode`. It passes the group's prompts to opencode's sessions, posts their prompts, texts, steps, subagents and answers, and asks opencode's permissions and questions in the group. It gives the sessions the tools with the prefix `simplex_`.
 
 ---
 
@@ -149,6 +149,15 @@ graph TD
   session --> protocol
   opencode --> owner
   opencode --> protocol
+  opencode2["opencode2.ts"] --> opencode
+  opencode2 --> callGuard
+  opencode2 --> client
+  opencode2 --> config
+  opencode2 --> files
+  opencode2 --> host
+  opencode2 --> session
+  opencode2 --> tools
+  opencode2 --> owner
   cli --> hostOption["host-option.ts"]
   serviceRequest --> paths
   files --> paths
@@ -239,8 +248,9 @@ graph TD
 | [`host-option.ts`](../src/host-option.ts) | plugin: `--opencode` of the command line, set before the other modules read the host |
 | [`opencode.ts`](../src/opencode.ts) | plugin of opencode: hooks, events, permissions, questions and tools of opencode to the service |
 | [`call-guard.ts`](../src/call-guard.ts) | plugin of opencode: the checks of its tool calls |
+| [`opencode2.ts`](../src/opencode2.ts) | plugin of opencode 2, its server part: hooks, events, permissions, questions and tools of opencode 2 to the sessions of `opencode.ts` |
 
-opencode uses [`opencode/simplex.mjs`](../opencode/simplex.mjs), the package's `main`, described in [Architecture 8.2](architecture.md#82-modules).
+opencode 1 and 2 use [`opencode/simplex.mjs`](../opencode/simplex.mjs), the package's `main`, and opencode 2 also [`opencode/tui.mjs`](../opencode/tui.mjs) in its terminal, described in [Architecture 8.2](architecture.md#82-modules).
 
 Claude Code uses these files of the plugin, described in [API 4.8](api.md#48-plugin-options-files-and-hook-output):
 - [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json)

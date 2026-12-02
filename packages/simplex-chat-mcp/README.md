@@ -82,7 +82,7 @@ You need Node.js 22 or later, [opencode](https://opencode.ai), and the SimpleX C
 
 3. Join the session's group from the invitation in "opencode Control", and send prompts there. In a project with earlier sessions, the group opens at your first prompt in the terminal. The permissions that opencode asks for, and its questions, come to that group too.
 
-[What differs from Claude Code](https://github.com/simplex-chat/simplex-chat/blob/master/packages/simplex-chat-mcp/REFERENCE.md#opencode-plugin) is in the reference.
+opencode 2 reads the same `opencode.json`. Its background service keeps the session's group connected after you close the terminal. [What differs from Claude Code](https://github.com/simplex-chat/simplex-chat/blob/master/packages/simplex-chat-mcp/REFERENCE.md#opencode-plugin), and [in opencode 2](https://github.com/simplex-chat/simplex-chat/blob/master/packages/simplex-chat-mcp/REFERENCE.md#opencode-2), is in the reference.
 
 ## Safety
 
