@@ -1319,7 +1319,7 @@ ended or cancelled on a reversal of its payment, or its month ends. A name regis
 the pages' own chain reads.
 A body that is not such an object answers `400 bad_request`. Its answers have
 `Access-Control-Allow-Origin: https://app.simplex.domains`, and a `text/plain` request is sent by browsers
-without a preflight. A client's network has 20 checks a minute, and the label is not logged. Without
+without a preflight. A client's network has 60 checks a minute, and the label is not logged. Without
 `[names]`, the route is not found.
 
 Pages of app.simplex.domains that ask the service begin no registration without its answer, also while it is

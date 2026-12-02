@@ -334,7 +334,7 @@ testNamesBoot ps = do
             ("preview", 40, [("POST", "/api/link/preview")]),
             ("find", 10, [("POST", "/api/registration/find")]),
             ("records", 20, [("POST", "/api/name/records")]),
-            ("check", 20, [("POST", "/api/name/check")])
+            ("check", 60, [("POST", "/api/name/check")])
           ]
     forM_ (zip [1 :: Int ..] limits) $ \(i, (limit, perMinute, routes)) -> do
       let from (m, path) = do
@@ -433,7 +433,7 @@ testNameCheck ps@TestParams {tmpPath} = do
     free <- post 24 $ labelBody "alicebakers"
     malformed <- post 24 "{}"
     byGet <- send' "GET" "/api/name/check" 24 ""
-    replicateM_ 18 $ post 24 "{}"
+    replicateM_ 58 $ post 24 "{}"
     limited <- post 24 "{}"
     map (\r -> (statusOf r, originOf r)) [free, malformed, byGet, limited] `shouldBe` map forDapp [200, 400, 405, 429]
     search <- send' "GET" ("/api/name/" <> T.unpack aliceHex <> "?length=5") 25 ""

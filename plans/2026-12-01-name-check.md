@@ -28,7 +28,7 @@ content-type text/plain
 | `200 {"unavailable": false}` | any other label |
 | `400 {"type": "bad_request"}` | the body is over 8192 bytes, is not a JSON object, or its `label` is not a string |
 | `405 {"type": "method_not_allowed"}` | another method |
-| `429 {"type": "rate_limited", "retryAfter": <seconds>}` | over the limit `check`, 20 a minute per client network |
+| `429 {"type": "rate_limited", "retryAfter": <seconds>}` | over the limit `check`, 60 a minute per client network |
 | `404 {"type": "not_found"}` | a service without `[names]` |
 
 - A paid order holds its label as for an order's check and the search's `taken` (`labelHolder`): from its payment,
@@ -59,7 +59,7 @@ sequenceDiagram
 
 ```
 StoreService.Web.Http
-  checkLimit     Limit, "check", 20 a minute
+  checkLimit     Limit, "check", 60 a minute
 
 StoreService.Web.Names
   nameCheckApp   HttpEnv -> OrdersEnv -> Application

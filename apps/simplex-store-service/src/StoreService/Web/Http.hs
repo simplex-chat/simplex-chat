@@ -159,7 +159,7 @@ previewLimit = Limit {lmName = "preview", lmPerMinute = 40}
 codeLimit = Limit {lmName = "code", lmPerMinute = 20}
 findLimit = Limit {lmName = "find", lmPerMinute = 10}
 recordsLimit = Limit {lmName = "records", lmPerMinute = 20}
-checkLimit = Limit {lmName = "check", lmPerMinute = 20}
+checkLimit = Limit {lmName = "check", lmPerMinute = 60}
 
 sessionLimit, namesLimit :: Limit
 sessionLimit = Limit {lmName = "session", lmPerMinute = 50}
