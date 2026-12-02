@@ -67,7 +67,7 @@ import StoreService.Names.Chain (Block (..), BlockTag (..), ChainError (..), Hex
 import StoreService.Names.Codes (releaseCode)
 import StoreService.Names.Contracts (CommitmentAges (..), Contracts (..), acceptedTerms, commitmentAges, commitmentTime, communityName, confirmedTag, controllerAvailable, disputeUntil, forgetNamePolicy, namePolicy)
 import StoreService.Names.Orders (Landing (..), OrderRefusal, OrdersEnv (..), WriteRefusal (..), checkLanded, confirmLanded, versionWritten)
-import StoreService.Names.Label (clientLabel)
+import StoreService.Names.Label (isClientLabel)
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, publish)
 import StoreService.Names.Records (deepBlock)
 import StoreService.Names.Registration (TermsAcceptance (..), acceptCalldata, commitCalldata, disputeSeconds, policyDomain, registerWithCreditCalldata, sponsorDomain, termsKind, tldLabel, verifyAcceptance, verifyRegisterIntent)
@@ -807,7 +807,7 @@ reportListedNames w@Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfi
       pure 0
   where
     shown ListedName {lnRegistration = ListedRegistration {lrLabelHash = LabelHash h, lrDisputeUntil}, lnLabel} =
-      (if clientLabel nTLD lnLabel then lnLabel <> "." <> tldLabel nTLD else "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h))
+      (if isClientLabel nTLD lnLabel then lnLabel <> "." <> tldLabel nTLD else "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h))
         <> foldMap (\end -> " (disputeUntil " <> tshow (roundedSeconds end) <> ")") lrDisputeUntil
 
 listedCheckFailed :: Worker -> (Text -> IO ()) -> Int -> Text -> IO Int

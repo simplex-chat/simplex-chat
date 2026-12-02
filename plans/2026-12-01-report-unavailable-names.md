@@ -79,7 +79,7 @@ StoreService.Names.Unavailable
   unavailableNow      Unavailable -> IO (Maybe (Text -> Bool)), the list as it is now, Nothing when empty
 
 StoreService.Names.Label
-  clientLabel         SimplexTLD -> Text -> Bool, a label as SimpleX clients parse it, lower-case;
+  isClientLabel       SimplexTLD -> Text -> Bool, a label as SimpleX clients parse it, lower-case;
                       validLabel adds the store's lengths
 
 StoreService.Names.Worker
