@@ -389,14 +389,16 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
-    func testPickedBmpFileIsDecodedByTheCore() throws {
-        let url = fixtureURL("test.bmp")
-        let request = ImageRequest(.pickedFile(url), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)
-        guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("image file") }
-        defer { removeTempFile(copy) }
-        XCTAssertEqual(try pixels(image), images.recorded(request)?.frames.first?.bgra)
-        XCTAssertEqual(try Data(contentsOf: copy), try Data(contentsOf: url))
-        XCTAssertEqual(images.requests, [request])
+    func testPickedBmpAndTiffFilesAreDecodedByTheCore() throws {
+        let urls = [fixtureURL("test.bmp"), fixtureURL("test.tiff")]
+        let requests = urls.map { ImageRequest(.pickedFile($0), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION) }
+        for (url, request) in zip(urls, requests) {
+            guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("image file \(url.lastPathComponent)") }
+            defer { removeTempFile(copy) }
+            XCTAssertEqual(try pixels(image), images.recorded(request)?.frames.first?.bgra)
+            XCTAssertEqual(try Data(contentsOf: copy), try Data(contentsOf: url))
+        }
+        XCTAssertEqual(images.requests, requests)
     }
 
     func testPickedAnimationKeepsItsBytes() throws {
@@ -435,18 +437,19 @@ final class ImageDecodingTests: XCTestCase {
         defer { UIPasteboard.general.itemProviders = pasted }
         UIPasteboard.general.itemProviders = [
             try XCTUnwrap(NSItemProvider(contentsOf: fixtureURL("test.jpg"))),
-            try XCTUnwrap(NSItemProvider(contentsOf: fixtureURL("webp/animated.webp")))
+            try XCTUnwrap(NSItemProvider(contentsOf: fixtureURL("webp/animated.webp"))),
+            try XCTUnwrap(NSItemProvider(contentsOf: fixtureURL("test.tiff")))
         ]
         var added: [UploadContent] = []
         UploadContent.loadPastedImages { content in
             XCTAssertTrue(Thread.isMainThread)
             added.append(content)
         }
-        for _ in 0 ..< 100 where added.count < 2 {
+        for _ in 0 ..< 100 where added.count < 3 {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         for case let .imageFile(_, copy) in added { removeTempFile(copy) }
-        XCTAssertEqual(added.map(\.uiImage.size.width).sorted(), [160, 1024])
+        XCTAssertEqual(added.map(\.uiImage.size.width).sorted(), [16, 160, 1024])
     }
 
     @MainActor
