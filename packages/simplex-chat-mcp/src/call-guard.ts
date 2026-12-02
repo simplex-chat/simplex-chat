@@ -60,7 +60,10 @@ interface PathField {
 }
 
 // spec: spec/architecture.md#call-guard-calls
-type KnownCall = {state: "open" | "asked" | "approved"; tool: string; input: Fields; agent: string | undefined; nested: boolean; at: number} | {state: "over"}
+type KnownCall = LiveCall | {state: "over"}
+
+// spec: spec/architecture.md#call-guard-calls
+type LiveCall = {state: "open" | "asked" | "approved"; tool: string; input: Fields; agent: string | undefined; nested: boolean; at: number}
 
 // spec: spec/architecture.md#call-guard-whole
 export interface Evaluation {
@@ -451,7 +454,12 @@ export class CallGuard {
   // spec: spec/architecture.md#call-guard-whole
   async wholeCommand(sessionID: string, callID: string): Promise<WholeCommand | undefined> {
     const call = this.calls.get(callKey(sessionID, callID))
-    if (call?.state !== "open" || call.tool !== this.tools.shell || typeof call.input.command !== "string") return undefined
+    return call?.state === "open" ? this.wholeOf(sessionID, call) : undefined
+  }
+
+  // spec: spec/architecture.md#call-guard-whole
+  private async wholeOf(sessionID: string, call: LiveCall): Promise<WholeCommand | undefined> {
+    if (call.tool !== this.tools.shell || typeof call.input.command !== "string") return undefined
     const {command, workdir} = call.input
     const rules = await this.sessions.rules(sessionID, call.agent)
     const check = this.commandCheck(rules, command, this.tools.paths(this.project, typeof workdir === "string" ? workdir : ".")[0])
@@ -464,7 +472,7 @@ export class CallGuard {
     const steps = plainSteps(command)
     if (steps?.some(({forms}) => forms.some(form => evaluate(rules, this.tools.shell, form) === "deny"))) return "denied"
     if (allowsEvery(rules, this.tools.shell)) return "rules"
-    const isPlain = steps?.every(step => (step.folder !== undefined ? this.isAllowedStep(rules, step, cwd) : new Set(step.forms.map(form => evaluate(rules, this.tools.shell, form))).size === 1 && !mayMatchOthers(rules, this.tools.shell, step.forms[0])))
+    const isPlain = steps?.every(step => (step.folder !== undefined ? !process.env.CDPATH && this.isAllowedStep(rules, step, cwd) : new Set(step.forms.map(form => evaluate(rules, this.tools.shell, form))).size === 1 && !mayMatchOthers(rules, this.tools.shell, step.forms[0])))
     return isPlain === true ? "rules" : "whole"
   }
 
@@ -485,8 +493,10 @@ export class CallGuard {
     }
     if (source === undefined) return effect
     const call = this.calls.get(callKey(sessionID, source.id))
-    if (call?.state === "approved") return "allow"
-    if (call?.state !== "open" || effect !== "allow" || (await this.wholeCommand(sessionID, source.id)) === undefined) return effect
+    if (call === undefined || call.state === "over" || effect === "deny") return effect
+    if (call.state === "approved") return "allow"
+    if (call.state === "asked") return resources.length === 1 && resources[0] === call.input.command && (await this.wholeOf(sessionID, call)) !== undefined ? "ask" : effect
+    if (effect !== "allow" || (await this.wholeOf(sessionID, call)) === undefined) return effect
     return this.isConfigured(await this.sessions.rules(sessionID, call.agent), resources) ? "ask" : effect
   }
 

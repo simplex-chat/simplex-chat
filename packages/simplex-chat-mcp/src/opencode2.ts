@@ -712,7 +712,7 @@ class Plugin {
     const input = call === undefined || names === undefined ? call?.input : Object.fromEntries(Object.entries(call.input).filter(([name]) => names.includes(name)))
     const files = Array.isArray(metadata.files) ? metadata.files.map(fieldsOf) : []
     const diff = stringOf(metadata.diff) ?? files.flatMap(({patch}) => stringOf(patch) ?? []).join("\n")
-    const changed = files.flatMap(({file}) => stringOf(file) ?? []).map(file => resolve(directory, file))
+    const changed = [...files.flatMap(({file}) => stringOf(file) ?? []), ...(diff === "" ? [] : resources)].map(file => resolve(directory, file))
     const showsDiff = diff === "" || (await calls.mayShow(requestOf(request), changed).catch(() => false))
     if (!calls.isPending(id)) return
     const command = action === opencode2Tools.shell ? stringOf(input?.command) : undefined

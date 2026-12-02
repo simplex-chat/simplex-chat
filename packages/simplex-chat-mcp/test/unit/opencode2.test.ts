@@ -455,6 +455,11 @@ describe("permissions", () => {
     asked({id: "per_2", action: "edit", resources: ["a.ts"], metadata: {files: [{file: "a.ts", patch: "-x\n+y", status: "modified"}]}, source: {messageID: "msg_1", id: "call_2"}})
     await until(() => asks.length === 2)
     expect(asks[1].body.preview).toBe("path: a.ts\noldString: x\nnewString: y\nA diff of 2 lines is not shown.")
+    agentRules = [{action: "*", resource: "*", effect: "allow"}, {action: "read", resource: ".env", effect: "deny"}]
+    await call("patch", {patchText: "*** Begin Patch\n*** Update File: .env\n*** Move to: env.txt\n@@\n-x\n+y\n*** End Patch"}, {id: "call_3"})
+    asked({id: "per_3", action: "edit", resources: [".env", "env.txt"], metadata: {files: [{file: "env.txt", patch: "-x\n+y", status: "modified"}]}, source: {messageID: "msg_1", id: "call_3"}})
+    await until(() => asks.length === 3)
+    expect(asks[2].body.preview).toContain("A diff of 2 lines is not shown.")
   })
 
   it("allows a tool approved for the session, except another folder, and asks for one that the rules ask for", async () => {
