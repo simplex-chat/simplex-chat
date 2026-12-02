@@ -665,7 +665,7 @@ describe("calls of opencode 2", () => {
     expect(await guard.wholeCommand("ses_1", "call_a")).toBeUndefined()
     expect(await evaluated("call_a", "allow")).toBe("allow")
     await call2("shell", {command: "git status > out"}, "call_b")
-    expect(await guard.wholeCommand("ses_1", "call_b")).toBe("git status > out")
+    expect(await guard.wholeCommand("ses_1", "call_b")).toEqual({command: "git status > out", savable: false})
     expect(await evaluated("call_b", "allow", ["git status > out"])).toBe("ask")
     expect(await evaluated("call_b", "allow", ["make > out"])).toBe("allow")
     guard.approveWhole("ses_1", "call_b")
@@ -684,12 +684,48 @@ describe("calls of opencode 2", () => {
     const whole = async (command: string): Promise<string | undefined> => {
       const callID = nextId()
       await call2("shell", {command}, callID)
-      return guard.wholeCommand("ses_1", callID)
+      return (await guard.wholeCommand("ses_1", callID))?.command
     }
     for (const command of ['git "push" origin main', "git  push origin main", "git log *.ts", "cd out && git status", "cd .. && git status"]) expect([command, await whole(command)]).toEqual([command, command])
     for (const command of ["git status", "cd src && git status", "git log -1 | head -1"]) expect([command, await whole(command)]).toEqual([command, undefined])
     for (const command of ['git "reset" --hard', "git  reset --hard", "git status; rm -rf src"]) await expect(whole(command)).rejects.toThrow("The rules deny this command.")
     expect(await whole('"rm" -rf src')).toBe('"rm" -rf src')
+    rules = [all, outside, rule("shell", "git reset *", "deny")]
+    await expect(whole('git "reset" --hard')).rejects.toThrow("The rules deny this command.")
+    expect(await whole("x=$(git status)")).toBeUndefined()
+  })
+
+  it("offer to save only a whole command that would match itself alone and that the configured rules don't allow", async () => {
+    const savable = async (command: string): Promise<boolean | undefined> => {
+      const callID = nextId()
+      await call2("shell", {command}, callID)
+      return (await guard.wholeCommand("ses_1", callID))?.savable
+    }
+    expect(await savable("make > out.txt")).toBe(true)
+    expect(await savable("ls *.md | wc -l > out")).toBe(false)
+    expect(await savable("make > a\\b")).toBe(false)
+    expect(await savable("git status > out")).toBe(false)
+  })
+
+  it("ask for a command that an automation stores as a whole, and refuse one that the rules deny", async () => {
+    const evaluated = (command: string, effect: Rule["action"] = "allow", resources = [command]): Promise<Rule["action"]> => guard.evaluated({sessionID: "ses_1", agent: "build", action: "shell", resources, metadata: {unattended: true, command}, effect})
+    expect(await evaluated("git status > src/a.ts", "allow", ["git status"])).toBe("ask")
+    expect(await evaluated("git status | head -1", "allow", ["git status", "head -1"])).toBe("allow")
+    expect(await evaluated("make > out", "allow", ["make"])).toBe("ask")
+    expect(await evaluated("make > out", "deny", ["make"])).toBe("deny")
+    rules = [...rules, rule("shell", "git reset *", "deny")]
+    expect(await evaluated('git "reset" --hard', "allow", ['git "reset" --hard'])).toBe("deny")
+  })
+
+  it("check a path that starts as a web address, except in the fields that take web addresses", async () => {
+    mkdirSync(join(project, "https:"))
+    link("other/notes.txt", "https:/notes.txt")
+    await expect(call2("read", {path: "https://notes.txt"})).rejects.toThrow(`${join(project, "https:/notes.txt")} is a link to`)
+    await call2("generate_image", {images: ["https://notes.txt"]})
+  })
+
+  it("take tools named like the members of an object as other tools", async () => {
+    for (const tool of ["constructor", "toString", "__proto__", "hasOwnProperty"]) await call2(tool, {path: "x"})
   })
 
   it("forget the calls of a session", async () => {
