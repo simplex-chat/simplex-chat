@@ -1378,6 +1378,24 @@ struct ChatView: View {
         }
     }
 
+    struct FloatingButtonsPreview: View {
+        @EnvironmentObject var theme: AppTheme
+        let label: String
+        let chatStats: ChatStats
+
+        var body: some View {
+            let im = ItemsModel(secondaryIMFilter: nil)
+            let scrollView = EndlessScrollView<MergedItem>(frame: .zero)
+            let model = FloatingButtonModel(im: im)
+            model.unreadAbove = chatStats.unreadCount
+            return ZStack(alignment: .topLeading) {
+                FloatingButtons(im: im, theme: theme, scrollView: scrollView, chat: Chat(chatInfo: ChatInfo.sampleData.direct, chatItems: [], chatStats: chatStats), loadingMoreItems: .constant(false), loadingTopItems: .constant(false), requestedTopScroll: .constant(false), loadingBottomItems: .constant(false), requestedBottomScroll: .constant(false), animatedScrollingInProgress: .constant(false), listState: scrollView.listState, model: model, reloadItems: {})
+                Text(verbatim: label).padding()
+            }
+            .frame(height: 76)
+        }
+    }
+
     private struct DateSeparator: View {
         let date: Date
 
@@ -3515,26 +3533,6 @@ struct ChatView_Previews: PreviewProvider {
             scrollToItemId: Binding.constant(nil)
         )
         .environmentObject(chatModel)
-    }
-}
-
-extension ChatView {
-    struct FloatingButtonsPreview: View {
-        @EnvironmentObject var theme: AppTheme
-        let label: String
-        let chatStats: ChatStats
-
-        var body: some View {
-            let im = ItemsModel(secondaryIMFilter: nil)
-            let scrollView = EndlessScrollView<MergedItem>(frame: .zero)
-            let model = FloatingButtonModel(im: im)
-            model.unreadAbove = chatStats.unreadCount
-            return ZStack(alignment: .topLeading) {
-                FloatingButtons(im: im, theme: theme, scrollView: scrollView, chat: Chat(chatInfo: ChatInfo.sampleData.direct, chatItems: [], chatStats: chatStats), loadingMoreItems: .constant(false), loadingTopItems: .constant(false), requestedTopScroll: .constant(false), loadingBottomItems: .constant(false), requestedBottomScroll: .constant(false), animatedScrollingInProgress: .constant(false), listState: scrollView.listState, model: model, reloadItems: {})
-                Text(verbatim: label).padding()
-            }
-            .frame(height: 76)
-        }
     }
 }
 

@@ -648,14 +648,23 @@ object ChatModel {
       }
     }
 
-    private fun previewItem(cInfo: ChatInfo, chat: Chat, cItem: ChatItem): ChatItem {
-      val currentPreviewItem = chat.chatItems.firstOrNull()
-      return if (cInfo is ChatInfo.Group && currentPreviewItem != null && cItem.meta.itemTs < currentPreviewItem.meta.itemTs) {
-        currentPreviewItem
-      } else {
-        cItem
+    private fun previewItem(cInfo: ChatInfo, chat: Chat, cItem: ChatItem): ChatItem =
+      when (cInfo) {
+        is ChatInfo.Group -> {
+          val currentPreviewItem = chat.chatItems.firstOrNull()
+          if (currentPreviewItem != null) {
+            if (cItem.meta.itemTs >= currentPreviewItem.meta.itemTs) {
+              cItem
+            } else {
+              currentPreviewItem
+            }
+          } else {
+            cItem
+          }
+        }
+
+        else -> cItem
       }
-    }
 
     private fun addLastChatItem(cItem: ChatItem) {
       if (chatItems.value.lastOrNull()?.id == ChatItem.TEMP_LIVE_CHAT_ITEM_ID) {

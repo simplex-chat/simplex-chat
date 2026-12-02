@@ -4070,6 +4070,14 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
 
     public var isRcvNew: Bool { meta.isRcvNew }
 
+    public func isRaised(from prevItem: ChatItem) -> Bool {
+        meta.highPriority && !prevItem.meta.highPriority
+    }
+
+    public func isAsNew(from prevItem: ChatItem) -> Bool {
+        meta.itemTs != prevItem.meta.itemTs
+    }
+
     public var isDeletedContent: Bool {
         switch content {
         case .sndDeleted: return true
@@ -4765,16 +4773,6 @@ public enum CIStatus: Decodable, Hashable {
 
 public func unreadCountChange(_ prevItem: ChatItem, _ cItem: ChatItem, _ counted: (ChatItem) -> Bool) -> Int {
     (counted(cItem) ? 1 : 0) - (counted(prevItem) ? 1 : 0)
-}
-
-extension ChatItem {
-    public func isRaised(from prevItem: ChatItem) -> Bool {
-        meta.highPriority && !prevItem.meta.highPriority
-    }
-
-    public func isAsNew(from prevItem: ChatItem) -> Bool {
-        meta.itemTs != prevItem.meta.itemTs
-    }
 }
 
 public func shouldKeepOldSndCIStatus(oldStatus: CIStatus, newStatus: CIStatus) -> Bool {
