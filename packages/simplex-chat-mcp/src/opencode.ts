@@ -2,7 +2,7 @@ import {createHash} from "crypto"
 import {appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync} from "fs"
 import {join} from "path"
 import {JsonSchemaType, fromJsonSchema} from "@modelcontextprotocol/server"
-import {CallGuard, Rule, Sessions} from "./call-guard"
+import {CallGuard, Rule, Sessions, own} from "./call-guard"
 import {ProtocolError, ServiceClient, SpawnService, serviceCommand, spawnService} from "./client"
 import {Config, ConfigError, configVariables, readConfig} from "./config"
 import {createDataFolder, dataRoot, logFile, readSessionFile, sessionFolder} from "./files"
@@ -981,7 +981,7 @@ export class Session {
 
 // spec: spec/architecture.md#opencode-steptool
 function stepTool(tool: string, input: Fields): [string, Fields] {
-  return [claudeTools[tool] ?? tool, {...input, file_path: input.filePath ?? input.file_path ?? input.path}]
+  return [own(claudeTools, tool) ?? tool, {...input, file_path: input.filePath ?? input.file_path ?? input.path}]
 }
 
 // spec: spec/architecture.md#opencode-steptool

@@ -1,4 +1,4 @@
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "fs"
+import {mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync} from "fs"
 import {Server, ServerResponse} from "http"
 import {tmpdir} from "os"
 import {dirname, join} from "path"
@@ -442,11 +442,48 @@ describe("permissions", () => {
     await open()
     line({tools: [{tool: "shell", approvedBy: "Alice"}, {tool: "external_directory", approvedBy: "Alice"}]})
     await new Promise(resolve => setTimeout(resolve, 20))
+    await call("shell", {command: "git status"})
     expect(await evaluate({})).toBe("allow")
     expect(await evaluate({action: "external_directory"})).toBe("ask")
     expect(await evaluate({action: "edit"})).toBe("ask")
     expect(await evaluate({action: "edit", effect: "allow"})).toBe("allow")
     expect(await evaluate({agent: "build", metadata: {automation: "nightly", unattended: true, command: "git status"}})).toBe("ask")
+  })
+
+  it("applies the approval for the session only to the calls of the model, outside of the runs of automations", async () => {
+    await open()
+    line({tools: [{tool: "shell", approvedBy: "Alice"}, {tool: "subagent", approvedBy: "Alice"}]})
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(await evaluate({action: "subagent", resources: ["general"], source: undefined})).toBe("ask")
+    expect(await evaluate({source: {id: "call_unknown"}})).toBe("ask")
+    await call("shell", {command: "git status"}, {id: "call_2", codemode: true})
+    expect(await evaluate({source: {id: "call_2"}})).toBe("ask")
+    emit("session.created", {sessionID: "ses_aut_a_1", parentID: "ses_1", agent: "general", location: {directory}})
+    await settled()
+    await call("shell", {command: "git status"}, {id: "call_3", sessionID: "ses_aut_a_1"})
+    expect(await evaluate({sessionID: "ses_aut_a_1", source: {id: "call_3"}})).toBe("ask")
+    emit("session.created", {sessionID: "ses_child", parentID: "ses_1", agent: "general", location: {directory}})
+    await settled()
+    await call("shell", {command: "git status"}, {id: "call_4", sessionID: "ses_child"})
+    expect(await evaluate({sessionID: "ses_child", source: {id: "call_4"}})).toBe("allow")
+  })
+
+  it("checks the paths of a call again before the approval for the session allows its request", async () => {
+    await open()
+    line({tools: [{tool: "read", approvedBy: "Alice"}]})
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "simplex-mcp-oc2-out-")))
+    for (const folder of ["open", "closed"]) mkdirSync(join(outside, folder))
+    writeFileSync(join(outside, "open/notes.txt"), "x")
+    writeFileSync(join(outside, "closed/notes.txt"), "x")
+    agentRules = [{action: "*", resource: "*", effect: "allow"}, {action: "external_directory", resource: "*", effect: "ask"}, {action: "external_directory", resource: `${join(outside, "open")}/*`, effect: "allow"}]
+    const path = join(outside, "open/notes.txt")
+    await call("read", {path}, {id: "call_5"})
+    expect(await evaluate({action: "read", resources: [path], source: {id: "call_5"}})).toBe("allow")
+    rmSync(path)
+    symlinkSync(join(outside, "closed/notes.txt"), path)
+    expect(await evaluate({action: "read", resources: [path], source: {id: "call_5"}})).toBe("ask")
+    rmSync(outside, {recursive: true})
   })
 
   it("asks for a command that is not plain steps as a whole when the rules ask for particular commands, and then allows its parts", async () => {
@@ -462,7 +499,8 @@ describe("permissions", () => {
     expect(await evaluate({effect: "ask", source: {id: "call_3"}})).toBe("allow")
     asking = false
     await call("shell", {command: "make > out.txt"}, {id: "call_6"})
-    expect(await evaluate({effect: "ask", resources: ["make"], source: {id: "call_6"}})).toBe("ask")
+    expect(asserted.at(-1)).toEqual({sessionID: "ses_1", agent: "build", action: "shell", resources: ["make > out.txt"], save: ["make > out.txt"], source: {type: "tool", messageID: "msg_1", id: "call_6"}})
+    expect(await evaluate({effect: "ask", resources: ["make > out.txt"], source: {id: "call_6"}})).toBe("ask")
     refusal = new Error("Alice rejected this in the SimpleX group.")
     await expect(call("shell", {command: "x=$(git status)"}, {id: "call_4"})).rejects.toThrow("Alice rejected")
     await expect(call("shell", {command: "git status > b"}, {id: "call_5", codemode: true})).rejects.toThrow("Run it as a call of its own.")

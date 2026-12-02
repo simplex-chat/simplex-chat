@@ -33,6 +33,7 @@ export interface Call {
   sessionID: string
   callID: string
   agent?: string
+  nested?: boolean
 }
 
 // spec: spec/architecture.md#call-guard-tools
@@ -42,6 +43,7 @@ export interface Tools {
   shell: string
   patch: string
   patchLines(patch: string): string[]
+  leftToShell(tool: string, given: string): boolean
   paths(project: Project, given: string): string[]
   resource(project: Project, path: string): string
   ignoresCase(permission: string): boolean
@@ -57,7 +59,7 @@ interface PathField {
 }
 
 // spec: spec/architecture.md#call-guard-calls
-type KnownCall = {state: "open" | "asked" | "approved"; tool: string; input: Fields; agent: string | undefined; at: number} | {state: "over"}
+type KnownCall = {state: "open" | "asked" | "approved"; tool: string; input: Fields; agent: string | undefined; nested: boolean; at: number} | {state: "over"}
 
 // spec: spec/architecture.md#call-guard-whole
 export interface Evaluation {
@@ -68,6 +70,12 @@ export interface Evaluation {
   metadata?: Fields
   source?: {id: string}
   effect: Rule["action"]
+}
+
+// spec: spec/architecture.md#call-guard-whole
+export interface WholeCommand {
+  command: string
+  savable: boolean
 }
 
 // spec: spec/architecture.md#call-guard-whole
@@ -102,6 +110,7 @@ export const opencode1Tools: Tools = {
   shell: "bash",
   patch: "apply_patch",
   patchLines: patch => patch.split("\n"),
+  leftToShell: (tool, given) => process.platform === "win32" && tool === "bash" && given.startsWith("/"),
   paths: ({directory}, given) => [resolve(directory, given)],
   resource: ({worktree}, path) => relative(worktree, path),
   ignoresCase: () => false,
@@ -126,9 +135,10 @@ export const opencode2Tools: Tools = {
   shell: "shell",
   patch: "patch",
   patchLines: patch => patch.split("\n").map(line => line.trim()),
+  leftToShell: () => false,
   paths: ({directory}, given) => {
     const local = /^local:(?=\/|~)/.test(given) ? [given.slice("local:".length)] : []
-    return [given, ...local].map(text => resolve(directory, /^~(?=$|\/)/.test(text) ? join(homedir(), text.slice(1)) : text))
+    return [given, ...local].map(text => resolvePath(directory, windowsPath(text)))
   },
   resource: (project, path) => (isInternal(project, path) ? (relative(project.directory, path) || ".").replaceAll(sep, "/") : path.replaceAll(sep, "/")),
   ignoresCase: permission => process.platform === "darwin" && ["external_directory", "read", "edit"].includes(permission),
@@ -172,13 +182,13 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-call
-  async call({tool, sessionID, callID, agent = this.agents.get(sessionID)}: Call, args: Fields): Promise<void> {
+  async call({tool, sessionID, callID, agent = this.agents.get(sessionID), nested = false}: Call, args: Fields): Promise<void> {
     const refusal = own(this.tools.refused, tool)
     if (refusal !== undefined) throw new Error(refusal)
-    this.begin(callKey(sessionID, callID), {state: "open", tool, input: args, agent, at: Date.now()})
+    this.begin(callKey(sessionID, callID), {state: "open", tool, input: args, agent, nested, at: Date.now()})
     const rules = this.rules(sessionID, agent)
     for (const {field, urls} of own(this.tools.fields, tool) ?? []) {
-      const lexical = (given: unknown): unknown => (typeof given === "string" && given.split(/[\\/]/).includes("..") && !(urls === true && isUrl(given)) && !this.isPosixFolderOnWindows(tool, given) ? this.tools.paths(this.project, given)[0] : given)
+      const lexical = (given: unknown): unknown => (typeof given === "string" && given.split(/[\\/]/).includes("..") && !(urls === true && isUrl(given)) && !this.tools.leftToShell(tool, given) ? this.tools.paths(this.project, given)[0] : given)
       const given = args[field]
       if (Array.isArray(given)) args[field] = given.map(lexical)
       else if (typeof given === "string") args[field] = lexical(given)
@@ -198,7 +208,7 @@ export class CallGuard {
   // spec: spec/architecture.md#call-guard-call
   private async check(rules: Rules, tool: string, args: Fields): Promise<void> {
     for (const {field, permission, extensions = [], urls} of own(this.tools.fields, tool) ?? []) {
-      const values = [args[field]].flat().filter((value): value is string => typeof value === "string" && !(urls === true && isUrl(value)) && !this.isPosixFolderOnWindows(tool, value))
+      const values = [args[field]].flat().filter((value): value is string => typeof value === "string" && !(urls === true && isUrl(value)) && !this.tools.leftToShell(tool, value))
       for (const path of values.flatMap(value => this.tools.paths(this.project, value))) {
         const stem = path.slice(0, path.length - extname(path).length)
         for (const written of [path, ...extensions.map(extension => stem + extension)]) await this.checkLink(rules, written, permission)
@@ -206,11 +216,6 @@ export class CallGuard {
       }
     }
     if (tool === this.tools.patch && typeof args.patchText === "string") await this.checkPatch(rules, args.patchText)
-  }
-
-  // spec: spec/architecture.md#call-guard-link
-  private isPosixFolderOnWindows(tool: string, path: string): boolean {
-    return process.platform === "win32" && tool === this.tools.shell && path.startsWith("/")
   }
 
   // spec: spec/architecture.md#call-guard-rule
@@ -320,6 +325,12 @@ export class CallGuard {
     return call === undefined || call.state === "over" ? undefined : call
   }
 
+  // spec: spec/architecture.md#call-guard-calls
+  isDirect(sessionID: string, callID: string): boolean {
+    const call = this.calls.get(callKey(sessionID, callID))
+    return call !== undefined && call.state !== "over" && !call.nested
+  }
+
   // spec: spec/architecture.md#call-guard-references
   taskStarted(partID: string): void {
     this.ownTasks.add(partID)
@@ -379,8 +390,8 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-calls
-  idle(sessionID: string): void {
-    for (const key of this.calls.keys()) if (key.startsWith(callKey(sessionID, ""))) this.end(key)
+  idle(sessionID: string, at = Infinity): void {
+    for (const [key, call] of this.calls) if (key.startsWith(callKey(sessionID, "")) && (call.state === "over" || call.at <= at)) this.end(key)
     for (const [id, request] of this.requests) if (request.sessionID === sessionID) this.requests.delete(id)
   }
 
@@ -427,21 +438,21 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-whole
-  async wholeCommand(sessionID: string, callID: string): Promise<string | undefined> {
+  async wholeCommand(sessionID: string, callID: string): Promise<WholeCommand | undefined> {
     const call = this.calls.get(callKey(sessionID, callID))
     if (call?.state !== "open" || call.tool !== this.tools.shell || typeof call.input.command !== "string") return undefined
     const {command, workdir} = call.input
     const rules = await this.sessions.rules(sessionID, call.agent)
     const check = this.commandCheck(rules, command, this.tools.paths(this.project, typeof workdir === "string" ? workdir : ".")[0])
     if (check === "denied") throw new Error("The rules deny this command.")
-    return check === "whole" ? command : undefined
+    return check === "whole" ? {command, savable: !/[*?\\]/.test(command) && evaluate(rules, this.tools.shell, command) !== "allow"} : undefined
   }
 
   // spec: spec/architecture.md#call-guard-whole
   private commandCheck(rules: Rule[], command: string, cwd: string): CommandCheck {
     const steps = plainSteps(command)
     if (steps?.some(({forms}) => forms.some(form => evaluate(rules, this.tools.shell, form) === "deny"))) return "denied"
-    if (allowsByDefault(rules, this.tools.shell)) return "rules"
+    if (allowsEvery(rules, this.tools.shell)) return "rules"
     const isPlain = steps?.every(step => (step.folder !== undefined ? this.isAllowedStep(rules, step, cwd) : new Set(step.forms.map(form => evaluate(rules, this.tools.shell, form))).size === 1 && !mayMatchOthers(rules, this.tools.shell, step.forms[0])))
     return isPlain === true ? "rules" : "whole"
   }
@@ -474,8 +485,8 @@ export class CallGuard {
   }
 
   // spec: spec/architecture.md#call-guard-calls
-  forget(sessionID: string): void {
-    for (const key of this.calls.keys()) if (key.startsWith(callKey(sessionID, ""))) this.calls.delete(key)
+  forget(sessionID: string, at: number): void {
+    for (const [key, call] of this.calls) if (key.startsWith(callKey(sessionID, "")) && (call.state === "over" || call.at <= at)) this.calls.delete(key)
   }
 }
 
@@ -544,7 +555,24 @@ function isUrl(text: string): boolean {
 }
 
 // spec: spec/architecture.md#call-guard-tools
-function own<T>(table: {[key: string]: T}, key: string): T | undefined {
+function resolvePath(directory: string, given: string): string {
+  const isHome = given.startsWith("~/") || (process.platform === "win32" && given.startsWith("~\\"))
+  return resolve(directory, given === "~" ? homedir() : isHome ? join(homedir(), given.slice(2)) : given)
+}
+
+// spec: spec/architecture.md#call-guard-tools
+function windowsPath(given: string): string {
+  if (process.platform !== "win32") return given
+  const drive = (_match: string, letter: string): string => `${letter.toUpperCase()}:/`
+  return given
+    .replace(/^\/([a-zA-Z]):(?:[\\/]|$)/, drive)
+    .replace(/^\/([a-zA-Z])(?:\/|$)/, drive)
+    .replace(/^\/cygdrive\/([a-zA-Z])(?:\/|$)/, drive)
+    .replace(/^\/mnt\/([a-zA-Z])(?:\/|$)/, drive)
+}
+
+// spec: spec/architecture.md#call-guard-tools
+export function own<T>(table: {[key: string]: T}, key: string): T | undefined {
   return Object.hasOwn(table, key) ? table[key] : undefined
 }
 

@@ -98,7 +98,8 @@ sequenceDiagram
 ## Checks of calls
 
 - A path argument that leads through a link is refused with the name of its real place, unless the rules allow that place, as in version 1; also for `glob`, `grep`, `generate_image`, `generate_video`, the headers of a patch and the instruction files beside a read file. `cd` is refused.
-- While the rules for the shell ask for or deny particular commands: a command whose form, as written or without quotes and repeated blanks, the rules deny is refused; a command that is not plain steps, whose forms the rules treat differently, or that changes to a folder out of the project is asked for as a whole. Version 1 refuses these; version 2 asks.
+- A command whose form, as written or without quotes and repeated blanks, the rules for the shell deny is refused. Unless these rules allow every command, a command that is not plain steps, whose forms the rules treat differently, or that changes to a folder out of the project is asked for as a whole. Version 1 refuses these; version 2 asks.
+- `/approve N all` covers the calls that the model makes in live turns, after a recheck of their paths; requests of automations are excluded.
 - References in prompts of subagents: no check, as opencode 2 doesn't expand them.
 - A failing `execute.before` hook refuses its call; when the rules can't be read at `evaluate`, a request that would be allowed asks.
 - Code Mode: the program is not asked for; each request, file, MCP tool and command in it is, by its own rule.
