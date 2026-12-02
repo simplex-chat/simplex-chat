@@ -5,6 +5,7 @@ This file is generated automatically.
 - [ACIReaction](#acireaction)
 - [AChat](#achat)
 - [AChatItem](#achatitem)
+- [AChatItemUpdate](#achatitemupdate)
 - [AddRelayResult](#addrelayresult)
 - [AddressSettings](#addresssettings)
 - [AgentCryptoError](#agentcryptoerror)
@@ -15,7 +16,6 @@ This file is generated automatically.
 - [BadgeInfo](#badgeinfo)
 - [BadgeProof](#badgeproof)
 - [BadgeRedeemError](#badgeredeemerror)
-- [BadgeServiceErrorCode](#badgeserviceerrorcode)
 - [BadgeStatus](#badgestatus)
 - [BadgeType](#badgetype)
 - [BlockToken](#blocktoken)
@@ -42,6 +42,7 @@ This file is generated automatically.
 - [CIReactionCount](#cireactioncount)
 - [CIStatus](#cistatus)
 - [CITimed](#citimed)
+- [ChainAddress](#chainaddress)
 - [ChatBotCommand](#chatbotcommand)
 - [ChatDeleteMode](#chatdeletemode)
 - [ChatError](#chaterror)
@@ -88,6 +89,7 @@ This file is generated automatically.
 - [CryptoFile](#cryptofile)
 - [CryptoFileArgs](#cryptofileargs)
 - [CtrlAppInfo](#ctrlappinfo)
+- [DomainVerification](#domainverification)
 - [DroppedMsg](#droppedmsg)
 - [E2EInfo](#e2einfo)
 - [ErrorType](#errortype)
@@ -140,6 +142,7 @@ This file is generated automatically.
 - [InvitedBy](#invitedby)
 - [KeepAliveOpts](#keepaliveopts)
 - [LinkContent](#linkcontent)
+- [LinkNotice](#linknotice)
 - [LinkOwnerSig](#linkownersig)
 - [LinkPreview](#linkpreview)
 - [ListEntry](#listentry)
@@ -159,7 +162,10 @@ This file is generated automatically.
 - [MsgReceiptStatus](#msgreceiptstatus)
 - [MsgSigStatus](#msgsigstatus)
 - [MsgVerified](#msgverified)
+- [NameChange](#namechange)
 - [NameErrorType](#nameerrortype)
+- [NamePrice](#nameprice)
+- [NameWarning](#namewarning)
 - [NavigationInfo](#navigationinfo)
 - [NetworkConfig](#networkconfig)
 - [NetworkError](#networkerror)
@@ -230,12 +236,14 @@ This file is generated automatically.
 - [SocksMode](#socksmode)
 - [SrvError](#srverror)
 - [StoreError](#storeerror)
+- [StoreServiceErrorCode](#storeserviceerrorcode)
 - [SubscriptionStatus](#subscriptionstatus)
 - [SupportGroupPreference](#supportgrouppreference)
 - [SwitchPhase](#switchphase)
 - [TableAlign](#tablealign)
 - [TimedMessagesGroupPreference](#timedmessagesgrouppreference)
 - [TimedMessagesPreference](#timedmessagespreference)
+- [TokenChain](#tokenchain)
 - [TransportError](#transporterror)
 - [TransportSessionMode](#transportsessionmode)
 - [UIColorMode](#uicolormode)
@@ -286,6 +294,18 @@ This file is generated automatically.
 **Record type**:
 - chatInfo: [ChatInfo](#chatinfo)
 - chatItem: [ChatItem](#chatitem)
+
+
+---
+
+## AChatItemUpdate
+
+Updated message, with the message before the update.
+
+**Record type**:
+- chatInfo: [ChatInfo](#chatinfo)
+- chatItem: [ChatItem](#chatitem)
+- prevChatItem: [ChatItem](#chatitem)
 
 
 ---
@@ -492,7 +512,7 @@ StorePurchaseOpen:
 
 ServiceError:
 - type: "serviceError"
-- serviceError: [BadgeServiceErrorCode](#badgeserviceerrorcode)
+- serviceError: [StoreServiceErrorCode](#storeserviceerrorcode)
 
 InvalidResponse:
 - type: "invalidResponse"
@@ -503,33 +523,6 @@ UnknownKeyIndex:
 
 CredentialNotVerified:
 - type: "credentialNotVerified"
-
-
----
-
-## BadgeServiceErrorCode
-
-**Enum type**:
-- "bad_request"
-- "unsupported_version"
-- "unknown_purchase_key"
-- "unknown_offer_id"
-- "offer_disabled"
-- "offer_mismatch"
-- "product_unavailable"
-- "payment_not_entitled"
-- "payment_pending"
-- "provider_unavailable"
-- "provider_not_configured"
-- "rate_limited"
-- "code_invalid"
-- "code_used"
-- "code_expired"
-- "receipt_invalid"
-- "receipt_used"
-- "transfer_limited"
-- "test_purchase"
-- "internal"
 
 
 ---
@@ -1181,6 +1174,30 @@ Invalid:
 
 ---
 
+## ChainAddress
+
+**Discriminated union type**:
+
+Symbol:
+- type: "symbol"
+- symbol: string
+
+Ticker:
+- type: "ticker"
+- ticker: string
+- chainName: string?
+
+UnknownChain:
+- type: "unknownChain"
+- chainId: int64
+
+UnknownToken:
+- type: "unknownToken"
+- tokenChain: [TokenChain](#tokenchain)
+
+
+---
+
 ## ChatBotCommand
 
 **Discriminated union type**:
@@ -1214,18 +1231,21 @@ Entity:
 Messages:
 - type: "messages"
 
+Archive:
+- type: "archive"
+
 **Syntax**:
 
 ```
-full|entity|messages[ notify=off]
+full|entity|messages|archive[ notify=off]
 ```
 
 ```javascript
-type + (type == 'messages' ? '' : (!notify ? ' notify=off' : '')) // JavaScript
+type + (type == 'messages' ? '' : type == 'archive' ? '' : (!notify ? ' notify=off' : '')) // JavaScript
 ```
 
 ```python
-str(type) + ('' if str(type) == 'messages' else (' notify=off' if not notify else '')) # Python
+str(type) + ('' if str(type) == 'messages' else '' if str(type) == 'archive' else (' notify=off' if not notify else '')) # Python
 ```
 
 
@@ -1344,6 +1364,10 @@ UnsupportedConnReq:
 
 ConnReqMessageProhibited:
 - type: "connReqMessageProhibited"
+
+LinkNotice:
+- type: "linkNotice"
+- expiresAt: UTCTime?
 
 ContactNotReady:
 - type: "contactNotReady"
@@ -2070,10 +2094,12 @@ InvitationLink:
 ContactAddress:
 - type: "contactAddress"
 - contactAddressPlan: [ContactAddressPlan](#contactaddressplan)
+- nameChange: [NameChange](#namechange)?
 
 GroupLink:
 - type: "groupLink"
 - groupLinkPlan: [GroupLinkPlan](#grouplinkplan)
+- nameChange: [NameChange](#namechange)?
 
 Error:
 - type: "error"
@@ -2152,6 +2178,11 @@ Known:
 ContactViaAddress:
 - type: "contactViaAddress"
 - contact: [Contact](#contact)
+
+LinkNotice:
+- type: "linkNotice"
+- expiresAt: UTCTime?
+- contactSLinkData_: [ContactShortLinkData](#contactshortlinkdata)?
 
 
 ---
@@ -2268,6 +2299,16 @@ Remote controller application info.
 - appVersionRange: [AppVersionRange](#appversionrange)
 - deviceName: string
 - compression: bool
+
+
+---
+
+## DomainVerification
+
+**Enum type**:
+- "failed"
+- "verified"
+- "moved"
 
 
 ---
@@ -2538,6 +2579,14 @@ SimplexName:
 - type: "simplexName"
 - nameInfo: [SimplexNameInfo](#simplexnameinfo)
 
+ChainAddressLink:
+- type: "chainAddressLink"
+- showText: string?
+- chainAddress: [ChainAddress](#chainaddress)
+- shortAddress: string
+- amount: string?
+- walletUri: string
+
 Command:
 - type: "command"
 - commandStr: string
@@ -2719,7 +2768,7 @@ MemberSupport:
 - rosterVersion: int64?
 - membersRequireAttention: int
 - viaGroupLinkUri: string?
-- groupDomainVerified: bool?
+- groupDomainVerified: [DomainVerification](#domainverification)?
 
 
 ---
@@ -2781,6 +2830,10 @@ NoRelays:
 UpdateRequired:
 - type: "updateRequired"
 - groupSLinkData_: [GroupShortLinkData](#groupshortlinkdata)?
+
+LinkNotice:
+- type: "linkNotice"
+- expiresAt: UTCTime?
 
 
 ---
@@ -3155,6 +3208,16 @@ Unknown:
 
 ---
 
+## LinkNotice
+
+The app of the removed member or deleted contact does not join or connect via the link for `ttl` seconds, rounded up to a whole hour; a notice without `ttl` does not expire. `ttl` must be positive.
+
+**Record type**:
+- ttl: int64?
+
+
+---
+
 ## LinkOwnerSig
 
 **Record type**:
@@ -3211,7 +3274,7 @@ Unknown:
 - localBadge: [LocalBadge](#localbadge)?
 - localAlias: string
 - contactDomain: [SimplexDomainClaim](#simplexdomainclaim)?
-- contactDomainVerified: bool?
+- contactDomainVerified: [DomainVerification](#domainverification)?
 
 
 ---
@@ -3467,6 +3530,21 @@ SigMissing:
 
 ---
 
+## NameChange
+
+**Discriminated union type**:
+
+Lapsed:
+- type: "lapsed"
+- nameWarning: [NameWarning](#namewarning)
+
+Moved:
+- type: "moved"
+- knownChat: [ChatInfo](#chatinfo)
+
+
+---
+
 ## NameErrorType
 
 **Discriminated union type**:
@@ -3480,6 +3558,37 @@ NOT_FOUND:
 RESOLVER:
 - type: "RESOLVER"
 - resolverErr: string
+
+
+---
+
+## NamePrice
+
+**Record type**:
+- amount: int64
+- years: int
+
+
+---
+
+## NameWarning
+
+**Discriminated union type**:
+
+Expired:
+- type: "expired"
+- expiredAt: UTCTime
+- graceUntil: UTCTime?
+
+Available:
+- type: "available"
+- price: [NamePrice](#nameprice)
+
+ReservedForCommunity:
+- type: "reservedForCommunity"
+
+NotRegistered:
+- type: "notRegistered"
 
 
 ---
@@ -4374,6 +4483,10 @@ NoValidLink:
 UnknownDomain:
 - type: "unknownDomain"
 
+NameWarning:
+- type: "nameWarning"
+- nameWarning: [NameWarning](#namewarning)
+
 
 ---
 
@@ -4949,6 +5062,33 @@ WorkItemError:
 
 ---
 
+## StoreServiceErrorCode
+
+**Enum type**:
+- "bad_request"
+- "unsupported_version"
+- "unknown_purchase_key"
+- "unknown_offer_id"
+- "offer_disabled"
+- "offer_mismatch"
+- "product_unavailable"
+- "payment_not_entitled"
+- "payment_pending"
+- "provider_unavailable"
+- "provider_not_configured"
+- "rate_limited"
+- "code_invalid"
+- "code_used"
+- "code_expired"
+- "receipt_invalid"
+- "receipt_used"
+- "transfer_limited"
+- "test_purchase"
+- "internal"
+
+
+---
+
 ## SubscriptionStatus
 
 **Discriminated union type**:
@@ -5013,6 +5153,21 @@ NoSub:
 **Record type**:
 - allow: [FeatureAllowed](#featureallowed)
 - ttl: int?
+
+
+---
+
+## TokenChain
+
+**Discriminated union type**:
+
+Listed:
+- type: "listed"
+- chainName: string?
+
+Unlisted:
+- type: "unlisted"
+- chainId: int64
 
 
 ---

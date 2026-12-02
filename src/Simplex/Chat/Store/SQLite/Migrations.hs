@@ -184,6 +184,7 @@ import Simplex.Chat.Store.SQLite.Migrations.M20261018_autoincrement_ids
 import Simplex.Chat.Store.SQLite.Migrations.M20261019_chat_layout
 import Simplex.Chat.Store.SQLite.Migrations.M20261021_badge_subscriptions
 import Simplex.Chat.Store.SQLite.Migrations.M20261101_chat_items_unread_index
+import Simplex.Chat.Store.SQLite.Migrations.M20261107_link_notices
 import Simplex.Messaging.Agent.Store.Shared (Migration (..))
 
 schemaMigrations :: [(String, Query, Maybe Query)]
@@ -367,7 +368,8 @@ schemaMigrations =
     ("20261018_autoincrement_ids", m20261018_autoincrement_ids, Just down_m20261018_autoincrement_ids),
     ("20261019_chat_layout", m20261019_chat_layout, Just down_m20261019_chat_layout),
     ("20261021_badge_subscriptions", m20261021_badge_subscriptions, Just down_m20261021_badge_subscriptions),
-    ("20261101_chat_items_unread_index", m20261101_chat_items_unread_index, Just down_m20261101_chat_items_unread_index)
+    ("20261101_chat_items_unread_index", m20261101_chat_items_unread_index, Just down_m20261101_chat_items_unread_index),
+    ("20261107_link_notices", m20261107_link_notices, Just down_m20261107_link_notices)
   ]
 
 -- | The list of migrations in ascending order by date

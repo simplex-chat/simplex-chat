@@ -35,6 +35,7 @@ module Simplex.Chat.Store.Messages
     getPendingGroupMessages,
     deletePendingGroupMessage,
     deleteOldMessages,
+    deleteRcvMessage,
     MemberAttention (..),
     updateChatTsStats,
     setSupportChatTs,
@@ -64,9 +65,11 @@ module Simplex.Chat.Store.Messages
     updateChatItemSignedMsg,
     createGroupCIMentions,
     updateGroupCIMentions,
+    updateGroupCIUserMention,
     deleteGroupChatItem,
     updateGroupChatItemModerated,
     deleteMemberCIs,
+    deleteChatItemMessages_,
     updateGroupCIBlockedByAdmin,
     markGroupChatItemDeleted,
     markMemberCIsDeleted,
@@ -118,6 +121,7 @@ module Simplex.Chat.Store.Messages
     getLocalChatItemIdByText',
     getChatItemByFileId,
     lookupChatItemByFileId,
+    updateFileChatItem,
     getChatItemByGroupId,
     updateDirectChatItemStatus,
     setDirectSndChatItemViaProxy,
@@ -164,6 +168,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time (addUTCTime)
 import Data.Time.Clock (UTCTime (..), getCurrentTime)
+import Data.Type.Equality (testEquality, (:~:) (Refl))
 import Simplex.Chat.Badges (BadgeStatus)
 import Simplex.Chat.Controller (ChatListQuery (..), ChatPagination (..), PaginationByTime (..))
 import Simplex.Chat.Markdown
@@ -392,6 +397,9 @@ deletePendingGroupMessage db groupMemberId messageId =
 deleteOldMessages :: DB.Connection -> UTCTime -> IO ()
 deleteOldMessages db createdAtCutoff = do
   DB.execute db "DELETE FROM messages WHERE created_at <= ?" (Only createdAtCutoff)
+
+deleteRcvMessage :: DB.Connection -> MessageId -> IO ()
+deleteRcvMessage db msgId = DB.execute db "DELETE FROM messages WHERE message_id = ?" (Only msgId)
 
 type NewQuoteRow = (Maybe SharedMsgId, Maybe UTCTime, Maybe MsgContent, Maybe Bool, Maybe MemberId)
 
@@ -810,7 +818,7 @@ findDirectChatPreviews_ db User {userId} pagination clq =
             SELECT chat_item_id
             FROM chat_items ci
             WHERE ci.user_id = ? AND ci.contact_id = ct.contact_id
-            ORDER BY ci.created_at DESC
+            ORDER BY ci.created_at DESC, ci.chat_item_id DESC
             LIMIT 1
           ) AS chat_item_id,
           COALESCE(ChatStats.UnreadCount, 0),
@@ -912,7 +920,7 @@ findGroupChatPreviews_ db User {userId} pagination clq =
             SELECT chat_item_id
             FROM chat_items ci
             WHERE ci.user_id = ? AND ci.group_id = g.group_id AND ci.group_scope_tag IS NULL AND ci.group_scope_group_member_id IS NULL
-            ORDER BY ci.item_ts DESC
+            ORDER BY ci.item_ts DESC, ci.chat_item_id DESC
             LIMIT 1
           ) AS chat_item_id,
           COALESCE(ChatStats.UnreadCount, 0),
@@ -1023,7 +1031,7 @@ findLocalChatPreviews_ db User {userId} pagination clq =
             SELECT chat_item_id
             FROM chat_items ci
             WHERE ci.user_id = ? AND ci.note_folder_id = nf.note_folder_id
-            ORDER BY ci.created_at DESC
+            ORDER BY ci.created_at DESC, ci.chat_item_id DESC
             LIMIT 1
           ) AS chat_item_id,
           COALESCE(ChatStats.UnreadCount, 0),
@@ -1121,7 +1129,7 @@ toLocalChatItem currentTs ((itemId, itemTs, AMsgDirection msgDir, itemContentTex
     cItem d chatDir ciStatus content file =
       CChatItem d ChatItem {chatDir, meta = ciMeta content ciStatus, content, mentions = M.empty, formattedText, markdownBlocks, quotedItem = Nothing, reactions = [], file}
       where
-        ParsedMarkdown formattedText markdownBlocks = parsedMarkdown itemText
+        ParsedMarkdown formattedText markdownBlocks = parsedCIContent content itemText
     badItem = Left $ SEBadChatItem itemId (Just itemTs)
     ciMeta :: CIContent d -> CIStatus d -> CIMeta 'CTLocal d
     ciMeta content status =
@@ -2230,11 +2238,7 @@ updateGroupScopeUnreadStats db cxt user g@GroupInfo {membership} scopeInfo (unre
         pure g {membership = membership'}
       Just member -> do
         member' <- updateGMStats member
-        let didRequire = gmRequiresAttention member
-            nowRequires = gmRequiresAttention member'
-        if (not nowRequires && didRequire)
-          then decreaseGroupMembersRequireAttention db user g
-          else pure g
+        updateGroupMembersRequireAttention db user g member member'
   where
     updateGMStats m@GroupMember {groupMemberId} = do
       currentTs <- getCurrentTime
@@ -2338,7 +2342,7 @@ toDirectChatItem currentTs (((itemId, itemTs, AMsgDirection msgDir, itemContentT
     cItem d chatDir ciStatus content file =
       CChatItem d ChatItem {chatDir, meta = ciMeta content ciStatus, content, mentions = M.empty, formattedText, markdownBlocks, quotedItem = toDirectQuote quoteRow, reactions = [], file}
       where
-        ParsedMarkdown formattedText markdownBlocks = parsedMarkdown itemText
+        ParsedMarkdown formattedText markdownBlocks = parsedCIContent content itemText
     badItem = Left $ SEBadChatItem itemId (Just itemTs)
     ciMeta :: CIContent d -> CIStatus d -> CIMeta 'CTDirect d
     ciMeta content status =
@@ -2432,7 +2436,7 @@ toGroupChatItem
       cItem d chatDir ciStatus content file =
         CChatItem d ChatItem {chatDir, meta = ciMeta content ciStatus, content, mentions = M.empty, formattedText, markdownBlocks, quotedItem = toGroupQuote quoteRow quotedMember_, reactions = [], file}
         where
-          ParsedMarkdown formattedText markdownBlocks = parsedMarkdown itemText
+          ParsedMarkdown formattedText markdownBlocks = parsedCIContent content itemText
       badItem = Left $ SEBadChatItem itemId (Just itemTs)
       ciMeta :: CIContent d -> CIStatus d -> CIMeta 'CTGroup d
       ciMeta content status =
@@ -2560,10 +2564,10 @@ setDirectSndChatItemViaProxy db User {userId} Contact {contactId} ci viaProxy = 
   DB.execute db "UPDATE chat_items SET via_proxy = ? WHERE user_id = ? AND contact_id = ? AND chat_item_id = ?" (BI viaProxy, userId, contactId, chatItemId' ci)
   pure ci {meta = (meta ci) {sentViaProxy = Just viaProxy}}
 
-updateDirectChatItem :: MsgDirectionI d => DB.Connection -> User -> Contact -> ChatItemId -> CIContent d -> Bool -> Bool -> Maybe CITimed -> Maybe MessageId -> ExceptT StoreError IO (ChatItem 'CTDirect d)
+updateDirectChatItem :: MsgDirectionI d => DB.Connection -> User -> Contact -> ChatItemId -> CIContent d -> Bool -> Bool -> Maybe CITimed -> Maybe MessageId -> ExceptT StoreError IO (ChatItem 'CTDirect d, ChatItem 'CTDirect d)
 updateDirectChatItem db user ct@Contact {contactId} itemId newContent edited live timed_ msgId_ = do
   ci <- liftEither . correctDir =<< getDirectCIWithReactions db user ct itemId
-  liftIO $ updateDirectChatItem' db user contactId ci newContent edited live timed_ msgId_
+  (ci,) <$> liftIO (updateDirectChatItem' db user contactId ci newContent edited live timed_ msgId_)
 
 getDirectCIWithReactions :: DB.Connection -> User -> Contact -> ChatItemId -> ExceptT StoreError IO (CChatItem 'CTDirect)
 getDirectCIWithReactions db user ct@Contact {contactId} itemId =
@@ -2582,7 +2586,7 @@ updateDirectChatItem' db User {userId} contactId ci newContent edited live timed
 updatedChatItem :: ChatItem c d -> CIContent d -> Bool -> Bool -> Maybe CITimed -> UTCTime -> ChatItem c d
 updatedChatItem ci@ChatItem {meta = meta@CIMeta {itemStatus, itemEdited, itemTimed, itemLive}} newContent edited live timed_ currentTs =
   let newText = ciContentToText newContent
-      ParsedMarkdown formattedText markdownBlocks = parsedMarkdown newText
+      ParsedMarkdown formattedText markdownBlocks = parsedCIContent newContent newText
       edited' = itemEdited || edited
       live' = (live &&) <$> itemLive
       timed' = case timed_ of
@@ -2807,17 +2811,17 @@ updateChatItemSignedMsg db itemId signedMsg_ signedByGMId_ =
 -- it should be checked before calling it
 updateGroupChatItem_ :: MsgDirectionI d => DB.Connection -> User -> Int64 -> ChatItem 'CTGroup d -> Maybe MessageId -> IO ()
 updateGroupChatItem_ db User {userId} groupId ChatItem {content, meta} msgId_ = do
-  let CIMeta {itemId, itemText, itemStatus, itemDeleted, itemEdited, itemTimed, itemLive, updatedAt} = meta
+  let CIMeta {itemId, itemText, itemStatus, itemDeleted, itemEdited, itemTimed, itemLive, msgVerified, updatedAt} = meta
       itemDeleted' = isJust itemDeleted
       itemDeletedTs' = itemDeletedTs =<< itemDeleted
   DB.execute
     db
     [sql|
       UPDATE chat_items
-      SET item_content = ?, item_text = ?, item_status = ?, item_deleted = ?, item_deleted_ts = ?, item_edited = ?, item_live = ?, updated_at = ?, timed_ttl = ?, timed_delete_at = ?
+      SET item_content = ?, item_text = ?, item_status = ?, item_deleted = ?, item_deleted_ts = ?, item_edited = ?, item_live = ?, updated_at = ?, timed_ttl = ?, timed_delete_at = ?, msg_signed = ?
       WHERE user_id = ? AND group_id = ? AND chat_item_id = ?
     |]
-    ((content, itemText, itemStatus, BI itemDeleted', itemDeletedTs', BI itemEdited, BI <$> itemLive, updatedAt) :. ciTimedRow itemTimed :. (userId, groupId, itemId))
+    ((content, itemText, itemStatus, BI itemDeleted', itemDeletedTs', BI itemEdited, BI <$> itemLive, updatedAt) :. ciTimedRow itemTimed :. (msgVerified, userId, groupId, itemId))
   forM_ msgId_ $ \msgId -> insertChatItemMessage_ db itemId msgId updatedAt
 
 createGroupCIMentions :: forall d. DB.Connection -> GroupInfo -> ChatItem 'CTGroup d -> Map MemberName CIMention -> IO (ChatItem 'CTGroup d)
@@ -2828,13 +2832,13 @@ createGroupCIMentions db GroupInfo {groupId} ci mentions = do
     rows = map (\(name, CIMention {memberId}) -> (ciId, groupId, memberId, name)) $ M.assocs mentions
     ciId = chatItemId' ci
 
-updateGroupCIMentions :: DB.Connection -> GroupInfo -> ChatItem 'CTGroup d -> Map MemberName CIMention -> IO (ChatItem 'CTGroup d)
+updateGroupCIMentions :: forall d. DB.Connection -> GroupInfo -> ChatItem 'CTGroup d -> Map MemberName CIMention -> IO (ChatItem 'CTGroup d)
 updateGroupCIMentions db g ci@ChatItem {mentions} mentions'
   | mentions' == mentions = pure ci
   | otherwise = do
       unless (null mentions) deleteMentions
       if null mentions'
-        then pure ci
+        then pure (ci :: ChatItem 'CTGroup d) {mentions = mentions'}
         else -- This is a fallback for the error that should not happen in practice.
         -- In theory, it may happen in item mentions in database are different from item record.
           withSavepoint db "create_mentions" createMentions >>= \case
@@ -2843,6 +2847,23 @@ updateGroupCIMentions db g ci@ChatItem {mentions} mentions'
   where
     deleteMentions = DB.execute db "DELETE FROM chat_item_mentions WHERE chat_item_id = ?" (Only $ chatItemId' ci)
     createMentions = createGroupCIMentions db g ci mentions'
+
+updateGroupCIUserMention :: DB.Connection -> StoreCxt -> User -> GroupInfo -> Maybe GroupChatScopeInfo -> ChatItem 'CTGroup 'MDRcv -> IO (ChatItem 'CTGroup 'MDRcv)
+updateGroupCIUserMention db cxt user@User {userId} g@GroupInfo {membership} scopeInfo_ ci@ChatItem {chatDir, quotedItem, mentions, meta = meta@CIMeta {itemId, itemStatus, userMention}}
+  | userMention' == userMention = pure ci
+  | otherwise = do
+      DB.execute db "UPDATE chat_items SET user_mention = ? WHERE user_id = ? AND chat_item_id = ?" (BI userMention', userId, itemId)
+      when (itemStatus == CISRcvNew) $
+        forM_ scopeInfo_ $ \scopeInfo -> updateGroupScopeUnreadStats db cxt user g scopeInfo (0, 0, fromEnum userMention - fromEnum userMention')
+      pure ci {meta = meta {userMention = userMention'}}
+  where
+    userMention' = userMentioned membership senderBlocked userReply mentions
+    senderBlocked = case chatDir of
+      CIGroupRcv m -> memberBlocked m
+      CIChannelRcv -> False
+    userReply = case quotedItem of
+      Just CIQuote {chatDir = CIQGroupSnd} -> True
+      _ -> False
 
 deleteGroupChatItem :: DB.Connection -> User -> GroupInfo -> ChatItem 'CTGroup d -> IO ()
 deleteGroupChatItem db User {userId} g@GroupInfo {groupId} ci = do
@@ -2936,7 +2957,6 @@ updateGroupCIBlockedByAdmin :: DB.Connection -> User -> GroupInfo -> ChatItem 'C
 updateGroupCIBlockedByAdmin db User {userId} GroupInfo {groupId} ci deletedTs = do
   currentTs <- getCurrentTime
   let itemId = chatItemId' ci
-  deleteChatItemMessages_ db itemId
   deleteChatItemVersions_ db itemId
   liftIO $
     DB.execute
@@ -3323,6 +3343,17 @@ lookupChatItemByFileId db cxt user fileId = do
     SEChatItemNotFoundByFileId {} -> pure Nothing
     e -> throwError e
 
+updateFileChatItem :: DB.Connection -> StoreCxt -> User -> Int64 -> IO () -> ExceptT StoreError IO (Maybe AChatItemUpdate)
+updateFileChatItem db cxt user fileId update = do
+  prevAci_ <- lookupChatItemByFileId db cxt user fileId
+  liftIO update
+  aci_ <- lookupChatItemByFileId db cxt user fileId
+  case (prevAci_, aci_) of
+    (Nothing, Nothing) -> pure Nothing
+    (Just (AChatItem c' d' _ prevCi), Just (AChatItem c d chatInfo ci))
+      | Just Refl <- testEquality c c', Just Refl <- testEquality d d' -> pure $ Just $ AChatItemUpdate c d chatInfo ci prevCi
+    _ -> throwError $ SEInternalError $ "file update changed chat item presence, chat type or direction, file " <> show fileId
+
 getChatItemByGroupId :: DB.Connection -> StoreCxt -> User -> GroupId -> ExceptT StoreError IO AChatItem
 getChatItemByGroupId db cxt user@User {userId} groupId = do
   (chatRef, itemId) <-
@@ -3384,7 +3415,7 @@ getChatItemVersions db itemId = do
   where
     toChatItemVersion :: (Int64, MsgContent, UTCTime, UTCTime) -> ChatItemVersion
     toChatItemVersion (chatItemVersionId, msgContent, itemVersionTs, createdAt) =
-      let ParsedMarkdown formattedText markdownBlocks = parsedMarkdown $ msgContentText msgContent
+      let ParsedMarkdown formattedText markdownBlocks = parsedMsgContent msgContent
        in ChatItemVersion {chatItemVersionId, msgContent, formattedText, markdownBlocks, itemVersionTs, createdAt}
 
 directCIWithReactions :: DB.Connection -> Contact -> CChatItem 'CTDirect -> IO (CChatItem 'CTDirect)

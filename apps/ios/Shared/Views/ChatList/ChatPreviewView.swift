@@ -37,7 +37,7 @@ struct ChatPreviewView: View {
                 }
                 .padding(.leading, 4)
 
-                let chatTs = if let cItem {
+                let chatTs = if let cItem, cItem.content != .chatBanner {
                     cItem.meta.itemTs
                 } else {
                     chat.chatInfo.chatTs
@@ -299,7 +299,7 @@ struct ChatPreviewView: View {
 
     func chatItemPreview(_ cItem: ChatItem) -> (Text, Bool) {
         let (itemText, itemFormattedText) = chatItemPreviewText(cItem)
-        let r = messageText(itemText, itemFormattedText, markdownBlocks: itemFormattedText == nil ? nil : cItem.markdownBlocks, sender: cItem.meta.showGroupAsSender ? nil : cItem.memberDisplayName, preview: true, mentions: cItem.mentions, userMemberId: chat.chatInfo.groupInfo?.membership.memberId, showSecrets: nil, backgroundColor: UIColor(theme.colors.background), prefix: prefix())
+        let r = messageText(itemText, itemFormattedText, markdownBlocks: itemFormattedText == nil ? nil : cItem.markdownBlocks, sender: cItem.meta.showGroupAsSender ? nil : cItem.memberDisplayName, preview: true, mentions: cItem.mentions, userMemberId: chat.chatInfo.groupInfo?.membership.memberId, messageSigned: cItem.messageSigned, showSecrets: nil, backgroundColor: UIColor(theme.colors.background), prefix: prefix())
         return (Text(AttributedString(r.string)), r.hasSecrets)
 
         func chatItemPreviewText(_ ci: ChatItem) -> (String, [FormattedText]?) {
@@ -323,7 +323,7 @@ struct ChatPreviewView: View {
             } else {
                 switch cItem.meta.itemDeleted {
                 case let .moderated(_, byGroupMember): String.localizedStringWithFormat(NSLocalizedString("moderated by %@", comment: "marked deleted chat item preview text"), byGroupMember.displayName)
-                case .blocked: NSLocalizedString("blocked", comment: "marked deleted chat item preview text")
+                case .blocked: NSLocalizedString("hidden", comment: "marked deleted chat item preview text")
                 case .blockedByAdmin: NSLocalizedString("blocked by admin", comment: "marked deleted chat item preview text")
                 case .deleted, nil: NSLocalizedString("marked deleted", comment: "marked deleted chat item preview text")
                 }
@@ -444,7 +444,7 @@ struct ChatPreviewView: View {
             smallContentPreview(size: dynamicMediaSize, borderColor: chatLink.image != nil ? .secondary : .clear) {
                 ProfileImage(
                     imageStr: chatLink.image,
-                    icon: Image(systemName: chatLink.iconName),
+                    icon: chatLink.icon,
                     size: dynamicMediaSize,
                     color: Color(uiColor: .tertiaryLabel)
                 )

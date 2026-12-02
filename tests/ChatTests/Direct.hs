@@ -19,6 +19,7 @@ import Control.Concurrent.Async (concurrently_, poll, wait)
 import Control.Monad (forM_, void, (>=>))
 import Data.Aeson (ToJSON)
 import qualified Data.Aeson as J
+import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.List (intercalate, isPrefixOf, stripPrefix)
@@ -29,16 +30,17 @@ import GHC.Conc (ThreadStatus (..), threadStatus)
 import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), PresetServers (..))
-import Simplex.Chat.Messages (ChatItemId)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
+import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (supportedChatVRange)
+import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, pattern VersionChat)
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (NetworkTimeout (..))
-import Control.Concurrent.STM (atomically, readTVarIO)
+import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
@@ -48,6 +50,7 @@ import Simplex.Messaging.Version
 import System.Directory (copyFile, doesDirectoryExist, doesFileExist)
 import System.Mem.Weak (deRefWeak)
 import System.FilePath ((</>))
+import System.Timeout (timeout)
 import Test.Hspec hiding (it)
 #if defined(dbPostgres)
 import Database.PostgreSQL.Simple (Only (..))
@@ -55,7 +58,10 @@ import Database.PostgreSQL.Simple (Only (..))
 import Database.SQLite.Simple (Only (..), Query (..))
 import qualified Database.SQLite.Simple as SQL
 import Simplex.Chat.Options.DB
+import Simplex.Chat.Terminal.Input (updateTermState)
+import Simplex.Chat.Terminal.Output (TerminalState (inputString), mkTermState)
 import Simplex.Messaging.Agent.Store.Common (withConnection)
+import System.Terminal (Key (TabKey))
 #endif
 
 chatDirectTests :: SpecWith TestParams
@@ -69,8 +75,11 @@ chatDirectTests = do
     it "deleting contact deletes profile" testDeleteContactDeletesProfile
     it "delete contact keeping conversation" testDeleteContactKeepConversation
     it "delete conversation keeping contact" testDeleteConversationKeepContact
+    it "delete contact connected via invitation with notice" testDeleteContactInvitationNotice
+    it "archive contact" testArchiveContact
     it "direct message quoted replies" testDirectMessageQuotedReply
     it "direct message update" testDirectMessageUpdate
+    it "updated item event has the previous item" testDirectMessageUpdatePrevItem
     it "direct message edit history" testDirectMessageEditHistory
     it "direct message delete" testDirectMessageDelete
     it "direct message delete multiple" testDirectMessageDeleteMultiple
@@ -80,6 +89,8 @@ chatDirectTests = do
     it "repeat AUTH errors disable contact" testRepeatAuthErrorsDisableContact
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
+    it "chain addresses in a received message" testChainAddressesMessage
+    it "phone link" testPhoneLink
     it "initial chat pagination" testChatPaginationInitial
   describe "batch send messages" $ do
     it "send multiple messages api" testSendMulti
@@ -109,6 +120,7 @@ chatDirectTests = do
     it "negotiate call" testNegotiateCall
     it "negotiate call between current and v1 clients" testNegotiateCallV1
     it "mark expired call invitation missed on restore" testExpireCallInvitation
+    it "mark call invitation missed when the caller ends the call" testMissedCall
   describe "maintenance mode" $ do
     it "stop chat stops all threads, start chat restarts them" testStopStartChat
 #if !defined(dbPostgres)
@@ -151,6 +163,12 @@ chatDirectTests = do
   describe "settings" $ do
     it "set chat item expiration TTL" testSetChatItemTTL
     it "save/get app settings" testAppSettings
+  describe "terminal" $ do
+    it "should stop a notification at its time limit" $ \_ ->
+      timeout 100000 (hideException (\_ -> threadDelay 1000000) ()) `shouldReturn` Nothing
+#if !defined(dbPostgres)
+    it "should stop a name completion at its time limit" testNameCompletionTimeLimit
+#endif
   describe "connection switch" $ do
     it "switch contact to a different queue" testSwitchContact
     it "stop switching contact to a different queue" testAbortSwitchContact
@@ -366,7 +384,7 @@ testRetryConnectingClientTimeout ps = do
               { quotaExceededTimeout = 1,
                 messageRetryInterval = RetryInterval2 {riFast = fastRetryInterval, riSlow = fastRetryInterval}
               },
-          presetServers = presetSrvs {netCfg = (netCfg :: NetworkConfig) {tcpTimeout = NetworkTimeout 10 10}}
+          presetServers = presetSrvs {netCfg = (netCfg :: NetworkConfig) {tcpTimeout = NetworkTimeout 0 0}}
         }
     opts' =
       testOpts
@@ -611,6 +629,58 @@ testDeleteContactKeepConversation =
       bob ##> "@alice hey"
       bob <## "alice: not ready"
 
+testDeleteContactInvitationNotice :: HasCallStack => TestParams -> IO ()
+testDeleteContactInvitationNotice =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      alice ##> "/_delete @2 messages notice={\"ttl\":86400}"
+      alice <## "bad chat command: notice requires deleting the contact"
+      alice ##> "/_delete @2 full notice={\"ttl\":0}"
+      alice <## "bad chat command: notice ttl must be positive"
+      alice ##> "/_delete @2 full notice={\"ttl\":86400}"
+      alice <## "bob: contact is deleted"
+      bob <// 500000
+      linkNoticesCount bob `shouldReturn` 0
+
+testArchiveContact :: HasCallStack => TestParams -> IO ()
+testArchiveContact =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      alice <##> bob
+
+      alice ##> "/_delete @2 archive notice={}"
+      alice <## "bad chat command: notice requires deleting the contact"
+      alice ##> "/_delete @2 archive"
+      alice <## "bob: contact is deleted"
+      chatDeleted alice `shouldReturn` True
+      alice #$> ("/_get chat @2 count=1", chat, [(0, "hey")])
+
+      bob #> "@alice hi"
+      alice <# "bob> hi"
+      chatDeleted alice `shouldReturn` False
+
+      alice ##> "/_delete @2 archive"
+      alice <## "bob: contact is deleted"
+      alice ##> "/_delete @2 entity notify=off"
+      alice <## "bob: contact is deleted"
+      chatDeleted alice `shouldReturn` True
+      alice ##> "/_delete @2 archive"
+      alice <## "bob: contact is deleted"
+      chatDeleted alice `shouldReturn` True
+      alice #$> ("/_get chat @2 count=1", chat, [(0, "hi")])
+
+      alice ##> "/c"
+      _ <- getInvitation alice
+      [Only connId] <- withCCTransaction alice $ \db -> DB.query_ db "SELECT max(connection_id) FROM connections" :: IO [Only Int]
+      alice ##> ("/_delete :" <> show connId <> " archive")
+      alice <## "bad chat command: archive is not supported for pending connections"
+  where
+    chatDeleted cc = do
+      [Only (DB.BI d)] <- withCCTransaction cc $ \db -> DB.query_ db "SELECT chat_deleted FROM contacts WHERE contact_id = 2"
+      pure d
+
 testDeleteConversationKeepContact :: HasCallStack => TestParams -> IO ()
 testDeleteConversationKeepContact =
   testChat2 aliceProfile bobProfile $
@@ -775,7 +845,7 @@ testDirectMessageEditHistory =
 
       alice ##> ("/_update item @2 " <> itemId 1 <> " text hey there")
       alice <# "@bob [edited] hey there"
-      bob <# "alice> [edited] hey there"
+      bob <# "alice> hey there"
 
       alice ##> "/item info @bob hey"
       alice <##. "sent at: "
@@ -789,6 +859,46 @@ testDirectMessageEditHistory =
       bob <##. "received at: "
       bob <## "message history:"
       bob .<## ": hey there"
+
+testDirectMessageUpdatePrevItem :: HasCallStack => TestParams -> IO ()
+testDirectMessageUpdatePrevItem ps = do
+  updates <- newTVarIO []
+  encoded <- newTVarIO []
+  events <- newTVarIO []
+  let hook _ evt = do
+        recordItemEvent events evt
+        case evt of
+          Right e@CEvtChatItemUpdated {} -> atomically $ modifyTVar' encoded (<> [J.toJSON e])
+          _ -> pure ()
+        case J.decode . J.encode <$> evt of
+          Right (Just (CEvtChatItemUpdated _ (AChatItemUpdate _ _ _ ci prevCi))) -> atomically $ modifyTVar' updates (<> [(itemText' ci, itemText' prevCi)])
+          _ -> pure ()
+        pure evt
+      itemText' :: ChatItem c d -> T.Text
+      itemText' ChatItem {meta = CIMeta {itemText}} = itemText
+  withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} testOpts {markRead = False} "alice" aliceProfile $ \alice ->
+    withNewTestChat ps "bob" bobProfile $ \bob -> do
+      connectUsers alice bob
+      eventsFixture "updates/direct-edit" events $ do
+        bob #> "@alice hello"
+        alice <# "bob> hello"
+        withCCTransaction bob (\db -> DB.query db "SELECT item_status FROM chat_items WHERE item_text = ?" (Only ("hello" :: String))) `shouldEventuallyReturn` [Only ("snd_rcvd ok complete" :: String)]
+        apiFixture "updates/update-response" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_update item @2 " <> itemId 1 <> " text hello there"]}
+        alice <# "bob> [edited] hello there"
+        bob #> "@alice how are you"
+        alice <# "bob> how are you"
+        bob ##> ("/_update item @2 " <> itemId 1 <> " text hello, alice")
+        bob <# "@alice [edited] hello, alice"
+        alice <# "bob> [edited] hello, alice"
+      alice #$> ("/_delete item @2 " <> itemId 1 <> " internal", id, "message deleted")
+      eventsFixture "updates/direct-recreated" events $ do
+        bob ##> ("/_update item @2 " <> itemId 1 <> " text hello again")
+        bob <# "@alice [edited] hello again"
+        alice <# "bob> hello again"
+      alice #$> ("/_get chat @2 count=1", chat, [(0, "hello again")])
+      readTVarIO updates `shouldReturn` [("hello there", "hello"), ("hello, alice", "hello there")]
+      J.Object evt : _ <- readTVarIO encoded
+      KM.member "chatItemUpdate" evt `shouldBe` True
 
 testDirectMessageDelete :: HasCallStack => TestParams -> IO ()
 testDirectMessageDelete =
@@ -824,7 +934,7 @@ testDirectMessageDelete =
       bob ##> ("/_update item @2 " <> itemId 2 <> " text hey alice")
       bob <# "@alice [edited] > hello 🙂"
       bob <## "      hey alice"
-      alice <# "bob> [edited] hey alice"
+      alice <# "bob> hey alice"
       alice @@@ [("@bob", "hey alice")]
       alice #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "hey alice")])
 
@@ -985,17 +1095,18 @@ testRepeatAuthErrorsDisableContact =
     threadDelay 500000
     bob ##> "/_delete @2 notify=off"
     bob <## "alice: contact is deleted"
-    forM_ [1 .. authErrDisableCount] $ \_ -> sendAuth alice
-    alice <## "[bob] connection is disabled, to enable: /enable bob, to delete: /d bob"
+    (withCCAgentTransaction bob $ \db -> DB.query_ db "SELECT count(1) FROM connections" :: IO [[Int]]) `shouldEventuallyReturn` [[0]]
+    forM_ [1 .. authErrDisableCount - 1] $ \_ -> sendAuth alice []
+    sendAuth alice ["[bob] connection is disabled, to enable: /enable bob, to delete: /d bob"]
     alice ##> "@bob hey"
     alice <## "bob: disabled, to enable: /enable bob, to delete: /d bob"
     alice ##> "/enable bob"
     alice <## "ok"
-    sendAuth alice
+    sendAuth alice []
   where
-    sendAuth alice = do
-      alice #> "@bob hey"
-      alice <## "[bob, contactId: 2, connId: 1] error: connection authorization failed - this could happen if connection was deleted, secured with different credentials, or due to a bug - please re-create the connection"
+    sendAuth alice disabled = do
+      alice `send` "@bob hey"
+      alice <### (WithTime "@bob hey" : "[bob, contactId: 2, connId: 1] error: connection authorization failed - this could happen if connection was deleted, secured with different credentials, or due to a bug - please re-create the connection" : disabled)
 
 testMultilineMessage :: HasCallStack => TestParams -> IO ()
 testMultilineMessage = testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
@@ -1027,6 +1138,62 @@ testLargeMessage =
       alice <## "user profile is changed to alice2 (your 1 contacts are notified)"
       bob <## "contact alice changed to alice2"
       bob <## "use @alice2 <message> to send messages"
+
+testChainAddressesMessage :: HasCallStack => TestParams -> IO ()
+testChainAddressesMessage ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps testOpts {markRead = False} "bob" bobProfile $ \bob -> do
+      connectUsers alice bob
+      alice #> ("@bob " <> addressMsg)
+      bob <# ("alice> " <> addressMsg)
+      apiFixture "chain-addresses/links" bob [] FixtureRequests {frMarkdown = addressTexts, frUris = [], frCommands = ["/_get chat @2 count=1"]}
+      withCCTransaction alice (\db -> DB.query db "SELECT item_status FROM chat_items WHERE item_text = ?" (Only addressMsg)) `shouldEventuallyReturn` [Only ("snd_rcvd ok complete" :: String)]
+      apiFixture "chain-addresses/sent" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chat @2 count=1"]}
+      createCCNoteFolder alice
+      alice >* ("donate " <> btcAddr)
+      apiFixture "chain-addresses/note" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chat *1 count=1"]}
+  where
+    addressMsg = "donate " <> btcAddr <> ", [Donate](monero:" <> xmrAddr <> ") or " <> lnInvoice
+    addressTexts =
+      [ btcAddr,
+        "bitcoin:" <> btcAddr <> "?amount=0.001&label=SimpleX&message=Thank%20you",
+        "[Donate](monero:" <> xmrAddr <> ")",
+        "[Dinner](ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=" <> ethAddr <> "&uint256=10000000)",
+        "[Donate](ethereum:" <> ethAddr <> "@99999)",
+        lnInvoice,
+        "lightning:lno1pgx9getnwss8vetrw3hhyuckyypwa3eyt44h6txtxquqh7lz5djge4afgfjn7k4rgrkuag0jsd5xvxg",
+        "lightning:LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS",
+        "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a",
+        "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@1/transfer?address=0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a&uint256=5000000",
+        "ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=" <> ethAddr <> "&uint256=10000000",
+        "ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=" <> ethAddr <> "&uint256=10000000",
+        "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=" <> ethAddr <> "&uint256=10000000",
+        "ethereum:" <> ethAddr <> "@100?value=1e16",
+        "solana:7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu?amount=0.5",
+        "solana:7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu?amount=10&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "flux:t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg?amount=5&message=Thanks",
+        "zel:t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg?amount=5",
+        "za19w5tpzrsd8x250l6h8qdxv70kg4an9ywljf4cqs5qk2hkw5ej5jw0zc0htg7qxws8vgm6xs3pj3",
+        "Donations: " <> btcAddr <> ". Cheers",
+        "Suggested donation: bitcoin:" <> btcAddr <> "?amount=0.001&label=SimpleX Thank you!",
+        "For the coffee: " <> lnInvoice <> " thanks!",
+        "If you want to support the project: [Donate](monero:" <> xmrAddr <> "). Cheers",
+        "Or this exact amount: monero:" <> xmrAddr <> "?tx_amount=0.25&recipient_name=SimpleX",
+        "On Ethereum: " <> ethAddr,
+        "Cheaper on Arbitrum: ethereum:" <> ethAddr <> "@42161?value=1e16",
+        "Other networks: t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg, ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv, D99pV4n9TrPxBPCkQGx4w4SMSa6QjRBxPf, qq6c8vfvxqrk6rhdysgvkhqc24sggkfsx5nqvdlqcg, solana:7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu",
+        "[" <> btcAddr <> "](bitcoin:" <> btcAddr <> ")",
+        "<bitcoin:" <> btcAddr <> "?amount=0.001&label=SimpleX>"
+      ]
+    btcAddr = "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
+    ethAddr = "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a"
+    xmrAddr = "8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c"
+    lnInvoice = "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
+
+testPhoneLink :: HasCallStack => TestParams -> IO ()
+testPhoneLink ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    apiFixture "links/phone" alice [] FixtureRequests {frMarkdown = ["+44 7700 900123"], frUris = [], frCommands = []}
 
 testSendMulti :: HasCallStack => TestParams -> IO ()
 testSendMulti =
@@ -1445,6 +1612,20 @@ testExpireCallInvitation ps =
       bob <## "subscribed 1 connections on server localhost"
       M.member 2 <$> readTVarIO (currentCalls $ chatController bob) `shouldReturn` False
       callRowCount bob `shouldReturn` 0
+      bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "incoming call: missed")])
+
+testMissedCall :: HasCallStack => TestParams -> IO ()
+testMissedCall ps = do
+  events <- newTVarIO []
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordItemEvent events evt}} testOpts {markRead = False} "bob" bobProfile $ \bob -> do
+      connectUsers alice bob
+      eventsFixture "updates/missed-call" events $ do
+        inviteToCall alice bob
+        alice ##> "/_call end @2"
+        alice <## "ok"
+        bob <## "call with alice ended"
+        (length <$> readTVarIO events) `shouldEventuallyReturn` 2
       bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "incoming call: missed")])
 
 testStopStartChat :: HasCallStack => TestParams -> IO ()
@@ -3057,6 +3238,15 @@ testAppSettings ps =
     alice ##> "/_get app settings"
     alice <## ("app settings: " <> settingsApp)
 
+#if !defined(dbPostgres)
+testNameCompletionTimeLimit :: HasCallStack => TestParams -> IO ()
+testNameCompletionTimeLimit ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice@TestCC {chatController = ChatController {chatStore}} ->
+    withCCUser alice $ \user -> do
+      let complete = updateTermState (Just user) chatStore "" False 80 (TabKey, mempty) mkTermState {inputString = "@a"}
+      holdDuring (withCCTransaction alice . const) (timeout 100000 $ void complete) `shouldReturn` Nothing
+#endif
+
 testSwitchContact :: HasCallStack => TestParams -> IO ()
 testSwitchContact =
   testChat2 aliceProfile bobProfile $
@@ -3615,6 +3805,9 @@ testLinkContentFilter =
 
       alice #> "@bob visit example.com for info"
       bob <# "alice> visit example.com for info"
+
+      bob #> "@alice donate bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
+      alice <# "bob> donate bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
 
       alice #> "@bob hello, no links here"
       bob <# "alice> hello, no links here"

@@ -31,15 +31,8 @@
       }
     },
     "paymentVia": {
-      "discriminator": "type",
-      "mapping": {
-        "card": {
-          "properties": {"provider": {"enum": ["stripe"]}}
-        },
-        "crypto": {
-          "properties": {"currency": {"enum": ["btc", "xmr"]}}
-        }
-      }
+      "enum": ["card", "btc", "xmr"],
+      "metadata": {"comment": "card is paid through Stripe"}
     },
     "paymentTo": {
       "discriminator": "type",
@@ -386,7 +379,7 @@
           "properties": {
             "code": {
               "type": "string",
-              "metadata": {"comment": "BadgeServiceErrorCode"}
+              "metadata": {"comment": "StoreServiceErrorCode"}
             }
           },
           "optionalProperties": {

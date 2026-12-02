@@ -13,8 +13,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +59,7 @@ class AlertManager {
     buttons: @Composable () -> Unit,
   ) {
     showAlert {
-      AlertDialog(
+      AlertDialogWithUriHandler(
         onDismissRequest = this::hideAlert,
         title = alertTitle(title),
         buttons = {
@@ -83,7 +85,7 @@ class AlertManager {
     buttons: @Composable () -> Unit,
   ) {
     showAlert {
-      AlertDialog(
+      AlertDialogWithUriHandler(
         onDismissRequest = { onDismissRequest?.invoke(); if (dismissible) hideAlert() },
         title = alertTitle(title),
         buttons = {
@@ -110,7 +112,7 @@ class AlertManager {
     buttons: @Composable () -> Unit,
   ) {
     showAlert {
-      AlertDialog(
+      AlertDialogWithUriHandler(
         onDismissRequest = { onDismissRequest?.invoke(); hideAlert() },
         title = alertTitle(title),
         buttons = {
@@ -137,7 +139,7 @@ class AlertManager {
     parseHtml: Boolean = true,
   ) {
     showAlert {
-      AlertDialog(
+      AlertDialogWithUriHandler(
         onDismissRequest = { onDismissRequest?.invoke(); hideAlert() },
         title = alertTitle(title),
         buttons = {
@@ -184,7 +186,7 @@ class AlertManager {
     destructive: Boolean = false
   ) {
     showAlert {
-      AlertDialog(
+      AlertDialogWithUriHandler(
         onDismissRequest = { onDismissRequest?.invoke(); hideAlert() },
         title = alertTitle(title),
         buttons = {
@@ -217,7 +219,7 @@ class AlertManager {
     shareText: Boolean? = null
   ) {
     showAlert {
-      AlertDialog(
+      AlertDialogWithUriHandler(
         onDismissRequest = this::hideAlert,
         title = alertTitle(title),
         buttons = {
@@ -263,7 +265,7 @@ class AlertManager {
     text: String? = null,
   ) {
     showAlert {
-      AlertDialog(
+      AlertDialogWithUriHandler(
         onDismissRequest = this::hideAlert,
         title = alertTitle(title),
         buttons = {
@@ -303,7 +305,7 @@ class AlertManager {
     onDismiss: (() -> Unit)? = null,
   ) {
     showAlert {
-      AlertDialog(
+      AlertDialogWithUriHandler(
         onDismissRequest = {
           onDismiss?.invoke()
           hideAlert()
@@ -320,7 +322,9 @@ class AlertManager {
                 Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING),
                 horizontalAlignment = Alignment.CenterHorizontally
               ) {
-                profileImage()
+                Box(Modifier.centeredIn(138.dp)) {
+                  profileImage()
+                }
                 Spacer(Modifier.height(DEFAULT_PADDING_HALF))
                 val nameFontSize = MaterialTheme.typography.h4.fontSize
                 Text(
@@ -438,6 +442,17 @@ class AlertManager {
   }
 }
 
+@Composable
+private fun AlertDialogWithUriHandler(onDismissRequest: () -> Unit, title: (@Composable () -> Unit)? = null, buttons: @Composable () -> Unit, shape: Shape) {
+  val uriHandler = LocalUriHandler.current
+  AlertDialog(
+    onDismissRequest = onDismissRequest,
+    title = title,
+    buttons = { CompositionLocalProvider(LocalUriHandler provides uriHandler, content = buttons) },
+    shape = shape
+  )
+}
+
 private fun alertTitle(title: String): (@Composable () -> Unit)? {
   return {
     Text(
@@ -547,5 +562,16 @@ private fun HostDeviceTitle(hostDevice: Pair<Long?, String>?, extraPadding: Bool
     }
   } else {
     Spacer(Modifier.height(if (extraPadding) DEFAULT_PADDING * 2 else 0.dp))
+  }
+}
+
+@Composable
+fun AlertPreview(alertManager: AlertManager = AlertManager.shared, show: () -> Unit) = SimpleXTheme {
+  remember { show() }
+  DisposableEffect(Unit) {
+    onDispose { alertManager.hideAllAlerts() }
+  }
+  Box(Modifier.fillMaxSize()) {
+    alertManager.showInView()
   }
 }
