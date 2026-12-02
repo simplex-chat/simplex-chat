@@ -7,7 +7,11 @@ Used by: simplex-chat/simplex-domains-app-v3, branch `ab/unavailable-names`.
 ## Result
 
 The list of `[names] unavailable_file` (#8349) is applied to names at app.simplex.domains: its pages ask the
-service, by the comparison of an order, before a registration is sent from the wallet.
+service, by the comparison of an order, before a registration is sent from the wallet. A name paid for at the
+store and not yet registered is refused there too.
+
+The pages offer a registration only for a name that their own chain reads give available, so a name registered
+on chain is refused without the service.
 
 ## Request
 
@@ -20,13 +24,17 @@ content-type text/plain
 
 | Answer | When |
 |---|---|
-| `200 {"unavailable": true}` | the label matches an entry of the list, or is longer than 63 characters |
-| `200 {"unavailable": false}` | any other label; every label of up to 63 characters while the list is empty or unset |
+| `200 {"unavailable": true}` | the label matches an entry of the list<br>a paid order of the store holds the label<br>the label is longer than 63 characters |
+| `200 {"unavailable": false}` | any other label |
 | `400 {"type": "bad_request"}` | the body is over 8192 bytes, is not a JSON object, or its `label` is not a string |
 | `405 {"type": "method_not_allowed"}` | another method |
 | `429 {"type": "rate_limited", "retryAfter": <seconds>}` | over the limit `check`, 20 a minute per client network |
 | `404 {"type": "not_found"}` | a service without `[names]` |
 
+- A paid order holds its label as for an order's check and the search's `taken` (`labelHolder`): from its payment,
+  by invoice or prepaid code, until it is registered, taken, ended or cancelled on a reversal of its
+  payment, or its month ends.
+  The label's hash is keccak-256 of the lowercased label, as the registry keys it.
 - Each answer above except 404 has the header `Access-Control-Allow-Origin: https://app.simplex.domains`.
 - The service with this route is deployed before the pages that ask it, and an earlier build is not deployed
   while they are in use: without an answer, the pages begin no registration.
@@ -39,10 +47,12 @@ sequenceDiagram
   participant D as app.simplex.domains
   participant W as Web API
   participant L as Unavailable list
+  participant S as Store database
   D->>W: POST /api/name/check, the label
   W->>W: method, limit, body
   W->>L: the label against the entries, as for an order
-  W-->>D: unavailable, true or false
+  W->>S: the label's hash against the paid orders
+  W-->>D: unavailable, true when either holds it
 ```
 
 ## Code
@@ -52,10 +62,10 @@ StoreService.Web.Http
   checkLimit     Limit, "check", 20 a minute
 
 StoreService.Web.Names
-  nameCheckApp   HttpEnv -> Unavailable -> Application
+  nameCheckApp   HttpEnv -> OrdersEnv -> Application
 
 StoreService.Web.Server
-  siteApp        ["api", "name", "check"], above the names routes, with weOrders' list
+  siteApp        ["api", "name", "check"], above the names routes, with weOrders
 ```
 
 ## Tests
@@ -67,3 +77,4 @@ StoreService.Web.Server
 | a malformed body, with its text absent from the log | GroupIntegrationTests |
 | the header on 200, 400, 405 and 429, and absent from another route's answer | GroupIntegrationTests |
 | every label free while `unavailable_file` is unset; 404 without `[names]`; the route in the table of limits | GroupIntegrationTests |
+| the label of an unpaid order free, of a paid order unavailable, also in capitals, and free again once its month ends | GroupIntegrationTests |
