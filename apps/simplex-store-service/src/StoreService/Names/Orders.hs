@@ -331,6 +331,7 @@ selectName :: OrdersEnv -> Address -> OrderFields -> NameRegistrationOrder -> UT
 selectName env@OrdersEnv {oeStore, oeTurns, oeNow} owner fields@OrderFields {ofLength} r@NameRegistrationOrder {nrId, nrPayment, nrPrice} takenAt reveal =
   E.handle (\(RegistrationChanged _) -> pure $ Left WRChanged) $
     first WRRefused <$> case nrPayment of
+      OPAwaiting _ -> pure $ Left $ ORBadRequest "the order has no invoice yet"
       OPInvoice {} -> do
         now <- oeNow
         withBalanceTurn oeTurns nrId $ placeOrder env now owner fields $ \db at -> write db at $>>= \() -> spent db at
@@ -404,6 +405,7 @@ checkLanded st ct turns clock r@NameRegistrationOrder {nrId, nrOwner, nrLabelHas
           registered = r {nrPhase = phaseAt now, nrHistory = nrHistory {thRegisterTx = registerTx}}
           write db = versionWritten <$> updateRegistration db registered now
       case nrPayment of
+        OPAwaiting _ -> withTransaction st write
         OPInvoice {} -> withTransaction st write
         OPCode codeId -> spendLandedCode turns st now codeId nrId write >>= traverse (paidWith codeId)
     paidWith codeId (v, spent) = do

@@ -471,6 +471,7 @@ judge w@Worker {wkOrders = oe@OrdersEnv {oeConfig = NamesConfig {nTLD}, oeContra
   where
     name = maybe "label not stored" (\NameReveal {rvLabel} -> rvLabel <> "." <> tldLabel nTLD) nrReveal
     payment = case nrPayment of
+      OPAwaiting method -> dollars nrPrice <> " paid by " <> textEncode method
       OPInvoice method _ -> dollars nrPrice <> " paid by " <> textEncode method
       OPCode _ -> "with a code"
     clearReveal = store w now r {nrReveal = Nothing}
@@ -516,6 +517,7 @@ taken Worker {wkOrders = oe@OrdersEnv {oeReport}} now r@NameRegistrationOrder {n
 
 endOrder :: OrdersEnv -> UTCTime -> NameRegistrationOrder -> (DB.Connection -> IO Bool) -> IO (Either WriteRefusal Int64)
 endOrder OrdersEnv {oeStore, oeTurns} now r@NameRegistrationOrder {nrId, nrPayment, nrPhase} mayEnd = case nrPayment of
+  OPAwaiting _ -> withTransaction oeStore $ ending updated
   OPInvoice {} -> withBalanceTurn oeTurns nrId (withTransaction oeStore $ ending $ creditedWrite now r)
   OPCode _ | OTaken _ <- nrPhase -> withTransaction oeStore $ ending updated
   OPCode codeId -> fmap fst <$> releaseCode oeTurns oeStore codeId nrId (ending updated)

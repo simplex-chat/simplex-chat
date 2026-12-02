@@ -21,13 +21,14 @@ module StoreService.Web.Server
 where
 
 import StoreService.Catalog (PricedOffer (..), priceOffer)
-import StoreService.Config (ChainConfig (..), ListenerConfig (..), NamesConfig (..), ServiceConfig (..), StripeConfig (..), isLoopbackHost)
+import StoreService.Config (ChainConfig (..), ListenerConfig (..), NamesConfig (..), SaleConfig (..), ServiceConfig (..), StripeConfig (..), isLoopbackHost)
 import StoreService.Names.Balances (reverseOrder, warnOfFraud)
 import StoreService.Names.Env (NamesEnv)
 import StoreService.Names.Orders (OrdersEnv (..), noteRead, ordersEnv, sentFields)
 import StoreService.Names.Phases (RegistrationId, awaitChange)
 import StoreService.Names.Registration (tldLabel)
-import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), namePhase)
+import StoreService.Names.Sale (presaleStart, saleOpen)
+import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), getSaleSwitches, namePhase, phaseCount)
 import StoreService.Names.View (NameRefusal (..), lapseMoment, registrationVersion)
 import StoreService.Orders (RegistrationChanged (..), cancelOpenInvoice)
 import StoreService.Poller (ReadHints, queueReadHint)
@@ -68,7 +69,7 @@ import qualified Network.Wai.Handler.Warp as Warp
 import Simplex.Chat.Badges (BadgeType)
 import Simplex.Chat.Badges.Types (BadgeOfferId (..), BadgePriceId (..))
 import Simplex.Chat.PaymentService.Types (InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
-import Simplex.Messaging.Agent.Store.Common (DBStore)
+import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (textDecode, textEncode)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Parsers (defaultJSON)
@@ -90,8 +91,18 @@ data NamesSite = NamesSite
     resolver :: Address,
     sponsor :: Address,
     tld :: Text,
-    termStart :: SystemSeconds
+    termStart :: SystemSeconds,
+    sale :: Maybe SaleView
   }
+
+data SaleView = SaleView
+  { presaleAt :: SystemSeconds,
+    opensAt :: SystemSeconds,
+    open :: Bool,
+    waiting :: Int
+  }
+
+$(JQ.deriveToJSON defaultJSON ''SaleView)
 
 $(JQ.deriveToJSON defaultJSON ''NamesSite)
 
@@ -147,7 +158,7 @@ webApp env = siteApp env (lBadgesSite $ listenerConfig env)
 siteApp :: WebEnv -> Maybe FilePath -> Application
 siteApp env@WebEnv {weHttp} served req respond = case pathInfo req of
   path | Just site <- served, sitePath path -> only "GET" req respond $ serveSite site path respond
-  ["api", "config"] -> only "GET" req respond $ limited weHttp readLimit req respond $ respond $ jsonResponse status200 $ siteConfig $ weConfig env
+  ["api", "config"] -> only "GET" req respond $ limited weHttp readLimit req respond $ respond . jsonResponse status200 =<< siteConfig (weStore env) (weConfig env)
   ["api", "invoice"] -> only "POST" req respond $ limited weHttp createLimit req respond $ createInvoiceHandler env req respond
   ["api", "invoice", iid] -> only "GET" req respond $ limited weHttp readLimit req respond $ readInvoiceHandler env RUnsigned (InvoiceId iid) (invoiceSeen req) respond
   ["api", "invoice", iid, "cancel"] -> only "POST" req respond $ limited weHttp createLimit req respond $ cancelInvoiceHandler env RUnsigned (InvoiceId iid) respond
@@ -174,15 +185,19 @@ serveSite siteDir path respond =
     Just (root, file) -> respond (responseFile status200 (staticHeaders root file) file Nothing)
 
 -- | What the pages read at load: the Stripe publishable key, and what the names page needs of the deployment, which the badges site ignores.
-siteConfig :: ServiceConfig -> SiteConfig
-siteConfig ServiceConfig {names, stripe} =
-  SiteConfig
-    { stripePublishableKey = sPublishableKey <$> stripe,
-      names = namesSite <$> names
-    }
+siteConfig :: DBStore -> ServiceConfig -> IO SiteConfig
+siteConfig st ServiceConfig {names, stripe} = do
+  names' <- mapM namesSite names
+  pure SiteConfig {stripePublishableKey = sPublishableKey <$> stripe, names = names'}
   where
-    namesSite NamesConfig {nCodesOnly, nTLD, nTermStart, nChain = ChainConfig {cChainId, cResolver, cSponsor}} =
-      NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = RoundedSystemTime $ systemSeconds $ utcToSystemTime nTermStart}
+    namesSite NamesConfig {nCodesOnly, nTLD, nTermStart, nSale, nChain = ChainConfig {cChainId, cResolver, cSponsor}} = do
+      sale <- mapM saleView nSale
+      pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale}
+    saleView sc@SaleConfig {scStart} = do
+      now <- getCurrentTime
+      (switches, waiting) <- withTransaction st $ \db -> (,) <$> getSaleSwitches db <*> phaseCount db PWaiting
+      pure SaleView {presaleAt = seconds $ presaleStart sc, opensAt = seconds scStart, open = saleOpen sc switches now, waiting}
+    seconds = RoundedSystemTime . systemSeconds . utcToSystemTime
 
 resolveInside :: FilePath -> [Text] -> IO (Maybe (FilePath, FilePath))
 resolveInside dir segments = either ioFailed id <$> E.try attempt
@@ -353,7 +368,7 @@ namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros}
     nameRequest weHttp now req >>= \case
       Left refusal -> respond $ refusalResponse refusal
       Right (owner, command) -> case command of
-        NCOrder {order, method, price, reveal} -> ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weProviders weWaiters owner fields method (fromIntegral price) reveal
+        NCOrder {order, method, price, reveal, testingToken} -> ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weProviders weWaiters owner fields method (fromIntegral price) reveal testingToken
         NCCodeOrder {order, code, reveal} -> ordered order $ \fields -> codeOrderHandler orders weProviders weWaiters owner fields code reveal
         NCFind -> findHandler orders owner >>= sendAnswer respond
         NCReadRegistration {registrationId, seenVersion} -> registrationHandler orders weHttp weHoldMicros (RBound owner) registrationId seenVersion respond

@@ -42,9 +42,9 @@ module StoreService.Service
 where
 
 import StoreService.Catalog (StoreProduct (..), defaultCatalog, storeProduct)
-import StoreService.Config (AppleStoreConfig (..), BadgeIssuerKey (..), ChainConfig (..), GroupConfig (..), ListenerConfig (..), NamesConfig (..), PlayStoreConfig (..), ServiceConfig (..), localChainId, readServiceConfig)
+import StoreService.Config (AppleStoreConfig (..), BadgeIssuerKey (..), ChainConfig (..), GroupConfig (..), ListenerConfig (..), NamesConfig (..), PlayStoreConfig (..), SaleConfig (..), ServiceConfig (..), localChainId, readServiceConfig)
 import StoreService.Group (GroupEvent, ensureManagedGroup, fmtTime, groupEvent, hasTracker, joinerAcceptance, refreshTracker, reportToGroup, runCmd, runGroupLane)
-import StoreService.Group.Command (MoneyCmd (..), NameListCmd (..), consoleCmd, spelledCmd)
+import StoreService.Group.Command (MoneyCmd (..), NameListCmd (..), SaleCmd (..), consoleCmd, spelledCmd)
 import StoreService.Metrics (MetricsEnv (..), runMetrics)
 import StoreService.Names.Balances (RefundRecord (..), RefundRefusal (..), dollars, recordRefund)
 import StoreService.Names.Chain (ChainClient, newChainClient, nodeChainId)
@@ -55,7 +55,8 @@ import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Records (runRecordEdits)
 import StoreService.Names.Registration (tldLabel)
 import StoreService.Names.Sender (checkPendingSignatures, runSender)
-import StoreService.Names.Store (Balance (..), BalanceLink (..), CmdSource (..), LateCredit (..), OrderPayment (..), balanceByReference, balanceLink, creditCents, labelledOrders)
+import StoreService.Names.Sale (presaleStart, saleOpen)
+import StoreService.Names.Store (Balance (..), BalanceLink (..), CmdSource (..), LateCredit (..), NamePhase (..), OrderPayment (..), SaleSwitches (..), balanceByReference, balanceLink, creditCents, getSaleSwitches, labelledOrders, phaseCount, setSaleSwitches)
 import StoreService.Names.Turns (Turns, newTurns)
 import StoreService.Names.Unavailable (ListRefusal (..), Unavailable, addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable)
 import StoreService.Names.View (addressText)
@@ -74,7 +75,8 @@ import StoreService.StoreReceipts.Google (PlayVerifier (..), playStoreVerifier)
 import StoreService.StoreReceipts.Mock (newMockStoreVerifier)
 import StoreService.Waiters (Waiters, newWaiters)
 import StoreService.Web.Http (Bucket, takeFrom)
-import StoreService.Web.Server (WebEnv (weWebhookAt), checkSiteDirs, newWebEnv, runWebListeners)
+import StoreService.Web.Names.Queue (runInvoiceQueue)
+import StoreService.Web.Server (WebEnv (weHttp, weWebhookAt), checkSiteDirs, newWebEnv, runWebListeners)
 import Control.Concurrent.STM
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad
@@ -109,7 +111,7 @@ import Simplex.Chat.PaymentService.Types (InvoiceId (..), PaymentProvider (..), 
 import Simplex.Chat.Terminal (terminalChatConfig)
 import Simplex.Chat.Terminal.Main (simplexChatCLI')
 import Simplex.Chat.Types (AgentInvId (..), User (..))
-import Simplex.Messaging.Agent.Store.Common (DBStore)
+import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (bbsPublicKey)
@@ -299,7 +301,7 @@ storeService opts serviceCfg baseCfg env = do
       startLanes cc = do
         lanes <- maybe (pure []) (serviceLanes waiters turns (reportToGroup trackerQ_) unavailable cc) serviceCfg
         -- The group is resolved before the other lanes start, so a failed lookup exits at once rather than waiting for them to end.
-        groupLane_ <- forM groupCfg $ \gc -> runGroupLane cc turns (gNameCodesPerDay gc <$ consoleChain) (runMoneyCmd FromGroup turns consoleChain cc) (runNameListCmd consoleChain unavailable cc) (groupEventQ env) <$> ensureManagedGroup cc gc
+        groupLane_ <- forM groupCfg $ \gc -> runGroupLane cc turns (gNameCodesPerDay gc <$ consoleChain) (runMoneyCmd FromGroup turns consoleChain cc) (runNameListCmd consoleChain unavailable cc) (runSaleCmd (serviceCfg >>= names) cc) (groupEventQ env) <$> ensureManagedGroup cc gc
         raceAny_ $ processQueuedRequests key trackerQ_ requestEnv : maybeToList groupLane_ <> lanes
       chatHooks =
         defaultChatHooks
@@ -327,7 +329,8 @@ storeService opts serviceCfg baseCfg env = do
       nameLanes <- maybe (pure []) (namesLanes monthPassAt endedPassAt) namesEnv
       let metricsEnv = MetricsEnv {meStore = chatStore, meProviders = map pProvider providers, meListedOk = peListedOk pollerEnv, meWebhookAt = weWebhookAt webEnv, meNames = neContracts <$> namesEnv, meMonthPassAt = monthPassAt, meCreditPassAt = peCreditPassAt pollerEnv, meEndedPassAt = endedPassAt, meReport = report}
           metricsLane = [runMetrics (listener sc) port metricsEnv | Just port <- [lMetricsPort $ listener sc]]
-      pure $ [runWebListeners webEnv, runPoller pollerEnv] <> nameLanes <> metricsLane
+          queueLane = [runInvoiceQueue (ordersEnv ne) (weHttp webEnv) sc providers sale | Just ne@NamesEnv {neConfig = NamesConfig {nCodesOnly = False, nSale = Just sale}} <- [namesEnv]]
+      pure $ [runWebListeners webEnv, runPoller pollerEnv] <> nameLanes <> metricsLane <> queueLane
 
 startNames :: ChatController -> Turns -> Waiters -> [Provider] -> (T.Text -> IO ()) -> Unavailable -> NamesConfig -> IO NamesEnv
 startNames cc@ChatController {chatStore} turns waiters providers report unavailable nc@NamesConfig {nTLD, nCodesOnly, nMinPriceCentsPerYear, nChain = ChainConfig {cChainId}} =
@@ -455,6 +458,41 @@ runNameListCmd chain_ unavailable cc cmd = case chain_ of
       LRListed entry -> entry <> " is already listed."
       LRNotListed entry -> entry <> " is not listed."
 
+runSaleCmd :: Maybe NamesConfig -> ChatController -> SaleCmd -> IO (Either T.Text T.Text)
+runSaleCmd names_ ChatController {chatStore} cmd = case nSale =<< names_ of
+  Nothing -> pure $ Left "The sale has no time: [names] sale_start is not set."
+  Just sale -> do
+    now <- currentSecond
+    withTransaction chatStore (saleCmd sale now) `catchOwn'` \e -> Left "The sale could not be read." <$ logError ("names: a sale command failed: " <> tshow e)
+  where
+    saleCmd sale now db = do
+      switches <- getSaleSwitches db
+      case switched sale now switches of
+        Left refusal -> pure $ Left refusal
+        Right switches'@SaleSwitches {saleOn, testOn} -> do
+          when (switches' /= switches) $ do
+            setSaleSwitches db switches'
+            logNote $ "names: sale " <> onOff saleOn <> ", test payments " <> onOff testOn
+          Right <$> saleText sale now switches' db
+    switched sale now switches = case cmd of
+      SCStatus -> Right switches
+      SCSale {turnOn} -> Right switches {saleOn = turnOn}
+      SCTest {turnOn}
+        | saleOpen sale switches now -> Left "Test payments switch only before the sale time or while the sale is off."
+        | otherwise -> Right switches {testOn = turnOn}
+    saleText sale@SaleConfig {scStart} now switches@SaleSwitches {saleOn, testOn} db = do
+      waiting <- phaseCount db PWaiting
+      unpaid <- phaseCount db PUnpaid
+      pure $
+        "Sale: " <> state <> ". Test payments: " <> onOff testOn <> ". Presale from " <> fmtTime (presaleStart sale) <> ", sale from " <> fmtTime scStart
+          <> ". Waiting orders: " <> tshow waiting <> ", unpaid orders: " <> tshow unpaid <> "."
+      where
+        state
+          | saleOpen sale switches now = "open"
+          | saleOn = "scheduled"
+          | otherwise = "closed"
+    onOff on = if on then "on" else "off"
+
 runMoneyCmd :: CmdSource -> Turns -> Maybe (SimplexTLD, Int, ChainClient) -> ChatController -> MoneyCmd -> IO (Either T.Text T.Text)
 runMoneyCmd source turns chain_ cc = \case
   MCBalance ref -> showRefund source cc ref
@@ -537,6 +575,7 @@ linkText = maybe "" $ \BalanceLink {lkRegistration = RegistrationId rid, lkOwner
     parts -> T.intercalate ", " parts
   where
     paid payment providerRef_ cents lateCredits = case payment of
+      OPAwaiting _ -> []
       OPInvoice method invId -> byInvoice method invId
       OPCode _ -> ["a prepaid code"]
       where

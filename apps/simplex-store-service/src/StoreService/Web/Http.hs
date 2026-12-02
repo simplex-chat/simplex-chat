@@ -32,6 +32,7 @@ module StoreService.Web.Http
     checkoutLimit,
     invoicesLimit,
     limitedCheckout,
+    limitedOrder,
     holdMicros,
     maxHolds,
     withHoldSlot,
@@ -271,6 +272,9 @@ requestToken env limit req = takeToken env limit (clientKey networkPrefix env re
 limitedCheckout :: HttpEnv -> CheckoutClient -> ServicePaymentMethod -> (Int -> IO a) -> IO a -> IO a
 limitedCheckout env (CheckoutClient client) method refuse action =
   takeTokens env [(checkoutLimit, client), (invoicesLimit method, "")] >>= maybe action refuse
+
+limitedOrder :: HttpEnv -> CheckoutClient -> (Int -> IO a) -> IO a -> IO a
+limitedOrder env (CheckoutClient client) refuse action = takeToken env checkoutLimit client >>= maybe action refuse
 
 only :: Method -> Request -> Respond -> IO ResponseReceived -> IO ResponseReceived
 only method req respond action

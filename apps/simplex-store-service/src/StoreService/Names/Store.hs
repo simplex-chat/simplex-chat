@@ -64,11 +64,14 @@ module StoreService.Names.Store
     RecordEdit (..),
     NewRecordEdit (..),
     NamesCounts (..),
+    SaleSwitches (..),
     findLimit,
     orderHash,
     orderLive,
     newRegistrationId,
     createPaidRegistration,
+    createWaitingRegistration,
+    invoiceWaitingRegistration,
     createCodeRegistration,
     getRegistration,
     getRegistrationByOrderHash,
@@ -78,6 +81,12 @@ module StoreService.Names.Store
     queueSettled,
     selectRegistration,
     findRegistrations,
+    waitingPlace,
+    phaseCount,
+    nextWaiting,
+    testersWaiting,
+    getSaleSwitches,
+    setSaleSwitches,
     labelHolder,
     setSettledAt,
     unregisteredSelectedBefore,
@@ -178,7 +187,7 @@ import StoreService.Names.Revert (RevertName)
 import StoreService.Names.Signatures (AgreedTerms, OrderFields (..))
 import StoreService.Providers (Rate, Reversal (..), Uncreditable (..), Units)
 import StoreService.Store (RevokeResult (..))
-import StoreService.Store.Invoices (StoreDecodeError (..), executeChanging, lockInvoice, mkQuery, newInvoiceId, note, prefixQuery, unfundedQuery)
+import StoreService.Store.Invoices (NewNameInvoice (..), StoreDecodeError (..), executeChanging, insertNameInvoice, lockInvoice, mkQuery, newInvoiceId, note, prefixQuery, unfundedQuery)
 
 #if defined(dbPostgres)
 import qualified Data.ByteString as B
@@ -202,7 +211,8 @@ type CodeHash = Hex32
 type BodyHash = Hex32
 
 data NamePhase
-  = PUnpaid
+  = PWaiting
+  | PUnpaid
   | PClosed
   | PQueued
   | PCommitting
@@ -216,6 +226,7 @@ data NamePhase
 
 instance TextEncoding NamePhase where
   textEncode = \case
+    PWaiting -> "waiting"
     PUnpaid -> "unpaid"
     PClosed -> "closed"
     PQueued -> "queued"
@@ -227,6 +238,7 @@ instance TextEncoding NamePhase where
     PFailed -> "failed"
     PEnded -> "ended"
   textDecode = \case
+    "waiting" -> Just PWaiting
     "unpaid" -> Just PUnpaid
     "closed" -> Just PClosed
     "queued" -> Just PQueued
@@ -272,7 +284,8 @@ instance FromField InvoiceClose where fromField = fromTextField_ textDecode
 instance ToField InvoiceClose where toField = toField . textEncode
 
 data OrderPhase
-  = OUnpaid InvoiceId
+  = OWaiting
+  | OUnpaid InvoiceId
   | OClosed InvoiceClose
   | OQueued
   | OCommitting TxHash
@@ -286,6 +299,7 @@ data OrderPhase
 
 namePhase :: OrderPhase -> NamePhase
 namePhase = \case
+  OWaiting -> PWaiting
   OUnpaid _ -> PUnpaid
   OClosed _ -> PClosed
   OQueued -> PQueued
@@ -330,12 +344,14 @@ instance FromField FailReason where fromField = fromTextField_ textDecode
 instance ToField FailReason where toField = toField . textEncode
 
 data OrderPayment
-  = OPInvoice ServicePaymentMethod InvoiceId
+  = OPAwaiting ServicePaymentMethod
+  | OPInvoice ServicePaymentMethod InvoiceId
   | OPCode CodeId
   deriving (Eq, Show)
 
 paymentInvoice :: OrderPayment -> Maybe InvoiceId
 paymentInvoice = \case
+  OPAwaiting _ -> Nothing
   OPInvoice _ invId -> Just invId
   OPCode _ -> Nothing
 
@@ -745,6 +761,9 @@ data NamesCounts = NamesCounts
   }
   deriving (Eq, Show)
 
+data SaleSwitches = SaleSwitches {saleOn :: Bool, testOn :: Bool}
+  deriving (Eq, Show)
+
 findLimit :: Int
 findLimit = 50
 
@@ -768,20 +787,30 @@ newRegistrationId = (\(InvoiceId t) -> RegistrationId t) <$> newInvoiceId
 
 -- | False when the registration would be a second live one. A refusal leaves its writes for the caller to roll back.
 createPaidRegistration :: DB.Connection -> NewRegistration -> PaidOrder -> UTCTime -> IO Bool
-createPaidRegistration db new@NewRegistration {nrgId = RegistrationId rid} PaidOrder {poMethod, poPrice, poInvoiceId = InvoiceId invId} now = do
-  inserted <- insertRegistration db new PUnpaid poPrice (Just poMethod) Nothing (methodDisputeDays poMethod) now
-  when inserted $
-    DB.execute
-      db
-      (mkQuery "INSERT INTO @name_invoices (invoice_id, registration_id, created_at) VALUES (?,?,?)")
-      (invId, rid, now)
+createPaidRegistration db new@NewRegistration {nrgId} PaidOrder {poMethod, poPrice, poInvoiceId} now = do
+  inserted <- insertRegistration db new PUnpaid poPrice (Just poMethod) Nothing (methodDisputeDays poMethod) Nothing now
+  when inserted $ insertInvoiceLink db nrgId poInvoiceId now
   pure inserted
+
+createWaitingRegistration :: DB.Connection -> NewRegistration -> ServicePaymentMethod -> USDCents -> Maybe Text -> UTCTime -> IO Bool
+createWaitingRegistration db new method price tester =
+  insertRegistration db new PWaiting price (Just method) Nothing (methodDisputeDays method) tester
+
+invoiceWaitingRegistration :: DB.Connection -> NameRegistrationOrder -> NewNameInvoice -> UTCTime -> IO VersionWrite
+invoiceWaitingRegistration db r@NameRegistrationOrder {nrId} invoice@NewNameInvoice {nniInvoiceId} now =
+  updateRegistration db r {nrPhase = OUnpaid nniInvoiceId} now >>= \case
+    w@(Written _) -> w <$ (insertNameInvoice db invoice >> insertInvoiceLink db nrId nniInvoiceId now)
+    w -> pure w
+
+insertInvoiceLink :: DB.Connection -> RegistrationId -> InvoiceId -> UTCTime -> IO ()
+insertInvoiceLink db (RegistrationId rid) (InvoiceId invId) now =
+  DB.execute db (mkQuery "INSERT INTO @name_invoices (invoice_id, registration_id, created_at) VALUES (?,?,?)") (invId, rid, now)
 
 -- | Reserving the code is the conditional update of the transaction that creates the registration. A refusal leaves its writes for
 -- the caller to roll back.
 createCodeRegistration :: DB.Connection -> NewRegistration -> PrepaidCode -> UTCTime -> IO (Either CodeInsertRefused ())
 createCodeRegistration db new@NewRegistration {nrgId = regId} PrepaidCode {pcId} now = do
-  inserted <- insertRegistration db new PQueued 0 Nothing (Just pcId) codeDisputeDays now
+  inserted <- insertRegistration db new PQueued 0 Nothing (Just pcId) codeDisputeDays Nothing now
   if not inserted
     then pure $ Left CIRLiveOrder
     else
@@ -790,8 +819,8 @@ createCodeRegistration db new@NewRegistration {nrgId = regId} PrepaidCode {pcId}
         False -> pure $ Left CIRCodeNotReservable
 
 -- | False when the registration would be a second live one for its commitment, or for its owner and label hash.
-insertRegistration :: DB.Connection -> NewRegistration -> NamePhase -> USDCents -> Maybe ServicePaymentMethod -> Maybe CodeId -> DisputeDays -> UTCTime -> IO Bool
-insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal, nrgYears, nrgOrderHash} phase price method codeId days now =
+insertRegistration :: DB.Connection -> NewRegistration -> NamePhase -> USDCents -> Maybe ServicePaymentMethod -> Maybe CodeId -> DisputeDays -> Maybe Text -> UTCTime -> IO Bool
+insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal, nrgYears, nrgOrderHash} phase price method codeId days tester now =
   (> 0)
     <$> executeChanging
       db
@@ -799,15 +828,15 @@ insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrg
           [sql|
         INSERT INTO @name_registrations
           (registration_id, version, label_hash, length, duration, owner, commitment, sealed, phase, years,
-           price, method, name_prepaid_code_id, dispute_days, live, order_hash, created_at, updated_at, agreed_terms, settled_at, selected_at, read_at,
+           price, method, name_prepaid_code_id, dispute_days, live, order_hash, created_at, updated_at, agreed_terms, settled_at, selected_at, read_at, tester,
            label, secret, contact_link, channel_link, intent_nonce, intent_deadline, intent_signature, accept_terms, accept_nonce, accept_signature)
-        VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?, ?,?,?,?,?,?,?,?,?,?)
+        VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT DO NOTHING
       |]
       )
       ( (rid, initialVersion, ofLabelHash, nameLengthInt ofLength, int64 ofDuration, nrgOwner, ofCommitment, ofSealed, phase, nrgYears)
           :. (price, method, codeId, unDisputeDays days, BI True, nrgOrderHash, now, now)
-          :. (ofAgreedTerms, placedAt, placedAt, now)
+          :. (ofAgreedTerms, placedAt, placedAt, now, tester)
           :. revealRow (Just nrgReveal)
       )
   where
@@ -865,6 +894,7 @@ toRegistration
         ownCommit = isJust commitTx == isJust commitBlock
         fitting p fits = if fits then Right p else Left $ "name_registrations " <> textEncode phase <> ": " <> rid
     nrPhase <- case phase of
+      PWaiting -> fitting OWaiting (isNothing invoiceId_ && noCommit && noRegistered && noTaken && noFailure && noClose)
       PUnpaid -> maybe (Left $ "name_registrations unpaid without an invoice: " <> rid) (\invId -> fitting (OUnpaid $ InvoiceId invId) (noCommit && noRegistered && noTaken && noFailure && noClose)) invoiceId_
       PClosed -> maybe (Left $ "name_registrations closed without closed_by: " <> rid) (\c -> fitting (OClosed c) (noCommit && noRegistered && noTaken && noFailure)) closedBy
       PQueued -> fitting OQueued (noCommit && noRegistered && noTaken && noFailure && noClose)
@@ -884,6 +914,7 @@ toRegistration
         _ -> Left $ "name_registrations failed without failed_at or fail_reason: " <> rid
       PEnded -> fitting OEnded (noCommit && noRegistered && noTaken && noFailure && noClose)
     nrPayment <- case (method_, invoiceId_, codeId_) of
+      (Just m, Nothing, Nothing) | phase `elem` [PWaiting, PClosed] -> Right $ OPAwaiting m
       (Just m, Just invId, Nothing) -> Right $ OPInvoice m (InvoiceId invId)
       (Nothing, Nothing, Just codeId) -> Right $ OPCode codeId
       _ -> Left $ "name_registrations payment: " <> rid
@@ -993,6 +1024,7 @@ closeOverdue db r@NameRegistrationOrder {nrId = RegistrationId rid, nrVersion, n
 -- An unpaid order is live while its invoice is open; a taken order, its worth kept as a balance, is live again only by a selection of a name.
 orderLive :: NameRegistrationOrder -> Bool
 orderLive NameRegistrationOrder {nrPhase} = case nrPhase of
+  OWaiting -> True
   OUnpaid _ -> True
   OClosed _ -> False
   OQueued -> True
@@ -1115,10 +1147,48 @@ findRegistrations db owner = do
     newestFirst = " ORDER BY r.created_at DESC, r.name_registration_id DESC"
     withBalance = mkQuery " AND EXISTS (SELECT 1 FROM @name_balances b WHERE b.registration_id = r.registration_id AND b.amount > 0)"
 
+waitingPlace :: DB.Connection -> RegistrationId -> IO (Int, Int)
+waitingPlace db (RegistrationId rid) =
+  maybeFirstRow' (0, 0) id $
+    DB.query
+      db
+      ( prefixQuery
+          [sql|
+        SELECT
+          (SELECT COUNT(*) FROM @name_registrations o
+           WHERE o.phase = ? AND (o.created_at < r.created_at OR (o.created_at = r.created_at AND o.name_registration_id <= r.name_registration_id))),
+          (SELECT COUNT(*) FROM @name_registrations o WHERE o.phase = ?)
+        FROM @name_registrations r
+        WHERE r.registration_id = ?
+      |]
+      )
+      (PWaiting, PWaiting, rid)
+
+phaseCount :: DB.Connection -> NamePhase -> IO Int
+phaseCount db phase = maybeFirstRow' 0 fromOnly $ DB.query db (mkQuery "SELECT COUNT(*) FROM @name_registrations WHERE phase = ?") (Only phase)
+
+nextWaiting :: DB.Connection -> Int -> IO [RegistrationId]
+nextWaiting db n =
+  map (RegistrationId . fromOnly)
+    <$> DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE phase = ? ORDER BY created_at, name_registration_id LIMIT ?") (PWaiting, n)
+
+testersWaiting :: DB.Connection -> IO [(RegistrationId, Text)]
+testersWaiting db =
+  map (\(rid, tester) -> (RegistrationId rid, tester))
+    <$> DB.query db (mkQuery "SELECT registration_id, tester FROM @name_registrations WHERE phase = ? AND tester IS NOT NULL ORDER BY created_at, name_registration_id") (Only PWaiting)
+
+getSaleSwitches :: DB.Connection -> IO SaleSwitches
+getSaleSwitches db =
+  maybeFirstRow' SaleSwitches {saleOn = True, testOn = False} (\(BI saleOn, BI testOn) -> SaleSwitches {saleOn, testOn}) $
+    DB.query_ db (mkQuery "SELECT sale_on, test_on FROM @name_sale LIMIT 1")
+
+setSaleSwitches :: DB.Connection -> SaleSwitches -> IO ()
+setSaleSwitches db SaleSwitches {saleOn, testOn} = DB.execute db (mkQuery "UPDATE @name_sale SET sale_on = ?, test_on = ?") (BI saleOn, BI testOn)
+
 labelHolder :: DB.Connection -> LabelHash -> IO (Maybe RegistrationId)
 labelHolder db lh =
   maybeFirstRow (RegistrationId . fromOnly) $
-    DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE label_hash = ? AND live = 1 AND phase <> ? LIMIT 1") (lh, PUnpaid)
+    DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE label_hash = ? AND live = 1 AND phase NOT IN (?,?) LIMIT 1") (lh, PWaiting, PUnpaid)
 
 setSettledAt :: DB.Connection -> RegistrationId -> UTCTime -> IO ()
 setSettledAt db (RegistrationId rid) settledAt =

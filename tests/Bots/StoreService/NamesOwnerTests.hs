@@ -248,6 +248,7 @@ retaken :: Ctx -> NameRegistrationOrder -> IO NameRegistrationOrder
 retaken ctx@Ctx {cStore} r = do
   t <- rewrite ctx r takenPhase
   t <$ withTransaction cStore (\db -> case nrPayment t of
+    OPAwaiting _ -> pure ()
     OPInvoice {} -> creditBalance db (nrId t) (nrPrice t) orderTime
     OPCode _ -> pure ())
 

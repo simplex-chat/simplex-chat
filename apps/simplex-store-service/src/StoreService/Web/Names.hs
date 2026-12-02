@@ -82,7 +82,7 @@ data NameRequest = NameRequest
   }
 
 data NameCommand
-  = NCOrder {order :: SentFields, method :: ServicePaymentMethod, price :: Word32, reveal :: RevealRequest}
+  = NCOrder {order :: SentFields, method :: ServicePaymentMethod, price :: Word32, reveal :: RevealRequest, testingToken :: Maybe Text}
   | NCCodeOrder {order :: SentFields, code :: Text, reveal :: RevealRequest}
   | NCFind
   | NCReadRegistration {registrationId :: RegistrationId, seenVersion :: Maybe Int64}
