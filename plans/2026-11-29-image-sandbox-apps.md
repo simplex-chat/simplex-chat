@@ -16,7 +16,7 @@ It follows [2026-11-28-core-image-sandbox.md](2026-11-28-core-image-sandbox.md),
 | D15 | A decode stopped at a limit shows the picture as failed. | 2026-11-28 |
 | D16 | Every picture goes through the sandbox, unless its bytes are structurally secure. | 2026-11-28 |
 | C3 | On desktop, a picture that the source app offers only as a bitmap is read as its clipboard bytes by the app's native library on Windows and macOS and decoded in the sandbox, which decodes BMP. | 2026-11-28 |
-| C3-TIFF | On macOS, a picture that the source app offers only as TIFF is decoded in the sandbox by libtiff, with the codecs that macOS apps write: none, LZW and PackBits. | 2026-12-01 |
+| C3-TIFF | On macOS, a picture that the source app offers only as TIFF is decoded in the sandbox by libtiff, limited to the codecs that macOS apps write. | 2026-12-01 |
 | C5 | A picked animation outside the bounds of animations is sent as its file, without resizing. | 2026-11-30 |
 | C7 | Animations of 2 to 1,000 frames are played. | 2026-11-30 |
 
