@@ -1,6 +1,6 @@
 {
   description = "nix flake for simplex-chat";
-  inputs.haskellNix.url = "github:simplex-chat/haskell.nix/simplex";
+  inputs.haskellNix.url = "github:evgeny-simplex/haskell.nix/ep/armv7a-bytestring-utf8";
   inputs.nixpkgs.follows = "haskellNix/nixpkgs-2305";
   inputs.mac2ios.url = "github:zw3rk/mobile-core-tools";
   inputs.flake-utils.url = "github:numtide/flake-utils";
