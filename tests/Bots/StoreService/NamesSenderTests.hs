@@ -26,10 +26,10 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (mkPrivateKey)
 import Simplex.Messaging.Eth.Transaction (Eip1559Tx (..))
 import Simplex.Messaging.Util (tshow)
-import StoreService.Names.Abi (hex)
+import Simplex.Chat.Names.Abi (hex)
 import StoreService.Names.Chain
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Registration (commitCalldata)
+import Simplex.Chat.Names.Registration (commitCalldata)
 import StoreService.Names.Revert (RevertName (..), RevertReason (..))
 import StoreService.Names.Sender
 import StoreService.Names.Store (NameTransaction (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxState (..), TxStatus (..), pendingTransactions, recordTransactionOutcome, registrationTransactions)

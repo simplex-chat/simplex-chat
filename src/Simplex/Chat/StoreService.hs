@@ -41,8 +41,11 @@ import Data.Time.Clock (UTCTime)
 import Data.Word (Word8, Word16, Word32)
 import Simplex.Chat.Badges
 import Simplex.Chat.Badges.Types
+import Simplex.Chat.Names.Abi (Hex32)
+import Simplex.Chat.Names.Service (CodeState, NameRefusal, NameRequest, NamesDeployment, RegistrationId, RegistrationView, TermsLink, ToSign)
 import Simplex.Chat.PaymentService
 import qualified Simplex.Messaging.Crypto as C
+import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, taggedObjectJSON)
 import Simplex.Messaging.Version (VersionRange, VersionScope, mkVersionRange)
 import Simplex.Messaging.Version.Internal (Version (..))
@@ -104,6 +107,11 @@ data StoreServiceCommand
       { balance :: BadgeBalance -- no badgeRequest: the service holds the key, the tier and the expiry
       }
   | STCPauseBadge
+  | STCNameRequest {nameRequest :: NameRequest}
+  | STCCheckNameCode {code :: Text}
+  | STCGetNamesConfig
+  | STCGetNameToSign {labelHash :: Hex32, owner :: Address}
+  | STCGetNameTerms {labelHash :: Hex32}
 
 data BadgeUpgrade = BadgeUpgrade
   { fromPurchaseKey :: C.PublicKeyEd25519,
@@ -133,6 +141,19 @@ data StoreServiceResponse
         message :: Maybe Text,
         retryAfter :: Maybe Word32
       }
+  | STPNameOrdered {registrationId :: RegistrationId}
+  | STPNameRegistration {registration :: RegistrationView}
+  | STPNameRefused {refusal :: NameRefusal}
+  | STPNameCode {minLength :: Int, years :: Int, state :: CodeState}
+  | STPNamesConfig
+      { now :: UTCTime,
+        deployment :: NamesDeployment,
+        termStart :: UTCTime,
+        years :: Int,
+        codesOnly :: Bool
+      }
+  | STPNameToSign {toSign :: ToSign}
+  | STPNameTerms {community :: Bool, terms :: TermsLink, text :: Text}
 
 data BadgeCatalog = BadgeCatalog
   { prices :: [BadgePrice],

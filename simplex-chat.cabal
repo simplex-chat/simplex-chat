@@ -46,6 +46,11 @@ library
       Simplex.Chat.Badges.StorePlan
       Simplex.Chat.Badges.Types
       Simplex.Chat.Names
+      Simplex.Chat.Names.Abi
+      Simplex.Chat.Names.Registration
+      Simplex.Chat.Names.Service
+      Simplex.Chat.Names.Sign
+      Simplex.Chat.Names.Types
       Simplex.Chat.Call
       Simplex.Chat.ChainAddress
       Simplex.Chat.Controller
@@ -92,6 +97,7 @@ library
       Simplex.Chat.Store.Files
       Simplex.Chat.Store.Groups
       Simplex.Chat.Store.Messages
+      Simplex.Chat.Store.Names
       Simplex.Chat.Store.NoteFolders
       Simplex.Chat.Store.Profiles
       Simplex.Chat.Store.RelayRequests
@@ -182,6 +188,7 @@ library
           Simplex.Chat.Store.Postgres.Migrations.M20261021_badge_subscriptions
           Simplex.Chat.Store.Postgres.Migrations.M20261107_link_notices
           Simplex.Chat.Store.Postgres.Migrations.M20261207_wallet_seeds
+          Simplex.Chat.Store.Postgres.Migrations.M20261208_name_orders
   else
       exposed-modules:
           Simplex.Chat.Archive
@@ -368,6 +375,7 @@ library
           Simplex.Chat.Store.SQLite.Migrations.M20261021_badge_subscriptions
           Simplex.Chat.Store.SQLite.Migrations.M20261107_link_notices
           Simplex.Chat.Store.SQLite.Migrations.M20261207_wallet_seeds
+          Simplex.Chat.Store.SQLite.Migrations.M20261208_name_orders
   other-modules:
       Paths_simplex_chat
   hs-source-dirs:
@@ -464,7 +472,6 @@ executable simplex-store-service
       StoreService.Group
       StoreService.Group.Command
       StoreService.Metrics
-      StoreService.Names.Abi
       StoreService.Names.Balances
       StoreService.Names.Census
       StoreService.Names.Chain
@@ -478,7 +485,6 @@ executable simplex-store-service
       StoreService.Names.Phases
       StoreService.Names.Profiles
       StoreService.Names.Records
-      StoreService.Names.Registration
       StoreService.Names.Reveal
       StoreService.Names.Revert
       StoreService.Names.Sender
@@ -849,7 +855,6 @@ test-suite simplex-chat-test
       StoreService.Group
       StoreService.Group.Command
       StoreService.Metrics
-      StoreService.Names.Abi
       StoreService.Names.Balances
       StoreService.Names.Census
       StoreService.Names.Chain
@@ -863,7 +868,6 @@ test-suite simplex-chat-test
       StoreService.Names.Phases
       StoreService.Names.Profiles
       StoreService.Names.Records
-      StoreService.Names.Registration
       StoreService.Names.Reveal
       StoreService.Names.Revert
       StoreService.Names.Sender

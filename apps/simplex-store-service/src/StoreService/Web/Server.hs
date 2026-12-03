@@ -26,7 +26,7 @@ import StoreService.Names.Balances (reverseOrder, warnOfFraud)
 import StoreService.Names.Env (NamesEnv)
 import StoreService.Names.Orders (OrdersEnv (..), noteRead, ordersEnv, sentFields)
 import StoreService.Names.Phases (RegistrationId, awaitChange)
-import StoreService.Names.Registration (tldLabel)
+import Simplex.Chat.Names.Registration (tldLabel)
 import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), namePhase)
 import StoreService.Names.View (NameRefusal (..), lapseMoment, registrationVersion)
 import StoreService.Orders (RegistrationChanged (..), cancelOpenInvoice)
@@ -36,7 +36,7 @@ import StoreService.Store.Invoices (CreateError (..), InvoicePayment (..), Invoi
 import StoreService.Waiters (Seen, Waiters, awaitStatus)
 import StoreService.Web.Http
 import StoreService.Web.Names (NameCommand (..), nameRequest, namesApp, namesRoutes, sessionHandler)
-import StoreService.Web.Names.Orders (Requester (..), codeOrderHandler, legacyNameInvoiceHandler, nameInvoiceHandler, nameInvoiceView, ownedRegistration, refusalAnswer, refusalResponse, refused, sendAnswer)
+import StoreService.Web.Names.Orders (Requester (..), codeOrderHandler, legacyNameInvoiceHandler, nameInvoiceHandler, nameInvoiceView, ownedRegistration, refusalAnswer, refusalResponse, refused, registrationAnswer, sendAnswer)
 import StoreService.Web.Names.Owner (findHandler, selectNameHandler)
 import StoreService.Web.Names.Registration (heldFor, registrationChanged, registrationHandler, retryHandler, revealHandler, versionParam)
 import Control.Concurrent.Async (race)
@@ -354,7 +354,7 @@ namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros}
       Left refusal -> respond $ refusalResponse refusal
       Right (owner, command) -> case command of
         NCOrder {order, method, price, reveal} -> ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weProviders weWaiters owner fields method (fromIntegral price) reveal
-        NCCodeOrder {order, code, reveal} -> ordered order $ \fields -> codeOrderHandler orders weProviders weWaiters owner fields code reveal
+        NCCodeOrder {order, code, reveal} -> ordered order $ \fields -> fmap registrationAnswer <$> codeOrderHandler orders weProviders weWaiters owner fields code reveal
         NCFind -> findHandler orders owner >>= sendAnswer respond
         NCReadRegistration {registrationId, seenVersion} -> registrationHandler orders weHttp weHoldMicros (RBound owner) registrationId seenVersion respond
         NCReadInvoice {invoiceId, wait, seenVersion, seenPaid, seenFull} ->

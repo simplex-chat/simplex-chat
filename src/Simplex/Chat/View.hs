@@ -19,7 +19,7 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
-import Data.Char (isSpace, toUpper)
+import Data.Char (isControl, isSpace, toUpper)
 import Data.Function (on)
 import Data.Int (Int64)
 import Data.List (groupBy, intercalate, intersperse, nub, sortOn)
@@ -56,6 +56,8 @@ import Simplex.Chat.Remote.Types
 import Simplex.Chat.Store (AddressSettings (..), AutoAccept (..), StoreError (..), UserContactLink (..))
 import Simplex.Chat.Styled
 import Simplex.Chat.Names (SimplexDomainClaim (..), claimDomain)
+import Simplex.Chat.Names.Service (RegistrationId (..))
+import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameTermsText (..), NotRegisteredReason (..), RegistrationStage (..))
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
@@ -202,6 +204,10 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
   CRWallet u info -> ttyUser u $ viewWalletInfo info
   CRWalletMnemonic u mnemonic -> ttyUser u [plain mnemonic]
   CRWalletAddress u a -> ttyUser u [viewWalletAddress a]
+  CRNameCodeCheck u check -> ttyUser u $ viewNameCodeCheck check
+  CRNameSearch u search -> ttyUser u $ viewNameSearch search
+  CRNameOrder u order -> ttyUser u $ viewNameOrder order
+  CRNameOrders u orders wordsShown -> ttyUser u $ viewNameOrders orders wordsShown
   CRGroupCreated u g -> ttyUser u $ viewGroupCreated g testView
   CRPublicGroupCreated u g _groupLink _relays -> ttyUser u $ viewGroupCreated g testView
   CRPublicGroupCreationFailed u results -> ttyUser u $ viewPublicGroupCreationFailed results
@@ -493,6 +499,7 @@ chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} 
   CEvtServiceReplySent (AgentConnId cId) -> [plain $ "service reply sent, connection id: " <> safeDecodeUtf8 (strEncode cId)]
   CEvtBadgeChanged u st -> ttyUser u $ viewUserBadgeState st
   CEvtBadgeAlert u alert -> ttyUser u $ viewBadgeAlert alert
+  CEvtNameOrderChanged u order -> ttyUser u [viewNameOrderStage order]
   CEvtStorePurchaseCredited u invoiceId -> ttyUser u ["store purchase credited: invoice " <> plain invoiceId]
   CEvtStorePurchaseRefused u invoiceId refusal -> ttyUser u ["store purchase refused: invoice " <> plain invoiceId <> ", " <> plain (safeDecodeUtf8 $ strEncode refusal)]
   CEvtContactRequestRejected u Contact {localDisplayName = c} _reason -> ttyUser u [ttyContact c <> ": contact request rejected"]
@@ -1917,6 +1924,60 @@ viewWalletAddress :: WalletAddress -> StyledString
 viewWalletAddress WalletAddress {accountIndex, keyPath, address} =
   plain $ tshow (unAccountIndex accountIndex) <> "  " <> keyPath <> "  " <> safeDecodeUtf8 (strEncode address)
 
+viewNameCodeCheck :: NameCodeCheck -> [StyledString]
+viewNameCodeCheck NameCodeCheck {minLength, years, state} =
+  [plain $ "name code " <> textEncode state <> ": " <> tshow years <> " years, names of " <> tshow minLength <> " characters or more"]
+
+viewNameSearch :: NameSearch -> [StyledString]
+viewNameSearch NameSearch {simplexDomain = StrJSON d, availability} = case availability of
+  NAAvailable -> [plain (name <> " is available, to see its terms: ") <> highlight ("/name register " <> name <> " <code>")]
+  NARegistered -> [plain $ name <> " is registered"]
+  NAReserved -> [plain $ name <> " is reserved"]
+  NATooShort {minLength} -> [plain $ name <> " is too short, names have " <> tshow minLength <> " characters or more"]
+  where
+    name = safeDecodeUtf8 $ strEncode d
+
+viewNameTerms :: NameTermsText -> [StyledString]
+viewNameTerms NameTermsText {community, link, termsHash} =
+  [ plain $ (if community then "community terms: " else "terms: ") <> link,
+    plain $ "terms hash: " <> safeDecodeUtf8 (strEncode termsHash)
+  ]
+
+viewNameOrder :: NameOrder -> [StyledString]
+viewNameOrder order@NameOrder {opens, kind = NOKCode {codeShown, years}, stage, termEnds, terms} =
+  [ viewNameOrderStage order,
+    plain $ "opens " <> (case opens of NOAddress -> "your address"; NONothing -> "nothing") <> ", code " <> codeShown <> ", " <> tshow years <> " years, until " <> tshow termEnds
+  ]
+    <> viewNameTerms terms
+    <> (if stage == NOSDraft then draftTerms else [])
+  where
+    NameTermsText {text} = terms
+    draftTerms = map plain (T.lines $ T.filter (\c -> c == '\n' || not (isControl c)) text) <> ["to accept the terms and register, repeat the command with " <> highlight' "terms=<terms hash>"]
+
+viewNameOrders :: [NameOrder] -> Bool -> [StyledString]
+viewNameOrders [] _ = ["no name orders"]
+viewNameOrders orders wordsShown =
+  map viewNameOrderStage orders <> ["the wallet words are not shown yet, to show: " <> highlight' "/_wallet export master" | not wordsShown]
+
+viewNameOrderStage :: NameOrder -> StyledString
+viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, stage} =
+  plain $ "name order " <> tshow nameOrderId <> " " <> safeDecodeUtf8 (strEncode d) <> ": " <> stageText
+  where
+    stageText = case stage of
+      NOSDraft -> "draft"
+      NOSSending -> "sending the order"
+      NOSRefused {reference, refusal} -> "refused, " <> refusal <> maybe "" (\(RegistrationId rid) -> ", order reference " <> rid) reference
+      NOSPlaced {registration} -> case registration of
+        RGOrdering -> "ordering"
+        RGWaiting {registerAfter} -> "waiting until " <> tshow registerAfter
+        RGRegistering -> "registering"
+        RGRegistered {expiresAt} -> "registered until " <> tshow expiresAt
+        RGTaken -> "taken by another order"
+        RGNotRegistered {reason} -> "not registered, " <> case reason of
+          RNFailed {failReason} -> "failed: " <> textEncode failReason
+          RNEnded -> "ended"
+          RNClosed {closedBy} -> "closed: " <> textEncode closedBy
+
 viewContactInfo :: Contact -> Maybe ConnectionStats -> Maybe Profile -> [StyledString]
 viewContactInfo ct@Contact {contactId, profile = LocalProfile {localAlias, contactLink, localBadge, contactDomain, contactDomainVerified, description}, activeConn, uiThemes, chatLayout, customData} stats incognitoProfile =
   ["contact ID: " <> sShow contactId]
@@ -2960,6 +3021,21 @@ viewChatError isCmd logLevel testView = \case
             BREUnknownKeyIndex -> "credential names an unknown badge key index"
             BRECredentialNotVerified -> "credential does not verify against configured key"
        in ["cannot get badge: " <> plain reason]
+    CENameOrderError e ->
+      let reason = case e of
+            NOEServiceNotConfigured -> "store service not configured"
+            NOEHiddenProfile -> "a hidden profile cannot order a name"
+            NOENameNotOrderable -> "this name cannot be ordered"
+            NOENoAddressLink -> "the address has no short link with its data"
+            NOEInvalidCode -> "this is not a name code"
+            NOECodeNotUsable {state} -> "the code is " <> textEncode state
+            NOECodeNotCovering {minLength} -> "the code is for names of " <> tshow minLength <> " characters or more"
+            NOETermsNotCurrent -> "the terms changed, search the name again"
+            NOEDeploymentNotPinned -> "the service names a registry this app does not use"
+            NOEOrderNotDraft -> "the order is already sent"
+            NOEServiceRefused {refusal, retryAfter} -> "the service refused: " <> refusal <> maybe "" (\s -> ", retry in " <> tshow s <> " seconds") retryAfter
+            NOEInvalidResponse {message} -> "invalid service response: " <> message
+       in ["cannot order name: " <> plain reason]
     CEAgentCommandError e -> ["agent command error: " <> plain e]
     CEInvalidFileDescription e -> ["invalid file description: " <> plain e]
     CEConnectionIncognitoChangeProhibited -> ["incognito mode change prohibited"]
@@ -2995,6 +3071,7 @@ viewChatError isCmd logLevel testView = \case
     SEUserNoteFolderNotFound -> ["no notes folder"]
     SEWalletNotFound -> ["no wallet on this device"]
     SEDuplicateWallet -> ["this device already has a wallet"]
+    SENameOrderNotFound nameOrderId -> ["no name order " <> sShow nameOrderId]
     SEInternalError {message}
       | testView && message == "referenced group member not found" -> []
     e -> ["chat db error: " <> sShow e]

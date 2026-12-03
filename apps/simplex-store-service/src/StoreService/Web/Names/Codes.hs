@@ -1,8 +1,9 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TupleSections #-}
 
-module StoreService.Web.Names.Codes (codeCheckHandler) where
+module StoreService.Web.Names.Codes (codeCheckHandler, checkCode) where
 
 import Control.Logger.Simple (logNote)
 import Data.Aeson ((.:), (.=))
@@ -29,13 +30,16 @@ codeCheckHandler :: DBStore -> Request -> Respond -> IO ResponseReceived
 codeCheckHandler st req respond =
   readBoundedBody maxBodyBytes req >>= \case
     Just body -> case codeField body of
-      Right text -> case parseNameCode text of
-        Just code -> do
-          now <- currentSecond
-          readPrepaidCode st code >>= respond . maybe (refusalResponse NRCodeInvalid) (codeAnswer now)
-        Nothing -> respond $ refusalResponse NRCodeInvalid
+      Right text -> checkCode st text >>= respond . either refusalResponse (uncurry codeAnswer)
       Left e -> logNote ("POST /api/code/check refused: a malformed code check: " <> T.pack e) >> respond (refusalResponse NRBadRequest)
     Nothing -> respond $ refusalResponse NRBadRequest
+
+checkCode :: DBStore -> Text -> IO (Either NameRefusal (UTCTime, PrepaidCode))
+checkCode st text = case parseNameCode text of
+  Just code -> do
+    now <- currentSecond
+    maybe (Left NRCodeInvalid) (Right . (now,)) <$> readPrepaidCode st code
+  Nothing -> pure $ Left NRCodeInvalid
 
 codeField :: LB.ByteString -> Either String Text
 codeField body = J.eitherDecode body >>= JT.parseEither (J.withObject "code check" (.: "code"))

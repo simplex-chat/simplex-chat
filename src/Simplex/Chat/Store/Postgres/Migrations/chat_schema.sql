@@ -1372,6 +1372,41 @@ ALTER TABLE test_chat_schema.msg_deliveries ALTER COLUMN msg_delivery_id ADD GEN
 
 
 
+CREATE TABLE test_chat_schema.name_orders (
+    name_order_id bigint NOT NULL,
+    user_id bigint,
+    wallet_account_id bigint NOT NULL,
+    address bytea NOT NULL,
+    simplex_domain text NOT NULL,
+    opens text NOT NULL,
+    contact_link text,
+    code text NOT NULL,
+    years bigint NOT NULL,
+    term_ends timestamp with time zone NOT NULL,
+    terms text NOT NULL,
+    sent_order text,
+    stage text NOT NULL,
+    registration_id text,
+    refusal text,
+    last_view text,
+    shown smallint DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL
+);
+
+
+
+ALTER TABLE test_chat_schema.name_orders ALTER COLUMN name_order_id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME test_chat_schema.name_orders_name_order_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+
 CREATE TABLE test_chat_schema.note_folders (
     note_folder_id bigint NOT NULL,
     user_id bigint NOT NULL,
@@ -1836,6 +1871,7 @@ CREATE TABLE test_chat_schema.wallet_seeds (
     entropy bytea NOT NULL,
     next_account_index bigint NOT NULL,
     single_seed smallint DEFAULT 1 NOT NULL,
+    words_shown_at timestamp with time zone,
     CONSTRAINT wallet_seeds_entropy_check CHECK ((length(entropy) = ANY (ARRAY[16, 20, 24, 28, 32]))),
     CONSTRAINT wallet_seeds_next_account_index_check CHECK (((next_account_index >= 0) AND (next_account_index <= '2147483648'::bigint)))
 );
@@ -2163,6 +2199,11 @@ ALTER TABLE ONLY test_chat_schema.migrations
 
 ALTER TABLE ONLY test_chat_schema.msg_deliveries
     ADD CONSTRAINT msg_deliveries_pkey PRIMARY KEY (msg_delivery_id);
+
+
+
+ALTER TABLE ONLY test_chat_schema.name_orders
+    ADD CONSTRAINT name_orders_pkey PRIMARY KEY (name_order_id);
 
 
 
@@ -2970,6 +3011,18 @@ CREATE INDEX idx_msg_deliveries_message_id ON test_chat_schema.msg_deliveries US
 
 
 
+CREATE UNIQUE INDEX idx_name_orders_registration_id ON test_chat_schema.name_orders USING btree (registration_id);
+
+
+
+CREATE INDEX idx_name_orders_user_id ON test_chat_schema.name_orders USING btree (user_id);
+
+
+
+CREATE UNIQUE INDEX idx_name_orders_wallet_account_id ON test_chat_schema.name_orders USING btree (wallet_account_id);
+
+
+
 CREATE UNIQUE INDEX idx_operator_usage_conditions_conditions_commit ON test_chat_schema.operator_usage_conditions USING btree (conditions_commit, server_operator_id);
 
 
@@ -3737,6 +3790,16 @@ ALTER TABLE ONLY test_chat_schema.msg_deliveries
 
 ALTER TABLE ONLY test_chat_schema.msg_deliveries
     ADD CONSTRAINT msg_deliveries_message_id_fkey FOREIGN KEY (message_id) REFERENCES test_chat_schema.messages(message_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.name_orders
+    ADD CONSTRAINT name_orders_user_id_fkey FOREIGN KEY (user_id) REFERENCES test_chat_schema.users(user_id) ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY test_chat_schema.name_orders
+    ADD CONSTRAINT name_orders_wallet_account_id_fkey FOREIGN KEY (wallet_account_id) REFERENCES test_chat_schema.wallet_accounts(wallet_account_id) ON DELETE CASCADE;
 
 
 

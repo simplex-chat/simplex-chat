@@ -332,6 +332,32 @@
         },
         "pauseBadge": {
           "optionalProperties": {}
+        },
+        "checkNameCode": {
+          "properties": {
+            "code": {"type": "string"}
+          }
+        },
+        "getNamesConfig": {
+          "optionalProperties": {}
+        },
+        "getNameToSign": {
+          "properties": {
+            "labelHash": {"type": "string"},
+            "owner": {"type": "string"}
+          }
+        },
+        "getNameTerms": {
+          "properties": {
+            "labelHash": {"type": "string"}
+          }
+        },
+        "nameRequest": {
+          "properties": {
+            "nameRequest": {
+              "metadata": {"comment": "NameRequest of Simplex.Chat.Names.Service: binding and command"}
+            }
+          }
         }
       }
     },
@@ -385,6 +411,71 @@
           "optionalProperties": {
             "message": {"type": "string"},
             "retryAfter": {"type": "uint32"}
+          }
+        },
+        "nameOrdered": {
+          "properties": {
+            "registrationId": {"type": "string"}
+          }
+        },
+        "nameRegistration": {
+          "properties": {
+            "registration": {
+              "metadata": {"comment": "RegistrationView of Simplex.Chat.Names.Service"}
+            }
+          }
+        },
+        "nameRefused": {
+          "properties": {
+            "refusal": {
+              "metadata": {"comment": "NameRefusal of Simplex.Chat.Names.Service, tagged by type"}
+            }
+          }
+        },
+        "nameCode": {
+          "properties": {
+            "minLength": {"type": "uint8"},
+            "years": {"type": "uint8"},
+            "state": {
+              "type": "string",
+              "metadata": {"comment": "CodeState: unused, reserved, used, revoked, expired, unpaid; another value is read as unknown"}
+            }
+          }
+        },
+        "namesConfig": {
+          "properties": {
+            "now": {"type": "timestamp"},
+            "deployment": {
+              "properties": {
+                "chainId": {"metadata": {"comment": "uint64"}},
+                "tld": {"type": "string"},
+                "sponsor": {"type": "string"},
+                "resolver": {"type": "string"},
+                "namePolicy": {"type": "string"}
+              }
+            },
+            "termStart": {"type": "timestamp"},
+            "years": {"type": "uint8"},
+            "codesOnly": {"type": "boolean"}
+          }
+        },
+        "nameToSign": {
+          "properties": {
+            "toSign": {
+              "metadata": {"comment": "ToSign of Simplex.Chat.Names.Service: read with intentNonce and acceptance, or unread"}
+            }
+          }
+        },
+        "nameTerms": {
+          "properties": {
+            "community": {"type": "boolean"},
+            "terms": {
+              "properties": {
+                "link": {"type": "string"},
+                "hash": {"type": "string"}
+              }
+            },
+            "text": {"type": "string"}
           }
         }
       }

@@ -8,16 +8,17 @@
 {-# LANGUAGE TupleSections #-}
 
 -- Members' messages reach a console over separate connections in no fixed order, so gating is asserted from the bot's store.
-module Bots.StoreService.GroupIntegrationTests (badgeGroupIntegrationTests, namesBootTests, namesCodesChatTests, namesRefundChatTests, namesWorkerBootTests) where
+module Bots.StoreService.GroupIntegrationTests (badgeGroupIntegrationTests, namesAppOrderTests, namesAppRegistrationTests, namesBootTests, namesCodesChatTests, namesRefundChatTests, namesWorkerBootTests) where
 
 import StoreService.Config (BadgeIssuerKey (..), ChainConfig (cChainId, cController, cServiceKey), GroupConfig (..), ListenerConfig (lBadgesPort), NamesConfig (nChain), ServiceConfig (devAcceptUnverifiedStoreReceipts, listener, names), readServiceConfig)
 import StoreService.Group (GroupAction (..), GroupEvent (..), codeInTracker, ensureManagedGroup, fmtTime, joinerAcceptance)
 import StoreService.Group.Command (maxUses)
 import StoreService.Names.Codes (issueNameCode, prepaidCodeHash, revokeNameCode)
-import StoreService.Names.Abi (addressWord, selector, uint256)
+import Simplex.Chat.Names.Abi (addressWord, hex, selector, uint256)
+import Simplex.Chat.Names.Service (NamesDeployment (..))
 import StoreService.Names.Chain (Hex32 (..), SignedTx (..), TxHash (..), newChainClient, signTransaction)
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Store (CmdSource (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OFailed), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode)
+import StoreService.Names.Store (CmdSource (..), Commit (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OCommitted, OFailed, ORegistered, OTaken), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, getRegistration, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode, updateRegistration)
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.View (addressText)
 import StoreService.Options (StoreServiceOpts (..))
@@ -25,8 +26,8 @@ import StoreService.Service (ServiceState (..), checkNodeChain, checkUnverifiedR
 import StoreService.Store (ManagedGroup (..), getManagedGroup)
 import StoreService.Store.Migrate (withInstanceLock)
 import Bots.StoreService.BotTests (badgeBotName, badgeCmdUsage, badgeProfile, consoleIssueUsage, badgeTypeOf, credentialOf, devKeysIni, entryOf, issueCode, issueRaw, mkStoreServiceOpts, newPurchaseKeys, operatorCmd, redeemWithQueue, requestObject, revokeNamed, revokeRaw, serviceDbPrefix, shouldAnswerError, statementOf, stopStoreService, testIssuerKeyIdx, withStoreService)
-import Bots.StoreService.ConfigTests (chainSection, controllerAddr, namesSection, registrarAddr, withChainId, withRpcUrl)
-import Bots.StoreService.FakeEthNode (CallAnswer (..), FakeEthNode (..), Fault (..), address, answerCall, awaitSent, fakeNamePolicy, linkTermsOnNode, mine, setFault, withFakeEthNode)
+import Bots.StoreService.ConfigTests (chainSection, controllerAddr, namesSection, registrarAddr, resolverAddr, withChainId, withRpcUrl)
+import Bots.StoreService.FakeEthNode (CallAnswer (..), FakeEthNode (..), Fault (..), address, answerCall, awaitSent, fakeGeneralTermsText, fakeNamePolicy, fakeSponsor, fakeTermsPath, linkTermsOnNode, mine, setFault, withFakeEthNode)
 import Bots.StoreService.NamesContractsTests (nameExpiresCall, rentPriceAnswer, rentPriceCall, reservedNamesCall)
 import Bots.StoreService.WebTests (answerOf, blockedInSTM, capturingStderr, digestFixture, refusedWith, siteConfigJson, statusOf)
 import Bots.StoreService.NamesSearchTests (aliceHex)
@@ -36,10 +37,11 @@ import Bots.StoreService.NamesOwnerTests (labelBytes, ownerOfSelector)
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
+import NameResolver (contactNameRecord, registerName)
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.Async (Async, async, asyncThreadId, cancel, poll, wait, waitCatchSTM)
-import Control.Concurrent.STM (TQueue, atomically, newTMVarIO, newTQueueIO, orElse, readTMVar, readTQueue, readTVarIO, tryReadTMVar, writeTQueue)
+import Control.Concurrent.STM (TQueue, TVar, atomically, newTMVarIO, newTQueueIO, newTVarIO, orElse, readTMVar, readTQueue, readTVar, readTVarIO, tryReadTMVar, writeTQueue)
 import Control.Exception (IOException, bracket, catch, finally, throwIO, try)
 import Control.Monad (forM_, guard, mfilter, replicateM_, unless, void, when)
 import qualified Data.Aeson as J
@@ -55,7 +57,7 @@ import Data.Maybe (fromJust, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.String (fromString)
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Text.Encoding (encodeUtf8)
+import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (NominalDiffTime, UTCTime (..), addUTCTime, getCurrentTime, nominalDay)
 import Data.Time.Format (defaultTimeLocale, formatTime)
@@ -66,22 +68,27 @@ import Simplex.Chat.Badges.Ledger (addMonths)
 import Simplex.Chat.Badges.Code (NamePrepaidCode, formatBadgeCode, formatNameCode, nameLength, nameLengthInt, namePrepaidCodeLength, parseBadgeCode, parseNameCode, randomBadgeCode, randomNamePrepaidCode)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.StoreService
-import Simplex.Chat.Controller (ChatCommand (APIDeleteChatItem, APIGroupInfo), ChatConfig (..), ChatController (..), ChatResponse (CRChatItemsDeleted, CRCustomChatResponse, CRGroupCreated, CRGroupInfo))
+import Simplex.Chat.Controller (ChatCommand (APIDeleteChatItem, APIGroupInfo), ChatConfig (..), ChatController (..), ChatHooks (..), ChatResponse (CRChatItemsDeleted, CRCustomChatResponse, CRGroupCreated, CRGroupInfo, CRNameOrders, CRUserContactLink), defaultChatHooks)
+import Simplex.Chat.Names.Types (NameOrder (..), NameOrderKind (..), NameOrderStage (..), RegistrationStage (..), shownNameCode)
+import qualified Simplex.Chat.Wallet as W
 import Simplex.Chat.Core (sendChatCmd, sendChatCmdStr)
 import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTGroup))
 import Simplex.Chat.Messages.CIContent (CIDeleteMode (CIDMInternal))
-import Simplex.Chat.Store.Profiles (GroupLinkInfo (..))
-import Simplex.Chat.Types (AgentInvId (..), GroupInfo, GroupMemberAdmission (..), MemberCriteria (..))
+import Simplex.Chat.Store.Profiles (GroupLinkInfo (..), UserContactLink (..))
+import Simplex.Chat.Types (AgentInvId (..), ConnectTarget (..), ContactNameOrLink (..), GroupInfo, GroupMemberAdmission (..), MemberCriteria (..))
 import Simplex.Chat.Types.Preferences (ChatBotCommand (..), FullDeleteGroupPreference (..), GroupFeatureEnabled (..), GroupFeatureI (..), GroupPreferences (..), HistoryGroupPreference (..), SGroupFeature (..), commands_, emptyGroupPrefs, getGroupPreference)
 import Simplex.Chat.Types.Shared (GroupAcceptance (..), GroupMemberRole (..))
 import Simplex.Messaging.Agent (disposeAgentClient)
-import Simplex.Messaging.Agent.Protocol (AConnShortLink (..), ConnShortLink (..), ContactConnType (..))
-import Simplex.Messaging.Agent.Store.Common (withTransaction)
+import Simplex.Messaging.Agent.Protocol (AConnShortLink (..), ConnShortLink (..), ContactConnType (..), CreatedConnLink (..))
+import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (mkPrivateKey)
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
-import Simplex.Messaging.Encoding.String (strDecode)
+import Simplex.Messaging.Encoding.String (strDecode, strEncode)
+import Simplex.Messaging.Names.Record (NameRecord (..))
+import Simplex.Messaging.SimplexName (SimplexDomain (..), SimplexNameInfo (..), SimplexNameType (..), SimplexTLD (..))
+import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, getSystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.Eth.Transaction (Eip1559Tx (..))
 import Simplex.Messaging.Util (tshow)
 import System.Directory (createDirectoryIfMissing)
@@ -405,6 +412,167 @@ testWorkerBoot ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
     pollUntilTrue $ (== 2) <$> countRows cc "sx_badge_service_name_terms" ()
     poll t >>= (`shouldSatisfy` isNothing)
 
+namesAppOrderTests :: SpecWith TestParams
+namesAppOrderTests =
+  describe "StoreService names: app orders" $
+    it "orders a name with a prepaid code over SMP: checks the code, drafts the order with the terms and the address, signs and places it holding the code, and reads it ordering" testAppNameOrder
+
+namesAppRegistrationTests :: SpecWith TestParams
+namesAppRegistrationTests =
+  describe "StoreService names: app orders" $
+    it "registers a name ordered with a prepaid code over SMP: searches it, reads the order waiting, registering and registered, and sets the name on the address" testAppNameRegistered
+
+data AppOrder = AppOrder
+  { aoService :: ChatController,
+    aoClientCfg :: ChatConfig,
+    aoCode :: NamePrepaidCode,
+    aoTermsLink :: Text,
+    aoTermsHash :: String,
+    aoEvents :: TVar [J.Value]
+  }
+
+withAppOrderService :: HasCallStack => TestParams -> (AppOrder -> IO ()) -> IO ()
+withAppOrderService ps test = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
+  svc <- prepareGroupService ps
+  let controller = address $ encodeUtf8 controllerAddr
+      registrar = address $ encodeUtf8 registrarAddr
+      resolver = address $ encodeUtf8 resolverAddr
+      onNode line
+        | "rpc_url =" `T.isPrefixOf` line = "rpc_url = " <> T.pack fnUrl
+        | "sponsor =" `T.isPrefixOf` line = "sponsor = " <> decodeLatin1 (strEncode fakeSponsor)
+        | otherwise = line
+      deployment = NamesDeployment {chainId = 31337, tld = TLDSimplex, sponsor = fakeSponsor, resolver, namePolicy = fakeNamePolicy}
+      termsLink = T.pack fnUrl <> fakeTermsPath fakeGeneralTermsText <> "#sha256=" <> T.drop 2 (hex $ C.sha256Hash fakeGeneralTermsText)
+      termsHash = T.unpack $ decodeLatin1 $ strEncode $ Hex32 $ C.keccak256 $ encodeUtf8 termsLink
+  forM_ [selector "ens()", selector "GRACE_PERIOD()", nameExpiresCall] $ \call -> answerCall node registrar call $ Returns $ uint256 (0 :: Int)
+  answerCall node controller (selector "namePolicy()") $ Returns $ addressWord fakeNamePolicy
+  answerCall node fakeNamePolicy reservedNamesCall $ Returns $ uint256 (0 :: Int)
+  linkTermsOnNode node
+  (t, cc, _, port) <- startGroupService svc {gsNoAddress = False, gsIniSections = "" : ["[names]", "tld = simplex"] <> map onNode chainSection} Nothing
+  flip finally (stopGroupService t cc) $ do
+    pollUntilTrue (listening port)
+    pollUntilTrue $ (== 2) <$> countRows cc "sx_badge_service_name_terms" ()
+    serviceLink <-
+      sendChatCmdStr cc "/sa" >>= \case
+        Right (CRUserContactLink _ UserContactLink {connLinkContact = CCLink _ (Just sl)}) -> pure sl
+        r -> error $ "no service address: " <> show (() <$ r)
+    code <- issueNameRaw cc "name 8"
+    events <- newTVarIO []
+    let hooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordNameOrderEvent events evt}
+        clientCfg = testCfg {storeServiceAddress = Just $ CTShortContact $ CTLink serviceLink, namesDeployments = [deployment], nameOrderReadInterval = 1, nameOrderIdleInterval = 1, chatHooks = hooks}
+    test AppOrder {aoService = cc, aoClientCfg = clientCfg, aoCode = code, aoTermsLink = termsLink, aoTermsHash = termsHash, aoEvents = events}
+    poll t >>= (`shouldSatisfy` isNothing)
+
+testAppNameOrder :: HasCallStack => TestParams -> IO ()
+testAppNameOrder ps = withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg, aoCode = code, aoEvents = events} ->
+  withNewTestChatCfg ps aoClientCfg "alice" aliceProfile $ \alice -> do
+    let codeText = T.unpack $ formatNameCode code
+    alice ##> "/ad"
+    _ <- getContactLinks alice True
+    alice ##> ("/_name code 1 " <> codeText)
+    alice <## "name code unused: 2 years, names of 8 characters or more"
+    apiFixture "names/code-prepaid" alice [(codeText, "NAME_CODE"), (T.unpack $ shownNameCode $ formatNameCode code, "SN8-CODE…SHOWN")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name code 1 " <> codeText]}
+    draftAppOrder ao alice
+    draft <- appNameOrder alice
+    apiFixture "names/order-draft" alice (appOrderPlaceholders ao draft) FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name order 1 alicebakery.simplex address " <> codeText, "/_name register 1 1 0x" <> replicate 64 '0', "/_wallet 1"]}
+    alice ##> ("/_name register 1 1 0x" <> replicate 64 '0')
+    alice <## "cannot order name: the terms changed, search the name again"
+    alice ##> "/_name orders 1"
+    alice <## "name order 1 alicebakery.simplex: draft"
+    alice <## "the wallet words are not shown yet, to show: /_wallet export master"
+    rid <- placeAppOrder ao alice
+    PrepaidCode {pcReservedBy} <- fromMaybe (error "no prepaid code row") <$> withTransaction (chatStore cc) (`getPrepaidCode` prepaidCodeHash code)
+    pcReservedBy `shouldBe` Just (RegistrationId rid)
+    alice ##> "/_name orders 1"
+    alice <## "name order 1 alicebakery.simplex: ordering"
+    alice <## "the wallet words are not shown yet, to show: /_wallet export master"
+    placeholders <- placedOrderPlaceholders ao alice rid
+    apiFixture "names/order-ordering" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    eventsFixtureWith "names/order-taken-code" placeholders events $ do
+      getCurrentTime >>= setPhaseOnService (chatStore cc) (RegistrationId rid) . OTaken
+      alice <## "name order 1 alicebakery.simplex: taken by another order"
+      atomically (length <$> readTVar events) `shouldReturn` 1
+    withCCTransaction alice (\db -> DB.query_ db "SELECT stage, registration_id FROM name_orders" :: IO [(Text, Maybe Text)]) `shouldReturn` [("placed", Just rid)]
+
+testAppNameRegistered :: HasCallStack => TestParams -> IO ()
+testAppNameRegistered ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg} ->
+  withNewTestChatCfg ps aoClientCfg "alice" aliceProfile $ \alice -> do
+    enableNamesRole alice
+    alice ##> "/ad"
+    (shortLink, _) <- getContactLinks alice True
+    alice ##> "/_name search 1 alicebakery.simplex"
+    alice <## "alicebakery.simplex is available, to see its terms: /name register alicebakery.simplex <code>"
+    apiFixture "names/search-available" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name search 1 alicebakery.simplex"]}
+    draftAppOrder ao alice
+    rid <- placeAppOrder ao alice
+    placeholders <- placedOrderPlaceholders ao alice rid
+    NameOrder {account = W.WalletAddress {W.address = accountAddress}} <- appNameOrder alice
+    RoundedSystemTime now <- getSystemSeconds
+    let setPhase = setPhaseOnService (chatStore cc) (RegistrationId rid)
+        revealAfter :: SystemSeconds
+        revealAfter = RoundedSystemTime $ now + 10
+        registerAfter = roundedToUTCTime revealAfter
+    setPhase $ OCommitted Commit {cmTx = Nothing, cmRevealAfter = revealAfter, cmRevealBefore = RoundedSystemTime $ now + 3600}
+    alice <## ("name order 1 alicebakery.simplex: waiting until " <> show registerAfter)
+    apiFixture "names/order-waiting" alice ((jsonTime registerAfter, "2030-01-01T00:01:00Z") : placeholders) FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    pollUntilTrue $ (\NameOrder {stage} -> stage == NOSPlaced (RegistrationId rid) RGRegistering) <$> appNameOrder alice
+    apiFixture "names/order-registering" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    registerName names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakery" []) (contactNameRecord "alicebakery.simplex" $ T.pack shortLink) {nrOwner = decodeLatin1 $ strEncode accountAddress, nrResolver = resolverAddr}
+    getCurrentTime >>= setPhase . ORegistered (RoundedSystemTime 1861833600) Nothing
+    alice <## "name order 1 alicebakery.simplex: registered until 2028-12-31 00:00:00 UTC"
+    apiFixture "names/order-registered" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    withCCTransaction alice (\db -> DB.query_ db "SELECT contact_domain FROM contact_profiles WHERE contact_domain IS NOT NULL" :: IO [Only Text]) `shouldReturn` [Only "alicebakery.simplex"]
+
+draftAppOrder :: HasCallStack => AppOrder -> TestCC -> IO ()
+draftAppOrder AppOrder {aoCode, aoTermsLink, aoTermsHash} alice = do
+  alice ##> ("/_name order 1 alicebakery.simplex address " <> T.unpack (formatNameCode aoCode))
+  alice <## "name order 1 alicebakery.simplex: draft"
+  alice <##. "opens your address, code "
+  alice <## ("terms: " <> T.unpack aoTermsLink)
+  alice <## ("terms hash: " <> aoTermsHash)
+  alice <## "SimpleX general terms v1"
+  alice <## "to accept the terms and register, repeat the command with terms=<terms hash>"
+
+placeAppOrder :: HasCallStack => AppOrder -> TestCC -> IO Text
+placeAppOrder AppOrder {aoTermsLink, aoTermsHash} alice = do
+  alice ##> ("/_name register 1 1 " <> aoTermsHash)
+  alice <## "name order 1 alicebakery.simplex: ordering"
+  alice <##. "opens your address, code "
+  alice <## ("terms: " <> T.unpack aoTermsLink)
+  alice <## ("terms hash: " <> aoTermsHash)
+  [Only (Just rid)] <- withCCTransaction alice $ \db -> DB.query_ db "SELECT registration_id FROM name_orders" :: IO [Only (Maybe Text)]
+  pure rid
+
+appNameOrder :: HasCallStack => TestCC -> IO NameOrder
+appNameOrder alice =
+  sendChatCmdStr (chatController alice) "/_name orders 1" >>= \case
+    Right (CRNameOrders _ [o] _) -> pure o
+    r -> error $ "unexpected name orders: " <> show (() <$ r)
+
+appOrderPlaceholders :: AppOrder -> NameOrder -> [(String, String)]
+appOrderPlaceholders AppOrder {aoCode, aoTermsLink, aoTermsHash} NameOrder {account = W.WalletAddress {W.address = accountAddress}, kind = NOKCode {codeShown}, termEnds} =
+  [ (T.unpack $ decodeLatin1 $ strEncode accountAddress, "0x014f9c09CcEeDEF1B713110d04D3a07d5B5D9b73"),
+    (T.unpack $ formatNameCode aoCode, "NAME_CODE"),
+    (T.unpack codeShown, "SN8-CODE…SHOWN"),
+    (jsonTime termEnds, "2030-01-01T00:00:00Z"),
+    (T.unpack aoTermsLink, "TERMS_LINK"),
+    (aoTermsHash, "TERMS_HASH")
+  ]
+
+placedOrderPlaceholders :: HasCallStack => AppOrder -> TestCC -> Text -> IO [(String, String)]
+placedOrderPlaceholders ao alice rid = ((T.unpack rid, "REGISTRATION_ID") :) . appOrderPlaceholders ao <$> appNameOrder alice
+
+jsonTime :: UTCTime -> String
+jsonTime = T.unpack . T.dropAround (== '"') . decodeLatin1 . LB.toStrict . J.encode
+
+setPhaseOnService :: DBStore -> RegistrationId -> OrderPhase -> IO ()
+setPhaseOnService st rid phase = do
+  r <- fromMaybe (error "no registration") <$> withTransaction st (`getRegistration` rid)
+  now <- getCurrentTime
+  withTransaction st (\db -> updateRegistration db r {nrPhase = phase} now) >>= \case
+    Written _ -> pure ()
+    _ -> setPhaseOnService st rid phase
+
 namesCodesChatTests :: SpecWith TestParams
 namesCodesChatTests = describe "StoreService names: prepaid codes" $ do
   it "issues a prepaid code on /issue name for 2 years by default and for the years given, valid until the day given, answering the usage to /bulk name" testGroupNameCodes
@@ -712,6 +880,7 @@ data GroupSvc = GroupSvc
     gsIniSections :: [Text],
     -- | settings added to [listener]
     gsListener :: [Text],
+    gsNoAddress :: Bool,
     gsPs :: TestParams
   }
 
@@ -725,7 +894,7 @@ prepareGroupService ps@TestParams {tmpPath} =
           gsStaticDir = tmpPath </> "badge_group_static"
       createDirectoryIfMissing True gsStaticDir
       withNewTestChatCfg ps gsCfg serviceDbPrefix badgeProfile $ \_ -> pure ()
-      pure GroupSvc {gsCfg, gsKey, gsStaticDir, gsIniSections = [], gsListener = [], gsPs = ps}
+      pure GroupSvc {gsCfg, gsKey, gsStaticDir, gsIniSections = [], gsListener = [], gsNoAddress = True, gsPs = ps}
 
 runGroupService :: HasCallStack => GroupSvc -> (ChatController -> ServiceState -> Int64 -> IO a) -> IO a
 runGroupService svc = runGroupServiceAs svc (Just testGroupConfig)
@@ -772,7 +941,7 @@ stopChat cc = stopStoreService cc >> disposeAgentClient (smpAgent cc)
 
 -- It writes the service's ini on the test's ports, the names site's too with [names]; Nothing omits the [group] section.
 groupServiceOpts :: GroupSvc -> Maybe GroupConfig -> IO (StoreServiceOpts, ServiceConfig, Int)
-groupServiceOpts GroupSvc {gsKey = BadgeIssuerKey {secretKey}, gsStaticDir, gsIniSections, gsListener, gsPs = ps@TestParams {tmpPath}} groupCfg = do
+groupServiceOpts GroupSvc {gsKey = BadgeIssuerKey {secretKey}, gsStaticDir, gsIniSections, gsListener, gsNoAddress, gsPs = ps@TestParams {tmpPath}} groupCfg = do
   let iniPath = tmpPath </> "badge_group.ini"
       namesSite
         | "[names]" `elem` gsIniSections = ["names_static_dir = " <> gsStaticDir, "names_port = " <> testPort 6 ps]
@@ -789,7 +958,7 @@ groupServiceOpts GroupSvc {gsKey = BadgeIssuerKey {secretKey}, gsStaticDir, gsIn
         <> maybe [] groupSection groupCfg
         <> map T.unpack gsIniSections
   Right serviceCfg <- readServiceConfig iniPath
-  pure ((mkStoreServiceOpts ps secretKey) {noAddress = True}, serviceCfg, lBadgesPort $ listener serviceCfg)
+  pure ((mkStoreServiceOpts ps secretKey) {noAddress = gsNoAddress}, serviceCfg, lBadgesPort $ listener serviceCfg)
   where
     groupSection GroupConfig {gDisplayName, gDescription, gNameCodesPerDay} =
       ["", "[group]", "display_name = " <> T.unpack gDisplayName, "name_codes_per_day = " <> show gNameCodesPerDay]

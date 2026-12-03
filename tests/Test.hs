@@ -178,6 +178,7 @@ main = do
 #if !defined(dbPostgres)
       around (tmpTestBracket chatQueryStats agentQueryStats portBases) $ describe "names tests" chatNamesTests
       around (tmpTestBracket chatQueryStats agentQueryStats portBases) $ describe "SimpleX Directory names" directoryNameTests
+      around (tmpTestBracket chatQueryStats agentQueryStats portBases) namesAppRegistrationTests
 #endif
 #if defined(dbPostgres)
       around (testBracket portBases)
@@ -198,6 +199,7 @@ main = do
           describe "StoreService names: boot" namesBootTests
           describe "StoreService names: worker" namesWorkerBootTests
           namesCodesChatTests
+          namesAppOrderTests
           namesRefundChatTests
           namesProfilesChatTests
           describe "Remote session" remoteTests

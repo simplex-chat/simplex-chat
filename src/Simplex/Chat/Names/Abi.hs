@@ -1,11 +1,17 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE DerivingStrategies #-}
+{-# LANGUAGE DerivingVia #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TupleSections #-}
 
-module StoreService.Names.Abi
+module Simplex.Chat.Names.Abi
   ( AbiValue (..),
     AbiError (..),
+    Hex32 (..),
+    TxHash (..),
     abiWordSize,
     abiTuple,
     abiBytes,
@@ -30,6 +36,7 @@ where
 
 import Control.Monad (unless)
 import Crypto.Number.Serialize (i2ospOf_, os2ip)
+import qualified Data.Aeson as J
 import qualified Data.Attoparsec.ByteString.Char8 as A
 import Data.Bifunctor (first)
 import Data.ByteArray.Encoding (Base (Base16), convertFromBase, convertToBase)
@@ -41,11 +48,35 @@ import Data.List (mapAccumL)
 import Data.Text (Text)
 import Data.Text.Encoding (decodeLatin1, decodeUtf8', encodeUtf8)
 import Data.Word (Word64)
+import Simplex.Messaging.Agent.Store.DB (Binary (..), FromField (..), ToField (..), blobFieldDecoder)
 import Simplex.Messaging.Crypto (keccak256)
 import Simplex.Messaging.Encoding (Encoding (..))
+import Simplex.Messaging.Encoding.String (StrEncoding (..), StrJSON (..))
 import Simplex.Messaging.Eth.Address (Address, unAddress)
 import Simplex.Messaging.Parsers (parseAll)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
+
+-- | A 32-byte value whose text form is 0x and 64 lowercase hex digits, stored as its bytes.
+newtype Hex32 = Hex32 {unHex32 :: ByteString}
+  deriving (Eq, Ord, Show)
+  deriving (J.ToJSON, J.FromJSON) via (StrJSON "Hex32" Hex32)
+
+instance StrEncoding Hex32 where
+  strEncode (Hex32 b) = "0x" <> convertToBase Base16 b
+  strP = Hex32 <$> (A.string "0x" *> lowerHexP abiWordSize)
+
+instance FromField Hex32 where fromField = blobFieldDecoder hex32
+
+instance ToField Hex32 where toField (Hex32 b) = toField (Binary b)
+
+hex32 :: ByteString -> Either String Hex32
+hex32 b
+  | B.length b == abiWordSize = Right $ Hex32 b
+  | otherwise = Left "not 32 bytes"
+
+newtype TxHash = TxHash Hex32
+  deriving (Eq, Show)
+  deriving newtype (StrEncoding, J.ToJSON, J.FromJSON, FromField, ToField)
 
 data AbiValue = Static ByteString | Dynamic ByteString
 

@@ -141,7 +141,6 @@ where
 
 import qualified Control.Exception as E
 import Control.Monad (when)
-import Data.Aeson (ToJSON (toJSON))
 import qualified Data.Aeson.TH as JQ
 import Data.ByteString (ByteString)
 import Data.Int (Int64)
@@ -156,6 +155,9 @@ import Data.Time.Clock (UTCTime)
 import Data.Word (Word64)
 import Simplex.Chat.Badges.Code (NameLength, nameLength, nameLengthInt)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
+import Simplex.Chat.Names.Abi (Hex32 (..), TxHash (..))
+import Simplex.Chat.Names.Registration (Commitment, DisputeDays, LinkKind, TermsAcceptance (..), TermsHash, codeDisputeDays, methodDisputeDays, mkDisputeDays, unDisputeDays)
+import Simplex.Chat.Names.Service (FailReason (..), InvoiceClose (..), LateWait (..))
 import Simplex.Chat.PaymentService.Types (CryptoCurrency, CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider, ServicePaymentMethod)
 import Simplex.Chat.Store.Shared (insertedRowId)
 import Simplex.Messaging.Agent.Store.Common (withSavepoint)
@@ -164,16 +166,14 @@ import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto (sha256Hash)
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
 import Simplex.Messaging.Encoding (Encoding (..), Large (..))
-import Simplex.Messaging.Encoding.String (TextEncoding (..), textToJSON)
+import Simplex.Messaging.Encoding.String (TextEncoding (..))
 import Simplex.Messaging.Eth.Address (Address, unAddress)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.Parsers (dropPrefix, enumJSON)
 import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
 import Simplex.Messaging.Util (maybeFirstRow, maybeFirstRow', tshow)
-import StoreService.Names.Chain (Hex32 (..), TxHash (..))
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Registration (Commitment, DisputeDays, LinkKind, TermsAcceptance (..), TermsHash, codeDisputeDays, methodDisputeDays, mkDisputeDays, unDisputeDays)
 import StoreService.Names.Revert (RevertName)
 import StoreService.Names.Signatures (AgreedTerms, OrderFields (..))
 import StoreService.Providers (Rate, Reversal (..), Uncreditable (..), Units)
@@ -253,24 +253,6 @@ data Commit = Commit
   }
   deriving (Eq, Show)
 
-data InvoiceClose = ICExpired | ICCancelled | ICReversed
-  deriving (Eq, Show, Enum, Bounded)
-
-instance TextEncoding InvoiceClose where
-  textEncode = \case
-    ICExpired -> "expired"
-    ICCancelled -> "cancelled"
-    ICReversed -> "reversed"
-  textDecode = \case
-    "expired" -> Just ICExpired
-    "cancelled" -> Just ICCancelled
-    "reversed" -> Just ICReversed
-    _ -> Nothing
-
-instance FromField InvoiceClose where fromField = fromTextField_ textDecode
-
-instance ToField InvoiceClose where toField = toField . textEncode
-
 data OrderPhase
   = OUnpaid InvoiceId
   | OClosed InvoiceClose
@@ -308,26 +290,6 @@ data TxHistory = TxHistory {thCommitTx :: Maybe TxHash, thRegisterTx :: Maybe Tx
 
 noHistory :: TxHistory
 noHistory = TxHistory {thCommitTx = Nothing, thRegisterTx = Nothing}
-
-data FailReason = FRRegistryRefused | FRSignatureRefused | FRMonthEnded | FRUnread
-  deriving (Eq, Show, Enum, Bounded)
-
-instance TextEncoding FailReason where
-  textEncode = \case
-    FRRegistryRefused -> "registry_refused"
-    FRSignatureRefused -> "signature_refused"
-    FRMonthEnded -> "month_ended"
-    FRUnread -> "unread"
-  textDecode = \case
-    "registry_refused" -> Just FRRegistryRefused
-    "signature_refused" -> Just FRSignatureRefused
-    "month_ended" -> Just FRMonthEnded
-    "unread" -> Just FRUnread
-    _ -> Nothing
-
-instance FromField FailReason where fromField = fromTextField_ textDecode
-
-instance ToField FailReason where toField = toField . textEncode
 
 data OrderPayment
   = OPInvoice ServicePaymentMethod InvoiceId
@@ -509,23 +471,6 @@ instance TextEncoding LatePending where
     _ -> Nothing
 
 instance FromField LatePending where fromField = fromTextField_ textDecode
-
--- | What a closed order's late money waits on, for the view: confirmation, the credit, or support.
-data LateWait = LWConfirming | LWCrediting | LWSupport
-  deriving (Eq, Show, Enum, Bounded)
-
-instance TextEncoding LateWait where
-  textEncode = \case
-    LWConfirming -> "confirming"
-    LWCrediting -> "crediting"
-    LWSupport -> "support"
-  textDecode = \case
-    "confirming" -> Just LWConfirming
-    "crediting" -> Just LWCrediting
-    "support" -> Just LWSupport
-    _ -> Nothing
-
-instance ToJSON LateWait where toJSON = textToJSON
 
 -- | Why a closed order's money will not be credited by itself: the provider's reason it is uncreditable, a current rate below the floor,
 -- or unconfirmed money alerted past the read window.
@@ -1971,10 +1916,6 @@ firstDecoded decode rows = rows >>= fmap listToMaybe . decodeAll decode . take 1
 {-# INLINE firstDecoded #-}
 
 $(JQ.deriveToJSON (enumJSON $ dropPrefix "P") ''NamePhase)
-
-$(JQ.deriveToJSON (enumJSON $ dropPrefix "IC") ''InvoiceClose)
-
-$(JQ.deriveToJSON (enumJSON $ dropPrefix "FR") ''FailReason)
 
 $(JQ.deriveToJSON (enumJSON $ dropPrefix "RT") ''RegistrationTx)
 

@@ -663,6 +663,130 @@ object ChatController {
     return "${generalGetString(MR.strings.error_prefix)}: ${err?.string ?: generalGetString(MR.strings.badges_error_unknown)}"
   }
 
+  suspend fun apiGetWallet(rh: Long?, userId: Long): NameResult<WalletInfo?> {
+    val r = sendCmd(rh, CC.ApiGetWallet(userId))
+    return when {
+      r is API.Result && r.res is CR.WalletR -> NameResult.Ok(r.res.walletInfo)
+      r is API.Error && r.err is ChatError.ChatErrorStore && r.err.storeError is StoreError.WalletNotFound -> NameResult.Ok(null)
+      r is API.Error -> NameResult.Failed(r.err)
+      else -> NameResult.Failed(null)
+    }
+  }
+
+  suspend fun apiCreateWallet(rh: Long?): NameResult<WalletInfo> {
+    val r = sendCmd(rh, CC.ApiCreateWallet())
+    return when {
+      r is API.Result && r.res is CR.WalletR -> NameResult.Ok(r.res.walletInfo)
+      r is API.Error -> NameResult.Failed(r.err)
+      else -> NameResult.Failed(null)
+    }
+  }
+
+  suspend fun apiExportWalletMnemonic(rh: Long?): NameResult<String> {
+    val r = sendCmd(rh, CC.ApiExportWalletMnemonic(), log = false)
+    return when {
+      r is API.Result && r.res is CR.WalletMnemonic -> NameResult.Ok(r.res.mnemonic)
+      r is API.Error -> NameResult.Failed(r.err)
+      else -> NameResult.Failed(null)
+    }
+  }
+
+  suspend fun apiCheckNameCode(rh: Long?, userId: Long, code: String): NameResult<NameCodeCheck> {
+    val r = sendCmd(rh, CC.ApiCheckNameCode(userId, code))
+    return when {
+      r is API.Result && r.res is CR.NameCodeCheckR -> NameResult.Ok(r.res.nameCodeCheck)
+      r is API.Error -> NameResult.Failed(r.err)
+      else -> NameResult.Failed(null)
+    }
+  }
+
+  suspend fun apiSearchName(rh: Long?, userId: Long, name: String): NameResult<NameSearch> {
+    val r = sendCmd(rh, CC.ApiSearchName(userId, name))
+    return when {
+      r is API.Result && r.res is CR.NameSearchR -> NameResult.Ok(r.res.nameSearch)
+      r is API.Error -> NameResult.Failed(r.err)
+      else -> NameResult.Failed(null)
+    }
+  }
+
+  suspend fun apiCreateNameOrder(rh: Long?, userId: Long, name: String, opens: NameOpens, code: String): NameResult<NameOrder> =
+    nameOrderResult(sendCmd(rh, CC.ApiCreateNameOrder(userId, name, opens, code)))
+
+  suspend fun apiRegisterNameWithCode(rh: Long?, userId: Long, nameOrderId: Long, termsHash: String): NameResult<NameOrder> =
+    nameOrderResult(sendCmd(rh, CC.ApiRegisterNameWithCode(userId, nameOrderId, termsHash)))
+
+  private fun nameOrderResult(r: API): NameResult<NameOrder> =
+    when {
+      r is API.Result && r.res is CR.NameOrderR -> NameResult.Ok(r.res.nameOrder)
+      r is API.Error -> NameResult.Failed(r.err)
+      else -> NameResult.Failed(null)
+    }
+
+  suspend fun apiGetNameOrders(rh: Long?, userId: Long): NameResult<Pair<List<NameOrder>, Boolean>> {
+    val r = sendCmd(rh, CC.ApiGetNameOrders(userId))
+    return when {
+      r is API.Result && r.res is CR.NameOrdersR -> NameResult.Ok(r.res.nameOrders to r.res.wordsShown)
+      r is API.Error -> NameResult.Failed(r.err)
+      else -> NameResult.Failed(null)
+    }
+  }
+
+  fun nameErrorText(err: ChatError?): String {
+    if (err is ChatError.ChatErrorChat && err.errorType is ChatErrorType.CENameOrderError) {
+      when (val e = err.errorType.nameOrderError) {
+        is NameOrderError.ServiceNotConfigured -> return generalGetString(MR.strings.names_error_service_not_configured)
+        is NameOrderError.HiddenProfile -> return generalGetString(MR.strings.names_error_hidden_profile)
+        is NameOrderError.NameNotOrderable -> return generalGetString(MR.strings.names_error_name_not_orderable)
+        is NameOrderError.NoAddressLink -> return generalGetString(MR.strings.names_error_no_address_link)
+        is NameOrderError.InvalidCode -> return generalGetString(MR.strings.names_error_invalid_code)
+        is NameOrderError.CodeNotUsable -> return nameCodeStateText(e.state)
+        is NameOrderError.CodeNotCovering -> return String.format(generalGetString(MR.strings.names_error_code_not_covering), e.minLength)
+        is NameOrderError.TermsNotCurrent -> return generalGetString(MR.strings.names_error_terms_not_current)
+        is NameOrderError.DeploymentNotPinned -> return generalGetString(MR.strings.names_error_deployment_not_pinned)
+        is NameOrderError.OrderNotDraft -> return generalGetString(MR.strings.names_error_order_not_draft)
+        is NameOrderError.ServiceRefused -> return nameRefusalText(e.refusal)
+        is NameOrderError.InvalidResponse -> return String.format(generalGetString(MR.strings.names_error_invalid_response), e.message)
+      }
+    }
+    return "${generalGetString(MR.strings.error_prefix)}: ${err?.string ?: generalGetString(MR.strings.names_error_unknown)}"
+  }
+
+  fun nameCodeStateText(state: NameCodeState): String = when (state) {
+    is NameCodeState.Unused -> generalGetString(MR.strings.names_code_unused)
+    is NameCodeState.Reserved -> generalGetString(MR.strings.names_code_reserved)
+    is NameCodeState.Used -> generalGetString(MR.strings.names_code_used)
+    is NameCodeState.Revoked -> generalGetString(MR.strings.names_code_revoked)
+    is NameCodeState.Expired -> generalGetString(MR.strings.names_code_expired)
+    is NameCodeState.Unpaid -> generalGetString(MR.strings.names_code_unpaid)
+    is NameCodeState.Unknown -> String.format(generalGetString(MR.strings.names_code_unknown), state.state)
+  }
+
+  fun nameRefusalText(refusal: String): String = when (refusal) {
+    "code_invalid" -> generalGetString(MR.strings.names_error_invalid_code)
+    "code_used" -> generalGetString(MR.strings.names_code_used)
+    "code_reserved" -> generalGetString(MR.strings.names_code_reserved)
+    "code_expired" -> generalGetString(MR.strings.names_code_expired)
+    "code_not_covering" -> generalGetString(MR.strings.names_refused_code_not_covering)
+    "payment_pending" -> generalGetString(MR.strings.names_code_unpaid)
+    "name_taken" -> generalGetString(MR.strings.names_error_name_taken)
+    "invalid_name" -> generalGetString(MR.strings.names_error_name_not_orderable)
+    "invalid_link" -> generalGetString(MR.strings.names_error_no_address_link)
+    "terms_changed" -> generalGetString(MR.strings.names_error_terms_not_current)
+    "rate_limited" -> generalGetString(MR.strings.names_error_rate_limited)
+    else -> String.format(generalGetString(MR.strings.names_error_service_refused), refusal)
+  }
+
+  fun notRegisteredText(reason: NotRegisteredReason): String = when (reason) {
+    is NotRegisteredReason.Failed -> when (reason.failReason) {
+      "registryRefused" -> generalGetString(MR.strings.names_failed_registry_refused)
+      "signatureRefused" -> generalGetString(MR.strings.names_failed_signature_refused)
+      "monthEnded" -> generalGetString(MR.strings.names_failed_month_ended)
+      else -> reason.failReason
+    }
+    is NotRegisteredReason.Ended -> generalGetString(MR.strings.names_failed_ended)
+    is NotRegisteredReason.Closed -> generalGetString(MR.strings.names_failed_ended)
+  }
+
   suspend fun apiGetBadgeState(rh: Long?, userId: Long): Pair<BadgeState?, List<OpenStorePurchase>> {
     val r = sendCmd(rh, CC.ApiGetBadgeState(userId))
     if (r is API.Result && r.res is CR.BadgeStateR) return r.res.badgeState to r.res.storePurchases
@@ -3722,6 +3846,13 @@ object ChatController {
             BadgeModel.setAlert(rhId, r.user.userId, r.badgeAlert)
           }
         }
+      is CR.NameOrderChanged ->
+        if (rhId == chatModel.remoteHostId()) {
+          withContext(Dispatchers.Main) {
+            chatModel.updateUser(r.user.updateRemoteHostId(rhId))
+            NamesModel.update(rhId, r.user.userId, r.nameOrder)
+          }
+        }
       is CR.StorePurchaseCredited ->
         withLongRunningApi { BadgeStore.storePurchaseCredited(rhId, r.user, r.invoiceId) }
       is CR.StorePurchaseRefused ->
@@ -4263,6 +4394,14 @@ sealed class CC {
   class ApiGetBadgeState(val userId: Long): CC()
   class ApiGetBadgeLedger(val userId: Long, val badgePurchaseId: Long): CC()
   class ApiAckBadgeAlert(val userId: Long, val badgePurchaseId: Long, val alertKind: BadgeAlertKind, val snooze: Boolean, val episode: String): CC()
+  class ApiGetWallet(val userId: Long): CC()
+  class ApiCreateWallet: CC()
+  class ApiExportWalletMnemonic: CC()
+  class ApiCheckNameCode(val userId: Long, val code: String): CC()
+  class ApiSearchName(val userId: Long, val name: String): CC()
+  class ApiCreateNameOrder(val userId: Long, val name: String, val opens: NameOpens, val code: String): CC()
+  class ApiRegisterNameWithCode(val userId: Long, val nameOrderId: Long, val termsHash: String): CC()
+  class ApiGetNameOrders(val userId: Long): CC()
   // misc
   class ShowVersion(): CC()
   class ResetAgentServersStats(): CC()
@@ -4491,6 +4630,14 @@ sealed class CC {
     is ApiGetBadgeState -> "/_badge state $userId"
     is ApiGetBadgeLedger -> "/_badge ledger $userId $badgePurchaseId"
     is ApiAckBadgeAlert -> "/_badge ack $userId $badgePurchaseId ${badgeAlertKindParam(alertKind)} ${onOff(snooze)} $episode"
+    is ApiGetWallet -> "/_wallet $userId"
+    is ApiCreateWallet -> "/_wallet create new"
+    is ApiExportWalletMnemonic -> "/_wallet export master"
+    is ApiCheckNameCode -> "/_name code $userId $code"
+    is ApiSearchName -> "/_name search $userId $name"
+    is ApiCreateNameOrder -> "/_name order $userId $name ${opens.cmdString} $code"
+    is ApiRegisterNameWithCode -> "/_name register $userId $nameOrderId $termsHash"
+    is ApiGetNameOrders -> "/_name orders $userId"
     is ShowVersion -> "/version"
     is ResetAgentServersStats -> "/reset servers stats"
     is GetAgentSubsTotal -> "/get subs total $userId"
@@ -4678,6 +4825,14 @@ sealed class CC {
     is ApiGetBadgeState -> "apiGetBadgeState"
     is ApiGetBadgeLedger -> "apiGetBadgeLedger"
     is ApiAckBadgeAlert -> "apiAckBadgeAlert"
+    is ApiGetWallet -> "apiGetWallet"
+    is ApiCreateWallet -> "apiCreateWallet"
+    is ApiExportWalletMnemonic -> "apiExportWalletMnemonic"
+    is ApiCheckNameCode -> "apiCheckNameCode"
+    is ApiSearchName -> "apiSearchName"
+    is ApiCreateNameOrder -> "apiCreateNameOrder"
+    is ApiRegisterNameWithCode -> "apiRegisterNameWithCode"
+    is ApiGetNameOrders -> "apiGetNameOrders"
     is ShowVersion -> "showVersion"
     is ResetAgentServersStats -> "resetAgentServersStats"
     is GetAgentSubsTotal -> "getAgentSubsTotal"
@@ -4701,6 +4856,8 @@ sealed class CC {
       is TestStorageEncryption -> TestStorageEncryption(obfuscate(key))
       // a code or a store receipt is a bearer secret until it is redeemed, and the terminal shows and copies cmdString
       is ApiRedeemBadgeCode -> ApiRedeemBadgeCode(userId, obfuscate(code))
+      is ApiCheckNameCode -> ApiCheckNameCode(userId, obfuscate(code))
+      is ApiCreateNameOrder -> ApiCreateNameOrder(userId, name, opens, obfuscate(code))
       is ApiPurchaseBadge -> ApiPurchaseBadge(userId, echoedInvoiceId, origin, when (payment) {
         is ServicePayment.Google -> ServicePayment.Google(payment.productId, obfuscate(payment.token))
       })
@@ -7099,6 +7256,13 @@ sealed class CR {
   @Serializable @SerialName("badgeAlert") class BadgeAlertR(val user: UserRef, val badgeAlert: BadgeAlert): CR()
   @Serializable @SerialName("storePurchaseCredited") class StorePurchaseCredited(val user: UserRef, val invoiceId: String): CR()
   @Serializable @SerialName("storePurchaseRefused") class StorePurchaseRefused(val user: UserRef, val invoiceId: String, val refusal: BadgeIssueFailure): CR()
+  @Serializable @SerialName("wallet") class WalletR(val user: UserRef, val walletInfo: WalletInfo): CR()
+  @Serializable @SerialName("walletMnemonic") class WalletMnemonic(val user: UserRef, val mnemonic: String): CR()
+  @Serializable @SerialName("nameCodeCheck") class NameCodeCheckR(val user: UserRef, val nameCodeCheck: NameCodeCheck): CR()
+  @Serializable @SerialName("nameSearch") class NameSearchR(val user: UserRef, val nameSearch: NameSearch): CR()
+  @Serializable @SerialName("nameOrder") class NameOrderR(val user: UserRef, val nameOrder: NameOrder): CR()
+  @Serializable @SerialName("nameOrders") class NameOrdersR(val user: UserRef, val nameOrders: List<NameOrder>, val wordsShown: Boolean): CR()
+  @Serializable @SerialName("nameOrderChanged") class NameOrderChanged(val user: User, val nameOrder: NameOrder): CR()
   // general
   @Serializable class Response(val type: String, val json: String): CR()
   @Serializable class Invalid(val str: String): CR()
@@ -7296,6 +7460,13 @@ sealed class CR {
     is BadgeAlertR -> "badgeAlert"
     is StorePurchaseCredited -> "storePurchaseCredited"
     is StorePurchaseRefused -> "storePurchaseRefused"
+    is WalletR -> "wallet"
+    is WalletMnemonic -> "walletMnemonic"
+    is NameCodeCheckR -> "nameCodeCheck"
+    is NameSearchR -> "nameSearch"
+    is NameOrderR -> "nameOrder"
+    is NameOrdersR -> "nameOrders"
+    is NameOrderChanged -> "nameOrderChanged"
     is Response -> "* $type"
     is Invalid -> "* invalid json"
   }
@@ -7510,6 +7681,13 @@ sealed class CR {
     is BadgeAlertR -> withUser(user, json.encodeToString(badgeAlert))
     is StorePurchaseCredited -> withUser(user, "invoiceId: $invoiceId")
     is StorePurchaseRefused -> withUser(user, "invoiceId: $invoiceId\nrefusal: ${refusal.tag}")
+    is WalletR -> withUser(user, json.encodeToString(walletInfo))
+    is WalletMnemonic -> withUser(user, noDetails())
+    is NameCodeCheckR -> withUser(user, json.encodeToString(nameCodeCheck))
+    is NameSearchR -> withUser(user, json.encodeToString(nameSearch))
+    is NameOrderR -> withUser(user, json.encodeToString(nameOrder))
+    is NameOrdersR -> withUser(user, "${json.encodeToString(nameOrders)}\nwordsShown: $wordsShown")
+    is NameOrderChanged -> withUser(user, json.encodeToString(nameOrder))
     is Response -> json
     is Invalid -> str
   }
@@ -8153,6 +8331,7 @@ sealed class ChatErrorType {
       is AgentNoSubResult -> "agentNoSubResult"
       is CommandError -> "commandError $message"
       is CEBadgeRedeemError -> "badgeRedeemError ${badgeRedeemError.string}"
+      is CENameOrderError -> "nameOrderError ${nameOrderError.string}"
       is ServerProtocol -> "serverProtocol"
       is AgentCommandError -> "agentCommandError"
       is InvalidFileDescription -> "invalidFileDescription"
@@ -8239,6 +8418,7 @@ sealed class ChatErrorType {
   @Serializable @SerialName("agentNoSubResult") class AgentNoSubResult(val agentConnId: String): ChatErrorType()
   @Serializable @SerialName("commandError") class CommandError(val message: String): ChatErrorType()
   @Serializable @SerialName("badgeRedeemError") class CEBadgeRedeemError(val badgeRedeemError: BadgeRedeemError): ChatErrorType()
+  @Serializable @SerialName("nameOrderError") class CENameOrderError(val nameOrderError: NameOrderError): ChatErrorType()
   @Serializable @SerialName("serverProtocol") object ServerProtocol: ChatErrorType()
   @Serializable @SerialName("agentCommandError") class AgentCommandError(val message: String): ChatErrorType()
   @Serializable @SerialName("invalidFileDescription") class InvalidFileDescription(val message: String): ChatErrorType()
@@ -8335,6 +8515,9 @@ sealed class StoreError {
       is UsageConditionsNotFound -> "usageConditionsNotFound"
       is InvalidQuote -> "invalidQuote"
       is InvalidMention -> "invalidMention"
+      is WalletNotFound -> "walletNotFound"
+      is DuplicateWallet -> "duplicateWallet"
+      is NameOrderNotFound -> "nameOrderNotFound $nameOrderId"
     }
 
   @Serializable @SerialName("duplicateName") object DuplicateName: StoreError()
@@ -8418,6 +8601,9 @@ sealed class StoreError {
   @Serializable @SerialName("usageConditionsNotFound") object UsageConditionsNotFound: StoreError()
   @Serializable @SerialName("invalidQuote") object InvalidQuote: StoreError()
   @Serializable @SerialName("invalidMention") object InvalidMention: StoreError()
+  @Serializable @SerialName("walletNotFound") object WalletNotFound: StoreError()
+  @Serializable @SerialName("duplicateWallet") object DuplicateWallet: StoreError()
+  @Serializable @SerialName("nameOrderNotFound") class NameOrderNotFound(val nameOrderId: Long): StoreError()
 }
 
 @Serializable
