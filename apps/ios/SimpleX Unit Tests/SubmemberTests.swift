@@ -26,7 +26,7 @@ final class SubmemberTests: XCTestCase {
         try replay("submembers/members")
         let members = await apiListMembers(1) ?? []
         let reviewer = try XCTUnwrap(members.first { $0.memberProfile.displayName == "reviewer" })
-        XCTAssertEqual(reviewer.memberVia, "memberVia")
+        XCTAssertEqual(reviewer.memberVia?.memberName, "alice")
     }
 
     @MainActor
@@ -42,15 +42,14 @@ final class SubmemberTests: XCTestCase {
     @MainActor
     func testHeaderQuoteAndMemberRowsNameMemberItIsVia() async throws {
         try replay("submembers/received")
-        ChatModel.shared.groupMembers = (await apiListMembers(1) ?? []).map(GMember.init)
+        let members = await apiListMembers(1) ?? []
         let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 2))
         guard case let .groupRcv(sender) = chat.chatItems.first?.chatDir,
               case let .groupRcv(quoted) = chat.chatItems.last?.quotedItem?.chatDir else {
             return XCTFail("no item of a member and no quote of it: \(chat.chatItems)")
         }
-        let reviewer = try XCTUnwrap(ChatModel.shared.groupMembers.first { $0.displayName == "reviewer" })
-        XCTAssertEqual([sender, quoted, reviewer.wrapped].map(ChatModel.shared.memberViaName), ["alice", "alice", "alice"])
-        XCTAssertEqual(chat.chatItems.map { $0.chatDir.memberVia != nil || $0.quotedItem?.chatDir?.memberVia != nil }, [true, true])
+        let reviewer = try XCTUnwrap(members.first { $0.displayName == "reviewer" })
+        XCTAssertEqual([sender, quoted, reviewer].map { $0.memberVia?.memberName }, ["alice", "alice", "alice"])
     }
 
     @MainActor
@@ -69,7 +68,7 @@ final class SubmemberTests: XCTestCase {
         let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 2))
         let alice = try XCTUnwrap(members.first { $0.displayName == "alice" })
         let item = try XCTUnwrap(chat.chatItems.first)
-        XCTAssertEqual(itemNtfEntityId(chat.chatInfo, item, connEntities(chat.chatInfo, members)), alice.id)
+        XCTAssertEqual(itemNtfEntityId(chat.chatInfo, item), alice.id)
     }
 
     @MainActor
@@ -79,7 +78,7 @@ final class SubmemberTests: XCTestCase {
         let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 2))
         let bob = try XCTUnwrap(members.first { $0.displayName == "bob" })
         let item = try XCTUnwrap(chat.chatItems.first)
-        XCTAssertEqual(itemNtfEntityId(chat.chatInfo, item, connEntities(chat.chatInfo, members)), bob.id)
+        XCTAssertEqual(itemNtfEntityId(chat.chatInfo, item), bob.id)
     }
 
     @MainActor
@@ -89,7 +88,7 @@ final class SubmemberTests: XCTestCase {
         let (chat, _) = try await apiGetChat(chatId: "#1", scope: nil, pagination: .last(count: 2))
         let bob = try XCTUnwrap(members.first { $0.displayName == "bob" })
         let item = try XCTUnwrap(chat.chatItems.last)
-        XCTAssertEqual(itemNtfEntityId(chat.chatInfo, item, connEntities(chat.chatInfo, members)), bob.id)
+        XCTAssertEqual(itemNtfEntityId(chat.chatInfo, item), bob.id)
     }
 
     @MainActor
@@ -166,13 +165,6 @@ final class SubmemberTests: XCTestCase {
         await processReceivedMsg(events[0])
         await processReceivedMsg(events[2])
         return reviewer
-    }
-
-    private func connEntities(_ chatInfo: ChatInfo, _ members: [GroupMember]) -> [ConnectionEntity] {
-        guard case let .group(groupInfo, _) = chatInfo else { return [] }
-        return members.compactMap { member in
-            member.activeConn.map { ConnectionEntity.rcvGroupMsgConnection(entityConnection: $0, groupInfo: groupInfo, groupMember: member) }
-        }
     }
 
     @MainActor

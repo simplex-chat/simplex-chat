@@ -607,10 +607,6 @@ final class ChatModel: ObservableObject {
         return nil
     }
 
-    func memberViaName(_ member: GroupMember) -> String? {
-        member.memberVia.flatMap { via in groupMembers.first { $0.wrapped.memberId == via }?.wrapped.displayName }
-    }
-
     func loadGroupMembers(_ groupInfo: GroupInfo, updateView: @escaping () -> Void = {}) async {
         let groupMembers = await apiListMembers(groupInfo.groupId) ?? []
         await MainActor.run {
@@ -986,7 +982,7 @@ final class ChatModel: ObservableObject {
             case .groupSnd:
                 if case let .member(m) = item.meta.sentAs, m.groupMemberId == removedMember.groupMemberId { return true }
                 return removedMember.groupMemberId == groupInfo.membership.groupMemberId
-            case let .groupRcv(groupMember): return groupMember.groupMemberId == removedMember.groupMemberId || groupMember.memberVia == removedMember.memberId
+            case let .groupRcv(groupMember): return groupMember.groupMemberId == removedMember.groupMemberId || groupMember.memberVia?.groupMemberId == removedMember.groupMemberId
             default: return false
             }
         }
@@ -1452,7 +1448,7 @@ final class ChatModel: ObservableObject {
     }
 
     private func removeSubmembers(_ groupInfo: GroupInfo, _ member: GroupMember) {
-        for gMember in groupMembers where gMember.wrapped.memberVia == member.memberId {
+        for gMember in groupMembers where gMember.wrapped.memberVia?.groupMemberId == member.groupMemberId {
             var submember = gMember.wrapped
             submember.memberStatus = .memRemoved
             _ = upsertGroupMember(groupInfo, submember)

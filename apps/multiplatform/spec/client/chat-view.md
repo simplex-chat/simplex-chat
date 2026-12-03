@@ -136,7 +136,7 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
 
 ### Submembers
 
-A submember, a member with `memberVia`, is shown with the name of the member it is via: the member whose `memberId` is `memberVia`, from the loaded `groupMembers` ([`ChatModel.memberViaName`](../../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L430-L431)).
+A submember, a member with `memberVia`, is shown with the name of the member it is via, `memberVia.memberName`, sent by the core with the member.
 
 ```
 place                   shown
@@ -146,9 +146,10 @@ quotes                  "via <name>" after the quoted member's name (FramedItemV
 member list             "via <name>" in place of the status (MemberRow.memberConnStatus, member_via)
 member info             row "Via" (info_row_via) with the name, after the role; the message, call and video
                         buttons and "Chat with member" hidden; the security code not requested (GroupMember.canVerifyCode)
-loading                 ChatItemsList loads the members when an item or its quote is from a submember and the members
-                        are not loaded; removeMemberDialog and deleteMemberMessagesDialog of member info load them
-                        before the alert when they are not loaded and the member is an admin or an owner
+loading                 removeMemberDialog and deleteMemberMessagesDialog of member info get the member's submembers
+                        (apiListSubmembers) before the alert when the member is an admin or an owner; otherwise, and
+                        in the alerts of group info and the removal of blocked members, the loaded submembers are
+                        counted (loadedSubmembers)
 removal of submembers   ChatsContext.upsertGroupMember records the loaded submembers of a member it records as left or
                         removed as removed, the user's membership included
 removal alerts          "Also 2 members via this member." ("via these members" for several members) after
@@ -532,7 +533,7 @@ A date change does not repeat the sender row.
 |---|---|---|---|---|---|
 | `ChannelRcv`, `GroupSnd` with `sentAs` `SendAs.Group` | Channel name | "channel" (`channel_role_label`) | `ProfileImage` of the group, `toEdge` | `showChatInfo` | For `GroupSnd` |
 | `DirectRcv` | Contact display name and badge | None | None | None | No |
-| `GroupRcv` | `memberNames` of the merged members; badge and "via <name>" (`memberViaName`) for one member | Member role when above `Member`, for one member | `MemberImage`, `toEdge` | `showMemberInfo` | No |
+| `GroupRcv` | `memberNames` of the merged members; badge and "via <name>" (`memberVia.memberName`) for one member | Member role when above `Member`, for one member | `MemberImage`, `toEdge` | `showMemberInfo` | No |
 | `GroupSnd` | `groupInfo.membership` display name and badge | Membership role when above `Member` | `MemberImage(membership)`, `toEdge` | None | Yes |
 | Other, incognito chat | "Incognito" | None | None | None | Yes |
 | Other (`DirectSnd`, `LocalSnd`, `LocalRcv`) | Current user display name and badge | None | None | None | Yes |

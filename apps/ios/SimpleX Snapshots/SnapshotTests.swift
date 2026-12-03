@@ -1197,17 +1197,13 @@ struct RemoveMemberWithSubmembersAlert_Previews: PreviewProvider {
         var claude = GroupMember.sampleData
         claude.memberId = "Claude"
         claude.memberProfile = LocalProfile(profileId: 2, displayName: "Claude", fullName: "", localAlias: "")
-        let submembers = [Int64(3), 4].map { id -> GMember in
+        let submembers = [Int64(3), 4].map { id -> GroupMember in
             var submember = GroupMember.sampleData
             submember.groupMemberId = id
-            submember.memberVia = claude.memberId
-            return GMember(submember)
+            return submember
         }
         return Color.clear.background(AlertControllerPreview {
-            let members = ChatModel.shared.groupMembers
-            ChatModel.shared.groupMembers = submembers
-            defer { ChatModel.shared.groupMembers = members }
-            return removeMemberAlert(previewGroup(.owner), claude, dismiss: nil)
+            removeMemberAlert(previewGroup(.owner), claude, submembers, dismiss: nil)
         })
     }
 }
@@ -1217,17 +1213,13 @@ struct DeleteMemberMessagesWithSubmembersAlert_Previews: PreviewProvider {
         var claude = GroupMember.sampleData
         claude.memberId = "Claude"
         claude.memberProfile = LocalProfile(profileId: 2, displayName: "Claude", fullName: "", localAlias: "")
-        let submembers = [Int64(3), 4].map { id -> GMember in
+        let submembers = [Int64(3), 4].map { id -> GroupMember in
             var submember = GroupMember.sampleData
             submember.groupMemberId = id
-            submember.memberVia = claude.memberId
-            return GMember(submember)
+            return submember
         }
         return Color.clear.background(AlertControllerPreview {
-            let members = ChatModel.shared.groupMembers
-            ChatModel.shared.groupMembers = submembers
-            defer { ChatModel.shared.groupMembers = members }
-            return deleteMemberMessagesAlert(previewGroup(.owner), claude, dismiss: nil)
+            deleteMemberMessagesAlert(previewGroup(.owner), claude, submembers, dismiss: nil)
         })
     }
 }
@@ -1868,14 +1860,12 @@ private final class SnapshotFixtures {
         claude.memberProfile.peerType = .agent
         var reviewer = Self.member(6, "reviewer", .member)
         reviewer.memberProfile.peerType = .agent
-        reviewer.memberVia = claude.memberId
+        reviewer.memberVia = MemberVia(groupMemberId: claude.groupMemberId, memberId: claude.memberId, memberName: claude.displayName)
         reviewer.activeConn = nil
         var investigator = Self.member(7, "postgres-integration-test-investigator", .member)
         investigator.memberProfile.peerType = .agent
-        investigator.memberVia = claude.memberId
+        investigator.memberVia = reviewer.memberVia
         investigator.activeConn = nil
-        let m = ChatModel()
-        m.groupMembers = [GMember(claude)]
         let question = "Shall I fix them?"
         return chatRows(teamChat, [
             msg(.groupRcv(groupMember: claude), "reviewer is running the tests.", -9),
@@ -1885,7 +1875,6 @@ private final class SnapshotFixtures {
             msg(.groupSnd, "Fix and push.", -3, quote: quote(.groupRcv(groupMember: reviewer), question)),
             msg(.groupRcv(groupMember: investigator), "Both fail on a missing index.", -1)
         ], terminal: terminal)
-        .environmentObject(m)
     }
 
     func paragraphs() -> some View {

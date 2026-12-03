@@ -1833,13 +1833,6 @@ fun BoxScope.ChatItemsList(
     }
   }
   val reversedChatItems = remember { derivedStateOf { chatsCtx.chatItems.value.asReversed() } }
-  if (chatInfo is ChatInfo.Group) {
-    LaunchedEffect(chatInfo.id) {
-      snapshotFlow { !chatModel.membersLoaded.value && reversedChatItems.value.any { it.chatDir.memberVia != null || it.quotedItem?.chatDir?.memberVia != null } }
-        .filter { it }
-        .collect { setGroupMembers(remoteHostId, chatInfo.groupInfo, chatModel) }
-    }
-  }
   val reportsCount = reportsCount(chatInfo.id)
   val supportUnreadCount = supportUnreadCount(chatInfo.id)
   val topPaddingToContent = topPaddingToContent(
@@ -2105,7 +2098,7 @@ fun BoxScope.ChatItemsList(
                         color = MaterialTheme.colors.secondary,
                         overflow = TextOverflow.Ellipsis,
                         maxLines = 1,
-                        via = if (memCount == 1) chatModel.memberViaName(member) else null
+                        via = if (memCount == 1) member.memberVia?.memberName else null
                       )
                       if (memCount == 1 && member.memberRole > GroupMemberRole.Member) {
                         val tailRendered = chatItemTailRendered(cItem, itemSeparation.largeGap, revealed = true)
@@ -4119,9 +4112,7 @@ fun PreviewGroupChatLayoutTerminalSession() = CompositionLocalProvider(LocalTerm
 
 @Preview
 @Composable
-fun PreviewGroupChatLayoutSubmember() = GroupMembersPreview(listOf(previewClaude)) {
-  GroupChatLayoutPreview(submemberPreview())
-}
+fun PreviewGroupChatLayoutSubmember() = GroupChatLayoutPreview(submemberPreview())
 
 @Preview
 @Composable

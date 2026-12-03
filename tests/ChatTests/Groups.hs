@@ -1955,10 +1955,12 @@ testGroupMemFwdInvalidMember =
       createGroup3 "team" alice bob cath
       bobMemId <- memberIdByName alice "bob"
       cathMemId <- memberIdByName bob "cath"
-      sendMemFwd alice "bob" bobMemId bobProfile
+      sendMemFwd alice "bob" bobMemId bobProfile Nothing
       bob <## "cannot add member - duplicate member ID"
       memberConnCount bob "bob" `shouldReturn` 0
-      sendMemFwd bob "alice" cathMemId cathProfile
+      sendMemFwd alice "bob" cathMemId cathProfile (Just bobMemId)
+      bob <## "exception: x.grp.mem.fwd: submembers have no connections"
+      sendMemFwd bob "alice" cathMemId cathProfile Nothing
       alice <## "contact bob has insufficient permissions for this group action"
       cath #> "#team hello"
       concurrently_
@@ -1972,18 +1974,18 @@ testGroupMemFwdInvalidMember =
             cath <## "#team: alice removed you from the group (signed)"
             cath <## "use /d #team to delete the group"
         ]
-      sendMemFwd alice "bob" cathMemId cathProfile
+      sendMemFwd alice "bob" cathMemId cathProfile Nothing
       bob <## "contact alice has insufficient permissions for this group action"
       memberConnCount alice "cath" `shouldReturn` 0
       memberConnCount bob "cath" `shouldReturn` 0
   where
-    sendMemFwd cc toName memId p = do
+    sendMemFwd cc toName memId p via = do
       let ChatController {smpAgent} = chatController cc
       introInv <- withCCUser cc $ \user ->
         runExceptT (createConnection smpAgent NRMInteractive (aUserId user) True False SCMInvitation Nothing Nothing IKPQOff False SMSubscribe)
           >>= either (fail . show) (\(_, CCLink groupConnReq _) -> pure IntroInvitation {groupConnReq})
       connId <- relayConnIdToMember cc toName
-      agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemFwd (MemberInfo memId GRMember Nothing p Nothing Nothing) introInv)
+      agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemFwd (MemberInfo memId GRMember Nothing p Nothing via) introInv)
     memberConnCount :: TestCC -> T.Text -> IO Int
     memberConnCount cc name = do
       [Only n] <- withCCTransaction cc $ \db ->
@@ -17456,7 +17458,8 @@ testSubmemberViaRemoved ps = do
         createGroup3 "team" alice bob cath
         addSubmember bob "member"
         mapM_ (<## "#team: bob added reviewer to the group (via bob)") [alice, cath]
-        apiFixture "submembers/member-with-one-submember" cath [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1"]}
+        GroupMember {groupMemberId = bobId} <- getTestMember cath "team" "bob"
+        apiFixture "submembers/member-with-one-submember" cath [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1", "/_submembers #1 " <> show bobId]}
         bob ##> "/_add submember #1 member json {\"displayName\": \"tester\", \"fullName\": \"\"}"
         bob <## "#team: you added tester to the group"
         mapM_ (<## "#team: bob added tester to the group (via bob)") [alice, cath]
@@ -17468,7 +17471,7 @@ testSubmemberViaRemoved ps = do
         bob ##> ("/_send #1(as_member=" <> show testerId <> ") text hey")
         bob <# "#team hey"
         [alice, cath] *<# "#team tester> hey"
-        apiFixture "submembers/member-with-two-submembers" cath [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1"]}
+        apiFixture "submembers/member-with-two-submembers" cath [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1", "/_submembers #1 " <> show bobId]}
         eventsFixture "submembers/user-removed" events $ do
           cath ##> "+1 #team hi"
           cath <## "added 👍"
@@ -17484,7 +17487,7 @@ testSubmemberViaRemoved ps = do
                 bob <## "#team: cath removed you from the group (signed)"
                 bob <## "use /d #team to delete the group"
             ]
-        apiFixture "submembers/removed-member-with-submembers" cath [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1"]}
+        apiFixture "submembers/removed-member-with-submembers" cath [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1", "/_submembers #1 " <> show bobId]}
         forM_ [alice, bob, cath] $ \cc -> reviewerStatus cc `shouldReturn` ["removed"]
 
 testSubmemberViaRemovedWithMessages :: HasCallStack => TestParams -> IO ()

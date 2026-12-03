@@ -1525,7 +1525,7 @@ fun previewClaudeSubmember(id: Long, name: String): GroupMember = GroupMember.sa
   memberContactId = null,
   memberContactProfileId = id,
   activeConn = null,
-  memberVia = previewClaude.memberId
+  memberVia = MemberVia(previewClaude.groupMemberId, previewClaude.memberId, previewClaude.displayName)
 )
 
 @Composable

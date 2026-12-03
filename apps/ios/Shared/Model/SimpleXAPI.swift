@@ -2125,6 +2125,12 @@ func apiListMembers(_ groupId: Int64) async -> [GroupMember]? {
     return nil
 }
 
+func apiListSubmembers(_ groupId: Int64, _ groupMemberId: Int64) async -> [GroupMember] {
+    let r: APIResult<ChatResponse2> = await chatApiSendCmd(.apiListSubmembers(groupId: groupId, groupMemberId: groupMemberId))
+    if case let .result(.groupMembers(_, group)) = r { return group.members }
+    return []
+}
+
 func filterMembersToAdd(_ ms: [GMember]) -> [Contact] {
     let memberContactIds = ms.compactMap{ m in m.wrapped.memberCurrent ? m.wrapped.memberContactId : nil }
     return ChatModel.shared.chats

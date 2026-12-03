@@ -1796,16 +1796,16 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       Just sender@GroupMember {memberRole, memberVia = Nothing}
         | not (useRelays' gInfo) && memberRole >= GRAdmin -> do
             unknownRole <- unknownMemberRole gInfo
-            withStore (\db -> getCreateUnknownGMByMemberId db cxt user gInfo memberId memberName unknownRole True >>= traverse (viaSender db (memberId' sender))) >>= \case
+            withStore (\db -> getCreateUnknownGMByMemberId db cxt user gInfo memberId memberName unknownRole True >>= traverse (viaSender db sender)) >>= \case
               Just author
-                | memberVia author /= Just (memberId' sender) -> messageError "member is not a submember of the sender" $> Nothing
+                | not (author `isSubmemberOf` sender) -> messageError "member is not a submember of the sender" $> Nothing
                 | memberRemoved author -> Nothing <$ logInfo ("ignoring content of removed submember, group " <> tshow (groupId' gInfo))
                 | otherwise -> processAs author
               Nothing -> messageError "submember not found" $> Nothing
       _ -> messageError "member is not allowed to send as member" $> Nothing
       where
-        viaSender db viaId (author, created)
-          | created = author {memberVia = Just viaId} <$ liftIO (setMemberVia db author viaId)
+        viaSender db sender (author, created)
+          | created = liftIO $ setMemberVia db author sender
           | otherwise = pure author
         processAs author
           | blockedByAdmin author = (moderatorsContext =<<) <$> a (Just author)
@@ -3494,9 +3494,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         _ -> messageError "x.grp.mem.inv can be only sent by invitee member"
 
     xGrpMemFwd :: GroupInfoKeys -> GroupMember -> MemberInfo -> IntroInvitation -> CM ()
-    xGrpMemFwd g@(GIK gInfo@GroupInfo {membership, chatSettings} _) m@GroupMember {localDisplayName = c} memInfo@(MemberInfo memId memRole memChatVRange _ _ _) IntroInvitation {groupConnReq} = do
+    xGrpMemFwd g@(GIK gInfo@GroupInfo {membership, chatSettings} _) m@GroupMember {localDisplayName = c} memInfo@(MemberInfo memId memRole memChatVRange _ _ via_) IntroInvitation {groupConnReq} = do
       let GroupMember {memberId = membershipMemId} = membership
       checkHostRole m memRole
+      when (isJust via_) $ throwChatError $ CEException "x.grp.mem.fwd: submembers have no connections"
       when (memId == membershipMemId) $ throwChatError CEGroupDuplicateMemberId
       (toMember, fromAnnouncer) <- withStore $ \db -> do
         toMember <-

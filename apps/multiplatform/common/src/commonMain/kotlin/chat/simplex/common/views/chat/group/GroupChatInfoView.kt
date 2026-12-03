@@ -421,7 +421,7 @@ fun removeMemberAlert(rhId: Long?, groupInfo: GroupInfo, mem: GroupMember) {
       MR.strings.member_will_be_removed_from_chat_cannot_be_undone
     AlertManager.shared.showAlertDialogButtonsColumn(
       generalGetString(titleId),
-      generalGetString(messageId) + removedSubmembersText(listOf(mem)),
+      generalGetString(messageId) + removedSubmembersText(listOf(mem), loadedSubmembers(listOf(mem))),
       belowTextContent = { CannotBlockWarning(listOf(mem)) },
       buttons = {
         Column {
@@ -459,7 +459,7 @@ internal fun removeMembersAlert(rhId: Long?, groupInfo: GroupInfo, members: List
     MR.strings.members_will_be_removed_from_chat_cannot_be_undone
   AlertManager.shared.showAlertDialogButtonsColumn(
     generalGetString(MR.strings.button_remove_members_question),
-    generalGetString(messageId) + removedSubmembersText(members),
+    generalGetString(messageId) + removedSubmembersText(members, loadedSubmembers(members)),
     belowTextContent = { CannotBlockWarning(members) },
     buttons = {
       Column {
@@ -1223,7 +1223,7 @@ fun MemberRow(member: GroupMember, user: Boolean = false, infoPage: Boolean = tr
     } else if (member.activeConn?.connInactive == true) {
       generalGetString(MR.strings.member_info_member_inactive)
     } else {
-      chatModel.memberViaName(member)?.let { String.format(generalGetString(MR.strings.member_via), it) } ?: member.memberStatus.shortText
+      member.memberVia?.let { String.format(generalGetString(MR.strings.member_via), it.memberName) } ?: member.memberStatus.shortText
     }
   }
 
@@ -1564,7 +1564,7 @@ fun PreviewGroupChatInfoLayout() {
 
 @Preview
 @Composable
-fun PreviewMemberRowsSubmember() = GroupMembersPreview(listOf(previewClaude)) {
+fun PreviewMemberRowsSubmember() {
   SimpleXTheme {
     Column(Modifier.padding(horizontal = DEFAULT_PADDING)) {
       MemberRow(GroupInfo.sampleData.membership, user = true)

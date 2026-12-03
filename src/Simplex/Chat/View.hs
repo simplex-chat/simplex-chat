@@ -22,7 +22,7 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Char (isSpace, toUpper)
 import Data.Function (on)
 import Data.Int (Int64)
-import Data.List (find, groupBy, intercalate, intersperse, nub, sortOn)
+import Data.List (groupBy, intercalate, intersperse, nub, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
@@ -1463,14 +1463,11 @@ viewGroupMembers (Group GroupInfo {membership} members) = map groupMember . filt
     role :: GroupMember -> Text
     role GroupMember {memberRole} = textEncode memberRole
     category m = case (memberVia m, memberCategory m) of
-      (Just viaId, _) -> ["via " <> viaName viaId]
+      (Just MemberVia {groupMemberId = viaId, memberName}, _) -> ["via " <> if viaId == groupMemberId' membership then "you" else memberName]
       (_, GCUserMember) -> ["you"]
       (_, GCInviteeMember) -> ["invited"]
       (_, GCHostMember) -> ["host"]
       _ -> []
-    viaName viaId
-      | sameMemberId viaId membership = "you"
-      | otherwise = maybe (nameFromMemberId viaId) (\GroupMember {localDisplayName} -> localDisplayName) $ find (sameMemberId viaId) members
     status m = case memberStatus m of
       GSMemRejected -> ["rejected"]
       GSMemRemoved -> ["removed"]

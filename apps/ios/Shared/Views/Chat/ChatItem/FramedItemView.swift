@@ -366,8 +366,8 @@ struct FramedItemView: View {
                             .foregroundColor(qi.chatDir == .groupSnd ? .accentColor : theme.colors.secondary)
                             .lineLimit(1)
                             .if(terminal) { $0.modifier(terminalLineBox(UIFont.systemFont(ofSize: terminalNameSize), nil, theme)) }
-                        if case let .groupRcv(member) = qi.chatDir, let via = m.memberViaName(member) {
-                            MemberVia(name: via, nameSize: terminal ? terminalNameSize : UIFont.preferredFont(forTextStyle: .caption1).pointSize)
+                        if case let .groupRcv(member) = qi.chatDir, let via = member.memberVia?.memberName {
+                            MemberViaText(name: via, nameSize: terminal ? terminalNameSize : UIFont.preferredFont(forTextStyle: .caption1).pointSize)
                                 .foregroundColor(theme.colors.secondary)
                         }
                     }

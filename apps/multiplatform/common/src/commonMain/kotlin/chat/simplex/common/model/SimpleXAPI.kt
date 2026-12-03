@@ -2613,6 +2613,13 @@ object ChatController {
     return null
   }
 
+  suspend fun apiListSubmembers(rh: Long?, groupId: Long, groupMemberId: Long): List<GroupMember> {
+    val r = sendCmd(rh, CC.ApiListSubmembers(groupId, groupMemberId))
+    if (r is API.Result && r.res is CR.GroupMembers) return r.res.group.members
+    Log.e(TAG, "apiListSubmembers bad response: ${r.responseType} ${r.details}")
+    return emptyList()
+  }
+
   suspend fun apiUpdateGroup(rh: Long?, groupId: Long, groupProfile: GroupProfile, isChannel: Boolean): GroupInfo? {
     val r = sendCmd(rh, CC.ApiUpdateGroupProfile(groupId, groupProfile))
     val errorTitle = if (isChannel) MR.strings.error_saving_channel_profile else MR.strings.error_saving_group_profile
@@ -4147,6 +4154,7 @@ sealed class CC {
   class ApiRemoveMembers(val groupId: Long, val memberIds: List<Long>, val withMessages: Boolean, val notice: LinkNotice?): CC()
   class ApiLeaveGroup(val groupId: Long): CC()
   class ApiListMembers(val groupId: Long): CC()
+  class ApiListSubmembers(val groupId: Long, val groupMemberId: Long): CC()
   class ApiUpdateGroupProfile(val groupId: Long, val groupProfile: GroupProfile): CC()
   class ApiSetPublicGroupAccess(val groupId: Long, val access: PublicGroupAccess): CC()
   class APICreateGroupLink(val groupId: Long, val memberRole: GroupMemberRole): CC()
@@ -4366,6 +4374,7 @@ sealed class CC {
     is ApiRemoveMembers -> "/_remove #$groupId ${memberIds.joinToString(",")} messages=${onOff(withMessages)}" + (if (notice != null) " notice=${jsonShort.encodeToString(notice)}" else "")
     is ApiLeaveGroup -> "/_leave #$groupId"
     is ApiListMembers -> "/_members #$groupId"
+    is ApiListSubmembers -> "/_submembers #$groupId $groupMemberId"
     is ApiUpdateGroupProfile -> "/_group_profile #$groupId ${json.encodeToString(groupProfile)}"
     is APICreateGroupLink -> "/_create link #$groupId ${memberRole.name.lowercase()}"
     is APIGroupLinkMemberRole -> "/_set link role #$groupId ${memberRole.name.lowercase()}"
@@ -4564,6 +4573,7 @@ sealed class CC {
     is ApiRemoveMembers -> "apiRemoveMembers"
     is ApiLeaveGroup -> "apiLeaveGroup"
     is ApiListMembers -> "apiListMembers"
+    is ApiListSubmembers -> "apiListSubmembers"
     is ApiUpdateGroupProfile -> "apiUpdateGroupProfile"
     is APICreateGroupLink -> "apiCreateGroupLink"
     is APIGroupLinkMemberRole -> "apiGroupLinkMemberRole"

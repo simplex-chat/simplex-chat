@@ -104,7 +104,7 @@ class SubmemberTest {
   fun userSubmemberIsDecoded() = runBlocking {
     replay("submembers/members")
     val reviewer = ChatController.apiListMembers(null, 1).orEmpty().single { it.memberProfile.displayName == "reviewer" }
-    assertEquals("memberVia", reviewer.memberVia)
+    assertEquals("alice", reviewer.memberVia?.memberName)
   }
 
   @Test

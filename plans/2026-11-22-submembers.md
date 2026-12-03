@@ -30,6 +30,11 @@ Decided by the maintainer on 2026-11-28 (in conversation):
 - submembers are in chat version 23, which is not released, as chain address links are; version 24 is not used ("it doesn't need 24 bump, it can use 23");
 - "Delete member messages?" of a member that left or was removed, whose deletion also deletes the messages of its submembers, adds the line "Also the messages of 2 members via this member." ("Also the messages of 1 member via this member." for one).
 
+Decided by the maintainer on 2026-12-02 (in conversation):
+- the member a member is via is stored by its group member ID; the core sends its group member ID, member ID and display name with the member, and the apps load no members to show it ("via_group_member_id with the name in the payload yes");
+- x.grp.mem.fwd with `via` is rejected ("is that gap 4? then yes, it should be closed");
+- the alerts get a member's submembers with a new command, `/_submembers` ("ok, add the api command, it's not complex").
+
 Facts about Claude Code are those recorded in `plans/2026-11-14-mcp-teammate-profiles.md` (branch `ep/mcp-teammate-profiles`, facts 1 to 9, F1 and F2).
 
 Terms: a submember of V, "a member via V" below, is a member whose messages are sent only by V, as V's own messages with `asMember`; V is "the member it is via". In this plan V is Claude and its submember is a teammate.
@@ -98,7 +103,7 @@ V sends `x.grp.mem.new` with `via` = V's own member ID to its current members, o
 The receiver (xGrpMemNew, Subscriber.hs:3254-3335):
 - checks V's role as for any announcer: admin or higher, and not lower than the member's role (checkHostRole, Subscriber.hs:3256 and 3715-3717);
 - version 23: checks `via` = the announcer's member ID, else rejects the event;
-- creates the member with category post, V as its inviter (createNewGroupMember, Store/Groups.hs:2498), `member_via` = V's member ID, and status connected (version 23) or announced (older clients, Subscriber.hs:3313-3315);
+- creates the member with category post, V as its inviter (createNewGroupMember, Store/Groups.hs:2498), `member_via_group_member_id` = V's record, and status connected (version 23) or announced (older clients, Subscriber.hs:3313-3315);
 - saves the item "Claude added reviewer" (Subscriber.hs:3320-3330).
 
 A member that receives x.grp.mem.new creates a connection for the announced member only on x.grp.mem.fwd (Subscriber.hs:3388-3423). The host sends x.grp.mem.fwd only on x.grp.mem.inv (Subscriber.hs:3379-3386), which is sent only by the joining member's own client (Subscriber.hs:3372-3377). For a member via V, the introduction therefore ends at the announcement.
@@ -114,7 +119,7 @@ The joiner's host introduces a member via V in the batch of introductions (membe
 The receiver of x.grp.mem.intro with `via` (xGrpMemIntro, Subscriber.hs:3337-3370):
 - checks the sender as today: the receiver's host, admin or higher;
 - checks V: a member of the group, admin or higher, not lower than the member's role; else rejects the event;
-- creates the member with category pre, V as its inviter, `member_via` = V's member ID, status connected; creates no connection and sends no x.grp.mem.inv;
+- creates the member with category pre, V as its inviter, `member_via_group_member_id` = V's record, status connected; creates no connection and sends no x.grp.mem.inv;
 - saves no chat item, as for any introduction today.
 
 V is introduced before the member via V in the same batch: the members via another member follow all other members in the batch (introduceMember). A member via V cannot itself be V: receivers reject x.grp.mem.new from a member via another member, and x.grp.mem.intro whose `via` is a member via another member.
@@ -147,8 +152,8 @@ present, sender blocked by an admin         the sender's message, blocked as its
 present, group with relays                  rejected: "member is not allowed to send as member"
 present, sender below admin or a submember  rejected: "member is not allowed to send as member"
 present, M = the member with memberId:
-  M absent                                  M created as an unknown member named memberName, member_via = the sender's member ID
-  M's member_via /= the sender's member ID  rejected: "member is not a submember of the sender"
+  M absent                                  M created as an unknown member named memberName, via the sender
+  M not via the sender                      rejected: "member is not a submember of the sender"
   M removed                                 ignored
   otherwise                                 processed as M's message: M's role, block, moderation, edit window and priority
     M blocked by an admin                   delivered to moderators only, without notifications (moderatorsContext, Delivery.hs)
@@ -179,7 +184,7 @@ Notifications on iOS (Q7 D): the notification service matches each received item
 ```
 item                       entity
 forwarded                  the forwarder (forwardedByMember)
-of a submember             the member it is via: the connection entity of the same group whose member ID is the submember's memberVia, among the entities of the active service instances (NSEThreads.connEntities)
+of a submember             the member it is via (memberVia.groupMemberId)
 other                      the author
 ```
 
@@ -188,7 +193,7 @@ other                      the author
 - Update: x.msg.update with `asMember`; the receiver applies it to M's item, found by M's member ID and the shared message ID (groupMessageUpdate), live flag included. While V is blocked by an admin, the update is V's own (checkSendAsMember): receivers of moderator role or higher save it as V's new blocked item, other receivers drop it, and the host forwards it to moderators only.
 - History: V sends items sent as a submember as its own messages with `asMember` (sendHistory); another admin forwards a received item of a submember as a forward of V's message, with `asMember`; signed items are sent with their stored bytes, signed by V. Items of a submember are skipped while V is not a current member (Q9 A) or is blocked by an admin.
 - End: `x.grp.mem.del` from V, by the existing removal (APIRemoveMembers; xGrpMemDel): "Claude removed reviewer".
-- End with V: when V leaves or is removed, every member removes V's submembers with it, without items of their own; a record is kept, with status removed, while it has items, as for other removed members. In removeSubmembers (Internal.hs), deleteOrUpdateMemberRecordIO is applied to the members of getSubmembers (by group and member_via), at each place where the leave or removal is recorded:
+- End with V: when V leaves or is removed, every member removes V's submembers with it, without items of their own; a record is kept, with status removed, while it has items, as for other removed members. In removeSubmembers (Internal.hs), deleteOrUpdateMemberRecordIO is applied to the members of getSubmembers (by member_via_group_member_id), at each place where the leave or removal is recorded:
   ```
   event                            side                 function
   V leaves                         other members        xGrpLeave
@@ -197,10 +202,10 @@ other                      the author
   the user is V and leaves         V                    APILeaveGroup
   the user is V and is removed     V                    xGrpMemDel, the removal of the user
   ```
-  As removed members, they are excluded from introductions (shouldIntroduce, Internal.hs). A silent removal of an admin user is processed as a removal (isUserGrpFwdRelay in xGrpMemDel), so the user's submembers are removed; on a silent removal of a user below admin, the user's status and the user's submembers are kept. A removal of V with messages deletes or marks deleted the items of V's submembers with V's items, before their records are removed (deleteMessages in xGrpMemDel and APIRemoveMembers, Q10 A); submembers are found by getSubmembers, by the partial index idx_group_members_member_via (5.7, Q11 A).
+  As removed members, they are excluded from introductions (shouldIntroduce, Internal.hs). A silent removal of an admin user is processed as a removal (isUserGrpFwdRelay in xGrpMemDel), so the user's submembers are removed; on a silent removal of a user below admin, the user's status and the user's submembers are kept. A removal of V with messages deletes or marks deleted the items of V's submembers with V's items, before their records are removed (deleteMessages in xGrpMemDel and APIRemoveMembers, Q10 A); submembers are found by getSubmembers, by the index idx_group_members_member_via_group_member_id (5.7).
   Transactions: V's record and the records of its submembers are updated in one transaction in xGrpLeave, in xGrpMemDel for another member, in APIRemoveMembers (delMember) and in APILeaveGroup. In the removal of the user (xGrpMemDel), the user's status is updated, then deleteMessages runs, then the submembers' records are updated.
-  Apps: upsertGroupMember (ChatModel.swift and ChatModel.kt) records the loaded submembers of a member it records as left or removed as removed; the user's own leave (leaveGroup) and removal (deletedMemberUser) record the user's membership with it; with messages, the loaded items of its submembers are marked deleted or deleted with its items (removeMemberItems). The alerts "Remove member?", "Remove members?" (Android and desktop), the removal of blocked members and "Remove forever?" add the line of removedSubmembersText: the count of the loaded submembers of the members removed, other than the selected members and the submembers removed, left or deleted with the group, none for members without submembers. "Delete member messages?" of a member that left or was removed adds the line of deletedSubmemberMessagesText: the count of all its loaded submembers, as the core deletes the messages of each. Before "Remove member?" and "Delete member messages?" of an admin or an owner, the apps load the members when they are not loaded, as member info opened from a message has only that member.
-- History items of a removed submember: `asMember` holds its name, so a joining member creates it as an unknown member with that name and member_via = V (4.4).
+  Apps: upsertGroupMember (ChatModel.swift and ChatModel.kt) records the loaded submembers of a member it records as left or removed as removed; the user's own leave (leaveGroup) and removal (deletedMemberUser) record the user's membership with it; with messages, the loaded items of its submembers are marked deleted or deleted with its items (removeMemberItems). The alerts "Remove member?", "Remove members?" (Android and desktop), the removal of blocked members and "Remove forever?" add the line of removedSubmembersText: the count of the submembers of the members removed, other than the selected members and the submembers removed, left or deleted with the group, none for members without submembers. "Delete member messages?" of a member that left or was removed adds the line of deletedSubmemberMessagesText: the count of all its submembers, as the core deletes the messages of each. "Remove member?" of member info and "Delete member messages?" of an admin or an owner get the submembers with `/_submembers #<groupId> <groupMemberId>` (APIListSubmembers, 6.2), as member info opened from a message has only that member; the other alerts count the loaded submembers.
+- History items of a removed submember: `asMember` holds its name, so a joining member creates it as an unknown member with that name, via V (4.4).
 
 ### 4.6 Scope
 
@@ -232,7 +237,7 @@ sequenceDiagram
   participant X as Xavier (admin)
   participant N as Nina (Xavier's invitee, joins later)
   P->>C: /_add submember #G member json PROFILE
-  C->>C: member row: invitee, connected, member_via = Claude
+  C->>C: member row: invitee, connected, via Claude
   C->>B: x.grp.mem.new (reviewer, via Claude)
   C->>X: x.grp.mem.new (reviewer, via Claude)
   B->>B: reviewer: via Claude, inviter Claude
@@ -257,7 +262,7 @@ sequenceDiagram
 
 ### 5.1 Member record
 
-`group_members` gets one column, `member_via` (BLOB in SQLite, BYTEA in Postgres), the member ID of the member it is via. GroupMember gets `memberVia :: Maybe MemberId`. The column is added to groupMemberQuery and the 8 member column lists (Store/Shared.hs:782, 812, 859; Store/Messages.hs:734, 3142, 3151, 3158; Store/Connections.hs:172, 178), as `member_security_code` was (M20260714_member_security_code). The categories are unchanged (GroupMemberCategory, Types.hs:1404-1436), so older cores parse every row.
+`group_members` gets one column, `member_via_group_member_id` (INTEGER in SQLite, BIGINT in Postgres), the record of the member it is via, set to NULL when that record is deleted. GroupMember gets `memberVia :: Maybe MemberVia`: that member's group member ID, member ID and display name. groupMemberQuery and the member column lists of items and quotes (Store/Shared.hs:812; Store/Messages.hs:734, 3142, 3151) read them by a join with that record and its profile; the lists of the user's membership, the deleting member and the connection's member (Store/Shared.hs:859; Store/Messages.hs:3158; Store/Connections.hs:172, 178) read NULL, as these members are not via another member. The columns are added as `member_security_code` was (M20260714_member_security_code). The categories are unchanged (GroupMemberCategory, Types.hs:1404-1436), so older cores parse every row.
 
 ```
 group_members, on V's side (created by APIAddSubmember)
@@ -265,7 +270,7 @@ group_members, on V's side (created by APIAddSubmember)
   member_role                 the API's role, up to the user's role
   member_category             invitee
   member_status               connected
-  member_via                  the user's member ID
+  member_via_group_member_id  the user's membership
   invited_by                  the user's contact (IBUser), as for invitees (Store/Groups.hs:1456)
   invited_by_group_member_id  the user's membership, as for invitees (Store/Groups.hs:1412)
   contact_id                  NULL
@@ -279,7 +284,7 @@ connections                   (not created)
 group_members, on another member's side
   member_category             post (4.2) or pre (4.3)
   member_status               connected (version 23), announced (older, 4.2)
-  member_via                  V's member ID
+  member_via_group_member_id  V's record
   invited_by_group_member_id  V's record
   peer_chat_min_version       MemberInfo.v
   peer_chat_max_version       MemberInfo.v
@@ -309,7 +314,7 @@ Reading: for sent items, toGroupChatItem discards the member row today (Store/Me
 
 ```
 owner          recorded in
-user           member_via = the user's member ID in that group
+user           member_via_group_member_id = the user's membership in that group
 session        the session group: groups.custom_data.simplexMcpSession (hub.ts:1446-1453, 1632-1634)
 teammate       the member's profile display name within the session group
 ```
@@ -342,11 +347,11 @@ memberSendAction                   Internal.hs:2899-2936           a member with
 sends as a member, unready members Internal.hs:2917-2936           as V's own messages: pending, or forwarded by the host
 recipients                         Internal.hs:1999-2008           unchanged: current members, members via V filtered by memberSendAction
 introductions                      Internal.hs:1291-1295           memberIntroEvt: x.grp.mem.intro with via to joiners of version 23, after the other members; skipped for older joiners
-memberInfo                         Internal.hs:1356-1366           via = memberVia
-x.grp.mem.new                      Subscriber.hs:3254-3335         via = announcer check; announcer not via another member; member_via; status connected
+memberInfo                         Internal.hs:1356-1366           via = the member ID of memberVia
+x.grp.mem.new                      Subscriber.hs:3254-3335         via = announcer check; announcer not via another member; member_via_group_member_id; status connected
 x.grp.mem.intro                    Subscriber.hs:3337-3370         via branch of 4.3: record without connection; V not via another member
-x.grp.mem.inv, x.grp.mem.fwd       Subscriber.hs:3379-3423         rejected for a member with memberVia
-x.msg.new, x.msg.update            Subscriber.hs:1093-1103         asMember: author M when M's member_via is the sender, the sender while it is blocked by an admin; also for a forwarded message (4.4)
+x.grp.mem.inv, x.grp.mem.fwd       Subscriber.hs:3379-3423         rejected for a member with memberVia; x.grp.mem.fwd with via rejected
+x.msg.new, x.msg.update            Subscriber.hs:1093-1103         asMember: author M when M is via the sender, the sender while it is blocked by an admin; also for a forwarded message (4.4)
 sends as a member                  prepareGroupMsg                 asMember in x.msg.new; x.msg.update with asMember
 signing                            groupMsgSigning                 unchanged: V's binding and key
 history                            sendHistory                     items of a submember sent as V's messages with asMember (4.5)
@@ -379,23 +384,22 @@ In `M20261113_item_priority` (SQLite and Postgres; chat_schema.sql updated).
 
 Up:
 ```sql
-ALTER TABLE group_members ADD COLUMN member_via BLOB;
-CREATE INDEX idx_group_members_member_via ON group_members(user_id, group_id, member_via) WHERE member_via IS NOT NULL;
+ALTER TABLE group_members ADD COLUMN member_via_group_member_id INTEGER REFERENCES group_members(group_member_id) ON DELETE SET NULL;
+CREATE INDEX idx_group_members_member_via_group_member_id ON group_members(member_via_group_member_id);
 ```
 
 Down, so that an older core reads and processes the rows as it would have created them:
 ```sql
 -- members via the user: an older core cannot send as them
 UPDATE group_members SET member_status = 'removed'
-WHERE member_via IS NOT NULL
-  AND EXISTS (SELECT 1 FROM group_members u WHERE u.group_id = group_members.group_id AND u.member_id = group_members.member_via AND u.member_category = 'user');
+WHERE member_via_group_member_id IN (SELECT group_member_id FROM group_members WHERE member_category = 'user');
 -- members via another member: as an older core records them from x.grp.mem.new
 UPDATE group_members SET member_status = 'announced'
-WHERE member_via IS NOT NULL AND member_status = 'connected';
+WHERE member_via_group_member_id IS NOT NULL AND member_status = 'connected';
 -- sent items: an older core assumes NULL (Store/Messages.hs:712)
 UPDATE chat_items SET group_member_id = NULL WHERE item_sent = 1 AND group_member_id IS NOT NULL;
-DROP INDEX idx_group_members_member_via;
-ALTER TABLE group_members DROP COLUMN member_via;
+DROP INDEX idx_group_members_member_via_group_member_id;
+ALTER TABLE group_members DROP COLUMN member_via_group_member_id;
 ```
 
 ## 6. API
@@ -407,7 +411,10 @@ ALTER TABLE group_members DROP COLUMN member_via;
 via :: Maybe MemberId
 
 -- Types.hs, GroupMember; proposed comment: "member via which this member is in the group: its messages are sent by that member"
-memberVia :: Maybe MemberId
+memberVia :: Maybe MemberVia
+
+-- Types.hs, the member it is via, read by a join
+data MemberVia = MemberVia {groupMemberId :: GroupMemberId, memberId :: MemberId, memberName :: ContactName}
 
 -- Messages.hs, replaces the ShowGroupAsSender (Bool) parameters where a member can be the sender
 data SendAs m = SAUser | SAGroup | SAMember m
@@ -418,8 +425,9 @@ data SendRef
   = SRDirect ContactId
   | SRGroup GroupId (Maybe GroupChatScope) (SendAs GroupMemberId)
 
--- Controller.hs, new command and response
+-- Controller.hs, new commands and response
 APIAddSubmember {groupId :: GroupId, memberRole :: GroupMemberRole, profile :: Profile}
+APIListSubmembers {groupId :: GroupId, groupMemberId :: GroupMemberId}   -- response CRGroupMembers
 CRSubmemberAdded {user :: User, groupInfo :: GroupInfo, member :: GroupMember}
 
 -- Messages.hs, CIMeta: replaces showGroupAsSender
@@ -437,6 +445,7 @@ sentAs :: SendAs GroupMember
 
 ```
 /_add submember #<groupId> <role> json <profile>               APIAddSubmember -> CRSubmemberAdded
+/_submembers #<groupId> <groupMemberId>                   APIListSubmembers -> CRGroupMembers
 /_send #<groupId>(as_member=<groupMemberId>) [live=on] json [...]
 /_send #<groupId>(as_group=on) json [...]                 unchanged syntax, SAGroup
 /_update item #<groupId> <itemId> [live=on] json {...}    unchanged syntax; the sender is the item's
@@ -556,7 +565,7 @@ Core, tests/ChatTests/Groups.hs, `describe "submembers"`, groups of alice, bob a
 - `testSubmemberViaBlockedHistory`: bob adds reviewer and sends a message as reviewer; alice blocks bob; alice sends a message; dan joins as a moderator by alice's invitation → dan receives alice's message and no item of reviewer's message in history.
 - `testSubmemberViaBlockedMember`: cath (member) is connected to bob; alice blocks bob → bob's message as reviewer is shown to alice as bob's, blocked; cath shows nothing.
 - `testSubmemberViaLeft`: bob adds reviewer, sends a message as reviewer and leaves → `/ms team` of alice and of bob prints alice and cath only; dan joins by alice's invitation → dan's client prints "you joined the group" and "member cath (Catherine) is connected" only, and `/ms team` of dan prints dan, alice and cath.
-- `testSubmemberViaRemoved`: bob adds reviewer; cath's members are recorded as `submembers/member-with-one-submember`; bob adds tester and sends a message as reviewer and as tester; cath's members are recorded as `submembers/member-with-two-submembers`; cath reacts to the message and removes bob → reviewer's record is kept with status removed on the sides of alice, bob and cath; bob's events of the reaction and of the removal are recorded as `submembers/user-removed`, and cath's members after the removal as `submembers/removed-member-with-submembers`.
+- `testSubmemberViaRemoved`: bob adds reviewer; cath's members and bob's submembers are recorded as `submembers/member-with-one-submember`; bob adds tester and sends a message as reviewer and as tester; they are recorded as `submembers/member-with-two-submembers`; cath reacts to the message and removes bob → reviewer's record is kept with status removed on the sides of alice, bob and cath; bob's events of the reaction and of the removal are recorded as `submembers/user-removed`, and cath's members and bob's submembers after the removal as `submembers/removed-member-with-submembers`.
 - `testSubmemberViaRemovedWithMessages`: bob adds reviewer and sends a message as reviewer; cath removes bob with messages → reviewer's message is marked deleted by cath on the sides of alice, bob and cath; alice's events of the message and of the removal are recorded as `submembers/member-removed-with-messages`.
 - `testSubmemberViaRemovedFullDelete`: full deletion on; bob adds reviewer and sends a message as reviewer; cath removes bob with messages → reviewer's message and record are deleted on the sides of alice, bob and cath.
 - `testSubmemberIntroOrder`: bob adds assistant (admin) via bob; dan joins by alice's invitation → dan records assistant via bob.
@@ -571,6 +580,7 @@ Core, tests/ChatTests/Groups.hs, `describe "submembers"`, groups of alice, bob a
 - `testSubmemberAnnounceRefused`: x.grp.mem.new with via of another member → refused; forwards of x.grp.mem.new and x.msg.new attributed to reviewer → refused; cath's message as reviewer → bob refuses it, "member is not a submember of the sender"; after cath is made a member, the same → "member is not allowed to send as member".
 - `testSubmemberOtherHostHistory`: dan joins by bob's invitation after reviewer's message → bob's history sends it as alice's message with `asMember`, and dan shows it from reviewer.
 - `testSubmemberIntroRefused`: x.grp.mem.intro with via naming the user, reviewer, an owner role above cath's, an unknown member, and from a host demoted to member → refused.
+- `testGroupMemFwdInvalidMember` (on master): x.grp.mem.fwd with via → refused, "submembers have no connections".
 - `testSubmemberSendRefused`: send as reviewer in a support scope, with a file, with a quote, and its broadcast delete → refused; bob's moderation → alice sees "[marked deleted by bob]"; alice's moderation → bob and cath see "[marked deleted by alice]".
 - `testSubmemberSigned`: "sign messages" on → bob shows reviewer's message and its update signed; a message as reviewer signed by another key → bad signature.
 - `testSubmemberSignedPending`: bob's connection inactive → reviewer's message is sent as pending and arrives signed.
@@ -578,7 +588,7 @@ Core, tests/ChatTests/Groups.hs, `describe "submembers"`, groups of alice, bob a
 - Migrations: tests/MigrationTests up and down with the schema dump; down of a database with members via the user and via another member.
 - API docs: tests/APIDocs.hs regenerates the files of 6.5.
 
-iOS, SimpleX Unit Tests, SubmemberTests.swift, itemNtfEntityId with the connection entities of the recorded members (4.4, Q7 D):
+iOS, SimpleX Unit Tests, SubmemberTests.swift, itemNtfEntityId of the recorded items (4.4, Q7 D):
 - `testSubmemberItemIsMatchedToViaMemberConnection`: `submembers/received`, reviewer's item received from alice → alice's entity.
 - `testForwardedItemIsMatchedToForwarderConnection`: `submembers/forwarded`, reviewer's item forwarded by bob, with the entities of alice and bob → bob's entity.
 - `testMemberItemIsMatchedToMemberConnection`: `submembers/forwarded`, bob's item → bob's entity.
@@ -591,9 +601,9 @@ Apps, with reviewer loaded in the member list and the chat open, each test → r
 - `testSubmemberIsRemovedWhenUserLeaves`, `submemberIsRemovedWhenUserLeaves`: alice's recorded responses `submembers/left`, `/_members #1`, then `/_leave #1` (testSubmemberRecordings).
 - `testSubmemberIsRemovedWhenUserIsRemoved`, `submemberIsRemovedWhenUserIsRemoved`: bob's recorded events `submembers/user-removed`; reviewer is loaded from bob's item in the reaction event.
 
-Apps, removal alerts on the recorded members of cath, an admin, `submembers/member-with-two-submembers` (bob, an admin, with reviewer and tester), `submembers/member-with-one-submember` (bob with reviewer) and `submembers/removed-member-with-submembers` (bob, reviewer and tester removed); iOS ModerationTests.swift, desktop ModerationTest.kt:
-- `testRemoveMemberWithSubmembers`, `removeMemberWithSubmembers`: tester recorded as unknown; "Remove member?" of bob → "Member will be removed from group - this cannot be undone!\nAlso 2 members via this member."
-- `testRemoveMemberWithSubmemberFromMemberInfo`, `removeMemberWithSubmemberFromMemberInfo`: only bob in the model, members not loaded, as in member info opened from a message; "Remove member?" of bob → "…\nAlso 1 member via this member."
+Apps, removal alerts on the recorded members of cath, an admin, and bob's submembers (`/_submembers`), `submembers/member-with-two-submembers` (bob, an admin, with reviewer and tester), `submembers/member-with-one-submember` (bob with reviewer) and `submembers/removed-member-with-submembers` (bob, reviewer and tester removed); iOS ModerationTests.swift, desktop ModerationTest.kt:
+- `testRemoveMemberWithSubmembers` (bob's submembers), `removeMemberWithSubmembers` (loaded members, tester recorded as unknown): "Remove member?" of bob → "Member will be removed from group - this cannot be undone!\nAlso 2 members via this member."
+- `testRemoveMemberWithSubmemberFromMemberInfo`, `removeMemberWithSubmemberFromMemberInfo`: only bob in the model, members not loaded, as in member info opened from a message; "Remove member?" of bob, with bob's submembers → "…\nAlso 1 member via this member."
 - `removeMembersWithSubmembers`: bob demoted to member; "Remove members?" of bob and reviewer → "…\nAlso 1 member via these members."
 - `testRemoveBlockedMemberWithSubmembersForever`, `removeBlockedMemberWithSubmembersForever`: bob as a blocked member → the removal of a blocked member and "Remove forever?" end with "\nAlso 2 members via this member."
 - `testDeleteMessagesOfRemovedMemberWithSubmembers`, `deleteMessagesOfRemovedMemberWithSubmembers`: "Delete member messages?" of the removed bob → "Member messages will be deleted - this cannot be undone!\nAlso the messages of 2 members via this member."
@@ -645,7 +655,7 @@ Q7. Notifications on iOS for a message of a submember. The notification service 
 - A: the core sets forwardedByMember = V on these items: one line in the core, no change in the apps; the terminal view shows "[>>]", and the stored item names V as the member that forwarded a direct message.
 - B: the apps receive, with a submember, the local group member ID of the member it is via, and the notification service routes by it: a new field in the core and in the apps.
 - C: the core reports, with each received item, the member whose connection delivered it: a new field in the core and in the apps.
-- D, decided on 2026-11-27: the notification service routes an item of a submember to the connection of the member it is via, which it finds among the connections it receives messages on by the submember's `memberVia` (ChatTypes.swift:3496, in the JSON today); a forward is routed to the forwarder first (4.4). The core and the API are unchanged.
+- D, decided on 2026-11-27: the notification service routes an item of a submember to the connection of the member it is via, by the group member ID in the submember's `memberVia` (2026-12-02); a forward is routed to the forwarder first (4.4).
 
 Q8. Names of the new field and its type.
 - A, decided on 2026-11-27 ("yes, ok"): field `asMember`, as `asGroup`; type `MemberRef {memberId :: MemberId, memberName :: ContactName}`, a reference to a member by its ID and display name.
@@ -660,7 +670,7 @@ Q10. Removal of V with messages: V's own items are deleted or marked deleted (de
 - B: the items of V's submembers are kept.
 
 Q11. At each leave and removal, the member rows of the group are read in getSubmembers, also in channels.
-- A, decided on 2026-11-27: a partial index on group_members (user_id, group_id, member_via) WHERE member_via IS NOT NULL, in M20261113_item_priority (5.7).
+- A, decided on 2026-11-27: an index in M20261113_item_priority (5.7); since 2026-12-02, on member_via_group_member_id.
 - B: the rows are read by idx_group_members_group_id.
 
 ## 10. Changes by file
@@ -668,15 +678,15 @@ Q11. At each leave and removal, the member rows of the group are read in getSubm
 ```
 file                                                  change
 src/Simplex/Chat/Protocol.hs                          comment of chat version 23
-src/Simplex/Chat/Types.hs                             MemberInfo.via; GroupMember.memberVia
+src/Simplex/Chat/Types.hs                             MemberInfo.via; GroupMember.memberVia; MemberVia
 src/Simplex/Chat/Messages.hs                          SendAs; CIMeta.sentAs; mkCIMeta; chatItemMember; sendAsGroup'
-src/Simplex/Chat/Controller.hs                        SendRef; APIAddSubmember; CRSubmemberAdded
-src/Simplex/Chat/Library/Commands.hs                  command, checks, send and update as member, delete refusal, parsers; removeSubmembers in APIRemoveMembers and APILeaveGroup
+src/Simplex/Chat/Controller.hs                        SendRef; APIAddSubmember; APIListSubmembers; CRSubmemberAdded
+src/Simplex/Chat/Library/Commands.hs                  commands, checks, send and update as member, delete refusal, parsers; removeSubmembers in APIRemoveMembers and APILeaveGroup
 src/Simplex/Chat/Library/Internal.hs                  memberSendAction, memberIntroEvt, memberInfo, sendHistory, quoteData, createSndMessages, send chain; removeSubmembers; updateMemberRecordDeletedIO
 src/Simplex/Chat/Library/Subscriber.hs                xGrpMemNew, xGrpMemIntro, xGrpMemInv and xGrpMemFwd for members via V; checkSendAsMember; removeSubmembers in xGrpLeave and xGrpMemDel
-src/Simplex/Chat/Store/Groups.hs                      createSubmember; member_via in member creation; getSubmembers
-src/Simplex/Chat/Store/{Shared,Messages,Connections}.hs   member_via in the member column lists; createNewChatItem_ group_member_id; toGroupChatItem sentAs
-src/Simplex/Chat/Store/{SQLite,Postgres}/Migrations   M20261113_item_priority: member_via, idx_group_members_member_via; chat_schema.sql
+src/Simplex/Chat/Store/Groups.hs                      createSubmember; member_via_group_member_id in member creation; setMemberVia; getSubmembers
+src/Simplex/Chat/Store/{Shared,Messages,Connections}.hs   the via member's columns in the member column lists; createNewChatItem_ group_member_id; toGroupChatItem sentAs
+src/Simplex/Chat/Store/{SQLite,Postgres}/Migrations   M20261113_item_priority: member_via_group_member_id and its index; chat_schema.sql
 src/Simplex/Chat/View.hs                              "via <name>"; CRSubmemberAdded
 bots/src/API/{TypeInfo.hs,Docs/*.hs}                  6.5
 bots/api/*, packages/simplex-chat-client, packages/simplex-chat-python, packages/simplex-chat-nodejs/src/api.ts   generated, apiAddSubmember
@@ -686,7 +696,7 @@ packages/simplex-chat-mcp: src/teammates.ts (new), hook.ts, hub.ts, protocol.ts,
 scripts/ci/scope-tests.sh, scripts/ci/README.md       mcp with the branch's core
 ```
 
-Apps: `via` is shown as stated in Q2 C. iOS notification service (apps/ios/SimpleX NSE/NotificationService.swift): itemNtfEntityId and NSEThreads.connEntities (Q7 D). Removal with V (4.5): upsertGroupMember and removeMemberItems in ChatModel.swift and ChatModel.kt; leaveGroup and the handler of deletedMemberUser (SimpleXAPI.swift, SimpleXAPI.kt) record the user's membership with upsertGroupMember.
+Apps: `via` is shown as stated in Q2 C, with `memberVia.memberName`. iOS notification service (apps/ios/SimpleX NSE/NotificationService.swift): itemNtfEntityId (Q7 D). Removal alerts: apiListSubmembers (SimpleXAPI.swift, SimpleXAPI.kt). Removal with V (4.5): upsertGroupMember and removeMemberItems in ChatModel.swift and ChatModel.kt; leaveGroup and the handler of deletedMemberUser (SimpleXAPI.swift, SimpleXAPI.kt) record the user's membership with upsertGroupMember.
 
 ## 11. Estimate
 
@@ -717,7 +727,7 @@ add a teammate             /_add submember #<groupId> <role> json <profile>     
 post as the teammate       /_send #<groupId>(as_member=<M>)[ live=on][ ttl=<seconds>][ sign=on] json [<composedMessage>]   newChatItems: sent items, meta.sentAs = member M
 edit its item              /_update item #<groupId> <itemId>[ live=on][ as_new=on] json <updatedMessage>                   chatItemUpdated: sent as M, the item's meta.sentAs
 end the teammate           /_remove #<groupId> <M>                                                                         userDeletedMembers; members see "<user> removed <name>"
-re-adopt after a restart   /_members #<groupId>                                                                            groupMembers: members with memberVia = membership.memberId, status connected
+re-adopt after a restart   /_members #<groupId>                                                                            groupMembers: members with memberVia.groupMemberId = membership.groupMemberId, status connected
 ```
 
 ```

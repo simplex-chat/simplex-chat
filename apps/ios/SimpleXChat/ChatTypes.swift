@@ -3474,6 +3474,18 @@ public enum BusinessChatType: String, Codable, Hashable {
     case customer
 }
 
+public struct MemberVia: Decodable, Hashable {
+    public var groupMemberId: Int64
+    public var memberId: String
+    public var memberName: String
+
+    public init(groupMemberId: Int64, memberId: String, memberName: String) {
+        self.groupMemberId = groupMemberId
+        self.memberId = memberId
+        self.memberName = memberName
+    }
+}
+
 public struct GroupMember: Identifiable, Decodable, Hashable {
     public var groupMemberId: Int64
     public var groupId: Int64
@@ -3493,7 +3505,7 @@ public struct GroupMember: Identifiable, Decodable, Hashable {
     public var memberChatVRange: VersionRange
     public var relayLink: String?
     public var memberVerifiedCode: SecurityCode?
-    public var memberVia: String?
+    public var memberVia: MemberVia?
 
     public var id: String { groupMemberEntityId(groupId, groupMemberId) }
     public var ready: Bool { get { activeConn?.connStatus == .ready } }
@@ -4534,7 +4546,7 @@ public enum CIDirection: Decodable, Hashable {
         if case let .groupRcv(groupMember) = self { groupMember.groupMemberId } else { nil }
     }
 
-    public var memberVia: String? {
+    public var memberVia: MemberVia? {
         if case let .groupRcv(groupMember) = self { groupMember.memberVia } else { nil }
     }
 

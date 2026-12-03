@@ -348,7 +348,7 @@ fun chatItemSender(
         if (prevMember == null && memCount == 1) member.nameBadge else null,
         if (memCount == 1) memberRole(member, chatInfo.isChannel) else null,
         false,
-        if (memCount == 1) chatModel.memberViaName(member) else null
+        if (memCount == 1) member.memberVia?.memberName else null
       ) {
         Box {
           MemberImage(member, imageSize)

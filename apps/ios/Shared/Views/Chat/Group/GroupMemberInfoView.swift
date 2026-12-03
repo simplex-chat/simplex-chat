@@ -188,7 +188,7 @@ struct GroupMemberInfoView: View {
                         } else {
                             infoRow("Role", member.memberRole.text(isChannel: groupInfo.isChannel))
                         }
-                        if let via = chatModel.memberViaName(member) {
+                        if let via = member.memberVia?.memberName {
                             infoRow("Via", via)
                         }
                         if let link = member.relayLink {
@@ -996,7 +996,7 @@ private func removeBannedMemberDialog(_ gInfo: GroupInfo, _ mem: GroupMember, di
                 removeBannedMember(gInfo, mem, duration, withMessages: true, dismiss: dismiss)
             }
         ],
-        footer: Text("**\(mem.displayName)** won't be notified, and can't rejoin while blocked.") + Text(removedSubmembersText(mem)),
+        footer: Text("**\(mem.displayName)** won't be notified, and can't rejoin while blocked.") + Text(removedSubmembersText(loadedSubmembers(mem))),
         close: close,
         duration: duration
     )
@@ -1016,7 +1016,7 @@ func removeForeverAlert(_ gInfo: GroupInfo, _ mem: GroupMember, withMessages: Bo
     let format = gInfo.useRelays
         ? NSLocalizedString("%@ can't rejoin via the channel link again, except from another app.", comment: "remove forever alert")
         : NSLocalizedString("%@ can't rejoin via the group link again, except from another app.", comment: "remove forever alert")
-    let alert = UIAlertController(title: NSLocalizedString("Remove forever?", comment: "alert title"), message: String.localizedStringWithFormat(format, mem.displayName) + removedSubmembersText(mem), preferredStyle: .alert)
+    let alert = UIAlertController(title: NSLocalizedString("Remove forever?", comment: "alert title"), message: String.localizedStringWithFormat(format, mem.displayName) + removedSubmembersText(loadedSubmembers(mem)), preferredStyle: .alert)
     let remove = UIAlertAction(title: NSLocalizedString("Remove", comment: "alert action"), style: .destructive) { _ in
         removeMember(gInfo, mem, withMessages: withMessages, notice: BanDuration.forever.notice, dismiss: dismiss)
     }
@@ -1036,17 +1036,15 @@ func removeForeverAlert(_ gInfo: GroupInfo, _ mem: GroupMember, withMessages: Bo
 
 func showDeleteMemberMessagesAlert(_ groupInfo: GroupInfo, _ mem: GroupMember, dismiss: DismissAction? = nil) {
     Task { @MainActor in
-        if !ChatModel.shared.membersLoaded && mem.memberRole >= .admin {
-            await ChatModel.shared.loadGroupMembers(groupInfo)
-        }
-        getTopViewController()?.present(deleteMemberMessagesAlert(groupInfo, mem, dismiss: dismiss), animated: true)
+        let submembers = mem.memberRole >= .admin ? await apiListSubmembers(groupInfo.groupId, mem.groupMemberId) : loadedSubmembers(mem)
+        getTopViewController()?.present(deleteMemberMessagesAlert(groupInfo, mem, submembers, dismiss: dismiss), animated: true)
     }
 }
 
-func deleteMemberMessagesAlert(_ groupInfo: GroupInfo, _ mem: GroupMember, dismiss: DismissAction?) -> UIAlertController {
+func deleteMemberMessagesAlert(_ groupInfo: GroupInfo, _ mem: GroupMember, _ submembers: [GroupMember], dismiss: DismissAction?) -> UIAlertController {
     alertController(
         NSLocalizedString("Delete member messages?", comment: "alert title"),
-        message: NSLocalizedString("Member messages will be deleted - this cannot be undone!", comment: "alert message") + deletedSubmemberMessagesText(mem),
+        message: NSLocalizedString("Member messages will be deleted - this cannot be undone!", comment: "alert message") + deletedSubmemberMessagesText(submembers),
         actions: [
             UIAlertAction(title: NSLocalizedString("Delete messages", comment: "alert action"), style: .destructive) { _ in
                 removeMember(groupInfo, mem, withMessages: true, dismiss: dismiss)
@@ -1103,10 +1101,9 @@ struct GroupMemberInfoView_Submember_Previews: PreviewProvider {
         reviewer.memberProfile.peerType = .agent
         reviewer.memberContactId = nil
         reviewer.memberContactProfileId = 3
-        reviewer.memberVia = claude.memberId
+        reviewer.memberVia = MemberVia(groupMemberId: claude.groupMemberId, memberId: claude.memberId, memberName: claude.displayName)
         reviewer.activeConn = nil
         let m = ChatModel()
-        m.groupMembers = [GMember(claude)]
         return GroupMemberInfoView(
             groupInfo: GroupInfo.sampleData,
             chat: Chat.sampleData,

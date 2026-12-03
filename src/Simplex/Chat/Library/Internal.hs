@@ -1367,7 +1367,7 @@ memberInfo g m@GroupMember {memberId, memberRole, memberProfile, memberPubKey, a
       v = ChatVersionRange <$> (peerChatVRange <$> activeConn <|> memberChatVRange <$ memberVia),
       profile = (p :: Profile) {badge = mfilter (acceptedProof $ memberPresHeader g memberId memberPubKey) (unNoJSON memberBadgeProof <|> badge)},
       memberKey = MemberKey <$> memberPubKey,
-      via = memberVia
+      via = (\MemberVia {memberId = viaMemberId} -> viaMemberId) <$> memberVia
     }
   where
     p@Profile {badge} = redactedMemberProfile g m $ fromLocalProfile memberProfile
@@ -1469,9 +1469,9 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
             -- channel items carry no from-member; a signed one falls back to the stored author (verified attribution)
             member_ <- maybe (resolveAuthor signedByGMId_) (pure . Just) (chatItemRcvFromMember ci)
             case member_ of
-              Just author@GroupMember {memberVia = Just viaId} -> do
+              Just author@GroupMember {memberVia = Just MemberVia {groupMemberId = viaId}} -> do
                 cxt <- chatStoreCxt
-                withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo viaId) >>= \case
+                withStore' (\db -> runExceptT $ getGroupMemberById db cxt user viaId) >>= \case
                   Right viaMem | memberCurrent viaMem && not (blockedByAdmin viaMem) -> processContentItem (Just viaMem) (SAMember author) ci mc fInvDescr_
                   _ -> pure []
               _ -> processContentItem member_ sentAs ci mc fInvDescr_

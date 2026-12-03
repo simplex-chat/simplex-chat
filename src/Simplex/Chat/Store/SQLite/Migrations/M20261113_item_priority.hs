@@ -16,26 +16,26 @@ CREATE INDEX idx_chat_items_groups_priority ON chat_items(user_id, item_status, 
 
 ALTER TABLE delivery_tasks ADD COLUMN update_notification INTEGER NOT NULL DEFAULT 0;
 
-ALTER TABLE group_members ADD COLUMN member_via BLOB;
+ALTER TABLE group_members ADD COLUMN member_via_group_member_id INTEGER REFERENCES group_members(group_member_id) ON DELETE SET NULL;
 
-CREATE INDEX idx_group_members_member_via ON group_members(user_id, group_id, member_via) WHERE member_via IS NOT NULL;
+CREATE INDEX idx_group_members_member_via_group_member_id ON group_members(member_via_group_member_id);
 |]
 
 down_m20261113_item_priority :: Query
 down_m20261113_item_priority =
   [sql|
 UPDATE group_members SET member_status = 'removed'
-WHERE member_via IS NOT NULL AND EXISTS (SELECT 1 FROM group_members u WHERE u.group_id = group_members.group_id AND u.member_id = group_members.member_via AND u.member_category = 'user');
+WHERE member_via_group_member_id IN (SELECT group_member_id FROM group_members WHERE member_category = 'user');
 
 UPDATE group_members SET member_status = 'announced'
-WHERE member_via IS NOT NULL AND member_status = 'connected';
+WHERE member_via_group_member_id IS NOT NULL AND member_status = 'connected';
 
 UPDATE chat_items SET group_member_id = NULL
 WHERE item_sent = 1 AND group_member_id IS NOT NULL;
 
-DROP INDEX idx_group_members_member_via;
+DROP INDEX idx_group_members_member_via_group_member_id;
 
-ALTER TABLE group_members DROP COLUMN member_via;
+ALTER TABLE group_members DROP COLUMN member_via_group_member_id;
 
 ALTER TABLE delivery_tasks DROP COLUMN update_notification;
 

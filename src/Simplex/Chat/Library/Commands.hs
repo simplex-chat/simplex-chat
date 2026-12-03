@@ -3400,6 +3400,10 @@ processChatCommand cxt nm = \case
             pure (ms, filter memberCurrentOrPending ms)
   APIListMembers groupId -> withUser $ \user ->
     CRGroupMembers user <$> withFastStore (\db -> getGroup db cxt user groupId)
+  APIListSubmembers groupId gmId -> withUser $ \user -> withFastStore $ \db -> do
+    gInfo <- getGroupInfo db cxt user groupId
+    m <- getGroupMember db cxt user groupId gmId
+    CRGroupMembers user . Group gInfo <$> liftIO (getSubmembers db cxt user m)
   -- -- validate: prohibit to delete/archive if member is pending (has to communicate approval or rejection)
   -- APIDeleteGroupConversations groupId _gcId -> withUser $ \user -> do
   --   _gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
@@ -4361,10 +4365,10 @@ processChatCommand cxt nm = \case
     assertSubmembersAllowed :: GroupInfo -> CM ()
     assertSubmembersAllowed g = when (useRelays' g) $ throwCmdError "submembers are not supported in channels"
     assertSendAsMember :: GroupInfo -> GroupMember -> CM ()
-    assertSendAsMember g m = do
+    assertSendAsMember g@GroupInfo {membership} m = do
       assertSubmembersAllowed g
       assertUserGroupRole g GRAdmin
-      unless (memberViaUser g m) $ throwCmdError "member is not your submember"
+      unless (m `isSubmemberOf` membership) $ throwCmdError "member is not your submember"
       unless (memberCurrent m) $ throwChatError CEGroupMemberNotActive
       when (memberRole' m <= GRObserver) $ throwCmdError "member is not allowed to send messages"
     delGroupChatItemsForMembers :: User -> GroupInfoKeys -> Maybe GroupChatScopeInfo -> [GroupMember] -> [CChatItem 'CTGroup] -> CM [ChatItemDeletion]
@@ -7056,6 +7060,7 @@ chatCommandP =
       "/_remove #" *> (APIRemoveMembers <$> A.decimal <*> _strP <*> (" messages=" *> onOffP <|> pure False) <*> optional (" notice=" *> jsonP)),
       "/_leave #" *> (APILeaveGroup <$> A.decimal),
       "/_members #" *> (APIListMembers <$> A.decimal),
+      "/_submembers #" *> (APIListSubmembers <$> A.decimal <* A.space <*> A.decimal),
       -- "/_archive conversations #" *> (APIArchiveGroupConversations <$> A.decimal <*> _strP),
       -- "/_delete conversations #" *> (APIDeleteGroupConversations <$> A.decimal <*> _strP),
       "/_server test " *> (APITestProtoServer <$> A.decimal <* A.space <*> strP),

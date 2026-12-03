@@ -427,9 +427,6 @@ object ChatModel {
     }
   }
 
-  fun memberViaName(member: GroupMember): String? =
-    member.memberVia?.let { via -> groupMembers.value.firstOrNull { it.memberId == via }?.displayName }
-
   suspend fun addSentChatItem(activeCtx: ChatsContext, rhId: Long?, cInfo: ChatInfo, cItem: ChatItem) {
     activeCtx.addChatItem(rhId, cInfo, cItem)
     if (activeCtx.secondaryContextFilter != null && cInfo.inMainChatList) {
@@ -834,7 +831,7 @@ object ChatModel {
     suspend fun removeMemberItems(rhId: Long?, removedMember: GroupMember, byMember: GroupMember, groupInfo: GroupInfo) {
       fun isRemovedMemberItem(item: ChatItem): Boolean = when {
         item.chatDir is CIDirection.GroupSnd -> removedMember.groupMemberId == groupInfo.membership.groupMemberId || item.meta.sentAs.let { it is SendAs.Member && it.groupMember.groupMemberId == removedMember.groupMemberId }
-        item.chatDir is CIDirection.GroupRcv -> item.chatDir.groupMember.groupMemberId == removedMember.groupMemberId || item.chatDir.groupMember.memberVia == removedMember.memberId
+        item.chatDir is CIDirection.GroupRcv -> item.chatDir.groupMember.groupMemberId == removedMember.groupMemberId || item.chatDir.groupMember.memberVia?.groupMemberId == removedMember.groupMemberId
         else -> false
       }
       fun markedUpdatedItem(item: ChatItem): ChatItem? {
@@ -1128,7 +1125,7 @@ object ChatModel {
     }
 
     private suspend fun removeSubmembers(rhId: Long?, groupInfo: GroupInfo, member: GroupMember) {
-      groupMembers.value.filter { it.memberVia == member.memberId }.forEach {
+      groupMembers.value.filter { it.memberVia?.groupMemberId == member.groupMemberId }.forEach {
         upsertGroupMember(rhId, groupInfo, it.copy(memberStatus = GroupMemberStatus.MemRemoved))
       }
     }
@@ -3129,6 +3126,9 @@ enum class BusinessChatType {
 }
 
 @Serializable
+data class MemberVia(val groupMemberId: Long, val memberId: String, val memberName: String)
+
+@Serializable
 data class GroupMember (
   val groupMemberId: Long,
   val groupId: Long,
@@ -3148,7 +3148,7 @@ data class GroupMember (
   val memberChatVRange: VersionRange,
   val relayLink: String? = null,
   val memberVerifiedCode: SecurityCode? = null,
-  val memberVia: String? = null
+  val memberVia: MemberVia? = null
 ): NamedChat {
   val id: String get() = "#$groupId @$groupMemberId"
   val ready get() = activeConn?.connStatus == ConnStatus.Ready
@@ -4193,8 +4193,6 @@ sealed class CIDirection {
     is LocalSnd -> true
     is LocalRcv -> false
   }
-
-  val memberVia: String? get() = if (this is GroupRcv) groupMember.memberVia else null
 }
 
 @Serializable

@@ -168,19 +168,19 @@ Key differences from `.groupRcv`:
 
 ### Submembers
 
-A submember, a member with `memberVia`, is shown with the name of the member it is via: the member whose `memberId` is `memberVia`, from the loaded `groupMembers` ([`ChatModel.memberViaName`](../../Shared/Model/ChatModel.swift#L610)).
+A submember, a member with `memberVia`, is shown with the name of the member it is via, `memberVia.memberName`, sent by the core with the member.
 
 ```
 place                   shown
 Flat and Classic names  "via <name>" after the name and badge of a single member: regular, italic, 0.84 of the name size,
-                        the name's colour, on one line with the name shortened before it (MemberVia, NameWithBadge via:)
+                        the name's colour, on one line with the name shortened before it (MemberViaText, NameWithBadge via:)
 quotes                  "via <name>" after the quoted member's name (FramedItemView)
 member list             "via <name>" in place of the status (MemberRowView.memberConnStatus)
 member info             row "Via" with the name, after the role; the message, call and video buttons and "Chat
                         with member" hidden; the security code not requested (GroupMember.canVerifyCode)
-loading                 ChatView loads the members when an item or its quote is from a submember and the members are not
-                        loaded (viaNamesNotLoaded); showRemoveMemberAlert and showDeleteMemberMessagesAlert load them
-                        before the alert when they are not loaded and the member is an admin or an owner
+loading                 showRemoveMemberAlert and showDeleteMemberMessagesAlert get the member's submembers
+                        (apiListSubmembers) before the alert when the member is an admin or an owner; otherwise, and
+                        in the removal of a blocked member, the loaded submembers are counted (loadedSubmembers)
 removal of submembers   ChatModel.upsertGroupMember records the loaded submembers of a member it records as left or
                         removed as removed, the user's membership included
 removal alerts          "Also 2 members via this member." after the message of "Remove member?", of the
@@ -424,7 +424,7 @@ bottom padding     newest row: 8pt; above a date separator: terminalLevelStep; o
 | [`terminalCardBottomGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L154) | `terminalParagraphGap` below a card that ends the item when reactions follow, otherwise 0 |
 | [`terminalTextTopGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L158) | Above the text of `FramedItemView`: 0 at the item top; `terminalParagraphGap` below a quote or media, or when the text starts with a code block, table or rule (0 when the text starts with empty lines, which are at least as high: `startsWithEmptyLine`; block markdown: `leadingEmptyLines`; other text: a line break at its start, except in reports, whose reason is drawn first); `terminalLevelStep` below a header when the text starts with a heading; otherwise 0 |
 | [`terminalRowsSeparated(olderRow)`](../../Shared/Views/Chat/ChatView.swift#L2186) | The newest item of the older row is the chat banner, or its `getItemSeparation` has a date (against its newer item only for single and revealed rows) |
-| [`chatItemSender(ci, range)`](../../Shared/Views/Chat/ChatView.swift#L2193) | Images of the flat avatar size, `terminalImageSize`. Channel as sender: group name, role "channel", group image. Received direct: contact name and badge. Group member: `memberNames`, badge, "via <name>" (`memberViaName`) and role of a single member, member image (tap: member info). Own group items: membership name, badge, role, image. Other own items: user name and badge, or "Incognito" |
+| [`chatItemSender(ci, range)`](../../Shared/Views/Chat/ChatView.swift#L2193) | Images of the flat avatar size, `terminalImageSize`. Channel as sender: group name, role "channel", group image. Received direct: contact name and badge. Group member: `memberNames`, badge, "via <name>" (`memberVia.memberName`) and role of a single member, member image (tap: member info). Own group items: membership name, badge, role, image. Other own items: user name and badge, or "Incognito" |
 | `CIContent.hasTerminalSender` | Sent messages, deleted and moderated items, calls and group invitations; received content with `showMemberName` |
 
 `ChatView` passes `olderRow`, the row of the nearest shown older item (`MergedItems.olderShownRow`). `MergedItem.revealed`: true for `.single`, the flag of `.grouped`.

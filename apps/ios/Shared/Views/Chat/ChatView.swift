@@ -106,10 +106,6 @@ struct ChatView: View {
         chat.chatInfo.activeChatLayout(profileChatLayout(ChatModel.shared.currentUser)) == .terminal
     }
 
-    private var viaNamesNotLoaded: Bool {
-        !chatModel.membersLoaded && im.reversedChatItems.contains { $0.chatDir.memberVia != nil || $0.quotedItem?.chatDir?.memberVia != nil }
-    }
-
     // Spec: spec/client/chat-view.md#body
     var body: some View {
         if #available(iOS 16.0, *) {
@@ -360,11 +356,6 @@ struct ChatView: View {
                     showUserSupportChatSheet = true
                     chatModel.secondaryPendingInviteeChatOpened = true
                 }
-            }
-        }
-        .task(id: viaNamesNotLoaded) {
-            if viaNamesNotLoaded, case let .group(groupInfo, _) = chat.chatInfo {
-                await chatModel.loadGroupMembers(groupInfo)
             }
         }
         .onChange(of: chatModel.secondaryPendingInviteeChatOpened) { secondaryChatOpened in
@@ -2087,7 +2078,7 @@ struct ChatView: View {
                                 } else {
                                     (nil, 1)
                                 }
-                                let via = memCount == 1 && ci.meta.sentAs != .group ? m.memberViaName(member) : nil
+                                let via = memCount == 1 && ci.meta.sentAs != .group ? member.memberVia?.memberName : nil
                                 if memCount == 1 && (member.memberRole > .member || ci.meta.sentAs == .group) {
                                     let (name, role) = if ci.meta.sentAs == .group {
                                         (groupInfo.chatViewName, NSLocalizedString("group", comment: "shown on group welcome message"))
@@ -2256,7 +2247,7 @@ struct ChatView: View {
                 return ChatItemSender(
                     name: Text(memberNames(member, prevMember, memCount)),
                     badge: prevMember == nil && memCount == 1 ? member.nameBadge : nil,
-                    via: memCount == 1 ? m.memberViaName(member) : nil,
+                    via: memCount == 1 ? member.memberVia?.memberName : nil,
                     role: memCount == 1 ? senderRole(member, groupInfo) : nil,
                     own: false,
                     image: AnyView(

@@ -85,6 +85,7 @@ enum ChatCommand: ChatCmdProtocol {
     case apiRemoveMembers(groupId: Int64, memberIds: [Int64], withMessages: Bool, notice: LinkNotice?)
     case apiLeaveGroup(groupId: Int64)
     case apiListMembers(groupId: Int64)
+    case apiListSubmembers(groupId: Int64, groupMemberId: Int64)
     case apiUpdateGroupProfile(groupId: Int64, groupProfile: GroupProfile)
     case apiSetPublicGroupAccess(groupId: Int64, access: PublicGroupAccess)
     case apiCreateGroupLink(groupId: Int64, memberRole: GroupMemberRole)
@@ -305,6 +306,7 @@ enum ChatCommand: ChatCmdProtocol {
             case let .apiRemoveMembers(groupId, memberIds, withMessages, notice): return "/_remove #\(groupId) \(memberIds.map({ "\($0)" }).joined(separator: ",")) messages=\(onOff(withMessages))\(notice.map { " notice=\(encodeJSON($0))" } ?? "")"
             case let .apiLeaveGroup(groupId): return "/_leave #\(groupId)"
             case let .apiListMembers(groupId): return "/_members #\(groupId)"
+            case let .apiListSubmembers(groupId, groupMemberId): return "/_submembers #\(groupId) \(groupMemberId)"
             case let .apiUpdateGroupProfile(groupId, groupProfile): return "/_group_profile #\(groupId) \(encodeJSON(groupProfile))"
             case let .apiCreateGroupLink(groupId, memberRole): return "/_create link #\(groupId) \(memberRole)"
             case let .apiGroupLinkMemberRole(groupId, memberRole): return "/_set link role #\(groupId) \(memberRole)"
@@ -515,6 +517,7 @@ enum ChatCommand: ChatCmdProtocol {
             case .apiRemoveMembers: return "apiRemoveMembers"
             case .apiLeaveGroup: return "apiLeaveGroup"
             case .apiListMembers: return "apiListMembers"
+            case .apiListSubmembers: return "apiListSubmembers"
             case .apiUpdateGroupProfile: return "apiUpdateGroupProfile"
             case .apiSetPublicGroupAccess: return "apiSetPublicGroupAccess"
             case .apiCreateGroupLink: return "apiCreateGroupLink"

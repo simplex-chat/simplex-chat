@@ -39,13 +39,13 @@ struct NameWithBadge<Name: View>: View {
             name
             NameBadge(badge, textStyle, onTap: onTap)
             if let via {
-                MemberVia(name: via, nameSize: UIFont.preferredFont(forTextStyle: textStyle).pointSize)
+                MemberViaText(name: via, nameSize: UIFont.preferredFont(forTextStyle: textStyle).pointSize)
             }
         }
     }
 }
 
-struct MemberVia: View {
+struct MemberViaText: View {
     var name: String
     var nameSize: CGFloat
 
