@@ -504,7 +504,7 @@ struct GroupChatInfoView: View {
             }
     }
 
-    struct MemberRowView: View {
+    fileprivate struct MemberRowView: View {
         var chat: Chat
         var groupInfo: GroupInfo
         @ObservedObject var groupMember: GMember

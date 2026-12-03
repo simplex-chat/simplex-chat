@@ -604,8 +604,6 @@ deriving instance Generic JSONChatInfo
 deriving instance Generic JSONCIContent
 deriving instance Generic JSONCIDeleted
 deriving instance Generic JSONCIDirection
-
-deriving instance Generic (SendAs m)
 deriving instance Generic JSONCIFileStatus
 deriving instance Generic JSONCIStatus
 deriving instance Generic KeepAliveOpts
@@ -673,6 +671,7 @@ deriving instance Generic RemoteCtrlStopReason
 deriving instance Generic ReportReason
 deriving instance Generic SecurityCode
 deriving instance Generic SegmentRange
+deriving instance Generic (SendAs m)
 deriving instance Generic (ServerOperator' 'DBStored)
 deriving instance Generic ServerRoles
 deriving instance Generic ServerRolesOverride

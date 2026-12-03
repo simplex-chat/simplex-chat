@@ -488,6 +488,7 @@ setGroupPreference_ f pref prefs =
 keepHiddenGroupPrefs :: Maybe GroupPreferences -> GroupPreferences -> GroupPreferences
 keepHiddenGroupPrefs prefs_ prefs@GroupPreferences {sessions, comments, editing}
   | prefs' == prefs = prefs
+  -- the received JSON no longer matches the preferences
   | otherwise = setField @"_json" prefs' (NoJSON Nothing)
   where
     prefs' = (prefs :: GroupPreferences) {sessions = sessions <|> keep SGFSessions, comments = comments <|> keep SGFComments, editing = editing <|> keep SGFEditing}
@@ -803,7 +804,7 @@ data MsgPriorityGroupPreference = MsgPriorityGroupPreference
   {enable :: GroupFeatureEnabled, role :: Maybe GroupMemberRole}
   deriving (Eq, Show)
 
--- Message editing and deletion. `duration` is time in seconds since message creation within which members can edit
+-- Message editing and deletion. `duration` is time in seconds from the message time within which members can edit
 -- and delete their messages; `Nothing` or a value below 1 means 86400, as when the preference is absent.
 -- With `enable` on, members with `role` or above (any member when `role` is `Nothing`) edit and delete without a time limit.
 data EditingGroupPreference = EditingGroupPreference

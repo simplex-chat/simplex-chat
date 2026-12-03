@@ -67,6 +67,7 @@ group                     age < W                     age < W + 6 h           ag
 direct chat               age < 24 h                  age < 30 h              age < 78 h
 note folder               always, as now              always                  -
 moderation                -                           as now                  as now, without a limit
+own message by moderation -                           -                       as a group deletion, below moderator role
 channel post deletion     -                           as now                  as now, without a limit (Subscriber.hs:2439)
 ```
 

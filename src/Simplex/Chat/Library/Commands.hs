@@ -875,20 +875,21 @@ processChatCommand cxt nm = \case
                           mentions' = M.map (\CIMention {memberId} -> MsgMention {memberId}) ciMentions
                           event = XMsgUpdate itemSharedMId mc mentions' (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) msgScope (Just $ sentAs == SAGroup) (toMemberRef <$> sendAsMember sentAs) priority' (justTrue $ isJust newTs_)
                           reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
-                          msgFlags = MsgFlags {notification = if isJust newTs_ then priority' /= MPSilent else priority' == MPHigh && priority /= MPHigh}
+                          msgFlags = MsgFlags {notification = updateHasNotification (isJust newTs_) priority' (Just priority)}
                       SndMessage {msgId, signedMsg_} <- sendGroupMessageFlags user g scope recipients (reuseSign || maybe False hasChainAddress ft_) msgFlags event
-                      ci' <- withFastStore' $ \db -> do
+                      (cInfo, ci') <- withFastStore' $ \db -> do
                         when changed $
                           addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
                         let edited = changed && itemLive /= Just True
                         ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDSnd) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) (MSSVerified <$ signedMsg_)}} (CISndMsgContent mc) edited live $ Just msgId
                         updateChatItemSignedMsg db itemId signedMsg_ Nothing
                         ci'' <- updateGroupCIMentions db gInfo ci' ciMentions
-                        case newTs_ of
+                        cInfo <- case newTs_ of
                           Just newTs -> do
-                            void $ updateChatTsStats db cxt user (CDGroupSnd gInfo Nothing) currentTs Nothing
                             setChatItemTs db ci'' newTs
-                          Nothing -> pure ci''
+                            updateChatTsStats db cxt user (CDGroupSnd gInfo Nothing) currentTs Nothing
+                          Nothing -> pure $ GroupChat gInfo chatScopeInfo
+                        pure (cInfo, ci'')
                       -- reloaded for editable and deletable at the new item time
                       ci'' :: ChatItem 'CTGroup 'MDSnd <- case newTs_ of
                         Just _ ->
@@ -897,7 +898,7 @@ processChatCommand cxt nm = \case
                             _ -> throwChatError CEInvalidChatItemUpdate
                         Nothing -> pure ci'
                       startUpdatedTimedItemThread user (ChatRef CTGroup groupId scope) ci ci''
-                      pure $ CRChatItemUpdated user (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo) ci'')
+                      pure $ CRChatItemUpdated user (AChatItem SCTGroup SMDSnd cInfo ci'')
                     else pure $ CRChatItemNotChanged user (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo) ci)
                 _ -> throwChatError CEInvalidChatItemUpdate
             CChatItem SMDRcv _ -> throwChatError CEInvalidChatItemUpdate

@@ -1364,6 +1364,7 @@ memberInfo g m@GroupMember {memberId, memberRole, memberProfile, memberPubKey, a
   MemberInfo
     { memberId,
       memberRole,
+      -- submembers have no connections: the range stored at creation
       v = ChatVersionRange <$> (peerChatVRange <$> activeConn <|> memberChatVRange <$ memberVia),
       profile = (p :: Profile) {badge = mfilter (acceptedProof $ memberPresHeader g memberId memberPubKey) (unNoJSON memberBadgeProof <|> badge)},
       memberKey = MemberKey <$> memberPubKey,

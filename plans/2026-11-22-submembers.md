@@ -103,6 +103,7 @@ V sends `x.grp.mem.new` with `via` = V's own member ID to its current members, o
 The receiver (xGrpMemNew, Subscriber.hs:3254-3335):
 - checks V's role as for any announcer: admin or higher, and not lower than the member's role (checkHostRole, Subscriber.hs:3256 and 3715-3717);
 - version 23: checks `via` = the announcer's member ID, else rejects the event;
+- rejects the event for an unknown member via another member;
 - creates the member with category post, V as its inviter (createNewGroupMember, Store/Groups.hs:2498), `member_via_group_member_id` = V's record, and status connected (version 23) or announced (older clients, Subscriber.hs:3313-3315);
 - saves the item "Claude added reviewer" (Subscriber.hs:3320-3330).
 
@@ -148,6 +149,7 @@ The receiver of x.msg.new or x.msg.update (Subscriber.hs:1093-1103), and of the 
 ```
 asMember                                    result
 absent                                      the sender's message, unchanged
+present, support scope                      rejected: "member is not allowed to send as member in support scope"
 present, sender blocked by an admin         the sender's message, blocked as its other messages (checkSendAsMember)
 present, group with relays                  rejected: "member is not allowed to send as member"
 present, sender below admin or a submember  rejected: "member is not allowed to send as member"
@@ -219,6 +221,7 @@ other                      the author
 - A host before version 23 forwards V's messages by its delivery tasks. A signed message keeps its bytes, `asMember` included. An unsigned one is encoded again from the parsed message, without `asMember`, so its recipients show it under V.
 - Members before version 23 show V's messages sent as a submember under V, so they are blocked as V's other messages.
 - Members before version 23 keep a submember that they list as connecting when V leaves or is removed.
+- Remote desktop: `CIMeta.sentAs` replaces `showGroupAsSender`, so a controller and a host on either side of this release cannot decode each other's chat items; the minimum remote versions (Remote.hs:78, :82) are raised to this release.
 
 ### 4.8 Threat model
 
@@ -380,7 +383,7 @@ apps                               memberVia decoded and shown as stated in Q2 C
 
 ### 5.7 Migration
 
-In `M20261113_item_priority` (SQLite and Postgres; chat_schema.sql updated).
+In `M20261203_submembers` (SQLite and Postgres; chat_schema.sql updated).
 
 Up:
 ```sql
@@ -577,7 +580,7 @@ Core, tests/ChatTests/Groups.hs, `describe "submembers"`, groups of alice, bob a
 - `testSubmemberRemoveByAdmin`: bob removes reviewer → alice and cath see "bob removed reviewer"; alice's send as reviewer → "not active yet"; a message that alice sends as reviewer after that is ignored by bob and cath.
 - `testSubmemberRefused`: bob (admin) adds an owner via bob → refused; send as bob's group member ID → "member is not your submember"; cath (member) adds → refused; alice adds in an incognito group → refused.
 - `testSubmemberRefusedChannel`: in a channel → refused.
-- `testSubmemberAnnounceRefused`: x.grp.mem.new with via of another member → refused; forwards of x.grp.mem.new and x.msg.new attributed to reviewer → refused; cath's message as reviewer → bob refuses it, "member is not a submember of the sender"; after cath is made a member, the same → "member is not allowed to send as member".
+- `testSubmemberAnnounceRefused`: x.grp.mem.new with via of another member → refused; forwards of x.grp.mem.new and x.msg.new attributed to reviewer → refused; cath's message as reviewer → bob refuses it, "member is not a submember of the sender"; cath's message as a new member in a support scope → refused; as a new member → bob creates it via cath; alice's x.grp.mem.new of it with via alice → refused; after cath is made a member, the same → "member is not allowed to send as member".
 - `testSubmemberOtherHostHistory`: dan joins by bob's invitation after reviewer's message → bob's history sends it as alice's message with `asMember`, and dan shows it from reviewer.
 - `testSubmemberIntroRefused`: x.grp.mem.intro with via naming the user, reviewer, an owner role above cath's, an unknown member, and from a host demoted to member → refused.
 - `testGroupMemFwdInvalidMember` (on master): x.grp.mem.fwd with via → refused, "submembers have no connections".
@@ -670,7 +673,7 @@ Q10. Removal of V with messages: V's own items are deleted or marked deleted (de
 - B: the items of V's submembers are kept.
 
 Q11. At each leave and removal, the member rows of the group are read in getSubmembers, also in channels.
-- A, decided on 2026-11-27: an index in M20261113_item_priority (5.7); since 2026-12-02, on member_via_group_member_id.
+- A, decided on 2026-11-27: an index (5.7); since 2026-12-02, on member_via_group_member_id.
 - B: the rows are read by idx_group_members_group_id.
 
 ## 10. Changes by file
@@ -686,7 +689,7 @@ src/Simplex/Chat/Library/Internal.hs                  memberSendAction, memberIn
 src/Simplex/Chat/Library/Subscriber.hs                xGrpMemNew, xGrpMemIntro, xGrpMemInv and xGrpMemFwd for members via V; checkSendAsMember; removeSubmembers in xGrpLeave and xGrpMemDel
 src/Simplex/Chat/Store/Groups.hs                      createSubmember; member_via_group_member_id in member creation; setMemberVia; getSubmembers
 src/Simplex/Chat/Store/{Shared,Messages,Connections}.hs   the via member's columns in the member column lists; createNewChatItem_ group_member_id; toGroupChatItem sentAs
-src/Simplex/Chat/Store/{SQLite,Postgres}/Migrations   M20261113_item_priority: member_via_group_member_id and its index; chat_schema.sql
+src/Simplex/Chat/Store/{SQLite,Postgres}/Migrations   M20261203_submembers: member_via_group_member_id and its index; chat_schema.sql
 src/Simplex/Chat/View.hs                              "via <name>"; CRSubmemberAdded
 bots/src/API/{TypeInfo.hs,Docs/*.hs}                  6.5
 bots/api/*, packages/simplex-chat-client, packages/simplex-chat-python, packages/simplex-chat-nodejs/src/api.ts   generated, apiAddSubmember
@@ -707,9 +710,10 @@ About 500 changed lines of Haskell and 350 of core tests; about 450 lines of the
 ```
 area                       implementation
 send chain (6.1)           a pending profile update may be sent with a message sent as a member
-MemberInfo.v (5.5)         x.grp.mem.new of a member via V omits v: memberInfo takes v from the connection
+MemberInfo.v (5.5)         x.grp.mem.new of a member via V has the range stored at its creation, V's range (4.1)
 bot API (6.5)              in the next PR, decided by the maintainer on 2026-12-01; SendRef is documented as before
 send and update as member  require the user to be admin; files and quotes as a member are refused
+support scope              sending as group or as a member is refused also for forwards (sendGroupContentMessages)
 receivers                  refuse via in channels, an x.grp.mem.intro whose via is the receiver, and x.grp.mem.fwd of a member via another member
 restrictions               restrictions of x.grp.mem.intro are stored for a member via another member
 moderation                 deletion of an item sent as a member, by a moderator, is attributed to the member via V on V's side; V's moderation of it names that member

@@ -1436,6 +1436,11 @@ msgHasNotification verifiedMsg = eventHasNotification chatMsgEvent
   where
     ChatMessage {chatMsgEvent} = verifiedChatMsg verifiedMsg
 
+updateHasNotification :: Bool -> MsgPriority -> Maybe MsgPriority -> Bool
+updateHasNotification asNew priority prevPriority
+  | asNew = priority /= MPSilent
+  | otherwise = priority == MPHigh && prevPriority /= Just MPHigh
+
 hasDeliveryReceipt :: CMEventTag e -> Bool
 hasDeliveryReceipt = \case
   XMsgNew_ -> True

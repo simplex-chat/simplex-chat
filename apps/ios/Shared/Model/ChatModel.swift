@@ -755,8 +755,12 @@ final class ChatModel: ObservableObject {
     private func previewItems(_ cInfo: ChatInfo, _ chatItems: [ChatItem], _ cItem: ChatItem) -> [ChatItem] {
         switch cInfo {
         case .group:
-            if let currentPreviewItem = chatItems.first, cItem.meta.itemTs < currentPreviewItem.meta.itemTs {
-                [currentPreviewItem]
+            if let currentPreviewItem = chatItems.first {
+                if cItem.meta.itemTs >= currentPreviewItem.meta.itemTs {
+                    [cItem]
+                } else {
+                    [currentPreviewItem]
+                }
             } else {
                 [cItem]
             }

@@ -45,7 +45,7 @@ import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), 
 import Simplex.Chat.Messages.Batch (encodeBatchElement, encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatBinding (CBGroup), ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), KeyRef (KRMember), LinkNotice (..), MemberRef (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), MsgSigning (MsgSigning), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, signChatMsgBody, supportedChatVRange)
+import Simplex.Chat.Protocol (ChatBinding (CBGroup), ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), KeyRef (KRMember), LinkNotice (..), MemberRef (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), MsgScope (..), MsgSigning (MsgSigning), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, signChatMsgBody, supportedChatVRange)
 import qualified Simplex.Chat.Store as Store
 import Simplex.Chat.Store.Direct (setQuotaErrCounter)
 import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers)
@@ -7435,6 +7435,8 @@ testGroupUpdateAsNewHighPriority =
       [alice, bob] *<# "#team cath> ok"
       forM_ [alice, bob, cath] $ \cc ->
         itemPriority cc "/_get chat #1 count=1" `shouldReturn` MPNormal
+      cath #$> ("/_get chat #1 count=1", chat, [(1, "ok")])
+      forM_ [alice, bob] $ \cc -> cc #$> ("/_get chat #1 count=1", chat, [(0, "ok")])
 
 testGroupUpdateAsNewBlockedMember :: HasCallStack => TestParams -> IO ()
 testGroupUpdateAsNewBlockedMember =
@@ -17589,6 +17591,13 @@ testSubmemberAnnounceRefused =
       let sendAsReviewer msgId = agentSendBody cath cathConnId $ chatMsgToBody $ ChatMessage chatInitialVRange (Just $ SharedMsgId msgId) (XMsgNew ((mcSimple (MCText "forged") :: MsgContainer) {asMember = Just MemberRef {memberId = reviewerId, memberName = "reviewer"}}))
       sendAsReviewer "as_msg"
       bob <## "error: member is not a submember of the sender"
+      let sendAsNewbie msgId msgScope = agentSendBody cath cathConnId $ chatMsgToBody $ ChatMessage chatInitialVRange (Just $ SharedMsgId msgId) (XMsgNew ((mcSimple (MCText "hi") :: MsgContainer) {scope = msgScope, asMember = Just MemberRef {memberId = MemberId "newbie_id", memberName = "newbie"}}))
+      sendAsNewbie "as_scope" (Just $ MSMember reviewerId)
+      bob <## "error: member is not allowed to send as member in support scope"
+      sendAsNewbie "as_new" Nothing
+      bob <# "#team newbie> hi"
+      agentSendBody alice aliceConnId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemNew (MemberInfo (MemberId "newbie_id") GRMember Nothing danProfile Nothing (Just aliceId)) Nothing Nothing)
+      bob <## "error: x.grp.mem.new: member is via another member"
       alice ##> "/mr team cath member"
       concurrentlyN_
         [ alice <## "#team: you changed the role of cath to member (signed)",
@@ -17799,7 +17808,7 @@ testSubmemberMigrationDown ps = do
     migrateDown :: String -> IO ([T.Text], [Int])
     migrateDown dbPrefix = do
       Right ChatDatabase {chatStore, agentStore} <- createDatabase ps testCoreOpts dbPrefix
-      runDown chatStore . MTRDown . mapMaybe toDownMigration . reverse $ dropWhile ((< "20261113_item_priority") . SM.name) Store.migrations
+      runDown chatStore . MTRDown . mapMaybe toDownMigration . reverse $ dropWhile ((< "20261203_submembers") . SM.name) Store.migrations
       r <-
         Store.withTransaction chatStore $ \db ->
           (,)

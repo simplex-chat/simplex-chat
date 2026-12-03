@@ -2823,10 +2823,9 @@ updateGroupChatItem db user groupId ci newContent edited live msgId_ = do
   liftIO $ updateGroupChatItem_ db user groupId ci' msgId_
   pure ci'
 
-setChatItemTs :: DB.Connection -> ChatItem c d -> UTCTime -> IO (ChatItem c d)
-setChatItemTs db ci@ChatItem {meta} itemTs = do
+setChatItemTs :: DB.Connection -> ChatItem c d -> UTCTime -> IO ()
+setChatItemTs db ci itemTs =
   DB.execute db "UPDATE chat_items SET item_ts = ? WHERE chat_item_id = ?" (itemTs, chatItemId' ci)
-  pure ci {meta = meta {itemTs}}
 
 setGroupChatItemAsNew :: DB.Connection -> ChatItem 'CTGroup 'MDRcv -> UTCTime -> IO (ChatItem 'CTGroup 'MDRcv)
 setGroupChatItemAsNew db ci@ChatItem {meta} itemTs = do

@@ -1091,7 +1091,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             -- ! see isForwardedGroupMsg: processing functions should return DeliveryJobScope for same events
             deliveryTaskContext_ <- case event of
               XMsgNew mc ->
-                checkSendAsMember gInfo' (Just m'') asMember $ \author_ ->
+                checkSendAsMember gInfo' (Just m'') asMember scope $ \author_ ->
                   checkSendAsGroup asGroup $
                     memberCanSend author_ scope $ newGroupContentMessage gInfo' author_ mc msg brokerTs False
                 where
@@ -1099,7 +1099,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               -- file description is always allowed, to allow sending files to support scope
               XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> groupMessageFileDescription gInfo' (Just m'') sharedMsgId fileDescr fileExpires fileBadge msg
               XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ asMember_ priority_ asNew_ ->
-                checkSendAsMember gInfo' (Just m'') asMember_ $ \author_ ->
+                checkSendAsMember gInfo' (Just m'') asMember_ msgScope $ \author_ ->
                   checkSendAsGroup asGroup_ $
                     memberCanSend author_ msgScope $
                       groupMessageUpdate gInfo' author_ sharedMsgId mContent mentions msgScope msg brokerTs ttl live asGroup_ priority_ asNew_
@@ -1788,9 +1788,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         | memberRole > GRObserver || memberPending m -> a
         | otherwise -> messageError "member is not allowed to send messages" $> Nothing
 
-    checkSendAsMember :: GroupInfo -> Maybe GroupMember -> Maybe MemberRef -> (Maybe GroupMember -> CM (Maybe DeliveryTaskContext)) -> CM (Maybe DeliveryTaskContext)
-    checkSendAsMember _ sender_ Nothing a = a sender_
-    checkSendAsMember gInfo sender_ (Just MemberRef {memberId, memberName}) a = case sender_ of
+    checkSendAsMember :: GroupInfo -> Maybe GroupMember -> Maybe MemberRef -> Maybe MsgScope -> (Maybe GroupMember -> CM (Maybe DeliveryTaskContext)) -> CM (Maybe DeliveryTaskContext)
+    checkSendAsMember _ sender_ Nothing _ a = a sender_
+    checkSendAsMember gInfo sender_ (Just MemberRef {memberId, memberName}) scope_ a = case sender_ of
+      _ | isJust scope_ -> messageError "member is not allowed to send as member in support scope" $> Nothing
       -- a blocked sender's message stays its own
       Just sender | blockedByAdmin sender -> a sender_
       Just sender@GroupMember {memberRole, memberVia = Nothing}
@@ -2433,7 +2434,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     groupMsgToView cInfo ci''
                     let fwdPriority = allowedPriority (rcvPriorityAllowed blockedByAdmin chatDir) priority_
                         fwdAsNew = asNew_ == Just True && isNothing scopeInfo && not (maybe False blockedByAdmin m_)
-                    pure $ Just (infoToDeliveryContext gInfo' scopeInfo showGroupAsSender :: DeliveryTaskContext) {updateNotification = if fwdAsNew then fwdPriority /= MPSilent else fwdPriority == MPHigh}
+                    pure $ Just (infoToDeliveryContext gInfo' scopeInfo showGroupAsSender :: DeliveryTaskContext) {updateNotification = updateHasNotification fwdAsNew fwdPriority Nothing}
       where
         content = CIRcvMsgContent mc
         ts@(_, ParsedMarkdown ft_ _) = msgContentTexts mc
@@ -2478,7 +2479,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   fwdPriority = if hiddenForAll then priority else allowedPriority (rcvPriorityAllowed blockedByAdmin cd) priority_
                   fwdPrevPriority = if shown || hiddenForAll then Just priority else Nothing
                   fwdNewTs_ = if asNew_ == Just True && isNothing scopeInfo && not hiddenForAll then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
-                  fwdContext = (infoToDeliveryContext gInfo scopeInfo sentAsGroup :: DeliveryTaskContext) {updateNotification = if isJust fwdNewTs_ then fwdPriority /= MPSilent else fwdPriority == MPHigh && fwdPrevPriority /= Just MPHigh}
+                  fwdContext = (infoToDeliveryContext gInfo scopeInfo sentAsGroup :: DeliveryTaskContext) {updateNotification = updateHasNotification (isJust fwdNewTs_) fwdPriority fwdPrevPriority}
               if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_
                 then do
                   (cInfo, ci') <- withStore' $ \db -> do
@@ -2530,6 +2531,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     messageError "x.msg.del: member attempted invalid message delete" $> Nothing
               -- moderation (not limited by time)
               Just _
+                -- own message: limited by time below moderator role
                 | isAuthor && msgMemberId == memberId && (memberRole >= GRModerator || withinEditTimeLimit (receiverEditTimeLimit editTimeLimit) (chatItemTs' ci) brokerTs) ->
                     delete cci False (Just m)
                 | isAuthor && msgMemberId == memberId ->
@@ -3376,6 +3378,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               -- asserted privileged but NOT roster-established: relay conjuring a privileged member
               | useRelays' gInfo && isPrivilegedRole memRole ->
                   messageError "x.grp.mem.new: privileged role not established by roster" $> Nothing
+              | Just MemberVia {memberId = viaId} <- memberVia unknownMember, via_ /= Just viaId ->
+                  messageError "x.grp.mem.new: member is via another member" $> Nothing
               | otherwise -> do
                   (updatedMember, gInfo') <- withStore $ \db -> do
                     updatedMember <- updateUnknownMemberAnnounced db cxt user m unknownMember memInfo presHeader_ initialStatus >>= liftIO . setAnnouncedRestrictions db
@@ -4193,14 +4197,14 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           rcvMsg_ <- saveGroupFwdRcvMsg user gInfo m author_ verifiedMsg brokerTs
           forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case event of
             XMsgNew mc ->
-              void $ checkSendAsMember gInfo author_ asMember $ \itemAuthor_ ->
+              void $ checkSendAsMember gInfo author_ asMember scope $ \itemAuthor_ ->
                 memberCanSend itemAuthor_ scope $ newGroupContentMessage gInfo itemAuthor_ mc rcvMsg msgTs True
               where
                 MsgContainer {scope, asMember} = mc
             -- file description is always allowed, to allow sending files to support scope
             XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> void $ groupMessageFileDescription gInfo author_ sharedMsgId fileDescr fileExpires fileBadge rcvMsg
             XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ asMember_ priority_ asNew_ ->
-              void $ checkSendAsMember gInfo author_ asMember_ $ \itemAuthor_ ->
+              void $ checkSendAsMember gInfo author_ asMember_ msgScope $ \itemAuthor_ ->
                 memberCanSend itemAuthor_ msgScope $ groupMessageUpdate gInfo itemAuthor_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
             XMsgDel sharedMsgId memId scope_ _ -> void $ groupMessageDelete gInfo author_ sharedMsgId memId scope_ False rcvMsg msgTs
             XMsgReact sharedMsgId memId scope_ reaction add -> withAuthor XMsgReact_ $ \author -> void $ groupMsgReaction gInfo author sharedMsgId memId scope_ reaction add rcvMsg msgTs
