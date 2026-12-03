@@ -95,7 +95,7 @@ class ImageFileTypeTest {
   @Test
   fun testPickedAnimationIsSentAsItsFileWithThePreviewOfTheCore() = withFakeCoreImages { core ->
     val webp = fixtureFile("webp/animated.webp")
-    val recorded = Json.parseToJsonElement(fixtureText("images/resize-file-uri")).jsonObject.getValue("webp/animated.webp").jsonPrimitive.content
+    val recorded = recordedPreview("webp/animated.webp")
     val requests = mutableListOf<Pair<String, Int>>()
     chatResizeImageFileUri = { path, maxSize -> requests += path to maxSize; recorded }
     val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(webp.toURI()))
@@ -132,6 +132,13 @@ class ImageFileTypeTest {
   fun testPickedWebpOfOneFrameIsSentAsAnImage() = withFakeCoreImages { core ->
     chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
     assertSentAsImage(core, fixtureFile("webp/lossless-alpha.webp").toURI(), "file preview 14000")
+  }
+
+  @Test
+  fun testPickedDeflateTiffIsSentAsAnImageWithThePreviewOfTheCore() = withFakeCoreImages { core ->
+    val preview = recordedPreview("tiff/deflate.tiff")
+    chatResizeImageFileUri = { _, _ -> preview }
+    assertSentAsImage(core, fixtureFile("tiff/deflate.tiff").toURI(), preview)
   }
 
   @Test
@@ -234,6 +241,13 @@ class ImageFileTypeTest {
   }
 
   @Test
+  fun testPastedDeflateTiffIsSentAsAnImageWithThePreviewOfTheCore() = withFakeCoreImages { core ->
+    val preview = recordedPreview("tiff/deflate.tiff")
+    chatResizeImageFileUri = { _, _ -> preview }
+    assertPastedAsImage(core, offeredAs("TIFF", fixtureFile("tiff/deflate.tiff").readBytes()), preview)
+  }
+
+  @Test
   fun testTransferredPictureWithoutItsBytesIsNotTaken() {
     assertNull(transferredPictureFile(transferable(DataFlavor.imageFlavor to { BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB) })))
   }
@@ -289,6 +303,9 @@ class ImageFileTypeTest {
     runBlocking { composeState.processPickedMedia(uris.toList(), null) }
     return composeState.value.preview
   }
+
+  private fun recordedPreview(file: String): String =
+    Json.parseToJsonElement(fixtureText("images/resize-file-uri")).jsonObject.getValue(file).jsonPrimitive.content
 
   private fun Path.fileUri(name: String, bytes: ByteArray): URI = resolve(name).toFile().apply { writeBytes(bytes) }.toURI()
 
