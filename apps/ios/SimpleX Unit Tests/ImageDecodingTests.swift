@@ -453,17 +453,17 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
-    func testPickedFileInAnotherFormatIsConverted() throws {
-        let url = try pickedFile(try imageData(12, 8, "public.heic"))
+    func testPickedFileInAnotherFormatIsConverted() {
+        let url = fixtureURL("avif/white_1x1.avif")
         images.add(.pickedFile(url), .unsupported)
         guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("converted image") }
         defer { removeTempFile(copy) }
-        XCTAssertEqual(image.size, CGSize(width: 12, height: 8))
+        XCTAssertEqual(image.size, CGSize(width: 1, height: 1))
     }
 
     @MainActor
-    func testLargePickedFileInAnotherFormatIsConvertedWithinTheMaximumSize() throws {
-        let url = try pickedFile(try imageData(MAX_IMAGE_DIMENSION + 80, 20, "public.heic"))
+    func testLargePickedFileInAnotherFormatIsConvertedWithinTheMaximumSize() {
+        let url = fixtureURL("avif/grey_4400x64.avif")
         images.add(.pickedFile(url), .unsupported)
         guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("converted image") }
         defer { removeTempFile(copy) }
@@ -580,12 +580,12 @@ final class ImageDecodingTests: XCTestCase {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let jpeg = try imageData(2, 2, "public.jpeg")
         chatResizeImage = { _, _, _ in jpeg.base64EncodedString() }
-        let heic = try pickedFile(try imageData(12, 8, "public.heic"))
-        images.add(.pickedFile(heic), .unsupported)
+        let avif = fixtureURL("avif/white_1x1.avif")
+        images.add(.pickedFile(avif), .unsupported)
         let still = try XCTUnwrap(saveSharedImage(fixtureURL("test.jpg"), maxSize: 1024))
         let animation = try XCTUnwrap(saveSharedImage(fixtureURL("webp/animated.webp"), maxSize: 1024))
         let outsideTheBounds = try XCTUnwrap(saveSharedImage(fixtureURL("webp/animated-4097x128.webp"), maxSize: 1024))
-        let converted = try XCTUnwrap(saveSharedImage(heic, maxSize: 1024))
+        let converted = try XCTUnwrap(saveSharedImage(avif, maxSize: 1024))
         defer { [still.file, animation.file, outsideTheBounds.file, converted.file].forEach { try? FileManager.default.removeItem(at: getAppFilePath($0.filePath)) } }
         XCTAssertNil(saveSharedImage(fixtureURL("missing.jpg"), maxSize: 1024))
         XCTAssertEqual(still.image.size, CGSize(width: 1024, height: 576))
@@ -594,7 +594,7 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: getAppFilePath(animation.file.filePath)), try Data(contentsOf: fixtureURL("webp/animated.webp")))
         XCTAssertEqual(outsideTheBounds.image.size, CGSize(width: 1024, height: 32))
         XCTAssertEqual(try Data(contentsOf: getAppFilePath(outsideTheBounds.file.filePath)), try Data(contentsOf: fixtureURL("webp/animated-4097x128.webp")))
-        XCTAssertEqual(converted.image.size, CGSize(width: 12, height: 8))
+        XCTAssertEqual(converted.image.size, CGSize(width: 1, height: 1))
     }
 
     func testAnimationFilesKeepTheirFormatExtension() throws {
