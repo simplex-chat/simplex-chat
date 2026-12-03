@@ -34,6 +34,7 @@ This file is generated automatically.
 - [APIRemoveMembers](#apiremovemembers)
 - [APILeaveGroup](#apileavegroup)
 - [APIListMembers](#apilistmembers)
+- [APIListSubmembers](#apilistsubmembers)
 - [APICreateMemberContact](#apicreatemembercontact)
 - [APISendMemberContactInvitation](#apisendmembercontactinvitation)
 - [APINewGroup](#apinewgroup)
@@ -1133,6 +1134,44 @@ Get group members.
 
 ```python
 '/_members #' + str(groupId) # Python
+```
+
+**Responses**:
+
+GroupMembers: Group members.
+- type: "groupMembers"
+- user: [User](./TYPES.md#user)
+- group: [Group](./TYPES.md#group)
+
+ChatCmdError: Command error (only used in WebSockets API).
+- type: "chatCmdError"
+- chatError: [ChatError](./TYPES.md#chaterror)
+
+---
+
+
+### APIListSubmembers
+
+Get submembers of a member.
+
+*Network usage*: no.
+
+**Parameters**:
+- groupId: int64
+- groupMemberId: int64
+
+**Syntax**:
+
+```
+/_submembers #<groupId> <groupMemberId>
+```
+
+```javascript
+'/_submembers #' + groupId + ' ' + groupMemberId // JavaScript
+```
+
+```python
+'/_submembers #' + str(groupId) + ' ' + str(groupMemberId) # Python
 ```
 
 **Responses**:

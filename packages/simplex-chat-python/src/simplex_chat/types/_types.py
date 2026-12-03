@@ -1840,7 +1840,7 @@ class E2EInfo(TypedDict):
     public: NotRequired[bool]
     pqEnabled: NotRequired[bool]
 
-class EditsGroupPreference(TypedDict):
+class EditingGroupPreference(TypedDict):
     enable: "GroupFeatureEnabled"
     role: NotRequired["GroupMemberRole"]
     duration: NotRequired[int]  # int
@@ -2127,7 +2127,7 @@ class FullGroupPreferences(TypedDict):
     comments: "CommentsGroupPreference"
     signMessages: "GroupPreference"
     msgPriority: "RoleGroupPreference"
-    edits: "EditsGroupPreference"
+    editing: "EditingGroupPreference"
     commands: list["ChatBotCommand"]
 
 class FullPreferences(TypedDict):
@@ -2171,7 +2171,7 @@ class GroupDirectInvitation(TypedDict):
     fromGroupMemberConnId_: NotRequired[int]  # int64
     groupDirectInvStartedConnection: bool
 
-GroupFeature = Literal["timedMessages", "directMessages", "fullDelete", "reactions", "voice", "files", "simplexLinks", "reports", "history", "support", "sessions", "comments", "signMessages", "msgPriority", "edits"]
+GroupFeature = Literal["timedMessages", "directMessages", "fullDelete", "reactions", "voice", "files", "simplexLinks", "reports", "history", "support", "sessions", "comments", "signMessages", "msgPriority", "editing"]
 
 GroupFeatureEnabled = Literal["on", "off"]
 
@@ -2274,7 +2274,7 @@ class GroupMember(TypedDict):
     blockedByAdmin: bool
     invitedBy: "InvitedBy"
     invitedByGroupMemberId: NotRequired[int]  # int64
-    memberVia: NotRequired[str]
+    memberVia: NotRequired["MemberVia"]
     localDisplayName: str
     memberProfile: "LocalProfile"
     memberContactId: NotRequired[int]  # int64
@@ -2330,7 +2330,7 @@ class GroupPreferences(TypedDict):
     comments: NotRequired["CommentsGroupPreference"]
     signMessages: NotRequired["GroupPreference"]
     msgPriority: NotRequired["RoleGroupPreference"]
-    edits: NotRequired["EditsGroupPreference"]
+    editing: NotRequired["EditingGroupPreference"]
     commands: NotRequired[list["ChatBotCommand"]]
 
 class GroupProfile(TypedDict):
@@ -2575,6 +2575,11 @@ class MemberDeliveryStatus(TypedDict):
     groupMemberId: int  # int64
     memberDeliveryStatus: "GroupSndStatus"
     sentViaProxy: NotRequired[bool]
+
+class MemberVia(TypedDict):
+    groupMemberId: int  # int64
+    memberId: str
+    memberName: str
 
 # Connection link sent in a message - only short links are allowed.
 

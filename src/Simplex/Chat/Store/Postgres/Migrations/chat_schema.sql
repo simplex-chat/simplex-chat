@@ -1065,7 +1065,7 @@ CREATE TABLE test_chat_schema.group_members (
     member_security_code text,
     member_security_code_verified_at timestamp with time zone,
     invited_via_group_member_id bigint,
-    member_via bytea
+    member_via_group_member_id bigint
 );
 
 
@@ -2820,7 +2820,7 @@ CREATE INDEX idx_group_members_member_profile_id ON test_chat_schema.group_membe
 
 
 
-CREATE INDEX idx_group_members_member_via ON test_chat_schema.group_members USING btree (user_id, group_id, member_via) WHERE (member_via IS NOT NULL);
+CREATE INDEX idx_group_members_member_via_group_member_id ON test_chat_schema.group_members USING btree (member_via_group_member_id);
 
 
 
@@ -3597,6 +3597,11 @@ ALTER TABLE ONLY test_chat_schema.group_members
 
 ALTER TABLE ONLY test_chat_schema.group_members
     ADD CONSTRAINT group_members_member_profile_id_fkey FOREIGN KEY (member_profile_id) REFERENCES test_chat_schema.contact_profiles(contact_profile_id) ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY test_chat_schema.group_members
+    ADD CONSTRAINT group_members_member_via_group_member_id_fkey FOREIGN KEY (member_via_group_member_id) REFERENCES test_chat_schema.group_members(group_member_id) ON DELETE SET NULL;
 
 
 

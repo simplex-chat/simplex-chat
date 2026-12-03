@@ -2595,7 +2595,7 @@ export interface E2EInfo {
   pqEnabled?: boolean
 }
 
-export interface EditsGroupPreference {
+export interface EditingGroupPreference {
   enable: GroupFeatureEnabled
   role?: GroupMemberRole
   duration?: number // int
@@ -3002,7 +3002,7 @@ export interface FullGroupPreferences {
   comments: CommentsGroupPreference
   signMessages: GroupPreference
   msgPriority: RoleGroupPreference
-  edits: EditsGroupPreference
+  editing: EditingGroupPreference
   commands: ChatBotCommand[]
 }
 
@@ -3079,7 +3079,7 @@ export enum GroupFeature {
   Comments = "comments",
   SignMessages = "signMessages",
   MsgPriority = "msgPriority",
-  Edits = "edits",
+  Editing = "editing",
 }
 
 export enum GroupFeatureEnabled {
@@ -3210,7 +3210,7 @@ export interface GroupMember {
   blockedByAdmin: boolean
   invitedBy: InvitedBy
   invitedByGroupMemberId?: number // int64
-  memberVia?: string
+  memberVia?: MemberVia
   localDisplayName: string
   memberProfile: LocalProfile
   memberContactId?: number // int64
@@ -3304,7 +3304,7 @@ export interface GroupPreferences {
   comments?: CommentsGroupPreference
   signMessages?: GroupPreference
   msgPriority?: RoleGroupPreference
-  edits?: EditsGroupPreference
+  editing?: EditingGroupPreference
   commands?: ChatBotCommand[]
 }
 
@@ -3640,6 +3640,12 @@ export interface MemberDeliveryStatus {
   groupMemberId: number // int64
   memberDeliveryStatus: GroupSndStatus
   sentViaProxy?: boolean
+}
+
+export interface MemberVia {
+  groupMemberId: number // int64
+  memberId: string
+  memberName: string
 }
 // Connection link sent in a message - only short links are allowed.
 

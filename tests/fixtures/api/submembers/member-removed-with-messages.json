@@ -20,7 +20,7 @@
                 "directMessages": {
                   "enable": "on"
                 },
-                "edits": {
+                "editing": {
                   "enable": "off"
                 },
                 "files": {
@@ -175,7 +175,11 @@
                   "showMessages": true
                 },
                 "memberStatus": "connected",
-                "memberVia": "memberVia",
+                "memberVia": {
+                  "groupMemberId": 2,
+                  "memberId": "memberId2",
+                  "memberName": "bob"
+                },
                 "updatedAt": "1970-01-01T00:00:00Z"
               },
               "type": "groupRcv"
@@ -305,7 +309,7 @@
                 "directMessages": {
                   "enable": "on"
                 },
-                "edits": {
+                "editing": {
                   "enable": "off"
                 },
                 "files": {
@@ -472,7 +476,7 @@
                 },
                 "memberContactId": 3,
                 "memberContactProfileId": 3,
-                "memberId": "memberId2",
+                "memberId": "memberId3",
                 "memberProfile": {
                   "displayName": "cath",
                   "fullName": "",
@@ -695,7 +699,7 @@
         },
         "memberContactId": 3,
         "memberContactProfileId": 3,
-        "memberId": "memberId2",
+        "memberId": "memberId3",
         "memberProfile": {
           "displayName": "cath",
           "fullName": "",
@@ -776,7 +780,7 @@
         },
         "memberContactId": 2,
         "memberContactProfileId": 2,
-        "memberId": "memberVia",
+        "memberId": "memberId2",
         "memberProfile": {
           "displayName": "bob",
           "fullName": "",
@@ -833,7 +837,7 @@
           "directMessages": {
             "enable": "on"
           },
-          "edits": {
+          "editing": {
             "enable": "off"
           },
           "files": {

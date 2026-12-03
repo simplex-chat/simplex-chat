@@ -19,7 +19,7 @@
             "directMessages": {
               "enable": "on"
             },
-            "edits": {
+            "editing": {
               "enable": "off"
             },
             "files": {
@@ -318,7 +318,7 @@
             "directMessages": {
               "enable": "on"
             },
-            "edits": {
+            "editing": {
               "enable": "off"
             },
             "files": {
@@ -617,7 +617,7 @@
             "directMessages": {
               "enable": "on"
             },
-            "edits": {
+            "editing": {
               "enable": "off"
             },
             "files": {
@@ -997,7 +997,7 @@
             "directMessages": {
               "enable": "on"
             },
-            "edits": {
+            "editing": {
               "enable": "off"
             },
             "files": {
@@ -1376,7 +1376,7 @@
             "directMessages": {
               "enable": "on"
             },
-            "edits": {
+            "editing": {
               "enable": "off"
             },
             "files": {
@@ -1755,7 +1755,7 @@
               "directMessages": {
                 "enable": "on"
               },
-              "edits": {
+              "editing": {
                 "enable": "off"
               },
               "files": {
@@ -2215,7 +2215,7 @@
             "directMessages": {
               "enable": "on"
             },
-            "edits": {
+            "editing": {
               "enable": "off"
             },
             "files": {
@@ -2514,7 +2514,7 @@
             "directMessages": {
               "enable": "on"
             },
-            "edits": {
+            "editing": {
               "enable": "off"
             },
             "files": {
@@ -2812,7 +2812,7 @@
             "directMessages": {
               "enable": "on"
             },
-            "edits": {
+            "editing": {
               "enable": "off"
             },
             "files": {

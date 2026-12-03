@@ -407,6 +407,21 @@ export namespace APIListMembers {
   }
 }
 
+// Get submembers of a member.
+// Network usage: no.
+export interface APIListSubmembers {
+  groupId: number // int64
+  groupMemberId: number // int64
+}
+
+export namespace APIListSubmembers {
+  export type Response = CR.GroupMembers | CR.ChatCmdError
+
+  export function cmdString(self: APIListSubmembers): string {
+    return '/_submembers #' + self.groupId + ' ' + self.groupMemberId
+  }
+}
+
 // Create a direct message contact with a group member.
 // Network usage: interactive.
 export interface APICreateMemberContact {

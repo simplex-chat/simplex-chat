@@ -23,7 +23,7 @@
             "directMessages": {
               "enable": "off"
             },
-            "edits": {
+            "editing": {
               "enable": "off"
             },
             "files": {
@@ -278,7 +278,7 @@
             "directMessages": {
               "enable": "off"
             },
-            "edits": {
+            "editing": {
               "enable": "off"
             },
             "files": {
@@ -533,7 +533,7 @@
               "directMessages": {
                 "enable": "off"
               },
-              "edits": {
+              "editing": {
                 "enable": "off"
               },
               "files": {
@@ -872,7 +872,7 @@
               "directMessages": {
                 "enable": "off"
               },
-              "edits": {
+              "editing": {
                 "enable": "off"
               },
               "files": {
@@ -1209,7 +1209,7 @@
               "directMessages": {
                 "enable": "off"
               },
-              "edits": {
+              "editing": {
                 "enable": "off"
               },
               "files": {

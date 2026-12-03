@@ -358,6 +358,19 @@ def APIListMembers_cmd_string(self: APIListMembers) -> str:
 APIListMembers_Response = CR.GroupMembers | CR.ChatCmdError
 
 
+# Get submembers of a member.
+# Network usage: no.
+class APIListSubmembers(TypedDict):
+    groupId: int  # int64
+    groupMemberId: int  # int64
+
+
+def APIListSubmembers_cmd_string(self: APIListSubmembers) -> str:
+    return '/_submembers #' + str(self['groupId']) + ' ' + str(self['groupMemberId'])
+
+APIListSubmembers_Response = CR.GroupMembers | CR.ChatCmdError
+
+
 # Create a direct message contact with a group member.
 # Network usage: interactive.
 class APICreateMemberContact(TypedDict):

@@ -20,7 +20,7 @@
                 "directMessages": {
                   "enable": "on"
                 },
-                "edits": {
+                "editing": {
                   "enable": "off"
                 },
                 "files": {
@@ -98,7 +98,7 @@
                 },
                 "memberContactId": 1,
                 "memberContactProfileId": 1,
-                "memberId": "memberVia",
+                "memberId": "memberId0",
                 "memberProfile": {
                   "displayName": "alice",
                   "fullName": "",
@@ -201,7 +201,11 @@
                       "showMessages": true
                     },
                     "memberStatus": "connected",
-                    "memberVia": "memberVia",
+                    "memberVia": {
+                      "groupMemberId": 1,
+                      "memberId": "memberId0",
+                      "memberName": "alice"
+                    },
                     "updatedAt": "1970-01-01T00:00:00Z"
                   },
                   "type": "member"
@@ -314,7 +318,7 @@
               "directMessages": {
                 "enable": "on"
               },
-              "edits": {
+              "editing": {
                 "enable": "off"
               },
               "files": {
@@ -392,7 +396,7 @@
               },
               "memberContactId": 1,
               "memberContactProfileId": 1,
-              "memberId": "memberVia",
+              "memberId": "memberId0",
               "memberProfile": {
                 "displayName": "alice",
                 "fullName": "",
@@ -548,7 +552,11 @@
                 "showMessages": true
               },
               "memberStatus": "connected",
-              "memberVia": "memberVia",
+              "memberVia": {
+                "groupMemberId": 1,
+                "memberId": "memberId0",
+                "memberName": "alice"
+              },
               "updatedAt": "1970-01-01T00:00:00Z"
             }
           ]

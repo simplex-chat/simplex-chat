@@ -92,7 +92,7 @@ This file is generated automatically.
 - [DomainVerification](#domainverification)
 - [DroppedMsg](#droppedmsg)
 - [E2EInfo](#e2einfo)
-- [EditsGroupPreference](#editsgrouppreference)
+- [EditingGroupPreference](#editinggrouppreference)
 - [ErrorType](#errortype)
 - [FeatureAllowed](#featureallowed)
 - [FileDescr](#filedescr)
@@ -152,6 +152,7 @@ This file is generated automatically.
 - [MarkdownBlock](#markdownblock)
 - [MemberCriteria](#membercriteria)
 - [MemberDeliveryStatus](#memberdeliverystatus)
+- [MemberVia](#membervia)
 - [MsgChatLink](#msgchatlink)
 - [MsgContent](#msgcontent)
 - [MsgContentTag](#msgcontenttag)
@@ -2337,7 +2338,7 @@ Remote controller application info.
 
 ---
 
-## EditsGroupPreference
+## EditingGroupPreference
 
 **Record type**:
 - enable: [GroupFeatureEnabled](#groupfeatureenabled)
@@ -2653,7 +2654,7 @@ Markup:
 - comments: [CommentsGroupPreference](#commentsgrouppreference)
 - signMessages: [GroupPreference](#grouppreference)
 - msgPriority: [RoleGroupPreference](#rolegrouppreference)
-- edits: [EditsGroupPreference](#editsgrouppreference)
+- editing: [EditingGroupPreference](#editinggrouppreference)
 - commands: [[ChatBotCommand](#chatbotcommand)]
 
 
@@ -2748,7 +2749,7 @@ MemberSupport:
 - "comments"
 - "signMessages"
 - "msgPriority"
-- "edits"
+- "editing"
 
 
 ---
@@ -2872,7 +2873,7 @@ LinkNotice:
 - blockedByAdmin: bool
 - invitedBy: [InvitedBy](#invitedby)
 - invitedByGroupMemberId: int64?
-- memberVia: string?
+- memberVia: [MemberVia](#membervia)?
 - localDisplayName: string
 - memberProfile: [LocalProfile](#localprofile)
 - memberContactId: int64?
@@ -3010,7 +3011,7 @@ contact=<contactId> owner=<memberId>
 - comments: [CommentsGroupPreference](#commentsgrouppreference)?
 - signMessages: [GroupPreference](#grouppreference)?
 - msgPriority: [RoleGroupPreference](#rolegrouppreference)?
-- edits: [EditsGroupPreference](#editsgrouppreference)?
+- editing: [EditingGroupPreference](#editinggrouppreference)?
 - commands: [[ChatBotCommand](#chatbotcommand)]?
 
 
@@ -3355,6 +3356,16 @@ Rule:
 - groupMemberId: int64
 - memberDeliveryStatus: [GroupSndStatus](#groupsndstatus)
 - sentViaProxy: bool?
+
+
+---
+
+## MemberVia
+
+**Record type**:
+- groupMemberId: int64
+- memberId: string
+- memberName: string
 
 
 ---
