@@ -5,7 +5,6 @@
   "https://github.com/simplex-chat/sqlcipher-simple.git"."6bf2796de625dca678c70e98560010c6ec7ed635" = "0mgkm2d6c4vsv689niy2fi0q58pk13mpvm4idzmn0vhwyi2wmv1g";
   "https://github.com/simplex-chat/aeson.git"."ffd6c0d89ab02b06991d8157724ba95885a72b34" = "09v6l147qm4am0qh3dn2p89k2r86cf6l1289p6i5c1fd7c1dxpsq";
   "https://github.com/simplex-chat/haskell-terminal.git"."f708b00009b54890172068f168bf98508ffcd495" = "0zmq7lmfsk8m340g47g5963yba7i88n4afa6z93sg9px5jv1mijj";
-  "https://github.com/simplex-chat/android-support.git"."11fcd62ea4a72771063ab3214a3dc2c7a74c818d" = "106dinppbnakngk7hj388si65bhd8l5ikj59ppsk3bkg5zrc413m";
   "https://github.com/simplex-chat/wai.git"."5642f69c9ac59b48af8828c5c48ebf800cb07f72" = "0pvgv35i40240swwc61vwmzqp13d43fkrlfzawfcmw729glm1r1v";
   "https://github.com/simplex-chat/hs-jpeg-turbo.git"."d0a4d954038ee5bcb5c4dc9372a6fb0b05fed77c" = "0b6gl3m05hdaq8ph1nd9b9807k7cdlmwrxvj0rhxv4lp1rkm57rg";
   "https://github.com/simplex-chat/JuicyPixels-stbir.git"."e0090e14f6348a33b53c11b377cb69df766b02b4" = "0wj8i9wylpas6i7bbyw1vl11vxxy4qz3vx3z9cplzy1nfp914h0g";

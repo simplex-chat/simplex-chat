@@ -5,7 +5,6 @@ set -eu
 
 tmp=$(mktemp -d -t)
 libsim=$(cat "$1" | grep libsimplex)
-libsup=$(cat "$1" | grep libsupport)
 commit="${2:-nix-android}"
 
 # Clone simplex
@@ -19,9 +18,6 @@ mkdir -p "$tmp/simplex-chat/apps/multiplatform/common/src/commonMain/cpp/android
 
 curl -sSf "$libsim" -o "$tmp/libsimplex.zip"
 unzip -o "$tmp/libsimplex.zip" -d "$tmp/simplex-chat/apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a"
-
-curl -sSf "$libsup" -o "$tmp/libsupport.zip"
-unzip -o "$tmp/libsupport.zip" -d "$tmp/simplex-chat/apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a"
 
 # Build only the arch the libs were downloaded for
 sed -i.bak 's/include(.*/include("arm64-v8a")/' "$tmp/simplex-chat/apps/multiplatform/android/build.gradle.kts"
