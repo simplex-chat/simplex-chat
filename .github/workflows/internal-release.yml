@@ -230,12 +230,6 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Build numbers of the release
-        shell: bash
-        env:
-          NUMBERS: ${{ needs.start.outputs.numbers }}
-        run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
-
       - name: Setup MSYS2
         uses: simplex-chat/setup-msys2@61f9e5e925871ba6c9e3e8da24ede83ea27fa91f
         with:
@@ -278,6 +272,12 @@ jobs:
           distribution: corretto
           java-version: 17
 
+      - name: Build numbers of the release
+        shell: bash
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
+
       - name: Build the msi and the UI update
         shell: msys2 {0}
         env:
@@ -295,6 +295,14 @@ jobs:
           cp apps/multiplatform/release/main/msi/*imple*.msi out/simplex-desktop-windows-x86_64.msi
           app=apps/multiplatform/release/main/app/SimpleX
           python scripts/ci/internal-release/ui-zip.py "$app/app" "$app/runtime/release" out
+
+      - name: Build numbers of the msi and the UI update
+        shell: bash
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: |
+          scripts/ci/internal-release/build-numbers.sh check "$NUMBERS"
+          ls apps/multiplatform/release/main/msi/*."$(jq -j .desktop.version_code <<< "$NUMBERS")".msi
 
       - name: Digests of the msi and the UI update
         id: files

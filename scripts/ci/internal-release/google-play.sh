@@ -23,18 +23,27 @@ base64url() {
   openssl base64 -A | tr '+/' '-_' | tr -d '='
 }
 
+google() {
+  local response
+  if ! response=$(curl -sS --fail-with-body "$@"); then
+    echo "::error title=Google Play::$(printf '%s' "$response" | tr '\n' ' ')" >&2
+    return 1
+  fi
+  printf '%s\n' "$response"
+}
+
 jq -r .private_key <<< "$GOOGLE_PLAY_SERVICE_ACCOUNT" > "$work/service-account.pem"
 header=$(printf '{"alg":"RS256","typ":"JWT"}' | base64url)
 claims=$(jq -c --argjson now "$(date +%s)" \
   '{iss: .client_email, scope: "https://www.googleapis.com/auth/androidpublisher", aud: .token_uri, iat: $now, exp: ($now + 600)}' \
   <<< "$GOOGLE_PLAY_SERVICE_ACCOUNT" | base64url)
 signature=$(printf '%s.%s' "$header" "$claims" | openssl dgst -sha256 -sign "$work/service-account.pem" | base64url)
-token=$(curl -sS --fail-with-body "$(jq -r .token_uri <<< "$GOOGLE_PLAY_SERVICE_ACCOUNT")" \
+token=$(google "$(jq -r .token_uri <<< "$GOOGLE_PLAY_SERVICE_ACCOUNT")" \
   --data-urlencode grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer \
   --data-urlencode "assertion=$header.$claims.$signature" | jq -r .access_token)
 echo "::add-mask::$token"
 
-url=$(curl -sS --fail-with-body -H "Authorization: Bearer $token" -X POST -H "Content-Type: application/octet-stream" \
+url=$(google -H "Authorization: Bearer $token" -X POST -H "Content-Type: application/octet-stream" \
   --data-binary "@$bundle" "$sharing?uploadType=media" | jq -er .downloadUrl)
 echo "url=$url" >> "$GITHUB_OUTPUT"
 printf '### Google Play\n\nInternal app sharing, valid for 60 days: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"

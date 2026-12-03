@@ -131,6 +131,7 @@ jq -r "$filter" "$response"
 """
 CURL = r"""
 cat "$response"
+[ ! -e "$response.exit" ] || exit "$(cat "$response.exit")"
 """
 APKSIGNER = r"""
 if [ "$1" = verify ]; then
@@ -521,6 +522,17 @@ class BuildNumbersTest(ScriptTest):
                 self.assertEqual((self.repo.path / PROPERTIES).read_bytes(), properties(400, 177).replace("\n", ending).encode())
                 self.assertEqual((self.repo.path / PBXPROJ).read_bytes(), pbxproj((374, 374, 374)).replace("\n", ending).encode())
                 self.assertEqual(self.repo.git("diff", "--name-only").splitlines(), [PBXPROJ, PROPERTIES])
+
+    def test_check_passes_when_the_files_have_the_build_numbers(self):
+        self.build_numbers("set", json.dumps(numbered(400, 177, 374, "c1"))).check_returncode()
+        result = self.build_numbers("check", json.dumps(numbered(400, 177, 374, "c1")))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_check_fails_when_a_file_has_another_build_number(self):
+        result = self.build_numbers("check", json.dumps(numbered(400, 177, 374, "c1")))
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(result.stderr, "::error::the build numbers are not set to android 400, desktop 177, ios 374\n")
+        self.assertEqual(self.repo.git("diff", "--name-only").splitlines(), [])
 
     def test_set_fails_when_a_build_number_is_not_written(self):
         self.repo.set_numbers(xcode=pbxproj().replace("CURRENT_PROJECT_VERSION = 373;", 'CURRENT_PROJECT_VERSION = "373";', 1))
@@ -1364,6 +1376,32 @@ class GooglePlayTest(ScriptTest):
         result = self.share({"certificateFingerprint": "4F:0B:22"})
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "::add-mask::play token\n")
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.temporary_files(), [])
+
+    def refused(self, request: int, refusal: dict) -> subprocess.CompletedProcess:
+        responses = [{"access_token": "play token"}, ARTIFACT]
+        responses[request - 1] = refusal
+        self.respond("curl", *responses)
+        (self.tmp / f"responses/curl/{request}.exit").write_text("22")
+        return self.google_play(**self.secrets)
+
+    def test_refused_token_request_prints_the_reply_of_google(self):
+        refusal = {"error": "invalid_grant", "error_description": "Invalid JWT Signature."}
+        result = self.refused(1, refusal)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn(f"::error title=Google Play::{json.dumps(refusal)}\n", result.stderr)
+        self.assertEqual(len(self.calls("curl")), 1)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.temporary_files(), [])
+
+    def test_refused_upload_prints_the_reply_of_google(self):
+        refusal = {"error": {"code": 400, "message": "Request contains an invalid argument.", "status": "INVALID_ARGUMENT"}}
+        result = self.refused(2, refusal)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "::add-mask::play token\n")
+        self.assertIn(f"::error title=Google Play::{json.dumps(refusal)}\n", result.stderr)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.temporary_files(), [])
 
