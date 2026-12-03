@@ -12,6 +12,7 @@ module NameResolver
     registerExpiredName,
     registerExpiredName',
     registerReservedName,
+    registerAvailableName,
     unregisterName,
     failNameResolution,
     emptyRecord,
@@ -76,6 +77,9 @@ registerExpiredName' reg ni graceUntil nameRecord =
 
 registerReservedName :: NameRegistry -> SimplexNameInfo -> NameReservedReason -> IO ()
 registerReservedName reg ni reservedReason = registerAnswer reg ni $ AnswerRegistration NRReserved {reservedReason}
+
+registerAvailableName :: NameRegistry -> SimplexNameInfo -> NamePricing -> IO ()
+registerAvailableName reg ni pricing = registerAnswer reg ni $ AnswerRegistration NRAvailable {pricing, nameTerms = Nothing}
 
 failNameResolution :: NameRegistry -> SimplexNameInfo -> IO ()
 failNameResolution reg ni = registerAnswer reg ni AnswerFails

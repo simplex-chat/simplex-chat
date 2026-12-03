@@ -20,6 +20,7 @@ module Simplex.Chat.Names.Types
     NameOrderError (..),
     nameTermsText,
     nameOrderActive,
+    orderKindYears,
     registrationStage,
     shownNameCode,
   )
@@ -43,6 +44,7 @@ import Simplex.Messaging.Agent.Protocol (SimplexDomain)
 import Simplex.Messaging.Agent.Store.DB (FromField (..), ToField (..), fromTextField_)
 import Simplex.Messaging.Crypto (keccak256, sha256Hash)
 import Simplex.Messaging.Encoding.String (StrJSON, TextEncoding (..))
+import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
 import Simplex.Messaging.SystemTime (roundedToUTCTime)
 
@@ -75,11 +77,14 @@ instance FromField NameOpens where fromField = fromTextField_ textDecode
 
 instance ToField NameOpens where toField = toField . textEncode
 
-data NameOrderKind = NOKCode {codeShown :: Text, minLength :: Int, years :: Int}
+data NameOrderKind
+  = NOKCode {codeShown :: Text, minLength :: Int, years :: Int}
+  | NOKPaid {price :: USDCents, years :: Int}
   deriving (Show)
 
 data NameOrderStage
   = NOSDraft
+  | NOSBrowser {linkExpiresAt :: UTCTime}
   | NOSSending
   | NOSPlaced {registrationId :: RegistrationId, registration :: RegistrationStage}
   | NOSRefused {reference :: Maybe RegistrationId, refusal :: Text}
@@ -110,7 +115,7 @@ data NameSearch = NameSearch {simplexDomain :: StrJSON "SimplexDomain" SimplexDo
   deriving (Show)
 
 data NameAvailability
-  = NAAvailable
+  = NAAvailable {price :: USDCents, years :: Int}
   | NARegistered
   | NAReserved
   | NATooShort {minLength :: Int}
@@ -135,6 +140,8 @@ data NameOrderError
   | NOEOrderNotDraft
   | NOEOrderNotTaken
   | NOENameNotShown
+  | NOEOrderNotPaidInBrowser
+  | NOEOrderPaid
   | NOEServiceRefused {refusal :: Text, retryAfter :: Maybe Int}
   | NOEInvalidResponse {message :: Text}
   deriving (Show)
@@ -179,6 +186,11 @@ shownNameCode code = case T.splitOn "-" code of
   groups@(_ : _ : _ : _) -> T.intercalate "-" (take 2 groups) <> "…" <> last groups
   _ -> code
 
+orderKindYears :: NameOrderKind -> Int
+orderKindYears = \case
+  NOKCode {years} -> years
+  NOKPaid {years} -> years
+
 nameOrderActive :: NameOrder -> Bool
 nameOrderActive NameOrder {stage} = case stage of
   NOSPlaced {registration} -> case registration of
@@ -189,6 +201,7 @@ nameOrderActive NameOrder {stage} = case stage of
     RGWaiting {} -> True
     RGRegistering -> True
   NOSSending -> True
+  NOSBrowser {} -> True
   NOSDraft -> False
   NOSRefused {} -> False
 

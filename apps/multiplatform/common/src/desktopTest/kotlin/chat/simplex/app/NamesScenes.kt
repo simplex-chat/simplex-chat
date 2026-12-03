@@ -101,7 +101,7 @@ fun RecordedNameSelected() = SimpleXTheme {
 @Composable
 fun RecordedNamesWelcomeEnded() = SimpleXTheme {
   val taken = recordedTaken()
-  NamesWelcomeView(profileName = taken.user.displayName, ended = taken.nameOrder, onEnded = {}, onCode = {}, onOwnName = {})
+  NamesWelcomeView(profileName = taken.user.displayName, ended = taken.nameOrder, onEnded = {}, onRegister = {}, onCode = {}, onOwnName = {})
 }
 
 @Composable
@@ -122,6 +122,32 @@ fun RecordedSimplexNameShown() = RecordedSimplexName("order-registered")
 
 @Composable
 fun RecordedSimplexNameRemoved() = RecordedSimplexName("order-removed")
+
+@Composable
+fun RecordedPaidNameSearch() = SimpleXTheme {
+  val search = (recordedResult(recordedCommands("search-available").values.single()) as CR.NameSearchR).nameSearch
+  NameSearchLayout(remember { mutableStateOf(TextFieldValue(search.simplexDomain.substringBefore("."))) }, null, null, search, null, ordering = false, onRegister = {}, onRemoveCode = null)
+}
+
+@Composable
+private fun RecordedBrowserOrder(command: String) = SimpleXTheme {
+  val r = recordedResult(recordedCommands("order-browser").entries.first { it.key.startsWith(command) }.value)
+  val (user, order) = when (r) {
+    is CR.NameOrderR -> r.user.localDisplayName to r.nameOrder
+    is CR.NameBrowserOrderR -> "alice" to r.nameOrder
+    else -> error("unexpected $r")
+  }
+  NameOrderLayout(user, order, remember { mutableStateOf(false) }, submitting = false, setOpens = {}, showConditions = {}, register = {}, remove = {})
+}
+
+@Composable
+fun RecordedPaidOrder() = RecordedBrowserOrder("/_name order ")
+
+@Composable
+fun RecordedPaidWaiting() = RecordedBrowserOrder("/_name browser ")
+
+@Composable
+fun RecordedPaidOrdering() = RecordedRegistration("order-browser-placed")
 
 @Composable
 fun RecoveryKeyMasked() = SimpleXTheme {

@@ -34,6 +34,8 @@ module Simplex.Chat.Names.Service
     Signing (..),
     ToSign (..),
     RegistrationView (..),
+    NamePhase (..),
+    FoundOrder (..),
     NameRefusal (..),
     NamesDeployment (..),
   )
@@ -370,6 +372,58 @@ data RegistrationView = RegistrationView
   }
   deriving (Eq, Show)
 
+data NamePhase
+  = PUnpaid
+  | PClosed
+  | PQueued
+  | PCommitting
+  | PCommitted
+  | PRegistering
+  | PRegistered
+  | PTaken
+  | PFailed
+  | PEnded
+  deriving (Eq, Show, Enum, Bounded)
+
+instance TextEncoding NamePhase where
+  textEncode = \case
+    PUnpaid -> "unpaid"
+    PClosed -> "closed"
+    PQueued -> "queued"
+    PCommitting -> "committing"
+    PCommitted -> "committed"
+    PRegistering -> "registering"
+    PRegistered -> "registered"
+    PTaken -> "taken"
+    PFailed -> "failed"
+    PEnded -> "ended"
+  textDecode = \case
+    "unpaid" -> Just PUnpaid
+    "closed" -> Just PClosed
+    "queued" -> Just PQueued
+    "committing" -> Just PCommitting
+    "committed" -> Just PCommitted
+    "registering" -> Just PRegistering
+    "registered" -> Just PRegistered
+    "taken" -> Just PTaken
+    "failed" -> Just PFailed
+    "ended" -> Just PEnded
+    _ -> Nothing
+
+instance FromField NamePhase where fromField = fromTextField_ textDecode
+
+instance ToField NamePhase where toField = toField . textEncode
+
+data FoundOrder = FoundOrder
+  { registrationId :: RegistrationId,
+    invoiceId :: Maybe InvoiceId,
+    phase :: NamePhase,
+    createdAt :: UTCTime,
+    labelHash :: Hex32,
+    sealed :: Text
+  }
+  deriving (Show)
+
 data NameRefusal
   = NRBadRequest
   | NRInvalidName
@@ -466,6 +520,10 @@ instance ToJSON PhaseView where
     v -> $(JQ.mkToJSON (taggedObjectJSON $ dropPrefix "PV") ''PhaseView) v
 
 $(JQ.deriveJSON defaultJSON {J.omitNothingFields = False, J.fieldLabelModifier = dropPrefix "vw"} ''RegistrationView)
+
+$(JQ.deriveJSON (enumJSON $ dropPrefix "P") ''NamePhase)
+
+$(JQ.deriveJSON defaultJSON {J.omitNothingFields = False} ''FoundOrder)
 
 instance FromJSON NameRefusal where
   parseJSON = withUnknown "NameRefusal" NRUnknown $(JQ.mkParseJSON (taggedObjectJSON $ J.camelTo2 '_' . dropPrefix "NR") {J.omitNothingFields = False} ''NameRefusal)

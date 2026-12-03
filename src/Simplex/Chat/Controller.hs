@@ -466,8 +466,10 @@ data ChatCommand
   | APIDeleteWallet
   | APICheckNameCode {userId :: UserId, code :: Text}
   | APISearchName {userId :: UserId, simplexName :: StrJSON "SimplexDomain" SimplexDomain}
-  | APICreateNameOrder {userId :: UserId, simplexName :: StrJSON "SimplexDomain" SimplexDomain, opens :: NameOpens, code :: Text}
+  | APICreateNameOrder {userId :: UserId, simplexName :: StrJSON "SimplexDomain" SimplexDomain, opens :: NameOpens, nameCode :: Maybe Text}
   | APIRegisterNameWithCode {userId :: UserId, nameOrderId :: Int64, termsHash :: Hex32}
+  | APIPayNameInBrowser {userId :: UserId, nameOrderId :: Int64, termsHash :: Hex32}
+  | APIDeleteNameOrder {userId :: UserId, nameOrderId :: Int64}
   | APIGetNameOrders {userId :: UserId}
   | APIGetNameTerms {userId :: UserId, simplexName :: StrJSON "SimplexDomain" SimplexDomain}
   | APISelectOrderName {userId :: UserId, nameOrderId :: Int64, simplexName :: StrJSON "SimplexDomain" SimplexDomain, opens :: NameOpens, termsHash :: Hex32}
@@ -793,6 +795,8 @@ allowRemoteCommand = \case
   APISearchName {} -> False
   APICreateNameOrder {} -> False
   APIRegisterNameWithCode {} -> False
+  APIPayNameInBrowser {} -> False
+  APIDeleteNameOrder {} -> False
   APIGetNameOrders {} -> False
   APIGetNameTerms {} -> False
   APISelectOrderName {} -> False
@@ -942,6 +946,7 @@ data ChatResponse
   | CRNameOrder {user :: User, nameOrder :: NameOrder}
   | CRNameOrders {user :: User, nameOrders :: [NameOrder], wordsShown :: Bool}
   | CRNameTerms {user :: User, termsOfName :: NameTermsText}
+  | CRNameBrowserOrder {user :: User, nameOrder :: NameOrder, browserOrder :: Text}
   | CRWalletAddress {user :: User, walletAddress :: WalletAddress}
   | CRUserAcceptedGroupSent {user :: User, groupInfo :: GroupInfo, hostContact :: Maybe Contact}
   | CRUserDeletedMembers {user :: User, groupInfo :: GroupInfo, members :: [GroupMember], withMessages :: Bool, msgSigned :: Bool}

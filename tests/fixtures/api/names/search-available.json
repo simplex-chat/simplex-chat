@@ -4,7 +4,9 @@
       "result": {
         "nameSearch": {
           "availability": {
-            "type": "available"
+            "price": 10000,
+            "type": "available",
+            "years": 2
           },
           "simplexDomain": "alicebakery.simplex"
         },

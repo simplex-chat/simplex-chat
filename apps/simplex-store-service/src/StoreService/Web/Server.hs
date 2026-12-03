@@ -17,6 +17,8 @@ module StoreService.Web.Server
     runWebListeners,
     warnIfNamesSiteIsExposed,
     checkSiteDirs,
+    CancelOutcome (..),
+    cancelInvoice,
   )
 where
 
@@ -37,7 +39,7 @@ import StoreService.Waiters (Seen, Waiters, awaitStatus)
 import StoreService.Web.Http
 import StoreService.Web.Names (NameCommand (..), nameRequest, namesApp, namesRoutes, sessionHandler)
 import StoreService.Web.Names.Orders (Requester (..), codeOrderHandler, legacyNameInvoiceHandler, nameInvoiceHandler, nameInvoiceView, ownedRegistration, refusalAnswer, refusalResponse, refused, registrationAnswer, sendAnswer)
-import StoreService.Web.Names.Owner (findHandler, selectNameHandler)
+import StoreService.Web.Names.Owner (findHandler, foundResponse, selectNameHandler)
 import StoreService.Web.Names.Registration (heldFor, registrationChanged, registrationHandler, retryHandler, revealHandler, versionParam)
 import Control.Concurrent.Async (race)
 import Control.Concurrent.STM (atomically)
@@ -318,34 +320,44 @@ paymentMark :: InvoiceRow -> (Text, Bool)
 paymentMark InvoiceRow {irPayment} =
   (maybe "" (fromMaybe "" . ipCryptoPaid) irPayment, maybe False ipPaidInFull irPayment)
 
--- | The provider is cancelled first, because cancelling our record first would leave an address the buyer can still pay into with nothing watching it.
 cancelInvoiceHandler :: WebEnv -> Requester -> InvoiceId -> Respond -> IO ResponseReceived
-cancelInvoiceHandler env@WebEnv {weStore, weProviders} requester invId respond =
-  getInvoice weStore invId $>>= ownedRow >>= \case
-    Nothing -> respond notFound
-    Just InvoiceRow {irStatus} | irStatus /= ISOpen -> respond (jsonError status409 "not_open")
-    Just row | funded row -> respond (jsonError status409 "funded")
+cancelInvoiceHandler env@WebEnv {weStore, weProviders, weWaiters} requester invId respond =
+  cancelInvoice weStore weProviders weWaiters (weOrders env) requester invId >>= \case
+    CONotFound -> respond notFound
+    CONotOpen -> respond (jsonError status409 "not_open")
+    COFunded -> respond (jsonError status409 "funded")
+    COProviderUnavailable -> respond providerUnavailable
+    COChanged rid -> maybe (pure providerUnavailable) (fmap refusalResponse . (`registrationChanged` rid)) (weOrders env) >>= respond
+    COCancelled -> respondCurrent env invId respond
+
+data CancelOutcome = CONotFound | CONotOpen | COFunded | COProviderUnavailable | COChanged RegistrationId | COCancelled
+
+-- | The provider is cancelled first, because cancelling our record first would leave an address the buyer can still pay into with nothing watching it.
+cancelInvoice :: DBStore -> [Provider] -> Waiters -> Maybe OrdersEnv -> Requester -> InvoiceId -> IO CancelOutcome
+cancelInvoice store providers waiters orders_ requester invId =
+  getInvoice store invId $>>= ownedRow >>= \case
+    Nothing -> pure CONotFound
+    Just InvoiceRow {irStatus} | irStatus /= ISOpen -> pure CONotOpen
+    Just row | funded row -> pure COFunded
     -- refused before the provider's cancel, since the answer could not show the order
-    Just InvoiceRow {irProduct = IPName _, irProviderRef} | Nothing <- weOrders env -> namesOff irProviderRef >> respond providerUnavailable
-    Just InvoiceRow {irProvider, irProviderRef} -> case providerNamed weProviders irProvider of
-      Nothing -> respond providerUnavailable
+    Just InvoiceRow {irProduct = IPName _, irProviderRef} | Nothing <- orders_ -> COProviderUnavailable <$ namesOff irProviderRef
+    Just InvoiceRow {irProvider, irProviderRef} -> case providerNamed providers irProvider of
+      Nothing -> pure COProviderUnavailable
       Just Provider {pCancelInvoice} ->
         pCancelInvoice irProviderRef >>= \case
-          Left e -> do
-            logError $ "cancel order " <> irProviderRef <> ": " <> providerErrorText e
-            respond providerUnavailable
+          Left e -> COProviderUnavailable <$ logError ("cancel order " <> irProviderRef <> ": " <> providerErrorText e)
           Right () -> finish
   where
-    ownedRow row@InvoiceRow {irProduct} = case (requester, irProduct, weOrders env) of
+    ownedRow row@InvoiceRow {irProduct} = case (requester, irProduct, orders_) of
       (RBound _, IPName rid, Just orders) -> (row <$) <$> ownedRegistration orders requester rid
       (RBound _, _, _) -> pure Nothing
       _ -> pure $ Just row
     funded InvoiceRow {irPayment} = maybe False paymentHolds irPayment
     finish = do
       now <- currentSecond
-      E.try (cancelOpenInvoice weStore (weWaiters env) (oePhases <$> weOrders env) invId now) >>= \case
-        Left (RegistrationChanged rid) -> maybe (pure providerUnavailable) (fmap refusalResponse . (`registrationChanged` rid)) (weOrders env) >>= respond
-        Right _ -> respondCurrent env invId respond
+      E.try (cancelOpenInvoice store waiters (oePhases <$> orders_) invId now) >>= \case
+        Left (RegistrationChanged rid) -> pure $ COChanged rid
+        Right _ -> pure COCancelled
 
 namesHandler :: WebEnv -> OrdersEnv -> Request -> Respond -> IO ResponseReceived
 namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros} orders@OrdersEnv {oeNow} req respond =
@@ -355,7 +367,7 @@ namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros}
       Right (owner, command) -> case command of
         NCOrder {order, method, price, reveal} -> ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weProviders weWaiters owner fields method (fromIntegral price) reveal
         NCCodeOrder {order, code, reveal} -> ordered order $ \fields -> fmap registrationAnswer <$> codeOrderHandler orders weProviders weWaiters owner fields code reveal
-        NCFind -> findHandler orders owner >>= sendAnswer respond
+        NCFind -> findHandler orders owner >>= sendAnswer respond . foundResponse
         NCReadRegistration {registrationId, seenVersion} -> registrationHandler orders weHttp weHoldMicros (RBound owner) registrationId seenVersion respond
         NCReadInvoice {invoiceId, wait, seenVersion, seenPaid, seenFull} ->
           readInvoiceHandler env (RBound owner) invoiceId InvoiceSeen {wait, seenVersion, seenPayment = (,fromMaybe False seenFull) <$> seenPaid} respond

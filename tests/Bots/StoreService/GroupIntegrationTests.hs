@@ -10,7 +10,7 @@
 -- Members' messages reach a console over separate connections in no fixed order, so gating is asserted from the bot's store.
 module Bots.StoreService.GroupIntegrationTests (badgeGroupIntegrationTests, namesAppOrderTests, namesAppRegistrationTests, namesBootTests, namesCodesChatTests, namesRefundChatTests, namesWorkerBootTests) where
 
-import StoreService.Config (BadgeIssuerKey (..), ChainConfig (cChainId, cController, cServiceKey), GroupConfig (..), ListenerConfig (lBadgesPort), NamesConfig (nChain), ServiceConfig (devAcceptUnverifiedStoreReceipts, listener, names), readServiceConfig)
+import StoreService.Config (BTCPayConfig, BadgeIssuerKey (..), ChainConfig (cChainId, cController, cServiceKey), GroupConfig (..), ListenerConfig (lBadgesPort), NamesConfig (nChain), ServiceConfig (btcpay, devAcceptUnverifiedStoreReceipts, listener, names), readServiceConfig)
 import StoreService.Group (GroupAction (..), GroupEvent (..), codeInTracker, ensureManagedGroup, fmtTime, joinerAcceptance)
 import StoreService.Group.Command (maxUses)
 import StoreService.Names.Codes (issueNameCode, prepaidCodeHash, revokeNameCode)
@@ -37,7 +37,8 @@ import Bots.StoreService.NamesOwnerTests (labelBytes, ownerOfSelector)
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import NameResolver (contactNameRecord, registerName)
+import NameResolver (contactNameRecord, registerAvailableName, registerName)
+import Control.Applicative ((<|>))
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.Async (Async, async, asyncThreadId, cancel, poll, wait, waitCatchSTM)
@@ -53,7 +54,14 @@ import Data.Int (Int64)
 import Data.List (isInfixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map.Strict as M
+import qualified Crypto.Error as CE
+import qualified Crypto.PubKey.Ed25519 as Ed25519
+import qualified Data.Aeson.KeyMap as KM
+import Data.Bifunctor (first)
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing, listToMaybe)
+import Network.HTTP.Types (hContentType, statusCode)
+import StoreService.Names.Signatures (requestMessage)
+import Bots.StoreService.FakeBTCPay (FakeBTCPay (..), withFakeBTCPay)
 import Data.String (fromString)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -61,14 +69,14 @@ import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (NominalDiffTime, UTCTime (..), addUTCTime, getCurrentTime, nominalDay)
 import Data.Time.Format (defaultTimeLocale, formatTime)
-import Network.HTTP.Client (RequestBody (..), defaultManagerSettings, httpLbs, method, newManager, parseRequest, requestBody, requestHeaders, responseBody, responseHeaders)
+import Network.HTTP.Client (RequestBody (..), defaultManagerSettings, httpLbs, method, newManager, parseRequest, requestBody, requestHeaders, responseBody, responseHeaders, responseStatus)
 import Network.Socket (Family (..), SockAddr (..), SocketType (..), close, connect, defaultProtocol, socket, tupleToHostAddress)
 import Simplex.Chat.Badges (BadgeType (..))
 import Simplex.Chat.Badges.Ledger (addMonths)
 import Simplex.Chat.Badges.Code (NamePrepaidCode, formatBadgeCode, formatNameCode, nameLength, nameLengthInt, namePrepaidCodeLength, parseBadgeCode, parseNameCode, randomBadgeCode, randomNamePrepaidCode)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.StoreService
-import Simplex.Chat.Controller (ChatCommand (APIDeleteChatItem, APIGroupInfo), ChatConfig (..), ChatController (..), ChatHooks (..), ChatResponse (CRChatItemsDeleted, CRCustomChatResponse, CRGroupCreated, CRGroupInfo, CRNameOrders, CRUserContactLink), defaultChatHooks)
+import Simplex.Chat.Controller (ChatCommand (APIDeleteChatItem, APIGroupInfo), ChatConfig (..), ChatController (..), ChatHooks (..), ChatResponse (CRChatItemsDeleted, CRCustomChatResponse, CRGroupCreated, CRGroupInfo, CRNameBrowserOrder, CRNameOrders, CRUserContactLink), defaultChatHooks)
 import Simplex.Chat.Names.Types (NameOrder (..), NameOrderKind (..), NameOrderStage (..), RegistrationStage (..), shownNameCode)
 import qualified Simplex.Chat.Wallet as W
 import Simplex.Chat.Core (sendChatCmd, sendChatCmdStr)
@@ -86,7 +94,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (mkPrivateKey)
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Encoding.String (strDecode, strEncode)
-import Simplex.Messaging.Names.Record (NameRecord (..))
+import Simplex.Messaging.Names.Record (NamePricing (..), NameRecord (..), USDCents (..))
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexDomain (..), SimplexNameInfo (..), SimplexNameType (..), SimplexTLD (..))
 import qualified Simplex.Messaging.SimplexName as SN
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, getSystemSeconds, roundedToUTCTime)
@@ -420,8 +428,9 @@ namesAppOrderTests =
 
 namesAppRegistrationTests :: SpecWith TestParams
 namesAppRegistrationTests =
-  describe "StoreService names: app orders" $
+  describe "StoreService names: app orders" $ do
     it "registers a name ordered with a prepaid code over SMP: searches it, reads the order waiting, registering and registered, sets the name on the address, removes it from the address, and reads it replaced by another name" testAppNameRegistered
+    it "orders a paid name for the browser: drafts it with the price, makes the page's link, removes the order, and places the order the page paid with the link's key" testAppNameBrowser
 
 data AppOrder = AppOrder
   { aoService :: ChatController,
@@ -429,11 +438,13 @@ data AppOrder = AppOrder
     aoCode :: NamePrepaidCode,
     aoTermsLink :: Text,
     aoTermsHash :: String,
-    aoEvents :: TVar [J.Value]
+    aoEvents :: TVar [J.Value],
+    aoNamesPort :: Int,
+    aoBTCPay :: FakeBTCPay
   }
 
 withAppOrderService :: HasCallStack => TestParams -> (AppOrder -> IO ()) -> IO ()
-withAppOrderService ps test = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
+withAppOrderService ps test = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> withFakeBTCPay $ \btcpay -> do
   svc <- prepareGroupService ps
   let controller = address $ encodeUtf8 controllerAddr
       registrar = address $ encodeUtf8 registrarAddr
@@ -451,8 +462,9 @@ withAppOrderService ps test = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
     answerCall node registrar (B.take 4 nameExpiresCall <> lh) $ Returns $ uint256 (0 :: Int)
     answerCall node fakeNamePolicy (B.take 4 reservedNamesCall <> lh) $ Returns $ uint256 (0 :: Int)
   answerCall node controller (selector "namePolicy()") $ Returns $ addressWord fakeNamePolicy
+  answerCall node controller (rentPriceCall 11) $ Returns $ rentPriceAnswer 10000
   linkTermsOnNode node
-  (t, cc, _, port) <- startGroupService svc {gsNoAddress = False, gsIniSections = "" : ["[names]", "tld = simplex"] <> map onNode chainSection} Nothing
+  (t, cc, _, port) <- startGroupService svc {gsNoAddress = False, gsIniSections = "" : ["[names]", "tld = simplex"] <> map onNode chainSection, gsBTCPay = Just $ fbConfig btcpay} Nothing
   flip finally (stopGroupService t cc) $ do
     pollUntilTrue (listening port)
     pollUntilTrue $ (== 2) <$> countRows cc "sx_badge_service_name_terms" ()
@@ -464,7 +476,7 @@ withAppOrderService ps test = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
     events <- newTVarIO []
     let hooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordNameOrderEvent events evt}
         clientCfg = testCfg {storeServiceAddress = Just $ CTShortContact $ CTLink serviceLink, namesDeployments = [deployment], nameOrderReadInterval = 1, nameOrderIdleInterval = 1, chatHooks = hooks}
-    test AppOrder {aoService = cc, aoClientCfg = clientCfg, aoCode = code, aoTermsLink = termsLink, aoTermsHash = termsHash, aoEvents = events}
+    test AppOrder {aoService = cc, aoClientCfg = clientCfg, aoCode = code, aoTermsLink = termsLink, aoTermsHash = termsHash, aoEvents = events, aoNamesPort = read $ testPort 6 ps, aoBTCPay = btcpay}
     poll t >>= (`shouldSatisfy` isNothing)
 
 testAppNameOrder :: HasCallStack => TestParams -> IO ()
@@ -508,6 +520,7 @@ testAppNameOrder ps = withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoC
 testAppNameRegistered :: HasCallStack => TestParams -> IO ()
 testAppNameRegistered ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg} ->
   withNewTestChatCfg ps aoClientCfg "alice" aliceProfile $ \alice -> do
+    registerAvailableName names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakery" []) appNamePricing
     enableNamesRole alice
     alice ##> "/ad"
     (shortLink, _) <- getContactLinks alice True
@@ -545,6 +558,65 @@ testAppNameRegistered ps = withSmpServerAndNames ps $ \names -> withAppOrderServ
     alice <## "name order 1 alicebakery.simplex: registered until 2028-12-31 00:00:00 UTC, your address shows alicebakes.simplex"
     alice <## "the wallet words are not shown yet, to show: /_wallet export master"
 
+testAppNameBrowser :: HasCallStack => TestParams -> IO ()
+testAppNameBrowser ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoClientCfg, aoTermsLink, aoTermsHash} ->
+  withNewTestChatCfg ps aoClientCfg "alice" aliceProfile $ \alice -> do
+    registerAvailableName names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakery" []) appNamePricing
+    enableNamesRole alice
+    alice ##> "/ad"
+    _ <- getContactLinks alice True
+    let draftPaid n = do
+          alice ##> "/_name order 1 alicebakery.simplex address"
+          alice <## ("name order " <> show n <> " alicebakery.simplex: draft")
+          alice <##. "opens your address, $100 for 2 years, until "
+          alice <## ("terms: " <> T.unpack aoTermsLink)
+          alice <## ("terms hash: " <> aoTermsHash)
+          alice <## "SimpleX general terms v1"
+          alice <## "to accept the terms and register, repeat the command with terms=<terms hash>"
+    draftPaid (1 :: Int)
+    draft <- appNameOrder alice
+    apiFixture "names/order-browser" alice (appOrderPlaceholders ao draft) FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name order 1 alicebakery.simplex address", "/_name browser 1 1 " <> aoTermsHash, "/_name orders 1"]}
+    apiFixture "names/order-browser-removed" alice (appOrderPlaceholders ao draft) FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name delete 1 1", "/_name orders 1"]}
+    alice ##> "/_name orders 1"
+    alice <## "no name orders"
+    draftPaid 2
+    link <- browserLink alice 2 aoTermsHash
+    paidByPage ao link
+    alice <## "name order 2 alicebakery.simplex: ordering"
+    placed@NameOrder {stage = NOSPlaced {registrationId = RegistrationId rid}} <- appNameOrder alice
+    apiFixture "names/order-browser-placed" alice ((T.unpack rid, "REGISTRATION_ID") : appOrderPlaceholders ao placed) FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+
+-- | $50 a year, as the chain's rentPriceUSD answers for 11 letters in withAppOrderService.
+appNamePricing :: NamePricing
+appNamePricing = NamePricing {registrationPrices = M.empty, basePrice = USDCents 5000, minLabelLength = 1}
+
+browserLink :: HasCallStack => TestCC -> Int -> String -> IO J.Object
+browserLink alice n termsHash =
+  sendChatCmdStr (chatController alice) ("/_name browser 1 " <> show n <> " " <> termsHash) >>= \case
+    Right (CRNameBrowserOrder _ _ link) -> either error pure $ strDecode (encodeUtf8 link) >>= J.eitherDecodeStrict
+    r -> error $ "no browser order: " <> show (() <$ r)
+
+-- | The page: a session, then the app's order paid by Bitcoin, signed by the link's key.
+paidByPage :: HasCallStack => AppOrder -> J.Object -> IO ()
+paidByPage AppOrder {aoNamesPort} link = do
+  manager <- newManager defaultManagerSettings
+  let post path headers body = do
+        req <- parseRequest $ "http://127.0.0.1:" <> show aoNamesPort <> path
+        r <- httpLbs req {method = "POST", requestHeaders = (hContentType, "application/json") : headers, requestBody = RequestBodyLBS body} manager
+        pure (statusCode $ responseStatus r, responseBody r)
+      field k = fromMaybe (error $ "the link has no " <> show k) $ KM.lookup k link
+  session <- post "/api/session" [] "" >>= \case
+    (200, b) | Just (J.Object o) <- J.decode b, Just (J.String s) <- KM.lookup "session" o -> either error pure $ strDecode $ encodeUtf8 s
+    other -> error $ "no session: " <> show other
+  requestKey <- case field "requestKey" of
+    J.String s -> either error pure $ strDecode (encodeUtf8 s) >>= \(bytes :: B.ByteString) -> first show $ CE.eitherCryptoError $ C.PrivateKeyEd25519 <$> Ed25519.secretKey bytes
+    _ -> error "the link's request key is not text"
+  let body = J.encode $ J.object ["binding" J..= field "binding", "command" J..= J.object ["type" J..= ("order" :: Text), "order" J..= field "order", "method" J..= ("btc" :: Text), "price" J..= field "price", "reveal" J..= field "crypto"]]
+      signature = strEncode $ C.sign' (requestKey :: C.PrivateKeyEd25519) $ requestMessage session "/api/names" (LB.toStrict body)
+  post "/api/names" [("SimpleX-Session", strEncode session), ("SimpleX-Signature", signature)] body >>= \case
+    (200, _) -> pure ()
+    other -> error $ "the page's order was refused: " <> show other
+
 draftAppOrder :: HasCallStack => AppOrder -> TestCC -> IO ()
 draftAppOrder AppOrder {aoCode, aoTermsLink, aoTermsHash} alice = do
   alice ##> ("/_name order 1 alicebakery.simplex address " <> T.unpack (formatNameCode aoCode))
@@ -572,14 +644,14 @@ appNameOrder alice =
     r -> error $ "unexpected name orders: " <> show (() <$ r)
 
 appOrderPlaceholders :: AppOrder -> NameOrder -> [(String, String)]
-appOrderPlaceholders AppOrder {aoCode, aoTermsLink, aoTermsHash} NameOrder {account = W.WalletAddress {W.address = accountAddress}, kind = NOKCode {codeShown}, termEnds} =
+appOrderPlaceholders AppOrder {aoCode, aoTermsLink, aoTermsHash} NameOrder {account = W.WalletAddress {W.address = accountAddress}, kind} =
   [ (T.unpack $ decodeLatin1 $ strEncode accountAddress, "0x014f9c09CcEeDEF1B713110d04D3a07d5B5D9b73"),
-    (T.unpack $ formatNameCode aoCode, "NAME_CODE"),
-    (T.unpack codeShown, "SN8-CODE…SHOWN"),
-    (jsonTime termEnds, "2030-01-01T00:00:00Z"),
-    (T.unpack aoTermsLink, "TERMS_LINK"),
-    (aoTermsHash, "TERMS_HASH")
+    (T.unpack $ formatNameCode aoCode, "NAME_CODE")
   ]
+    <> [(T.unpack codeShown, "SN8-CODE…SHOWN") | NOKCode {codeShown} <- [kind]]
+    <> [ (T.unpack aoTermsLink, "TERMS_LINK"),
+         (aoTermsHash, "TERMS_HASH")
+       ]
 
 placedOrderPlaceholders :: HasCallStack => AppOrder -> TestCC -> Text -> IO [(String, String)]
 placedOrderPlaceholders ao alice rid = ((T.unpack rid, "REGISTRATION_ID") :) . appOrderPlaceholders ao <$> appNameOrder alice
@@ -903,6 +975,7 @@ data GroupSvc = GroupSvc
     -- | settings added to [listener]
     gsListener :: [Text],
     gsNoAddress :: Bool,
+    gsBTCPay :: Maybe BTCPayConfig,
     gsPs :: TestParams
   }
 
@@ -916,7 +989,7 @@ prepareGroupService ps@TestParams {tmpPath} =
           gsStaticDir = tmpPath </> "badge_group_static"
       createDirectoryIfMissing True gsStaticDir
       withNewTestChatCfg ps gsCfg serviceDbPrefix badgeProfile $ \_ -> pure ()
-      pure GroupSvc {gsCfg, gsKey, gsStaticDir, gsIniSections = [], gsListener = [], gsNoAddress = True, gsPs = ps}
+      pure GroupSvc {gsCfg, gsKey, gsStaticDir, gsIniSections = [], gsListener = [], gsNoAddress = True, gsBTCPay = Nothing, gsPs = ps}
 
 runGroupService :: HasCallStack => GroupSvc -> (ChatController -> ServiceState -> Int64 -> IO a) -> IO a
 runGroupService svc = runGroupServiceAs svc (Just testGroupConfig)
@@ -937,10 +1010,10 @@ settleServingLane cc env gid = do
 
 -- It returns once chat has started, while group start-up may still run; the Int is its web listener's port.
 startGroupService :: HasCallStack => GroupSvc -> Maybe GroupConfig -> IO (Async (), ChatController, ServiceState, Int)
-startGroupService svc@GroupSvc {gsCfg, gsPs} groupCfg = do
+startGroupService svc@GroupSvc {gsCfg, gsBTCPay, gsPs} groupCfg = do
   (opts, serviceCfg, port) <- groupServiceOpts svc groupCfg
   env <- newServiceState
-  t <- async $ storeService opts (Just serviceCfg) (fst $ testPortsCfg gsPs gsCfg testOpts) env
+  t <- async $ storeService opts (Just serviceCfg {btcpay = gsBTCPay <|> btcpay serviceCfg}) (fst $ testPortsCfg gsPs gsCfg testOpts) env
   -- A service that ends before it is ready fails the test with its own error, not the timeout.
   cc <-
     timeout waitLimit (atomically $ (Right <$> readTMVar (serviceCC env)) `orElse` (Left <$> waitCatchSTM t)) >>= \case

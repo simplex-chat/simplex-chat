@@ -152,6 +152,28 @@ order with its conditions and their hash, `/name register <name> <code>
 terms=<hash>` registers it, and `/name orders` shows your orders. Add
 ` nothing` after the code for a name that opens nothing yet.
 
+## Paying for a name in the browser
+
+In the Android and desktop apps without a store payment, a name is paid on
+simplex.domains for the app's own order: no code, no wallet app and no move.
+
+1. Open your SimpleX address, tap **Get SimpleX name (BETA)**, then **Register
+   a name**.
+2. Type the name. When it is available, the app shows its price for 2 years.
+   Tap **Register**.
+3. The first time, the app creates the key that holds your names on this
+   device, as with a code.
+4. On **Check your order**, accept the conditions and tap **Pay in browser**.
+   The page opens with your order: pick card, Bitcoin or Monero and pay. The
+   page keeps no key and nothing of the order.
+5. Tap **Open in SimpleX**, or return to the app. The order is ordered, waits
+   about a minute, then is registered, as with a code.
+
+Until the payment arrives, **Check your order** says that the app is waiting
+for it, and the name is not held. **Pay in browser** opens the page again for
+the same order, and **Remove order** removes it; a paid order completes without
+the app and cannot be removed.
+
 ## Your names and the recovery key
 
 **Settings** > **SimpleX names** lists the names of the current profile, each

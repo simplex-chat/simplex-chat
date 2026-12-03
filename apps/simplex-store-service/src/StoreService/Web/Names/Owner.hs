@@ -5,7 +5,7 @@
 {-# LANGUAGE TupleSections #-}
 
 -- | The requests only the owner code can sign: find and the selection of a name.
-module StoreService.Web.Names.Owner (legacyFindHandler, findHandler, legacySelectNameHandler, selectNameHandler) where
+module StoreService.Web.Names.Owner (legacyFindHandler, findHandler, foundResponse, legacySelectNameHandler, selectNameHandler) where
 
 import Control.Concurrent.STM (atomically)
 import Control.Logger.Simple (logError)
@@ -21,7 +21,7 @@ import Data.Time.Clock (UTCTime)
 import Data.Word (Word64)
 import Network.HTTP.Types (status200)
 import Network.Wai (Request, Response, ResponseReceived)
-import Simplex.Chat.PaymentService.Types (InvoiceId)
+import Simplex.Chat.Names.Service (FoundOrder (..))
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
 import Simplex.Messaging.Eth.Address (Address, recoverAddress)
@@ -52,17 +52,6 @@ instance J.FromJSON FindRequest where
 
 newtype FindAnswer = FindAnswer {registrations :: [FoundOrder]}
 
-data FoundOrder = FoundOrder
-  { registrationId :: RegistrationId,
-    invoiceId :: Maybe InvoiceId,
-    phase :: NamePhase,
-    createdAt :: UTCTime,
-    labelHash :: Hex32,
-    sealed :: Text
-  }
-
-$(JQ.deriveToJSON defaultJSON {J.omitNothingFields = False} ''FoundOrder)
-
 $(JQ.deriveToJSON defaultJSON ''FindAnswer)
 
 data SelectionRequest = SelectionRequest {srSigned :: SignedFields, srReveal :: RevealRequest}
@@ -81,14 +70,15 @@ legacyFindHandler env@OrdersEnv {oeNow} req respond =
       now <- oeNow
       runExceptT (mapM_ ExceptT [checkSigner frOwner (findMessage frOwner frTimestamp) frSignature, pure $ checkTimestamp now frTimestamp]) >>= \case
         Left refusal -> refuse refusal
-        Right () -> findHandler env frOwner
+        Right () -> foundResponse <$> findHandler env frOwner
     refuse = refused "POST /api/registration/find"
 
+foundResponse :: [FoundOrder] -> Answer Response
+foundResponse = answerNow . jsonResponse status200 . J.toJSON . FindAnswer
+
 -- | POST /api/registration/find, the owner's orders newest first.
-findHandler :: OrdersEnv -> Address -> IO (Answer Response)
-findHandler OrdersEnv {oeStore} owner = do
-  rs <- withTransaction oeStore (`findRegistrations` owner)
-  pure $ answerNow $ jsonResponse status200 $ J.toJSON FindAnswer {registrations = map foundOrder rs}
+findHandler :: OrdersEnv -> Address -> IO [FoundOrder]
+findHandler OrdersEnv {oeStore} owner = map foundOrder <$> withTransaction oeStore (`findRegistrations` owner)
 
 foundOrder :: NameRegistrationOrder -> FoundOrder
 foundOrder NameRegistrationOrder {nrId, nrPayment, nrPhase, nrCreatedAt, nrLabelHash = LabelHash lh, nrSealed} =

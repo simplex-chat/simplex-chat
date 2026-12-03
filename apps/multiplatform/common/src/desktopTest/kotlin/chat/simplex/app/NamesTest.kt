@@ -15,6 +15,7 @@ import chat.simplex.common.views.names.NameRegistrationView
 import chat.simplex.common.views.names.SimplexNameView
 import chat.simplex.common.views.names.SimplexNamesView
 import chat.simplex.common.views.names.loadNameOrders
+import chat.simplex.common.views.names.namesPageUrl
 import chat.simplex.common.views.names.removeOrderName
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
@@ -40,7 +41,50 @@ class NamesTest : RecordedApiTest() {
   @Test
   fun nameAvailable() = recorded("names/search-available") {
     val r = runBlocking { ChatController.apiSearchName(null, 1, "alicebakery.simplex") }
-    assertEquals(NameSearch("alicebakery.simplex", NameAvailability.Available), assertIs<NameResult.Ok<NameSearch>>(r).value)
+    assertEquals(NameSearch("alicebakery.simplex", NameAvailability.Available(price = 10000, years = 2)), assertIs<NameResult.Ok<NameSearch>>(r).value)
+  }
+
+  @Test
+  fun browserOrder() = recorded("names/order-browser") {
+    val draft = assertIs<NameResult.Ok<NameOrder>>(runBlocking { ChatController.apiCreateNameOrder(null, 1, "alicebakery.simplex", NameOpens.Address, null) }).value
+    assertEquals(NameOrderKind.Paid(price = 10000, years = 2), draft.kind)
+    assertEquals(NameOrderStage.Draft, draft.stage)
+    val (order, browserOrder) = assertIs<NameResult.Ok<Pair<NameOrder, String>>>(runBlocking { ChatController.apiPayNameInBrowser(null, 1, 1, "TERMS_HASH") }).value
+    assertEquals(NameOrderStage.Browser(Instant.parse("2099-01-01T12:00:00Z")), order.stage)
+    assertTrue(order.active)
+    assertEquals("https://simplex.domains/#/pay?app=true&order=browserOrder", namesPageUrl(browserOrder, linkReturns = true))
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameOrderView(User.sampleData, remember { mutableStateOf(order) }, remember { mutableStateOf(true) }, changeOpens = { NameResult.Ok(order) }, place = { NameResult.Ok(it) }, onPlaced = {}, remove = {})
+      }
+    }
+    onNodeWithText("$100.00").assertExists()
+    onNodeWithText("Waiting for your payment. This goes on by itself once it's confirmed. alicebakery.simplex isn't held until then.").assertExists()
+    onNodeWithText("Pay in browser").assertExists()
+    onNodeWithText("Remove order").assertExists()
+  }
+
+  @Test
+  fun browserOrderRemoved() = recorded("names/order-browser-removed") {
+    assertIs<NameResult.Ok<Unit>>(runBlocking { ChatController.apiDeleteNameOrder(null, 1, 1) })
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    assertEquals(listOf(), NamesModel.orders.value)
+  }
+
+  @Test
+  fun browserOrderPlaced() = recorded("names/order-browser-placed") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Ordering), order.stage)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameRegistrationView(null, User.sampleData, order.nameOrderId, close = {})
+      }
+    }
+    onNodeWithText("Confirming your payment.").assertExists()
+    onNodeWithText("$100.00 · simplex.domains").assertExists()
   }
 
   @Test

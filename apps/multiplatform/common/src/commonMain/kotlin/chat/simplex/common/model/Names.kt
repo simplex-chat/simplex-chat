@@ -68,7 +68,7 @@ data class NameTermsText(val community: Boolean, val link: String, val termsHash
 
 @Serializable
 sealed class NameAvailability {
-  @Serializable @SerialName("available") object Available: NameAvailability()
+  @Serializable @SerialName("available") data class Available(val price: Long, val years: Int): NameAvailability()
   @Serializable @SerialName("registered") object Registered: NameAvailability()
   @Serializable @SerialName("reserved") object Reserved: NameAvailability()
   @Serializable @SerialName("tooShort") data class TooShort(val minLength: Int): NameAvailability()
@@ -80,7 +80,15 @@ data class NameSearch(val simplexDomain: String, val availability: NameAvailabil
 @Serializable
 sealed class NameOrderKind {
   @Serializable @SerialName("code") data class Code(val codeShown: String, val minLength: Int, val years: Int): NameOrderKind()
+  @Serializable @SerialName("paid") data class Paid(val price: Long, val years: Int): NameOrderKind()
+
+  val orderYears: Int get() = when (this) {
+    is Code -> years
+    is Paid -> years
+  }
 }
+
+fun usdText(cents: Long): String = "$" + (cents / 100) + "." + (cents % 100).toString().padStart(2, '0')
 
 @Serializable
 sealed class NotRegisteredReason {
@@ -109,6 +117,7 @@ sealed class NameShownOn {
 @Serializable
 sealed class NameOrderStage {
   @Serializable @SerialName("draft") object Draft: NameOrderStage()
+  @Serializable @SerialName("browser") data class Browser(val linkExpiresAt: Instant): NameOrderStage()
   @Serializable @SerialName("sending") object Sending: NameOrderStage()
   @Serializable @SerialName("placed") data class Placed(val registrationId: String, val registration: RegistrationStage): NameOrderStage()
   @Serializable @SerialName("refused") data class Refused(val reference: String? = null, val refusal: String): NameOrderStage()
@@ -134,7 +143,7 @@ data class NameOrder(
 ) {
   val registration: RegistrationStage? get() = (stage as? NameOrderStage.Placed)?.registration
 
-  val active: Boolean get() = stage is NameOrderStage.Sending || when (registration) {
+  val active: Boolean get() = stage is NameOrderStage.Sending || stage is NameOrderStage.Browser || when (registration) {
     is RegistrationStage.Ordering, is RegistrationStage.Waiting, is RegistrationStage.Registering -> true
     else -> false
   }
@@ -155,6 +164,8 @@ sealed class NameOrderError {
     is OrderNotDraft -> "orderNotDraft"
     is OrderNotTaken -> "orderNotTaken"
     is NameNotShown -> "nameNotShown"
+    is OrderNotPaidInBrowser -> "orderNotPaidInBrowser"
+    is OrderPaid -> "orderPaid"
     is ServiceRefused -> "serviceRefused $refusal"
     is InvalidResponse -> "invalidResponse"
   }
@@ -171,6 +182,8 @@ sealed class NameOrderError {
   @Serializable @SerialName("orderNotDraft") object OrderNotDraft: NameOrderError()
   @Serializable @SerialName("orderNotTaken") object OrderNotTaken: NameOrderError()
   @Serializable @SerialName("nameNotShown") object NameNotShown: NameOrderError()
+  @Serializable @SerialName("orderNotPaidInBrowser") object OrderNotPaidInBrowser: NameOrderError()
+  @Serializable @SerialName("orderPaid") object OrderPaid: NameOrderError()
   @Serializable @SerialName("serviceRefused") class ServiceRefused(val refusal: String, val retryAfter: Int? = null): NameOrderError()
   @Serializable @SerialName("invalidResponse") class InvalidResponse(val message: String): NameOrderError()
 }
@@ -197,6 +210,11 @@ object NamesModel {
     if (this.rhId.value != rhId || this.userId.value != userId) return
     val others = orders.value.filter { it.nameOrderId != order.nameOrderId }
     orders.value = (others + order).sortedByDescending { it.nameOrderId }
+  }
+
+  fun remove(rhId: Long?, userId: Long, nameOrderId: Long) {
+    if (this.rhId.value != rhId || this.userId.value != userId) return
+    orders.value = orders.value.filter { it.nameOrderId != nameOrderId }
   }
 
   fun order(nameOrderId: Long): NameOrder? = orders.value.firstOrNull { it.nameOrderId == nameOrderId }

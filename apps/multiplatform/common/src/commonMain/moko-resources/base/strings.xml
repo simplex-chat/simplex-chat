@@ -3580,6 +3580,16 @@
   <string name="names_row_opens_nothing">Opens nothing</string>
   <string name="names_until_not_shown">Until %s · not shown on your address</string>
   <string name="names_order_name_address">Name address</string>
+  <string name="names_connect_via_name">Let people connect to you via name registered with your SimpleX address.</string>
+  <string name="names_order_total">Total</string>
+  <string name="names_order_price">Price</string>
+  <string name="names_price_paid_on_site">%s · simplex.domains</string>
+  <string name="names_pay_in_browser">Pay in browser</string>
+  <string name="names_waiting_payment">Waiting for your payment. This goes on by itself once it\'s confirmed. %s isn\'t held until then.</string>
+  <string name="names_remove_order">Remove order</string>
+  <string name="names_confirming_payment">Confirming your payment.</string>
+  <string name="names_error_order_not_paid_in_browser">This order is paid with a code.</string>
+  <string name="names_error_order_paid">This order is paid. It completes without the app.</string>
   <string name="names_support_details">Order reference: %1$s\nName address: %2$s</string>
   <string name="names_support_footer">Your name address is public. Send it with the order reference in any support requests.</string>
   <string name="names_replaced_by">Replaced by %s</string>
