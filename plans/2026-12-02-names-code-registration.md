@@ -290,8 +290,9 @@ The views are in `views/names/NamesViews.kt`, the model in `model/Names.kt`.
 
 | Test | Checks |
 |---|---|
-| store service and core over SMP, `GroupIntegrationTests.hs` | the code check, the draft with the terms and the address, a stale terms hash refused, the signed order placed holding the code, the worker's read over SMP of the order taken and its event; the recordings `tests/fixtures/api/names/code-check.json`, `code-draft.json`, `code-order.json` and `order-taken.json` |
+| store service and core over SMP, `GroupIntegrationTests.hs` | the code check, the draft with the terms and the address, a stale terms hash refused, the signed order placed holding the code, the worker's read over SMP of the order taken and its event; the recordings `tests/fixtures/api/names/code-prepaid.json`, `order-draft.json`, `order-ordering.json` and `order-taken-code.json`, as part 3, 7.3 of the names-in-app plan names them |
+| the same, with a names resolver behind the SMP server (SQLite) | the search; the order waiting, registering once the wait ends, and registered once the lookup names the order's account and the pinned resolver, with the name set on the address; the recordings `search-available.json`, `order-waiting.json`, `order-registering.json` and `order-registered.json` |
 | store service, `NamesOrdersTests.hs` | the webapp wallet's account 0 derived; the app's signed code order and request key binding accepted by the service's own checks; the terms text checked against the link and its hash; the stage of each phase; the unknown alternatives |
-| Kotlin, `NamesTest.kt` | the code check, the draft and the placed order on the recordings, the order and registration views, the recorded taken event with the current and ended order, an unknown code state |
-| desktop snapshots | each view's previews |
+| Kotlin, `NamesTest.kt` | the code check, the search, the draft and the placed order on the recordings, the order and registration views, waiting shown as registering once the wait ends, the registered order, the recorded taken event with the current and ended order, an unknown code state |
+| desktop snapshots | each view's previews; `nameOrderScenes`: each screen of the flow drawn from the recordings, in the light and dark themes |
 | local run | anvil with the names contracts, simplexmq's resolver behind an SMP server, the store service with issued codes (#8249's `names-chain`), the CLI and the Android app in an emulator: a name registered with a code, a screenshot of each screen |

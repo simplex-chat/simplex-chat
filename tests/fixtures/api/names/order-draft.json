@@ -1,6 +1,6 @@
 {
   "commands": {
-    "/_name order 1 alicebakery.testing address NAME_CODE": {
+    "/_name order 1 alicebakery.simplex address NAME_CODE": {
       "result": {
         "nameOrder": {
           "account": {
@@ -18,7 +18,7 @@
           "opens": {
             "type": "address"
           },
-          "simplexDomain": "alicebakery.testing",
+          "simplexDomain": "alicebakery.simplex",
           "stage": {
             "type": "draft"
           },

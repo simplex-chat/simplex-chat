@@ -17,7 +17,7 @@
         "opens": {
           "type": "address"
         },
-        "simplexDomain": "alicebakery.testing",
+        "simplexDomain": "alicebakery.simplex",
         "stage": {
           "registration": {
             "type": "taken"

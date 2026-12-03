@@ -19,10 +19,11 @@
             "opens": {
               "type": "address"
             },
-            "simplexDomain": "alicebakery.testing",
+            "simplexDomain": "alicebakery.simplex",
             "stage": {
               "registration": {
-                "type": "ordering"
+                "expiresAt": "2099-01-01T12:00:00Z",
+                "type": "registered"
               },
               "registrationId": "REGISTRATION_ID",
               "type": "placed"
@@ -70,6 +71,10 @@
           },
           "localDisplayName": "alice",
           "profile": {
+            "contactDomain": {
+              "domain": "alicebakery.simplex"
+            },
+            "contactLink": "contactLink",
             "displayName": "alice",
             "fullName": "",
             "localAlias": "",
