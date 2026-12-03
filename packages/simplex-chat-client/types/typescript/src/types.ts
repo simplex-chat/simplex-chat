@@ -1084,7 +1084,7 @@ export interface CIMeta {
   deletable: boolean
   editable: boolean
   forwardedByMember?: number // int64
-  sentAs: SendAs
+  showGroupAsSender: boolean
   msgVerified?: MsgVerified
   createdAt: string // ISO-8601 timestamp
   updatedAt: string // ISO-8601 timestamp
@@ -3210,7 +3210,6 @@ export interface GroupMember {
   blockedByAdmin: boolean
   invitedBy: InvitedBy
   invitedByGroupMemberId?: number // int64
-  memberVia?: MemberVia
   localDisplayName: string
   memberProfile: LocalProfile
   memberContactId?: number // int64
@@ -3640,12 +3639,6 @@ export interface MemberDeliveryStatus {
   groupMemberId: number // int64
   memberDeliveryStatus: GroupSndStatus
   sentViaProxy?: boolean
-}
-
-export interface MemberVia {
-  groupMemberId: number // int64
-  memberId: string
-  memberName: string
 }
 // Connection link sent in a message - only short links are allowed.
 
@@ -4852,29 +4845,6 @@ export interface SecurityCode {
 export interface SegmentRange {
   from: number // int
   to: number // int
-}
-
-export type SendAs = SendAs.User | SendAs.Group | SendAs.Member
-
-export namespace SendAs {
-  export type Tag = "user" | "group" | "member"
-
-  interface Interface {
-    type: Tag
-  }
-
-  export interface User extends Interface {
-    type: "user"
-  }
-
-  export interface Group extends Interface {
-    type: "group"
-  }
-
-  export interface Member extends Interface {
-    type: "member"
-    groupMember: GroupMember
-  }
 }
 
 export interface ServerOperator {

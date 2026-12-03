@@ -26,7 +26,6 @@ This file is generated automatically.
 [Group commands](#group-commands)
 - [APIAddMember](#apiaddmember)
 - [APIAddMemberViaGroup](#apiaddmemberviagroup)
-- [APIAddSubmember](#apiaddsubmember)
 - [APIJoinGroup](#apijoingroup)
 - [APIAcceptMember](#apiacceptmember)
 - [APIMembersRole](#apimembersrole)
@@ -34,7 +33,6 @@ This file is generated automatically.
 - [APIRemoveMembers](#apiremovemembers)
 - [APILeaveGroup](#apileavegroup)
 - [APIListMembers](#apilistmembers)
-- [APIListSubmembers](#apilistsubmembers)
 - [APICreateMemberContact](#apicreatemembercontact)
 - [APISendMemberContactInvitation](#apisendmembercontactinvitation)
 - [APINewGroup](#apinewgroup)
@@ -825,46 +823,6 @@ ChatCmdError: Command error (only used in WebSockets API).
 ---
 
 
-### APIAddSubmember
-
-Add submember sending via bot. Requires bot to have Admin role.
-
-*Network usage*: background.
-
-**Parameters**:
-- groupId: int64
-- memberRole: [GroupMemberRole](./TYPES.md#groupmemberrole)
-- profile: [Profile](./TYPES.md#profile)
-
-**Syntax**:
-
-```
-/_add submember #<groupId> relay|observer|author|member|moderator|admin|owner json <json(profile)>
-```
-
-```javascript
-'/_add submember #' + groupId + ' ' + memberRole + ' json ' + JSON.stringify(profile) // JavaScript
-```
-
-```python
-'/_add submember #' + str(groupId) + ' ' + str(memberRole) + ' json ' + json.dumps(profile) # Python
-```
-
-**Responses**:
-
-SubmemberAdded: Submember of bot added.
-- type: "submemberAdded"
-- user: [User](./TYPES.md#user)
-- groupInfo: [GroupInfo](./TYPES.md#groupinfo)
-- member: [GroupMember](./TYPES.md#groupmember)
-
-ChatCmdError: Command error (only used in WebSockets API).
-- type: "chatCmdError"
-- chatError: [ChatError](./TYPES.md#chaterror)
-
----
-
-
 ### APIJoinGroup
 
 Join group.
@@ -1134,44 +1092,6 @@ Get group members.
 
 ```python
 '/_members #' + str(groupId) # Python
-```
-
-**Responses**:
-
-GroupMembers: Group members.
-- type: "groupMembers"
-- user: [User](./TYPES.md#user)
-- group: [Group](./TYPES.md#group)
-
-ChatCmdError: Command error (only used in WebSockets API).
-- type: "chatCmdError"
-- chatError: [ChatError](./TYPES.md#chaterror)
-
----
-
-
-### APIListSubmembers
-
-Get submembers of a member.
-
-*Network usage*: no.
-
-**Parameters**:
-- groupId: int64
-- groupMemberId: int64
-
-**Syntax**:
-
-```
-/_submembers #<groupId> <groupMemberId>
-```
-
-```javascript
-'/_submembers #' + groupId + ' ' + groupMemberId // JavaScript
-```
-
-```python
-'/_submembers #' + str(groupId) + ' ' + str(groupMemberId) # Python
 ```
 
 **Responses**:

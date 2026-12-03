@@ -76,7 +76,6 @@ export type ChatResponse =
   | CR.UserProfileNoChange
   | CR.UserServers
   | CR.UsersList
-  | CR.SubmemberAdded
   | CR.ApiChats
 
 export namespace CR {
@@ -153,7 +152,6 @@ export namespace CR {
     | "userProfileNoChange"
     | "userServers"
     | "usersList"
-    | "submemberAdded"
     | "apiChats"
 
   interface Interface {
@@ -635,13 +633,6 @@ export namespace CR {
   export interface UsersList extends Interface {
     type: "usersList"
     users: T.UserInfo[]
-  }
-
-  export interface SubmemberAdded extends Interface {
-    type: "submemberAdded"
-    user: T.User
-    groupInfo: T.GroupInfo
-    member: T.GroupMember
   }
 
   export interface ApiChats extends Interface {

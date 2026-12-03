@@ -265,7 +265,6 @@ CREATE TABLE group_members(
   member_security_code TEXT,
   member_security_code_verified_at TEXT,
   invited_via_group_member_id INTEGER REFERENCES group_members(group_member_id) ON DELETE SET NULL,
-  member_via_group_member_id INTEGER REFERENCES group_members(group_member_id) ON DELETE SET NULL,
   FOREIGN KEY(user_id, local_display_name)
   REFERENCES display_names(user_id, local_display_name)
   ON DELETE CASCADE
@@ -1618,9 +1617,6 @@ CREATE INDEX idx_chat_items_groups_priority ON chat_items(
   group_scope_group_member_id,
   item_priority
 ) WHERE item_priority <> 0 AND group_id IS NOT NULL;
-CREATE INDEX idx_group_members_member_via_group_member_id ON group_members(
-  member_via_group_member_id
-);
 CREATE TRIGGER on_group_members_insert_update_summary
 AFTER INSERT ON group_members
 FOR EACH ROW

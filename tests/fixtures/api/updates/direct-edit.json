@@ -213,9 +213,7 @@
               },
               "itemText": "hello",
               "itemTs": "1970-01-01T00:00:00Z",
-              "sentAs": {
-                "type": "user"
-              },
+              "showGroupAsSender": false,
               "updatedAt": "1970-01-01T00:00:00Z",
               "userMention": false
             },
@@ -509,9 +507,7 @@
             },
             "itemText": "hello there",
             "itemTs": "1970-01-01T00:00:00Z",
-            "sentAs": {
-              "type": "user"
-            },
+            "showGroupAsSender": false,
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": false
           },
@@ -542,9 +538,7 @@
             },
             "itemText": "hello",
             "itemTs": "1970-01-01T00:00:00Z",
-            "sentAs": {
-              "type": "user"
-            },
+            "showGroupAsSender": false,
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": false
           },
@@ -838,9 +832,7 @@
               },
               "itemText": "how are you",
               "itemTs": "1970-01-01T00:00:00Z",
-              "sentAs": {
-                "type": "user"
-              },
+              "showGroupAsSender": false,
               "updatedAt": "1970-01-01T00:00:00Z",
               "userMention": false
             },
@@ -1134,9 +1126,7 @@
             },
             "itemText": "hello, alice",
             "itemTs": "1970-01-01T00:00:00Z",
-            "sentAs": {
-              "type": "user"
-            },
+            "showGroupAsSender": false,
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": false
           },
@@ -1167,9 +1157,7 @@
             },
             "itemText": "hello there",
             "itemTs": "1970-01-01T00:00:00Z",
-            "sentAs": {
-              "type": "user"
-            },
+            "showGroupAsSender": false,
             "updatedAt": "1970-01-01T00:00:00Z",
             "userMention": false
           },

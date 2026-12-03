@@ -284,22 +284,6 @@ export namespace APIAddMemberViaGroup {
   }
 }
 
-// Add submember sending via bot. Requires bot to have Admin role.
-// Network usage: background.
-export interface APIAddSubmember {
-  groupId: number // int64
-  memberRole: T.GroupMemberRole
-  profile: T.Profile
-}
-
-export namespace APIAddSubmember {
-  export type Response = CR.SubmemberAdded | CR.ChatCmdError
-
-  export function cmdString(self: APIAddSubmember): string {
-    return '/_add submember #' + self.groupId + ' ' + self.memberRole + ' json ' + JSON.stringify(self.profile)
-  }
-}
-
 // Join group.
 // Network usage: interactive.
 export interface APIJoinGroup {
@@ -404,21 +388,6 @@ export namespace APIListMembers {
 
   export function cmdString(self: APIListMembers): string {
     return '/_members #' + self.groupId
-  }
-}
-
-// Get submembers of a member.
-// Network usage: no.
-export interface APIListSubmembers {
-  groupId: number // int64
-  groupMemberId: number // int64
-}
-
-export namespace APIListSubmembers {
-  export type Response = CR.GroupMembers | CR.ChatCmdError
-
-  export function cmdString(self: APIListSubmembers): string {
-    return '/_submembers #' + self.groupId + ' ' + self.groupMemberId
   }
 }
 

@@ -762,7 +762,7 @@ class CIMeta(TypedDict):
     deletable: bool
     editable: bool
     forwardedByMember: NotRequired[int]  # int64
-    sentAs: "SendAs"
+    showGroupAsSender: bool
     msgVerified: NotRequired["MsgVerified"]
     createdAt: str  # ISO-8601 timestamp
     updatedAt: str  # ISO-8601 timestamp
@@ -2274,7 +2274,6 @@ class GroupMember(TypedDict):
     blockedByAdmin: bool
     invitedBy: "InvitedBy"
     invitedByGroupMemberId: NotRequired[int]  # int64
-    memberVia: NotRequired["MemberVia"]
     localDisplayName: str
     memberProfile: "LocalProfile"
     memberContactId: NotRequired[int]  # int64
@@ -2575,11 +2574,6 @@ class MemberDeliveryStatus(TypedDict):
     groupMemberId: int  # int64
     memberDeliveryStatus: "GroupSndStatus"
     sentViaProxy: NotRequired[bool]
-
-class MemberVia(TypedDict):
-    groupMemberId: int  # int64
-    memberId: str
-    memberName: str
 
 # Connection link sent in a message - only short links are allowed.
 
@@ -3401,20 +3395,6 @@ SegmentRange = TypedDict("SegmentRange", {
     "from": int,  # int
     "to": int,  # int
 })
-
-class SendAs_user(TypedDict):
-    type: Literal["user"]
-
-class SendAs_group(TypedDict):
-    type: Literal["group"]
-
-class SendAs_member(TypedDict):
-    type: Literal["member"]
-    groupMember: "GroupMember"
-
-SendAs = SendAs_user | SendAs_group | SendAs_member
-
-SendAs_Tag = Literal["user", "group", "member"]
 
 class ServerOperator(TypedDict):
     operatorId: int  # int64

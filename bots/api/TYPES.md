@@ -152,7 +152,6 @@ This file is generated automatically.
 - [MarkdownBlock](#markdownblock)
 - [MemberCriteria](#membercriteria)
 - [MemberDeliveryStatus](#memberdeliverystatus)
-- [MemberVia](#membervia)
 - [MsgChatLink](#msgchatlink)
 - [MsgContent](#msgcontent)
 - [MsgContentTag](#msgcontenttag)
@@ -216,7 +215,6 @@ This file is generated automatically.
 - [SMPWebPortServers](#smpwebportservers)
 - [SecurityCode](#securitycode)
 - [SegmentRange](#segmentrange)
-- [SendAs](#sendas)
 - [ServerOperator](#serveroperator)
 - [ServerRoles](#serverroles)
 - [ServerRolesOverride](#serverrolesoverride)
@@ -1086,7 +1084,7 @@ GroupLink:
 - deletable: bool
 - editable: bool
 - forwardedByMember: int64?
-- sentAs: [SendAs](#sendas)
+- showGroupAsSender: bool
 - msgVerified: [MsgVerified](#msgverified)?
 - createdAt: UTCTime
 - updatedAt: UTCTime
@@ -2873,7 +2871,6 @@ LinkNotice:
 - blockedByAdmin: bool
 - invitedBy: [InvitedBy](#invitedby)
 - invitedByGroupMemberId: int64?
-- memberVia: [MemberVia](#membervia)?
 - localDisplayName: string
 - memberProfile: [LocalProfile](#localprofile)
 - memberContactId: int64?
@@ -3356,16 +3353,6 @@ Rule:
 - groupMemberId: int64
 - memberDeliveryStatus: [GroupSndStatus](#groupsndstatus)
 - sentViaProxy: bool?
-
-
----
-
-## MemberVia
-
-**Record type**:
-- groupMemberId: int64
-- memberId: string
-- memberName: string
 
 
 ---
@@ -4440,23 +4427,6 @@ A_SERVICE:
 **Record type**:
 - from: int
 - to: int
-
-
----
-
-## SendAs
-
-**Discriminated union type**:
-
-User:
-- type: "user"
-
-Group:
-- type: "group"
-
-Member:
-- type: "member"
-- groupMember: [GroupMember](#groupmember)
 
 
 ---

@@ -251,20 +251,6 @@ def APIAddMemberViaGroup_cmd_string(self: APIAddMemberViaGroup) -> str:
 APIAddMemberViaGroup_Response = CR.SentGroupInvitationViaGroup | CR.ChatCmdError
 
 
-# Add submember sending via bot. Requires bot to have Admin role.
-# Network usage: background.
-class APIAddSubmember(TypedDict):
-    groupId: int  # int64
-    memberRole: "T.GroupMemberRole"
-    profile: "T.Profile"
-
-
-def APIAddSubmember_cmd_string(self: APIAddSubmember) -> str:
-    return '/_add submember #' + str(self['groupId']) + ' ' + str(self['memberRole']) + ' json ' + json.dumps(self['profile'])
-
-APIAddSubmember_Response = CR.SubmemberAdded | CR.ChatCmdError
-
-
 # Join group.
 # Network usage: interactive.
 class APIJoinGroup(TypedDict):
@@ -356,19 +342,6 @@ def APIListMembers_cmd_string(self: APIListMembers) -> str:
     return '/_members #' + str(self['groupId'])
 
 APIListMembers_Response = CR.GroupMembers | CR.ChatCmdError
-
-
-# Get submembers of a member.
-# Network usage: no.
-class APIListSubmembers(TypedDict):
-    groupId: int  # int64
-    groupMemberId: int  # int64
-
-
-def APIListSubmembers_cmd_string(self: APIListSubmembers) -> str:
-    return '/_submembers #' + str(self['groupId']) + ' ' + str(self['groupMemberId'])
-
-APIListSubmembers_Response = CR.GroupMembers | CR.ChatCmdError
 
 
 # Create a direct message contact with a group member.
