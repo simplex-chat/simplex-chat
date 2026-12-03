@@ -1024,8 +1024,18 @@ class DigestsTest(ScriptTest):
         error = "::error::simplex-desktop-ui-1.zip: differs from the file of its build job\n"
         self.assertEqual(self.check(self.ubuntu_22_04, self.ubuntu_24_04), (1, error))
 
-    def test_check_without_the_digests_of_a_build_job_fails(self):
-        self.assertEqual(self.check(self.ubuntu_22_04, ""), (1, "::error::a build job gave no digests of its files\n"))
+    def test_build_job_without_digests_passes_without_its_files(self):
+        (self.downloaded / "simplex-desktop-ubuntu-24_04-x86_64.deb").unlink()
+        (self.downloaded / "simplex-desktop-ui-1.zip").write_text("ui 22.04")
+        self.assertEqual(self.check(self.ubuntu_22_04, ""), (0, ""))
+
+    def test_files_of_a_build_job_without_digests_fail(self):
+        (self.downloaded / "simplex-desktop-ui-1.zip").write_text("ui 22.04")
+        error = "::error::simplex-desktop-ubuntu-24_04-x86_64.deb: made by no build job of the run\n"
+        self.assertEqual(self.check(self.ubuntu_22_04, ""), (1, error))
+
+    def test_missing_folder_of_build_jobs_without_digests_passes(self):
+        self.assertEqual(self.run_script("digests.py", "check", self.tmp / "android", "", cwd=self.tmp).returncode, 0)
 
     def test_digest_of_a_file_is_named_by_the_file_alone(self):
         archive = self.tmp / "ios/SimpleX.xcarchive.zip"
@@ -1034,6 +1044,119 @@ class DigestsTest(ScriptTest):
         (self.tmp / "ios/pkg-ios-aarch64-swift-json.zip").write_text("core")
         result = self.run_script("digests.py", "print", archive, "archive", cwd=self.tmp)
         self.assertEqual(result.stdout, f"archive={json.dumps({'SimpleX.xcarchive.zip': sha256(archive)})}\n")
+
+
+class ReportTest(ScriptTest):
+    @staticmethod
+    def needs(**changed: dict) -> dict:
+        built = {
+            "desktop-linux": {"ubuntu-22_04-x86_64": "{}", "ubuntu-24_04-x86_64": "{}", "ubuntu-22_04-aarch64": "{}", "ubuntu-24_04-aarch64": "{}"},
+            "desktop-macos": {"macos-aarch64": "{}", "macos-x86_64": "{}"},
+            "desktop-windows": {"windows-x86_64": "{}"},
+            "android-build": {"apks": "{}", "bundle": "{}"},
+            "ios-build": {"archive": "{}"},
+        }
+        tested = ["test-android", "test-desktop", "test-ios"]
+        return {
+            **{job: {"result": "success", "outputs": outputs} for job, outputs in built.items()},
+            **{job: {"result": "success", "outputs": {}} for job in tested},
+            **changed,
+        }
+
+    def report(self, needs: dict) -> tuple[dict, str]:
+        summary = self.tmp / "summary.md"
+        result = self.run_script("report.sh", cwd=self.tmp, NEEDS=json.dumps(needs), GITHUB_STEP_SUMMARY=str(summary))
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return dict(line.split("=", 1) for line in result.stdout.splitlines()), summary.read_text()
+
+    def test_release_of_every_build_misses_nothing(self):
+        outputs, summary = self.report(self.needs())
+        self.assertEqual(outputs, {"desktop": "true", "android": "true", "publish": "true", "missing": ""})
+        self.assertNotIn("**", summary)
+
+    def test_failed_builds_are_missing_and_failed_tests_are_shown(self):
+        needs = self.needs(**{
+            "desktop-linux": {"result": "failure", "outputs": {"ubuntu-22_04-x86_64": "{}", "ubuntu-24_04-x86_64": "", "ubuntu-22_04-aarch64": "{}", "ubuntu-24_04-aarch64": "{}"}},
+            "desktop-windows": {"result": "failure", "outputs": {}},
+            "test-ios": {"result": "failure", "outputs": {}},
+        })
+        outputs, summary = self.report(needs)
+        self.assertEqual(outputs, {"desktop": "true", "android": "true", "publish": "true", "missing": "Ubuntu 24.04 x86_64, Windows"})
+        self.assertIn("| Ubuntu 24.04 x86_64 | **not built** |\n", summary)
+        self.assertIn("| Windows | **not built** |\n", summary)
+        self.assertIn("| Android | built |\n", summary)
+        self.assertIn("| iOS | **failure** |\n", summary)
+        self.assertIn("| Desktop | success |\n", summary)
+
+    def test_release_without_desktop_and_android_builds_is_not_published(self):
+        failed = {job: {"result": "failure", "outputs": {}} for job in ["desktop-linux", "desktop-macos", "desktop-windows", "android-build"]}
+        outputs, _ = self.report(self.needs(**failed))
+        self.assertEqual(outputs["publish"], "false")
+        self.assertEqual(
+            outputs["missing"],
+            "Ubuntu 22.04 x86_64, Ubuntu 24.04 x86_64, Ubuntu 22.04 aarch64, Ubuntu 24.04 aarch64, macOS aarch64, macOS x86_64, Windows, Android",
+        )
+
+    def test_android_alone_is_published(self):
+        failed = {job: {"result": "skipped", "outputs": {}} for job in ["desktop-linux", "desktop-macos", "desktop-windows"]}
+        outputs, _ = self.report(self.needs(**failed))
+        self.assertEqual((outputs["desktop"], outputs["android"], outputs["publish"]), ("false", "true", "true"))
+
+
+class CleanUpTest(ScriptTest):
+    ARTIFACTS = {
+        "artifacts": [
+            {"id": 1, "name": "packages-ubuntu-22.04-x86_64"},
+            {"id": 2, "name": "android-apks-unsigned"},
+            {"id": 3, "name": "android-bundle-unsigned"},
+            {"id": 4, "name": "ios-archive-unsigned"},
+            {"id": 5, "name": "android-core-arm64-v8a"},
+            {"id": 6, "name": "android-app"},
+            {"id": 7, "name": "desktop-test-report"},
+        ]
+    }
+    APPROVALS = ["api", f"repos/{REPOSITORY}/actions/runs/9/approvals", "--jq", '[.[] | select(.state == "rejected")] | length']
+    DELETED = "packages-ubuntu-22.04-x86_64 is deleted\nandroid-apks-unsigned is deleted\nandroid-bundle-unsigned is deleted\nios-archive-unsigned is deleted\n"
+
+    def setUp(self):
+        super().setUp()
+        self.fake("gh", GH)
+
+    def clean_up(self, approvals: list, *results: str) -> subprocess.CompletedProcess:
+        self.respond("gh", approvals, self.ARTIFACTS, {}, {}, {}, {})
+        return self.run_script("clean-up.sh", *results, cwd=self.tmp, GITHUB_REPOSITORY=REPOSITORY, GITHUB_RUN_ID="9")
+
+    def deleted(self) -> list[str]:
+        return [call.argv[-1] for call in self.calls("gh") if call.argv[:3] == ["api", "-X", "DELETE"]]
+
+    def test_release_files_are_deleted_after_the_uploads(self):
+        for results in [("success", "success"), ("skipped", "success"), ("success", "skipped")]:
+            with self.subTest(results):
+                shutil.rmtree(self.tmp / "calls", ignore_errors=True)
+                shutil.rmtree(self.tmp / "responses", ignore_errors=True)
+                result = self.clean_up([{"state": "approved"}], *results)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, self.DELETED, ""))
+                self.assertEqual(self.deleted(), [f"repos/{REPOSITORY}/actions/artifacts/{id}" for id in [1, 2, 3, 4]])
+
+    def test_release_files_are_deleted_after_a_rejection(self):
+        result = self.clean_up([{"state": "rejected"}], "failure", "failure")
+        self.assertEqual((result.returncode, result.stdout), (0, self.DELETED))
+        self.assertEqual(self.calls("gh")[0].argv, self.APPROVALS)
+
+    def test_release_files_are_kept_after_a_failed_or_cancelled_upload(self):
+        for results in [("success", "failure"), ("cancelled", "success")]:
+            with self.subTest(results):
+                shutil.rmtree(self.tmp / "calls", ignore_errors=True)
+                shutil.rmtree(self.tmp / "responses", ignore_errors=True)
+                result = self.clean_up([{"state": "approved"}], *results)
+                notice = f"::notice title=Release files::an upload ended with {[r for r in results if r != 'success'][0]}: the release files are kept for a re-run\n"
+                self.assertEqual((result.returncode, result.stdout), (0, notice))
+                self.assertEqual([call.argv for call in self.calls("gh")], [self.APPROVALS])
+
+    def test_failed_approvals_request_deletes_nothing(self):
+        result = self.run_script("clean-up.sh", "failure", "failure", cwd=self.tmp, GITHUB_REPOSITORY=REPOSITORY, GITHUB_RUN_ID="9")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.deleted(), [])
 
 
 class PublishTest(ScriptTest):
@@ -1156,6 +1279,24 @@ class PublishTest(ScriptTest):
             f"{json.dumps(self.numbers, indent=2)}\n"
             "```\n",
         )
+
+    def test_release_of_the_builds_that_passed_names_the_missing_ones(self):
+        (self.desktop / "simplex-desktop-windows-x86_64.msi").unlink()
+        shutil.rmtree(self.android)
+        self.respond("gh", RELEASE_URL)
+        result = self.publish(**self.secrets, MISSING="Windows, Android")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("::notice title=Android test APKs::the Android build did not pass: the release has no APKs\n", result.stdout)
+        self.assertEqual(self.released(), sorted([*(p for p in PACKAGES if p != "simplex-desktop-windows-x86_64.msi"), self.ui_update]))
+        [create] = [call.argv for call in self.calls("gh")]
+        self.assertEqual(create[create.index("--notes") + 1], f"{self.notes}\n\nMissing from this release: Windows, Android")
+        self.assertEqual(self.calls("apksigner-35.0.0"), [])
+
+    def test_release_without_desktop_builds_has_the_apks(self):
+        shutil.rmtree(self.desktop)
+        self.respond("gh", RELEASE_URL)
+        self.publish(**self.secrets, MISSING="Windows").check_returncode()
+        self.assertEqual(self.released(), ["simplex-armv7a.apk", "simplex.apk"])
 
     def test_release_notes_link_the_google_play_build(self):
         self.respond("gh", RELEASE_URL)

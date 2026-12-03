@@ -2,7 +2,7 @@ name: android-emu
 
 on:
   workflow_dispatch:
-    inputs: &inputs
+    inputs:
       claude:
         description: Also run the Claude job, which spends the Claude subscription's usage limits
         type: boolean
@@ -19,25 +19,15 @@ on:
         description: Also build the core library for 32-bit Arm (armeabi-v7a)
         type: boolean
         default: false
-      rebuild-core:
-        description: Build the core libraries in this run, without the ones of earlier runs
+  workflow_call:
+    inputs:
+      armv7a:
         type: boolean
         default: false
-  workflow_call:
-    inputs: *inputs
-    outputs:
       core:
-        value: ${{ jobs.plan.outputs.core }}
-      core-run:
-        value: ${{ jobs.plan.outputs.core-run }}
-      core32:
-        value: ${{ jobs.plan.outputs.core32 }}
-      core32-run:
-        value: ${{ jobs.plan.outputs.core32-run }}
-      core-digests:
-        value: ${{ jobs.core.outputs.digests }}
-      core32-digests:
-        value: ${{ jobs.core-armv7a.outputs.digests }}
+        description: An artifact of the calling run with the core library for arm64, in place of one built or found by this workflow
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -114,22 +104,24 @@ jobs:
       # the backend has desktop-linux's name and sources, so each workflow reuses the other's
       - name: Artifact names
         id: names
+        env:
+          CORE: ${{ inputs.core }}
         run: |
           core_hash=${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}
-          echo "core=android-core-$core_hash" >> "$GITHUB_OUTPUT"
+          echo "core=${CORE:-android-core-$core_hash}" >> "$GITHUB_OUTPUT"
           echo "core32=android-core-armeabi-v7a-$core_hash" >> "$GITHUB_OUTPUT"
           echo "backend=desktop-linux-backend-${{ hashFiles('src/**', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/desktop-linux/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: core
-        if: ${{ !inputs.rebuild-core }}
+        if: ${{ !inputs.core }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core }}"
 
       - name: Find core library for armv7a
         id: core32
-        if: steps.jobs.outputs.armv7a == 'true' && !inputs.rebuild-core
+        if: steps.jobs.outputs.armv7a == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core32 }}"
@@ -184,11 +176,9 @@ jobs:
   core:
     name: core library for Android arm64
     needs: plan
-    if: needs.plan.outputs.core-run == ''
+    if: needs.plan.outputs.core-run == '' && !inputs.core
     runs-on: ubuntu-24.04
     timeout-minutes: 150
-    outputs:
-      digests: ${{ steps.digests.outputs.digests }}
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -206,10 +196,6 @@ jobs:
       - name: Build core library
         run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE_PKG }}
 
-      - name: Digest of the core library
-        id: digests
-        run: python3 scripts/ci/internal-release/digests.py print ~/core/${{ env.CORE_PKG }} digests >> "$GITHUB_OUTPUT"
-
       - name: Upload core library
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -225,8 +211,6 @@ jobs:
     if: needs.plan.outputs.run-armv7a == 'true' && needs.plan.outputs.core32-run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 150
-    outputs:
-      digests: ${{ steps.digests.outputs.digests }}
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -243,10 +227,6 @@ jobs:
 
       - name: Build core library
         run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE32_PKG }} armv7a
-
-      - name: Digest of the core library
-        id: digests
-        run: python3 scripts/ci/internal-release/digests.py print ~/core/${{ env.CORE32_PKG }} digests >> "$GITHUB_OUTPUT"
 
       - name: Upload core library
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

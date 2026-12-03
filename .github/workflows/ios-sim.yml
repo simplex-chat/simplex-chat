@@ -11,6 +11,10 @@ on:
         description: Start the test backend
         type: boolean
         default: false
+      app-timeout:
+        description: Minutes the app job may run
+        type: number
+        default: 360
   workflow_call:
     inputs: *inputs
 
@@ -101,7 +105,7 @@ jobs:
     name: app in the iOS simulator
     needs: plan
     runs-on: macos-26
-    timeout-minutes: 360
+    timeout-minutes: ${{ inputs.app-timeout }}
     env:
       START_BACKEND: ${{ needs.plan.outputs.run-backend }}
       BUILD_CORE: ${{ needs.plan.outputs.core-run == '' }}

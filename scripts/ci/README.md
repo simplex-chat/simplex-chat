@@ -103,7 +103,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 #### app workflows
 
-- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh` and `scripts/ci/internal-release/digests.py`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core.
+- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core.
 - CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds the 32-bit core and app (`armv7a`). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
 
@@ -287,7 +287,7 @@ Pushes start none of the app workflows. build.yml runs each for a pull request t
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
 | `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), uploaded without a test |
-| `rebuild-core` | — | — | the core libraries built in the run, without those of earlier runs |
+| `app-timeout` | the minutes the app job may run, 360 by default | — | — |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 
@@ -325,27 +325,32 @@ It needs the GitHub environment `app-sim-claude` with the secret `CLAUDE_CODE_OA
 
 ```mermaid
 flowchart LR
-  D[04:20 UTC: master's latest commit,<br>not the commit of release.json<br>and not approved or rejected before] --> R
+  D[03:30 UTC: master's latest commit,<br>not the commit of release.json<br>and not approved or rejected before] --> R
   P[Person: manual run] --> R[internal-release.yml:<br>build numbers above master's<br>and release.json's;<br>build.yml passed on the commit]
   N[release.json of simplex-chat-test] -->|build numbers| R
-  R --> B[desktop, Android and iOS builds,<br>macOS apps signed and notarized on master]
-  R --> S[android-emu, desktop-linux and ios-sim<br>on the commit]
-  S -->|approval| I
-  S -->|approval| A
-  S -->|approval| T
-  B -->|approval| I[TestFlight internal testing]
-  B -->|approval| A[Play internal app sharing]
-  B -->|approval| T[simplex-chat-test release]
+  R --> C[Android core libraries]
+  R --> B[desktop and iOS builds,<br>macOS apps signed and notarized on master]
+  C --> AB[Android build]
+  C --> S[android-emu, desktop-linux and ios-sim<br>on the commit]
+  R --> S
+  B --> Q[report: each build and test]
+  AB --> Q
+  S --> Q
+  Q -->|approval, iOS archive built| I[TestFlight internal testing]
+  Q -->|approval, Android built| A[Play internal app sharing]
+  Q -->|approval, a desktop or Android build| T[simplex-chat-test release:<br>the builds that passed]
   A -->|link| T
   I -->|build numbers,<br>before the upload| N
   T -->|build numbers,<br>before the release| N
+  I --> X[release files deleted]
+  T --> X
 ```
 
 ### Start
 
 | Starts on | Does |
 |---|---|
-| 04:20 UTC, when master's latest commit is not the commit of release.json in simplex-chat-test, and no scheduled run of it was approved or rejected<br>a manual run | builds the commit with the release scripts of build.yml and runs the app workflows on it, then signs and uploads the apps |
+| 03:30 UTC, when master's latest commit is not the commit of release.json in simplex-chat-test, and no scheduled run of it was approved or rejected<br>a manual run | builds the commit with the release scripts of build.yml and runs the app workflows on it, then signs and uploads the apps that were built |
 
 A release starts only when build.yml passed in its push run on the commit. The job `start` waits up to 3 hours for that run to complete (scripts/ci/internal-release/build-passed.sh).
 
@@ -369,7 +374,12 @@ The summary of the job `start` shows the reviewer the commit, the link to its ch
 
 ### Jobs
 
-The builds use the scripts of build.yml's tag builds. Each core library is built in the run; the Android cores by android-emu, with the input `rebuild-core`. Each build job gives the SHA-256 of each file it uploads as a job output (`scripts/ci/internal-release/digests.py print`). The jobs `ios` and `publish` check the downloaded files against them before the first upload, and a missing, added or changed file fails the job (`digests.py check`). They run in the environment `internal-release`, and start after a reviewer approves them, both at once, when every build and the app workflows have passed.
+The builds use the scripts of build.yml's tag builds. Each core library is built in the run; the Android cores by the job `android-core`, whose 64-bit core android-emu tests (its input `core`). No build waits for a test. Each build job gives the SHA-256 of each file it uploaded as a job output (`scripts/ci/internal-release/digests.py print`), after the upload, so that a job that uploaded nothing gives no digests. The jobs `ios` and `publish` check the downloaded files against them before the first upload, and a missing, added or changed file fails the job (`digests.py check`); a build job without digests adds no files to the check.
+
+A release publishes what was built:
+- The job `report` starts when every build and test has finished, passed or not. Its summary lists each build and each app test with its result, before the approval, and its outputs name the builds that are missing (scripts/ci/internal-release/report.sh).
+- The jobs `ios` and `publish` run in the environment `internal-release`, after a reviewer approves them, both at once. `ios` runs when the iOS archive was built; `publish` when a desktop build or the Android build passed, with the packages that were built, and its release notes name the missing builds. The Android build needs both core libraries.
+- The job `clean-up` deletes the release files of the run, its packages, APKs, bundle and archive, after a rejection, or when no upload failed (scripts/ci/internal-release/clean-up.sh). After a failed upload or a cancelled run, they stay for a re-run until they expire, after 30 days.
 
 internal-release.yml and the app workflows it calls use each action at the commit of its tag:
 
@@ -385,11 +395,12 @@ internal-release.yml and the app workflows it calls use each action at the commi
 
 | Job | Builds or does | Core library | Secrets |
 |---|---|---|---|
-| `test-android`, `test-desktop`, `test-ios` | android-emu (with `armv7a`), desktop-linux and ios-sim on the commit, as a manual run of each does | their own | |
+| `android-core` | the Android core libraries, arm64-v8a and armeabi-v7a: scripts/ci/android/build-core.sh | | |
+| `test-android`, `test-desktop`, `test-ios` | android-emu, desktop-linux and ios-sim on the commit, as a manual run of each does; ios-sim's app job limited to 210 minutes (`app-timeout`) | android-emu: the 64-bit core of `android-core`; the others their own | |
 | `desktop-linux` | the desktop deb of Ubuntu 22.04 and 24.04, x86_64 and aarch64, and the AppImage of 22.04: scripts/desktop/make-deb-linux.sh and make-appimage-linux.sh in the Dockerfile.build container (scripts/ci/internal-release/build-linux-packages.sh), named by scripts/ci/internal-release/name-linux-packages.sh | scripts/ci/desktop-linux/build-core.sh in the container, then install-core.sh | |
 | `desktop-macos` | the dmg of aarch64 and x86_64: scripts/ci/build-desktop-mac.sh, signed with the Developer ID and notarized on master; unsigned elsewhere (scripts/ci/internal-release/build-macos-dmg.sh) | scripts/desktop/build-lib-mac.sh | `APPLE_SIMPLEX_*`, the repository secrets of build.yml |
 | `desktop-windows` | the msi: `packageMsi` | scripts/desktop/build-lib-windows.sh | |
-| `android-build` | the foss APKs (`assembleFossRelease`) and the Play bundle (`bundleGoogleRelease`), unsigned | android-emu's `android-core-<hash>` and `android-core-armeabi-v7a-<hash>`, checked against the digests of android-emu's jobs | |
+| `android-build` | the foss APKs (`assembleFossRelease`) and the Play bundle (`bundleGoogleRelease`), unsigned | `android-core-arm64-v8a` and `android-core-armeabi-v7a` of `android-core`, checked against its digests | |
 | `ios-build` | the iOS archive: scripts/ci/internal-release/ios-archive.sh, with the brand assets of simplex-chat-art, and each bundle signed ad hoc with its entitlements | the Nix job `aarch64-darwin-ios:lib:simplex-chat` | `SIMPLEX_ART_SSH_KEY`, a repository secret: a read-only deploy key of simplex-chat-art; without it, the archive lacks the illustrations that the app draws with the compilation condition SIMPLEX_ASSETS |
 | `ios` | the build numbers written to release.json; the archive exported with the certificate of `IOS_DISTRIBUTION_CERTIFICATE`, named by its SHA-1 in ExportOptions.plist, and uploaded for internal testing only (`testFlightInternalTestingOnly`) | | `SIMPLEX_CHAT_TEST_TOKEN`, `IOS_*`, `APP_STORE_CONNECT_*` |
 | `publish` | the build numbers written to release.json; the Play bundle signed with a key made for the run and uploaded to Google Play's internal app sharing (scripts/ci/internal-release/google-play.sh), whose link, valid for 60 days, is in the job summary and the release notes; the `ui.json` of each `simplex-desktop-ui-<base>.zip` signed; the test APKs signed as `simplex.apk` and `simplex-armv7a.apk`; in simplex-chat-test, `release.json` with the version names, the build numbers and the commit, and the release `<desktop.version_name>-<desktop.version_code>` with the desktop apps, their UI updates and the APKs. A failed Play upload leaves the link out of the release and fails the job, with Google's reply as its error | | `GOOGLE_PLAY_SERVICE_ACCOUNT`, `DESKTOP_UI_UPDATE_KEY`, `ANDROID_TEST_*`, `SIMPLEX_CHAT_TEST_TOKEN` |
@@ -438,4 +449,5 @@ The msi version of an internal release is `<major>.<minor>.<desktop.version_code
 
 - `gh workflow run internal-release.yml --ref master`: releases master's latest commit with the next build numbers, also a commit released before.
 - A failed run: "Re-run failed jobs" on its page, which uses the run's builds and build numbers; a new run builds again with the next build numbers.
+- A build that failed and is needed in that release: "Cancel workflow" while the run waits for the approval, then "Re-run failed jobs". The builds that passed keep their files and outputs, and the approval is requested again when the re-run builds and tests have finished. A rejection deletes the release files, so a rejected run is not re-run.
 - In a fork with internal-release.yml on its default branch, `gh workflow run internal-release.yml --ref <branch>` runs the release of the branch up to the signing steps, which print their notices; the job `start` requires a push run of build.yml on the branch, which a fork runs on master and stable.

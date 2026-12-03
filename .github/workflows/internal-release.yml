@@ -5,7 +5,7 @@ on:
     branches:
       - master-test-release
   schedule:
-    - cron: "20 4 * * *"
+    - cron: "30 3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -49,14 +49,53 @@ jobs:
         id: core-hash
         run: echo "hash=${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'apps/multiplatform/common/src/commonMain/cpp/desktop/**', 'apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/platform/CoreBindings.kt', 'apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/views/helpers/UiUpdates.kt') }}" >> "$GITHUB_OUTPUT"
 
-  test-android:
-    name: Android app tests
+  android-core:
+    name: Android core library ${{ matrix.abi }}
     needs: start
     if: needs.start.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    outputs:
+      arm64-v8a: ${{ steps.files.outputs.arm64-v8a }}
+      armeabi-v7a: ${{ steps.files.outputs.armeabi-v7a }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, arch: aarch64 }
+          - { abi: armeabi-v7a, arch: armv7a }
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Build core library
+        run: scripts/ci/android/build-core.sh "$RUNNER_TEMP/core/android-core-${{ matrix.abi }}.tar.gz" ${{ matrix.arch }}
+
+      - name: Upload core library
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-core-${{ matrix.abi }}
+          path: ${{ runner.temp }}/core/android-core-${{ matrix.abi }}.tar.gz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Digest of the core library
+        id: files
+        env:
+          ABI: ${{ matrix.abi }}
+        run: python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/core/android-core-$ABI.tar.gz" "$ABI" >> "$GITHUB_OUTPUT"
+
+  test-android:
+    name: Android app tests
+    needs: [start, android-core]
+    if: ${{ !cancelled() && needs.start.outputs.release == 'true' && needs.android-core.outputs.arm64-v8a != '' }}
     uses: ./.github/workflows/android-emu.yml
     with:
-      armv7a: true
-      rebuild-core: true
+      core: android-core-arm64-v8a
 
   test-desktop:
     name: Desktop app tests
@@ -69,6 +108,8 @@ jobs:
     needs: start
     if: needs.start.outputs.release == 'true'
     uses: ./.github/workflows/ios-sim.yml
+    with:
+      app-timeout: 210
 
   desktop-linux:
     name: Desktop Ubuntu ${{ matrix.os }} ${{ matrix.arch }}
@@ -126,13 +167,6 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: scripts/ci/internal-release/name-linux-packages.sh
 
-      - name: Digests of the packages
-        id: files
-        env:
-          OS: ${{ matrix.os }}
-          ARCH: ${{ matrix.arch }}
-        run: python3 scripts/ci/internal-release/digests.py print out "ubuntu-${OS//./_}-$ARCH" >> "$GITHUB_OUTPUT"
-
       - name: Upload the packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -140,6 +174,13 @@ jobs:
           path: out
           retention-days: 30
           if-no-files-found: error
+
+      - name: Digests of the packages
+        id: files
+        env:
+          OS: ${{ matrix.os }}
+          ARCH: ${{ matrix.arch }}
+        run: python3 scripts/ci/internal-release/digests.py print out "ubuntu-${OS//./_}-$ARCH" >> "$GITHUB_OUTPUT"
 
   desktop-macos:
     name: Desktop macOS ${{ matrix.arch }}
@@ -202,12 +243,6 @@ jobs:
           SKIP_LIB: 1
         run: scripts/ci/internal-release/build-macos-dmg.sh "${{ matrix.arch }}" "${{ matrix.compose }}" "${{ needs.start.outputs.core-hash }}"
 
-      - name: Digests of the dmg and the UI update
-        id: files
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: python3 scripts/ci/internal-release/digests.py print out "macos-$ARCH" >> "$GITHUB_OUTPUT"
-
       - name: Upload the dmg
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -215,6 +250,12 @@ jobs:
           path: out
           retention-days: 30
           if-no-files-found: error
+
+      - name: Digests of the dmg and the UI update
+        id: files
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: python3 scripts/ci/internal-release/digests.py print out "macos-$ARCH" >> "$GITHUB_OUTPUT"
 
   desktop-windows:
     name: Desktop Windows
@@ -304,11 +345,6 @@ jobs:
           scripts/ci/internal-release/build-numbers.sh check "$NUMBERS"
           ls apps/multiplatform/release/main/msi/*."$(jq -j .desktop.version_code <<< "$NUMBERS")".msi
 
-      - name: Digests of the msi and the UI update
-        id: files
-        shell: msys2 {0}
-        run: python scripts/ci/internal-release/digests.py print out windows-x86_64 >> "$GITHUB_OUTPUT"
-
       - name: Upload the msi
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -317,9 +353,14 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - name: Digests of the msi and the UI update
+        id: files
+        shell: msys2 {0}
+        run: python scripts/ci/internal-release/digests.py print out windows-x86_64 >> "$GITHUB_OUTPUT"
+
   android-build:
     name: Android APKs and Play bundle
-    needs: [start, test-android]
+    needs: [start, android-core]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
@@ -345,23 +386,19 @@ jobs:
       - name: Download core library
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: ${{ needs.test-android.outputs.core }}
+          name: android-core-arm64-v8a
           path: ${{ runner.temp }}/core
-          run-id: ${{ needs.test-android.outputs.core-run || github.run_id }}
-          github-token: ${{ github.token }}
 
       - name: Download core library for armv7a
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: ${{ needs.test-android.outputs.core32 }}
+          name: android-core-armeabi-v7a
           path: ${{ runner.temp }}/core
-          run-id: ${{ needs.test-android.outputs.core32-run || github.run_id }}
-          github-token: ${{ github.token }}
 
       - name: Check the core libraries against the digests of their build jobs
         env:
-          CORE: ${{ needs.test-android.outputs.core-digests }}
-          CORE32: ${{ needs.test-android.outputs.core32-digests }}
+          CORE: ${{ needs.android-core.outputs.arm64-v8a }}
+          CORE32: ${{ needs.android-core.outputs.armeabi-v7a }}
         run: python3 scripts/ci/internal-release/digests.py check "$RUNNER_TEMP/core" "$CORE" "$CORE32"
 
       - name: Build the APKs and the bundle
@@ -376,12 +413,6 @@ jobs:
           cp android/build/outputs/apk/foss/release/android-foss-arm64-v8a-release-unsigned.apk "$RUNNER_TEMP/apk/simplex-aarch64.apk"
           cp android/build/outputs/apk/foss/release/android-foss-armeabi-v7a-release-unsigned.apk "$RUNNER_TEMP/apk/simplex-armv7a.apk"
           cp android/build/outputs/bundle/googleRelease/*.aab "$RUNNER_TEMP/bundle/simplex.aab"
-
-      - name: Digests of the APKs and the bundle
-        id: files
-        run: |
-          python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/apk" apks >> "$GITHUB_OUTPUT"
-          python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/bundle" bundle >> "$GITHUB_OUTPUT"
 
       - name: Upload the APKs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -398,6 +429,12 @@ jobs:
           path: ${{ runner.temp }}/bundle
           retention-days: 30
           if-no-files-found: error
+
+      - name: Digests of the APKs and the bundle
+        id: files
+        run: |
+          python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/apk" apks >> "$GITHUB_OUTPUT"
+          python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/bundle" bundle >> "$GITHUB_OUTPUT"
 
   ios-build:
     name: iOS archive
@@ -434,10 +471,6 @@ jobs:
       - name: Build the archive
         run: scripts/ci/internal-release/ios-archive.sh "$RUNNER_TEMP/ios" ${{ env.HAS_ART_KEY == 'true' && 'simplex-chat-art' || '' }}
 
-      - name: Digest of the archive
-        id: files
-        run: python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/ios/SimpleX.xcarchive.zip" archive >> "$GITHUB_OUTPUT"
-
       - name: Upload the archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -447,10 +480,35 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - name: Digest of the archive
+        id: files
+        run: python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/ios/SimpleX.xcarchive.zip" archive >> "$GITHUB_OUTPUT"
+
+  report:
+    name: Builds and tests
+    needs: [start, android-core, test-android, test-desktop, test-ios, desktop-linux, desktop-macos, desktop-windows, android-build, ios-build]
+    if: ${{ !cancelled() && needs.start.outputs.release == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      publish: ${{ steps.report.outputs.publish }}
+      desktop: ${{ steps.report.outputs.desktop }}
+      android: ${{ steps.report.outputs.android }}
+      missing: ${{ steps.report.outputs.missing }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Results of the builds and tests
+        id: report
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: scripts/ci/internal-release/report.sh >> "$GITHUB_OUTPUT"
+
   ios:
     name: TestFlight
-    needs: [start, test-android, test-desktop, test-ios, ios-build, android-build, desktop-linux, desktop-macos, desktop-windows]
-    if: needs.start.outputs.testflight == 'true'
+    needs: [start, ios-build, report]
+    if: ${{ !cancelled() && needs.start.outputs.testflight == 'true' && needs.ios-build.outputs.archive != '' }}
     runs-on: macos-26
     timeout-minutes: 60
     environment: internal-release
@@ -496,7 +554,8 @@ jobs:
 
   publish:
     name: simplex-chat-test release
-    needs: [start, test-android, test-desktop, test-ios, ios-build, android-build, desktop-linux, desktop-macos, desktop-windows]
+    needs: [start, report, desktop-linux, desktop-macos, desktop-windows, android-build]
+    if: ${{ !cancelled() && needs.report.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: internal-release
@@ -517,6 +576,7 @@ jobs:
           fi
 
       - name: Download the desktop apps
+        if: needs.report.outputs.desktop == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: packages-*
@@ -524,12 +584,14 @@ jobs:
           merge-multiple: true
 
       - name: Download the APKs
+        if: needs.report.outputs.android == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: android-apks-unsigned
           path: ${{ runner.temp }}/android
 
       - name: Download the bundle
+        if: needs.report.outputs.android == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: android-bundle-unsigned
@@ -555,6 +617,7 @@ jobs:
 
       - name: Share the bundle by Google Play internal app sharing
         id: play
+        if: needs.report.outputs.android == 'true'
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT }}
         run: scripts/ci/internal-release/google-play.sh "$RUNNER_TEMP/bundle/simplex.aab"
@@ -563,6 +626,7 @@ jobs:
         if: ${{ !cancelled() && steps.record.outcome == 'success' && steps.files.outcome == 'success' }}
         env:
           NUMBERS: ${{ needs.start.outputs.numbers }}
+          MISSING: ${{ needs.report.outputs.missing }}
           PLAY_SHARING_URL: ${{ steps.play.outputs.url }}
           DESKTOP_UI_UPDATE_KEY: ${{ secrets.DESKTOP_UI_UPDATE_KEY }}
           ANDROID_TEST_KEYSTORE: ${{ secrets.ANDROID_TEST_KEYSTORE }}
@@ -570,3 +634,23 @@ jobs:
           ANDROID_TEST_KEY_ALIAS: ${{ secrets.ANDROID_TEST_KEY_ALIAS }}
           SIMPLEX_CHAT_TEST_TOKEN: ${{ secrets.SIMPLEX_CHAT_TEST_TOKEN }}
         run: scripts/ci/internal-release/publish.sh "$RUNNER_TEMP/desktop" "$RUNNER_TEMP/android" "$RUNNER_TEMP/release"
+
+  clean-up:
+    name: Release files deleted
+    needs: [start, ios, publish]
+    if: ${{ !cancelled() && needs.start.outputs.release == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Delete the release files after a rejection or the uploads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS: ${{ needs.ios.result }}
+          PUBLISH: ${{ needs.publish.result }}
+        run: scripts/ci/internal-release/clean-up.sh "$IOS" "$PUBLISH"
