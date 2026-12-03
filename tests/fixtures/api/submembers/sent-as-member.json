@@ -166,8 +166,9 @@
                 "itemId": 31,
                 "itemSharedMsgId": "itemSharedMsgId",
                 "itemStatus": {
+                  "msgRcptStatus": "ok",
                   "sndProgress": "complete",
-                  "type": "sndSent"
+                  "type": "sndRcvd"
                 },
                 "itemText": "hi",
                 "itemTs": "1970-01-01T00:00:00Z",
