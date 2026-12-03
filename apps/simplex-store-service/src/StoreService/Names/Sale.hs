@@ -4,6 +4,7 @@ module StoreService.Names.Sale
   ( OrderGate (..),
     SaleState (..),
     newSaleState,
+    waitingPerAddress,
     waitingPerNetwork,
     testerOrdersCap,
     keptRetrySeconds,
@@ -43,8 +44,11 @@ data SaleState = SaleState
 newSaleState :: IO SaleState
 newSaleState = SaleState <$> newTVarIO M.empty <*> newTVarIO 0 <*> newTVarIO M.empty <*> newTVarIO Nothing
 
+waitingPerAddress :: Int
+waitingPerAddress = 7
+
 waitingPerNetwork :: Int
-waitingPerNetwork = 7
+waitingPerNetwork = 100
 
 testerOrdersCap :: Int
 testerOrdersCap = 20

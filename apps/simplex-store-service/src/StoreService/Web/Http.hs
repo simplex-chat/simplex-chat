@@ -14,9 +14,8 @@ module StoreService.Web.Http
     limitedWith,
     requestToken,
     only,
-    CheckoutClient,
+    CheckoutClient (..),
     checkoutClient,
-    networkOf,
     sockHost,
     maxBuckets,
     readLimit,
@@ -273,11 +272,11 @@ requestToken env limit req = takeToken env limit (clientKey networkPrefix env re
 
 -- | The client network's limit and the one every client shares, taken just before the provider is asked, so refused requests do not use them.
 limitedCheckout :: HttpEnv -> CheckoutClient -> ServicePaymentMethod -> (Int -> IO a) -> IO a -> IO a
-limitedCheckout env (CheckoutClient client) method refuse action =
-  takeTokens env [(checkoutLimit, client), (invoicesLimit method, "")] >>= maybe action refuse
+limitedCheckout env CheckoutClient {ccNetwork} method refuse action =
+  takeTokens env [(checkoutLimit, ccNetwork), (invoicesLimit method, "")] >>= maybe action refuse
 
 limitedOrder :: HttpEnv -> CheckoutClient -> (Int -> IO a) -> IO a -> IO a
-limitedOrder env (CheckoutClient client) refuse action = takeToken env checkoutLimit client >>= maybe action refuse
+limitedOrder env CheckoutClient {ccNetwork} refuse action = takeToken env checkoutLimit ccNetwork >>= maybe action refuse
 
 only :: Method -> Request -> Respond -> IO ResponseReceived -> IO ResponseReceived
 only method req respond action
@@ -289,14 +288,14 @@ data KeyPrefix = KeyPrefix {kpOctets :: Int, kpGroups :: Int}
 networkPrefix :: KeyPrefix
 networkPrefix = KeyPrefix {kpOctets = 3, kpGroups = 3}
 
-newtype CheckoutClient = CheckoutClient Text
+addressPrefix :: KeyPrefix
+addressPrefix = KeyPrefix {kpOctets = 4, kpGroups = 4}
+
+data CheckoutClient = CheckoutClient {ccNetwork :: Text, ccAddress :: Text}
   deriving (Eq, Show)
 
 checkoutClient :: HttpEnv -> Request -> CheckoutClient
-checkoutClient env = CheckoutClient . clientKey networkPrefix env
-
-networkOf :: CheckoutClient -> Text
-networkOf (CheckoutClient client) = client
+checkoutClient env req = CheckoutClient {ccNetwork = clientKey networkPrefix env req, ccAddress = clientKey addressPrefix env req}
 
 -- | Every line is joined first, so a second header line a caller adds cannot leave its own line the one we read.
 clientKey :: KeyPrefix -> HttpEnv -> Request -> Text

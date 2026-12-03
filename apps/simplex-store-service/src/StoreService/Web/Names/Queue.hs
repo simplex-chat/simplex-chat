@@ -12,10 +12,11 @@ import Control.Logger.Simple (logError)
 import Control.Monad (forever)
 import Data.Functor ((<&>))
 import qualified Data.Map.Strict as M
+import Data.Maybe (isNothing)
 import Data.Time.Clock (addUTCTime)
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import Simplex.Messaging.Util (catchOwn', tshow)
-import StoreService.Config (SaleConfig (..), ServiceConfig)
+import StoreService.Config (NamesConfig (..), SaleConfig (..), ServiceConfig)
 import StoreService.Names.Orders (OrdersEnv (..))
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Sale (SaleState (..), invoiceableTester, keptRetrySeconds, saleOpen)
@@ -52,7 +53,7 @@ runInvoiceQueue env http cfg providers sale =
       _ -> True
 
 queuePass :: OrdersEnv -> HttpEnv -> ServiceConfig -> [Provider] -> SaleConfig -> IO [QueueStep]
-queuePass env@OrdersEnv {oeStore, oeNow, oeSale = SaleState {ssKept, ssView}} http cfg providers sale@SaleConfig {scInvoicesAtOnce, scTestingTokens} = do
+queuePass env@OrdersEnv {oeStore, oeNow, oeConfig = NamesConfig {nSale}, oeSale = SaleState {ssKept, ssView}} http cfg providers sale@SaleConfig {scInvoicesAtOnce, scTestingTokens} = do
   now <- oeNow
   kept <- M.filter (> now) <$> readTVarIO ssKept
   let due = take scInvoicesAtOnce . filter (`M.notMember` kept)
@@ -61,7 +62,7 @@ queuePass env@OrdersEnv {oeStore, oeNow, oeSale = SaleState {ssKept, ssView}} ht
     waiting <- phaseCount db PWaiting
     atomically $ writeTVar ssView $ Just (saleOn, waiting)
     if
-      | saleOpen sale saleOn now -> due <$> nextWaiting db (scInvoicesAtOnce + M.size kept)
+      | saleOpen sale (saleOn || isNothing nSale) now -> due <$> nextWaiting db (scInvoicesAtOnce + M.size kept)
       | null scTestingTokens -> pure []
       | otherwise -> due . map fst . filter (invoiceableTester sale . snd) <$> testersDue db now
   steps <- forConcurrently batch $ \rid -> queueStep env http cfg providers rid `catchOwn'` \e -> QSDone INKept <$ logError ("names queue: order " <> ridText rid <> " failed: " <> tshow e)

@@ -85,7 +85,7 @@ import StoreService.Names.Chain (Block (..), BlockTag (..), Hex32 (..), TxHash, 
 import StoreService.Names.Registration (Commitment, LinkKind, disputeSeconds)
 import StoreService.Names.Sale (SaleState)
 import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), parseChecksumAddress, personalDigest)
-import StoreService.Names.Store (CodeInsertRefused (..), InvoiceClose (..), LiveOrder (..), NamePhase (..), NameRegistrationOrder (..), NameReveal, NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), PrepaidCode (..), TxHistory (..), NameTransaction (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxState (..), VersionWrite (..), closeOverdue, createCodeRegistration, getLiveOrders, getPrepaidCode, getPrepaidCodeById, getRegistration, getRegistrationByOrderHash, labelHolder, markRead, registrationTransactions, reservePrepaidCode, selectRegistration, spendBalance, updateRegistration)
+import StoreService.Names.Store (BrokenInvariant (..), CodeInsertRefused (..), InvoiceClose (..), LiveOrder (..), NamePhase (..), NameRegistrationOrder (..), NameReveal, NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), PrepaidCode (..), TxHistory (..), NameTransaction (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxState (..), VersionWrite (..), closeOverdue, createCodeRegistration, getLiveOrders, getPrepaidCode, getPrepaidCodeById, getRegistration, getRegistrationByOrderHash, labelHolder, markRead, registrationTransactions, reservePrepaidCode, selectRegistration, spendBalance, updateRegistration)
 import StoreService.Names.Turns (Turns, withBalanceTurn, withCodeTurn, withRegistrationTurn)
 import StoreService.Names.Unavailable (Unavailable, matchesEntry, normalizedName)
 import StoreService.Orders (RegistrationChanged (..), publishRegistration)
@@ -414,7 +414,7 @@ checkLanded st ct turns clock r@NameRegistrationOrder {nrId, nrOwner, nrLabelHas
           registered = r {nrPhase = phaseAt now, nrHistory = nrHistory {thRegisterTx = registerTx}}
           write db = versionWritten <$> updateRegistration db registered now
       case nrPayment of
-        OPAwaiting _ -> withTransaction st write
+        OPAwaiting _ -> E.throwIO $ BrokenInvariant $ "registration " <> ridText nrId <> " landed while waiting for its invoice"
         OPInvoice {} -> withTransaction st write
         OPCode codeId -> spendLandedCode turns st now codeId nrId write >>= traverse (paidWith codeId)
     paidWith codeId (v, spent) = do

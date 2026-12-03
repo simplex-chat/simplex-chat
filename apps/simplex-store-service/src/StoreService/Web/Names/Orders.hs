@@ -61,7 +61,7 @@ import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Registration (DisputeDays, codeDisputeDays, methodDisputeDays)
 import StoreService.Names.Reveal (RevealRequest, orderReveal)
 import StoreService.Names.Signatures (OrderFields (..), orderMessage)
-import StoreService.Names.Sale (OrderGate (..), SaleState (..), orderGate, testerOf, testerOrdersCap, waitingPerNetwork, waitingRetrySeconds)
+import StoreService.Names.Sale (OrderGate (..), SaleState (..), orderGate, testerOf, testerOrdersCap, waitingPerAddress, waitingPerNetwork, waitingRetrySeconds)
 import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), NamePhase (..), NameRegistrationOrder (..), NameReveal (..), NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), OrderTerms (..), PaidOrder (..), PrepaidCode (..), VersionWrite (..), createPaidRegistration, createWaitingRegistration, getRegistration, getSaleOn, invoiceWaitingRegistration, newRegistrationId, orderHash, paymentInvoice, phaseCount, rechooseWaiting, updateRegistration)
 import StoreService.Names.Turns (withLabelTurn)
 import StoreService.Names.Unavailable (unavailableName)
@@ -70,7 +70,7 @@ import StoreService.Orders (cancelNameInvoices, publishRegistration)
 import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), expiresItself, providerErrorText, providerNamed)
 import StoreService.Store.Invoices (InvoiceRow (..), NewNameInvoice (..), getInvoice, insertNameInvoice, newInvoiceId)
 import StoreService.Waiters (Waiters, publish)
-import StoreService.Web.Http (CheckoutClient, HttpEnv, Respond, apiHeaders, confirmationsFor, invoiceAt, invoicePairs, invoiceWindow, invoicesLimit, jsonResponse, limitedCheckout, limitedOrder, nameBodyBytes, networkOf, providerFor, readBoundedBody, takeToken)
+import StoreService.Web.Http (CheckoutClient (..), HttpEnv, Respond, apiHeaders, confirmationsFor, invoiceAt, invoicePairs, invoiceWindow, invoicesLimit, jsonResponse, limitedCheckout, limitedOrder, nameBodyBytes, providerFor, readBoundedBody, takeToken)
 
 data InvoiceOrder = InvoiceOrder
   { ioOrder :: SentOrder,
@@ -158,7 +158,7 @@ legacyNameInvoiceHandler env http client cfg providers waiters body respond =
     invoiceOrder InvoiceOrder {ioOrder, ioMethod, ioPrice, ioReveal} = (\req -> (req, ioMethod, fromIntegral ioPrice, ioReveal)) <$> legacyOrderRequest ioOrder
 
 nameInvoiceHandler :: OrdersEnv -> HttpEnv -> CheckoutClient -> ServiceConfig -> [Provider] -> Waiters -> Address -> OrderFields -> ServicePaymentMethod -> USDCents -> RevealRequest -> Maybe (Text, Maybe UTCTime) -> IO Answer
-nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig, oePhases, oeSale = SaleState {ssWaiting, ssTesterOrders}} http client cfg providers waiters owner order method price reveal testing
+nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig, oePhases, oeSale = SaleState {ssWaiting, ssTesterOrders, ssView}} http client cfg providers waiters owner order method price reveal testing
   | nCodesOnly oeConfig = refuse ORCodesOnly
   | otherwise = answerOrder env what owner order (OTInvoice method price) (resentOrder env cfg) newOrder
   where
@@ -166,19 +166,19 @@ nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig, oePhases, oeSale = SaleStat
     refuse = refused what
     rateLimited = pure . refusalAnswer . NRRateLimited
     newOrder hash now = \case
-        Just r -> checked hash now $ rechosen r
-        Nothing -> case nSale oeConfig of
-          Nothing -> checked hash now $ invoiced rateLimited
-          Just sale -> do
-            saleOn <- withTransaction oeStore getSaleOn
-            tester <- maybe (pure Nothing) reserveTester $ testing >>= \(token, opensAt) -> (,fromMaybe now opensAt) <$> testerOf sale token
-            case orderGate sale saleOn now (snd <$> tester) of
-              OGRefused -> refuse ORCodesOnly
-              OGWaits -> checked hash now $ waiting tester
-              OGInvoiceable ->
-                withTransaction oeStore (`phaseCount` PWaiting) >>= \case
-                  0 -> checked hash now $ \h n rv -> invoiced (\_ -> waiting tester h n rv) h n rv
-                  _ -> checked hash now $ waiting tester
+      Just r -> checked hash now $ rechosen r
+      Nothing -> case nSale oeConfig of
+        Nothing -> checked hash now $ invoiced rateLimited
+        Just sale -> do
+          saleOn <- withTransaction oeStore getSaleOn
+          tester <- maybe (pure Nothing) reserveTester $ testing >>= \(token, opensAt) -> (,fromMaybe now opensAt) <$> testerOf sale token
+          case orderGate sale saleOn now (snd <$> tester) of
+            OGRefused -> refuse ORCodesOnly
+            OGWaits -> checked hash now $ waiting tester
+            OGInvoiceable ->
+              withTransaction oeStore (`phaseCount` PWaiting) >>= \case
+                0 -> checked hash now $ \h n rv -> invoiced (\_ -> waiting tester h n rv) h n rv
+                _ -> checked hash now $ waiting tester
     reserveTester t = atomically $ do
       n <- readTVar ssTesterOrders
       if n < testerOrdersCap then Just t <$ writeTVar ssTesterOrders (n + 1) else pure Nothing
@@ -208,21 +208,26 @@ nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig, oePhases, oeSale = SaleStat
               True ->
                 placeOrder env now owner order insertWaiting >>= \case
                   Left refusal -> leave rid >> refuse refusal
-                  Right closed -> pure Answer {aResponse = Right $ registrationAnswer rid, aAfter = announceClosed env providers waiters closed}
-    network = networkOf client
+                  Right closed -> do
+                    atomically $ modifyTVar' ssView $ fmap (fmap (+ 1))
+                    pure Answer {aResponse = Right $ registrationAnswer rid, aAfter = announceClosed env providers waiters closed}
+    CheckoutClient {ccAddress, ccNetwork} = client
+    keys = [ccAddress, ccNetwork]
     admit rid = do
-      byNetwork <- readTVar ssWaiting
-      let ids = M.findWithDefault [] network byNetwork
-      if length ids < waitingPerNetwork then True <$ writeTVar ssWaiting (M.insert network (rid : ids) byNetwork) else pure False
+      byKey <- readTVar ssWaiting
+      let ids key = M.findWithDefault [] key byKey
+      if length (ids ccAddress) < waitingPerAddress && length (ids ccNetwork) < waitingPerNetwork
+        then True <$ writeTVar ssWaiting (foldr (\key -> M.insert key (rid : ids key)) byKey keys)
+        else pure False
     admitted rid =
       atomically (admit rid) >>= \case
         True -> pure True
         False -> do
-          ids <- M.findWithDefault [] network <$> readTVarIO ssWaiting
-          gone <- filterM (fmap (not . stillWaiting) . withTransaction oeStore . flip getRegistration) ids
-          atomically $ modifyTVar' ssWaiting (M.adjust (filter (`notElem` gone)) network) >> admit rid
+          byKey <- readTVarIO ssWaiting
+          gone <- filterM (fmap (not . stillWaiting) . withTransaction oeStore . flip getRegistration) $ M.findWithDefault [] ccNetwork byKey
+          atomically $ modifyTVar' ssWaiting (\m -> foldr (M.adjust (filter (`notElem` gone))) m keys) >> admit rid
     stillWaiting = maybe False ((== OWaiting) . nrPhase)
-    leave rid = atomically $ modifyTVar' ssWaiting (M.adjust (filter (/= rid)) network)
+    leave rid = atomically $ modifyTVar' ssWaiting (\m -> foldr (M.adjust (filter (/= rid))) m keys)
     rechosen r hash now rv
       | not served = unserved
       | otherwise = do
@@ -290,29 +295,33 @@ data Invoicing = INWritten | INClosed | INKept | INLimited Int
   deriving (Eq, Show)
 
 invoiceWaiting :: OrdersEnv -> HttpEnv -> ServiceConfig -> [Provider] -> ServicePaymentMethod -> NameRegistrationOrder -> IO Invoicing
-invoiceWaiting OrdersEnv {oeStore, oeContracts, oePhases, oeNow} http cfg providers method r@NameRegistrationOrder {nrId = rid@(RegistrationId ridText), nrLabelHash, nrPrice, nrOrderHash} =
-  checkNameFree oeContracts oeStore nrLabelHash >>= \case
-    Left ORNameTaken -> do
-      now <- oeNow
-      withTransaction oeStore (\db -> updateRegistration db r {nrPhase = OClosed ICCancelled, nrReveal = Nothing} now) >>= \case
-        Written v -> INClosed <$ atomically (publishRegistration (Just oePhases) (rid, v))
-        _ -> pure INKept
-    Left _ -> pure INKept
-    Right () -> case providerFor providers method of
-      Nothing -> INKept <$ logNote (what <> " kept: no provider configured for " <> tshow method)
-      Just provider ->
-        takeToken http (invoicesLimit method) "" >>= \case
-          Just seconds -> pure $ INLimited seconds
-          Nothing -> do
-            now <- oeNow
-            providerInvoice what cfg provider method nrPrice nrOrderHash now (\invoice -> withTransaction oeStore $ \db -> invoiceWaitingRegistration db r invoice now) >>= \case
-              Nothing -> pure INKept
-              Just (_, Written v) -> INWritten <$ atomically (publishRegistration (Just oePhases) (rid, v))
-              Just (NewNameInvoice {nniProviderRef}, _) -> do
-                logWarn (what <> " changed meanwhile, so invoice " <> nniProviderRef <> " is cancelled at the provider")
-                INKept <$ cancelAtProvider provider nniProviderRef
+invoiceWaiting OrdersEnv {oeStore, oeContracts, oePhases, oeNow, oeUnavailable} http cfg providers method r@NameRegistrationOrder {nrId = rid@(RegistrationId ridText), nrLabelHash, nrPrice, nrOrderHash, nrReveal} =
+  maybe (pure False) (unavailableName oeUnavailable . rvLabel) nrReveal >>= \case
+    True -> close ICUnavailable
+    False ->
+      checkNameFree oeContracts oeStore nrLabelHash >>= \case
+        Left ORNameTaken -> close ICCancelled
+        Left _ -> pure INKept
+        Right () -> case providerFor providers method of
+          Nothing -> INKept <$ logNote (what <> " kept: no provider configured for " <> tshow method)
+          Just provider ->
+            takeToken http (invoicesLimit method) "" >>= \case
+              Just seconds -> pure $ INLimited seconds
+              Nothing -> do
+                now <- oeNow
+                providerInvoice what cfg provider method nrPrice nrOrderHash now (\invoice -> withTransaction oeStore $ \db -> invoiceWaitingRegistration db r invoice now) >>= \case
+                  Nothing -> pure INKept
+                  Just (_, Written v) -> INWritten <$ atomically (publishRegistration (Just oePhases) (rid, v))
+                  Just (NewNameInvoice {nniProviderRef}, _) -> do
+                    logWarn (what <> " changed meanwhile, so invoice " <> nniProviderRef <> " is cancelled at the provider")
+                    INKept <$ cancelAtProvider provider nniProviderRef
   where
     what = "names queue: order " <> ridText
+    close reason = do
+      now <- oeNow
+      withTransaction oeStore (\db -> updateRegistration db r {nrPhase = OClosed reason, nrReveal = Nothing} now) >>= \case
+        Written v -> INClosed <$ atomically (publishRegistration (Just oePhases) (rid, v))
+        _ -> pure INKept
 
 -- | An exact resend, answered with its order as it reads now: the invoice view, or the id of an order without an invoice.
 resentOrder :: OrdersEnv -> ServiceConfig -> UTCTime -> NameRegistrationOrder -> IO Answer

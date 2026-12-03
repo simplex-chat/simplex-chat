@@ -111,7 +111,7 @@ The order's page:
 - `NCOrder`: optional `testingToken` and `testingOpensAt`, in seconds. A wrong token counts as none; `testingOpensAt` without a valid token is ignored.
 - An order's view: `payment.invoiceId` once the order has an invoice; `phase` `{"type": "closed", "closedBy": "unavailable"}` for a waiting order closed by `/unavailable`.
 - The testing link: `/register#token=<token>&opens=<ISO 8601 UTC time>`. The page keeps both for the tab's session, shows the presale as if it had started, and counts down to `opens`.
-- The answer to a waiting order is `{"registrationId": ...}`, as to a code order. When its invoice is made, the page finds the invoice id with `find`.
+- The answer to a waiting order is `{"registrationId": ...}`, as to a code order. When its invoice is made, the page reads the invoice id from the order's view, `payment.invoiceId`.
 - Old requests and answers keep working (P2).
 
 ## 5. Database

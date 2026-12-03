@@ -129,13 +129,13 @@ import qualified StoreService.Names.Orders as Orders
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, newPhases)
 import StoreService.Names.Registration (DisputeDays, Registration (..), acceptanceDigest, makeCommitment, methodDisputeDays, minDisputeDays, policyDomain, registerIntentDigest, sponsorDomain, termsKind)
 import StoreService.Group.Command (SaleCmd (..))
-import StoreService.Names.Sale (SaleState (..), newSaleState, openSale, testerOrdersCap, waitingPerNetwork)
+import StoreService.Names.Sale (SaleState (..), newSaleState, openSale, testerOrdersCap, waitingPerAddress, waitingPerNetwork)
 import StoreService.Names.Signatures (AgreedTerms (..), NameCommandTag (..), OrderFields (..), RequestKeyBinding (..), orderMessage, parseChecksumAddress, personalDigest, requestMessage)
 import StoreService.Names.Store
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.Unavailable (ListRefusal (..), addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable, unavailableName)
 import StoreService.Names.View (PaidWith (PWInvoice), PhaseView (PVClosed, PVCommitted, PVEnded, PVFailed, PVRegistered, PVTaken, PVUnpaid), RegistrationView (..), Signing (SAwaiting, SLapsed, SSigned), ToSign (TSRead, TSUnread), phaseView, readToSign, registrationView, toRegistrationView)
-import StoreService.Orders (cancelOpenInvoice, expireOverdue, settleOrder)
+import StoreService.Orders (cancelNameInvoices, cancelOpenInvoice, expireOverdue, settleOrder)
 import StoreService.Poller (cleanupInterval, cleanupReadsPerPass, cleanupUnpaid, drainHints, newPollerEnv, newReadHints, queueReadHint, runOnePass, unpaidRetention)
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Service (runSaleCmd)
@@ -235,18 +235,23 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "keeps a paid order in the presale waiting without an invoice, answering its id, as again to its resend" testPresaleWaits
     it "makes the invoices once the sale is open, in the order placed, invoices_at_once a pass, for two orders of one name, the later payment ending taken" testSaleOpens
     it "closes a waiting order at its turn when a payment holds its name" testHeldAtTurn
+    it "closes the waiting orders of a name once another order holds it, leaving other names waiting" testHeldClosesWaiting
+    it "closes a waiting order at its turn when its name is unavailable, making no invoice" testUnavailableAtTurn
     it "keeps the orders waiting past the sale time while the sale is off" testSaleOff
+    it "keeps an open invoice payable while the sale is off, its order registering" testSaleOffPays
+    it "registers a code order while the sale is off" testCodeOrderSaleOff
     it "takes a tester's order before the presale, invoiced at once without an opening time, else from it, while its tester is in the settings" testTesterBeforePresale
     it "makes a tester's invoice while earlier orders wait for the sale" testTesterBehindWaiting
     it "refuses a waiting order for a method no provider serves" testWaitingUnserved
     it "tries an order whose invoice was not made again a minute later, invoicing the next orders meanwhile" testKeptOrderPassed
     it "queues an order meeting the invoice ceiling while the sale is open and nothing waits" testCeilingQueues
-    it "refuses a network's waiting order past 7 waiting, until one of them leaves the queue" testWaitingPerNetwork
+    it "refuses an address's waiting order past 7 waiting, until one of them leaves the queue" testWaitingPerAddress
+    it "refuses a network's waiting order past 100 waiting, until one of them leaves the queue" testWaitingPerNetwork
     it "counts a testing token as none past 20 testers' orders" testTesterOrdersCap
     it "closes the waiting orders of a name made unavailable, at once, with its own reason" testUnavailableClosesWaiting
-    it "invoices the waiting orders of a service whose sale_start was removed" testQueueWithoutSale
+    it "invoices the waiting orders of a service whose sale_start was removed, the sale switched off or on" testQueueWithoutSale
     it "changes a waiting order's method in its place in the queue" testRechooseMethod
-    it "answers names.sale in the config, with the waiting count of the queue's last pass" testConfigSale
+    it "answers names.sale in the config, with the waiting count of the queue's last pass and the orders placed since" testConfigSale
     it "answers a waiting order's place among all waiting orders" testWaitingPlaces
     it "switches the sale with /sale, keeps the switch in the database, and answers its state" testSaleCommand
   describe "invoice side" $ do
@@ -1726,6 +1731,25 @@ testHeldAtTurn = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> 
   nrPhase <$> registrationById ctx' bobRid `shouldReturn` OClosed ICCancelled
   length . filter (\case StubCreate {} -> True; _ -> False) <$> stubCalls (cStub ctx') `shouldReturn` creates
 
+testHeldClosesWaiting :: IO ()
+testHeldClosesWaiting = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cWeb, cOrders = OrdersEnv {oePhases}} -> do
+  [aliceRid, dynamisRid] <- mapM (waited ctx') [aliceOrder, dynamisOrder]
+  (code, _) <- issueCode ctx' 8 2 id
+  bobRid <- registered ctx' code (bobOrder 2)
+  cancelNameInvoices cStore (weWaiters cWeb) (Just oePhases) [] bobRid
+  nrPhase <$> registrationById ctx' aliceRid `shouldReturn` OClosed ICCancelled
+  nrReveal <$> registrationById ctx' aliceRid `shouldReturn` Nothing
+  nrPhase <$> registrationById ctx' dynamisRid `shouldReturn` OWaiting
+
+testUnavailableAtTurn :: IO ()
+testUnavailableAtTurn = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cOrders = OrdersEnv {oeUnavailable}} -> do
+  rid <- waited ctx' aliceOrder
+  addUnavailable oeUnavailable "bakery" `shouldReturn` Right "bakery"
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` [QSDone INClosed]
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OClosed ICUnavailable
+  stubCalls (cStub ctx') `shouldReturn` []
+
 testSaleOff :: IO ()
 testSaleOff = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore} -> do
   rid <- waited ctx' aliceOrder
@@ -1738,6 +1762,23 @@ testSaleOff = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {c
   withTransaction cStore (`setSaleOn` True)
   queueOnce ctx' `shouldReturn` [QSDone INWritten]
   void $ invoiceOf ctx' rid
+
+testSaleOffPays :: IO ()
+testSaleOffPays = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore} -> do
+  rid <- waited ctx' aliceOrder
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  inv <- invoiceOf ctx' rid
+  withTransaction cStore (`setSaleOn` False)
+  settleNow ctx' inv settled `shouldReturn` ISPaid
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OQueued
+
+testCodeOrderSaleOff :: IO ()
+testCodeOrderSaleOff = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore} -> do
+  withTransaction cStore (`setSaleOn` False)
+  (code, _) <- issueCode ctx' 8 2 id
+  rid <- registered ctx' code aliceOrder
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OQueued
 
 testTesterBeforePresale :: IO ()
 testTesterBeforePresale = withOrders $ \ctx -> withSettings (saleIn $ 48 * 3600) ctx $ \ctx' -> do
@@ -1792,16 +1833,22 @@ testCeilingQueues = withOrders $ \ctx -> withSettings (saleIn (-60)) ctx $ \ctx'
   rid <- waited ctx' aliceOrder
   nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
 
+testWaitingPerAddress :: IO ()
+testWaitingPerAddress = waitingCapped waitingPerAddress (const True)
+
 testWaitingPerNetwork :: IO ()
-testWaitingPerNetwork = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cIps, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
+testWaitingPerNetwork = waitingCapped waitingPerNetwork ((== 2) . T.count ".")
+
+waitingCapped :: Int -> (Text -> Bool) -> IO ()
+waitingCapped cap counted = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cIps, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
   let filler n = RegistrationId $ "filler-" <> tshow n
       fillerOrder n = order ("fillername" <> tshow n) (fromIntegral n)
       fillerReg n = NewRegistration {nrgId = filler n, nrgOwner = ownerB, nrgOrder = fillerOrder n, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB (fillerOrder n) (OTInvoice btc 10000)}
-      fillers = [1 .. waitingPerNetwork - 1]
+      fillers = [1 .. cap - 1]
   aliceRid <- writeIORef cIps 7 >> waited ctx' aliceOrder
-  [network] <- M.keys <$> readTVarIO ssWaiting
+  keys <- filter counted . M.keys <$> readTVarIO ssWaiting
   withTransaction cStore $ \db -> forM_ fillers $ \n -> createWaitingRegistration db (fillerReg n) btc 10000 Nothing orderTime
-  atomically $ modifyTVar' ssWaiting $ M.insert network (map filler fillers <> [aliceRid])
+  atomically $ modifyTVar' ssWaiting $ \m -> foldr (\key -> M.insert key (map filler fillers <> [aliceRid])) m keys
   writeIORef cIps 7
   fmap (fmap (KM.delete "retryAfter")) <$> placeOrder ctx' (bobOrder 2) `shouldReturn` refusedWith 429 "rate_limited"
   r <- registrationById ctx' (filler (1 :: Int))
@@ -1829,8 +1876,9 @@ testUnavailableClosesWaiting = withOrders $ \ctx -> withSettings (saleIn 3600) c
   (status, (`fieldOf` "phase") =<< v) `shouldBe` (200, Just $ J.object ["type" .= ("closed" :: Text), "closedBy" .= ("unavailable" :: Text)])
 
 testQueueWithoutSale :: IO ()
-testQueueWithoutSale = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+testQueueWithoutSale = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore} -> do
   rid <- waited ctx' aliceOrder
+  withTransaction cStore (`setSaleOn` False)
   let Ctx {cOrders, cWeb} = configured (\cfg -> cfg {nSale = Nothing}) ctx'
   queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weProviders cWeb) openSale `shouldReturn` [QSDone INWritten]
   void $ invoiceOf ctx' rid
@@ -1847,8 +1895,8 @@ testRechooseMethod = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'
 
 testConfigSale :: IO ()
 testConfigSale = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cClient} -> do
-  void $ waited ctx' aliceOrder
   void $ queueOnce ctx'
+  void $ waited ctx' aliceOrder
   r <- webGet cClient "/api/config"
   let saleOf body = case J.decode body of
         Just (J.Object o) | Just (J.Object n) <- KM.lookup "names" o -> KM.lookup "sale" n

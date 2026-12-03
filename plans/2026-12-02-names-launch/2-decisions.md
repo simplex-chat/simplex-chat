@@ -78,9 +78,9 @@ The owner's decisions, each with the words it follows. All were made on 2026-12-
 - Words: "yes, code orders should continue"
 - Shapes: R4
 
-### D17. Waiting orders per network
-- Decision: at most 7 waiting orders from one network, counted in the service's memory.
-- Words: "agreed, I'd make 7, but yes"
+### D17. Waiting orders per address and network
+- Decision: at most 7 waiting orders from one address, an IPv4 address or an IPv6 /64, and 100 from one network, an IPv4 /24 or an IPv6 /48, counted in the service's memory.
+- Words: "agreed, I'd make 7, but yes"; on 7 per address and 100 per network: "q2 - I agreed in the answers on the page"
 - Shapes: P4, R6
 
 ### D18. Testers' orders
@@ -107,6 +107,16 @@ The owner's decisions, each with the words it follows. All were made on 2026-12-
 - Decision: the buyer changes the method of a waiting order and keeps its place in the queue.
 - Words: "how hard it is to allow "back" where user can change payment method without going back to the end of queue? because that is what anyone would expect."
 - Shapes: U4
+
+### D23. Waiting orders of a name another order holds
+- Decision: they are closed as soon as another order holds the name, by its payment, by a code or as the name selected for it.
+- Words: "q3 - ok, better "as soon as", but if complex - ok at their turn too."
+- Shapes: P5
+
+### D24. Unavailable names at an order's turn
+- Decision: at its turn, a waiting order is checked against the unavailable list as at Pay, and closed as unavailable.
+- Words: on "A waiting order meets the same refusals at its turn as at Pay": "ok, fix"
+- Shapes: P5
 
 ## Hardening
 

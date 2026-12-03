@@ -294,7 +294,7 @@ badgeWebTests = do
     it "caps checkouts of every client together, counting only those that reach the provider" testInvoicesLimitForAll
     it "caps checkouts per IPv4 /24 and IPv6 /48 before the shared cap, so the refused ones take none of it" testCheckoutLimitPerNetwork
     it "admits a card checkout while the BTCPay ones are used up, the refused BTCPay ones taking none of the network's" testCardCheckoutPastSpentBTCPay
-    it "keys a checkout by the socket's IPv4 /24 or IPv6 /48 while forwarded addresses are not trusted" testCheckoutClientOfPeer
+    it "keys a checkout by the socket's IPv4 /24 or IPv6 /48, and its address by the IPv4 address or IPv6 /64, while forwarded addresses are not trusted" testCheckoutClientOfPeer
     it "refuses every badly signed webhook, logging only the first few of a minute" testWebhookRefusalLogCapped
     it "answers a poll at once with rate_limited while every hold slot is taken, and frees each slot after its hold" testHoldSlots
     it "runs a search's chain reads only in a free search slot, and frees each slot after them" testSearchSlots
@@ -1993,14 +1993,21 @@ testCardCheckoutPastSpentBTCPay = bounded "card past spent btcpay" $ withCheckou
 testCheckoutClientOfPeer :: IO ()
 testCheckoutClientOfPeer = do
   http <- newHttpEnv (listener (testServiceConfig "" False))
-  let from addr = checkoutClient http Wai.defaultRequest {Wai.remoteHost = addr, Wai.requestHeaders = [("X-Forwarded-For", "203.0.113.1")]}
+  let client addr = checkoutClient http Wai.defaultRequest {Wai.remoteHost = addr, Wai.requestHeaders = [("X-Forwarded-For", "203.0.113.1")]}
+      from = ccNetwork . client
+      at = ccAddress . client
       v4 a b c d = SockAddrInet 0 (tupleToHostAddress (a, b, c, d))
       v6 a b c d = SockAddrInet6 0 0 (tupleToHostAddress6 (a, b, c, d, 0, 0, 0, 1)) 0
+      host6 e = SockAddrInet6 0 0 (tupleToHostAddress6 (0x2001, 0xdb8, 1, 1, 0, 0, 0, e)) 0
   from (v4 198 51 100 1) `shouldBe` from (v4 198 51 100 200)
   from (v4 198 51 100 1) `shouldNotBe` from (v4 198 51 101 1)
   from (v6 0x2001 0xdb8 1 1) `shouldBe` from (v6 0x2001 0xdb8 1 0xffff)
   from (v6 0x2001 0xdb8 1 1) `shouldNotBe` from (v6 0x2001 0xdb8 2 1)
   from (SockAddrInet6 0 0 (tupleToHostAddress6 (0, 0, 0, 0, 0, 0xffff, 0xc633, 0x6407)) 0) `shouldBe` from (v4 198 51 100 1)
+  at (v4 198 51 100 1) `shouldNotBe` at (v4 198 51 100 200)
+  at (v6 0x2001 0xdb8 1 1) `shouldNotBe` at (v6 0x2001 0xdb8 1 0xffff)
+  at (host6 1) `shouldBe` at (host6 2)
+  at (SockAddrInet6 0 0 (tupleToHostAddress6 (0, 0, 0, 0, 0, 0xffff, 0xc633, 0x6407)) 0) `shouldBe` at (v4 198 51 100 7)
 
 checkoutFrom :: WebClient -> Text -> String -> IO Int
 checkoutFrom client methodText address =

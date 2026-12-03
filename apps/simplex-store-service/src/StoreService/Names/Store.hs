@@ -97,6 +97,7 @@ module StoreService.Names.Store
     NameAttempt (..),
     recordAttempt,
     openInvoicesOfHeldName,
+    waitingOfHeldName,
     activeRegistrations,
     labelledOrders,
     disputableRegistrations,
@@ -1252,6 +1253,22 @@ openInvoicesOfHeldName db (RegistrationId rid) =
       |]
       )
       (rid, PQueued, PCommitting, PCommitted, PRegistering, PUnpaid, ISOpen)
+
+waitingOfHeldName :: DB.Connection -> RegistrationId -> IO [RegistrationId]
+waitingOfHeldName db (RegistrationId rid) =
+  map (RegistrationId . fromOnly)
+    <$> DB.query
+      db
+      ( prefixQuery
+          [sql|
+        SELECT o.registration_id
+        FROM @name_registrations r
+        JOIN @name_registrations o ON o.label_hash = r.label_hash AND o.registration_id <> r.registration_id
+        WHERE r.registration_id = ? AND r.phase IN (?,?,?,?) AND o.phase = ?
+        ORDER BY o.created_at, o.registration_id
+      |]
+      )
+      (rid, PQueued, PCommitting, PCommitted, PRegistering, PWaiting)
 
 -- | The registrations a worker moves on, oldest first, by id alone, so a row that does not decode stops only its own worker.
 activeRegistrations :: DB.Connection -> IO [RegistrationId]

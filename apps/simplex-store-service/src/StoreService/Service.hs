@@ -451,7 +451,7 @@ runNameListCmd chain_ unavailable turns phases cc@ChatController {chatStore} cmd
         Left refusal -> pure $ Left $ refusalText refusal
   where
     soldText tld entry = \case
-      Right orders -> case [o | o@(_, label, _, _) <- orders, matchesEntry (normalizedName label) entry] of
+      Right orders -> case [o | o@(_, label, phase, _) <- orders, phase /= PWaiting, matchesEntry (normalizedName label) entry] of
         [] -> "none"
         matched -> T.intercalate "; " $ map (orderText tld) matched
       Left _ -> "they could not be read"
