@@ -7,10 +7,22 @@
 //
 
 #include "hs_init.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <sys/sysctl.h>
 
 extern void hs_init_with_rtsopts(int * argc, char **argv[]);
 
+static void heap_reserve_opt(char *opt, size_t len) {
+    uint64_t mem = 0;
+    size_t size = sizeof(mem);
+    if (sysctlbyname("hw.memsize", &mem, &size, NULL, 0) != 0 || mem == 0) mem = 4ULL << 30;
+    snprintf(opt, len, "-xr%lluM", (unsigned long long) (mem / 2 >> 20));
+}
+
 void haskell_init(void) {
+    char xr[32];
+    heap_reserve_opt(xr, sizeof(xr));
     int argc = 6;
     char *argv[] = {
         "simplex",
@@ -18,7 +30,7 @@ void haskell_init(void) {
         "-A64m", // chunk size for new allocations
         "-H64m", // initial heap size
         "-xn", // non-moving GC
-        "-xr2G",
+        xr,
         0
     };
     char **pargv = argv;
@@ -26,6 +38,8 @@ void haskell_init(void) {
 }
 
 void haskell_init_nse(void) {
+    char xr[32];
+    heap_reserve_opt(xr, sizeof(xr));
     int argc = 8;
     char *argv[] = {
         "simplex",
@@ -35,7 +49,7 @@ void haskell_init_nse(void) {
         "-F0.5", // heap growth triggering GC
         "-Fd0.3", // memory return
         "-c", // compacting garbage collector
-        "-xr2G",
+        xr,
         0
     };
     char **pargv = argv;
@@ -43,6 +57,8 @@ void haskell_init_nse(void) {
 }
 
 void haskell_init_se(void) {
+    char xr[32];
+    heap_reserve_opt(xr, sizeof(xr));
     int argc = 8;
     char *argv[] = {
         "simplex",
@@ -52,7 +68,7 @@ void haskell_init_se(void) {
         "-F0.5", // heap growth triggering GC
         "-Fd1", // memory return
         "-c", // compacting garbage collector
-        "-xr2G",
+        xr,
         0
     };
     char **pargv = argv;
