@@ -33,8 +33,6 @@ import chat.simplex.common.model.*
 import chat.simplex.common.model.ChatModel.controller
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.chat.*
-import chat.simplex.common.views.chat.item.previewClaude
-import chat.simplex.common.views.chat.item.previewClaudeSubmember
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.views.newchat.*
 import chat.simplex.common.views.usersettings.SettingsActionItem
@@ -313,15 +311,14 @@ fun removeMemberDialog(rhId: Long?, groupInfo: GroupInfo, member: GroupMember, c
           }
         }
       })
-  } else withBGApi {
-    val submembers = submembersOf(rhId, groupInfo, member)
+  } else {
     val messageId = if (groupInfo.businessChat == null)
       MR.strings.member_will_be_removed_from_group_cannot_be_undone
     else
       MR.strings.member_will_be_removed_from_chat_cannot_be_undone
     AlertManager.shared.showAlertDialogButtonsColumn(
       generalGetString(MR.strings.button_remove_member_question),
-      generalGetString(messageId) + removedSubmembersText(listOf(member), submembers),
+      generalGetString(messageId),
       belowTextContent = { CannotBlockWarning(listOf(member)) },
       buttons = {
         Column {
@@ -347,14 +344,10 @@ fun removeMemberDialog(rhId: Long?, groupInfo: GroupInfo, member: GroupMember, c
   }
 }
 
-fun deleteMemberMessagesDialog(rhId: Long?, groupInfo: GroupInfo, member: GroupMember, chatModel: ChatModel, close: (() -> Unit)? = null) = withBGApi {
-  deleteMemberMessagesAlert(rhId, groupInfo, member, submembersOf(rhId, groupInfo, member), chatModel, close)
-}
-
-fun deleteMemberMessagesAlert(rhId: Long?, groupInfo: GroupInfo, member: GroupMember, submembers: List<GroupMember>, chatModel: ChatModel, close: (() -> Unit)? = null) {
+fun deleteMemberMessagesDialog(rhId: Long?, groupInfo: GroupInfo, member: GroupMember, chatModel: ChatModel, close: (() -> Unit)? = null) {
   AlertManager.shared.showAlertDialog(
     title = generalGetString(MR.strings.button_delete_member_messages_question),
-    text = generalGetString(MR.strings.member_messages_will_be_deleted_cannot_be_undone) + deletedSubmemberMessagesText(submembers),
+    text = generalGetString(MR.strings.member_messages_will_be_deleted_cannot_be_undone),
     confirmText = generalGetString(MR.strings.delete_member_messages_confirmation),
     onConfirm = {
       removeMember(rhId, groupInfo, member, withMessages = true, chatModel, close)
@@ -500,7 +493,7 @@ fun GroupMemberInfoLayout(
 
     val contactId = member.memberContactId
 
-    if (!groupInfo.useRelays && member.memberVia == null) {
+    if (!groupInfo.useRelays) {
       Box(
         Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
@@ -567,11 +560,10 @@ fun GroupMemberInfoLayout(
     val showMemberSupportChat = !openedFromSupportChat &&
       groupInfo.membership.memberRole >= GroupMemberRole.Moderator &&
       member.memberRole != GroupMemberRole.Relay &&
-      member.memberVia == null &&
       ((groupInfo.fullGroupPreferences.support.on && member.memberRole < GroupMemberRole.Moderator)
         || member.supportChat != null)
     // the same condition decides whether the code is requested, so the row is shown disabled until it arrives
-    val canVerifyCode = member.canVerifyCode(groupInfo) && (connectionCode != null || !connectionLoaded)
+    val canVerifyCode = member.memberRole != GroupMemberRole.Relay && (connectionCode != null || !connectionLoaded)
     val canSyncConn = cStats != null && cStats.ratchetSyncAllowed
 
     if (memberConnected && (showMemberSupportChat || canVerifyCode || canSyncConn)) {
@@ -630,10 +622,6 @@ fun GroupMemberInfoLayout(
         RoleSelectionRow(roles, newRole, onRoleSelected, groupInfo.isChannel)
       } else {
         InfoRow(stringResource(MR.strings.role_in_group), member.memberRole.text(isChannel = groupInfo.isChannel))
-      }
-      val via = member.memberVia
-      if (via != null) {
-        InfoRow(stringResource(MR.strings.info_row_via), via.memberName)
       }
       val relayLink = member.relayLink
       if (relayLink != null) {
@@ -1183,34 +1171,6 @@ fun previousVersionWarningText(members: List<GroupMember>, one: StringResource, 
     else -> String.format(generalGetString(many), count)
   }
 
-suspend fun submembersOf(rhId: Long?, groupInfo: GroupInfo, member: GroupMember): List<GroupMember> =
-  if (member.memberRole >= GroupMemberRole.Admin) chatModel.controller.apiListSubmembers(rhId, groupInfo.groupId, member.groupMemberId) else loadedSubmembers(listOf(member))
-
-fun loadedSubmembers(members: List<GroupMember>): List<GroupMember> =
-  ChatModel.groupMembers.value.filter { m -> members.any { it.groupMemberId == m.memberVia?.groupMemberId } }
-
-fun removedSubmembersText(members: List<GroupMember>, submembers: List<GroupMember>): String {
-  val (one, many) =
-    if (members.size == 1) MR.strings.also_member_via_this_member to MR.strings.also_members_via_this_member
-    else MR.strings.also_member_via_these_members to MR.strings.also_members_via_these_members
-  val count = submembers.count { m ->
-    m.memberStatus !in listOf(GroupMemberStatus.MemLeft, GroupMemberStatus.MemRemoved, GroupMemberStatus.MemGroupDeleted)
-        && members.none { it.groupMemberId == m.groupMemberId }
-  }
-  return when (count) {
-    0 -> ""
-    1 -> "\n" + generalGetString(one)
-    else -> "\n" + String.format(generalGetString(many), count)
-  }
-}
-
-fun deletedSubmemberMessagesText(submembers: List<GroupMember>): String =
-  when (val count = submembers.size) {
-    0 -> ""
-    1 -> "\n" + generalGetString(MR.strings.also_messages_of_member_via_this_member)
-    else -> "\n" + String.format(generalGetString(MR.strings.also_messages_of_members_via_this_member), count)
-  }
-
 @Composable
 fun CannotBlockWarning(members: List<GroupMember>) {
   val warning = if (members.any { it.blockedByAdmin }) previousVersionWarningText(members, MR.strings.member_previous_version_cannot_ban, MR.strings.members_previous_version_cannot_ban) else null
@@ -1268,7 +1228,7 @@ fun removeBannedMembersDialog(rhId: Long?, gInfo: GroupInfo, members: List<Group
   }
   showBanDialog(
     title,
-    text + AnnotatedString(removedSubmembersText(members, loadedSubmembers(members))),
+    text,
     listOf(
       BanDialogAction(generalGetString(MR.strings.remove_member_confirmation)) { removeBannedMembers(rhId, gInfo, members, it, withMessages = false, onSuccess) },
       BanDialogAction(generalGetString(MR.strings.remove_member_delete_messages_confirmation)) { removeBannedMembers(rhId, gInfo, members, it, withMessages = true, onSuccess) }
@@ -1289,7 +1249,7 @@ fun removeBannedMembers(rhId: Long?, gInfo: GroupInfo, members: List<GroupMember
     }
     showTypedConfirmationDialog(
       title = generalGetString(MR.strings.remove_forever_question),
-      text = desc + AnnotatedString(removedSubmembersText(members, loadedSubmembers(members))),
+      text = desc,
       word = FOREVER_CONFIRMATION_WORD,
       confirmText = generalGetString(MR.strings.remove_member_confirmation)
     ) {
@@ -1372,28 +1332,18 @@ fun blockMemberForAll(rhId: Long?, gInfo: GroupInfo, memberIds: List<Long>, bloc
 
 @Preview
 @Composable
-fun PreviewGroupMemberInfoLayout() = GroupMemberInfoLayoutPreview(GroupMember.sampleData, connectionCode = "123")
-
-@Preview
-@Composable
-fun PreviewGroupMemberInfoLayoutSubmember() {
-  val admin = GroupMember.sampleData.copy(memberRole = GroupMemberRole.Admin)
-  GroupMemberInfoLayoutPreview(previewClaudeSubmember(6, "reviewer"), connectionCode = null, groupInfo = GroupInfo.sampleData.copy(membership = admin))
-}
-
-@Composable
-internal fun GroupMemberInfoLayoutPreview(member: GroupMember, connectionCode: String?, groupInfo: GroupInfo = GroupInfo.sampleData, connectionLoaded: Boolean = true) {
+fun PreviewGroupMemberInfoLayout() {
   SimpleXTheme {
     GroupMemberInfoLayout(
       rhId = null,
-      groupInfo = groupInfo,
-      member = member,
+      groupInfo = GroupInfo.sampleData,
+      member = GroupMember.sampleData,
       scrollToItemId = remember { mutableStateOf(null) },
       connStats = remember { mutableStateOf(null) },
       newRole = remember { mutableStateOf(GroupMemberRole.Member) },
       developerTools = false,
-      connectionCode = connectionCode,
-      connectionLoaded = connectionLoaded,
+      connectionCode = "123",
+      connectionLoaded = true,
       getContactChat = { Chat.sampleData },
       openDirectChat = {},
       createMemberContact = {},
@@ -1448,11 +1398,6 @@ fun PreviewRemoveBannedMembersDialog() = AlertPreview { removeBannedMembersDialo
 @Preview
 @Composable
 fun PreviewRemoveForeverDialog() = AlertPreview { removeBannedMembers(null, previewOwnerGroupInfo, previewBannedMembers.take(1), BanDuration.Forever, withMessages = false) }
-
-@Preview
-@Composable
-fun PreviewDeleteMemberMessagesWithSubmembers() =
-  AlertPreview { deleteMemberMessagesAlert(null, previewOwnerGroupInfo, previewClaude, listOf(previewClaudeSubmember(6, "reviewer"), previewClaudeSubmember(7, "tester")), ChatModel) }
 
 @Preview
 @Composable

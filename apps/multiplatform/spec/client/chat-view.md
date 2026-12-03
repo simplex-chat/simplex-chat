@@ -134,32 +134,6 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
 - **Direct messages:** Symmetric padding (76dp opposite side).
 - **Terminal layout:** When `LocalTerminalLayout.current` is true, all chat types render through `TerminalChatItemRow`, which wraps `ChatItemView`, instead of the branches above (see section 10). The selection offset applies to sent items too.
 
-### Submembers
-
-A submember, a member with `memberVia`, is shown with the name of the member it is via, `memberVia.memberName`, sent by the core with the member.
-
-```
-place                   shown
-Flat and Classic names  "via <name>" after the name and badge of a single member: regular, italic, 0.84 of the name size,
-                        the name's colour, on one line with the name shortened before it (NameWithBadge via)
-quotes                  "via <name>" after the quoted member's name (FramedItemView)
-member list             "via <name>" in place of the status (MemberRow.memberConnStatus, member_via)
-member info             row "Via" (info_row_via) with the name, after the role; the message, call and video
-                        buttons and "Chat with member" hidden; the security code not requested (GroupMember.canVerifyCode)
-loading                 removeMemberDialog and deleteMemberMessagesDialog of member info get the member's submembers
-                        (apiListSubmembers) before the alert when the member is an admin or an owner; otherwise, and
-                        in the alerts of group info and the removal of blocked members, the loaded submembers are
-                        counted (loadedSubmembers)
-removal of submembers   ChatsContext.upsertGroupMember records the loaded submembers of a member it records as left or
-                        removed as removed, the user's membership included
-removal alerts          "Also 2 members via this member." ("via these members" for several members) after
-                        the message of "Remove member?", "Remove members?", the removal of blocked members and "Remove
-                        forever?", with the count of the submembers of the members removed that are not selected and
-                        not removed, left or deleted with the group (removedSubmembersText)
-deletion of messages    "Also the messages of 2 members via this member." after the message of "Delete member
-                        messages?", with the count of all the member's submembers (deletedSubmemberMessagesText)
-```
-
 ---
 
 <a id="ChatItemView"></a>
@@ -500,8 +474,7 @@ sender row         the name line topGap (terminalRowGap) below the row top, as o
                    at CHAT_ITEM_TEXT_PADDING − TERMINAL_AVATAR_OVERSHOOT (10dp), 2dp into the screen padding, as round
                    glyphs pass flat ones (user)
   name             name and badge (body1 size, semibold; primary for own messages, secondary otherwise), role label (the
-                   same size); start and end padding CHAT_ITEM_TEXT_PADDING, so that the name line ends where the time
-                   ends; text style chatTextStyle(body1 size); at the
+                   same size); start padding CHAT_ITEM_TEXT_PADDING; text style chatTextStyle(body1 size); at the
                    message column, terminalGutter(chatInfo), so in groups it starts TERMINAL_AVATAR_GAP (10dp) after the
                    avatar, at 47dp; in the width less the column
 one padding        12dp (user, I26): screen edge to the text in chats without avatars, time to the screen edge
@@ -525,15 +498,15 @@ row height         the lower of the item's bottom and the avatar's bottom
 
 A date change does not repeat the sender row.
 
-`sameSender`: when either item is posted as the channel (`ChannelRcv`, or `GroupSnd` with `meta.sentAs` `SendAs.Group`), both must be; two `GroupRcv` items need the same `memberId`; other items need the same direction class.
+`sameSender`: when either item is posted as the channel (`ChannelRcv`, or `GroupSnd` with `meta.showGroupAsSender`), both must be; two `GroupRcv` items need the same `memberId`; other items need the same direction class.
 
 ### Sender Resolution
 
 | Direction | Name and badge | Role label | Avatar | Avatar click | Own colour |
 |---|---|---|---|---|---|
-| `ChannelRcv`, `GroupSnd` with `sentAs` `SendAs.Group` | Channel name | "channel" (`channel_role_label`) | `ProfileImage` of the group, `toEdge` | `showChatInfo` | For `GroupSnd` |
+| `ChannelRcv`, `GroupSnd` with `showGroupAsSender` | Channel name | "channel" (`channel_role_label`) | `ProfileImage` of the group, `toEdge` | `showChatInfo` | For `GroupSnd` |
 | `DirectRcv` | Contact display name and badge | None | None | None | No |
-| `GroupRcv` | `memberNames` of the merged members; badge and "via <name>" (`memberVia.memberName`) for one member | Member role when above `Member`, for one member | `MemberImage`, `toEdge` | `showMemberInfo` | No |
+| `GroupRcv` | `memberNames` of the merged members; badge for one member | Member role when above `Member`, for one member | `MemberImage`, `toEdge` | `showMemberInfo` | No |
 | `GroupSnd` | `groupInfo.membership` display name and badge | Membership role when above `Member` | `MemberImage(membership)`, `toEdge` | None | Yes |
 | Other, incognito chat | "Incognito" | None | None | None | Yes |
 | Other (`DirectSnd`, `LocalSnd`, `LocalRcv`) | Current user display name and badge | None | None | None | Yes |

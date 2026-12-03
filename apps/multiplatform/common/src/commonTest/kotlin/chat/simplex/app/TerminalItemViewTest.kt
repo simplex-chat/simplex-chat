@@ -106,9 +106,9 @@ class TerminalItemViewTest {
 
   @Test
   fun senderShownWhenOwnerSwitchesBetweenChannelAndOwnName() {
-    val asChannel = msg(1, CIDirection.GroupSnd(), 0).let { it.copy(meta = it.meta.copy(sentAs = SendAs.Group)) }
+    val asChannel = msg(1, CIDirection.GroupSnd(), 0).let { it.copy(meta = it.meta.copy(showGroupAsSender = true)) }
     assertTrue(terminalItemShowsSender(msg(2, CIDirection.GroupSnd(), 10), older = asChannel))
-    val asChannelToo = msg(2, CIDirection.GroupSnd(), 10).let { it.copy(meta = it.meta.copy(sentAs = SendAs.Group)) }
+    val asChannelToo = msg(2, CIDirection.GroupSnd(), 10).let { it.copy(meta = it.meta.copy(showGroupAsSender = true)) }
     assertFalse(terminalItemShowsSender(asChannelToo, older = asChannel))
     assertFalse(terminalItemShowsSender(msg(2, CIDirection.ChannelRcv(), 10), older = asChannel))
   }

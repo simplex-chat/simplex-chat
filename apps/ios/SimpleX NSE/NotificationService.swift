@@ -1091,7 +1091,7 @@ func receivedMsgNtf(_ res: NSEChatEvent) async -> (String, NSENotificationData)?
 
 func itemNtfEntityId(_ cInfo: ChatInfo, _ cItem: ChatItem) -> String {
     if case let .group(groupInfo, _) = cInfo,
-       let memberId = cItem.meta.forwardedByMember ?? cItem.chatDir.memberVia?.groupMemberId ?? cItem.chatDir.groupMemberId {
+       let memberId = cItem.meta.forwardedByMember ?? cItem.chatDir.groupMemberId {
         groupMemberEntityId(groupInfo.groupId, memberId)
     } else {
         cInfo.id

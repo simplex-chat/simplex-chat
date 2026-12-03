@@ -3474,18 +3474,6 @@ public enum BusinessChatType: String, Codable, Hashable {
     case customer
 }
 
-public struct MemberVia: Decodable, Hashable {
-    public var groupMemberId: Int64
-    public var memberId: String
-    public var memberName: String
-
-    public init(groupMemberId: Int64, memberId: String, memberName: String) {
-        self.groupMemberId = groupMemberId
-        self.memberId = memberId
-        self.memberName = memberName
-    }
-}
-
 public struct GroupMember: Identifiable, Decodable, Hashable {
     public var groupMemberId: Int64
     public var groupId: Int64
@@ -3505,7 +3493,6 @@ public struct GroupMember: Identifiable, Decodable, Hashable {
     public var memberChatVRange: VersionRange
     public var relayLink: String?
     public var memberVerifiedCode: SecurityCode?
-    public var memberVia: MemberVia?
 
     public var id: String { groupMemberEntityId(groupId, groupMemberId) }
     public var ready: Bool { get { activeConn?.connStatus == .ready } }
@@ -3651,10 +3638,6 @@ public struct GroupMember: Identifiable, Decodable, Hashable {
 
     public func canBanAndRemove(groupInfo: GroupInfo) -> Bool {
         canBeRemoved(groupInfo: groupInfo) && memberCurrentOrPending && memberRole < .moderator && versionRange.maxVersion >= LINK_NOTICE_VERSION
-    }
-
-    public func canVerifyCode(groupInfo: GroupInfo) -> Bool {
-        memberVia == nil && (memberActive || (groupInfo.useRelays && memberCurrent)) && memberRole != .relay
     }
 
     public var canReceiveReports: Bool {
@@ -4305,7 +4288,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
     public var channelIsSender: Bool {
         switch chatDir {
         case .channelRcv: true
-        case .groupSnd: meta.sentAs == .group
+        case .groupSnd: meta.showGroupAsSender
         default: false
         }
     }
@@ -4438,7 +4421,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
                 userMention: false,
                 deletable: false,
                 editable: false,
-                sentAs: .user,
+                showGroupAsSender: false,
                 msgVerified: nil
             ),
             content: .sndMsgContent(msgContent: .report(text: text, reason: reason)),
@@ -4463,7 +4446,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
                 userMention: false,
                 deletable: false,
                 editable: false,
-                sentAs: .user,
+                showGroupAsSender: false,
                 msgVerified: nil
             ),
             content: .rcvDeleted(deleteMode: .cidmBroadcast),
@@ -4488,7 +4471,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
                 userMention: false,
                 deletable: false,
                 editable: false,
-                sentAs: .user,
+                showGroupAsSender: false,
                 msgVerified: nil
             ),
             content: .sndMsgContent(msgContent: .text("")),
@@ -4546,10 +4529,6 @@ public enum CIDirection: Decodable, Hashable {
         if case let .groupRcv(groupMember) = self { groupMember.groupMemberId } else { nil }
     }
 
-    public var memberVia: MemberVia? {
-        if case let .groupRcv(groupMember) = self { groupMember.memberVia } else { nil }
-    }
-
     public func sameDirection(_ dir: CIDirection) -> Bool {
         switch (self, dir) {
         case let (.groupRcv(m1), .groupRcv(m2)): m1.groupMemberId == m2.groupMemberId
@@ -4557,12 +4536,6 @@ public enum CIDirection: Decodable, Hashable {
         default: sent == dir.sent
         }
     }
-}
-
-public enum SendAs: Decodable, Hashable {
-    case user
-    case group
-    case member(groupMember: GroupMember)
 }
 
 public struct CIMeta: Decodable, Hashable {
@@ -4582,7 +4555,7 @@ public struct CIMeta: Decodable, Hashable {
     public var deletable: Bool
     public var editable: Bool
     public var forwardedByMember: Int64?
-    public var sentAs: SendAs
+    public var showGroupAsSender: Bool
     public var msgVerified: MsgVerified?
     public var priority: Int?
 
@@ -4612,7 +4585,7 @@ public struct CIMeta: Decodable, Hashable {
             userMention: false,
             deletable: deletable,
             editable: editable,
-            sentAs: .user,
+            showGroupAsSender: false,
             msgVerified: nil,
             priority: priority
         )
@@ -4632,7 +4605,7 @@ public struct CIMeta: Decodable, Hashable {
             userMention: false,
             deletable: false,
             editable: false,
-            sentAs: .user,
+            showGroupAsSender: false,
             msgVerified: nil
         )
     }

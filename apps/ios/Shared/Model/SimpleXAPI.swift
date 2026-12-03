@@ -2106,7 +2106,7 @@ func apiBlockMembersForAll(_ groupId: Int64, _ memberIds: [Int64], _ blocked: Bo
 func leaveGroup(_ groupId: Int64) async {
     do {
         let groupInfo = try await apiLeaveGroup(groupId)
-        DispatchQueue.main.async { _ = ChatModel.shared.upsertGroupMember(groupInfo, groupInfo.membership) }
+        DispatchQueue.main.async { ChatModel.shared.updateGroup(groupInfo) }
     } catch let error {
         logger.error("leaveGroup error: \(responseError(error))")
     }
@@ -2123,12 +2123,6 @@ func apiListMembers(_ groupId: Int64) async -> [GroupMember]? {
     let r: APIResult<ChatResponse2> = await chatApiSendCmd(.apiListMembers(groupId: groupId))
     if case let .result(.groupMembers(_, group)) = r { return group.members }
     return nil
-}
-
-func apiListSubmembers(_ groupId: Int64, _ groupMemberId: Int64) async -> [GroupMember] {
-    let r: APIResult<ChatResponse2> = await chatApiSendCmd(.apiListSubmembers(groupId: groupId, groupMemberId: groupMemberId))
-    if case let .result(.groupMembers(_, group)) = r { return group.members }
-    return []
 }
 
 func filterMembersToAdd(_ ms: [GMember]) -> [Contact] {
@@ -2915,7 +2909,7 @@ func processReceivedMsg(_ res: ChatEvent) async {
     case let .deletedMemberUser(user, groupInfo, member, withMessages): // TODO update user member
         if active(user) {
             await MainActor.run {
-                _ = m.upsertGroupMember(groupInfo, groupInfo.membership)
+                m.updateGroup(groupInfo)
                 if withMessages {
                     m.removeMemberItems(groupInfo.membership, byMember: member, groupInfo)
                 }

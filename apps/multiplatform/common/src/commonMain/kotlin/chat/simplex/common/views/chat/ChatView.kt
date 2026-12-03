@@ -534,7 +534,7 @@ fun ChatView(
               groupMembersJob = scope.launch(Dispatchers.Default) {
                 val r = chatModel.controller.apiGroupMemberInfo(chatRh, groupInfo.groupId, member.groupMemberId)
                 val stats = r?.second
-                val (updatedMember, code) = if (member.canVerifyCode(groupInfo)) {
+                val (updatedMember, code) = if ((member.memberActive || (groupInfo.useRelays && member.memberCurrent)) && member.memberRole != GroupMemberRole.Relay) {
                   val memCode = chatModel.controller.apiGetGroupMemberCode(chatRh, groupInfo.apiId, member.groupMemberId)
                   (memCode?.first ?: r?.first) to memCode?.second
                 } else {
@@ -2097,8 +2097,7 @@ fun BoxScope.ChatItemsList(
                         fontSize = 13.5.sp,
                         color = MaterialTheme.colors.secondary,
                         overflow = TextOverflow.Ellipsis,
-                        maxLines = 1,
-                        via = if (memCount == 1) member.memberVia?.memberName else null
+                        maxLines = 1
                       )
                       if (memCount == 1 && member.memberRole > GroupMemberRole.Member) {
                         val tailRendered = chatItemTailRendered(cItem, itemSeparation.largeGap, revealed = true)
@@ -4110,16 +4109,6 @@ fun PreviewGroupChatLayoutTerminalSession() = CompositionLocalProvider(LocalTerm
   GroupChatLayoutPreview(sessionPreview())
 }
 
-@Preview
-@Composable
-fun PreviewGroupChatLayoutSubmember() = GroupChatLayoutPreview(submemberPreview())
-
-@Preview
-@Composable
-fun PreviewGroupChatLayoutTerminalSubmember() = CompositionLocalProvider(LocalTerminalLayout provides true) {
-  PreviewGroupChatLayoutSubmember()
-}
-
 private fun previewMember(id: Long, name: String) =
   GroupMember.sampleData.copy(groupMemberId = id, memberId = name, localDisplayName = name, memberProfile = LocalProfile.sampleData.copy(profileId = id, displayName = name, fullName = ""))
 
@@ -4229,21 +4218,6 @@ fun PreviewUnreadScrollButtons() {
       }
     }
   }
-}
-
-private fun submemberPreview(): List<ChatItem> {
-  val reviewer = previewClaudeSubmember(6, "reviewer")
-  val question = "Shall I fix them?"
-  return listOf(
-    previewRcv(1, previewClaude, 0, previewText("reviewer is running the tests.")),
-    previewRcv(2, reviewer, 180, previewText("Two tests fail on Postgres.")),
-    previewRcv(3, reviewer, 190, previewText(question)),
-    previewRcv(4, previewMember(2, "bob"), 300, previewText("Yes, please.")),
-    previewSnd(5, 360, "Fix and push.", CIStatus.SndSent(SndCIStatusProgress.Complete)).copy(
-      quotedItem = CIQuote(CIDirection.GroupRcv(reviewer), 3, sentAt = previewDate.plus(190, DateTimeUnit.SECOND), content = MsgContent.MCText(question))
-    ),
-    previewRcv(6, previewClaudeSubmember(7, "postgres-integration-test-investigator"), 480, previewText("Both fail on a missing index."))
-  )
 }
 
 enum class ContentFilter(

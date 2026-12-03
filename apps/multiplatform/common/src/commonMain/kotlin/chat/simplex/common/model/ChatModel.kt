@@ -830,8 +830,8 @@ object ChatModel {
 
     suspend fun removeMemberItems(rhId: Long?, removedMember: GroupMember, byMember: GroupMember, groupInfo: GroupInfo) {
       fun isRemovedMemberItem(item: ChatItem): Boolean = when {
-        item.chatDir is CIDirection.GroupSnd -> removedMember.groupMemberId == groupInfo.membership.groupMemberId || item.meta.sentAs.let { it is SendAs.Member && it.groupMember.groupMemberId == removedMember.groupMemberId }
-        item.chatDir is CIDirection.GroupRcv -> item.chatDir.groupMember.groupMemberId == removedMember.groupMemberId || item.chatDir.groupMember.memberVia?.groupMemberId == removedMember.groupMemberId
+        item.chatDir is CIDirection.GroupSnd -> removedMember.groupMemberId == groupInfo.membership.groupMemberId
+        item.chatDir is CIDirection.GroupRcv -> item.chatDir.groupMember.groupMemberId == removedMember.groupMemberId
         else -> false
       }
       fun markedUpdatedItem(item: ChatItem): ChatItem? {
@@ -1075,9 +1075,6 @@ object ChatModel {
     }
 
     suspend fun upsertGroupMember(rhId: Long?, groupInfo: GroupInfo, member: GroupMember): Boolean {
-      if (member.memberStatus == GroupMemberStatus.MemLeft || member.memberStatus == GroupMemberStatus.MemRemoved) {
-        removeSubmembers(rhId, groupInfo, member)
-      }
       // user member was updated
       if (groupInfo.membership.groupMemberId == member.groupMemberId) {
         updateGroup(rhId, groupInfo)
@@ -1121,12 +1118,6 @@ object ChatModel {
         }
       } else {
         false
-      }
-    }
-
-    private suspend fun removeSubmembers(rhId: Long?, groupInfo: GroupInfo, member: GroupMember) {
-      groupMembers.value.filter { it.memberVia?.groupMemberId == member.groupMemberId }.forEach {
-        upsertGroupMember(rhId, groupInfo, it.copy(memberStatus = GroupMemberStatus.MemRemoved))
       }
     }
 
@@ -3126,9 +3117,6 @@ enum class BusinessChatType {
 }
 
 @Serializable
-data class MemberVia(val groupMemberId: Long, val memberId: String, val memberName: String)
-
-@Serializable
 data class GroupMember (
   val groupMemberId: Long,
   val groupId: Long,
@@ -3147,8 +3135,7 @@ data class GroupMember (
   val supportChat: GroupSupportChat? = null,
   val memberChatVRange: VersionRange,
   val relayLink: String? = null,
-  val memberVerifiedCode: SecurityCode? = null,
-  val memberVia: MemberVia? = null
+  val memberVerifiedCode: SecurityCode? = null
 ): NamedChat {
   val id: String get() = "#$groupId @$groupMemberId"
   val ready get() = activeConn?.connStatus == ConnStatus.Ready
@@ -3280,9 +3267,6 @@ data class GroupMember (
         && userRole >= GroupMemberRole.Moderator && userRole >= memberRole && groupInfo.membership.memberActive
         && memberStatus !in listOf(GroupMemberStatus.MemRejected, GroupMemberStatus.MemRemoved, GroupMemberStatus.MemLeft, GroupMemberStatus.MemGroupDeleted)
   }
-
-  fun canVerifyCode(groupInfo: GroupInfo): Boolean =
-    memberVia == null && (memberActive || (groupInfo.useRelays && memberCurrent)) && memberRole != GroupMemberRole.Relay
 
   fun canBanAndRemove(groupInfo: GroupInfo): Boolean =
     canBeRemoved(groupInfo) && memberCurrentOrPending && memberRole < GroupMemberRole.Moderator && supportsLinkNotice
@@ -4037,7 +4021,7 @@ data class ChatItem (
           deletable = false,
           editable = false,
           userMention = false,
-          sentAs = SendAs.User,
+          showGroupAsSender = false,
         ),
         content = CIContent.RcvDeleted(deleteMode = CIDeleteMode.cidmBroadcast),
         quotedItem = null,
@@ -4063,7 +4047,7 @@ data class ChatItem (
           deletable = false,
           editable = false,
           userMention = false,
-          sentAs = SendAs.User
+          showGroupAsSender = false
         ),
         content = CIContent.SndMsgContent(MsgContent.MCText("")),
         quotedItem = null,
@@ -4196,13 +4180,6 @@ sealed class CIDirection {
 }
 
 @Serializable
-sealed class SendAs {
-  @Serializable @SerialName("user") object User: SendAs()
-  @Serializable @SerialName("group") object Group: SendAs()
-  @Serializable @SerialName("member") data class Member(val groupMember: GroupMember): SendAs()
-}
-
-@Serializable
 data class CIMeta (
   val itemId: Long,
   val itemTs: Instant,
@@ -4219,7 +4196,7 @@ data class CIMeta (
   val userMention: Boolean,
   val deletable: Boolean,
   val editable: Boolean,
-  val sentAs: SendAs,
+  val showGroupAsSender: Boolean,
   val msgVerified: MsgVerified? = null,
   val priority: Int? = null
 ) {
@@ -4262,7 +4239,7 @@ data class CIMeta (
         deletable = deletable,
         editable = editable,
         userMention = false,
-        sentAs = SendAs.User,
+        showGroupAsSender = false,
         priority = priority
       )
 
@@ -4284,7 +4261,7 @@ data class CIMeta (
         deletable = false,
         editable = false,
         userMention = false,
-        sentAs = SendAs.User
+        showGroupAsSender = false
       )
   }
 }

@@ -983,10 +983,8 @@ final class ChatModel: ObservableObject {
 
         func isRemovedMemberItem(_ item: ChatItem) -> Bool {
             switch item.chatDir {
-            case .groupSnd:
-                if case let .member(m) = item.meta.sentAs, m.groupMemberId == removedMember.groupMemberId { return true }
-                return removedMember.groupMemberId == groupInfo.membership.groupMemberId
-            case let .groupRcv(groupMember): return groupMember.groupMemberId == removedMember.groupMemberId || groupMember.memberVia?.groupMemberId == removedMember.groupMemberId
+            case .groupSnd: return removedMember.groupMemberId == groupInfo.membership.groupMemberId
+            case let .groupRcv(groupMember): return groupMember.groupMemberId == removedMember.groupMemberId
             default: return false
             }
         }
@@ -1417,9 +1415,6 @@ final class ChatModel: ObservableObject {
     }
 
     func upsertGroupMember(_ groupInfo: GroupInfo, _ member: GroupMember) -> Bool {
-        if member.memberStatus == .memLeft || member.memberStatus == .memRemoved {
-            removeSubmembers(groupInfo, member)
-        }
         // user member was updated
         if groupInfo.membership.groupMemberId == member.groupMemberId {
             updateGroup(groupInfo)
@@ -1448,14 +1443,6 @@ final class ChatModel: ObservableObject {
             }
         } else {
             return false
-        }
-    }
-
-    private func removeSubmembers(_ groupInfo: GroupInfo, _ member: GroupMember) {
-        for gMember in groupMembers where gMember.wrapped.memberVia?.groupMemberId == member.groupMemberId {
-            var submember = gMember.wrapped
-            submember.memberStatus = .memRemoved
-            _ = upsertGroupMember(groupInfo, submember)
         }
     }
 
