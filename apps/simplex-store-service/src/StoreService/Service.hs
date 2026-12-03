@@ -48,17 +48,20 @@ import StoreService.Group.Command (MoneyCmd (..), NameListCmd (..), consoleCmd, 
 import StoreService.Metrics (MetricsEnv (..), runMetrics)
 import StoreService.Names.Balances (RefundRecord (..), RefundRefusal (..), dollars, recordRefund)
 import StoreService.Names.Chain (ChainClient, newChainClient, nodeChainId)
-import StoreService.Names.Contracts (Contracts, Terms (..), communityName, namePolicy, newContracts, runTermsFetch, termsLinks)
+import StoreService.Names.Codes (codeState)
+import StoreService.Names.Community (nameTerms, termsLink)
+import StoreService.Names.Contracts (Contracts, Terms (..), TermsRefusal (..), communityName, namePolicy, newContracts, runTermsFetch, termsLinks, termsText)
 import StoreService.Names.Env (NamesEnv (..), newNamesEnv)
-import StoreService.Names.Orders (ordersEnv)
+import StoreService.Names.Orders (OrdersEnv (..), noteRead, ordersEnv, sentFields)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Records (runRecordEdits)
-import StoreService.Names.Registration (tldLabel)
+import Simplex.Chat.Names.Registration (tldLabel)
 import StoreService.Names.Sender (checkPendingSignatures, runSender)
-import StoreService.Names.Store (Balance (..), BalanceLink (..), CmdSource (..), LateCredit (..), OrderPayment (..), balanceByReference, balanceLink, creditCents, labelledOrders)
+import StoreService.Names.Signatures (checkBinding)
+import StoreService.Names.Store (Balance (..), BalanceLink (..), CmdSource (..), LateCredit (..), OrderPayment (..), PrepaidCode (..), balanceByReference, balanceLink, creditCents, labelledOrders)
 import StoreService.Names.Turns (Turns, newTurns)
 import StoreService.Names.Unavailable (ListRefusal (..), Unavailable, addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable)
-import StoreService.Names.View (addressText)
+import StoreService.Names.View (addressText, readToSign, registrationView)
 import StoreService.Names.Worker (CloseRefusal (..), Closed (..), closeRegistration, newWorker, runEndedSweep, runMonthEnds, runUnregisteredAlerts, runWorkers)
 import StoreService.Options
 import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk), newPollerEnv, newReadHints, runPoller)
@@ -66,15 +69,20 @@ import StoreService.Providers (Provider (pProvider))
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Providers.Stripe (stripeProvider)
 import StoreService.Store
-import StoreService.Store.Invoices (currentSecond, seedCatalog, truncateToSecond)
+import StoreService.Store.Invoices (InvoiceProduct (..), InvoiceRow (..), currentSecond, getInvoice, seedCatalog, truncateToSecond)
 import StoreService.Store.Migrate (runStoreServiceMigrations)
 import StoreService.StoreReceipts
 import StoreService.StoreReceipts.Apple (appleSubscriptionChecker, readAppleRoot, verifyAppleTransaction)
 import StoreService.StoreReceipts.Google (PlayVerifier (..), playStoreVerifier)
 import StoreService.StoreReceipts.Mock (newMockStoreVerifier)
 import StoreService.Waiters (Waiters, newWaiters)
-import StoreService.Web.Http (Bucket, takeFrom)
-import StoreService.Web.Server (WebEnv (weWebhookAt), checkSiteDirs, newWebEnv, runWebListeners)
+import StoreService.Web.Http (Bucket, Limit (..), takeFrom, takeTokens)
+import StoreService.Web.Names (commandScope)
+import StoreService.Web.Names.Codes (checkCode)
+import StoreService.Web.Names.Orders (Answer (..), Requester (..), codeOrderHandler, orderRefusal, ownedRegistration, refusalAnswer)
+import StoreService.Web.Names.Owner (findHandler, selectNameHandler)
+import StoreService.Web.Names.Registration (revealOrder, retryOrder)
+import StoreService.Web.Server (CancelOutcome (..), WebEnv (weWebhookAt), cancelInvoice, checkSiteDirs, newWebEnv, runWebListeners)
 import Control.Concurrent.STM
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad
@@ -102,6 +110,9 @@ import Simplex.Chat.Bot (initializeBotAddress')
 import Simplex.Chat.Bot.Store (withDB, withDB')
 import Simplex.Chat.Controller
 import Simplex.Chat.Core (sendChatCmd, simplexChatCore)
+import Simplex.Chat.Names.Abi (Hex32 (..))
+import Simplex.Chat.Names.Service (NameCommand (..), NameRefusal (..), NameRequest (..), RequestKeyBinding (..), ToSign (..))
+import qualified Simplex.Chat.Names.Service as NS
 import Simplex.Chat.Options (CoreChatOpts (..))
 import Simplex.Chat.Options.DB (dbString)
 import Simplex.Chat.PaymentService (AppleTransactionFacts (..), ServicePayment (..), appleTransactionFacts)
@@ -114,8 +125,9 @@ import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (bbsPublicKey)
 import Simplex.Messaging.Encoding.String (strEncode, textEncode)
+import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Names.Record (USDCents)
-import Simplex.Messaging.SimplexName (SimplexTLD)
+import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD)
 import Simplex.Messaging.Util (catchOwn, catchOwn', raceAny_, safeDecodeUtf8, stateTVar', tshow)
 import Simplex.Messaging.Version (isCompatible)
 import System.Directory (getAppUserDataDirectory)
@@ -297,10 +309,10 @@ storeService opts serviceCfg baseCfg env = do
               | isJust groupCfg -> forM_ (groupEvent ev) $ atomically . writeTQueue (groupEventQ env)
             _ -> pure ()
       startLanes cc = do
-        lanes <- maybe (pure []) (serviceLanes waiters turns (reportToGroup trackerQ_) unavailable cc) serviceCfg
+        (lanes, namesEnv_) <- maybe (pure ([], Nothing)) (serviceLanes waiters turns (reportToGroup trackerQ_) unavailable cc) serviceCfg
         -- The group is resolved before the other lanes start, so a failed lookup exits at once rather than waiting for them to end.
         groupLane_ <- forM groupCfg $ \gc -> runGroupLane cc turns (gNameCodesPerDay gc <$ consoleChain) (runMoneyCmd FromGroup turns consoleChain cc) (runNameListCmd consoleChain unavailable cc) (groupEventQ env) <$> ensureManagedGroup cc gc
-        raceAny_ $ processQueuedRequests key trackerQ_ requestEnv : maybeToList groupLane_ <> lanes
+        raceAny_ $ processQueuedRequests key trackerQ_ namesEnv_ requestEnv : maybeToList groupLane_ <> lanes
       chatHooks =
         defaultChatHooks
           { preStartHook = Just $ badgePreStartHook opts (serviceCfg >>= names) startedCC,
@@ -311,7 +323,7 @@ storeService opts serviceCfg baseCfg env = do
   -- The reader runs from the start and must not block, since outputQ carries every chat event and a full queue stalls the core.
   simplexChatCore cfg {chatHooks} (mkChatOpts opts) $ \_ cc -> raceAny_ [readEvents cc, startLanes cc]
   where
-    serviceLanes :: Waiters -> Turns -> (T.Text -> IO ()) -> Unavailable -> ChatController -> ServiceConfig -> IO [IO ()]
+    serviceLanes :: Waiters -> Turns -> (T.Text -> IO ()) -> Unavailable -> ChatController -> ServiceConfig -> IO ([IO ()], Maybe NamesEnv)
     serviceLanes ws turns report unavailable cc@ChatController {chatStore} sc = do
       -- Seed before the listener accepts anything, since every checkout is priced from these.
       seedServiceCatalog chatStore
@@ -327,7 +339,7 @@ storeService opts serviceCfg baseCfg env = do
       nameLanes <- maybe (pure []) (namesLanes monthPassAt endedPassAt) namesEnv
       let metricsEnv = MetricsEnv {meStore = chatStore, meProviders = map pProvider providers, meListedOk = peListedOk pollerEnv, meWebhookAt = weWebhookAt webEnv, meNames = neContracts <$> namesEnv, meMonthPassAt = monthPassAt, meCreditPassAt = peCreditPassAt pollerEnv, meEndedPassAt = endedPassAt, meReport = report}
           metricsLane = [runMetrics (listener sc) port metricsEnv | Just port <- [lMetricsPort $ listener sc]]
-      pure $ [runWebListeners webEnv, runPoller pollerEnv] <> nameLanes <> metricsLane
+      pure ([runWebListeners webEnv, runPoller pollerEnv] <> nameLanes <> metricsLane, namesEnv)
 
 startNames :: ChatController -> Turns -> Waiters -> [Provider] -> (T.Text -> IO ()) -> Unavailable -> NamesConfig -> IO NamesEnv
 startNames cc@ChatController {chatStore} turns waiters providers report unavailable nc@NamesConfig {nTLD, nCodesOnly, nMinPriceCentsPerYear, nChain = ChainConfig {cChainId}} =
@@ -403,7 +415,7 @@ storeServiceCLI opts serviceCfg = do
           }
   raceAny_
     [ simplexChatCLI' cfg {chatHooks} (mkChatOpts opts) Nothing,
-      processQueuedRequests key Nothing env
+      processQueuedRequests key Nothing Nothing env
     ]
 
 -- | The terminal prints each request, and requests carry codes and store receipts, which are bearer secrets.
@@ -547,25 +559,28 @@ linkText = maybe "" $ \BalanceLink {lkRegistration = RegistrationId rid, lkOwner
               kind = if cents > 0 then " overpaid" else " late"
            in [dollars cents <> by | cents > 0] <> [dollars late <> kind <> by | late > 0]
 
-processQueuedRequests :: BadgeIssuerKey -> Maybe (TQueue GroupEvent) -> ServiceState -> IO ()
-processQueuedRequests key trackerQ_ env = do
+processQueuedRequests :: BadgeIssuerKey -> Maybe (TQueue GroupEvent) -> Maybe NamesEnv -> ServiceState -> IO ()
+processQueuedRequests key trackerQ_ namesEnv_ env = do
   cc <- atomically $ readTMVar $ serviceCC env
   -- a store call can take verifyTimeout, and a Play hand-over two, so a request that may make one waits on a lane of its own, and renewal checks on one no purchase can fill
   purchaseQ <- newTQueueIO
   renewalQ <- newTQueueIO
+  namesQ <- newTQueueIO
   checks <- newPurchaseChecks
-  let answer (u, reqId, sigKey, reqData) = handleServiceRequest key (storeVerifier env) checks cc trackerQ_ u reqId sigKey reqData
+  names_ <- mapM newNameRequests namesEnv_
+  let answer (u, reqId, sigKey, reqData) = handleServiceRequest key (storeVerifier env) checks names_ cc trackerQ_ u reqId sigKey reqData
       route req@(_, _, sigKey, reqData) =
         requestLane (storeChecks $ storeVerifier env) cc sigKey reqData >>= \case
           MainLane -> answer req
           PurchaseLane -> atomically $ writeTQueue purchaseQ req
           RenewalLane -> atomically $ writeTQueue renewalQ req
+          NamesLane -> atomically $ writeTQueue namesQ req
       lane q act = forever $ do
         req@(_, reqId, _, _) <- atomically $ readTQueue q
         survive ("request " <> safeDecodeUtf8 (strEncode reqId)) $ act req
-  raceAny_ [lane (serviceRequestQ env) route, lane purchaseQ answer, lane renewalQ answer]
+  raceAny_ [lane (serviceRequestQ env) route, lane purchaseQ answer, lane renewalQ answer, lane namesQ answer]
 
-data RequestLane = MainLane | PurchaseLane | RenewalLane
+data RequestLane = MainLane | PurchaseLane | RenewalLane | NamesLane
   deriving (Eq, Show)
 
 -- | Store calls wait off the main lane, so appends to one ledger come from more than one lane: each takes its
@@ -596,6 +611,11 @@ requestLane checks cc sigKey reqData = case J.fromJSON (J.Object reqData) of
             | isNothing $ checkWait (addUTCTime routeLookahead now) subscription -> RenewalLane
           Right _ -> MainLane
           Left _ -> RenewalLane
+  J.Success StoreServiceRequest {request = STCNameRequest {}} -> pure NamesLane
+  J.Success StoreServiceRequest {request = STCCheckNameCode {}} -> pure NamesLane
+  J.Success StoreServiceRequest {request = STCGetNamesConfig} -> pure NamesLane
+  J.Success StoreServiceRequest {request = STCGetNameToSign {}} -> pure NamesLane
+  J.Success StoreServiceRequest {request = STCGetNameTerms {}} -> pure NamesLane
   _ -> pure MainLane
 
 -- | The router judges a minute ahead, so a handler reading the clock moments later finds due only what the router routed off the main lane.
@@ -624,12 +644,12 @@ badgePostStartHook StoreServiceOpts {noAddress, testing} env cc = do
       unless noAddress $ initializeBotAddress' (not testing) (Just True) False cc
       void $ atomically $ tryPutTMVar (serviceCC env) cc
 
-handleServiceRequest :: BadgeIssuerKey -> StoreVerifier -> PurchaseChecks -> ChatController -> Maybe (TQueue GroupEvent) -> User -> AgentInvId -> Maybe C.PublicKeyEd25519 -> J.Object -> IO ()
-handleServiceRequest key verifier checks cc trackerQ_ User {userId} reqId sigKey reqData = do
+handleServiceRequest :: BadgeIssuerKey -> StoreVerifier -> PurchaseChecks -> Maybe NameRequests -> ChatController -> Maybe (TQueue GroupEvent) -> User -> AgentInvId -> Maybe C.PublicKeyEd25519 -> J.Object -> IO ()
+handleServiceRequest key verifier checks names_ cc trackerQ_ User {userId} reqId sigKey reqData = do
   let reqIdT = safeDecodeUtf8 (strEncode reqId)
   logNote $ "store service request " <> reqIdT
   resp <-
-    storeServiceResponse key verifier checks cc trackerQ_ sigKey reqData `catchOwn'` \_ ->
+    storeServiceResponse key verifier checks names_ cc trackerQ_ sigKey reqData `catchOwn'` \_ ->
       logError ("store service request " <> reqIdT <> " failed") $> errorResponse STEInternal
   logNote $ "badge answer: " <> responseName resp
   sendChatCmd cc (APISendServiceResponse userId reqId (responseObject resp)) >>= \case
@@ -652,8 +672,8 @@ badgeErrorRetryAfter = \case
   _ -> Nothing
 
 -- | The agent verified the signature, so sigKey is a key the sender holds; a differing purchaseKey would let a client claim a purchase it cannot sign for.
-storeServiceResponse :: BadgeIssuerKey -> StoreVerifier -> PurchaseChecks -> ChatController -> Maybe (TQueue GroupEvent) -> Maybe C.PublicKeyEd25519 -> J.Object -> IO StoreServiceResponse
-storeServiceResponse key verifier checks cc trackerQ_ sigKey reqData = case J.fromJSON (J.Object reqData) of
+storeServiceResponse :: BadgeIssuerKey -> StoreVerifier -> PurchaseChecks -> Maybe NameRequests -> ChatController -> Maybe (TQueue GroupEvent) -> Maybe C.PublicKeyEd25519 -> J.Object -> IO StoreServiceResponse
+storeServiceResponse key verifier checks names_ cc trackerQ_ sigKey reqData = case J.fromJSON (J.Object reqData) of
   J.Error _ -> pure $ errorResponse STEBadRequest
   J.Success StoreServiceRequest {version, purchaseKey, request}
     | not (version `isCompatible` supportedStoreServiceVRange) -> pure $ errorResponse STEUnsupportedVersion
@@ -682,6 +702,11 @@ storeServiceResponse key verifier checks cc trackerQ_ sigKey reqData = case J.fr
             Just receipt_ <- toStoreReceipt verifier payment ->
               either storeRefusalResponse (purchaseWithReceipt key cc verifier checks (RUTransfer $ presentedTransaction payment) k masterKey) receipt_
         STCTransferBadge {} -> pure $ errorResponse STEBadRequest
+        STCNameRequest {nameRequest} -> names $ \nq -> nameRequestResponse nq purchaseKey nameRequest
+        STCCheckNameCode {code} -> names (`nameCodeResponse` code)
+        STCGetNamesConfig -> names namesConfigResponse
+        STCGetNameToSign {labelHash, owner} -> names $ \nq -> nameToSignResponse nq labelHash owner
+        STCGetNameTerms {labelHash} -> names (`nameTermsResponse` labelHash)
         -- Every command but redeemBadgeCode and purchaseBadge from a store needs a key the service already knows; those two create the purchase, so their key is unknown on a first purchase.
         _ -> case purchaseKey of
           Nothing -> pure $ errorResponse STEUnsupportedVersion
@@ -690,6 +715,102 @@ storeServiceResponse key verifier checks cc trackerQ_ sigKey reqData = case J.fr
               Right True -> pure $ errorResponse STEUnsupportedVersion
               Right False -> pure $ errorResponse STEUnknownPurchaseKey
               Left _ -> pure $ errorResponse STEInternal
+  where
+    names answer = maybe (pure $ errorResponse STEBadRequest) answer names_
+
+data NameRequests = NameRequests {nqNames :: NamesEnv, nqBuckets :: TVar (M.Map T.Text Bucket)}
+
+newNameRequests :: NamesEnv -> IO NameRequests
+newNameRequests ne = NameRequests ne <$> newTVarIO M.empty
+
+smpNamesLimit :: Limit
+smpNamesLimit = Limit {lmName = "smp names", lmPerMinute = 600}
+
+nameRefused :: NameRefusal -> StoreServiceResponse
+nameRefused refusal = STPNameRefused {refusal}
+
+limitedName :: NameRequests -> [(Limit, T.Text)] -> IO StoreServiceResponse -> IO StoreServiceResponse
+limitedName NameRequests {nqBuckets} limits answer =
+  takeTokens nqBuckets ((smpNamesLimit, "") : limits) >>= maybe answer (pure . nameRefused . NRRateLimited)
+
+nameRequestResponse :: NameRequests -> Maybe C.PublicKeyEd25519 -> NameRequest -> IO StoreServiceResponse
+nameRequestResponse nq purchaseKey NameRequest {binding = binding@RequestKeyBinding {key}, command}
+  | purchaseKey /= Just key = nameRefused NRBadRequest <$ logNote "names request refused: the request key is not the binding's"
+  | otherwise = do
+      now <- currentSecond
+      checkBinding now tag binding >>= \case
+        Left why -> nameRefused NRBadRequest <$ logNote ("names request refused: " <> why)
+        Right owner -> limitedName nq [(limit, addressText owner)] $ nameCommandResponse (nqNames nq) owner command
+  where
+    (tag, limit) = commandScope command
+
+nameCommandResponse :: NamesEnv -> Address -> NameCommand -> IO StoreServiceResponse
+nameCommandResponse ne@NamesEnv {neProviders, neWaiters} owner = \case
+  NCCodeOrder {order, code, reveal} -> case sentFields order of
+    Left refusal -> nameRefused (orderRefusal refusal) <$ logNote ("names code order refused: " <> tshow refusal)
+    Right fields -> codeOrderHandler orders neProviders neWaiters owner fields code reveal >>= answered STPNameOrdered
+  NCFind -> STPNameOrders <$> findHandler orders owner
+  NCReadRegistration {registrationId} -> readRegistration registrationId
+  NCReveal {registrationId, reveal} -> revealOrder orders requester registrationId reveal >>= either (pure . nameRefused) (\() -> readRegistration registrationId)
+  NCRetry {registrationId} -> either nameRefused STPNameRegistration <$> retryOrder orders requester registrationId
+  NCSelectName {registrationId, order, reveal} -> case sentFields order of
+    Left refusal -> nameRefused (orderRefusal refusal) <$ logNote ("names selection refused: " <> tshow refusal)
+    Right fields -> selectNameHandler orders neProviders neWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal >>= answered STPNameRegistration
+  NCCancel {invoiceId} ->
+    cancelInvoice oeStore neProviders neWaiters (Just orders) requester invoiceId >>= \case
+      CONotFound -> pure $ nameRefused NRNotFound
+      CONotOpen -> pure $ nameRefused NRBadRequest
+      COFunded -> pure $ nameRefused NRBadRequest
+      COProviderUnavailable -> pure $ nameRefused NRProviderUnavailable
+      COChanged rid -> readRegistration rid
+      COCancelled ->
+        getInvoice oeStore invoiceId >>= \case
+          Just InvoiceRow {irProduct = IPName rid} -> readRegistration rid
+          _ -> pure $ nameRefused NRNotFound
+  _ -> pure $ nameRefused NRBadRequest
+  where
+    orders@OrdersEnv {oeStore, oeConfig, oeContracts, oeNow} = ordersEnv ne
+    requester = RBound owner
+    readRegistration rid =
+      ownedRegistration orders requester rid >>= \case
+        Nothing -> pure $ nameRefused NRNotFound
+        Just r -> do
+          now <- oeNow
+          noteRead oeStore now r
+          STPNameRegistration <$> registrationView oeStore oeConfig oeContracts now r
+    answered ordered Answer {aResponse, aAfter} = either nameRefused ordered aResponse <$ aAfter
+
+nameCodeResponse :: NameRequests -> T.Text -> IO StoreServiceResponse
+nameCodeResponse nq code = limitedName nq [] $ either nameRefused codeAnswer <$> checkCode (neStore $ nqNames nq) code
+  where
+    codeAnswer (now, prepaid@PrepaidCode {pcMinLength, pcYears}) = STPNameCode {minLength = pcMinLength, years = pcYears, state = codeState now prepaid}
+
+namesConfigResponse :: NameRequests -> IO StoreServiceResponse
+namesConfigResponse nq@NameRequests {nqNames = NamesEnv {neConfig = NamesConfig {nTLD, nTermStart, nYears, nCodesOnly, nChain = ChainConfig {cChainId, cSponsor, cResolver}}, neContracts}} =
+  limitedName nq [] $
+    namePolicy neContracts >>= \case
+      Left e -> nameRefused NRNameCheckUnavailable <$ logWarn ("names: the name policy of a names config request could not be read: " <> tshow e)
+      Right policy -> do
+        now <- currentSecond
+        pure STPNamesConfig {now, deployment = NS.NamesDeployment {NS.chainId = cChainId, NS.tld = nTLD, NS.sponsor = cSponsor, NS.resolver = cResolver, NS.namePolicy = policy}, termStart = nTermStart, years = nYears, codesOnly = nCodesOnly}
+
+nameToSignResponse :: NameRequests -> Hex32 -> Address -> IO StoreServiceResponse
+nameToSignResponse nq@NameRequests {nqNames = NamesEnv {neContracts}} (Hex32 lh) owner =
+  limitedName nq [] $
+    readToSign neContracts "an SMP signing read" owner (LabelHash lh) <&> \case
+      TSUnread -> nameRefused NRNameCheckUnavailable
+      toSign -> STPNameToSign {toSign}
+
+nameTermsResponse :: NameRequests -> Hex32 -> IO StoreServiceResponse
+nameTermsResponse nq@NameRequests {nqNames = NamesEnv {neContracts}} (Hex32 lh) =
+  limitedName nq [] $
+    nameTerms neContracts (LabelHash lh) >>= \case
+      Left e -> nameRefused NRProviderUnavailable <$ logWarn ("names: the terms of an SMP terms read could not be read: " <> tshow e)
+      Right (_, Nothing) -> pure $ nameRefused $ NRTermsUnavailable Nothing
+      Right (community, Just t) ->
+        termsText neContracts t <&> \case
+          Right text -> STPNameTerms {community, terms = termsLink t, text}
+          Left (TRWait seconds) -> nameRefused $ NRTermsUnavailable $ Just seconds
 
 badgeNow :: ChatController -> IO UTCTime
 badgeNow ChatController {config = ChatConfig {badgeCurrentTime}} = badgeCurrentTime
@@ -998,6 +1119,14 @@ responseName = \case
     "badge issued" <> maybe "" (\s -> ", subscription " <> tshow s) subscription
   STPBadgeCredential {credential = Nothing} -> "no month to issue"
   STPError {code} -> "error " <> tshow code
+  STPNameOrdered {} -> "name ordered"
+  STPNameRegistration {} -> "name registration"
+  STPNameRefused {} -> "name refused"
+  STPNameCode {} -> "name code"
+  STPNamesConfig {} -> "names config"
+  STPNameToSign {} -> "name to sign"
+  STPNameTerms {} -> "name terms"
+  STPNameOrders {orders} -> "name orders " <> tshow (length orders)
 
 -- | The command each request ran, so a log can be followed without the request ids. No payload:
 -- a payment holds a store receipt, and an upgrade a receipt code.
@@ -1011,6 +1140,11 @@ commandName = \case
   STCTransferBadge {payment} -> "transferBadge " <> paymentName payment
   STCIssueBadge {} -> "issueBadge"
   STCPauseBadge -> "pauseBadge"
+  STCNameRequest {nameRequest = NameRequest {command}} -> "nameRequest " <> textEncode (fst $ commandScope command)
+  STCCheckNameCode {} -> "checkNameCode"
+  STCGetNamesConfig -> "getNamesConfig"
+  STCGetNameToSign {} -> "getNameToSign"
+  STCGetNameTerms {} -> "getNameTerms"
   where
     paymentName = \case
       SPApple {} -> "(App Store)"

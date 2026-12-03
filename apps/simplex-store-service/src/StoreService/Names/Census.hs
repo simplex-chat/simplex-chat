@@ -21,10 +21,10 @@ import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
 import Simplex.Messaging.Util (toChunks)
-import StoreService.Names.Abi (AbiError, decodeAddress, decodeBytes32, decodeLabels, decodeString, decodeUint256, uint256)
+import Simplex.Chat.Names.Abi (AbiError, decodeAddress, decodeBytes32, decodeLabels, decodeString, decodeUint256, uint256)
 import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainConfig (..), ChainError, latestBlock)
 import StoreService.Names.Contracts (Contracts (ctChain), callAt, isZeroAddress, textRecordAt)
-import StoreService.Names.Registration (LinkKind (..), childNode, recordKey)
+import Simplex.Chat.Names.Registration (LinkKind (..), childNode, recordKey)
 
 data RecordsSet = RNone | RContact | RChannel | RBoth | ROtherResolver
   deriving (Eq, Ord, Show, Enum, Bounded)

@@ -21,7 +21,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Simplex.Messaging.Encoding.String (TextEncoding (..))
-import StoreService.Names.Abi (decodeString, hex, selector)
+import Simplex.Chat.Names.Abi (decodeString, hex, selector)
 
 -- | The custom errors of SimplexController, SimplexSponsor, BaseRegistrarImplementation and SimplexResolver, and the reservation and terms errors of SimplexNamePolicy, that the service acts on, and RNOther for the others.
 -- The sponsor passes the controller's and the base registrar's reverts through, so any call can revert with any of them.

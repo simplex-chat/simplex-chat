@@ -620,12 +620,12 @@ testRedeemSameCodeOtherProfile ps =
 
 serviceCmd :: HasCallStack => StoreServiceEnv -> C.PublicKeyEd25519 -> StoreServiceCommand -> IO StoreServiceResponse
 serviceCmd StoreServiceEnv {bsIssuerKey, bsController, bsVerifier, bsPurchaseChecks} purchaseKey request =
-  storeServiceResponse bsIssuerKey bsVerifier bsPurchaseChecks bsController Nothing (Just purchaseKey) (requestObject purchaseKey request)
+  storeServiceResponse bsIssuerKey bsVerifier bsPurchaseChecks Nothing bsController Nothing (Just purchaseKey) (requestObject purchaseKey request)
 
 serviceCmdWith :: HasCallStack => BadgeIssuerKey -> ChatController -> Maybe (TQueue GroupEvent) -> C.PublicKeyEd25519 -> StoreServiceCommand -> IO StoreServiceResponse
 serviceCmdWith key cc trackerQ_ purchaseKey request = do
   checks <- newPurchaseChecks
-  storeServiceResponse key noStoreVerifier checks cc trackerQ_ (Just purchaseKey) (requestObject purchaseKey request)
+  storeServiceResponse key noStoreVerifier checks Nothing cc trackerQ_ (Just purchaseKey) (requestObject purchaseKey request)
 
 requestObject :: HasCallStack => C.PublicKeyEd25519 -> StoreServiceCommand -> J.Object
 requestObject purchaseKey request = case J.toJSON StoreServiceRequest {version = currentStoreServiceVersion, purchaseKey = Just purchaseKey, request} of
@@ -2820,7 +2820,7 @@ testUpgradeRequestRefused ps =
     let appleTip = last $ fst $ statementOf apple
         refused key cmd = refusalOf <$> serviceCmd env key cmd
     -- signed by another key than the purchase it names
-    refusalOf <$> storeServiceResponse bsIssuerKey bsVerifier bsPurchaseChecks cc Nothing (Just playKey) (requestObject appleKey $ upgradeCmdWith appleLegendSubscriptionJWS appleTip)
+    refusalOf <$> storeServiceResponse bsIssuerKey bsVerifier bsPurchaseChecks Nothing cc Nothing (Just playKey) (requestObject appleKey $ upgradeCmdWith appleLegendSubscriptionJWS appleTip)
       `shouldReturn` (STEBadRequest, Nothing)
     refused unknownKey (upgradeCmdWith appleLegendSubscriptionJWS appleTip) `shouldReturn` (STEUnknownPurchaseKey, Nothing)
     -- another purchase's subscription, and another subscription for this purchase

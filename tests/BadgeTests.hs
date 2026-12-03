@@ -21,6 +21,7 @@ import Control.Concurrent.STM (atomically)
 import Control.Exception (SomeAsyncException, SomeException, catch, fromException, throwIO)
 import Control.Monad (forM_)
 import Data.ByteArray.Encoding (Base (Base16, Base64URLUnpadded), convertToBase)
+import qualified Data.ByteString as B
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Base64.URL as B64U
 import qualified Data.ByteString.Lazy as LB
@@ -45,6 +46,8 @@ import qualified Simplex.Chat.Badges.Types as BT
 import Simplex.Chat (defaultChatConfig)
 import Simplex.Chat.Controller (BadgeRedeemError (..), ChatError (..), ChatErrorType (..), badgeRetryInterval, chatErrorAgent)
 import Simplex.Chat.Library.Commands (badgeErrorRetry, badgeFailureTransient, badgeIssueFailure, badgeRenewal, badgeRetryAfter, badgeStalledInterval, boundedSubscriptionState, derivedBadgeAlert, resumableCharge, resumeHoldEnded, storeServiceErrorText, storeTransactionRef)
+import Simplex.Chat.Names.Abi (Hex32 (..))
+import Simplex.Chat.Names.Service (CodeState (..), FoundOrder (..), NamePhase (..), NameRefusal (..), NamesDeployment (..), RegistrationId (..), TermsLink (..), ToSign (..))
 import Simplex.Chat.PaymentService
 import qualified Simplex.Chat.Store.Badges as SB
 import Simplex.Chat.Types (BoolDef (..))
@@ -54,6 +57,7 @@ import Simplex.Messaging.Crypto.BBS
 import Simplex.Messaging.Crypto.BIP39 (unEntropy)
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Protocol (BrokerErrorType (..), ErrorType (AUTH), NetworkError (..))
+import Simplex.Messaging.SimplexName (SimplexTLD (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
 import Simplex.Messaging.Version.Internal (Version (..))
 import Test.Hspec
@@ -1607,14 +1611,27 @@ testServiceWireTags = do
           STCUpgradeBadgeSubscription {payment, balance},
           STCTransferBadge {masterKey, payment},
           STCIssueBadge {balance},
-          STCPauseBadge
+          STCPauseBadge,
+          STCCheckNameCode {code = "SN8-4K2P7-TQ9M1-ZX3RB-8HJ5W"},
+          STCGetNamesConfig,
+          STCGetNameToSign {labelHash = hash32, owner = address},
+          STCGetNameTerms {labelHash = hash32}
         ]
       responses =
         [ STPBadgeCatalog {catalog = BadgeCatalog {prices = [], offers = []}, badgeStatement = Just statement},
           STPBadgeInvoice {invoice, badgeType = BTSupporter, months = 3},
           STPBadgeCredential {credential = Nothing, receipt = Just "receipt", statement, subscription = Just SSRenewing},
-          STPError {code = STEInternal, message = Nothing, retryAfter = Nothing}
+          STPError {code = STEInternal, message = Nothing, retryAfter = Nothing},
+          STPNameOrdered {registrationId = RegistrationId "registration-1"},
+          STPNameRefused {refusal = NRCodeInvalid},
+          STPNameCode {minLength = 8, years = 5, state = CSUnused},
+          STPNamesConfig {now = futureTime, deployment = NamesDeployment {chainId = 31337, tld = TLDSimplex, sponsor = address, resolver = address, namePolicy = address}, termStart = futureTime, years = 2, codesOnly = True},
+          STPNameToSign {toSign = TSUnread},
+          STPNameTerms {community = False, terms = TermsLink {link = "https://simplex.chat/terms#sha256=00", hash = hash32}, text = "terms"},
+          STPNameOrders {orders = [FoundOrder {registrationId = RegistrationId "registration-1", invoiceId = Nothing, phase = PQueued, createdAt = futureTime, labelHash = hash32, sealed = "sealed"}]}
         ]
+      hash32 = Hex32 $ B.replicate 32 7
+      address = either error id $ strDecode "0x5147b65F547b766DBaf520127e8f59834475021E"
       errors =
         [ STEBadRequest,
           STEUnsupportedVersion,
@@ -1653,11 +1670,24 @@ testServiceWireTags = do
       STCTransferBadge {} -> "transferBadge"
       STCIssueBadge {} -> "issueBadge"
       STCPauseBadge -> "pauseBadge"
+      STCNameRequest {} -> "nameRequest"
+      STCCheckNameCode {} -> "checkNameCode"
+      STCGetNamesConfig -> "getNamesConfig"
+      STCGetNameToSign {} -> "getNameToSign"
+      STCGetNameTerms {} -> "getNameTerms"
     responseTag = \case
       STPBadgeCatalog {} -> "badgeCatalog"
       STPBadgeInvoice {} -> "badgeInvoice"
       STPBadgeCredential {} -> "badgeCredential"
       STPError {} -> "error"
+      STPNameOrdered {} -> "nameOrdered"
+      STPNameRegistration {} -> "nameRegistration"
+      STPNameRefused {} -> "nameRefused"
+      STPNameCode {} -> "nameCode"
+      STPNamesConfig {} -> "namesConfig"
+      STPNameToSign {} -> "nameToSign"
+      STPNameTerms {} -> "nameTerms"
+      STPNameOrders {} -> "nameOrders"
     errorTag = \case
       STEBadRequest -> "bad_request"
       STEUnsupportedVersion -> "unsupported_version"

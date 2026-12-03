@@ -27,6 +27,7 @@ import chat.simplex.common.views.chatlist.*
 import chat.simplex.common.views.contacts.PreviewArchivedContactMenu
 import chat.simplex.common.views.database.*
 import chat.simplex.common.views.helpers.*
+import chat.simplex.common.views.names.*
 import chat.simplex.common.views.newchat.*
 import chat.simplex.common.views.onboarding.*
 import chat.simplex.common.views.usersettings.*
@@ -168,6 +169,14 @@ private val previewScenes = listOf(
   SnapshotScene("WhatsNewView.PreviewWhatsNewView") { PreviewWhatsNewView() },
   SnapshotScene("SetNotificationsMode.PreviewSetNotificationsMode") { PreviewSetNotificationsMode() },
   SnapshotScene("BadgesHowLongView.PreviewPeriodCards") { PreviewPeriodCards() },
+  SnapshotScene("NamesViews.PreviewNamesWelcome") { PreviewNamesWelcome() },
+  SnapshotScene("NamesViews.PreviewNameCode") { PreviewNameCode() },
+  SnapshotScene("NamesViews.PreviewNameSearch") { PreviewNameSearch() },
+  SnapshotScene("NamesViews.PreviewRecoveryKey") { PreviewRecoveryKey() },
+  SnapshotScene("NamesViews.PreviewNameOrder") { PreviewNameOrder() },
+  SnapshotScene("NamesViews.PreviewNameRegistering") { PreviewNameRegistering() },
+  SnapshotScene("NamesViews.PreviewNameRegistered") { PreviewNameRegistered() },
+  SnapshotScene("NamesViews.PreviewNameTaken") { PreviewNameTaken() },
   SnapshotScene("HelpView.PreviewHelpView") { PreviewHelpView() },
   SnapshotScene("MarkdownHelpView.PreviewMarkdownHelpView") { PreviewMarkdownHelpView() },
   SnapshotScene("SettingsView.PreviewSettingsLayout") { PreviewSettingsLayout() },
@@ -198,6 +207,30 @@ private val chainAddressScenes = listOf(
   SnapshotScene("ChainAddresses.OpenInWalletAlert") { OpenInWalletAlertPreview() },
   SnapshotScene("ChainAddresses.NoWalletAlert") { NoWalletAlertPreview() },
   SnapshotScene("ChainAddresses.AddressSigningNotice") { AddressSigningNoticePreview() },
+)
+
+private val nameOrderScenes = listOf(
+  SnapshotScene("NameOrders.Code") { RecordedNameCode() },
+  SnapshotScene("NameOrders.Search") { RecordedNameSearch() },
+  SnapshotScene("NameOrders.Order") { RecordedNameOrder() },
+  SnapshotScene("NameOrders.Conditions") { RecordedNameConditions() },
+  SnapshotScene("NameOrders.Ordering") { RecordedNameOrdering() },
+  SnapshotScene("NameOrders.Waiting") { RecordedNameWaiting() },
+  SnapshotScene("NameOrders.WaitEnded") { RecordedNameWaitEnded() },
+  SnapshotScene("NameOrders.Registering") { RecordedNameRegistering() },
+  SnapshotScene("NameOrders.Registered") { RecordedNameRegistered() },
+  SnapshotScene("NameOrders.Taken") { RecordedNameTaken() },
+  SnapshotScene("NameOrders.Selection") { RecordedNameSelection() },
+  SnapshotScene("NameOrders.Selected") { RecordedNameSelected() },
+  SnapshotScene("NameOrders.WelcomeEnded") { RecordedNamesWelcomeEnded() },
+  SnapshotScene("NameOrders.Names") { RecordedSimplexNames() },
+  SnapshotScene("NameOrders.NameShown") { RecordedSimplexNameShown() },
+  SnapshotScene("NameOrders.NameRemoved") { RecordedSimplexNameRemoved() },
+  SnapshotScene("NameOrders.RecoveryKey") { RecoveryKeyMasked() },
+  SnapshotScene("NameOrders.PaidSearch") { RecordedPaidNameSearch() },
+  SnapshotScene("NameOrders.PaidOrder") { RecordedPaidOrder() },
+  SnapshotScene("NameOrders.PaidWaiting") { RecordedPaidWaiting() },
+  SnapshotScene("NameOrders.PaidOrdering") { RecordedPaidOrdering() },
 )
 
 private val previewsCallingCore = listOf(
@@ -250,7 +283,7 @@ class SnapshotTest {
       for (base in listOf(DefaultTheme.LIGHT, DefaultTheme.DARK)) {
         ThemeManager.applyTheme(base.themeName)
         val themeName = base.name.lowercase()
-        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes) {
+        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes + nameOrderScenes) {
           appPrefs.chatItemRoundness.set(scene.roundness)
           for (scale in scene.fontScales) {
             appPrefs.fontScale.set(scale)

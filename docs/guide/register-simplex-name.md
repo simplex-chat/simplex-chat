@@ -92,7 +92,8 @@ finishes the setup.
 Set the name on the same profile the record points at.
 
 - For your **contact address**, open your SimpleX address, tap **Get SimpleX
-  name (BETA)**, enter the full name, for example `@name.testing`, and save.
+  name (BETA)**, then **I already have a name**, enter the full name, for example
+  `@name.testing`, and save.
 - For your **channel**, open the channel information, tap **Get SimpleX name
   (BETA)** (under **Channel link**), enter the full name, for example
   `#name.testing`, and save.
@@ -118,6 +119,79 @@ means that the verification failed. To verify a name, tap **Verify name** next
 to it. To verify names automatically when you open the chat info, turn on
 **Verify SimpleX names** in **Your privacy** > **More privacy**. It is off by
 default.
+
+## Registering a name with a code in the app
+
+A prepaid code from SimpleX registers one name for your contact address in the
+Android and desktop app, without a website or a wallet app. The code pays for
+the name: the app shows what it covers and no price.
+
+1. Open your SimpleX address, tap **Get SimpleX name (BETA)**, then **I have a
+   code**.
+2. Paste the code. The app shows the shortest name and the years it covers. Tap
+   **Use this code**.
+3. Type the name. When it is available, tap **Register**.
+4. The first time, the app creates the key that holds your names on this device:
+   tap **Create a new key**. **Show** shows its words: write them down, in
+   order, and keep them safe, as anyone with them can take your names. You can
+   save them later from the name's screen.
+5. On **Check your order**, the name opens your address; tap the cross to
+   register it without a link. Accept the conditions and tap **Register with
+   your code**.
+6. The name is ordered, then waits about a minute, then is registered. You can
+   close the screen; the app finishes when it is open. Once registered, the app
+   sets the name on your address.
+
+If someone registers the name just before your order, the screen says so, and
+the code stays with your order: tap **Search another name**, type another name,
+tap **Register**, accept the conditions and tap **Register with your code**.
+
+In the terminal app, `/name code <code>` checks a code, `/name search <name>`
+shows whether a name is available, `/name register <name> <code>` shows the
+order with its conditions and their hash, `/name register <name> <code>
+terms=<hash>` registers it, and `/name orders` shows your orders. Add
+` nothing` after the code for a name that opens nothing yet.
+
+## Paying for a name in the browser
+
+In the Android and desktop apps without a store payment, a name is paid on
+simplex.domains for the app's own order: no code, no wallet app and no move.
+
+1. Open your SimpleX address, tap **Get SimpleX name (BETA)**, then **Register
+   a name**.
+2. Type the name. When it is available, the app shows its price for 2 years.
+   Tap **Register**.
+3. The first time, the app creates the key that holds your names on this
+   device, as with a code.
+4. On **Check your order**, accept the conditions and tap **Pay in browser**.
+   The page opens with your order: pick card, Bitcoin or Monero and pay. The
+   page keeps no key and nothing of the order.
+5. Tap **Open in SimpleX**, or return to the app. The order is ordered, waits
+   about a minute, then is registered, as with a code.
+
+Until the payment arrives, **Check your order** says that the app is waiting
+for it, and the name is not held. **Pay in browser** opens the page again for
+the same order, and **Remove order** removes it; a paid order completes without
+the app and cannot be removed.
+
+## Your names and the recovery key
+
+**Settings** > **SimpleX names** lists the names of the current profile, each
+with its state: until when it is registered and what it opens, **Replaced by**
+when your address shows another name, or **not shown on your address** after you
+removed it. **Register a name** opens the welcome screen. With no names, the row
+opens the welcome screen itself.
+
+Tap a name to see it: **Copy** copies the name, **Until** is the end of its
+registration, **Opens** is what it opens. **Remove name** removes the name from
+your address: the name stays registered, your contacts no longer see it on your
+profile, and people who connect by it see **Unconfirmed name**. To show it
+again, set it by hand with **I already have a name**.
+
+**The key that protects your names** opens **Your recovery key**: one key for
+every profile on this device. **Not saved yet** shows until you see its words
+once. **Reveal** shows the words after the device's check; make sure no one
+can see your screen.
 
 ## If something doesn't work
 

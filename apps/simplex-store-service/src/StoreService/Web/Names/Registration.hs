@@ -8,7 +8,9 @@ module StoreService.Web.Names.Registration
     registrationHandler,
     legacyRevealHandler,
     revealHandler,
+    revealOrder,
     retryHandler,
+    retryOrder,
     registrationChanged,
     registrationRefusal,
     heldFor,
@@ -76,9 +78,13 @@ legacyRevealHandler env rid req respond =
 
 -- | POST /api/registration/:id/reveal, its checks in the contract's order, from the stored commitment in the name's turn.
 revealHandler :: OrdersEnv -> Requester -> RegistrationId -> RevealRequest -> Respond -> IO ResponseReceived
-revealHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oePhases, oeNow} requester rid@(RegistrationId ridText) request respond =
+revealHandler env requester rid request respond =
+  revealOrder env requester rid request >>= respond . either refusalResponse (\() -> jsonResponse status200 $ J.object [])
+
+revealOrder :: OrdersEnv -> Requester -> RegistrationId -> RevealRequest -> IO (Either NameRefusal ())
+revealOrder env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oePhases, oeNow} requester rid@(RegistrationId ridText) request =
   ownedRegistration env requester rid >>= \case
-    Nothing -> respond $ refusalResponse NRNotFound
+    Nothing -> pure $ Left NRNotFound
     Just r -> withRegistrationTurn oeStore oeTurns r decide >>= answer . maybe RDGone (either (const RDChanged) id)
   where
     decide r@NameRegistrationOrder {nrReveal} = do
@@ -102,31 +108,35 @@ revealHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oePhases, 
         Left WRChanged -> pure RDChanged
         Left (WRRefused refusal) -> E.throwIO $ BrokenInvariant $ "registration " <> ridText <> " is live while it waits for its owner, yet its reveal was refused: " <> tshow refusal
     answer = \case
-      RDAccepted v -> published v >> respond (jsonResponse status200 $ J.object [])
+      RDAccepted v -> Right () <$ published v
       RDRefused refusal -> do
         logNote ("POST /api/registration/:id/reveal refused: " <> tshow refusal)
-        respond $ refusalResponse $ case refusal of
+        pure $ Left $ case refusal of
           ORNameCheckUnavailable -> NRProviderUnavailable
           _ -> orderRefusal refusal
-      RDChanged -> respond . refusalResponse =<< registrationChanged env rid
-      RDGone -> respond $ refusalResponse NRNotFound
+      RDChanged -> Left <$> registrationChanged env rid
+      RDGone -> pure $ Left NRNotFound
     published = mapM_ (atomically . publish oePhases rid)
 
 -- | POST /api/registration/:id/retry, a lapsed order committed again, in the name's turn; the publish and the answer come after the turn.
 retryHandler :: OrdersEnv -> Requester -> RegistrationId -> Respond -> IO ResponseReceived
-retryHandler env@OrdersEnv {oeStore, oeTurns, oePhases} requester rid respond =
+retryHandler env requester rid respond =
+  retryOrder env requester rid >>= respond . either refusalResponse (jsonResponse status200 . J.toJSON)
+
+retryOrder :: OrdersEnv -> Requester -> RegistrationId -> IO (Either NameRefusal RegistrationView)
+retryOrder env@OrdersEnv {oeStore, oeTurns, oePhases} requester rid =
   ownedRegistration env requester rid >>= \case
-    Nothing -> respond $ refusalResponse NRNotFound
-    Just r -> withRegistrationTurn oeStore oeTurns r (retryRegistration env) >>= maybe (respond $ refusalResponse NRNotFound) (answer . either (const RTChanged) id)
+    Nothing -> pure $ Left NRNotFound
+    Just r -> withRegistrationTurn oeStore oeTurns r (retryRegistration env) >>= maybe (pure $ Left NRNotFound) (answer . either (const RTChanged) id)
   where
     answer = \case
       RTWritten v -> do
         atomically $ publish oePhases rid v
-        respond . maybe (refusalResponse NRNotFound) (jsonResponse status200 . J.toJSON) =<< currentView env rid
-      RTChanged -> respond . refusalResponse =<< registrationChanged env rid
+        maybe (Left NRNotFound) Right <$> currentView env rid
+      RTChanged -> Left <$> registrationChanged env rid
       RTRefused refusal -> do
         logNote ("POST /api/registration/:id/retry refused: " <> tshow refusal)
-        respond $ refusalResponse $ retryRefusal refusal
+        pure $ Left $ retryRefusal refusal
 
 retryRefusal :: RetryRefusal -> NameRefusal
 retryRefusal = \case

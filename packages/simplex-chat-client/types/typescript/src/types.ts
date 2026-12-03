@@ -1379,6 +1379,7 @@ export type ChatErrorType =
   | ChatErrorType.AgentNoSubResult
   | ChatErrorType.CommandError
   | ChatErrorType.BadgeRedeemError
+  | ChatErrorType.NameOrderError
   | ChatErrorType.AgentCommandError
   | ChatErrorType.InvalidFileDescription
   | ChatErrorType.ConnectionIncognitoChangeProhibited
@@ -1460,6 +1461,7 @@ export namespace ChatErrorType {
     | "agentNoSubResult"
     | "commandError"
     | "badgeRedeemError"
+    | "nameOrderError"
     | "agentCommandError"
     | "invalidFileDescription"
     | "connectionIncognitoChangeProhibited"
@@ -1814,6 +1816,11 @@ export namespace ChatErrorType {
     badgeRedeemError: BadgeRedeemError
   }
 
+  export interface NameOrderError extends Interface {
+    type: "nameOrderError"
+    nameOrderError: NameOrderError
+  }
+
   export interface AgentCommandError extends Interface {
     type: "agentCommandError"
     message: string
@@ -2073,6 +2080,15 @@ export enum ChatWallpaperScale {
 
 export interface ClientNotice {
   ttl?: number // int64
+}
+
+export enum CodeState {
+  Unused = "unused",
+  Reserved = "reserved",
+  Used = "used",
+  Revoked = "revoked",
+  Expired = "expired",
+  Unpaid = "unpaid",
 }
 
 export enum Color {
@@ -3885,6 +3901,117 @@ export namespace NameErrorType {
   }
 }
 
+export type NameOrderError = 
+  | NameOrderError.ServiceNotConfigured
+  | NameOrderError.HiddenProfile
+  | NameOrderError.NameNotOrderable
+  | NameOrderError.NoAddressLink
+  | NameOrderError.InvalidCode
+  | NameOrderError.CodeNotUsable
+  | NameOrderError.CodeNotCovering
+  | NameOrderError.TermsNotCurrent
+  | NameOrderError.DeploymentNotPinned
+  | NameOrderError.OrderNotDraft
+  | NameOrderError.OrderNotTaken
+  | NameOrderError.NameNotShown
+  | NameOrderError.OrderNotPaidInBrowser
+  | NameOrderError.OrderPaid
+  | NameOrderError.ServiceRefused
+  | NameOrderError.InvalidResponse
+
+export namespace NameOrderError {
+  export type Tag = 
+    | "serviceNotConfigured"
+    | "hiddenProfile"
+    | "nameNotOrderable"
+    | "noAddressLink"
+    | "invalidCode"
+    | "codeNotUsable"
+    | "codeNotCovering"
+    | "termsNotCurrent"
+    | "deploymentNotPinned"
+    | "orderNotDraft"
+    | "orderNotTaken"
+    | "nameNotShown"
+    | "orderNotPaidInBrowser"
+    | "orderPaid"
+    | "serviceRefused"
+    | "invalidResponse"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface ServiceNotConfigured extends Interface {
+    type: "serviceNotConfigured"
+  }
+
+  export interface HiddenProfile extends Interface {
+    type: "hiddenProfile"
+  }
+
+  export interface NameNotOrderable extends Interface {
+    type: "nameNotOrderable"
+  }
+
+  export interface NoAddressLink extends Interface {
+    type: "noAddressLink"
+  }
+
+  export interface InvalidCode extends Interface {
+    type: "invalidCode"
+  }
+
+  export interface CodeNotUsable extends Interface {
+    type: "codeNotUsable"
+    state: CodeState
+  }
+
+  export interface CodeNotCovering extends Interface {
+    type: "codeNotCovering"
+    minLength: number // int
+  }
+
+  export interface TermsNotCurrent extends Interface {
+    type: "termsNotCurrent"
+  }
+
+  export interface DeploymentNotPinned extends Interface {
+    type: "deploymentNotPinned"
+  }
+
+  export interface OrderNotDraft extends Interface {
+    type: "orderNotDraft"
+  }
+
+  export interface OrderNotTaken extends Interface {
+    type: "orderNotTaken"
+  }
+
+  export interface NameNotShown extends Interface {
+    type: "nameNotShown"
+  }
+
+  export interface OrderNotPaidInBrowser extends Interface {
+    type: "orderNotPaidInBrowser"
+  }
+
+  export interface OrderPaid extends Interface {
+    type: "orderPaid"
+  }
+
+  export interface ServiceRefused extends Interface {
+    type: "serviceRefused"
+    refusal: string
+    retryAfter?: number // int
+  }
+
+  export interface InvalidResponse extends Interface {
+    type: "invalidResponse"
+    message: string
+  }
+}
+
 export interface NamePrice {
   amount: number // int64
   years: number // int
@@ -5226,6 +5353,7 @@ export type StoreError =
   | StoreError.DeliveryJobNotFound
   | StoreError.WalletNotFound
   | StoreError.DuplicateWallet
+  | StoreError.NameOrderNotFound
   | StoreError.WorkItemError
 
 export namespace StoreError {
@@ -5320,6 +5448,7 @@ export namespace StoreError {
     | "deliveryJobNotFound"
     | "walletNotFound"
     | "duplicateWallet"
+    | "nameOrderNotFound"
     | "workItemError"
 
   interface Interface {
@@ -5758,6 +5887,11 @@ export namespace StoreError {
 
   export interface DuplicateWallet extends Interface {
     type: "duplicateWallet"
+  }
+
+  export interface NameOrderNotFound extends Interface {
+    type: "nameOrderNotFound"
+    nameOrderId: number // int64
   }
 
   export interface WorkItemError extends Interface {

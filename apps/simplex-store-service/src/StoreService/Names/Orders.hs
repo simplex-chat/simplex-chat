@@ -63,13 +63,16 @@ import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Data.Word (Word64)
 import Simplex.Chat.Badges.Code (NameLength, nameLength)
+import Simplex.Chat.Names.Abi (Hex32 (..), TxHash)
+import Simplex.Chat.Names.Registration (LinkKind, disputeSeconds)
+import Simplex.Chat.Names.Service (SentFields (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Eth.Address (Address, recoverAddress)
 import Simplex.Messaging.Names.Record (USDCents)
-import Simplex.Messaging.Parsers (defaultJSON, dropPrefix)
+import Simplex.Messaging.Parsers (defaultJSON)
 import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), roundedToUTCTime)
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow, ($>>=))
@@ -79,8 +82,7 @@ import StoreService.Names.Community (Community, communityOf, nameTerms, readable
 import StoreService.Names.Contracts (Contracts (ctChain), NameStatus (..), Terms, chainPriceCents, disputeUntil, nameExpires, nameStatus, ownerOfToken, secondsPerYear)
 import StoreService.Names.Env (NamesEnv (..))
 import StoreService.Names.Phases (Phases, RegistrationId (..))
-import StoreService.Names.Chain (Block (..), BlockTag (..), Hex32 (..), TxHash, blockAt, confirmedNumber, latestBlock)
-import StoreService.Names.Registration (Commitment, LinkKind, disputeSeconds)
+import StoreService.Names.Chain (Block (..), BlockTag (..), blockAt, confirmedNumber, latestBlock)
 import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), parseChecksumAddress, personalDigest)
 import StoreService.Names.Store (CodeInsertRefused (..), LiveOrder (..), NameRegistrationOrder (..), NameReveal, NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), PrepaidCode (..), TxHistory (..), NameTransaction (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxState (..), VersionWrite (..), closeOverdue, createCodeRegistration, getLiveOrders, getPrepaidCode, getPrepaidCodeById, getRegistrationByOrderHash, labelHolder, markRead, registrationTransactions, reservePrepaidCode, selectRegistration, spendBalance, updateRegistration)
 import StoreService.Names.Turns (Turns, withBalanceTurn, withCodeTurn)
@@ -160,15 +162,6 @@ signedRequestSeconds = 600
 -- | The signed fields of an order, or of a name selected for one, with their timestamp and signature.
 type SignedOrderFields = (OrderFields, Word64, RecoverableSignature)
 
-data SentFields = SentFields
-  { sfLabelHash :: Hex32,
-    sfLength :: Int,
-    sfDuration :: Word64,
-    sfCommitment :: Commitment,
-    sfSealed :: Text,
-    sfTerms :: AgreedTerms
-  }
-
 data SignedFields = SignedFields
   { fields :: SentFields,
     timestamp :: Word64,
@@ -176,8 +169,6 @@ data SignedFields = SignedFields
   }
 
 data SentOrder = SentOrder {soOwner :: Address, soSigned :: SignedFields}
-
-$(JQ.deriveFromJSON defaultJSON {J.fieldLabelModifier = dropPrefix "sf"} ''SentFields)
 
 $(JQ.deriveFromJSON defaultJSON ''SignedFields)
 
