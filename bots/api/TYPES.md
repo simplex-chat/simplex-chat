@@ -3617,6 +3617,9 @@ DeploymentNotPinned:
 OrderNotDraft:
 - type: "orderNotDraft"
 
+OrderNotTaken:
+- type: "orderNotTaken"
+
 ServiceRefused:
 - type: "serviceRefused"
 - refusal: string

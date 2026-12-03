@@ -726,7 +726,7 @@ sequenceDiagram
 
 Notes:
 
-- `checkNameCode`, `getNamesConfig`, `getNameToSign` and `getNameTerms` are unsigned. `nameRequest` carries a binding and a command as `POST /api/names` does, and its request key is the request's `purchaseKey`, which the agent verified as the signer; another key is answered `bad_request`. Over SMP the service answers `codeOrder`, `readRegistration`, `reveal` and `retry`; a read is answered at once, and other commands `bad_request` ([`Service.hs`](../src/StoreService/Service.hs) `nameRequestResponse`, `nameCommandResponse`).
+- `checkNameCode`, `getNamesConfig`, `getNameToSign` and `getNameTerms` are unsigned. `nameRequest` carries a binding and a command as `POST /api/names` does, and its request key is the request's `purchaseKey`, which the agent verified as the signer; another key is answered `bad_request`. Over SMP the service answers `codeOrder`, `readRegistration`, `reveal`, `retry` and `selectName`; a read is answered at once, and other commands `bad_request` ([`Service.hs`](../src/StoreService/Service.hs) `nameRequestResponse`, `nameCommandResponse`).
 - Every names request takes one token of `smp names`, 600 a minute for all clients, and a `nameRequest` one more of its command's limit for the binding's owner; a request without a token is answered `rate_limited` (`limitedName`).
 - A refusal is answered `nameRefused` with the refusal of the web API; a `codeOrder` sent again with the same fields is answered with the same registration id (`existingOrder`).
 

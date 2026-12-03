@@ -2769,6 +2769,9 @@ class NameOrderError_deploymentNotPinned(TypedDict):
 class NameOrderError_orderNotDraft(TypedDict):
     type: Literal["orderNotDraft"]
 
+class NameOrderError_orderNotTaken(TypedDict):
+    type: Literal["orderNotTaken"]
+
 class NameOrderError_serviceRefused(TypedDict):
     type: Literal["serviceRefused"]
     refusal: str
@@ -2789,11 +2792,12 @@ NameOrderError = (
     | NameOrderError_termsNotCurrent
     | NameOrderError_deploymentNotPinned
     | NameOrderError_orderNotDraft
+    | NameOrderError_orderNotTaken
     | NameOrderError_serviceRefused
     | NameOrderError_invalidResponse
 )
 
-NameOrderError_Tag = Literal["serviceNotConfigured", "hiddenProfile", "nameNotOrderable", "noAddressLink", "invalidCode", "codeNotUsable", "codeNotCovering", "termsNotCurrent", "deploymentNotPinned", "orderNotDraft", "serviceRefused", "invalidResponse"]
+NameOrderError_Tag = Literal["serviceNotConfigured", "hiddenProfile", "nameNotOrderable", "noAddressLink", "invalidCode", "codeNotUsable", "codeNotCovering", "termsNotCurrent", "deploymentNotPinned", "orderNotDraft", "orderNotTaken", "serviceRefused", "invalidResponse"]
 
 class NamePrice(TypedDict):
     amount: int  # int64

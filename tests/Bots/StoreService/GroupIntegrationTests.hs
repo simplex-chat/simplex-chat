@@ -87,7 +87,8 @@ import Simplex.Messaging.Crypto.Secp256k1 (mkPrivateKey)
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Names.Record (NameRecord (..))
-import Simplex.Messaging.SimplexName (SimplexDomain (..), SimplexNameInfo (..), SimplexNameType (..), SimplexTLD (..))
+import Simplex.Messaging.SimplexName (LabelHash (..), SimplexDomain (..), SimplexNameInfo (..), SimplexNameType (..), SimplexTLD (..))
+import qualified Simplex.Messaging.SimplexName as SN
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, getSystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.Eth.Transaction (Eip1559Tx (..))
 import Simplex.Messaging.Util (tshow)
@@ -444,9 +445,12 @@ withAppOrderService ps test = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
       deployment = NamesDeployment {chainId = 31337, tld = TLDSimplex, sponsor = fakeSponsor, resolver, namePolicy = fakeNamePolicy}
       termsLink = T.pack fnUrl <> fakeTermsPath fakeGeneralTermsText <> "#sha256=" <> T.drop 2 (hex $ C.sha256Hash fakeGeneralTermsText)
       termsHash = T.unpack $ decodeLatin1 $ strEncode $ Hex32 $ C.keccak256 $ encodeUtf8 termsLink
-  forM_ [selector "ens()", selector "GRACE_PERIOD()", nameExpiresCall] $ \call -> answerCall node registrar call $ Returns $ uint256 (0 :: Int)
+  forM_ [selector "ens()", selector "GRACE_PERIOD()"] $ \call -> answerCall node registrar call $ Returns $ uint256 (0 :: Int)
+  forM_ ["alicebakery", "alicebakes"] $ \label -> do
+    let LabelHash lh = SN.labelHash label
+    answerCall node registrar (B.take 4 nameExpiresCall <> lh) $ Returns $ uint256 (0 :: Int)
+    answerCall node fakeNamePolicy (B.take 4 reservedNamesCall <> lh) $ Returns $ uint256 (0 :: Int)
   answerCall node controller (selector "namePolicy()") $ Returns $ addressWord fakeNamePolicy
-  answerCall node fakeNamePolicy reservedNamesCall $ Returns $ uint256 (0 :: Int)
   linkTermsOnNode node
   (t, cc, _, port) <- startGroupService svc {gsNoAddress = False, gsIniSections = "" : ["[names]", "tld = simplex"] <> map onNode chainSection} Nothing
   flip finally (stopGroupService t cc) $ do
@@ -464,7 +468,7 @@ withAppOrderService ps test = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
     poll t >>= (`shouldSatisfy` isNothing)
 
 testAppNameOrder :: HasCallStack => TestParams -> IO ()
-testAppNameOrder ps = withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg, aoCode = code, aoEvents = events} ->
+testAppNameOrder ps = withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg, aoCode = code, aoTermsHash = termsHash, aoEvents = events} ->
   withNewTestChatCfg ps aoClientCfg "alice" aliceProfile $ \alice -> do
     let codeText = T.unpack $ formatNameCode code
     alice ##> "/ad"
@@ -493,6 +497,13 @@ testAppNameOrder ps = withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoC
       alice <## "name order 1 alicebakery.simplex: taken by another order"
       atomically (length <$> readTVar events) `shouldReturn` 1
     withCCTransaction alice (\db -> DB.query_ db "SELECT stage, registration_id FROM name_orders" :: IO [(Text, Maybe Text)]) `shouldReturn` [("placed", Just rid)]
+    apiFixture "names/order-select" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name terms 1 alicebakes.simplex", "/_name select 1 1 alicebakes.simplex address " <> termsHash]}
+    alice ##> "/_name orders 1"
+    alice <## "name order 1 alicebakes.simplex: ordering"
+    alice <## "the wallet words are not shown yet, to show: /_wallet export master"
+    withCCTransaction alice (\db -> DB.query_ db "SELECT stage, registration_id, simplex_domain FROM name_orders" :: IO [(Text, Maybe Text, Text)]) `shouldReturn` [("placed", Just rid, "alicebakes.simplex")]
+    PrepaidCode {pcReservedBy = reservedAgain} <- fromMaybe (error "no prepaid code row") <$> withTransaction (chatStore cc) (`getPrepaidCode` prepaidCodeHash code)
+    reservedAgain `shouldBe` Just (RegistrationId rid)
 
 testAppNameRegistered :: HasCallStack => TestParams -> IO ()
 testAppNameRegistered ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg} ->

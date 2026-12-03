@@ -208,6 +208,7 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
   CRNameSearch u search -> ttyUser u $ viewNameSearch search
   CRNameOrder u order -> ttyUser u $ viewNameOrder order
   CRNameOrders u orders wordsShown -> ttyUser u $ viewNameOrders orders wordsShown
+  CRNameTerms u terms@NameTermsText {text} -> ttyUser u $ viewNameTerms terms <> termsTextLines text
   CRGroupCreated u g -> ttyUser u $ viewGroupCreated g testView
   CRPublicGroupCreated u g _groupLink _relays -> ttyUser u $ viewGroupCreated g testView
   CRPublicGroupCreationFailed u results -> ttyUser u $ viewPublicGroupCreationFailed results
@@ -1952,7 +1953,10 @@ viewNameOrder order@NameOrder {opens, kind = NOKCode {codeShown, years}, stage, 
     <> (if stage == NOSDraft then draftTerms else [])
   where
     NameTermsText {text} = terms
-    draftTerms = map plain (T.lines $ T.filter (\c -> c == '\n' || not (isControl c)) text) <> ["to accept the terms and register, repeat the command with " <> highlight' "terms=<terms hash>"]
+    draftTerms = termsTextLines text <> ["to accept the terms and register, repeat the command with " <> highlight' "terms=<terms hash>"]
+
+termsTextLines :: Text -> [StyledString]
+termsTextLines = map plain . T.lines . T.filter (\c -> c == '\n' || not (isControl c))
 
 viewNameOrders :: [NameOrder] -> Bool -> [StyledString]
 viewNameOrders [] _ = ["no name orders"]
@@ -3033,6 +3037,7 @@ viewChatError isCmd logLevel testView = \case
             NOETermsNotCurrent -> "the terms changed, search the name again"
             NOEDeploymentNotPinned -> "the service names a registry this app does not use"
             NOEOrderNotDraft -> "the order is already sent"
+            NOEOrderNotTaken -> "the order's name is not taken"
             NOEServiceRefused {refusal, retryAfter} -> "the service refused: " <> refusal <> maybe "" (\s -> ", retry in " <> tshow s <> " seconds") retryAfter
             NOEInvalidResponse {message} -> "invalid service response: " <> message
        in ["cannot order name: " <> plain reason]

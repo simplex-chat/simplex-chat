@@ -194,6 +194,7 @@ undocumentedResponses =
     "CRNameOrder",
     "CRNameOrders",
     "CRNameSearch",
+    "CRNameTerms",
     "CRNtfConns",
     "CRNtfToken",
     "CRNtfTokenStatus",

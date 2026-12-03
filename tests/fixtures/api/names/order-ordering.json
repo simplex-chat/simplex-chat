@@ -12,6 +12,7 @@
             "createdAt": "1970-01-01T00:00:00Z",
             "kind": {
               "codeShown": "SN8-CODE…SHOWN",
+              "minLength": 8,
               "type": "code",
               "years": 2
             },
