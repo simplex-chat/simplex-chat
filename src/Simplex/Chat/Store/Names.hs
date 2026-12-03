@@ -1,5 +1,6 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE QuasiQuotes #-}
@@ -8,6 +9,7 @@
 
 module Simplex.Chat.Store.Names
   ( StoredNameOrder (..),
+    NamePayment (..),
     NewNameOrder (..),
     createNameOrder,
     updateDraftNameOrder,
@@ -20,6 +22,8 @@ module Simplex.Chat.Store.Names
     setNameOrderResent,
     setNameOrderSelecting,
     setNameOrderPlaced,
+    setNameOrderBrowser,
+    deleteNameOrder,
     setSentNameOrderRefused,
     setPlacedNameOrderRefused,
     setNameOrderView,
@@ -47,6 +51,7 @@ import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto.BIP44 (AccountIndex)
 import Simplex.Messaging.Encoding.String (StrJSON (..))
 import Simplex.Messaging.Eth.Address (Address)
+import Simplex.Messaging.Names.Record (USDCents (..))
 import Simplex.Messaging.Util (decodeJSON, encodeJSON, firstRow, firstRow', maybeFirstRow)
 #if defined(dbPostgres)
 import Database.PostgreSQL.Simple (Only (..), Query, (:.) (..))
@@ -58,7 +63,7 @@ import Database.SQLite.Simple.QQ (sql)
 
 data StoredNameOrder = StoredNameOrder
   { nameOrder :: NameOrder,
-    code :: Text,
+    payment :: NamePayment,
     contactLink :: Maybe Text,
     sentOrder :: Maybe SentFields,
     selection :: Maybe RegistrationId,
@@ -66,39 +71,50 @@ data StoredNameOrder = StoredNameOrder
     shown :: Bool
   }
 
+data NamePayment = NPCode {code :: Text} | NPPaid {price :: USDCents}
+
 data NewNameOrder = NewNameOrder
   { simplexDomain :: SimplexDomain,
     opens :: NameOpens,
     contactLink :: Maybe Text,
-    code :: Text,
+    payment :: NamePayment,
     years :: Int,
     termEnds :: UTCTime,
     terms :: NameTermsText
   }
 
+paymentColumns :: NamePayment -> (Maybe Text, Maybe Int64)
+paymentColumns = \case
+  NPCode {code} -> (Just code, Nothing)
+  NPPaid {price = USDCents cents} -> (Nothing, Just $ fromIntegral cents)
+
 createNameOrder :: DB.Connection -> User -> Int64 -> Address -> NewNameOrder -> UTCTime -> ExceptT StoreError IO Int64
-createNameOrder db User {userId} walletAccountId address NewNameOrder {simplexDomain, opens, contactLink, code, years, termEnds, terms} now =
+createNameOrder db User {userId} walletAccountId address NewNameOrder {simplexDomain, opens, contactLink, payment, years, termEnds, terms} now =
   ExceptT . firstRow fromOnly (SEInternalError "name order not created") $
     DB.query
       db
       [sql|
         INSERT INTO name_orders
-          (user_id, wallet_account_id, address, simplex_domain, opens, contact_link, code, years, term_ends, terms, stage, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,'draft',?,?)
+          (user_id, wallet_account_id, address, simplex_domain, opens, contact_link, code, price, years, term_ends, terms, stage, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)
         RETURNING name_order_id
       |]
-      ((userId, walletAccountId, address, simplexDomain, opens, contactLink, code, years) :. (termEnds, encodeJSON terms, now, now))
+      ((userId, walletAccountId, address, simplexDomain, opens, contactLink, code, price) :. (years, termEnds, encodeJSON terms, now, now))
+  where
+    (code, price) = paymentColumns payment
 
 updateDraftNameOrder :: DB.Connection -> Int64 -> NewNameOrder -> UTCTime -> IO ()
-updateDraftNameOrder db nameOrderId NewNameOrder {simplexDomain, opens, contactLink, code, years, termEnds, terms} now =
+updateDraftNameOrder db nameOrderId NewNameOrder {simplexDomain, opens, contactLink, payment, years, termEnds, terms} now =
   DB.execute
     db
     [sql|
       UPDATE name_orders
-      SET simplex_domain = ?, opens = ?, contact_link = ?, code = ?, years = ?, term_ends = ?, terms = ?, updated_at = ?
+      SET simplex_domain = ?, opens = ?, contact_link = ?, code = ?, price = ?, years = ?, term_ends = ?, terms = ?, updated_at = ?
       WHERE name_order_id = ? AND stage = 'draft' AND sent_order IS NULL
     |]
-    ((simplexDomain, opens, contactLink, code, years, termEnds, encodeJSON terms, now) :. Only nameOrderId)
+    ((simplexDomain, opens, contactLink, code, price, years, termEnds, encodeJSON terms) :. (now, nameOrderId))
+  where
+    (code, price) = paymentColumns payment
 
 getUnsentDraftNameOrder :: DB.Connection -> User -> IO (Maybe (Int64, SimplexDomain))
 getUnsentDraftNameOrder db User {userId} =
@@ -122,16 +138,16 @@ nameOrderQuery :: Query
 nameOrderQuery =
   [sql|
     SELECT
-      o.name_order_id, o.simplex_domain, o.opens, a.account_index, o.address, o.code, o.years, o.term_ends, o.terms, o.created_at,
-      o.contact_link, o.sent_order, o.stage, o.registration_id, o.refusal, o.last_view, o.shown
+      o.name_order_id, o.simplex_domain, o.opens, a.account_index, o.address, o.code, o.price, o.years, o.term_ends, o.terms,
+      o.created_at, o.contact_link, o.sent_order, o.stage, o.link_expires_at, o.registration_id, o.refusal, o.last_view, o.shown
     FROM name_orders o
     JOIN wallet_accounts a ON a.wallet_account_id = o.wallet_account_id
   |]
 
-type NameOrderRow = (Int64, SimplexDomain, NameOpens, AccountIndex, Address, Text, Int, UTCTime, Text, UTCTime) :. (Maybe Text, Maybe Text, Text, Maybe Text, Maybe Text, Maybe Text, BoolInt)
+type NameOrderRow = (Int64, SimplexDomain, NameOpens, AccountIndex, Address, Maybe Text, Maybe Int64, Int, UTCTime, Text) :. (UTCTime, Maybe Text, Maybe Text, Text, Maybe UTCTime, Maybe Text, Maybe Text, Maybe Text, BoolInt)
 
 toStoredNameOrder :: Maybe SimplexDomain -> UTCTime -> NameOrderRow -> Either StoreError StoredNameOrder
-toStoredNameOrder claimed now ((nameOrderId, simplexDomain, opens, accountIndex, address, code, years, termEnds, termsJSON, createdAt) :. (contactLink, sentOrder_, stage, registrationId, refusal, lastView_, BI shown)) = do
+toStoredNameOrder claimed now ((nameOrderId, simplexDomain, opens, accountIndex, address, code_, price_, years, termEnds, termsJSON) :. (createdAt, contactLink, sentOrder_, stage, linkExpiresAt_, registrationId, refusal, lastView_, BI shown)) = do
   terms <- decoded "terms" termsJSON
   sentOrder <- traverse (decoded "sent order") sentOrder_
   lastView <- traverse (decoded "registration view") lastView_
@@ -139,8 +155,13 @@ toStoredNameOrder claimed now ((nameOrderId, simplexDomain, opens, accountIndex,
     (NOAddress, Nothing) -> invalid "opens the address without its link"
     (NONothing, Just _) -> invalid "opens nothing with a link"
     _ -> Right ()
+  (payment, kind) <- case (code_, price_) of
+    (Just code, Nothing) -> Right (NPCode {code}, NOKCode {codeShown = shownNameCode code, minLength = maybe 0 (nameLengthInt . namePrepaidCodeLength) (parseNameCode code), years})
+    (Nothing, Just cents) -> let price = USDCents $ fromIntegral cents in Right (NPPaid {price}, NOKPaid {price, years})
+    _ -> invalid "has neither a code nor a price"
   orderStage <- case (stage, registrationId, sentOrder) of
     ("draft", _, _) -> Right NOSDraft
+    ("browser", _, Just _) -> maybe (invalid "is in the browser without the link's expiry") (Right . NOSBrowser) linkExpiresAt_
     ("sending", _, Just _) -> Right NOSSending
     ("placed", Just rid, Just _) -> Right NOSPlaced {registrationId = RegistrationId rid, registration = maybe RGOrdering (registrationStage now shown shownOn . vwPhase) lastView}
     ("refused", _, _) -> Right NOSRefused {reference = RegistrationId <$> registrationId, refusal = fromMaybe "" refusal}
@@ -153,13 +174,13 @@ toStoredNameOrder claimed now ((nameOrderId, simplexDomain, opens, accountIndex,
               simplexDomain = StrJSON simplexDomain,
               opens,
               account = walletAddress accountIndex address,
-              kind = NOKCode {codeShown = shownNameCode code, minLength = maybe 0 (nameLengthInt . namePrepaidCodeLength) (parseNameCode code), years},
+              kind,
               stage = orderStage,
               termEnds,
               terms,
               createdAt
             },
-        code,
+        payment,
         contactLink,
         sentOrder,
         selection = if stage == "sending" then RegistrationId <$> registrationId else Nothing,
@@ -204,7 +225,26 @@ setNameOrderSelecting db nameOrderId (RegistrationId rid) NewNameOrder {simplexD
 
 setNameOrderPlaced :: DB.Connection -> Int64 -> RegistrationId -> UTCTime -> IO ()
 setNameOrderPlaced db nameOrderId (RegistrationId rid) now =
-  DB.execute db "UPDATE name_orders SET stage = 'placed', registration_id = ?, updated_at = ? WHERE name_order_id = ? AND stage = 'sending'" (rid, now, nameOrderId)
+  DB.execute db "UPDATE name_orders SET stage = 'placed', registration_id = ?, link_expires_at = NULL, updated_at = ? WHERE name_order_id = ? AND stage IN ('sending', 'browser')" (rid, now, nameOrderId)
+
+setNameOrderBrowser :: DB.Connection -> Int64 -> SentFields -> UTCTime -> UTCTime -> UTCTime -> IO Bool
+setNameOrderBrowser db nameOrderId sent termEnds linkExpiresAt now =
+  not . null
+    <$> ( DB.query
+            db
+            [sql|
+              UPDATE name_orders
+              SET stage = 'browser', sent_order = ?, term_ends = ?, link_expires_at = ?, updated_at = ?
+              WHERE name_order_id = ? AND stage IN ('draft', 'browser') AND price IS NOT NULL
+              RETURNING name_order_id
+            |]
+            (encodeJSON sent, termEnds, linkExpiresAt, now, nameOrderId) ::
+            IO [Only Int64]
+        )
+
+deleteNameOrder :: DB.Connection -> Int64 -> IO Bool
+deleteNameOrder db nameOrderId =
+  not . null <$> (DB.query db "DELETE FROM name_orders WHERE name_order_id = ? AND stage IN ('draft', 'browser') RETURNING name_order_id" (Only nameOrderId) :: IO [Only Int64])
 
 setSentNameOrderRefused :: DB.Connection -> Int64 -> Text -> UTCTime -> IO ()
 setSentNameOrderRefused db = nameOrderRefused db "sending"
@@ -217,7 +257,7 @@ nameOrderRefused db stage nameOrderId refusal now =
   DB.execute db "UPDATE name_orders SET stage = 'refused', refusal = ?, updated_at = ? WHERE name_order_id = ? AND stage = ?" (refusal, now, nameOrderId, stage)
 
 hasNameOrders :: DB.Connection -> IO Bool
-hasNameOrders db = not . null <$> (DB.query_ db "SELECT 1 FROM name_orders WHERE stage IN ('sending', 'placed') LIMIT 1" :: IO [Only Int])
+hasNameOrders db = not . null <$> (DB.query_ db "SELECT 1 FROM name_orders WHERE stage IN ('browser', 'sending', 'placed') LIMIT 1" :: IO [Only Int])
 
 deleteDraftNameOrder :: DB.Connection -> Int64 -> IO ()
 deleteDraftNameOrder db nameOrderId =

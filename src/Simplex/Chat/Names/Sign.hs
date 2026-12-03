@@ -8,6 +8,8 @@ module Simplex.Chat.Names.Sign
     nameAccount,
     NameRequestKey (..),
     bindRequestKey,
+    BrowserOrder (..),
+    browserOrderLink,
     nameRegistration,
     orderFields,
     signReveal,
@@ -30,15 +32,16 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
-import Data.Word (Word64)
+import Data.Word (Word32, Word64)
 import Simplex.Chat.Names.Abi (Hex32 (..))
 import Simplex.Chat.Names.Registration (DisputeDays, Registration (..), TermsAcceptance (..), acceptanceDigest, makeCommitment, policyDomain, registerIntentDigest, sponsorDomain, termsKind)
-import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms, NamesDeployment (..), RequestKeyBinding (..), RevealLinks (..), RevealRequest (..), SentFields (..), bindingMessage, personalDigest)
+import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms, NameCommandTag, NamesDeployment (..), RequestKeyBinding (..), RevealLinks (..), RevealRequest (..), SentFields (..), bindingMessage, personalDigest)
 import Simplex.Chat.Wallet (WalletAddress (..), deriveAccountKey)
 import qualified Simplex.Messaging.Crypto as C
 import qualified Simplex.Messaging.Crypto.BIP39 as B39
 import Simplex.Messaging.Crypto.BIP44 (AccountIndex, unAccountIndex)
 import Simplex.Messaging.Crypto.Secp256k1 (Secp256k1PrivateKey, signRecoverable)
+import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Parsers (defaultJSON)
 import Simplex.Messaging.SimplexName (LabelHash (..), labelHash)
 import Simplex.Messaging.SystemTime (SystemSeconds)
@@ -64,11 +67,31 @@ nameAccount g entropy n = fmap withSeed <$> deriveAccountKey g seed n
     seed = B39.entropySeed entropy ""
     withSeed (accountKey, account) = NameAccount {accountKey, account, accountSeed = hmacSHA256 seed $ "SimpleX names account " <> B.pack (show $ unAccountIndex n)}
 
-bindRequestKey :: TVar ChaChaDRG -> NameAccount -> SystemSeconds -> IO (Either String NameRequestKey)
-bindRequestKey g NameAccount {accountKey, account = WalletAddress {address}} expires = do
+bindRequestKey :: TVar ChaChaDRG -> NameAccount -> [NameCommandTag] -> SystemSeconds -> IO (Either String NameRequestKey)
+bindRequestKey g NameAccount {accountKey, account = WalletAddress {address}} keyScope expires = do
   (key, privateKey) <- atomically $ C.generateKeyPair g
-  fmap (\signature -> NameRequestKey {privateKey, binding = RequestKeyBinding {owner = address, key, keyScope = [], expires, signature}})
-    <$> signRecoverable g accountKey (personalDigest $ bindingMessage address key [] expires)
+  fmap (\signature -> NameRequestKey {privateKey, binding = RequestKeyBinding {owner = address, key, keyScope, expires, signature}})
+    <$> signRecoverable g accountKey (personalDigest $ bindingMessage address key keyScope expires)
+
+data BrowserOrder = BrowserOrder
+  { order :: SentFields,
+    price :: Word32,
+    card :: RevealRequest,
+    crypto :: RevealRequest,
+    requestKey :: NameRequestKey
+  }
+
+browserOrderLink :: BrowserOrder -> Text
+browserOrderLink BrowserOrder {order, price, card, crypto, requestKey = NameRequestKey {privateKey = C.PrivateKeyEd25519 sk, binding}} =
+  decodeLatin1 . strEncode . LB.toStrict . J.encode $
+    J.object
+      [ "order" J..= order,
+        "price" J..= price,
+        "card" J..= card,
+        "crypto" J..= crypto,
+        "requestKey" J..= decodeLatin1 (strEncode (BA.convert sk :: ByteString)),
+        "binding" J..= binding
+      ]
 
 nameRegistration :: NamesDeployment -> NameAccount -> Text -> RevealLinks -> Word64 -> Registration
 nameRegistration NamesDeployment {tld, resolver} NameAccount {account = WalletAddress {address}, accountSeed} label RevealLinks {contact, channel} duration =

@@ -69,7 +69,7 @@ import StoreService.Providers (Provider (pProvider))
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Providers.Stripe (stripeProvider)
 import StoreService.Store
-import StoreService.Store.Invoices (currentSecond, seedCatalog, truncateToSecond)
+import StoreService.Store.Invoices (InvoiceProduct (..), InvoiceRow (..), currentSecond, getInvoice, seedCatalog, truncateToSecond)
 import StoreService.Store.Migrate (runStoreServiceMigrations)
 import StoreService.StoreReceipts
 import StoreService.StoreReceipts.Apple (appleSubscriptionChecker, readAppleRoot, verifyAppleTransaction)
@@ -80,9 +80,9 @@ import StoreService.Web.Http (Bucket, Limit (..), takeFrom, takeTokens)
 import StoreService.Web.Names (commandScope)
 import StoreService.Web.Names.Codes (checkCode)
 import StoreService.Web.Names.Orders (Answer (..), Requester (..), codeOrderHandler, orderRefusal, ownedRegistration, refusalAnswer)
-import StoreService.Web.Names.Owner (selectNameHandler)
+import StoreService.Web.Names.Owner (findHandler, selectNameHandler)
 import StoreService.Web.Names.Registration (revealOrder, retryOrder)
-import StoreService.Web.Server (WebEnv (weWebhookAt), checkSiteDirs, newWebEnv, runWebListeners)
+import StoreService.Web.Server (CancelOutcome (..), WebEnv (weWebhookAt), cancelInvoice, checkSiteDirs, newWebEnv, runWebListeners)
 import Control.Concurrent.STM
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad
@@ -749,12 +749,24 @@ nameCommandResponse ne@NamesEnv {neProviders, neWaiters} owner = \case
   NCCodeOrder {order, code, reveal} -> case sentFields order of
     Left refusal -> nameRefused (orderRefusal refusal) <$ logNote ("names code order refused: " <> tshow refusal)
     Right fields -> codeOrderHandler orders neProviders neWaiters owner fields code reveal >>= answered STPNameOrdered
+  NCFind -> STPNameOrders <$> findHandler orders owner
   NCReadRegistration {registrationId} -> readRegistration registrationId
   NCReveal {registrationId, reveal} -> revealOrder orders requester registrationId reveal >>= either (pure . nameRefused) (\() -> readRegistration registrationId)
   NCRetry {registrationId} -> either nameRefused STPNameRegistration <$> retryOrder orders requester registrationId
   NCSelectName {registrationId, order, reveal} -> case sentFields order of
     Left refusal -> nameRefused (orderRefusal refusal) <$ logNote ("names selection refused: " <> tshow refusal)
     Right fields -> selectNameHandler orders neProviders neWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal >>= answered STPNameRegistration
+  NCCancel {invoiceId} ->
+    cancelInvoice oeStore neProviders neWaiters (Just orders) requester invoiceId >>= \case
+      CONotFound -> pure $ nameRefused NRNotFound
+      CONotOpen -> pure $ nameRefused NRBadRequest
+      COFunded -> pure $ nameRefused NRBadRequest
+      COProviderUnavailable -> pure $ nameRefused NRProviderUnavailable
+      COChanged rid -> readRegistration rid
+      COCancelled ->
+        getInvoice oeStore invoiceId >>= \case
+          Just InvoiceRow {irProduct = IPName rid} -> readRegistration rid
+          _ -> pure $ nameRefused NRNotFound
   _ -> pure $ nameRefused NRBadRequest
   where
     orders@OrdersEnv {oeStore, oeConfig, oeContracts, oeNow} = ordersEnv ne
@@ -1114,6 +1126,7 @@ responseName = \case
   STPNamesConfig {} -> "names config"
   STPNameToSign {} -> "name to sign"
   STPNameTerms {} -> "name terms"
+  STPNameOrders {orders} -> "name orders " <> tshow (length orders)
 
 -- | The command each request ran, so a log can be followed without the request ids. No payload:
 -- a payment holds a store receipt, and an upgrade a receipt code.

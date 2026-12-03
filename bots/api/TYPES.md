@@ -3623,6 +3623,12 @@ OrderNotTaken:
 NameNotShown:
 - type: "nameNotShown"
 
+OrderNotPaidInBrowser:
+- type: "orderNotPaidInBrowser"
+
+OrderPaid:
+- type: "orderPaid"
+
 ServiceRefused:
 - type: "serviceRefused"
 - refusal: string

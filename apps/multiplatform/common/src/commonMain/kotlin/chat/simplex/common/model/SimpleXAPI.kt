@@ -709,8 +709,26 @@ object ChatController {
     }
   }
 
-  suspend fun apiCreateNameOrder(rh: Long?, userId: Long, name: String, opens: NameOpens, code: String): NameResult<NameOrder> =
+  suspend fun apiCreateNameOrder(rh: Long?, userId: Long, name: String, opens: NameOpens, code: String?): NameResult<NameOrder> =
     nameOrderResult(sendCmd(rh, CC.ApiCreateNameOrder(userId, name, opens, code)))
+
+  suspend fun apiPayNameInBrowser(rh: Long?, userId: Long, nameOrderId: Long, termsHash: String): NameResult<Pair<NameOrder, String>> {
+    val r = sendCmd(rh, CC.ApiPayNameInBrowser(userId, nameOrderId, termsHash), log = false)
+    return when {
+      r is API.Result && r.res is CR.NameBrowserOrderR -> NameResult.Ok(r.res.nameOrder to r.res.browserOrder)
+      r is API.Error -> NameResult.Failed(r.err)
+      else -> NameResult.Failed(null)
+    }
+  }
+
+  suspend fun apiDeleteNameOrder(rh: Long?, userId: Long, nameOrderId: Long): NameResult<Unit> {
+    val r = sendCmd(rh, CC.ApiDeleteNameOrder(userId, nameOrderId))
+    return when {
+      r is API.Result && r.res is CR.CmdOk -> NameResult.Ok(Unit)
+      r is API.Error -> NameResult.Failed(r.err)
+      else -> NameResult.Failed(null)
+    }
+  }
 
   suspend fun apiRegisterNameWithCode(rh: Long?, userId: Long, nameOrderId: Long, termsHash: String): NameResult<NameOrder> =
     nameOrderResult(sendCmd(rh, CC.ApiRegisterNameWithCode(userId, nameOrderId, termsHash)))
@@ -767,6 +785,8 @@ object ChatController {
         is NameOrderError.OrderNotDraft -> return generalGetString(MR.strings.names_error_order_not_draft)
         is NameOrderError.OrderNotTaken -> return generalGetString(MR.strings.names_error_order_not_taken)
         is NameOrderError.NameNotShown -> return generalGetString(MR.strings.names_error_name_not_shown)
+        is NameOrderError.OrderNotPaidInBrowser -> return generalGetString(MR.strings.names_error_order_not_paid_in_browser)
+        is NameOrderError.OrderPaid -> return generalGetString(MR.strings.names_error_order_paid)
         is NameOrderError.ServiceRefused -> return nameRefusalText(e.refusal)
         is NameOrderError.InvalidResponse -> return String.format(generalGetString(MR.strings.names_error_invalid_response), e.message)
       }
@@ -4422,7 +4442,9 @@ sealed class CC {
   class ApiExportWalletMnemonic: CC()
   class ApiCheckNameCode(val userId: Long, val code: String): CC()
   class ApiSearchName(val userId: Long, val name: String): CC()
-  class ApiCreateNameOrder(val userId: Long, val name: String, val opens: NameOpens, val code: String): CC()
+  class ApiCreateNameOrder(val userId: Long, val name: String, val opens: NameOpens, val code: String?): CC()
+  class ApiPayNameInBrowser(val userId: Long, val nameOrderId: Long, val termsHash: String): CC()
+  class ApiDeleteNameOrder(val userId: Long, val nameOrderId: Long): CC()
   class ApiRegisterNameWithCode(val userId: Long, val nameOrderId: Long, val termsHash: String): CC()
   class ApiGetNameTerms(val userId: Long, val name: String): CC()
   class ApiSelectOrderName(val userId: Long, val nameOrderId: Long, val name: String, val opens: NameOpens, val termsHash: String): CC()
@@ -4661,7 +4683,9 @@ sealed class CC {
     is ApiExportWalletMnemonic -> "/_wallet export master"
     is ApiCheckNameCode -> "/_name code $userId $code"
     is ApiSearchName -> "/_name search $userId $name"
-    is ApiCreateNameOrder -> "/_name order $userId $name ${opens.cmdString} $code"
+    is ApiCreateNameOrder -> "/_name order $userId $name ${opens.cmdString}" + (if (code != null) " $code" else "")
+    is ApiPayNameInBrowser -> "/_name browser $userId $nameOrderId $termsHash"
+    is ApiDeleteNameOrder -> "/_name delete $userId $nameOrderId"
     is ApiRegisterNameWithCode -> "/_name register $userId $nameOrderId $termsHash"
     is ApiGetNameTerms -> "/_name terms $userId $name"
     is ApiSelectOrderName -> "/_name select $userId $nameOrderId $name ${opens.cmdString} $termsHash"
@@ -4860,6 +4884,8 @@ sealed class CC {
     is ApiCheckNameCode -> "apiCheckNameCode"
     is ApiSearchName -> "apiSearchName"
     is ApiCreateNameOrder -> "apiCreateNameOrder"
+    is ApiPayNameInBrowser -> "apiPayNameInBrowser"
+    is ApiDeleteNameOrder -> "apiDeleteNameOrder"
     is ApiRegisterNameWithCode -> "apiRegisterNameWithCode"
     is ApiGetNameTerms -> "apiGetNameTerms"
     is ApiSelectOrderName -> "apiSelectOrderName"
@@ -4889,7 +4915,7 @@ sealed class CC {
       // a code or a store receipt is a bearer secret until it is redeemed, and the terminal shows and copies cmdString
       is ApiRedeemBadgeCode -> ApiRedeemBadgeCode(userId, obfuscate(code))
       is ApiCheckNameCode -> ApiCheckNameCode(userId, obfuscate(code))
-      is ApiCreateNameOrder -> ApiCreateNameOrder(userId, name, opens, obfuscate(code))
+      is ApiCreateNameOrder -> ApiCreateNameOrder(userId, name, opens, code?.let { obfuscate(it) })
       is ApiPurchaseBadge -> ApiPurchaseBadge(userId, echoedInvoiceId, origin, when (payment) {
         is ServicePayment.Google -> ServicePayment.Google(payment.productId, obfuscate(payment.token))
       })
@@ -7294,6 +7320,7 @@ sealed class CR {
   @Serializable @SerialName("nameSearch") class NameSearchR(val user: UserRef, val nameSearch: NameSearch): CR()
   @Serializable @SerialName("nameOrder") class NameOrderR(val user: User, val nameOrder: NameOrder): CR()
   @Serializable @SerialName("nameTerms") class NameTermsR(val user: UserRef, val termsOfName: NameTermsText): CR()
+  @Serializable @SerialName("nameBrowserOrder") class NameBrowserOrderR(val user: UserRef, val nameOrder: NameOrder, val browserOrder: String): CR()
   @Serializable @SerialName("nameOrders") class NameOrdersR(val user: UserRef, val nameOrders: List<NameOrder>, val wordsShown: Boolean): CR()
   @Serializable @SerialName("nameOrderChanged") class NameOrderChanged(val user: User, val nameOrder: NameOrder): CR()
   // general
@@ -7500,6 +7527,7 @@ sealed class CR {
     is NameOrderR -> "nameOrder"
     is NameOrdersR -> "nameOrders"
     is NameTermsR -> "nameTerms"
+    is NameBrowserOrderR -> "nameBrowserOrder"
     is NameOrderChanged -> "nameOrderChanged"
     is Response -> "* $type"
     is Invalid -> "* invalid json"
@@ -7722,6 +7750,7 @@ sealed class CR {
     is NameOrderR -> withUser(user, json.encodeToString(nameOrder))
     is NameOrdersR -> withUser(user, "${json.encodeToString(nameOrders)}\nwordsShown: $wordsShown")
     is NameTermsR -> withUser(user, json.encodeToString(termsOfName))
+    is NameBrowserOrderR -> withUser(user, json.encodeToString(nameOrder))
     is NameOrderChanged -> withUser(user, json.encodeToString(nameOrder))
     is Response -> json
     is Invalid -> str

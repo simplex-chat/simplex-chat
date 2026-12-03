@@ -190,6 +190,7 @@ undocumentedResponses =
     "CRMemberSupportChatDeleted",
     "CRMemberSupportChats",
     "CRMemberContactAccepted",
+    "CRNameBrowserOrder",
     "CRNameCodeCheck",
     "CRNameOrder",
     "CRNameOrders",

@@ -2194,7 +2194,7 @@ testAppCodeOrder = withOrders $ \ctx@Ctx {cOrders = env@OrdersEnv {oeConfig = Na
       asked = AcceptanceAsked {community = False, policy = fakeNamePolicy, termsHash = Hex32 fakeGeneralTerms, nonce = 0}
   sent <- either fail pure =<< orderFields cRandom account r AgreedTerms {communityName = False, termsHash = Hex32 fakeGeneralTerms}
   appReveal <- either fail pure =<< signReveal cRandom deployment account r codeDisputeDays 0 asked (RoundedSystemTime $ fromIntegral orderSeconds + 7 * 86400)
-  NameRequestKey {binding} <- either fail pure =<< bindRequestKey cRandom account (RoundedSystemTime $ fromIntegral orderSeconds + 3600)
+  NameRequestKey {binding} <- either fail pure =<< bindRequestKey cRandom account [] (RoundedSystemTime $ fromIntegral orderSeconds + 3600)
   checkBinding orderTime NCTCodeOrder binding `shouldReturn` Right ownerA
   fields <- either (fail . show) pure $ Orders.sentFields sent
   waiters <- newWaiters

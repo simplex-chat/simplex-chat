@@ -209,6 +209,7 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
   CRNameOrder u order -> ttyUser u $ viewNameOrder order
   CRNameOrders u orders wordsShown -> ttyUser u $ viewNameOrders orders wordsShown
   CRNameTerms u terms@NameTermsText {text} -> ttyUser u $ viewNameTerms terms <> termsTextLines text
+  CRNameBrowserOrder u order _ -> ttyUser u [viewNameOrderStage order]
   CRGroupCreated u g -> ttyUser u $ viewGroupCreated g testView
   CRPublicGroupCreated u g _groupLink _relays -> ttyUser u $ viewGroupCreated g testView
   CRPublicGroupCreationFailed u results -> ttyUser u $ viewPublicGroupCreationFailed results
@@ -1931,7 +1932,7 @@ viewNameCodeCheck NameCodeCheck {minLength, years, state} =
 
 viewNameSearch :: NameSearch -> [StyledString]
 viewNameSearch NameSearch {simplexDomain = StrJSON d, availability} = case availability of
-  NAAvailable -> [plain (name <> " is available, to see its terms: ") <> highlight ("/name register " <> name <> " <code>")]
+  NAAvailable {} -> [plain (name <> " is available, to see its terms: ") <> highlight ("/name register " <> name <> " <code>")]
   NARegistered -> [plain $ name <> " is registered"]
   NAReserved -> [plain $ name <> " is reserved"]
   NATooShort {minLength} -> [plain $ name <> " is too short, names have " <> tshow minLength <> " characters or more"]
@@ -1945,14 +1946,17 @@ viewNameTerms NameTermsText {community, link, termsHash} =
   ]
 
 viewNameOrder :: NameOrder -> [StyledString]
-viewNameOrder order@NameOrder {opens, kind = NOKCode {codeShown, years}, stage, termEnds, terms} =
+viewNameOrder order@NameOrder {opens, kind, stage, termEnds, terms} =
   [ viewNameOrderStage order,
-    plain $ "opens " <> (case opens of NOAddress -> "your address"; NONothing -> "nothing") <> ", code " <> codeShown <> ", " <> tshow years <> " years, until " <> tshow termEnds
+    plain ("opens " <> (case opens of NOAddress -> "your address"; NONothing -> "nothing") <> ", " :: Text) <> paidWith <> plain (", until " <> tshow termEnds)
   ]
     <> viewNameTerms terms
     <> (if stage == NOSDraft then draftTerms else [])
   where
     NameTermsText {text} = terms
+    paidWith = case kind of
+      NOKCode {codeShown, years} -> plain $ "code " <> codeShown <> ", " <> tshow years <> " years"
+      NOKPaid {price, years} -> namePriceStr NamePrice {amount = price, years}
     draftTerms = termsTextLines text <> ["to accept the terms and register, repeat the command with " <> highlight' "terms=<terms hash>"]
 
 termsTextLines :: Text -> [StyledString]
@@ -1969,6 +1973,7 @@ viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, opens, sta
   where
     stageText = case stage of
       NOSDraft -> "draft"
+      NOSBrowser {linkExpiresAt} -> "paid in the browser, the link expires at " <> tshow linkExpiresAt
       NOSSending -> "sending the order"
       NOSRefused {reference, refusal} -> "refused, " <> refusal <> maybe "" (\(RegistrationId rid) -> ", order reference " <> rid) reference
       NOSPlaced {registration} -> case registration of
@@ -3042,6 +3047,8 @@ viewChatError isCmd logLevel testView = \case
             NOEOrderNotDraft -> "the order is already sent"
             NOEOrderNotTaken -> "the order's name is not taken"
             NOENameNotShown -> "the name is not shown on your address"
+            NOEOrderNotPaidInBrowser -> "the order is paid with a code"
+            NOEOrderPaid -> "the order is paid, it completes without the app"
             NOEServiceRefused {refusal, retryAfter} -> "the service refused: " <> refusal <> maybe "" (\s -> ", retry in " <> tshow s <> " seconds") retryAfter
             NOEInvalidResponse {message} -> "invalid service response: " <> message
        in ["cannot order name: " <> plain reason]

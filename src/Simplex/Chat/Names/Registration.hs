@@ -18,6 +18,8 @@ module Simplex.Chat.Names.Registration
     minDisputeDays,
     maxDisputeDays,
     methodDisputeDays,
+    cardDisputeDays,
+    cryptoDisputeDays,
     codeDisputeDays,
     Commitment,
     TermsHash,

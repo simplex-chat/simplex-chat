@@ -157,7 +157,7 @@ import Simplex.Chat.Badges.Code (NameLength, nameLength, nameLengthInt)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.Names.Abi (Hex32 (..), TxHash (..))
 import Simplex.Chat.Names.Registration (Commitment, DisputeDays, LinkKind, TermsAcceptance (..), TermsHash, codeDisputeDays, methodDisputeDays, mkDisputeDays, unDisputeDays)
-import Simplex.Chat.Names.Service (FailReason (..), InvoiceClose (..), LateWait (..))
+import Simplex.Chat.Names.Service (FailReason (..), InvoiceClose (..), LateWait (..), NamePhase (..))
 import Simplex.Chat.PaymentService.Types (CryptoCurrency, CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider, ServicePaymentMethod)
 import Simplex.Chat.Store.Shared (insertedRowId)
 import Simplex.Messaging.Agent.Store.Common (withSavepoint)
@@ -200,48 +200,6 @@ type OrderHash = Hex32
 type CodeHash = Hex32
 
 type BodyHash = Hex32
-
-data NamePhase
-  = PUnpaid
-  | PClosed
-  | PQueued
-  | PCommitting
-  | PCommitted
-  | PRegistering
-  | PRegistered
-  | PTaken
-  | PFailed
-  | PEnded
-  deriving (Eq, Show, Enum, Bounded)
-
-instance TextEncoding NamePhase where
-  textEncode = \case
-    PUnpaid -> "unpaid"
-    PClosed -> "closed"
-    PQueued -> "queued"
-    PCommitting -> "committing"
-    PCommitted -> "committed"
-    PRegistering -> "registering"
-    PRegistered -> "registered"
-    PTaken -> "taken"
-    PFailed -> "failed"
-    PEnded -> "ended"
-  textDecode = \case
-    "unpaid" -> Just PUnpaid
-    "closed" -> Just PClosed
-    "queued" -> Just PQueued
-    "committing" -> Just PCommitting
-    "committed" -> Just PCommitted
-    "registering" -> Just PRegistering
-    "registered" -> Just PRegistered
-    "taken" -> Just PTaken
-    "failed" -> Just PFailed
-    "ended" -> Just PEnded
-    _ -> Nothing
-
-instance FromField NamePhase where fromField = fromTextField_ textDecode
-
-instance ToField NamePhase where toField = toField . textEncode
 
 data TxRef = TxRef {txHash :: TxHash, txBlock :: Word64}
   deriving (Eq, Show)
@@ -1914,8 +1872,6 @@ decodeAll decode = either (E.throwIO . StoreDecodeError) pure . traverse decode
 firstDecoded :: (row -> Either Text a) -> IO [row] -> IO (Maybe a)
 firstDecoded decode rows = rows >>= fmap listToMaybe . decodeAll decode . take 1
 {-# INLINE firstDecoded #-}
-
-$(JQ.deriveToJSON (enumJSON $ dropPrefix "P") ''NamePhase)
 
 $(JQ.deriveToJSON (enumJSON $ dropPrefix "RT") ''RegistrationTx)
 

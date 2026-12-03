@@ -589,6 +589,24 @@ Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
+              UPDATE name_orders
+              SET stage = 'browser', sent_order = ?, term_ends = ?, link_expires_at = ?, updated_at = ?
+              WHERE name_order_id = ? AND stage IN ('draft', 'browser') AND price IS NOT NULL
+              RETURNING name_order_id
+            
+Plan:
+SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
+              UPDATE name_orders
+              SET stage = 'sending', simplex_domain = ?, opens = ?, contact_link = ?, years = ?, term_ends = ?, terms = ?, sent_order = ?, last_view = NULL, shown = 0, updated_at = ?
+              WHERE name_order_id = ? AND stage = 'placed' AND registration_id = ?
+              RETURNING name_order_id
+            
+Plan:
+SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
               UPDATE xftp_file_descriptions
               SET file_descr_text = ?, file_descr_part_no = ?, file_descr_complete = ?
               WHERE file_descr_id = ?
@@ -2114,8 +2132,8 @@ Plan:
 
 Query: 
         INSERT INTO name_orders
-          (user_id, wallet_account_id, address, simplex_domain, opens, contact_link, code, years, term_ends, terms, stage, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,'draft',?,?)
+          (user_id, wallet_account_id, address, simplex_domain, opens, contact_link, code, price, years, term_ends, terms, stage, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)
         RETURNING name_order_id
       
 Plan:
@@ -5895,7 +5913,7 @@ SEARCH msg_deliveries USING INDEX idx_msg_deliveries_agent_msg_id (connection_id
 
 Query: 
       UPDATE name_orders
-      SET simplex_domain = ?, opens = ?, contact_link = ?, code = ?, years = ?, term_ends = ?, terms = ?, updated_at = ?
+      SET simplex_domain = ?, opens = ?, contact_link = ?, code = ?, price = ?, years = ?, term_ends = ?, terms = ?, updated_at = ?
       WHERE name_order_id = ? AND stage = 'draft' AND sent_order IS NULL
     
 Plan:
@@ -6599,8 +6617,8 @@ SEARCH bp USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
 
 Query: 
     SELECT
-      o.name_order_id, o.simplex_domain, o.opens, a.account_index, o.address, o.code, o.years, o.term_ends, o.terms, o.created_at,
-      o.contact_link, o.sent_order, o.stage, o.registration_id, o.refusal, o.last_view, o.shown
+      o.name_order_id, o.simplex_domain, o.opens, a.account_index, o.address, o.code, o.price, o.years, o.term_ends, o.terms,
+      o.created_at, o.contact_link, o.sent_order, o.stage, o.link_expires_at, o.registration_id, o.refusal, o.last_view, o.shown
     FROM name_orders o
     JOIN wallet_accounts a ON a.wallet_account_id = o.wallet_account_id
    WHERE o.user_id = ? AND o.name_order_id = ?
@@ -6610,8 +6628,8 @@ SEARCH a USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
     SELECT
-      o.name_order_id, o.simplex_domain, o.opens, a.account_index, o.address, o.code, o.years, o.term_ends, o.terms, o.created_at,
-      o.contact_link, o.sent_order, o.stage, o.registration_id, o.refusal, o.last_view, o.shown
+      o.name_order_id, o.simplex_domain, o.opens, a.account_index, o.address, o.code, o.price, o.years, o.term_ends, o.terms,
+      o.created_at, o.contact_link, o.sent_order, o.stage, o.link_expires_at, o.registration_id, o.refusal, o.last_view, o.shown
     FROM name_orders o
     JOIN wallet_accounts a ON a.wallet_account_id = o.wallet_account_id
    WHERE o.user_id = ? ORDER BY o.name_order_id DESC
@@ -7528,6 +7546,10 @@ SEARCH chat_item_messages USING COVERING INDEX sqlite_autoindex_chat_item_messag
 SEARCH chat_items USING COVERING INDEX sqlite_autoindex_chat_items_1 (created_by_msg_id=?)
 SEARCH pending_group_messages USING COVERING INDEX idx_pending_group_messages_message_id (message_id=?)
 
+Query: DELETE FROM name_orders WHERE name_order_id = ? AND stage IN ('draft', 'browser') RETURNING name_order_id
+Plan:
+SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: DELETE FROM pending_group_messages WHERE group_member_id = ? AND message_id = ?
 Plan:
 SEARCH pending_group_messages USING INDEX idx_pending_group_messages_group_member_id (group_member_id=?)
@@ -8043,6 +8065,10 @@ Query: SELECT connection_id FROM connections WHERE user_id = ? AND group_member_
 Plan:
 SEARCH connections USING INDEX idx_connections_group_member_id (group_member_id=?)
 
+Query: SELECT contact_domain FROM contact_profiles WHERE contact_domain IS NOT NULL
+Plan:
+SCAN contact_profiles
+
 Query: SELECT contact_id FROM contacts WHERE user_id = ? AND (chat_item_ttl > 0 OR chat_item_ttl IS NULL)
 Plan:
 SEARCH contacts USING INDEX idx_contacts_chat_ts (user_id=?)
@@ -8498,6 +8524,10 @@ Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: SELECT stage, registration_id FROM name_orders
+Plan:
+SCAN name_orders
+
+Query: SELECT stage, registration_id, simplex_domain FROM name_orders
 Plan:
 SCAN name_orders
 
@@ -9103,7 +9133,7 @@ Query: UPDATE name_orders SET last_view = ?, shown = ?, updated_at = ? WHERE nam
 Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 
-Query: UPDATE name_orders SET stage = 'placed', registration_id = ?, updated_at = ? WHERE name_order_id = ? AND stage = 'sending'
+Query: UPDATE name_orders SET stage = 'placed', registration_id = ?, link_expires_at = NULL, updated_at = ? WHERE name_order_id = ? AND stage IN ('sending', 'browser')
 Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 

@@ -42,7 +42,7 @@ import Data.Word (Word8, Word16, Word32)
 import Simplex.Chat.Badges
 import Simplex.Chat.Badges.Types
 import Simplex.Chat.Names.Abi (Hex32)
-import Simplex.Chat.Names.Service (CodeState, NameRefusal, NameRequest, NamesDeployment, RegistrationId, RegistrationView, TermsLink, ToSign)
+import Simplex.Chat.Names.Service (CodeState, FoundOrder, NameRefusal, NameRequest, NamesDeployment, RegistrationId, RegistrationView, TermsLink, ToSign)
 import Simplex.Chat.PaymentService
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Eth.Address (Address)
@@ -154,6 +154,7 @@ data StoreServiceResponse
       }
   | STPNameToSign {toSign :: ToSign}
   | STPNameTerms {community :: Bool, terms :: TermsLink, text :: Text}
+  | STPNameOrders {orders :: [FoundOrder]}
 
 data BadgeCatalog = BadgeCatalog
   { prices :: [BadgePrice],

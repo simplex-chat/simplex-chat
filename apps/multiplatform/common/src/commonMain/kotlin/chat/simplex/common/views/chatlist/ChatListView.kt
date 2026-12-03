@@ -43,6 +43,7 @@ import chat.simplex.common.views.call.Call
 import chat.simplex.common.views.chat.item.*
 import chat.simplex.common.views.chat.topPaddingToContent
 import chat.simplex.common.views.badges.*
+import chat.simplex.common.views.names.openNameOrderLink
 import chat.simplex.common.views.newchat.*
 import chat.simplex.common.views.onboarding.*
 import chat.simplex.common.views.usersettings.*
@@ -817,6 +818,7 @@ fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel) {
 internal const val appLinkScheme = "simplexchat"
 internal const val connectionLinkScheme = "simplex"
 private const val badgeLinkPath = "/badge/code/"
+private const val nameOrderLinkPath = "/name/order"
 
 // the prefix of the raw text, not a parsed URI: a link that does not parse is still an app link
 fun isAppLink(uri: String): Boolean =
@@ -833,6 +835,8 @@ private fun openAppLink(rhId: Long?, uri: String) {
   val path = parsed.path ?: ""
   if (path.startsWith(badgeLinkPath)) {
     openBadgeLink(rhId, path.removePrefix(badgeLinkPath))
+  } else if (path == nameOrderLinkPath) {
+    chatModel.currentUser.value?.let(::openNameOrderLink)
   } else {
     AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.app_link_not_supported))
   }

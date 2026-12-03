@@ -47,7 +47,7 @@ import Simplex.Chat (defaultChatConfig)
 import Simplex.Chat.Controller (BadgeRedeemError (..), ChatError (..), ChatErrorType (..), badgeRetryInterval, chatErrorAgent)
 import Simplex.Chat.Library.Commands (badgeErrorRetry, badgeFailureTransient, badgeIssueFailure, badgeRenewal, badgeRetryAfter, badgeStalledInterval, boundedSubscriptionState, derivedBadgeAlert, resumableCharge, resumeHoldEnded, storeServiceErrorText, storeTransactionRef)
 import Simplex.Chat.Names.Abi (Hex32 (..))
-import Simplex.Chat.Names.Service (CodeState (..), NameRefusal (..), NamesDeployment (..), RegistrationId (..), TermsLink (..), ToSign (..))
+import Simplex.Chat.Names.Service (CodeState (..), FoundOrder (..), NamePhase (..), NameRefusal (..), NamesDeployment (..), RegistrationId (..), TermsLink (..), ToSign (..))
 import Simplex.Chat.PaymentService
 import qualified Simplex.Chat.Store.Badges as SB
 import Simplex.Chat.Types (BoolDef (..))
@@ -1627,7 +1627,8 @@ testServiceWireTags = do
           STPNameCode {minLength = 8, years = 5, state = CSUnused},
           STPNamesConfig {now = futureTime, deployment = NamesDeployment {chainId = 31337, tld = TLDSimplex, sponsor = address, resolver = address, namePolicy = address}, termStart = futureTime, years = 2, codesOnly = True},
           STPNameToSign {toSign = TSUnread},
-          STPNameTerms {community = False, terms = TermsLink {link = "https://simplex.chat/terms#sha256=00", hash = hash32}, text = "terms"}
+          STPNameTerms {community = False, terms = TermsLink {link = "https://simplex.chat/terms#sha256=00", hash = hash32}, text = "terms"},
+          STPNameOrders {orders = [FoundOrder {registrationId = RegistrationId "registration-1", invoiceId = Nothing, phase = PQueued, createdAt = futureTime, labelHash = hash32, sealed = "sealed"}]}
         ]
       hash32 = Hex32 $ B.replicate 32 7
       address = either error id $ strDecode "0x5147b65F547b766DBaf520127e8f59834475021E"
@@ -1686,6 +1687,7 @@ testServiceWireTags = do
       STPNamesConfig {} -> "namesConfig"
       STPNameToSign {} -> "nameToSign"
       STPNameTerms {} -> "nameTerms"
+      STPNameOrders {} -> "nameOrders"
     errorTag = \case
       STEBadRequest -> "bad_request"
       STEUnsupportedVersion -> "unsupported_version"

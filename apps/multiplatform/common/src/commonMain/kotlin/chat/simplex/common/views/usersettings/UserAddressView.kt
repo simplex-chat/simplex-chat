@@ -410,7 +410,7 @@ private fun UserAddressLayout(
             when {
               shownName != null && user != null -> SettingsActionItem(painterResource(MR.images.ic_at), shownName.simplexDomain, click = { showSimplexName(user.remoteHostId, user, shownName.nameOrderId) }, iconColor = MaterialTheme.colors.secondary)
               domain != null -> SettingsActionItem(painterResource(MR.images.ic_at), "$domain", click = setNameByHand, iconColor = MaterialTheme.colors.secondary)
-              nameOrder != null && user != null -> NameOrderRow(user.displayName, nameOrder) { showNameRegistration(user.remoteHostId, user, nameOrder.nameOrderId) }
+              nameOrder != null && user != null -> NameOrderRow(user.displayName, nameOrder) { showNameOrder(user.remoteHostId, user, nameOrder) }
               else -> SettingsActionItem(
                 painterResource(MR.images.ic_at),
                 generalGetString(MR.strings.get_simplex_name_beta),
