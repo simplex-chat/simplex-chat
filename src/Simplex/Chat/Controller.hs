@@ -471,6 +471,7 @@ data ChatCommand
   | APIGetNameOrders {userId :: UserId}
   | APIGetNameTerms {userId :: UserId, simplexName :: StrJSON "SimplexDomain" SimplexDomain}
   | APISelectOrderName {userId :: UserId, nameOrderId :: Int64, simplexName :: StrJSON "SimplexDomain" SimplexDomain, opens :: NameOpens, termsHash :: Hex32}
+  | APIRemoveOrderName {userId :: UserId, nameOrderId :: Int64}
   | CheckNameCode Text
   | SearchName (StrJSON "SimplexDomain" SimplexDomain)
   | RegisterName (StrJSON "SimplexDomain" SimplexDomain) Text NameOpens (Maybe Hex32)
@@ -795,6 +796,7 @@ allowRemoteCommand = \case
   APIGetNameOrders {} -> False
   APIGetNameTerms {} -> False
   APISelectOrderName {} -> False
+  APIRemoveOrderName {} -> False
   CheckNameCode _ -> False
   SearchName _ -> False
   RegisterName {} -> False

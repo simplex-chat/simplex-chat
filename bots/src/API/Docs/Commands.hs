@@ -434,6 +434,7 @@ undocumentedCommands =
     "APIRegisterNameWithCode",
     "APIRegisterToken",
     "APIRejectCall",
+    "APIRemoveOrderName",
     "APIReorderChatTags",
     "APIReportMessage",
     "APIRequestBadge",

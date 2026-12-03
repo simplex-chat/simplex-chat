@@ -57,7 +57,7 @@ import Simplex.Chat.Store (AddressSettings (..), AutoAccept (..), StoreError (..
 import Simplex.Chat.Styled
 import Simplex.Chat.Names (SimplexDomainClaim (..), claimDomain)
 import Simplex.Chat.Names.Service (RegistrationId (..))
-import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameTermsText (..), NotRegisteredReason (..), RegistrationStage (..))
+import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameShownOn (..), NameTermsText (..), NotRegisteredReason (..), RegistrationStage (..))
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
@@ -1964,7 +1964,7 @@ viewNameOrders orders wordsShown =
   map viewNameOrderStage orders <> ["the wallet words are not shown yet, to show: " <> highlight' "/_wallet export master" | not wordsShown]
 
 viewNameOrderStage :: NameOrder -> StyledString
-viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, stage} =
+viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, opens, stage} =
   plain $ "name order " <> tshow nameOrderId <> " " <> safeDecodeUtf8 (strEncode d) <> ": " <> stageText
   where
     stageText = case stage of
@@ -1975,7 +1975,10 @@ viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, stage} =
         RGOrdering -> "ordering"
         RGWaiting {registerAfter} -> "waiting until " <> tshow registerAfter
         RGRegistering -> "registering"
-        RGRegistered {expiresAt} -> "registered until " <> tshow expiresAt
+        RGRegistered {expiresAt, shownOn} -> "registered until " <> tshow expiresAt <> case (opens, shownOn) of
+          (NOAddress, NSONone) -> ", not shown on your address"
+          (_, NSOAnother {simplexDomain = StrJSON shown}) -> ", your address shows " <> safeDecodeUtf8 (strEncode shown)
+          _ -> ""
         RGTaken -> "taken by another order"
         RGNotRegistered {reason} -> "not registered, " <> case reason of
           RNFailed {failReason} -> "failed: " <> textEncode failReason
@@ -3038,6 +3041,7 @@ viewChatError isCmd logLevel testView = \case
             NOEDeploymentNotPinned -> "the service names a registry this app does not use"
             NOEOrderNotDraft -> "the order is already sent"
             NOEOrderNotTaken -> "the order's name is not taken"
+            NOENameNotShown -> "the name is not shown on your address"
             NOEServiceRefused {refusal, retryAfter} -> "the service refused: " <> refusal <> maybe "" (\s -> ", retry in " <> tshow s <> " seconds") retryAfter
             NOEInvalidResponse {message} -> "invalid service response: " <> message
        in ["cannot order name: " <> plain reason]

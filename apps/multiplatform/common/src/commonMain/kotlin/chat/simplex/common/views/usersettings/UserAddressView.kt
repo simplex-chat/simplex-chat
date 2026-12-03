@@ -272,6 +272,31 @@ fun showAddShortLinkAlert(
   )
 }
 
+fun showSetUserName(user: User) {
+  val domain = user.profile.contactDomain?.domain
+  ModalManager.start.showCustomModal { close ->
+    SetSimplexDomainView(
+      title = generalGetString(MR.strings.set_simplex_name),
+      footer = generalGetString(MR.strings.set_user_simplex_name_footer),
+      placeholder = "@yourname.simplex",
+      simplexName = if (domain == null) "" else "@$domain",
+      registerBackgroundClose = true,
+      broadcastWarning = generalGetString(MR.strings.profile_update_will_be_sent_to_contacts),
+      save = { simplexDomain ->
+        try {
+          val u = chatModel.controller.apiSetUserDomain(user.remoteHostId, simplexDomain)
+          withContext(Dispatchers.Main) { chatModel.updateUser(u) }
+          true
+        } catch (e: Exception) {
+          Log.e(TAG, "apiSetUserDomain: ${e.message}")
+          false
+        }
+      },
+      close = close
+    )
+  }
+}
+
 @Composable
 private fun UserAddressLayout(
   user: User?,
@@ -377,34 +402,15 @@ private fun UserAddressLayout(
 
           SectionDividerSpaced()
           val domain = user?.profile?.contactDomain?.domain
-          val nameOrder = NamesModel.current.takeIf { user != null && NamesModel.rhId.value == user.remoteHostId && NamesModel.userId.value == user.userId }
-          val setNameByHand = {
-            ModalManager.start.showCustomModal { close ->
-              SetSimplexDomainView(
-                title = generalGetString(MR.strings.set_simplex_name),
-                footer = generalGetString(MR.strings.set_user_simplex_name_footer),
-                placeholder = "@yourname.simplex",
-                simplexName = if (domain == null) "" else "@$domain",
-                registerBackgroundClose = true,
-                broadcastWarning = generalGetString(MR.strings.profile_update_will_be_sent_to_contacts),
-                save = { simplexDomain ->
-                  try {
-                    val u = chatModel.controller.apiSetUserDomain(user?.remoteHostId, simplexDomain)
-                    withContext(Dispatchers.Main) { chatModel.updateUser(u) }
-                    true
-                  } catch (e: Exception) {
-                    Log.e(TAG, "apiSetUserDomain: ${e.message}")
-                    false
-                  }
-                },
-                close = close
-              )
-            }
-          }
+          val userNames = user != null && NamesModel.rhId.value == user.remoteHostId && NamesModel.userId.value == user.userId
+          val nameOrder = NamesModel.current.takeIf { userNames }
+          val shownName = NamesModel.orders.value.firstOrNull { it.simplexDomain == domain && (it.registration as? RegistrationStage.Registered)?.shownOn is NameShownOn.This }?.takeIf { userNames }
+          val setNameByHand = { if (user != null) showSetUserName(user) }
           SectionView(title = if (domain != null || nameOrder != null) generalGetString(MR.strings.your_simplex_name) else null) {
             when {
+              shownName != null && user != null -> SettingsActionItem(painterResource(MR.images.ic_at), shownName.simplexDomain, click = { showSimplexName(user.remoteHostId, user, shownName.nameOrderId) }, iconColor = MaterialTheme.colors.secondary)
               domain != null -> SettingsActionItem(painterResource(MR.images.ic_at), "$domain", click = setNameByHand, iconColor = MaterialTheme.colors.secondary)
-              nameOrder != null && user != null -> NameOrderRow(nameOrder) { showNameRegistration(user.remoteHostId, user, nameOrder.nameOrderId) }
+              nameOrder != null && user != null -> NameOrderRow(user.displayName, nameOrder) { showNameRegistration(user.remoteHostId, user, nameOrder.nameOrderId) }
               else -> SettingsActionItem(
                 painterResource(MR.images.ic_at),
                 generalGetString(MR.strings.get_simplex_name_beta),
@@ -418,6 +424,10 @@ private fun UserAddressLayout(
                 iconColor = MaterialTheme.colors.secondary
               )
             }
+          }
+          val shownUntil = (shownName?.registration as? RegistrationStage.Registered)?.expiresAt
+          if (shownUntil != null) {
+            SectionTextFooter(String.format(generalGetString(MR.strings.names_registered_until), localDate(shownUntil)))
           }
 
           SectionDividerSpaced()

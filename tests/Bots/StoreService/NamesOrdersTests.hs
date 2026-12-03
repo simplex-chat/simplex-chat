@@ -130,7 +130,7 @@ import StoreService.Names.Phases (RegistrationId (..), awaitChange, newPhases)
 import Simplex.Chat.Names.Registration (DisputeDays, Registration (..), acceptanceDigest, codeDisputeDays, makeCommitment, methodDisputeDays, minDisputeDays, policyDomain, registerIntentDigest, sponsorDomain, termsKind)
 import Simplex.Chat.Names.Service (CodeState (..), NameRefusal (NRUnknown), NamesDeployment (..), RevealLinks (..), TermsLink (..))
 import Simplex.Chat.Names.Sign (NameAccount (..), NameRequestKey (NameRequestKey, binding), bindRequestKey, nameAccount, nameRegistration, orderFields, signReveal)
-import Simplex.Chat.Names.Types (NameTermsText (..), NotRegisteredReason (..), RegistrationStage (..), nameTermsText, registrationStage, shownNameCode)
+import Simplex.Chat.Names.Types (NameShownOn (..), NameTermsText (..), NotRegisteredReason (..), RegistrationStage (..), nameTermsText, registrationStage, shownNameCode)
 import Simplex.Chat.Wallet (WalletAddress (..))
 import Simplex.Messaging.Crypto.BIP39 (mkEntropy)
 import Simplex.Messaging.Crypto.BIP44 (mkAccountIndex)
@@ -2235,14 +2235,15 @@ testRegistrationStage :: IO ()
 testRegistrationStage = do
   let at s = RoundedSystemTime $ floor (utcTimeToPOSIXSeconds t0) + s
       later = at 60
-      stage = registrationStage t0
+      stage shown = registrationStage t0 shown NSOThis
       committed = PVCommitted later (at 600)
   map (stage False) [PVUnpaid, PVQueued, PVCommitting] `shouldBe` replicate 3 RGOrdering
   stage False (committed SSigned) `shouldBe` RGWaiting {registerAfter = roundedToUTCTime later}
-  registrationStage (roundedToUTCTime later) False (committed SSigned) `shouldBe` RGRegistering
+  registrationStage (roundedToUTCTime later) False NSOThis (committed SSigned) `shouldBe` RGRegistering
   map (stage False . committed) [SLapsed, SAwaiting TSUnread] `shouldBe` [RGRegistering, RGRegistering]
   stage False (PVRegistered later Nothing) `shouldBe` RGRegistering
-  stage True (PVRegistered later Nothing) `shouldBe` RGRegistered {expiresAt = roundedToUTCTime later}
+  stage True (PVRegistered later Nothing) `shouldBe` RGRegistered {expiresAt = roundedToUTCTime later, shownOn = NSOThis}
+  registrationStage t0 True NSONone (PVRegistered later Nothing) `shouldBe` RGRegistered {expiresAt = roundedToUTCTime later, shownOn = NSONone}
   stage False PVTaken `shouldBe` RGTaken
   stage False (PVFailed FRUnread Nothing) `shouldBe` RGRegistering
   stage False (PVFailed FRRegistryRefused Nothing) `shouldBe` RGNotRegistered {reason = RNFailed FRRegistryRefused}

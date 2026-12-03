@@ -11,6 +11,7 @@ module Simplex.Chat.Names.Types
     NameOrderKind (..),
     NameOrderStage (..),
     RegistrationStage (..),
+    NameShownOn (..),
     NotRegisteredReason (..),
     NameSearch (..),
     NameAvailability (..),
@@ -88,9 +89,15 @@ data RegistrationStage
   = RGOrdering
   | RGWaiting {registerAfter :: UTCTime}
   | RGRegistering
-  | RGRegistered {expiresAt :: UTCTime}
+  | RGRegistered {expiresAt :: UTCTime, shownOn :: NameShownOn}
   | RGTaken
   | RGNotRegistered {reason :: NotRegisteredReason}
+  deriving (Eq, Show)
+
+data NameShownOn
+  = NSOThis
+  | NSOAnother {simplexDomain :: StrJSON "SimplexDomain" SimplexDomain}
+  | NSONone
   deriving (Eq, Show)
 
 data NotRegisteredReason
@@ -127,6 +134,7 @@ data NameOrderError
   | NOEDeploymentNotPinned
   | NOEOrderNotDraft
   | NOEOrderNotTaken
+  | NOENameNotShown
   | NOEServiceRefused {refusal :: Text, retryAfter :: Maybe Int}
   | NOEInvalidResponse {message :: Text}
   deriving (Show)
@@ -184,8 +192,8 @@ nameOrderActive NameOrder {stage} = case stage of
   NOSDraft -> False
   NOSRefused {} -> False
 
-registrationStage :: UTCTime -> Bool -> PhaseView -> RegistrationStage
-registrationStage now shown = \case
+registrationStage :: UTCTime -> Bool -> NameShownOn -> PhaseView -> RegistrationStage
+registrationStage now shown shownOn = \case
   PVUnpaid -> RGOrdering
   PVQueued -> RGOrdering
   PVCommitting -> RGOrdering
@@ -196,7 +204,7 @@ registrationStage now shown = \case
   PVCommitted {} -> RGRegistering
   PVRegistering -> RGRegistering
   PVRegistered {expiresAt}
-    | shown -> RGRegistered {expiresAt = roundedToUTCTime expiresAt}
+    | shown -> RGRegistered {expiresAt = roundedToUTCTime expiresAt, shownOn}
     | otherwise -> RGRegistering
   PVTaken -> RGTaken
   PVFailed {reason = FRUnread} -> RGRegistering
@@ -210,6 +218,8 @@ $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "NO") ''NameOpens)
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "NOK") ''NameOrderKind)
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "RN") ''NotRegisteredReason)
+
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "NSO") ''NameShownOn)
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "RG") ''RegistrationStage)
 

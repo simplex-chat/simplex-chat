@@ -12,9 +12,14 @@ import chat.simplex.common.views.helpers.rememberAppBarHandler
 import chat.simplex.common.views.names.NameOrderView
 import chat.simplex.common.views.names.NameRegistrationLayout
 import chat.simplex.common.views.names.NameRegistrationView
+import chat.simplex.common.views.names.SimplexNameView
+import chat.simplex.common.views.names.SimplexNamesView
 import chat.simplex.common.views.names.loadNameOrders
+import chat.simplex.common.views.names.removeOrderName
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
 
@@ -62,6 +67,8 @@ class NamesTest : RecordedApiTest() {
     onNodeWithText("Ordering").assertExists()
     onNodeWithText("REGISTRATION_ID").assertExists()
     onNodeWithText("SN8-CODE…SHOWN").assertExists()
+    onNodeWithText("0x014f…9b73").assertExists()
+    onNodeWithText("Your name address is public. Send it with the order reference in any support requests.").assertExists()
   }
 
   @Test
@@ -96,7 +103,7 @@ class NamesTest : RecordedApiTest() {
     runBlocking { loadNameOrders(null, User.sampleData) }
     waitForIdle()
     val order = NamesModel.orders.value.single()
-    assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Registered(Instant.parse("2099-01-01T12:00:00Z"))), order.stage)
+    assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Registered(Instant.parse("2099-01-01T12:00:00Z"), NameShownOn.This)), order.stage)
     assertFalse(order.active)
     assertFalse(NamesModel.wordsShown.value)
     assertNull(NamesModel.current)
@@ -108,6 +115,60 @@ class NamesTest : RecordedApiTest() {
     }
     onNodeWithText("alicebakery.simplex is yours").assertExists()
     onNodeWithText("Save your key").assertExists()
+  }
+
+  @Test
+  fun registeredName() = recorded("names/order-registered") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        SimplexNameView(null, User.sampleData, order.nameOrderId)
+      }
+    }
+    onNodeWithText("Your SimpleX name").assertExists()
+    onNodeWithText("alicebakery.simplex").assertExists()
+    onNodeWithText("Copy").assertExists()
+    onNodeWithText("Not saved yet").assertExists()
+    onNodeWithText("Remove name").assertExists()
+  }
+
+  @Test
+  fun removeName() = recorded("names/order-removed") {
+    val recording = Json.parseToJsonElement(fixtureText("names/order-registered")).jsonObject.getValue("commands").jsonObject
+    val registered = (json.decodeFromString<API>(recording.getValue("/_name orders 1").toString()) as API.Result).res as CR.NameOrdersR
+    NamesModel.set(null, 1, registered.nameOrders, registered.wordsShown)
+    runBlocking { removeOrderName(null, registered.nameOrders.single()) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Registered(Instant.parse("2099-01-01T12:00:00Z"), NameShownOn.None)), order.stage)
+    assertNull(ChatModel.currentUser.value?.profile?.contactDomain)
+    assertEquals("alice", ChatModel.currentUser.value?.localDisplayName)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        SimplexNameView(null, User.sampleData, order.nameOrderId)
+      }
+    }
+    onNodeWithText("This name is not shown on your address.").assertExists()
+    onNodeWithText("Remove name").assertDoesNotExist()
+  }
+
+  @Test
+  fun replacedName() = recorded("names/order-replaced") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Registered(Instant.parse("2099-01-01T12:00:00Z"), NameShownOn.Another("alicebakes.simplex"))), order.stage)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        SimplexNamesView(User.sampleData, setNameByHand = {})
+      }
+    }
+    onNodeWithText("SimpleX names").assertExists()
+    onNodeWithText("Replaced by alicebakes.simplex").assertExists()
+    onNodeWithText("Register a name").assertExists()
+    onNodeWithText("Not saved yet").assertExists()
   }
 
   @Test

@@ -35,10 +35,11 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (UTCTime)
 import Simplex.Chat.Badges.Code (nameLengthInt, namePrepaidCodeLength, parseNameCode)
+import Simplex.Chat.Names (claimDomain)
 import Simplex.Chat.Names.Service (RegistrationId (..), RegistrationView (..), SentFields)
 import Simplex.Chat.Names.Types
 import Simplex.Chat.Store.Shared (StoreError (..))
-import Simplex.Chat.Types (User (..))
+import Simplex.Chat.Types (LocalProfile (..), User (..))
 import Simplex.Chat.Wallet (walletAddress)
 import Simplex.Messaging.Agent.Protocol (SimplexDomain)
 import Simplex.Messaging.Agent.Store.DB (BoolInt (..))
@@ -105,14 +106,17 @@ getUnsentDraftNameOrder db User {userId} =
     DB.query db "SELECT name_order_id, simplex_domain FROM name_orders WHERE user_id = ? AND stage = 'draft' AND sent_order IS NULL" (Only userId)
 
 getNameOrder :: DB.Connection -> User -> UTCTime -> Int64 -> ExceptT StoreError IO StoredNameOrder
-getNameOrder db User {userId} now nameOrderId =
-  ExceptT . firstRow' (toStoredNameOrder now) (SENameOrderNotFound nameOrderId) $
+getNameOrder db user@User {userId} now nameOrderId =
+  ExceptT . firstRow' (toStoredNameOrder (userClaim user) now) (SENameOrderNotFound nameOrderId) $
     DB.query db (nameOrderQuery <> " WHERE o.user_id = ? AND o.name_order_id = ?") (userId, nameOrderId)
 
 getNameOrders :: DB.Connection -> User -> UTCTime -> ExceptT StoreError IO [StoredNameOrder]
-getNameOrders db User {userId} now =
-  liftEither . mapM (toStoredNameOrder now)
+getNameOrders db user@User {userId} now =
+  liftEither . mapM (toStoredNameOrder (userClaim user) now)
     =<< liftIO (DB.query db (nameOrderQuery <> " WHERE o.user_id = ? ORDER BY o.name_order_id DESC") (Only userId))
+
+userClaim :: User -> Maybe SimplexDomain
+userClaim User {profile = LocalProfile {contactDomain}} = claimDomain <$> contactDomain
 
 nameOrderQuery :: Query
 nameOrderQuery =
@@ -126,8 +130,8 @@ nameOrderQuery =
 
 type NameOrderRow = (Int64, SimplexDomain, NameOpens, AccountIndex, Address, Text, Int, UTCTime, Text, UTCTime) :. (Maybe Text, Maybe Text, Text, Maybe Text, Maybe Text, Maybe Text, BoolInt)
 
-toStoredNameOrder :: UTCTime -> NameOrderRow -> Either StoreError StoredNameOrder
-toStoredNameOrder now ((nameOrderId, simplexDomain, opens, accountIndex, address, code, years, termEnds, termsJSON, createdAt) :. (contactLink, sentOrder_, stage, registrationId, refusal, lastView_, BI shown)) = do
+toStoredNameOrder :: Maybe SimplexDomain -> UTCTime -> NameOrderRow -> Either StoreError StoredNameOrder
+toStoredNameOrder claimed now ((nameOrderId, simplexDomain, opens, accountIndex, address, code, years, termEnds, termsJSON, createdAt) :. (contactLink, sentOrder_, stage, registrationId, refusal, lastView_, BI shown)) = do
   terms <- decoded "terms" termsJSON
   sentOrder <- traverse (decoded "sent order") sentOrder_
   lastView <- traverse (decoded "registration view") lastView_
@@ -138,7 +142,7 @@ toStoredNameOrder now ((nameOrderId, simplexDomain, opens, accountIndex, address
   orderStage <- case (stage, registrationId, sentOrder) of
     ("draft", _, _) -> Right NOSDraft
     ("sending", _, Just _) -> Right NOSSending
-    ("placed", Just rid, Just _) -> Right NOSPlaced {registrationId = RegistrationId rid, registration = maybe RGOrdering (registrationStage now shown . vwPhase) lastView}
+    ("placed", Just rid, Just _) -> Right NOSPlaced {registrationId = RegistrationId rid, registration = maybe RGOrdering (registrationStage now shown shownOn . vwPhase) lastView}
     ("refused", _, _) -> Right NOSRefused {reference = RegistrationId <$> registrationId, refusal = fromMaybe "" refusal}
     _ -> invalid $ "has the stage " <> T.unpack stage <> " without its order"
   pure
@@ -163,6 +167,11 @@ toStoredNameOrder now ((nameOrderId, simplexDomain, opens, accountIndex, address
         shown
       }
   where
+    shownOn = case (opens, claimed) of
+      (NOAddress, Just d)
+        | d == simplexDomain -> NSOThis
+        | otherwise -> NSOAnother (StrJSON d)
+      _ -> NSONone
     invalid :: String -> Either StoreError a
     invalid e = Left $ SEInternalError $ "name order " <> show nameOrderId <> " " <> e
     decoded :: FromJSON a => String -> Text -> Either StoreError a

@@ -727,6 +727,15 @@ object ChatController {
   suspend fun apiSelectOrderName(rh: Long?, userId: Long, nameOrderId: Long, name: String, opens: NameOpens, termsHash: String): NameResult<NameOrder> =
     nameOrderResult(sendCmd(rh, CC.ApiSelectOrderName(userId, nameOrderId, name, opens, termsHash)))
 
+  suspend fun apiRemoveOrderName(rh: Long?, userId: Long, nameOrderId: Long): NameResult<Pair<User, NameOrder>> {
+    val r = sendCmd(rh, CC.ApiRemoveOrderName(userId, nameOrderId))
+    return when {
+      r is API.Result && r.res is CR.NameOrderR -> NameResult.Ok(r.res.user.updateRemoteHostId(rh) to r.res.nameOrder)
+      r is API.Error -> NameResult.Failed(r.err)
+      else -> NameResult.Failed(null)
+    }
+  }
+
   private fun nameOrderResult(r: API): NameResult<NameOrder> =
     when {
       r is API.Result && r.res is CR.NameOrderR -> NameResult.Ok(r.res.nameOrder)
@@ -757,6 +766,7 @@ object ChatController {
         is NameOrderError.DeploymentNotPinned -> return generalGetString(MR.strings.names_error_deployment_not_pinned)
         is NameOrderError.OrderNotDraft -> return generalGetString(MR.strings.names_error_order_not_draft)
         is NameOrderError.OrderNotTaken -> return generalGetString(MR.strings.names_error_order_not_taken)
+        is NameOrderError.NameNotShown -> return generalGetString(MR.strings.names_error_name_not_shown)
         is NameOrderError.ServiceRefused -> return nameRefusalText(e.refusal)
         is NameOrderError.InvalidResponse -> return String.format(generalGetString(MR.strings.names_error_invalid_response), e.message)
       }
@@ -4416,6 +4426,7 @@ sealed class CC {
   class ApiRegisterNameWithCode(val userId: Long, val nameOrderId: Long, val termsHash: String): CC()
   class ApiGetNameTerms(val userId: Long, val name: String): CC()
   class ApiSelectOrderName(val userId: Long, val nameOrderId: Long, val name: String, val opens: NameOpens, val termsHash: String): CC()
+  class ApiRemoveOrderName(val userId: Long, val nameOrderId: Long): CC()
   class ApiGetNameOrders(val userId: Long): CC()
   // misc
   class ShowVersion(): CC()
@@ -4654,6 +4665,7 @@ sealed class CC {
     is ApiRegisterNameWithCode -> "/_name register $userId $nameOrderId $termsHash"
     is ApiGetNameTerms -> "/_name terms $userId $name"
     is ApiSelectOrderName -> "/_name select $userId $nameOrderId $name ${opens.cmdString} $termsHash"
+    is ApiRemoveOrderName -> "/_name remove $userId $nameOrderId"
     is ApiGetNameOrders -> "/_name orders $userId"
     is ShowVersion -> "/version"
     is ResetAgentServersStats -> "/reset servers stats"
@@ -4851,6 +4863,7 @@ sealed class CC {
     is ApiRegisterNameWithCode -> "apiRegisterNameWithCode"
     is ApiGetNameTerms -> "apiGetNameTerms"
     is ApiSelectOrderName -> "apiSelectOrderName"
+    is ApiRemoveOrderName -> "apiRemoveOrderName"
     is ApiGetNameOrders -> "apiGetNameOrders"
     is ShowVersion -> "showVersion"
     is ResetAgentServersStats -> "resetAgentServersStats"
@@ -7279,7 +7292,7 @@ sealed class CR {
   @Serializable @SerialName("walletMnemonic") class WalletMnemonic(val user: UserRef, val mnemonic: String): CR()
   @Serializable @SerialName("nameCodeCheck") class NameCodeCheckR(val user: UserRef, val nameCodeCheck: NameCodeCheck): CR()
   @Serializable @SerialName("nameSearch") class NameSearchR(val user: UserRef, val nameSearch: NameSearch): CR()
-  @Serializable @SerialName("nameOrder") class NameOrderR(val user: UserRef, val nameOrder: NameOrder): CR()
+  @Serializable @SerialName("nameOrder") class NameOrderR(val user: User, val nameOrder: NameOrder): CR()
   @Serializable @SerialName("nameTerms") class NameTermsR(val user: UserRef, val termsOfName: NameTermsText): CR()
   @Serializable @SerialName("nameOrders") class NameOrdersR(val user: UserRef, val nameOrders: List<NameOrder>, val wordsShown: Boolean): CR()
   @Serializable @SerialName("nameOrderChanged") class NameOrderChanged(val user: User, val nameOrder: NameOrder): CR()

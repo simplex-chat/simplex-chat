@@ -3620,6 +3620,9 @@ OrderNotDraft:
 OrderNotTaken:
 - type: "orderNotTaken"
 
+NameNotShown:
+- type: "nameNotShown"
+
 ServiceRefused:
 - type: "serviceRefused"
 - refusal: string
