@@ -1803,7 +1803,7 @@ testWaitingPerNetwork = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \c
   withTransaction cStore $ \db -> forM_ fillers $ \n -> createWaitingRegistration db (fillerReg n) btc 10000 Nothing orderTime
   atomically $ modifyTVar' ssWaiting $ M.insert network (map filler fillers <> [aliceRid])
   writeIORef cIps 7
-  fmap (KM.delete "retryAfter") <$> placeOrder ctx' (bobOrder 2) `shouldReturn` refusedWith 429 "rate_limited"
+  fmap (fmap (KM.delete "retryAfter")) <$> placeOrder ctx' (bobOrder 2) `shouldReturn` refusedWith 429 "rate_limited"
   r <- registrationById ctx' (filler (1 :: Int))
   withTransaction cStore (\db -> updateRegistration db r {nrPhase = OClosed ICCancelled, nrReveal = Nothing} orderTime) `shouldReturn` Written 2
   bobRid <- writeIORef cIps 7 >> waited ctx' (bobOrder 2)
