@@ -79,7 +79,7 @@ data class NameSearch(val simplexDomain: String, val availability: NameAvailabil
 
 @Serializable
 sealed class NameOrderKind {
-  @Serializable @SerialName("code") data class Code(val codeShown: String, val years: Int): NameOrderKind()
+  @Serializable @SerialName("code") data class Code(val codeShown: String, val minLength: Int, val years: Int): NameOrderKind()
 }
 
 @Serializable
@@ -146,6 +146,7 @@ sealed class NameOrderError {
     is TermsNotCurrent -> "termsNotCurrent"
     is DeploymentNotPinned -> "deploymentNotPinned"
     is OrderNotDraft -> "orderNotDraft"
+    is OrderNotTaken -> "orderNotTaken"
     is ServiceRefused -> "serviceRefused $refusal"
     is InvalidResponse -> "invalidResponse"
   }
@@ -160,6 +161,7 @@ sealed class NameOrderError {
   @Serializable @SerialName("termsNotCurrent") object TermsNotCurrent: NameOrderError()
   @Serializable @SerialName("deploymentNotPinned") object DeploymentNotPinned: NameOrderError()
   @Serializable @SerialName("orderNotDraft") object OrderNotDraft: NameOrderError()
+  @Serializable @SerialName("orderNotTaken") object OrderNotTaken: NameOrderError()
   @Serializable @SerialName("serviceRefused") class ServiceRefused(val refusal: String, val retryAfter: Int? = null): NameOrderError()
   @Serializable @SerialName("invalidResponse") class InvalidResponse(val message: String): NameOrderError()
 }

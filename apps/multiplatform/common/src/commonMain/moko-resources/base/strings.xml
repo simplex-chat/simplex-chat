@@ -3548,7 +3548,10 @@
   <string name="names_save_your_key">Save your key</string>
   <string name="names_taken_title">Someone registered it first</string>
   <string name="names_taken_body">%s was registered just before your order.</string>
-  <string name="names_taken_code">Your code stays with this order. To use it for another name, contact SimpleX support with the order reference.</string>
+  <string name="names_taken_code">Your code wasn\'t used: the app keeps it for another name.</string>
+  <string name="names_order_covers">Covers</string>
+  <string name="names_covers_one_name">One name, %d years</string>
+  <string name="names_search_another_name">Search another name</string>
   <string name="names_order_reference">Order reference</string>
   <string name="names_not_registered_title">Not registered</string>
   <string name="names_not_registered_body">%1$s was not registered: %2$s.</string>
@@ -3564,6 +3567,7 @@
   <string name="names_error_terms_not_current">The conditions changed. Search the name again.</string>
   <string name="names_error_deployment_not_pinned">The service uses a registry this app does not know. Update the app.</string>
   <string name="names_error_order_not_draft">This order is placed already.</string>
+  <string name="names_error_order_not_taken">This order\'s name was not taken.</string>
   <string name="names_error_invalid_response">Invalid service response: %s</string>
   <string name="names_error_unknown">unknown error</string>
   <string name="names_error_name_taken">This name is taken.</string>

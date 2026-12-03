@@ -45,7 +45,7 @@ class NamesTest : RecordedApiTest() {
     val order = NamesModel.orders.value.single()
     assertEquals("alicebakery.simplex", order.simplexDomain)
     assertEquals(NameOpens.Address, order.opens)
-    assertEquals(NameOrderKind.Code(codeShown = "SN8-CODE…SHOWN", years = 2), order.kind)
+    assertEquals(NameOrderKind.Code(codeShown = "SN8-CODE…SHOWN", minLength = 8, years = 2), order.kind)
     assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Ordering), order.stage)
     assertEquals(Instant.parse("2030-01-01T00:00:00Z"), order.termEnds)
     assertEquals(NameTermsText(community = false, link = "TERMS_LINK", termsHash = "TERMS_HASH", text = "SimpleX general terms v1"), order.terms)
@@ -75,7 +75,7 @@ class NamesTest : RecordedApiTest() {
     val now = mutableStateOf(registerAfter - 18.seconds)
     setContent {
       CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
-        NameRegistrationLayout("alice", order, now.value, wordsShown = false, close = {}, saveKey = {})
+        NameRegistrationLayout("alice", order, now.value, wordsShown = false, close = {}, saveKey = {}, searchAnother = {})
       }
     }
     onNodeWithText("0:18  The name is registered when the wait ends.").assertExists()
@@ -111,6 +111,18 @@ class NamesTest : RecordedApiTest() {
   }
 
   @Test
+  fun takenOrderSelectsAnotherName() = recorded("names/order-select") {
+    val terms = runBlocking { ChatController.apiGetNameTerms(null, 1, "alicebakes.simplex") }
+    assertEquals(NameTermsText(community = false, link = "TERMS_LINK", termsHash = "TERMS_HASH", text = "SimpleX general terms v1"), assertIs<NameResult.Ok<NameTermsText>>(terms).value)
+    val r = runBlocking { ChatController.apiSelectOrderName(null, 1, 1, "alicebakes.simplex", NameOpens.Address, "TERMS_HASH") }
+    val order = assertIs<NameResult.Ok<NameOrder>>(r).value
+    assertEquals("alicebakes.simplex", order.simplexDomain)
+    assertEquals(NameOrderKind.Code(codeShown = "SN8-CODE…SHOWN", minLength = 8, years = 2), order.kind)
+    assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Ordering), order.stage)
+    assertTrue(order.active)
+  }
+
+  @Test
   fun orderTakenEvent() = recorded("names/order-ordering") {
     runBlocking { loadNameOrders(null, User.sampleData) }
     waitForIdle()
@@ -128,7 +140,9 @@ class NamesTest : RecordedApiTest() {
       }
     }
     onNodeWithText("Someone registered it first").assertExists()
-    onNodeWithText("REGISTRATION_ID").assertExists()
+    onNodeWithText("Your code wasn't used: the app keeps it for another name.").assertExists()
+    onNodeWithText("One name, 2 years").assertExists()
+    onNodeWithText("Search another name").assertExists()
   }
 
   @Test
@@ -136,11 +150,11 @@ class NamesTest : RecordedApiTest() {
     val r = runBlocking { ChatController.apiCreateNameOrder(null, 1, "alicebakery.simplex", NameOpens.Address, "NAME_CODE") }
     val order = assertIs<NameResult.Ok<NameOrder>>(r).value
     assertEquals(NameOrderStage.Draft, order.stage)
-    assertEquals(NameOrderKind.Code(codeShown = "SN8-CODE…SHOWN", years = 2), order.kind)
+    assertEquals(NameOrderKind.Code(codeShown = "SN8-CODE…SHOWN", minLength = 8, years = 2), order.kind)
     assertEquals(NameTermsText(community = false, link = "TERMS_LINK", termsHash = "TERMS_HASH", text = "SimpleX general terms v1"), order.terms)
     setContent {
       CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
-        NameOrderView(null, User.sampleData, "NAME_CODE", remember { mutableStateOf(order) }, remember { mutableStateOf(false) }, onPlaced = {})
+        NameOrderView(User.sampleData, remember { mutableStateOf(order) }, remember { mutableStateOf(false) }, changeOpens = { NameResult.Ok(order) }, place = { NameResult.Ok(it) }, onPlaced = {})
       }
     }
     onNodeWithText("Check your order").assertExists()
