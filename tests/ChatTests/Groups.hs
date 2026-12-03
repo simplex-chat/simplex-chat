@@ -17402,6 +17402,7 @@ testSubmemberRemovedWithMessages ps = do
         alice ##> ("/_send #1(as_member=" <> show reviewerId <> ") text hi")
         alice <# "#team hi"
         [bob, cath] *<# "#team reviewer> hi"
+        withCCTransaction alice (\db -> DB.query_ db "SELECT item_status FROM chat_items WHERE item_sent = 1 AND item_text = 'hi'") `shouldEventuallyReturn` [Only ("snd_rcvd ok complete" :: String)]
         apiFixture "submembers/sent-as-member" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chat #1 count=1"]}
         eventsFixture "submembers/sent-as-member-removed-with-messages" events $ do
           bob ##> "/rm #team reviewer messages=on"
