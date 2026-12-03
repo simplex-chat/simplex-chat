@@ -16,6 +16,9 @@ index-state: 2026-11-28T00:00:00Z
 package directory
     hsc2hs-options: --cflag=-D_FILE_OFFSET_BITS=64
 
+package zstd
+    ghc-options: -optc-fvisibility=hidden -optc-DZSTDLIB_VISIBILITY= -optc-DZDICTLIB_VISIBILITY= -optc-DZSTDERRORLIB_VISIBILITY=
+
 constraints: zip +disable-bzip2 +disable-zstd, QuickCheck ==2.14.*
 
 if (arch(i386) || arch(arm)) && os(linux)
