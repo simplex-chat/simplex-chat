@@ -519,7 +519,10 @@ testImageOpenCApi _ =
       [ ("test.jpg", (400, 225), False),
         ("logo-large-rgba.png", (400, 114), True),
         ("webp/lossy.webp", (128, 128), False),
-        ("webp/lossless-alpha.webp", (400, 123), True)
+        ("webp/lossless-alpha.webp", (400, 123), True),
+        ("tiff/deflate.tiff", (16, 16), True),
+        ("tiff/jpeg.tiff", (16, 16), True),
+        ("tiff/float.tiff", (16, 16), True)
       ]
 
 testImageInfoLayoutCApi :: TestParams -> IO ()
