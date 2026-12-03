@@ -1,8 +1,12 @@
 package chat.simplex.common.views.names
 
+import SectionBottomSpacer
+import SectionDividerSpaced
 import SectionItemView
 import SectionItemViewSpaceBetween
+import SectionTextFooter
 import SectionView
+import TextIconSpaced
 import androidx.compose.desktop.ui.tooling.preview.Preview
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +42,7 @@ import chat.simplex.common.views.chat.item.previewDate
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.views.onboarding.OnboardingActionButton
 import chat.simplex.common.views.onboarding.TextButtonBelowOnboardingButton
+import chat.simplex.common.views.usersettings.SettingsActionItem
 import chat.simplex.common.views.usersettings.networkAndServers.ConditionsMarkdown
 import chat.simplex.common.views.usersettings.networkAndServers.internalUriHandler
 import chat.simplex.res.*
@@ -56,8 +61,9 @@ fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit) {
   val depth = ModalManager.start.openModalCount()
   ModalManager.start.showModalCloseable { close ->
     NamesWelcomeView(
+      profileName = user.displayName,
       ended = NamesModel.ended,
-      onEnded = { showNameRegistration(rhId, user, it.nameOrderId) },
+      onEnded = { showOrder(rhId, user, it) },
       onCode = { showNameCode(rhId, user, depth) },
       onOwnName = { close(); setNameByHand() }
     )
@@ -67,6 +73,48 @@ fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit) {
 fun showNameRegistration(rhId: Long?, user: User, nameOrderId: Long) {
   ModalManager.start.showModalCloseable { close ->
     NameRegistrationView(rhId, user, nameOrderId, close)
+  }
+}
+
+fun showSimplexNames(user: User, setNameByHand: () -> Unit) {
+  if (user.hidden || user.remoteHostId != null) {
+    setNameByHand()
+    return
+  }
+  withBGApi {
+    loadNameOrders(user.remoteHostId, user)
+    withContext(Dispatchers.Main) {
+      if (NamesModel.userId.value == user.userId && NamesModel.orders.value.any { it.stage !is NameOrderStage.Draft }) {
+        ModalManager.start.showModal(settings = true, cardScreen = true) { SimplexNamesView(user, setNameByHand) }
+      } else {
+        showNamesWelcome(user.remoteHostId, user, setNameByHand)
+      }
+    }
+  }
+}
+
+fun showSimplexName(rhId: Long?, user: User, nameOrderId: Long) {
+  ModalManager.start.showModal(settings = true, cardScreen = true) { SimplexNameView(rhId, user, nameOrderId) }
+}
+
+private fun showRecoveryKey(rhId: Long?) {
+  ModalManager.start.showModal { YourRecoveryKeyView(rhId) }
+}
+
+private fun showOrder(rhId: Long?, user: User, order: NameOrder) {
+  if (order.registration is RegistrationStage.Registered) showSimplexName(rhId, user, order.nameOrderId)
+  else showNameRegistration(rhId, user, order.nameOrderId)
+}
+
+suspend fun removeOrderName(rhId: Long?, order: NameOrder) {
+  val userId = NamesModel.userId.value ?: return
+  when (val r = chatModel.controller.apiRemoveOrderName(rhId, userId, order.nameOrderId)) {
+    is NameResult.Ok -> withContext(Dispatchers.Main) {
+      val (user, removed) = r.value
+      chatModel.updateUser(user)
+      NamesModel.update(rhId, user.userId, removed)
+    }
+    is NameResult.Failed -> showNameErrorAlert(r.err)
   }
 }
 
@@ -195,28 +243,211 @@ private fun nameLabel(text: String): String =
   text.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }.take(63)
 
 @Composable
-fun NameOrderRow(order: NameOrder, click: () -> Unit) {
-  val stage = when {
-    order.stage is NameOrderStage.Refused -> MR.strings.names_refused_title
-    else -> when (order.registration) {
-      is RegistrationStage.Registered -> MR.strings.names_step_registered
-      is RegistrationStage.Taken -> MR.strings.names_step_taken
-      is RegistrationStage.NotRegistered -> MR.strings.names_step_not_registered
-      else -> MR.strings.names_step_registering
-    }
-  }
+fun NameOrderRow(profileName: String, order: NameOrder, click: () -> Unit) {
   SectionItemView(click) {
     Icon(painterResource(MR.images.ic_at), null, tint = MaterialTheme.colors.secondary)
     Spacer(Modifier.width(DEFAULT_PADDING_HALF + 4.dp))
     Column {
       Text(order.simplexDomain)
-      Text(stringResource(stage), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.secondary)
+      Text(nameStateText(profileName, order), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.secondary)
     }
   }
 }
 
 @Composable
-fun NamesWelcomeView(ended: NameOrder?, onEnded: (NameOrder) -> Unit, onCode: () -> Unit, onOwnName: () -> Unit) {
+private fun nameStateText(profileName: String, order: NameOrder): String {
+  if (order.stage is NameOrderStage.Refused) return stringResource(MR.strings.names_refused_title)
+  return when (val r = order.registration) {
+    is RegistrationStage.Registered -> {
+      val until = localDate(r.expiresAt)
+      when {
+        order.opens == NameOpens.Empty -> stringResource(MR.strings.names_row_opens_nothing)
+        r.shownOn is NameShownOn.Another -> String.format(stringResource(MR.strings.names_replaced_by), r.shownOn.simplexDomain)
+        r.shownOn is NameShownOn.None -> String.format(stringResource(MR.strings.names_until_not_shown), until)
+        else -> String.format(stringResource(MR.strings.names_until_opens), until, String.format(stringResource(MR.strings.names_opens_address), profileName))
+      }
+    }
+    is RegistrationStage.Taken -> stringResource(MR.strings.names_step_taken)
+    is RegistrationStage.NotRegistered -> stringResource(MR.strings.names_step_not_registered)
+    else -> stringResource(MR.strings.names_step_registering)
+  }
+}
+
+@Composable
+fun SimplexNamesView(user: User, setNameByHand: () -> Unit) {
+  val orders = NamesModel.orders.value.filter { it.stage !is NameOrderStage.Draft }
+  SimplexNamesLayout(
+    user.displayName,
+    orders,
+    NamesModel.wordsShown.value,
+    openOrder = { showOrder(user.remoteHostId, user, it) },
+    register = { showNamesWelcome(user.remoteHostId, user, setNameByHand) },
+    showKey = { showRecoveryKey(user.remoteHostId) }
+  )
+}
+
+@Composable
+internal fun SimplexNamesLayout(profileName: String, orders: List<NameOrder>, wordsShown: Boolean, openOrder: (NameOrder) -> Unit, register: () -> Unit, showKey: () -> Unit) {
+  ColumnWithScrollBar {
+    AppBarTitle(stringResource(MR.strings.names_simplex_names))
+    SectionView(stringResource(MR.strings.names_your_names)) {
+      orders.forEach { order ->
+        SectionItemView({ openOrder(order) }) {
+          Column {
+            Text(order.simplexDomain, fontWeight = FontWeight.Medium)
+            Text(nameStateText(profileName, order), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.secondary)
+          }
+        }
+      }
+    }
+    SectionDividerSpaced()
+    SectionView {
+      SettingsActionItem(painterResource(MR.images.ic_add), stringResource(MR.strings.names_register_a_name), register, textColor = MaterialTheme.colors.primary, iconColor = MaterialTheme.colors.primary)
+    }
+    SectionDividerSpaced()
+    RecoveryKeySection(wordsShown, showKey)
+    SectionBottomSpacer()
+  }
+}
+
+@Composable
+private fun RecoveryKeySection(wordsShown: Boolean, showKey: () -> Unit) {
+  SectionView(stringResource(MR.strings.names_your_recovery_key)) {
+    SectionItemView(showKey) {
+      Icon(painterResource(MR.images.ic_vpn_key_filled), null, tint = MaterialTheme.colors.secondary)
+      TextIconSpaced()
+      Column {
+        Text(stringResource(MR.strings.names_key_protects))
+        if (!wordsShown) Text(stringResource(MR.strings.names_not_saved_yet), style = MaterialTheme.typography.caption, color = WarningOrange)
+      }
+    }
+  }
+  SectionTextFooter(stringResource(MR.strings.names_one_key_footer))
+}
+
+@Composable
+fun SimplexNameView(rhId: Long?, user: User, nameOrderId: Long) {
+  val order = NamesModel.order(nameOrderId) ?: return
+  val clipboard = LocalClipboardManager.current
+  val removing = remember { mutableStateOf(false) }
+  fun removeName() {
+    val registered = order.registration as? RegistrationStage.Registered ?: return
+    AlertManager.shared.showAlertDialog(
+      title = generalGetString(MR.strings.names_remove_name_question),
+      text = String.format(generalGetString(MR.strings.names_remove_name_text), order.simplexDomain, localDate(registered.expiresAt)),
+      confirmText = generalGetString(MR.strings.names_remove_name),
+      destructive = true,
+      onConfirm = {
+        if (!removing.value) {
+          removing.value = true
+          withBGApi {
+            try {
+              removeOrderName(rhId, order)
+            } finally {
+              withContext(Dispatchers.Main) { removing.value = false }
+            }
+          }
+        }
+      }
+    )
+  }
+  SimplexNameLayout(
+    user.displayName,
+    order,
+    NamesModel.wordsShown.value,
+    copy = {
+      clipboard.setText(AnnotatedString(order.simplexDomain))
+      showToast(generalGetString(MR.strings.copied))
+    },
+    showKey = { showRecoveryKey(rhId) },
+    removeName = ::removeName
+  )
+}
+
+@Composable
+internal fun SimplexNameLayout(profileName: String, order: NameOrder, wordsShown: Boolean, copy: () -> Unit, showKey: () -> Unit, removeName: () -> Unit) {
+  val registered = order.registration as? RegistrationStage.Registered
+  ColumnWithScrollBar {
+    AppBarTitle(stringResource(MR.strings.your_simplex_name))
+    SectionView {
+      SectionItemViewSpaceBetween {
+        Text(order.simplexDomain, fontWeight = FontWeight.Medium)
+        Text(stringResource(MR.strings.copy_verb), Modifier.clickable(onClick = copy), color = MaterialTheme.colors.primary)
+      }
+      if (registered != null) {
+        NameRow(stringResource(MR.strings.names_order_until), localDate(registered.expiresAt))
+      }
+      NameRow(
+        stringResource(MR.strings.names_order_opens),
+        if (order.opens == NameOpens.Empty) stringResource(MR.strings.names_opens_nothing) else String.format(stringResource(MR.strings.names_opens_address), profileName)
+      )
+    }
+    when (val shownOn = registered?.shownOn) {
+      is NameShownOn.Another -> SectionTextFooter(String.format(stringResource(MR.strings.names_replaced_by), shownOn.simplexDomain))
+      is NameShownOn.None -> if (order.opens == NameOpens.Address) SectionTextFooter(stringResource(MR.strings.names_error_name_not_shown))
+      else -> {}
+    }
+    SectionDividerSpaced()
+    RecoveryKeySection(wordsShown, showKey)
+    if (registered?.shownOn is NameShownOn.This) {
+      SectionDividerSpaced()
+      SectionView {
+        SettingsActionItem(painterResource(MR.images.ic_delete), stringResource(MR.strings.names_remove_name), removeName, textColor = Color.Red, iconColor = Color.Red)
+      }
+    }
+    SectionBottomSpacer()
+  }
+}
+
+@Composable
+fun YourRecoveryKeyView(rhId: Long?) {
+  val words = remember { mutableStateOf<List<String>?>(null) }
+  fun reveal() {
+    authenticate(generalGetString(MR.strings.names_your_recovery_key), "", oneTime = true) { laResult ->
+      if (laResult == LAResult.Success || laResult is LAResult.Unavailable) {
+        withBGApi {
+          when (val r = chatModel.controller.apiExportWalletMnemonic(rhId)) {
+            is NameResult.Ok -> withContext(Dispatchers.Main) {
+              words.value = r.value.split(" ").filter { it.isNotEmpty() }
+              NamesModel.wordsShown.value = true
+            }
+            is NameResult.Failed -> showNameErrorAlert(r.err)
+          }
+        }
+      }
+    }
+  }
+  YourRecoveryKeyLayout(words, ::reveal)
+}
+
+@Composable
+internal fun YourRecoveryKeyLayout(words: MutableState<List<String>?>, reveal: () -> Unit) {
+  val shown = words.value
+  NamesStep(
+    title = stringResource(MR.strings.names_your_recovery_key),
+    primary = if (shown == null) MR.strings.names_reveal to reveal else MR.strings.hide_verb to { words.value = null }
+  ) {
+    NamesText(stringResource(MR.strings.names_recovery_key_body))
+    if (shown != null) RecoveryWords(shown) else MaskedWords()
+    Text(stringResource(MR.strings.names_screen_private), Modifier.fillMaxWidth(), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.secondary, textAlign = TextAlign.Center)
+  }
+}
+
+@Composable
+private fun MaskedWords() {
+  Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    repeat(8) {
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repeat(3) {
+          Box(Modifier.weight(1f).height(22.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.appColors.sentMessage))
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun NamesWelcomeView(profileName: String, ended: NameOrder?, onEnded: (NameOrder) -> Unit, onCode: () -> Unit, onOwnName: () -> Unit) {
   NamesStep(
     title = stringResource(MR.strings.your_simplex_name),
     primary = MR.strings.names_i_have_a_code to onCode,
@@ -225,7 +456,7 @@ fun NamesWelcomeView(ended: NameOrder?, onEnded: (NameOrder) -> Unit, onCode: ()
     NamesText(stringResource(MR.strings.names_welcome_body))
     if (ended != null) {
       Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.appColors.sentMessage)) {
-        NameOrderRow(ended) { onEnded(ended) }
+        NameOrderRow(profileName, ended) { onEnded(ended) }
       }
     }
     Spacer(Modifier.weight(1f))
@@ -649,6 +880,12 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
   val stage = order.stage
   val registration = order.registration.let { if (it is RegistrationStage.Waiting && now >= it.registerAfter) RegistrationStage.Registering else it }
   val code = (order.kind as NameOrderKind.Code)
+  val reference = when (stage) {
+    is NameOrderStage.Placed -> stage.registrationId.takeIf { registration !is RegistrationStage.Registered && registration !is RegistrationStage.Taken }
+    is NameOrderStage.Refused -> stage.reference
+    else -> null
+  }
+  val clipboard = LocalClipboardManager.current
   ColumnWithScrollBar(
     Modifier.padding(bottom = 20.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -703,14 +940,22 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
         is RegistrationStage.Registered -> {}
         else -> NameRow(stringResource(MR.strings.names_order_until), String.format(stringResource(MR.strings.names_until_years), localDate(order.termEnds), code.years))
       }
-      val reference = when (stage) {
-        is NameOrderStage.Placed -> stage.registrationId.takeIf { registration !is RegistrationStage.Registered && registration !is RegistrationStage.Taken }
-        is NameOrderStage.Refused -> stage.reference
-        else -> null
-      }
       if (reference != null) {
         NameRow(stringResource(MR.strings.names_order_reference), reference)
+        val address = order.account.address
+        val supportDetails = String.format(stringResource(MR.strings.names_support_details), reference, address)
+        NameRow(
+          stringResource(MR.strings.names_order_name_address),
+          address.take(6) + "…" + address.takeLast(4),
+          action = painterResource(MR.images.ic_content_copy) to {
+            clipboard.setText(AnnotatedString(supportDetails))
+            showToast(generalGetString(MR.strings.copied))
+          }
+        )
       }
+    }
+    if (reference != null) {
+      SectionTextFooter(stringResource(MR.strings.names_support_footer))
     }
     if (registration !is RegistrationStage.Taken) {
       Text(stringResource(MR.strings.names_free_name), Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF), color = MaterialTheme.colors.secondary, textAlign = TextAlign.End)
@@ -873,7 +1118,7 @@ private fun previewOrder(stage: NameOrderStage) = NameOrder(
 @Preview
 @Composable
 fun PreviewNamesWelcome() {
-  SimpleXTheme { NamesWelcomeView(ended = null, onEnded = {}, onCode = {}, onOwnName = {}) }
+  SimpleXTheme { NamesWelcomeView(profileName = "Alice", ended = null, onEnded = {}, onCode = {}, onOwnName = {}) }
 }
 
 @Preview
@@ -927,7 +1172,7 @@ fun PreviewNameRegistering() {
 @Composable
 fun PreviewNameRegistered() {
   SimpleXTheme {
-    NameRegistrationLayout("Alice", previewOrder(NameOrderStage.Placed("r1", RegistrationStage.Registered(previewDate))), previewDate, wordsShown = false, close = {}, saveKey = {}, searchAnother = {})
+    NameRegistrationLayout("Alice", previewOrder(NameOrderStage.Placed("r1", RegistrationStage.Registered(previewDate, NameShownOn.This))), previewDate, wordsShown = false, close = {}, saveKey = {}, searchAnother = {})
   }
 }
 

@@ -152,6 +152,25 @@ order with its conditions and their hash, `/name register <name> <code>
 terms=<hash>` registers it, and `/name orders` shows your orders. Add
 ` nothing` after the code for a name that opens nothing yet.
 
+## Your names and the recovery key
+
+**Settings** > **SimpleX names** lists the names of the current profile, each
+with its state: until when it is registered and what it opens, **Replaced by**
+when your address shows another name, or **not shown on your address** after you
+removed it. **Register a name** opens the welcome screen. With no names, the row
+opens the welcome screen itself.
+
+Tap a name to see it: **Copy** copies the name, **Until** is the end of its
+registration, **Opens** is what it opens. **Remove name** removes the name from
+your address: the name stays registered, your contacts no longer see it on your
+profile, and people who connect by it see **Unconfirmed name**. To show it
+again, set it by hand with **I already have a name**.
+
+**The key that protects your names** opens **Your recovery key**: one key for
+every profile on this device. **Not saved yet** shows until you see its words
+once. **Reveal** shows the words after the device's check; make sure no one
+can see your screen.
+
 ## If something doesn't work
 
 | Message | Meaning | Fix |

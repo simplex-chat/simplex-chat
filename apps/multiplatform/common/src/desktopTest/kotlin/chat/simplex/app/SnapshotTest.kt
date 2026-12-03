@@ -223,6 +223,10 @@ private val nameOrderScenes = listOf(
   SnapshotScene("NameOrders.Selection") { RecordedNameSelection() },
   SnapshotScene("NameOrders.Selected") { RecordedNameSelected() },
   SnapshotScene("NameOrders.WelcomeEnded") { RecordedNamesWelcomeEnded() },
+  SnapshotScene("NameOrders.Names") { RecordedSimplexNames() },
+  SnapshotScene("NameOrders.NameShown") { RecordedSimplexNameShown() },
+  SnapshotScene("NameOrders.NameRemoved") { RecordedSimplexNameRemoved() },
+  SnapshotScene("NameOrders.RecoveryKey") { RecoveryKeyMasked() },
 )
 
 private val previewsCallingCore = listOf(

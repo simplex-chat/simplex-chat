@@ -421,7 +421,7 @@ namesAppOrderTests =
 namesAppRegistrationTests :: SpecWith TestParams
 namesAppRegistrationTests =
   describe "StoreService names: app orders" $
-    it "registers a name ordered with a prepaid code over SMP: searches it, reads the order waiting, registering and registered, and sets the name on the address" testAppNameRegistered
+    it "registers a name ordered with a prepaid code over SMP: searches it, reads the order waiting, registering and registered, sets the name on the address, removes it from the address, and reads it replaced by another name" testAppNameRegistered
 
 data AppOrder = AppOrder
   { aoService :: ChatController,
@@ -533,6 +533,17 @@ testAppNameRegistered ps = withSmpServerAndNames ps $ \names -> withAppOrderServ
     alice <## "name order 1 alicebakery.simplex: registered until 2028-12-31 00:00:00 UTC"
     apiFixture "names/order-registered" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
     withCCTransaction alice (\db -> DB.query_ db "SELECT contact_domain FROM contact_profiles WHERE contact_domain IS NOT NULL" :: IO [Only Text]) `shouldReturn` [Only "alicebakery.simplex"]
+    apiFixture "names/order-removed" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name remove 1 1", "/_name orders 1"]}
+    alice ##> "/_name orders 1"
+    alice <## "name order 1 alicebakery.simplex: registered until 2028-12-31 00:00:00 UTC, not shown on your address"
+    alice <## "the wallet words are not shown yet, to show: /_wallet export master"
+    registerName names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakes" []) (contactNameRecord "alicebakes.simplex" $ T.pack shortLink)
+    alice ##> "/_set domain 1 alicebakes.simplex"
+    withCCTransaction alice (\db -> DB.query_ db "SELECT contact_domain FROM contact_profiles WHERE contact_domain IS NOT NULL" :: IO [Only Text]) `shouldEventuallyReturn` [Only "alicebakes.simplex"]
+    apiFixture "names/order-replaced" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    alice ##> "/_name orders 1"
+    alice <## "name order 1 alicebakery.simplex: registered until 2028-12-31 00:00:00 UTC, your address shows alicebakes.simplex"
+    alice <## "the wallet words are not shown yet, to show: /_wallet export master"
 
 draftAppOrder :: HasCallStack => AppOrder -> TestCC -> IO ()
 draftAppOrder AppOrder {aoCode, aoTermsLink, aoTermsHash} alice = do

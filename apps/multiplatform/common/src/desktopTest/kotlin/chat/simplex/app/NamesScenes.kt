@@ -100,5 +100,30 @@ fun RecordedNameSelected() = SimpleXTheme {
 
 @Composable
 fun RecordedNamesWelcomeEnded() = SimpleXTheme {
-  NamesWelcomeView(ended = recordedTaken().nameOrder, onEnded = {}, onCode = {}, onOwnName = {})
+  val taken = recordedTaken()
+  NamesWelcomeView(profileName = taken.user.displayName, ended = taken.nameOrder, onEnded = {}, onCode = {}, onOwnName = {})
+}
+
+@Composable
+fun RecordedSimplexNames() = SimpleXTheme {
+  val registered = recordedOrders("order-registered")
+  val orders = listOf("order-registered", "order-removed", "order-replaced").map { recordedOrders(it).nameOrders.single() } + recordedTaken().nameOrder
+  SimplexNamesLayout(registered.user.localDisplayName, orders, registered.wordsShown, openOrder = {}, register = {}, showKey = {})
+}
+
+@Composable
+private fun RecordedSimplexName(fixture: String) = SimpleXTheme {
+  val orders = recordedOrders(fixture)
+  SimplexNameLayout(orders.user.localDisplayName, orders.nameOrders.single(), orders.wordsShown, copy = {}, showKey = {}, removeName = {})
+}
+
+@Composable
+fun RecordedSimplexNameShown() = RecordedSimplexName("order-registered")
+
+@Composable
+fun RecordedSimplexNameRemoved() = RecordedSimplexName("order-removed")
+
+@Composable
+fun RecoveryKeyMasked() = SimpleXTheme {
+  YourRecoveryKeyLayout(remember { mutableStateOf(null) }, reveal = {})
 }

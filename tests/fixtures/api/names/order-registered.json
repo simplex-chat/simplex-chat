@@ -24,6 +24,9 @@
             "stage": {
               "registration": {
                 "expiresAt": "2099-01-01T12:00:00Z",
+                "shownOn": {
+                  "type": "this"
+                },
                 "type": "registered"
               },
               "registrationId": "REGISTRATION_ID",

@@ -3913,6 +3913,7 @@ export type NameOrderError =
   | NameOrderError.DeploymentNotPinned
   | NameOrderError.OrderNotDraft
   | NameOrderError.OrderNotTaken
+  | NameOrderError.NameNotShown
   | NameOrderError.ServiceRefused
   | NameOrderError.InvalidResponse
 
@@ -3929,6 +3930,7 @@ export namespace NameOrderError {
     | "deploymentNotPinned"
     | "orderNotDraft"
     | "orderNotTaken"
+    | "nameNotShown"
     | "serviceRefused"
     | "invalidResponse"
 
@@ -3980,6 +3982,10 @@ export namespace NameOrderError {
 
   export interface OrderNotTaken extends Interface {
     type: "orderNotTaken"
+  }
+
+  export interface NameNotShown extends Interface {
+    type: "nameNotShown"
   }
 
   export interface ServiceRefused extends Interface {

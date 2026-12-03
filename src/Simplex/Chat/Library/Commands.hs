@@ -72,7 +72,7 @@ import Simplex.Chat.Names.Abi (Hex32 (..))
 import Simplex.Chat.Names.Registration (Registration, codeDisputeDays, yearsFor)
 import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms (..), CodeState (..), FailReason (..), NameCommand (..), NameRefusal (..), NameRequest (..), NamesDeployment (..), PhaseView (..), RegistrationId (..), RegistrationView (..), RequestKeyBinding (..), RevealLinks (..), RevealRequest, SentFields (..), Signing (..), ToSign (..))
 import Simplex.Chat.Names.Sign (NameAccount, NameRequestKey (..), bindRequestKey, nameAccount, nameRegistration, orderFields, signReveal)
-import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameTermsText (..), RegistrationStage (..), nameOrderActive, nameTermsText, shownNameCode)
+import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameShownOn (..), NameTermsText (..), RegistrationStage (..), nameOrderActive, nameTermsText, shownNameCode)
 import Simplex.Chat.Store.Names (NewNameOrder (..), StoredNameOrder (..), createNameOrder, deleteDraftNameOrder, getNameOrder, hasNameOrders, getNameOrders, getUnsentDraftNameOrder, setNameOrderPlaced, setNameOrderResent, setNameOrderSelecting, setNameOrderSending, setNameOrderView, setPlacedNameOrderRefused, setSentNameOrderRefused, updateDraftNameOrder)
 import Simplex.Chat.Wallet (WalletAddress (..), WalletInfo (..), deriveAccount, masterMnemonic, newEntropy)
 import Simplex.Chat.Call
@@ -1617,6 +1617,15 @@ processChatCommand cxt nm = \case
     CRNameTerms user <$> orderableNameTerms nm user domain
   APISelectOrderName userId nameOrderId (StrJSON domain) opens termsHash -> withUserId userId $ \user ->
     CRNameOrder user <$> selectOrderName nm user nameOrderId domain opens termsHash
+  APIRemoveOrderName userId nameOrderId -> withUserId userId $ \user -> do
+    serviceNow <- namesNow
+    StoredNameOrder {nameOrder = NameOrder {stage}} <- withStore $ \db -> getNameOrder db user serviceNow nameOrderId
+    case stage of
+      NOSPlaced {registration = RGRegistered {shownOn = NSOThis}} -> do
+        _ <- processChatCommand cxt nm $ APISetUserDomain userId Nothing
+        user' <- withStore (`getUser` userId)
+        CRNameOrder user' . storedNameOrder <$> withStore (\db -> getNameOrder db user' serviceNow nameOrderId)
+      _ -> throwNameOrderError NOENameNotShown
   CheckNameCode code -> withUser $ \User {userId} -> processChatCommand cxt nm $ APICheckNameCode userId code
   SearchName domain -> withUser $ \User {userId} -> processChatCommand cxt nm $ APISearchName userId domain
   RegisterName (StrJSON domain) code opens termsHash_ -> withUser $ \user@User {userId} -> do
@@ -6197,10 +6206,10 @@ readNameOrder user@User {userId} stored@StoredNameOrder {nameOrder = NameOrder {
     _ -> pure False
   now <- liftIO getCurrentTime
   serviceNow <- namesNow
-  StoredNameOrder {nameOrder = order'@NameOrder {stage = stage'}, lastView = lastView'} <- withStore $ \db -> getNameOrder db user serviceNow nameOrderId
-  when (stage' /= stage) $ do
-    user' <- withStore (`getUser` userId)
-    toView $ CEvtNameOrderChanged user' order'
+  (user', StoredNameOrder {nameOrder = order'@NameOrder {stage = stage'}, lastView = lastView'}) <- withStore $ \db -> do
+    user' <- getUser db userId
+    (user',) <$> getNameOrder db user' serviceNow nameOrderId
+  when (stage' /= stage) $ toView $ CEvtNameOrderChanged user' order'
   ChatConfig {nameOrderReadInterval, nameOrderIdleInterval} <- asks config
   let changed = stage' /= stage || (vwVersion <$> lastView') /= (vwVersion <$> lastView)
       delay
@@ -7514,6 +7523,7 @@ chatCommandP =
       "/_name register " *> (APIRegisterNameWithCode <$> A.decimal <* A.space <*> A.decimal <* A.space <*> strP),
       "/_name orders " *> (APIGetNameOrders <$> A.decimal),
       "/_name terms " *> (APIGetNameTerms <$> A.decimal <* A.space <*> (StrJSON <$> strP)),
+      "/_name remove " *> (APIRemoveOrderName <$> A.decimal <* A.space <*> A.decimal),
       "/_name select " *> (APISelectOrderName <$> A.decimal <* A.space <*> A.decimal <* A.space <*> (StrJSON <$> strP) <* A.space <*> (maybe (Left "bad name opens") Right . textDecode <$?> (safeDecodeUtf8 <$> A.takeTill (== ' '))) <* A.space <*> strP),
       "/name code " *> (CheckNameCode <$> textP),
       "/name search " *> (SearchName . StrJSON <$> strP),
