@@ -300,10 +300,10 @@ storeService opts serviceCfg baseCfg env = do
             (_, Right ev)
               | isJust groupCfg -> forM_ (groupEvent ev) $ atomically . writeTQueue (groupEventQ env)
             _ -> pure ()
-      startLanes cc = do
+      startLanes cc@ChatController {chatStore} = do
         lanes <- maybe (pure []) (serviceLanes waiters turns phases (reportToGroup trackerQ_) unavailable cc) serviceCfg
         -- The group is resolved before the other lanes start, so a failed lookup exits at once rather than waiting for them to end.
-        groupLane_ <- forM groupCfg $ \gc -> runGroupLane cc turns (gNameCodesPerDay gc <$ consoleChain) (runMoneyCmd FromGroup turns consoleChain cc) (runNameListCmd consoleChain unavailable turns phases cc) (runSaleCmd (serviceCfg >>= names) (chatStore cc)) (groupEventQ env) <$> ensureManagedGroup cc gc
+        groupLane_ <- forM groupCfg $ \gc -> runGroupLane cc turns (gNameCodesPerDay gc <$ consoleChain) (runMoneyCmd FromGroup turns consoleChain cc) (runNameListCmd consoleChain unavailable turns phases cc) (runSaleCmd (serviceCfg >>= names) chatStore) (groupEventQ env) <$> ensureManagedGroup cc gc
         raceAny_ $ processQueuedRequests key trackerQ_ requestEnv : maybeToList groupLane_ <> lanes
       chatHooks =
         defaultChatHooks
@@ -464,11 +464,11 @@ runNameListCmd chain_ unavailable turns phases cc@ChatController {chatStore} cmd
       LRNotListed entry -> entry <> " is not listed."
 
 runSaleCmd :: Maybe NamesConfig -> DBStore -> SaleCmd -> IO (Either T.Text T.Text)
-runSaleCmd names_ chatStore cmd = case nSale =<< names_ of
+runSaleCmd names_ st cmd = case nSale =<< names_ of
   Nothing -> pure $ Left "The sale has no time: [names] sale_start is not set."
   Just sale -> do
     now <- currentSecond
-    withTransaction chatStore (saleCmd sale now) `catchOwn'` \e -> Left "The sale could not be read." <$ logError ("names: a sale command failed: " <> tshow e)
+    withTransaction st (saleCmd sale now) `catchOwn'` \e -> Left "The sale could not be read." <$ logError ("names: a sale command failed: " <> tshow e)
   where
     saleCmd sale now db = do
       saleOn <- getSaleOn db

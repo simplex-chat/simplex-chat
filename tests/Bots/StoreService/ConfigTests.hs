@@ -969,7 +969,7 @@ testNamesCodesOnly = do
 testNamesSale :: IO ()
 testNamesSale = do
   NamesConfig {nSale = absent} <- parsedNames namesSection chainSection
-  absent `shouldBe` Nothing
+  (absent == Nothing) `shouldBe` True
   let start = "sale_start = 2026-12-12T18:00:00Z"
       sale = namesSection <> [start, "testing_tokens = alice:aaaaaaaaaaaaaaaaaaaaaa, bob:bbbbbbbbbbbbbbbbbbbbbb"]
   unknownIn (namesIni sale chainSection) `shouldBe` []
