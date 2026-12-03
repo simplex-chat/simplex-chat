@@ -48,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
+import kotlin.time.Duration.Companion.seconds
 
 private const val nameTLD = ".simplex"
 
@@ -210,7 +211,7 @@ fun NameCodeView(rhId: Long?, user: User, onUse: (String, NameCodeCheck) -> Unit
 }
 
 @Composable
-private fun NameCodeLayout(code: MutableState<TextFieldValue>, check: NameCodeCheck?, checkError: String?, onUse: (NameCodeCheck) -> Unit) {
+internal fun NameCodeLayout(code: MutableState<TextFieldValue>, check: NameCodeCheck?, checkError: String?, onUse: (NameCodeCheck) -> Unit) {
   val usable = check?.takeIf { it.state == NameCodeState.Unused }
   NamesStep(
     title = stringResource(MR.strings.names_enter_your_code),
@@ -281,7 +282,7 @@ fun NameSearchView(rhId: Long?, user: User, code: String, check: NameCodeCheck, 
 }
 
 @Composable
-private fun NameSearchLayout(
+internal fun NameSearchLayout(
   label: MutableState<TextFieldValue>,
   code: String,
   check: NameCodeCheck,
@@ -506,7 +507,7 @@ fun NameOrderView(rhId: Long?, user: User, code: String, order: MutableState<Nam
 }
 
 @Composable
-private fun NameOrderLayout(
+internal fun NameOrderLayout(
   profileName: String,
   order: NameOrder,
   accepted: MutableState<Boolean>,
@@ -580,8 +581,10 @@ fun NameRegistrationView(rhId: Long?, user: User, nameOrderId: Long, close: () -
   val order = NamesModel.orders.value.firstOrNull { it.nameOrderId == nameOrderId } ?: return
   val now = remember { mutableStateOf(Clock.System.now()) }
   LaunchedEffect(order.registration) {
-    while (order.registration is RegistrationStage.Waiting) {
+    val r = order.registration
+    while (r is RegistrationStage.Waiting) {
       now.value = Clock.System.now()
+      if (now.value >= r.registerAfter) break
       delay(1000)
     }
   }
@@ -592,10 +595,10 @@ fun NameRegistrationView(rhId: Long?, user: User, nameOrderId: Long, close: () -
 }
 
 @Composable
-private fun NameRegistrationLayout(profileName: String, order: NameOrder, now: kotlinx.datetime.Instant, wordsShown: Boolean, close: () -> Unit, saveKey: () -> Unit) {
+internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: kotlinx.datetime.Instant, wordsShown: Boolean, close: () -> Unit, saveKey: () -> Unit) {
   val name = order.simplexDomain
   val stage = order.stage
-  val registration = order.registration
+  val registration = order.registration.let { if (it is RegistrationStage.Waiting && now >= it.registerAfter) RegistrationStage.Registering else it }
   val code = (order.kind as NameOrderKind.Code)
   ColumnWithScrollBar(
     Modifier.padding(bottom = 20.dp),
@@ -855,7 +858,7 @@ fun PreviewNameOrder() {
 @Composable
 fun PreviewNameRegistering() {
   SimpleXTheme {
-    NameRegistrationLayout("Alice", previewOrder(NameOrderStage.Placed("r1", RegistrationStage.Waiting(previewDate))), previewDate, wordsShown = false, close = {}, saveKey = {})
+    NameRegistrationLayout("Alice", previewOrder(NameOrderStage.Placed("r1", RegistrationStage.Waiting(previewDate + 18.seconds))), previewDate, wordsShown = false, close = {}, saveKey = {})
   }
 }
 

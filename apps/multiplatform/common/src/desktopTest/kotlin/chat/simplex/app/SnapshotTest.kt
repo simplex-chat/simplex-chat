@@ -209,6 +209,20 @@ private val chainAddressScenes = listOf(
   SnapshotScene("ChainAddresses.AddressSigningNotice") { AddressSigningNoticePreview() },
 )
 
+private val nameOrderScenes = listOf(
+  SnapshotScene("NameOrders.Code") { RecordedNameCode() },
+  SnapshotScene("NameOrders.Search") { RecordedNameSearch() },
+  SnapshotScene("NameOrders.Order") { RecordedNameOrder() },
+  SnapshotScene("NameOrders.Conditions") { RecordedNameConditions() },
+  SnapshotScene("NameOrders.Ordering") { RecordedNameOrdering() },
+  SnapshotScene("NameOrders.Waiting") { RecordedNameWaiting() },
+  SnapshotScene("NameOrders.WaitEnded") { RecordedNameWaitEnded() },
+  SnapshotScene("NameOrders.Registering") { RecordedNameRegistering() },
+  SnapshotScene("NameOrders.Registered") { RecordedNameRegistered() },
+  SnapshotScene("NameOrders.Taken") { RecordedNameTaken() },
+  SnapshotScene("NameOrders.WelcomeEnded") { RecordedNamesWelcomeEnded() },
+)
+
 private val previewsCallingCore = listOf(
   "AddChannelView.PreviewAddChannelView",
   "AddGroupView.PreviewAddGroupLayout",
@@ -259,7 +273,7 @@ class SnapshotTest {
       for (base in listOf(DefaultTheme.LIGHT, DefaultTheme.DARK)) {
         ThemeManager.applyTheme(base.themeName)
         val themeName = base.name.lowercase()
-        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes) {
+        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes + nameOrderScenes) {
           appPrefs.chatItemRoundness.set(scene.roundness)
           for (scale in scene.fontScales) {
             appPrefs.fontScale.set(scale)

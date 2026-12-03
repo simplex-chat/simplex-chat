@@ -1,0 +1,91 @@
+package chat.simplex.app
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.input.TextFieldValue
+import chat.simplex.common.model.*
+import chat.simplex.common.ui.theme.SimpleXTheme
+import chat.simplex.common.views.chat.item.previewDate
+import chat.simplex.common.views.names.*
+import kotlinx.datetime.Instant
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlin.time.Duration.Companion.seconds
+
+private fun recordedCommands(fixture: String): JsonObject =
+  Json.parseToJsonElement(fixtureText("names/$fixture")).jsonObject.getValue("commands").jsonObject
+
+private fun recordedResult(response: JsonElement): CR = (json.decodeFromString<API>(response.toString()) as API.Result).res
+
+private fun recordedCode(): Pair<String, NameCodeCheck> {
+  val (cmd, response) = recordedCommands("code-prepaid").entries.single()
+  return cmd.removePrefix("/_name code 1 ") to (recordedResult(response) as CR.NameCodeCheckR).nameCodeCheck
+}
+
+private fun recordedDraft(): CR.NameOrderR =
+  recordedResult(recordedCommands("order-draft").entries.first { it.key.startsWith("/_name order ") }.value) as CR.NameOrderR
+
+private fun recordedOrders(fixture: String): CR.NameOrdersR = recordedResult(recordedCommands(fixture).getValue("/_name orders 1")) as CR.NameOrdersR
+
+private fun recordedTaken(): CR.NameOrderChanged =
+  json.decodeFromString<List<API>>(fixtureText("names/order-taken-code")).map { (it as API.Result).res }.filterIsInstance<CR.NameOrderChanged>().last()
+
+@Composable
+fun RecordedNameCode() = SimpleXTheme {
+  val (code, check) = recordedCode()
+  NameCodeLayout(remember { mutableStateOf(TextFieldValue(code)) }, check, null, onUse = {})
+}
+
+@Composable
+fun RecordedNameSearch() = SimpleXTheme {
+  val (code, check) = recordedCode()
+  val search = (recordedResult(recordedCommands("search-available").values.single()) as CR.NameSearchR).nameSearch
+  NameSearchLayout(remember { mutableStateOf(TextFieldValue(search.simplexDomain.substringBefore("."))) }, code, check, search, null, ordering = false, onRegister = {}, onRemoveCode = {})
+}
+
+@Composable
+fun RecordedNameOrder() = SimpleXTheme {
+  val draft = recordedDraft()
+  NameOrderLayout(draft.user.localDisplayName, draft.nameOrder, remember { mutableStateOf(false) }, submitting = false, setOpens = {}, showConditions = {}, register = {})
+}
+
+@Composable
+fun RecordedNameConditions() = SimpleXTheme {
+  NameConditionsView(recordedDraft().nameOrder.terms, openLink = {}, accept = {})
+}
+
+@Composable
+private fun RecordedRegistration(fixture: String, now: (NameOrder) -> Instant = { previewDate }) = SimpleXTheme {
+  val orders = recordedOrders(fixture)
+  val order = orders.nameOrders.single()
+  NameRegistrationLayout(orders.user.localDisplayName, order, now(order), orders.wordsShown, close = {}, saveKey = {})
+}
+
+@Composable
+fun RecordedNameOrdering() = RecordedRegistration("order-ordering")
+
+@Composable
+fun RecordedNameWaiting() = RecordedRegistration("order-waiting") { (it.registration as RegistrationStage.Waiting).registerAfter - 18.seconds }
+
+@Composable
+fun RecordedNameWaitEnded() = RecordedRegistration("order-waiting") { (it.registration as RegistrationStage.Waiting).registerAfter }
+
+@Composable
+fun RecordedNameRegistering() = RecordedRegistration("order-registering")
+
+@Composable
+fun RecordedNameRegistered() = RecordedRegistration("order-registered")
+
+@Composable
+fun RecordedNameTaken() = SimpleXTheme {
+  val taken = recordedTaken()
+  NameRegistrationLayout(taken.user.displayName, taken.nameOrder, previewDate, wordsShown = false, close = {}, saveKey = {})
+}
+
+@Composable
+fun RecordedNamesWelcomeEnded() = SimpleXTheme {
+  NamesWelcomeView(ended = recordedTaken().nameOrder, onEnded = {}, onCode = {}, onOwnName = {})
+}
