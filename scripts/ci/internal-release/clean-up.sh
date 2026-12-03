@@ -17,6 +17,6 @@ fi
 gh api --paginate "$run/artifacts" \
   --jq '.artifacts[] | select(.name | test("^(packages-.+|android-apks-unsigned|android-bundle-unsigned|ios-archive-unsigned)$")) | "\(.id) \(.name)"' |
   while read -r id name; do
-    gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" > /dev/null
+    gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" < /dev/null > /dev/null
     echo "$name is deleted"
   done

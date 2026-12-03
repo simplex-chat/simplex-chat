@@ -33,5 +33,5 @@ jq -r '
   any(.builds[]; .kind == "desktop" and .built) as $desktop
   | any(.builds[]; .kind == "android" and .built) as $android
   | "desktop=\($desktop)", "android=\($android)", "publish=\($desktop or $android)",
-    "missing=\([.builds[] | select(.built | not) | .name] | join(", "))"
+    "missing=\([.builds[] | select(.kind != "ios" and (.built | not)) | .name] | join(", "))"
 ' <<< "$report"

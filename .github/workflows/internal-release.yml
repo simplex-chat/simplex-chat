@@ -49,22 +49,18 @@ jobs:
         id: core-hash
         run: echo "hash=${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'apps/multiplatform/common/src/commonMain/cpp/desktop/**', 'apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/platform/CoreBindings.kt', 'apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/views/helpers/UiUpdates.kt') }}" >> "$GITHUB_OUTPUT"
 
-  android-core:
-    name: Android core library ${{ matrix.abi }}
+  android-core-arm64:
+    name: Android core library arm64-v8a
     needs: start
     if: needs.start.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    env:
+      CORE_ABI: arm64-v8a
+      CORE_ARCH: aarch64
     outputs:
-      arm64-v8a: ${{ steps.files.outputs.arm64-v8a }}
-      armeabi-v7a: ${{ steps.files.outputs.armeabi-v7a }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { abi: arm64-v8a, arch: aarch64 }
-          - { abi: armeabi-v7a, arch: armv7a }
-    steps:
+      digests: ${{ steps.files.outputs.digests }}
+    steps: &android-core
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -72,27 +68,38 @@ jobs:
           filter: tree:0
 
       - name: Build core library
-        run: scripts/ci/android/build-core.sh "$RUNNER_TEMP/core/android-core-${{ matrix.abi }}.tar.gz" ${{ matrix.arch }}
+        run: scripts/ci/android/build-core.sh "$RUNNER_TEMP/core/android-core-$CORE_ABI.tar.gz" "$CORE_ARCH"
 
       - name: Upload core library
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: android-core-${{ matrix.abi }}
-          path: ${{ runner.temp }}/core/android-core-${{ matrix.abi }}.tar.gz
+          name: android-core-${{ env.CORE_ABI }}
+          path: ${{ runner.temp }}/core/android-core-${{ env.CORE_ABI }}.tar.gz
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
 
       - name: Digest of the core library
         id: files
-        env:
-          ABI: ${{ matrix.abi }}
-        run: python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/core/android-core-$ABI.tar.gz" "$ABI" >> "$GITHUB_OUTPUT"
+        run: python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/core/android-core-$CORE_ABI.tar.gz" digests >> "$GITHUB_OUTPUT"
+
+  android-core-armv7a:
+    name: Android core library armeabi-v7a
+    needs: start
+    if: needs.start.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      CORE_ABI: armeabi-v7a
+      CORE_ARCH: armv7a
+    outputs:
+      digests: ${{ steps.files.outputs.digests }}
+    steps: *android-core
 
   test-android:
     name: Android app tests
-    needs: [start, android-core]
-    if: ${{ !cancelled() && needs.start.outputs.release == 'true' && needs.android-core.outputs.arm64-v8a != '' }}
+    needs: [start, android-core-arm64]
+    if: needs.start.outputs.release == 'true'
     uses: ./.github/workflows/android-emu.yml
     with:
       core: android-core-arm64-v8a
@@ -360,7 +367,7 @@ jobs:
 
   android-build:
     name: Android APKs and Play bundle
-    needs: [start, android-core]
+    needs: [start, android-core-arm64, android-core-armv7a]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
@@ -397,8 +404,8 @@ jobs:
 
       - name: Check the core libraries against the digests of their build jobs
         env:
-          CORE: ${{ needs.android-core.outputs.arm64-v8a }}
-          CORE32: ${{ needs.android-core.outputs.armeabi-v7a }}
+          CORE: ${{ needs.android-core-arm64.outputs.digests }}
+          CORE32: ${{ needs.android-core-armv7a.outputs.digests }}
         run: python3 scripts/ci/internal-release/digests.py check "$RUNNER_TEMP/core" "$CORE" "$CORE32"
 
       - name: Build the APKs and the bundle
@@ -486,8 +493,8 @@ jobs:
 
   report:
     name: Builds and tests
-    needs: [start, android-core, test-android, test-desktop, test-ios, desktop-linux, desktop-macos, desktop-windows, android-build, ios-build]
-    if: ${{ !cancelled() && needs.start.outputs.release == 'true' }}
+    needs: [start, android-core-arm64, android-core-armv7a, test-android, test-desktop, test-ios, desktop-linux, desktop-macos, desktop-windows, android-build, ios-build]
+    if: ${{ !cancelled() && needs.start.result == 'success' && needs.start.outputs.release == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -559,6 +566,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: internal-release
+    outputs:
+      released: ${{ steps.release.outcome }}
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -623,6 +632,7 @@ jobs:
         run: scripts/ci/internal-release/google-play.sh "$RUNNER_TEMP/bundle/simplex.aab"
 
       - name: Sign the test APKs and UI updates, and publish
+        id: release
         if: ${{ !cancelled() && steps.record.outcome == 'success' && steps.files.outcome == 'success' }}
         env:
           NUMBERS: ${{ needs.start.outputs.numbers }}
@@ -638,7 +648,7 @@ jobs:
   clean-up:
     name: Release files deleted
     needs: [start, ios, publish]
-    if: ${{ !cancelled() && needs.start.outputs.release == 'true' }}
+    if: ${{ !cancelled() && needs.start.result == 'success' && needs.start.outputs.release == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -652,5 +662,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           IOS: ${{ needs.ios.result }}
-          PUBLISH: ${{ needs.publish.result }}
+          PUBLISH: ${{ needs.publish.outputs.released == 'success' && 'success' || needs.publish.result }}
         run: scripts/ci/internal-release/clean-up.sh "$IOS" "$PUBLISH"

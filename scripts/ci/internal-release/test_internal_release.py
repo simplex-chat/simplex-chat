@@ -1097,6 +1097,11 @@ class ReportTest(ScriptTest):
             "Ubuntu 22.04 x86_64, Ubuntu 24.04 x86_64, Ubuntu 22.04 aarch64, Ubuntu 24.04 aarch64, macOS aarch64, macOS x86_64, Windows, Android",
         )
 
+    def test_ios_is_not_named_missing_from_the_release_without_it(self):
+        outputs, summary = self.report(self.needs(**{"ios-build": {"result": "failure", "outputs": {}}}))
+        self.assertEqual(outputs["missing"], "")
+        self.assertIn("| iOS | **not built** |\n", summary)
+
     def test_android_alone_is_published(self):
         failed = {job: {"result": "skipped", "outputs": {}} for job in ["desktop-linux", "desktop-macos", "desktop-windows"]}
         outputs, _ = self.report(self.needs(**failed))
@@ -1133,7 +1138,7 @@ class CleanUpTest(ScriptTest):
         for results in [("success", "success"), ("skipped", "success"), ("success", "skipped")]:
             with self.subTest(results):
                 shutil.rmtree(self.tmp / "calls", ignore_errors=True)
-                shutil.rmtree(self.tmp / "responses", ignore_errors=True)
+                shutil.rmtree(self.tmp / "responses" / "gh", ignore_errors=True)
                 result = self.clean_up([{"state": "approved"}], *results)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, self.DELETED, ""))
                 self.assertEqual(self.deleted(), [f"repos/{REPOSITORY}/actions/artifacts/{id}" for id in [1, 2, 3, 4]])
@@ -1147,7 +1152,7 @@ class CleanUpTest(ScriptTest):
         for results in [("success", "failure"), ("cancelled", "success")]:
             with self.subTest(results):
                 shutil.rmtree(self.tmp / "calls", ignore_errors=True)
-                shutil.rmtree(self.tmp / "responses", ignore_errors=True)
+                shutil.rmtree(self.tmp / "responses" / "gh", ignore_errors=True)
                 result = self.clean_up([{"state": "approved"}], *results)
                 notice = f"::notice title=Release files::an upload ended with {[r for r in results if r != 'success'][0]}: the release files are kept for a re-run\n"
                 self.assertEqual((result.returncode, result.stdout), (0, notice))
