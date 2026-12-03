@@ -276,7 +276,7 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
                     -- we have 1 chunk - use it as URI whether it is redirect or not
                     ft' <- maybe (pure ft) (\fId -> withStore $ \db -> getFileTransferMeta db user fId) xftpRedirectFor
                     toView $ CEvtSndStandaloneFileComplete user ft' $ map (decodeLatin1 . strEncode . FD.fileDescriptionURI) rfds'
-            Just (AChatItem _ d cInfo _ci@ChatItem {meta = CIMeta {itemSharedMsgId = msgId_, itemDeleted, sentAs}}) ->
+            Just (AChatItem _ d cInfo _ci@ChatItem {meta = CIMeta {itemSharedMsgId = msgId_, itemDeleted, showGroupAsSender}}) ->
               case (msgId_, itemDeleted) of
                 (Just sharedMsgId, Nothing) -> do
                   when (length rfds < length sfts) $ throwChatError $ CEInternalError "not enough XFTP file descriptions to send"
@@ -307,7 +307,7 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
                           extraRFDs = drop (length rfdsMemberFTs) rfds
                           FileTransferMeta {fileSize} = ft
                       needsBadge <- fileNeedsBadge fileSize
-                      let binding_ = if needsBadge && not (incognitoMembership g) then sndGroupChatBinding g (sentAs == SAGroup) else Nothing
+                      let binding_ = if needsBadge && not (incognitoMembership g) then sndGroupChatBinding g showGroupAsSender else Nothing
                       descrBadge <- pure binding_ $>>= \chatBinding ->
                         let FD.ValidFileDescription fd = sndDescr
                          in sndBadgeProof user PHFileDescr {chatBinding, fileSize = fromInteger fileSize, descrHash = FD.sharedDescriptionHash fd, fileExpires}
@@ -595,7 +595,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               case event of
                 XMsgNew mc -> newContentMessage ct'' mc msg msgMeta
                 XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> messageFileDescription ct'' sharedMsgId fileDescr fileExpires fileBadge
-                XMsgUpdate sharedMsgId mContent _ ttl live _msgScope _ _ priority_ _ -> messageUpdate ct'' sharedMsgId mContent msg msgMeta ttl live priority_
+                XMsgUpdate sharedMsgId mContent _ ttl live _msgScope _ priority_ _ -> messageUpdate ct'' sharedMsgId mContent msg msgMeta ttl live priority_
                 XMsgDel sharedMsgId _ _ _ -> messageDelete ct'' sharedMsgId msg msgMeta
                 XMsgReact sharedMsgId _ _ reaction add -> directMsgReaction ct'' sharedMsgId reaction add msg msgMeta
                 -- TODO discontinue XFile
@@ -1091,18 +1091,16 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             -- ! see isForwardedGroupMsg: processing functions should return DeliveryJobScope for same events
             deliveryTaskContext_ <- case event of
               XMsgNew mc ->
-                checkSendAsMember gInfo' (Just m'') asMember scope $ \author_ ->
-                  checkSendAsGroup asGroup $
-                    memberCanSend author_ scope $ newGroupContentMessage gInfo' author_ mc msg brokerTs False
+                checkSendAsGroup asGroup $
+                  memberCanSend (Just m'') scope $ newGroupContentMessage gInfo' (Just m'') mc msg brokerTs False
                 where
-                  MsgContainer {scope, asGroup, asMember} = mc
+                  MsgContainer {scope, asGroup} = mc
               -- file description is always allowed, to allow sending files to support scope
               XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> groupMessageFileDescription gInfo' (Just m'') sharedMsgId fileDescr fileExpires fileBadge msg
-              XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ asMember_ priority_ asNew_ ->
-                checkSendAsMember gInfo' (Just m'') asMember_ msgScope $ \author_ ->
-                  checkSendAsGroup asGroup_ $
-                    memberCanSend author_ msgScope $
-                      groupMessageUpdate gInfo' author_ sharedMsgId mContent mentions msgScope msg brokerTs ttl live asGroup_ priority_ asNew_
+              XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ ->
+                checkSendAsGroup asGroup_ $
+                  memberCanSend (Just m'') msgScope $
+                    groupMessageUpdate gInfo' (Just m'') sharedMsgId mContent mentions msgScope msg brokerTs ttl live asGroup_ priority_ asNew_
               XMsgDel sharedMsgId memberId_ scope_ onlyHistory ->
                 groupMessageDelete gInfo' (Just m'') sharedMsgId memberId_ scope_ onlyHistory msg brokerTs
               XMsgReact sharedMsgId memberId scope_ reaction add -> groupMsgReaction gInfo' m'' sharedMsgId memberId scope_ reaction add msg brokerTs
@@ -1168,7 +1166,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           relayRemovedNewTask :: NewMessageDeliveryTask -> Bool
           relayRemovedNewTask NewMessageDeliveryTask {taskContext = DeliveryTaskContext {jobScope}} = isRelayRemoved jobScope
           moderatorsTask :: NewMessageDeliveryTask -> Maybe NewMessageDeliveryTask
-          moderatorsTask t@NewMessageDeliveryTask {taskContext} = (\ctx -> t {taskContext = ctx}) <$> moderatorsContext taskContext
+          moderatorsTask t@NewMessageDeliveryTask {taskContext = ctx@DeliveryTaskContext {jobScope}} = case jobScope of
+            DJSGroup {jobSpec = DJRelayRemoved} -> Nothing
+            DJSGroup {} -> Just t {taskContext = ctx {jobScope = DJSGroup {jobSpec = DJModerators}}}
+            DJSMemberSupport {} -> Nothing
           createDeliveryTasks :: GroupInfo -> GroupMember -> [NewMessageDeliveryTask] -> CM ShouldDeleteGroupConns
           createDeliveryTasks gInfo'@GroupInfo {groupId = gId} m' newDeliveryTasks = do
             let relayRemovedTask_ = find (\NewMessageDeliveryTask {taskContext = DeliveryTaskContext {jobScope}} -> isRelayRemoved jobScope) newDeliveryTasks
@@ -1788,30 +1789,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         | memberRole > GRObserver || memberPending m -> a
         | otherwise -> messageError "member is not allowed to send messages" $> Nothing
 
-    checkSendAsMember :: GroupInfo -> Maybe GroupMember -> Maybe MemberRef -> Maybe MsgScope -> (Maybe GroupMember -> CM (Maybe DeliveryTaskContext)) -> CM (Maybe DeliveryTaskContext)
-    checkSendAsMember _ sender_ Nothing _ a = a sender_
-    checkSendAsMember gInfo sender_ (Just MemberRef {memberId, memberName}) scope_ a = case sender_ of
-      _ | isJust scope_ -> messageError "member is not allowed to send as member in support scope" $> Nothing
-      -- a blocked sender's message stays its own
-      Just sender | blockedByAdmin sender -> a sender_
-      Just sender@GroupMember {memberRole, memberVia = Nothing}
-        | not (useRelays' gInfo) && memberRole >= GRAdmin -> do
-            unknownRole <- unknownMemberRole gInfo
-            withStore (\db -> getCreateUnknownGMByMemberId db cxt user gInfo memberId memberName unknownRole True >>= traverse (viaSender db sender)) >>= \case
-              Just author
-                | not (author `isSubmemberOf` sender) -> messageError "member is not a submember of the sender" $> Nothing
-                | memberRemoved author -> Nothing <$ logInfo ("ignoring content of removed submember, group " <> tshow (groupId' gInfo))
-                | otherwise -> processAs author
-              Nothing -> messageError "submember not found" $> Nothing
-      _ -> messageError "member is not allowed to send as member" $> Nothing
-      where
-        viaSender db sender (author, created)
-          | created = liftIO $ setMemberVia db author sender
-          | otherwise = pure author
-        processAs author
-          | blockedByAdmin author = (moderatorsContext =<<) <$> a (Just author)
-          | otherwise = a (Just author)
-
     processConnMERR :: ConnectionEntity -> Connection -> AgentErrorType -> CM ()
     processConnMERR connEntity conn err = do
       case err of
@@ -2064,12 +2041,12 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             aci <- getChatItemByFileId db cxt user fileId
             pure (fileId, aci)
           case aci of
-            AChatItem SCTGroup SMDRcv (GroupChat _g scopeInfo) ChatItem {chatDir}
+            AChatItem SCTGroup SMDRcv (GroupChat _g scopeInfo) ChatItem {chatDir, meta = CIMeta {showGroupAsSender}}
               | validSender m_ chatDir -> do
                   -- in processFDMessage some paths are programmed as errors,
                   -- for example failure on not approved relays (CEFileNotApproved).
                   -- we catch error, so that even if processFDMessage fails, message can still be forwarded.
-                  processFDMessage (rcvGroupChatBinding g m_ (isChannelDir chatDir) fileBadge) fileId aci fileDescr fileExpires fileBadge `catchAllErrors` \_ -> pure ()
+                  processFDMessage (rcvGroupChatBinding g m_ showGroupAsSender fileBadge) fileId aci fileDescr fileExpires fileBadge `catchAllErrors` \_ -> pure ()
                   pure $ Just $ infoToDeliveryContext g scopeInfo (isChannelDir chatDir)
               | otherwise -> messageError "x.msg.file.descr: file/sender mismatch" $> Nothing
             _ -> messageError "x.msg.file.descr: invalid file description part" $> Nothing
@@ -2515,7 +2492,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     groupMessageDelete :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> Maybe MemberId -> Maybe MsgScope -> Bool -> RcvMessage -> UTCTime -> CM (Maybe DeliveryTaskContext)
     groupMessageDelete gInfo@GroupInfo {membership} m_ sharedMsgId sndMemberId_ scope_ onlyHistory rcvMsg brokerTs =
       findItem >>= \case
-        Right cci@(CChatItem _ ci@ChatItem {chatDir, meta = CIMeta {sentAs}}) -> requireVerifiedDelete cci $ case (chatDir, m_) of
+        Right cci@(CChatItem _ ci@ChatItem {chatDir}) -> requireVerifiedDelete cci $ case (chatDir, m_) of
           (CIGroupRcv mem, Just m@GroupMember {memberId, memberRole}) ->
             let msgMemberId = fromMaybe memberId sndMemberId_
                 isAuthor = sameMemberId memberId mem
@@ -2541,7 +2518,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             | isNothing sndMemberId_ && isOwner ->
                 (if onlyHistory then ($> Nothing) else id) $ delete cci True Nothing
             | otherwise -> messageError "x.msg.del: invalid channel message delete" $> Nothing
-          (CIGroupSnd, Just m) -> moderate m (fromMaybe membership $ sendAsMember sentAs) cci
+          (CIGroupSnd, Just m) -> moderate m membership cci
           _ -> messageError "x.msg.del: invalid message deletion" $> Nothing
         Left e -> case m_ of
           Just m@GroupMember {memberId, memberRole = senderRole} -> do
@@ -3349,13 +3326,12 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     isPublicGroupInv GroupLinkInvitation {groupProfile = GroupProfile {publicGroup}} = isJust publicGroup
 
     xGrpMemNew :: GroupInfoKeys -> GroupMember -> MemberInfo -> Maybe MsgScope -> Maybe MemberRestrictions -> RcvMessage -> UTCTime -> CM (Maybe DeliveryJobScope)
-    xGrpMemNew (GIK gInfo gks) m memInfo@(MemberInfo memId memRole _ _ assertedKey_ via_) msgScope_ memRestrictions_ msg brokerTs = do
+    xGrpMemNew (GIK gInfo gks) m memInfo@(MemberInfo memId memRole _ _ assertedKey_) msgScope_ memRestrictions_ msg brokerTs = do
       unless (useRelays' gInfo) $ checkHostRole m memRole
       let presHeader_ = memberInfoPresHeader gInfo memInfo
-      if
-        | sameMemberId memId (membership gInfo) -> pure Nothing
-        | isJust via_ && (useRelays' gInfo || via_ /= Just (memberId' m)) -> messageError "x.grp.mem.new: member is not a submember of the announcing member" $> Nothing
-        | otherwise ->
+      if sameMemberId memId (membership gInfo)
+        then pure Nothing
+        else
           withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memId) >>= \case
             Right unknownMember@GroupMember {memberStatus = GSMemUnknown}
               -- roster-established privileged member: the relay may update the profile only,
@@ -3378,8 +3354,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               -- asserted privileged but NOT roster-established: relay conjuring a privileged member
               | useRelays' gInfo && isPrivilegedRole memRole ->
                   messageError "x.grp.mem.new: privileged role not established by roster" $> Nothing
-              | Just MemberVia {memberId = viaId} <- memberVia unknownMember, via_ /= Just viaId ->
-                  messageError "x.grp.mem.new: member is via another member" $> Nothing
               | otherwise -> do
                   (updatedMember, gInfo') <- withStore $ \db -> do
                     updatedMember <- updateUnknownMemberAnnounced db cxt user m unknownMember memInfo presHeader_ initialStatus >>= liftIO . setAnnouncedRestrictions db
@@ -3416,7 +3390,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           _ -> pure announced
         initialStatus = case msgScope_ of
           Just (MSMember _) -> GSMemPendingReview
-          _ -> if isJust via_ then GSMemConnected else GSMemAnnounced
+          _ -> GSMemAnnounced
         deliveryJobScope GroupMember {groupMemberId, memberStatus}
           | memberStatus == GSMemPendingApproval = Nothing
           | memberStatus == GSMemPendingReview = Just $ DJSMemberSupport groupMemberId
@@ -3439,7 +3413,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             pure (announcedMember', Just scopeInfo)
 
     xGrpMemIntro :: GroupInfo -> GroupMember -> MemberInfo -> Maybe MemberRestrictions -> CM ()
-    xGrpMemIntro gInfo@GroupInfo {chatSettings} m@GroupMember {memberRole, localDisplayName = c} memInfo@(MemberInfo memId memRole memChatVRange _ _ via_) memRestrictions = do
+    xGrpMemIntro gInfo@GroupInfo {chatSettings} m@GroupMember {memberRole, localDisplayName = c} memInfo@(MemberInfo memId memRole memChatVRange _ _) memRestrictions = do
       case memberCategory m of
         GCHostMember ->
           withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memId) >>= \case
@@ -3450,23 +3424,16 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               | otherwise ->
                   messageError "x.grp.mem.intro ignored: member already exists"
             Left _
-              | useRelays' gInfo && isJust via_ -> messageError "x.grp.mem.intro: submembers are not supported in channels"
               | useRelays' gInfo -> do
                   -- role + key are owner-authoritative (roster); an intro establishes neither - a privileged
                   -- claim is created at the channel default with no key until the owner-signed roster confirms it
                   defaultRole <- unknownMemberRole gInfo
                   let memInfo' = case memInfo of
-                        MemberInfo mId mRole v p _ _
-                          | mRole >= GRMember -> MemberInfo mId defaultRole v p Nothing Nothing
+                        MemberInfo mId mRole v p _
+                          | mRole >= GRMember -> MemberInfo mId defaultRole v p Nothing
                         _ -> memInfo
                       restrictions = if memRole >= GRModerator then Nothing else memRestrictions
                   void $ withStore $ \db -> createIntroReMember db cxt user gInfo memInfo' (memberInfoPresHeader gInfo memInfo') restrictions
-              | Just viaId <- via_ -> do
-                  when (memberRole < GRAdmin || sameMemberId viaId (membership gInfo)) $ throwChatError (CEGroupContactRole c)
-                  viaMem <- withStore $ \db -> getGroupMemberByMemberId db cxt user gInfo viaId
-                  unless (memberCurrent viaMem && isNothing (memberVia viaMem)) $ throwChatError CEGroupMemberNotActive
-                  checkHostRole viaMem memRole
-                  void $ withStore $ \db -> createNewGroupMember db cxt user gInfo viaMem memInfo (memberInfoPresHeader gInfo memInfo) GCPreMember GSMemConnected memRestrictions
               | otherwise -> do
                   when (memberRole < GRAdmin) $ throwChatError (CEGroupContactRole c)
                   case memChatVRange of
@@ -3498,10 +3465,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         _ -> messageError "x.grp.mem.inv can be only sent by invitee member"
 
     xGrpMemFwd :: GroupInfoKeys -> GroupMember -> MemberInfo -> IntroInvitation -> CM ()
-    xGrpMemFwd g@(GIK gInfo@GroupInfo {membership, chatSettings} _) m@GroupMember {localDisplayName = c} memInfo@(MemberInfo memId memRole memChatVRange _ _ via_) IntroInvitation {groupConnReq} = do
+    xGrpMemFwd g@(GIK gInfo@GroupInfo {membership, chatSettings} _) m@GroupMember {localDisplayName = c} memInfo@(MemberInfo memId memRole memChatVRange _ _) IntroInvitation {groupConnReq} = do
       let GroupMember {memberId = membershipMemId} = membership
       checkHostRole m memRole
-      when (isJust via_) $ throwChatError $ CEException "x.grp.mem.fwd: submembers have no connections"
       when (memId == membershipMemId) $ throwChatError CEGroupDuplicateMemberId
       (toMember, fromAnnouncer) <- withStore $ \db -> do
         toMember <-
@@ -3513,7 +3479,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             `catchError` \case
               SEGroupMemberNotFoundByMemberId _ -> createNewGroupMember db cxt user gInfo m memInfo (memberInfoPresHeader gInfo memInfo) GCPostMember GSMemAnnounced Nothing
               e -> throwError e
-        let fromAnnouncer = not (memberRemoved toMember) && isNothing (memberVia toMember) && (invitedByGroupMemberId toMember == Just (groupMemberId' m) || memberStatus toMember == GSMemUnknown)
+        let fromAnnouncer = not (memberRemoved toMember) && (invitedByGroupMemberId toMember == Just (groupMemberId' m) || memberStatus toMember == GSMemUnknown)
         -- TODO [knocking] separate pending statuses from GroupMemberStatus?
         -- TODO            add GSMemIntroInvitedPending, GSMemConnectedPending, etc.?
         -- TODO            keep as is? (GSMemIntroInvited has no purpose)
@@ -3893,7 +3859,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 when (maybe False (/= RSRejected) (relayOwnStatus gInfo)) $ updateRelayOwnStatus_ db gInfo RSInactive
               let membership' = membership {memberStatus = GSMemRemoved}
               when withMessages $ deleteMessages gInfo membership'
-              void $ withStore' $ \db -> removeSubmembers db cxt user gInfo membership
               deleteMemberItem msg gInfo RGEUserDeleted
               toView $ CEvtDeletedMemberUser user gInfo {membership = membership'} m withMessages msgSigned
               pure $ Just DJSGroup {jobSpec = DJRelayRemoved}
@@ -4170,9 +4135,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             Just (author, unknown)
               | not (useRelays' gInfo) && groupMemberId' author == groupMemberId' membership ->
                   messageError $ "x.grp.msg.forward: content attributed to own membership, forwarder " <> tshow (groupMemberId' m) <> ", event " <> tshow (toCMEventTag chatMsgEvent)
-              -- submember messages are forwarded as messages of their member
-              | isJust (memberVia author) ->
-                  messageError $ "x.grp.msg.forward: content attributed to submember, forwarder " <> tshow (groupMemberId' m) <> ", event " <> tshow (toCMEventTag chatMsgEvent)
               | memberRemoved author ->
                   logInfo $ "x.grp.msg.forward: ignoring content from removed member, group " <> tshow (groupId' gInfo) <> ", member " <> safeDecodeUtf8 (strEncode memberId) <> ", event " <> tshow (toCMEventTag chatMsgEvent)
               | not (useRelays' gInfo) && not (expectedForwarder author) ->
@@ -4197,15 +4159,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           rcvMsg_ <- saveGroupFwdRcvMsg user gInfo m author_ verifiedMsg brokerTs
           forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case event of
             XMsgNew mc ->
-              void $ checkSendAsMember gInfo author_ asMember scope $ \itemAuthor_ ->
-                memberCanSend itemAuthor_ scope $ newGroupContentMessage gInfo itemAuthor_ mc rcvMsg msgTs True
+              void $ memberCanSend author_ scope $ newGroupContentMessage gInfo author_ mc rcvMsg msgTs True
               where
-                MsgContainer {scope, asMember} = mc
+                MsgContainer {scope} = mc
             -- file description is always allowed, to allow sending files to support scope
             XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> void $ groupMessageFileDescription gInfo author_ sharedMsgId fileDescr fileExpires fileBadge rcvMsg
-            XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ asMember_ priority_ asNew_ ->
-              void $ checkSendAsMember gInfo author_ asMember_ msgScope $ \itemAuthor_ ->
-                memberCanSend itemAuthor_ msgScope $ groupMessageUpdate gInfo itemAuthor_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
+            XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ ->
+              void $ memberCanSend author_ msgScope $ groupMessageUpdate gInfo author_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
             XMsgDel sharedMsgId memId scope_ _ -> void $ groupMessageDelete gInfo author_ sharedMsgId memId scope_ False rcvMsg msgTs
             XMsgReact sharedMsgId memId scope_ reaction add -> withAuthor XMsgReact_ $ \author -> void $ groupMsgReaction gInfo author sharedMsgId memId scope_ reaction add rcvMsg msgTs
             XFileCancel sharedMsgId -> void $ xFileCancelGroup gInfo author_ sharedMsgId

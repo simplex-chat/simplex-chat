@@ -1124,8 +1124,7 @@ data MemberInfo = MemberInfo
     memberRole :: GroupMemberRole,
     v :: Maybe ChatVersionRange,
     profile :: Profile,
-    memberKey :: Maybe MemberKey,
-    via :: Maybe MemberId
+    memberKey :: Maybe MemberKey
   }
   deriving (Eq, Show)
 
@@ -1204,7 +1203,6 @@ data GroupMember = GroupMember
     blockedByAdmin :: Bool,
     invitedBy :: InvitedBy,
     invitedByGroupMemberId :: Maybe GroupMemberId,
-    memberVia :: Maybe MemberVia,
     localDisplayName :: ContactName,
     -- for membership, memberProfile can be either user's profile or incognito profile, based on memberIncognito test.
     -- for other members it's whatever profile the local user can see (there is no info about whether it's main or incognito profile for remote users).
@@ -1313,21 +1311,6 @@ memberSecurityCode GroupMember {activeConn, memberVerifiedCode} = memberVerified
 memberBlocked :: GroupMember -> Bool
 memberBlocked m = blockedByAdmin m || not (showMessages $ memberSettings m)
 
-data MemberVia = MemberVia
-  { groupMemberId :: GroupMemberId,
-    memberId :: MemberId,
-    memberName :: ContactName
-  }
-  deriving (Eq, Show)
-
-toMemberVia :: GroupMember -> MemberVia
-toMemberVia GroupMember {groupMemberId, memberId, memberProfile = LocalProfile {displayName}} =
-  MemberVia {groupMemberId, memberId, memberName = displayName}
-
-isSubmemberOf :: GroupMember -> GroupMember -> Bool
-isSubmemberOf GroupMember {memberVia} GroupMember {groupMemberId} =
-  ((\MemberVia {groupMemberId = viaId} -> viaId) <$> memberVia) == Just groupMemberId
-
 data NewGroupMember = NewGroupMember
   { memInfo :: MemberInfo,
     memCategory :: GroupMemberCategory,
@@ -1335,7 +1318,6 @@ data NewGroupMember = NewGroupMember
     memRestriction :: Maybe MemberRestrictionStatus,
     memInvitedBy :: InvitedBy,
     memInvitedByGroupMemberId :: Maybe GroupMemberId,
-    memVia :: Maybe MemberVia,
     localDisplayName :: ContactName,
     memProfileId :: Int64,
     memContactId :: Maybe Int64
@@ -2393,8 +2375,6 @@ $(JQ.deriveJSON defaultJSON ''Connection)
 $(JQ.deriveJSON defaultJSON ''PendingContactConnection)
 
 $(JQ.deriveJSON defaultJSON ''GroupSupportChat)
-
-$(JQ.deriveJSON defaultJSON ''MemberVia)
 
 $(JQ.deriveJSON defaultJSON ''GroupMember)
 

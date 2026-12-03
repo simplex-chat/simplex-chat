@@ -254,8 +254,6 @@ Currently members can have one of four roles - `owner`, `admin`, `member` and `o
 
 `x.grp.mem.fwd` message is used by the inviting user to forward the invitations received from invited member in `x.grp.mem.inv` messages to all other members. This message can only be sent by the member who previously announced the new member, otherwise the recipients MUST ignore it.
 
-A submember has no client or connections: another member, an `admin` or `owner`, sends its messages. Member info of a submember in `x.grp.mem.new` and `x.grp.mem.intro` has `via` property with the member ID of that member. The messages of a submember are `x.msg.new` and `x.msg.update` of that member with `asMember` property: the member ID and the display name of the submember. A submember is removed with the member it is via. Submembers are not supported in groups with chat relays.
-
 `x.grp.mem.info` this message is sent as part of member connection handshake - it includes group member profile.
 
 `x.grp.mem.role` message is sent to update group member role - it is sent to all members by the member who updated the role of the member referenced in this message. This message MUST only be sent by members with `admin` or `owner` role. Receiving clients MUST ignore this message if it is received from member with role less than `admin`.

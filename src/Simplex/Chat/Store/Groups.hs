@@ -65,7 +65,6 @@ module Simplex.Chat.Store.Groups
     getGroupMemberByIndex,
     getGroupMemberByMemberId,
     getCreateUnknownGMByMemberId,
-    setMemberVia,
     getGroupMemberIdViaMemberId,
     getGroupMemberViaMemberId_,
     getScopeMemberIdViaMemberId,
@@ -78,7 +77,6 @@ module Simplex.Chat.Store.Groups
     getGroupOnlyMembers,
     getGroupOwners,
     getGroupRelayMembers,
-    getSubmembers,
     getGroupMembersForExpiration,
     getRemovedMembersToCleanup,
     setGroupSilentlyRemoved,
@@ -93,7 +91,6 @@ module Simplex.Chat.Store.Groups
     getGroupInvitation,
     createNewContactMember,
     createNewMemberViaGroup,
-    createSubmember,
     createGroupRelayRecord,
     getGroupRelayById,
     getGroupRelayByGMId,
@@ -273,11 +270,11 @@ import Database.SQLite.Simple (Only (..), Query, (:.) (..))
 import Database.SQLite.Simple.QQ (sql)
 #endif
 
-type MaybeGroupMemberRow = (Maybe GroupMemberId, Maybe GroupId, Maybe Int64, Maybe MemberId, Maybe VersionChat, Maybe VersionChat, Maybe GroupMemberRole, Maybe GroupMemberCategory, Maybe GroupMemberStatus, Maybe BoolInt, Maybe MemberRestrictionStatus) :. (Maybe Int64, Maybe GroupMemberId, Maybe ContactName, Maybe ContactId, Maybe ProfileId) :. ((Maybe ProfileId, Maybe ContactName, Maybe Text, Maybe Text, Maybe Text, Maybe ImageData, Maybe ConnLinkContact, Maybe ChatPeerType, Maybe LocalAlias, Maybe Text, Maybe Text) :. BadgeRow :. ContactDomainRow) :. (Maybe UTCTime, Maybe UTCTime) :. (Maybe UTCTime, Maybe Int64, Maybe Int64, Maybe Int64, Maybe UTCTime, Maybe C.PublicKeyEd25519, Maybe ShortLinkContact, Maybe Text, Maybe UTCTime) :. MemberViaRow
+type MaybeGroupMemberRow = (Maybe GroupMemberId, Maybe GroupId, Maybe Int64, Maybe MemberId, Maybe VersionChat, Maybe VersionChat, Maybe GroupMemberRole, Maybe GroupMemberCategory, Maybe GroupMemberStatus, Maybe BoolInt, Maybe MemberRestrictionStatus) :. (Maybe Int64, Maybe GroupMemberId, Maybe ContactName, Maybe ContactId, Maybe ProfileId) :. ((Maybe ProfileId, Maybe ContactName, Maybe Text, Maybe Text, Maybe Text, Maybe ImageData, Maybe ConnLinkContact, Maybe ChatPeerType, Maybe LocalAlias, Maybe Text, Maybe Text) :. BadgeRow :. ContactDomainRow) :. (Maybe UTCTime, Maybe UTCTime) :. (Maybe UTCTime, Maybe Int64, Maybe Int64, Maybe Int64, Maybe UTCTime, Maybe C.PublicKeyEd25519, Maybe ShortLinkContact, Maybe Text, Maybe UTCTime)
 
 toMaybeGroupMember :: UTCTime -> Int64 -> MaybeGroupMemberRow -> Maybe GroupMember
-toMaybeGroupMember now userContactId ((Just groupMemberId, Just groupId, Just indexInGroup, Just memberId, Just minVer, Just maxVer, Just memberRole, Just memberCategory, Just memberStatus, Just showMessages, memberBlocked') :. (invitedById, invitedByGroupMemberId, Just localDisplayName, memberContactId, Just memberContactProfileId) :. ((Just profileId, Just displayName, Just fullName, shortDescr, description, image, contactLink, peerType, Just localAlias, encodedPrefs, receivedPrefs) :. badgeRow :. domainRow) :. (Just createdAt, Just updatedAt) :. (supportChatTs, Just supportChatUnread, Just supportChatUnanswered, Just supportChatMentions, supportChatLastMsgFromMemberTs, memberPubKey, relayLink, memberCode_, memberCodeVerifiedAt_) :. viaRow) =
-  Just $ toGroupMember now userContactId ((groupMemberId, groupId, indexInGroup, memberId, minVer, maxVer, memberRole, memberCategory, memberStatus, showMessages, memberBlocked') :. (invitedById, invitedByGroupMemberId, localDisplayName, memberContactId, memberContactProfileId) :. ((profileId, displayName, fullName, shortDescr, description, image, contactLink, peerType, localAlias, encodedPrefs, receivedPrefs) :. badgeRow :. domainRow) :. (createdAt, updatedAt) :. (supportChatTs, supportChatUnread, supportChatUnanswered, supportChatMentions, supportChatLastMsgFromMemberTs, memberPubKey, relayLink, memberCode_, memberCodeVerifiedAt_) :. viaRow)
+toMaybeGroupMember now userContactId ((Just groupMemberId, Just groupId, Just indexInGroup, Just memberId, Just minVer, Just maxVer, Just memberRole, Just memberCategory, Just memberStatus, Just showMessages, memberBlocked') :. (invitedById, invitedByGroupMemberId, Just localDisplayName, memberContactId, Just memberContactProfileId) :. ((Just profileId, Just displayName, Just fullName, shortDescr, description, image, contactLink, peerType, Just localAlias, encodedPrefs, receivedPrefs) :. badgeRow :. domainRow) :. (Just createdAt, Just updatedAt) :. (supportChatTs, Just supportChatUnread, Just supportChatUnanswered, Just supportChatMentions, supportChatLastMsgFromMemberTs, memberPubKey, relayLink, memberCode_, memberCodeVerifiedAt_)) =
+  Just $ toGroupMember now userContactId ((groupMemberId, groupId, indexInGroup, memberId, minVer, maxVer, memberRole, memberCategory, memberStatus, showMessages, memberBlocked') :. (invitedById, invitedByGroupMemberId, localDisplayName, memberContactId, memberContactProfileId) :. ((profileId, displayName, fullName, shortDescr, description, image, contactLink, peerType, localAlias, encodedPrefs, receivedPrefs) :. badgeRow :. domainRow) :. (createdAt, updatedAt) :. (supportChatTs, supportChatUnread, supportChatUnanswered, supportChatMentions, supportChatLastMsgFromMemberTs, memberPubKey, relayLink, memberCode_, memberCodeVerifiedAt_))
 toMaybeGroupMember _ _ _ = Nothing
 
 createGroupLink :: DB.Connection -> TVar ChaChaDRG -> User -> GroupInfo -> ConnId -> CreatedLinkContact -> GroupLinkId -> GroupMemberRole -> SubscriptionMode -> ExceptT StoreError IO GroupLink
@@ -518,13 +515,12 @@ createGroupInvitation db cxt user@User {userId} inviter peerChatVRange GroupInvi
               let MemberIdRole {memberId, memberRole} = fromMember
                   host =
                     NewGroupMember
-                      { memInfo = MemberInfo memberId memberRole (Just $ ChatVersionRange hostVRange) hostProfile fromMemberKey Nothing,
+                      { memInfo = MemberInfo memberId memberRole (Just $ ChatVersionRange hostVRange) hostProfile fromMemberKey,
                         memCategory = GCHostMember,
                         memStatus = GSMemInvited,
                         memRestriction = Nothing,
                         memInvitedBy = IBUnknown,
                         memInvitedByGroupMemberId = Nothing,
-                        memVia = Nothing,
                         localDisplayName = hostName,
                         memContactId = Nothing,
                         memProfileId
@@ -616,7 +612,6 @@ createContactMemberInv_ db User {userId, userContactId} groupId invitedByGroupMe
         blockedByAdmin = False,
         invitedBy,
         invitedByGroupMemberId,
-        memberVia = Nothing,
         localDisplayName,
         memberProfile,
         memberContactId = Just $ contactId' userOrContact,
@@ -1248,12 +1243,6 @@ getCreateUnknownGMByMemberId db cxt user gInfo memberId memberName unknownMember
       | otherwise -> pure Nothing
     Left e -> throwError e
 
-setMemberVia :: DB.Connection -> GroupMember -> GroupMember -> IO GroupMember
-setMemberVia db m@GroupMember {groupMemberId} viaMember = do
-  currentTs <- getCurrentTime
-  DB.execute db "UPDATE group_members SET member_via_group_member_id = ?, updated_at = ? WHERE group_member_id = ?" (groupMemberId' viaMember, currentTs, groupMemberId)
-  pure m {memberVia = Just $ toMemberVia viaMember}
-
 getScopeMemberIdViaMemberId :: DB.Connection -> User -> GroupInfo -> GroupMember -> MemberId -> ExceptT StoreError IO GroupMemberId
 getScopeMemberIdViaMemberId db user g@GroupInfo {membership} sender scopeMemberId
   | scopeMemberId == memberId' membership = pure $ groupMemberId' membership
@@ -1369,15 +1358,6 @@ getGroupRelayMembers db cxt user@User {userId, userContactId} GroupInfo {groupId
       (groupMemberQuery <> " WHERE m.user_id = ? AND m.group_id = ? AND m.contact_id IS DISTINCT FROM ? AND m.member_role = ?")
       (userId, groupId, userContactId, GRRelay)
 
-getSubmembers :: DB.Connection -> StoreCxt -> User -> GroupMember -> IO [GroupMember]
-getSubmembers db cxt user@User {userId} GroupMember {groupMemberId} = do
-  currentTs <- getCurrentTime
-  map (toContactMember currentTs cxt user)
-    <$> DB.query
-      db
-      (groupMemberQuery <> " WHERE m.user_id = ? AND m.member_via_group_member_id = ?")
-      (userId, groupMemberId)
-
 getGroupMembersForExpiration :: DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]
 getGroupMembersForExpiration db cxt user@User {userId, userContactId} GroupInfo {groupId} = do
   currentTs <- getCurrentTime
@@ -1457,7 +1437,6 @@ createNewContactMember db gVar User {userId, userContactId} GroupInfo {groupId, 
             blockedByAdmin = False,
             invitedBy = IBUser,
             invitedByGroupMemberId = Just invitedByGroupMemberId,
-            memberVia = Nothing,
             localDisplayName,
             memberProfile = profile,
             memberContactId = Just contactId,
@@ -1498,13 +1477,12 @@ createNewMemberViaGroup db gVar cxt user@User {userId} GroupInfo {groupId, membe
     (localDisplayName, memProfileId, profile, badgeVerified) <- createNewMemberProfile_ db cxt user (fromLocalProfile memberProfile) Nothing createdAt
     let newMember =
           NewGroupMember
-            { memInfo = MemberInfo (MemberId memId) memberRole (Just $ ChatVersionRange peerChatVRange) profile Nothing Nothing,
+            { memInfo = MemberInfo (MemberId memId) memberRole (Just $ ChatVersionRange peerChatVRange) profile Nothing,
               memCategory = GCInviteeMember,
               memStatus = GSMemInvited,
               memRestriction = Nothing,
               memInvitedBy = IBUser,
               memInvitedByGroupMemberId = Just $ groupMemberId' membership,
-              memVia = Nothing,
               localDisplayName,
               memContactId = Nothing,
               memProfileId
@@ -1517,26 +1495,6 @@ createNewMemberViaGroup db gVar cxt user@User {userId} GroupInfo {groupId, membe
         (connRequest, groupMemberId' viaMember, groupMemberId)
       void $ createMemberConnection_ db userId groupMemberId agentConnId connChatVersion peerChatVRange Nothing 0 createdAt subMode
     pure member
-
-createSubmember :: DB.Connection -> TVar ChaChaDRG -> StoreCxt -> User -> GroupInfo -> GroupMemberRole -> Profile -> ExceptT StoreError IO GroupMember
-createSubmember db gVar cxt user GroupInfo {groupId, membership} memberRole p =
-  createWithRandomId' db gVar $ \memId -> runExceptT $ do
-    createdAt <- liftIO getCurrentTime
-    (localDisplayName, memProfileId, profile, badgeVerified) <- createNewMemberProfile_ db cxt user p Nothing createdAt
-    let newMember =
-          NewGroupMember
-            { memInfo = MemberInfo (MemberId memId) memberRole (Just $ ChatVersionRange $ vr cxt) profile Nothing Nothing,
-              memCategory = GCInviteeMember,
-              memStatus = GSMemConnected,
-              memRestriction = Nothing,
-              memInvitedBy = IBUser,
-              memInvitedByGroupMemberId = Just $ groupMemberId' membership,
-              memVia = Just $ toMemberVia membership,
-              localDisplayName,
-              memContactId = Nothing,
-              memProfileId
-            }
-    createNewMember_ db user groupId newMember badgeVerified createdAt
 
 createGroupRelayRecord :: DB.Connection -> GroupInfo -> GroupMember -> UserChatRelay -> ExceptT StoreError IO GroupRelay
 createGroupRelayRecord db GroupInfo {groupId} GroupMember {groupMemberId} UserChatRelay {chatRelayId} = do
@@ -2538,7 +2496,7 @@ increaseGroupMembersRequireAttention db User {userId} g@GroupInfo {groupId, memb
 
 -- | add new member with profile
 createNewGroupMember :: DB.Connection -> StoreCxt -> User -> GroupInfo -> GroupMember -> MemberInfo -> Maybe ProofPresHeader -> GroupMemberCategory -> GroupMemberStatus -> Maybe MemberRestrictions -> ExceptT StoreError IO GroupMember
-createNewGroupMember db cxt user gInfo invitingMember memInfo@MemberInfo {profile, via} presHeader_ memCategory memStatus memRestrictions_ = do
+createNewGroupMember db cxt user gInfo invitingMember memInfo@MemberInfo {profile} presHeader_ memCategory memStatus memRestrictions_ = do
   currentTs <- liftIO getCurrentTime
   (localDisplayName, memProfileId, memProfile, badgeVerified) <- createNewMemberProfile_ db cxt user profile presHeader_ currentTs
   let newMember =
@@ -2549,7 +2507,6 @@ createNewGroupMember db cxt user gInfo invitingMember memInfo@MemberInfo {profil
             memRestriction = restriction <$> memRestrictions_,
             memInvitedBy = IBUnknown,
             memInvitedByGroupMemberId = Just $ groupMemberId' invitingMember,
-            memVia = toMemberVia invitingMember <$ mfilter (== memberId' invitingMember) via,
             localDisplayName,
             memContactId = Nothing,
             memProfileId
@@ -2573,13 +2530,12 @@ createNewMember_
   User {userId, userContactId}
   groupId
   NewGroupMember
-    { memInfo = MemberInfo memberId memberRole memChatVRange memberProfile@Profile {badge} memKey _,
+    { memInfo = MemberInfo memberId memberRole memChatVRange memberProfile@Profile {badge} memKey,
       memCategory = memberCategory,
       memStatus = memberStatus,
       memRestriction,
       memInvitedBy = invitedBy,
       memInvitedByGroupMemberId,
-      memVia = memberVia,
       localDisplayName,
       memContactId = memberContactId,
       memProfileId = memberContactProfileId
@@ -2591,7 +2547,6 @@ createNewMember_
         memberChatVRange@(VersionRange minV maxV) = maybe chatInitialVRange fromChatVRange memChatVRange
         memberPubKey = (\(MemberKey k) -> k) <$> memKey
         memberProof = verifiedProof badgeVerified badge
-        viaGroupMemberId = (\MemberVia {groupMemberId = viaId} -> viaId) <$> memberVia
     indexInGroup <- getUpdateNextIndexInGroup_ db groupId
     liftIO $
       DB.execute
@@ -2601,13 +2556,13 @@ createNewMember_
             (group_id, index_in_group, member_id, member_role, member_category, member_status, member_relations_vector,
             member_restriction, invited_by, invited_by_group_member_id,
             user_id, local_display_name, contact_id, contact_profile_id, member_pub_key, created_at, updated_at,
-            peer_chat_min_version, peer_chat_max_version, member_via_group_member_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            peer_chat_min_version, peer_chat_max_version)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         |]
         ( (groupId, indexInGroup, memberId, memberRole, memberCategory, memberStatus, Binary B.empty)
             :. (memRestriction, invitedById, memInvitedByGroupMemberId)
             :. (userId, localDisplayName, memberContactId, memberContactProfileId, memberPubKey, createdAt, createdAt)
-            :. (minV, maxV, viaGroupMemberId)
+            :. (minV, maxV)
         )
     groupMemberId <- liftIO $ insertedRowId db
     liftIO $ forM_ memberProof $ createMemberBadgeProof db groupMemberId
@@ -2624,7 +2579,6 @@ createNewMember_
           blockedByAdmin = maybe False mrsBlocked memRestriction,
           invitedBy,
           invitedByGroupMemberId = memInvitedByGroupMemberId,
-          memberVia,
           localDisplayName,
           memberProfile = toLocalProfile memberContactProfileId memberProfile "" createdAt badgeVerified Nothing,
           memberContactId,
@@ -2748,13 +2702,13 @@ createIntroReMember
   cxt
   user
   gInfo
-  memInfo@(MemberInfo _ _ _ memberProfile _ _)
+  memInfo@(MemberInfo _ _ _ memberProfile _)
   presHeader_
   memRestrictions_ = do
     currentTs <- liftIO getCurrentTime
     (localDisplayName, memProfileId, memberProfile', badgeVerified) <- createNewMemberProfile_ db cxt user memberProfile presHeader_ currentTs
     let memRestriction = restriction <$> memRestrictions_
-        newMember = NewGroupMember {memInfo = (memInfo :: MemberInfo) {profile = memberProfile'}, memCategory = GCPreMember, memStatus = GSMemIntroduced, memRestriction, memInvitedBy = IBUnknown, memInvitedByGroupMemberId = Nothing, memVia = Nothing, localDisplayName, memContactId = Nothing, memProfileId}
+        newMember = NewGroupMember {memInfo = (memInfo :: MemberInfo) {profile = memberProfile'}, memCategory = GCPreMember, memStatus = GSMemIntroduced, memRestriction, memInvitedBy = IBUnknown, memInvitedByGroupMemberId = Nothing, localDisplayName, memContactId = Nothing, memProfileId}
     createNewMember_ db user (groupId' gInfo) newMember badgeVerified currentTs
 
 createIntroReMemberConn :: DB.Connection -> User -> GroupMember -> GroupMember -> VersionChat -> MemberInfo -> (CommandId, ConnId) -> SubscriptionMode -> ExceptT StoreError IO GroupMember
@@ -2764,7 +2718,7 @@ createIntroReMemberConn
   _host@GroupMember {memberContactId, activeConn}
   reMember@GroupMember {groupMemberId}
   chatV
-  (MemberInfo _ _ memChatVRange _ _ _)
+  (MemberInfo _ _ memChatVRange _ _)
   (groupCmdId, groupAgentConnId)
   subMode = do
     let mcvr = maybe chatInitialVRange fromChatVRange memChatVRange
@@ -3704,7 +3658,7 @@ updatePreparedChannelMember db cxt user@User {userId} member@GroupMember {groupM
     VersionRange minV maxV = maybe memberChatVRange fromChatVRange v
 
 updateUnknownMemberAnnounced :: DB.Connection -> StoreCxt -> User -> GroupMember -> GroupMember -> MemberInfo -> Maybe ProofPresHeader -> GroupMemberStatus -> ExceptT StoreError IO GroupMember
-updateUnknownMemberAnnounced db cxt user@User {userId} invitingMember unknownMember@GroupMember {groupMemberId, memberChatVRange} MemberInfo {memberRole, v, profile, memberKey, via} presHeader_ status = do
+updateUnknownMemberAnnounced db cxt user@User {userId} invitingMember unknownMember@GroupMember {groupMemberId, memberChatVRange} MemberInfo {memberRole, v, profile, memberKey} presHeader_ status = do
   _ <- updateMemberProfile db cxt user unknownMember presHeader_ profile
   currentTs <- liftIO getCurrentTime
   liftIO $
@@ -3719,18 +3673,16 @@ updateUnknownMemberAnnounced db cxt user@User {userId} invitingMember unknownMem
             peer_chat_min_version = ?,
             peer_chat_max_version = ?,
             member_pub_key = ?,
-            member_via_group_member_id = ?,
             updated_at = ?
         WHERE user_id = ? AND group_member_id = ?
       |]
       ( (memberRole, GCPostMember, status, groupMemberId' invitingMember)
-          :. (minV, maxV, memberPubKey_, viaGroupMemberId, currentTs, userId, groupMemberId)
+          :. (minV, maxV, memberPubKey_, currentTs, userId, groupMemberId)
       )
   getGroupMemberById db cxt user groupMemberId
   where
     VersionRange minV maxV = maybe memberChatVRange fromChatVRange v
     memberPubKey_ = (\(MemberKey k) -> k) <$> memberKey
-    viaGroupMemberId = groupMemberId' invitingMember <$ mfilter (== memberId' invitingMember) via
 
 -- Like updateUnknownMemberAnnounced but preserves member_role and member_pub_key
 -- (roster-established for moderators/admins; the dissemination carries only the profile).

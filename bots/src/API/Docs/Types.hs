@@ -204,7 +204,6 @@ chatTypesDocsData =
     ((sti @JSONCIDirection) {typeName = "CIDirection"}, STUnion, "JCI", [], "", ""),
     ((sti @JSONCIFileStatus) {typeName = "CIFileStatus"}, STUnion, "JCIFS", [], "", ""),
     ((sti @JSONCIStatus) {typeName = "CIStatus"}, STUnion, "JCIS", [], "", ""),
-    (sti @(SendAs GroupMember), STUnion, "SA", [], "", ""),
     (ciQuoteType, STRecord, "", [], "", ""),
     (STI "AChatItem" [RecordTypeInfo "AChatItem" [FieldInfo "chatInfo" (ti "ChatInfo"), FieldInfo "chatItem" (ti "ChatItem")]], STRecord, "", [], "", ""),
     (STI "AChatItemUpdate" [RecordTypeInfo "AChatItemUpdate" [FieldInfo "chatInfo" (ti "ChatInfo"), FieldInfo "chatItem" (ti "ChatItem"), FieldInfo "prevChatItem" (ti "ChatItem")]], STRecord, "", [], "", "Updated message, with the message before the update."),
@@ -343,7 +342,6 @@ chatTypesDocsData =
     (sti @LocalProfile, STRecord, "", [], "", ""),
     (sti @MarkdownBlock, STUnion, "", ["UnknownBlock"], "", ""),
     (sti @MemberCriteria, STEnum1, "MC", [], "", ""),
-    (sti @MemberVia, STRecord, "", [], "", ""),
     (sti @MsgChatLink, STUnion, "MCL", [], "", "Connection link sent in a message - only short links are allowed."),
     (sti @MsgContent, STUnion, "MC", [], "", ""),
     (sti @MsgDecryptError, STEnum, "MDE", [], "", ""),
@@ -616,7 +614,6 @@ deriving instance Generic BadgeInfo
 deriving instance Generic LocalProfile
 deriving instance Generic MarkdownBlock
 deriving instance Generic MemberCriteria
-deriving instance Generic MemberVia
 deriving instance Generic MsgChatLink
 deriving instance Generic MsgContent
 deriving instance Generic MsgDecryptError
@@ -671,7 +668,6 @@ deriving instance Generic RemoteCtrlStopReason
 deriving instance Generic ReportReason
 deriving instance Generic SecurityCode
 deriving instance Generic SegmentRange
-deriving instance Generic (SendAs m)
 deriving instance Generic (ServerOperator' 'DBStored)
 deriving instance Generic ServerRoles
 deriving instance Generic ServerRolesOverride

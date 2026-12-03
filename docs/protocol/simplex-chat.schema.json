@@ -123,10 +123,6 @@
           "type": "integer",
           "metadata": {"comment": "-1 silent, 0 normal, 1 high"}
         },
-        "asMember": {
-          "ref": "memberRef",
-          "metadata": {"comment": "submember the message is sent as"}
-        },
         "quote": {
           "properties": {
             "msgRef": {"ref": "msgRef"},
@@ -217,12 +213,6 @@
         "metadata": {
           "comment": "memberId must be present in all group message references, both for sent and received"
         }
-      }
-    },
-    "memberRef": {
-      "properties": {
-        "memberId": {"ref": "base64url"},
-        "memberName": {"type": "string"}
       }
     },
     "fileInvitation": {
@@ -320,8 +310,7 @@
         "profile": {"ref": "profile"}
       },
       "optionalProperties": {
-        "v": {"ref": "chatVersionRange"},
-        "via": {"ref": "base64url"}
+        "v": {"ref": "chatVersionRange"}
       }
     },
     "memberRestrictions": {
@@ -514,10 +503,6 @@
             "asNew": {
               "type": "boolean",
               "metadata": {"comment": "move the item to the time of the update"}
-            },
-            "asMember": {
-              "ref": "memberRef",
-              "metadata": {"comment": "as in msgContainer"}
             }
           }
         }

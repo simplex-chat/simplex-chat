@@ -30,24 +30,22 @@ import Data.Bifunctor (second)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
-import Data.Maybe (fromMaybe, isJust, mapMaybe, maybeToList)
+import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian, getCurrentTime)
 import Data.Int (Int64)
 import Data.List (find, intercalate, isInfixOf, isSubsequenceOf, isSuffixOf)
 import qualified Data.Map.Strict as M
 import qualified Data.Text as T
 import Simplex.Chat.Badges (FileSizeLimits (..))
-import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAgent, subscriptionMode), ChatConfig (..), ChatDatabase (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemReaction, CEvtChatItemUpdated, CEvtDeletedMember, CEvtDeletedMemberUser, CEvtDuplicateGroupMessage, CEvtNewChatItems), ChatHooks (..), ChatLogLevel (..), ChatResponse (CRApiChat, CRApiChats), defaultChatHooks, withAgent, withStore, withStore')
+import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAgent, subscriptionMode), ChatConfig (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated, CEvtDuplicateGroupMessage, CEvtNewChatItems), ChatHooks (..), ChatLogLevel (..), ChatResponse (CRApiChat, CRApiChats), defaultChatHooks, withAgent, withStore, withStore')
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, getShortLinkConnReq, memberInfo, sendDirectMemberMessage, sendGroupMessage', uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
-import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), CIQuote (CIQuote, chatDir, itemId), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta, quotedItem), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONCIDirection (JCIGroupRcv), JSONChatInfo (JCInfoGroup), highPriority, isUserMention, jsonCIQDirection, jsonChatInfo, toChatType)
-import Simplex.Chat.Messages.Batch (encodeBatchElement, encodeBinaryBatch, encodeFwdElement)
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), highPriority, isUserMention, jsonChatInfo, toChatType)
+import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatBinding (CBGroup), ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), KeyRef (KRMember), LinkNotice (..), MemberRef (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), MsgScope (..), MsgSigning (MsgSigning), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, signChatMsgBody, supportedChatVRange)
-import qualified Simplex.Chat.Store as Store
-import Simplex.Chat.Store.Direct (setQuotaErrCounter)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
 import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers)
 import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId), capExpiry, getGroupInfoKeys, ttlEndTime)
 import Simplex.Chat.Terminal.Notification (Notification (Notification))
@@ -65,14 +63,10 @@ import Simplex.Messaging.Agent.RetryInterval
 import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Agent.Store.DB (Binary (..), BoolInt (..))
-import Simplex.Messaging.Agent.Store.Interface (closeDBStore)
-import Simplex.Messaging.Agent.Store.Shared (MigrationsToRun (MTRDown), toDownMigration)
-import qualified Simplex.Messaging.Agent.Store.Shared as SM
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Client (pattern NRMInteractive)
 import Simplex.Messaging.Crypto.Ratchet (pattern IKPQOff, pattern PQEncOff, pattern PQSupportOff)
-import Simplex.Messaging.Encoding (smpEncode)
 import Simplex.Messaging.Encoding.String (strDecode)
 import Simplex.Messaging.Protocol (MsgFlags (..), SubscriptionMode (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
@@ -91,13 +85,11 @@ import Database.PostgreSQL.Simple (Only (..), Query)
 import Database.PostgreSQL.Simple.SqlQQ (sql)
 import Simplex.Chat.Library.Subscriber (processAgentMessage)
 import Simplex.Messaging.Agent.Protocol (AEvent (MERRS), AgentErrorType (INTERNAL))
-import qualified Simplex.Messaging.Agent.Store.Postgres.Migrations as Migrations
 import System.Timeout (timeout)
 #else
 import Database.SQLite.Simple (Only (..), Query)
 import Database.SQLite.Simple.QQ (sql)
 import Simplex.Chat.Options.DB
-import qualified Simplex.Messaging.Agent.Store.SQLite.Migrations as Migrations
 #endif
 
 chatGroupTests :: SpecWith TestParams
@@ -365,38 +357,6 @@ chatGroupTests = do
     it "sender deletes within the sender's time limit" testGroupDeleteSenderLimit
     it "sender edits within the custom duration" testGroupEditingCustomDuration
     it "message editing preference is hidden and kept by profile updates" testGroupEditingPreferenceHidden
-  describe "submembers" $ do
-    it "announce user's submember and send messages as member" testSubmemberMessages
-    it "update message sent as member" testSubmemberUpdate
-    it "introduce user's submember to later joiner" testSubmemberLaterJoiner
-    it "send history of another member's submember to joiner" testSubmemberOtherHostHistory
-    it "joiner of previous version creates unknown member" testSubmemberPrevVersionJoiner
-    it "announce user's submember only to members of current version" testSubmemberPrevVersionMember
-    it "host forwards messages and updates of another member's submember until its invitee connects to that member" testSubmemberOtherAdmin
-    it "host forwards messages of another member's blocked submember to moderators only, without notifications" testSubmemberBlockedToModerators
-    it "messages and edits of blocked member sent as its submember are its own blocked messages" testSubmemberViaBlocked
-    it "joiner gets no history of submembers of blocked member" testSubmemberViaBlockedHistory
-    it "member connected to blocked member gets no messages it sends as its submember" testSubmemberViaBlockedMember
-    it "introduce another member's submember after that member" testSubmemberIntroOrder
-    it "reply to and mention of user's submember resolve to that submember" testSubmemberReply
-    it "priority and edit window of messages sent as member follow member role at sender and receivers" testSubmemberRoleRules
-    it "remove user's submember" testSubmemberRemove
-    it "remove user's submember by another admin" testSubmemberRemoveByAdmin
-    it "removal of user's submember with messages marks messages sent as it deleted" testSubmemberRemovedWithMessages
-    it "remove submembers of member that leaves; joiner gets no introduction and no history of them" testSubmemberViaLeft
-    it "remove submembers of member removed by admin, on every member's side" testSubmemberViaRemoved
-    it "removal of member with messages marks messages of its submembers deleted" testSubmemberViaRemovedWithMessages
-    it "removal of member with messages under full deletion deletes messages and records of its submembers" testSubmemberViaRemovedFullDelete
-    it "refuse role above user role, member that is not user's submember, user below admin and incognito membership" testSubmemberRefused
-    it "refuse announcement against via rules and messages as a member that is not a submember of the sender" testSubmemberAnnounceRefused
-    it "refuse introduction against via rules" testSubmemberIntroRefused
-    it "refuse support scope, files, quotes and broadcast delete as member; moderation names member" testSubmemberSendRefused
-    it "sign messages and updates of user's submember with user key" testSubmemberSigned
-    it "deliver pending messages sent as member signed" testSubmemberSignedPending
-    it "joiner records via and verifies signed history of another member's removed submember" testSubmemberSignedHistory
-    it "refuse in channels" testSubmemberRefusedChannel
-    it "submembers recorded for the apps" testSubmemberRecordings
-    it "down migration removes user's submembers and announces other members' submembers" testSubmemberMigrationDown
   describe "group scoped messages" $ do
     it "should send scoped messages to support (single moderator)" testScopedSupportSingleModerator
     it "should send scoped messages to support (many moderators)" testScopedSupportManyModerators
@@ -1955,12 +1915,10 @@ testGroupMemFwdInvalidMember =
       createGroup3 "team" alice bob cath
       bobMemId <- memberIdByName alice "bob"
       cathMemId <- memberIdByName bob "cath"
-      sendMemFwd alice "bob" bobMemId bobProfile Nothing
+      sendMemFwd alice "bob" bobMemId bobProfile
       bob <## "cannot add member - duplicate member ID"
       memberConnCount bob "bob" `shouldReturn` 0
-      sendMemFwd alice "bob" cathMemId cathProfile (Just bobMemId)
-      bob <## "exception: x.grp.mem.fwd: submembers have no connections"
-      sendMemFwd bob "alice" cathMemId cathProfile Nothing
+      sendMemFwd bob "alice" cathMemId cathProfile
       alice <## "contact bob has insufficient permissions for this group action"
       cath #> "#team hello"
       concurrently_
@@ -1974,18 +1932,18 @@ testGroupMemFwdInvalidMember =
             cath <## "#team: alice removed you from the group (signed)"
             cath <## "use /d #team to delete the group"
         ]
-      sendMemFwd alice "bob" cathMemId cathProfile Nothing
+      sendMemFwd alice "bob" cathMemId cathProfile
       bob <## "contact alice has insufficient permissions for this group action"
       memberConnCount alice "cath" `shouldReturn` 0
       memberConnCount bob "cath" `shouldReturn` 0
   where
-    sendMemFwd cc toName memId p via = do
+    sendMemFwd cc toName memId p = do
       let ChatController {smpAgent} = chatController cc
       introInv <- withCCUser cc $ \user ->
         runExceptT (createConnection smpAgent NRMInteractive (aUserId user) True False SCMInvitation Nothing Nothing IKPQOff False SMSubscribe)
           >>= either (fail . show) (\(_, CCLink groupConnReq _) -> pure IntroInvitation {groupConnReq})
       connId <- relayConnIdToMember cc toName
-      agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemFwd (MemberInfo memId GRMember Nothing p Nothing via) introInv)
+      agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemFwd (MemberInfo memId GRMember Nothing p Nothing) introInv)
     memberConnCount :: TestCC -> T.Text -> IO Int
     memberConnCount cc name = do
       [Only n] <- withCCTransaction cc $ \db ->
@@ -7552,7 +7510,7 @@ testGroupUpdateAsNewSupportScope =
       bob #$> ("/_get chat #1(_support) count=2", chat, [(1, "help 2"), (0, "hi")])
       aliceConnId <- relayConnIdToMember bob "alice"
       agentSendBody bob aliceConnId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing $
-        XMsgUpdate helpSharedId (MCText "help 3") M.empty Nothing Nothing Nothing Nothing Nothing MPNormal (Just True)
+        XMsgUpdate helpSharedId (MCText "help 3") M.empty Nothing Nothing Nothing Nothing MPNormal (Just True)
       alice <# "#team (support: bob) bob> [edited] help 3"
       alice #$> ("/_get chat #1(_support:2) count=2", chat, [(0, "help 3"), (1, "hi")])
 
@@ -8060,7 +8018,15 @@ testGroupHistorySignedHighPriority :: HasCallStack => TestParams -> IO ()
 testGroupHistorySignedHighPriority =
   testChat3 aliceProfile bobProfile cathProfile $
     \alice bob cath -> do
-      createSignedGroup alice bob
+      connectUsers alice bob
+      alice ##> "/_group 1 {\"displayName\": \"team\", \"fullName\": \"\", \"groupPreferences\": {\"directMessages\": {\"enable\": \"on\"}, \"history\": {\"enable\": \"on\"}, \"signMessages\": {\"enable\": \"on\"}}}"
+      alice <## "group #team is created"
+      alice <## "to add members use /a team <name> or /create link #team"
+      addMember "team" alice bob GRAdmin
+      bob ##> "/j team"
+      concurrently_
+        (alice <## "#team: bob joined the group")
+        (bob <## "#team: you joined the group")
       threadDelay 1000000
       bob ##> "/_send #1 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"hey!\"}, \"priority\": 1}]"
       bob <# "#team !! hey! (signed)"
@@ -9916,7 +9882,7 @@ testBlockForAllNoRowsForMembers =
       alice <# "#team bob> hi [blocked by admin] <muted>"
       connId <- relayConnIdToMember bob "cath"
       agentSendBody bob connId $ chatMsgToBody $ ChatMessage chatInitialVRange (Just $ SharedMsgId "\1\2\3\4") $
-        XMsgUpdate (SharedMsgId "\5\6\7\8") (MCText "edit") M.empty Nothing Nothing Nothing Nothing Nothing MPNormal Nothing
+        XMsgUpdate (SharedMsgId "\5\6\7\8") (MCText "edit") M.empty Nothing Nothing Nothing Nothing MPNormal Nothing
       cath <// 1000000
 
       alice ##> "/unblock for all #team bob"
@@ -13660,8 +13626,7 @@ testChannelRelayCannotForgePrivilegedMember ps =
                   memberRole = GRAdmin,
                   v = Nothing,
                   profile = forgedProfile,
-                  memberKey = Just (MemberKey attackerPub),
-                  via = Nothing
+                  memberKey = Just (MemberKey attackerPub)
                 }
             chatMsg = ChatMessage chatInitialVRange Nothing (XGrpMemNew memInfo Nothing Nothing)
             fwd = GrpMsgForward (FwdMember ownerMemId "alice") ts
@@ -13696,7 +13661,7 @@ testChannelOwnMemberIntroKeepsProfile ps =
         cathMemId <- memberIdByName bob "cath"
         connId <- relayConnIdToMember bob "cath"
         let otherProfile = (cathProfile :: Profile) {displayName = "other", fullName = "Other"}
-            memInfo = MemberInfo {memberId = cathMemId, memberRole = GRObserver, v = Nothing, profile = otherProfile, memberKey = Nothing, via = Nothing}
+            memInfo = MemberInfo {memberId = cathMemId, memberRole = GRObserver, v = Nothing, profile = otherProfile, memberKey = Nothing}
         agentSendBody bob connId $ chatMsgToBody $ ChatMessage chatInitialVRange Nothing (XGrpMemIntro memInfo Nothing)
         cath <## "error: x.grp.mem.intro ignored: member already exists"
         ownMember cath `shouldReturn` [("cath", "connected")]
@@ -13727,7 +13692,7 @@ testChannelPromotionDifferentKeyKeepsRole ps =
           g <- C.newRandom
           kp <- atomically $ C.generateKeyPair g
           let relayKey = fst kp :: C.PublicKeyEd25519
-              memInfo = MemberInfo {memberId = danId, memberRole = GRObserver, v = Nothing, profile = danProfile, memberKey = Just (MemberKey relayKey), via = Nothing}
+              memInfo = MemberInfo {memberId = danId, memberRole = GRObserver, v = Nothing, profile = danProfile, memberKey = Just (MemberKey relayKey)}
           agentSendBody bob connId $ chatMsgToBody $ ChatMessage chatInitialVRange Nothing (XGrpMemNew memInfo Nothing Nothing)
           cath <## "#team: bob introduced dan (Daniel) in the channel"
           threadDelay 1000000
@@ -16371,7 +16336,7 @@ testChannelMemberUpdateEnforcement ps =
             connId <- relayConnIdToMember bob "dan"
             ts <- getCurrentTime
             let ChatController {smpAgent = bobAgent} = chatController bob
-                chatMsg = ChatMessage chatInitialVRange Nothing (XMsgUpdate sharedId (MCText "forged") M.empty Nothing Nothing Nothing Nothing Nothing MPNormal Nothing)
+                chatMsg = ChatMessage chatInitialVRange Nothing (XMsgUpdate sharedId (MCText "forged") M.empty Nothing Nothing Nothing Nothing MPNormal Nothing)
                 fwd = GrpMsgForward (FwdMember cathMemId "cath") ts
                 body = encodeBinaryBatch [encodeFwdElement fwd (VMUnsigned chatMsg)]
             sent <- runExceptT $ sendMessages bobAgent [(connId, PQEncOff, MsgFlags False, vrValue body)]
@@ -16915,911 +16880,3 @@ testGroupLinkContentFilter =
       cath ##> "/_get content types #1"
       cath <## "Chat content types: link, text"
       cath #$> ("/_get chat #1 content=link count=100", chat, [(0, "https://simplex.chat"), (0, "check out https://example.com")])
-
-addSubmember :: HasCallStack => TestCC -> String -> IO ()
-addSubmember cc role = do
-  cc ##> ("/_add submember #1 " <> role <> " json {\"displayName\": \"reviewer\", \"fullName\": \"\"}")
-  cc <## "#team: you added reviewer to the group"
-
-submemberAdded :: HasCallStack => [TestCC] -> IO ()
-submemberAdded = mapM_ (<## "#team: alice added reviewer to the group (via alice)")
-
-reviewerStatus :: TestCC -> IO [T.Text]
-reviewerStatus cc = withCCTransaction cc $ \db -> map fromOnly <$> DB.query_ db "SELECT member_status FROM group_members WHERE local_display_name = 'reviewer'"
-
-testSubmemberMessages :: HasCallStack => TestParams -> IO ()
-testSubmemberMessages =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      addSubmember alice "member"
-      submemberAdded [bob, cath]
-      alice ##> "/ms team"
-      alice
-        <### [ "alice (Alice): owner, you, created group",
-               "bob (Bob): admin, invited, connected",
-               "cath (Catherine): admin, invited, connected",
-               "reviewer: member, via you, connected"
-             ]
-      bob ##> "/ms team"
-      bob
-        <### [ "alice (Alice): owner, host, connected",
-               "bob (Bob): admin, you, connected",
-               "cath (Catherine): admin, connected",
-               "reviewer: member, via alice, connected"
-             ]
-      alice ##> "/_send #1(as_member=4) text hi"
-      alice <# "#team hi"
-      [bob, cath] *<# "#team reviewer> hi"
-
-testSubmemberUpdate :: HasCallStack => TestParams -> IO ()
-testSubmemberUpdate =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      addSubmember alice "member"
-      submemberAdded [bob, cath]
-      alice ##> "/_send #1(as_member=4) text hi"
-      alice <# "#team hi"
-      [bob, cath] *<# "#team reviewer> hi"
-      ciId <- lastItemId alice
-      alice ##> ("/_update item #1 " <> ciId <> " text hello")
-      alice <# "#team [edited] hello"
-      [bob, cath] *<# "#team reviewer> [edited] hello"
-
-testSubmemberLaterJoiner :: HasCallStack => TestParams -> IO ()
-testSubmemberLaterJoiner =
-  testChat4 aliceProfile bobProfile cathProfile danProfile $
-    \alice bob cath dan -> do
-      createGroup3 "team" alice bob cath
-      addSubmember alice "member"
-      submemberAdded [bob, cath]
-      alice ##> "/_send #1(as_member=4) text hi"
-      alice <# "#team hi"
-      [bob, cath] *<# "#team reviewer> hi"
-      connectUsers alice dan
-      addMember "team" alice dan GRMember
-      dan ##> "/j team"
-      concurrentlyN_
-        [ alice <## "#team: dan joined the group",
-          dan
-            <### [ "#team: you joined the group",
-                   WithTime "#team reviewer> hi [>>]",
-                   "#team: member bob (Bob) is connected",
-                   "#team: member cath (Catherine) is connected"
-                 ],
-          do
-            bob <## "#team: alice added dan (Daniel) to the group (connecting...)"
-            bob <## "#team: new member dan is connected",
-          do
-            cath <## "#team: alice added dan (Daniel) to the group (connecting...)"
-            cath <## "#team: new member dan is connected"
-        ]
-      dan ##> "/ms team"
-      dan
-        <### [ "dan (Daniel): member, you, connected",
-               "alice (Alice): owner, host, connected",
-               "bob (Bob): admin, connected",
-               "cath (Catherine): admin, connected",
-               "reviewer: member, via alice, connected"
-             ]
-      alice ##> "/_send #1(as_member=4) text hello"
-      alice <# "#team hello"
-      [bob, cath, dan] *<# "#team reviewer> hello"
-
-testSubmemberOtherHostHistory :: HasCallStack => TestParams -> IO ()
-testSubmemberOtherHostHistory =
-  testChat4 aliceProfile bobProfile cathProfile danProfile $
-    \alice bob cath dan -> do
-      createGroup3 "team" alice bob cath
-      addSubmember alice "member"
-      submemberAdded [bob, cath]
-      alice ##> "/_send #1(as_member=4) text hi"
-      alice <# "#team hi"
-      [bob, cath] *<# "#team reviewer> hi"
-      connectUsers bob dan
-      addMember "team" bob dan GRMember
-      dan ##> "/j team"
-      concurrentlyN_
-        [ bob <## "#team: dan joined the group",
-          dan
-            <### [ "#team: you joined the group",
-                   WithTime "#team reviewer> hi [>>]",
-                   "#team: member alice (Alice) is connected",
-                   "#team: member cath (Catherine) is connected"
-                 ],
-          do
-            alice <## "#team: bob added dan (Daniel) to the group (connecting...)"
-            alice <## "#team: new member dan is connected",
-          do
-            cath <## "#team: bob added dan (Daniel) to the group (connecting...)"
-            cath <## "#team: new member dan is connected"
-        ]
-      dan ##> "/ms team"
-      dan
-        <### [ "dan (Daniel): member, you, connected",
-               "alice (Alice): owner, connected",
-               "bob (Bob): admin, host, connected",
-               "cath (Catherine): admin, connected",
-               "reviewer: member, via alice, connected"
-             ]
-
-testSubmemberPrevVersionJoiner :: HasCallStack => TestParams -> IO ()
-testSubmemberPrevVersionJoiner ps =
-  withNewTestChat ps "alice" aliceProfile $ \alice ->
-    withNewTestChat ps "bob" bobProfile $ \bob ->
-      withNewTestChatCfg ps testCfgVPrev "dan" danProfile $ \dan -> do
-        createGroup2 "team" alice bob
-        addSubmember alice "member"
-        submemberAdded [bob]
-        alice ##> "/_send #1(as_member=3) text hi"
-        alice <# "#team hi"
-        bob <# "#team reviewer> hi"
-        connectUsers alice dan
-        addMember "team" alice dan GRMember
-        dan ##> "/j team"
-        concurrentlyN_
-          [ alice <## "#team: dan joined the group",
-            dan
-              <### [ "#team: you joined the group",
-                     WithTime "#team reviewer> hi [>>]",
-                     "#team: member bob (Bob) is connected"
-                   ],
-            do
-              bob <## "#team: alice added dan (Daniel) to the group (connecting...)"
-              bob <## "#team: new member dan is connected"
-          ]
-        dan ##> "/ms team"
-        dan
-          <### [ "dan (Daniel): member, you, connected",
-                 "alice (Alice): owner, host, connected",
-                 "bob (Bob): admin, connected",
-                 "reviewer: author, via alice, status unknown"
-               ]
-
-testSubmemberPrevVersionMember :: HasCallStack => TestParams -> IO ()
-testSubmemberPrevVersionMember ps =
-  withNewTestChat ps "alice" aliceProfile $ \alice ->
-    withNewTestChatCfg ps testCfgVPrev "bob" bobProfile $ \bob -> do
-      createGroup2 "team" alice bob
-      addSubmember alice "member"
-      alice ##> "/_send #1(as_member=3) text hi"
-      alice <# "#team hi"
-      bob <# "#team reviewer> hi"
-
-testSubmemberOtherAdmin :: HasCallStack => TestParams -> IO ()
-testSubmemberOtherAdmin =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup2 "team" alice bob
-      connectUsers bob cath
-      addMember "team" bob cath GRMember
-      cath ##> "/j team"
-      concurrentlyN_
-        [ bob <## "#team: cath joined the group",
-          do
-            cath <## "#team: you joined the group"
-            cath <## "#team: member alice (Alice) is connected",
-          do
-            alice <## "#team: bob added cath (Catherine) to the group (connecting...)"
-            alice <## "#team: new member cath is connected"
-        ]
-      setupGroupForwarding bob alice cath
-      addSubmember alice "member"
-      submemberAdded [bob, cath]
-      alice ##> "/_send #1(as_member=4) text hi"
-      alice <# "#team hi"
-      bob <# "#team reviewer> hi"
-      cath <# "#team reviewer> hi [>>]"
-      hiId <- lastItemId alice
-      alice ##> ("/_update item #1 " <> hiId <> " text hello")
-      alice <# "#team [edited] hello"
-      [bob, cath] *<# "#team reviewer> [edited] hello"
-      bob #> "#team ok"
-      [alice, cath] *<# "#team bob> ok"
-      apiFixture "submembers/forwarded" cath [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1", "/_get chat #1 count=2"]}
-
-testSubmemberBlockedToModerators :: HasCallStack => TestParams -> IO ()
-testSubmemberBlockedToModerators =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup2 "team" alice bob
-      connectUsers bob cath
-      addMember "team" bob cath GRMember
-      cath ##> "/j team"
-      concurrentlyN_
-        [ bob <## "#team: cath joined the group",
-          do
-            cath <## "#team: you joined the group"
-            cath <## "#team: member alice (Alice) is connected",
-          do
-            alice <## "#team: bob added cath (Catherine) to the group (connecting...)"
-            alice <## "#team: new member cath is connected"
-        ]
-      setupGroupForwarding bob alice cath
-      cath ##> "/set receipts all off"
-      cath <## "ok"
-      cathConnId <- relayConnIdToMember bob "cath"
-      addSubmember alice "member"
-      submemberAdded [bob, cath]
-      bob ##> "/block for all #team reviewer"
-      bob <## "#team: you blocked reviewer (signed)"
-      alice <## "#team: bob blocked reviewer (signed)"
-      cath <## "#team: bob blocked reviewer (signed)"
-      sent <- lastSndMsgId bob cathConnId
-      alice ##> "/_send #1(as_member=4) text spam"
-      alice <# "#team spam"
-      bob <# "#team reviewer> spam [blocked by admin] <muted>"
-      cath <// 500000
-      lastSndMsgId bob cathConnId `shouldReturn` sent
-      bob ##> "/mr team cath moderator"
-      concurrentlyN_
-        [ bob <## "#team: you changed the role of cath to moderator (signed)",
-          alice <## "#team: bob changed the role of cath from member to moderator (signed)",
-          cath <## "#team: bob changed your role from member to moderator (signed)"
-        ]
-      alice ##> "/_send #1(as_member=4) text spam again"
-      alice <# "#team spam again"
-      bob <# "#team reviewer> spam again [blocked by admin] <muted>"
-      cath <# "#team reviewer> spam again [blocked by admin] [>>] <muted>"
-      lastSndMsgFlags bob cathConnId 1 `shouldReturn` ["F"]
-
-testSubmemberViaBlocked :: HasCallStack => TestParams -> IO ()
-testSubmemberViaBlocked =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3' "team" alice (bob, GRAdmin) (cath, GRMember)
-      setupGroupForwarding alice bob cath
-      cath ##> "/set receipts all off"
-      cath <## "ok"
-      cathConnId <- relayConnIdToMember alice "cath"
-      addSubmember bob "member"
-      mapM_ (<## "#team: bob added reviewer to the group (via bob)") [alice, cath]
-      GroupMember {groupMemberId = reviewerId} <- getTestMember bob "team" "reviewer"
-      bob ##> ("/_send #1(as_member=" <> show reviewerId <> ") text hi")
-      bob <# "#team hi"
-      alice <# "#team reviewer> hi"
-      cath <# "#team reviewer> hi [>>]"
-      hiId <- lastItemId bob
-      alice ##> "/block for all #team bob"
-      alice <## "#team: you blocked bob (signed)"
-      cath <## "#team: alice blocked bob (signed)"
-      sent <- lastSndMsgId alice cathConnId
-      bob ##> ("/_send #1(as_member=" <> show reviewerId <> ") text spam")
-      bob <# "#team spam"
-      alice <# "#team bob> spam [blocked by admin] <muted>"
-      cath <// 500000
-      lastSndMsgId alice cathConnId `shouldReturn` sent
-      alice ##> "/mr team cath moderator"
-      concurrentlyN_
-        [ alice <## "#team: you changed the role of cath to moderator (signed)",
-          bob <## "#team: alice changed the role of cath from member to moderator (signed)",
-          cath <## "#team: alice changed your role from member to moderator (signed)"
-        ]
-      bob ##> ("/_send #1(as_member=" <> show reviewerId <> ") text spam again")
-      bob <# "#team spam again"
-      alice <# "#team bob> spam again [blocked by admin] <muted>"
-      cath <# "#team bob> spam again [blocked by admin] [>>] <muted>"
-      bob ##> ("/_update item #1 " <> hiId <> " text hello")
-      bob <# "#team [edited] hello"
-      alice <# "#team bob> hello [blocked by admin] <muted>"
-      cath <# "#team bob> hello [blocked by admin] [>>] <muted>"
-
-testSubmemberViaBlockedHistory :: HasCallStack => TestParams -> IO ()
-testSubmemberViaBlockedHistory =
-  testChat3 aliceProfile bobProfile danProfile $
-    \alice bob dan -> do
-      createGroup2 "team" alice bob
-      addSubmember bob "member"
-      alice <## "#team: bob added reviewer to the group (via bob)"
-      GroupMember {groupMemberId = reviewerId} <- getTestMember bob "team" "reviewer"
-      bob ##> ("/_send #1(as_member=" <> show reviewerId <> ") text hi")
-      bob <# "#team hi"
-      alice <# "#team reviewer> hi"
-      alice ##> "/block for all #team bob"
-      alice <## "#team: you blocked bob (signed)"
-      alice #> "#team hey"
-      bob <# "#team alice> hey"
-      connectUsers alice dan
-      addMember "team" alice dan GRModerator
-      dan ##> "/j team"
-      concurrentlyN_
-        [ alice <## "#team: dan joined the group",
-          dan
-            <### [ "#team: you joined the group",
-                   WithTime "#team alice> hey [>>]",
-                   "#team: member bob (Bob) is connected"
-                 ],
-          do
-            bob <## "#team: alice added dan (Daniel) to the group (connecting...)"
-            bob <## "#team: new member dan is connected"
-        ]
-      dan ##> "/_get chat #1 count=100"
-      r <- chat <$> getTermLine dan
-      r `shouldNotContain` [(0, "hi")]
-      r `shouldNotContain` [(0, "hi [blocked by admin]")]
-
-testSubmemberViaBlockedMember :: HasCallStack => TestParams -> IO ()
-testSubmemberViaBlockedMember =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3' "team" alice (bob, GRAdmin) (cath, GRMember)
-      addSubmember bob "member"
-      mapM_ (<## "#team: bob added reviewer to the group (via bob)") [alice, cath]
-      GroupMember {groupMemberId = reviewerId} <- getTestMember bob "team" "reviewer"
-      alice ##> "/block for all #team bob"
-      alice <## "#team: you blocked bob (signed)"
-      cath <## "#team: alice blocked bob (signed)"
-      bob ##> ("/_send #1(as_member=" <> show reviewerId <> ") text spam")
-      bob <# "#team spam"
-      alice <# "#team bob> spam [blocked by admin] <muted>"
-      cath <// 500000
-      cath #$> ("/_get chat #1 count=1", chat, [(0, "added reviewer")])
-
-testSubmemberIntroOrder :: HasCallStack => TestParams -> IO ()
-testSubmemberIntroOrder =
-  testChat3 aliceProfile bobProfile danProfile $
-    \alice bob dan -> do
-      createGroup2 "team" alice bob
-      bob ##> "/_add submember #1 admin json {\"displayName\": \"assistant\", \"fullName\": \"\"}"
-      bob <## "#team: you added assistant to the group"
-      alice <## "#team: bob added assistant to the group (via bob)"
-      connectUsers alice dan
-      addMember "team" alice dan GRMember
-      dan ##> "/j team"
-      concurrentlyN_
-        [ alice <## "#team: dan joined the group",
-          do
-            dan <## "#team: you joined the group"
-            dan <## "#team: member bob (Bob) is connected",
-          do
-            bob <## "#team: alice added dan (Daniel) to the group (connecting...)"
-            bob <## "#team: new member dan is connected"
-        ]
-      dan ##> "/ms team"
-      dan
-        <### [ "dan (Daniel): member, you, connected",
-               "alice (Alice): owner, host, connected",
-               "bob (Bob): admin, connected",
-               "assistant: admin, via bob, connected"
-             ]
-
-testSubmemberReply :: HasCallStack => TestParams -> IO ()
-testSubmemberReply =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      addSubmember alice "member"
-      submemberAdded [bob, cath]
-      alice ##> "/_send #1(as_member=4) text hi"
-      alice <# "#team hi"
-      [bob, cath] *<# "#team reviewer> hi"
-      aliceHiId <- lastItemId alice
-      cathHiId <- lastItemId cath
-      bob `send` "> #team @reviewer (hi) @reviewer thanks"
-      bob <# "#team > reviewer hi"
-      bob <## "      @reviewer thanks"
-      concurrently_
-        ( do
-            alice <# "#team bob> > reviewer hi"
-            alice <## "      @reviewer thanks"
-        )
-        ( do
-            cath <# "#team bob> > reviewer hi"
-            cath <## "      @reviewer thanks"
-        )
-      aliceReviewerId <- reviewerGMId alice
-      cathReviewerId <- reviewerGMId cath
-      lastItemQuoteMentions alice `shouldReturn` (Just (read aliceHiId), aliceReviewerId, [aliceReviewerId])
-      lastItemQuoteMentions cath `shouldReturn` (Just (read cathHiId), cathReviewerId, [cathReviewerId])
-  where
-    reviewerGMId :: TestCC -> IO GroupMemberId
-    reviewerGMId cc = do
-      [Only gmId] <- withCCTransaction cc $ \db -> DB.query_ db "SELECT group_member_id FROM group_members WHERE local_display_name = 'reviewer'"
-      pure gmId
-    lastItemQuoteMentions :: TestCC -> IO (Maybe ChatItemId, GroupMemberId, [GroupMemberId])
-    lastItemQuoteMentions TestCC {chatController = cc} = do
-      r <- sendChatCmdStr cc "/_get chat #1 count=1"
-      case r of
-        Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {quotedItem = Just CIQuote {itemId = quotedId, chatDir = quoteDir}, mentions}]}) _)
-          | JCIGroupRcv GroupMember {groupMemberId = quotedGMId} <- jsonCIQDirection quoteDir ->
-              pure (quotedId, quotedGMId, [gmId | CIMention {memberRef = Just CIMentionMember {groupMemberId = gmId}} <- M.elems mentions])
-        _ -> fail $ show r
-
-testSubmemberRoleRules :: HasCallStack => TestParams -> IO ()
-testSubmemberRoleRules =
-  testChat2 aliceProfile bobProfile $
-    \alice bob -> do
-      createGroup2 "team" alice bob
-      threadDelay 1000000
-      setGroupEditing alice "{\"enable\": \"on\", \"role\": \"owner\"}"
-      addSubmember alice "member"
-      submemberAdded [bob]
-      alice ##> "/_send #1(as_member=3) json [{\"msgContent\": {\"type\": \"text\", \"text\": \"hi\"}, \"priority\": 1}]"
-      alice <# "#team hi"
-      bob <# "#team reviewer> hi"
-      itemPriority alice "/_get chat #1 count=1" `shouldReturn` MPNormal
-      hiId <- lastItemId alice
-      bobHiId <- lastItemId bob
-      setItemAge bob bobHiId (79 * 3600)
-      alice ##> ("/_update item #1 " <> hiId <> " text hello")
-      alice <# "#team [edited] hello"
-      bob <## "error: x.msg.update: edit too late"
-      setItemAge alice hiId (100 * 3600)
-      alice ##> ("/_update item #1 " <> hiId <> " text hey")
-      alice <## "cannot update this item"
-      reviewerId <- memberIdByName bob "reviewer"
-      connId <- relayConnIdToMember alice "bob"
-      let urgentMsg = ChatMessage chatInitialVRange (Just $ SharedMsgId "urgent_msg") (XMsgNew ((mcSimple (MCText "urgent") :: MsgContainer) {priority = MPHigh, asMember = Just MemberRef {memberId = reviewerId, memberName = "reviewer"}}))
-      agentSendBody alice connId $ chatMsgToBody urgentMsg
-      bob <# "#team reviewer> urgent"
-
-testSubmemberRemove :: HasCallStack => TestParams -> IO ()
-testSubmemberRemove =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      addSubmember alice "member"
-      submemberAdded [bob, cath]
-      alice ##> "/_remove #1 4"
-      alice <## "#team: you removed reviewer from the group (signed)"
-      mapM_ (<## "#team: alice removed reviewer from the group (signed)") [bob, cath]
-
-testSubmemberRemoveByAdmin :: HasCallStack => TestParams -> IO ()
-testSubmemberRemoveByAdmin =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      addSubmember alice "member"
-      submemberAdded [bob, cath]
-      alice ##> "/_send #1(as_member=4) text hi"
-      alice <# "#team hi"
-      [bob, cath] *<# "#team reviewer> hi"
-      bob ##> "/rm team reviewer"
-      bob <## "#team: you removed reviewer from the group (signed)"
-      mapM_ (<## "#team: bob removed reviewer from the group (signed)") [alice, cath]
-      alice ##> "/_send #1(as_member=4) text hey"
-      alice <## "your group connection is not active yet, try later"
-      reviewerId <- memberIdByName alice "reviewer"
-      connId <- relayConnIdToMember alice "bob"
-      agentSendBody alice connId $ chatMsgToBody $ ChatMessage chatInitialVRange (Just $ SharedMsgId "removed_msg") (XMsgNew ((mcSimple (MCText "late") :: MsgContainer) {asMember = Just MemberRef {memberId = reviewerId, memberName = "reviewer"}}))
-      alice #> "#team hello"
-      [bob, cath] *<# "#team alice> hello"
-
-testSubmemberRemovedWithMessages :: HasCallStack => TestParams -> IO ()
-testSubmemberRemovedWithMessages ps = do
-  events <- newTVarIO []
-  let hook _ evt = evt <$ case evt of
-        Right CEvtDeletedMember {} -> recordEvent events evt
-        _ -> pure ()
-  withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} "alice" aliceProfile $ \alice ->
-    withNewTestChat ps "bob" bobProfile $ \bob ->
-      withNewTestChat ps "cath" cathProfile $ \cath -> do
-        createGroup3 "team" alice bob cath
-        addSubmember alice "member"
-        submemberAdded [bob, cath]
-        GroupMember {groupMemberId = reviewerId} <- getTestMember alice "team" "reviewer"
-        alice ##> ("/_send #1(as_member=" <> show reviewerId <> ") text hi")
-        alice <# "#team hi"
-        [bob, cath] *<# "#team reviewer> hi"
-        withCCTransaction alice (\db -> DB.query_ db "SELECT item_status FROM chat_items WHERE item_sent = 1 AND item_text = 'hi'") `shouldEventuallyReturn` [Only ("snd_rcvd ok complete" :: String)]
-        apiFixture "submembers/sent-as-member" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chat #1 count=1"]}
-        eventsFixture "submembers/sent-as-member-removed-with-messages" events $ do
-          bob ##> "/rm #team reviewer messages=on"
-          bob <## "#team: you removed reviewer from the group with all messages (signed)"
-          mapM_ (<## "#team: bob removed reviewer from the group with all messages (signed)") [alice, cath]
-        alice #$> ("/_get chat #1 count=2", chat, [(1, "hi [marked deleted by bob]"), (0, "removed reviewer (signed)")])
-
-testSubmemberViaLeft :: HasCallStack => TestParams -> IO ()
-testSubmemberViaLeft =
-  testChat4 aliceProfile bobProfile cathProfile danProfile $
-    \alice bob cath dan -> do
-      createGroup3 "team" alice bob cath
-      addSubmember bob "member"
-      mapM_ (<## "#team: bob added reviewer to the group (via bob)") [alice, cath]
-      GroupMember {groupMemberId = reviewerId} <- getTestMember bob "team" "reviewer"
-      bob ##> ("/_send #1(as_member=" <> show reviewerId <> ") text hi")
-      bob <# "#team hi"
-      [alice, cath] *<# "#team reviewer> hi"
-      bob ##> "/l team"
-      concurrentlyN_
-        [ do
-            bob <## "#team: you left the group"
-            bob <## "use /d #team to delete the group",
-          alice <## "#team: bob left the group (signed)",
-          cath <## "#team: bob left the group (signed)"
-        ]
-      bob ##> "/ms team"
-      bob <### ["alice (Alice): owner, host, connected", "cath (Catherine): admin, connected"]
-      alice ##> "/ms team"
-      alice <### ["alice (Alice): owner, you, created group", "cath (Catherine): admin, invited, connected"]
-      connectUsers alice dan
-      addMember "team" alice dan GRMember
-      dan ##> "/j team"
-      concurrentlyN_
-        [ alice <## "#team: dan joined the group",
-          do
-            dan <## "#team: you joined the group"
-            dan <## "#team: member cath (Catherine) is connected",
-          do
-            cath <## "#team: alice added dan (Daniel) to the group (connecting...)"
-            cath <## "#team: new member dan is connected"
-        ]
-      dan ##> "/ms team"
-      dan <### ["dan (Daniel): member, you, connected", "alice (Alice): owner, host, connected", "cath (Catherine): admin, connected"]
-
-testSubmemberViaRemoved :: HasCallStack => TestParams -> IO ()
-testSubmemberViaRemoved ps = do
-  events <- newTVarIO []
-  let hook _ evt = evt <$ case evt of
-        Right CEvtChatItemReaction {} -> recordEvent events evt
-        Right CEvtDeletedMemberUser {} -> recordEvent events evt
-        _ -> pure ()
-  withNewTestChat ps "alice" aliceProfile $ \alice ->
-    withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} "bob" bobProfile $ \bob ->
-      withNewTestChat ps "cath" cathProfile $ \cath -> do
-        createGroup3 "team" alice bob cath
-        addSubmember bob "member"
-        mapM_ (<## "#team: bob added reviewer to the group (via bob)") [alice, cath]
-        GroupMember {groupMemberId = bobId} <- getTestMember cath "team" "bob"
-        apiFixture "submembers/member-with-one-submember" cath [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1", "/_submembers #1 " <> show bobId]}
-        bob ##> "/_add submember #1 member json {\"displayName\": \"tester\", \"fullName\": \"\"}"
-        bob <## "#team: you added tester to the group"
-        mapM_ (<## "#team: bob added tester to the group (via bob)") [alice, cath]
-        GroupMember {groupMemberId = reviewerId} <- getTestMember bob "team" "reviewer"
-        bob ##> ("/_send #1(as_member=" <> show reviewerId <> ") text hi")
-        bob <# "#team hi"
-        [alice, cath] *<# "#team reviewer> hi"
-        GroupMember {groupMemberId = testerId} <- getTestMember bob "team" "tester"
-        bob ##> ("/_send #1(as_member=" <> show testerId <> ") text hey")
-        bob <# "#team hey"
-        [alice, cath] *<# "#team tester> hey"
-        apiFixture "submembers/member-with-two-submembers" cath [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1", "/_submembers #1 " <> show bobId]}
-        eventsFixture "submembers/user-removed" events $ do
-          cath ##> "+1 #team hi"
-          cath <## "added 👍"
-          alice <# "#team cath> > reviewer hi"
-          alice <## "    + 👍"
-          bob <# "#team cath> > bob hi"
-          bob <## "    + 👍"
-          cath ##> "/rm team bob"
-          concurrentlyN_
-            [ cath <## "#team: you removed bob from the group (signed)",
-              alice <## "#team: cath removed bob from the group (signed)",
-              do
-                bob <## "#team: cath removed you from the group (signed)"
-                bob <## "use /d #team to delete the group"
-            ]
-        apiFixture "submembers/removed-member-with-submembers" cath [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1", "/_submembers #1 " <> show bobId]}
-        forM_ [alice, bob, cath] $ \cc -> reviewerStatus cc `shouldReturn` ["removed"]
-
-testSubmemberViaRemovedWithMessages :: HasCallStack => TestParams -> IO ()
-testSubmemberViaRemovedWithMessages ps = do
-  events <- newTVarIO []
-  let hook _ evt = evt <$ case evt of
-        Right CEvtNewChatItems {} -> recordEvent events evt
-        Right CEvtDeletedMember {} -> recordEvent events evt
-        _ -> pure ()
-  withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} testOpts {markRead = False} "alice" aliceProfile $ \alice ->
-    withNewTestChat ps "bob" bobProfile $ \bob ->
-      withNewTestChat ps "cath" cathProfile $ \cath -> do
-        createGroup3 "team" alice bob cath
-        addSubmember bob "member"
-        mapM_ (<## "#team: bob added reviewer to the group (via bob)") [alice, cath]
-        GroupMember {groupMemberId = reviewerId} <- getTestMember bob "team" "reviewer"
-        eventsFixture "submembers/member-removed-with-messages" events $ do
-          bob ##> ("/_send #1(as_member=" <> show reviewerId <> ") text hi")
-          bob <# "#team hi"
-          [alice, cath] *<# "#team reviewer> hi"
-          threadDelay 1000000
-          cath ##> "/rm #team bob messages=on"
-          cath <## "#team: you removed bob from the group with all messages (signed)"
-          bob <## "#team: cath removed you from the group with all messages (signed)"
-          bob <## "use /d #team to delete the group"
-          alice <## "#team: cath removed bob from the group with all messages (signed)"
-        alice #$> ("/_get chat #1 count=2", chat, [(0, "hi [marked deleted by cath]"), (0, "removed bob (signed)")])
-        bob #$> ("/_get chat #1 count=2", chat, [(1, "hi [marked deleted by cath]"), (0, "removed you (signed)")])
-        cath #$> ("/_get chat #1 count=2", chat, [(0, "hi [marked deleted by you]"), (1, "removed bob (signed)")])
-
-testSubmemberViaRemovedFullDelete :: HasCallStack => TestParams -> IO ()
-testSubmemberViaRemovedFullDelete =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      addSubmember bob "member"
-      mapM_ (<## "#team: bob added reviewer to the group (via bob)") [alice, cath]
-      alice ##> "/set delete #team on"
-      alice <## "updated group preferences:"
-      alice <## "Full deletion: on"
-      forM_ [bob, cath] $ \cc -> do
-        cc <## "alice updated group #team: (signed)"
-        cc <## "updated group preferences:"
-        cc <## "Full deletion: on"
-      GroupMember {groupMemberId = reviewerId} <- getTestMember bob "team" "reviewer"
-      bob ##> ("/_send #1(as_member=" <> show reviewerId <> ") text hi")
-      bob <# "#team hi"
-      [alice, cath] *<# "#team reviewer> hi"
-      threadDelay 1000000
-      cath ##> "/rm #team bob messages=on"
-      cath <## "#team: you removed bob from the group with all messages (signed)"
-      bob <## "#team: cath removed you from the group with all messages (signed)"
-      bob <## "use /d #team to delete the group"
-      alice <## "#team: cath removed bob from the group with all messages (signed)"
-      alice #$> ("/_get chat #1 count=2", chat, [(1, "Full deletion: on"), (0, "removed bob (signed)")])
-      bob #$> ("/_get chat #1 count=2", chat, [(0, "Full deletion: on"), (0, "removed you (signed)")])
-      cath #$> ("/_get chat #1 count=2", chat, [(0, "Full deletion: on"), (1, "removed bob (signed)")])
-      forM_ [alice, bob, cath] $ \cc -> reviewerStatus cc `shouldReturn` []
-
-testSubmemberRefused :: HasCallStack => TestParams -> IO ()
-testSubmemberRefused =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3' "team" alice (bob, GRAdmin) (cath, GRMember)
-      bob ##> "/_add submember #1 owner json {\"displayName\": \"reviewer\", \"fullName\": \"\"}"
-      bob <## "#team: you have insufficient permissions for this action, the required role is owner"
-      alice ##> "/_send #1(as_member=2) text hi"
-      alice <## "bad chat command: member is not your submember"
-      cath ##> "/_add submember #1 member json {\"displayName\": \"reviewer\", \"fullName\": \"\"}"
-      cath <## "#team: you have insufficient permissions for this action, the required role is admin"
-      alice ##> "/g i club"
-      aliceIncognito <- getTermLine alice
-      alice <## ("group #club is created, your incognito profile for this group is " <> aliceIncognito)
-      alice <## "to add members use /create link #club"
-      alice ##> "/_add submember #2 member json {\"displayName\": \"reviewer\", \"fullName\": \"\"}"
-      alice <## "you are using an incognito profile for this group - prohibited to invite contacts"
-
-testSubmemberAnnounceRefused :: HasCallStack => TestParams -> IO ()
-testSubmemberAnnounceRefused =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      addSubmember alice "admin"
-      submemberAdded [bob, cath]
-      aliceId <- memberIdByName bob "alice"
-      reviewerId <- memberIdByName alice "reviewer"
-      bobConnId <- relayConnIdToMember bob "cath"
-      aliceConnId <- relayConnIdToMember alice "bob"
-      cathConnId <- relayConnIdToMember cath "bob"
-      ts <- getCurrentTime
-      let reviewerFwd fwdHdr fwdMsgId fwdEvt =
-            agentSendBody alice aliceConnId $ encodeBinaryBatch [encodeFwdElement (GrpMsgForward fwdHdr ts) (VMUnsigned $ ChatMessage chatInitialVRange (Just $ SharedMsgId fwdMsgId) fwdEvt)]
-      agentSendBody bob bobConnId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemNew (MemberInfo (MemberId "new_1") GRMember Nothing danProfile Nothing (Just aliceId)) Nothing Nothing)
-      cath <## "error: x.grp.mem.new: member is not a submember of the announcing member"
-      reviewerFwd (FwdMember reviewerId "reviewer") "new_2" (XGrpMemNew (MemberInfo (MemberId "new_2") GRMember Nothing danProfile Nothing Nothing) Nothing Nothing)
-      bob <##. "error: x.grp.msg.forward: content attributed to submember"
-      reviewerFwd (FwdMember reviewerId "reviewer") "fwd_msg" (XMsgNew $ mcSimple $ MCText "forged")
-      bob <##. "error: x.grp.msg.forward: content attributed to submember"
-      let sendAsReviewer msgId = agentSendBody cath cathConnId $ chatMsgToBody $ ChatMessage chatInitialVRange (Just $ SharedMsgId msgId) (XMsgNew ((mcSimple (MCText "forged") :: MsgContainer) {asMember = Just MemberRef {memberId = reviewerId, memberName = "reviewer"}}))
-      sendAsReviewer "as_msg"
-      bob <## "error: member is not a submember of the sender"
-      let sendAsNewbie msgId msgScope = agentSendBody cath cathConnId $ chatMsgToBody $ ChatMessage chatInitialVRange (Just $ SharedMsgId msgId) (XMsgNew ((mcSimple (MCText "hi") :: MsgContainer) {scope = msgScope, asMember = Just MemberRef {memberId = MemberId "newbie_id", memberName = "newbie"}}))
-      sendAsNewbie "as_scope" (Just $ MSMember reviewerId)
-      bob <## "error: member is not allowed to send as member in support scope"
-      sendAsNewbie "as_new" Nothing
-      bob <# "#team newbie> hi"
-      agentSendBody alice aliceConnId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemNew (MemberInfo (MemberId "newbie_id") GRMember Nothing danProfile Nothing (Just aliceId)) Nothing Nothing)
-      bob <## "error: x.grp.mem.new: member is via another member"
-      alice ##> "/mr team cath member"
-      concurrentlyN_
-        [ alice <## "#team: you changed the role of cath to member (signed)",
-          bob <## "#team: alice changed the role of cath from admin to member (signed)",
-          cath <## "#team: alice changed your role from admin to member (signed)"
-        ]
-      sendAsReviewer "as_msg_2"
-      bob <## "error: member is not allowed to send as member"
-      alice #> "#team hello"
-      [bob, cath] *<# "#team alice> hello"
-
-testSubmemberIntroRefused :: HasCallStack => TestParams -> IO ()
-testSubmemberIntroRefused =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3' "team" alice (bob, GROwner) (cath, GRAdmin)
-      addSubmember alice "admin"
-      submemberAdded [bob, cath]
-      bobId <- memberIdByName alice "bob"
-      cathId <- memberIdByName alice "cath"
-      reviewerId <- memberIdByName alice "reviewer"
-      connId <- relayConnIdToMember alice "bob"
-      ts <- getCurrentTime
-      let sendIntro introId introRole viaId =
-            agentSendBody alice connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemIntro (MemberInfo (MemberId introId) introRole Nothing danProfile Nothing (Just viaId)) Nothing)
-      sendIntro "intro_1" GRMember bobId
-      bob <## "contact alice has insufficient permissions for this group action"
-      sendIntro "intro_2" GRMember reviewerId
-      bob <## "your group connection is not active yet, try later"
-      sendIntro "intro_3" GROwner cathId
-      bob <## "contact cath has insufficient permissions for this group action"
-      agentSendBody alice connId $ encodeBinaryBatch [encodeFwdElement (GrpMsgForward (FwdMember (MemberId "xavier_id") "xavier") ts) (VMUnsigned $ ChatMessage chatInitialVRange (Just $ SharedMsgId "xavier_msg") (XMsgNew $ mcSimple $ MCText "hi"))]
-      bob <## "#team: alice forwarded a message from an unknown member, creating unknown member record xavier"
-      bob <# "#team xavier> hi [>>]"
-      sendIntro "intro_4" GRMember (MemberId "xavier_id")
-      bob <## "your group connection is not active yet, try later"
-      bob ##> "/mr team alice member"
-      concurrentlyN_
-        [ bob <## "#team: you changed the role of alice to member (signed)",
-          alice <## "#team: bob changed your role from owner to member (signed)",
-          cath <## "#team: bob changed the role of alice from owner to member (signed)"
-        ]
-      sendIntro "intro_5" GRMember cathId
-      bob <## "contact alice has insufficient permissions for this group action"
-
-testSubmemberSendRefused :: HasCallStack => TestParams -> IO ()
-testSubmemberSendRefused =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      addSubmember alice "member"
-      submemberAdded [bob, cath]
-      alice ##> "/_send #1(as_member=4) text hi"
-      alice <# "#team hi"
-      [bob, cath] *<# "#team reviewer> hi"
-      hiId <- lastItemId alice
-      alice ##> "/_send #1(_support:2)(as_member=4) text hey"
-      alice <## "bad chat command: cannot send as member in support scope"
-      alice ##> "/_send #1(as_member=4) json [{\"filePath\": \"test.pdf\", \"msgContent\": {\"type\": \"text\", \"text\": \"hey\"}}]"
-      alice <## "bad chat command: files and quotes cannot be sent as member"
-      alice ##> ("/_send #1(as_member=4) json [{\"quotedItemId\": " <> hiId <> ", \"msgContent\": {\"type\": \"text\", \"text\": \"hey\"}}]")
-      alice <## "bad chat command: files and quotes cannot be sent as member"
-      alice ##> ("/_delete item #1 " <> hiId <> " broadcast")
-      alice <## "cannot delete this item"
-      bobHiId <- lastItemId bob
-      bob ##> ("/_delete member item #1 " <> bobHiId)
-      bob <## "message marked deleted by you"
-      [alice, cath] *<# "#team reviewer> [marked deleted by bob] hi"
-      alice ##> "/_send #1(as_member=4) text hey"
-      alice <# "#team hey"
-      [bob, cath] *<# "#team reviewer> hey"
-      heyId <- lastItemId alice
-      alice ##> ("/_delete member item #1 " <> heyId)
-      alice <## "message marked deleted by you"
-      [bob, cath] *<# "#team reviewer> [marked deleted by alice] hey"
-
-createSignedGroup :: HasCallStack => TestCC -> TestCC -> IO ()
-createSignedGroup alice bob = do
-  connectUsers alice bob
-  alice ##> "/_group 1 {\"displayName\": \"team\", \"fullName\": \"\", \"groupPreferences\": {\"directMessages\": {\"enable\": \"on\"}, \"history\": {\"enable\": \"on\"}, \"signMessages\": {\"enable\": \"on\"}}}"
-  alice <## "group #team is created"
-  alice <## "to add members use /a team <name> or /create link #team"
-  addMember "team" alice bob GRAdmin
-  bob ##> "/j team"
-  concurrently_
-    (alice <## "#team: bob joined the group")
-    (bob <## "#team: you joined the group")
-
-testSubmemberSigned :: HasCallStack => TestParams -> IO ()
-testSubmemberSigned =
-  testChat2 aliceProfile bobProfile $
-    \alice bob -> do
-      createSignedGroup alice bob
-      addSubmember alice "member"
-      submemberAdded [bob]
-      alice ##> "/_send #1(as_member=3) text hi"
-      alice <# "#team hi (signed)"
-      bob <# "#team reviewer> hi (signed)"
-      hiId <- lastItemId alice
-      alice ##> ("/_update item #1 " <> hiId <> " text hello")
-      alice <# "#team [edited] hello (signed)"
-      bob <# "#team reviewer> [edited] hello (signed)"
-      reviewerId <- memberIdByName bob "reviewer"
-      aliceId <- memberIdByName bob "alice"
-      connId <- relayConnIdToMember alice "bob"
-      g <- C.newRandom
-      (_, otherKey :: C.PrivateKeyEd25519) <- atomically $ C.generateKeyPair g
-      let chatMsg = ChatMessage chatInitialVRange (Just $ SharedMsgId "forged_msg") (XMsgNew ((mcSimple (MCText "forged") :: MsgContainer) {asMember = Just MemberRef {memberId = reviewerId, memberName = "reviewer"}}))
-          body = chatMsgToBody chatMsg
-          signedMsg = signChatMsgBody (MsgSigning CBGroup (smpEncode (aliceId, C.publicKey otherKey)) KRMember otherKey) body
-      agentSendBody alice connId $ encodeBinaryBatch [encodeBatchElement (Just signedMsg) body]
-      (bob ##> "/_get chat #1 count=100 search=bad signature" >> chat <$> getTermLine bob) `shouldEventuallyReturn` [(0, "message rejected: bad signature")]
-
-testSubmemberSignedPending :: HasCallStack => TestParams -> IO ()
-testSubmemberSignedPending =
-  testChat2 aliceProfile bobProfile $
-    \alice bob -> do
-      createSignedGroup alice bob
-      addSubmember alice "member"
-      submemberAdded [bob]
-      threadDelay 1000000
-      GroupMember {activeConn = Just bobConn} <- getTestMember alice "team" "bob"
-      withCCTransaction alice $ \db -> withCCUser alice $ \user -> setQuotaErrCounter db user bobConn quotaErrInactiveCount
-      alice ##> "/_send #1(as_member=3) text hi"
-      alice <# "#team hi (signed)"
-      connId <- relayConnIdToMember alice "bob"
-      agentSendBody alice connId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId "ping_msg") (XMsgNew $ mcSimple $ MCText "ping")
-      alice <## "[#team bob] inactive connection is marked as active"
-      bob <# "#team alice> ping (signature missing)"
-      bob <# "#team reviewer> hi (signed)"
-
-testSubmemberSignedHistory :: HasCallStack => TestParams -> IO ()
-testSubmemberSignedHistory =
-  testChat3 aliceProfile bobProfile danProfile $
-    \alice bob dan -> do
-      createSignedGroup alice bob
-      addSubmember alice "member"
-      submemberAdded [bob]
-      alice ##> "/_send #1(as_member=3) text hi"
-      alice <# "#team hi (signed)"
-      bob <# "#team reviewer> hi (signed)"
-      alice ##> "/_remove #1 3"
-      alice <## "#team: you removed reviewer from the group (signed)"
-      bob <## "#team: alice removed reviewer from the group (signed)"
-      connectUsers alice dan
-      addMember "team" alice dan GRMember
-      dan ##> "/j team"
-      concurrentlyN_
-        [ alice <## "#team: dan joined the group",
-          dan
-            <### [ "#team: you joined the group",
-                   WithTime "#team reviewer> hi (signed) [>>]",
-                   "#team: member bob (Bob) is connected"
-                 ],
-          do
-            bob <## "#team: alice added dan (Daniel) to the group (connecting...)"
-            bob <## "#team: new member dan is connected"
-        ]
-      dan ##> "/ms team"
-      dan
-        <### [ "dan (Daniel): member, you, connected",
-               "alice (Alice): owner, host, connected",
-               "bob (Bob): admin, connected",
-               "reviewer: author, via alice, status unknown"
-             ]
-
-testSubmemberRefusedChannel :: HasCallStack => TestParams -> IO ()
-testSubmemberRefusedChannel ps =
-  withNewTestChat ps "alice" aliceProfile $ \alice ->
-    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob -> do
-      _ <- prepareChannel1Relay "team" alice bob
-      alice ##> "/_add submember #1 member json {\"displayName\": \"reviewer\", \"fullName\": \"\"}"
-      alice <## "bad chat command: submembers are not supported in channels"
-
-testSubmemberRecordings :: HasCallStack => TestParams -> IO ()
-testSubmemberRecordings =
-  testChat2 aliceProfile bobProfile $
-    \alice bob -> do
-      createGroup2 "team" alice bob
-      addSubmember alice "member"
-      submemberAdded [bob]
-      alice ##> "/_send #1(as_member=3) text hi"
-      alice <# "#team hi"
-      bob <# "#team reviewer> hi"
-      apiFixture "submembers/members" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1", "/_get chat #1 count=1"]}
-      bob `send` "> #team @reviewer (hi) fix it"
-      bob <# "#team > reviewer hi"
-      bob <## "      fix it"
-      alice <# "#team bob> > reviewer hi"
-      alice <## "      fix it"
-      apiFixture "submembers/received" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1", "/_get chat #1 count=2"]}
-      apiFixture "submembers/left" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_members #1", "/_leave #1"]}
-      bob <## "#team: alice left the group (signed)"
-
-testSubmemberMigrationDown :: HasCallStack => TestParams -> IO ()
-testSubmemberMigrationDown ps = do
-  withNewTestChat ps "alice" aliceProfile $ \alice ->
-    withNewTestChat ps "bob" bobProfile $ \bob -> do
-      createGroup2 "team" alice bob
-      addSubmember alice "member"
-      submemberAdded [bob]
-      alice ##> "/_send #1(as_member=3) text hi"
-      alice <# "#team hi"
-      bob <# "#team reviewer> hi"
-  migrateDown "alice" `shouldReturn` (["removed"], [0])
-  migrateDown "bob" `shouldReturn` (["announced"], [0])
-  where
-    migrateDown :: String -> IO ([T.Text], [Int])
-    migrateDown dbPrefix = do
-      Right ChatDatabase {chatStore, agentStore} <- createDatabase ps testCoreOpts dbPrefix
-      runDown chatStore . MTRDown . mapMaybe toDownMigration . reverse $ dropWhile ((< "20261203_submembers") . SM.name) Store.migrations
-      r <-
-        Store.withTransaction chatStore $ \db ->
-          (,)
-            <$> (map fromOnly <$> DB.query_ db "SELECT member_status FROM group_members WHERE local_display_name = 'reviewer'")
-            <*> (map fromOnly <$> DB.query_ db "SELECT count(1) FROM chat_items WHERE item_sent = 1 AND group_member_id IS NOT NULL")
-      closeDBStore chatStore
-      closeDBStore agentStore
-      pure r
-#if defined(dbPostgres)
-    runDown st = Migrations.run st Nothing
-#else
-    runDown st = Migrations.run st Nothing True
-#endif
