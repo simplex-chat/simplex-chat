@@ -78,6 +78,36 @@ The owner's decisions, each with the words it follows. All were made on 2026-12-
 - Words: "yes, code orders should continue"
 - Shapes: R4
 
+### D17. Waiting orders per network
+- Decision: at most 7 waiting orders from one network, counted in the service's memory.
+- Words: "agreed, I'd make 7, but yes"
+- Shapes: P4, R6
+
+### D18. Testers' orders
+- Decision: at most 20 testers' orders in total, counted in memory, so a restart counts again; past them a token counts as none.
+- Words: "I think it's not needed , and I'd just add total count say 20 stored in memory so renewed at launch."
+- Shapes: R8
+
+### D19. Names made unavailable while waiting
+- Decision: `/unavailable` closes the matching waiting orders at once, with their own close reason; the waiting page shows today's screen for a blocked name.
+- Words: "I'd inform the buyer instantly, on the waiting page. We're polling anyway, right?"; "text for waiting can be the same as today for unavailable name (blocked name)"; on the close reason: "ok"
+- Shapes: P5
+
+### D20. Waiting orders after a stop
+- Decision: waiting orders resume when the stop ends; the queue also runs without `sale_start` while waiting orders exist.
+- Words: "why can't we just resume them?"
+- Shapes: R10
+
+### D21. Held reads
+- Decision: at most 1000 held reads; past them, pages are answered busy and ask again.
+- Words: "I'd make it 1000 and ok with busy after that."
+- Shapes: R6
+
+### D22. The payment method while waiting
+- Decision: the buyer changes the method of a waiting order and keeps its place in the queue.
+- Words: "how hard it is to allow "back" where user can change payment method without going back to the end of queue? because that is what anyone would expect."
+- Shapes: U4
+
 ## Hardening
 
 ### D16. Before the launch

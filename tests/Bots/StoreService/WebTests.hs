@@ -43,6 +43,7 @@ module Bots.StoreService.WebTests
     storeFixture,
     responseFixture,
     answerFixture,
+    stableRegistration,
     siteConfigJson,
     rcv,
     bounded,
@@ -1583,8 +1584,13 @@ answerFixture :: String -> (Int, Maybe J.Object) -> IO ()
 answerFixture name (status, body) = storeFixture name status (J.Object . KM.mapWithKey stableId <$> body) Nothing
   where
     stableId k = \case
-      J.Object v | k == "registration" -> J.Object $ KM.insert "id" "registration" v
+      J.Object v | k == "registration" -> J.Object $ stableRegistration v
       v -> v
+
+stableRegistration :: J.Object -> J.Object
+stableRegistration v = KM.insert "id" "registration" $ case KM.lookup "payment" v of
+  Just (J.Object p) | KM.member "invoiceId" p -> KM.insert "payment" (J.Object $ KM.insert "invoiceId" "invoice" p) v
+  _ -> v
 
 timedGet :: WebClient -> String -> IO (NominalDiffTime, Response LB.ByteString)
 timedGet client target = do

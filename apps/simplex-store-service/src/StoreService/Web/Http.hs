@@ -16,9 +16,11 @@ module StoreService.Web.Http
     only,
     CheckoutClient,
     checkoutClient,
+    networkOf,
     sockHost,
     maxBuckets,
     readLimit,
+    configLimit,
     createLimit,
     searchLimit,
     previewLimit,
@@ -124,7 +126,7 @@ holdMicros = 30 * 1000000
 
 -- | Held long polls of every client together, each a connection and a waiter.
 maxHolds :: Int
-maxHolds = 500
+maxHolds = 1000
 
 -- | When every hold is taken, how soon a poll is asked to come back.
 holdsFullSeconds :: Int
@@ -151,8 +153,9 @@ inSlot slots most action = bracket takeSlot releaseSlot $ \taken -> if taken the
     takeSlot = atomically $ stateTVar' slots $ \n -> if n < most then (True, n + 1) else (False, n)
     releaseSlot taken = when taken $ atomically $ modifyTVar' slots (subtract 1)
 
-readLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit :: Limit
+readLimit, configLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit :: Limit
 readLimit = Limit {lmName = "read", lmPerMinute = 120}
+configLimit = Limit {lmName = "config", lmPerMinute = 120}
 createLimit = Limit {lmName = "create", lmPerMinute = 20}
 searchLimit = Limit {lmName = "search", lmPerMinute = 60}
 previewLimit = Limit {lmName = "preview", lmPerMinute = 40}
@@ -291,6 +294,9 @@ newtype CheckoutClient = CheckoutClient Text
 
 checkoutClient :: HttpEnv -> Request -> CheckoutClient
 checkoutClient env = CheckoutClient . clientKey networkPrefix env
+
+networkOf :: CheckoutClient -> Text
+networkOf (CheckoutClient client) = client
 
 -- | Every line is joined first, so a second header line a caller adds cannot leave its own line the one we read.
 clientKey :: KeyPrefix -> HttpEnv -> Request -> Text

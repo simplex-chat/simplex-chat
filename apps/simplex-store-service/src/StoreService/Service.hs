@@ -38,6 +38,7 @@ module StoreService.Service
     shownServiceRequest,
     survive,
     linkText,
+    runSaleCmd,
   )
 where
 
@@ -50,12 +51,12 @@ import StoreService.Names.Balances (RefundRecord (..), RefundRefusal (..), dolla
 import StoreService.Names.Chain (ChainClient, newChainClient, nodeChainId)
 import StoreService.Names.Contracts (Contracts, Terms (..), communityName, namePolicy, newContracts, runTermsFetch, termsLinks)
 import StoreService.Names.Env (NamesEnv (..), newNamesEnv)
-import StoreService.Names.Orders (ordersEnv)
-import StoreService.Names.Phases (RegistrationId (..))
+import StoreService.Names.Orders (closeUnavailableWaiting, ordersEnv)
+import StoreService.Names.Phases (Phases, RegistrationId (..), newPhases)
 import StoreService.Names.Records (runRecordEdits)
 import StoreService.Names.Registration (tldLabel)
 import StoreService.Names.Sender (checkPendingSignatures, runSender)
-import StoreService.Names.Sale (presaleStart, saleOpen)
+import StoreService.Names.Sale (openSale, presaleStart, saleOpen)
 import StoreService.Names.Store (Balance (..), BalanceLink (..), CmdSource (..), LateCredit (..), NamePhase (..), OrderPayment (..), balanceByReference, balanceLink, creditCents, getSaleOn, labelledOrders, phaseCount, setSaleOn)
 import StoreService.Names.Turns (Turns, newTurns)
 import StoreService.Names.Unavailable (ListRefusal (..), Unavailable, addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable)
@@ -284,6 +285,7 @@ storeService opts serviceCfg baseCfg env = do
   waiters <- newWaiters
   -- The hooks' //revoke takes a prepaid code's turn, so the turns exist before the chat starts.
   turns <- newTurns
+  phases <- newPhases
   startedCC <- newEmptyTMVarIO
   consoleChain <- mapM newConsoleChain (serviceCfg >>= names)
   unavailable <- readUnavailable (nUnavailableFile =<< names =<< serviceCfg) >>= orExit
@@ -299,29 +301,30 @@ storeService opts serviceCfg baseCfg env = do
               | isJust groupCfg -> forM_ (groupEvent ev) $ atomically . writeTQueue (groupEventQ env)
             _ -> pure ()
       startLanes cc = do
-        lanes <- maybe (pure []) (serviceLanes waiters turns (reportToGroup trackerQ_) unavailable cc) serviceCfg
+        lanes <- maybe (pure []) (serviceLanes waiters turns phases (reportToGroup trackerQ_) unavailable cc) serviceCfg
         -- The group is resolved before the other lanes start, so a failed lookup exits at once rather than waiting for them to end.
-        groupLane_ <- forM groupCfg $ \gc -> runGroupLane cc turns (gNameCodesPerDay gc <$ consoleChain) (runMoneyCmd FromGroup turns consoleChain cc) (runNameListCmd consoleChain unavailable cc) (runSaleCmd (serviceCfg >>= names) cc) (groupEventQ env) <$> ensureManagedGroup cc gc
+        groupLane_ <- forM groupCfg $ \gc -> runGroupLane cc turns (gNameCodesPerDay gc <$ consoleChain) (runMoneyCmd FromGroup turns consoleChain cc) (runNameListCmd consoleChain unavailable turns phases cc) (runSaleCmd (serviceCfg >>= names) (chatStore cc)) (groupEventQ env) <$> ensureManagedGroup cc gc
         raceAny_ $ processQueuedRequests key trackerQ_ requestEnv : maybeToList groupLane_ <> lanes
       chatHooks =
         defaultChatHooks
           { preStartHook = Just $ badgePreStartHook opts (serviceCfg >>= names) startedCC,
             postStartHook = Just $ badgePostStartHook opts env,
-            preCmdHook = Just $ badgeCmdHook turns consoleChain unavailable,
+            preCmdHook = Just $ badgeCmdHook turns phases consoleChain unavailable,
             acceptMember = Just $ joinerAcceptance startedCC
           }
   -- The reader runs from the start and must not block, since outputQ carries every chat event and a full queue stalls the core.
   simplexChatCore cfg {chatHooks} (mkChatOpts opts) $ \_ cc -> raceAny_ [readEvents cc, startLanes cc]
   where
-    serviceLanes :: Waiters -> Turns -> (T.Text -> IO ()) -> Unavailable -> ChatController -> ServiceConfig -> IO [IO ()]
-    serviceLanes ws turns report unavailable cc@ChatController {chatStore} sc = do
+    serviceLanes :: Waiters -> Turns -> Phases -> (T.Text -> IO ()) -> Unavailable -> ChatController -> ServiceConfig -> IO [IO ()]
+    serviceLanes ws turns phases report unavailable cc@ChatController {chatStore} sc = do
       -- Seed before the listener accepts anything, since every checkout is priced from these.
       seedServiceCatalog chatStore
       btc <- maybe (pure []) (fmap (: []) . btcpayProvider) (btcpay sc)
       str <- maybe (pure []) (fmap (: []) . stripeProvider) (stripe sc)
       let providers = btc <> str
       hints <- newReadHints
-      namesEnv <- forM (names sc) (startNames cc turns ws providers report unavailable)
+      namesEnv <- forM (names sc) (startNames cc turns phases ws providers report unavailable)
+      waitingAtStart <- maybe (pure 0) (\_ -> withTransaction chatStore (`phaseCount` PWaiting)) namesEnv
       webEnv <- newWebEnv chatStore sc ws hints providers namesEnv
       pollerEnv <- newPollerEnv chatStore ws (nePhases <$> namesEnv) hints providers (poll sc)
       monthPassAt <- newTVarIO =<< getCurrentTime
@@ -329,16 +332,16 @@ storeService opts serviceCfg baseCfg env = do
       nameLanes <- maybe (pure []) (namesLanes monthPassAt endedPassAt) namesEnv
       let metricsEnv = MetricsEnv {meStore = chatStore, meProviders = map pProvider providers, meListedOk = peListedOk pollerEnv, meWebhookAt = weWebhookAt webEnv, meNames = neContracts <$> namesEnv, meMonthPassAt = monthPassAt, meCreditPassAt = peCreditPassAt pollerEnv, meEndedPassAt = endedPassAt, meReport = report}
           metricsLane = [runMetrics (listener sc) port metricsEnv | Just port <- [lMetricsPort $ listener sc]]
-          queueLane = [runInvoiceQueue (ordersEnv ne) (weHttp webEnv) sc providers sale | Just ne@NamesEnv {neConfig = NamesConfig {nCodesOnly = False, nSale = Just sale}} <- [namesEnv]]
+          queueLane = [runInvoiceQueue (ordersEnv ne) (weHttp webEnv) sc providers sale | Just ne@NamesEnv {neConfig = NamesConfig {nCodesOnly = False, nSale}} <- [namesEnv], Just sale <- [maybe (openSale <$ guard (waitingAtStart > 0)) Just nSale]]
       pure $ [runWebListeners webEnv, runPoller pollerEnv] <> nameLanes <> metricsLane <> queueLane
 
-startNames :: ChatController -> Turns -> Waiters -> [Provider] -> (T.Text -> IO ()) -> Unavailable -> NamesConfig -> IO NamesEnv
-startNames cc@ChatController {chatStore} turns waiters providers report unavailable nc@NamesConfig {nTLD, nCodesOnly, nMinPriceCentsPerYear, nChain = ChainConfig {cChainId}} =
+startNames :: ChatController -> Turns -> Phases -> Waiters -> [Provider] -> (T.Text -> IO ()) -> Unavailable -> NamesConfig -> IO NamesEnv
+startNames cc@ChatController {chatStore} turns phases waiters providers report unavailable nc@NamesConfig {nTLD, nCodesOnly, nMinPriceCentsPerYear, nChain = ChainConfig {cChainId}} =
   readTVarIO (currentUser cc) >>= \case
     Nothing -> putStrLn "No current user" >> exitFailure
     Just user -> do
       logNote $ "names: on, TLD " <> safeDecodeUtf8 (strEncode nTLD) <> ", chain " <> tshow cChainId <> ", price floor " <> tshow nMinPriceCentsPerYear <> " cents a year" <> codesOnlyNote
-      ne@NamesEnv {neContracts} <- newNamesEnv cc user nc chatStore turns waiters providers report unavailable
+      ne@NamesEnv {neContracts} <- newNamesEnv cc user nc chatStore turns phases waiters providers report unavailable
       logNamePolicy nc neContracts
       pure ne
   where
@@ -388,6 +391,7 @@ storeServiceCLI opts serviceCfg = do
   env <- newServiceState >>= configureStoreVerifier serviceCfg
   -- This mode runs no names lanes, so only its own //revoke takes these turns.
   turns <- newTurns
+  phases <- newPhases
   startedCC <- newEmptyTMVarIO
   consoleChain <- mapM newConsoleChain (serviceCfg >>= names)
   unavailable <- readUnavailable (nUnavailableFile =<< names =<< serviceCfg) >>= orExit
@@ -400,7 +404,7 @@ storeServiceCLI opts serviceCfg = do
         defaultChatHooks
           { preStartHook = Just $ badgePreStartHook opts Nothing startedCC,
             postStartHook = Just $ badgePostStartHook opts env,
-            preCmdHook = Just $ badgeCmdHook turns consoleChain unavailable,
+            preCmdHook = Just $ badgeCmdHook turns phases consoleChain unavailable,
             eventHook = Just eventHook,
             acceptMember = Just $ joinerAcceptance startedCC
           }
@@ -415,22 +419,22 @@ shownServiceRequest reqData = case KM.lookup "request" reqData of
   Just (J.Object cmd) | Just t <- KM.lookup "type" cmd -> KM.singleton "request" $ J.object ["type" J..= t]
   _ -> KM.empty
 
-badgeCmdHook :: Turns -> Maybe (SimplexTLD, Int, ChainClient) -> Unavailable -> ChatController -> ChatCommand -> IO (Either (Either ChatError ChatResponse) ChatCommand)
-badgeCmdHook turns chain_ unavailable cc = \case
-  CustomChatCommand cmd -> Left <$> runBadgeCmd turns chain_ unavailable cc cmd
+badgeCmdHook :: Turns -> Phases -> Maybe (SimplexTLD, Int, ChainClient) -> Unavailable -> ChatController -> ChatCommand -> IO (Either (Either ChatError ChatResponse) ChatCommand)
+badgeCmdHook turns phases chain_ unavailable cc = \case
+  CustomChatCommand cmd -> Left <$> runBadgeCmd turns phases chain_ unavailable cc cmd
   cmd -> pure $ Right cmd
 
-runBadgeCmd :: Turns -> Maybe (SimplexTLD, Int, ChainClient) -> Unavailable -> ChatController -> ByteString -> IO (Either ChatError ChatResponse)
-runBadgeCmd turns chain_ unavailable cc cmd = case consoleCmd (safeDecodeUtf8 cmd) of
-  Right c -> textReply <$> runCmd FromConsole cc turns (isJust chain_) (runMoneyCmd FromConsole turns chain_ cc) (runNameListCmd chain_ unavailable cc) c
+runBadgeCmd :: Turns -> Phases -> Maybe (SimplexTLD, Int, ChainClient) -> Unavailable -> ChatController -> ByteString -> IO (Either ChatError ChatResponse)
+runBadgeCmd turns phases chain_ unavailable cc cmd = case consoleCmd (safeDecodeUtf8 cmd) of
+  Right c -> textReply <$> runCmd FromConsole cc turns (isJust chain_) (runMoneyCmd FromConsole turns chain_ cc) (runNameListCmd chain_ unavailable turns phases cc) c
   Left usage -> pure $ chatCmdError $ T.unpack usage
   where
     textReply = \case
       Right response -> Right CRCustomChatResponse {user_ = Nothing, response}
       Left e -> chatCmdError (T.unpack e)
 
-runNameListCmd :: Maybe (SimplexTLD, Int, ChainClient) -> Unavailable -> ChatController -> NameListCmd -> IO (Either T.Text T.Text)
-runNameListCmd chain_ unavailable cc cmd = case chain_ of
+runNameListCmd :: Maybe (SimplexTLD, Int, ChainClient) -> Unavailable -> Turns -> Phases -> ChatController -> NameListCmd -> IO (Either T.Text T.Text)
+runNameListCmd chain_ unavailable turns phases cc@ChatController {chatStore} cmd = case chain_ of
   Nothing -> pure $ Left "Names are not enabled on this service."
   Just (tld, _, _) -> case cmd of
     NLUnavailable typed ->
@@ -438,7 +442,8 @@ runNameListCmd chain_ unavailable cc cmd = case chain_ of
         Right entry -> do
           logNote $ "names: " <> entry <> " made unavailable"
           sold <- withDB' "labelledOrders" cc labelledOrders
-          pure $ Right $ "Added " <> entry <> ". Sold names containing it: " <> soldText tld entry sold <> "."
+          closed <- either (\_ -> pure 0) (closeUnavailableWaiting chatStore turns phases entry) sold
+          pure $ Right $ "Added " <> entry <> ". Sold names containing it: " <> soldText tld entry sold <> ". Waiting orders closed: " <> tshow closed <> "."
         Left refusal -> pure $ Left $ refusalText refusal
     NLAvailable typed ->
       removeUnavailable unavailable typed >>= \case
@@ -458,8 +463,8 @@ runNameListCmd chain_ unavailable cc cmd = case chain_ of
       LRListed entry -> entry <> " is already listed."
       LRNotListed entry -> entry <> " is not listed."
 
-runSaleCmd :: Maybe NamesConfig -> ChatController -> SaleCmd -> IO (Either T.Text T.Text)
-runSaleCmd names_ ChatController {chatStore} cmd = case nSale =<< names_ of
+runSaleCmd :: Maybe NamesConfig -> DBStore -> SaleCmd -> IO (Either T.Text T.Text)
+runSaleCmd names_ chatStore cmd = case nSale =<< names_ of
   Nothing -> pure $ Left "The sale has no time: [names] sale_start is not set."
   Just sale -> do
     now <- currentSecond
@@ -479,6 +484,7 @@ runSaleCmd names_ ChatController {chatStore} cmd = case nSale =<< names_ of
       unpaid <- phaseCount db PUnpaid
       pure $
         "Sale: " <> state <> ". Presale from " <> fmtTime (presaleStart sale) <> ", sale from " <> fmtTime scStart <> ". Testers: " <> tshow (length scTestingTokens)
+          <> ". Codes only: " <> (if any nCodesOnly names_ then "on" else "off")
           <> ". Waiting orders: " <> tshow waiting <> ", unpaid orders: " <> tshow unpaid <> "."
       where
         state

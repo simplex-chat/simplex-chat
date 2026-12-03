@@ -35,6 +35,7 @@ import qualified Data.Text as T
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word64)
 import Simplex.Chat.Badges.Ledger (addMonths)
+import Simplex.Chat.PaymentService.Types (InvoiceId)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (strEncode, textEncode)
 import Simplex.Messaging.Eth.Address (Address)
@@ -54,7 +55,7 @@ import StoreService.Names.Signatures (AgreedTerms (..))
 import StoreService.Names.Store (Balance (..), Commit (..), FailReason, InvoiceClose, LateWait, NameRegistrationOrder (..), NameReveal (..), OrderPayment (..), OrderPhase (..), TxHistory (..), getBalance, getRegistration, lateWait, orderLive, paymentInvoice, waitingPlace)
 
 data PaidWith
-  = PWInvoice {method :: Text}
+  = PWInvoice {method :: Text, invoiceId :: Maybe InvoiceId}
   | PWCode
   deriving (Eq, Show)
 
@@ -217,8 +218,8 @@ toRegistrationView cfg r balance late phase =
 
 paidWith :: OrderPayment -> PaidWith
 paidWith = \case
-  OPAwaiting m -> PWInvoice {method = textEncode m}
-  OPInvoice m _ -> PWInvoice {method = textEncode m}
+  OPAwaiting m -> PWInvoice {method = textEncode m, invoiceId = Nothing}
+  OPInvoice m invId -> PWInvoice {method = textEncode m, invoiceId = Just invId}
   OPCode _ -> PWCode
 
 balanceView :: Balance -> BalanceView

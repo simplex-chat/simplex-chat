@@ -99,7 +99,7 @@ import qualified Data.Text.IO as TIO
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime, getCurrentTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Data.Word (Word64)
-import Network.HTTP.Client (defaultManagerSettings, newManager, responseHeaders)
+import Network.HTTP.Client (defaultManagerSettings, newManager, responseBody, responseHeaders)
 import Network.HTTP.Types (Header, hContentType, status404)
 import Network.Wai (Application, requestHeaders)
 import qualified Network.Wai.Handler.Warp as Warp
@@ -128,6 +128,8 @@ import StoreService.Names.Orders (OrdersEnv (..))
 import qualified StoreService.Names.Orders as Orders
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, newPhases)
 import StoreService.Names.Registration (DisputeDays, Registration (..), acceptanceDigest, makeCommitment, methodDisputeDays, minDisputeDays, policyDomain, registerIntentDigest, sponsorDomain, termsKind)
+import StoreService.Group.Command (SaleCmd (..))
+import StoreService.Names.Sale (SaleState (..), newSaleState, openSale, testerOrdersCap, waitingPerNetwork)
 import StoreService.Names.Signatures (AgreedTerms (..), NameCommandTag (..), OrderFields (..), RequestKeyBinding (..), orderMessage, parseChecksumAddress, personalDigest, requestMessage)
 import StoreService.Names.Store
 import StoreService.Names.Turns (newTurns, withCodeTurn)
@@ -136,6 +138,7 @@ import StoreService.Names.View (PaidWith (PWInvoice), PhaseView (PVClosed, PVCom
 import StoreService.Orders (cancelOpenInvoice, expireOverdue, settleOrder)
 import StoreService.Poller (cleanupInterval, cleanupReadsPerPass, cleanupUnpaid, drainHints, newPollerEnv, newReadHints, queueReadHint, runOnePass, unpaidRetention)
 import StoreService.Providers.BTCPay (btcpayProvider)
+import StoreService.Service (runSaleCmd)
 import StoreService.Providers (Funded (..), OrderDraft (..), PaymentSignal (..), Provider (..), ProviderError (..), ProviderInvoice (..))
 import StoreService.Store.Invoices (CreateError (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), OverdueInvoice (..), createInvoiceRows, getInvoice, getInvoiceByProviderRef, overdueInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, newWaiters)
@@ -235,6 +238,17 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "keeps the orders waiting past the sale time while the sale is off" testSaleOff
     it "takes a tester's order before the presale, invoiced at once without an opening time, else from it, while its tester is in the settings" testTesterBeforePresale
     it "makes a tester's invoice while earlier orders wait for the sale" testTesterBehindWaiting
+    it "refuses a waiting order for a method no provider serves" testWaitingUnserved
+    it "tries an order whose invoice was not made again a minute later, invoicing the next orders meanwhile" testKeptOrderPassed
+    it "queues an order meeting the invoice ceiling while the sale is open and nothing waits" testCeilingQueues
+    it "refuses a network's waiting order past 7 waiting, until one of them leaves the queue" testWaitingPerNetwork
+    it "counts a testing token as none past 20 testers' orders" testTesterOrdersCap
+    it "closes the waiting orders of a name made unavailable, at once, with its own reason" testUnavailableClosesWaiting
+    it "invoices the waiting orders of a service whose sale_start was removed" testQueueWithoutSale
+    it "changes a waiting order's method in its place in the queue" testRechooseMethod
+    it "answers names.sale in the config, with the waiting count of the queue's last pass" testConfigSale
+    it "answers a waiting order's place among all waiting orders" testWaitingPlaces
+    it "switches the sale with /sale, keeps the switch in the database, and answers its state" testSaleCommand
   describe "invoice side" $ do
     it "finds each product's invoice by its provider ref, and refuses a second invoice of one ref" testProviderRefs
     it "reads and sweeps name invoices with the badge ones" testPollerQueries
@@ -483,6 +497,7 @@ withOrdersOn cOpenStore via action = cOpenStore >>= \cStore -> withFakeEthNode $
   ct <- newContracts cStore TLDSimplex minPriceCentsPerYear =<< fakeChainClient cRandom cNode
   turns <- newTurns
   phases <- newPhases
+  sale <- newSaleState
   cClock <- newIORef orderTime
   cStub <- newIORef (newStubState (Right sampleProviderInvoice))
   cIps <- newIORef 1
@@ -492,7 +507,7 @@ withOrdersOn cOpenStore via action = cOpenStore >>= \cStore -> withFakeEthNode $
     staticDir <- prepareStaticDir root
     Right unavailable <- readUnavailable (Just $ root <> "/unavailable.txt")
     let cfg = (testServiceConfig staticDir True) {btcpay = Just testBTCPayConfig}
-        cOrders = OrdersEnv {oeStore = cStore, oeConfig = testNamesConfig cNode, oeContracts = ct, oeTurns = turns, oePhases = phases, oeNow = readIORef cClock, oeReport = \_ -> pure (), oeUnavailable = unavailable}
+        cOrders = OrdersEnv {oeStore = cStore, oeConfig = testNamesConfig cNode, oeContracts = ct, oeTurns = turns, oePhases = phases, oeNow = readIORef cClock, oeReport = \_ -> pure (), oeUnavailable = unavailable, oeSale = sale}
         crypto = via $ freshRefs (stubProvider cStub)
         card = via $ freshRefs (stubProvider cStub) {pProvider = PPStripe}
     waiters <- newWaiters
@@ -1627,9 +1642,11 @@ testInvoiceCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx 
   -- nothing the refusals left meets the same order placed with codes_only off
   void $ placed open aliceOrder
 
--- | The sale the given seconds after orderTime, its presale 24 hours before it, one tester, 2 invoices a pass.
 saleIn :: NominalDiffTime -> NamesConfig -> NamesConfig
-saleIn opensIn cfg = cfg {nSale = Just SaleConfig {scStart = addUTCTime opensIn orderTime, scPresaleHours = 24, scTestingTokens = [("tester", testerToken)], scInvoicesAtOnce = 2}}
+saleIn = saleAtOnce 2
+
+saleAtOnce :: Int -> NominalDiffTime -> NamesConfig -> NamesConfig
+saleAtOnce atOnce opensIn cfg = cfg {nSale = Just SaleConfig {scStart = addUTCTime opensIn orderTime, scPresaleHours = 24, scTestingTokens = [("tester", testerToken)], scInvoicesAtOnce = atOnce}}
 
 testerToken :: Text
 testerToken = "tester-token-0123456789abcdef"
@@ -1746,6 +1763,114 @@ testTesterBehindWaiting = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ 
   queueOnce ctx' `shouldReturn` [QSDone INWritten]
   void $ invoiceOf ctx' tester
   nrPhase <$> registrationById ctx' earlier `shouldReturn` OWaiting
+
+testWaitingUnserved :: IO ()
+testWaitingUnserved = withOrdersVia (\p -> p {pProvider = PPCrypto}) $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  placeOrder ctx' aliceOrder {oMethod = "card"} `shouldReturn` refusedWith 503 "provider_unavailable"
+  registrationsOf ctx' ownerA `shouldReturn` []
+
+testKeptOrderPassed :: IO ()
+testKeptOrderPassed = withOrdersVia refusingCard $ \ctx -> withSettings (saleAtOnce 1 3600) ctx $ \ctx' -> do
+  [cardRid, bobRid] <- mapM (waited ctx') [aliceOrder {oMethod = "card"}, bobOrder 2]
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` [QSDone INKept]
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' bobRid
+  queueOnce ctx' `shouldReturn` []
+  nrPhase <$> registrationById ctx' cardRid `shouldReturn` OWaiting
+  advance ctx' 61
+  queueOnce ctx' `shouldReturn` [QSDone INKept]
+  where
+    refusingCard p = case pProvider p of
+      PPStripe -> p {pCreateInvoice = \_ _ -> pure $ Left $ ProviderError "refused"}
+      _ -> p
+
+testCeilingQueues :: IO ()
+testCeilingQueues = withOrders $ \ctx -> withSettings (saleIn (-60)) ctx $ \ctx'@Ctx {cWeb} -> do
+  let spend = takeToken (weHttp cWeb) (invoicesLimit btc) "" >>= maybe spend (\_ -> pure ())
+  spend
+  rid <- waited ctx' aliceOrder
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
+
+testWaitingPerNetwork :: IO ()
+testWaitingPerNetwork = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cIps, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
+  let filler n = RegistrationId $ "filler-" <> tshow n
+      fillerOrder n = order ("fillername" <> tshow n) (fromIntegral n)
+      fillerReg n = NewRegistration {nrgId = filler n, nrgOwner = ownerB, nrgOrder = fillerOrder n, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB (fillerOrder n) (OTInvoice btc 10000)}
+      fillers = [1 .. waitingPerNetwork - 1]
+  aliceRid <- writeIORef cIps 7 >> waited ctx' aliceOrder
+  [network] <- M.keys <$> readTVarIO ssWaiting
+  withTransaction cStore $ \db -> forM_ fillers $ \n -> createWaitingRegistration db (fillerReg n) btc 10000 Nothing orderTime
+  atomically $ modifyTVar' ssWaiting $ M.insert network (map filler fillers <> [aliceRid])
+  writeIORef cIps 7
+  fmap (KM.delete "retryAfter") <$> placeOrder ctx' (bobOrder 2) `shouldReturn` refusedWith 429 "rate_limited"
+  r <- registrationById ctx' (filler (1 :: Int))
+  withTransaction cStore (\db -> updateRegistration db r {nrPhase = OClosed ICCancelled, nrReveal = Nothing} orderTime) `shouldReturn` Written 2
+  bobRid <- writeIORef cIps 7 >> waited ctx' (bobOrder 2)
+  nrPhase <$> registrationById ctx' bobRid `shouldReturn` OWaiting
+
+testTesterOrdersCap :: IO ()
+testTesterOrdersCap = withOrders $ \ctx -> withSettings (saleIn $ 48 * 3600) ctx $ \ctx'@Ctx {cOrders = OrdersEnv {oeSale = SaleState {ssTesterOrders}}} -> do
+  atomically $ writeTVar ssTesterOrders testerOrdersCap
+  testerOrder ctx' aliceOrder ["testingToken" .= testerToken] `shouldReturn` refusedWith 403 "codes_only"
+  atomically $ writeTVar ssTesterOrders (testerOrdersCap - 1)
+  fst <$> testerOrder ctx' aliceOrder ["testingToken" .= testerToken] `shouldReturn` 200
+  readTVarIO ssTesterOrders `shouldReturn` testerOrdersCap
+
+testUnavailableClosesWaiting :: IO ()
+testUnavailableClosesWaiting = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cOrders = OrdersEnv {oeTurns, oePhases}} -> do
+  [aliceRid, dynamisRid] <- mapM (waited ctx') [aliceOrder, dynamisOrder]
+  orders <- withTransaction cStore labelledOrders
+  Orders.closeUnavailableWaiting cStore oeTurns oePhases "alice" orders `shouldReturn` 1
+  nrPhase <$> registrationById ctx' aliceRid `shouldReturn` OClosed ICUnavailable
+  nrPhase <$> registrationById ctx' dynamisRid `shouldReturn` OWaiting
+  orderAs <- namesAs ctx' keyA ownerA
+  (status, v) <- orderAs ["type" .= ("readRegistration" :: Text), "registrationId" .= aliceRid]
+  (status, (`fieldOf` "phase") =<< v) `shouldBe` (200, Just $ J.object ["type" .= ("closed" :: Text), "closedBy" .= ("unavailable" :: Text)])
+
+testQueueWithoutSale :: IO ()
+testQueueWithoutSale = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  rid <- waited ctx' aliceOrder
+  let Ctx {cOrders, cWeb} = configured (\cfg -> cfg {nSale = Nothing}) ctx'
+  queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weProviders cWeb) openSale `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' rid
+
+testRechooseMethod :: IO ()
+testRechooseMethod = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore} -> do
+  [aliceRid, _] <- mapM (waited ctx') [aliceOrder, bobOrder 2]
+  placeOrder ctx' aliceOrder {oMethod = "card"} `shouldReturn` registrationAnswer aliceRid
+  r <- registrationById ctx' aliceRid
+  (nrPhase r, nrPayment r, nrVersion r) `shouldBe` (OWaiting, OPAwaiting (SPMCard CPStripe), 2)
+  withTransaction cStore (`waitingPlace` aliceRid) `shouldReturn` (1, 2)
+  placeOrder ctx' aliceOrder {oMethod = "card"} `shouldReturn` registrationAnswer aliceRid
+  stubCalls (cStub ctx') `shouldReturn` []
+
+testConfigSale :: IO ()
+testConfigSale = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cClient} -> do
+  void $ waited ctx' aliceOrder
+  void $ queueOnce ctx'
+  r <- webGet cClient "/api/config"
+  let saleOf body = case J.decode body of
+        Just (J.Object o) | Just (J.Object n) <- KM.lookup "names" o -> KM.lookup "sale" n
+        _ -> Nothing
+  saleOf (responseBody r) `shouldBe` Just (J.object ["presaleAt" .= (seconds orderTime + 3600 - 86400), "opensAt" .= (seconds orderTime + 3600), "open" .= False, "waiting" .= (1 :: Int)])
+
+testWaitingPlaces :: IO ()
+testWaitingPlaces = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cOrders = OrdersEnv {oeContracts}} -> do
+  [_, bobRid] <- mapM (waited ctx') [aliceOrder, bobOrder 2]
+  r <- registrationById ctx' bobRid
+  J.toJSON <$> phaseView cStore oeContracts orderTime r `shouldReturn` J.object ["type" .= ("waiting" :: Text), "place" .= (2 :: Int), "waiting" .= (2 :: Int)]
+
+testSaleCommand :: IO ()
+testSaleCommand = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cNode, cOrders = OrdersEnv {oeConfig}} -> do
+  void $ waited ctx' aliceOrder
+  let sale cmd = runSaleCmd (Just oeConfig) cStore cmd >>= either (fail . T.unpack) pure
+  sale (SCSale False) >>= (`shouldSatisfy` ("Sale: closed." `T.isPrefixOf`))
+  withTransaction cStore getSaleOn `shouldReturn` False
+  sale SCStatus >>= (`shouldSatisfy` ("Codes only: off. Waiting orders: 1, unpaid orders: 0." `T.isSuffixOf`))
+  sale (SCSale True) >>= (`shouldSatisfy` ("Sale: open." `T.isPrefixOf`))
+  withTransaction cStore getSaleOn `shouldReturn` True
+  runSaleCmd (Just $ testNamesConfig cNode) cStore SCStatus `shouldReturn` Left "The sale has no time: [names] sale_start is not set."
 
 testBadgeCodesOnly :: IO ()
 testBadgeCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx@Ctx {cStore} -> do
@@ -2006,7 +2131,7 @@ testViewFields = withServiceStore $ \st -> withFakeEthNode $ \node -> do
         vwYears = 2,
         vwDuration = 69292800,
         vwPrice = 20000,
-        vwPayment = PWInvoice "btc",
+        vwPayment = PWInvoice "btc" (Just $ InvoiceId "inv-r1"),
         vwDisputeDays = minDisputeDays,
         vwBalance = Nothing,
         vwLatePayment = Nothing,
@@ -2042,7 +2167,7 @@ testViewFields = withServiceStore $ \st -> withFakeEthNode $ \node -> do
                  J.object ["type" .= ("ended" :: Text)]
                ]
   map J.toJSON [FRSignatureRefused, FRMonthEnded, FRUnread] `shouldBe` ["signatureRefused", "monthEnded", "unread"]
-  map J.toJSON [ICExpired, ICCancelled, ICReversed] `shouldBe` ["expired", "cancelled", "reversed"]
+  map J.toJSON [ICExpired, ICCancelled, ICReversed, ICUnavailable] `shouldBe` ["expired", "cancelled", "reversed", "unavailable"]
   map J.toJSON [PUnpaid, PClosed, PRegistered, PEnded] `shouldBe` ["unpaid", "closed", "registered", "ended"]
   forM_
     [ ("unpaid", PVUnpaid),
@@ -2098,7 +2223,7 @@ testViewStates = withServiceStore $ \st -> withFakeEthNode $ \node -> do
               ("years", J.Number 2),
               ("duration", J.Number 69292800),
               ("price", J.Number 20000),
-              ("payment", J.object ["type" .= ("invoice" :: Text), "method" .= ("btc" :: Text)]),
+              ("payment", J.object ["type" .= ("invoice" :: Text), "method" .= ("btc" :: Text), "invoiceId" .= ("inv-r1" :: Text)]),
               ("disputeDays", J.Number 14),
               ("latePayment", J.Null),
               ("commitTx", txText 8),
@@ -2178,7 +2303,7 @@ testViewBalance = withServiceStore $ \st -> withFakeEthNode $ \node -> do
       balanceOf v = (fieldOf v "balance", fieldOf v "payment")
       balance :: Int -> Int -> J.Value
       balance amount refunded = J.object ["amount" .= amount, "refunded" .= refunded]
-      invoicePaid = J.object ["type" .= ("invoice" :: Text), "method" .= ("btc" :: Text)]
+      invoicePaid = J.object ["type" .= ("invoice" :: Text), "method" .= ("btc" :: Text), "invoiceId" .= ("inv-source" :: Text)]
   Right () <- placePaid st "source" ownerA (order "alicebakery" 1) (addUTCTime 3600 t0)
   balanceOf <$> viewOf "source" t0 `shouldReturn` (Just J.Null, Just invoicePaid)
   withTransaction st $ \db -> creditBalance db (RegistrationId "source") 15000 t0

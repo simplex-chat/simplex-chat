@@ -27,7 +27,7 @@ import StoreService.Names.Env (NamesEnv)
 import StoreService.Names.Orders (OrdersEnv (..), noteRead, ordersEnv, sentFields)
 import StoreService.Names.Phases (RegistrationId, awaitChange)
 import StoreService.Names.Registration (tldLabel)
-import StoreService.Names.Sale (presaleStart, saleOpen)
+import StoreService.Names.Sale (SaleState (..), presaleStart, saleOpen)
 import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), getSaleOn, namePhase, phaseCount)
 import StoreService.Names.View (NameRefusal (..), lapseMoment, registrationVersion)
 import StoreService.Orders (RegistrationChanged (..), cancelOpenInvoice)
@@ -41,7 +41,7 @@ import StoreService.Web.Names.Orders (Requester (..), codeOrderHandler, legacyNa
 import StoreService.Web.Names.Owner (findHandler, selectNameHandler)
 import StoreService.Web.Names.Registration (heldFor, registrationChanged, registrationHandler, retryHandler, revealHandler, versionParam)
 import Control.Concurrent.Async (race)
-import Control.Concurrent.STM (atomically)
+import Control.Concurrent.STM (atomically, readTVarIO)
 import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (filterM, void, when)
@@ -158,7 +158,7 @@ webApp env = siteApp env (lBadgesSite $ listenerConfig env)
 siteApp :: WebEnv -> Maybe FilePath -> Application
 siteApp env@WebEnv {weHttp} served req respond = case pathInfo req of
   path | Just site <- served, sitePath path -> only "GET" req respond $ serveSite site path respond
-  ["api", "config"] -> only "GET" req respond $ limited weHttp readLimit req respond $ respond . jsonResponse status200 =<< siteConfig (weStore env) (weConfig env)
+  ["api", "config"] -> only "GET" req respond $ limited weHttp configLimit req respond $ respond . jsonResponse status200 =<< siteConfig (weStore env) (oeSale <$> weOrders env) (weConfig env)
   ["api", "invoice"] -> only "POST" req respond $ limited weHttp createLimit req respond $ createInvoiceHandler env req respond
   ["api", "invoice", iid] -> only "GET" req respond $ limited weHttp readLimit req respond $ readInvoiceHandler env RUnsigned (InvoiceId iid) (invoiceSeen req) respond
   ["api", "invoice", iid, "cancel"] -> only "POST" req respond $ limited weHttp createLimit req respond $ cancelInvoiceHandler env RUnsigned (InvoiceId iid) respond
@@ -185,8 +185,8 @@ serveSite siteDir path respond =
     Just (root, file) -> respond (responseFile status200 (staticHeaders root file) file Nothing)
 
 -- | What the pages read at load: the Stripe publishable key, and what the names page needs of the deployment, which the badges site ignores.
-siteConfig :: DBStore -> ServiceConfig -> IO SiteConfig
-siteConfig st ServiceConfig {names, stripe} = do
+siteConfig :: DBStore -> Maybe SaleState -> ServiceConfig -> IO SiteConfig
+siteConfig st sale_ ServiceConfig {names, stripe} = do
   names' <- mapM namesSite names
   pure SiteConfig {stripePublishableKey = sPublishableKey <$> stripe, names = names'}
   where
@@ -195,7 +195,8 @@ siteConfig st ServiceConfig {names, stripe} = do
       pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale}
     saleView sc@SaleConfig {scStart} = do
       now <- getCurrentTime
-      (saleOn, waiting) <- withTransaction st $ \db -> (,) <$> getSaleOn db <*> phaseCount db PWaiting
+      kept <- maybe (pure Nothing) (readTVarIO . ssView) sale_
+      (saleOn, waiting) <- maybe (withTransaction st $ \db -> (,) <$> getSaleOn db <*> phaseCount db PWaiting) pure kept
       pure SaleView {presaleAt = seconds $ presaleStart sc, opensAt = seconds scStart, open = saleOpen sc saleOn now, waiting}
     seconds = RoundedSystemTime . systemSeconds . utcToSystemTime
 

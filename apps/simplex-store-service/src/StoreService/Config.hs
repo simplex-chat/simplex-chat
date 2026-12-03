@@ -24,6 +24,7 @@ module StoreService.Config
     providerTimeoutMicros,
     providerCheckoutTimeoutMicros,
     defaultLogLevel,
+    defaultInvoicesAtOnce,
     localChainId,
     maxNameYears,
     isLoopbackHost,

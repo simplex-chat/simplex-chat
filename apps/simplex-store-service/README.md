@@ -203,7 +203,7 @@ A call to BTCPay or Stripe, its body read included, fails as a provider error af
 after 30 seconds when it creates a checkout's invoice or card payment, which a buyer waits on; the
 lookup of the provider's host name is outside that bound. After a timed-out read, cancel or rate
 call, the poller asks that provider nothing more in the same pass; a timed-out list stops nothing.
-Searches read the chain at most 16 at a time and long polls hold at most 500 at a time, for all clients
+Searches read the chain at most 16 at a time and long polls hold at most 1000 at a time, for all clients
 together; past that they answer `429 rate_limited` with a short `Retry-After` at once.
 Registration views of committed orders read the chain at most 16 at a time as well, each with its
 wait for a slot and all its reads within 10 seconds; past that it names its chain fields in `unread`.

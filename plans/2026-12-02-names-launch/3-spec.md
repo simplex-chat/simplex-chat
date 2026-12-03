@@ -108,7 +108,8 @@ The order's page:
 
 - `GET /api/config`: `names.sale` is present when `sale_start` is set.
 - An order's view: `phase` `{"type": "waiting", "place": n, "waiting": m}`.
-- `NCOrder`: optional `testingToken` and `testingOpensAt`, in seconds. A wrong token counts as none, so the answer says nothing about which tokens exist; `testingOpensAt` without a valid token is ignored.
+- `NCOrder`: optional `testingToken` and `testingOpensAt`, in seconds. A wrong token counts as none; `testingOpensAt` without a valid token is ignored.
+- An order's view: `payment.invoiceId` once the order has an invoice; `phase` `{"type": "closed", "closedBy": "unavailable"}` for a waiting order closed by `/unavailable`.
 - The testing link: `/register#token=<token>&opens=<ISO 8601 UTC time>`. The page keeps both for the tab's session, shows the presale as if it had started, and counts down to `opens`.
 - The answer to a waiting order is `{"registrationId": ...}`, as to a code order. When its invoice is made, the page finds the invoice id with `find`.
 - Old requests and answers keep working (P2).
@@ -153,7 +154,7 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label
 | R5 | before the sale, an order waits with no invoice; a token order gets one from its opening time |
 | R6 | waiting orders get invoices in arrival order, at most `invoices_at_once` at a time |
 | R7 | two waiting orders for one name both get invoices; the second payment gets "taken" |
-| R8 | a token order waits behind earlier orders; a wrong token is refused as `codes_only` |
+| R8 | a token order is invoiced from its opening time while public orders wait for the sale; a wrong token is refused as `codes_only` |
 | R10 | `/sale off` leaves open invoices payable and their orders registering |
 | D13 | the switch kept across a restart; the sale opens at its time with no command |
 

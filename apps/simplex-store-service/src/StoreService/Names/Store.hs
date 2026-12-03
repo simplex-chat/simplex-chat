@@ -70,6 +70,7 @@ module StoreService.Names.Store
     newRegistrationId,
     createPaidRegistration,
     createWaitingRegistration,
+    rechooseWaiting,
     invoiceWaitingRegistration,
     createCodeRegistration,
     getRegistration,
@@ -264,7 +265,7 @@ data Commit = Commit
   }
   deriving (Eq, Show)
 
-data InvoiceClose = ICExpired | ICCancelled | ICReversed
+data InvoiceClose = ICExpired | ICCancelled | ICReversed | ICUnavailable
   deriving (Eq, Show, Enum, Bounded)
 
 instance TextEncoding InvoiceClose where
@@ -272,10 +273,12 @@ instance TextEncoding InvoiceClose where
     ICExpired -> "expired"
     ICCancelled -> "cancelled"
     ICReversed -> "reversed"
+    ICUnavailable -> "unavailable"
   textDecode = \case
     "expired" -> Just ICExpired
     "cancelled" -> Just ICCancelled
     "reversed" -> Just ICReversed
+    "unavailable" -> Just ICUnavailable
     _ -> Nothing
 
 instance FromField InvoiceClose where fromField = fromTextField_ textDecode
@@ -791,6 +794,14 @@ createPaidRegistration db new@NewRegistration {nrgId} PaidOrder {poMethod, poPri
 createWaitingRegistration :: DB.Connection -> NewRegistration -> ServicePaymentMethod -> USDCents -> Maybe (Text, UTCTime) -> UTCTime -> IO Bool
 createWaitingRegistration db new method price tester =
   insertRegistration db new PWaiting price (Just method) Nothing (methodDisputeDays method) tester
+
+rechooseWaiting :: DB.Connection -> NameRegistrationOrder -> NewRegistration -> ServicePaymentMethod -> USDCents -> UTCTime -> IO VersionWrite
+rechooseWaiting db r@NameRegistrationOrder {nrId = RegistrationId rid} NewRegistration {nrgOrder, nrgReveal, nrgOrderHash} method price now =
+  updateRegistration db r {nrLength = ofLength, nrDuration = ofDuration, nrCommitment = ofCommitment, nrSealed = ofSealed, nrAgreedTerms = ofAgreedTerms, nrReveal = Just nrgReveal, nrPrice = price} now >>= \case
+    w@(Written _) -> w <$ DB.execute db (mkQuery "UPDATE @name_registrations SET method = ?, dispute_days = ?, order_hash = ? WHERE registration_id = ?") (method, unDisputeDays $ methodDisputeDays method, nrgOrderHash, rid)
+    w -> pure w
+  where
+    OrderFields {ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} = nrgOrder
 
 invoiceWaitingRegistration :: DB.Connection -> NameRegistrationOrder -> NewNameInvoice -> UTCTime -> IO VersionWrite
 invoiceWaitingRegistration db r@NameRegistrationOrder {nrId} invoice@NewNameInvoice {nniInvoiceId} now =
