@@ -30,6 +30,8 @@
 
 [Wuffs](https://github.com/google/wuffs): GIF decoding of images and animations, and BMP decoding ([MIT and Apache-2.0](./licences/apps/wuffs/LICENSE))
 
+[zlib](https://github.com/madler/zlib): decompression of Deflate data in TIFF images ([Zlib](./licences/apps/zlib/LICENSE))
+
 [Haskell dependencies](./HASKELL.md).
 
 The WebP test images in [tests/fixtures/webp](../../tests/fixtures/webp) are made from the repository's own test images [test.jpg](../../tests/fixtures/test.jpg) and [logo-large-rgba.png](../../tests/fixtures/logo-large-rgba.png) and from images of one colour by cwebp of libwebp 1.6.0, `animated.webp` and `animated-4097x128.webp` with two frames of `lossy.webp`, and are distributed under the licence of this repository.
