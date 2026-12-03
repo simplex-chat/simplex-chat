@@ -61,7 +61,7 @@ fun RecordedNameConditions() = SimpleXTheme {
 private fun RecordedRegistration(fixture: String, now: (NameOrder) -> Instant = { previewDate }) = SimpleXTheme {
   val orders = recordedOrders(fixture)
   val order = orders.nameOrders.single()
-  NameRegistrationLayout(orders.user.localDisplayName, order, now(order), orders.wordsShown, close = {}, saveKey = {})
+  NameRegistrationLayout(orders.user.localDisplayName, order, now(order), orders.wordsShown, close = {}, saveKey = {}, searchAnother = {})
 }
 
 @Composable
@@ -82,7 +82,20 @@ fun RecordedNameRegistered() = RecordedRegistration("order-registered")
 @Composable
 fun RecordedNameTaken() = SimpleXTheme {
   val taken = recordedTaken()
-  NameRegistrationLayout(taken.user.displayName, taken.nameOrder, previewDate, wordsShown = false, close = {}, saveKey = {})
+  NameRegistrationLayout(taken.user.displayName, taken.nameOrder, previewDate, wordsShown = false, close = {}, saveKey = {}, searchAnother = {})
+}
+
+@Composable
+fun RecordedNameSelection() = SimpleXTheme {
+  val taken = recordedTaken()
+  val terms = (recordedResult(recordedCommands("order-select").getValue("/_name terms 1 alicebakes.simplex")) as CR.NameTermsR).termsOfName
+  NameOrderLayout(taken.user.displayName, taken.nameOrder.copy(simplexDomain = "alicebakes.simplex", terms = terms), remember { mutableStateOf(false) }, submitting = false, setOpens = {}, showConditions = {}, register = {})
+}
+
+@Composable
+fun RecordedNameSelected() = SimpleXTheme {
+  val selected = recordedResult(recordedCommands("order-select").entries.first { it.key.startsWith("/_name select ") }.value) as CR.NameOrderR
+  NameRegistrationLayout(selected.user.localDisplayName, selected.nameOrder, previewDate, wordsShown = false, close = {}, saveKey = {}, searchAnother = {})
 }
 
 @Composable
