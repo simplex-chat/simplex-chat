@@ -79,7 +79,8 @@ import StoreService.Waiters (Waiters, newWaiters)
 import StoreService.Web.Http (Bucket, Limit (..), takeFrom, takeTokens)
 import StoreService.Web.Names (commandScope)
 import StoreService.Web.Names.Codes (checkCode)
-import StoreService.Web.Names.Orders (Answer (..), Requester (..), codeOrderHandler, orderRefusal, ownedRegistration)
+import StoreService.Web.Names.Orders (Answer (..), Requester (..), codeOrderHandler, orderRefusal, ownedRegistration, refusalAnswer)
+import StoreService.Web.Names.Owner (selectNameHandler)
 import StoreService.Web.Names.Registration (revealOrder, retryOrder)
 import StoreService.Web.Server (WebEnv (weWebhookAt), checkSiteDirs, newWebEnv, runWebListeners)
 import Control.Concurrent.STM
@@ -751,6 +752,9 @@ nameCommandResponse ne@NamesEnv {neProviders, neWaiters} owner = \case
   NCReadRegistration {registrationId} -> readRegistration registrationId
   NCReveal {registrationId, reveal} -> revealOrder orders requester registrationId reveal >>= either (pure . nameRefused) (\() -> readRegistration registrationId)
   NCRetry {registrationId} -> either nameRefused STPNameRegistration <$> retryOrder orders requester registrationId
+  NCSelectName {registrationId, order, reveal} -> case sentFields order of
+    Left refusal -> nameRefused (orderRefusal refusal) <$ logNote ("names selection refused: " <> tshow refusal)
+    Right fields -> selectNameHandler orders neProviders neWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal >>= answered STPNameRegistration
   _ -> pure $ nameRefused NRBadRequest
   where
     orders@OrdersEnv {oeStore, oeConfig, oeContracts, oeNow} = ordersEnv ne

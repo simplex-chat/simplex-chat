@@ -72,7 +72,7 @@ import Simplex.Chat.Util (liftIOEither)
 import Simplex.Chat.Names.Abi (Hex32)
 import Simplex.Chat.Names.Service (NamesDeployment)
 import Simplex.Chat.Names.Sign (NameRequestKey)
-import Simplex.Chat.Names.Types (NameCodeCheck, NameOpens, NameOrder, NameOrderError, NameSearch)
+import Simplex.Chat.Names.Types (NameCodeCheck, NameOpens, NameOrder, NameOrderError, NameSearch, NameTermsText)
 import Simplex.Chat.Wallet (WalletAddress, WalletInfo)
 import Simplex.FileTransfer.Description (FileDescriptionURI)
 import Simplex.Messaging.Server.Information (ServerPublicInfo)
@@ -469,6 +469,8 @@ data ChatCommand
   | APICreateNameOrder {userId :: UserId, simplexName :: StrJSON "SimplexDomain" SimplexDomain, opens :: NameOpens, code :: Text}
   | APIRegisterNameWithCode {userId :: UserId, nameOrderId :: Int64, termsHash :: Hex32}
   | APIGetNameOrders {userId :: UserId}
+  | APIGetNameTerms {userId :: UserId, simplexName :: StrJSON "SimplexDomain" SimplexDomain}
+  | APISelectOrderName {userId :: UserId, nameOrderId :: Int64, simplexName :: StrJSON "SimplexDomain" SimplexDomain, opens :: NameOpens, termsHash :: Hex32}
   | CheckNameCode Text
   | SearchName (StrJSON "SimplexDomain" SimplexDomain)
   | RegisterName (StrJSON "SimplexDomain" SimplexDomain) Text NameOpens (Maybe Hex32)
@@ -791,6 +793,8 @@ allowRemoteCommand = \case
   APICreateNameOrder {} -> False
   APIRegisterNameWithCode {} -> False
   APIGetNameOrders {} -> False
+  APIGetNameTerms {} -> False
+  APISelectOrderName {} -> False
   CheckNameCode _ -> False
   SearchName _ -> False
   RegisterName {} -> False
@@ -935,6 +939,7 @@ data ChatResponse
   | CRNameSearch {user :: User, nameSearch :: NameSearch}
   | CRNameOrder {user :: User, nameOrder :: NameOrder}
   | CRNameOrders {user :: User, nameOrders :: [NameOrder], wordsShown :: Bool}
+  | CRNameTerms {user :: User, termsOfName :: NameTermsText}
   | CRWalletAddress {user :: User, walletAddress :: WalletAddress}
   | CRUserAcceptedGroupSent {user :: User, groupInfo :: GroupInfo, hostContact :: Maybe Contact}
   | CRUserDeletedMembers {user :: User, groupInfo :: GroupInfo, members :: [GroupMember], withMessages :: Bool, msgSigned :: Bool}

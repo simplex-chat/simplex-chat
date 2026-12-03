@@ -142,9 +142,9 @@ the name: the app shows what it covers and no price.
    close the screen; the app finishes when it is open. Once registered, the app
    sets the name on your address.
 
-If someone registers the name just before your order, the screen says so and
-shows the order reference: contact SimpleX support with it to use the code for
-another name.
+If someone registers the name just before your order, the screen says so, and
+the code stays with your order: tap **Search another name**, type another name,
+tap **Register**, accept the conditions and tap **Register with your code**.
 
 In the terminal app, `/name code <code>` checks a code, `/name search <name>`
 shows whether a name is available, `/name register <name> <code>` shows the

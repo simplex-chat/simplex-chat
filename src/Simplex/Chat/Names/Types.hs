@@ -74,7 +74,7 @@ instance FromField NameOpens where fromField = fromTextField_ textDecode
 
 instance ToField NameOpens where toField = toField . textEncode
 
-data NameOrderKind = NOKCode {codeShown :: Text, years :: Int}
+data NameOrderKind = NOKCode {codeShown :: Text, minLength :: Int, years :: Int}
   deriving (Show)
 
 data NameOrderStage
@@ -126,6 +126,7 @@ data NameOrderError
   | NOETermsNotCurrent
   | NOEDeploymentNotPinned
   | NOEOrderNotDraft
+  | NOEOrderNotTaken
   | NOEServiceRefused {refusal :: Text, retryAfter :: Maybe Int}
   | NOEInvalidResponse {message :: Text}
   deriving (Show)

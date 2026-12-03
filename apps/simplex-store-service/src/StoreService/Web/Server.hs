@@ -359,7 +359,7 @@ namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros}
         NCReadRegistration {registrationId, seenVersion} -> registrationHandler orders weHttp weHoldMicros (RBound owner) registrationId seenVersion respond
         NCReadInvoice {invoiceId, wait, seenVersion, seenPaid, seenFull} ->
           readInvoiceHandler env (RBound owner) invoiceId InvoiceSeen {wait, seenVersion, seenPayment = (,fromMaybe False seenFull) <$> seenPaid} respond
-        NCSelectName {registrationId, order, reveal} -> ordered order $ \fields -> selectNameHandler orders weProviders weWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal
+        NCSelectName {registrationId, order, reveal} -> ordered order $ \fields -> fmap (jsonResponse status200 . J.toJSON) <$> selectNameHandler orders weProviders weWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal
         NCReveal {registrationId, reveal} -> revealHandler orders (RBound owner) registrationId reveal respond
         NCRetry {registrationId} -> retryHandler orders (RBound owner) registrationId respond
         NCCancel {invoiceId} -> cancelInvoiceHandler env (RBound owner) invoiceId respond

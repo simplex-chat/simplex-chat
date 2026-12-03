@@ -73,7 +73,7 @@ The app's names commands, answered on the service's names lane ([names.md](../..
 - `getNamesConfig` → `namesConfig` — the service's time `now`, the `deployment` (`chainId`, `tld`, `sponsor`, `resolver`, `namePolicy`), `termStart`, `years` and `codesOnly`. Unsigned.
 - `getNameToSign` → `nameToSign` — `labelHash` and `owner`; `toSign` is `read` with the `intentNonce` and the `acceptance` to sign. When the chain could not be read, the answer is `nameRefused` `name_check_unavailable`. Unsigned.
 - `getNameTerms` → `nameTerms` — `labelHash`; the answer has `community`, the `terms` link and its hash, and their `text`. Unsigned.
-- `nameRequest` → `nameOrdered`, `nameRegistration` — a `binding` of the request key to its owner and a `command`: `codeOrder` (`order`, `code`, `reveal`) answered `nameOrdered` with the `registrationId`, and `readRegistration`, `reveal` and `retry`, answered `nameRegistration` with the order's view. `purchaseKey` is the request key.
+- `nameRequest` → `nameOrdered`, `nameRegistration` — a `binding` of the request key to its owner and a `command`: `codeOrder` (`order`, `code`, `reveal`) answered `nameOrdered` with the `registrationId`, and `readRegistration`, `reveal`, `retry` and `selectName` (`registrationId`, `order`, `reveal`, another name for a taken order), answered `nameRegistration` with the order's view. `purchaseKey` is the request key.
 - Any names command may be answered `nameRefused` with a `refusal` tagged by `type`, as the names web API refuses; `rate_limited` carries `retryAfter`.
 
 ## Upgrades

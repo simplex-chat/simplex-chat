@@ -34,7 +34,7 @@ import StoreService.Names.Reveal (RevealRequest)
 import StoreService.Names.Signatures (OrderFields (..), findMessage, parseAnyCaseAddress, personalDigest, selectionMessage)
 import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), OrderPhase (..), findRegistrations, getRegistration, namePhase, paymentInvoice)
 import StoreService.Names.Turns (withRegistrationTurns)
-import StoreService.Names.View (NameRefusal (..), registrationView)
+import StoreService.Names.View (NameRefusal (..), RegistrationView, registrationView)
 import StoreService.Web.Http (Respond, jsonResponse, maxBodyBytes, nameBodyBytes, readBoundedBody)
 import StoreService.Providers (Provider)
 import StoreService.Waiters (Waiters)
@@ -112,11 +112,11 @@ legacySelectNameHandler env@OrdersEnv {oeNow} providers waiters rid req respond 
       now <- oeNow
       recoverAddress signature (personalDigest $ selectionMessage rid fields timestamp) >>= \case
         Left _ -> refuse $ ORBadRequest "the signature is not readable"
-        Right signer -> either refuse (\() -> selectNameHandler env providers waiters rid signer (refuse $ ORBadRequest "the order is another owner's") fields reveal) $ checkTimestamp now timestamp
+        Right signer -> either refuse (\() -> fmap (jsonResponse status200 . J.toJSON) <$> selectNameHandler env providers waiters rid signer (refuse $ ORBadRequest "the order is another owner's") fields reveal) $ checkTimestamp now timestamp
     refuse = refused "POST /api/registration/:id/name"
 
 -- | POST /api/registration/:id/name, a name selected for a taken order, under the turns of both names, with a new order's checks.
-selectNameHandler :: OrdersEnv -> [Provider] -> Waiters -> RegistrationId -> Address -> IO (Answer Response) -> OrderFields -> RevealRequest -> IO (Answer Response)
+selectNameHandler :: OrdersEnv -> [Provider] -> Waiters -> RegistrationId -> Address -> IO (Answer RegistrationView) -> OrderFields -> RevealRequest -> IO (Answer RegistrationView)
 selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow} providers waiters rid@(RegistrationId ridText) owner otherOwner order reveal =
   withTransaction oeStore (`getRegistration` rid) >>= \case
     Nothing -> pure $ refusalAnswer NRNotFound
@@ -130,7 +130,7 @@ selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow}
       now <- oeNow
       select now stored
     select now r@NameRegistrationOrder {nrYears, nrPrice, nrPayment, nrDisputeDays, nrReveal}
-      | orderFieldsOf r == order = answerNow . jsonResponse status200 . J.toJSON <$> registrationView oeStore oeConfig oeContracts now r
+      | orderFieldsOf r == order = answerNow <$> registrationView oeStore oeConfig oeContracts now r
       | OTaken takenAt <- nrPhase r =
           withTransaction oeStore (\db -> overdueOrdersMet db owner order now) >>= \case
             Nothing -> refuse OROrderExists
@@ -146,7 +146,7 @@ selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow}
         Left (WRRefused refusal) -> refuse refusal
     selectedAnswer now closed =
       withTransaction oeStore (`getRegistration` rid) >>= \case
-        Just r@NameRegistrationOrder {nrVersion} -> heldAfter closed . written env rid nrVersion . answerNow . jsonResponse status200 . J.toJSON <$> registrationView oeStore oeConfig oeContracts now r
+        Just r@NameRegistrationOrder {nrVersion} -> heldAfter closed . written env rid nrVersion . answerNow <$> registrationView oeStore oeConfig oeContracts now r
         Nothing -> refusalAnswer NRInternal <$ logError ("POST /api/registration/:id/name: order " <> ridText <> " is not readable after its selection")
     changed = refusalAnswer <$> registrationChanged env rid
     heldAfter closed a@Answer {aAfter} = a {aAfter = aAfter >> announceHeld env providers waiters closed rid}

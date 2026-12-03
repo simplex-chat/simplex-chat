@@ -18,6 +18,7 @@ module Simplex.Chat.Store.Names
     getNameOrders,
     setNameOrderSending,
     setNameOrderResent,
+    setNameOrderSelecting,
     setNameOrderPlaced,
     setSentNameOrderRefused,
     setPlacedNameOrderRefused,
@@ -33,6 +34,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (UTCTime)
+import Simplex.Chat.Badges.Code (nameLengthInt, namePrepaidCodeLength, parseNameCode)
 import Simplex.Chat.Names.Service (RegistrationId (..), RegistrationView (..), SentFields)
 import Simplex.Chat.Names.Types
 import Simplex.Chat.Store.Shared (StoreError (..))
@@ -58,6 +60,7 @@ data StoredNameOrder = StoredNameOrder
     code :: Text,
     contactLink :: Maybe Text,
     sentOrder :: Maybe SentFields,
+    selection :: Maybe RegistrationId,
     lastView :: Maybe RegistrationView,
     shown :: Bool
   }
@@ -146,7 +149,7 @@ toStoredNameOrder now ((nameOrderId, simplexDomain, opens, accountIndex, address
               simplexDomain = StrJSON simplexDomain,
               opens,
               account = walletAddress accountIndex address,
-              kind = NOKCode {codeShown = shownNameCode code, years},
+              kind = NOKCode {codeShown = shownNameCode code, minLength = maybe 0 (nameLengthInt . namePrepaidCodeLength) (parseNameCode code), years},
               stage = orderStage,
               termEnds,
               terms,
@@ -155,6 +158,7 @@ toStoredNameOrder now ((nameOrderId, simplexDomain, opens, accountIndex, address
         code,
         contactLink,
         sentOrder,
+        selection = if stage == "sending" then RegistrationId <$> registrationId else Nothing,
         lastView,
         shown
       }
@@ -173,6 +177,21 @@ setNameOrderResent db = sentFieldsWritten db "sending"
 sentFieldsWritten :: DB.Connection -> Text -> Int64 -> SentFields -> UTCTime -> UTCTime -> IO Bool
 sentFieldsWritten db stage nameOrderId sent termEnds now =
   not . null <$> (DB.query db "UPDATE name_orders SET stage = 'sending', sent_order = ?, term_ends = ?, updated_at = ? WHERE name_order_id = ? AND stage = ? RETURNING name_order_id" (encodeJSON sent, termEnds, now, nameOrderId, stage) :: IO [Only Int64])
+
+setNameOrderSelecting :: DB.Connection -> Int64 -> RegistrationId -> NewNameOrder -> SentFields -> UTCTime -> IO Bool
+setNameOrderSelecting db nameOrderId (RegistrationId rid) NewNameOrder {simplexDomain, opens, contactLink, years, termEnds, terms} sent now =
+  not . null
+    <$> ( DB.query
+            db
+            [sql|
+              UPDATE name_orders
+              SET stage = 'sending', simplex_domain = ?, opens = ?, contact_link = ?, years = ?, term_ends = ?, terms = ?, sent_order = ?, last_view = NULL, shown = 0, updated_at = ?
+              WHERE name_order_id = ? AND stage = 'placed' AND registration_id = ?
+              RETURNING name_order_id
+            |]
+            ((simplexDomain, opens, contactLink, years, termEnds, encodeJSON terms, encodeJSON sent, now) :. (nameOrderId, rid)) ::
+            IO [Only Int64]
+        )
 
 setNameOrderPlaced :: DB.Connection -> Int64 -> RegistrationId -> UTCTime -> IO ()
 setNameOrderPlaced db nameOrderId (RegistrationId rid) now =
