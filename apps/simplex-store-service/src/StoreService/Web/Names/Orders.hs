@@ -36,7 +36,6 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.ByteString.Char8 as B
 import Data.Foldable (toList)
-import Data.List (find)
 import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
@@ -63,7 +62,7 @@ import StoreService.Names.Registration (DisputeDays, codeDisputeDays, methodDisp
 import StoreService.Names.Reveal (RevealRequest, orderReveal)
 import StoreService.Names.Signatures (OrderFields (..), orderMessage)
 import StoreService.Names.Sale (OrderGate (..), SaleState (..), orderGate, testerOf, testerOrdersCap, waitingPerNetwork, waitingRetrySeconds)
-import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), LiveOrder (..), NamePhase (..), NameRegistrationOrder (..), NameReveal (..), NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), OrderTerms (..), PaidOrder (..), PrepaidCode (..), VersionWrite (..), createPaidRegistration, createWaitingRegistration, getLiveOrders, getRegistration, getSaleOn, invoiceWaitingRegistration, newRegistrationId, orderHash, paymentInvoice, phaseCount, rechooseWaiting, updateRegistration)
+import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), NamePhase (..), NameRegistrationOrder (..), NameReveal (..), NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), OrderTerms (..), PaidOrder (..), PrepaidCode (..), VersionWrite (..), createPaidRegistration, createWaitingRegistration, getRegistration, getSaleOn, invoiceWaitingRegistration, newRegistrationId, orderHash, paymentInvoice, phaseCount, rechooseWaiting, updateRegistration)
 import StoreService.Names.Turns (withLabelTurn)
 import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Names.View (NameRefusal (..), registrationView)
@@ -166,8 +165,7 @@ nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig, oePhases, oeSale = SaleStat
     what = "POST /api/invoice (name)"
     refuse = refused what
     rateLimited = pure . refusalAnswer . NRRateLimited
-    newOrder hash now =
-      ownWaiting now >>= \case
+    newOrder hash now = \case
         Just r -> checked hash now $ rechosen r
         Nothing -> case nSale oeConfig of
           Nothing -> checked hash now $ invoiced rateLimited
@@ -184,8 +182,6 @@ nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig, oePhases, oeSale = SaleStat
     reserveTester t = atomically $ do
       n <- readTVar ssTesterOrders
       if n < testerOrdersCap then Just t <$ writeTVar ssTesterOrders (n + 1) else pure Nothing
-    ownWaiting now = fmap loRegistration . find (waitingOf . loRegistration) <$> withTransaction oeStore (\db -> getLiveOrders db (ofCommitment order) owner (ofLabelHash order) now)
-    waitingOf NameRegistrationOrder {nrPhase, nrOwner, nrLabelHash} = nrPhase == OWaiting && nrOwner == owner && nrLabelHash == ofLabelHash order
     checked hash now place =
       orderChecked env now owner order (orderYears order $ nYears oeConfig) (Just price) (methodDisputeDays method) Nothing reveal >>= \case
         Left refusal -> refuse refusal
@@ -346,14 +342,15 @@ legacyOrderSigned OrdersEnv {oeNow} LegacyOrderRequest {orOwner, orFields, orTim
   now <- oeNow
   runExceptT $ mapM_ ExceptT [checkSigner orOwner (orderMessage orFields orTimestamp) orSignature, pure $ checkTimestamp now orTimestamp]
 
-answerOrder :: OrdersEnv -> Text -> Address -> OrderFields -> OrderTerms -> (UTCTime -> NameRegistrationOrder -> IO Answer) -> (OrderHash -> UTCTime -> IO Answer) -> IO Answer
+answerOrder :: OrdersEnv -> Text -> Address -> OrderFields -> OrderTerms -> (UTCTime -> NameRegistrationOrder -> IO Answer) -> (OrderHash -> UTCTime -> Maybe NameRegistrationOrder -> IO Answer) -> IO Answer
 answerOrder OrdersEnv {oeStore, oeTurns, oeNow} what owner order@OrderFields {ofLabelHash} terms resent new =
   withLabelTurn oeTurns ofLabelHash $ do
     now <- oeNow
     withTransaction oeStore (\db -> existingOrder db owner order hash now) >>= \case
       EOResent r -> resent now r
       EOMeets -> refused what OROrderExists
-      EONew -> new hash now
+      EONew -> new hash now Nothing
+      EOWaiting r -> new hash now (Just r)
   where
     hash = orderHash owner order terms
 
@@ -374,7 +371,9 @@ codeOrderHandler env@OrdersEnv {oeStore} providers waiters owner order codeText 
   issuedCode codeText >>= \case
     Nothing -> refuse $ ORCode CRInvalid
     Just code@PrepaidCode {pcCodeHash} ->
-      answerOrder env what owner order (OTCode pcCodeHash) (\_ NameRegistrationOrder {nrId} -> pure $ answerNow $ registrationAnswer nrId) (\hash now -> newOrder now hash code)
+      answerOrder env what owner order (OTCode pcCodeHash) (\_ NameRegistrationOrder {nrId} -> pure $ answerNow $ registrationAnswer nrId) $ \hash now -> \case
+        Nothing -> newOrder now hash code
+        Just _ -> refuse OROrderExists
   where
     what = "POST /api/name/register"
     refuse = refused what

@@ -158,7 +158,7 @@ webApp env = siteApp env (lBadgesSite $ listenerConfig env)
 siteApp :: WebEnv -> Maybe FilePath -> Application
 siteApp env@WebEnv {weHttp} served req respond = case pathInfo req of
   path | Just site <- served, sitePath path -> only "GET" req respond $ serveSite site path respond
-  ["api", "config"] -> only "GET" req respond $ limited weHttp configLimit req respond $ respond . jsonResponse status200 =<< siteConfig (weStore env) (oeSale <$> weOrders env) (weConfig env)
+  ["api", "config"] -> only "GET" req respond $ limited weHttp configLimit req respond $ respond . jsonResponse status200 =<< siteConfig (weStore env) (weOrders env) (weConfig env)
   ["api", "invoice"] -> only "POST" req respond $ limited weHttp createLimit req respond $ createInvoiceHandler env req respond
   ["api", "invoice", iid] -> only "GET" req respond $ limited weHttp readLimit req respond $ readInvoiceHandler env RUnsigned (InvoiceId iid) (invoiceSeen req) respond
   ["api", "invoice", iid, "cancel"] -> only "POST" req respond $ limited weHttp createLimit req respond $ cancelInvoiceHandler env RUnsigned (InvoiceId iid) respond
@@ -185,8 +185,8 @@ serveSite siteDir path respond =
     Just (root, file) -> respond (responseFile status200 (staticHeaders root file) file Nothing)
 
 -- | What the pages read at load: the Stripe publishable key, and what the names page needs of the deployment, which the badges site ignores.
-siteConfig :: DBStore -> Maybe SaleState -> ServiceConfig -> IO SiteConfig
-siteConfig st sale_ ServiceConfig {names, stripe} = do
+siteConfig :: DBStore -> Maybe OrdersEnv -> ServiceConfig -> IO SiteConfig
+siteConfig st orders_ ServiceConfig {names, stripe} = do
   names' <- mapM namesSite names
   pure SiteConfig {stripePublishableKey = sPublishableKey <$> stripe, names = names'}
   where
@@ -194,8 +194,8 @@ siteConfig st sale_ ServiceConfig {names, stripe} = do
       sale <- mapM saleView nSale
       pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale}
     saleView sc@SaleConfig {scStart} = do
-      now <- getCurrentTime
-      kept <- maybe (pure Nothing) (readTVarIO . ssView) sale_
+      now <- maybe getCurrentTime oeNow orders_
+      kept <- maybe (pure Nothing) (readTVarIO . ssView . oeSale) orders_
       (saleOn, waiting) <- maybe (withTransaction st $ \db -> (,) <$> getSaleOn db <*> phaseCount db PWaiting) pure kept
       pure SaleView {presaleAt = seconds $ presaleStart sc, opensAt = seconds scStart, open = saleOpen sc saleOn now, waiting}
     seconds = RoundedSystemTime . systemSeconds . utcToSystemTime

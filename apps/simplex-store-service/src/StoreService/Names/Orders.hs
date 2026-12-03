@@ -138,7 +138,7 @@ instance E.Exception OrderRefused
 
 -- | An exact resend of a stored order, live or not; a new order, which closes the overdue orders of the same wallet and name;
 -- or one meeting another live order.
-data ExistingOrder = EOResent NameRegistrationOrder | EONew | EOMeets
+data ExistingOrder = EOResent NameRegistrationOrder | EONew | EOMeets | EOWaiting NameRegistrationOrder
 
 -- | An overdue order a new order closed, at its new version; its invoice is now expired.
 data ClosedOrder = ClosedOrder {coRegistration :: NameRegistrationOrder, coVersion :: Int64}
@@ -218,20 +218,25 @@ checkSigner owner msg signature =
     _ -> pure $ Left $ ORBadRequest "the signature is not the owner's"
 
 existingOrder :: DB.Connection -> Address -> OrderFields -> OrderHash -> UTCTime -> IO ExistingOrder
-existingOrder db owner order hash now =
+existingOrder db owner order@OrderFields {ofLabelHash, ofCommitment} hash now =
   getRegistrationByOrderHash db hash >>= \case
     Just r -> pure $ EOResent r
-    Nothing -> maybe EOMeets (const EONew) <$> overdueOrdersMet db owner order now
+    Nothing ->
+      getLiveOrders db ofCommitment owner ofLabelHash now <&> \case
+        orders | all (closable owner order) orders -> EONew
+        [LiveOrder {loRegistration = r@NameRegistrationOrder {nrPhase = OWaiting, nrOwner, nrLabelHash}}] | nrOwner == owner && nrLabelHash == ofLabelHash -> EOWaiting r
+        _ -> EOMeets
 
 -- | The live orders of the request's commitment, or of its owner and label hash, when all are overdue orders of the same wallet and name;
 -- Nothing when any other live order holds them.
 overdueOrdersMet :: DB.Connection -> Address -> OrderFields -> UTCTime -> IO (Maybe [NameRegistrationOrder])
-overdueOrdersMet db owner OrderFields {ofLabelHash, ofCommitment} now = do
+overdueOrdersMet db owner order@OrderFields {ofLabelHash, ofCommitment} now = do
   orders <- getLiveOrders db ofCommitment owner ofLabelHash now
-  pure $ if all closable orders then Just (map loRegistration orders) else Nothing
-  where
-    closable LiveOrder {loRegistration = NameRegistrationOrder {nrOwner, nrLabelHash}, loOverdue} =
-      loOverdue && nrOwner == owner && nrLabelHash == ofLabelHash
+  pure $ if all (closable owner order) orders then Just (map loRegistration orders) else Nothing
+
+closable :: Address -> OrderFields -> LiveOrder -> Bool
+closable owner OrderFields {ofLabelHash} LiveOrder {loRegistration = NameRegistrationOrder {nrOwner, nrLabelHash}, loOverdue} =
+  loOverdue && nrOwner == owner && nrLabelHash == ofLabelHash
 
 -- | In one transaction, the overdue orders the request meets are closed, then the order is inserted.
 -- Refused, changing nothing, when it meets an order it cannot close, or the insert refuses.
