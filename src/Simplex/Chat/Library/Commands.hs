@@ -3345,10 +3345,10 @@ processChatCommand cxt nm = \case
               -- voided result (updated group info) may have incorrect state of membersRequireAttention.
               -- To avoid complicating code by chaining group info updates,
               -- instead we re-read it once after deleting all members before response.
+              void $ removeSubmembers db cxt user gInfo m
               if fullDelete
                 then void $ fullyDeleteMemberRecordIO db user gInfo m
                 else void $ deleteOrUpdateMemberRecordIO db user gInfo m
-              void $ removeSubmembers db cxt user gInfo m
               pure m {memberStatus = GSMemRemoved}
       deleteMessages user gInfo@GroupInfo {membership} ms
         | groupFeatureUserAllowed SGFFullDelete gInfo = deleteGroupMembersCIs user gInfo ms

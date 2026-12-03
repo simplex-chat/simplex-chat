@@ -2267,7 +2267,7 @@ deleteMemberConnection' GroupMember {activeConn} waitDelivery = do
 deleteOrUpdateMemberRecord :: User -> GroupInfo -> GroupMember -> CM GroupInfo
 deleteOrUpdateMemberRecord user gInfo m = do
   cxt <- chatStoreCxt
-  withStore' $ \db -> deleteOrUpdateMemberRecordIO db user gInfo m >>= \gInfo' -> removeSubmembers db cxt user gInfo' m
+  withStore' $ \db -> removeSubmembers db cxt user gInfo m >>= \gInfo' -> deleteOrUpdateMemberRecordIO db user gInfo' m
 
 deleteOrUpdateMemberRecordIO :: DB.Connection -> User -> GroupInfo -> GroupMember -> IO GroupInfo
 deleteOrUpdateMemberRecordIO db user@User {userId} gInfo m = do
@@ -2286,7 +2286,7 @@ deleteOrUpdateMemberRecordIO db user@User {userId} gInfo m = do
 fullyDeleteMemberRecord :: User -> GroupInfo -> GroupMember -> CM GroupInfo
 fullyDeleteMemberRecord user gInfo m = do
   cxt <- chatStoreCxt
-  withStore' $ \db -> fullyDeleteMemberRecordIO db user gInfo m >>= \gInfo' -> removeSubmembers db cxt user gInfo' m
+  withStore' $ \db -> removeSubmembers db cxt user gInfo m >>= \gInfo' -> fullyDeleteMemberRecordIO db user gInfo' m
 
 fullyDeleteMemberRecordIO :: DB.Connection -> User -> GroupInfo -> GroupMember -> IO GroupInfo
 fullyDeleteMemberRecordIO db user gInfo m = do
