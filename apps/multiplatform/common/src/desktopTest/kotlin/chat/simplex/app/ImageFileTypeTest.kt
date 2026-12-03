@@ -130,12 +130,8 @@ class ImageFileTypeTest {
 
   @Test
   fun testPickedWebpOfOneFrameIsSentAsAnImage() = withFakeCoreImages { core ->
-    val webp = fixtureFile("webp/lossless-alpha.webp").toURI()
     chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
-    val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(webp))
-    assertEquals(listOf("file preview 14000"), picked.images)
-    assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(webp)), picked.content)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(webp), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+    assertSentAsImage(core, fixtureFile("webp/lossless-alpha.webp").toURI(), "file preview 14000")
   }
 
   @Test
@@ -215,15 +211,7 @@ class ImageFileTypeTest {
     val bmp = encoded("bmp")
     chatImageBmpHeader = { bmp.copyOf(14) }
     chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
-    val file = assertNotNull(transferredPictureFile(offeredAs("DIB", jdkWindowsBitmap(bmp.copyOfRange(14, bmp.size)))))
-    try {
-      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(file.toURI()))
-      assertEquals(listOf("file preview 14000"), picked.images)
-      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(file.toURI())), picked.content)
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(file.toURI()), PREVIEW_PICTURE_SIZE)), core.opened.toList())
-    } finally {
-      file.delete()
-    }
+    assertPastedAsImage(core, offeredAs("DIB", jdkWindowsBitmap(bmp.copyOfRange(14, bmp.size))), "file preview 14000")
   }
 
   @Test
@@ -242,15 +230,7 @@ class ImageFileTypeTest {
   @Test
   fun testPastedTiffIsSentAsAnImage() = withFakeCoreImages { core ->
     chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
-    val file = assertNotNull(transferredPictureFile(offeredAs("TIFF", fixtureFile("test.tiff").readBytes())))
-    try {
-      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(file.toURI()))
-      assertEquals(listOf("file preview 14000"), picked.images)
-      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(file.toURI())), picked.content)
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(file.toURI()), PREVIEW_PICTURE_SIZE)), core.opened.toList())
-    } finally {
-      file.delete()
-    }
+    assertPastedAsImage(core, offeredAs("TIFF", fixtureFile("test.tiff").readBytes()), "file preview 14000")
   }
 
   @Test
@@ -271,6 +251,22 @@ class ImageFileTypeTest {
     } finally {
       file.delete()
     }
+  }
+
+  private fun assertPastedAsImage(core: FakeCoreImages, offered: Transferable, preview: String) {
+    val file = assertNotNull(transferredPictureFile(offered))
+    try {
+      assertSentAsImage(core, file.toURI(), preview)
+    } finally {
+      file.delete()
+    }
+  }
+
+  private fun assertSentAsImage(core: FakeCoreImages, uri: URI, preview: String) {
+    val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(uri))
+    assertEquals(listOf(preview), picked.images)
+    assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(uri)), picked.content)
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE)), core.opened.toList())
   }
 
   private fun transferable(vararg offered: Pair<DataFlavor, () -> Any>): Transferable = object : Transferable {
