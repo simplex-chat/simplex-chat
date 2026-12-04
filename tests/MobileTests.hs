@@ -446,7 +446,8 @@ testResizeImageFileCApi ps = do
   animatedUri <- peekCAString =<< withCString "./tests/fixtures/webp/animated.webp" (`cChatResizeImageFileUri` 14000)
   animatedUri `shouldStartWith` "data:image/png;base64,"
   length animatedUri `shouldSatisfy` (<= 14000)
-  writeFixture "api/images/resize-file-uri" $ J.object ["webp/animated.webp" J..= animatedUri]
+  deflateUri <- peekCAString =<< withCString "./tests/fixtures/tiff/deflate.tiff" (`cChatResizeImageFileUri` 14000)
+  writeFixture "api/images/resize-file-uri" $ J.object ["webp/animated.webp" J..= animatedUri, "tiff/deflate.tiff" J..= deflateUri]
   (peekCAString =<< withCString "./tests/fixtures/missing.jpg" (`cChatResizeImageFileUri` 14000)) `shouldReturn` ""
   oversized <- oversizedJpegFile ps
   (peekCAString =<< withCString oversized (`cChatResizeImageFileUri` 14000)) `shouldReturn` ""
@@ -522,7 +523,8 @@ testImageOpenCApi _ =
         ("webp/lossless-alpha.webp", (400, 123), True),
         ("tiff/deflate.tiff", (16, 16), True),
         ("tiff/jpeg.tiff", (16, 16), True),
-        ("tiff/float.tiff", (16, 16), True)
+        ("tiff/float.tiff", (16, 16), True),
+        ("tiff/ccitt.tiff", (16, 16), True)
       ]
 
 testImageInfoLayoutCApi :: TestParams -> IO ()
@@ -851,7 +853,7 @@ testImageFixturesCApi _ = do
   uriOpens <- forM (uris avif) $ \uri -> (JK.fromString (BS.unpack uri) J..=) <$> recordOpens (\w h info -> B.useAsCString uri $ \cUri -> cChatImageOpenDataUri cUri w h info)
   writeFixture "api/images/open-frames" $ J.object ["chat_image_open_file" J..= J.object fileOpens, "chat_image_open_picked_file" J..= J.object pickedOpens, "chat_image_open_data_uri" J..= J.object uriOpens]
   where
-    files = ["test.jpg", "test.bmp", "test.tiff", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp", "webp/animated-4097x128.webp", "test.pdf", "missing.jpg"]
+    files = ["test.jpg", "test.bmp", "test.tiff", "tiff/deflate.tiff", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp", "webp/animated-4097x128.webp", "test.pdf", "missing.jpg"]
     fixture = ("./tests/fixtures/" <>)
     uris avif =
       [ "data:image/gif;base64," <> B64.encode (gifAnimation (4, 2) (LoopingRepeat 2) [gifFrame (4, 2) delay $ \_ _ -> colour | (colour, delay) <- [(0, 10), (1, 25), (2, 0)]]),
