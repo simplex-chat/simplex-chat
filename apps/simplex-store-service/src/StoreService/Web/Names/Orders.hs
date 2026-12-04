@@ -237,11 +237,9 @@ nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig, oePhases, oeSale = SaleStat
           withTransaction oeStore (\db -> rechooseWaiting db r new method now) >>= \case
             Written v -> pure Answer {aResponse = Right $ registrationAnswer (nrId r), aAfter = atomically $ publishRegistration (Just oePhases) (nrId r, v)}
             _ -> refuse OROrderExists
-    methodChangeOf NameRegistrationOrder {nrLength, nrDuration, nrCommitment, nrSealed, nrAgreedTerms, nrPrice, nrReveal} rv =
-      (nrLength, nrDuration, nrCommitment, nrSealed, nrAgreedTerms, nrPrice) == (ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms, price)
-        && (revealed <$> nrReveal) == Just (revealed rv)
+    methodChangeOf NameRegistrationOrder {nrAgreedTerms, nrPrice, nrReveal} rv =
+      (nrAgreedTerms, nrPrice) == (ofAgreedTerms order, price) && (revealed <$> nrReveal) == Just (revealed rv)
     revealed NameReveal {rvLabel, rvSecret, rvContactLink, rvChannelLink} = (rvLabel, rvSecret, rvContactLink, rvChannelLink)
-    OrderFields {ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} = order
 
 -- | An order paid by invoice: its order hash, the order's price, which its invoice asks, and its insert after the invoice row's.
 data InvoicedOrder = InvoicedOrder
