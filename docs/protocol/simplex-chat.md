@@ -178,11 +178,15 @@ Message content can be one of four types:
 
 See `/definition/msgContent` in [JTD schema](simplex-chat.schema.json) for message container format.
 
+Optional `priority` property: -1 is silent (no notification), 0 or absent is normal, 1 is high (notifies as a mention). High priority is accepted only in groups, from the roles allowed by the group preference `msgPriority`; otherwise the message is received as normal.
+
 ### x.msg.update - update of the previously sent message
 
 This message is used to update previously created chat item. Its `params` property contains `msgId` of the previously sent message that this one is updating and `content` with the message content that the clients must use to replace the content of the original chat item.
 
 If the referenced message does not exist, the clients MUST create a new chat item with the ID of the referenced message. If the referenced message is not a content message, the clients MUST ignore this message.
+
+Optional `priority` property sets the priority of the chat item, as in `x.msg.new`; an update without it makes the item normal. Optional `asNew` property with the value `true` moves the item to the time of the update and marks it unread, in groups only.
 
 ### x.msg.del - request to delete previously sent message
 
