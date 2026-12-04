@@ -79,7 +79,7 @@ groupCmdAction :: GroupMemberRole -> Text -> CmdAction
 groupCmdAction role t = case parsedCmd FromGroup t of
   Right (tag, r)
     | role >= cmdMinRole tag -> either ReplyText RunCmd r
-    | Right _ <- r, Just refusal <- cmdRefusal tag -> ReplyText refusal
+    | Right _ <- r -> ReplyText (cmdRefusal tag)
   _ -> IgnoreMsg
 
 consoleCmd :: Text -> Either Text GroupCmd
@@ -332,16 +332,16 @@ cmdMinRole = \case
   CTAvailable -> GRAdmin
   CTSale -> GROwner
 
--- | This is the reply to a well-formed command from a sender who may not run it; Nothing means silence.
-cmdRefusal :: CmdTag -> Maybe Text
+-- | This is the reply to a well-formed command from a sender who may not run it.
+cmdRefusal :: CmdTag -> Text
 cmdRefusal = \case
-  CTIssue -> Nothing
-  CTBulk -> Nothing
+  CTIssue -> "Only moderators can generate codes."
+  CTBulk -> "Only moderators can generate codes."
   -- The sender has just published a code that stays redeemable, so they must learn it was not revoked.
-  CTRevoke -> Just "Only admins can revoke codes. This code is now visible to all members."
-  CTBalance -> Nothing
-  CTRecordRefund -> Nothing
-  CTClose -> Nothing
-  CTUnavailable -> Nothing
-  CTAvailable -> Nothing
-  CTSale -> Just "Only owners can show or switch the sale."
+  CTRevoke -> "Only admins can revoke codes. This code is now visible to all members."
+  CTBalance -> "Only owners can show an order's balance."
+  CTRecordRefund -> "Only owners can record a balance refund."
+  CTClose -> "Only owners can close a failed order."
+  CTUnavailable -> "Only admins can make a name unavailable."
+  CTAvailable -> "Only admins can make a name available again."
+  CTSale -> "Only owners can show or switch the sale."
