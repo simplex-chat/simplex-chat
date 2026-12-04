@@ -11,6 +11,7 @@ final class ImageDecodingTests: XCTestCase {
     private var scrollViews: [EndlessScrollView<PictureRow>] = []
 
     override func setUpWithError() throws {
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
         images = FakeImages(recording: try recordedFrames())
         chatImageAPI = images.api
     }
@@ -744,7 +745,6 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     private func pickedFile(_ data: Data) throws -> URL {
-        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try data.write(to: url)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
