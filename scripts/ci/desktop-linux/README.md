@@ -14,7 +14,7 @@ Every run builds the core library, and the backend when it's asked for, from the
 |---|---|---|
 | `plan` | chooses the jobs, finds earlier core and backend builds | 10 s |
 | `core` | `scripts/desktop/build-lib-linux.sh` via `build-core.sh` | skipped when reused, about 24 min not |
-| `app` | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, `opengl-test.sh`, desktopTest with the snapshots, `smoke-test.sh` | about 15 min: build 4.5, OpenGL test 3, desktopTest 0.7, smoke test 3.5 |
+| `app` | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, `opengl-test.sh`, desktopTest with the snapshots, `smoke-test.sh` | about 14 min: build 4.5, OpenGL test 1.7, desktopTest 0.7, smoke test 3.5 |
 | `claude` (opt-in) | after `app` passed: its distributable at the first screen, then Claude Code drives it | about 4 min, Claude 3 |
 | `backend` (opt-in) | `build-backend.sh`: `simplex-chat`, `simplex-directory-service`, and `smp-server` from the simplexmq commit `cabal.project` pins | about 30 min, skipped when reused |
 | `release` (opt-in) | the latest release's .deb for this Ubuntu, onboarding only, to tell a branch's failure from the runner's | 1.5 min |
