@@ -251,7 +251,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "counts the testing token as none past 20 test orders" testTesterOrdersCap
     it "closes the waiting orders of a name made unavailable, at once, with its own reason" testUnavailableClosesWaiting
     it "invoices the waiting orders of a service whose sale_start was removed, the sale switched off or on" testQueueWithoutSale
-    it "changes a waiting order's method in its place in the queue, and refuses any other change with order_exists" testRechooseMethod
+    it "changes a waiting order's method in its place in the queue, with the order built anew, and refuses another name secret with order_exists" testRechooseMethod
     it "cancels a waiting order for its owner only, and answers registration_changed once it no longer waits" testCancelWaiting
     it "answers names.sale in the config, with the waiting count of the queue's last pass and the orders placed since" testConfigSale
     it "answers a waiting order's place among all waiting orders, at least 1 once it has left them" testWaitingPlaces
@@ -1900,9 +1900,9 @@ testRechooseMethod = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'
   (nrPhase r, nrPayment r, nrVersion r) `shouldBe` (OWaiting, OPAwaiting (SPMCard CPStripe), 2)
   withTransaction cStore (`waitingPlace` aliceRid) `shouldReturn` (1, 2)
   placeOrder ctx' aliceOrder {oMethod = "card"} `shouldReturn` registrationAnswer aliceRid
-  forM_ [aliceOrder {oSealed = "sealed-alicebakery-2"}, aliceOrder {oSecret = secretOf 2}] $ \o ->
-    placeOrder ctx' o `shouldReturn` refusedWith 409 "order_exists"
-  (nrPayment &&& nrSealed) <$> registrationById ctx' aliceRid `shouldReturn` (OPAwaiting (SPMCard CPStripe), "sealed-alicebakery-1")
+  placeOrder ctx' aliceOrder {oSealed = "sealed-alicebakery-2"} `shouldReturn` registrationAnswer aliceRid
+  placeOrder ctx' aliceOrder {oMethod = "card", oSecret = secretOf 2} `shouldReturn` refusedWith 409 "order_exists"
+  (nrPayment &&& nrSealed) <$> registrationById ctx' aliceRid `shouldReturn` (OPAwaiting (SPMCrypto CCBtc), "sealed-alicebakery-2")
   stubCalls (cStub ctx') `shouldReturn` []
 
 testCancelWaiting :: IO ()
