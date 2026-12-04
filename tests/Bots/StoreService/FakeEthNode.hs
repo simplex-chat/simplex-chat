@@ -456,7 +456,7 @@ fakeApp st req respond = do
     waitAtGate Gate {gArrived, gRelease} = do
       atomically $ putTMVar gArrived ()
       atomically $ takeTMVar gRelease `orElse` (readTVar st >>= check . fsClosed)
-    answered method params = waitTogether method params >> reply =<< atomically (answer st method params)
+    answered method params = waitTogether method params >> (reply =<< atomically (answer st method params))
     waitTogether method params = case (method, params) of
       ("eth_call", call : _) | Just (to, calldata) <- JT.parseMaybe callTarget call -> do
         let key = (unAddress to, calldata)
