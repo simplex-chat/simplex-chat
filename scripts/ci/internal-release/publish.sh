@@ -11,7 +11,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 mkdir -p "$release"
-cp "$desktop"/simplex-desktop-* "$release"
+for file in "$desktop"/simplex-desktop-*; do
+  [ -e "$file" ] || continue
+  cp "$file" "$release"
+done
 
 if [ -n "${DESKTOP_UI_UPDATE_KEY:-}" ]; then
   printf '%s\n' "$DESKTOP_UI_UPDATE_KEY" > "$work/ui-update.pem"
@@ -30,7 +33,9 @@ else
   echo "::notice title=UI updates::DESKTOP_UI_UPDATE_KEY is not set: the release has no UI updates"
 fi
 
-if [ -n "${ANDROID_TEST_KEYSTORE:-}" ]; then
+if [ ! -d "$android" ]; then
+  echo "::notice title=Android test APKs::the Android build did not pass: the release has no APKs"
+elif [ -n "${ANDROID_TEST_KEYSTORE:-}" ]; then
   base64 --decode <<< "$ANDROID_TEST_KEYSTORE" > "$work/test.keystore"
   apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
   sign_apk() {
@@ -48,14 +53,16 @@ fi
 
 numbers=$(jq . <<< "$NUMBERS")
 tag=$(jq -r '"\(.desktop.version_name)-\(.desktop.version_code)"' <<< "$numbers")
-notes=$(jq -r --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA" --arg play "${PLAY_SHARING_URL:-}" '
+notes=$(jq -r --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA" --arg play "${PLAY_SHARING_URL:-}" --arg missing "${MISSING:-}" '
   "Internal build of \($url)\n\n" +
   "Android \(.android.version_name) (\(.android.version_code)), " +
   "desktop \(.desktop.version_name) (\(.desktop.version_code)), " +
   "iOS \(.ios.version_name) (\(.ios.build))" +
+  (if $missing == "" then "" else "\n\nMissing from this release: \($missing)" end) +
   (if $play == "" then "" else
     "\n\nGoogle Play, internal app sharing, valid for 60 days: \($play)\n" +
-    "Before installing, turn on internal app sharing in the Play Store app: in Settings, About, tap the Play Store version 7 times, then turn on Internal app sharing."
+    "Before installing, turn on internal app sharing in the Play Store app: in Settings, About, tap the Play Store version 7 times, then turn on Internal app sharing.\n" +
+    "Install it only on a device without SimpleX from the Play Store: Google signs it with another key, and Play removes the installed app, with its data, before installing it."
   end)' <<< "$numbers")
 {
   echo "### $tag"

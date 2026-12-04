@@ -25,7 +25,7 @@ REPOSITORY = "simplex-chat/simplex-chat"
 TEST_REPOSITORY = "simplex-chat/simplex-chat-test"
 RUN_URL = "https://github.com/simplex-chat/simplex-chat/actions/runs/1"
 RELEASE_URL = "https://github.com/simplex-chat/simplex-chat-test/releases/tag/7.1.5-176"
-RUN_JQ = '.workflow_runs[0] | "\\(.status) \\(.conclusion) \\(.html_url)"'
+RUN_JQ = '.workflow_runs[0] | "\\(.status) \\(.conclusion) \\(.html_url) \\(.id)"'
 OWN_JARS = {
     "common-jvm-7.1.5.jar": "chat/simplex/common/BuildConfigCommon.class",
     "desktop-jvm-7.1.5-0123456789abcdef.jar": "chat/simplex/desktop/MainKt.class",
@@ -747,17 +747,19 @@ class BuildPassedTest(ScriptTest):
 
     @staticmethod
     def runs(status: str, conclusion: str | None = None) -> dict:
-        return {"total_count": 1, "workflow_runs": [{"status": status, "conclusion": conclusion, "html_url": RUN_URL}]}
+        return {"total_count": 1, "workflow_runs": [{"status": status, "conclusion": conclusion, "html_url": RUN_URL, "id": 1}]}
 
     def test_passes_when_build_passed_on_the_commit(self):
         result = self.build_passed(self.runs("completed", "success"))
         self.assertEqual((result.returncode, result.stdout), (0, f"build.yml passed on {self.change}: {RUN_URL}\n"))
         self.assertEqual(self.requests(), [self.runs_request(self.change)])
 
-    def test_fails_when_build_failed(self):
-        result = self.build_passed(self.runs("completed", "failure"))
-        error = f"::error title=No internal release::build.yml of {self.change}: completed failure {RUN_URL}\n"
+    def test_fails_with_the_failed_jobs_when_build_failed(self):
+        jobs = {"jobs": [{"name": "build-linux", "conclusion": "failure"}, {"name": "build-ios", "conclusion": "success"}, {"name": "all-ok", "conclusion": "failure"}]}
+        result = self.build_passed(self.runs("completed", "failure"), jobs)
+        error = f"::error title=build.yml::build.yml of {self.change}: completed failure {RUN_URL}, failed jobs: build-linux, all-ok\n"
         self.assertEqual((result.returncode, result.stdout), (1, error))
+        self.assertEqual(self.requests()[1], ["api", f"repos/{REPOSITORY}/actions/runs/1/jobs?per_page=100", "--jq", '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")'])
 
     def test_waits_a_minute_between_requests_while_build_runs(self):
         result = self.build_passed(self.runs("queued"), self.runs("in_progress"), self.runs("completed", "success"))
@@ -767,13 +769,13 @@ class BuildPassedTest(ScriptTest):
 
     def test_fails_when_build_does_not_complete_in_180_requests(self):
         result = self.build_passed(*[self.runs("in_progress")] * 181)
-        error = f"::error title=No internal release::build.yml of {self.change}: in_progress null {RUN_URL}\n"
+        error = f"::error title=build.yml::build.yml of {self.change}: in_progress null {RUN_URL}\n"
         self.assertEqual((result.returncode, result.stdout), (1, error))
         self.assertEqual(len(self.requests()), 180)
 
     def test_fails_without_a_build_run(self):
         result = self.build_passed({"total_count": 0, "workflow_runs": []})
-        error = f"::error title=No internal release::build.yml of {self.change}: null null null\n"
+        error = f"::error title=build.yml::build.yml of {self.change}: null null null\n"
         self.assertEqual((result.returncode, result.stdout), (1, error))
         self.assertEqual(self.requests(), [self.runs_request(self.change)])
 
@@ -1024,8 +1026,18 @@ class DigestsTest(ScriptTest):
         error = "::error::simplex-desktop-ui-1.zip: differs from the file of its build job\n"
         self.assertEqual(self.check(self.ubuntu_22_04, self.ubuntu_24_04), (1, error))
 
-    def test_check_without_the_digests_of_a_build_job_fails(self):
-        self.assertEqual(self.check(self.ubuntu_22_04, ""), (1, "::error::a build job gave no digests of its files\n"))
+    def test_build_job_without_digests_passes_without_its_files(self):
+        (self.downloaded / "simplex-desktop-ubuntu-24_04-x86_64.deb").unlink()
+        (self.downloaded / "simplex-desktop-ui-1.zip").write_text("ui 22.04")
+        self.assertEqual(self.check(self.ubuntu_22_04, ""), (0, ""))
+
+    def test_files_of_a_build_job_without_digests_fail(self):
+        (self.downloaded / "simplex-desktop-ui-1.zip").write_text("ui 22.04")
+        error = "::error::simplex-desktop-ubuntu-24_04-x86_64.deb: made by no build job of the run\n"
+        self.assertEqual(self.check(self.ubuntu_22_04, ""), (1, error))
+
+    def test_missing_folder_of_build_jobs_without_digests_passes(self):
+        self.assertEqual(self.run_script("digests.py", "check", self.tmp / "android", "", cwd=self.tmp).returncode, 0)
 
     def test_digest_of_a_file_is_named_by_the_file_alone(self):
         archive = self.tmp / "ios/SimpleX.xcarchive.zip"
@@ -1034,6 +1046,129 @@ class DigestsTest(ScriptTest):
         (self.tmp / "ios/pkg-ios-aarch64-swift-json.zip").write_text("core")
         result = self.run_script("digests.py", "print", archive, "archive", cwd=self.tmp)
         self.assertEqual(result.stdout, f"archive={json.dumps({'SimpleX.xcarchive.zip': sha256(archive)})}\n")
+
+
+class ReportTest(ScriptTest):
+    @staticmethod
+    def needs(**changed: dict) -> dict:
+        built = {
+            "desktop-linux": {"ubuntu-22_04-x86_64": "{}", "ubuntu-24_04-x86_64": "{}", "ubuntu-22_04-aarch64": "{}", "ubuntu-24_04-aarch64": "{}"},
+            "desktop-macos": {"macos-aarch64": "{}", "macos-x86_64": "{}"},
+            "desktop-windows": {"windows-x86_64": "{}"},
+            "android-build": {"apks": "{}", "bundle": "{}"},
+            "ios-build": {"archive": "{}"},
+        }
+        tested = ["test-android", "test-desktop", "test-ios"]
+        return {
+            **{job: {"result": "success", "outputs": outputs} for job, outputs in built.items()},
+            **{job: {"result": "success", "outputs": {}} for job in tested},
+            **changed,
+        }
+
+    def report(self, needs: dict, build: str = "success") -> tuple[dict, str]:
+        summary = self.tmp / "summary.md"
+        result = self.run_script("report.sh", cwd=self.tmp, NEEDS=json.dumps(needs), BUILD_YML=build, GITHUB_STEP_SUMMARY=str(summary))
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return dict(line.split("=", 1) for line in result.stdout.splitlines()), summary.read_text()
+
+    def test_release_of_every_build_misses_nothing(self):
+        outputs, summary = self.report(self.needs())
+        self.assertEqual(outputs, {"desktop": "true", "android": "true", "publish": "true", "missing": ""})
+        self.assertNotIn("**", summary)
+
+    def test_failed_builds_are_missing_and_failed_tests_are_shown(self):
+        needs = self.needs(**{
+            "desktop-linux": {"result": "failure", "outputs": {"ubuntu-22_04-x86_64": "{}", "ubuntu-24_04-x86_64": "", "ubuntu-22_04-aarch64": "{}", "ubuntu-24_04-aarch64": "{}"}},
+            "desktop-windows": {"result": "failure", "outputs": {}},
+            "test-ios": {"result": "failure", "outputs": {}},
+        })
+        outputs, summary = self.report(needs)
+        self.assertEqual(outputs, {"desktop": "true", "android": "true", "publish": "true", "missing": "Ubuntu 24.04 x86_64, Windows"})
+        self.assertIn("| Ubuntu 24.04 x86_64 | **not built** |\n", summary)
+        self.assertIn("| Windows | **not built** |\n", summary)
+        self.assertIn("| Android | built |\n", summary)
+        self.assertIn("| iOS | **failure** |\n", summary)
+        self.assertIn("| Desktop | success |\n", summary)
+
+    def test_release_without_desktop_and_android_builds_is_not_published(self):
+        failed = {job: {"result": "failure", "outputs": {}} for job in ["desktop-linux", "desktop-macos", "desktop-windows", "android-build"]}
+        outputs, _ = self.report(self.needs(**failed))
+        self.assertEqual(outputs["publish"], "false")
+        self.assertEqual(
+            outputs["missing"],
+            "Ubuntu 22.04 x86_64, Ubuntu 24.04 x86_64, Ubuntu 22.04 aarch64, Ubuntu 24.04 aarch64, macOS aarch64, macOS x86_64, Windows, Android",
+        )
+
+    def test_failed_build_yml_is_shown_and_the_release_goes_on(self):
+        outputs, summary = self.report(self.needs(), "failure")
+        self.assertEqual(outputs, {"desktop": "true", "android": "true", "publish": "true", "missing": ""})
+        self.assertIn("| Core, build.yml | **failure** |\n", summary)
+
+    def test_ios_is_not_named_missing_from_the_release_without_it(self):
+        outputs, summary = self.report(self.needs(**{"ios-build": {"result": "failure", "outputs": {}}}))
+        self.assertEqual(outputs["missing"], "")
+        self.assertIn("| iOS | **not built** |\n", summary)
+
+    def test_android_alone_is_published(self):
+        failed = {job: {"result": "skipped", "outputs": {}} for job in ["desktop-linux", "desktop-macos", "desktop-windows"]}
+        outputs, _ = self.report(self.needs(**failed))
+        self.assertEqual((outputs["desktop"], outputs["android"], outputs["publish"]), ("false", "true", "true"))
+
+
+class CleanUpTest(ScriptTest):
+    ARTIFACTS = {
+        "artifacts": [
+            {"id": 1, "name": "packages-ubuntu-22.04-x86_64"},
+            {"id": 2, "name": "android-apks-unsigned"},
+            {"id": 3, "name": "android-bundle-unsigned"},
+            {"id": 4, "name": "ios-archive-unsigned"},
+            {"id": 5, "name": "android-core-arm64-v8a"},
+            {"id": 6, "name": "android-app"},
+            {"id": 7, "name": "desktop-test-report"},
+        ]
+    }
+    APPROVALS = ["api", f"repos/{REPOSITORY}/actions/runs/9/approvals", "--jq", '[.[] | select(.state == "rejected")] | length']
+    DELETED = "packages-ubuntu-22.04-x86_64 is deleted\nandroid-apks-unsigned is deleted\nandroid-bundle-unsigned is deleted\nios-archive-unsigned is deleted\n"
+
+    def setUp(self):
+        super().setUp()
+        self.fake("gh", GH)
+
+    def clean_up(self, approvals: list, *results: str) -> subprocess.CompletedProcess:
+        self.respond("gh", approvals, self.ARTIFACTS, {}, {}, {}, {})
+        return self.run_script("clean-up.sh", *results, cwd=self.tmp, GITHUB_REPOSITORY=REPOSITORY, GITHUB_RUN_ID="9")
+
+    def deleted(self) -> list[str]:
+        return [call.argv[-1] for call in self.calls("gh") if call.argv[:3] == ["api", "-X", "DELETE"]]
+
+    def test_release_files_are_deleted_after_the_uploads(self):
+        for results in [("success", "success"), ("skipped", "success"), ("success", "skipped")]:
+            with self.subTest(results):
+                shutil.rmtree(self.tmp / "calls", ignore_errors=True)
+                shutil.rmtree(self.tmp / "responses" / "gh", ignore_errors=True)
+                result = self.clean_up([{"state": "approved"}], *results)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, self.DELETED, ""))
+                self.assertEqual(self.deleted(), [f"repos/{REPOSITORY}/actions/artifacts/{id}" for id in [1, 2, 3, 4]])
+
+    def test_release_files_are_deleted_after_a_rejection(self):
+        result = self.clean_up([{"state": "rejected"}], "failure", "failure")
+        self.assertEqual((result.returncode, result.stdout), (0, self.DELETED))
+        self.assertEqual(self.calls("gh")[0].argv, self.APPROVALS)
+
+    def test_release_files_are_kept_after_a_failed_or_cancelled_upload(self):
+        for results in [("success", "failure"), ("cancelled", "success")]:
+            with self.subTest(results):
+                shutil.rmtree(self.tmp / "calls", ignore_errors=True)
+                shutil.rmtree(self.tmp / "responses" / "gh", ignore_errors=True)
+                result = self.clean_up([{"state": "approved"}], *results)
+                notice = f"::notice title=Release files::an upload ended with {[r for r in results if r != 'success'][0]}: the release files are kept for a re-run\n"
+                self.assertEqual((result.returncode, result.stdout), (0, notice))
+                self.assertEqual([call.argv for call in self.calls("gh")], [self.APPROVALS])
+
+    def test_failed_approvals_request_deletes_nothing(self):
+        result = self.run_script("clean-up.sh", "failure", "failure", cwd=self.tmp, GITHUB_REPOSITORY=REPOSITORY, GITHUB_RUN_ID="9")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.deleted(), [])
 
 
 class PublishTest(ScriptTest):
@@ -1157,12 +1292,31 @@ class PublishTest(ScriptTest):
             "```\n",
         )
 
+    def test_release_of_the_builds_that_passed_names_the_missing_ones(self):
+        (self.desktop / "simplex-desktop-windows-x86_64.msi").unlink()
+        shutil.rmtree(self.android)
+        self.respond("gh", RELEASE_URL)
+        result = self.publish(**self.secrets, MISSING="Windows, Android")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("::notice title=Android test APKs::the Android build did not pass: the release has no APKs\n", result.stdout)
+        self.assertEqual(self.released(), sorted([*(p for p in PACKAGES if p != "simplex-desktop-windows-x86_64.msi"), self.ui_update]))
+        [create] = [call.argv for call in self.calls("gh")]
+        self.assertEqual(create[create.index("--notes") + 1], f"{self.notes}\n\nMissing from this release: Windows, Android")
+        self.assertEqual(self.calls("apksigner-35.0.0"), [])
+
+    def test_release_without_desktop_builds_has_the_apks(self):
+        shutil.rmtree(self.desktop)
+        self.respond("gh", RELEASE_URL)
+        self.publish(**self.secrets, MISSING="Windows").check_returncode()
+        self.assertEqual(self.released(), ["simplex-armv7a.apk", "simplex.apk"])
+
     def test_release_notes_link_the_google_play_build(self):
         self.respond("gh", RELEASE_URL)
         self.publish(**self.secrets, PLAY_SHARING_URL=SHARING_URL).check_returncode()
         notes = (
             f"{self.notes}\n\nGoogle Play, internal app sharing, valid for 60 days: {SHARING_URL}\n"
-            "Before installing, turn on internal app sharing in the Play Store app: in Settings, About, tap the Play Store version 7 times, then turn on Internal app sharing."
+            "Before installing, turn on internal app sharing in the Play Store app: in Settings, About, tap the Play Store version 7 times, then turn on Internal app sharing.\n"
+            "Install it only on a device without SimpleX from the Play Store: Google signs it with another key, and Play removes the installed app, with its data, before installing it."
         )
         [create] = [call.argv for call in self.calls("gh") if call.argv[0] == "release"]
         self.assertEqual(create[create.index("--notes") + 1], notes)
