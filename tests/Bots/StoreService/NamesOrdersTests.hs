@@ -1913,6 +1913,7 @@ testCancelWaiting = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' 
   (pkB, bindingB) <- bindingOf ctx' keyB (addressOf ownerBText) [] 3600
   let cancel = ["type" .= ("cancelWaiting" :: Text), "registrationId" .= ridText]
   sendNames ctx' session pkB (namesRequest bindingB cancel) `shouldReturn` refusedWith 404 "not_found"
+  sendNames ctx' session pk (namesRequest binding ["type" .= ("cancelWaiting" :: Text), "registrationId" .= ("unknown" :: Text)]) `shouldReturn` refusedWith 404 "not_found"
   sendNames ctx' session pk (namesRequest binding cancel) `shouldReturn` registrationAnswer rid
   nrPhase <$> registrationById ctx' rid `shouldReturn` OClosed ICCancelled
   (status, v) <- sendNames ctx' session pk (namesRequest binding cancel)
