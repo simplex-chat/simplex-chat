@@ -32,7 +32,7 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
 
 ## OpenGL
 
-The app job's step "Start app with OpenGL on Debian 13" runs `opengl-test.sh` in a `debian:trixie` container, with the distributable, Xvfb and Mesa's llvmpipe. The app starts twice with one home directory, for 40 s each: the first start writes Mesa's shader cache, the second reads it. The step fails when the app stops within 40 s, and prints the JVM's crash report, or when the app's log lacks `GraphicsApi: OPENGL`, which skiko prints with `-Dskiko.hardwareInfo.enabled=true`. The artifact `desktop-opengl-test` holds the app's logs and crash reports.
+The app job's step "Start app with OpenGL on Debian 13" runs `opengl-test.sh` in a `debian:trixie` container, with the distributable, Xvfb and Mesa's llvmpipe. The app starts twice with one home directory, for 40 s each: the first start writes Mesa's shader cache, the second reads it. The step fails when the app stops within 40 s, and prints the crashing frame and thread from the JVM's crash report, or when the app's log lacks `GraphicsApi: OPENGL`, which skiko prints with `-Dskiko.hardwareInfo.enabled=true`. The artifact `desktop-opengl-test` holds the app's logs and crash reports.
 
 - skiko renders with software when the OpenGL renderer is named `llvmpipe` (`notSupportedAdapters` in skiko's GraphicsApi.jvm.kt); Mesa's option `force_gl_renderer`, set in the environment, renames it.
 - The distributable loads the system's libcrypto.so.3, as the .deb does; Debian 13's requires libzstd.so.1, which is then loaded with the core's libraries.
