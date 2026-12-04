@@ -82,6 +82,13 @@ approval_summary() {
     "- Android \(.android.version_name) (\(.android.version_code)), desktop \(.desktop.version_name) (\(.desktop.version_code)), iOS \(.ios.version_name) (\(.ios.build))"' <<< "$1"
 }
 
+check_numbers() {
+  if ! "$0" show | jq -e --argjson numbers "$1" '[.android.version_code, .desktop.version_code, .ios.build] == ($numbers | [.android.version_code, .desktop.version_code, .ios.build])' > /dev/null; then
+    echo "::error::the build numbers are not set to $(jq -r '"android \(.android.version_code), desktop \(.desktop.version_code), ios \(.ios.build)"' <<< "$1")" >&2
+    return 1
+  fi
+}
+
 set_numbers() {
   local android desktop ios
   read -r android desktop ios < <(jq -r '"\(.android.version_code) \(.desktop.version_code) \(.ios.build)"' <<< "$1")
@@ -89,10 +96,7 @@ set_numbers() {
   mv "$properties.new" "$properties"
   IOS=$ios perl -pe 's/(CURRENT_PROJECT_VERSION = )\d+;/$1$ENV{IOS};/' "$pbxproj" > "$pbxproj.new"
   mv "$pbxproj.new" "$pbxproj"
-  if ! "$0" show | jq -e --argjson numbers "$1" '[.android.version_code, .desktop.version_code, .ios.build] == ($numbers | [.android.version_code, .desktop.version_code, .ios.build])' > /dev/null; then
-    echo "::error::the build numbers are not set to android $android, desktop $desktop, ios $ios" >&2
-    return 1
-  fi
+  check_numbers "$1"
 }
 
 record() {
@@ -144,6 +148,9 @@ case "${1:-}" in
   set)
     set_numbers "$2"
     ;;
+  check)
+    check_numbers "$2"
+    ;;
   record)
     record "$2"
     ;;
@@ -155,7 +162,7 @@ case "${1:-}" in
     jq -r '"\(.android.version_name): android \(.android.version_code), desktop \(.desktop.version_code), ios \(.ios.build)"' <<< "$numbers"
     ;;
   *)
-    echo "usage: build-numbers.sh show | next | set <numbers> | record <numbers> | bump" >&2
+    echo "usage: build-numbers.sh show | next | set <numbers> | check <numbers> | record <numbers> | bump" >&2
     exit 1
     ;;
 esac
