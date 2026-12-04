@@ -14,11 +14,12 @@ module StoreService.Web.Http
     limitedWith,
     requestToken,
     only,
-    CheckoutClient,
+    CheckoutClient (..),
     checkoutClient,
     sockHost,
     maxBuckets,
     readLimit,
+    configLimit,
     createLimit,
     searchLimit,
     previewLimit,
@@ -32,6 +33,7 @@ module StoreService.Web.Http
     checkoutLimit,
     invoicesLimit,
     limitedCheckout,
+    limitedOrder,
     holdMicros,
     maxHolds,
     withHoldSlot,
@@ -123,7 +125,7 @@ holdMicros = 30 * 1000000
 
 -- | Held long polls of every client together, each a connection and a waiter.
 maxHolds :: Int
-maxHolds = 500
+maxHolds = 1000
 
 -- | When every hold is taken, how soon a poll is asked to come back.
 holdsFullSeconds :: Int
@@ -150,8 +152,9 @@ inSlot slots most action = bracket takeSlot releaseSlot $ \taken -> if taken the
     takeSlot = atomically $ stateTVar' slots $ \n -> if n < most then (True, n + 1) else (False, n)
     releaseSlot taken = when taken $ atomically $ modifyTVar' slots (subtract 1)
 
-readLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit :: Limit
+readLimit, configLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit :: Limit
 readLimit = Limit {lmName = "read", lmPerMinute = 120}
+configLimit = Limit {lmName = "config", lmPerMinute = 120}
 createLimit = Limit {lmName = "create", lmPerMinute = 20}
 searchLimit = Limit {lmName = "search", lmPerMinute = 60}
 previewLimit = Limit {lmName = "preview", lmPerMinute = 40}
@@ -269,8 +272,11 @@ requestToken env limit req = takeToken env limit (clientKey networkPrefix env re
 
 -- | The client network's limit and the one every client shares, taken just before the provider is asked, so refused requests do not use them.
 limitedCheckout :: HttpEnv -> CheckoutClient -> ServicePaymentMethod -> (Int -> IO a) -> IO a -> IO a
-limitedCheckout env (CheckoutClient client) method refuse action =
-  takeTokens env [(checkoutLimit, client), (invoicesLimit method, "")] >>= maybe action refuse
+limitedCheckout env CheckoutClient {ccNetwork} method refuse action =
+  takeTokens env [(checkoutLimit, ccNetwork), (invoicesLimit method, "")] >>= maybe action refuse
+
+limitedOrder :: HttpEnv -> CheckoutClient -> (Int -> IO a) -> IO a -> IO a
+limitedOrder env CheckoutClient {ccNetwork} refuse action = takeToken env checkoutLimit ccNetwork >>= maybe action refuse
 
 only :: Method -> Request -> Respond -> IO ResponseReceived -> IO ResponseReceived
 only method req respond action
@@ -282,11 +288,14 @@ data KeyPrefix = KeyPrefix {kpOctets :: Int, kpGroups :: Int}
 networkPrefix :: KeyPrefix
 networkPrefix = KeyPrefix {kpOctets = 3, kpGroups = 3}
 
-newtype CheckoutClient = CheckoutClient Text
+addressPrefix :: KeyPrefix
+addressPrefix = KeyPrefix {kpOctets = 4, kpGroups = 4}
+
+data CheckoutClient = CheckoutClient {ccNetwork :: Text, ccAddress :: Text}
   deriving (Eq, Show)
 
 checkoutClient :: HttpEnv -> Request -> CheckoutClient
-checkoutClient env = CheckoutClient . clientKey networkPrefix env
+checkoutClient env req = CheckoutClient {ccNetwork = clientKey networkPrefix env req, ccAddress = clientKey addressPrefix env req}
 
 -- | Every line is joined first, so a second header line a caller adds cannot leave its own line the one we read.
 clientKey :: KeyPrefix -> HttpEnv -> Request -> Text
