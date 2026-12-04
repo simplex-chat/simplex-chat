@@ -462,12 +462,13 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
-    func testLargePickedFileInAnotherFormatIsConvertedWithinTheMaximumSize() {
+    func testLargePickedFileInAnotherFormatIsConvertedWithinTheMaximumSize() throws {
         let url = fixtureURL("avif/grey_4400x64.avif")
         images.add(.pickedFile(url), .unsupported)
         guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("converted image") }
         defer { removeTempFile(copy) }
         XCTAssertEqual(image.size.width, CGFloat(MAX_IMAGE_DIMENSION))
+        for channel in try colour(image) { XCTAssertEqual(Double(channel), 128, accuracy: 3) }
     }
 
     func testSharedPictureFileIsDownsampled() throws {
@@ -762,6 +763,16 @@ final class ImageDecodingTests: XCTestCase {
 
     private func pixels(_ image: UIImage) throws -> Data {
         try XCTUnwrap(image.cgImage?.dataProvider?.data) as Data
+    }
+
+    private func colour(_ image: UIImage) throws -> [UInt8] {
+        let cgImage = try XCTUnwrap(image.cgImage)
+        var rgba = [UInt8](repeating: 0, count: 4)
+        rgba.withUnsafeMutableBytes { bytes in
+            let context = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            context?.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return Array(rgba.prefix(3))
     }
 
     @MainActor
