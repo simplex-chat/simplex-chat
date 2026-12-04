@@ -91,6 +91,7 @@ import Simplex.Messaging.Crypto.BBS (BBSPublicKey)
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Crypto.Ratchet (PQEncryption)
+import Simplex.Messaging.Crypto.SNTRUP761.Bindings (KEMTimes)
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Notifications.Protocol (DeviceToken (..), NtfTknStatus)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, parseAll, parseString, sumTypeJSON)
@@ -1513,9 +1514,7 @@ data CoreVersionInfo = CoreVersionInfo
 
 data PQCost = PQCost
   { rounds :: Int,
-    kemKeyPairMs :: Double,
-    kemEncapsulateMs :: Double,
-    kemDecapsulateMs :: Double,
+    kemTimes :: [KEMTimes],
     ratchetStepMs :: Double,
     ratchetStepPQMs :: Double
   }

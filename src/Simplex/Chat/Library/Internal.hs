@@ -102,7 +102,7 @@ import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), pattern PQEncOff, pattern PQEncOn, pattern PQSupportOff, pattern PQSupportOn)
 import qualified Simplex.Messaging.Crypto.Ratchet as CR
-import Simplex.Messaging.Crypto.SNTRUP761.Bindings (sntrup761Dec, sntrup761Enc, sntrup761Keypair)
+import Simplex.Messaging.Crypto.SNTRUP761.Bindings (sntrup761Times)
 import Simplex.Messaging.Crypto.BBS (BBSPresHeader (..))
 import Simplex.Messaging.Encoding (smpDecode, smpEncode)
 import Simplex.Messaging.Encoding.String
@@ -3582,21 +3582,12 @@ drgRandomBytes n = asks random >>= atomically . C.randomBytes n
 
 measurePQCost :: TVar ChaChaDRG -> Int -> ExceptT C.CryptoError IO PQCost
 measurePQCost g n = do
-  (kemKeyPairMs, (pk, sk)) <- timedAvg $ sntrup761Keypair g
-  (kemEncapsulateMs, (ct, _)) <- timedAvg $ sntrup761Enc g pk
-  (kemDecapsulateMs, _) <- timedAvg $ sntrup761Dec ct sk
+  kemTimes <- liftIO $ sntrup761Times g rounds
   ratchetStepMs <- ratchetStepAvg PQSupportOff
   ratchetStepPQMs <- ratchetStepAvg PQSupportOn
-  pure PQCost {rounds, kemKeyPairMs, kemEncapsulateMs, kemDecapsulateMs, ratchetStepMs, ratchetStepPQMs}
+  pure PQCost {rounds, kemTimes, ratchetStepMs, ratchetStepPQMs}
   where
     rounds = max 1 n
-    timedAvg :: IO a -> ExceptT C.CryptoError IO (Double, a)
-    timedAvg action = liftIO $ do
-      r <- action
-      start <- getMonotonicTimeNSec
-      replicateM_ rounds action
-      end <- getMonotonicTimeNSec
-      pure (perRound (end - start) rounds, r)
     ratchetStepAvg :: PQSupport -> ExceptT C.CryptoError IO Double
     ratchetStepAvg pq = do
       (alice, bob) <- initRatchets pq
