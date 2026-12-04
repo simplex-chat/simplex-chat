@@ -344,4 +344,4 @@ cmdRefusal = \case
   CTClose -> Nothing
   CTUnavailable -> Nothing
   CTAvailable -> Nothing
-  CTSale -> Nothing
+  CTSale -> Just "Only owners can show or switch the sale."

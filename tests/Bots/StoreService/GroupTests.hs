@@ -132,9 +132,9 @@ badgeGroupTests = describe "badge group" $ do
       map (`groupCmdAction` "/close inv-f") roles `shouldBe` ownerOnly (MCClose "inv-f")
       groupCmdAction GRAdmin "/record_refund s" `shouldBe` IgnoreMsg
       p "/refund s 10000" `shouldBe` IgnoreMsg
-    it "runs /sale, /sale on and /sale off only for an owner, saying nothing to others, and answers another word with its usage to an owner" $ do
+    it "runs /sale, /sale on and /sale off only for an owner, telling others it is for owners, and answers another word with its usage to an owner" $ do
       let roles = [GRMember, GRModerator, GRAdmin, GROwner]
-          ownerOnly cmd = replicate 3 IgnoreMsg <> [RunCmd (GCSale cmd)]
+          ownerOnly cmd = replicate 3 (ReplyText "Only owners can show or switch the sale.") <> [RunCmd (GCSale cmd)]
       map (`groupCmdAction` "/sale") roles `shouldBe` ownerOnly SCStatus
       map (`groupCmdAction` "/sale on") roles `shouldBe` ownerOnly (SCSale True)
       map (`groupCmdAction` "/sale off") roles `shouldBe` ownerOnly (SCSale False)

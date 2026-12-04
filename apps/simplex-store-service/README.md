@@ -1251,7 +1251,7 @@ The group's owners show and switch the sale:
 ```
 
 `/sale` answers the sale's state, its presale and sale times, `codes_only` and the
-counts of waiting and unpaid orders. `/sale off` is the stop: no invoice is made for a waiting order, the
+counts of waiting and unpaid orders. Other members get the reply "Only owners can show or switch the sale." `/sale off` is the stop: no invoice is made for a waiting order, the
 waiting orders keep their places, and invoices already made stay payable. The switch is kept in the
 database, on at the start. Keep `sale_start` set after the sale.
 
