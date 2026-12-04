@@ -11,14 +11,13 @@
 extern void hs_init_with_rtsopts(int * argc, char **argv[]);
 
 void haskell_init(void) {
-    int argc = 6;
+    int argc = 5;
     char *argv[] = {
         "simplex",
         "+RTS", // requires `hs_init_with_rtsopts`
         "-A64m", // chunk size for new allocations
         "-H64m", // initial heap size
         "-xn", // non-moving GC
-        "-xr2G",
         0
     };
     char **pargv = argv;
@@ -26,7 +25,7 @@ void haskell_init(void) {
 }
 
 void haskell_init_nse(void) {
-    int argc = 8;
+    int argc = 7;
     char *argv[] = {
         "simplex",
         "+RTS", // requires `hs_init_with_rtsopts`
@@ -35,7 +34,6 @@ void haskell_init_nse(void) {
         "-F0.5", // heap growth triggering GC
         "-Fd0.3", // memory return
         "-c", // compacting garbage collector
-        "-xr2G",
         0
     };
     char **pargv = argv;
@@ -43,7 +41,7 @@ void haskell_init_nse(void) {
 }
 
 void haskell_init_se(void) {
-    int argc = 8;
+    int argc = 7;
     char *argv[] = {
         "simplex",
         "+RTS", // requires `hs_init_with_rtsopts`
@@ -52,7 +50,6 @@ void haskell_init_se(void) {
         "-F0.5", // heap growth triggering GC
         "-Fd1", // memory return
         "-c", // compacting garbage collector
-        "-xr2G",
         0
     };
     char **pargv = argv;
