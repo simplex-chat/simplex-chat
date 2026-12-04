@@ -61,7 +61,8 @@ notes=$(jq -r --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SH
   (if $missing == "" then "" else "\n\nMissing from this release: \($missing)" end) +
   (if $play == "" then "" else
     "\n\nGoogle Play, internal app sharing, valid for 60 days: \($play)\n" +
-    "Before installing, turn on internal app sharing in the Play Store app: in Settings, About, tap the Play Store version 7 times, then turn on Internal app sharing."
+    "Before installing, turn on internal app sharing in the Play Store app: in Settings, About, tap the Play Store version 7 times, then turn on Internal app sharing.\n" +
+    "Install it only on a device without SimpleX from the Play Store: Google signs it with another key, and Play removes the installed app, with its data, before installing it."
   end)' <<< "$numbers")
 {
   echo "### $tag"

@@ -1308,7 +1308,8 @@ class PublishTest(ScriptTest):
         self.publish(**self.secrets, PLAY_SHARING_URL=SHARING_URL).check_returncode()
         notes = (
             f"{self.notes}\n\nGoogle Play, internal app sharing, valid for 60 days: {SHARING_URL}\n"
-            "Before installing, turn on internal app sharing in the Play Store app: in Settings, About, tap the Play Store version 7 times, then turn on Internal app sharing."
+            "Before installing, turn on internal app sharing in the Play Store app: in Settings, About, tap the Play Store version 7 times, then turn on Internal app sharing.\n"
+            "Install it only on a device without SimpleX from the Play Store: Google signs it with another key, and Play removes the installed app, with its data, before installing it."
         )
         [create] = [call.argv for call in self.calls("gh") if call.argv[0] == "release"]
         self.assertEqual(create[create.index("--notes") + 1], notes)
