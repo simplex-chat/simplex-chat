@@ -796,13 +796,11 @@ createWaitingRegistration :: DB.Connection -> NewRegistration -> ServicePaymentM
 createWaitingRegistration db new method price testerOpens =
   insertRegistration db new PWaiting price (Just method) Nothing (methodDisputeDays method) testerOpens
 
-rechooseWaiting :: DB.Connection -> NameRegistrationOrder -> NewRegistration -> ServicePaymentMethod -> USDCents -> UTCTime -> IO VersionWrite
-rechooseWaiting db r@NameRegistrationOrder {nrId = RegistrationId rid} NewRegistration {nrgOrder, nrgReveal, nrgOrderHash} method price now =
-  updateRegistration db r {nrLength = ofLength, nrDuration = ofDuration, nrCommitment = ofCommitment, nrSealed = ofSealed, nrAgreedTerms = ofAgreedTerms, nrReveal = Just nrgReveal, nrPrice = price} now >>= \case
+rechooseWaiting :: DB.Connection -> NameRegistrationOrder -> NewRegistration -> ServicePaymentMethod -> UTCTime -> IO VersionWrite
+rechooseWaiting db r@NameRegistrationOrder {nrId = RegistrationId rid} NewRegistration {nrgReveal, nrgOrderHash} method now =
+  updateRegistration db r {nrReveal = Just nrgReveal} now >>= \case
     w@(Written _) -> w <$ DB.execute db (mkQuery "UPDATE @name_registrations SET method = ?, dispute_days = ?, order_hash = ? WHERE registration_id = ?") (method, unDisputeDays $ methodDisputeDays method, nrgOrderHash, rid)
     w -> pure w
-  where
-    OrderFields {ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} = nrgOrder
 
 invoiceWaitingRegistration :: DB.Connection -> NameRegistrationOrder -> NewNameInvoice -> UTCTime -> IO VersionWrite
 invoiceWaitingRegistration db r@NameRegistrationOrder {nrId} invoice@NewNameInvoice {nniInvoiceId} now =

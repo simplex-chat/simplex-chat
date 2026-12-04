@@ -231,11 +231,17 @@ nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig, oePhases, oeSale = SaleStat
     leave rid = atomically $ modifyTVar' ssWaiting (\m -> foldr (M.adjust (filter (/= rid))) m keys)
     rechosen r hash now rv
       | not served = unserved
+      | not (methodChangeOf r rv) = refuse OROrderExists
       | otherwise = do
           let new = NewRegistration {nrgId = nrId r, nrgOwner = owner, nrgOrder = order, nrgReveal = rv, nrgYears = nYears oeConfig, nrgOrderHash = hash}
-          withTransaction oeStore (\db -> rechooseWaiting db r new method price now) >>= \case
+          withTransaction oeStore (\db -> rechooseWaiting db r new method now) >>= \case
             Written v -> pure Answer {aResponse = Right $ registrationAnswer (nrId r), aAfter = atomically $ publishRegistration (Just oePhases) (nrId r, v)}
             _ -> refuse OROrderExists
+    methodChangeOf NameRegistrationOrder {nrLength, nrDuration, nrCommitment, nrSealed, nrAgreedTerms, nrPrice, nrReveal} rv =
+      (nrLength, nrDuration, nrCommitment, nrSealed, nrAgreedTerms, nrPrice) == (ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms, price)
+        && (revealed <$> nrReveal) == Just (revealed rv)
+    revealed NameReveal {rvLabel, rvSecret, rvContactLink, rvChannelLink} = (rvLabel, rvSecret, rvContactLink, rvChannelLink)
+    OrderFields {ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} = order
 
 -- | An order paid by invoice: its order hash, the order's price, which its invoice asks, and its insert after the invoice row's.
 data InvoicedOrder = InvoicedOrder
