@@ -1258,7 +1258,7 @@ struct ChatView: View {
                             circleButton {
                                 unreadCountText(model.unreadAbove)
                                     .font(.callout)
-                                    .foregroundColor(theme.colors.primary)
+                                    .foregroundColor(onlySilentUnread ? theme.colors.secondary : theme.colors.primary)
                             }
                             .onTapGesture {
                                 if loadingTopItems {
@@ -1289,7 +1289,7 @@ struct ChatView: View {
                                     if model.unreadBelow > 0 {
                                         unreadCountText(model.unreadBelow)
                                             .font(.callout)
-                                            .foregroundColor(theme.colors.primary)
+                                            .foregroundColor(onlySilentUnread ? theme.colors.secondary : theme.colors.primary)
                                     } else {
                                         Image(systemName: "chevron.down").foregroundColor(theme.colors.primary)
                                     }
@@ -1355,6 +1355,10 @@ struct ChatView: View {
             }
         }
 
+        private var onlySilentUnread: Bool {
+            chat.chatStats.allUnreadSilent
+        }
+
         private func circleButton<Content: View>(_ content: @escaping () -> Content) -> some View {
             ZStack {
                 Circle()
@@ -1362,6 +1366,24 @@ struct ChatView: View {
                     .frame(width: 44, height: 44)
                 content()
             }
+        }
+    }
+
+    struct FloatingButtonsPreview: View {
+        @EnvironmentObject var theme: AppTheme
+        let label: String
+        let chatStats: ChatStats
+
+        var body: some View {
+            let im = ItemsModel(secondaryIMFilter: nil)
+            let scrollView = EndlessScrollView<MergedItem>(frame: .zero)
+            let model = FloatingButtonModel(im: im)
+            model.unreadAbove = chatStats.unreadCount
+            return ZStack(alignment: .topLeading) {
+                FloatingButtons(im: im, theme: theme, scrollView: scrollView, chat: Chat(chatInfo: ChatInfo.sampleData.direct, chatItems: [], chatStats: chatStats), loadingMoreItems: .constant(false), loadingTopItems: .constant(false), requestedTopScroll: .constant(false), loadingBottomItems: .constant(false), requestedBottomScroll: .constant(false), animatedScrollingInProgress: .constant(false), listState: scrollView.listState, model: model, reloadItems: {})
+                Text(verbatim: label).padding()
+            }
+            .frame(height: 76)
         }
     }
 
@@ -1848,15 +1870,15 @@ struct ChatView: View {
                     markedRead = true
                 }
                 if let range {
-                    let (itemIds, unreadMentions) = unreadItemIds(range)
+                    let (itemIds, unreadMentions, unreadSilent, unreadHighPriority) = unreadItemIds(range)
                     if !itemIds.isEmpty {
                         waitToMarkRead {
-                            await apiMarkChatItemsRead(im, chat.chatInfo, itemIds, mentionsRead: unreadMentions)
+                            await apiMarkChatItemsRead(im, chat.chatInfo, itemIds, mentionsRead: unreadMentions, silentRead: unreadSilent, highPriorityRead: unreadHighPriority)
                         }
                     }
                 } else if chatItem.isRcvNew  {
                     waitToMarkRead {
-                        await apiMarkChatItemsRead(im, chat.chatInfo, [chatItem.id], mentionsRead: chatItem.meta.userMention ? 1 : 0)
+                        await apiMarkChatItemsRead(im, chat.chatInfo, [chatItem.id], mentionsRead: chatItem.meta.userMention ? 1 : 0, silentRead: chatItem.meta.silent ? 1 : 0, highPriorityRead: chatItem.meta.highPriority ? 1 : 0)
                     }
                 }
             }
@@ -1877,9 +1899,11 @@ struct ChatView: View {
             }
         }
 
-        private func unreadItemIds(_ range: ClosedRange<Int>) -> ([ChatItem.ID], Int) {
+        private func unreadItemIds(_ range: ClosedRange<Int>) -> ([ChatItem.ID], Int, Int, Int) {
             var unreadItems: [ChatItem.ID] = []
             var unreadMentions: Int = 0
+            var unreadSilent: Int = 0
+            var unreadHighPriority: Int = 0
 
             for i in range {
                 if i < 0 || i >= im.reversedChatItems.count {
@@ -1891,10 +1915,16 @@ struct ChatView: View {
                     if ci.meta.userMention {
                         unreadMentions += 1
                     }
+                    if ci.meta.silent {
+                        unreadSilent += 1
+                    }
+                    if ci.meta.highPriority {
+                        unreadHighPriority += 1
+                    }
                 }
             }
 
-            return (unreadItems, unreadMentions)
+            return (unreadItems, unreadMentions, unreadSilent, unreadHighPriority)
         }
 
         private func waitToMarkRead(_ op: @Sendable @escaping () async -> Void) {
@@ -3492,5 +3522,14 @@ struct ChatView_Previews: PreviewProvider {
             scrollToItemId: Binding.constant(nil)
         )
         .environmentObject(chatModel)
+    }
+}
+
+struct ChatViewFloatingButtons_Previews: PreviewProvider {
+    static var previews: some View {
+        VStack(spacing: 0) {
+            ChatView.FloatingButtonsPreview(label: "Normal unread", chatStats: ChatStats(unreadCount: 5))
+            ChatView.FloatingButtonsPreview(label: "Silent only", chatStats: ChatStats(unreadCount: 5, unreadSilent: 5))
+        }
     }
 }

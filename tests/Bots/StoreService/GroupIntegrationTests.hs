@@ -1901,9 +1901,9 @@ backdateTracker cc uses = do
   setTrackedCodeTime cc uses "group_item_sent_at" past
   pure past
 
--- This is an hour past the core's 24-hour edit window.
+-- This is an hour past the core's 30-hour edit limit.
 pastEditWindow :: NominalDiffTime
-pastEditWindow = -25 * 3600
+pastEditWindow = -31 * 3600
 
 -- The code row keeps its sent time, so the service still tries an edit the core refuses.
 backdateTrackerItem :: ChatController -> Int64 -> IO ()
