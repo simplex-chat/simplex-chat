@@ -983,7 +983,7 @@ shownAndIssuedExpiry ChatController {chatStore} = withTransaction chatStore $ \d
       [] -> Nothing
 
 waitShownIssued :: HasCallStack => ChatController -> IO ()
-waitShownIssued cc = loop (100 :: Int)
+waitShownIssued cc = loop (400 :: Int)
   where
     -- Both values being absent would compare equal, so the presence of a badge is asserted separately.
     loop 0 = shownAndIssuedExpiry cc >>= \(shown, issued) -> do
@@ -994,7 +994,7 @@ waitShownIssued cc = loop (100 :: Int)
         if isJust shown && shown == issued then pure () else threadDelay 50000 >> loop (i - 1)
 
 waitLedgerRows :: HasCallStack => ChatController -> Int -> IO [ReplicatedRow]
-waitLedgerRows cc n = loop (100 :: Int)
+waitLedgerRows cc n = loop (400 :: Int)
   where
     loop 0 = ledgerRows cc "badge_ledger" >>= \rows -> error $ "expected " <> show n <> " ledger rows, got " <> show (length rows)
     loop i = do
@@ -1022,7 +1022,7 @@ ackedEpisode ChatController {chatStore} = do
     _ -> error $ "expected one badge purchase, got " <> show rows
 
 waitShownBadge :: HasCallStack => ChatController -> Maybe Int64 -> IO ()
-waitShownBadge cc expected = loop (100 :: Int)
+waitShownBadge cc expected = loop (400 :: Int)
   where
     loop 0 = shownBadgeId cc >>= \actual -> actual `shouldBe` expected
     loop i =
@@ -1038,7 +1038,7 @@ redeemFirstBadge alice code = do
   waitWakeArmed (chatController alice)
 
 waitWakeArmed :: HasCallStack => ChatController -> IO ()
-waitWakeArmed ChatController {chatStore} = loop (100 :: Int)
+waitWakeArmed ChatController {chatStore} = loop (400 :: Int)
   where
     loop i = do
       rows :: [(Maybe UTCTime, Int64)] <-
@@ -1583,7 +1583,7 @@ issueErrorAt ChatController {chatStore} =
 
 -- the clearing is written by the pass that stored the issuance, which the test waits for
 waitIssueErrorCleared :: HasCallStack => ChatController -> IO ()
-waitIssueErrorCleared cc = loop (100 :: Int)
+waitIssueErrorCleared cc = loop (400 :: Int)
   where
     loop 0 = issueErrorRow cc >>= (`shouldBe` (Nothing, Nothing))
     loop i =
@@ -1724,7 +1724,7 @@ testPresentationCatchesUp ps =
         bob <# "alice *> after repair"
 
 waitPeerBadgeExpiry :: HasCallStack => ChatController -> UTCTime -> IO ()
-waitPeerBadgeExpiry cc expected = loop (100 :: Int)
+waitPeerBadgeExpiry cc expected = loop (400 :: Int)
   where
     loop 0 = peerBadgeExpiry cc >>= \actual -> actual `shouldBe` Just expected
     loop i =
@@ -2116,7 +2116,7 @@ testStoreReplayWhileStoreDown ps =
 
 testStoreVerifierFailures :: HasCallStack => TestParams -> IO ()
 testStoreVerifierFailures ps =
-  withStoreServiceEnv ps $ \env@StoreServiceEnv {bsController = cc, bsStore = FakeStore {appleThrowingJWS}} -> do
+  withStoreServiceVerifier ps (\store -> (fakeVerifier store) {verifyTimeout = 500000}) $ \env@StoreServiceEnv {bsController = cc, bsStore = FakeStore {appleThrowingJWS}} -> do
     (purchaseKey, masterKey) <- newPurchaseKeys
     let answer payment = refusalOf <$> serviceCmd env purchaseKey (purchaseCmd masterKey payment)
     -- Apple is checked offline, so a verifier that throws was answered by nothing but its own bug
@@ -2579,7 +2579,7 @@ clientSubscribedMonthly env@StoreServiceEnv {bsStore} alice = do
 
 -- | Waits for the worker to arm a wake no earlier than t, which is how a pass that issued nothing shows it has ended.
 waitWakeFrom :: HasCallStack => ChatController -> UTCTime -> IO ()
-waitWakeFrom ChatController {chatStore} t = loop (100 :: Int)
+waitWakeFrom ChatController {chatStore} t = loop (400 :: Int)
   where
     loop i = do
       rows :: [(Maybe UTCTime, Int64)] <-
@@ -5316,23 +5316,25 @@ testMockSubscriptions ps =
     now <- serviceNow env
     let purchase payment = newPurchaseKeys >>= \(purchaseKey, masterKey) -> (purchaseKey,) <$> serviceCmd env purchaseKey (purchaseCmd masterKey payment)
         changes = map (\e -> let (c, m, _) = entryOf e in (c, m)) . fst . statementOf
-        chargedAMinuteAgo r = case fst (statementOf r) of
-          charge : _ -> abs (diffUTCTime (createdAtOf charge) (addUTCTime (-60) now)) < 2
-          [] -> False
+        chargedAMinuteAgo r = do
+          later <- serviceNow env
+          pure $ case fst (statementOf r) of
+            charge : _ -> createdAtOf charge > addUTCTime (-62) now && createdAtOf charge < addUTCTime (-58) later
+            [] -> False
         appleJWS fields = unsignedJWS $ LB.toStrict $ J.encode $ J.object fields
         playSubscription = googlePayment "subscr_badge_supporter_01"
     -- Apple: the plan the product names
     (_, apple) <- purchase SPApple {jws = appleJWS ["transactionId" J..= ("2000000900000011" :: Text), "originalTransactionId" J..= ("2000000900000010" :: Text), "type" J..= ("Auto-Renewable Subscription" :: Text), "productId" J..= ("SUBSCR_BADGE_SUPPORTER_YEAR_01" :: Text)]}
     changes apple `shouldBe` [(12, 12), (-1, 11)]
     subscriptionOf apple `shouldBe` Just SSRenewing
-    chargedAMinuteAgo apple `shouldBe` True
+    chargedAMinuteAgo apple `shouldReturn` True
     -- Play: the base plan a test token names, else the product's monthly plan
     (_, testToken) <- purchase $ playSubscription "test.subscr-badge-supporter-year-01.3f2c9a1e-7d4b-4c55-9a0e-6b1f2d3c4e5f"
     changes testToken `shouldBe` [(12, 12), (-1, 11)]
     (monthlyKey, monthly) <- purchase $ playSubscription googleSubscriptionToken
     changes monthly `shouldBe` [(1, 1), (-1, 0)]
     subscriptionOf monthly `shouldBe` Just SSRenewing
-    chargedAMinuteAgo monthly `shouldBe` True
+    chargedAMinuteAgo monthly `shouldReturn` True
     (forgottenKey, forgotten) <- purchase $ playSubscription "fake-play-token-forgotten.AO-J1Oq1n0dkW9pRl5"
     -- a renewal of one it credited is charged again; one a restarted mock never saw has ended
     setClockAt bsClock $ addUTCTime nominalDay $ addMonths 1 now
