@@ -105,17 +105,18 @@ def APISendMessages_cmd_string(self: APISendMessages) -> str:
 APISendMessages_Response = CR.NewChatItems | CR.ChatCmdError
 
 
-# Update message.
+# Update message. In groups, as_new=on moves it to the end of the chat.
 # Network usage: background.
 class APIUpdateChatItem(TypedDict):
     chatRef: "T.ChatRef"
     chatItemId: int  # int64
     liveMessage: bool
+    asNew: bool
     updatedMessage: "T.UpdatedMessage"
 
 
 def APIUpdateChatItem_cmd_string(self: APIUpdateChatItem) -> str:
-    return '/_update item ' + T.ChatRef_cmd_string(self['chatRef']) + ' ' + str(self['chatItemId']) + (' live=on' if self['liveMessage'] else '') + ' json ' + json.dumps(self['updatedMessage'])
+    return '/_update item ' + T.ChatRef_cmd_string(self['chatRef']) + ' ' + str(self['chatItemId']) + (' live=on' if self['liveMessage'] else '') + (' as_new=on' if self['asNew'] else '') + ' json ' + json.dumps(self['updatedMessage'])
 
 APIUpdateChatItem_Response = CR.ChatItemUpdated | CR.ChatItemNotChanged | CR.ChatCmdError
 
