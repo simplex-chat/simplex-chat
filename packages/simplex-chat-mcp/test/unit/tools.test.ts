@@ -36,6 +36,16 @@ describe("tool registration", () => {
     expect(list.outputSchema.properties.actions.items.properties.tool).toEqual({type: "string", description: "connect, send, download or leave."})
   })
 
+  it("describes the use of a secret where the command does not print it", async () => {
+    const client = await connectedServer("requests", async () => undefined)
+    await client.initialize()
+    const {result} = await client.request("tools/list")
+    const list = result.tools.find(({name}: {name: string}) => name === "list")
+    expect(list.description).toContain(
+      "Use a secret only inside a shell command that does not print it:\n- as an environment variable, a header read from the file, or standard input, as in `cat FOLDER/NAME | command`;\n- not as an argument, which the command may print in an error.\n\nDo not print, read or send the value of a secret.",
+    )
+  })
+
   it("passes calls to the handler and returns Cancelled when it returns nothing", async () => {
     const calls: [string, unknown][] = []
     const client = await connectedServer("requests", async (name, input) => {

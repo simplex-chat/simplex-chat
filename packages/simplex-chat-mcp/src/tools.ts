@@ -7,6 +7,7 @@ import {CallToolResult, JsonSchemaType, McpServer, ServerContext, fromJsonSchema
 import {CEvt, CR, ChatEvent, T} from "@simplex-chat/types"
 import {api, core} from "simplex-chat"
 import {Action, Actions, Attachment, ConnRef, ConnectAction, DownloadAction, LeaveAction, Mode, NewAction, SendAction, Standing, Subject, ToolError, hasUnknownServers, isDecided} from "./actions"
+import type {Secrets} from "./files"
 import {chatErrorOf, chatErrorText, errorText, fileError, fullDomainName, logError, oneLine} from "./log"
 import {
   Changes,
@@ -149,6 +150,7 @@ export interface Agent {
   replyChat?: string
   setMode?: (mode: Mode) => void
   pending?: (connId: number) => void
+  secrets?: Secrets
 }
 
 // spec: spec/architecture.md#tools-joinmethod
@@ -471,6 +473,11 @@ const listOutput: Schema = {
         },
       },
     },
+    secrets: {
+      type: "object",
+      description: "Secrets your owners set; present when the server keeps secrets. Values are not returned.",
+      properties: {folder: {type: "string", description: "Folder of the secrets, one file per name."}, names: {type: "array", items: {type: "string"}, description: "Names of the secrets."}},
+    },
   },
   required: ["chats", "actions"],
 }
@@ -547,7 +554,7 @@ A message can have:
 - \`mention\`: group members to mention, by the \`from_member\` of their messages.
 
 These are refused:
-- a \`file\` that is a private key, or the server's own data other than the files it received;
+- a \`file\` that is a private key, in the \`folder\` of \`secrets\` that \`list\` returns, or the server's own data other than the files it received;
 - a chat that \`list\` shows with \`connected: false\`;
 - a group or channel where your role is \`observer\`.
 
@@ -647,7 +654,17 @@ Each chat in \`chats\` has:
 
 Each entry in \`actions\` is a \`connect\`, \`send\`, \`download\` or \`leave\` whose result no call has returned yet:
 - \`action\`, \`tool\`, \`input\` and \`state\`;
-- \`open: false\` when no call waits on it. Call its \`tool\` with the same \`input\` to get its result.`
+- \`open: false\` when no call waits on it. Call its \`tool\` with the same \`input\` to get its result.
+
+Your owners can set secrets, such as API tokens, for your shell commands. When the server keeps secrets, \`secrets\` has:
+- \`folder\`: the folder of the secrets, one file per name;
+- \`names\`: the names of the secrets, without their values.
+
+Use a secret only inside a shell command that does not print it:
+- as an environment variable, a header read from the file, or standard input, as in \`cat FOLDER/NAME | command\`;
+- not as an argument, which the command may print in an error.
+
+Do not print, read or send the value of a secret.`
 
 // spec: spec/architecture.md#tools-instructions
 const leaveDescription = `Use \`leave\` when you no longer need a chat, for example when a task with a bot is done.
@@ -1306,7 +1323,7 @@ export class AgentTools {
     const home = homedir()
     const data = this.agent.data
     const within = (folder: string): boolean => path.startsWith(`${realFolder(folder)}${sep}`)
-    return refusedName.test(basename(path)) || within(join(home, ".ssh")) || within(join(home, ".gnupg")) || ((within(this.agent.dataRoot ?? data) || within(join(home, ".simplex-mcp"))) && !within(join(data, "files")))
+    return refusedName.test(basename(path)) || within(join(home, ".ssh")) || within(join(home, ".gnupg")) || (this.agent.secrets !== undefined && within(this.agent.secrets.folder)) || ((within(this.agent.dataRoot ?? data) || within(join(home, ".simplex-mcp"))) && !within(join(data, "files")))
   }
 
   // spec: spec/architecture.md#tools-agenttools-attachment
@@ -1628,7 +1645,8 @@ export class AgentTools {
       chats.push({chat: fields.chat, type: fields.type, name: fields.name, simplex_name: fields.simplex_name, peer_type: fields.peer_type, incognito: isIncognito(chatInfo), known_as: fields.known_as, connected: fields.connected, unread: chatStats.unreadCount, ...(this.agent.standingApprover(chatInfo, "messages") === undefined ? {} : {approved: true})})
     }
     const actions = this.agent.actions.ofSession(this.session).filter(({tool}) => tool === "connect" || tool === "send" || tool === "leave" || tool === "download").map(({n, tool, input, state, open}) => ({action: n, tool, input, state, open: open > 0}))
-    return {chats, actions}
+    const {secrets} = this.agent
+    return {chats, actions, ...(secrets === undefined ? {} : {secrets: {folder: secrets.folder, names: secrets.names()}})}
   }
 
   // spec: spec/architecture.md#tools-agenttools-agentchats
