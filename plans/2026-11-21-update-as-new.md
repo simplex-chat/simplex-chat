@@ -92,16 +92,15 @@ every update, with or without asNew (#8195)
 
                       update in place (#8195)                  update as new, the item moved (newTs_ set)
   SMP flag            on for a change to high only             off for silent only
-  forward SMP flag    the same, by fwdPriority and fwdNewTs_ of the rules of the group (section 6);
-                      on for high when the item is missing or not compared
+  forward SMP flag    the same, by the forwarder's priority' and newTs_ (section 6);
+                      on for high when the item is missing
   apps notify         when raised (isRaised)                   when shown as new (isAsNew), unless silent
 ```
 
 ```
 SMP flag            newTs_ set: priority' /= MPSilent; otherwise priority' == MPHigh && priority /= MPHigh (#8195)
 sender              Commands.hs, group branch: MsgFlags of sendGroupMessageFlags (#8195)
-forwarder           Subscriber.hs, updateCI: DeliveryTaskContext.updateNotification
-                      fwdNewTs_ set: fwdPriority /= MPSilent; otherwise fwdPriority == MPHigh && fwdPrevPriority /= Just MPHigh (section 6)
+forwarder           Subscriber.hs, updateCI: DeliveryTaskContext.updateNotification, the same rule by its priority' and newTs_ (section 6)
                     an item created for a missing message: asNew in the main scope from an author not blocked for all:
                       fwdPriority /= MPSilent; otherwise fwdPriority == MPHigh
 delivery task       Delivery.hs: priorityRaised of #8195 renamed updateNotification, in DeliveryTaskContext and MessageDeliveryTask
@@ -111,11 +110,11 @@ delivery task       Delivery.hs: priorityRaised of #8195 renamed updateNotificat
 
 ```mermaid
 flowchart LR
-  U["x.msg.update sent by the sender<br>or forwarded by a member or relay"] --> M{"item moved as new<br>sender: newTs_ set<br>forwarder: fwdNewTs_ set"}
-  M -->|yes| S{"sender: priority'<br>forwarder: fwdPriority"}
+  U["x.msg.update sent by the sender<br>or forwarded by a member or relay"] --> M{"item moved as new<br>newTs_ set"}
+  M -->|yes| S{"priority'"}
   S -->|silent| OFF[SMP flag off]
   S -->|normal or high| ON[SMP flag on]
-  M -->|no| R{"priority' or fwdPriority high,<br>item priority not high<br>or not compared"}
+  M -->|no| R{"priority' high,<br>item priority not high"}
   R -->|yes| ON
   R -->|no| OFF
 ```
@@ -173,7 +172,7 @@ sequenceDiagram
   B->>S: x.msg.update asNew, priority p<br>SMP flag unless p = -1
   S->>R: message, broker time t1
   R->>R: item time := asNewItemTs(itemTs, t1)
-  R->>S: forward, fwdBrokerTs t1, SMP flag when the update moves the item by the rules of the group, unless p = -1
+  R->>S: forward, fwdBrokerTs t1, SMP flag when the update moves its item, unless p = -1
   S->>C: forward, push to iOS when flagged
   C->>C: item time := asNewItemTs(itemTs, t1)<br>status rcv_new, priority, chat_ts := now
   C->>A: chatItemUpdated: chatItem, prevChatItem
@@ -197,19 +196,14 @@ store      updateGroupChatItem with meta.priority = priority', updateGroupCIMent
              updateChatTsStats db cxt user cd now Nothing
              setGroupChatItemAsNew db ci'' newTs
 event      CEvtChatItemUpdated: the item at its new time with status rcv_new, the previous item; the chat info returned by updateChatTsStats
-delivery   by the rules of the group, below: an update as new that moves the item is forwarded also without a change of text
+delivery   below: an update as new that moves the item is forwarded also without a change of text
 ```
 
-A member or relay that forwards decides by the rules of the group, not by its own copy of the item (decided by the user in the review of #8314):
+A member or relay that forwards forwards the updates it applies (decided by the user in the review of #8314, 2026-12-04):
 
 ```
-shown               isNothing itemDeleted && not (memberBlocked sender)
-hiddenForAll        itemDeleted is CIModerated or CIBlockedByAdmin, or blockedByAdmin sender
-fwdNewTs_           if asNew_ == Just True && main scope && not hiddenForAll then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
-fwdPriority         if hiddenForAll then priority else allowedPriority (rcvPriorityAllowed blockedByAdmin cd) priority_
-fwdPrevPriority     if shown || hiddenForAll then Just priority else Nothing      -- Nothing: the item is not compared
-delivery            Just context when the condition holds, or when fwdPrevPriority /= Just fwdPriority || isJust fwdNewTs_
-updateNotification  if isJust fwdNewTs_ then fwdPriority /= MPSilent else fwdPriority == MPHigh && fwdPrevPriority /= Just MPHigh
+delivery            Just context when the condition holds; otherwise Nothing
+updateNotification  if isJust newTs_ then priority' /= MPSilent else priority' == MPHigh && priority /= MPHigh
 item missing        created by saveRcvChatItem' with the priority of the update, event newChatItems; delivery: Just context
                     content prohibited by the group: a rejected item, no delivery
                     fwdPriority = allowedPriority (rcvPriorityAllowed blockedByAdmin cd) priority_
@@ -222,12 +216,8 @@ flowchart LR
   U["x.msg.update at a member<br>or relay that forwards"] --> I{"its item"}
   I -->|missing| C["created: newChatItems"]
   C --> F1["forwarded<br>flag: asNew ? not silent : high"]
-  I -->|found| H{"item moderated or blocked for all,<br>or its author blocked for all"}
-  H -->|yes| A{condition}
-  H -->|no| L{"item marked deleted or blocked by the user,<br>or its author blocked by the user"}
-  L -->|yes| F2["forwarded<br>flag: fwdNewTs_ ? not silent : high"]
-  L -->|"no: shown"| A
-  A -->|holds| F3["forwarded<br>flag: section 4 for a shown item,<br>off otherwise"]
+  I -->|found| A{condition}
+  A -->|holds| F3["forwarded<br>flag: section 4"]
   A -->|"does not hold"| N[not forwarded]
 ```
 

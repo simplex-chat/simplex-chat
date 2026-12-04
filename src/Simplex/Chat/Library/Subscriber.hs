@@ -2452,11 +2452,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               let changed = mc /= oldMC
                   shown = isNothing itemDeleted && not (maybe False memberBlocked itemMember_)
                   priority' = if isJust itemDeleted then priority else allowedPriority (rcvPriorityAllowed memberBlocked cd) priority_
-                  newTs_ = if shown then fwdNewTs_ else Nothing
-                  fwdPriority = if hiddenForAll then priority else allowedPriority (rcvPriorityAllowed blockedByAdmin cd) priority_
-                  fwdPrevPriority = if shown || hiddenForAll then Just priority else Nothing
-                  fwdNewTs_ = if asNew_ == Just True && isNothing scopeInfo && not hiddenForAll then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
-                  fwdContext = (infoToDeliveryContext gInfo scopeInfo sentAsGroup :: DeliveryTaskContext) {updateNotification = updateHasNotification (isJust fwdNewTs_) fwdPriority fwdPrevPriority}
+                  newTs_ = if asNew_ == Just True && isNothing scopeInfo && shown then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
               if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_
                 then do
                   (cInfo, ci') <- withStore' $ \db -> do
@@ -2476,18 +2472,14 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       Nothing -> pure (GroupChat gInfo scopeInfo, ci'')
                   toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv cInfo ci' ci)
                   startUpdatedTimedItemThread user (ChatRef CTGroup groupId $ toChatScope <$> scopeInfo) ci ci'
-                  pure $ Just fwdContext
+                  pure $ Just (infoToDeliveryContext gInfo scopeInfo sentAsGroup :: DeliveryTaskContext) {updateNotification = updateHasNotification (isJust newTs_) priority' (Just priority)}
                 else do
                   toView $ CEvtChatItemNotChanged user (AChatItem SCTGroup SMDRcv (GroupChat gInfo scopeInfo) ci)
-                  pure $ if fwdPrevPriority /= Just fwdPriority || isJust fwdNewTs_ then Just fwdContext else Nothing
+                  pure Nothing
           where
             (scopeInfo, itemMember_, sentAsGroup) = case cd of
               CDGroupRcv _ s m -> (s, Just m, False)
               CDChannelRcv _ s -> (s, Nothing, True)
-            hiddenForAll = case itemDeleted of
-              Just CIModerated {} -> True
-              Just CIBlockedByAdmin {} -> True
-              _ -> maybe False blockedByAdmin itemMember_
 
     groupMessageDelete :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> Maybe MemberId -> Maybe MsgScope -> Bool -> RcvMessage -> UTCTime -> CM (Maybe DeliveryTaskContext)
     groupMessageDelete gInfo@GroupInfo {membership} m_ sharedMsgId sndMemberId_ scope_ onlyHistory rcvMsg brokerTs =

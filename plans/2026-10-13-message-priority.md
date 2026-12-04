@@ -175,14 +175,9 @@ updateCI (:2368), new parameters: priority of the update; cd of the item (the va
   item         CIMeta.priority = priority' before updateGroupChatItem (:2379) and updateDirectChatItem'
   userMention  updateGroupCIUserMention (#8219), after updateGroupCIMentions: mention or reply || high priority, as for a new item
   event        :2382: chatItemUpdated with prevChatItem, the item before the update (#8219)
-  fwdPriority  the item priority when the item is moderated or blocked for all, or its author is blocked for all;
-               otherwise allowedPriority (rcvPriorityAllowed blockedByAdmin cd) priority: by the rules of the group
-  fwdPrevPriority
-               the item priority; Nothing, not compared, when the item is marked deleted or blocked by the user, or its author is
-               blocked by the user, and neither the item nor its author is moderated or blocked for all
-  delivery     for an applied update, and for an update with fwdPrevPriority /= Just fwdPriority (decided by the user in the review of #8314)
-               DeliveryTaskContext.priorityRaised = fwdPriority is high and fwdPrevPriority is not Just high
-               an item created for a missing message (:2373): priorityRaised = fwdPriority is high
+  delivery     for an applied update only (decided by the user in the review of #8314, 2026-12-04)
+               DeliveryTaskContext.priorityRaised = priority' is high and the item priority is not high
+               an item created for a missing message (:2373): priorityRaised = allowedPriority (rcvPriorityAllowed blockedByAdmin cd) priority is high
 ```
 - The status of an item is unchanged by its priority: an unread item is counted by the stats queries; a read item stays read. The apps notify a change to high priority once and a change to a lower priority not at all; their counters change by the previous and the new item.
 
@@ -203,7 +198,7 @@ limits        the role of the preference; a high priority message of a blocked m
 SMP notification flag of `x.msg.update`:
 ```mermaid
 flowchart LR
-  A["author: APIUpdateChatItem<br>raise = priority' high, item priority not high"] -->|"x.msg.update, flag = raise"| F["forwarding member or relay: updateCI<br>raise = fwdPriority high, its item priority not high or not compared"]
+  A["author: APIUpdateChatItem<br>raise = priority' high, item priority not high"] -->|"x.msg.update, flag = raise"| F["forwarding member or relay: updateCI<br>raise = priority' high, its item priority not high"]
   A -->|"x.msg.update, flag = raise"| M["members with a connection to the author"]
   F -->|"delivery_tasks.priority_raised = raise"| J["delivery job<br>flag = any task raised or with a flag of its message"]
   J -->|"x.grp.msg.forward"| S["members and subscribers"]
@@ -431,7 +426,7 @@ apps              CIMeta.highPriority
 ```
 
 ## Depends on
-`2026-10-13-forwarded-notification-flag.md`, a separate patch: the notification flag of messages forwarded by relays and hosts (delivery jobs, `Library/Subscriber.hs:4416, 4483`) is set by that patch; for `x.msg.update` this plan sets it when the update changes the item of the forwarding member or relay to high priority by the rules of the group, or has high priority by these rules and the item is missing or not compared (`priorityRaised` of the delivery task, section 5). The author's own send (section 4) is part of this plan.
+`2026-10-13-forwarded-notification-flag.md`, a separate patch: the notification flag of messages forwarded by relays and hosts (delivery jobs, `Library/Subscriber.hs:4416, 4483`) is set by that patch; for `x.msg.update` this plan sets it when the update changes the item of the forwarding member or relay to high priority by the rules of the group, or has high priority by these rules and the item is missing (`priorityRaised` of the delivery task, section 5). The author's own send (section 4) is part of this plan.
 
 This plan is implemented independently of the other plans. Their references to `silent` of the rejected plan are replaced:
 ```

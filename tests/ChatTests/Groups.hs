@@ -335,8 +335,6 @@ chatGroupTests = do
     it "update of deleted item creates item with its priority, of marked deleted item keeps it" testGroupUpdatePriorityDeletedItem
     it "update without priority makes item normal, a later raise notifies once" testGroupUpdateWithoutPriority
     it "forward update with notification flag of its accepted priority" testGroupMsgForwardAcceptedPriority
-    it "forward priority raise of an item the forwarder marked deleted" testGroupMsgForwardRaiseDeletedItem
-    it "forward priority raise of an item whose author the forwarder blocked for itself" testGroupMsgForwardRaiseBlockedAuthor
     it "silent, high priority and raised messages recorded for the apps" testGroupPriorityRecordings
     it "terminal notifies of a raise and of an update as new, not of an edit" testGroupUpdateTerminalNotification
   describe "update as new" $ do
@@ -345,7 +343,6 @@ chatGroupTests = do
     it "high priority update as new without a change of text" testGroupUpdateAsNewHighPriority
     it "update as new of a blocked member is applied in place" testGroupUpdateAsNewBlockedMember
     it "forward update as new with notification flag of a new message" testGroupMsgForwardUpdateAsNew
-    it "forward update as new of an item the forwarder marked deleted" testGroupMsgForwardUpdateAsNewDeletedItem
     it "update as new of a missing item creates a new item and is forwarded as a new message" testGroupMsgForwardUpdateAsNewMissingItem
     it "update as new in a support chat is applied in place" testGroupUpdateAsNewSupportScope
   describe "edit time limits" $ do
@@ -7200,52 +7197,6 @@ testGroupMsgForwardAcceptedPriority =
       cath <# "#team bob> [edited] hi there"
       lastSndMsgFlags alice cathConnId 1 `shouldReturn` ["F"]
 
-testGroupMsgForwardRaiseDeletedItem :: HasCallStack => TestParams -> IO ()
-testGroupMsgForwardRaiseDeletedItem =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      setupGroupForwarding alice bob cath
-      cath ##> "/set receipts all off"
-      cath <## "ok"
-      cathConnId <- relayConnIdToMember alice "cath"
-      bob ##> "/_send #1 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"done\"}, \"priority\": 1}]"
-      bob <# "#team !! done"
-      alice <# "#team bob!!> done"
-      cath <# "#team bob!!> done [>>]"
-      doneId <- lastItemId bob
-      aliceDoneId <- lastItemId alice
-      alice #$> ("/_delete item #1 " <> aliceDoneId <> " internalMark", id, "message marked deleted")
-      bob ##> ("/_update item #1 " <> doneId <> " text done")
-      bob <# "#team done"
-      cath <# "#team bob> done"
-      bob ##> ("/_update item #1 " <> doneId <> " json {\"msgContent\": {\"type\": \"text\", \"text\": \"done\"}, \"mentions\": {}, \"priority\": 1}")
-      bob <# "#team !! done"
-      cath <# "#team bob!!> done"
-      lastSndMsgFlags alice cathConnId 1 `shouldReturn` ["T"]
-
-testGroupMsgForwardRaiseBlockedAuthor :: HasCallStack => TestParams -> IO ()
-testGroupMsgForwardRaiseBlockedAuthor =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      setupGroupForwarding alice bob cath
-      cath ##> "/set receipts all off"
-      cath <## "ok"
-      cathConnId <- relayConnIdToMember alice "cath"
-      [Only bobMemberId] <- withCCTransaction alice $ \db ->
-        DB.query db "SELECT group_member_id FROM group_members WHERE local_display_name = ?" (Only ("bob" :: String))
-      alice ##> ("/_member settings #1 " <> show (bobMemberId :: Int64) <> " {\"showMessages\": false}")
-      alice <## "ok"
-      bob #> "#team done"
-      alice <# "#team bob> done [blocked] <muted>"
-      cath <# "#team bob> done [>>]"
-      doneId <- lastItemId bob
-      bob ##> ("/_update item #1 " <> doneId <> " json {\"msgContent\": {\"type\": \"text\", \"text\": \"done\"}, \"mentions\": {}, \"priority\": 1}")
-      bob <# "#team !! done"
-      cath <# "#team bob!!> done"
-      lastSndMsgFlags alice cathConnId 1 `shouldReturn` ["T"]
-
 testGroupPriorityRecordings :: HasCallStack => TestParams -> IO ()
 testGroupPriorityRecordings ps = do
   events <- newTVarIO []
@@ -7447,26 +7398,6 @@ testGroupMsgForwardUpdateAsNew =
       cath <# "#team bob> status"
       lastSndMsgFlags bob aliceConnId 1 `shouldReturn` ["F"]
       lastSndMsgFlags alice cathConnId 1 `shouldReturn` ["F"]
-
-testGroupMsgForwardUpdateAsNewDeletedItem :: HasCallStack => TestParams -> IO ()
-testGroupMsgForwardUpdateAsNewDeletedItem =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      setupGroupForwarding alice bob cath
-      cath ##> "/set receipts all off"
-      cath <## "ok"
-      cathConnId <- relayConnIdToMember alice "cath"
-      bob #> "#team status"
-      alice <# "#team bob> status"
-      cath <# "#team bob> status [>>]"
-      statusId <- lastItemId bob
-      aliceStatusId <- lastItemId alice
-      alice #$> ("/_delete item #1 " <> aliceStatusId <> " internalMark", id, "message marked deleted")
-      bob ##> ("/_update item #1 " <> statusId <> " as_new=on text status")
-      bob <# "#team status"
-      cath <# "#team bob> status"
-      lastSndMsgFlags alice cathConnId 1 `shouldReturn` ["T"]
 
 testGroupMsgForwardUpdateAsNewMissingItem :: HasCallStack => TestParams -> IO ()
 testGroupMsgForwardUpdateAsNewMissingItem =
