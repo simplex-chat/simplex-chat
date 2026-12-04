@@ -3,6 +3,7 @@ import {tmpdir} from "os"
 import {join} from "path"
 import {ServiceClient, compareVersions, spawnService} from "../../src/client"
 import {logFile, serviceToken, socketPath} from "../../src/files"
+import {opencode} from "../../src/host"
 import {ExitError} from "../../src/log"
 import {protocolVersion} from "../../src/protocol"
 import {listen, sendJson} from "../../src/socket"
@@ -103,6 +104,33 @@ describe("ensureService", () => {
     server = await listen(socketPath(root), serviceToken(root), {"GET /status": async (_b, res) => sendJson(res, 200, status("0.3.0", protocolVersion + 1))})
     await expect(client.ensureService("0.2.0", spawned)).rejects.toEqual(new ExitError("Restart Claude Code to update the SimpleX plugin.", 1))
     await closeServer(server)
+  })
+
+  it("refuses the service of another host, also an older one, and leaves it running", async () => {
+    let served: object = status("0.1.9")
+    const stops = jest.fn()
+    const spawned = jest.fn()
+    const server = await listen(socketPath(root), serviceToken(root), {
+      "GET /status": async (_b, res) => sendJson(res, 200, served),
+      "POST /stop": async () => stops(),
+    })
+    await expect(ServiceClient.forRoot(root, opencode).ensureService("0.2.0", spawned)).rejects.toEqual(new ExitError(`The SimpleX service of ${root} belongs to Claude Code. Set another SIMPLEX_MCP_HOME for opencode.`, 1))
+    served = {...status("0.1.9"), host: "opencode"}
+    await expect(ServiceClient.forRoot(root).ensureService("0.2.0", spawned)).rejects.toEqual(new ExitError(`The SimpleX service of ${root} belongs to opencode. Set another SIMPLEX_MCP_HOME for Claude Code.`, 1))
+    served = {...status("0.2.0"), host: "opencode"}
+    expect(await ServiceClient.forRoot(root, opencode).ensureService("0.2.0", spawned)).toMatchObject({host: "opencode"})
+    expect(stops).not.toHaveBeenCalled()
+    expect(spawned).not.toHaveBeenCalled()
+    await closeServer(server)
+  })
+
+  it("refuses the service of another host that started meanwhile", async () => {
+    const servers: Awaited<ReturnType<typeof listen>>[] = []
+    const other = async (): Promise<void> => {
+      servers.push(await listen(socketPath(root), serviceToken(root), {"GET /status": async (_b, res) => sendJson(res, 200, status("0.2.0"))}))
+    }
+    await expect(ServiceClient.forRoot(root, opencode).ensureService("0.2.0", other)).rejects.toEqual(new ExitError(`The SimpleX service of ${root} belongs to Claude Code. Set another SIMPLEX_MCP_HOME for opencode.`, 1))
+    await Promise.all(servers.map(closeServer))
   })
 
   it("tolerates an older service that another client already stopped", async () => {
