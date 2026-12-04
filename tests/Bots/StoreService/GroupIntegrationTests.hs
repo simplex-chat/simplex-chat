@@ -304,7 +304,7 @@ testNamesBoot ps = do
     coded <- request "/api/registration/t2Jk8RmQ4vXw9NcP3yLb6g/code"
     answer coded {method = "POST", requestBody = RequestBodyLBS "{}"} `shouldReturn` refusedWith 404 "not_found"
     revealed <- request "/api/registration/t2Jk8RmQ4vXw9NcP3yLb6g/reveal"
-    answer revealed {method = "POST", requestBody = RequestBodyLBS "{}"} `shouldReturn` refusedWith 404 "not_found"
+    answer revealed {method = "POST", requestBody = RequestBodyLBS "{}"} `shouldReturn` refusedWith 400 "bad_request"
     revealedByGet <- httpLbs revealed mgr
     (statusOf revealedByGet, lookup "Allow" $ responseHeaders revealedByGet) `shouldBe` (405, Just "POST")
     retried <- request "/api/registration/t2Jk8RmQ4vXw9NcP3yLb6g/retry"
@@ -314,13 +314,13 @@ testNamesBoot ps = do
     -- each limit's routes share one client's minute, whatever they answer; a client of its own per limit
     let rid = "/api/registration/t2Jk8RmQ4vXw9NcP3yLb6g"
         limits =
-          [ ("create", 5, [("POST", rid <> "/name"), ("POST", rid <> "/retry")]),
-            ("code", 10, [("POST", "/api/name/register"), ("POST", "/api/code/check")]),
-            ("read", 60, [("GET", rid), ("POST", rid <> "/reveal")]),
-            ("search", 30, [("GET", "/api/name/" <> T.unpack aliceHex <> "?length=5"), ("GET", "/api/name/" <> T.unpack aliceHex <> "/sign?owner=0x014f9c09"), ("GET", "/api/terms/0x12")]),
-            ("preview", 20, [("POST", "/api/link/preview")]),
-            ("find", 5, [("POST", "/api/registration/find")]),
-            ("records", 10, [("POST", "/api/name/records")])
+          [ ("create", 20, [("POST", rid <> "/name"), ("POST", rid <> "/retry")]),
+            ("code", 20, [("POST", "/api/name/register"), ("POST", "/api/code/check")]),
+            ("read", 120, [("GET", rid), ("POST", rid <> "/reveal")]),
+            ("search", 60, [("GET", "/api/name/" <> T.unpack aliceHex <> "?length=5"), ("GET", "/api/name/" <> T.unpack aliceHex <> "/sign?owner=0x014f9c09"), ("GET", "/api/terms/0x12")]),
+            ("preview", 40, [("POST", "/api/link/preview")]),
+            ("find", 10, [("POST", "/api/registration/find")]),
+            ("records", 20, [("POST", "/api/name/records")])
           ]
     forM_ (zip [1 :: Int ..] limits) $ \(i, (limit, perMinute, routes)) -> do
       let from (m, path) = do
@@ -1826,7 +1826,8 @@ expectedCommands =
     CBCCommand "record_refund" "Record a balance refund" (Just "<reference> <cents>"),
     CBCCommand "close" "Close a failed order" (Just "<reference>"),
     CBCCommand "unavailable" "Make a name unavailable" (Just "<name>"),
-    CBCCommand "available" "Make a name available again" (Just "<name>")
+    CBCCommand "available" "Make a name available again" (Just "<name>"),
+    CBCCommand "sale" "Show or switch the sale" (Just "[on|off]")
   ]
 
 advertisedCommands :: HasCallStack => ChatController -> Int64 -> IO (Maybe [ChatBotCommand])

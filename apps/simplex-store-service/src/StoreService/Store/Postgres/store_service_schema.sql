@@ -4,6 +4,7 @@
 SET statement_timeout = 0;
 SET lock_timeout = 0;
 SET idle_in_transaction_session_timeout = 0;
+SET transaction_timeout = 0;
 SET client_encoding = 'UTF8';
 SET standard_conforming_strings = on;
 SELECT pg_catalog.set_config('search_path', '', false);
@@ -368,7 +369,9 @@ CREATE TABLE test_store_service_schema.sx_badge_service_name_registrations (
     last_attempt_at timestamp with time zone,
     read_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL
+    updated_at timestamp with time zone NOT NULL,
+    tester text,
+    tester_opens_at timestamp with time zone
 );
 
 
@@ -380,6 +383,12 @@ ALTER TABLE test_store_service_schema.sx_badge_service_name_registrations ALTER 
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+
+
+CREATE TABLE test_store_service_schema.sx_badge_service_name_sale (
+    sale_on smallint NOT NULL
 );
 
 
@@ -695,7 +704,7 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_record_edits_owner_nonce ON test_s
 
 
 
-CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON test_store_service_schema.sx_badge_service_name_registrations USING btree (label_hash) WHERE ((live = 1) AND (phase <> 'unpaid'::text));
+CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON test_store_service_schema.sx_badge_service_name_registrations USING btree (label_hash) WHERE ((live = 1) AND (phase <> ALL (ARRAY['unpaid'::text, 'waiting'::text])));
 
 
 
