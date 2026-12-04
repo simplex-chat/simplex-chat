@@ -30,6 +30,7 @@ import chat.simplex.common.platform.PREVIEW_PICTURE_SIZE
 import chat.simplex.common.platform.PictureKey
 import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.platform.VideoPlayerHolder
+import chat.simplex.common.platform.VideoPlayerInterface
 import chat.simplex.common.platform.appFilesDir
 import chat.simplex.common.platform.base64BitmapSize
 import chat.simplex.common.platform.base64ToBitmap
@@ -46,10 +47,12 @@ import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.chatlist.ChatPreviewView
 import chat.simplex.common.views.helpers.ProfileImage
 import chat.simplex.common.views.helpers.getAppFileUri
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.datetime.Clock
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
+import uk.co.caprica.vlcj.factory.NativeLibraryMappingException
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -60,6 +63,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.CRC32
 import javax.imageio.ImageIO
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -81,6 +85,7 @@ class Base64ImagePainterTest {
   @AfterTest
   fun clearVideoPlayers() {
     VideoPlayerHolder.players.clear()
+    VideoPlayerHolder.previewsAndDurations.clear()
     core.restore()
   }
 
@@ -442,9 +447,11 @@ class Base64ImagePainterTest {
     val picture = base64Png(329, 171)
     base64ToBitmap(picture)
     val placed = mutableMapOf<String, Placed>()
+    val failures = mutableListOf<Throwable>()
     withVideoFile { file ->
+      VideoPlayerHolder.previewsAndDurations[getAppFileUri(file.fileName)] = VideoPlayerInterface.PreviewAndDuration(preview = null, duration = 10_000, timestamp = 0)
       withMediaBlurRadius(0) {
-        scene(ROW_WIDTH, ROW_HEIGHT) { Box(Modifier.record(placed, "item")) { ReceivedItem(MsgContent.MCVideo("", picture, 10), file) } }.use { scene ->
+        scene(ROW_WIDTH, ROW_HEIGHT, Dispatchers.Unconfined + CoroutineExceptionHandler { _, e -> failures += e }) { Box(Modifier.record(placed, "item")) { ReceivedItem(MsgContent.MCVideo("", picture, 10), file) } }.use { scene ->
           assertTrue(scene.renderUntil { it.hasRedOnRow(20) })
           assertTrue(VideoPlayerHolder.players.isEmpty())
           val item = placed.getValue("item")
@@ -456,6 +463,7 @@ class Base64ImagePainterTest {
       }
       assertEquals(setOf(getAppFileUri(file.fileName) to false), VideoPlayerHolder.players.keys)
     }
+    assertTrue(failures.all { it is UnsatisfiedLinkError || it is NativeLibraryMappingException }, failures.toString())
   }
 
   @Test
@@ -536,8 +544,8 @@ class Base64ImagePainterTest {
     )
   }
 
-  private fun scene(width: Int = SCENE_SIZE, height: Int = SCENE_SIZE, content: @Composable () -> Unit): ImageComposeScene =
-    ImageComposeScene(width = width, height = height, density = Density(1f), coroutineContext = Dispatchers.Unconfined, content = content)
+  private fun scene(width: Int = SCENE_SIZE, height: Int = SCENE_SIZE, coroutineContext: CoroutineContext = Dispatchers.Unconfined, content: @Composable () -> Unit): ImageComposeScene =
+    ImageComposeScene(width = width, height = height, density = Density(1f), coroutineContext = coroutineContext, content = content)
 
   private fun Image.isRedAt(x: Int, y: Int): Boolean = Bitmap.makeFromImage(this).getColor(x, y) == Color.RED.rgb
 
