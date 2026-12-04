@@ -1846,7 +1846,7 @@ why issuing codes lives in the service rather than in core. `//balance`, `//reco
 With `[group]` in `store_service.ini`, the service manages one group and serves six commands in
 it: `/issue` and `/bulk` for moderators and above, `/revoke <code>` for admins and owners, and
 `/balance`, `/record_refund` and `/close` for owners (see [Balances and failed orders in the
-group](#balances-and-failed-orders-in-the-group)). A member who may not run a well-formed command is told who may. Each name code
+group](#balances-and-failed-orders-in-the-group)). A member who may not run a command is told who may. Each name code
 registers at the sponsor allowance's and the gas key's cost, so the group issues at most
 `[group] name_codes_per_day` of them in 24 hours, 10 by default and 0 for none (`//issue name` in
 `--run-cli` has no limit, and its codes are not counted). Raise it for a planned batch, restart the

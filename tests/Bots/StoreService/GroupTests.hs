@@ -107,13 +107,13 @@ badgeGroupTests = describe "badge group" $ do
           "/revoke not-a-badge-code"
         ]
         `shouldBe` replicate 5 issueUsage <> [bulkUsage, revokeUsage, revokeUsage]
-    it "answers a mistyped command only to a sender who may run it" $ do
+    it "answers a mistyped command with its usage to a sender who may run it, and tells others who may" $ do
       map (`groupCmdAction` "/issue supporter uses 0") [GRMember, GRModerator, GRAdmin]
-        `shouldBe` [IgnoreMsg, issueUsage, issueUsage]
+        `shouldBe` [ReplyText "Only moderators can generate codes.", issueUsage, issueUsage]
       map (`groupCmdAction` "/bulk supporter") [GRMember, GRModerator, GRAdmin]
-        `shouldBe` [IgnoreMsg, bulkUsage, bulkUsage]
+        `shouldBe` [ReplyText "Only moderators can generate codes.", bulkUsage, bulkUsage]
       map (`groupCmdAction` "/revoke not-a-badge-code") [GRMember, GRModerator, GRAdmin]
-        `shouldBe` [IgnoreMsg, IgnoreMsg, revokeUsage]
+        `shouldBe` replicate 2 (ReplyText "Only admins can revoke codes.") <> [revokeUsage]
     it "runs a name code command for a moderator and above, telling a member it is for moderators" $ do
       Just six <- pure $ nameLength 6
       map (`groupCmdAction` "/issue name 6") [GRMember, GRModerator, GRAdmin, GROwner]
@@ -130,7 +130,7 @@ badgeGroupTests = describe "badge group" $ do
       map (`groupCmdAction` "/balance s") roles `shouldBe` ownerOnly "Only owners can show an order's balance." (MCBalance "s")
       map (`groupCmdAction` "/record_refund inv-s 10000") roles `shouldBe` ownerOnly "Only owners can record a balance refund." (MCRecordRefund "inv-s" 10000)
       map (`groupCmdAction` "/close inv-f") roles `shouldBe` ownerOnly "Only owners can close a failed order." (MCClose "inv-f")
-      groupCmdAction GRAdmin "/record_refund s" `shouldBe` IgnoreMsg
+      groupCmdAction GRAdmin "/record_refund s" `shouldBe` ReplyText "Only owners can record a balance refund."
       p "/refund s 10000" `shouldBe` IgnoreMsg
     it "runs /sale, /sale on and /sale off only for an owner, telling others it is for owners, and answers another word with its usage to an owner" $ do
       let roles = [GRMember, GRModerator, GRAdmin, GROwner]
@@ -138,7 +138,7 @@ badgeGroupTests = describe "badge group" $ do
       map (`groupCmdAction` "/sale") roles `shouldBe` ownerOnly SCStatus
       map (`groupCmdAction` "/sale on") roles `shouldBe` ownerOnly (SCSale True)
       map (`groupCmdAction` "/sale off") roles `shouldBe` ownerOnly (SCSale False)
-      map (`groupCmdAction` "/sale x") roles `shouldBe` replicate 3 IgnoreMsg <> [ReplyText "Usage: /sale [on|off]"]
+      map (`groupCmdAction` "/sale x") roles `shouldBe` replicate 3 (ReplyText "Only owners can show or switch the sale.") <> [ReplyText "Usage: /sale [on|off]"]
     it "answers a malformed /balance, /record_refund or /close with its usage" $
       map p ["/balance", "/balance s junk", "/record_refund s", "/record_refund s 0", "/record_refund s -5", "/record_refund s 100.00", "/record_refund s 99999999999999999999", "/close", "/close s junk"]
         `shouldBe` replicate 2 (ReplyText "Usage: /balance <reference>")

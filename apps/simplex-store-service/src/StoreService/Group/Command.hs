@@ -79,7 +79,9 @@ groupCmdAction :: GroupMemberRole -> Text -> CmdAction
 groupCmdAction role t = case parsedCmd FromGroup t of
   Right (tag, r)
     | role >= cmdMinRole tag -> either ReplyText RunCmd r
-    | Right _ <- r -> ReplyText (cmdRefusal tag)
+    -- The sender has just published a code that stays redeemable, so they must learn it was not revoked.
+    | CTRevoke <- tag, Right _ <- r -> ReplyText "Only admins can revoke codes. This code is now visible to all members."
+    | otherwise -> ReplyText (cmdRefusal tag)
   _ -> IgnoreMsg
 
 consoleCmd :: Text -> Either Text GroupCmd
@@ -332,13 +334,12 @@ cmdMinRole = \case
   CTAvailable -> GRAdmin
   CTSale -> GROwner
 
--- | This is the reply to a well-formed command from a sender who may not run it.
+-- | This is the reply to a command from a sender who may not run it.
 cmdRefusal :: CmdTag -> Text
 cmdRefusal = \case
   CTIssue -> "Only moderators can generate codes."
   CTBulk -> "Only moderators can generate codes."
-  -- The sender has just published a code that stays redeemable, so they must learn it was not revoked.
-  CTRevoke -> "Only admins can revoke codes. This code is now visible to all members."
+  CTRevoke -> "Only admins can revoke codes."
   CTBalance -> "Only owners can show an order's balance."
   CTRecordRefund -> "Only owners can record a balance refund."
   CTClose -> "Only owners can close a failed order."
