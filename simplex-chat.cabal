@@ -469,6 +469,7 @@ executable simplex-store-service
       StoreService.Names.Registration
       StoreService.Names.Reveal
       StoreService.Names.Revert
+      StoreService.Names.Sale
       StoreService.Names.Sender
       StoreService.Names.Signatures
       StoreService.Names.Store
@@ -496,6 +497,7 @@ executable simplex-store-service
       StoreService.Web.Names.Codes
       StoreService.Web.Names.Orders
       StoreService.Web.Names.Owner
+      StoreService.Web.Names.Queue
       StoreService.Web.Names.Records
       StoreService.Web.Names.Registration
       StoreService.Web.Names.Search
@@ -826,6 +828,7 @@ test-suite simplex-chat-test
       StoreService.Names.Registration
       StoreService.Names.Reveal
       StoreService.Names.Revert
+      StoreService.Names.Sale
       StoreService.Names.Sender
       StoreService.Names.Signatures
       StoreService.Names.Store
@@ -853,6 +856,7 @@ test-suite simplex-chat-test
       StoreService.Web.Names.Codes
       StoreService.Web.Names.Orders
       StoreService.Web.Names.Owner
+      StoreService.Web.Names.Queue
       StoreService.Web.Names.Records
       StoreService.Web.Names.Registration
       StoreService.Web.Names.Search

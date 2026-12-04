@@ -43,6 +43,7 @@ module Bots.StoreService.WebTests
     storeFixture,
     responseFixture,
     answerFixture,
+    stableRegistration,
     siteConfigJson,
     rcv,
     bounded,
@@ -293,7 +294,7 @@ badgeWebTests = do
     it "caps checkouts of every client together, counting only those that reach the provider" testInvoicesLimitForAll
     it "caps checkouts per IPv4 /24 and IPv6 /48 before the shared cap, so the refused ones take none of it" testCheckoutLimitPerNetwork
     it "admits a card checkout while the BTCPay ones are used up, the refused BTCPay ones taking none of the network's" testCardCheckoutPastSpentBTCPay
-    it "keys a checkout by the socket's IPv4 /24 or IPv6 /48 while forwarded addresses are not trusted" testCheckoutClientOfPeer
+    it "keys a checkout by the socket's IPv4 /24 or IPv6 /48, and its address by the IPv4 address or IPv6 /64, while forwarded addresses are not trusted" testCheckoutClientOfPeer
     it "refuses every badly signed webhook, logging only the first few of a minute" testWebhookRefusalLogCapped
     it "answers a poll at once with rate_limited while every hold slot is taken, and frees each slot after its hold" testHoldSlots
     it "runs a search's chain reads only in a free search slot, and frees each slot after them" testSearchSlots
@@ -305,7 +306,7 @@ badgeWebTests = do
   describe "StoreService names: sites" $ do
     it "answers GET /api/config on both ports with the publishable key and the names deployment, never cached" testServesSiteConfig
     it "serves both shells as built, whatever the mode and the key" testServesShellsAsBuilt
-    it "serves each site on its own port only, whatever the Host, and the API on both" testEachPortServesItsSite
+    it "serves each site on its own port only, whatever the Host, a path's page from its .html file, and the API on both" testEachPortServesItsSite
     it "listens on the badges port alone without the names site" testOneListenerWithoutTheNamesSite
     it "serves a names asset with its type" testServesANamesAsset
     it "keeps every traversal spelling on the names port inside the names build" testNamesTraversalRefused
@@ -479,7 +480,7 @@ testMigrationOrder = do
   [(a, b) | (a, b) <- zip declared (drop 1 declared), a >= b] `shouldBe` []
   let (badges, ours) = span (`elem` badgeMigrations) (map name storeServiceSchemaMigrations)
   badges `shouldBe` badgeMigrations
-  ours `shouldBe` ["20261013_names"]
+  ours `shouldBe` ["20261013_names", "20261202_names_sale"]
   length (mapMaybe toDownMigration storeServiceSchemaMigrations) `shouldBe` length storeServiceSchemaMigrations
   where
     badgeMigrations = ["20260915_badge_service_schema", "20260918_badge_group_ops", "20260925_badge_store_receipts", "20261012_badge_subscriptions"]
@@ -1310,6 +1311,9 @@ testServeWebappOff =
 namesShellHtml :: LB.ByteString
 namesShellHtml = "<!doctype html><title>simplex.domains</title>"
 
+namesRegisterHtml :: LB.ByteString
+namesRegisterHtml = "<!doctype html><title>register</title>"
+
 namesFont :: LB.ByteString
 namesFont = "wOF2 Manrope Bold"
 
@@ -1324,6 +1328,7 @@ prepareNamesDir root = do
   let namesDir = root </> "names"
   createDirectoryIfMissing True (namesDir </> "fonts" </> "Manrope")
   LB.writeFile (namesDir </> "index.html") namesShellHtml
+  LB.writeFile (namesDir </> "register.html") namesRegisterHtml
   LB.writeFile (namesDir </> namesFontPath) namesFont
   LB.writeFile (namesDir </> "manifest.webmanifest") namesManifest
   pure namesDir
@@ -1407,6 +1412,9 @@ testEachPortServesItsSite = bounded "each port its site" $ withBothSites $ \badg
     (statusOf badgesShell, responseBody badgesShell) `shouldBe` (200, shellHtml)
   namesIndex <- webGet names "/index.html"
   (statusOf namesIndex, responseBody namesIndex) `shouldBe` (200, namesShellHtml)
+  registerPage <- webGet names "/register"
+  (statusOf registerPage, responseBody registerPage) `shouldBe` (200, namesRegisterHtml)
+  (statusOf <$> webGet names "/code") `shouldReturn` 404
   (statusOf <$> webGet names ("/assets/" <> buildHash <> "/main.js")) `shouldReturn` 404
   (statusOf <$> webGet names "/sw.js") `shouldReturn` 404
   (statusOf <$> webGet badges ("/" <> namesFontPath)) `shouldReturn` 404
@@ -1583,8 +1591,13 @@ answerFixture :: String -> (Int, Maybe J.Object) -> IO ()
 answerFixture name (status, body) = storeFixture name status (J.Object . KM.mapWithKey stableId <$> body) Nothing
   where
     stableId k = \case
-      J.Object v | k == "registration" -> J.Object $ KM.insert "id" "registration" v
+      J.Object v | k == "registration" -> J.Object $ stableRegistration v
       v -> v
+
+stableRegistration :: J.Object -> J.Object
+stableRegistration v = KM.insert "id" "registration" $ case KM.lookup "payment" v of
+  Just (J.Object p) | KM.member "invoiceId" p -> KM.insert "payment" (J.Object $ KM.insert "invoiceId" "invoice" p) v
+  _ -> v
 
 timedGet :: WebClient -> String -> IO (NominalDiffTime, Response LB.ByteString)
 timedGet client target = do
@@ -1987,14 +2000,21 @@ testCardCheckoutPastSpentBTCPay = bounded "card past spent btcpay" $ withCheckou
 testCheckoutClientOfPeer :: IO ()
 testCheckoutClientOfPeer = do
   http <- newHttpEnv (listener (testServiceConfig "" False))
-  let from addr = checkoutClient http Wai.defaultRequest {Wai.remoteHost = addr, Wai.requestHeaders = [("X-Forwarded-For", "203.0.113.1")]}
+  let client addr = checkoutClient http Wai.defaultRequest {Wai.remoteHost = addr, Wai.requestHeaders = [("X-Forwarded-For", "203.0.113.1")]}
+      from = ccNetwork . client
+      at = ccAddress . client
       v4 a b c d = SockAddrInet 0 (tupleToHostAddress (a, b, c, d))
       v6 a b c d = SockAddrInet6 0 0 (tupleToHostAddress6 (a, b, c, d, 0, 0, 0, 1)) 0
+      host6 e = SockAddrInet6 0 0 (tupleToHostAddress6 (0x2001, 0xdb8, 1, 1, 0, 0, 0, e)) 0
   from (v4 198 51 100 1) `shouldBe` from (v4 198 51 100 200)
   from (v4 198 51 100 1) `shouldNotBe` from (v4 198 51 101 1)
   from (v6 0x2001 0xdb8 1 1) `shouldBe` from (v6 0x2001 0xdb8 1 0xffff)
   from (v6 0x2001 0xdb8 1 1) `shouldNotBe` from (v6 0x2001 0xdb8 2 1)
   from (SockAddrInet6 0 0 (tupleToHostAddress6 (0, 0, 0, 0, 0, 0xffff, 0xc633, 0x6407)) 0) `shouldBe` from (v4 198 51 100 1)
+  at (v4 198 51 100 1) `shouldNotBe` at (v4 198 51 100 200)
+  at (v6 0x2001 0xdb8 1 1) `shouldNotBe` at (v6 0x2001 0xdb8 1 0xffff)
+  at (host6 1) `shouldBe` at (host6 2)
+  at (SockAddrInet6 0 0 (tupleToHostAddress6 (0, 0, 0, 0, 0, 0xffff, 0xc633, 0x6407)) 0) `shouldBe` at (v4 198 51 100 7)
 
 checkoutFrom :: WebClient -> Text -> String -> IO Int
 checkoutFrom client methodText address =

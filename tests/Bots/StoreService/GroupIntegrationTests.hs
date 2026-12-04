@@ -1826,7 +1826,8 @@ expectedCommands =
     CBCCommand "record_refund" "Record a balance refund" (Just "<reference> <cents>"),
     CBCCommand "close" "Close a failed order" (Just "<reference>"),
     CBCCommand "unavailable" "Make a name unavailable" (Just "<name>"),
-    CBCCommand "available" "Make a name available again" (Just "<name>")
+    CBCCommand "available" "Make a name available again" (Just "<name>"),
+    CBCCommand "sale" "Show or switch the sale" (Just "[on|off]")
   ]
 
 advertisedCommands :: HasCallStack => ChatController -> Int64 -> IO (Maybe [ChatBotCommand])
