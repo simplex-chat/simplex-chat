@@ -30,7 +30,7 @@ import Bots.StoreService.NamesOrdersTests (communityEntry, ownerAText, termsEntr
 import Bots.StoreService.NamesProfilesTests (bakeryLink, channelData, contactData, jpeg, linkDataProfile, newsLink, parsed)
 import Bots.StoreService.NamesStoreTests (atNonce, commitFixture, hashFixture, issue, newEdit, order, ownerA, placeCode, setChannel, t0, usable)
 import Bots.StoreService.WebTests (answerOf, refusedWith, responseFixture, withServiceStore, withApp)
-import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (wait)
 import Control.Concurrent.STM
 import Control.Monad (forM_)
 import Crypto.Random (ChaChaDRG)
@@ -502,29 +502,30 @@ testOneDeadline g = withSearch g id (\ct -> ct {ctDeadline = deadline}) $ \s@Sea
   registeredWith node bakeryLink newsLink
   -- reads the registrar's constants, which a running service has read once
   fst <$> searchAlice s 12 `shouldReturn` 200
-  forM_ ["eth_call", "eth_getBlockByNumber"] $ \m -> setFault node m $ Slow $ deadline * 2 `div` 7
+  forM_ slowMethods $ \m -> setFault node m $ Slow $ deadline * 2 `div` 7
   (answer, elapsed) <- timed $ searchAlice s 12
   answer `shouldBe` refusedWith 503 "provider_unavailable"
-  elapsed `shouldSatisfy` (< 3)
+  elapsed `shouldSatisfy` (< 6)
+  forM_ slowMethods $ clearFault node
   answerRegistered node otherResolver
   searchFixture "search-registered-other" s 12 `shouldReturn` registeredAnswer [] otherRecords otherResolverText
   where
-    deadline = 2000000
+    deadline = 4000000
+    slowMethods = ["eth_call", "eth_getBlockByNumber"]
 
 testSlowTerms :: TVar ChaChaDRG -> IO ()
 testSlowTerms g = withSearch g id (\ct -> ct {ctDeadline = deadline}) $ \s@Search {node} -> do
   available node
   answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
-  setFault node "GET" $ Slow $ deadline * 3 `div` 2
-  (answer, elapsed) <- timed $ searchAlice s 12
+  (searching, gate) <- pausedAt node "GET" $ timed $ searchAlice s 12
+  (answer, elapsed) <- wait searching
   answer `shouldBe` refusedWith 503 "provider_unavailable"
-  elapsed `shouldSatisfy` (< 2)
-  clearFault node "GET"
-  threadDelay deadline
+  elapsed `shouldSatisfy` (< 4)
+  releaseGate gate
   searchAlice s 12 `shouldReturn` availableAnswer 10000
   fetchedTexts node `shouldReturn` [fakeTermsPath fakeGeneralTermsText]
   where
-    deadline = 1000000
+    deadline = 2000000
 
 testBadHash :: TVar ChaChaDRG -> IO ()
 testBadHash g = withSearch g id id $ \s -> do

@@ -11,6 +11,7 @@ import Bots.StoreService.NamesStoreTests (t0)
 import Bots.StoreService.WebTests (bounded, capturingStderr, refusedWith, renameTable, storeFixture, withServiceStore)
 import qualified Bots.StoreService.WebTests as WT
 import Bots.StoreService.WebUIMock (EphemeralWallet (..), newEphemeralWallet, walletFromCode)
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (Async, async, cancel, concurrently, wait)
 import Control.Concurrent.STM
 import Control.Monad (forM, forM_, when)
@@ -57,7 +58,6 @@ import StoreService.Names.Store (BodyHash, EditOutcome (..), EditState (..), New
 import StoreService.Names.Turns (newTurns)
 import StoreService.Web.Http (maxBodyBytes)
 import StoreService.Web.Names.Records (EditInvalid (..), editRequest, editResponse, recordsHandler)
-import System.Timeout (timeout)
 import Test.Hspec
 #if defined(dbPostgres)
 import Database.PostgreSQL.Simple (Only (..))
@@ -461,17 +461,16 @@ testConcurrentTwin g = withSetup g $ \s@Setup {node, records} -> do
 testPendingFromArrival :: TVar ChaChaDRG -> IO ()
 testPendingFromArrival g = withSetup g $ \s@Setup {node, records} -> do
   req <- ownerEdit s viemChannelLink
-  -- three block reads before the send: the deadline check, the name status and the market's fees
-  setFault node "eth_getBlockByNumber" $ Slow slowBlock
-  arrived <- getCurrentTime
-  answer <- timeout (4 * waitFromArrival) $ relayEdit records {rsPendingAfter = waitFromArrival} req
-  elapsed <- (`diffUTCTime` arrived) <$> getCurrentTime
-  answer `shouldBe` Just EAPending
+  (relaying, gate) <- pausedAt node "eth_getBlockByNumber" $ relayEdit records {rsPendingAfter = waitFromArrival} req
+  threadDelay $ 2 * waitFromArrival
+  releaseGate gate
+  _ <- bounded "the sent transaction" $ awaitSent node 1
+  sent <- getCurrentTime
+  answerOf relaying `shouldReturn` EAPending
+  elapsed <- (`diffUTCTime` sent) <$> getCurrentTime
   length <$> sentTransactions node `shouldReturn` 1
-  -- the checks and the send take about 4.5 s, so a wait started after them would end near 7 s
-  elapsed `shouldSatisfy` (< 5.6)
+  elapsed `shouldSatisfy` (< 2)
   where
-    slowBlock = 1500000
     waitFromArrival = 2500000
 
 testRoundFails :: TVar ChaChaDRG -> IO ()
