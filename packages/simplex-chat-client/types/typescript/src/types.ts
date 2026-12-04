@@ -1079,6 +1079,7 @@ export interface CIMeta {
   itemTimed?: CITimed
   itemLive?: boolean
   userMention: boolean
+  priority?: number // int
   hasLink: boolean
   deletable: boolean
   editable: boolean
@@ -2039,6 +2040,8 @@ export interface ChatSettings {
 export interface ChatStats {
   unreadCount: number // int
   unreadMentions: number // int
+  unreadSilent: number // int
+  unreadHighPriority: number // int
   reportsCount: number // int
   minUnreadItemId: number // int64
   unreadChat: boolean
@@ -2171,6 +2174,7 @@ export interface ComposedMessage {
   quotedItemId?: number // int64
   msgContent: MsgContent
   mentions: {[key: string]: number} // string : int64
+  priority?: number // int
 }
 
 export type ConditionsAcceptance = ConditionsAcceptance.Accepted | ConditionsAcceptance.Required
@@ -2591,6 +2595,12 @@ export interface E2EInfo {
   pqEnabled?: boolean
 }
 
+export interface EditingGroupPreference {
+  enable: GroupFeatureEnabled
+  role?: GroupMemberRole
+  duration?: number // int
+}
+
 export type ErrorType = 
   | ErrorType.BLOCK
   | ErrorType.SESSION
@@ -2991,6 +3001,8 @@ export interface FullGroupPreferences {
   sessions: RoleGroupPreference
   comments: CommentsGroupPreference
   signMessages: GroupPreference
+  msgPriority: RoleGroupPreference
+  editing: EditingGroupPreference
   commands: ChatBotCommand[]
 }
 
@@ -3066,6 +3078,8 @@ export enum GroupFeature {
   Sessions = "sessions",
   Comments = "comments",
   SignMessages = "signMessages",
+  MsgPriority = "msgPriority",
+  Editing = "editing",
 }
 
 export enum GroupFeatureEnabled {
@@ -3288,6 +3302,8 @@ export interface GroupPreferences {
   sessions?: RoleGroupPreference
   comments?: CommentsGroupPreference
   signMessages?: GroupPreference
+  msgPriority?: RoleGroupPreference
+  editing?: EditingGroupPreference
   commands?: ChatBotCommand[]
 }
 
@@ -5939,6 +5955,7 @@ export interface UIThemeEntityOverrides {
 export interface UpdatedMessage {
   msgContent: MsgContent
   mentions: {[key: string]: number} // string : int64
+  priority?: number // int
 }
 
 export interface User {
