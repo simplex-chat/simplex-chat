@@ -17,7 +17,9 @@ trap 'rm -rf "$tmp"' EXIT
 
 # The linker resolves symbols by name only, so the stub signatures are not checked.
 sed -n 's/^extern [^(]*[ *]\([a-z_]*\)(.*/\1/p' "$IOS_DIR/SimpleXChat/SimpleX.h" "$IOS_DIR/SimpleXChat/hs_init.c" \
-    | sort -u | sed -E -e 's/^(chat_migrate_init|chat_migrate_init_key)$/void *calloc(unsigned long, unsigned long); char *\1(void) { return calloc(1, 1); }/' -e t -e 's/.*/void &(void) {}/' > "$tmp/stubs.c"
+    | sort -u | sed -E -e 's/^(chat_migrate_init|chat_migrate_init_key|chat_resize_image|chat_resize_image_uri|chat_resize_image_file|chat_resize_image_file_uri)$/void *calloc(unsigned long, unsigned long); char *\1(void) { return calloc(1, 1); }/' -e t \
+        -e 's/^(chat_image_open_file|chat_image_open_picked_file|chat_image_open_data_uri)$/void *\1(void) { return 0; }/' -e t \
+        -e 's/^chat_image_next_frame$/int &(void) { return -1; }/' -e t -e 's/.*/void &(void) {}/' > "$tmp/stubs.c"
 
 if [ ! -s "$tmp/stubs.c" ]; then
     echo "Error: no extern functions found in SimpleX.h and hs_init.c" >&2

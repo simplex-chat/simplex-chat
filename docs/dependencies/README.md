@@ -37,3 +37,5 @@
 The WebP test images in [tests/fixtures/webp](../../tests/fixtures/webp) are made from the repository's own test images [test.jpg](../../tests/fixtures/test.jpg) and [logo-large-rgba.png](../../tests/fixtures/logo-large-rgba.png) and from images of one colour by cwebp of libwebp 1.6.0, `animated.webp` and `animated-4097x128.webp` with two frames of `lossy.webp`, and are distributed under the licence of this repository.
 
 The AVIF test image [tests/fixtures/avif/white_1x1.avif](../../tests/fixtures/avif/white_1x1.avif), one white pixel, is the test image `white_1x1.avif` of [libavif](https://github.com/AOMediaCodec/libavif) 1.4.2 and is distributed under the licence of libavif ([BSD-2-clause](../../tests/fixtures/avif/LICENSE)).
+
+The AVIF test image [tests/fixtures/avif/grey_4400x64.avif](../../tests/fixtures/avif/grey_4400x64.avif), one AV1 frame of 4400 by 64 grey pixels written for this repository, is distributed under the licence of this repository.

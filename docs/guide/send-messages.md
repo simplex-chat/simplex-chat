@@ -49,6 +49,12 @@ other apps, with their share button.
 
 On desktop, you can also paste images and files, or drag them into the chat.
 
+On iOS, when the app cannot use an image that you choose from the library or
+paste, it does not add the image and shows "Image cannot be used". A received
+image that the app cannot show appears as its preview with ×, or as a grey
+rectangle with × when it has no preview, and a tap on it shows "Image cannot be
+shown". The full-screen view shows "Image cannot be shown" in its place.
+
 Files can be up to 1 GB, or larger with a [supporter
 badge](./supporter-badges.md).
 

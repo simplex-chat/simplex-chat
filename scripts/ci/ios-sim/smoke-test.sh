@@ -5,7 +5,10 @@
 # For an app in the derived data of a build, it then renders the previews of the SimpleX Snapshots tests to the snapshots
 # folder of the output dir (snapshots.sh).
 # With "images" it then turns off the encryption of local files, creates a group and sends tests/fixtures/test.jpg and
-# logo-large-rgba.png picked in the photo library, and checks the pixel sizes of the sent files.
+# logo-large-rgba.png picked in the photo library, and checks the pixel sizes of the sent files; it then sends
+# animated.gif picked in the photo library, checks that its file is sent unchanged, and that its bubble plays; then
+# animated-1921x1920.gif, an animation outside the bounds of animations, and checks that its file is sent unchanged,
+# and that its bubble shows its first frame.
 # Usage: scripts/ci/ios-sim/smoke-test.sh <path to SimpleX.app> <output dir> [images]
 # Each step saves a screenshot and an accessibility tree to the output dir and prints the tree to the log.
 # Later steps of the job get SIM_UDID and UI_OUT, with the simulator still running.
@@ -20,7 +23,11 @@ ui=$(dirname "$0")/ui
 fixtures=$(cd "$(dirname "$0")/../../../tests/fixtures" && pwd)
 test_card_x=66
 logo_x=200
+animation_x=334
 photo_y=412
+large_animation_x=66
+large_animation_y=547
+screen_scale=3
 picker_done_x=363
 picker_done_y=144
 mkdir -p "$UI_OUT"
@@ -148,10 +155,8 @@ app_resized_images() {
   grep -cE "resizeImageTo(Str|Data)Size final" "$UI_OUT/app.log" || true
 }
 
-send_image() {
-  local ext=$1 photo_x=$2 size=$3 sent resized
-  sent=$(sent_files "$ext")
-  resized=$(app_resized_images)
+send_picked() {
+  local ext=$1 photo_x=$2 photo_y=$3
   tap_element Button "Attachements" || fail "no attachment button"
   "$ui" tap "Choose from library"
   sleep 3
@@ -163,11 +168,59 @@ send_image() {
   "$ui" shot "preview-$ext"
   "$ui" find multiply || fail "$ext: no image preview in the compose area"
   tap_element Button "[^\"]*arrow[^\"]*" || fail "no send button"
+}
+
+send_image() {
+  local ext=$1 photo_x=$2 size=$3 sent resized
+  sent=$(sent_files "$ext")
+  resized=$(app_resized_images)
+  send_picked "$ext" "$photo_x" "$photo_y"
   sent_file "$ext" "$sent" || fail "$ext: no .$ext file sent"
   "$ui" shot "sent-$ext"
   [ "$(sent_size "$ext")" = "$size" ] || fail "$ext: the sent image is $(sent_size "$ext"), not $size"
   [ "$(app_resized_images)" -eq "$resized" ] || fail "$ext: the app resized the image in place of the core"
   echo "$ext: the picked image was previewed and sent as a $size .$ext file"
+}
+
+newest_picture() {
+  "$ui" tree | sed -nE 's/^Image "" value=null at ([0-9]+),([0-9]+) size ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/p' | awk '$3 > 100' | sort -n -k 2 | tail -n 1
+}
+
+picture_plays() {
+  local x y w h i frames=$UI_OUT/animation
+  read -r x y w h < <(newest_picture) || return 1
+  mkdir -p "$frames"
+  for i in 1 2 3 4 5 6 7 8; do
+    xcrun simctl io "$SIM_UDID" screenshot "$frames/$i.png" > /dev/null
+  done
+  for i in 1 2 3 4 5 6 7 8; do
+    sips --cropOffset $((y * screen_scale)) $((x * screen_scale)) -c $((h * screen_scale)) $((w * screen_scale)) -s format bmp "$frames/$i.png" --out "$frames/$i.bmp" > /dev/null
+  done
+  [ "$(md5 -q "$frames"/*.bmp | sort -u | wc -l)" -gt 1 ]
+}
+
+first_frame_shown() {
+  local x y w h i colour frames=$UI_OUT/first-frame
+  read -r x y w h < <(newest_picture) || return 1
+  mkdir -p "$frames"
+  for i in 1 2 3 4 5 6 7 8; do
+    xcrun simctl io "$SIM_UDID" screenshot "$frames/$i.png" > /dev/null
+    sips --cropOffset $(((y + h / 2) * screen_scale)) $(((x + w / 2) * screen_scale)) -c 1 1 -s format bmp "$frames/$i.png" --out "$frames/$i.bmp" > /dev/null
+    colour=$(tail -c 4 "$frames/$i.bmp" | xxd -p)
+    echo "the centre of the picture in shot $i is $colour (blue, green, red, alpha)"
+    [ "${#colour}" -eq 8 ] || return 1
+    [ $((16#${colour:4:2})) -ge 200 ] && [ $((16#${colour:2:2})) -le 60 ] && [ $((16#${colour:0:2})) -le 60 ] || return 1
+  done
+}
+
+send_animation() {
+  local fixture=$1 photo_x=$2 photo_y=$3 sent original
+  sent=$(sent_files gif)
+  send_picked gif "$photo_x" "$photo_y"
+  sent_file gif "$sent" || fail "$fixture: the animation was not sent as a .gif file"
+  "$ui" shot "sent-${fixture%.gif}"
+  original=$(find "$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" group.chat.simplex.app)" "$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" data)" -name "IMG_*.gif" -exec ls -t {} + 2> /dev/null | sed -n 1p)
+  cmp -s "$original" "$fixtures/$fixture" || fail "$fixture: the sent file differs from the picked animation"
 }
 
 xcrun simctl install "$SIM_UDID" "$app"
@@ -227,5 +280,13 @@ if [ "$cases" = images ]; then
   create_group
   send_image jpg "$test_card_x" 1280x720
   send_image png "$logo_x" 1630x466
+  xcrun simctl addmedia "$SIM_UDID" "$fixtures/animated.gif"
+  send_animation animated.gif "$animation_x" "$photo_y"
+  picture_plays || fail "animated.gif: the sent animation does not play"
+  echo "animated.gif: the picked animation was sent as its file and plays in the chat"
+  xcrun simctl addmedia "$SIM_UDID" "$fixtures/animated-1921x1920.gif"
+  send_animation animated-1921x1920.gif "$large_animation_x" "$large_animation_y"
+  first_frame_shown || fail "animated-1921x1920.gif: the sent animation is not shown as its first frame"
+  echo "animated-1921x1920.gif: the picked animation outside the bounds was sent as its file and is shown as its first frame"
   echo "smoke test passed: images"
 fi

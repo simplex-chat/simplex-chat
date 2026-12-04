@@ -45,6 +45,12 @@ final class HostingCell<Hosted: View>: UIView, ReusableView {
         }
     }
 
+    func invalidateContentSize() {
+        hostingController.view.setNeedsLayout()
+        hostingController.view.layoutIfNeeded()
+        hostingController.view.invalidateIntrinsicContentSize()
+    }
+
     func prepareForReuse() {
         //super.prepareForReuse()
         hostingController.rootView = nil

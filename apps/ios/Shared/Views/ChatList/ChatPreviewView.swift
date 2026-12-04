@@ -405,10 +405,12 @@ struct ChatPreviewView: View {
         case let .link(_, preview):
             smallContentPreview(size: dynamicMediaSize) {
                 ZStack(alignment: .topTrailing) {
-                    Image(uiImage: imageFromBase64(preview.image) ?? UIImage(systemName: "arrow.up.right")!)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: dynamicMediaSize, height: dynamicMediaSize)
+                    Base64Image(preview.image) { uiImage in
+                        Image(uiImage: uiImage ?? UIImage(systemName: "arrow.up.right")!)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: dynamicMediaSize, height: dynamicMediaSize)
+                    }
                     ZStack {
                         Image(systemName: "arrow.up.right")
                             .resizable()
@@ -426,11 +428,15 @@ struct ChatPreviewView: View {
             }
         case let .image(_, image):
             smallContentPreview(size: dynamicMediaSize) {
-                CIImageView(chatItem: ci, preview: imageFromBase64(image), maxWidth: dynamicMediaSize, smallView: true, showFullScreenImage: $showFullscreenGallery)
+                Base64Image(image) { preview in
+                    CIImageView(chatItem: ci, preview: preview, maxWidth: dynamicMediaSize, smallView: true, showFullScreenImage: $showFullscreenGallery)
+                }
             }
         case let .video(_,image, duration):
             smallContentPreview(size: dynamicMediaSize) {
-                CIVideoView(chatItem: ci, preview: imageFromBase64(image), duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)
+                Base64Image(image) { preview in
+                    CIVideoView(chatItem: ci, preview: preview, duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)
+                }
             }
         case let .voice(_, duration):
             smallContentPreviewVoice(size: dynamicMediaSize) {

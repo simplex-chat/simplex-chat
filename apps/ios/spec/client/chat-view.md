@@ -108,6 +108,7 @@ The main conversation view. Key responsibilities:
 | [`ChatItemWithMenu`](../../Shared/Views/Chat/ChatView.swift#L1600) | L1600 | Wraps each chat item with context menu |
 | [`FloatingButtonModel`](../../Shared/Views/Chat/ChatView.swift#L2787) | L2787 | Manages scroll-to-bottom button state |
 | [`ReactionContextMenu`](../../Shared/Views/Chat/ChatView.swift#L2974) | L2974 | Reaction picker context menu |
+| [`ContactReactionMenu`](../../Shared/Views/Chat/ChatView.swift#L3317) | L3317 | Reaction context menu of a direct chat, with the avatars decoded off the main thread |
 | [`ToggleNtfsButton`](../../Shared/Views/Chat/ChatView.swift#L3072) | L3072 | Mute/unmute notifications button |
 | [`ContentFilter`](../../Shared/Views/Chat/ChatView.swift#L3124) | L3124 | Enum for message content filter types |
 | [`deleteMessages()`](../../Shared/Views/Chat/ChatView.swift#L2870) | L2870 | Deletes messages with confirmation |
@@ -226,6 +227,8 @@ Renders group invitation with accept/reject buttons.
 
 Renders inline images. Tapping opens `FullScreenMediaView` for zooming/panning. Images are compressed to `MAX_IMAGE_SIZE` (255KB) before sending.
 
+The file of a loaded item is decoded by the core in its sandbox, off the main thread on at most four threads, at the size of the bubble ([`DecodedImageView`](../../SimpleXChat/ImageUtils.swift#L291), [`loadedImageRequest`](../../SimpleXChat/ImageUtils.swift#L51)); the sender's preview is shown until the picture is decoded. A picture that the core refuses or does not decode is shown as the preview, or as a grey 4:3 rectangle when the preview is absent or refused too, with the × mark, and a tap shows that it cannot be shown. Decoded pictures are kept in [`DecodedImages`](../../SimpleXChat/ImageUtils.swift#L199), so that a body evaluation decodes nothing, and each view keeps the picture it shows when the cache drops it. A removed view cancels its decode, and a queued decode that no view waits for is skipped. A quote keeps the place of its picture while the picture is decoded, and is shown without it when the core refuses or does not decode the picture ([`ciQuoteView`](../../Shared/Views/Chat/ChatItem/FramedItemView.swift#L291)), so that the width of the bubble is the same as with a decoded picture.
+
 ### [CIVideoView](../../Shared/Views/Chat/ChatItem/CIVideoView.swift#L16)
 
 **File**: [`Shared/Views/Chat/ChatItem/CIVideoView.swift`](../../Shared/Views/Chat/ChatItem/CIVideoView.swift)
@@ -256,17 +259,17 @@ Sheet with a viewer of Markdown files up to `MAX_MARKDOWN_VIEW_SIZE` (1 MB), for
 
 Renders link preview cards with OpenGraph metadata (title, description, image).
 
-### [AnimatedImageView](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift#L11)
+### [AnimatedImageView](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift#L20)
 
 **File**: [`Shared/Views/Chat/ChatItem/AnimatedImageView.swift`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift)
 
-Renders animated GIF images.
+Plays animations whose frames the core decodes in one session, while the view is shown ([`playAnimation`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift#L89)); while the app is not active, as `AppSheetState.scenePhaseActive` states, because the scene phase in the environment of a chat row is `.background`, it waits on its frame and keeps its loop and debt, so that an animation that stopped stays stopped: a frame declared at 10 ms or less is shown for 100 ms, others for at least 20 ms; the wait after a frame is the longer of its duration and its decode time, which excludes the wait for one of the two decoder threads of animations; a frame decoded in more than 100 ms adds 2 to a debt, any other takes 1 from it, and the animation stops on its frame at 4, after a frame decoded in more than 1 s, or after a frame error. The core opens an animation outside its bounds as its first frame, which the bubble and the full-screen view show as a still picture ([`decodeImage`](../../SimpleXChat/ImageUtils.swift#L182)). A removed view cancels the open and the frame decodes that wait for a decoder thread.
 
-### [FullScreenMediaView](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L16)
+### [FullScreenMediaView](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L28)
 
 **File**: [`Shared/Views/Chat/ChatItem/FullScreenMediaView.swift`](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift)
 
-Full-screen media viewer with zoom, pan, and share actions. Supports images and videos.
+Full-screen media viewer with zoom, pan, and share actions. Supports images and videos. Each image is decoded by the core at full size ([`fullImageRequest`](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L19)), with the bubble's picture or the preview shown until then; an image that the core refuses or does not decode shows "Image cannot be shown".
 
 ---
 
@@ -403,6 +406,8 @@ bottom padding     newest row: 8pt; above a date separator: terminalLevelStep; o
 `ChatView` passes `olderRow`, the row of the nearest shown older item (`MergedItems.olderShownRow`). `MergedItem.revealed`: true for `.single`, the flag of `.grouped`.
 
 A visible cell is rebuilt when the hash of its merged item changes ([`ListItem.genHash`](../../Shared/Views/Chat/ChatItemsMerger.swift#L284)). The hash of a single item includes whether the older item (`nextItem`) is one-line, so the cell is rebuilt, and `terminalRowGap` computed again, when an edit adds or removes its line break or block markdown. The gap of a grouped row does not depend on the older item's lines: its newest item is a deleted item or an event (`mergeCategory`), which is not one-line. The hash also includes whether the newer item (`prevItem`) has deleted content, as its `mergeCategory` does for marked deleted items, so the time is shown again when the newer item is deleted (`getItemSeparation`).
+
+Visible cells are measured again, without a rebuild, when the list returns to a window, and while it is in one at most every 50 ms after a view receives a picture decoded off the main thread ([`DecodedImages.decodedForView`](../../SimpleXChat/ImageUtils.swift#L201), observed in [`EndlessScrollView`](../../Shared/Views/Chat/EndlessScrollView.swift#L160)), and the list is laid out again when a height changed, so that a row is measured with its pictures.
 
 ### Items
 
@@ -707,8 +712,8 @@ Sole channel owner cannot leave (only delete). Guard: `members.filter({ $0.wrapp
 | Feature event | [`Shared/Views/Chat/ChatItem/CIChatFeatureView.swift`](../../Shared/Views/Chat/ChatItem/CIChatFeatureView.swift) | [L14](../../Shared/Views/Chat/ChatItem/CIChatFeatureView.swift#L14) |
 | Decryption error | [`Shared/Views/Chat/ChatItem/CIRcvDecryptionError.swift`](../../Shared/Views/Chat/ChatItem/CIRcvDecryptionError.swift) | [L16](../../Shared/Views/Chat/ChatItem/CIRcvDecryptionError.swift#L16) |
 | Integrity error | [`Shared/Views/Chat/ChatItem/IntegrityErrorItemView.swift`](../../Shared/Views/Chat/ChatItem/IntegrityErrorItemView.swift) | [L14](../../Shared/Views/Chat/ChatItem/IntegrityErrorItemView.swift#L14) |
-| Full-screen media | [`Shared/Views/Chat/ChatItem/FullScreenMediaView.swift`](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift) | [L16](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L16) |
-| Animated image | [`Shared/Views/Chat/ChatItem/AnimatedImageView.swift`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift) | [L11](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift#L11) |
+| Full-screen media | [`Shared/Views/Chat/ChatItem/FullScreenMediaView.swift`](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift) | [L28](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L28) |
+| Animated image | [`Shared/Views/Chat/ChatItem/AnimatedImageView.swift`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift) | [L20](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift#L20) |
 | Framed voice | [`Shared/Views/Chat/ChatItem/FramedCIVoiceView.swift`](../../Shared/Views/Chat/ChatItem/FramedCIVoiceView.swift) | [L16](../../Shared/Views/Chat/ChatItem/FramedCIVoiceView.swift#L16) |
 | Member contact | [`Shared/Views/Chat/ChatItem/CIMemberCreatedContactView.swift`](../../Shared/Views/Chat/ChatItem/CIMemberCreatedContactView.swift) | [L14](../../Shared/Views/Chat/ChatItem/CIMemberCreatedContactView.swift#L14) |
 | Terminal layout | [`Shared/Views/Chat/ChatItem/TerminalItemView.swift`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift) | [L4](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L4) |

@@ -301,6 +301,7 @@ Each preset defines per-theme color tints (`PresetWallpaper.colors[DefaultTheme]
 
 Users can set a custom image as wallpaper:
 - Stored in `Documents/wallpapers/` directory
+- Resized by the core from the picked file to at most 5 MB, off the main thread ([`saveWallpaper`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1161)); a picture the core does not decode is converted by the platform first
 - Scaled and tiled to fill the chat background
 - Custom wallpapers can be combined with color overrides
 
@@ -315,6 +316,8 @@ enum WallpaperType {
     case empty                                      // No wallpaper
 }
 ```
+
+A custom image file is decoded by the core in its sandbox ([`loadImage`](../../SimpleXChat/Theme/ChatWallpaperTypes.swift#L335)) when [`ChatViewBackground`](../../Shared/Views/Helpers/ChatWallpaper.swift#L13) is shown, and kept in `WallpaperType.cachedImages`; `uiImage` returns a preset or a decoded image without a decode, and `hasImage` tells whether a preset or an image file exists. A theme's wallpaper is imported and exported through the core's resize calls.
 
 ### [AppWallpaper](../../SimpleXChat/Theme/ThemeTypes.swift#L142) (Resolved)
 

@@ -710,6 +710,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(CIFeaturePreferenceView_Previews.self, allSizes: true),
         SnapshotScene(CIFileView_Previews.self, allSizes: true),
         SnapshotScene(CIGroupInvitationView_Previews.self, allSizes: true),
+        SnapshotScene(CIImageView_Failed_Previews.self),
         SnapshotScene(CIInvalidJSONView_Previews.self, allSizes: true),
         SnapshotScene(CIMemberCreatedContactView_Previews.self, allSizes: true),
         SnapshotScene(CIMetaView_Previews.self, allSizes: true),
@@ -758,6 +759,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(FramedItemView_Deleted_Previews.self, allSizes: true),
         SnapshotScene(FramedItemView_Edited_Previews.self, allSizes: true),
         SnapshotScene(FramedItemView_Previews.self, allSizes: true),
+        SnapshotScene(FullScreenMediaView_Failed_Previews.self),
         SnapshotScene(GetStakeBanner_Previews.self),
         SnapshotScene(GroupChatInfoView_DeleteAndBan_Previews.self),
         SnapshotScene(GroupChatInfoView_Members_Previews.self),
@@ -1200,7 +1202,6 @@ private struct ChatRows: View {
     }
 
     var body: some View {
-        let wallpaperImage = theme.wallpaper.type.image
         let wallpaperType = theme.wallpaper.type
         let backgroundColor = theme.wallpaper.background ?? wallpaperType.defaultBackgroundColor(theme.base, theme.colors.background)
         let tintColor = theme.wallpaper.tint ?? wallpaperType.defaultTintColor(theme.base)
@@ -1215,8 +1216,8 @@ private struct ChatRows: View {
         .background {
             if terminal {
                 backgroundColor
-            } else if let wallpaperImage {
-                Color.clear.modifier(ChatViewBackground(image: wallpaperImage, imageType: wallpaperType, background: backgroundColor, tint: tintColor))
+            } else if wallpaperType.hasImage {
+                Color.clear.modifier(ChatViewBackground(imageType: wallpaperType, background: backgroundColor, tint: tintColor))
             } else {
                 theme.colors.background
             }

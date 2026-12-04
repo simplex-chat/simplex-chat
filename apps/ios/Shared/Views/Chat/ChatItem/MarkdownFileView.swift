@@ -59,7 +59,7 @@ private func replacingControlChar(_ s: Unicode.Scalar) -> Unicode.Scalar {
 // decodedText replaces control characters, so the text has no U+0001 of its own
 private let lessThanStandIn = "\u{1}"
 
-private func htmlShowingTagsAsText(_ text: String) -> String {
+func htmlShowingTagsAsText(_ text: String) -> String {
     MarkdownParser(modifiers: [imagesWithinBudget()])
         .html(from: text.replacingOccurrences(of: "<", with: lessThanStandIn, options: .literal))
         .replacingOccurrences(of: lessThanStandIn, with: "&lt;", options: .literal)
@@ -117,17 +117,22 @@ private func imagesWithinBudget() -> Modifier {
         let src = image.html.dropFirst("<img src=\"".count).prefix(while: { $0 != "\"" })
         guard src.hasPrefix("data:image/") else { return escapedHTML(image.markdown) }
         let parts = src.split(separator: ",", maxSplits: 1)
-        guard parts.count == 2,
+        guard pixels > 0,
+              parts.count == 2,
               parts[0].hasSuffix(";base64"),
               let data = Data(base64Encoded: String(parts[1])),
               ImageFileType.jpeg.matches(data) || ImageFileType.png.matches(data),
-              let size = UIImage(data: data)?.size,
-              size.width <= MAX_MARKDOWN_IMAGE_DIMENSION,
-              size.height <= MAX_MARKDOWN_IMAGE_DIMENSION,
-              size.width * size.height <= pixels
+              let decoded = decodeImage(ImageRequest(.dataURI(String(src)), maxWidth: Int(MAX_MARKDOWN_IMAGE_DIMENSION) + 1, maxHeight: Int(MAX_MARKDOWN_IMAGE_DIMENSION) + 1)).image
         else { return "" }
+        let size = decoded.size
+        let available = pixels
         pixels -= size.width * size.height
-        return "<img src=\"\(src)\"/>"
+        guard size.width <= MAX_MARKDOWN_IMAGE_DIMENSION,
+              size.height <= MAX_MARKDOWN_IMAGE_DIMENSION,
+              size.width * size.height <= available,
+              let png = decoded.pngData()
+        else { return "" }
+        return "<img src=\"data:image/png;base64,\(png.base64EncodedString())\"/>"
     }
 }
 

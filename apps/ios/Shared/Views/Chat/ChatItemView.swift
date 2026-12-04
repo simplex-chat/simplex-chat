@@ -93,7 +93,7 @@ struct ChatItemView: View {
     }
 
     private func framedItemView() -> some View {
-        let preview = chatItem.content.msgContent
+        let previewStr = chatItem.content.msgContent
             .flatMap {
                 switch $0 {
                 case let .image(_, image): image
@@ -101,27 +101,28 @@ struct ChatItemView: View {
                 default: nil
                 }
             }
-            .flatMap { imageFromBase64($0) }
-        let adjustedMaxWidth = {
-            if let preview, preview.size.width <= preview.size.height {
-                maxWidth * 0.75
-            } else {
-                maxWidth
-            }
-        }()
-        return FramedItemView(
-            chat: chat,
-            im: im,
-            chatItem: chatItem,
-            scrollToItem: scrollToItem,
-            scrollToItemId: $scrollToItemId,
-            preview: preview,
-            maxWidth: maxWidth,
-            imgWidth: adjustedMaxWidth,
-            videoWidth: adjustedMaxWidth,
-            allowMenu: $allowMenu,
-            endButton: endButton
-        )
+        return Base64Image(previewStr) { preview in
+            let adjustedMaxWidth = {
+                if let preview, preview.size.width <= preview.size.height {
+                    maxWidth * 0.75
+                } else {
+                    maxWidth
+                }
+            }()
+            FramedItemView(
+                chat: chat,
+                im: im,
+                chatItem: chatItem,
+                scrollToItem: scrollToItem,
+                scrollToItemId: $scrollToItemId,
+                preview: preview,
+                maxWidth: maxWidth,
+                imgWidth: adjustedMaxWidth,
+                videoWidth: adjustedMaxWidth,
+                allowMenu: $allowMenu,
+                endButton: endButton
+            )
+        }
     }
 }
 

@@ -9,8 +9,8 @@
 import Foundation
 import SwiftUI
 import AVKit
-import SwiftyGif
 import LinkPresentation
+import UniformTypeIdentifiers
 
 public func getLoadedFileSource(_ file: CIFile?) -> CryptoFile? {
     if let file = file, file.loaded {
@@ -19,30 +19,316 @@ public func getLoadedFileSource(_ file: CIFile?) -> CryptoFile? {
     return nil
 }
 
-private let MAX_IMAGE_DIMENSION = 4320
-private let MAX_PREVIEW_DIMENSION = 1024
-private let MAX_SOURCE_IMAGE_DIMENSION = 16384
-private let MAX_SOURCE_IMAGE_PIXELS = 8192 * 8192
+public let MAX_IMAGE_DIMENSION = 4320
+public let MAX_PREVIEW_DIMENSION = 1024
 
-public func getLoadedImage(_ file: CIFile?) -> UIImage? {
-    if let fileSource = getLoadedFileSource(file) {
-        let filePath = getAppFilePath(fileSource.filePath)
-        do {
-            let data = try getFileData(filePath, fileSource.cryptoArgs)
-            guard isImageFile(data), let image = imageSource(data, maxSide: MAX_SOURCE_IMAGE_DIMENSION) else { return nil }
-            if image.side > MAX_IMAGE_DIMENSION { return downsampleImage(image.source, maxPixelSize: MAX_IMAGE_DIMENSION as NSNumber) }
-            let img = UIImage(data: data)
-            do {
-                try img?.setGifFromData(data, levelOfIntegrity: 1.0)
-                return img
-            } catch {
-                return UIImage(data: data)
-            }
-        } catch {
+public enum ImageSource: Hashable, Sendable {
+    case file(URL, CryptoFileArgs?)
+    case pickedFile(URL)
+    case dataURI(String)
+}
+
+public struct ImageRequest: Hashable, Sendable {
+    public let source: ImageSource
+    public let maxWidth: Int
+    public let maxHeight: Int
+
+    public init(_ source: ImageSource, maxWidth: Int, maxHeight: Int) {
+        self.source = source
+        self.maxWidth = max(1, maxWidth)
+        self.maxHeight = max(1, maxHeight)
+    }
+
+    public init(_ source: ImageSource, maxSize: CGSize, scale: CGFloat) {
+        self.init(source, maxWidth: imagePixels(maxSize.width * scale), maxHeight: imagePixels(maxSize.height * scale))
+    }
+}
+
+private func imagePixels(_ side: CGFloat) -> Int {
+    side.isFinite ? Int(min(CGFloat(MAX_IMAGE_DIMENSION), side.rounded(.up))) : MAX_IMAGE_DIMENSION
+}
+
+public func loadedImageRequest(_ file: CIFile?, maxSize: CGSize, scale: CGFloat) -> ImageRequest? {
+    getLoadedFileSource(file).map {
+        ImageRequest(.file(getAppFilePath($0.filePath), $0.cryptoArgs), maxSize: maxSize, scale: scale)
+    }
+}
+
+public struct ChatImageAPI {
+    public var open: (ImageRequest, UnsafeMutablePointer<chat_image_info>) -> UnsafeMutableRawPointer?
+    public var nextFrame: (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>, Int32, Int32) -> Int32
+    public var close: (UnsafeMutableRawPointer) -> Void
+
+    public init(
+        open: @escaping (ImageRequest, UnsafeMutablePointer<chat_image_info>) -> UnsafeMutableRawPointer?,
+        nextFrame: @escaping (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>, Int32, Int32) -> Int32,
+        close: @escaping (UnsafeMutableRawPointer) -> Void
+    ) {
+        self.open = open
+        self.nextFrame = nextFrame
+        self.close = close
+    }
+}
+
+public var chatImageAPI = ChatImageAPI(
+    open: { request, info in
+        let (w, h) = (Int32(request.maxWidth), Int32(request.maxHeight))
+        return switch request.source {
+        case let .file(url, cryptoArgs?): chat_image_open_file(url.path, cryptoArgs.fileKey, cryptoArgs.fileNonce, w, h, info)
+        case let .file(url, nil): chat_image_open_file(url.path, nil, nil, w, h, info)
+        case let .pickedFile(url): chat_image_open_picked_file(url.path, w, h, info)
+        case let .dataURI(uri): chat_image_open_data_uri(uri, w, h, info)
+        }
+    },
+    nextFrame: { chat_image_next_frame($0, $1, $2, $3) },
+    close: { chat_image_close($0) }
+)
+
+private let CHAT_IMAGE_BGRA: Int32 = 1
+
+public struct ImageFrame {
+    public let image: CGImage
+    public let durationMs: Int
+}
+
+public final class ImageFrames {
+    public let width: Int
+    public let height: Int
+    public let frameCount: Int
+    public let loopCount: Int
+    public let hasAlpha: Bool
+    let firstFrameOfAnimation: Bool
+    private let colourSpace: CGColorSpace
+    private let api: ChatImageAPI
+    private let handle: UnsafeMutableRawPointer
+
+    fileprivate init(_ api: ChatImageAPI, _ handle: UnsafeMutableRawPointer, _ info: chat_image_info) {
+        self.api = api
+        self.handle = handle
+        width = Int(info.width)
+        height = Int(info.height)
+        frameCount = Int(info.frame_count)
+        loopCount = Int(info.loop_count)
+        hasAlpha = info.has_alpha != 0
+        firstFrameOfAnimation = info.status == 3
+        colourSpace = CGColorSpace(name: info.colour_profile == 1 ? CGColorSpace.displayP3 : CGColorSpace.sRGB)!
+    }
+
+    deinit {
+        api.close(handle)
+    }
+
+    public func nextFrame() -> ImageFrame? {
+        let rowBytes = width * 4
+        let size = rowBytes * height
+        let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
+        let duration = api.nextFrame(handle, pixels, Int32(rowBytes), CHAT_IMAGE_BGRA)
+        guard duration >= 0,
+              let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, _ in data.deallocate() })
+        else {
+            pixels.deallocate()
             return nil
         }
+        let alpha: CGImageAlphaInfo = hasAlpha ? .premultipliedFirst : .noneSkipFirst
+        return CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: rowBytes,
+            space: colourSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | alpha.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )
+        .map { ImageFrame(image: $0, durationMs: Int(duration)) }
     }
-    return nil
+}
+
+public enum OpenedImage {
+    case opened(ImageFrames)
+    case unsupported
+    case refused
+}
+
+public func openImage(_ request: ImageRequest) -> OpenedImage {
+    let api = chatImageAPI
+    var info = chat_image_info()
+    if let handle = api.open(request, &info) {
+        return .opened(ImageFrames(api, handle, info))
+    }
+    return info.status == 1 ? .unsupported : .refused
+}
+
+public enum DecodedImage {
+    case still(UIImage)
+    case animated(UIImage)
+    case firstFrameOfAnimation(UIImage)
+    case unsupported
+    case refused
+
+    public var image: UIImage? {
+        switch self {
+        case let .still(image): image
+        case let .animated(image): image
+        case let .firstFrameOfAnimation(image): image
+        case .unsupported, .refused: nil
+        }
+    }
+}
+
+public func decodeImage(_ request: ImageRequest) -> DecodedImage {
+    switch openImage(request) {
+    case let .opened(frames):
+        guard let frame = frames.nextFrame() else { return .refused }
+        let image = UIImage(cgImage: frame.image)
+        return if frames.frameCount > 1 {
+            .animated(image)
+        } else if frames.firstFrameOfAnimation {
+            .firstFrameOfAnimation(image)
+        } else {
+            .still(image)
+        }
+    case .unsupported: return .unsupported
+    case .refused: return .refused
+    }
+}
+
+public final class DecodedImages: @unchecked Sendable {
+    public static let shared = DecodedImages()
+    public static let decodedForView = Notification.Name("chat.simplex.app.DecodedImages.decodedForView")
+    private let images: NSCache<RequestKey, CachedImage> = {
+        let cache = NSCache<RequestKey, CachedImage>()
+        cache.totalCostLimit = 128 * 1024 * 1024
+        return cache
+    }()
+    private let decoding: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = min(4, ProcessInfo.processInfo.activeProcessorCount)
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
+    private let lock = NSLock()
+    private var waiting: [ImageRequest: [UUID: CheckedContinuation<DecodedImage?, Never>]] = [:]
+
+    private final class RequestKey: NSObject {
+        let request: ImageRequest
+
+        init(_ request: ImageRequest) {
+            self.request = request
+        }
+
+        override var hash: Int { request.hashValue }
+
+        override func isEqual(_ object: Any?) -> Bool {
+            (object as? RequestKey)?.request == request
+        }
+    }
+
+    private final class CachedImage {
+        let image: DecodedImage
+
+        init(_ image: DecodedImage) {
+            self.image = image
+        }
+    }
+
+    public func cached(_ request: ImageRequest) -> DecodedImage? {
+        images.object(forKey: RequestKey(request))?.image
+    }
+
+    public func decode(_ request: ImageRequest) async -> DecodedImage? {
+        if let image = cached(request) { return image }
+        let waiter = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { cont in
+                lock.lock()
+                if Task.isCancelled {
+                    lock.unlock()
+                    return cont.resume(returning: nil)
+                }
+                let first = waiting[request] == nil
+                waiting[request, default: [:]][waiter] = cont
+                lock.unlock()
+                if first {
+                    decoding.addOperation { self.decodeForWaiters(request) }
+                }
+            }
+        } onCancel: {
+            lock.lock()
+            let cont = waiting[request]?.removeValue(forKey: waiter)
+            if waiting[request]?.isEmpty == true { waiting[request] = nil }
+            lock.unlock()
+            cont?.resume(returning: nil)
+        }
+    }
+
+    private func decodeForWaiters(_ request: ImageRequest) {
+        lock.lock()
+        let waited = waiting[request] != nil
+        lock.unlock()
+        guard waited else { return }
+        let image = decodeImage(request)
+        store(request, image)
+        lock.lock()
+        let waiters = waiting.removeValue(forKey: request) ?? [:]
+        lock.unlock()
+        waiters.values.forEach { $0.resume(returning: image) }
+    }
+
+    func remove(_ request: ImageRequest) {
+        images.removeObject(forKey: RequestKey(request))
+    }
+
+    private func store(_ request: ImageRequest, _ image: DecodedImage) {
+        let cost = image.image?.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+        images.setObject(CachedImage(image), forKey: RequestKey(request), cost: cost)
+    }
+}
+
+public struct DecodedImageView<Content: View>: View {
+    private let request: ImageRequest?
+    private let content: (DecodedImage?) -> Content
+    @StateObject private var loader = ImageLoader()
+
+    public init(_ request: ImageRequest?, @ViewBuilder content: @escaping (DecodedImage?) -> Content) {
+        self.request = request
+        self.content = content
+    }
+
+    public var body: some View {
+        content(request.flatMap(loader.image))
+    }
+}
+
+private final class ImageLoader: ObservableObject {
+    private var shown: (request: ImageRequest, image: DecodedImage)?
+    private var loading: (request: ImageRequest, task: Task<Void, Never>)?
+
+    deinit {
+        loading?.task.cancel()
+    }
+
+    func image(_ request: ImageRequest) -> DecodedImage? {
+        if let shown, shown.request == request { return shown.image }
+        if let image = DecodedImages.shared.cached(request) {
+            shown = (request, image)
+            return image
+        }
+        if loading?.request != request {
+            loading?.task.cancel()
+            loading = (request, Task { @MainActor [weak self] in
+                if let image = await DecodedImages.shared.decode(request), let self, self.loading?.request == request {
+                    self.objectWillChange.send()
+                    self.shown = (request, image)
+                    NotificationCenter.default.post(name: DecodedImages.decodedForView, object: nil)
+                }
+            })
+        }
+        return nil
+    }
 }
 
 public enum ImageFileType: CaseIterable {
@@ -53,7 +339,7 @@ public enum ImageFileType: CaseIterable {
 
     var signatures: [[UInt8?]] {
         switch self {
-        case .jpeg: [[0xFF, 0xD8, 0xFF]]
+        case .jpeg: [[0xFF, 0xD8]]
         case .png: [[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]]
         case .gif: [ascii("GIF87a"), ascii("GIF89a")]
         case .webp: [ascii("RIFF") + [nil, nil, nil, nil] + ascii("WEBP")]
@@ -65,10 +351,6 @@ public enum ImageFileType: CaseIterable {
             data.count >= signature.count && zip(signature, data).allSatisfy { b, d in b == nil || b == d }
         }
     }
-}
-
-public func isImageFile(_ data: Data) -> Bool {
-    ImageFileType.allCases.contains { $0.matches(data) }
 }
 
 private func ascii(_ s: String) -> [UInt8?] {
@@ -93,10 +375,9 @@ public func getLoadedVideo(_ file: CIFile?) -> URL? {
     return nil
 }
 
-public func saveAnimImage(_ image: UIImage) -> CryptoFile? {
-    let fileName = generateNewFileName("IMG", "gif")
-    guard let imageData = image.imageData else { return nil }
-    return saveFile(imageData, fileName, encrypted: privacyEncryptLocalFilesGroupDefault.get())
+public func saveAnimImage(_ data: Data) -> CryptoFile? {
+    let fileName = generateNewFileName("IMG", ImageFileType.webp.matches(data) ? "webp" : "gif")
+    return saveFile(data, fileName, encrypted: privacyEncryptLocalFilesGroupDefault.get())
 }
 
 public func saveImage(_ uiImage: UIImage) -> CryptoFile? {
@@ -109,16 +390,43 @@ public func saveImage(_ uiImage: UIImage) -> CryptoFile? {
     return nil
 }
 
+public var chatResizeImage: (Data, Int32, Int32) -> String = { data, maxSize, png in
+    var data = data
+    return data.withUnsafeMutableBytes { fromCString(chat_resize_image($0.baseAddress!.assumingMemoryBound(to: CChar.self), Int32($0.count), maxSize, png)!) }
+}
+
+public var chatResizeImageUri: (Data, Int32) -> String = { data, maxSize in
+    var data = data
+    return data.withUnsafeMutableBytes { fromCString(chat_resize_image_uri($0.baseAddress!.assumingMemoryBound(to: CChar.self), Int32($0.count), maxSize)!) }
+}
+
+public var chatResizeImageFile: (String, Int32, Int32) -> String = { path, maxSize, png in
+    var cPath = path.cString(using: .utf8)!
+    return fromCString(chat_resize_image_file(&cPath, maxSize, png)!)
+}
+
+public var chatResizeImageFileUri: (String, Int32) -> String = { path, maxSize in
+    var cPath = path.cString(using: .utf8)!
+    return fromCString(chat_resize_image_file_uri(&cPath, maxSize)!)
+}
+
 public func saveImageFile(_ url: URL) -> CryptoFile? {
-    var cPath = url.path.cString(using: .utf8)!
-    guard let data = Data(base64Encoded: fromCString(chat_resize_image_file(&cPath, Int32(MAX_IMAGE_SIZE), -1)!)), !data.isEmpty else { return nil }
+    guard let data = Data(base64Encoded: chatResizeImageFile(url.path, Int32(MAX_IMAGE_SIZE), -1)), !data.isEmpty else { return nil }
     let ext = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "png" : "jpg"
     return saveFile(data, generateNewFileName("IMG", ext), encrypted: privacyEncryptLocalFilesGroupDefault.get())
 }
 
+public func saveSharedImage(_ url: URL, maxSize: Int64) -> (image: UIImage, file: CryptoFile)? {
+    switch decodeImage(ImageRequest(.pickedFile(url), maxWidth: Int(maxSize), maxHeight: Int(maxSize))) {
+    case let .still(image): saveImage(image).map { (image: image, file: $0) }
+    case let .animated(image), let .firstFrameOfAnimation(image): (try? Data(contentsOf: url)).flatMap(saveAnimImage).map { (image: image, file: $0) }
+    case .unsupported: downsampleImage(at: url, to: maxSize).flatMap { image in saveImage(image).map { (image: image, file: $0) } }
+    case .refused: nil
+    }
+}
+
 public func resizeImageFileToStrSize(_ url: URL, maxDataSize: Int64) -> String? {
-    var cPath = url.path.cString(using: .utf8)!
-    let str = fromCString(chat_resize_image_file_uri(&cPath, Int32(maxDataSize))!)
+    let str = chatResizeImageFileUri(url.path, Int32(maxDataSize))
     return str.isEmpty ? nil : str
 }
 
@@ -137,7 +445,7 @@ public func cropToSquare(_ image: UIImage) -> UIImage {
 
 public func resizeImageToDataSize(_ image: UIImage, maxDataSize: Int64, hasAlpha: Bool) -> Data? {
     let data = resizeImageWithCore(image, hasAlpha: hasAlpha) {
-        chat_resize_image($0, $1, Int32(maxDataSize), hasAlpha ? 1 : 0)
+        chatResizeImage($0, Int32(maxDataSize), hasAlpha ? 1 : 0)
     }.flatMap { Data(base64Encoded: $0) }
     logger.debug("resizeImageToDataSize final \(data?.count ?? 0)")
     return data
@@ -145,7 +453,7 @@ public func resizeImageToDataSize(_ image: UIImage, maxDataSize: Int64, hasAlpha
 
 public func resizeImageToStrSizeSync(_ image: UIImage, maxDataSize: Int64) -> String? {
     let str = resizeImageWithCore(image, hasAlpha: imageHasAlpha(image)) {
-        chat_resize_image_uri($0, $1, Int32(maxDataSize))
+        chatResizeImageUri($0, Int32(maxDataSize))
     }
     logger.debug("resizeImageToStrSize final \(str?.count ?? 0)")
     return str
@@ -155,11 +463,11 @@ public func resizeImageToStrSize(_ image: UIImage, maxDataSize: Int64) async -> 
     resizeImageToStrSizeSync(image, maxDataSize: maxDataSize)
 }
 
-private func resizeImageWithCore(_ image: UIImage, hasAlpha: Bool, _ resize: (UnsafeMutablePointer<CChar>, Int32) -> UnsafeMutablePointer<CChar>?) -> String? {
+private func resizeImageWithCore(_ image: UIImage, hasAlpha: Bool, _ resize: (Data) -> String) -> String? {
     let bounds = CGRect(origin: .zero, size: image.size)
     let img = image.imageOrientation == .up ? image : resizeImage(image, newBounds: bounds, drawIn: bounds, hasAlpha: hasAlpha)
-    guard var data = hasAlpha ? img.pngData() : img.jpegData(compressionQuality: 0.85) else { return nil }
-    let str = data.withUnsafeMutableBytes { fromCString(resize($0.baseAddress!.assumingMemoryBound(to: CChar.self), Int32($0.count))!) }
+    guard let data = hasAlpha ? img.pngData() : img.jpegData(compressionQuality: 0.85) else { return nil }
+    let str = resize(data)
     return str.isEmpty ? nil : str
 }
 
@@ -206,16 +514,6 @@ public func downsampleImage(at url: URL, to size: Int64) -> UIImage? {
     autoreleasepool {
         CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { downsampleImage($0, maxPixelSize: String(size) as CFString) }
     }
-}
-
-private func imageSource(_ data: Data, maxSide: Int) -> (source: CGImageSource, side: Int)? {
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-          let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-          let width = properties[kCGImagePropertyPixelWidth] as? Int,
-          let height = properties[kCGImagePropertyPixelHeight] as? Int,
-          (1...maxSide).contains(width), (1...maxSide).contains(height), width * height <= MAX_SOURCE_IMAGE_PIXELS
-    else { return nil }
-    return (source, max(width, height))
 }
 
 private func downsampleImage(_ source: CGImageSource, maxPixelSize: CFTypeRef) -> UIImage? {
@@ -291,8 +589,25 @@ public func saveWallpaperFile(url: URL) -> String? {
 
 public func saveWallpaperFile(image: UIImage) -> String? {
     let hasAlpha = imageHasAlpha(image)
-    let destFile = URL(fileURLWithPath: generateNewFileName(getWallpaperDirectory().path + "/" + "wallpaper", hasAlpha ? "png" : "jpg", fullPath: true))
     guard let dataResized = resizeImageToDataSize(image, maxDataSize: 5_000_000, hasAlpha: hasAlpha) else { return nil }
+    return writeWallpaperFile(dataResized, hasAlpha ? "png" : "jpg")
+}
+
+public func saveWallpaperFile(data: Data) -> String? {
+    data.isEmpty ? nil : saveResizedWallpaperFile(chatResizeImage(data, 5_000_000, -1))
+}
+
+public func saveWallpaperFile(pickedFile url: URL) -> String? {
+    saveResizedWallpaperFile(chatResizeImageFile(url.path, 5_000_000, -1))
+}
+
+private func saveResizedWallpaperFile(_ base64: String) -> String? {
+    guard let dataResized = Data(base64Encoded: base64), !dataResized.isEmpty else { return nil }
+    return writeWallpaperFile(dataResized, ImageFileType.png.matches(dataResized) ? "png" : "jpg")
+}
+
+private func writeWallpaperFile(_ dataResized: Data, _ ext: String) -> String? {
+    let destFile = URL(fileURLWithPath: generateNewFileName(getWallpaperDirectory().path + "/" + "wallpaper", ext, fullPath: true))
     do {
         try dataResized.write(to: destFile)
         return destFile.lastPathComponent
@@ -314,6 +629,7 @@ public func removeWallpaperFile(fileName: String? = nil) {
     }
     if let fileName {
         WallpaperType.cachedImages.removeValue(forKey: fileName)
+        DecodedImages.shared.remove(WallpaperType.imageRequest(fileName))
     }
 }
 
@@ -444,33 +760,27 @@ public func heightRatio(_ size: CGSize) -> CGFloat {
     size.width > 0 ? min(size.height / size.width, 2.33) : 1
 }
 
-public func imageFromBase64(_ base64Encoded: String?) -> UIImage? {
-    if let base64Encoded {
-        if let img = imageCache.object(forKey: base64Encoded as NSString) {
-            return img
-        } else if let data = Data(base64Encoded: dropImagePrefix(base64Encoded)),
-            ImageFileType.jpeg.matches(data) || ImageFileType.png.matches(data),
-            let image = imageSource(data, maxSide: MAX_IMAGE_DIMENSION),
-            let img = image.side > MAX_PREVIEW_DIMENSION ? downsampleImage(image.source, maxPixelSize: MAX_PREVIEW_DIMENSION as NSNumber) : UIImage(data: data) {
-            imageCacheQueue.async {
-                imageCache.setObject(img, forKey: base64Encoded as NSString)
-            }
-            return img
-        } else {
-            return nil
-        }
-    } else {
-        return nil
-    }
+public func base64ImageRequest(_ base64Encoded: String) -> ImageRequest {
+    ImageRequest(.dataURI(base64Encoded), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)
 }
 
-private let imageCacheQueue = DispatchQueue.global(qos: .background)
+public func cachedImageFromBase64(_ base64Encoded: String?) -> UIImage? {
+    base64Encoded.flatMap { DecodedImages.shared.cached(base64ImageRequest($0))?.image }
+}
 
-private var imageCache: NSCache<NSString, UIImage> = {
-    var cache = NSCache<NSString, UIImage>()
-    cache.countLimit = 1000
-    return cache
-}()
+public struct Base64Image<Content: View>: View {
+    private let base64Encoded: String?
+    private let content: (UIImage?) -> Content
+
+    public init(_ base64Encoded: String?, @ViewBuilder content: @escaping (UIImage?) -> Content) {
+        self.base64Encoded = base64Encoded
+        self.content = content
+    }
+
+    public var body: some View {
+        DecodedImageView(base64Encoded.map(base64ImageRequest)) { content($0?.image) }
+    }
+}
 
 public func getLinkPreview(url: URL, cb: @escaping (LinkPreview?) -> Void) {
     logger.debug("getLinkMetadata: fetching URL preview")
@@ -480,14 +790,14 @@ public func getLinkPreview(url: URL, cb: @escaping (LinkPreview?) -> Void) {
         }
         if let metadata = metadata,
            let imageProvider = metadata.imageProvider,
-           imageProvider.canLoadObject(ofClass: UIImage.self) {
-            imageProvider.loadObject(ofClass: UIImage.self){ object, error in
+           imageProvider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            imageProvider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, error in
                 var linkPreview: LinkPreview? = nil
                 if let error = error {
                     logger.error("Couldn't load image preview from link metadata with error: \(error.localizedDescription)")
                 } else {
-                    if let image = object as? UIImage,
-                       let resized = resizeImageToStrSizeSync(image, maxDataSize: 14000),
+                    if let url,
+                       let resized = linkPreviewImage(url),
                        let title = metadata.title,
                        let uri = metadata.originalURL {
                         linkPreview = LinkPreview(uri: uri.absoluteString, title: title, image: resized)
@@ -500,6 +810,11 @@ public func getLinkPreview(url: URL, cb: @escaping (LinkPreview?) -> Void) {
             cb(nil)
         }
     }
+}
+
+func linkPreviewImage(_ url: URL) -> String? {
+    decodeImage(ImageRequest(.file(url, nil), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)).image
+        .flatMap { resizeImageToStrSizeSync($0, maxDataSize: 14000) }
 }
 
 public func getLinkPreview(for url: URL) async -> LinkPreview? {

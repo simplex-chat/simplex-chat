@@ -7,6 +7,8 @@
 //
 
 import SwiftUI
+import Combine
+import SimpleXChat
 
 struct ScrollRepresentable<Content: View, ScrollItem>: UIViewControllerRepresentable where ScrollItem : Identifiable, ScrollItem: Hashable {
 
@@ -31,6 +33,7 @@ struct ScrollRepresentable<Content: View, ScrollItem>: UIViewControllerRepresent
             self.view = scrollView
             scrollView.createCell = createCell
             scrollView.updateCell = updateCell
+            scrollView.measureCell = measureCell
         }
 
         required init?(coder: NSCoder) { fatalError() }
@@ -55,9 +58,7 @@ struct ScrollRepresentable<Content: View, ScrollItem>: UIViewControllerRepresent
             }
             cell.isHidden = false
             cell.backgroundColor = .clear
-            let size = cell.systemLayoutSizeFitting(CGSizeMake(scrollView.bounds.width, CGFloat.greatestFiniteMagnitude), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-            cell.frame.size.width = scrollView.bounds.width
-            cell.frame.size.height = size.height
+            fitCell(cell)
             return cell
         }
 
@@ -74,10 +75,19 @@ struct ScrollRepresentable<Content: View, ScrollItem>: UIViewControllerRepresent
                     fatalError("Unexpected Cell Type for: \(item)")
                 }
             }
+            fitCell(cell)
+            cell.setNeedsLayout()
+        }
+
+        private func measureCell(_ cell: UIView) {
+            (cell as? HostingCell<Content>)?.invalidateContentSize()
+            fitCell(cell)
+        }
+
+        private func fitCell(_ cell: UIView) {
             let size = cell.systemLayoutSizeFitting(CGSizeMake(scrollView.bounds.width, CGFloat.greatestFiniteMagnitude), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
             cell.frame.size.width = scrollView.bounds.width
             cell.frame.size.height = size.height
-            cell.setNeedsLayout()
         }
     }
 }
@@ -128,11 +138,38 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
 
     var createCell: (Int, [ScrollItem], inout [UIView]) -> UIView? = { _, _, _ in nil }
     var updateCell: (UIView, Int, [ScrollItem]) -> Void = { cell, _, _ in }
+    var measureCell: (UIView) -> Void = { _ in }
 
+    private var decodedImages: AnyCancellable?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.delegate = self
+        decodedImages = NotificationCenter.default.publisher(for: DecodedImages.decodedForView)
+            .throttle(for: 0.05, scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in
+                if let self, self.window != nil { self.measureVisibleItems() }
+            }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { measureVisibleItems() }
+    }
+
+    private func measureVisibleItems() {
+        var resized = false
+        for item in listState.visibleItems {
+            let height = item.view.frame.height
+            measureCell(item.view)
+            if item.view.frame.height != height {
+                resized = true
+                if height < item.view.frame.height && item.index == 0 {
+                    item.view.frame.origin.y -= item.view.frame.height - height
+                }
+            }
+        }
+        if resized { updateItems(listState.items) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
