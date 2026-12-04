@@ -2058,9 +2058,9 @@ ChatCmdError: Command error (only used in WebSockets API).
 
 ### APIAcceptContact
 
-Accept contact request.
+Accept contact request. The request is accepted in the background: messages can be sent to the contact after ContactSndReady event, or after ContactConnected event for contacts with older apps. If the acceptance fails, ContactUpdated event is sent with the contact connection status "new", and the request can be accepted again.
 
-*Network usage*: interactive.
+*Network usage*: background.
 
 **Parameters**:
 - contactReqId: int64

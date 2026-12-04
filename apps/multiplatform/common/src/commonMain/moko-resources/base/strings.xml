@@ -546,6 +546,7 @@
   <string name="open_to_connect">Open to connect</string>
   <string name="open_to_use_bot">Open to use bot</string>
   <string name="open_to_accept">Open to accept</string>
+  <string name="failed_to_accept">failed to accept</string>
   <string name="contact_should_accept">contact should accept…</string>
   <string name="connect_with_contact_name_question">Connect with %1$s?</string>
   <string name="search_or_paste_simplex_link">Search or paste SimpleX link</string>

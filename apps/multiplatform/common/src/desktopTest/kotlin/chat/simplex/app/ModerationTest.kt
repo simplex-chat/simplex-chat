@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -42,14 +43,17 @@ import chat.simplex.common.views.chat.item.FramedItemView
 import chat.simplex.common.views.chat.item.MarkedDeletedItemView
 import chat.simplex.common.views.chat.item.markedDeletedText
 import chat.simplex.common.views.chatlist.ArchiveContactAction
+import chat.simplex.common.views.chatlist.ChatListView
 import chat.simplex.common.views.chatlist.DeleteAndBanAction
 import chat.simplex.common.views.chatlist.TagListAction
 import chat.simplex.common.views.chatlist.TagListView
+import chat.simplex.common.views.chatlist.acceptContactRequest
 import chat.simplex.common.views.chatlist.acceptGroupInvitationAlertDialog
 import chat.simplex.common.views.chatlist.setGroupMembers
 import chat.simplex.common.views.contacts.ContactListNavLinkView
 import chat.simplex.common.views.createProfileOnboarding
 import chat.simplex.common.views.helpers.AlertManager
+import chat.simplex.common.views.helpers.AnimatedViewState
 import chat.simplex.common.views.helpers.AppBarHandler
 import chat.simplex.common.views.helpers.AppBarHeight
 import chat.simplex.common.views.helpers.LocalAppBarHandler
@@ -60,6 +64,7 @@ import chat.simplex.common.views.newchat.LinkNoticeTarget
 import chat.simplex.common.views.newchat.showLinkNoticeAlert
 import chat.simplex.common.views.usersettings.PrivacySettingsView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Instant
@@ -980,6 +985,40 @@ class ModerationTest : RecordedApiTest() {
   }
 
   @Test
+  fun failedAcceptanceShownInChatList() = recorded("connect/accept-failed") {
+    failedAcceptance()
+    ChatModel.chatRunning.value = true
+    showView { ChatListView(ChatModel, MutableStateFlow(AnimatedViewState.GONE), {}, false) }
+    waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("failed to accept").fetchSemanticsNodes().isNotEmpty() }
+  }
+
+  @Test
+  fun failedAcceptanceShowsRequestActions() = recorded("connect/accept-failed") {
+    chatParseMarkdown = { _ -> "{}" }
+    val chat = failedAcceptance()
+    showView { ComposeViewFor(chat, ComposeState(useLinkPreviews = false)) }
+    onNodeWithText("Reject").assertExists()
+    onNodeWithText("Accept").assertExists()
+  }
+
+  @Test
+  fun acceptedRequestWithoutContactReplacesRequestChat() = recorded("connect/accept-request") {
+    loadRecordedChats()
+    assertTrue(chatIds().contains("<@1"))
+    acceptContactRequest(null, incognito = false, contactRequestId = 1, isCurrentUser = true, chatModel = ChatModel)
+    waitUntil(timeoutMillis = 5_000) { chatIds().contains("@4") }
+    assertFalse(chatIds().contains("<@1"))
+  }
+
+  @Test
+  fun acceptedRequestWithContactUpdatesContact() = recorded("connect/accept-request") {
+    loadRecordedChats()
+    acceptContactRequest(null, incognito = false, contactRequestId = 2, isCurrentUser = true, chatModel = ChatModel)
+    waitUntil(timeoutMillis = 5_000) { (chatInfo("@3") as ChatInfo.Direct).contact.activeConn?.connStatus == ConnStatus.Joined }
+    assertTrue(chatIds().contains("<@1"))
+  }
+
+  @Test
   fun contactListMenuOffersDeleteAndBlock() = recorded("bans/contact-deletion") {
     val archived = (recordedResult("/_delete @2 archive") as CR.ContactDeleted).contact
     val chat = openChat(Chat(remoteHostId = null, chatInfo = ChatInfo.Direct(archived), chatItems = emptyList()))
@@ -1173,6 +1212,28 @@ class ModerationTest : RecordedApiTest() {
     runBlocking { withContext(Dispatchers.Main) { ChatModel.chatsContext.addChat(chat) } }
     ChatModel.chatId.value = chat.id
     return chat
+  }
+
+  private fun failedAcceptance(): Chat {
+    val event = json.decodeFromString<List<API>>(fixtureText("connect/accept-failed-event")).single()
+    val failed = (event.result as CR.ContactUpdated).toContact
+    runBlocking {
+      val chats = ChatController.apiGetChats(null)
+      withContext(Dispatchers.Main) {
+        ChatModel.chatsContext.updateChats(chats)
+        ChatModel.chatsContext.updateContact(null, failed.copy(activeConn = failed.activeConn?.copy(connStatus = ConnStatus.Joined)))
+      }
+      ChatController.processReceivedMsg(event)
+    }
+    val contact = (chatInfo(failed.id) as ChatInfo.Direct).contact
+    assertEquals(ConnStatus.New, contact.activeConn?.connStatus)
+    assertTrue(contact.nextAcceptContactRequest)
+    return ChatModel.chatsContext.chats.value.first { it.id == failed.id }
+  }
+
+  private fun loadRecordedChats() = runBlocking {
+    val chats = ChatController.apiGetChats(null)
+    withContext(Dispatchers.Main) { ChatModel.chatsContext.updateChats(chats) }
   }
 
   private fun groupChat(groupInfo: GroupInfo) = Chat(remoteHostId = null, chatInfo = ChatInfo.Group(groupInfo, groupChatScope = null), chatItems = emptyList())

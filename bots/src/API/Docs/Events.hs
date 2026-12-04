@@ -63,7 +63,7 @@ chatEventsDocsData =
       [ ( "CEvtContactConnected", "This event is sent after a user connects via bot SimpleX address (not a business address).")
       ],
       [
-        ("CEvtContactUpdated", "Contact profile of another user is updated."),
+        ("CEvtContactUpdated", "Contact profile of another user is updated.\n\nThis event is also sent when a contact request accepted with [APIAcceptContact](./COMMANDS.md#apiacceptcontact) fails: the contact connection status is \"new\"."),
         ("CEvtContactDeletedByContact", "Bot user's connection with another contact is deleted (conversation is kept)."),
         ("CEvtReceivedContactRequest", "Contact request received.\n\nThis event is only sent when auto-accept is disabled.\n\nThe request needs to be accepted using [APIAcceptContact](./COMMANDS.md#apiacceptcontact) command"),
         ("CEvtNewMemberContactReceivedInv", "Received invitation to connect directly with a group member.\n\nThis event only needs to be processed to associate contact with group, the connection will proceed automatically."),

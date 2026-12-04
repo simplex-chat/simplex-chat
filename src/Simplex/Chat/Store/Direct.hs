@@ -71,6 +71,7 @@ module Simplex.Chat.Store.Direct
     getUserContactLinkIdByCReq,
     getContactRequest,
     getContactRequest',
+    getPendingRequestInvIds,
     getBusinessContactRequest,
     getContactRequestIdByName,
     deleteContactRequest,
@@ -855,6 +856,19 @@ getContactRequest' db User {userId} contactRequestId = do
   maybeFirstRow (toContactRequest currentTs) $
     DB.query db (contactRequestQuery <> " WHERE cr.user_id = ? AND cr.contact_request_id = ?") (userId, contactRequestId)
 
+getPendingRequestInvIds :: DB.Connection -> User -> IO [AgentInvId]
+getPendingRequestInvIds db User {userId} =
+  map fromOnly
+    <$> DB.query
+      db
+      [sql|
+        SELECT cr.agent_invitation_id
+        FROM contact_requests cr
+        LEFT JOIN connections c ON c.contact_id = cr.contact_id
+        WHERE cr.user_id = ? AND (c.connection_id IS NULL OR c.conn_status NOT IN (?,?))
+      |]
+      (userId, ConnSndReady, ConnReady)
+
 getBusinessContactRequest :: DB.Connection -> User -> GroupId -> IO (Maybe UserContactRequest)
 getBusinessContactRequest db _user groupId = do
   currentTs <- getCurrentTime
@@ -908,14 +922,14 @@ deleteContactRequest db User {userId} contactRequestId = do
     (userId, userId, contactRequestId, userId)
   DB.execute db "DELETE FROM contact_requests WHERE user_id = ? AND contact_request_id = ?" (userId, contactRequestId)
 
-createContactFromRequest :: DB.Connection -> User -> Maybe Int64 -> ConnId -> VersionChat -> VersionRangeChat -> ContactName -> ProfileId -> LocalProfile -> Maybe XContactId -> Maybe IncognitoProfile -> SubscriptionMode -> PQSupport -> Bool -> IO (Contact, Connection)
-createContactFromRequest db user@User {userId, profile = LocalProfile {preferences}} uclId_ agentConnId connChatVersion cReqChatVRange localDisplayName profileId profile xContactId incognitoProfile subMode pqSup contactUsed = do
+createContactFromRequest :: DB.Connection -> User -> Int64 -> Maybe Int64 -> ConnId -> VersionChat -> VersionRangeChat -> ContactName -> ProfileId -> LocalProfile -> Maybe XContactId -> Maybe IncognitoProfile -> SubscriptionMode -> PQSupport -> Bool -> IO (Contact, Connection)
+createContactFromRequest db user@User {userId, profile = LocalProfile {preferences}} contactRequestId uclId_ agentConnId connChatVersion cReqChatVRange localDisplayName profileId profile xContactId incognitoProfile subMode pqSup contactUsed = do
   currentTs <- getCurrentTime
   let userPreferences = fromMaybe emptyChatPrefs $ incognitoProfile >> preferences
   DB.execute
     db
-    "INSERT INTO contacts (user_id, local_display_name, contact_profile_id, enable_ntfs, user_preferences, created_at, updated_at, chat_ts, xcontact_id, contact_used) VALUES (?,?,?,?,?,?,?,?,?,?)"
-    (userId, localDisplayName, profileId, BI True, userPreferences, currentTs, currentTs, currentTs, xContactId, BI contactUsed)
+    "INSERT INTO contacts (user_id, local_display_name, contact_profile_id, enable_ntfs, user_preferences, created_at, updated_at, chat_ts, xcontact_id, contact_used, contact_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
+    ((userId, localDisplayName, profileId, BI True, userPreferences, currentTs, currentTs, currentTs, xContactId, BI contactUsed) :. Only contactRequestId)
   contactId <- insertedRowId db
   DB.execute db "UPDATE contact_requests SET contact_id = ? WHERE user_id = ? AND local_display_name = ?" (contactId, userId, localDisplayName)
   conn <- createAcceptedContactConn db user uclId_ contactId agentConnId connChatVersion cReqChatVRange pqSup incognitoProfile subMode currentTs
@@ -935,7 +949,7 @@ createContactFromRequest db user@User {userId, profile = LocalProfile {preferenc
             updatedAt = currentTs,
             chatTs = Just currentTs,
             preparedContact = Nothing,
-            contactRequestId = Nothing,
+            contactRequestId = Just contactRequestId,
             contactRequest = Nothing,
             contactGroupMemberId = Nothing,
             contactGrpInvSent = False,

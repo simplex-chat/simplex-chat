@@ -69,7 +69,7 @@ import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport, pattern P
 import Simplex.Messaging.Encoding
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, sumTypeJSON)
-import Simplex.Messaging.Util (decodeJSON, encodeJSON, safeDecodeUtf8)
+import Simplex.Messaging.Util (decodeJSON, eitherToMaybe, encodeJSON, safeDecodeUtf8)
 import Simplex.Messaging.Version
 import Simplex.Messaging.Version.Internal
 #if defined(dbPostgres)
@@ -2145,6 +2145,12 @@ aCorrId = pack . show
 commandId :: ACorrId -> String
 commandId = unpack
 
+rejectContactCorrId :: UserId -> ACorrId
+rejectContactCorrId userId = "reject_contact_" <> pack (show userId)
+
+rejectContactCorrUserId :: ACorrId -> Maybe UserId
+rejectContactCorrUserId = eitherToMaybe . A.parseOnly ("reject_contact_" *> A.decimal <* A.endOfInput)
+
 data CommandStatus
   = CSCreated
   | CSCompleted -- unused - was replaced with deleteCommand
@@ -2174,6 +2180,7 @@ data CommandFunction
   | CFJoinConn
   | CFAllowConn
   | CFAcceptContact
+  | CFAcceptContactRequest
   | CFAckMessage -- not used
   | CFDeleteConn -- not used
   | CFSetShortLink
@@ -2194,6 +2201,7 @@ instance TextEncoding CommandFunction where
     "join_conn" -> Just CFJoinConn
     "allow_conn" -> Just CFAllowConn
     "accept_contact" -> Just CFAcceptContact
+    "accept_contact_request" -> Just CFAcceptContactRequest
     "ack_message" -> Just CFAckMessage
     "delete_conn" -> Just CFDeleteConn
     "set_short_link" -> Just CFSetShortLink
@@ -2208,6 +2216,7 @@ instance TextEncoding CommandFunction where
     CFJoinConn -> "join_conn"
     CFAllowConn -> "allow_conn"
     CFAcceptContact -> "accept_contact"
+    CFAcceptContactRequest -> "accept_contact_request"
     CFAckMessage -> "ack_message"
     CFDeleteConn -> "delete_conn"
     CFSetShortLink -> "set_short_link"
@@ -2223,6 +2232,7 @@ commandExpectedResponse = \case
   CFJoinConn -> t JOINED_
   CFAllowConn -> t OK_
   CFAcceptContact -> t JOINED_
+  CFAcceptContactRequest -> t JOINED_
   CFAckMessage -> t OK_
   CFDeleteConn -> t OK_
   CFSetShortLink -> t LINK_

@@ -143,6 +143,9 @@ processAgentMessage _ "" (ERR e) =
   eToView $ chatErrorAgent e
 processAgentMessage _ connId (SSENT _ _) =
   toView $ CEvtServiceReplySent (AgentConnId connId)
+processAgentMessage corrId _ (ERR e)
+  | Just userId <- rejectContactCorrUserId corrId =
+      withStore (`getUser` userId) >>= \user -> toViewTE $ TEContactRejectionError user e
 processAgentMessage corrId connId msg = do
   lockEntity <- critical connId (withStore (`getChatLockEntity` AgentConnId connId))
   withEntityLock "processAgentMessage" lockEntity $ do
@@ -771,7 +774,12 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           createInternalChatItem user (CDDirectRcv ct) (CIRcvMsgError $ RMEDropped attempts) (Just brokerTs)
         ERR err -> do
           eToView $ ChatErrorAgent err (AgentConnId agentConnId) (Just connEntity)
-          when (corrId /= "") $ withCompletedCommand conn agentMsg $ \_cmdData -> pure ()
+          when (corrId /= "") $ withCompletedCommand conn agentMsg $ \CommandData {cmdFunction} ->
+            when (cmdFunction == CFAcceptContactRequest) $ do
+              withStore' $ \db -> updateConnectionStatus db conn ConnNew
+              let ct' = ct {activeConn = Just conn {connStatus = ConnNew}} :: Contact
+              toView $ CEvtContactUpdated user ct ct'
+              toViewTE $ TEContactAcceptanceError user ct' err
         -- TODO add debugging output
         _ -> pure ()
       where
@@ -1443,10 +1451,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         chatReadVar processServiceRequests >>= \case
           True -> case J.eitherDecodeStrict' payload of
             Right request -> toView $ CEvtServiceRequest user (AgentInvId invId) sigKey_ request
-            Left _ -> dropSReq
-          False -> dropSReq
-        where
-          dropSReq = withAgent $ \a -> rejectServiceRequest a NRMBackground (aUserId user) invId Nothing
+            Left _ -> dropRequest invId
+          False -> dropRequest invId
       LINK _link auData ->
         withCompletedCommand conn agentMsg $ \CommandData {cmdFunction} ->
           case cmdFunction of
@@ -1560,7 +1566,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                             if not shortLinkDataSet && acceptIncognito
                               then Just . NewIncognito <$> liftIO (generateIncognitoProfile user)
                               else pure Nothing
-                          ct' <- acceptContactRequestAsync user uclId ct ucr incognitoProfile
+                          ct' <- acceptContactRequestAsync user (Just uclId) False ct ucr incognitoProfile
                           toView $ CEvtAcceptingContactRequest user ct'
                     Just (REBusinessChat g@(GIK gInfo _) clientMember) -> do
                       (_gInfo', _clientMember') <- acceptBusinessJoinRequestAsync user uclId chatLayout g clientMember ucr
@@ -1707,11 +1713,11 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       msg = XGrpRelayTest challenge (Just sig)
                   subMode <- chatReadVar subscriptionMode
                   let chatV = vr cxt `peerConnChatVersion` chatVRange
-                  ((cmdId, acId), _) <- prepareAgentAccept user True invId PQSupportOff
+                  ((cmdId, acId), _) <- prepareAgentAccept user CFAcceptContact True invId PQSupportOff
                   withStore $ \db -> do
                     Connection {connId = testCId} <- createRelayTestConnection db cxt user acId ConnAccepted chatV subMode
                     liftIO $ setCommandConnId db user cmdId testCId
-                  agentAcceptContactAsync cmdId acId True invId msg PQSupportOff subMode
+                  agentAcceptContactAsync cmdId False acId True invId msg PQSupportOff subMode
           | otherwise = do
               dropRequest invId
               messageError "relay test sent to non-relay link"

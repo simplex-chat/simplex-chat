@@ -118,12 +118,12 @@ import Simplex.Messaging.Agent.Store.Interface (execSQL)
 import Simplex.Messaging.Agent.Store.Shared (upMigration)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Agent.Store.Interface (getCurrentMigrations)
-import Simplex.Messaging.Client (NetworkConfig (..), NetworkRequestMode (..), NetworkTimeout (..), SMPWebPortServers (..), SocksMode (SMAlways), pattern NRMInteractive, textToHostMode)
+import Simplex.Messaging.Client (NetworkConfig (..), NetworkRequestMode (..), NetworkTimeout (..), SMPWebPortServers (..), SocksMode (SMAlways), textToHostMode)
 import qualified Simplex.Messaging.Crypto as C
 import qualified Simplex.Messaging.Crypto.ShortLink as SL
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
-import Simplex.Messaging.Crypto.Ratchet (E2ERatchetParamsUri (..), InitialKeys (..), PQEncryption (..), PQSupport (..), pattern IKPQOff, pattern IKPQOn, pattern PQSupportOff, pattern PQSupportOn)
+import Simplex.Messaging.Crypto.Ratchet (E2ERatchetParamsUri (..), InitialKeys (..), PQEncryption (..), PQSupport (..), pqSupportToEnc, pattern IKPQOff, pattern IKPQOn, pattern PQSupportOff, pattern PQSupportOn)
 import Simplex.Messaging.Encoding
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (base64P)
@@ -1411,6 +1411,8 @@ processChatCommand cxt nm = \case
           when doSendDel $ void (sendDirectContactMessage user ct (XDirectDel (isJust notice_) notice_)) `catchAllErrors` const (pure ())
           contactConnIds <- map aConnId <$> withFastStore' (\db -> getContactConnections db cxt userId ct)
           deleteAgentConnectionsAsync' contactConnIds doSendDel
+          unless (contactReady ct) $ forM_ (contactRequestId' ct) $ \crId ->
+            withFastStore' (\db -> getContactRequest' db user crId) >>= mapM_ (\UserContactRequest {agentInvitationId} -> deleteAgentRequests [agentInvitationId])
     CTContactConnection -> withConnectionLock "deleteChat contactConnection" chatId $ do
       when (isJust notice_) $ throwCmdError "notice is not supported for pending connections"
       when (cdm == CDMArchive) $ throwCmdError "archive is not supported for pending connections"
@@ -1506,45 +1508,55 @@ processChatCommand cxt nm = \case
       Nothing -> do -- address was deleted
         when incognito $ throwCmdError "incognito not allowed when address is not found"
         cReq <- withFastStore $ \db -> getContactRequest db user connReqId
-        (ct, _sqSecured) <- acceptCReq user cReq True
+        ct <- acceptCReq user cReq True
         pure $ CRAcceptingContactRequest user ct
-      Just (uclId, (ucl@UserContactLink {shortLinkDataSet}, gLinkInfo_)) -> do
+      Just (uclId, (UserContactLink {shortLinkDataSet}, gLinkInfo_)) -> do
         when (shortLinkDataSet && incognito) $ throwCmdError "incognito not allowed for address with short link data"
         withUserContactLock "acceptContact" uclId $ do
           cReq <- withFastStore $ \db -> getContactRequest db user connReqId
           let contactUsed = isNothing gLinkInfo_ -- for redundancy, as group link requests are auto-accepted
-          (ct, sqSecured) <- acceptCReq user cReq contactUsed
-          when sqSecured $ sendWelcomeMsg user ct ucl cReq
+          ct <- acceptCReq user cReq contactUsed
           pure $ CRAcceptingContactRequest user ct
     where
-      acceptCReq user cReq contactUsed = do
-        (ct, conn, sqSecured) <- acceptContactRequest nm user cReq incognito
-        ct' <- withStore' $ \db -> do
-          updateContactAccepted db user ct contactUsed
-          conn' <-
-            if sqSecured
-              then updateConnectionStatusFromTo db conn ConnNew ConnSndReady
-              else pure conn
-          pure ct {contactUsed, activeConn = Just conn'}
-        pure (ct', sqSecured)
-      sendWelcomeMsg user ct ucl UserContactRequest {welcomeSharedMsgId} =
-        forM_ (autoReply $ addressSettings ucl) $ \mc -> case welcomeSharedMsgId of
-          Just smId ->
-            void $ sendDirectContactMessage user ct $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing
+      acceptCReq user@User {userId} cReq@UserContactRequest {contactRequestId, agentInvitationId = AgentInvId invId, contactId_, cReqChatVRange, localDisplayName = cName, profileId, profile = cp, userContactLinkId_, xContactId, pqSupport} contactUsed = do
+        subMode <- chatReadVar subscriptionMode
+        case contactId_ of
           Nothing -> do
-            (msg, _) <- sendDirectContactMessage user ct $ XMsgNew $ mcSimple mc
-            ci <- saveSndChatItem user (CDDirectSnd ct) msg (CISndMsgContent mc)
-            toView $ CEvtNewChatItems user [AChatItem SCTDirect SMDSnd (DirectChat ct) ci]
+            incognitoProfile <- newIncognitoProfile user
+            ((cmdId, acId), presHeader) <- prepareAgentAccept user CFAcceptContactRequest True invId pqSupport
+            let chatV = vr cxt `peerConnChatVersion` cReqChatVRange
+            (ct, conn) <- withStore' $ \db -> do
+              r@(_, Connection {connId}) <- createContactFromRequest db user contactRequestId userContactLinkId_ acId chatV cReqChatVRange cName profileId cp xContactId incognitoProfile subMode pqSupport contactUsed
+              r <$ setCommandConnId db user cmdId connId
+            void $ createChatItem user (CDDirectSnd ct) False CIChatBanner Nothing Nothing (Just epochStart)
+            void $ createChatItem user (CDDirectRcv ct) False (CIRcvDirectE2EEInfo $ e2eInfoEncrypted $ Just $ pqSupportToEnc pqSupport) Nothing Nothing Nothing
+            void $ createFeatureEnabledItems_ user ct
+            profileToSend <- presentUserBadge user incognitoProfile (Just presHeader) $ userProfileDirect user (fromIncognitoProfile <$> incognitoProfile) (Just ct) True
+            acceptContactConnAsync user (contactId' ct) conn cmdId True invId (XInfo profileToSend Nothing) pqSupport subMode
+          Just contactId -> do
+            ct <- withFastStore $ \db -> getContact db cxt user contactId
+            withFastStore' $ \db -> updateContactAccepted db user ct contactUsed
+            case contactConn ct of
+              Nothing -> acceptContactRequestAsync user userContactLinkId_ True ct cReq =<< newIncognitoProfile user
+              Just conn@Connection {connId, connStatus = ConnNew, customUserProfileId} -> do
+                incognitoProfile <- forM customUserProfileId $ \pId -> withFastStore $ \db -> getProfileById db userId pId
+                profileToSend <- presentUserBadgeWith user incognitoProfile (connPresHeader conn) $ userProfileDirect user (fromLocalProfile <$> incognitoProfile) (Just ct) True
+                cmdId <- withFastStore' $ \db -> createCommand db user (Just connId) CFAcceptContactRequest
+                acceptContactConnAsync user contactId conn cmdId True invId (XInfo profileToSend Nothing) pqSupport subMode
+              Just _ -> pure ct {contactUsed}
+      newIncognitoProfile user = if incognito then Just . NewIncognito <$> liftIO (generateIncognitoProfile user) else pure Nothing
   APIRejectContact connReqId notify -> withUser $ \user -> do
     uclId_ <- withFastStore $ \db -> getUserContactLinkIdByCReq db connReqId
     withContactRequestLock "rejectContact" connReqId $ case uclId_ of
       Nothing -> rejectCReq user -- address was deleted
       Just uclId -> withUserContactLock "rejectContact" uclId $ rejectCReq user
     where
-      rejectCReq user = do
+      rejectCReq user@User {userId} = do
         cReq@UserContactRequest {agentInvitationId = AgentInvId invId, contactId_} <-
           withFastStore $ \db -> getContactRequest db user connReqId
-        withAgent $ \a -> rejectContact a NRMInteractive (aUserId user) invId (if notify then Just (strEncode CRRUserRejected) else Nothing)
+        if notify
+          then withAgent $ \a -> rejectContactAsync a (rejectContactCorrId userId) (aUserId user) invId (Just $ strEncode CRRUserRejected)
+          else withAgent (`rejectContact` invId)
         ct_ <-
           withFastStore $ \db -> do
             ct_ <- forM contactId_ $ \contactId -> do
@@ -4570,6 +4582,7 @@ processChatCommand cxt nm = \case
     deleteChatUser user delSMPQueues = do
       filesInfo <- withFastStore' (`getUserFileInfo` user)
       deleteCIFiles user filesInfo
+      deleteAgentRequests =<< withFastStore' (`getPendingRequestInvIds` user)
       withAgent (\a -> deleteUser a (aUserId user) delSMPQueues)
         `catchAllErrors` \case
           e@(ChatErrorAgent NO_USER _ _) -> eToView e
