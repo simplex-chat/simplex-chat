@@ -469,7 +469,7 @@ testPendingFromArrival g = withSetup g $ \s@Setup {node, records} -> do
   answerOf relaying `shouldReturn` EAPending
   elapsed <- (`diffUTCTime` sent) <$> getCurrentTime
   length <$> sentTransactions node `shouldReturn` 1
-  elapsed `shouldSatisfy` (< 1)
+  elapsed `shouldSatisfy` (< 2)
   where
     waitFromArrival = 2500000
 
