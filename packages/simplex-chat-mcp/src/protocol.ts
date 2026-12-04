@@ -6,6 +6,19 @@ import {ToolName} from "./tools"
 export const protocolVersion = 1
 // spec: spec/architecture.md#protocol-protocolversion
 export const unattendedStatus = 403
+// spec: spec/architecture.md#protocol-protocolversion
+export const otherProcessStatus = 423
+// spec: spec/architecture.md#protocol-protocolversion
+export const unknownSessionStatus = 409
+// spec: spec/architecture.md#protocol-protocolversion
+export const stoppingStatus = 503
+// spec: spec/architecture.md#protocol-protocolversion
+export const restartStatuses = [unknownSessionStatus, stoppingStatus]
+
+// spec: spec/architecture.md#opencode-channeltag
+export function escapedChannel(text: string): string {
+  return text.replace(/<(\/?channel)/gi, "&lt;$1")
+}
 
 export interface ServiceInfo {
   version: string
@@ -60,7 +73,7 @@ export type AskRequest = {id: string; pid?: number; at?: number} & Prompt
 
 // spec: spec/architecture.md#protocol-askrequest
 export type Prompt =
-  | {kind: "tool"; tool: string; description: string; preview: string; agent?: string; terminalOnly?: boolean}
+  | {kind: "tool"; tool: string; description: string; preview: string; agent?: string; terminalOnly?: boolean; onceOnly?: boolean}
   | {kind: "question"; questions: Question[]}
   | {kind: "plan"; plan: string}
   | {kind: "link"; server: string; message: string; url: string}
@@ -222,6 +235,7 @@ export type CallLine = {progress: string} | {result: CallToolResult | null}
 
 // spec: spec/architecture.md#protocol-statusreply
 export interface StatusReply extends ServiceInfo {
+  host?: string
   mainGroup: string
   owner: Owners
   sessions: {number: number; name: string; attached: number}[]

@@ -1,0 +1,14 @@
+{
+  "id": "simplex",
+  "methods": {
+    "attach": {
+      "input": {"type": "object", "additionalProperties": false},
+      "output": {"type": "object", "properties": {"session": {"type": "string"}, "notice": {"type": "string"}}, "additionalProperties": false}
+    }
+  },
+  "events": {
+    "state": {
+      "schema": {"type": "object", "properties": {"session": {"type": "string"}, "notice": {"type": "string"}}, "additionalProperties": false}
+    }
+  }
+}
