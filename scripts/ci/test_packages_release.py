@@ -592,6 +592,10 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("tests/Bots/StoreService/FakeStripe.hs", "scripts/store-service/dev/contract-run.sh"), {"haskell", "store-service"})
         self.assertEqual(self.values["scopes"], "names-e2e")
 
+    def test_webrtc_change_tests_its_scope(self):
+        self.assertEqual(self.builds("packages/simplex-chat-webrtc/test/harness.js"), set())
+        self.assertEqual(self.values["scopes"], "webrtc")
+
     def test_core_badge_or_payment_change_builds_the_core_and_tests_the_store_service(self):
         self.assertEqual(self.builds("src/Simplex/Chat/Badges.hs", "src/Simplex/Chat/PaymentService/Types.hs"), {"haskell", "store-service"})
 
