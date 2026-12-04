@@ -204,7 +204,7 @@ data NamesConfig = NamesConfig
 data SaleConfig = SaleConfig
   { scStart :: UTCTime,
     scPresaleHours :: Int,
-    scTestingTokens :: [(Text, Text)],
+    scTestingToken :: Maybe Text,
     scInvoicesAtOnce :: Int
   }
   deriving (Eq)
@@ -352,7 +352,7 @@ namesListenerKeys :: [Text]
 namesListenerKeys = ["names_static_dir", "names_port"]
 
 saleKeys :: [Text]
-saleKeys = ["sale_start", "presale_hours", "testing_tokens", "invoices_at_once"]
+saleKeys = ["sale_start", "presale_hours", "testing_token", "invoices_at_once"]
 
 defaultPresaleHours, maxPresaleHours :: Int
 defaultPresaleHours = 24
@@ -695,22 +695,12 @@ parseConfig now ini = do
       Just start -> do
         scStart <- maybe (Left "names.sale_start must be an ISO 8601 UTC time such as 2026-12-12T18:00:00Z") Right $ iso8601ParseM (T.unpack start)
         scPresaleHours <- num "names" "presale_hours" 0 maxPresaleHours defaultPresaleHours
-        scTestingTokens <- testingTokens
+        scTestingToken <- mapM testingToken $ present "names" "testing_token"
         scInvoicesAtOnce <- num "names" "invoices_at_once" 1 maxInvoicesAtOnce defaultInvoicesAtOnce
-        pure (Just SaleConfig {scStart, scPresaleHours, scTestingTokens, scInvoicesAtOnce})
-    testingTokens = do
-      ts <- mapM testingToken $ filter (not . T.null) $ map T.strip $ maybe [] (T.splitOn ",") (present "names" "testing_tokens")
-      unless (length (nub (map fst ts)) == length ts) $ Left "names.testing_tokens names a tester twice"
-      unless (length (nub (map snd ts)) == length ts) $ Left "names.testing_tokens has a token twice"
-      pure ts
-    testingToken entry = case T.breakOn ":" entry of
-      (name, sep)
-        | Just token <- T.strip <$> T.stripPrefix ":" sep,
-          tester <- T.strip name,
-          not (T.null tester) && T.all tokenChar tester,
-          T.length token >= minTokenChars && T.all tokenChar token ->
-            Right (tester, token)
-      _ -> Left ("names.testing_tokens must be <name>:<token> entries separated by commas, of letters, digits, - and _, each token at least " <> show minTokenChars <> " of them")
+        pure (Just SaleConfig {scStart, scPresaleHours, scTestingToken, scInvoicesAtOnce})
+    testingToken token
+      | T.length token >= minTokenChars && T.all tokenChar token = Right token
+      | otherwise = Left ("names.testing_token must be at least " <> show minTokenChars <> " letters, digits, - and _")
     tokenChar c = isAsciiUpper c || isAsciiLower c || isDigit c || c == '-' || c == '_'
     tldSetting =
       required "names" "tld" >>= \case

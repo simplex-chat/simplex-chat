@@ -221,7 +221,6 @@ CREATE TABLE sx_badge_service_name_registrations(
   read_at TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  tester TEXT,
   tester_opens_at TEXT,
   UNIQUE(registration_id)
 ) STRICT;

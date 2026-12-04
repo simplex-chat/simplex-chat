@@ -33,10 +33,10 @@ The countdown and the store were two sites on two servers; everything links simp
 | R2 (U1) | Links already published, in the apps, on the website and on the countdown, keep working. |
 | R3 (U3) | register.simplex.domains keeps working, with the names stored there, until it redirects. |
 | R4 (U2) | Orders with a code never wait in the queue and register in every sale state. |
-| R5 (U4, P5) | Before the sale, no invoice is made, except for testers' orders from the opening time their link names. |
+| R5 (U4, P5) | Before the sale, no invoice is made, except for test orders from the opening time their link names. |
 | R6 (U5, P4) | Invoices are made in the order people pressed Pay, at a pace set in the service's settings. |
 | R7 (U5, P5) | The first payment for a name gets it; whoever pays for it later is told it is taken and keeps the payment for another name. |
-| R8 (U6) | Testers pay before the sale with a link holding a testing token from the service's settings, and their own opening time; their orders wait in the same queue. |
+| R8 (U6) | Test orders are paid before the sale with a link holding the testing token from the service's settings, and its own opening time; they wait in the same queue. |
 | R9 (U4) | Until a person presses Pay, the service sees only a hash of the name and its length. |
 | R10 (U7) | Invoices already made stay payable, and their orders register, whatever the owner switches. |
 | R11 (U8, P6) | Before the presale, the page itself holds where payments go, the payment addresses are proven, and the card form runs on its own address. |
@@ -68,5 +68,5 @@ flowchart LR
 ## 5. Pull requests
 
 1. One page at simplex.domains (simplex.domains#43, #44, simplex-chat#8429): done, except register.simplex.domains' copy.
-2. The presale, the queue and testers: [3-spec.md](3-spec.md).
+2. The presale, the queue and test orders: [3-spec.md](3-spec.md).
 3. Hardening: held destinations and answer checks in the page, address proofs in the service, the card form on pay.simplex.domains.

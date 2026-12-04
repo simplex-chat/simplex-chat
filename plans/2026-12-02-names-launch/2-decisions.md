@@ -59,7 +59,7 @@ The owner's decisions, each with the words it follows. All were made on 2026-12-
 - Words: "same limit as now per order"
 
 ### D12. Testing tokens
-- Decision: a secret token in the address's fragment, set in the service's settings, allows a purchase before the sale; testers' orders go through the same queue. The link may name the tester's own opening time: the page counts down to it, and the tester's orders get invoices from it, or at once without it. The tokens in the settings are the only switch of test sales.
+- Decision: a secret token in the address's fragment, set in the service's settings, allows a purchase before the sale; test orders go through the same queue. The link may name its own opening time: the page counts down to it, and its orders get invoices from it, or at once without it. The token in the settings is the only switch of test sales.
 - Words: "if parameter with correct code/token is present then pay buttons are available"; "token should allow purchase, not skip the queue"; "Maybe just a single override parameter in the URI? That would change both the countdown clock and would open test sale, provided token is correct? We can then see it in action"; "I think testing can simply pass that parameter?"; on the tokens as the switch: "yes, agreed"
 - Shapes: R8
 
@@ -83,8 +83,8 @@ The owner's decisions, each with the words it follows. All were made on 2026-12-
 - Words: "agreed, I'd make 7, but yes"; on 7 per address and 100 per network: "q2 - I agreed in the answers on the page"
 - Shapes: P4, R6
 
-### D18. Testers' orders
-- Decision: at most 20 testers' orders in total, counted in memory, so a restart counts again; past them a token counts as none.
+### D18. Test orders
+- Decision: at most 20 test orders in total, counted in memory, so a restart counts again; past them the token counts as none.
 - Words: "I think it's not needed , and I'd just add total count say 20 stored in memory so renewed at launch."
 - Shapes: R8
 

@@ -240,15 +240,15 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "keeps the orders waiting past the sale time while the sale is off" testSaleOff
     it "keeps an open invoice payable while the sale is off, its order registering" testSaleOffPays
     it "registers a code order while the sale is off" testCodeOrderSaleOff
-    it "takes a tester's order before the presale, invoiced at once without an opening time, else from it, while its tester is in the settings" testTesterBeforePresale
-    it "makes a tester's invoice while earlier orders wait for the sale" testTesterBehindWaiting
+    it "takes a test order before the presale, invoiced at once without an opening time, else from it, while the token is in the settings" testTesterBeforePresale
+    it "makes a test order's invoice while earlier orders wait for the sale" testTesterBehindWaiting
     it "refuses a waiting order for a method no provider serves" testWaitingUnserved
     it "tries an order whose invoice was not made again a minute later, invoicing the next orders meanwhile" testKeptOrderPassed
     it "queues an order meeting the invoice ceiling while the sale is open and nothing waits" testCeilingQueues
     it "refuses an address's waiting order past 7 waiting, until one of them leaves the queue" testWaitingPerAddress
     it "refuses a network's waiting order past 100 waiting, until one of them leaves the queue" testWaitingPerNetwork
     it "admits an address whose orders left the queue after a neighbouring address's sweep removed them from the network's list" testWaitingStaleAddress
-    it "counts a testing token as none past 20 testers' orders" testTesterOrdersCap
+    it "counts the testing token as none past 20 test orders" testTesterOrdersCap
     it "closes the waiting orders of a name made unavailable, at once, with its own reason" testUnavailableClosesWaiting
     it "invoices the waiting orders of a service whose sale_start was removed, the sale switched off or on" testQueueWithoutSale
     it "changes a waiting order's method in its place in the queue" testRechooseMethod
@@ -1652,7 +1652,7 @@ saleIn :: NominalDiffTime -> NamesConfig -> NamesConfig
 saleIn = saleAtOnce 2
 
 saleAtOnce :: Int -> NominalDiffTime -> NamesConfig -> NamesConfig
-saleAtOnce atOnce opensIn cfg = cfg {nSale = Just SaleConfig {scStart = addUTCTime opensIn orderTime, scPresaleHours = 24, scTestingTokens = [("tester", testerToken)], scInvoicesAtOnce = atOnce}}
+saleAtOnce atOnce opensIn cfg = cfg {nSale = Just SaleConfig {scStart = addUTCTime opensIn orderTime, scPresaleHours = 24, scTestingToken = Just testerToken, scInvoicesAtOnce = atOnce}}
 
 testerToken :: Text
 testerToken = "tester-token-0123456789abcdef"
@@ -1790,11 +1790,11 @@ testTesterBeforePresale = withOrders $ \ctx -> withSettings (saleIn $ 48 * 3600)
   nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
   queueOnce ctx' `shouldReturn` []
   advance ctx' 600
-  queueOnce (configured withoutTesters ctx') `shouldReturn` []
+  queueOnce (configured withoutToken ctx') `shouldReturn` []
   queueOnce ctx' `shouldReturn` [QSDone INWritten]
   void $ invoiceOf ctx' rid
   where
-    withoutTesters cfg = cfg {nSale = (\sale -> sale {scTestingTokens = []}) <$> nSale cfg}
+    withoutToken cfg = cfg {nSale = (\sale -> sale {scTestingToken = Nothing}) <$> nSale cfg}
 
 testTesterBehindWaiting :: IO ()
 testTesterBehindWaiting = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
