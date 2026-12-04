@@ -35,6 +35,7 @@ import Data.Aeson ((.:), (.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.ByteString.Char8 as B
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
 import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe, isJust)
@@ -62,11 +63,11 @@ import StoreService.Names.Registration (DisputeDays, codeDisputeDays, methodDisp
 import StoreService.Names.Reveal (RevealRequest, orderReveal)
 import StoreService.Names.Signatures (OrderFields (..), orderMessage)
 import StoreService.Names.Sale (OrderGate (..), SaleState (..), orderGate, testerOf, testerOrdersCap, waitingPerAddress, waitingPerNetwork, waitingRetrySeconds)
-import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), NamePhase (..), NameRegistrationOrder (..), NameReveal (..), NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), OrderTerms (..), PaidOrder (..), PrepaidCode (..), VersionWrite (..), createPaidRegistration, createWaitingRegistration, getRegistration, getSaleOn, invoiceWaitingRegistration, newRegistrationId, orderHash, paymentInvoice, phaseCount, rechooseWaiting, updateRegistration)
+import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), NamePhase (..), NameRegistrationOrder (..), NameReveal (..), NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), OrderTerms (..), PaidOrder (..), PrepaidCode (..), VersionWrite (..), createPaidRegistration, createWaitingRegistration, getRegistration, getSaleOn, invoiceWaitingRegistration, newRegistrationId, orderHash, paymentInvoice, phaseCount, rechooseWaiting)
 import StoreService.Names.Turns (withLabelTurn)
 import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Names.View (NameRefusal (..), registrationView)
-import StoreService.Orders (cancelNameInvoices, publishRegistration)
+import StoreService.Orders (cancelNameInvoices, closeWaiting, publishRegistration)
 import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), expiresItself, providerErrorText, providerNamed)
 import StoreService.Store.Invoices (InvoiceRow (..), NewNameInvoice (..), getInvoice, insertNameInvoice, newInvoiceId)
 import StoreService.Waiters (Waiters, publish)
@@ -192,20 +193,20 @@ nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig, oePhases, oeSale = SaleStat
         True -> pure $ Right ()
         False -> pure $ Left OROrderExists
     served = isJust $ providerFor providers method
-    unserved = refusalAnswer NRProviderUnavailable <$ logNote (what <> " refused: no provider configured for " <> tshow method)
+    unserved = unservedOrder what method
     waiting tester hash now rv
       | not served = unserved
-      | otherwise =
-          limitedOrder http client rateLimited $ do
-            rid <- newRegistrationId
-            let new = NewRegistration {nrgId = rid, nrgOwner = owner, nrgOrder = order, nrgReveal = rv, nrgYears = nYears oeConfig, nrgOrderHash = hash}
-                insertWaiting db at =
-                  createWaitingRegistration db new method price tester at >>= \case
-                    True -> pure $ Right ()
-                    False -> pure $ Left OROrderExists
-            admitted rid >>= \case
-              False -> rateLimited waitingRetrySeconds
-              True ->
+      | otherwise = do
+          rid <- newRegistrationId
+          let new = NewRegistration {nrgId = rid, nrgOwner = owner, nrgOrder = order, nrgReveal = rv, nrgYears = nYears oeConfig, nrgOrderHash = hash}
+              insertWaiting db at =
+                createWaitingRegistration db new method price tester at >>= \case
+                  True -> pure $ Right ()
+                  False -> pure $ Left OROrderExists
+          admitted rid >>= \case
+            False -> rateLimited waitingRetrySeconds
+            True ->
+              limitedOrder http client (\seconds -> leave rid >> rateLimited seconds) $
                 placeOrder env now owner order insertWaiting >>= \case
                   Left refusal -> leave rid >> refuse refusal
                   Right closed -> do
@@ -224,7 +225,7 @@ nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig, oePhases, oeSale = SaleStat
         True -> pure True
         False -> do
           byKey <- readTVarIO ssWaiting
-          gone <- filterM (fmap (not . stillWaiting) . withTransaction oeStore . flip getRegistration) $ M.findWithDefault [] ccNetwork byKey
+          gone <- filterM (fmap (not . stillWaiting) . withTransaction oeStore . flip getRegistration) $ nubOrd $ concatMap (\key -> M.findWithDefault [] key byKey) keys
           atomically $ modifyTVar' ssWaiting (\m -> foldr (M.adjust (filter (`notElem` gone))) m keys) >> admit rid
     stillWaiting = maybe False ((== OWaiting) . nrPhase)
     leave rid = atomically $ modifyTVar' ssWaiting (\m -> foldr (M.adjust (filter (/= rid))) m keys)
@@ -249,12 +250,13 @@ data InvoicedOrder = InvoicedOrder
   }
 
 -- | The invoice is made at the provider first, then the order is written with its invoice row; an order not written has its invoice cancelled there.
+unservedOrder :: Text -> ServicePaymentMethod -> IO Answer
+unservedOrder what method = refusalAnswer NRProviderUnavailable <$ logNote (what <> " refused: no provider configured for " <> tshow method)
+
 createAtProvider :: OrdersEnv -> HttpEnv -> CheckoutClient -> ServiceConfig -> [Provider] -> Waiters -> Text -> UTCTime -> InvoicedOrder -> IO Answer
 createAtProvider env@OrdersEnv {oeStore, oeConfig} http client cfg providers waiters what now InvoicedOrder {ivOwner = owner, ivOrder = order, ivReveal, ivOrderHash, ivMethod, ivPrice, ivInsert, ivLimited} =
   case providerFor providers ivMethod of
-    Nothing -> do
-      logNote (what <> " refused: no provider configured for " <> tshow ivMethod)
-      pure $ refusalAnswer NRProviderUnavailable
+    Nothing -> unservedOrder what ivMethod
     Just provider -> limitedCheckout http client ivMethod ivLimited $ do
       rid <- newRegistrationId
       let registration = NewRegistration {nrgId = rid, nrgOwner = owner, nrgOrder = order, nrgReveal = ivReveal, nrgYears = nYears oeConfig, nrgOrderHash = ivOrderHash}
@@ -319,9 +321,7 @@ invoiceWaiting OrdersEnv {oeStore, oeContracts, oePhases, oeNow, oeUnavailable} 
     what = "names queue: order " <> ridText
     close reason = do
       now <- oeNow
-      withTransaction oeStore (\db -> updateRegistration db r {nrPhase = OClosed reason, nrReveal = Nothing} now) >>= \case
-        Written v -> INClosed <$ atomically (publishRegistration (Just oePhases) (rid, v))
-        _ -> pure INKept
+      withTransaction oeStore (\db -> closeWaiting db reason now r) >>= maybe (pure INKept) (\v -> INClosed <$ atomically (publishRegistration (Just oePhases) (rid, v)))
 
 -- | An exact resend, answered with its order as it reads now: the invoice view, or the id of an order without an invoice.
 resentOrder :: OrdersEnv -> ServiceConfig -> UTCTime -> NameRegistrationOrder -> IO Answer

@@ -1163,9 +1163,9 @@ waitingPlace db (RegistrationId rid) =
       ( prefixQuery
           [sql|
         SELECT
-          (SELECT COUNT(*) FROM @name_registrations o
-           WHERE o.phase = ? AND (o.created_at < r.created_at OR (o.created_at = r.created_at AND o.name_registration_id <= r.name_registration_id))),
-          (SELECT COUNT(*) FROM @name_registrations o WHERE o.phase = ?)
+          1 + (SELECT COUNT(*) FROM @name_registrations o
+           WHERE o.phase = ? AND (o.created_at < r.created_at OR (o.created_at = r.created_at AND o.name_registration_id < r.name_registration_id))),
+          1 + (SELECT COUNT(*) FROM @name_registrations o WHERE o.phase = ? AND o.registration_id <> r.registration_id)
         FROM @name_registrations r
         WHERE r.registration_id = ?
       |]

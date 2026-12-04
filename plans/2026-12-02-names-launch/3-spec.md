@@ -91,7 +91,8 @@ The order, in the service:
 |---|---|---|
 | (new) | waiting | an order taken by the rule above |
 | waiting | unpaid | its turn comes and its invoice is made |
-| waiting | closed | its turn comes and its name is held by a paid order |
+| waiting | closed | another order holds its name, or at its turn its name is held or not available on chain |
+| waiting | closed, unavailable | `/unavailable` matches its name, or at its turn the unavailable list does |
 | unpaid | (as today) | |
 
 The order's page:

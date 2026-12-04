@@ -4,8 +4,8 @@ Q1 to Q3 follow what the service already does in the same cases; they stay here 
 
 ## Q1. A waiting order whose name someone else buys first
 
-- At its turn, the service finds the name held by a paid order (P5, R7).
-- Built: the order is closed as cancelled, as an unpaid order is when another order pays for its name; its page says the name is no longer available, with a link to search again.
+- Another order holds the name, by its payment, by a code or as the name selected for it; or, at its turn, the service finds the name held or not available on chain (P5, R7, D23).
+- Built: the order is closed as cancelled at once, as the other orders' open invoices for the name are; its page says the name was reserved before its invoice was ready, with a link to search again.
 
 ## Q2. Leaving the queue
 

@@ -180,9 +180,13 @@ sitePath = \case
 -- | A @".."@ check would miss separators WAI has already decoded, an absolute path, and a symlink out of the tree.
 serveSite :: FilePath -> [Text] -> Respond -> IO ResponseReceived
 serveSite siteDir path respond =
-  resolveInside siteDir (if null path then ["index.html"] else path) >>= \case
+  resolveInside siteDir (if null path then ["index.html"] else path) >>= maybe pageFile (pure . Just) >>= \case
     Nothing -> respond notFound
     Just (root, file) -> respond (responseFile status200 (staticHeaders root file) file Nothing)
+  where
+    pageFile = case path of
+      [page] | not (T.any (== '.') page) -> resolveInside siteDir [page <> ".html"]
+      _ -> pure Nothing
 
 -- | What the pages read at load: the Stripe publishable key, and what the names page needs of the deployment, which the badges site ignores.
 siteConfig :: DBStore -> Maybe OrdersEnv -> ServiceConfig -> IO SiteConfig

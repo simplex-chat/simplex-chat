@@ -88,7 +88,7 @@ import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), parseC
 import StoreService.Names.Store (BrokenInvariant (..), CodeInsertRefused (..), InvoiceClose (..), LiveOrder (..), NamePhase (..), NameRegistrationOrder (..), NameReveal, NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), PrepaidCode (..), TxHistory (..), NameTransaction (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxState (..), VersionWrite (..), closeOverdue, createCodeRegistration, getLiveOrders, getPrepaidCode, getPrepaidCodeById, getRegistration, getRegistrationByOrderHash, labelHolder, markRead, registrationTransactions, reservePrepaidCode, selectRegistration, spendBalance, updateRegistration)
 import StoreService.Names.Turns (Turns, withBalanceTurn, withCodeTurn, withRegistrationTurn)
 import StoreService.Names.Unavailable (Unavailable, matchesEntry, normalizedName)
-import StoreService.Orders (RegistrationChanged (..), publishRegistration)
+import StoreService.Orders (RegistrationChanged (..), closeWaiting, publishRegistration)
 import StoreService.Store.Invoices (currentSecond)
 
 data OrdersEnv = OrdersEnv
@@ -436,7 +436,5 @@ closeUnavailableWaiting st turns phases entry orders =
         Nothing -> pure False
     closeIfWaiting r@NameRegistrationOrder {nrId, nrPhase = OWaiting} = do
       now <- currentSecond
-      withTransaction st (\db -> updateRegistration db r {nrPhase = OClosed ICUnavailable, nrReveal = Nothing} now) >>= \case
-        Written v -> True <$ atomically (publishRegistration (Just phases) (nrId, v))
-        _ -> pure False
+      withTransaction st (\db -> closeWaiting db ICUnavailable now r) >>= maybe (pure False) (\v -> True <$ atomically (publishRegistration (Just phases) (nrId, v)))
     closeIfWaiting _ = pure False

@@ -306,7 +306,7 @@ badgeWebTests = do
   describe "StoreService names: sites" $ do
     it "answers GET /api/config on both ports with the publishable key and the names deployment, never cached" testServesSiteConfig
     it "serves both shells as built, whatever the mode and the key" testServesShellsAsBuilt
-    it "serves each site on its own port only, whatever the Host, and the API on both" testEachPortServesItsSite
+    it "serves each site on its own port only, whatever the Host, a path's page from its .html file, and the API on both" testEachPortServesItsSite
     it "listens on the badges port alone without the names site" testOneListenerWithoutTheNamesSite
     it "serves a names asset with its type" testServesANamesAsset
     it "keeps every traversal spelling on the names port inside the names build" testNamesTraversalRefused
@@ -1311,6 +1311,9 @@ testServeWebappOff =
 namesShellHtml :: LB.ByteString
 namesShellHtml = "<!doctype html><title>simplex.domains</title>"
 
+namesRegisterHtml :: LB.ByteString
+namesRegisterHtml = "<!doctype html><title>register</title>"
+
 namesFont :: LB.ByteString
 namesFont = "wOF2 Manrope Bold"
 
@@ -1325,6 +1328,7 @@ prepareNamesDir root = do
   let namesDir = root </> "names"
   createDirectoryIfMissing True (namesDir </> "fonts" </> "Manrope")
   LB.writeFile (namesDir </> "index.html") namesShellHtml
+  LB.writeFile (namesDir </> "register.html") namesRegisterHtml
   LB.writeFile (namesDir </> namesFontPath) namesFont
   LB.writeFile (namesDir </> "manifest.webmanifest") namesManifest
   pure namesDir
@@ -1408,6 +1412,9 @@ testEachPortServesItsSite = bounded "each port its site" $ withBothSites $ \badg
     (statusOf badgesShell, responseBody badgesShell) `shouldBe` (200, shellHtml)
   namesIndex <- webGet names "/index.html"
   (statusOf namesIndex, responseBody namesIndex) `shouldBe` (200, namesShellHtml)
+  register <- webGet names "/register"
+  (statusOf register, responseBody register) `shouldBe` (200, namesRegisterHtml)
+  (statusOf <$> webGet names "/code") `shouldReturn` 404
   (statusOf <$> webGet names ("/assets/" <> buildHash <> "/main.js")) `shouldReturn` 404
   (statusOf <$> webGet names "/sw.js") `shouldReturn` 404
   (statusOf <$> webGet badges ("/" <> namesFontPath)) `shouldReturn` 404

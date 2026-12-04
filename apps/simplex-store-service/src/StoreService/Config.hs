@@ -356,7 +356,7 @@ saleKeys = ["sale_start", "presale_hours", "testing_tokens", "invoices_at_once"]
 
 defaultPresaleHours, maxPresaleHours :: Int
 defaultPresaleHours = 24
-maxPresaleHours = 720
+maxPresaleHours = 144
 
 defaultInvoicesAtOnce, maxInvoicesAtOnce :: Int
 defaultInvoicesAtOnce = 4

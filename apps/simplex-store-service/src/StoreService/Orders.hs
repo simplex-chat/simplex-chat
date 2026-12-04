@@ -8,6 +8,7 @@ module StoreService.Orders
     settleOrder,
     cancelOpenInvoice,
     cancelNameInvoices,
+    closeWaiting,
     expireOverdue,
     publishRegistration,
     decide,
@@ -287,16 +288,13 @@ cancelOpenInvoice st waiters phases invId now = do
 cancelNameInvoices :: DBStore -> Waiters -> Maybe Phases -> [Provider] -> RegistrationId -> IO ()
 cancelNameInvoices st waiters phases providers rid = do
   now <- currentSecond
-  closed <- withTransaction st $ \db -> waitingOfHeldName db rid >>= fmap catMaybes . mapM (closeWaiting db now)
+  closed <- withTransaction st $ \db -> waitingOfHeldName db rid >>= fmap catMaybes . mapM (closeHeld db now)
   atomically $ mapM_ (publishRegistration phases) closed
   withTransaction st (`openInvoicesOfHeldName` rid) >>= mapM_ cancel
   where
-    closeWaiting db now wid =
+    closeHeld db now wid =
       getRegistration db wid >>= \case
-        Just r@NameRegistrationOrder {nrPhase = OWaiting} ->
-          updateRegistration db r {nrPhase = OClosed ICCancelled, nrReveal = Nothing} now <&> \case
-            Written v -> Just (wid, v)
-            _ -> Nothing
+        Just r@NameRegistrationOrder {nrPhase = OWaiting} -> fmap (wid,) <$> closeWaiting db ICCancelled now r
         _ -> pure Nothing
     cancel (invId, provider, ref) = case providerNamed providers provider of
       Nothing -> uncancelled ref "no provider is configured for it"
@@ -320,6 +318,12 @@ expireOverdue st waiters phases now cutoff = fmap catMaybes . mapM expire
         if moved then Just <$> closeInvoiceOrder db ICExpired invId now else pure Nothing
       forM_ expired $ \order -> atomically $ publish waiters invId ISExpired >> mapM_ (publishRegistration phases) order
       pure (invId <$ expired)
+
+closeWaiting :: DB.Connection -> InvoiceClose -> UTCTime -> NameRegistrationOrder -> IO (Maybe Int64)
+closeWaiting db reason now r =
+  updateRegistration db r {nrPhase = OClosed reason, nrReveal = Nothing} now <&> \case
+    Written v -> Just v
+    _ -> Nothing
 
 publishRegistration :: Maybe Phases -> (RegistrationId, Int64) -> STM ()
 publishRegistration phases (rid, v) = mapM_ (\p -> Phases.publish p rid v) phases

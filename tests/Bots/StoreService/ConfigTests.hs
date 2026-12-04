@@ -976,6 +976,7 @@ testNamesSale = do
   NamesConfig {nSale = Just SaleConfig {scStart, scPresaleHours, scTestingTokens, scInvoicesAtOnce}} <- parsedNames sale chainSection
   (scStart, scPresaleHours, scTestingTokens, scInvoicesAtOnce) `shouldBe` (UTCTime (fromGregorian 2026 12 12) (18 * 3600), 24, [("alice", "aaaaaaaaaaaaaaaaaaaaaa"), ("bob", "bbbbbbbbbbbbbbbbbbbbbb")], 4)
   namesRefusal (namesSection <> ["presale_hours = 12"]) chainSection `shouldReturn` "names.presale_hours is set but names.sale_start is absent, so nothing would use it"
+  namesRefusal (namesSection <> [start, "presale_hours = 145"]) chainSection `shouldReturn` "names.presale_hours must be a whole number from 0 to 144"
   namesRefusal (namesSection <> ["sale_start = tomorrow"]) chainSection `shouldReturn` "names.sale_start must be an ISO 8601 UTC time such as 2026-12-12T18:00:00Z"
   namesRefusal (namesSection <> [start, "testing_tokens = alice:short"]) chainSection >>= (`shouldStartWith` "names.testing_tokens must be <name>:<token> entries")
   namesRefusal (namesSection <> [start, "testing_tokens = alice:aaaaaaaaaaaaaaaaaaaaaa, alice:bbbbbbbbbbbbbbbbbbbbbb"]) chainSection `shouldReturn` "names.testing_tokens names a tester twice"

@@ -247,12 +247,13 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "queues an order meeting the invoice ceiling while the sale is open and nothing waits" testCeilingQueues
     it "refuses an address's waiting order past 7 waiting, until one of them leaves the queue" testWaitingPerAddress
     it "refuses a network's waiting order past 100 waiting, until one of them leaves the queue" testWaitingPerNetwork
+    it "admits an address whose orders left the queue after a neighbouring address's sweep removed them from the network's list" testWaitingStaleAddress
     it "counts a testing token as none past 20 testers' orders" testTesterOrdersCap
     it "closes the waiting orders of a name made unavailable, at once, with its own reason" testUnavailableClosesWaiting
     it "invoices the waiting orders of a service whose sale_start was removed, the sale switched off or on" testQueueWithoutSale
     it "changes a waiting order's method in its place in the queue" testRechooseMethod
     it "answers names.sale in the config, with the waiting count of the queue's last pass and the orders placed since" testConfigSale
-    it "answers a waiting order's place among all waiting orders" testWaitingPlaces
+    it "answers a waiting order's place among all waiting orders, at least 1 once it has left them" testWaitingPlaces
     it "switches the sale with /sale, keeps the switch in the database, and answers its state" testSaleCommand
   describe "invoice side" $ do
     it "finds each product's invoice by its provider ref, and refuses a second invoice of one ref" testProviderRefs
@@ -1839,6 +1840,13 @@ testWaitingPerAddress = waitingCapped waitingPerAddress (const True)
 testWaitingPerNetwork :: IO ()
 testWaitingPerNetwork = waitingCapped waitingPerNetwork ((== 2) . T.count ".")
 
+testWaitingStaleAddress :: IO ()
+testWaitingStaleAddress = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cIps, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
+  let stale = [RegistrationId $ "stale-" <> tshow n | n <- [1 .. waitingPerAddress]]
+  atomically $ writeTVar ssWaiting $ M.fromList [("198.0.8.1", stale), ("198.0.8", [])]
+  rid <- writeIORef cIps 7 >> waited ctx' aliceOrder
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
+
 waitingCapped :: Int -> (Text -> Bool) -> IO ()
 waitingCapped cap counted = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cIps, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
   let filler n = RegistrationId $ "filler-" <> tshow n
@@ -1905,9 +1913,12 @@ testConfigSale = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx
 
 testWaitingPlaces :: IO ()
 testWaitingPlaces = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cOrders = OrdersEnv {oeContracts}} -> do
-  [_, bobRid] <- mapM (waited ctx') [aliceOrder, bobOrder 2]
+  [aliceRid, bobRid] <- mapM (waited ctx') [aliceOrder, bobOrder 2]
   r <- registrationById ctx' bobRid
   J.toJSON <$> phaseView cStore oeContracts orderTime r `shouldReturn` J.object ["type" .= ("waiting" :: Text), "place" .= (2 :: Int), "waiting" .= (2 :: Int)]
+  alice <- registrationById ctx' aliceRid
+  withTransaction cStore (\db -> updateRegistration db alice {nrPhase = OClosed ICCancelled, nrReveal = Nothing} orderTime) `shouldReturn` Written 2
+  J.toJSON <$> phaseView cStore oeContracts orderTime alice `shouldReturn` J.object ["type" .= ("waiting" :: Text), "place" .= (1 :: Int), "waiting" .= (2 :: Int)]
 
 testSaleCommand :: IO ()
 testSaleCommand = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cNode, cOrders = OrdersEnv {oeConfig}} -> do

@@ -787,7 +787,7 @@ from `GET /api/config`.
 
 With `serve_webapp = on` (all in one), the service listens on both ports, and each serves only its
 own site: every path outside `/api/` and `/webhooks/` is a file of that site, `/` and `/index.html`
-its shell. Both ports answer `/api/` and `/webhooks/`, whatever the `Host`. A reverse proxy sends
+its shell, and a path of one segment without a file, as `/register`, its `.html` file. Both ports answer `/api/` and `/webhooks/`, whatever the `Host`. A reverse proxy sends
 each domain to its own port, as the all-in-one example in [Caddy](#caddy) does. With
 `serve_webapp = off`, the service listens on `badges_port` alone, for the API and the webhooks. With
 `metrics_port`, it also listens on `127.0.0.1` on that port, for `/metrics` alone.
@@ -889,10 +889,10 @@ badges.simplex.chat {
 	}
 }
 
-simplex.domains {
+register.simplex.domains {
 	encode zstd gzip
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-i5ar+ITNdQiucbmin4/AN6DAY5LbAWeq3at+RiFoUoY=' 'sha256-lxURZtAGLIPkeIfIfFjl4UIJp4ElJWSbFqE1ktKB8hk=' 'sha256-djvAKNENifE9sLU9+NrLdzdGftMgCwpvCvH/MAbkElY=' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; connect-src 'self' https://api.stripe.com; img-src 'self' data: https://*.stripe.com; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-i5ar+ITNdQiucbmin4/AN6DAY5LbAWeq3at+RiFoUoY=' 'sha256-lxURZtAGLIPkeIfIfFjl4UIJp4ElJWSbFqE1ktKB8hk=' 'sha256-m/ILVqob3z47QfaZaFRDszpsELWxaqu2wVrO18P25+Y=' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; connect-src 'self' https://api.stripe.com; img-src 'self' data: https://*.stripe.com; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action https://chat.us2.list-manage.com"
 		Strict-Transport-Security "max-age=63072000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
@@ -915,6 +915,7 @@ simplex.domains {
 		header /manifest.webmanifest Content-Type "application/manifest+json"
 
 		root * /path/to/webapps/names
+		try_files {path} {path}.html
 		file_server
 	}
 }
@@ -927,9 +928,10 @@ simplex.domains {
   missing asset is a 404 that is not cached. Everything else, the shells and `/sw.js` among them, is
   `no-cache`, since the shells name the build's hashed files and Caddy's `file_server` sends no
   `Cache-Control` of its own.
-- There is no `try_files` fallback to `index.html`: neither page routes by path (badges uses `?order=`
-  and `#…`, names `#/…`), and the fallback would answer a missing `/assets/*` file with the shell,
-  status 200, kept a year under that asset's URL.
+- The names block tries `{path}.html` after `{path}`: `/register`, `/code` and `/names` are
+  `register.html`, `code.html` and `names.html`, as the service serves them with `serve_webapp = on`.
+  Neither block falls back to `index.html`, which would answer a missing `/assets/*` file with the
+  shell, status 200, kept a year under that asset's URL.
 - `file_server` sends no type for `.webmanifest`, which the names site's manifest needs.
 - The badges policy is `web/README.md`'s. The names policy is the names webapp's (its README,
   "Hosting"), with `https://*.stripe.com` added to `img-src` beside `data:`, which the link
@@ -1223,6 +1225,44 @@ build. Codes for investors come from the group (needs `[group]`, see
 [From the group](#from-the-group)) or from `//issue name` in `--run-cli` (see
 [From the command line](#from-the-command-line)).
 
+### Presale
+
+`[names] sale_start` (none by default) is the sale's start, an ISO 8601 UTC time. Read at startup with it:
+
+- `presale_hours` (24 by default, 0 to 144): from that long before the start, a paid order waits without an invoice;
+- `testing_tokens` (none by default): testers' tokens, `<name>:<token>` separated by commas;
+- `invoices_at_once` (4 by default): how many waiting orders get invoices at once.
+
+With `sale_start` set and `codes_only = off`:
+
+- before the presale, a paid order answers `403 codes_only`, unless it has a tester's token;
+- in the presale, a paid order waits without an invoice, and its page shows its place in the queue. At
+  most 7 orders from one address (an IPv4 address or an IPv6 /64) and 100 from one network (an IPv4 /24
+  or an IPv6 /48) wait at once, counted in memory;
+- once the sale is open, the waiting orders get invoices in the order they were placed, and a new order
+  gets its invoice at once while nothing waits.
+
+The group's owners show and switch the sale:
+
+```
+/sale
+/sale on
+/sale off
+```
+
+`/sale` answers the sale's state, its presale and sale times, the count of testers, `codes_only` and the
+counts of waiting and unpaid orders. `/sale off` is the stop: no invoice is made for a waiting order, the
+waiting orders keep their places, and invoices already made stay payable. The switch is kept in the
+database, on at the start. Keep `sale_start` set after the sale.
+
+A tester opens `https://simplex.domains/register#token=<token>&opens=<ISO 8601 UTC time>`. The tab shows the
+presale as started and counts down to that time, and the tester's orders get their invoices from it, or at
+once without `opens`; 20 testers' orders are taken until the service restarts. A token removed from the
+settings counts as none.
+
+Do not roll back the `20261202_names_sale` migration while orders wait: its down migration deletes every
+waiting order and every waiting order closed without an invoice.
+
 ### Price floor
 
 Prices come from the chain, as the controller's `rentPriceUSD` answers them, with one exception:
@@ -1262,8 +1302,10 @@ two slashes:
 /available <name>
 ```
 
-`/unavailable` appends the entry to the file and answers the sold names that match it: each name, its
-order, its phase and its `disputeUntil`, for an unregister within the dispute period. `/available`
+`/unavailable` appends the entry to the file, closes at once the waiting orders of the names it matches,
+and answers the sold names that match it: each name, its order, its phase and its `disputeUntil`, for an
+unregister within the dispute period, then the count of waiting orders it closed. At its turn, a waiting
+order whose name the list matches is closed too, also after an edit of the file and a restart. `/available`
 rewrites the file without the entry. Both refuse an entry without letters or digits, and answer that
 nothing changed while `unavailable_file` is not set. Without `[names]`, both answer that names are not
 enabled.

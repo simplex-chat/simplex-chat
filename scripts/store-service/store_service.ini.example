@@ -115,7 +115,7 @@ private_key = replace-me
 ;unavailable_file = /etc/simplex-store-service/unavailable.txt
 ;
 ; the sale's start, an ISO 8601 UTC time; unset, a paid order gets its invoice at once.
-; Set, a paid order waits without an invoice, from presale_hours before the start, and the waiting
+; Set, a paid order waits without an invoice, from presale_hours (0 to 144) before the start, and the waiting
 ; orders get invoices in the order they were placed, invoices_at_once at a time, once the sale is open:
 ; past the start while /sale is on. Owners switch /sale on or off in the group
 ;sale_start = 2026-12-12T18:00:00Z
