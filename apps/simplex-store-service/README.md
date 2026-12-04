@@ -1079,7 +1079,7 @@ hours later`. An order whose name is not selected is not alerted, and the 3 hour
 error and posts in the group once: `names worker: registration <id> was taken: its name is no longer
 available on chain`. An order taken at settlement, as someone has taken its name, is logged
 as a note. When its register is confirmed, the service posts in the group once: `names worker: registration <id>
-completed: <label>.<tld>, with a code` for a code order, or `…, $100.00 paid by <method>` with the order's price. The alert rule fires for any phase. Below 0.01 ETH the node refuses a register with links (see [Fund the key](#fund-the-key)),
+completed: @<label>.<tld>, with a code` for a code order, or `…, $100.00 paid by <method>` with the order's price; the name is `#<label>.<tld>` when the order has a channel link. The alert rule fires for any phase. Below 0.01 ETH the node refuses a register with links (see [Fund the key](#fund-the-key)),
 and while the base fee is above the cap no transaction is signed; size a warning on the balance and the
 allowance to the orders expected before a top-up, with the figures there.
 

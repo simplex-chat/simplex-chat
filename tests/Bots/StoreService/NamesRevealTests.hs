@@ -5,7 +5,7 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TupleSections #-}
 
-module Bots.StoreService.NamesRevealTests (namesRevealTests) where
+module Bots.StoreService.NamesRevealTests (namesRevealTests, channelLink) where
 
 import Bots.StoreService.FakeEthNode
 import Bots.StoreService.NamesContractsTests (noncesCall)

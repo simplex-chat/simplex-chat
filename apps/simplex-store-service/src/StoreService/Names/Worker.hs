@@ -469,7 +469,7 @@ judge w@Worker {wkOrders = oe@OrdersEnv {oeConfig = NamesConfig {nTLD}, oeContra
         Just (RRNamed RNNameReserved) -> notRegistered True
         _ -> notRegistered False
   where
-    name = maybe "label not stored" (\NameReveal {rvLabel} -> rvLabel <> "." <> tldLabel nTLD) nrReveal
+    name = maybe "label not stored" (\NameReveal {rvLabel, rvChannelLink} -> (if any (not . T.null) rvChannelLink then "#" else "@") <> rvLabel <> "." <> tldLabel nTLD) nrReveal
     payment = case nrPayment of
       OPAwaiting _ -> E.throw $ BrokenInvariant $ "registration " <> rid <> " completed while waiting for its invoice"
       OPInvoice method _ -> dollars nrPrice <> " paid by " <> textEncode method
