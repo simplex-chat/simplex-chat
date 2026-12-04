@@ -2330,7 +2330,7 @@ readToSignOf ct NameRegistrationOrder {nrOwner, nrLabelHash} = readToSign ct "th
 testViewReadsBounded :: IO ()
 testViewReadsBounded = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   g <- C.newRandom
-  ct <- (\c -> c {ctDeadline = viewDeadline}) <$> (newContracts st TLDSimplex minPriceCentsPerYear =<< fakeChainClient g node)
+  ct <- newContracts st TLDSimplex minPriceCentsPerYear =<< fakeChainClient g node
   answerCall node fakeSponsor noncesCall $ Returns $ uint256 (4 :: Int)
   answerCall node fakeNamePolicy noncesCall $ Returns $ uint256 (2 :: Int)
   Right () <- placePaid st "paid" ownerA (order "alicebakery" 1) (addUTCTime 3600 t0)
@@ -2338,12 +2338,12 @@ testViewReadsBounded = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   Written _ <- withTransaction st $ \db -> updateRegistration db paid {nrPhase = OCommitted commitFixture} t0
   committed <- withTransaction st $ \db -> fromJust <$> getRegistration db (RegistrationId "paid")
   atomically $ writeTVar (ctViewSlots ct) 0
-  readToSignOf ct committed `shouldReturn` TSUnread
+  readToSignOf ct {ctDeadline = viewDeadline} committed `shouldReturn` TSUnread
   atomically $ writeTVar (ctViewSlots ct) 1
   (\case TSRead n _ -> Just n; TSUnread -> Nothing) <$> readToSignOf ct committed `shouldReturn` Just 4
   setFault node "eth_call" Hang
   started <- getCurrentTime
-  readToSignOf ct committed `shouldReturn` TSUnread
+  readToSignOf ct {ctDeadline = viewDeadline} committed `shouldReturn` TSUnread
   elapsed <- (`diffUTCTime` started) <$> getCurrentTime
   elapsed `shouldSatisfy` (< 2)
   readTVarIO (ctViewSlots ct) `shouldReturn` 1
