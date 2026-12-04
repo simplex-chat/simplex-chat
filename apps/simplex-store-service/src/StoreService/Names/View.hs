@@ -121,6 +121,7 @@ data NameRefusal
   | NRInvalidName
   | NRInvalidLink {kind :: Maybe LinkKind}
   | NRNotFound
+  | NRSessionExpired
   | NRInternal
   | NROrderExists
   | NRNameTaken
