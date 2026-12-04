@@ -1412,8 +1412,8 @@ testEachPortServesItsSite = bounded "each port its site" $ withBothSites $ \badg
     (statusOf badgesShell, responseBody badgesShell) `shouldBe` (200, shellHtml)
   namesIndex <- webGet names "/index.html"
   (statusOf namesIndex, responseBody namesIndex) `shouldBe` (200, namesShellHtml)
-  register <- webGet names "/register"
-  (statusOf register, responseBody register) `shouldBe` (200, namesRegisterHtml)
+  registerPage <- webGet names "/register"
+  (statusOf registerPage, responseBody registerPage) `shouldBe` (200, namesRegisterHtml)
   (statusOf <$> webGet names "/code") `shouldReturn` 404
   (statusOf <$> webGet names ("/assets/" <> buildHash <> "/main.js")) `shouldReturn` 404
   (statusOf <$> webGet names "/sw.js") `shouldReturn` 404

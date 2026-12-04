@@ -1916,9 +1916,9 @@ testWaitingPlaces = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@
   [aliceRid, bobRid] <- mapM (waited ctx') [aliceOrder, bobOrder 2]
   r <- registrationById ctx' bobRid
   J.toJSON <$> phaseView cStore oeContracts orderTime r `shouldReturn` J.object ["type" .= ("waiting" :: Text), "place" .= (2 :: Int), "waiting" .= (2 :: Int)]
-  alice <- registrationById ctx' aliceRid
-  withTransaction cStore (\db -> updateRegistration db alice {nrPhase = OClosed ICCancelled, nrReveal = Nothing} orderTime) `shouldReturn` Written 2
-  J.toJSON <$> phaseView cStore oeContracts orderTime alice `shouldReturn` J.object ["type" .= ("waiting" :: Text), "place" .= (1 :: Int), "waiting" .= (2 :: Int)]
+  aliceRow <- registrationById ctx' aliceRid
+  withTransaction cStore (\db -> updateRegistration db aliceRow {nrPhase = OClosed ICCancelled, nrReveal = Nothing} orderTime) `shouldReturn` Written 2
+  J.toJSON <$> phaseView cStore oeContracts orderTime aliceRow `shouldReturn` J.object ["type" .= ("waiting" :: Text), "place" .= (1 :: Int), "waiting" .= (2 :: Int)]
 
 testSaleCommand :: IO ()
 testSaleCommand = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cNode, cOrders = OrdersEnv {oeConfig}} -> do
