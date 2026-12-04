@@ -62,7 +62,7 @@ import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Registration (DisputeDays, codeDisputeDays, methodDisputeDays)
 import StoreService.Names.Reveal (RevealRequest, orderReveal)
 import StoreService.Names.Signatures (OrderFields (..), orderMessage)
-import StoreService.Names.Sale (OrderGate (..), SaleState (..), orderGate, testerOf, testerOrdersCap, waitingPerAddress, waitingPerNetwork, waitingRetrySeconds)
+import StoreService.Names.Sale (OrderGate (..), SaleState (..), isTestingToken, orderGate, testerOrdersCap, waitingPerAddress, waitingPerNetwork, waitingRetrySeconds)
 import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), NamePhase (..), NameRegistrationOrder (..), NameReveal (..), NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), OrderTerms (..), PaidOrder (..), PrepaidCode (..), VersionWrite (..), createPaidRegistration, createWaitingRegistration, getRegistration, getSaleOn, invoiceWaitingRegistration, newRegistrationId, orderHash, paymentInvoice, phaseCount, rechooseWaiting)
 import StoreService.Names.Turns (withLabelTurn)
 import StoreService.Names.Unavailable (unavailableName)
@@ -172,14 +172,14 @@ nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig, oePhases, oeSale = SaleStat
         Nothing -> checked hash now $ invoiced rateLimited
         Just sale -> do
           saleOn <- withTransaction oeStore getSaleOn
-          tester <- maybe (pure Nothing) reserveTester $ testing >>= \(token, opensAt) -> (,fromMaybe now opensAt) <$> testerOf sale token
-          case orderGate sale saleOn now (snd <$> tester) of
+          testerOpens <- maybe (pure Nothing) reserveTester $ fromMaybe now . snd <$> mfilter (isTestingToken sale . fst) testing
+          case orderGate sale saleOn now testerOpens of
             OGRefused -> refuse ORCodesOnly
-            OGWaits -> checked hash now $ waiting tester
+            OGWaits -> checked hash now $ waiting testerOpens
             OGInvoiceable ->
               withTransaction oeStore (`phaseCount` PWaiting) >>= \case
-                0 -> checked hash now $ \h n rv -> invoiced (\_ -> waiting tester h n rv) h n rv
-                _ -> checked hash now $ waiting tester
+                0 -> checked hash now $ \h n rv -> invoiced (\_ -> waiting testerOpens h n rv) h n rv
+                _ -> checked hash now $ waiting testerOpens
     reserveTester t = atomically $ do
       n <- readTVar ssTesterOrders
       if n < testerOrdersCap then Just t <$ writeTVar ssTesterOrders (n + 1) else pure Nothing
@@ -194,13 +194,13 @@ nameInvoiceHandler env@OrdersEnv {oeStore, oeConfig, oePhases, oeSale = SaleStat
         False -> pure $ Left OROrderExists
     served = isJust $ providerFor providers method
     unserved = unservedOrder what method
-    waiting tester hash now rv
+    waiting testerOpens hash now rv
       | not served = unserved
       | otherwise = do
           rid <- newRegistrationId
           let new = NewRegistration {nrgId = rid, nrgOwner = owner, nrgOrder = order, nrgReveal = rv, nrgYears = nYears oeConfig, nrgOrderHash = hash}
               insertWaiting db at =
-                createWaitingRegistration db new method price tester at >>= \case
+                createWaitingRegistration db new method price testerOpens at >>= \case
                   True -> pure $ Right ()
                   False -> pure $ Left OROrderExists
           admitted rid >>= \case

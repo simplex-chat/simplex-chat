@@ -479,11 +479,11 @@ runSaleCmd names_ st cmd = case nSale =<< names_ of
         setSaleOn db saleOn'
         logNote $ "names: sale " <> if saleOn' then "on" else "off"
       Right <$> saleText sale now saleOn' db
-    saleText sale@SaleConfig {scStart, scTestingTokens} now saleOn db = do
+    saleText sale@SaleConfig {scStart} now saleOn db = do
       waiting <- phaseCount db PWaiting
       unpaid <- phaseCount db PUnpaid
       pure $
-        "Sale: " <> state <> ". Presale from " <> fmtTime (presaleStart sale) <> ", sale from " <> fmtTime scStart <> ". Testers: " <> tshow (length scTestingTokens)
+        "Sale: " <> state <> ". Presale from " <> fmtTime (presaleStart sale) <> ", sale from " <> fmtTime scStart
           <> ". Codes only: " <> (if any nCodesOnly names_ then "on" else "off")
           <> ". Waiting orders: " <> tshow waiting <> ", unpaid orders: " <> tshow unpaid <> "."
       where
