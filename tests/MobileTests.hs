@@ -522,7 +522,8 @@ testImageOpenCApi _ =
         ("webp/lossless-alpha.webp", (400, 123), True),
         ("tiff/deflate.tiff", (16, 16), True),
         ("tiff/jpeg.tiff", (16, 16), True),
-        ("tiff/float.tiff", (16, 16), True)
+        ("tiff/float.tiff", (16, 16), True),
+        ("tiff/ccitt.tiff", (16, 16), True)
       ]
 
 testImageInfoLayoutCApi :: TestParams -> IO ()
