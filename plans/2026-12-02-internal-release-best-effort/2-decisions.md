@@ -16,7 +16,9 @@ The owner's decisions, made in the SimpleX group of the work on 1–2 Dec 2026; 
 
 ## Time
 
-- D7. The schedule starts at 03:30 UTC, and the iOS test of a release has a limit of 3 hours 30 minutes of running. 1 Dec. "ok, then let's move to 3:30 and set for 3.5 hours"
+- D7. The iOS test of a release has a limit of 3 hours 30 minutes of running. 1 Dec. "ok, then let's move to 3:30 and set for 3.5 hours"
+- D14. The schedule starts at 02:00 UTC, and the wait for macOS runners is accepted. 4 Dec. Answer C to "How do we shorten the wait for macOS runners?", with "let's start at 2:00".
+- D15. A release does not wait for build.yml; build.yml's result and failed jobs are among the results before the approval. 4 Dec. Answer B to "Does a release wait for build.yml to pass on its commit?"
 
 ## Reuse and caches
 
@@ -31,6 +33,7 @@ The owner's decisions, made in the SimpleX group of the work on 1–2 Dec 2026; 
 ## macOS signing
 
 - D12. The dmg signed and notarized before the approval is acceptable for the test, and is changed before master. 1 Dec. "probably ok for test run, but will need to be changed."
+- D16. For signing after the approval, the Apple signing secrets are copied into the environment internal-release; the public releases change after the internal releases are done. 4 Dec. Answer A to "Where do the Apple signing secrets live once the dmg is signed after your approval?", with "we will change release after this release automation is done".
 
 ## Later
 

@@ -17,7 +17,7 @@ A daily internal release goes out only when all its 22 jobs pass, on four kinds 
 
 ```mermaid
 flowchart LR
-  S[03:30 UTC<br>or a manual run] --> N[build numbers]
+  S[02:00 UTC<br>or a manual run] --> N[build numbers]
   N --> B1[desktop builds:<br>Ubuntu ×4, macOS ×2, Windows]
   N --> B2[iOS archive]
   N --> AC[Android core libraries]
@@ -47,7 +47,7 @@ Today every upload waits for every build and every test, and the Android build w
 - R3 (U2). The approval is requested when every build and test has finished and at least one build passed. The run summary lists each build and test with its result, before the approval.
 - R4 (U1, U2). The release notes name the platforms missing from the release.
 - R5 (U3). To repeat a failed build first, the owner cancels the run at the approval, then re-runs its failed jobs: builds that passed keep their files, and the approval is requested again.
-- R6 (U4). The schedule starts at 03:30 UTC. The iOS test of a release stops after 3 hours 30 minutes.
+- R6 (U4). The schedule starts at 02:00 UTC. The iOS test of a release stops after 3 hours 30 minutes. A release does not wait for build.yml: its result and failed jobs are among the results before the approval.
 - R7 (U5). When the core sources are unchanged, a release takes the core libraries of the last release the owner approved. Otherwise it builds them with the Haskell caches. Tagged public releases keep building from source without caches.
 - R8 (U6). After a rejection, or after both uploads passed, the release files of the run are deleted. After a failed upload or a cancellation they stay for 30 days, for a re-run.
 - R9 (U1). Each published file is still checked against the digest that its build job gave.

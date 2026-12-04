@@ -25,7 +25,7 @@ REPOSITORY = "simplex-chat/simplex-chat"
 TEST_REPOSITORY = "simplex-chat/simplex-chat-test"
 RUN_URL = "https://github.com/simplex-chat/simplex-chat/actions/runs/1"
 RELEASE_URL = "https://github.com/simplex-chat/simplex-chat-test/releases/tag/7.1.5-176"
-RUN_JQ = '.workflow_runs[0] | "\\(.status) \\(.conclusion) \\(.html_url)"'
+RUN_JQ = '.workflow_runs[0] | "\\(.status) \\(.conclusion) \\(.html_url) \\(.id)"'
 OWN_JARS = {
     "common-jvm-7.1.5.jar": "chat/simplex/common/BuildConfigCommon.class",
     "desktop-jvm-7.1.5-0123456789abcdef.jar": "chat/simplex/desktop/MainKt.class",
@@ -747,17 +747,19 @@ class BuildPassedTest(ScriptTest):
 
     @staticmethod
     def runs(status: str, conclusion: str | None = None) -> dict:
-        return {"total_count": 1, "workflow_runs": [{"status": status, "conclusion": conclusion, "html_url": RUN_URL}]}
+        return {"total_count": 1, "workflow_runs": [{"status": status, "conclusion": conclusion, "html_url": RUN_URL, "id": 1}]}
 
     def test_passes_when_build_passed_on_the_commit(self):
         result = self.build_passed(self.runs("completed", "success"))
         self.assertEqual((result.returncode, result.stdout), (0, f"build.yml passed on {self.change}: {RUN_URL}\n"))
         self.assertEqual(self.requests(), [self.runs_request(self.change)])
 
-    def test_fails_when_build_failed(self):
-        result = self.build_passed(self.runs("completed", "failure"))
-        error = f"::error title=No internal release::build.yml of {self.change}: completed failure {RUN_URL}\n"
+    def test_fails_with_the_failed_jobs_when_build_failed(self):
+        jobs = {"jobs": [{"name": "build-linux", "conclusion": "failure"}, {"name": "build-ios", "conclusion": "success"}, {"name": "all-ok", "conclusion": "failure"}]}
+        result = self.build_passed(self.runs("completed", "failure"), jobs)
+        error = f"::error title=build.yml::build.yml of {self.change}: completed failure {RUN_URL}, failed jobs: build-linux, all-ok\n"
         self.assertEqual((result.returncode, result.stdout), (1, error))
+        self.assertEqual(self.requests()[1], ["api", f"repos/{REPOSITORY}/actions/runs/1/jobs?per_page=100", "--jq", '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")'])
 
     def test_waits_a_minute_between_requests_while_build_runs(self):
         result = self.build_passed(self.runs("queued"), self.runs("in_progress"), self.runs("completed", "success"))
@@ -767,13 +769,13 @@ class BuildPassedTest(ScriptTest):
 
     def test_fails_when_build_does_not_complete_in_180_requests(self):
         result = self.build_passed(*[self.runs("in_progress")] * 181)
-        error = f"::error title=No internal release::build.yml of {self.change}: in_progress null {RUN_URL}\n"
+        error = f"::error title=build.yml::build.yml of {self.change}: in_progress null {RUN_URL}\n"
         self.assertEqual((result.returncode, result.stdout), (1, error))
         self.assertEqual(len(self.requests()), 180)
 
     def test_fails_without_a_build_run(self):
         result = self.build_passed({"total_count": 0, "workflow_runs": []})
-        error = f"::error title=No internal release::build.yml of {self.change}: null null null\n"
+        error = f"::error title=build.yml::build.yml of {self.change}: null null null\n"
         self.assertEqual((result.returncode, result.stdout), (1, error))
         self.assertEqual(self.requests(), [self.runs_request(self.change)])
 
@@ -1063,9 +1065,9 @@ class ReportTest(ScriptTest):
             **changed,
         }
 
-    def report(self, needs: dict) -> tuple[dict, str]:
+    def report(self, needs: dict, build: str = "success") -> tuple[dict, str]:
         summary = self.tmp / "summary.md"
-        result = self.run_script("report.sh", cwd=self.tmp, NEEDS=json.dumps(needs), GITHUB_STEP_SUMMARY=str(summary))
+        result = self.run_script("report.sh", cwd=self.tmp, NEEDS=json.dumps(needs), BUILD_YML=build, GITHUB_STEP_SUMMARY=str(summary))
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         return dict(line.split("=", 1) for line in result.stdout.splitlines()), summary.read_text()
 
@@ -1096,6 +1098,11 @@ class ReportTest(ScriptTest):
             outputs["missing"],
             "Ubuntu 22.04 x86_64, Ubuntu 24.04 x86_64, Ubuntu 22.04 aarch64, Ubuntu 24.04 aarch64, macOS aarch64, macOS x86_64, Windows, Android",
         )
+
+    def test_failed_build_yml_is_shown_and_the_release_goes_on(self):
+        outputs, summary = self.report(self.needs(), "failure")
+        self.assertEqual(outputs, {"desktop": "true", "android": "true", "publish": "true", "missing": ""})
+        self.assertIn("| Core, build.yml | **failure** |\n", summary)
 
     def test_ios_is_not_named_missing_from_the_release_without_it(self):
         outputs, summary = self.report(self.needs(**{"ios-build": {"result": "failure", "outputs": {}}}))

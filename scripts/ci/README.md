@@ -325,8 +325,8 @@ It needs the GitHub environment `app-sim-claude` with the secret `CLAUDE_CODE_OA
 
 ```mermaid
 flowchart LR
-  D[03:30 UTC: master's latest commit,<br>not the commit of release.json<br>and not approved or rejected before] --> R
-  P[Person: manual run] --> R[internal-release.yml:<br>build numbers above master's<br>and release.json's;<br>build.yml passed on the commit]
+  D[02:00 UTC: master's latest commit,<br>not the commit of release.json<br>and not approved or rejected before] --> R
+  P[Person: manual run] --> R[internal-release.yml:<br>build numbers above master's<br>and release.json's]
   N[release.json of simplex-chat-test] -->|build numbers| R
   R --> C[Android core libraries]
   R --> B[desktop and iOS builds,<br>macOS apps signed and notarized on master]
@@ -350,9 +350,9 @@ flowchart LR
 
 | Starts on | Does |
 |---|---|
-| 03:30 UTC, when master's latest commit is not the commit of release.json in simplex-chat-test, and no scheduled run of it was approved or rejected<br>a manual run | builds the commit with the release scripts of build.yml and runs the app workflows on it, then signs and uploads the apps that were built |
+| 02:00 UTC, when master's latest commit is not the commit of release.json in simplex-chat-test, and no scheduled run of it was approved or rejected<br>a manual run | builds the commit with the release scripts of build.yml and runs the app workflows on it, then signs and uploads the apps that were built |
 
-A release starts only when build.yml passed in its push run on the commit. The job `start` waits up to 3 hours for that run to complete (scripts/ci/internal-release/build-passed.sh).
+A release starts without waiting for build.yml. The job `report` shows the result of build.yml's push run on the commit, with its failed jobs, among the results before the approval, and waits up to 3 hours for that run to complete (scripts/ci/internal-release/build-passed.sh); a failed build.yml does not stop the release.
 
 GitHub runs a scheduled workflow only from the default branch, master. A run waits while an earlier run is unfinished, and a newer run replaces a waiting one, so that the latest commit is released.
 
@@ -377,7 +377,7 @@ The summary of the job `start` shows the reviewer the commit, the link to its ch
 The builds use the scripts of build.yml's tag builds. Each core library is built in the run; the Android cores by the jobs `android-core-arm64` and `android-core-armv7a`, and android-emu tests the 64-bit one (its input `core`). No build waits for a test. Each build job gives the SHA-256 of each file it uploaded as a job output (`scripts/ci/internal-release/digests.py print`), after the upload, so that a job that uploaded nothing gives no digests. The jobs `ios` and `publish` check the downloaded files against them before the first upload, and a missing, added or changed file fails the job (`digests.py check`); a build job without digests adds no files to the check.
 
 A release publishes what was built:
-- The job `report` starts when every build and test has finished, passed or not. Its summary lists each build and each app test with its result, before the approval, and its outputs name the builds that are missing (scripts/ci/internal-release/report.sh).
+- The job `report` starts when every build and test has finished, passed or not. Its summary lists each build, each app test and build.yml with its result, before the approval, and its outputs name the builds that are missing (scripts/ci/internal-release/report.sh).
 - The jobs `ios` and `publish` run in the environment `internal-release`, after a reviewer approves them, both at once. `ios` runs when the iOS archive was built; `publish` when a desktop build or the Android build passed, with the packages that were built, and its release notes name the missing builds. The Android build needs both core libraries.
 - The job `clean-up` deletes the release files of the run, its packages, APKs, bundle and archive, after a rejection, or when no upload failed (scripts/ci/internal-release/clean-up.sh). After a failed upload or a cancelled run, they stay for a re-run until they expire, after 30 days.
 

@@ -5,7 +5,7 @@ on:
     branches:
       - master-test-release
   schedule:
-    - cron: "30 3 * * *"
+    - cron: "0 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -19,7 +19,7 @@ jobs:
   start:
     name: Build numbers
     runs-on: ubuntu-24.04
-    timeout-minutes: 200
+    timeout-minutes: 20
     outputs:
       release: ${{ github.event_name != 'schedule' || steps.numbers.outputs.new == 'true' }}
       numbers: ${{ steps.numbers.outputs.numbers }}
@@ -34,12 +34,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/internal-release/build-numbers.sh next >> "$GITHUB_OUTPUT"
-
-      - name: build.yml passed on the commit
-        if: github.event_name != 'schedule' || steps.numbers.outputs.new == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci/internal-release/build-passed.sh
 
       - name: TestFlight train of the marketing version
         id: testflight
@@ -496,7 +490,7 @@ jobs:
     needs: [start, android-core-arm64, android-core-armv7a, test-android, test-desktop, test-ios, desktop-linux, desktop-macos, desktop-windows, android-build, ios-build]
     if: ${{ !cancelled() && needs.start.result == 'success' && needs.start.outputs.release == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 200
     outputs:
       publish: ${{ steps.report.outputs.publish }}
       desktop: ${{ steps.report.outputs.desktop }}
@@ -506,10 +500,18 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
+      - name: build.yml on the commit
+        id: build
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/build-passed.sh
+
       - name: Results of the builds and tests
         id: report
         env:
           NEEDS: ${{ toJSON(needs) }}
+          BUILD_YML: ${{ steps.build.outcome }}
         run: scripts/ci/internal-release/report.sh >> "$GITHUB_OUTPUT"
 
   ios:
