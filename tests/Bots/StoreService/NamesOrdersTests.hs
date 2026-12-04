@@ -252,6 +252,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "closes the waiting orders of a name made unavailable, at once, with its own reason" testUnavailableClosesWaiting
     it "invoices the waiting orders of a service whose sale_start was removed, the sale switched off or on" testQueueWithoutSale
     it "changes a waiting order's method in its place in the queue, and refuses any other change with order_exists" testRechooseMethod
+    it "cancels a waiting order for its owner only, and answers registration_changed once it no longer waits" testCancelWaiting
     it "answers names.sale in the config, with the waiting count of the queue's last pass and the orders placed since" testConfigSale
     it "answers a waiting order's place among all waiting orders, at least 1 once it has left them" testWaitingPlaces
     it "switches the sale with /sale, keeps the switch in the database, and answers its state" testSaleCommand
@@ -1903,6 +1904,19 @@ testRechooseMethod = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'
     placeOrder ctx' o `shouldReturn` refusedWith 409 "order_exists"
   (nrPayment &&& nrSealed) <$> registrationById ctx' aliceRid `shouldReturn` (OPAwaiting (SPMCard CPStripe), "sealed-alicebakery-1")
   stubCalls (cStub ctx') `shouldReturn` []
+
+testCancelWaiting :: IO ()
+testCancelWaiting = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  rid@(RegistrationId ridText) <- waited ctx' aliceOrder
+  session <- newSessionOf ctx'
+  (pk, binding) <- bindingOf ctx' keyA ownerA [] 3600
+  (pkB, bindingB) <- bindingOf ctx' keyB (addressOf ownerBText) [] 3600
+  let cancel = ["type" .= ("cancelWaiting" :: Text), "registrationId" .= ridText]
+  sendNames ctx' session pkB (namesRequest bindingB cancel) `shouldReturn` refusedWith 404 "not_found"
+  sendNames ctx' session pk (namesRequest binding cancel) `shouldReturn` registrationAnswer rid
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OClosed ICCancelled
+  (status, v) <- sendNames ctx' session pk (namesRequest binding cancel)
+  (status, textOf "type" v) `shouldBe` (409, "registration_changed")
 
 testConfigSale :: IO ()
 testConfigSale = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cClient} -> do

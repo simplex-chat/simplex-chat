@@ -92,6 +92,7 @@ data NameCommand
   | NCReveal {registrationId :: RegistrationId, reveal :: RevealRequest}
   | NCRetry {registrationId :: RegistrationId}
   | NCCancel {invoiceId :: InvoiceId}
+  | NCCancelWaiting {registrationId :: RegistrationId}
 
 $(JQ.deriveFromJSON (taggedObjectJSON $ dropPrefix "NC") ''NameCommand)
 
@@ -108,6 +109,7 @@ commandScope = \case
   NCReveal {} -> (NCTReveal, readLimit)
   NCRetry {} -> (NCTRetry, createLimit)
   NCCancel {} -> (NCTCancel, createLimit)
+  NCCancelWaiting {} -> (NCTCancel, createLimit)
 
 nameRequest :: HttpEnv -> UTCTime -> Request -> IO (Either NameRefusal (Address, NameCommand))
 nameRequest http now req = runExceptT $ do
