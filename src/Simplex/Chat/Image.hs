@@ -18,7 +18,7 @@ module Simplex.Chat.Image
     receivedImageLimits,
     imageFormat,
     decodeResizable,
-    hasSandboxSignature,
+    sandboxDecodable,
     openDisplayImage,
     writeDisplayFrame,
     closeDisplayImage,
@@ -38,8 +38,8 @@ import qualified Codec.Picture.STBIR as STBIR
 import qualified Codec.Picture.Sandbox as Sandbox
 import qualified Codec.Picture.Spng as Spng
 import Control.Exception (evaluate, finally)
-import Control.Monad (forM, forM_, guard, when, (<=<))
-import Control.Monad.Except (ExceptT (..), liftEither, runExceptT)
+import Control.Monad (forM, forM_, guard, unless, when, (<=<))
+import Control.Monad.Except (ExceptT (..), liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
@@ -116,6 +116,7 @@ imageFormat = \case
 
 decodeResizable :: ByteString -> IO (Either String (DynamicImage, ColourProfile))
 decodeResizable s = runExceptT $ do
+  unless (sandboxDecodable s) $ throwError "unsupported image format"
   (header, img, Sandbox.Metadata {Sandbox.iccProfile, Sandbox.exif}) <- ExceptT $ Sandbox.decodeImage options s
   (_, size) <- liftEither $ decodeSizes header
   pure . (orientImage (exifOrientation exif) $ resizeToSize size img,) $! maybe CPNone colourProfile iccProfile
@@ -141,10 +142,15 @@ decodeSizes Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} 
 dctScaled :: Int -> Int -> Int
 dctScaled scale side = (side + scale - 1) `div` scale
 
-hasSandboxSignature :: ByteString -> Bool
-hasSandboxSignature s =
-  any (`B.isPrefixOf` s) ["\xFF\xD8", "\x89PNG\r\n\x1a\n", "GIF87a", "GIF89a", "BM", "II*\0", "MM\0*"]
-    || ("RIFF" `B.isPrefixOf` s && "WEBP" `B.isPrefixOf` B.drop 8 s)
+sandboxDecodable :: ByteString -> Bool
+sandboxDecodable s
+  | any (`B.isPrefixOf` s) ["II*\0", "MM\0*"] = not cameraRaw
+  | otherwise =
+      any (`B.isPrefixOf` s) ["\xFF\xD8", "\x89PNG\r\n\x1a\n", "GIF87a", "GIF89a", "BM"]
+        || ("RIFF" `B.isPrefixOf` s && "WEBP" `B.isPrefixOf` B.drop 8 s)
+  where
+    cameraRaw = "CR\2" `B.isPrefixOf` B.drop 8 s || any rawEntry (tiffEntries s)
+    rawEntry (tag, _, value) = tag == 330 || tag == 50706 || (tag == 254 && maybe False odd value) || (tag == 262 && value `elem` [Just 32803, Just 34892])
 
 openDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)
 openDisplayImage limits box s = runExceptT $ do
@@ -254,8 +260,10 @@ resizeToSize size@(w, h) img
   | otherwise = ImageRGB8 $ STBIR.resize STBIR.defaultOptions w h $ convertRGB8 img
 
 exifOrientation :: Maybe ByteString -> Int
-exifOrientation exif = fromMaybe 1 $ do
-  tiff <- exif
+exifOrientation exif = fromMaybe 1 $ listToMaybe [v | (0x0112, 3, Just v) <- maybe [] tiffEntries exif, v >= 1 && v <= 8]
+
+tiffEntries :: ByteString -> [(Int, Int, Maybe Int)]
+tiffEntries tiff = fromMaybe [] $ do
   order <- case B.take 2 tiff of
     "II" -> Just B.reverse
     "MM" -> Just id
@@ -268,13 +276,15 @@ exifOrientation exif = fromMaybe 1 $ do
       u16 = field 2
   ifd <- field 4 4
   entries <- u16 ifd
-  listToMaybe
-    [ v
+  pure
+    [ (tag, kind, value)
       | e <- [ifd + 2 + 12 * k | k <- [0 .. entries - 1]],
-        u16 e == Just 0x0112,
-        u16 (e + 2) == Just 3,
-        Just v <- [u16 (e + 8)],
-        v >= 1 && v <= 8
+        Just tag <- [u16 e],
+        Just kind <- [u16 (e + 2)],
+        let value = case kind of
+              3 -> u16 (e + 8)
+              4 -> field 4 (e + 8)
+              _ -> Nothing
     ]
 
 orientImage :: Int -> DynamicImage -> DynamicImage

@@ -57,7 +57,7 @@ import Foreign.StablePtr
 import Foreign.Storable (Storable (..))
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), ShownFrames (..), closeDisplayImage, decodeResizable, hasSandboxSignature, imageFormat, maxDecodeMemoryMB, openDisplayImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, writeDisplayFrame)
+import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), ShownFrames (..), closeDisplayImage, decodeResizable, imageFormat, maxDecodeMemoryMB, openDisplayImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, sandboxDecodable, writeDisplayFrame)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
@@ -291,7 +291,7 @@ cOpenImage limits input maxWidth maxHeight info =
     open = do
       when (maxWidth < 1 || maxHeight < 1) $ throwError "invalid image size"
       s <- input
-      if hasSandboxSignature s
+      if sandboxDecodable s
         then Just <$> ExceptT (openDisplayImage limits (fromIntegral maxWidth, fromIntegral maxHeight) s)
         else pure Nothing
 
