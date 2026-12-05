@@ -66,7 +66,10 @@ class PinnedItemsTest {
     assertEquals(listOf(), ChatModel.chatsContext.pinnedItems.value)
     receive(unpinEvent)
     assertEventually(listOf("agenda", "pinned a message", "unpinned a message")) { loadedTexts() }
-    assertEventually(listOf<String>()) { synchronized(notifications) { notifications.toList() } }
+    withBGApi {}.join()
+    withContext(Dispatchers.Main) {}
+    withBGApi {}.join()
+    assertEquals(listOf(), synchronized(notifications) { notifications.toList() })
   }
 
   @Test

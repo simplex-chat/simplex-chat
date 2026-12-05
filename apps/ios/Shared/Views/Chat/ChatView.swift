@@ -3288,7 +3288,7 @@ struct PinnedItemsBar: View {
                     )
                     .font(.caption)
                     .foregroundColor(theme.colors.primary)
-                    Text(pinnedItemText(item))
+                    Text(item.text)
                         .font(.callout)
                         .lineLimit(1)
                 }
@@ -3325,7 +3325,7 @@ struct PinnedItemsList: View {
                         dismiss()
                         scrollToItem(item.id)
                     } label: {
-                        Text(pinnedItemText(item))
+                        Text(item.text)
                             .lineLimit(2)
                     }
                     .swipeActions(edge: .trailing) {
@@ -3343,11 +3343,6 @@ struct PinnedItemsList: View {
             .navigationBarTitleDisplayMode(.inline)
         }
     }
-}
-
-private func pinnedItemText(_ ci: ChatItem) -> String {
-    let text = ci.content.text
-    return text.isEmpty ? (ci.file?.fileName ?? "") : text
 }
 
 func pinMessages(_ chat: Chat, _ itemIds: [Int64], pin: Bool, _ onSuccess: @escaping () -> Void = {}) {

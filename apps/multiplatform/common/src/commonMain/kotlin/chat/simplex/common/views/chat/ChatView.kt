@@ -1815,7 +1815,7 @@ private fun PinnedItemsBar(chatsCtx: ChatModel.ChatsContext, chatInfo: ChatInfo,
           fontSize = 13.sp,
           maxLines = 1
         )
-        Text(pinnedItemText(item), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(item.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
       if (items.size > 1) {
         Box {
@@ -1825,7 +1825,7 @@ private fun PinnedItemsBar(chatsCtx: ChatModel.ChatsContext, chatInfo: ChatInfo,
           DefaultDropdownMenu(showList) {
             items.forEach { pinned ->
               ItemAction(
-                pinnedItemText(pinned),
+                pinned.text,
                 { Icon(painterResource(MR.images.ic_keep), null, tint = MenuTextColor) },
                 onClick = {
                   pinnedItemToShow.value = pinned.id
@@ -1841,8 +1841,6 @@ private fun PinnedItemsBar(chatsCtx: ChatModel.ChatsContext, chatInfo: ChatInfo,
     Divider(Modifier.align(Alignment.BottomStart))
   }
 }
-
-private fun pinnedItemText(ci: ChatItem): String = ci.content.text.ifEmpty { ci.file?.fileName ?: "" }
 
 @Composable
 private fun ContactVerifiedShield() {

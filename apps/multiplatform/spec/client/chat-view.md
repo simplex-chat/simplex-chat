@@ -283,7 +283,7 @@ Context menu actions are built dynamically in `ChatItemView` based on message ty
 | **Forward** | Message content, not live message | Opens share sheet via `SharedContent.Forward` |
 | **Select** | Any selectable item | Enters multi-select mode (`selectedChatItems`) |
 | **React** | Message content, reactions enabled | Opens emoji picker; calls `apiChatItemReaction` |
-| **Pin / Unpin** | Message content, not deleted or live, `ChatInfo.canPin` | [`pinMessages`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L3625) calls `apiPinChatItems`; the selection toolbar pins or unpins all selected messages |
+| **Pin / Unpin** | Message content, not deleted or live, `ChatInfo.canPin` | [`pinMessages`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L3623) calls `apiPinChatItems`; the selection toolbar pins or unpins all selected messages |
 | **Report** | Received group message, reports enabled | Sets `ComposeContextItem.ReportedItem` with reason |
 | **Info** | Any message | Opens `ChatItemInfoView` in end modal |
 | **Copy** | Text content present | Copies text to clipboard |
