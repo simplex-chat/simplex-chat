@@ -211,7 +211,7 @@ The secondary context is used for:
 - `hasChat(rhId, id)` / `getChat(id)` -- lookup methods
 - [`setPinnedItem(cItem)`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L449) -- inserts, moves or removes an item in `pinnedItems` by its `meta.pinnedAt`; called by `addChatItem`, `upsertChatItem`, `applyChatItemUpdate` and `updateChatItem` for items of the open chat
 - [`removePinnedItem(itemId)`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L462) -- removes a deleted item from `pinnedItems`
-- [`loadPinnedItems(rhId, cInfo)`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L468) -- loads `pinnedItems` with `apiGetPinnedChatItems`; called by `ChatLayout` when the chat changes and by `removeMemberItems` in the primary context
+- [`loadPinnedItems(rhId, cInfo)`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L468) -- loads `pinnedItems` with `apiGetPinnedChatItems`, kept only while the chat is open; `ChatView` clears the list and calls it when the chat changes, with the scope in support chats. `removeMemberItems` drops the removed member's items from the list
 
 ### ActiveChatState
 

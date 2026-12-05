@@ -235,7 +235,7 @@ Direct `@Published` properties (`isLoading`, `showLoadingProgress`) bypass throt
 | `loadSecondaryChat(_ chatId:, chatFilter:)` | Create secondary ItemsModel instance | [L110](../Shared/Model/ChatModel.swift#L110) |
 | `setPinnedItem(_:)` | Insert, move or remove an item in `pinnedItems` by its `meta.pinnedAt`; called when an item of the open chat is added, upserted, updated or edited | [L102](../Shared/Model/ChatModel.swift#L102) |
 | `removePinnedItem(_:)` | Remove a deleted item from `pinnedItems` | [L113](../Shared/Model/ChatModel.swift#L113) |
-| `loadPinnedItems(_:)` | Clear `pinnedItems` and load them with `apiGetPinnedChatItems`, kept only while the chat is open; called when a chat opens and after member messages are removed | [L119](../Shared/Model/ChatModel.swift#L119) |
+| `loadPinnedItems(_:)` | Clear `pinnedItems` and load them with `apiGetPinnedChatItems`, kept only while the chat is open; called by `initChatView()`, which clears the list first also while the app is not active. `removeMemberItems` drops the removed member's items from the list | [L119](../Shared/Model/ChatModel.swift#L119) |
 
 ### [SecondaryItemsModelFilter](../Shared/Model/ChatModel.swift#L58-L70)
 

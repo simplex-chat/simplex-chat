@@ -96,8 +96,8 @@ chat_item_pins
   group_id              INTEGER REFERENCES groups ON DELETE CASCADE
   note_folder_id        INTEGER REFERENCES note_folders ON DELETE CASCADE
   chat_item_id          INTEGER UNIQUE REFERENCES chat_items ON DELETE CASCADE      NULL while the message is not received
-  item_member_id        BLOB                                                        member ID of the author; NULL in 1:1 chats, notes, channel posts
-  shared_msg_id         BLOB                                                        NULL in notes
+  item_member_id        BLOB                                                        pending rows: member ID of the author, NULL for channel posts
+  shared_msg_id         BLOB                                                        pending rows: shared ID of the message
   pinned                INTEGER NOT NULL                                            1: pinned, 0: unpinned
   pin_ts                TEXT NOT NULL                                               pinTs of the last applied action
   pin_group_member_id   INTEGER REFERENCES group_members ON DELETE SET NULL         group member of the last applied action
@@ -264,11 +264,11 @@ sequenceDiagram
 | Party | Can | Cannot |
 |---|---|---|
 | member below moderator | nothing | pin: rejected by every receiver |
-| moderator, admin, owner | pin and unpin any message of the chat's scope, with a time up to one day ahead | pin as the channel unless owner; pin after demotion |
+| moderator, admin, owner | pin and unpin any message of the chat's scope, with a time up to one day ahead; add an event line at every member with each pin or unpin; store pending pins of unknown message IDs at every member for 30 days | pin as the channel unless owner; pin after demotion |
 | relay | withhold, delay or replay a signed pin or unpin; serve a stale pin to a new subscriber | forge or alter a pin: the signature is required; override a newer action by a replay: `pinTs` is signed |
 | forwarding admin of a group | as a relay, without the signature requirement | |
-| contact in a 1:1 chat | pin and unpin any message of the chat | |
-| client of an earlier release | ignore pins | |
+| contact in a 1:1 chat | pin and unpin any message of the chat; add an event line with each pin or unpin | |
+| client of an earlier release | ignore pins; as a forwarding admin or relay, not forward them | |
 
 ## 5. Apps
 
@@ -278,10 +278,10 @@ Both apps, iOS (`apps/ios`) and Android/desktop (`apps/multiplatform`):
 types            CIMeta.pinnedAt; CIContent sndMsgPin, rcvMsgPin with CIMsgPin; showNotification false for both
 API              apiPinChatItems, apiGetPinnedChatItems; response chatItemsPinned; event chatItemsPinned
 model            pinned items of the open chat or member support scope, newest pin first:
-                   loaded with the chat (apiGetPinnedChatItems), kept only while that chat is open;
+                   cleared when a chat opens, then loaded (apiGetPinnedChatItems) and kept only while that chat is open;
                    an error is ignored without an alert (older core of a remote host)
                    updated by the items of newChatItems, chatItemsPinned, chatItemUpdated and chatItemsDeleted
-                   reloaded after member items are removed; cleared with the chat
+                   items of a removed member dropped; cleared with the chat
 can pin          1:1 chats: content items with a shared ID; notes: content items
                  groups: user role >= moderator, member active
 item menu        Pin / Unpin, after Forward
