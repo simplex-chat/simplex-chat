@@ -1004,6 +1004,7 @@ fun ChatLayout(
 ) {
   val chatInfo = remember { derivedStateOf { chat.value?.chatInfo } }
   val scope = rememberCoroutineScope()
+  val pinnedItemToShow = remember { mutableStateOf<Long?>(null) }
   val attachmentDisabled = remember { derivedStateOf { composeState.value.attachmentDisabled } }
   Box(
     Modifier
@@ -1060,6 +1061,7 @@ fun ChatLayout(
                   receiveFile, cancelFile, joinGroup, acceptCall, acceptFeature, openDirectChat, forwardItem,
                   updateContactStats, updateMemberStats, syncContactConnection, syncMemberConnection, findModelChat, findModelMember,
                   setReaction, showItemDetails, markItemsRead, markChatRead, closeSearch, remember { { onComposed(it) } }, developerTools, showViaProxy, contentFilter,
+                  pinnedItemToShow,
                 )
               }
               if (chatInfo is ChatInfo.Group && composeState.value.message.text.isNotEmpty()) {
@@ -1152,11 +1154,11 @@ fun ChatLayout(
             Column {
               SupportChatsCountToolbar(chatInfo, reportsCount, supportUnreadCount, withStatusBar = true, showReports, showSupportChats)
               if (showPinnedBar) {
-                PinnedItemsBar(chatsCtx, chatInfo, withStatusBar = false, scrollToItemId)
+                PinnedItemsBar(chatsCtx, chatInfo, withStatusBar = false, pinnedItemToShow)
               }
             }
           } else if (showPinnedBar && chatInfo != null) {
-            PinnedItemsBar(chatsCtx, chatInfo, withStatusBar = true, scrollToItemId)
+            PinnedItemsBar(chatsCtx, chatInfo, withStatusBar = true, pinnedItemToShow)
           } else {
             StatusBarBackground()
           }
@@ -1181,7 +1183,7 @@ fun ChatLayout(
                     }
                   }
                   if (showPinnedBar && chatInfo != null && (!oneHandUI.value || !chatBottomBar.value)) {
-                    PinnedItemsBar(chatsCtx, chatInfo, withStatusBar = false, scrollToItemId)
+                    PinnedItemsBar(chatsCtx, chatInfo, withStatusBar = false, pinnedItemToShow)
                   }
                 }
               }
@@ -1225,7 +1227,7 @@ fun ChatLayout(
                 SupportChatsCountToolbar(chatInfo, reportsCount, supportUnreadCount, withStatusBar = false, showReports, showSupportChats)
               }
               if (showPinnedBar && chatInfo != null && (!oneHandUI.value || !chatBottomBar.value)) {
-                PinnedItemsBar(chatsCtx, chatInfo, withStatusBar = false, scrollToItemId)
+                PinnedItemsBar(chatsCtx, chatInfo, withStatusBar = false, pinnedItemToShow)
               }
             }
           }
@@ -1783,7 +1785,7 @@ private fun SupportChatsCountToolbar(
 }
 
 @Composable
-private fun PinnedItemsBar(chatsCtx: ChatModel.ChatsContext, chatInfo: ChatInfo, withStatusBar: Boolean, scrollToItemId: MutableState<Long?>) {
+private fun PinnedItemsBar(chatsCtx: ChatModel.ChatsContext, chatInfo: ChatInfo, withStatusBar: Boolean, pinnedItemToShow: MutableState<Long?>) {
   val items = chatsCtx.pinnedItems.value
   if (items.isEmpty()) return
   val shownIndex = remember(chatInfo.id) { mutableStateOf(0) }
@@ -1798,7 +1800,7 @@ private fun PinnedItemsBar(chatsCtx: ChatModel.ChatsContext, chatInfo: ChatInfo,
         .height(AppBarHeight * fontSizeSqrtMultiplier + statusBarPadding)
         .background(MaterialTheme.colors.background)
         .clickable {
-          scrollToItemId.value = item.id
+          pinnedItemToShow.value = item.id
           shownIndex.value = (i + 1) % items.size
         }
         .padding(top = statusBarPadding, start = DEFAULT_PADDING, end = DEFAULT_PADDING_HALF),
@@ -1826,7 +1828,7 @@ private fun PinnedItemsBar(chatsCtx: ChatModel.ChatsContext, chatInfo: ChatInfo,
                 pinnedItemText(pinned),
                 { Icon(painterResource(MR.images.ic_keep), null, tint = MenuTextColor) },
                 onClick = {
-                  scrollToItemId.value = pinned.id
+                  pinnedItemToShow.value = pinned.id
                   showList.value = false
                 },
                 lineLimit = 1
@@ -1890,7 +1892,8 @@ fun BoxScope.ChatItemsList(
   onComposed: suspend (chatId: String) -> Unit,
   developerTools: Boolean,
   showViaProxy: Boolean,
-  contentFilter: State<ContentFilter?> = remember { mutableStateOf(null) }
+  contentFilter: State<ContentFilter?> = remember { mutableStateOf(null) },
+  pinnedItemToShow: MutableState<Long?> = remember { mutableStateOf(null) }
 ) {
   val chatInfo = chat.chatInfo
   val loadingTopItems = remember { mutableStateOf(false) }
@@ -2012,6 +2015,12 @@ fun BoxScope.ChatItemsList(
         scrollToItem(it)
         scrollToItemId.value = null
       }
+    }
+  }
+  LaunchedEffect(Unit) {
+    snapshotFlow { pinnedItemToShow.value }.filterNotNull().collect {
+      scrollToItem(it)
+      pinnedItemToShow.value = null
     }
   }
   SmallScrollOnNewMessage(listState, reversedChatItems)

@@ -698,6 +698,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(ChatView_Previews.self, device: true),
         SnapshotScene(ChatViewFloatingButtons_Previews.self),
         SnapshotScene(PinnedItemsBar_Previews.self),
+        SnapshotScene(PinnedItemsList_Previews.self),
         SnapshotScene(CIChatFeatureView_Previews.self, allSizes: true),
         SnapshotScene(CIEventView_Previews.self, allSizes: true),
         SnapshotScene(CIFeaturePreferenceView_Previews.self, allSizes: true),

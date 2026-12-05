@@ -233,9 +233,9 @@ Direct `@Published` properties (`isLoading`, `showLoadingProgress`) bypass throt
 | `loadOpenChat(_ chatId:)` | Load chat with 250ms navigation delay | [L117](../Shared/Model/ChatModel.swift#L117) |
 | `loadOpenChatNoWait(_ chatId:, _ openAroundItemId:)` | Load chat without delay | [L143](../Shared/Model/ChatModel.swift#L143) |
 | `loadSecondaryChat(_ chatId:, chatFilter:)` | Create secondary ItemsModel instance | [L110](../Shared/Model/ChatModel.swift#L110) |
-| `setPinnedItem(_:)` | Insert, move or remove an item in `pinnedItems` by its `meta.pinnedAt`; called when an item of the open chat is added, upserted, updated or edited | [L102](../Shared/Model/ChatModel.swift#L102) |
-| `removePinnedItem(_:)` | Remove a deleted item from `pinnedItems` | [L113](../Shared/Model/ChatModel.swift#L113) |
-| `loadPinnedItems(_:)` | Clear `pinnedItems` and load them with `apiGetPinnedChatItems`, kept only while the chat is open; called by `initChatView()`, which clears the list first also while the app is not active. `removeMemberItems` drops the removed member's items from the list | [L119](../Shared/Model/ChatModel.swift#L119) |
+| `setPinnedItem(_:)` | Insert, move or remove an item in `pinnedItems` by its `meta.pinnedAt`, equal times by item ID, newest first; called when an item of the open chat is added, upserted, updated or edited | [L102](../Shared/Model/ChatModel.swift#L102) |
+| `removePinnedItem(_:)` | Remove a deleted item from `pinnedItems` | [L116](../Shared/Model/ChatModel.swift#L116) |
+| `loadPinnedItems(_:)` | Load `pinnedItems` with `apiGetPinnedChatItems` for direct, group and note chats, kept only while the chat is open; called by `initChatView()`, which clears the list first also while the app is not active, and when the app returns to the foreground. `removeMemberItems` drops the removed member's items from the list | [L122](../Shared/Model/ChatModel.swift#L122) |
 
 ### [SecondaryItemsModelFilter](../Shared/Model/ChatModel.swift#L58-L70)
 

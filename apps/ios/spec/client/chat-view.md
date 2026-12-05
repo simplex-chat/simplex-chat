@@ -113,8 +113,8 @@ The main conversation view. Key responsibilities:
 | [`deleteMessages()`](../../Shared/Views/Chat/ChatView.swift#L2870) | L2870 | Deletes messages with confirmation |
 | [`archiveReports()`](../../Shared/Views/Chat/ChatView.swift#L2917) | L2917 | Archives report messages |
 | [`PinnedItemsBar`](../../Shared/Views/Chat/ChatView.swift#L3268) | L3268 | Bar in the top safe area: the shown pin, "n of N", the list button; a tap scrolls to the pin and shows the next older one |
-| [`PinnedItemsList`](../../Shared/Views/Chat/ChatView.swift#L3313) | L3313 | Sheet with all pins; a tap scrolls to the message, a swipe unpins it |
-| [`pinMessages()`](../../Shared/Views/Chat/ChatView.swift#L3352) | L3352 | Pins or unpins messages with `apiPinChatItems` and updates the items |
+| [`PinnedItemsList`](../../Shared/Views/Chat/ChatView.swift#L3314) | L3314 | Sheet with all pins; a tap scrolls to the message, a swipe unpins it |
+| [`pinMessages()`](../../Shared/Views/Chat/ChatView.swift#L3353) | L3353 | Pins or unpins messages with `apiPinChatItems` and updates the items |
 
 ---
 

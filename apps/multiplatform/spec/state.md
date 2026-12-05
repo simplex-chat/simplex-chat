@@ -209,9 +209,9 @@ The secondary context is used for:
 - `updateChatInfo(rhId, cInfo)` -- updates chat metadata while preserving connection stats
 - `applyChatItemUpdate(rhId, cInfo, cItem, prevItem)` -- applies the `chatItemUpdated` event. The item is replaced if it is loaded and the preview if it is the last item; it is not inserted into the loaded items. An update as new (`ChatItem.isAsNew`: `itemTs` differs from `prevItem`) sets the preview by the rule of `addChatItem` and pops the chat; the item is removed from the loaded items and inserted last, before the live message. The counters change by the difference between `prevItem` and `cItem` (unread: `isRcvNew`; mentions: `isRcvNew` and `userMention`). An update of a locally deleted message creates it again, and the core sends it in `newChatItems`.
 - `hasChat(rhId, id)` / `getChat(id)` -- lookup methods
-- [`setPinnedItem(cItem)`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L449) -- inserts, moves or removes an item in `pinnedItems` by its `meta.pinnedAt`; called by `addChatItem`, `upsertChatItem`, `applyChatItemUpdate` and `updateChatItem` for items of the open chat
-- [`removePinnedItem(itemId)`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L462) -- removes a deleted item from `pinnedItems`
-- [`loadPinnedItems(rhId, cInfo)`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L468) -- loads `pinnedItems` with `apiGetPinnedChatItems`, kept only while the chat is open; `ChatView` clears the list and calls it when the chat changes, with the scope in support chats. `removeMemberItems` drops the removed member's items from the list
+- [`setPinnedItem(cItem)`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L449) -- inserts, moves or removes an item in `pinnedItems` by its `meta.pinnedAt`, equal times by item ID, newest first; called by `addChatItem`, `upsertChatItem`, `applyChatItemUpdate` and `updateChatItem` for items of the open chat
+- [`removePinnedItem(itemId)`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L465) -- removes a deleted item from `pinnedItems`
+- [`loadPinnedItems(rhId, cInfo)`](../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L471) -- loads `pinnedItems` with `apiGetPinnedChatItems`, kept only while the chat is open; `ChatView` clears the list and calls it when the chat changes, with the scope in support chats. `removeMemberItems` drops the removed member's items from the list
 
 ### ActiveChatState
 

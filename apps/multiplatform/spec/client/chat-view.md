@@ -283,7 +283,7 @@ Context menu actions are built dynamically in `ChatItemView` based on message ty
 | **Forward** | Message content, not live message | Opens share sheet via `SharedContent.Forward` |
 | **Select** | Any selectable item | Enters multi-select mode (`selectedChatItems`) |
 | **React** | Message content, reactions enabled | Opens emoji picker; calls `apiChatItemReaction` |
-| **Pin / Unpin** | Message content, not deleted or live, `ChatInfo.canPin` | [`pinMessages`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L3616) calls `apiPinChatItems`; the selection toolbar pins or unpins all selected messages |
+| **Pin / Unpin** | Message content, not deleted or live, `ChatInfo.canPin` | [`pinMessages`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L3625) calls `apiPinChatItems`; the selection toolbar pins or unpins all selected messages |
 | **Report** | Received group message, reports enabled | Sets `ComposeContextItem.ReportedItem` with reason |
 | **Info** | Any message | Opens `ChatItemInfoView` in end modal |
 | **Copy** | Text content present | Copies text to clipboard |
@@ -293,7 +293,7 @@ Context menu actions are built dynamically in `ChatItemView` based on message ty
 
 ### Pinned Messages
 
-[`PinnedItemsBar`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1786) shows one pin of `ChatsContext.pinnedItems`, "n of N", and with several pins a list button with a dropdown of all pins. A tap scrolls to the pin and shows the next older one. The bar is below the app bar, or at the top with the status bar padding when the app bar is at the bottom; `topPaddingToContent` and the desktop scrollbar (`additionalTopBars`) reserve its height. A pinned message has a pin icon in `CIMetaView`.
+[`PinnedItemsBar`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1788) shows one pin of `ChatsContext.pinnedItems`, "n of N", and with several pins a list button with a dropdown of all pins. A tap scrolls to the pin and shows the next older one: the bar sets `pinnedItemToShow` of its `ChatLayout`, which `ChatItemsList` scrolls to in the main chat and in support chats. The bar is below the app bar, or at the top with the status bar padding when the app bar is at the bottom; `topPaddingToContent` and the desktop scrollbar (`additionalTopBars`) reserve its height. A pinned message has a pin icon in `CIMetaView`.
 
 ---
 

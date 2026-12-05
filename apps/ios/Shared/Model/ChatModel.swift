@@ -120,7 +120,6 @@ class ItemsModel: ObservableObject {
     }
 
     func loadPinnedItems(_ cInfo: ChatInfo) {
-        pinnedItems = []
         if contentTag != nil { return }
         switch cInfo {
         case .direct, .group, .local: break

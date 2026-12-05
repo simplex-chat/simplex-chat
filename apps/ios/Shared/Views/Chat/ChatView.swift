@@ -3687,3 +3687,14 @@ struct PinnedItemsBar_Previews: PreviewProvider {
         return PinnedItemsBar(im: im, shownIndex: .constant(0), scrollToItem: { _ in }, showList: {})
     }
 }
+
+struct PinnedItemsList_Previews: PreviewProvider {
+    static var previews: some View {
+        let im = ItemsModel()
+        im.pinnedItems = [
+            ChatItem.getSample(2, .groupRcv(groupMember: GroupMember.sampleData), previewDate, "Meeting on Friday at 10:00"),
+            ChatItem.getSample(1, .groupSnd, previewDate, "Welcome! Please read the rules first.")
+        ]
+        return PinnedItemsList(chat: Chat.sampleData, im: im, scrollToItem: { _ in }, dismiss: {})
+    }
+}
