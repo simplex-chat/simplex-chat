@@ -10,10 +10,12 @@ PLATFORM="$(uname)"
 if [ -n "${1:-}" ]; then
   RELEASE="tag/$1"
   DOWNLOAD="download/$1"
+  RELEASE_API="tags/$1"
   echo "downloading SimpleX Chat $1 ..."
 else
   RELEASE=latest
   DOWNLOAD="latest/download"
+  RELEASE_API=latest
   echo "downloading the latest version of SimpleX Chat ..."
 fi
 
@@ -79,14 +81,45 @@ fi
 [[ ! -d $BIN_DIR ]] && mkdir -p $BIN_DIR
 
 if [ -n "$(command -v curl)" ]; then
-  curl -L -o $BIN_PATH "https://github.com/$APP_NAME/$APP_NAME/releases/$DOWNLOAD/$APP_NAME-$PLATFORM"
+  fetch() { curl -fsSL "$1"; }
+  fetch_to() { curl -fL -o "$2" "$1"; }
 elif [ -n "$(command -v wget)" ]; then
-  wget -O $BIN_PATH "https://github.com/$APP_NAME/$APP_NAME/releases/$DOWNLOAD/$APP_NAME-$PLATFORM"
+  fetch() { wget -qO- "$1"; }
+  fetch_to() { wget -O "$2" "$1"; }
 else
   echo "Cannot download $APP_NAME - please install curl or wget"
   exit 1
 fi
 
+if [ -n "$(command -v sha256sum)" ]; then
+  sha256() { sha256sum "$1" | cut -d' ' -f1; }
+elif [ -n "$(command -v shasum)" ]; then
+  sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
+else
+  echo "Cannot verify $APP_NAME - please install sha256sum or shasum"
+  exit 1
+fi
+
+ASSET="$APP_NAME-$PLATFORM"
+expected_hash=$(fetch "https://api.github.com/repos/$APP_NAME/$APP_NAME/releases/$RELEASE_API" \
+  | awk -v name="\"name\": \"$ASSET\"" 'index($0, name) { found = 1 } found && !printed && /"digest": "sha256:/ { sub(/.*"sha256:/, ""); sub(/".*/, ""); print; printed = 1 }')
+if [ -z "$expected_hash" ]; then
+  echo "Cannot get the hash of $ASSET from GitHub API, or the release has no hash for it"
+  exit 1
+fi
+
+download_path="$BIN_PATH.download"
+fetch_to "https://github.com/$APP_NAME/$APP_NAME/releases/$DOWNLOAD/$ASSET" "$download_path"
+
+actual_hash=$(sha256 "$download_path")
+if [ "$actual_hash" != "$expected_hash" ]; then
+  rm -f "$download_path"
+  echo "Hash mismatch for $ASSET: expected $expected_hash, downloaded $actual_hash"
+  exit 1
+fi
+echo "Hash of $ASSET verified: $actual_hash"
+
+mv "$download_path" "$BIN_PATH"
 chmod +x $BIN_PATH
 
 echo "$APP_NAME installed successfully!"

@@ -168,7 +168,7 @@ This will download images from [Docker Hub](https://hub.docker.com/r/simplexchat
 
 3. In the same directory, create `.env` file with the following content:
 
-  You can also grab it from here - [docker-compose-xftp.env](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-xftp.yml). Don't forget to rename it to `.env`.
+  You can also grab it from here - [docker-compose-xftp.env](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-xftp.env). Don't forget to rename it to `.env`.
 
   Change variables according to your preferences.
 
