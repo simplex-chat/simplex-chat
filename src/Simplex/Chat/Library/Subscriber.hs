@@ -176,11 +176,12 @@ processAgentMessage corrId connId msg = do
 
     agentMsgConnStatus :: Connection -> AEvent e -> Maybe ConnStatus
     agentMsgConnStatus Connection {connStatus = cs} = \case
+      _ | cs == ConnReady -> Nothing
       JOINED True -> Just ConnSndReady
       CONF {} -> Just ConnRequested
       INFO {} -> Just ConnSndReady
       CON _ -> Just ConnReady
-      ERR err | cs /= ConnReady && not (temporaryOrHostError err) -> Just $ ConnFailed (tshow err)
+      ERR err | not (temporaryOrHostError err) -> Just $ ConnFailed (tshow err)
       _ -> Nothing
 
 -- CRITICAL error will be shown to the user as alert with restart button in Android/desktop apps.
