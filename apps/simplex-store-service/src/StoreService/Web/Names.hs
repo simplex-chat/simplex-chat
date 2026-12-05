@@ -26,6 +26,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, taggedObjectJSON)
+import Simplex.Messaging.SystemTime (SystemSeconds)
 import Simplex.Messaging.Util (eitherToMaybe, tshow)
 import StoreService.Names.Env (NamesEnv (..))
 import StoreService.Names.Orders (SentFields, ordersEnv)
@@ -82,7 +83,7 @@ data NameRequest = NameRequest
   }
 
 data NameCommand
-  = NCOrder {order :: SentFields, method :: ServicePaymentMethod, price :: Word32, reveal :: RevealRequest}
+  = NCOrder {order :: SentFields, method :: ServicePaymentMethod, price :: Word32, reveal :: RevealRequest, testingToken :: Maybe Text, testingOpensAt :: Maybe SystemSeconds}
   | NCCodeOrder {order :: SentFields, code :: Text, reveal :: RevealRequest}
   | NCFind
   | NCReadRegistration {registrationId :: RegistrationId, seenVersion :: Maybe Int64}
@@ -91,6 +92,7 @@ data NameCommand
   | NCReveal {registrationId :: RegistrationId, reveal :: RevealRequest}
   | NCRetry {registrationId :: RegistrationId}
   | NCCancel {invoiceId :: InvoiceId}
+  | NCCancelWaiting {registrationId :: RegistrationId}
 
 $(JQ.deriveFromJSON (taggedObjectJSON $ dropPrefix "NC") ''NameCommand)
 
@@ -107,6 +109,7 @@ commandScope = \case
   NCReveal {} -> (NCTReveal, readLimit)
   NCRetry {} -> (NCTRetry, createLimit)
   NCCancel {} -> (NCTCancel, createLimit)
+  NCCancelWaiting {} -> (NCTCancel, createLimit)
 
 nameRequest :: HttpEnv -> UTCTime -> Request -> IO (Either NameRefusal (Address, NameCommand))
 nameRequest http now req = runExceptT $ do

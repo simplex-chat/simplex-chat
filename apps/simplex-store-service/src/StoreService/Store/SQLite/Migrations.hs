@@ -22,7 +22,8 @@ schemaMigrations =
     ("20260918_badge_group_ops", m20260918_badge_group_ops, Just down_m20260918_badge_group_ops),
     ("20260925_badge_store_receipts", m20260925_badge_store_receipts, Just down_m20260925_badge_store_receipts),
     ("20261012_badge_subscriptions", m20261012_badge_subscriptions, Just down_m20261012_badge_subscriptions),
-    ("20261013_names", m20261013_names, Just down_m20261013_names)
+    ("20261013_names", m20261013_names, Just down_m20261013_names),
+    ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -555,6 +556,41 @@ UPDATE @name_prepaid_codes SET reserved_by = NULL;
 DROP TABLE @name_registrations;
 
 DROP TABLE @name_prepaid_codes;
+|]
+
+m20261202_names_sale :: Query
+m20261202_names_sale =
+  withPrefix
+    servicePrefix
+    [sql|
+CREATE TABLE @name_sale(
+  sale_on INTEGER NOT NULL
+) STRICT;
+
+INSERT INTO @name_sale (sale_on) VALUES (1);
+
+ALTER TABLE @name_registrations ADD COLUMN tester_opens_at TEXT;
+
+DROP INDEX @idx_name_registrations_held_label;
+
+CREATE UNIQUE INDEX @idx_name_registrations_held_label ON @name_registrations(label_hash) WHERE live = 1 AND phase NOT IN ('unpaid', 'waiting');
+|]
+
+down_m20261202_names_sale :: Query
+down_m20261202_names_sale =
+  withPrefix
+    servicePrefix
+    [sql|
+DELETE FROM @name_registrations
+WHERE method IS NOT NULL AND NOT EXISTS (SELECT 1 FROM @name_invoices ni WHERE ni.registration_id = @name_registrations.registration_id);
+
+DROP INDEX @idx_name_registrations_held_label;
+
+CREATE UNIQUE INDEX @idx_name_registrations_held_label ON @name_registrations(label_hash) WHERE live = 1 AND phase <> 'unpaid';
+
+ALTER TABLE @name_registrations DROP COLUMN tester_opens_at;
+
+DROP TABLE @name_sale;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.

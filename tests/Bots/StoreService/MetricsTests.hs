@@ -269,7 +269,8 @@ testNamesCounts = withServiceStore $ \st -> do
   withTransaction st $ \db -> forM_ [("c1", 2), ("rg", 1), ("f", 0), ("me", -1)] $ \(rid, minute) -> setSettledAt db (RegistrationId rid) (at minute)
   counts <- withTransaction st namesCounts
   typedSamples (namesText fakeMaxFeePerGas counts noChainRead PassTimes {ptMonthPass = at 10, ptCreditPass = at 11, ptEndedPass = at 12})
-    `shouldBe` [ "simplex_store_names_orders{phase=\"unpaid\"} 2",
+    `shouldBe` [ "simplex_store_names_orders{phase=\"waiting\"} 0",
+                 "simplex_store_names_orders{phase=\"unpaid\"} 2",
                  "simplex_store_names_orders{phase=\"closed\"} 0",
                  "simplex_store_names_orders{phase=\"queued\"} 1",
                  "simplex_store_names_orders{phase=\"committing\"} 0",

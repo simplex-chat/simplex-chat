@@ -221,6 +221,7 @@ CREATE TABLE sx_badge_service_name_registrations(
   read_at TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
+  tester_opens_at TEXT,
   UNIQUE(registration_id)
 ) STRICT;
 CREATE TABLE sx_badge_service_name_balances(
@@ -295,6 +296,7 @@ CREATE TABLE sx_badge_service_name_terms(
   terms_hash BLOB NOT NULL PRIMARY KEY,
   terms_text BLOB NOT NULL
 ) STRICT;
+CREATE TABLE sx_badge_service_name_sale(sale_on INTEGER NOT NULL) STRICT;
 CREATE INDEX sx_badge_service_idx_payments_invoice ON sx_badge_service_payments(
   invoice_id
 );
@@ -368,9 +370,6 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_live_owner_label ON 
   owner,
   label_hash
 ) WHERE live = 1;
-CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON sx_badge_service_name_registrations(
-  label_hash
-) WHERE live = 1 AND phase <> 'unpaid';
 CREATE INDEX sx_badge_service_idx_name_registrations_label_phase ON sx_badge_service_name_registrations(
   label_hash,
   phase
@@ -424,4 +423,10 @@ CREATE INDEX sx_badge_service_idx_name_transactions_status ON sx_badge_service_n
 );
 CREATE UNIQUE INDEX sx_badge_service_idx_invoices_provider_ref ON sx_badge_service_invoices(
   provider_ref
+);
+CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON sx_badge_service_name_registrations(
+  label_hash
+) WHERE live = 1 AND phase NOT IN(
+  'unpaid',
+  'waiting'
 );

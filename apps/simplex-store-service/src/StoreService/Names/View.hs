@@ -35,6 +35,7 @@ import qualified Data.Text as T
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word64)
 import Simplex.Chat.Badges.Ledger (addMonths)
+import Simplex.Chat.PaymentService.Types (InvoiceId)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (strEncode, textEncode)
 import Simplex.Messaging.Eth.Address (Address)
@@ -51,10 +52,10 @@ import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Profiles (deadlineIn, withSlot)
 import StoreService.Names.Registration (DisputeDays, LinkKind)
 import StoreService.Names.Signatures (AgreedTerms (..))
-import StoreService.Names.Store (Balance (..), Commit (..), FailReason, InvoiceClose, LateWait, NameRegistrationOrder (..), NameReveal (..), OrderPayment (..), OrderPhase (..), TxHistory (..), getBalance, getRegistration, lateWait, orderLive, paymentInvoice)
+import StoreService.Names.Store (Balance (..), Commit (..), FailReason, InvoiceClose, LateWait, NameRegistrationOrder (..), NameReveal (..), OrderPayment (..), OrderPhase (..), TxHistory (..), getBalance, getRegistration, lateWait, orderLive, paymentInvoice, waitingPlace)
 
 data PaidWith
-  = PWInvoice {method :: Text}
+  = PWInvoice {method :: Text, invoiceId :: Maybe InvoiceId}
   | PWCode
   deriving (Eq, Show)
 
@@ -62,7 +63,8 @@ data BalanceView = BalanceView {amount :: USDCents, refunded :: USDCents}
   deriving (Eq, Show)
 
 data PhaseView
-  = PVUnpaid
+  = PVWaiting {place :: Int, waiting :: Int}
+  | PVUnpaid
   | PVClosed {closedBy :: InvoiceClose}
   | PVQueued
   | PVCommitting
@@ -154,11 +156,12 @@ registrationView st cfg ct now r = do
     balance <- getBalance db (nrId r)
     late <- maybe (pure Nothing) (lateWait db) (paymentInvoice $ nrPayment r)
     pure (balance, late)
-  toRegistrationView cfg r balance late <$> phaseView ct now r
+  toRegistrationView cfg r balance late <$> phaseView st ct now r
 
 -- | The chain is read only while a committed order awaits its owner's signature.
-phaseView :: Contracts -> UTCTime -> NameRegistrationOrder -> IO PhaseView
-phaseView ct now r@NameRegistrationOrder {nrPhase, nrReveal} = case nrPhase of
+phaseView :: DBStore -> Contracts -> UTCTime -> NameRegistrationOrder -> IO PhaseView
+phaseView st ct now r@NameRegistrationOrder {nrPhase, nrReveal} = case nrPhase of
+  OWaiting -> uncurry PVWaiting <$> withTransaction st (`waitingPlace` nrId r)
   OUnpaid _ -> pure PVUnpaid
   OClosed by -> pure PVClosed {closedBy = by}
   OQueued -> pure PVQueued
@@ -215,7 +218,8 @@ toRegistrationView cfg r balance late phase =
 
 paidWith :: OrderPayment -> PaidWith
 paidWith = \case
-  OPInvoice m _ -> PWInvoice {method = textEncode m}
+  OPAwaiting m -> PWInvoice {method = textEncode m, invoiceId = Nothing}
+  OPInvoice m invId -> PWInvoice {method = textEncode m, invoiceId = Just invId}
   OPCode _ -> PWCode
 
 balanceView :: Balance -> BalanceView

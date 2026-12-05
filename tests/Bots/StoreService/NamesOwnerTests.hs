@@ -248,6 +248,7 @@ retaken :: Ctx -> NameRegistrationOrder -> IO NameRegistrationOrder
 retaken ctx@Ctx {cStore} r = do
   t <- rewrite ctx r takenPhase
   t <$ withTransaction cStore (\db -> case nrPayment t of
+    OPAwaiting _ -> pure ()
     OPInvoice {} -> creditBalance db (nrId t) (nrPrice t) orderTime
     OPCode _ -> pure ())
 
@@ -640,7 +641,7 @@ testSelectPrice = withOwner $ \ctx@Ctx {cStore} -> do
   stored ctx cheap `shouldReturn` cheap
   withTransaction cStore $ \db -> creditBalance db (nrId cheap) 10000 orderTime
   v <- selected ctx keyA cheap toSame
-  (fieldOf v "price", phaseOf v, fieldOf v "payment") `shouldBe` (Just (J.Number 10000), Just "queued", Just (J.object ["type" J..= ("invoice" :: Text), "method" J..= ("btc" :: Text)]))
+  (fieldOf v "price", phaseOf v, fieldOf v "payment") `shouldBe` (Just (J.Number 10000), Just "queued", Just (J.object ["type" J..= ("invoice" :: Text), "method" J..= ("btc" :: Text), "invoiceId" J..= paymentInvoice (nrPayment cheap)]))
   fieldOf v "balance" `shouldBe` Just (J.object ["amount" J..= (0 :: Int), "refunded" J..= (10000 :: Int)])
   balanceOf ctx cheap `shouldReturn` Just (0, 20000)
 

@@ -16,6 +16,9 @@ index-state: 2023-12-12T00:00:00Z
 package cryptostore
     flags: +use_crypton
 
+package zstd
+    ghc-options: -optc-fvisibility=hidden -optc-DZSTDLIB_VISIBILITY= -optc-DZDICTLIB_VISIBILITY= -optc-DZSTDERRORLIB_VISIBILITY=
+
 constraints: zip +disable-bzip2 +disable-zstd
 
 source-repository-package

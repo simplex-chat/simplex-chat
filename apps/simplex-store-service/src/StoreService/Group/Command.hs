@@ -7,6 +7,7 @@ module StoreService.Group.Command
   ( GroupCmd (..),
     MoneyCmd (..),
     NameListCmd (..),
+    SaleCmd (..),
     spelledCmd,
     CmdAction (..),
     groupCmdAction,
@@ -51,9 +52,13 @@ data GroupCmd
   | GCRevokeName NamePrepaidCode
   | GCMoney MoneyCmd
   | GCNameList NameListCmd
+  | GCSale SaleCmd
   deriving (Eq, Show)
 
 data MoneyCmd = MCBalance Text | MCRecordRefund Text USDCents | MCClose Text
+  deriving (Eq, Show)
+
+data SaleCmd = SCStatus | SCSale {turnOn :: Bool}
   deriving (Eq, Show)
 
 data NameListCmd = NLUnavailable Text | NLAvailable Text
@@ -74,7 +79,9 @@ groupCmdAction :: GroupMemberRole -> Text -> CmdAction
 groupCmdAction role t = case parsedCmd FromGroup t of
   Right (tag, r)
     | role >= cmdMinRole tag -> either ReplyText RunCmd r
-    | Right _ <- r, Just refusal <- cmdRefusal tag -> ReplyText refusal
+    -- The sender has just published a code that stays redeemable, so they must learn it was not revoked.
+    | CTRevoke <- tag, Right _ <- r -> ReplyText "Only admins can revoke codes. This code is now visible to all members."
+    | otherwise -> ReplyText (cmdRefusal tag)
   _ -> IgnoreMsg
 
 consoleCmd :: Text -> Either Text GroupCmd
@@ -89,11 +96,12 @@ parsedCmd source = A.parseOnly (cmdActionP source) . encodeUtf8 . T.strip
 cmdActionP :: CmdSource -> A.Parser (CmdTag, Either Text GroupCmd)
 cmdActionP source = A.choice (map cmdP (sourceTags source))
   where
-    cmdP tag = (tag,) <$> (A.string (encodeUtf8 (cmdPrefix <> cmdName tag)) *> (Right <$> fullArgsP tag <|> Left (cmdUsage source tag) <$ usageEndP))
+    cmdP tag = (tag,) <$> (A.string (encodeUtf8 (cmdPrefix <> cmdName tag)) *> (Right <$> fullArgsP tag <|> Right <$> bareP tag <|> Left (cmdUsage source tag) <$ usageEndP))
     cmdPrefix = case source of
       FromConsole -> ""
       FromGroup -> "/"
     fullArgsP tag = A.char ' ' *> cmdArgsP source tag <* A.endOfInput
+    bareP tag = A.endOfInput *> maybe (fail "arguments required") pure (bareCmd tag)
     -- Without the space check "/issued" would get a usage reply.
     usageEndP = void A.space <|> A.endOfInput
 
@@ -109,6 +117,7 @@ cmdArgsP source = \case
   CTClose -> GCMoney <$> closeArgsP
   CTUnavailable -> GCNameList . NLUnavailable <$> nameArgP
   CTAvailable -> GCNameList . NLAvailable <$> nameArgP
+  CTSale -> GCSale . SCSale <$> (True <$ A.string "on" <|> False <$ A.string "off")
   where
     nameArgP = safeDecodeUtf8 <$> A.takeWhile1 (const True)
     countP = A.space *> optValueP countOpt
@@ -209,13 +218,18 @@ textTokenP = do
   maybe (fail "invalid value") pure $ textDecode $ safeDecodeUtf8 t
 
 -- The advertised menu lists the commands in this order.
-data CmdTag = CTIssue | CTBulk | CTRevoke | CTBalance | CTRecordRefund | CTClose | CTUnavailable | CTAvailable
+data CmdTag = CTIssue | CTBulk | CTRevoke | CTBalance | CTRecordRefund | CTClose | CTUnavailable | CTAvailable | CTSale
   deriving (Bounded, Enum)
 
 sourceTags :: CmdSource -> [CmdTag]
 sourceTags = \case
   FromConsole -> [CTIssue, CTRevoke, CTBalance, CTRecordRefund, CTClose, CTUnavailable, CTAvailable]
   FromGroup -> [minBound .. maxBound]
+
+bareCmd :: CmdTag -> Maybe GroupCmd
+bareCmd = \case
+  CTSale -> Just $ GCSale SCStatus
+  _ -> Nothing
 
 cmdName :: CmdTag -> Text
 cmdName = \case
@@ -227,6 +241,7 @@ cmdName = \case
   CTClose -> "close"
   CTUnavailable -> "unavailable"
   CTAvailable -> "available"
+  CTSale -> "sale"
 
 cmdLabel :: CmdTag -> Text
 cmdLabel = \case
@@ -238,6 +253,7 @@ cmdLabel = \case
   CTClose -> "Close a failed order"
   CTUnavailable -> "Make a name unavailable"
   CTAvailable -> "Make a name available again"
+  CTSale -> "Show or switch the sale"
 
 -- The menu hints and the usage replies are built from the same kinds, options and bounds, so they cannot drift apart.
 cmdParams :: CmdSource -> CmdTag -> Text
@@ -250,6 +266,7 @@ cmdParams source = \case
   CTClose -> referenceArg
   CTUnavailable -> nameParam
   CTAvailable -> nameParam
+  CTSale -> "[on|off]"
   where
     referenceArg = "<reference>"
     nameParam = "<name>"
@@ -271,6 +288,7 @@ cmdUsage source = \case
   CTClose -> plainUsage CTClose
   CTUnavailable -> plainUsage CTUnavailable
   CTAvailable -> plainUsage CTAvailable
+  CTSale -> plainUsage CTSale
   where
     plainUsage tag = "Usage: " <> cmdText source tag (cmdParams source tag)
     badgeKindsText = T.intercalate ", " badgeKinds
@@ -314,16 +332,17 @@ cmdMinRole = \case
   CTClose -> GROwner
   CTUnavailable -> GRAdmin
   CTAvailable -> GRAdmin
+  CTSale -> GROwner
 
--- | This is the reply to a well-formed command from a sender who may not run it; Nothing means silence.
-cmdRefusal :: CmdTag -> Maybe Text
+-- | This is the reply to a command from a sender who may not run it.
+cmdRefusal :: CmdTag -> Text
 cmdRefusal = \case
-  CTIssue -> Nothing
-  CTBulk -> Nothing
-  -- The sender has just published a code that stays redeemable, so they must learn it was not revoked.
-  CTRevoke -> Just "Only admins can revoke codes. This code is now visible to all members."
-  CTBalance -> Nothing
-  CTRecordRefund -> Nothing
-  CTClose -> Nothing
-  CTUnavailable -> Nothing
-  CTAvailable -> Nothing
+  CTIssue -> "Only moderators can generate codes."
+  CTBulk -> "Only moderators can generate codes."
+  CTRevoke -> "Only admins can revoke codes."
+  CTBalance -> "Only owners can show an order's balance."
+  CTRecordRefund -> "Only owners can record a balance refund."
+  CTClose -> "Only owners can close a failed order."
+  CTUnavailable -> "Only admins can make a name unavailable."
+  CTAvailable -> "Only admins can make a name available again."
+  CTSale -> "Only owners can show or switch the sale."

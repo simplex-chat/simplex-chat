@@ -16,6 +16,7 @@ module StoreService.Config
     BadgeIssuerKey (..),
     GroupConfig (..),
     NamesConfig (..),
+    SaleConfig (..),
     ChainConfig (..),
     ServiceConfig (..),
     defaultExpiryMinutes,
@@ -23,6 +24,7 @@ module StoreService.Config
     providerTimeoutMicros,
     providerCheckoutTimeoutMicros,
     defaultLogLevel,
+    defaultInvoicesAtOnce,
     localChainId,
     maxNameYears,
     isLoopbackHost,
@@ -194,7 +196,16 @@ data NamesConfig = NamesConfig
     -- | What each community name is for, keyed by the label hash, as search receives a name.
     nCommunity :: Map LabelHash Text,
     nUnavailableFile :: Maybe FilePath,
+    nSale :: Maybe SaleConfig,
     nChain :: ChainConfig
+  }
+  deriving (Eq)
+
+data SaleConfig = SaleConfig
+  { scStart :: UTCTime,
+    scPresaleHours :: Int,
+    scTestingToken :: Maybe Text,
+    scInvoicesAtOnce :: Int
   }
   deriving (Eq)
 
@@ -340,6 +351,20 @@ exportRemoved k = "listener." <> T.unpack k <> " is removed: the service writes 
 namesListenerKeys :: [Text]
 namesListenerKeys = ["names_static_dir", "names_port"]
 
+saleKeys :: [Text]
+saleKeys = ["sale_start", "presale_hours", "testing_token", "invoices_at_once"]
+
+defaultPresaleHours, maxPresaleHours :: Int
+defaultPresaleHours = 24
+maxPresaleHours = 144
+
+defaultInvoicesAtOnce, maxInvoicesAtOnce :: Int
+defaultInvoicesAtOnce = 4
+maxInvoicesAtOnce = 100
+
+minTokenChars :: Int
+minTokenChars = 22
+
 -- | Well below 100, where BTCPay settles an invoice for one satoshi.
 maxTolerance :: Double
 maxTolerance = 10
@@ -411,7 +436,7 @@ knownSettings =
     ("dev", ["accept_unverified_store_receipts", "check_store_during_coverage", "credit_test_purchases"]),
     ("issuer", ["index", "private_key", "dev_keys"]),
     ("log", ["level"]),
-    ("names", ["tld", "years", "term_start", "term_slack_seconds", "reveal_margin_seconds", "max_dry_run_failures", "max_sent_failures", "codes_only", "record_edits_per_year", "min_price_cents_per_year", "unavailable_file"]),
+    ("names", ["tld", "years", "term_start", "term_slack_seconds", "reveal_margin_seconds", "max_dry_run_failures", "max_sent_failures", "codes_only", "record_edits_per_year", "min_price_cents_per_year", "unavailable_file"] <> saleKeys),
     ("chain", ["rpc_url", "chain_id", "controller", "sponsor", "base_registrar", "resolver", "service_key", "confirmations", "gas_limit_cap", "max_fee_per_gas"])
   ]
 
@@ -660,8 +685,23 @@ parseConfig now ini = do
           nMinPriceCentsPerYear <- num "names" "min_price_cents_per_year" 1 maxBound defaultMinPriceCentsPerYear
           nCommunity <- communityList nTLD
           let nUnavailableFile = T.unpack <$> present "names" "unavailable_file"
+          nSale <- saleSection
           nChain <- chainSection
-          pure (Just NamesConfig {nTLD, nYears, nTermStart, nTermSlackSeconds, nRevealMarginSeconds, nMaxDryRunFailures, nMaxSentFailures, nCodesOnly, nRecordEditsPerYear, nMinPriceCentsPerYear, nCommunity, nUnavailableFile, nChain})
+          pure (Just NamesConfig {nTLD, nYears, nTermStart, nTermSlackSeconds, nRevealMarginSeconds, nMaxDryRunFailures, nMaxSentFailures, nCodesOnly, nRecordEditsPerYear, nMinPriceCentsPerYear, nCommunity, nUnavailableFile, nSale, nChain})
+    saleSection = case present "names" "sale_start" of
+      Nothing -> case filter (isJust . look "names") saleKeys of
+        k : _ -> Left ("names." <> T.unpack k <> " is set but names.sale_start is absent, so nothing would use it")
+        [] -> Right Nothing
+      Just start -> do
+        scStart <- maybe (Left "names.sale_start must be an ISO 8601 UTC time such as 2026-12-12T18:00:00Z") Right $ iso8601ParseM (T.unpack start)
+        scPresaleHours <- num "names" "presale_hours" 0 maxPresaleHours defaultPresaleHours
+        scTestingToken <- mapM testingToken $ present "names" "testing_token"
+        scInvoicesAtOnce <- num "names" "invoices_at_once" 1 maxInvoicesAtOnce defaultInvoicesAtOnce
+        pure (Just SaleConfig {scStart, scPresaleHours, scTestingToken, scInvoicesAtOnce})
+    testingToken token
+      | T.length token >= minTokenChars && T.all tokenChar token = Right token
+      | otherwise = Left ("names.testing_token must be at least " <> show minTokenChars <> " letters, digits, - and _")
+    tokenChar c = isAsciiUpper c || isAsciiLower c || isDigit c || c == '-' || c == '_'
     tldSetting =
       required "names" "tld" >>= \case
         "simplex" -> Right TLDSimplex
