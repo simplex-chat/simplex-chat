@@ -1,6 +1,6 @@
 # docs: docs are wrong or outdated
 
-Documentation changes only. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/docs-fixes`. fork #N is Narasimha-sc/simplex-chat#N.
+Documentation changes, and hash checks in the CLI install script. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/docs-fixes`. fork #N is Narasimha-sc/simplex-chat#N.
 
 ## Issues
 
@@ -12,7 +12,7 @@ Documentation changes only. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/doc
 | #6772 | fix |
 | #5081 | merge the remaining part into this PR |
 | #5801 | fix |
-| #638 | fix, docs only |
+| #638 | fix: hash checks of the script and the binary |
 | #971 | out: heading kept |
 | #1337 | fix, docs only |
 | simplexmq#393 | close: fixed by #4355 |
@@ -51,10 +51,28 @@ Documentation changes only. Master: 7f28c9fc5b (2026-11-28). One PR from `nd/doc
   - Linux, macOS: `$XDG_CONFIG_HOME/simplex/`, default `~/.config/simplex/`
   - Windows: `%AppData%\SimpleX\`
 
-### CLI install docs
+### CLI install script
 
-- `README.md` and `docs/CLI.md`: the pipe-to-bash line states that `bash` runs the script unseen; a download-read-run alternative follows it, with the note that the binary is downloaded without a checksum check.
-- `docs/BUSINESS.md` and `docs/CHAT-RELAY.md`: link the alternative in `docs/CLI.md`.
+Hash checks cover transport integrity; the hashes come from the GitHub API.
+
+- `install.sh`:
+  - the expected SHA-256 hash of the asset is read from the `digest` field of `GET /repos/simplex-chat/simplex-chat/releases/{latest | tags/<tag>}`;
+  - the binary is downloaded to `$BIN_PATH.download` and replaces `$BIN_PATH` only when its hash matches;
+  - a release without a hash for the asset, a mismatch or a missing `sha256sum` and `shasum` stops the installation.
+- `README.md` and `docs/CLI.md`: a command block checks the Git blob SHA-1 of the downloaded `install.sh` against the `sha` of `GET /repos/simplex-chat/simplex-chat/contents/install.sh?ref=stable`, then runs it.
+
+```mermaid
+sequenceDiagram
+  participant U as User shell
+  participant A as GitHub API
+  participant R as GitHub raw / releases
+  U->>R: download install.sh
+  U->>A: contents install.sh sha
+  U->>U: compare blob SHA-1, run install.sh on match
+  U->>A: release JSON, asset digest
+  U->>R: download binary
+  U->>U: compare SHA-256, install on match
+```
 
 ### Wording
 

@@ -54,7 +54,7 @@ See [Encryption Primitives Used](https://github.com/simplex-chat/simplexmq/blob/
 
 #### Linux and MacOS
 
-To **install** or **update** `simplex-chat`, you should run the install script. To do that, use the following cURL or Wget command. With either command, `bash` runs the script without showing it:
+To **install** or **update** `simplex-chat`, you should run the install script. To do that, use the following cURL or Wget command:
 
 ```sh
 curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
@@ -64,15 +64,16 @@ curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/inst
 wget -qO- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
 ```
 
-To read the script before running it:
+The SHA-256 hash of the downloaded binary is checked by the install script against the hash in the GitHub API. To verify the hash of the install script against the GitHub API before running it:
 
 ```sh
 curl -fsSL -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh
-less install.sh
-bash install.sh
+expected=$(curl -fsSL "https://api.github.com/repos/simplex-chat/simplex-chat/contents/install.sh?ref=stable" | grep '"sha"' | cut -d'"' -f4)
+actual=$( (printf 'blob %s\0' "$(wc -c < install.sh | tr -d ' ')"; cat install.sh) | shasum -a 1 | cut -d' ' -f1)
+if [ "$actual" = "$expected" ]; then bash install.sh; else echo "install.sh hash mismatch"; fi
 ```
 
-The binary is downloaded from the latest GitHub release without a checksum check, so reading the script does not verify the binary.
+The script hash is the Git blob SHA-1 of the file in the GitHub API. The checks cover the integrity of the downloads in transit; the hashes come from GitHub.
 
 Once the chat client downloads, you can run it with `simplex-chat` command in your terminal.
 
