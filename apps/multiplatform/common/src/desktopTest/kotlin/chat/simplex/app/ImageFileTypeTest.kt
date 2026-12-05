@@ -9,6 +9,7 @@ import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.platform.chatImageBmpHeader
 import chat.simplex.common.platform.chatResizeImageFileUri
 import chat.simplex.common.platform.chatResizeImageUri
+import chat.simplex.common.platform.clipboardPictureFile
 import chat.simplex.common.platform.isImage
 import chat.simplex.common.platform.mapPictureFormatsToBytes
 import chat.simplex.common.platform.transferredPictureFile
@@ -22,7 +23,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.AssumptionViolatedException
-import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.SystemFlavorMap
 import java.awt.datatransfer.Transferable
@@ -240,8 +240,7 @@ class ImageFileTypeTest {
   @Test
   fun testTiffOnTheMacosPasteboardIsTakenAsItsBytes() {
     val copied = System.getenv("MACOS_PASTEBOARD_TIFF") ?: throw AssumptionViolatedException("no TIFF picture on the macOS pasteboard")
-    mapPictureFormatsToBytes()
-    assertTakenAsFile(Toolkit.getDefaultToolkit().systemClipboard.getContents(null), "tiff", File(copied).readBytes())
+    assertPictureFile(clipboardPictureFile(), "tiff", File(copied).readBytes())
   }
 
   @Test
@@ -267,8 +266,11 @@ class ImageFileTypeTest {
     assertNull(transferredPictureFile(transferable(DataFlavor.stringFlavor to { "text" })))
   }
 
-  private fun assertTakenAsFile(offered: Transferable, ext: String, bytes: ByteArray) {
-    val file = assertNotNull(transferredPictureFile(offered))
+  private fun assertTakenAsFile(offered: Transferable, ext: String, bytes: ByteArray) =
+    assertPictureFile(transferredPictureFile(offered), ext, bytes)
+
+  private fun assertPictureFile(picture: File?, ext: String, bytes: ByteArray) {
+    val file = assertNotNull(picture)
     try {
       assertTrue(file.name.endsWith(".$ext"))
       assertContentEquals(bytes, file.readBytes())

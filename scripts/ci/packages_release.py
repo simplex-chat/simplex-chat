@@ -78,6 +78,9 @@ BUILD_CHANGES = {
     "ios": ["apps/ios/**", "tests/fixtures/api/**", "scripts/ci/ios-stub-libs.sh"],
     "macos-clipboard": [
         "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/Images.desktop.kt",
+        "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/PlatformTextField.desktop.kt",
+        "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/Modifier.desktop.kt",
+        "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/DesktopApp.kt",
         "apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/ImageFileTypeTest.kt",
         "scripts/ci/macos-copy-image.swift",
     ],

@@ -11,6 +11,7 @@ import chat.simplex.common.views.helpers.copyInputStreamToFile
 import chat.simplex.res.*
 import org.jetbrains.skia.ColorType
 import java.awt.RenderingHints
+import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.SystemFlavorMap
 import java.awt.datatransfer.Transferable
@@ -206,6 +207,11 @@ fun mapPictureFormatsToBytes() {
     addFlavorForUnencodedNative("DIB", windowsBitmapFlavor)
     addFlavorForUnencodedNative("TIFF", DataFlavor("image/tiff; class=java.io.InputStream"))
   }
+}
+
+fun clipboardPictureFile(): File? {
+  mapPictureFormatsToBytes()
+  return transferredPictureFile(Toolkit.getDefaultToolkit().systemClipboard.getContents(null))
 }
 
 fun transferredPictureFile(transferable: Transferable?): File? {
