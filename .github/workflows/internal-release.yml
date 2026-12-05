@@ -17,6 +17,7 @@ concurrency:
 
 env:
   GHC_VER: 9.6.3
+  CABAL_VER: 3.10.2.0
 
 jobs:
   start:
@@ -49,7 +50,7 @@ jobs:
 
       - name: Hash of the Gradle build files, for the Gradle caches
         id: gradle-hash
-        run: echo "hash=${{ hashFiles('apps/multiplatform/**/*.gradle*', 'apps/multiplatform/gradle/wrapper/gradle-wrapper.properties') }}" >> "$GITHUB_OUTPUT"
+        run: echo "hash=${{ hashFiles('apps/multiplatform/**/*.gradle*', 'apps/multiplatform/gradle.properties', 'apps/multiplatform/gradle/wrapper/gradle-wrapper.properties') }}" >> "$GITHUB_OUTPUT"
 
   android-core-arm64:
     name: Android core library arm64-v8a
@@ -101,6 +102,7 @@ jobs:
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
+          overwrite: true
 
       - name: Digest of the core library
         id: files
@@ -312,6 +314,7 @@ jobs:
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
+          overwrite: true
 
       - name: Restore Gradle dependencies from cache
         id: restore-gradle
@@ -395,6 +398,7 @@ jobs:
           toolchain=$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)
           openssl=$(brew list --versions openssl@3.0 | shasum -a 256 | cut -c1-16)
           echo "name=desktop-macos-core-${{ matrix.arch }}-ghc$GHC_VER-$toolchain-$openssl-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-mac.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "ghcup=ghcup-${{ matrix.runner }}-${{ matrix.arch }}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain" >> "$GITHUB_OUTPUT"
           echo "deps=deps-${{ matrix.runner }}-${{ matrix.arch }}-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
           echo "libffi=libffi-${{ matrix.arch }}-$toolchain-${{ hashFiles('scripts/desktop/build-lib-mac.sh') }}" >> "$GITHUB_OUTPUT"
 
@@ -413,13 +417,34 @@ jobs:
           run-id: ${{ steps.approved.outputs.run-id }}
           github-token: ${{ github.token }}
 
+      - name: Restore toolchain from cache
+        id: restore-toolchain
+        if: steps.approved.outputs.run-id == ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.core.outputs.ghcup }}
+
       - name: Setup Haskell
         id: haskell
         if: steps.approved.outputs.run-id == ''
         uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
         with:
           ghc-version: ${{ env.GHC_VER }}
-          cabal-version: 3.10.2.0
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Save toolchain to cache
+        if: steps.approved.outputs.run-id == '' && steps.restore-toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.core.outputs.ghcup }}
 
       - name: Restore dependencies from cache
         id: restore-deps
@@ -478,6 +503,7 @@ jobs:
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
+          overwrite: true
 
       - name: Setup Java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
@@ -587,7 +613,7 @@ jobs:
         uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
         with:
           ghc-version: ${{ env.GHC_VER }}
-          cabal-version: 3.10.2.0
+          cabal-version: ${{ env.CABAL_VER }}
 
       - name: Configure pagefile
         if: steps.approved.outputs.run-id == ''
@@ -653,6 +679,7 @@ jobs:
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
+          overwrite: true
 
       - name: Setup Java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
@@ -896,6 +923,7 @@ jobs:
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
+          overwrite: true
 
   report:
     name: Builds and tests

@@ -4,11 +4,23 @@ set -euo pipefail
 
 name=$1
 actions=repos/$GITHUB_REPOSITORY/actions
-runs=$(gh api "$actions/workflows/internal-release.yml/runs?status=completed&per_page=100" \
-  --jq '.workflow_runs[] | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | .id')
+
+read_api() {
+  gh api "$actions/$1" --jq "$2" | tr -d '\r'
+}
+
+not_read() {
+  echo "::notice title=$name::$1 could not be read: the core library is built"
+  exit 0
+}
+
+runs=$(read_api "workflows/internal-release.yml/runs?status=completed&per_page=100" \
+  '.workflow_runs[] | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | .id') || not_read "the runs of internal-release.yml"
 for run in $runs; do
-  [ "$(gh api "$actions/runs/$run/approvals" --jq '[.[] | select(any(.environments[]; .name == "internal-release")) | .state] | unique == ["approved"]')" = true ] || continue
-  if [ "$(gh api "$actions/runs/$run/artifacts?name=$name" --jq 'any(.artifacts[]; .expired | not)')" = true ]; then
+  approved=$(read_api "runs/$run/approvals" '[.[] | select(any(.environments[]; .name == "internal-release")) | .state] | unique == ["approved"]') || not_read "the approvals of run $run"
+  [ "$approved" = true ] || continue
+  found=$(read_api "runs/$run/artifacts?name=$name" 'any(.artifacts[]; .expired | not)') || not_read "the artifacts of run $run"
+  if [ "$found" = true ]; then
     echo "$name: from run $run, the last approved release"
     echo "run-id=$run" >> "$GITHUB_OUTPUT"
   else

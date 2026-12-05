@@ -734,8 +734,9 @@ class ApprovedRunTest(ScriptTest):
         self.output = self.tmp / "output"
         self.output.write_text("")
 
-    def approved_run(self, runs: list[tuple[int, str]], *responses: dict | list | None) -> subprocess.CompletedProcess:
-        self.respond("gh", {"workflow_runs": [{"id": run, "event": event} for run, event in runs]}, *responses)
+    def approved_run(self, runs: list[tuple[int, str]] | None, *responses: dict | list | None) -> subprocess.CompletedProcess:
+        listed = None if runs is None else {"workflow_runs": [{"id": run, "event": event} for run, event in runs]}
+        self.respond("gh", listed, *responses)
         return self.run_script("approved-run.sh", "core-1", cwd=self.tmp, GITHUB_REPOSITORY=REPOSITORY, GITHUB_OUTPUT=str(self.output))
 
     @staticmethod
@@ -795,20 +796,31 @@ class ApprovedRunTest(ScriptTest):
         self.assert_used(result, 1, "from run 1, the last approved release")
         self.assertEqual(self.requests(), [self.RUNS, *self.checks(1, artifacts=True)])
 
-    def test_failed_requests_leave_the_core_to_be_built(self):
-        result = self.approved_run([(2, "schedule"), (1, "schedule")], None, self.approvals("approved"), None)
-        self.assert_used(result, None, "not in run 1, the last approved release")
-        self.assertEqual(self.requests(), [self.RUNS, *self.checks(2), *self.checks(1, artifacts=True)])
+    def test_failed_request_leaves_the_core_to_be_built(self):
+        notice = "::notice title=core-1::{} could not be read: the core library is built\n"
+        failures = {
+            "the runs of internal-release.yml": (None, [], [self.RUNS]),
+            "the approvals of run 2": ([(3, "schedule"), (2, "schedule"), (1, "schedule")], [self.approvals("rejected"), None], [self.RUNS, *self.checks(3), *self.checks(2)]),
+            "the artifacts of run 2": ([(2, "schedule"), (1, "schedule")], [self.approvals("approved"), None], [self.RUNS, *self.checks(2, artifacts=True)]),
+        }
+        for failed, (runs, responses, requests) in failures.items():
+            with self.subTest(failed):
+                shutil.rmtree(self.tmp / "responses" / "gh", ignore_errors=True)
+                shutil.rmtree(self.tmp / "calls")
+                (self.tmp / "calls").mkdir()
+                result = self.approved_run(runs, *responses)
+                self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, notice.format(failed), ""))
+                self.assertEqual(self.requests(), requests)
 
     def test_core_is_built_without_an_approved_release(self):
         result = self.approved_run([(1, "schedule")], [])
         self.assert_used(result, None, "no approved release")
 
-    def test_failed_runs_request_fails(self):
-        self.respond("gh", None)
-        result = self.run_script("approved-run.sh", "core-1", cwd=self.tmp, GITHUB_REPOSITORY=REPOSITORY, GITHUB_OUTPUT=str(self.output))
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual((result.stdout, self.output.read_text()), ("", ""))
+    def test_carriage_returns_of_gh_are_ignored(self):
+        self.fake("gh", GH.replace('jq -r "$filter" "$response"', 'jq -r "$filter" "$response" | perl -pe "s/\\n/\\r\\n/"'))
+        result = self.approved_run([(2, "schedule")], self.approvals("approved"), self.artifacts(False))
+        self.assert_used(result, 2, "from run 2, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, artifacts=True)])
 
 
 class BuildPassedTest(ScriptTest):
