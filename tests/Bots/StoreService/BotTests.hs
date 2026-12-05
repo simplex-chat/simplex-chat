@@ -3311,6 +3311,7 @@ testRefusedMoveKeepsTierChange ps =
         either show (const "answered") <$> sendChatCmdStr a ("/_badge purchase 1 " <> paymentArg SPApple {jws = appleLegendSubscriptionJWS}) `shouldReturn` "answered"
         storeReceiptHolds a `shouldReturn` [(1, "tier_change")]
         heldStoreReceipts a `shouldReturn` 1
+        heldStoreReceiptErrors a `shouldEventuallyReturn` ["service_error retry payment_pending"]
         mapM_ dropOutput [alice, bob]
 
 testRestoreHeldProfileDeleted :: HasCallStack => TestParams -> IO ()
