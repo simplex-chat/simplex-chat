@@ -2630,7 +2630,7 @@ class ChatReceiver {
     }
 
     func receiveMsgLoop() async {
-        while self.receiveMessages {
+        while self.receiveMessages && !Task.isCancelled {
             if let msg = await chatRecvMsg() {
                 self._lastMsgTime = .now
                 Task { await TerminalItems.shared.addResult(msg) }
