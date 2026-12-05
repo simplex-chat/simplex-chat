@@ -1281,12 +1281,11 @@ Query:
             SET chat_item_id = ?, updated_at = ?
             WHERE chat_item_pin_id = (
               SELECT chat_item_pin_id FROM chat_item_pins
-              WHERE
-          group_id = ? AND chat_item_id IS NULL AND item_member_id IS NOT DISTINCT FROM ? AND shared_msg_id = ? ORDER BY pin_ts DESC LIMIT 1) RETURNING pinned, pin_ts
+           WHERE group_id = ? AND chat_item_id IS NULL AND item_member_id IS NOT DISTINCT FROM ? AND shared_msg_id = ? ORDER BY pin_ts DESC LIMIT 1) RETURNING pinned, pin_ts
 Plan:
 SEARCH chat_item_pins USING INTEGER PRIMARY KEY (rowid=?)
 SCALAR SUBQUERY 1
-SEARCH chat_item_pins USING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING INDEX idx_chat_item_pins_group_id (group_id=? AND item_member_id=? AND shared_msg_id=?)
 USE TEMP B-TREE FOR ORDER BY
 
 Query: 
@@ -1398,7 +1397,7 @@ Query:
           SELECT contact_id, group_id, note_folder_id, chat_item_id, ?, ?, ?, ?, ?, ?, ?, ?
           FROM chat_items
           WHERE chat_item_id = ?
-          ON CONFLICT (chat_item_id) DO UPDATE SET
+          ON CONFLICT (chat_item_id) WHERE chat_item_id IS NOT NULL DO UPDATE SET
             pinned = excluded.pinned,
             pin_ts = excluded.pin_ts,
             pin_group_member_id = excluded.pin_group_member_id,
@@ -1678,7 +1677,7 @@ Query:
 Plan:
 SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH f USING INDEX idx_files_chat_item_id (chat_item_id=?) LEFT-JOIN
-SEARCH cip USING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?) LEFT-JOIN
+SEARCH cip USING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?) LEFT-JOIN
 
 Query: 
           SELECT
@@ -1730,7 +1729,7 @@ Query:
 Plan:
 SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH f USING INDEX idx_files_chat_item_id (chat_item_id=?) LEFT-JOIN
-SEARCH cip USING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?) LEFT-JOIN
+SEARCH cip USING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?) LEFT-JOIN
 SEARCH m USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
 SEARCH p USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
 SEARCH ri USING INDEX idx_chat_items_group_id_shared_msg_id (group_id=? AND shared_msg_id=?) LEFT-JOIN
@@ -1760,7 +1759,7 @@ Query:
 Plan:
 SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH f USING INDEX idx_files_chat_item_id (chat_item_id=?) LEFT-JOIN
-SEARCH cip USING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?) LEFT-JOIN
+SEARCH cip USING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?) LEFT-JOIN
 SEARCH ri USING COVERING INDEX idx_chat_items_direct_shared_msg_id (user_id=? AND contact_id=? AND shared_msg_id=?) LEFT-JOIN
 
 Query: 
@@ -2037,8 +2036,8 @@ Query:
           SELECT p.chat_item_id
           FROM chat_item_pins p
           JOIN chat_items i ON i.chat_item_id = p.chat_item_id
-          WHERE p.pinned = 1 AND i.item_deleted = 0 AND
-        p.contact_id = ? ORDER BY p.pin_ts DESC, p.chat_item_id DESC
+          WHERE p.pinned = 1 AND i.item_deleted = 0
+         AND p.contact_id = ? ORDER BY p.pin_ts DESC, p.chat_item_id DESC
 Plan:
 SEARCH p USING INDEX idx_chat_item_pins_contact_id (contact_id=?)
 SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
@@ -2048,8 +2047,19 @@ Query:
           SELECT p.chat_item_id
           FROM chat_item_pins p
           JOIN chat_items i ON i.chat_item_id = p.chat_item_id
-          WHERE p.pinned = 1 AND i.item_deleted = 0 AND
-        p.group_id = ? AND i.group_scope_tag = ? AND i.group_scope_group_member_id IS NOT DISTINCT FROM ? ORDER BY p.pin_ts DESC, p.chat_item_id DESC
+          WHERE p.pinned = 1 AND i.item_deleted = 0
+         AND p.group_id = ? AND i.group_scope_tag = ? AND i.group_scope_group_member_id IS NOT DISTINCT FROM ? ORDER BY p.pin_ts DESC, p.chat_item_id DESC
+Plan:
+SEARCH i USING INDEX idx_chat_items_group_scope_group_member_id (group_scope_group_member_id=?)
+SEARCH p USING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
+USE TEMP B-TREE FOR ORDER BY
+
+Query: 
+          SELECT p.chat_item_id
+          FROM chat_item_pins p
+          JOIN chat_items i ON i.chat_item_id = p.chat_item_id
+          WHERE p.pinned = 1 AND i.item_deleted = 0
+         AND p.group_id = ? AND i.group_scope_tag IS NULL ORDER BY p.pin_ts DESC, p.chat_item_id DESC
 Plan:
 SEARCH p USING INDEX idx_chat_item_pins_group_id (group_id=?)
 SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
@@ -2059,19 +2069,8 @@ Query:
           SELECT p.chat_item_id
           FROM chat_item_pins p
           JOIN chat_items i ON i.chat_item_id = p.chat_item_id
-          WHERE p.pinned = 1 AND i.item_deleted = 0 AND
-        p.group_id = ? AND i.group_scope_tag IS NULL ORDER BY p.pin_ts DESC, p.chat_item_id DESC
-Plan:
-SEARCH p USING INDEX idx_chat_item_pins_group_id (group_id=?)
-SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
-USE TEMP B-TREE FOR ORDER BY
-
-Query: 
-          SELECT p.chat_item_id
-          FROM chat_item_pins p
-          JOIN chat_items i ON i.chat_item_id = p.chat_item_id
-          WHERE p.pinned = 1 AND i.item_deleted = 0 AND
-        p.note_folder_id = ? ORDER BY p.pin_ts DESC, p.chat_item_id DESC
+          WHERE p.pinned = 1 AND i.item_deleted = 0
+         AND p.note_folder_id = ? ORDER BY p.pin_ts DESC, p.chat_item_id DESC
 Plan:
 SEARCH p USING INDEX idx_chat_item_pins_note_folder_id (note_folder_id=?)
 SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
@@ -2085,8 +2084,7 @@ Query:
           WHERE p.group_id = ? AND p.pinned = 1 AND p.pin_msg_body IS NOT NULL
             AND pm.member_role IN (?,?,?)
             AND i.include_in_history = 1 AND i.item_deleted = 0
-            AND
-        pm.member_status IN (SELECT member_status FROM group_member_status_predicates WHERE current_member = 1) ORDER BY p.pin_ts DESC, p.chat_item_id DESC LIMIT ?
+         AND pm.member_status IN (SELECT member_status FROM group_member_status_predicates WHERE current_member = 1) ORDER BY p.pin_ts DESC, p.chat_item_id DESC LIMIT ?
 Plan:
 SEARCH p USING INDEX idx_chat_item_pins_group_id (group_id=?)
 SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
@@ -5179,7 +5177,7 @@ Query:
     
 Plan:
 SEARCH chat_items USING COVERING INDEX idx_chat_items_group_scope_group_member_id (group_scope_group_member_id=?)
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING COVERING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -5195,7 +5193,7 @@ Query:
     
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING COVERING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -5211,7 +5209,7 @@ Query:
     
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING COVERING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -5227,7 +5225,7 @@ Query:
     
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING COVERING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7811,11 +7809,11 @@ SEARCH chat_item_moderations USING COVERING INDEX idx_chat_item_moderations_grou
 
 Query: DELETE FROM chat_item_pins WHERE chat_item_id IS NULL AND created_at <= ?
 Plan:
-SEARCH chat_item_pins USING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SCAN chat_item_pins
 
 Query: DELETE FROM chat_item_pins WHERE group_id = ? AND chat_item_id IS NULL AND item_member_id IS NOT DISTINCT FROM ? AND shared_msg_id = ?
 Plan:
-SEARCH chat_item_pins USING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING INDEX idx_chat_item_pins_group_id (group_id=? AND item_member_id=? AND shared_msg_id=?)
 
 Query: DELETE FROM chat_item_reactions WHERE contact_id = ?
 Plan:
@@ -7844,7 +7842,7 @@ SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_
 Query: DELETE FROM chat_items WHERE user_id = ? AND contact_id = ?
 Plan:
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_item_viewed (user_id=? AND contact_id=?)
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING COVERING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7857,7 +7855,7 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND contact_id = ? AND created_at <= ? AND item_content_tag != 'chatBanner'
 Plan:
 SEARCH chat_items USING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=? AND created_at<?)
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING COVERING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7870,7 +7868,7 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND contact_id = ? AND item_content_tag != 'chatBanner'
 Plan:
 SEARCH chat_items USING INDEX idx_chat_items_contacts_item_viewed (user_id=? AND contact_id=?)
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING COVERING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7883,7 +7881,7 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND group_id = ?
 Plan:
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_item_viewed (user_id=? AND group_id=?)
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING COVERING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7896,7 +7894,7 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND group_id = ? AND chat_item_id = ?
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING COVERING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7909,7 +7907,7 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND group_id = ? AND group_member_id = ?
 Plan:
 SEARCH chat_items USING COVERING INDEX idx_chat_items_group_shared_msg_id (user_id=? AND group_id=? AND group_member_id=?)
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING COVERING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7922,7 +7920,7 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND group_id = ? AND item_content_tag != 'chatBanner'
 Plan:
 SEARCH chat_items USING INDEX idx_chat_items_groups_item_viewed (user_id=? AND group_id=?)
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING COVERING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7935,7 +7933,7 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND note_folder_id = ?
 Plan:
 SEARCH chat_items USING COVERING INDEX idx_chat_items_note_folder_has_link_created_at (user_id=? AND note_folder_id=?)
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING COVERING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -8591,7 +8589,7 @@ SEARCH group_relays USING COVERING INDEX idx_group_relays_chat_relay_id (chat_re
 
 Query: SELECT MAX(pin_ts) FROM chat_item_pins WHERE group_id = ? AND chat_item_id IS NULL AND item_member_id IS NOT DISTINCT FROM ? AND shared_msg_id = ?
 Plan:
-SEARCH chat_item_pins USING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING INDEX idx_chat_item_pins_group_id (group_id=? AND item_member_id=? AND shared_msg_id=?)
 
 Query: SELECT accepted_at FROM operator_usage_conditions WHERE server_operator_id = ? AND conditions_commit = ?
 Plan:
@@ -8824,7 +8822,7 @@ SCAN chat_item_pins USING COVERING INDEX idx_chat_item_pins_pin_group_member_id
 
 Query: SELECT count(1) FROM chat_item_pins WHERE chat_item_id IS NULL
 Plan:
-SEARCH chat_item_pins USING COVERING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SCAN chat_item_pins
 
 Query: SELECT count(1) FROM chat_items WHERE chat_item_id > ?
 Plan:
@@ -9166,7 +9164,7 @@ SCAN badge_store_receipts
 
 Query: SELECT pin_ts FROM chat_item_pins WHERE chat_item_id = ?
 Plan:
-SEARCH chat_item_pins USING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 
 Query: SELECT purchase_key FROM badge_code_redemptions
 Plan:
@@ -9408,7 +9406,7 @@ SEARCH badge_store_receipts USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: UPDATE chat_item_pins SET pin_ts = ? WHERE chat_item_id = ?
 Plan:
-SEARCH chat_item_pins USING INDEX sqlite_autoindex_chat_item_pins_1 (chat_item_id=?)
+SEARCH chat_item_pins USING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
 
 Query: UPDATE chat_items SET created_at = ? WHERE chat_item_id = ?
 Plan:
