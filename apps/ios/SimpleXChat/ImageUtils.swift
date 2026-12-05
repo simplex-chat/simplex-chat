@@ -23,7 +23,7 @@ public let MAX_IMAGE_DIMENSION = 4320
 public let MAX_PREVIEW_DIMENSION = 1024
 
 public enum ImageSource: Hashable, Sendable {
-    case file(URL, CryptoFileArgs?, Int64)
+    case file(URL, CryptoFileArgs?, fileId: Int64)
     case linkPreview(URL)
     case pickedFile(URL)
     case dataURI(String)
@@ -51,7 +51,7 @@ private func imagePixels(_ side: CGFloat) -> Int {
 
 public func loadedImageRequest(_ file: CIFile?, maxSize: CGSize, scale: CGFloat) -> ImageRequest? {
     guard let file, let source = getLoadedFileSource(file) else { return nil }
-    return ImageRequest(.file(getAppFilePath(source.filePath), source.cryptoArgs, file.fileId), maxSize: maxSize, scale: scale)
+    return ImageRequest(.file(getAppFilePath(source.filePath), source.cryptoArgs, fileId: file.fileId), maxSize: maxSize, scale: scale)
 }
 
 public struct ChatImageAPI {

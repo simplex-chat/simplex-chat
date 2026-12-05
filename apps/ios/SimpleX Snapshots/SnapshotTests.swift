@@ -268,7 +268,7 @@ final class SnapshotTests: XCTestCase {
         guard (env["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
         let url = try writeAnimation(1920, 1920, frames: 2)
         defer { try? FileManager.default.removeItem(at: url) }
-        let request = ImageRequest(.file(url, nil, 1), maxWidth: 900, maxHeight: 2700)
+        let request = ImageRequest(.file(url, nil, fileId: 1), maxWidth: 900, maxHeight: 2700)
         var animations: [(frames: ImageFrames, shown: ImageFrame)] = []
         var measured: [[String: Any]] = []
         let before = physFootprint()
