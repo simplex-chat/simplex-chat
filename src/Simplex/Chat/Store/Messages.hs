@@ -3758,7 +3758,7 @@ setChatItemPin db itemId ChatItemPin {pinned, pinTs, pinMember, pinMsg} = do
           SELECT contact_id, group_id, note_folder_id, chat_item_id, ?, ?, ?, ?, ?, ?, ?, ?
           FROM chat_items
           WHERE chat_item_id = ?
-          ON CONFLICT (chat_item_id) DO UPDATE SET
+          ON CONFLICT (chat_item_id) WHERE chat_item_id IS NOT NULL DO UPDATE SET
             pinned = excluded.pinned,
             pin_ts = excluded.pin_ts,
             pin_group_member_id = excluded.pin_group_member_id,

@@ -13,7 +13,7 @@ CREATE TABLE chat_item_pins(
   contact_id INTEGER REFERENCES contacts ON DELETE CASCADE,
   group_id INTEGER REFERENCES groups ON DELETE CASCADE,
   note_folder_id INTEGER REFERENCES note_folders ON DELETE CASCADE,
-  chat_item_id INTEGER UNIQUE REFERENCES chat_items ON DELETE CASCADE,
+  chat_item_id INTEGER REFERENCES chat_items ON DELETE CASCADE,
   item_member_id BLOB,
   shared_msg_id BLOB,
   pinned INTEGER NOT NULL,
@@ -26,6 +26,7 @@ CREATE TABLE chat_item_pins(
   updated_at TEXT NOT NULL
 ) STRICT;
 
+CREATE UNIQUE INDEX idx_chat_item_pins_chat_item_id ON chat_item_pins(chat_item_id) WHERE chat_item_id IS NOT NULL;
 CREATE INDEX idx_chat_item_pins_contact_id ON chat_item_pins(contact_id);
 CREATE INDEX idx_chat_item_pins_group_id ON chat_item_pins(group_id, item_member_id, shared_msg_id);
 CREATE INDEX idx_chat_item_pins_note_folder_id ON chat_item_pins(note_folder_id);
@@ -39,5 +40,6 @@ DROP INDEX idx_chat_item_pins_pin_group_member_id;
 DROP INDEX idx_chat_item_pins_note_folder_id;
 DROP INDEX idx_chat_item_pins_group_id;
 DROP INDEX idx_chat_item_pins_contact_id;
+DROP INDEX idx_chat_item_pins_chat_item_id;
 DROP TABLE chat_item_pins;
 |]

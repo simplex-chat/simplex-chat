@@ -1037,7 +1037,7 @@ CREATE TABLE chat_item_pins(
   contact_id INTEGER REFERENCES contacts ON DELETE CASCADE,
   group_id INTEGER REFERENCES groups ON DELETE CASCADE,
   note_folder_id INTEGER REFERENCES note_folders ON DELETE CASCADE,
-  chat_item_id INTEGER UNIQUE REFERENCES chat_items ON DELETE CASCADE,
+  chat_item_id INTEGER REFERENCES chat_items ON DELETE CASCADE,
   item_member_id BLOB,
   shared_msg_id BLOB,
   pinned INTEGER NOT NULL,
@@ -1634,6 +1634,9 @@ CREATE INDEX idx_chat_items_groups_priority ON chat_items(
   group_scope_group_member_id,
   item_priority
 ) WHERE item_priority <> 0 AND group_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_chat_item_pins_chat_item_id ON chat_item_pins(
+  chat_item_id
+) WHERE chat_item_id IS NOT NULL;
 CREATE INDEX idx_chat_item_pins_contact_id ON chat_item_pins(contact_id);
 CREATE INDEX idx_chat_item_pins_group_id ON chat_item_pins(
   group_id,

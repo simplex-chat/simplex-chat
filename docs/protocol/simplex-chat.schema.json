@@ -543,7 +543,12 @@
           "properties": {
             "msgId": {"ref": "base64url"},
             "pin": {"type": "boolean"},
-            "pinTs": {"type": "timestamp"}
+            "pinTs": {
+              "type": "string",
+              "metadata": {
+                "format": "ISO8601 UTC time of the pin or unpin"
+              }
+            }
           },
           "optionalProperties": {
             "memberId": {"ref": "base64url"},
