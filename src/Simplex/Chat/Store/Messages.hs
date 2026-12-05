@@ -143,6 +143,7 @@ module Simplex.Chat.Store.Messages
     setPendingGroupPin,
     linkPendingGroupPin,
     deleteOldPendingPins,
+    getGroupItemPinner,
     getDirectPinnedItemIds,
     getGroupPinnedItemIds,
     getLocalPinnedItemIds,
@@ -398,7 +399,8 @@ getPendingGroupMessages db groupMemberId =
       (Only groupMemberId)
   where
     pendingGroupMessage (msgId, sharedMsgId, msgBody, chatBinding_ :: Maybe ChatBinding, sigs_ :: Maybe ByteString) =
-      SndMessage {msgId, sharedMsgId, msgBody, signedMsg_ = toSignedMsg chatBinding_ sigs_ (Just msgBody)}
+      let signedMsg_ = SignedMsg <$> chatBinding_ <*> (sigs_ >>= eitherToMaybe . smpDecode) <*> pure msgBody
+       in SndMessage {msgId, sharedMsgId, msgBody, signedMsg_}
 
 deletePendingGroupMessage :: DB.Connection -> Int64 -> MessageId -> IO ()
 deletePendingGroupMessage db groupMemberId messageId =
@@ -633,9 +635,10 @@ createNewChatItem_ db User {userId} chatDirection showGroupAsSender msgId_ share
     itemRow = (msgDirection @d, itemTs, ciContent, toCIContentTag ciContent, ciContentToText ciContent, ciCreateStatus ciContent, mcTag_, sharedMsgId, forwardedByMember, BI includeInHistory) :. (createdAt, createdAt, BI <$> justTrue live, BI userMention, priority, BI hasLink, BI itemViewed, BI showGroupAsSender, msgVerified) :. signedRow :. ciTimedRow timed
     -- keep the signature and its author on history items so sendHistory can re-forward them signed and attributed
     signedRow :: (Maybe (DB.Binary ByteString), Maybe ChatBinding, Maybe (DB.Binary ByteString), Maybe GroupMemberId)
-    signedRow =
-      let (body_, cb_, sigs_) = signedMsgRow $ mfilter (const includeInHistory) signedMsg_
-       in (body_, cb_, sigs_, signedByGMId_ <* body_)
+    signedRow = case signedMsg_ of
+      Just SignedMsg {chatBinding, signatures, signedBody} | includeInHistory ->
+        (Just (DB.Binary signedBody), Just chatBinding, Just (DB.Binary (smpEncode signatures)), signedByGMId_)
+      _ -> (Nothing, Nothing, Nothing, Nothing)
     quoteRow' = let (a, b, c, d, e) = quoteRow in (a, b, c, BI <$> d, e)
     idsRow :: (Maybe ContactId, Maybe GroupId, Maybe GroupMemberId, Maybe NoteFolderId)
     idsRow = case chatDirection of
@@ -2838,7 +2841,12 @@ updateChatItemSignedMsg db itemId signedMsg_ signedByGMId_ =
   DB.execute
     db
     "UPDATE chat_items SET item_msg_body = ?, item_chat_binding = ?, item_signatures = ?, item_signed_by_group_member_id = ? WHERE chat_item_id = ? AND include_in_history = 1"
-    (signedMsgRow signedMsg_ :. (signedByGMId_ <* signedMsg_, itemId))
+    (body_, cb_, sigs_, author_, itemId)
+  where
+    (body_, cb_, sigs_, author_) = case signedMsg_ of
+      Just SignedMsg {chatBinding, signatures, signedBody} ->
+        (Just (DB.Binary signedBody), Just chatBinding, Just (DB.Binary (smpEncode signatures)), signedByGMId_)
+      Nothing -> (Nothing, Nothing, Nothing, Nothing)
 
 -- this function assumes that the group item with correct chat direction already exists,
 -- it should be checked before calling it
@@ -3766,6 +3774,7 @@ setChatItemPin db itemId ChatItemPin {pinned, pinTs, pinMember, pinMsg} = do
             pin_signatures = excluded.pin_signatures,
             updated_at = excluded.updated_at
           WHERE excluded.pin_ts > chat_item_pins.pin_ts
+            OR (excluded.pin_ts = chat_item_pins.pin_ts AND excluded.pinned < chat_item_pins.pinned)
           RETURNING chat_item_id
         |]
         ((BI pinned, pinTs, pinMember) :. signedMsgRow pinMsg :. (currentTs, currentTs, itemId))
@@ -3775,24 +3784,22 @@ getChatItemPinTs :: DB.Connection -> ChatItemId -> IO (Maybe UTCTime)
 getChatItemPinTs db itemId =
   maybeFirstRow fromOnly $ DB.query db "SELECT pin_ts FROM chat_item_pins WHERE chat_item_id = ?" (Only itemId)
 
-setPendingGroupPin :: DB.Connection -> GroupInfo -> Maybe MemberId -> SharedMsgId -> ChatItemPin -> IO ()
-setPendingGroupPin db GroupInfo {groupId} itemMemberId sharedMsgId ChatItemPin {pinned, pinTs, pinMember, pinMsg} = do
-  pendingTs :: Maybe UTCTime <-
-    join
-      <$> maybeFirstRow
-        fromOnly
-        (DB.query db ("SELECT MAX(pin_ts) FROM chat_item_pins WHERE " <> pendingPinCond) (groupId, itemMemberId, sharedMsgId))
-  when (maybe True (pinTs >) pendingTs) $ do
+setPendingGroupPin :: DB.Connection -> GroupInfo -> Maybe MemberId -> SharedMsgId -> Bool -> ChatItemPin -> IO ()
+setPendingGroupPin db GroupInfo {groupId} itemMemberId sharedMsgId asGroup ChatItemPin {pinned, pinTs, pinMember, pinMsg} = do
+  pending_ :: Maybe (UTCTime, BoolInt) <-
+    maybeFirstRow id $
+      DB.query db ("SELECT pin_ts, pinned FROM chat_item_pins WHERE " <> pendingPinCond <> " ORDER BY pin_ts DESC, pinned ASC LIMIT 1") (groupId, itemMemberId, sharedMsgId)
+  when (maybe True (\(ts, BI wasPinned) -> pinTs > ts || (pinTs == ts && wasPinned && not pinned)) pending_) $ do
     DB.execute db ("DELETE FROM chat_item_pins WHERE " <> pendingPinCond) (groupId, itemMemberId, sharedMsgId)
     currentTs <- getCurrentTime
     DB.execute
       db
       [sql|
         INSERT INTO chat_item_pins
-          (group_id, item_member_id, shared_msg_id, pinned, pin_ts, pin_group_member_id, pin_msg_body, pin_chat_binding, pin_signatures, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)
+          (group_id, item_member_id, shared_msg_id, pinned, pin_ts, pin_group_member_id, pin_as_group, pin_msg_body, pin_chat_binding, pin_signatures, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
       |]
-      ((groupId, itemMemberId, sharedMsgId, BI pinned, pinTs, pinMember) :. signedMsgRow pinMsg :. (currentTs, currentTs))
+      ((groupId, itemMemberId, sharedMsgId, BI pinned, pinTs, pinMember, BI asGroup) :. signedMsgRow pinMsg :. (currentTs, currentTs))
 
 linkPendingGroupPin :: DB.Connection -> GroupInfo -> Maybe MemberId -> SharedMsgId -> ChatItemId -> IO (Maybe UTCTime)
 linkPendingGroupPin db GroupInfo {groupId} itemMemberId sharedMsgId itemId = do
@@ -3809,7 +3816,7 @@ linkPendingGroupPin db GroupInfo {groupId} itemMemberId sharedMsgId itemId = do
           |]
             <> " WHERE "
             <> pendingPinCond
-            <> " ORDER BY pin_ts DESC LIMIT 1) RETURNING pinned, pin_ts"
+            <> " ORDER BY pin_ts DESC, pinned ASC LIMIT 1) RETURNING pinned, pin_ts"
         )
         (itemId, currentTs, groupId, itemMemberId, sharedMsgId)
   forM_ pin_ $ \_ -> DB.execute db ("DELETE FROM chat_item_pins WHERE " <> pendingPinCond) (groupId, itemMemberId, sharedMsgId)
@@ -3821,6 +3828,11 @@ pendingPinCond = "group_id = ? AND chat_item_id IS NULL AND item_member_id IS NO
 deleteOldPendingPins :: DB.Connection -> UTCTime -> IO ()
 deleteOldPendingPins db createdAtCutoff =
   DB.execute db "DELETE FROM chat_item_pins WHERE chat_item_id IS NULL AND created_at <= ?" (Only createdAtCutoff)
+
+getGroupItemPinner :: DB.Connection -> ChatItemId -> IO (Maybe (GroupMemberId, Bool))
+getGroupItemPinner db itemId =
+  maybeFirstRow (\(gmId, BI asGroup) -> (gmId, asGroup)) $
+    DB.query db "SELECT pin_group_member_id, pin_as_group FROM chat_item_pins WHERE chat_item_id = ? AND pinned = 1 AND pin_group_member_id IS NOT NULL" (Only itemId)
 
 getDirectPinnedItemIds :: DB.Connection -> ContactId -> IO [ChatItemId]
 getDirectPinnedItemIds db contactId = getPinnedItemIds_ db "p.contact_id = ?" (Only contactId)

@@ -20,6 +20,7 @@ CREATE TABLE chat_item_pins(
   pinned SMALLINT NOT NULL,
   pin_ts TIMESTAMPTZ NOT NULL,
   pin_group_member_id BIGINT REFERENCES group_members ON DELETE SET NULL,
+  pin_as_group SMALLINT NOT NULL DEFAULT 0,
   pin_msg_body BYTEA,
   pin_chat_binding TEXT,
   pin_signatures BYTEA,

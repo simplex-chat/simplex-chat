@@ -424,6 +424,7 @@ CREATE TABLE test_chat_schema.chat_item_pins (
     pinned smallint NOT NULL,
     pin_ts timestamp with time zone NOT NULL,
     pin_group_member_id bigint,
+    pin_as_group smallint DEFAULT 0 NOT NULL,
     pin_msg_body bytea,
     pin_chat_binding text,
     pin_signatures bytea,

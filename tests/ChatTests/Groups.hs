@@ -47,6 +47,7 @@ import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publ
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel, XMsgPin), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
 import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers)
+import Simplex.Chat.Store.Messages (deleteOldPendingPins)
 import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId), capExpiry, getGroupInfoKeys, ttlEndTime)
 import Simplex.Chat.Terminal.Notification (Notification (Notification))
 import Simplex.Chat.Terminal.Output (ChatTerminal (sendNotification), chatEventNotification)
@@ -214,6 +215,7 @@ chatGroupTests = do
     it "pin of a message not received yet applies when it arrives" testGroupPinPending
     it "moderator pins in a member support chat" testGroupPinSupportScope
     it "earlier action of another moderator does not override a later pin" testGroupPinLaterActionWins
+    it "unpin applies over a pin with the same time, a pin over an unpin does not" testGroupPinEqualTimeUnpinWins
     it "receivers reject pins of members, as group and from the future" testGroupPinRejected
   describe "group delivery receipts" $ do
     it "should send delivery receipts in group" testSendGroupDeliveryReceipts
@@ -7676,11 +7678,13 @@ testGroupPinnedHistory :: HasCallStack => TestParams -> IO ()
 testGroupPinnedHistory =
   testChat4 aliceProfile bobProfile cathProfile danProfile $
     \alice bob cath dan -> do
-      createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
+      createGroup3' "team" alice (bob, GRModerator) (cath, GRModerator)
       alice #> "#team rules"
       [bob, cath] *<# "#team alice> rules"
       alice #> "#team agenda"
       [bob, cath] *<# "#team alice> agenda"
+      alice #> "#team notes"
+      [bob, cath] *<# "#team alice> notes"
       alice ##> "/pin #team rules"
       alice <## "#team pinned: rules"
       bob <## "#team pinned: rules"
@@ -7689,6 +7693,10 @@ testGroupPinnedHistory =
       bob <## "#team pinned: agenda"
       alice <## "#team pinned: agenda"
       cath <## "#team pinned: agenda"
+      cath ##> "/pin #team notes"
+      cath <## "#team pinned: notes"
+      alice <## "#team pinned: notes"
+      bob <## "#team pinned: notes"
       alice ##> "/rm team bob"
       concurrentlyN_
         [ alice <## "#team: you removed bob from the group (signed)",
@@ -7708,14 +7716,15 @@ testGroupPinnedHistory =
       concurrentlyN_
         [ alice <## "#team: dan joined the group",
           dan
-            <### ( ["#team: you joined the group", WithTime "#team alice> rules [>>]"]
+            <### ( ["#team: you joined the group", WithTime "#team alice> rules [>>]", WithTime "#team alice> notes [>>]"]
                      <> map (\i -> WithTime $ "#team alice> m" <> show i <> " [>>]") [1 .. 100 :: Int]
-                     <> ["#team pinned: rules", "#team: member cath (Catherine) is connected"]
+                     <> ["#team pinned: rules", "#team pinned: notes", "#team: member cath (Catherine) is connected"]
                  )
         ]
       cath <## "#team: alice added dan (Daniel) to the group (connecting...)"
       cath <## "#team: new member dan is connected"
       dan ##> "/_get pinned #1"
+      dan <# "#team alice> notes [>>]"
       dan <# "#team alice> rules [>>]"
 
 testGroupPinsRecorded :: HasCallStack => TestParams -> IO ()
@@ -7788,10 +7797,19 @@ testGroupPinPending ps = do
         eventsFixture "pins/group-pending" events $ do
           agentSendBody alice aliceConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just agendaId) $ XMsgNew $ mcSimple $ MCText "agenda"
           cath <# "#team alice> agenda"
-          (length <$> readTVarIO events) `shouldEventuallyReturn` 1
+          (length <$> readTVarIO events) `shouldEventuallyReturn` 2
+        cath #$> ("/_get chat #1 count=2", chat, [(0, "agenda"), (0, "pinned a message")])
         cath ##> "/_get pinned #1"
         cath <# "#team alice> agenda"
         pendingPins cath `shouldReturn` [[0]]
+        agentSendBody bob bobConnId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing $ XMsgPin (SharedMsgId "pending-other") (Just aliceMemId) Nothing Nothing True ts
+        pendingPins cath `shouldEventuallyReturn` [[1]]
+        withCCTransaction cath $ \db -> deleteOldPendingPins db (addUTCTime (-1) ts)
+        pendingPins cath `shouldReturn` [[1]]
+        cutoffTs <- getCurrentTime
+        withCCTransaction cath $ \db -> deleteOldPendingPins db cutoffTs
+        pendingPins cath `shouldReturn` [[0]]
+        withCCTransaction cath (\db -> DB.query_ db "SELECT count(1) FROM chat_item_pins" :: IO [[Int]]) `shouldReturn` [[1]]
   where
     pendingPins cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT count(1) FROM chat_item_pins WHERE chat_item_id IS NULL" :: IO [[Int]]
 
@@ -7837,6 +7855,27 @@ testGroupPinLaterActionWins =
       [bob, cath] *<# "#team alice> after"
       cath ##> "/_get pinned #1"
       cath <# "#team alice> agenda"
+
+testGroupPinEqualTimeUnpinWins :: HasCallStack => TestParams -> IO ()
+testGroupPinEqualTimeUnpinWins =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
+      alice #> "#team agenda"
+      [bob, cath] *<# "#team alice> agenda"
+      agendaId <- itemSharedMsgId alice
+      aliceMemId <- memberIdByName cath "alice"
+      ts <- getCurrentTime
+      let pinMsg pin = chatMsgToBody $ ChatMessage supportedChatVRange Nothing $ XMsgPin agendaId (Just aliceMemId) Nothing Nothing pin ts
+      bobConnId <- relayConnIdToMember bob "cath"
+      agentSendBody bob bobConnId $ pinMsg True
+      cath <## "#team pinned: agenda"
+      agentSendBody bob bobConnId $ pinMsg False
+      cath <## "#team unpinned: agenda"
+      agentSendBody bob bobConnId $ pinMsg True
+      bob #> "#team after"
+      [alice, cath] *<# "#team bob> after"
+      withCCTransaction cath (\db -> DB.query_ db "SELECT pinned FROM chat_item_pins" :: IO [[Int]]) `shouldReturn` [[0]]
 
 testGroupPinRejected :: HasCallStack => TestParams -> IO ()
 testGroupPinRejected =

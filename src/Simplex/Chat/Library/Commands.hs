@@ -1104,7 +1104,7 @@ processChatCommand cxt nm = \case
             ((cci, pinTs), XMsgPin msgId (memberId' <$> chatItemMember gInfo ci) (toMsgScope gInfo <$> chatScopeInfo) (justTrue asGroup) pin pinTs)
           pinEvents = map (uncurry pinEvent) changed
       forM_ (L.nonEmpty pinEvents) $ \pinEvents' -> do
-        (msgs, _) <- sendGroupSignedMessages user g scope asGroup recipients $ L.map (\(_, evt) -> (groupMsgSigning True g evt, evt)) pinEvents'
+        (msgs, _) <- sendGroupMessages user g scope asGroup recipients True $ L.map snd pinEvents'
         forM_ (L.zip (L.map fst pinEvents') msgs) $ \case
           ((cci, pinTs), Right SndMessage {signedMsg_}) -> do
             void $ withFastStore' $ \db -> setChatItemPin db (cChatItemId cci) (ChatItemPin pin pinTs (Just $ groupMemberId' membership) signedMsg_)
@@ -1132,9 +1132,9 @@ processChatCommand cxt nm = \case
             | otherwise = Nothing
       changedPins :: (x -> CChatItem c) -> [x] -> CM [(x, UTCTime)]
       changedPins toItem xs = do
-        currentTs <- liftIO getCurrentTime
+        currentTs <- roundDownToSecond <$> liftIO getCurrentTime
         withFastStore' $ \db -> forM (filter (\x -> case toItem x of CChatItem _ ci -> ciPinChanged pin ci) xs) $ \x ->
-          (x,) . maybe currentTs (max currentTs . addUTCTime 0.001) <$> getChatItemPinTs db (cChatItemId $ toItem x)
+          (x,) . maybe currentTs (max currentTs . addUTCTime 1) <$> getChatItemPinTs db (cChatItemId $ toItem x)
   APIGetPinnedChatItems (ChatRef cType chatId scope) -> withUser $ \user -> case cType of
     CTDirect -> withFastStore $ \db -> do
       ct <- getContact db cxt user chatId

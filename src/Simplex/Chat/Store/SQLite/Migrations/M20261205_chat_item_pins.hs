@@ -19,6 +19,7 @@ CREATE TABLE chat_item_pins(
   pinned INTEGER NOT NULL,
   pin_ts TEXT NOT NULL,
   pin_group_member_id INTEGER REFERENCES group_members ON DELETE SET NULL,
+  pin_as_group INTEGER NOT NULL DEFAULT 0,
   pin_msg_body BLOB,
   pin_chat_binding TEXT,
   pin_signatures BLOB,

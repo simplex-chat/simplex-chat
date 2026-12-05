@@ -507,7 +507,9 @@ updatedAChatItem :: AChatItemUpdate -> AChatItem
 updatedAChatItem (AChatItemUpdate c d chatInfo ci _) = AChatItem c d chatInfo ci
 
 aChatItems :: AChat -> [AChatItem]
-aChatItems (AChat _ Chat {chatInfo, chatItems}) = map (toAChatItem chatInfo) chatItems
+aChatItems (AChat ct Chat {chatInfo, chatItems}) = map aChatItem chatItems
+  where
+    aChatItem (CChatItem md ci) = AChatItem ct md chatInfo ci
 
 toAChatItem :: forall c. ChatTypeI c => ChatInfo c -> CChatItem c -> AChatItem
 toAChatItem chatInfo (CChatItem md ci) = AChatItem (chatTypeI @c) md chatInfo ci

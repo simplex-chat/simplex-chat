@@ -2293,7 +2293,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           applyReceivedPin ci itemPin getPinnedItem pinDir brokerTs
           pure $ Just $ infoToDeliveryContext g scopeInfo asGroup
         pinPending = withStore $ \db -> do
-          liftIO $ setPendingGroupPin db g itemMemberId sharedMsgId itemPin
+          liftIO $ setPendingGroupPin db g itemMemberId sharedMsgId asGroup itemPin
           jobScope <- case scope_ of
             Just (MSMember scopeMemberId) -> DJSMemberSupport <$> getScopeMemberIdViaMemberId db user g m scopeMemberId
             Nothing -> pure DJSGroup {jobSpec = DJDeliveryJob {includePending = False}}
@@ -2306,11 +2306,14 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           when (applied && (pinned || isJust pinnedAt)) $ do
             aci <- getPinnedItem
             toView $ CEvtChatItemsPinned user [aci]
-            when (ciPinChanged pinned ci) $ do
-              let showAsGroup = case pinDir of CDChannelRcv {} -> True; _ -> False
-              pinCI <- createChatItem user pinDir showAsGroup (CIRcvMsgPin $ CIMsgPin pinned (chatItemId' ci)) Nothing Nothing (Just brokerTs)
-              toView $ CEvtNewChatItems user [pinCI]
+            when (ciPinChanged pinned ci) $ createPinEvent pinDir pinned (chatItemId' ci) brokerTs
       | otherwise = pure ()
+
+    createPinEvent :: ChatTypeI c => ChatDirection c 'MDRcv -> Bool -> ChatItemId -> UTCTime -> CM ()
+    createPinEvent pinDir pinned itemId brokerTs = do
+      let showAsGroup = case pinDir of CDChannelRcv {} -> True; _ -> False
+      pinCI <- createChatItem user pinDir showAsGroup (CIRcvMsgPin $ CIMsgPin pinned itemId) Nothing Nothing (Just brokerTs)
+      toView $ CEvtNewChatItems user [pinCI]
 
     futurePinTs :: UTCTime -> UTCTime -> CM Bool
     futurePinTs pinTs brokerTs = do
@@ -2425,6 +2428,16 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           let memberId_ = memberId' <$> m'
           reactions <- maybe (pure []) (\sharedMsgId -> withStore' $ \db -> getGroupCIReactions db gInfo' memberId_ sharedMsgId) sharedMsgId_
           groupMsgToView cInfo ci' {reactions}
+          let ChatItem {meta = CIMeta {pinnedAt}} = ci'
+          forM_ pinnedAt $ \_ -> linkedPinEvent gInfo' scopeInfo (chatItemId' ci')
+        linkedPinEvent gInfo' scopeInfo itemId = do
+          pinner_ <- withStore' $ \db -> getGroupItemPinner db itemId
+          forM_ pinner_ $ \(pinnerId, asGroup) -> do
+            pinDir <-
+              if asGroup
+                then pure $ CDChannelRcv gInfo' scopeInfo
+                else CDGroupRcv gInfo' scopeInfo <$> withStore (\db -> getGroupMemberById db cxt user pinnerId)
+            createPinEvent pinDir True itemId brokerTs
 
     groupMessageUpdate :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> MsgContent -> Map MemberName MsgMention -> Maybe MsgScope -> RcvMessage -> UTCTime -> Maybe Int -> Maybe Bool -> Maybe Bool -> MsgPriority -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
     groupMessageUpdate gInfo@GroupInfo {groupId} m_ sharedMsgId mc mentions msgScope_ msg@RcvMessage {msgId, msgSigned, signedMsg_, signedByGMId_} brokerTs ttl_ live_ asGroup_ priority_ asNew_
