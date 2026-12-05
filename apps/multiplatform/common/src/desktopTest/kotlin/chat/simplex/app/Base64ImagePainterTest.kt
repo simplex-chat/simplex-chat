@@ -115,17 +115,11 @@ class Base64ImagePainterTest {
   }
 
   @Test
-  fun testPictureOverTheSizeLimitIsShownAsTheErrorPictureWithoutWaitingForTheDecoder() {
+  fun testPictureWithASideOverTheSizeLimitIsDecodedByTheCore() {
     val picture = base64Png(4321, 1)
-    lateinit var painter: Base64ImagePainter
-    whileDecoderIsBusy {
-      scene { Image(rememberBase64ImagePainter(picture).also { painter = it }, null, Modifier.fillMaxSize()) }.use { scene ->
-        scene.render()
-        assertSame(errorImageBitmap, painter.bitmap)
-      }
-    }
     assertNull(base64BitmapSize(picture))
-    assertSame(errorImageBitmap, base64ToBitmap(picture))
+    assertEquals(IntSize(1024, 1), base64ToBitmap(picture).run { IntSize(width, height) })
+    assertEquals(listOf(PictureKey(PictureSource.DataUri(picture), PREVIEW_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -228,10 +222,29 @@ class Base64ImagePainterTest {
   }
 
   @Test
-  fun testGifPictureIsShownAsTheErrorPicture() {
-    val picture = Base64.getEncoder().encodeToString(encodeImage(2, 2, "gif"))
-    assertNull(base64BitmapSize(picture))
-    assertSame(errorImageBitmap, base64ToBitmap(picture))
+  fun testPicturesOfEveryFormatOfTheSandboxAreDecodedByTheCore() {
+    val decoded = listOf("png" to IntSize(16, 8), "gif" to IntSize(4, 2), "webp" to IntSize(128, 128), "bmp" to IntSize(16, 16), "tiff" to IntSize(16, 8))
+    for ((format, size) in decoded) {
+      assertEquals(size, base64ToBitmap(recordedDataUri(format)).run { IntSize(width, height) }, format)
+    }
+    assertSame(errorImageBitmap, base64ToBitmap(recordedDataUri("avif")))
+    val opened = (decoded.map { it.first } + "avif").map { PictureKey(PictureSource.DataUri(recordedDataUri(it)), PREVIEW_PICTURE_SIZE) }
+    assertEquals(opened, core.opened.toList())
+  }
+
+  @Test
+  fun testGifPictureIsShownOnceDecodedByTheCore() {
+    lateinit var painter: Base64ImagePainter
+    whileDecoderIsBusy { release ->
+      scene { Image(rememberBase64ImagePainter(recordedGifUri).also { painter = it }, null, Modifier.fillMaxSize()) }.use { scene ->
+        scene.render()
+        assertNull(painter.bitmap)
+        release()
+        awaitDecodedPictures()
+        assertTrue(scene.renderUntil { painter.bitmap != null })
+        assertEquals(IntSize(4, 2), assertNotNull(painter.bitmap).run { IntSize(width, height) })
+      }
+    }
   }
 
   @Test

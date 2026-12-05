@@ -230,6 +230,8 @@ private val recordedDataUris: Set<String> get() = recording.getValue("chat_image
 
 val recordedGifUri: String get() = recordedDataUris.single { it.startsWith("data:image/gif") }
 
+fun recordedDataUri(format: String): String = recordedDataUris.single { it.startsWith("data:image/$format;") }
+
 val recordedRotatedJpegUri: String get() = recordedDataUris.filter { it.startsWith("data:image/jpg") }.maxBy { it.length }
 
 fun fixtureFile(name: String): File = File("../../../tests/fixtures/$name").canonicalFile
