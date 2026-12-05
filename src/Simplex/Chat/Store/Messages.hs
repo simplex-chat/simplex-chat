@@ -3807,8 +3807,8 @@ linkPendingGroupPin db GroupInfo {groupId} itemMemberId sharedMsgId itemId = do
             SET chat_item_id = ?, updated_at = ?
             WHERE chat_item_pin_id = (
               SELECT chat_item_pin_id FROM chat_item_pins
-              WHERE
           |]
+            <> " WHERE "
             <> pendingPinCond
             <> " ORDER BY pin_ts DESC LIMIT 1) RETURNING pinned, pin_ts"
         )
@@ -3844,8 +3844,9 @@ getPinnedItemIds_ db chatCond params =
           SELECT p.chat_item_id
           FROM chat_item_pins p
           JOIN chat_items i ON i.chat_item_id = p.chat_item_id
-          WHERE p.pinned = 1 AND i.item_deleted = 0 AND
+          WHERE p.pinned = 1 AND i.item_deleted = 0
         |]
+          <> " AND "
           <> chatCond
           <> " ORDER BY p.pin_ts DESC, p.chat_item_id DESC"
       )
@@ -3864,8 +3865,8 @@ getGroupHistoryPins db GroupInfo {groupId} count =
           WHERE p.group_id = ? AND p.pinned = 1 AND p.pin_msg_body IS NOT NULL
             AND pm.member_role IN (?,?,?)
             AND i.include_in_history = 1 AND i.item_deleted = 0
-            AND
         |]
+          <> " AND "
           <> currentPinner
           <> " ORDER BY p.pin_ts DESC, p.chat_item_id DESC LIMIT ?"
       )
