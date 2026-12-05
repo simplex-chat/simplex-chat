@@ -12,6 +12,7 @@ import SimpleXChat
 struct ShareView: View {
     @ObservedObject var model: ShareModel
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.displayScale) private var displayScale
     @State private var password = String()
     @AppStorage(GROUP_DEFAULT_PROFILE_IMAGE_CORNER_RADIUS, store: groupDefaults) private var radius = defaultProfileImageCorner
 
@@ -24,7 +25,7 @@ struct ShareView: View {
                         let isSelected = model.selected == chat
                         HStack {
                             profileImage(
-                                chatInfoId: chat.chatInfo.id,
+                                chat.chatInfo.image,
                                 icon: chatIcon(chat.chatInfo),
                                 size: 30
                             )
@@ -211,16 +212,18 @@ struct ShareView: View {
         .background(Material.ultraThin)
     }
 
-    @ViewBuilder private func profileImage(chatInfoId: ChatInfo.ID, icon: Image, size: Double) -> some View {
-        if let uiImage = model.profileImages[chatInfoId] {
-            clipProfileImage(Image(uiImage: uiImage), size: size, radius: radius)
-        } else {
-            icon
-                .resizable()
-                .foregroundColor(Color(uiColor: .tertiaryLabel))
-                .frame(width: size, height: size)
+    private func profileImage(_ image: String?, icon: Image, size: Double) -> some View {
+        DecodedImageView(image.map { ImageRequest(.dataURI($0), maxSize: CGSize(width: size, height: size), scale: displayScale) }) { decoded in
+            if let uiImage = decoded?.image {
+                clipProfileImage(Image(uiImage: uiImage), size: size, radius: radius)
+            } else {
+                icon
+                    .resizable()
+                    .foregroundColor(Color(uiColor: .tertiaryLabel))
+                    .frame(width: size, height: size)
 // add background when adding themes to SE
 //                .background(Circle().fill(backgroundColor != nil ? backgroundColor! : .clear))
+            }
         }
     }
 

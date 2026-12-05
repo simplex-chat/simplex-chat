@@ -20,7 +20,6 @@ private let MAX_DOWNSAMPLE_SIZE: Int64 = 2000
 class ShareModel: ObservableObject {
     @Published var sharedContent: SharedContent?
     @Published var chats: [SEChatData] = []
-    @Published var profileImages: [ChatInfo.ID: UIImage] = [:]
     @Published var search = ""
     @Published var comment = ""
     @Published var selected: SEChatData?
@@ -105,16 +104,8 @@ class ShareModel: ObservableObject {
                     Task {
                         switch fetchChats(user) {
                         case let .success(chats):
-                            // Decode base64 images on background thread
-                            let profileImages = chats.reduce(into: Dictionary<ChatInfo.ID, UIImage>()) { dict, chatData in
-                                if let profileImage = chatData.chatInfo.image,
-                                   let uiImage = decodeImage(ImageRequest(.dataURI(profileImage), maxSize: CGSize(width: 30, height: 30), scale: 3)).image {
-                                    dict[chatData.id] = uiImage
-                                }
-                            }
                             await MainActor.run {
                                 self.chats = chats
-                                self.profileImages = profileImages
                                 withAnimation { isLoaded = true }
                             }
                         case let .failure(error):
