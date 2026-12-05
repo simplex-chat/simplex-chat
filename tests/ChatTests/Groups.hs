@@ -502,6 +502,7 @@ chatGroupTests = do
       it "should attribute reactions to member" testChannelReactionAttribution
       it "should pin channel post as the channel" testChannelPinnedMessages
       it "should reject pins forged by relay" testChannelForgedPins
+      it "should send pins with history to a new subscriber" testChannelPinnedHistory
       it "should recreate deleted item with correct sendAsGroup from update" testChannelUpdateFallbackSendAsGroup
       it "should respect sendAsGroup parameter in forward API" testForwardAPIUsesParameter
       it "should compute sendAsGroup in CLI forward" testForwardCLISendAsGroup
@@ -7698,18 +7699,17 @@ testGroupPinnedHistory =
             <### ( ["#team: you joined the group", WithTime "#team alice> rules [>>]"]
                      <> map (\i -> WithTime $ "#team alice> m" <> show i <> " [>>]") [1 .. 100 :: Int]
                      <> ["#team pinned: rules", "#team: member cath (Catherine) is connected"]
-                 ),
-          do
-            cath <## "#team: alice added dan (Daniel) to the group (connecting...)"
-            cath <## "#team: new member dan is connected"
+                 )
         ]
+      cath <## "#team: alice added dan (Daniel) to the group (connecting...)"
+      cath <## "#team: new member dan is connected"
       dan ##> "/_get pinned #1"
       dan <# "#team alice> rules [>>]"
 
 testGroupPinsRecorded :: HasCallStack => TestParams -> IO ()
 testGroupPinsRecorded ps = do
   events <- newTVarIO []
-  withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordItemEvent events evt}} testOpts {markRead = False} "alice" aliceProfile $ \alice ->
+  withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ (recordItemEvent events evt >> recordItemDeletedEvent events evt)}} testOpts {markRead = False} "alice" aliceProfile $ \alice ->
     withNewTestChat ps "bob" bobProfile $ \bob -> do
       createGroup2' "team" alice (bob, GRModerator) True
       bob #> "#team agenda"
@@ -7733,6 +7733,31 @@ testGroupPinsRecorded ps = do
         bob <# "#team [edited] agenda 2"
         alice <# "#team bob> [edited] agenda 2"
         (length <$> readTVarIO events) `shouldEventuallyReturn` 1
+      eventsFixture "pins/group-deleted" events $ do
+        bob ##> "\\ #team agenda 2"
+        bob <## "message marked deleted"
+        alice <# "#team bob> [marked deleted] agenda 2"
+        (length <$> readTVarIO events) `shouldEventuallyReturn` 1
+
+testChannelPinnedHistory :: HasCallStack => TestParams -> IO ()
+testChannelPinnedHistory ps =
+  testChat3 aliceProfile bobProfile cathProfile test ps
+  where
+    test alice bob cath = withRelay ps $ \relay -> do
+      (shortLink, fullLink) <- prepareChannel1Relay "team" alice relay
+      memberJoinChannel "team" [relay] [alice] shortLink fullLink bob
+      alice #> "#team welcome"
+      relay <# "#team> welcome"
+      bob <# "#team> welcome [>>]"
+      alice ##> "/pin #team welcome"
+      alice <## "#team pinned: welcome"
+      relay <## "#team pinned: welcome"
+      bob <## "#team pinned: welcome"
+      memberJoinChannel "team" [relay] [alice] shortLink fullLink cath
+      cath <# "#team> welcome [>>]"
+      cath <## "#team pinned: welcome"
+      cath ##> "/_get pinned #1"
+      cath <# "#team> welcome [>>]"
 
 testGroupPinPending :: HasCallStack => TestParams -> IO ()
 testGroupPinPending ps = do

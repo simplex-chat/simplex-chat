@@ -32,7 +32,7 @@ import Data.String
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtChatItemsPinned, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtChatItemsDeleted, CEvtChatItemsPinned, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
 import Simplex.Chat.Markdown (viewName)
 import Simplex.Chat.Mobile (chatParseMarkdown, chatParseUri, chatSendCmd, eitherToResult)
@@ -1056,6 +1056,11 @@ recordItemEvent events evt = case evt of
   Right CEvtNewChatItems {} -> recordEvent events evt
   Right CEvtChatItemUpdated {} -> recordEvent events evt
   Right CEvtChatItemsPinned {} -> recordEvent events evt
+  _ -> pure ()
+
+recordItemDeletedEvent :: TVar [J.Value] -> Either ChatError ChatEvent -> IO ()
+recordItemDeletedEvent events evt = case evt of
+  Right CEvtChatItemsDeleted {} -> recordEvent events evt
   _ -> pure ()
 
 recordSndFileEvent :: TVar [J.Value] -> Either ChatError ChatEvent -> IO ()

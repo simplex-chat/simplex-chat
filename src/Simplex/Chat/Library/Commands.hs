@@ -1081,10 +1081,16 @@ processChatCommand cxt nm = \case
       (ct, items) <- getCommandDirectChatItems user chatId itemIds
       unless (all sharedPinAllowed items) $ throwCmdError "message cannot be pinned"
       changed <- changedPins items
-      let events = mapMaybe (\(CChatItem _ ChatItem {meta = CIMeta {itemSharedMsgId}}, pinTs) -> (\msgId -> XMsgPin msgId Nothing Nothing Nothing pin pinTs) <$> itemSharedMsgId) changed
-      forM_ (L.nonEmpty events) $ sendDirectContactMessages user ct
-      withFastStore' $ \db -> forM_ changed $ \(cci, pinTs) -> setChatItemPin db (cChatItemId cci) (ChatItemPin pin pinTs Nothing Nothing)
-      forM_ changed $ \(cci, _) -> createInternalChatItem user (CDDirectSnd ct) (CISndMsgPin $ CIMsgPin pin (cChatItemId cci)) Nothing
+      let pinEvent (CChatItem _ ChatItem {meta = CIMeta {itemSharedMsgId}}, pinTs) =
+            (\msgId -> XMsgPin msgId Nothing Nothing Nothing pin pinTs) <$> itemSharedMsgId
+          pinEvents = mapMaybe (\cp -> (cp,) <$> pinEvent cp) changed
+      forM_ (L.nonEmpty pinEvents) $ \pinEvents' -> do
+        msgs <- sendDirectContactMessages user ct $ L.map snd pinEvents'
+        forM_ (zip (map fst pinEvents) msgs) $ \case
+          ((cci, pinTs), Right _) -> do
+            void $ withFastStore' $ \db -> setChatItemPin db (cChatItemId cci) (ChatItemPin pin pinTs Nothing Nothing)
+            createInternalChatItem user (CDDirectSnd ct) (CISndMsgPin $ CIMsgPin pin (cChatItemId cci)) Nothing
+          (_, Left e) -> eToView e
       items' <- withFastStore $ \db -> mapM (getDirectCIWithReactions db user ct . cChatItemId) items
       pure $ CRChatItemsPinned user $ map (\(CChatItem md ci) -> AChatItem SCTDirect md (DirectChat ct) ci) items'
     CTGroup -> withGroupLock "pinChatItems" chatId $ do
