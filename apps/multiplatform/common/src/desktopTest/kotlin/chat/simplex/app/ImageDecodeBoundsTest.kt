@@ -258,6 +258,20 @@ class ImageDecodeBoundsTest {
   }
 
   @Test
+  fun testWallpaperFileSavedUnderTheNameOfARemovedOneIsDecodedAgain() {
+    val fileName = "wallpaper-test-${UUID.randomUUID()}.jpg"
+    val wallpaper = File(getWallpaperFilePath(fileName)).apply { writeBytes(fixtureFile("test.jpg").readBytes()) }
+    try {
+      assertEquals(1280, assertNotNull(loadedWallpaper(fileName)).width)
+      removeWallpaperFile(fileName)
+      wallpaper.writeBytes(fixtureFile("logo-large-rgba.png").readBytes())
+      assertEquals(1630, assertNotNull(loadedWallpaper(fileName)).width)
+    } finally {
+      removeWallpaperFile(fileName)
+    }
+  }
+
+  @Test
   fun testWallpaperFileInAnotherFormatIsNotDrawn() {
     val fileName = "wallpaper-test-${UUID.randomUUID()}.jpg"
     File(getWallpaperFilePath(fileName)).writeBytes(binaryImage(7, 5, "wbmp"))
