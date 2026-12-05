@@ -114,14 +114,14 @@ imageFormat = \case
           | VS.unsafeIndex imageData i /= maxBound = False
           | otherwise = opaqueFrom (i + components)
 
-decodeResizable :: ByteString -> IO (Either String (DynamicImage, ColourProfile))
-decodeResizable s = runExceptT $ do
+decodeResizable :: ImageLimits -> ByteString -> IO (Either String (DynamicImage, ColourProfile))
+decodeResizable limits s = runExceptT $ do
   unless (sandboxDecodable s) $ throwError "unsupported image format"
   (header, img, Sandbox.Metadata {Sandbox.iccProfile, Sandbox.exif}) <- ExceptT $ Sandbox.decodeImage options s
   (_, size) <- liftEither $ decodeSizes header
   pure . (orientImage (exifOrientation exif) $ resizeToSize size img,) $! maybe CPNone colourProfile iccProfile
   where
-    options = decodeOptions pickedImageLimits $ fmap fst . decodeSizes
+    options = decodeOptions limits $ fmap fst . decodeSizes
 
 decodeOptions :: ImageLimits -> (Sandbox.ImageHeader -> Either String (Int, Int)) -> Sandbox.DecodeOptions
 decodeOptions limits outputSize =

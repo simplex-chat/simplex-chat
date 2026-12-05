@@ -216,7 +216,7 @@ cResizeImageData input maxSize png = cResizeImage LB64.encode resize input
 
 cResizeImage :: (LB.ByteString -> LB.ByteString) -> (DynamicImage -> ColourProfile -> IO (Either String LB.ByteString)) -> IO ByteString -> IO CString
 cResizeImage encode resize input = do
-  r <- runCatchExceptT $ ExceptT . uncurry resize =<< ExceptT (decodeResizable =<< input)
+  r <- runCatchExceptT $ ExceptT . uncurry resize =<< ExceptT (decodeResizable pickedImageLimits =<< input)
   newCStringFromLazyBS $ either (const "") encode r
 
 data OpenedImage = OIOpened ImageInfo | OIUnsupported | OIRefused

@@ -21,7 +21,8 @@ import Data.Either (isLeft, isRight)
 import Data.List (sortOn)
 import qualified Data.Text as T
 import Data.Word (Word32, Word8)
-import Simplex.Chat.Image
+import Simplex.Chat.Image hiding (decodeResizable)
+import qualified Simplex.Chat.Image as Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
@@ -54,7 +55,7 @@ imageTests = do
     it "should generate preview of an image file" $ testFilePreview $ CryptoFile "tests/fixtures/test.jpg" Nothing
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
     it "should keep the fixed preview when the file is not an image" $
-      imagePreview (CryptoFile "tests/fixtures/test.pdf" Nothing) `shouldReturn` fixedImagePreview
+      imagePreview pickedImageLimits (CryptoFile "tests/fixtures/test.pdf" Nothing) `shouldReturn` fixedImagePreview
     it "should stop an image preview at its time limit" testImagePreviewTimeLimit
   describe "JPEG decoding" $ do
     it "should decode JPEG at the display size" testJpegDisplaySize
@@ -196,7 +197,7 @@ testFullSizeQuality = do
 
 testFilePreview :: CryptoFile -> IO ()
 testFilePreview f = do
-  ImageData preview <- imagePreview f
+  ImageData preview <- imagePreview pickedImageLimits f
   T.length preview `shouldSatisfy` (<= 14000)
   preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
 
@@ -212,7 +213,7 @@ testImagePreviewTimeLimit = withTempDirectory "tests/tmp" "image-preview" $ \dir
   let path = dir </> "test.jpg"
   callProcess "mkfifo" [path]
   bracket (openFile path ReadWriteMode) hClose $ \_ ->
-    timeout 100000 (imagePreview $ CryptoFile path Nothing) `shouldReturn` Nothing
+    timeout 100000 (imagePreview pickedImageLimits $ CryptoFile path Nothing) `shouldReturn` Nothing
 
 testJpegDisplaySize :: IO ()
 testJpegDisplaySize =
@@ -882,6 +883,9 @@ iccProfile colourSpace primaries = header <> bigEndian 4 3 <> B.concat entries <
     header = bigEndian 4 228 <> B.replicate 12 0 <> colourSpace <> "XYZ " <> B.replicate 104 0
     entries = [sig <> bigEndian 4 (168 + 20 * k) <> bigEndian 4 20 | (k, sig) <- zip [0 ..] ["rXYZ", "gXYZ", "bXYZ"]]
     tags = ["XYZ \0\0\0\0" <> B.concat (map (bigEndian 4) $ take 3 $ drop (3 * k) primaries) | k <- [0 .. 2]]
+
+decodeResizable :: B.ByteString -> IO (Either String (DynamicImage, ColourProfile))
+decodeResizable = Image.decodeResizable pickedImageLimits
 
 resizedProfile :: LB.ByteString -> IO ColourProfile
 resizedProfile = fmap (either (const CPNone) snd) . decodeResizable . LB.toStrict
