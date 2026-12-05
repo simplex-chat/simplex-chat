@@ -79,6 +79,36 @@ final class PinnedItemsTests: XCTestCase {
     }
 
     @MainActor
+    func testDeletedPinnedItemLeavesPinnedList() async throws {
+        let pinned = try recordedEvents("pins/group-pinned")
+        let deleted = try recordedEvents("pins/group-deleted")
+        let aci = try pinnedItem(pinned[0])
+        ChatModel.shared.addChat(Chat(chatInfo: aci.chatInfo, chatItems: []))
+        ChatModel.shared.chatId = aci.chatInfo.id
+        loadUnpinned(aci)
+        await processReceivedMsg(pinned[0])
+        XCTAssertEqual(ChatModel.shared.im.pinnedItems.map(\.text), ["agenda"])
+        await processReceivedMsg(deleted[0])
+        XCTAssertEqual(ChatModel.shared.im.pinnedItems.map(\.id), [])
+    }
+
+    @MainActor
+    func testRemovedMemberItemsLeavePinnedList() async throws {
+        let pinned = try recordedEvents("pins/group-pinned")
+        let aci = try pinnedItem(pinned[0])
+        guard case let .group(groupInfo, _) = aci.chatInfo, case let .groupRcv(member) = aci.chatItem.chatDir else {
+            return XCTFail("not a received group item")
+        }
+        ChatModel.shared.addChat(Chat(chatInfo: aci.chatInfo, chatItems: []))
+        ChatModel.shared.chatId = aci.chatInfo.id
+        loadUnpinned(aci)
+        await processReceivedMsg(pinned[0])
+        ChatModel.shared.removeMemberItems(member, byMember: groupInfo.membership, groupInfo)
+        XCTAssertEqual(ChatModel.shared.im.pinnedItems.map(\.id), [])
+        XCTAssertNil(loadedItem(aci.chatItem.id)?.meta.pinnedAt)
+    }
+
+    @MainActor
     func testMessageArrivingAfterItsPinIsListed() async throws {
         let received = try recordedEvents("pins/group-pending")
         try listChat(received[0])

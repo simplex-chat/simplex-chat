@@ -92,6 +92,35 @@ class PinnedItemsTest {
   }
 
   @Test
+  fun deletedPinnedItemLeavesPinnedList() = recorded("pins/group-pinned") { (pinned) ->
+    val (deleted) = json.decodeFromString<List<API>>(fixtureText("pins/group-deleted"))
+    val aci = pinnedItem(pinned)
+    listChat(aci)
+    loadUnpinned(aci)
+    ChatModel.chatId.value = aci.chatInfo.id
+    receive(pinned)
+    assertEquals(listOf("agenda"), ChatModel.chatsContext.pinnedItems.value.map { it.text })
+    receive(deleted)
+    assertEventually(listOf<Long>()) { ChatModel.chatsContext.pinnedItems.value.map { it.id } }
+  }
+
+  @Test
+  fun removedMemberItemsLeavePinnedList() = recorded("pins/group-pinned") { (pinned) ->
+    val aci = pinnedItem(pinned)
+    val groupInfo = (aci.chatInfo as ChatInfo.Group).groupInfo
+    val member = (aci.chatItem.chatDir as CIDirection.GroupRcv).groupMember
+    listChat(aci)
+    loadUnpinned(aci)
+    ChatModel.chatId.value = aci.chatInfo.id
+    receive(pinned)
+    withContext(Dispatchers.Main) {
+      ChatModel.chatsContext.removeMemberItems(null, member, groupInfo.membership, groupInfo)
+    }
+    assertEquals(listOf(), ChatModel.chatsContext.pinnedItems.value)
+    assertNull(loadedItem(aci.chatItem.id).meta.pinnedAt)
+  }
+
+  @Test
   fun messageArrivingAfterItsPinIsListed() = recorded("pins/group-pending") { (received) ->
     val aci = (received.result as CR.NewChatItems).chatItems.single()
     listChat(aci)

@@ -201,6 +201,12 @@ fun ChatView(
             val openedChat = chatModel.getChat(chatId)
             val cInfo = openedChat?.chatInfo
             val openedChatRh = openedChat?.remoteHostId
+            chatsCtx.pinnedItems.value = emptyList()
+            if (cInfo != null && chatsCtx.secondaryContextFilter !is SecondaryContextFilter.MsgContentTagContext) {
+              val scopeInfo = chatsCtx.groupScopeInfo
+              val pinsChatInfo = if (cInfo is ChatInfo.Group && scopeInfo != null) cInfo.copy(groupChatScope = scopeInfo) else cInfo
+              withBGApi { chatsCtx.loadPinnedItems(openedChatRh, pinsChatInfo) }
+            }
             if (chatsCtx.secondaryContextFilter == null && (cInfo is ChatInfo.Direct || cInfo is ChatInfo.Group || cInfo is ChatInfo.Local)) {
               updateAvailableContent(openedChatRh, activeChat, availableContent)
             }
@@ -998,14 +1004,6 @@ fun ChatLayout(
 ) {
   val chatInfo = remember { derivedStateOf { chat.value?.chatInfo } }
   val scope = rememberCoroutineScope()
-  LaunchedEffect(chatInfo.value?.id) {
-    val cInfo = chatInfo.value
-    if (cInfo != null && chatsCtx.secondaryContextFilter !is SecondaryContextFilter.MsgContentTagContext) {
-      chatsCtx.loadPinnedItems(remoteHostId.value, cInfo)
-    } else {
-      chatsCtx.pinnedItems.value = emptyList()
-    }
-  }
   val attachmentDisabled = remember { derivedStateOf { composeState.value.attachmentDisabled } }
   Box(
     Modifier
@@ -1923,14 +1921,12 @@ fun BoxScope.ChatItemsList(
   val reversedChatItems = remember { derivedStateOf { chatsCtx.chatItems.value.asReversed() } }
   val reportsCount = reportsCount(chatInfo.id)
   val supportUnreadCount = supportUnreadCount(chatInfo.id)
-  val topPaddingToContent = topPaddingToContent(
-    chatView = chatsCtx.secondaryContextFilter == null,
-    additionalTopBars = when (chatsCtx.secondaryContextFilter) {
-      null -> (if (reportsCount > 0 || supportUnreadCount > 0) 1 else 0) + (if (chatsCtx.pinnedItems.value.isNotEmpty()) 1 else 0)
-      is SecondaryContextFilter.GroupChatScopeContext -> if (chatsCtx.pinnedItems.value.isNotEmpty()) 1 else 0
-      is SecondaryContextFilter.MsgContentTagContext -> 0
-    }
-  )
+  val additionalTopBars = when (chatsCtx.secondaryContextFilter) {
+    null -> (if (reportsCount > 0 || supportUnreadCount > 0) 1 else 0) + (if (chatsCtx.pinnedItems.value.isNotEmpty()) 1 else 0)
+    is SecondaryContextFilter.GroupChatScopeContext -> if (chatsCtx.pinnedItems.value.isNotEmpty()) 1 else 0
+    is SecondaryContextFilter.MsgContentTagContext -> 0
+  }
+  val topPaddingToContent = topPaddingToContent(chatView = chatsCtx.secondaryContextFilter == null, additionalTopBars = additionalTopBars)
   val topPaddingToContentPx = rememberUpdatedState(with(LocalDensity.current) { topPaddingToContent.roundToPx() })
   val numberOfBottomAppBars = numberOfBottomAppBars()
 
@@ -2523,7 +2519,7 @@ fun BoxScope.ChatItemsList(
     ),
     reverseLayout = true,
     additionalBarOffset = composeViewHeight,
-    additionalTopBar = rememberUpdatedState(chatsCtx.secondaryContextFilter == null && (reportsCount > 0 || supportUnreadCount > 0)),
+    additionalTopBars = rememberUpdatedState(additionalTopBars),
     chatBottomBar = remember { appPrefs.chatBottomBar.state }
   ) {
     val mergedItemsValue = mergedItems.value

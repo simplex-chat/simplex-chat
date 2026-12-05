@@ -978,7 +978,7 @@ final class ChatModel: ObservableObject {
         let fullDelete = fullDeletePref.on
             && byMember.memberRole >= (fullDeletePref.role ?? .observer)
         if chatId == groupInfo.id {
-            im.loadPinnedItems(.group(groupInfo: groupInfo, groupChatScope: nil))
+            im.pinnedItems.removeAll { isRemovedMemberItem($0) }
             if fullDelete {
                 var removed: [(Int64, Int, Bool)] = []
                 let cInfo = ChatInfo.group(groupInfo: groupInfo, groupChatScope: nil)
@@ -1031,6 +1031,7 @@ final class ChatModel: ObservableObject {
             guard isRemovedMemberItem(item) else { return nil }
             var updatedItem = item
             updatedItem.meta.itemDeleted = .moderated(deletedTs: Date.now, byGroupMember: byMember)
+            updatedItem.meta.pinnedAt = nil
             if item.isActiveReport {
                 decreaseGroupReportsCounter(groupInfo.id)
             }

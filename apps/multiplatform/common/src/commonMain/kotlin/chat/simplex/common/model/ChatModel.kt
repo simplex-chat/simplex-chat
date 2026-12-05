@@ -467,7 +467,9 @@ object ChatModel {
 
     suspend fun loadPinnedItems(rhId: Long?, cInfo: ChatInfo) {
       val items = controller.apiGetPinnedChatItems(rhId, cInfo.chatType, cInfo.apiId, cInfo.groupChatScope()) ?: emptyList()
-      withContext(Dispatchers.Main) { pinnedItems.value = items }
+      withContext(Dispatchers.Main) {
+        if (chatId.value == cInfo.id) pinnedItems.value = items
+      }
     }
 
     fun hasChat(rhId: Long?, id: String): Boolean = chats.value.firstOrNull { it.id == id && it.remoteHostId == rhId } != null
@@ -869,7 +871,7 @@ object ChatModel {
       fun markedUpdatedItem(item: ChatItem): ChatItem? {
         if (!isRemovedMemberItem(item)) return null
         val updatedItem = item.copy(
-          meta = item.meta.copy(itemDeleted = CIDeleted.Moderated(Clock.System.now(), byGroupMember = byMember))
+          meta = item.meta.copy(itemDeleted = CIDeleted.Moderated(Clock.System.now(), byGroupMember = byMember), pinnedAt = null)
         )
         if (item.isActiveReport) {
           decreaseGroupReportsCounter(rhId, groupInfo.id)
@@ -883,7 +885,7 @@ object ChatModel {
         byMember.memberRole >= (fullDeletePref.role ?: GroupMemberRole.Observer)
       val cInfo = ChatInfo.Group(groupInfo, groupChatScope = null) // TODO [knocking] review
       if (chatId.value == groupInfo.id) {
-        if (secondaryContextFilter == null) loadPinnedItems(rhId, cInfo)
+        pinnedItems.value = pinnedItems.value.filterNot { isRemovedMemberItem(it) }
         if (fullDelete) {
           for (item in chatItems.value) {
             if (isRemovedMemberItem(item)) {

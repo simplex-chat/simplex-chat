@@ -762,6 +762,8 @@ struct ChatView: View {
     // Spec: spec/client/chat-view.md#initChatView
     private func initChatView() {
         let cInfo = chat.chatInfo
+        im.pinnedItems = []
+        pinnedItemIndex = 0
         // This check prevents the call to apiContactInfo after the app is suspended, and the database is closed.
         if case .active = scenePhase {
             im.loadPinnedItems(cInfo)
