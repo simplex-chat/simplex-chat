@@ -384,6 +384,17 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testAnimationPlaysItsFramesBeforeALaterFrameError() async {
+        let animation = request()
+        images.add(animation.source, .animation(4, 4, [20, 20, -1], loopCount: 2))
+        let shown = ShownImages()
+        await playAnimation(animation) { shown.record($0) }
+        XCTAssertEqual(shown.images.count, 4)
+        XCTAssertEqual(images.requests, [animation, animation])
+        XCTAssertEqual(images.closed, 2)
+    }
+
+    @MainActor
     func testAnimationStopsOnSlowFrames() async throws {
         let animation = try gifRequest()
         try images.slow(animation, 120)
