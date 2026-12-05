@@ -70,19 +70,19 @@ typedef struct {
   int32_t colour_profile;
 } chat_image_info;
 
-// chat_image_open_file opens the picture of the file at path, decrypted with key and nonce unless both are NULL, within the limits of pictures from others and at its size fitted within max_w x max_h, writes info with status 0 (opened), 1 (a format other than JPEG, PNG, WebP, GIF, BMP and TIFF), 2 (refused or stopped) or 3 (an animation outside the bounds, opened as its first frame), and returns the picture, or NULL unless status is 0 or 3
+// chat_image_open_file opens the picture of the file at path, decrypted with key and nonce unless both are NULL, within the limits of pictures from others and at its size fitted within max_w x max_h, writes info with status 0 (opened), 1 (a format other than JPEG, PNG, WebP, GIF, BMP and TIFF, or a camera RAW file), 2 (refused or stopped) or 3 (an animation outside the bounds, opened as its first frame), and returns the picture, or NULL unless status is 0 or 3
 extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
 
-// chat_image_open_picked_file is chat_image_open_file for the plain file at path that the user picked, within the limits of picked pictures
+// chat_image_open_picked_file is chat_image_open_file for the plain file at path that the user picked, within the limits of picked pictures, with status 4 in place of 3 for an animation beyond the limits of pictures from others, returned as for status 3
 extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
 
 // chat_image_open_data_uri is chat_image_open_file for the picture of a data:image/...;base64, uri
 extern void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image_info *info);
 
-// chat_image_next_frame writes the next frame, of the width and height in info, into pixels as premultiplied RGBA (format 0) or BGRA (format 1) rows of row_bytes, and returns its duration in milliseconds, 0 for a still picture, or -1 for an error
+// chat_image_next_frame writes the next frame, of the width and height in info, into pixels of at least (height - 1) * row_bytes + width * 4 bytes as premultiplied RGBA (format 0) or BGRA (format 1) rows of row_bytes, and returns its duration in milliseconds, 0 for a still picture, or -1 for an error
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
 
-// chat_image_close frees the picture, which may be NULL
+// chat_image_close frees the picture, which may be NULL, once, after the last chat_image_next_frame of the picture has returned
 extern void chat_image_close(void *image);
 
 #endif /* SimpleX_h */
