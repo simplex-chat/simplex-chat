@@ -61,6 +61,8 @@ enum ChatCommand: ChatCmdProtocol {
     case apiDeleteReceivedReports(groupId: Int64, itemIds: [Int64], mode: CIDeleteMode)
     case apiChatItemReaction(type: ChatType, id: Int64, scope: GroupChatScope?, itemId: Int64, add: Bool, reaction: MsgReaction)
     case apiGetReactionMembers(userId: Int64, groupId: Int64, itemId: Int64, reaction: MsgReaction)
+    case apiPinChatItems(type: ChatType, id: Int64, scope: GroupChatScope?, itemIds: [Int64], pin: Bool)
+    case apiGetPinnedChatItems(type: ChatType, id: Int64, scope: GroupChatScope?)
     case apiPlanForwardChatItems(fromChatType: ChatType, fromChatId: Int64, fromScope: GroupChatScope?, itemIds: [Int64])
     case apiForwardChatItems(toChatType: ChatType, toChatId: Int64, toScope: GroupChatScope?, sendAsGroup: Bool, fromChatType: ChatType, fromChatId: Int64, fromScope: GroupChatScope?, itemIds: [Int64], ttl: Int?)
     case apiShareChatMsgContent(shareChatType: ChatType, shareChatId: Int64, toChatType: ChatType, toChatId: Int64, toScope: GroupChatScope?, sendAsGroup: Bool)
@@ -274,6 +276,8 @@ enum ChatCommand: ChatCmdProtocol {
             case let .apiDeleteReceivedReports(groupId, itemIds, mode): return "/_delete reports #\(groupId) \(itemIds.map({ "\($0)" }).joined(separator: ",")) \(mode.rawValue)"
             case let .apiChatItemReaction(type, id, scope, itemId, add, reaction): return "/_reaction \(ref(type, id, scope: scope)) \(itemId) \(onOff(add)) \(encodeJSON(reaction))"
             case let .apiGetReactionMembers(userId, groupId, itemId, reaction): return "/_reaction members \(userId) #\(groupId) \(itemId) \(encodeJSON(reaction))"
+            case let .apiPinChatItems(type, id, scope, itemIds, pin): return "/_pin \(ref(type, id, scope: scope)) \(itemIds.map({ "\($0)" }).joined(separator: ",")) \(onOff(pin))"
+            case let .apiGetPinnedChatItems(type, id, scope): return "/_get pinned \(ref(type, id, scope: scope))"
             case let .apiPlanForwardChatItems(type, id, scope, itemIds): return "/_forward plan \(ref(type, id, scope: scope)) \(itemIds.map({ "\($0)" }).joined(separator: ","))"
             case let .apiForwardChatItems(toChatType, toChatId, toScope, sendAsGroup, fromChatType, fromChatId, fromScope, itemIds, ttl):
                 let ttlStr = ttl != nil ? "\(ttl!)" : "default"
@@ -491,6 +495,8 @@ enum ChatCommand: ChatCmdProtocol {
             case .apiDeleteReceivedReports: return "apiDeleteReceivedReports"
             case .apiChatItemReaction: return "apiChatItemReaction"
             case .apiGetReactionMembers: return "apiGetReactionMembers"
+            case .apiPinChatItems: return "apiPinChatItems"
+            case .apiGetPinnedChatItems: return "apiGetPinnedChatItems"
             case .apiPlanForwardChatItems: return "apiPlanForwardChatItems"
             case .apiForwardChatItems: return "apiForwardChatItems"
             case .apiShareChatMsgContent: return "apiShareChatMsgContent"
@@ -944,6 +950,8 @@ indirect enum ChatResponse1: Decodable, ChatAPIResult {
     case chatItemNotChanged(user: UserRef, chatItem: AChatItem)
     case chatItemReaction(user: UserRef, added: Bool, reaction: ACIReaction)
     case reactionMembers(user: UserRef, memberReactions: [MemberReaction])
+    case chatItemsPinned(user: UserRef, chatItems: [AChatItem])
+    case chatItems(user: UserRef, chatItems: [AChatItem])
     case chatItemsDeleted(user: UserRef, chatItemDeletions: [ChatItemDeletion], byUser: Bool)
     case contactsList(user: UserRef, contacts: [Contact])
 
@@ -988,6 +996,8 @@ indirect enum ChatResponse1: Decodable, ChatAPIResult {
         case .chatItemNotChanged: "chatItemNotChanged"
         case .chatItemReaction: "chatItemReaction"
         case .reactionMembers: "reactionMembers"
+        case .chatItemsPinned: "chatItemsPinned"
+        case .chatItems: "chatItems"
         case .chatItemsDeleted: "chatItemsDeleted"
         case .contactsList: "contactsList"
         }
@@ -1024,6 +1034,8 @@ indirect enum ChatResponse1: Decodable, ChatAPIResult {
         case let .chatItemNotChanged(u, chatItem): return withUser(u, String(describing: chatItem))
         case let .chatItemReaction(u, added, reaction): return withUser(u, "added: \(added)\n\(String(describing: reaction))")
         case let .reactionMembers(u, reaction): return withUser(u, "memberReactions: \(String(describing: reaction))")
+        case let .chatItemsPinned(u, chatItems): return withUser(u, chatItems.map { String(describing: $0) }.joined(separator: "\n"))
+        case let .chatItems(u, chatItems): return withUser(u, chatItems.map { String(describing: $0) }.joined(separator: "\n"))
         case let .chatItemsDeleted(u, items, byUser):
             let itemsString = items.map { item in
                 "deletedChatItem:\n\(String(describing: item.deletedChatItem))\ntoChatItem:\n\(String(describing: item.toChatItem))" }.joined(separator: "\n")
@@ -1248,6 +1260,7 @@ indirect enum ChatEvent: Decodable, ChatAPIResult {
     case newChatItems(user: UserRef, chatItems: [AChatItem])
     case chatItemsStatusesUpdated(user: UserRef, chatItems: [AChatItem])
     case chatItemUpdated(user: UserRef, chatItemUpdate: AChatItemUpdate)
+    case chatItemsPinned(user: UserRef, chatItems: [AChatItem])
     case chatItemReaction(user: UserRef, added: Bool, reaction: ACIReaction)
     case chatItemsDeleted(user: UserRef, chatItemDeletions: [ChatItemDeletion], byUser: Bool)
     // group events
@@ -1334,6 +1347,7 @@ indirect enum ChatEvent: Decodable, ChatAPIResult {
         case .newChatItems: "newChatItems"
         case .chatItemsStatusesUpdated: "chatItemsStatusesUpdated"
         case .chatItemUpdated: "chatItemUpdated"
+        case .chatItemsPinned: "chatItemsPinned"
         case .chatItemReaction: "chatItemReaction"
         case .chatItemsDeleted: "chatItemsDeleted"
         case .groupChatItemsDeleted: "groupChatItemsDeleted"
@@ -1418,6 +1432,7 @@ indirect enum ChatEvent: Decodable, ChatAPIResult {
             let itemsString = chatItems.map { chatItem in String(describing: chatItem) }.joined(separator: "\n")
             return withUser(u, itemsString)
         case let .chatItemUpdated(u, chatItemUpdate): return withUser(u, String(describing: chatItemUpdate))
+        case let .chatItemsPinned(u, chatItems): return withUser(u, chatItems.map { String(describing: $0) }.joined(separator: "\n"))
         case let .chatItemReaction(u, added, reaction): return withUser(u, "added: \(added)\n\(String(describing: reaction))")
         case let .chatItemsDeleted(u, items, byUser):
             let itemsString = items.map { item in

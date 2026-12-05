@@ -507,6 +507,14 @@ class CIContent_rcvGroupE2EEInfo(TypedDict):
 class CIContent_chatBanner(TypedDict):
     type: Literal["chatBanner"]
 
+class CIContent_sndMsgPin(TypedDict):
+    type: Literal["sndMsgPin"]
+    msgPin: "CIMsgPin"
+
+class CIContent_rcvMsgPin(TypedDict):
+    type: Literal["rcvMsgPin"]
+    msgPin: "CIMsgPin"
+
 CIContent = (
     CIContent_sndMsgContent
     | CIContent_rcvMsgContent
@@ -540,9 +548,11 @@ CIContent = (
     | CIContent_sndGroupE2EEInfo
     | CIContent_rcvGroupE2EEInfo
     | CIContent_chatBanner
+    | CIContent_sndMsgPin
+    | CIContent_rcvMsgPin
 )
 
-CIContent_Tag = Literal["sndMsgContent", "rcvMsgContent", "sndDeleted", "rcvDeleted", "sndCall", "rcvCall", "rcvIntegrityError", "rcvDecryptionError", "rcvMsgError", "rcvGroupInvitation", "sndGroupInvitation", "rcvDirectEvent", "rcvGroupEvent", "sndGroupEvent", "rcvConnEvent", "sndConnEvent", "rcvChatFeature", "sndChatFeature", "rcvChatPreference", "sndChatPreference", "rcvGroupFeature", "sndGroupFeature", "rcvChatFeatureRejected", "rcvGroupFeatureRejected", "sndModerated", "rcvModerated", "rcvBlocked", "sndDirectE2EEInfo", "rcvDirectE2EEInfo", "sndGroupE2EEInfo", "rcvGroupE2EEInfo", "chatBanner"]
+CIContent_Tag = Literal["sndMsgContent", "rcvMsgContent", "sndDeleted", "rcvDeleted", "sndCall", "rcvCall", "rcvIntegrityError", "rcvDecryptionError", "rcvMsgError", "rcvGroupInvitation", "sndGroupInvitation", "rcvDirectEvent", "rcvGroupEvent", "sndGroupEvent", "rcvConnEvent", "sndConnEvent", "rcvChatFeature", "sndChatFeature", "rcvChatPreference", "sndChatPreference", "rcvGroupFeature", "sndGroupFeature", "rcvChatFeatureRejected", "rcvGroupFeatureRejected", "sndModerated", "rcvModerated", "rcvBlocked", "sndDirectE2EEInfo", "rcvDirectE2EEInfo", "sndGroupE2EEInfo", "rcvGroupE2EEInfo", "chatBanner", "sndMsgPin", "rcvMsgPin"]
 
 CIDeleteMode = Literal["broadcast", "internal", "internalMark", "history"]
 
@@ -764,8 +774,13 @@ class CIMeta(TypedDict):
     forwardedByMember: NotRequired[int]  # int64
     showGroupAsSender: bool
     msgVerified: NotRequired["MsgVerified"]
+    pinnedAt: NotRequired[str]  # ISO-8601 timestamp
     createdAt: str  # ISO-8601 timestamp
     updatedAt: str  # ISO-8601 timestamp
+
+class CIMsgPin(TypedDict):
+    pinned: bool
+    pinnedItemId: int  # int64
 
 class CIQuote(TypedDict):
     chatDir: NotRequired["CIDirection"]

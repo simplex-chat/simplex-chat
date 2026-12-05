@@ -66,6 +66,7 @@ fun SelectedItemsButtonsToolbar(
   archiveItems: () -> Unit,
   moderateItems: () -> Unit,
   forwardItems: () -> Unit,
+  pinItems: ((Boolean) -> Unit)? = null,
 ) {
   val deleteEnabled = remember { mutableStateOf(false) }
   val deleteForEveryoneEnabled = remember { mutableStateOf(false) }
@@ -73,6 +74,7 @@ fun SelectedItemsButtonsToolbar(
   val canModerate = remember { mutableStateOf(false) }
   val moderateEnabled = remember { mutableStateOf(false) }
   val forwardEnabled = remember { mutableStateOf(false) }
+  val allPinned = remember { mutableStateOf(false) }
   val deleteCountProhibited = remember { mutableStateOf(false) }
   val forwardCountProhibited = remember { mutableStateOf(false) }
   Box {
@@ -110,6 +112,17 @@ fun SelectedItemsButtonsToolbar(
         )
       }
 
+      if (pinItems != null && chatInfo.canPin) {
+        IconButton({ pinItems(!allPinned.value) }, enabled = forwardEnabled.value && !deleteCountProhibited.value) {
+          Icon(
+            painterResource(if (allPinned.value) MR.images.ic_keep_off else MR.images.ic_keep),
+            null,
+            Modifier.size(22.dp),
+            tint = if (!forwardEnabled.value || deleteCountProhibited.value) MaterialTheme.colors.secondary else MaterialTheme.colors.primary
+          )
+        }
+      }
+
       IconButton({ forwardItems() }, enabled = forwardEnabled.value && !forwardCountProhibited.value && chatsCtx.secondaryContextFilter == null) {
         Icon(
           painterResource(MR.images.ic_forward),
@@ -123,7 +136,7 @@ fun SelectedItemsButtonsToolbar(
   }
   val chatItems = remember { derivedStateOf { chatsCtx.chatItems.value } }
   LaunchedEffect(chatInfo, chatItems.value, selectedChatItems.value) {
-    recheckItems(chatInfo, chatItems.value, selectedChatItems, deleteEnabled, deleteForEveryoneEnabled, canArchiveReports, canModerate, moderateEnabled, forwardEnabled, deleteCountProhibited, forwardCountProhibited)
+    recheckItems(chatInfo, chatItems.value, selectedChatItems, deleteEnabled, deleteForEveryoneEnabled, canArchiveReports, canModerate, moderateEnabled, forwardEnabled, allPinned, deleteCountProhibited, forwardCountProhibited)
   }
 }
 
@@ -136,6 +149,7 @@ private fun recheckItems(chatInfo: ChatInfo,
   canModerate: MutableState<Boolean>,
   moderateEnabled: MutableState<Boolean>,
   forwardEnabled: MutableState<Boolean>,
+  allPinned: MutableState<Boolean>,
   deleteCountProhibited: MutableState<Boolean>,
   forwardCountProhibited: MutableState<Boolean>
 ) {
@@ -150,6 +164,7 @@ private fun recheckItems(chatInfo: ChatInfo,
   var rModerateEnabled = true
   var rOnlyOwnGroupItems = true
   var rForwardEnabled = true
+  var rAllPinned = true
   val rSelectedChatItems = mutableSetOf<Long>()
   for (ci in chatItems) {
     if (selected.contains(ci.id)) {
@@ -159,6 +174,7 @@ private fun recheckItems(chatInfo: ChatInfo,
       rOnlyOwnGroupItems = rOnlyOwnGroupItems && ci.chatDir is CIDirection.GroupSnd && !ci.isReport
       rModerateEnabled = rModerateEnabled && ci.content.msgContent != null && ci.memberToModerate(chatInfo) != null && !ci.isReport
       rForwardEnabled = rForwardEnabled && ci.content.msgContent != null && ci.meta.itemDeleted == null && !ci.isLiveDummy && !ci.isReport
+      rAllPinned = rAllPinned && ci.meta.pinnedAt != null
       rSelectedChatItems.add(ci.id) // we are collecting new selected items here to account for any changes in chat items list
     }
   }
@@ -168,6 +184,7 @@ private fun recheckItems(chatInfo: ChatInfo,
   canArchiveReports.value = rCanArchiveReports
   moderateEnabled.value = rModerateEnabled
   forwardEnabled.value = rForwardEnabled
+  allPinned.value = rAllPinned
   selectedChatItems.value = rSelectedChatItems
 }
 

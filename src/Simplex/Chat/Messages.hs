@@ -393,6 +393,16 @@ ciReactionAllowed :: ChatItem c d -> Bool
 ciReactionAllowed ChatItem {meta = CIMeta {itemDeleted = Just _}} = False
 ciReactionAllowed ChatItem {content} = isJust $ ciMsgContent content
 
+ciPinAllowed :: ChatItem c d -> Bool
+ciPinAllowed ChatItem {meta = CIMeta {itemDeleted = Just _}} = False
+ciPinAllowed ChatItem {content} = ciContentPinAllowed content
+
+ciContentPinAllowed :: CIContent d -> Bool
+ciContentPinAllowed = maybe False (not . isReport) . ciMsgContent
+
+ciPinChanged :: Bool -> ChatItem c d -> Bool
+ciPinChanged pin ci@ChatItem {meta = CIMeta {pinnedAt}} = ciPinAllowed ci && isJust pinnedAt /= pin
+
 data ChatDirection (c :: ChatType) (d :: MsgDirection) where
   CDDirectSnd :: Contact -> ChatDirection 'CTDirect 'MDSnd
   CDDirectRcv :: Contact -> ChatDirection 'CTDirect 'MDRcv
@@ -542,6 +552,7 @@ data CIMeta (c :: ChatType) (d :: MsgDirection) = CIMeta
     forwardedByMember :: Maybe GroupMemberId,
     showGroupAsSender :: ShowGroupAsSender,
     msgVerified :: Maybe MsgVerified,
+    pinnedAt :: Maybe UTCTime,
     createdAt :: UTCTime,
     updatedAt :: UTCTime
   }
@@ -552,12 +563,16 @@ type ShowGroupAsSender = Bool
 highPriority :: CIMeta c d -> Bool
 highPriority CIMeta {priority} = priority == MPHigh
 
-mkCIMeta :: ChatItemId -> CIContent d -> Text -> CIStatus d -> Maybe Bool -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe (CIDeleted c) -> Bool -> Maybe CITimed -> Maybe Bool -> Bool -> MsgPriority -> Bool -> Maybe NominalDiffTime -> UTCTime -> ChatItemTs -> Maybe GroupMemberId -> Bool -> Maybe MsgVerified -> UTCTime -> UTCTime -> CIMeta c d
-mkCIMeta itemId itemContent itemText itemStatus sentViaProxy itemSharedMsgId itemForwarded itemDeleted itemEdited itemTimed itemLive userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgVerified createdAt updatedAt =
+mkCIMeta :: ChatItemId -> CIContent d -> Text -> CIStatus d -> Maybe Bool -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe (CIDeleted c) -> Bool -> Maybe CITimed -> Maybe Bool -> Bool -> MsgPriority -> Bool -> Maybe NominalDiffTime -> UTCTime -> ChatItemTs -> Maybe GroupMemberId -> Bool -> Maybe MsgVerified -> Maybe UTCTime -> UTCTime -> UTCTime -> CIMeta c d
+mkCIMeta itemId itemContent itemText itemStatus sentViaProxy itemSharedMsgId itemForwarded itemDeleted itemEdited itemTimed itemLive userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgVerified pinnedAt_ createdAt updatedAt =
   let deletable = deletable' itemContent itemDeleted editTimeLimit itemTs currentTs
       editable = deletable && isNothing itemForwarded
       hasLink = BoolDef hasLink_
-   in CIMeta {itemId, itemTs, itemText, itemStatus, sentViaProxy, itemSharedMsgId, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, userMention, priority, hasLink, deletable, editable, forwardedByMember, showGroupAsSender, msgVerified, createdAt, updatedAt}
+      pinnedAt = if isJust itemDeleted then Nothing else pinnedAt_
+   in CIMeta {itemId, itemTs, itemText, itemStatus, sentViaProxy, itemSharedMsgId, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, userMention, priority, hasLink, deletable, editable, forwardedByMember, showGroupAsSender, msgVerified, pinnedAt, createdAt, updatedAt}
+
+deletedCIMeta :: CIDeleted c -> CIMeta c d -> CIMeta c d
+deletedCIMeta itemDeleted meta = meta {itemDeleted = Just itemDeleted, editable = False, deletable = False, pinnedAt = Nothing}
 
 deletable' :: CIContent d -> Maybe (CIDeleted c) -> Maybe NominalDiffTime -> UTCTime -> UTCTime -> Bool
 deletable' itemContent itemDeleted editTimeLimit itemTs currentTs =
@@ -614,6 +629,7 @@ dummyMeta itemId ts itemText =
       forwardedByMember = Nothing,
       showGroupAsSender = False,
       msgVerified = Nothing,
+      pinnedAt = Nothing,
       createdAt = ts,
       updatedAt = ts
     }
@@ -1452,6 +1468,14 @@ data CIModeration = CIModeration
     moderatorMember :: GroupMember,
     createdByMsgId :: MessageId,
     moderatedAt :: UTCTime
+  }
+  deriving (Show)
+
+data ChatItemPin = ChatItemPin
+  { pinned :: Bool,
+    pinTs :: UTCTime,
+    pinMember :: Maybe GroupMemberId,
+    pinMsg :: Maybe SignedMsg
   }
   deriving (Show)
 

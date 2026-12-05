@@ -7,7 +7,7 @@ This document specifies invariants enforced by the Android and Desktop (Kotlin/C
 ## Table of Contents
 
 1. [Security (RULE-01 through RULE-05)](#1-security)
-2. [Message Integrity (RULE-06 through RULE-09)](#2-message-integrity)
+2. [Message Integrity (RULE-06 through RULE-09, RULE-19)](#2-message-integrity)
 3. [Group Integrity (RULE-10 through RULE-13)](#3-group-integrity)
 4. [File Transfer (RULE-14 through RULE-15)](#4-file-transfer)
 5. [Notification Delivery (RULE-16 through RULE-17)](#5-notification-delivery)
@@ -118,6 +118,16 @@ This document specifies invariants enforced by the Android and Desktop (Kotlin/C
 **Enforcement:** Global TTL set via `CC.APISetChatItemTTL(userId, seconds)`. Per-chat TTL set via `CC.APISetChatTTL(userId, chatType, id, seconds)`. The Haskell core performs periodic cleanup. The current global TTL is stored in `ChatModel.chatItemTTL`.
 
 **Location:** `SimpleXAPI.kt` -- `CC.APISetChatItemTTL`, `CC.APISetChatTTL`
+
+---
+
+### RULE-19: Pins Are Shared by Who May Pin
+
+**Invariant:** Either contact pins and unpins in a chat with a contact; moderators, admins and owners pin in groups, channels, business chats and member support chats; private notes pins stay local. All participants see the pins, and the later pin time wins.
+
+**Enforcement:** The core refuses `APIPinChatItems` below moderator in groups, and rejects received pins of members below moderator, pins as group from non-owners and pins more than a day ahead. The app offers pinning only when `ChatInfo.canPin`.
+
+**Location:** `ChatModel.kt` -- `ChatInfo.canPin`; `SimpleXAPI.kt` -- `apiPinChatItems`
 
 ---
 

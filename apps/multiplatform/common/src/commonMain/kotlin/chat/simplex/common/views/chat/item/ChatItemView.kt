@@ -134,6 +134,7 @@ fun ChatItemView(
     contentAlignment = alignment,
   ) {
     val info = cItem.meta.itemStatus.statusInto ?: cItem.meta.msgVerified?.sigMissingInfo
+    val msgPin = cItem.content.pinEvent
     val onClick = if (info != null) {
       {
         AlertManager.shared.showAlertMsg(
@@ -141,6 +142,8 @@ fun ChatItemView(
           text = info.second,
         )
       }
+    } else if (msgPin != null) {
+      { scrollToItem(msgPin.pinnedItemId) }
     } else { {} }
 
     @Composable
@@ -482,6 +485,17 @@ fun ChatItemView(
                         showMenu.value = false
                       })
                     }
+                    if (cItem.meta.itemDeleted == null && !cItem.isLiveDummy && !live && cInfo.canPin && !preview) {
+                      val pinned = cItem.meta.pinnedAt != null
+                      ItemAction(
+                        stringResource(if (pinned) MR.strings.unpin_chat_item else MR.strings.pin_chat_item),
+                        painterResource(if (pinned) MR.images.ic_keep_off else MR.images.ic_keep),
+                        onClick = {
+                          pinMessages(rhId, cInfo, listOf(cItem.id), !pinned)
+                          showMenu.value = false
+                        }
+                      )
+                    }
                     ItemInfoAction(cInfo, cItem, showItemDetails, showMenu)
                     if (revealed.value) {
                       HideItemAction(revealed, showMenu, reveal)
@@ -804,6 +818,14 @@ fun ChatItemView(
                 is CIContent.RcvDirectE2EEInfo -> DirectE2EEInfoText(c.e2eeInfo)
                 is CIContent.SndGroupE2EEInfo -> GroupE2EEInfoText(c.e2eeInfo)
                 is CIContent.RcvGroupE2EEInfo -> GroupE2EEInfoText(c.e2eeInfo)
+                is CIContent.SndMsgPin -> {
+                  EventItemView()
+                  MsgContentItemDropdownMenu()
+                }
+                is CIContent.RcvMsgPin -> {
+                  EventItemView()
+                  MsgContentItemDropdownMenu()
+                }
                 is CIContent.ChatBanner -> Spacer(modifier = Modifier.size(0.dp))
                 is CIContent.InvalidJSON -> {
                   CIInvalidJSONView(c.json)

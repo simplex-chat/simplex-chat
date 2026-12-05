@@ -536,6 +536,27 @@
         }
       }
     },
+    "x.msg.pin": {
+      "properties": {
+        "msgId": {"ref": "base64url"},
+        "params": {
+          "properties": {
+            "msgId": {"ref": "base64url"},
+            "pin": {"type": "boolean"},
+            "pinTs": {
+              "type": "string",
+              "metadata": {
+                "format": "ISO8601 UTC time of the pin or unpin"
+              }
+            }
+          },
+          "optionalProperties": {
+            "memberId": {"ref": "base64url"},
+            "asGroup": {"type": "boolean"}
+          }
+        }
+      }
+    },
     "x.file.acpt": {
       "properties": {
         "msgId": {"ref": "base64url"},

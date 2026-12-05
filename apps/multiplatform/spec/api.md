@@ -141,6 +141,8 @@ All functions below are `suspend fun` members of `ChatController` ([SimpleXAPI.k
 | `apiUpdateChatItem` | `rh, type, id, scope, itemId, updatedMessage, live` | Edit an existing message | [L1145](../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt#L1145) |
 | `apiChatItemReaction` | `rh, type, id, scope, itemId, add, reaction` | Add or remove a reaction to a message | [L1168](../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt#L1168) |
 | `apiGetReactionMembers` | `rh: Long?, groupId: Long, itemId: Long, reaction: MsgReaction` | List members who reacted with a specific emoji | [L1175](../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt#L1175) |
+| `apiPinChatItems` | `rh, type, id, scope, itemIds, pin` | Pin or unpin messages | [L1405](../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt#L1405) |
+| `apiGetPinnedChatItems` | `rh, type, id, scope` | Get pinned messages, newest pin first | [L1412](../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt#L1412) |
 | `apiDeleteChatItems` | `rh, type, id, scope, itemIds, mode` | Delete messages (for self or for everyone) | [L1183](../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt#L1183) |
 | `apiDeleteMemberChatItems` | `rh: Long?, groupId: Long, itemIds: List<Long>` | Moderate: delete another member's messages | [L1190](../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt#L1190) |
 | `apiArchiveReceivedReports` | `rh: Long?, groupId: Long` | Archive all received reports in a group | [L1197](../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt#L1197) |
@@ -315,6 +317,7 @@ The `CR` sealed class ([SimpleXAPI.kt#L6114](../common/src/commonMain/kotlin/cha
 | Tags | `ChatTags`, `TagsUpdated` | L6112, L6137 |
 | Contacts | `Invitation`, `SentConfirmation`, `SentInvitation`, `ContactConnected`, `ContactDeleted` | L6138-L6165 |
 | Messages | `NewChatItems`, `ChatItemUpdated`, `ChatItemsDeleted`, `ChatItemReaction`, `ForwardPlan` | L6176-L6184 |
+| Pins | `ChatItemsPinned`, `ChatItems` | [L7014-L7015](../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt#L7014-L7015) |
 | Groups | `GroupCreated`, `SentGroupInvitation`, `UserAcceptedGroupSent`, `GroupUpdated`, `GroupMembers` | L6186-L6219 |
 | Files (receive) | `RcvFileAccepted`, `RcvFileStart`, `RcvFileComplete`, `RcvFileCancelled`, `RcvFileError` | L6221-L6232 |
 | Files (send) | `SndFileStart`, `SndFileComplete`, `SndFileCancelled`, `SndFileCompleteXFTP` | L6234-L6244 |
@@ -346,6 +349,7 @@ Events handled in `processReceivedMsg` include:
 | `ChatItemUpdated` | A message was edited; the event has `chatItemUpdate: AChatItemUpdate`, whose `prevChatItem` is the item before the update; the response to `apiUpdateChatItem` has `chatItem: AChatItem` |
 | `ChatItemsDeleted` | Messages were deleted |
 | `ChatItemReaction` | A reaction was added/removed |
+| `ChatItemsPinned` | Messages were pinned or unpinned by a contact or a moderator; the items replace the loaded ones |
 | `ChatItemsStatusesUpdated` | Delivery statuses updated |
 | `GroupCreated` | A new group was created |
 | `ReceivedGroupInvitation` | An invitation to join a group |

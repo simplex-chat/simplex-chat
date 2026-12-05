@@ -32,6 +32,7 @@ ChatView
 |-- ChatLayout
 |   |-- ChatInfoToolbar            (top/bottom app bar with back, title, call, search, menu)
 |   |-- SupportChatsCountToolbar   (reports/support banner, group only)
+|   |-- PinnedItemsBar             (pinned messages, main chat and support chats)
 |   |-- ChatItemsList              (LazyColumnWithScrollBar, reverse layout)
 |   |   |-- ChatViewListItem
 |   |   |   |-- DateSeparator
@@ -249,6 +250,7 @@ Both layouts: `MarkdownText` draws message text in [`messageTextColor()`](../../
 | `SndDirectE2EEInfo` / `RcvDirectE2EEInfo` | -- | `CIEventView` | `CIEventView.kt` |
 | `SndGroupE2EEInfo` / `RcvGroupE2EEInfo` | -- | `CIEventView` | `CIEventView.kt` |
 | `RcvChatFeatureRejected` / `RcvGroupFeatureRejected` | -- | `CIChatFeatureView` | `CIChatFeatureView.kt` |
+| `SndMsgPin` / `RcvMsgPin` | -- | `CIEventView`; a tap scrolls to the pinned message | `CIEventView.kt` |
 | `ChatBanner` | -- | `ChatBannerView` (inline in `ChatItemsList`) | `ChatView.kt` |
 | `InvalidJSON` | -- | `CIInvalidJSONView` | `CIInvalidJSONView.kt` |
 | `CIMemberCreatedContact` | -- | `CIMemberCreatedContactView` | `CIMemberCreatedContactView.kt` |
@@ -281,12 +283,17 @@ Context menu actions are built dynamically in `ChatItemView` based on message ty
 | **Forward** | Message content, not live message | Opens share sheet via `SharedContent.Forward` |
 | **Select** | Any selectable item | Enters multi-select mode (`selectedChatItems`) |
 | **React** | Message content, reactions enabled | Opens emoji picker; calls `apiChatItemReaction` |
+| **Pin / Unpin** | Message content, not deleted or live, `ChatInfo.canPin` | [`pinMessages`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L3616) calls `apiPinChatItems`; the selection toolbar pins or unpins all selected messages |
 | **Report** | Received group message, reports enabled | Sets `ComposeContextItem.ReportedItem` with reason |
 | **Info** | Any message | Opens `ChatItemInfoView` in end modal |
 | **Copy** | Text content present | Copies text to clipboard |
 | **Save** | Image/video/file with completed download | Saves media to device |
 | **Open** | File with completed download | Opens file with system handler |
 | **Reveal / Hide** | Part of a merged group; expanded or collapsed | Toggles `revealedItems` state |
+
+### Pinned Messages
+
+[`PinnedItemsBar`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1786) shows one pin of `ChatsContext.pinnedItems`, "n of N", and with several pins a list button with a dropdown of all pins. A tap scrolls to the pin and shows the next older one. The bar is below the app bar, or at the top with the status bar padding when the app bar is at the bottom; `topPaddingToContent` and the desktop scrollbar (`additionalTopBars`) reserve its height. A pinned message has a pin icon in `CIMetaView`.
 
 ---
 

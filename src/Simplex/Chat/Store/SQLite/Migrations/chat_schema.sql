@@ -1032,6 +1032,23 @@ CREATE TABLE link_notices(
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 ) STRICT;
+CREATE TABLE chat_item_pins(
+  chat_item_pin_id INTEGER PRIMARY KEY,
+  contact_id INTEGER REFERENCES contacts ON DELETE CASCADE,
+  group_id INTEGER REFERENCES groups ON DELETE CASCADE,
+  note_folder_id INTEGER REFERENCES note_folders ON DELETE CASCADE,
+  chat_item_id INTEGER REFERENCES chat_items ON DELETE CASCADE,
+  item_member_id BLOB,
+  shared_msg_id BLOB,
+  pinned INTEGER NOT NULL,
+  pin_ts TEXT NOT NULL,
+  pin_group_member_id INTEGER REFERENCES group_members ON DELETE SET NULL,
+  pin_msg_body BLOB,
+  pin_chat_binding TEXT,
+  pin_signatures BLOB,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
 CREATE INDEX contact_profiles_index ON contact_profiles(
   display_name,
   full_name
@@ -1617,6 +1634,21 @@ CREATE INDEX idx_chat_items_groups_priority ON chat_items(
   group_scope_group_member_id,
   item_priority
 ) WHERE item_priority <> 0 AND group_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_chat_item_pins_chat_item_id ON chat_item_pins(
+  chat_item_id
+) WHERE chat_item_id IS NOT NULL;
+CREATE INDEX idx_chat_item_pins_contact_id ON chat_item_pins(contact_id);
+CREATE INDEX idx_chat_item_pins_group_id ON chat_item_pins(
+  group_id,
+  item_member_id,
+  shared_msg_id
+);
+CREATE INDEX idx_chat_item_pins_note_folder_id ON chat_item_pins(
+  note_folder_id
+);
+CREATE INDEX idx_chat_item_pins_pin_group_member_id ON chat_item_pins(
+  pin_group_member_id
+);
 CREATE TRIGGER on_group_members_insert_update_summary
 AFTER INSERT ON group_members
 FOR EACH ROW

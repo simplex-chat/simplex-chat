@@ -112,6 +112,9 @@ The main conversation view. Key responsibilities:
 | [`ContentFilter`](../../Shared/Views/Chat/ChatView.swift#L3124) | L3124 | Enum for message content filter types |
 | [`deleteMessages()`](../../Shared/Views/Chat/ChatView.swift#L2870) | L2870 | Deletes messages with confirmation |
 | [`archiveReports()`](../../Shared/Views/Chat/ChatView.swift#L2917) | L2917 | Archives report messages |
+| [`PinnedItemsBar`](../../Shared/Views/Chat/ChatView.swift#L3268) | L3268 | Bar in the top safe area: the shown pin, "n of N", the list button; a tap scrolls to the pin and shows the next older one |
+| [`PinnedItemsList`](../../Shared/Views/Chat/ChatView.swift#L3313) | L3313 | Sheet with all pins; a tap scrolls to the message, a swipe unpins it |
+| [`pinMessages()`](../../Shared/Views/Chat/ChatView.swift#L3352) | L3352 | Pins or unpins messages with `apiPinChatItems` and updates the items |
 
 ---
 
@@ -135,6 +138,7 @@ Routes each `ChatItem` to the appropriate renderer based on its `CIContent` type
 | `rcvConnEvent` / `sndConnEvent` | [`CIEventView`](../../Shared/Views/Chat/ChatItem/CIEventView.swift#L14) | L14 | Connection event |
 | `rcvChatFeature` / `sndChatFeature` | [`CIChatFeatureView`](../../Shared/Views/Chat/ChatItem/CIChatFeatureView.swift#L14) | L14 | Feature toggle event |
 | `rcvChatPreference` / `sndChatPreference` | [`CIFeaturePreferenceView`](../../Shared/Views/Chat/ChatItem/CIFeaturePreferenceView.swift#L14) | L14 | Preference change |
+| `sndMsgPin` / `rcvMsgPin` | [`CIEventView`](../../Shared/Views/Chat/ChatItem/CIEventView.swift#L14) | L14 | "pinned a message" event; a tap scrolls to the pinned message |
 | `invalidJSON` | [`CIInvalidJSONView`](../../Shared/Views/Chat/ChatItem/CIInvalidJSONView.swift#L14) | L14 | Failed to decode |
 
 ### Bubble Direction
@@ -280,6 +284,7 @@ Displays message metadata inline at the bottom of the bubble:
 - Timestamp (sent time)
 - Delivery status icon (sending, sent, delivered, read, error)
 - Edit indicator (pencil icon if message was edited)
+- Pin indicator (pin icon if `meta.pinnedAt` is set)
 - Disappearing message timer (if timed message)
 
 ### [ChatItemInfoView](../../Shared/Views/Chat/ChatItemInfoView.swift#L13)
@@ -309,6 +314,7 @@ Long-pressing a message shows a context menu with actions based on message type 
 | Delete for everyone | Own sent messages | `apiDeleteChatItem(mode: .cidmBroadcast)` |
 | Moderate | Group admin/owner for others' messages | `apiDeleteMemberChatItem` |
 | React | Content messages (if reactions enabled) | `apiChatItemReaction` |
+| Pin / Unpin | Content messages, when `chatInfo.canPin` | `apiPinChatItems` |
 | Select | All messages | Enters multi-select mode |
 | Info | All messages | Opens [`ChatItemInfoView`](../../Shared/Views/Chat/ChatItemInfoView.swift#L13) |
 | Save | Media messages | Saves to photo library / files |
@@ -322,7 +328,7 @@ Multi-selection mode allows batch operations on messages:
 
 - Enter via long-press "Select" action
 - Toggle individual messages with tap
-- Toolbar appears with batch actions: Delete, Forward
+- Toolbar appears with batch actions: Delete, Moderate, Pin or Unpin (when `chatInfo.canPin`; Unpin when all selected messages are pinned), Forward
 - Exit via cancel button or completing batch action
 
 ---

@@ -163,7 +163,10 @@ struct SimpleXApp: App {
             if let id = chatModel.chatId,
                let chat = chatModel.getChat(id),
                !NtfManager.shared.navigatingToChat {
-                Task { await loadChat(chat: chat, im: ItemsModel.shared, clearItems: false) }
+                Task {
+                    await loadChat(chat: chat, im: ItemsModel.shared, clearItems: false)
+                    await MainActor.run { ItemsModel.shared.loadPinnedItems(chat.chatInfo) }
+                }
             }
             if let ncr = chatModel.ntfContactRequest {
                 await MainActor.run { chatModel.ntfContactRequest = nil }
