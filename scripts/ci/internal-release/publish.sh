@@ -53,11 +53,12 @@ fi
 
 numbers=$(jq . <<< "$NUMBERS")
 tag=$(jq -r '"\(.desktop.version_name)-\(.desktop.version_code)"' <<< "$numbers")
-notes=$(jq -r --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA" --arg play "${PLAY_SHARING_URL:-}" --arg missing "${MISSING:-}" '
+notes=$(jq -r --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA" --arg play "${PLAY_SHARING_URL:-}" --arg missing "${MISSING:-}" --arg changes "${CHANGES:-}" '
   "Internal build of \($url)\n\n" +
   "Android \(.android.version_name) (\(.android.version_code)), " +
   "desktop \(.desktop.version_name) (\(.desktop.version_code)), " +
   "iOS \(.ios.version_name) (\(.ios.build))" +
+  (if $changes == "" then "" else "\n\n\($changes)" end) +
   (if $missing == "" then "" else "\n\nMissing from this release: \($missing)" end) +
   (if $play == "" then "" else
     "\n\nGoogle Play, internal app sharing, valid for 60 days: \($play)\n" +

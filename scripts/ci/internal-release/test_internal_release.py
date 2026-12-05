@@ -488,24 +488,25 @@ class BuildNumbersTest(ScriptTest):
         self.assertEqual(result, (numbered(401, 178, 375, self.commit), "new=true"))
         self.assertEqual(self.requests(), [LAST_RELEASE, self.scheduled_runs(), self.approvals(7)])
 
-    def test_next_writes_the_approval_summary(self):
+    def test_next_writes_the_approval_summary_with_the_changes_since_the_last_approved_release(self):
         summary = self.tmp / "summary.md"
         last = last_release(numbered(400, 177, 374, "c0"))
-        env = {"GITHUB_STEP_SUMMARY": str(summary), "GITHUB_ACTOR": "epoberezkin", "GITHUB_EVENT_NAME": "schedule", "GITHUB_SERVER_URL": "https://github.com"}
+        env = {"GITHUB_STEP_SUMMARY": str(summary), "GITHUB_ACTOR": "epoberezkin", "GITHUB_EVENT_NAME": "schedule", "GITHUB_SERVER_URL": "https://github.com", "SINCE": "c9"}
         self.next_numbers(last, **env)
         self.assertEqual(
             summary.read_text(),
             f"### Internal release of {self.commit}\n"
             "\n"
             "- Started by epoberezkin, event schedule\n"
-            f"- Changes since the last release: https://github.com/{REPOSITORY}/compare/c0...{self.commit}\n"
+            f"- Changes since the last approved release: https://github.com/{REPOSITORY}/compare/c9...{self.commit}\n"
             "- Android 7.1.5 (401), desktop 7.1.5 (178), iOS 7.1.5 (375)\n",
         )
 
-    def test_approval_summary_of_the_first_release_has_no_changes_link(self):
+    def test_approval_summary_without_an_approved_release_has_no_changes_link(self):
         summary = self.tmp / "summary.md"
-        self.next_numbers(None, GITHUB_STEP_SUMMARY=str(summary), GITHUB_ACTOR="epoberezkin", GITHUB_EVENT_NAME="workflow_dispatch")
-        self.assertIn("\n- The first internal release\n", summary.read_text())
+        last = last_release(numbered(400, 177, 374, "c0"))
+        self.next_numbers(last, GITHUB_STEP_SUMMARY=str(summary), GITHUB_ACTOR="epoberezkin", GITHUB_EVENT_NAME="workflow_dispatch")
+        self.assertIn("\n- No approved release to compare with\n", summary.read_text())
 
     def test_next_fails_when_release_json_is_not_read(self):
         self.respond("gh", {"sha": "blob1", "content": b64("not json")})
@@ -720,6 +721,252 @@ class EarlierRunTest(ScriptTest):
         self.assertEqual(copy, (scripts / "desktop-linux/earlier-run.sh").read_text())
 
 
+class ApprovedRunTest(ScriptTest):
+    RUNS = [
+        "api",
+        f"repos/{REPOSITORY}/actions/workflows/internal-release.yml/runs?status=completed&per_page=100",
+        "--jq",
+        '.workflow_runs[] | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | "\\(.id):\\(.head_sha)"',
+    ]
+
+    def setUp(self):
+        super().setUp()
+        self.fake("gh", GH)
+        self.output = self.tmp / "output"
+        self.output.write_text("")
+
+    def approved_run(self, runs: list[tuple[int, str]] | None, *responses: dict | list | None, core: str = "core-1") -> subprocess.CompletedProcess:
+        listed = None if runs is None else {"workflow_runs": [{"id": run, "event": event, "head_sha": f"sha{run}"} for run, event in runs]}
+        self.respond("gh", listed, *responses)
+        return self.run_script("approved-run.sh", *filter(None, [core]), cwd=self.tmp, GITHUB_REPOSITORY=REPOSITORY, GITHUB_OUTPUT=str(self.output))
+
+    @staticmethod
+    def approvals(*states: str, environment: str = "internal-release") -> list[dict]:
+        return [{"state": state, "environments": [{"name": environment}, {"name": environment}]} for state in states]
+
+    @staticmethod
+    def jobs(testflight: str = "success", publish: str = "success") -> dict:
+        return {
+            "jobs": [
+                {"name": "Desktop Windows", "conclusion": "success"},
+                {"name": "TestFlight", "conclusion": testflight},
+                {"name": "simplex-chat-test release", "conclusion": publish},
+            ]
+        }
+
+    @staticmethod
+    def artifacts(*expired: bool) -> dict:
+        return {"artifacts": [{"name": "core-1", "expired": state} for state in expired]}
+
+    @staticmethod
+    def checks(run: int, until: str = "approvals") -> list[list[str]]:
+        requests = {
+            "approvals": [
+                "api",
+                f"repos/{REPOSITORY}/actions/runs/{run}/approvals",
+                "--jq",
+                '[.[] | select(any(.environments[]; .name == "internal-release")) | .state] | unique == ["approved"]',
+            ],
+            "jobs": [
+                "api",
+                f"repos/{REPOSITORY}/actions/runs/{run}/jobs?filter=latest&per_page=100",
+                "--jq",
+                'any(.jobs[]; (.name == "TestFlight" or .name == "simplex-chat-test release") and (.conclusion == "success" or .conclusion == "failure"))',
+            ],
+            "artifacts": ["api", f"repos/{REPOSITORY}/actions/runs/{run}/artifacts?name=core-1", "--jq", "any(.artifacts[]; .expired | not)"],
+        }
+        return list(requests.values())[: list(requests).index(until) + 1]
+
+    def requests(self) -> list[list[str]]:
+        return [call.argv for call in self.calls("gh")]
+
+    def assert_used(self, result: subprocess.CompletedProcess, run: int | None, line: str) -> None:
+        self.assertEqual((result.returncode, result.stdout), (0, f"{line}\n"))
+        self.assertEqual(self.output.read_text(), f"run-id={run}\n" if run else "")
+
+    def test_core_of_the_last_approved_release_is_used(self):
+        result = self.approved_run([(3, "schedule"), (2, "push"), (1, "workflow_dispatch")], [], self.approvals("approved"), self.jobs(), self.artifacts(False))
+        self.assert_used(result, 2, "::notice title=core-1::from run 2, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(3), *self.checks(2, until="artifacts")])
+
+    def test_core_missing_from_the_last_approved_release_is_built(self):
+        for artifacts in [self.artifacts(), self.artifacts(True)]:
+            with self.subTest(artifacts):
+                shutil.rmtree(self.tmp / "responses" / "gh", ignore_errors=True)
+                shutil.rmtree(self.tmp / "calls")
+                (self.tmp / "calls").mkdir()
+                responses = [self.approvals("approved"), self.jobs(), artifacts, self.approvals("approved"), self.jobs(), self.artifacts(False)]
+                result = self.approved_run([(2, "schedule"), (1, "schedule")], *responses)
+                self.assert_used(result, None, "core-1: not in run 2, the last approved release")
+                self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, until="artifacts")])
+
+    def test_releases_with_a_rejection_are_not_used(self):
+        responses = [self.approvals("rejected"), self.approvals("approved", "rejected"), self.approvals("approved"), self.jobs(), self.artifacts(False)]
+        result = self.approved_run([(3, "schedule"), (2, "schedule"), (1, "push")], *responses)
+        self.assert_used(result, 1, "::notice title=core-1::from run 1, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(3), *self.checks(2), *self.checks(1, until="artifacts")])
+
+    def test_releases_whose_latest_attempt_did_not_reach_the_uploads_are_not_used(self):
+        responses = [self.approvals("approved"), self.jobs("cancelled", "skipped"), self.approvals("approved"), self.jobs(), self.artifacts(False)]
+        result = self.approved_run([(2, "schedule"), (1, "schedule")], *responses)
+        self.assert_used(result, 1, "::notice title=core-1::from run 1, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, until="jobs"), *self.checks(1, until="artifacts")])
+
+    def test_release_with_a_failed_upload_is_used(self):
+        result = self.approved_run([(2, "schedule"), (1, "schedule")], self.approvals("approved"), self.jobs("failure", "success"), self.artifacts(False))
+        self.assert_used(result, 2, "::notice title=core-1::from run 2, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, until="artifacts")])
+
+    def test_approvals_of_other_environments_are_not_counted(self):
+        responses = [self.approvals("approved", environment="app-sim-claude"), self.approvals("approved"), self.jobs(), self.artifacts(False)]
+        result = self.approved_run([(2, "workflow_dispatch"), (1, "schedule")], *responses)
+        self.assert_used(result, 1, "::notice title=core-1::from run 1, the last approved release")
+
+    def test_runs_of_other_events_are_not_checked(self):
+        result = self.approved_run([(3, "pull_request"), (2, "workflow_run"), (1, "schedule")], self.approvals("approved"), self.jobs(), self.artifacts(False))
+        self.assert_used(result, 1, "::notice title=core-1::from run 1, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(1, until="artifacts")])
+
+    def test_failed_request_leaves_the_core_to_be_built(self):
+        notice = "::notice title=core-1::{} could not be read: the last approved release is not used\n"
+        failures = {
+            "the runs of internal-release.yml": (None, [], [self.RUNS]),
+            "the approvals of run 2": ([(3, "schedule"), (2, "schedule"), (1, "schedule")], [self.approvals("rejected"), None], [self.RUNS, *self.checks(3), *self.checks(2)]),
+            "the jobs of run 2": ([(2, "schedule"), (1, "schedule")], [self.approvals("approved"), None], [self.RUNS, *self.checks(2, until="jobs")]),
+            "the artifacts of run 2": ([(2, "schedule"), (1, "schedule")], [self.approvals("approved"), self.jobs(), None], [self.RUNS, *self.checks(2, until="artifacts")]),
+        }
+        for failed, (runs, responses, requests) in failures.items():
+            with self.subTest(failed):
+                shutil.rmtree(self.tmp / "responses" / "gh", ignore_errors=True)
+                shutil.rmtree(self.tmp / "calls")
+                (self.tmp / "calls").mkdir()
+                result = self.approved_run(runs, *responses)
+                self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, notice.format(failed), ""))
+                self.assertEqual(self.requests(), requests)
+
+    def test_core_is_built_without_an_approved_release(self):
+        result = self.approved_run([(1, "schedule")], [])
+        self.assert_used(result, None, "core-1: no approved release")
+
+    def test_carriage_returns_of_gh_are_ignored(self):
+        self.fake("gh", GH.replace('jq -r "$filter" "$response"', 'jq -r "$filter" "$response" | perl -pe "s/\\n/\\r\\n/"'))
+        result = self.approved_run([(2, "schedule")], self.approvals("approved"), self.jobs(), self.artifacts(False))
+        self.assert_used(result, 2, "::notice title=core-1::from run 2, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, until="artifacts")])
+
+    def test_without_a_core_the_commit_of_the_last_approved_release_is_written(self):
+        result = self.approved_run([(3, "schedule"), (2, "push")], [], self.approvals("approved"), self.jobs(), core="")
+        self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, "the last approved release is run 2\n", "sha=sha2\n"))
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(3), *self.checks(2, until="jobs")])
+
+    def test_without_a_core_and_an_approved_release_no_commit_is_written(self):
+        result = self.approved_run([(1, "schedule")], [], core="")
+        self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, "no approved release\n", ""))
+
+    def test_without_a_core_a_failed_request_writes_no_commit(self):
+        result = self.approved_run(None, core="")
+        notice = "::notice title=Changes::the runs of internal-release.yml could not be read: the last approved release is not used\n"
+        self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, notice, ""))
+
+
+class ChangesTest(ScriptTest):
+    def setUp(self):
+        super().setUp()
+        self.fake("gh", GH)
+        self.repo = Repo(self.tmp / "repo", self.env)
+        self.since = self.commit("ui: the change of the last release (#8400)")
+        self.output = self.tmp / "output"
+        self.output.write_text("")
+
+    def commit(self, message: str) -> str:
+        self.repo.write("README.md", message)
+        return self.repo.commit(message)
+
+    def changes(self, since: str, *responses: list | None, cwd: Path | None = None) -> subprocess.CompletedProcess:
+        self.respond("gh", *responses)
+        return self.run_script(
+            "changes.sh", since, cwd=cwd or self.repo.path, GITHUB_REPOSITORY=REPOSITORY, GITHUB_SERVER_URL="https://github.com", GITHUB_OUTPUT=str(self.output)
+        )
+
+    def releases(self) -> list[dict]:
+        return [
+            {"tag_name": "7.2-179", "body": f"Internal build of https://github.com/{REPOSITORY}/commit/{'1' * 40}"},
+            {"tag_name": "7.2-178", "body": f"Internal build of https://github.com/{REPOSITORY}/commit/{self.since}\n\nAndroid 7.2 (401)"},
+            {"tag_name": "7.2-177", "body": None},
+        ]
+
+    def written(self) -> str:
+        match = re.fullmatch(r"changes<<CHANGES\n(.*)\nCHANGES\n", self.output.read_text(), re.S)
+        self.assertIsNotNone(match, self.output.read_text())
+        return match[1]
+
+    def test_first_parent_changes_since_the_last_release_are_listed_newest_first(self):
+        self.commit("core: a change (#8401)")
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.commit("a commit of a merged branch")
+        self.repo.git("checkout", "-q", "-")
+        self.repo.git("merge", "-q", "--no-ff", "-m", "Merge branch feature", "feature")
+        head = self.commit("docs: a guide")
+        result = self.changes(self.since, self.releases())
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        self.assertEqual(
+            self.written(),
+            "Changes since 7.2-178:\n"
+            "- docs: a guide\n"
+            "- Merge branch feature\n"
+            f"- core: a change ({REPOSITORY}#8401)\n"
+            f"All changes: https://github.com/{REPOSITORY}/compare/{self.since}...{head}",
+        )
+        tag = f'first(.[] | select(.body // "" | contains("/commit/{self.since}")) | .tag_name) // ""'
+        self.assertEqual([call.argv for call in self.calls("gh")], [["api", f"repos/{TEST_REPOSITORY}/releases?per_page=100", "--jq", tag]])
+
+    def test_list_is_cut_to_50_changes_and_links_all_of_them(self):
+        for number in range(1, 56):
+            head = self.commit(f"core: change {number}")
+        self.changes(self.since, self.releases()).check_returncode()
+        lines = self.written().split("\n")
+        self.assertEqual(len(lines), 52)
+        self.assertEqual(lines[:2], ["Changes since 7.2-178:", "- core: change 55"])
+        self.assertEqual(lines[-2:], ["- core: change 6", f"All changes: https://github.com/{REPOSITORY}/compare/{self.since}...{head}"])
+
+    def test_heading_names_the_commit_without_a_release_of_it(self):
+        self.commit("core: a change (#8401)")
+        for name, responses in {"no release names the commit": [[]], "the releases could not be read": [None]}.items():
+            with self.subTest(name):
+                shutil.rmtree(self.tmp / "responses" / "gh", ignore_errors=True)
+                self.output.write_text("")
+                self.changes(self.since, *responses).check_returncode()
+                self.assertEqual(self.written().split("\n")[0], f"Changes since {self.since[:9]}:")
+
+    def test_release_of_the_same_commit_lists_no_changes(self):
+        self.changes(self.since, self.releases()).check_returncode()
+        self.assertEqual(self.written(), "No changes since 7.2-178.")
+
+    def test_without_the_commit_of_the_last_approved_release_no_changes_are_listed(self):
+        result = self.changes("")
+        notice = "::notice title=Changes::the commit of the last approved release is not known: the release notes list no changes\n"
+        self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, notice, ""))
+        self.assertEqual(self.calls(), [])
+
+    def test_commit_outside_the_history_lists_no_changes(self):
+        unknown = "0" * 40
+        result = self.changes(unknown)
+        notice = f"::notice title=Changes::the history since {unknown} could not be read: the release notes list no changes\n"
+        self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, notice, ""))
+        self.assertEqual(self.calls(), [])
+
+    def test_commit_missing_from_a_partial_clone_is_not_fetched(self):
+        self.repo.git("config", "uploadpack.allowFilter", "true")
+        self.repo.git("config", "uploadpack.allowAnySHA1InWant", "true")
+        clone = self.tmp / "clone"
+        self.repo.git("clone", "-q", "--filter=tree:0", f"file://{self.repo.path}", str(clone))
+        self.repo.git("checkout", "-q", "-b", "deleted")
+        missing = self.commit("a commit of a branch deleted after its release")
+        result = self.changes(missing, cwd=clone)
+        notice = f"::notice title=Changes::the history since {missing} could not be read: the release notes list no changes\n"
+        self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, notice, ""))
+
+
 class BuildPassedTest(ScriptTest):
     def setUp(self):
         super().setUp()
@@ -849,6 +1096,29 @@ class UiZipTest(ScriptTest):
         jars = {name: sha256(self.jars / name) for name in OWN_JARS}
         self.assertEqual(manifest, {"version_code": 176, "base": app_ui_base(), "jars": jars})
         self.assertEqual(self.result.stdout, f"{update.name}: {', '.join(sorted(OWN_JARS))}\n")
+
+
+class BuildCoreTest(ScriptTest):
+    def build(self, os_name: str, arch: str) -> tuple[Call, dict[str, bytes]]:
+        tree = self.tmp / "tree"
+        libs = f"{LIBS}/{os_name}-{arch}"
+        self.fake(f"build-lib-{os_name}.sh", f"mkdir -p {libs}\necho core > {libs}/libsimplex\n", tree / f"scripts/desktop/build-lib-{os_name}.sh")
+        self.run_script("build-core.sh", os_name, arch, cwd=tree).check_returncode()
+        [build] = self.calls()
+        with tarfile.open(tree / "core/desktop-core.tar.gz") as core:
+            files = {member.name: core.extractfile(member).read() for member in core.getmembers() if member.isfile()}
+        return build, files
+
+    def test_mac_core_is_the_library_folder_without_vlc(self):
+        build, files = self.build("mac", "aarch64")
+        self.assertEqual((build.name, build.argv, build.env("SKIP_VLC")), ("build-lib-mac.sh", [], "1"))
+        self.assertEqual(files, {"./libsimplex": b"core\n"})
+
+    def test_windows_core_is_built_with_the_ghc_of_ghcup(self):
+        build, files = self.build("windows", "x86_64")
+        self.assertEqual((build.name, build.argv, build.env("SKIP_VLC")), ("build-lib-windows.sh", [], "1"))
+        self.assertTrue(build.env("PATH").endswith(":/c/ghcup/bin:/c/tools/ghc-*/bin"), build.env("PATH"))
+        self.assertEqual(files, {"./libsimplex": b"core\n"})
 
 
 class BuildLinuxPackagesTest(ScriptTest):
@@ -1122,9 +1392,10 @@ class CleanUpTest(ScriptTest):
             {"id": 2, "name": "android-apks-unsigned"},
             {"id": 3, "name": "android-bundle-unsigned"},
             {"id": 4, "name": "ios-archive-unsigned"},
-            {"id": 5, "name": "android-core-arm64-v8a"},
+            {"id": 5, "name": "android-core-arm64-v8a-0f1e"},
             {"id": 6, "name": "android-app"},
             {"id": 7, "name": "desktop-test-report"},
+            {"id": 8, "name": "desktop-linux-core-ubuntu-22.04-x86_64-5c8b2c0a6c745bc1-ghc9.6.3-0f1e"},
         ]
     }
     APPROVALS = ["api", f"repos/{REPOSITORY}/actions/runs/9/approvals", "--jq", '[.[] | select(.state == "rejected")] | length']
@@ -1303,6 +1574,15 @@ class PublishTest(ScriptTest):
         [create] = [call.argv for call in self.calls("gh")]
         self.assertEqual(create[create.index("--notes") + 1], f"{self.notes}\n\nMissing from this release: Windows, Android")
         self.assertEqual(self.calls("apksigner-35.0.0"), [])
+
+    def test_release_notes_list_the_changes_after_the_versions(self):
+        changes = f"Changes since 7.1.5-175:\n- core: a change ({REPOSITORY}#8401)\nAll changes: https://github.com/{REPOSITORY}/compare/a...b"
+        self.respond("gh", RELEASE_URL)
+        self.publish(**self.secrets, CHANGES=changes, MISSING="Windows").check_returncode()
+        [create] = [call.argv for call in self.calls("gh")]
+        notes = create[create.index("--notes") + 1]
+        self.assertEqual(notes, f"{self.notes}\n\n{changes}\n\nMissing from this release: Windows")
+        self.assertNotIn("Commits:", notes.split("\n"))
 
     def test_release_without_desktop_builds_has_the_apks(self):
         shutil.rmtree(self.desktop)
@@ -1599,6 +1879,8 @@ class MacosScriptsTest(unittest.TestCase):
     def test_scripts_of_macos_runners_need_no_more_than_bash_3_2(self):
         scripts = macos_scripts()
         known = {
+            "scripts/ci/internal-release/approved-run.sh",
+            "scripts/ci/internal-release/build-core.sh",
             "scripts/ci/internal-release/testflight.sh",
             "scripts/ci/internal-release/ios-archive.sh",
             "scripts/ci/internal-release/build-numbers.sh",

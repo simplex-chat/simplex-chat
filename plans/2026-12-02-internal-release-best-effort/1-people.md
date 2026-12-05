@@ -48,7 +48,7 @@ Today every upload waits for every build and every test, and the Android build w
 - R4 (U1, U2). The release notes name the platforms missing from the release.
 - R5 (U3). To repeat a failed build first, the owner cancels the run at the approval, then re-runs its failed jobs: builds that passed keep their files, and the approval is requested again.
 - R6 (U4). The schedule starts at 02:00 UTC. The iOS test of a release stops after 3 hours 30 minutes. A release does not wait for build.yml: its result and failed jobs are among the results before the approval.
-- R7 (U5). When the core sources are unchanged, a release takes the core libraries of the last release the owner approved. Otherwise it builds them with the Haskell caches. Tagged public releases keep building from source without caches.
+- R7 (U5). When the core sources and toolchain are unchanged, a release takes the core libraries of the last release the owner approved. Otherwise it builds them with the Haskell caches. Tagged public releases keep building from source without caches.
 - R8 (U6). After a rejection, or after both uploads passed, the release files of the run are deleted. After a failed upload or a cancellation they stay for 30 days, for a re-run.
 - R9 (U1). Each published file is still checked against the digest that its build job gave.
 
@@ -71,7 +71,7 @@ Today every upload waits for every build and every test, and the Android build w
 
 0. Fixes of the first test release: Google's reply printed when a Play request fails; the Windows build with the release's desktop build number, checked after the msi.
 1. Release what passed: R1–R6, R8, R9; the Android test without the 32-bit test app.
-2. Caches for internal releases: R7's core libraries of the last approved release and Haskell caches, the build container from build.yml's image cache, a Gradle dependency cache.
+2. Caches for internal releases: R7's core libraries of the last approved release and Haskell caches, a Gradle dependency cache.
 3. macOS signing and notarization in a macOS job after the approval.
 4. Into master: a revert of the test commits of #8414, then master-test-release merged into master.
 

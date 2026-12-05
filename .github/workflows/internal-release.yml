@@ -15,6 +15,10 @@ permissions:
 concurrency:
   group: internal-release
 
+env:
+  GHC_VER: 9.6.3
+  CABAL_VER: 3.10.2.0
+
 jobs:
   start:
     name: Build numbers
@@ -25,14 +29,28 @@ jobs:
       numbers: ${{ steps.numbers.outputs.numbers }}
       testflight: ${{ steps.testflight.outputs.open }}
       core-hash: ${{ steps.core-hash.outputs.hash }}
+      gradle-hash: ${{ steps.gradle-hash.outputs.hash }}
+      changes: ${{ steps.changes.outputs.changes }}
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: The last approved release
+        id: approved
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/approved-run.sh
 
       - name: Build numbers above master and the last release
         id: numbers
         env:
           GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ steps.approved.outputs.sha }}
         run: scripts/ci/internal-release/build-numbers.sh next >> "$GITHUB_OUTPUT"
 
       - name: TestFlight train of the marketing version
@@ -42,6 +60,19 @@ jobs:
       - name: Hash of the core and the app's fixed part, for the UI updates
         id: core-hash
         run: echo "hash=${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'apps/multiplatform/common/src/commonMain/cpp/desktop/**', 'apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/platform/CoreBindings.kt', 'apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/views/helpers/UiUpdates.kt') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Hash of the Gradle build files, for the Gradle caches
+        id: gradle-hash
+        run: echo "hash=${{ hashFiles('apps/multiplatform/**/*.gradle*', 'apps/multiplatform/gradle.properties', 'apps/multiplatform/gradle/wrapper/gradle-wrapper.properties') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Changes since the last approved release, for the release notes
+        id: changes
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ steps.approved.outputs.sha }}
+        run: scripts/ci/internal-release/changes.sh "$SINCE"
 
   android-core-arm64:
     name: Android core library arm64-v8a
@@ -54,6 +85,7 @@ jobs:
       CORE_ARCH: aarch64
     outputs:
       digests: ${{ steps.files.outputs.digests }}
+      name: ${{ steps.core.outputs.name }}
     steps: &android-core
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -61,17 +93,40 @@ jobs:
           fetch-depth: 0
           filter: tree:0
 
+      - name: Core library name
+        id: core
+        run: echo "name=android-core-$CORE_ABI-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
+
+      - name: Download core library
+        id: download
+        if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: ${{ runner.temp }}/core
+          run-id: ${{ steps.approved.outputs.run-id }}
+          github-token: ${{ github.token }}
+
       - name: Build core library
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         run: scripts/ci/android/build-core.sh "$RUNNER_TEMP/core/android-core-$CORE_ABI.tar.gz" "$CORE_ARCH"
 
       - name: Upload core library
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: android-core-${{ env.CORE_ABI }}
+          name: ${{ steps.core.outputs.name }}
           path: ${{ runner.temp }}/core/android-core-${{ env.CORE_ABI }}.tar.gz
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
+          overwrite: true
 
       - name: Digest of the core library
         id: files
@@ -88,6 +143,7 @@ jobs:
       CORE_ARCH: armv7a
     outputs:
       digests: ${{ steps.files.outputs.digests }}
+      name: ${{ steps.core.outputs.name }}
     steps: *android-core
 
   test-android:
@@ -96,7 +152,7 @@ jobs:
     if: needs.start.outputs.release == 'true'
     uses: ./.github/workflows/android-emu.yml
     with:
-      core: android-core-arm64-v8a
+      core: ${{ needs.android-core-arm64.outputs.name }}
 
   test-desktop:
     name: Desktop app tests
@@ -142,25 +198,141 @@ jobs:
           NUMBERS: ${{ needs.start.outputs.numbers }}
         run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
 
+      - name: Core library name
+        id: core
+        env:
+          IMAGE: ${{ matrix.hash }}
+        run: echo "name=desktop-linux-core-ubuntu-${{ matrix.os }}-${{ matrix.arch }}-${IMAGE:7:16}-ghc$GHC_VER-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh', 'scripts/ci/desktop-linux/build-core.sh', 'Dockerfile.build') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
+
+      - name: Download core library
+        id: download
+        if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: core
+          run-id: ${{ steps.approved.outputs.run-id }}
+          github-token: ${{ github.token }}
+
       - name: Free disk space
         run: scripts/ci/linux_util_free_space.sh
 
       - name: Start the build container
         run: |
-          docker build -f Dockerfile.build -t build --build-arg TAG=${{ matrix.os }} --build-arg HASH=${{ matrix.hash }} \
-            --build-arg USER_UID="$(id -u)" --build-arg USER_GID="$(id -g)" .
+          for attempt in 1 2 3; do
+            docker build -f Dockerfile.build -t build --build-arg TAG=${{ matrix.os }} --build-arg HASH=${{ matrix.hash }} --build-arg GHC="$GHC_VER" \
+              --build-arg USER_UID="$(id -u)" --build-arg USER_GID="$(id -g)" . && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 60
+          done
+          mkdir -p ~/.cabal ~/.gradle/caches ~/.gradle/wrapper
           docker run -t -d --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined --name builder \
+            -e CABAL_DIR=/home/builder/.cabal -v ~/.cabal:/home/builder/.cabal \
+            -v ~/.gradle/caches:/home/builder/.gradle/caches -v ~/.gradle/wrapper:/home/builder/.gradle/wrapper \
             -v /home/runner/work/_temp:/home/runner/work/_temp -v "$GITHUB_WORKSPACE:/project" build
 
+      - name: Compute cache key prefixes
+        id: keys
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        run: |
+          toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
+          target=ubuntu-${{ matrix.os }}-${{ matrix.arch }}-ghc$GHC_VER-$toolchain
+          echo "deps=deps-$target" >> "$GITHUB_OUTPUT"
+          echo "dist=dist-core-$target" >> "$GITHUB_OUTPUT"
+
+      - name: Restore dependencies from cache
+        id: restore-deps
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cabal/store
+          key: ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-
+            ${{ steps.keys.outputs.deps }}-
+
+      - name: Restore build directory from cache
+        id: restore-build
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            dist-newstyle/*
+            !dist-newstyle/src
+          key: ${{ steps.keys.outputs.dist }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ${{ steps.keys.outputs.dist }}-${{ github.ref_name }}-
+            ${{ steps.keys.outputs.dist }}-
+
       - name: Build core library
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         shell: docker exec -t builder sh -eu {0}
         run: |
           cabal update
+          scripts/ci/prune-old-builds.sh dist-newstyle
+          rm -rf dist-newstyle/build/*/ghc-*/simplex-chat-*/build/deps
           scripts/ci/desktop-linux/build-core.sh core/desktop-core.tar.gz
+
+      - name: Compute dependency cache key
+        id: hash-deps
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        run: echo "hash=$(ls ~/.cabal/store/ghc-*/ | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Save dependencies to cache
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.keys.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cabal/store
+          key: ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-${{ steps.hash-deps.outputs.hash }}
+
+      - name: Save build directory to cache
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            dist-newstyle/*
+            !dist-newstyle/src
+          key: ${{ steps.keys.outputs.dist }}-${{ github.ref_name }}-${{ github.sha }}
+
+      - name: Upload core library
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: core/desktop-core.tar.gz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Restore Gradle dependencies from cache
+        id: restore-gradle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-ubuntu-${{ matrix.os }}-${{ matrix.arch }}-${{ needs.start.outputs.gradle-hash }}
+          restore-keys: gradle-ubuntu-${{ matrix.os }}-${{ matrix.arch }}-
 
       - name: Build the deb and the AppImage
         shell: docker exec -t builder sh -eu {0}
         run: scripts/ci/internal-release/build-linux-packages.sh "${{ matrix.os }}" "${{ matrix.arch }}" "${{ needs.start.outputs.core-hash }}"
+
+      - name: Save Gradle dependencies to cache
+        if: steps.restore-gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.restore-gradle.outputs.cache-primary-key }}
 
       - name: Name the packages and make the UI update
         env:
@@ -175,6 +347,7 @@ jobs:
           path: out
           retention-days: 30
           if-no-files-found: error
+          overwrite: true
 
       - name: Digests of the packages
         id: files
@@ -212,28 +385,139 @@ jobs:
       - name: Point Command Line Tools SDK to Xcode SDK
         run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
 
-      - name: Setup Haskell
-        uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
-        with:
-          ghc-version: 9.6.3
-          cabal-version: 3.10.2.0
+      - name: Install OpenSSL
+        run: brew install openssl@3.0
 
-      - name: Build core library
+      - name: Prepare cabal.project.local
         env:
           OPENSSL: ${{ matrix.openssl }}/openssl@3.0
         run: |
-          brew install openssl@3.0
           printf 'ignore-project: False\npackage simplexmq\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n\npackage direct-sqlcipher\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n    flags: +openssl\n' \
             "$OPENSSL" "$OPENSSL" "$OPENSSL" "$OPENSSL" > cabal.project.local
-          SKIP_VLC=1 scripts/desktop/build-lib-mac.sh
-          mkdir -p core
-          tar -C apps/multiplatform/common/src/commonMain/cpp/desktop/libs/mac-${{ matrix.arch }} -czf core/desktop-core.tar.gz .
+
+      - name: Core library name and cache keys
+        id: core
+        run: |
+          toolchain=$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)
+          openssl=$(brew list --versions openssl@3.0 | shasum -a 256 | cut -c1-16)
+          echo "name=desktop-macos-core-${{ matrix.arch }}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-$openssl-${{ hashFiles('src/**', 'cabal.project', 'cabal.project.local', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-mac.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "ghcup=ghcup-${{ matrix.runner }}-${{ matrix.arch }}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "deps=deps-${{ matrix.runner }}-${{ matrix.arch }}-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "libffi=libffi-${{ matrix.arch }}-$toolchain-${{ hashFiles('scripts/desktop/build-lib-mac.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
+
+      - name: Download core library
+        id: download
+        if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: core
+          run-id: ${{ steps.approved.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Restore toolchain from cache
+        id: restore-toolchain
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.core.outputs.ghcup }}
+
+      - name: Setup Haskell
+        id: haskell
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Save toolchain to cache
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.core.outputs.ghcup }}
+
+      - name: Restore dependencies from cache
+        id: restore-deps
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.haskell.outputs.cabal-store }}
+          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-
+            ${{ steps.core.outputs.deps }}-
+
+      - name: Restore libffi from cache
+        id: restore-libffi
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: /tmp/libffi-*/*-apple-darwin*/.libs
+          key: ${{ steps.core.outputs.libffi }}
+
+      - name: Build core library
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        run: scripts/ci/internal-release/build-core.sh mac ${{ matrix.arch }}
+
+      - name: Compute dependency cache key
+        id: hash-deps
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        run: echo "hash=$(ls '${{ steps.haskell.outputs.cabal-store }}'/ghc-*/ | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Save dependencies to cache
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.core.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.haskell.outputs.cabal-store }}
+          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ steps.hash-deps.outputs.hash }}
+
+      - name: Save libffi to cache
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-libffi.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: /tmp/libffi-*/*-apple-darwin*/.libs
+          key: ${{ steps.core.outputs.libffi }}
+
+      - name: Upload core library
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: core/desktop-core.tar.gz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
 
       - name: Setup Java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: corretto
           java-version: 17
+
+      - name: Restore Gradle dependencies from cache
+        id: restore-gradle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ matrix.runner }}-${{ matrix.arch }}-${{ needs.start.outputs.gradle-hash }}
+          restore-keys: gradle-${{ matrix.runner }}-${{ matrix.arch }}-
 
       - name: Build the dmg, signed and notarized on master, and the UI update
         env:
@@ -244,6 +528,15 @@ jobs:
           SKIP_LIB: 1
         run: scripts/ci/internal-release/build-macos-dmg.sh "${{ matrix.arch }}" "${{ matrix.compose }}" "${{ needs.start.outputs.core-hash }}"
 
+      - name: Save Gradle dependencies to cache
+        if: steps.restore-gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.restore-gradle.outputs.cache-primary-key }}
+
       - name: Upload the dmg
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -251,6 +544,7 @@ jobs:
           path: out
           retention-days: 30
           if-no-files-found: error
+          overwrite: true
 
       - name: Digests of the dmg and the UI update
         id: files
@@ -287,11 +581,40 @@ jobs:
             cmake:p
             python:p
 
+      - name: Core library name and cache keys
+        id: core
+        shell: msys2 {0}
+        run: |
+          toolchain=$(gcc --version | sha256sum | cut -c1-16)
+          echo "name=desktop-windows-core-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'scripts/desktop/build-lib-windows.sh', 'scripts/desktop/prepare-openssl-windows.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "deps=deps-windows-x86_64-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "openssl=openssl-windows-x86_64-$toolchain-${{ hashFiles('scripts/desktop/prepare-openssl-windows.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: approved
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
+
+      - name: Download core library
+        id: download
+        if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: core
+          run-id: ${{ steps.approved.outputs.run-id }}
+          github-token: ${{ github.token }}
+
       - name: Setup Haskell
+        id: haskell
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
         with:
-          ghc-version: 9.6.3
-          cabal-version: 3.10.2.0
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
 
       - name: Configure pagefile
         uses: simplex-chat/configure-pagefile-action@a3b6ebd6b634da88790d9c58d4b37a7f4a7b8708
@@ -300,19 +623,75 @@ jobs:
           maximum-size: 16GB
           disk-root: "C:"
 
+      - name: Restore dependencies from cache
+        id: restore-deps
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.haskell.outputs.cabal-store }}
+          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-
+            ${{ steps.core.outputs.deps }}-
+
+      - name: Restore OpenSSL from cache
+        id: restore-openssl
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: dist-newstyle/openssl-*
+          key: ${{ steps.core.outputs.openssl }}
+
       - name: Build core library
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         shell: msys2 {0}
-        run: |
-          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
-          SKIP_VLC=1 scripts/desktop/build-lib-windows.sh
-          mkdir -p core
-          tar -C apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64 -czf core/desktop-core.tar.gz .
+        run: scripts/ci/internal-release/build-core.sh windows x86_64
+
+      - name: Compute dependency cache key
+        id: hash-deps
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        shell: msys2 {0}
+        run: echo "hash=$(ls "$(cygpath -u '${{ steps.haskell.outputs.cabal-store }}')"/ghc-*/ | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Save dependencies to cache
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.core.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.haskell.outputs.cabal-store }}
+          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ steps.hash-deps.outputs.hash }}
+
+      - name: Save OpenSSL to cache
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-openssl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: dist-newstyle/openssl-*
+          key: ${{ steps.core.outputs.openssl }}
+
+      - name: Upload core library
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: core/desktop-core.tar.gz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
 
       - name: Setup Java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: corretto
           java-version: 17
+
+      - name: Restore Gradle dependencies from cache
+        id: restore-gradle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-windows-x86_64-${{ needs.start.outputs.gradle-hash }}
+          restore-keys: gradle-windows-x86_64-
 
       - name: Build numbers of the release
         shell: bash
@@ -332,11 +711,20 @@ jobs:
           echo "${{ needs.start.outputs.core-hash }}" > "$libs/core-hash"
           rm -rf apps/multiplatform/build/links/windows-x64
           ln -sfT "../../common/src/commonMain/cpp/desktop/libs/windows-x86_64/" apps/multiplatform/build/links/windows-x64
-          (cd apps/multiplatform && ./gradlew -Psimplex.assets.dir=../../assets createDistributable packageMsi)
+          (cd apps/multiplatform && ./gradlew --no-daemon -Psimplex.assets.dir=../../assets createDistributable packageMsi)
           mkdir out
           cp apps/multiplatform/release/main/msi/*imple*.msi out/simplex-desktop-windows-x86_64.msi
           app=apps/multiplatform/release/main/app/SimpleX
           python scripts/ci/internal-release/ui-zip.py "$app/app" "$app/runtime/release" out
+
+      - name: Save Gradle dependencies to cache
+        if: steps.restore-gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.restore-gradle.outputs.cache-primary-key }}
 
       - name: Build numbers of the msi and the UI update
         shell: bash
@@ -353,6 +741,7 @@ jobs:
           path: out
           retention-days: 30
           if-no-files-found: error
+          overwrite: true
 
       - name: Digests of the msi and the UI update
         id: files
@@ -384,16 +773,26 @@ jobs:
           distribution: corretto
           java-version: 17
 
+      - name: Restore Gradle dependencies from cache
+        id: restore-gradle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ needs.start.outputs.gradle-hash }}
+          restore-keys: gradle-android-
+
       - name: Download core library
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: android-core-arm64-v8a
+          name: ${{ needs.android-core-arm64.outputs.name }}
           path: ${{ runner.temp }}/core
 
       - name: Download core library for armv7a
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: android-core-armeabi-v7a
+          name: ${{ needs.android-core-armv7a.outputs.name }}
           path: ${{ runner.temp }}/core
 
       - name: Check the core libraries against the digests of their build jobs
@@ -415,6 +814,15 @@ jobs:
           cp android/build/outputs/apk/foss/release/android-foss-armeabi-v7a-release-unsigned.apk "$RUNNER_TEMP/apk/simplex-armv7a.apk"
           cp android/build/outputs/bundle/googleRelease/*.aab "$RUNNER_TEMP/bundle/simplex.aab"
 
+      - name: Save Gradle dependencies to cache
+        if: steps.restore-gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.restore-gradle.outputs.cache-primary-key }}
+
       - name: Upload the APKs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -422,6 +830,7 @@ jobs:
           path: ${{ runner.temp }}/apk
           retention-days: 30
           if-no-files-found: error
+          overwrite: true
 
       - name: Upload the bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -430,6 +839,7 @@ jobs:
           path: ${{ runner.temp }}/bundle
           retention-days: 30
           if-no-files-found: error
+          overwrite: true
 
       - name: Digests of the APKs and the bundle
         id: files
@@ -457,6 +867,31 @@ jobs:
           NUMBERS: ${{ needs.start.outputs.numbers }}
         run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
 
+      - name: Core library name
+        id: core
+        run: echo "name=ios-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/internal-release/ios-archive.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
+
+      - name: Download core library
+        id: download
+        if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: ${{ runner.temp }}/ios
+          run-id: ${{ steps.approved.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Delete a partly downloaded core library
+        if: steps.download.outcome == 'failure'
+        run: rm -f "$RUNNER_TEMP/ios/pkg-ios-aarch64-swift-json.zip"
+
       - name: Use the macOS 26 SDK
         run: scripts/ci/ios-sim/use-macos26-sdk.sh
 
@@ -480,10 +915,22 @@ jobs:
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
+          overwrite: true
 
       - name: Digest of the archive
         id: files
         run: python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/ios/SimpleX.xcarchive.zip" archive >> "$GITHUB_OUTPUT"
+
+      - name: Upload core library
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: ${{ runner.temp }}/ios/pkg-ios-aarch64-swift-json.zip
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: warn
+          overwrite: true
 
   report:
     name: Builds and tests
@@ -639,6 +1086,7 @@ jobs:
         env:
           NUMBERS: ${{ needs.start.outputs.numbers }}
           MISSING: ${{ needs.report.outputs.missing }}
+          CHANGES: ${{ needs.start.outputs.changes }}
           PLAY_SHARING_URL: ${{ steps.play.outputs.url }}
           DESKTOP_UI_UPDATE_KEY: ${{ secrets.DESKTOP_UI_UPDATE_KEY }}
           ANDROID_TEST_KEYSTORE: ${{ secrets.ANDROID_TEST_KEYSTORE }}
