@@ -260,8 +260,10 @@ Pictures of chat items are decoded by the core in its sandbox (`chat_image_open_
 (`chatPictureSize`) or within 4320 × 4320 in full screen (`MAX_PICTURE_SIZE`), there within 1024 × 1024 (`PREVIEW_PICTURE_SIZE`)
 when the core refuses the picture at full size, or the picture's refusal: a picture refused by the
 core or in a format it does not decode is shown as the sender's preview with the mark of a failed file, and a tap shows
-that it cannot be shown. The core writes the pixels in the picture's own colour space, and the bitmaps of every picture
-it decodes are tagged with that space: Display P3 when the core reports that profile, sRGB otherwise
+that it cannot be shown. The core writes the pixels in sRGB or in Display P3, converting the colours of a picture with
+another ICC profile into Display P3 when the picture's gamut is wider than sRGB and into sRGB otherwise, and the bitmaps
+of every picture it decodes are tagged with the space it reports: Display P3 when the core reports that profile, sRGB
+otherwise
 (`OpenedPicture.frame`, the one bitmap that the core writes the frames of an opened picture into). `SimpleAndAnimatedImageView` and `FullScreenImageView` play an animation, a picture with more
 than one frame, with `rememberAnimatedImage(picture, hidden)` in `platform/AnimatedImage.kt`, which opens the picture
 again once its frames can be seen and returns the frame to draw. The core writes the first frame after the last one, so each further play reads the
