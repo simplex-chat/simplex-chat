@@ -270,8 +270,10 @@ frame clock, and decoding pauses while the window is minimized or hidden, while 
 while a full screen modal covers the chat. A frame declared at 10 ms or less is shown for 100 ms and others for at least
 20 ms; the wait after a frame is the longer of its duration and its decode time, less the time it waited for the frame
 clock. An animation stops on the frame it
-reached when a frame is decoded in more than a second, when its frames cost too much to decode (a debt of 2 for a frame
-decoded in more than 100 ms, less 1 for any other, up to 4), or when a later frame is not decoded. The chat list preview
+reached when a frame is decoded in more than a second or when its frames cost too much to decode (a debt of 2 for a
+frame decoded in more than 100 ms, less 1 for any other, up to 4). When a later frame is not decoded, the frames before
+it keep playing, each play from the picture opened again, as the core decodes no frame of an opened picture after a
+failed one; an animation whose first frame is not decoded stops. The chat list preview
 (`smallView`) stays a still image.
 
 ### Pictures in Messages
