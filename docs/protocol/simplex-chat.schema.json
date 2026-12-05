@@ -215,6 +215,16 @@
         }
       }
     },
+    "msgScope": {
+      "discriminator": "type",
+      "mapping": {
+        "member": {
+          "properties": {
+            "memberId": {"ref": "base64url"}
+          }
+        }
+      }
+    },
     "fileInvitation": {
       "properties": {
         "fileName": {"type": "string"},
@@ -552,6 +562,7 @@
           },
           "optionalProperties": {
             "memberId": {"ref": "base64url"},
+            "scope": {"ref": "msgScope"},
             "asGroup": {"type": "boolean"}
           }
         }

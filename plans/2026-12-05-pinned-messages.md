@@ -34,7 +34,7 @@ After:
 - When two people pin and unpin one message at the same time, every participant ends with the action of the later time.
 - A member who joins a group or channel with "Recent history" on receives the 100 most recent pins of current owners, admins and moderators, with their messages, also when the messages are older than the 100 most recent ones.
 - A member who joined after a message had left the 100-message history, and before the message was pinned, does not see that pin. The pin is applied if the message is received later.
-- An app or a core of an earlier release ignores pins. A forwarding admin or a relay of an earlier release does not forward pins, so its members do not receive them.
+- A core of an earlier release ignores pins. A forwarding admin or a relay of an earlier release does not forward pins, so its members do not receive them. An earlier desktop app linked to a mobile of this release shows the pin event lines as invalid items.
 - The public web page of a channel is unchanged.
 
 ```
@@ -197,7 +197,7 @@ group           group lock; user role >= moderator and active (assertUserGroupRo
                 recipients of getGroupRecipients (as for reactions, :1045)
                 asGroup = sendAsGroup' (Messages.hs:122)
                 memberId of each item: chatItemMember (Messages.hs:374), as for reactions (:1052)
-                x.msg.pin per item, signed, one batch (sendGroupSignedMessages)
+                x.msg.pin per item, signed, one batch (sendGroupMessages)
 notes           no event, no event line
 stored          the action with its signed message; event lines; CRChatItemsPinned
 ```
@@ -223,7 +223,7 @@ flowchart TD
 
 - 1:1 chats: `processEvent` (Subscriber.hs:595).
 - Groups: `processEvent` (:1092) and `processForwardedMsg` (:4152), next to `groupMsgReaction` (:2226). The role is the sender's role at receipt; in channels the signature is required (`withVerifiedMsg`, :4182).
-- An applied action is reported by `CEvtChatItemsPinned` when the item is or was pinned; the event line `CIRcvMsgPin` is by the sender (`CDGroupRcv`) or by the channel for `asGroup` (`CDChannelRcv`), at the broker time of the event. A linked pending pin adds its event line after the message, at the broker time of the message, by the pinner or by the channel (`pin_as_group`).
+- An applied action is reported by `CEvtChatItemsPinned` when the item is or was pinned; the event line `CIRcvMsgPin` is by the sender (`CDGroupRcv`) or by the channel for `asGroup` (`CDChannelRcv`), at the broker time of the event. A pending action is linked only when its pinner is a current moderator, admin or owner, and an owner for `pin_as_group`. A linked pending pin adds its event line after the message, also when the message is received as an update, at the broker time of the message, by the pinner or by the channel.
 - Relays apply pins as members and forward them.
 
 ```mermaid
@@ -291,7 +291,7 @@ can pin          1:1 chats: messages can be sent to the contact (sndReady); note
 item menu        Pin / Unpin, after Forward
 selection        Pin / Unpin in the toolbar: Unpin when all selected are pinned
 pinned bar       below the chat toolbar, above the items, also in member support chats
-                 pin icon, "Pinned message" or "Pinned message n of N", one line of text or the file name
+                 pin icon, "Pinned message" or "Pinned message n of N", one line of the item text (ChatItem.text: text, voice message with duration, or file name)
                  tap: scroll to the item (loaded around it when not loaded), then the next older pin
                  list button with 2 or more pins
 pinned list      iOS: sheet, newest pin first; tap: scroll to the item; swipe: Unpin for users who can pin
