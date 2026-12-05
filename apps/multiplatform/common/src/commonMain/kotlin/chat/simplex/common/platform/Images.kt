@@ -156,8 +156,6 @@ fun pickedAnimation(uri: URI): ShownFrames? =
 
 private fun isJpegOrPngFile(uri: URI): Boolean = fileHeader(uri)?.let(::isJpegOrPng) == true
 
-fun hasSandboxSignature(uri: URI): Boolean = fileHeader(uri)?.let { header -> ImageFileType.entries.any { it.matches(header) } } == true
-
 private fun fileHeader(uri: URI): ByteArray? =
   try {
     uri.inputStream()?.use { stream -> ByteArray(12).also { DataInputStream(stream).readFully(it) } }
