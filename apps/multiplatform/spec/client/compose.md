@@ -171,6 +171,7 @@ Used within `MediaPreview` to track the source type:
 - `SimpleImage(uri: URI)` -- still image
 - `AnimatedImage(uri: URI)` -- GIF or animated WebP
 - `Video(uri: URI, duration: Int)` -- video with duration in seconds
+- `File(uri: URI)` -- animation sent as a file attachment, shown in the strip as its first frame
 
 ---
 
@@ -315,7 +316,7 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 
 **`processPickedMedia`** (line ~300):
 1. For each URI, determines type (image, animated image, video).
-2. Images: each image is opened by core in its sandbox as a picked file (`isAnimImage`, `readPictureInfo`, `chat_image_open_picked_file`), except an image with the JPEG or PNG signature, which core opens only as a still picture; an image that core opens as an animation, with more than one frame, or as the first frame of an animation outside core's bounds of animations, is sent as its file (`AnimatedImage`); others are sent as images (`SimpleImage`). The preview is made by core from the file (`resizeImageFileToStrSize`), from the first frame of an animation; the preview of an image for which core returns no preview is made from the bitmap of `getBitmapFromUri`, decoded by core in its sandbox as a picked file and converted by the platform only from a format the sandbox does not decode.
+2. Images: each image is opened by core in its sandbox as a picked file (`pickedAnimation`, `readPictureInfo`, `chat_image_open_picked_file`), except an image with the JPEG or PNG signature, which core opens only as a still picture; an image that core opens as an animation, with more than one frame, or as the first frame of an animation outside core's bounds of animations, is sent as its file (`AnimatedImage`); an animation that core opens as its first frame beyond the limits of pictures from others (status 4, `FirstFrameBeyondReceivedLimits`) is sent as a file attachment (`UploadContent.File`, `MCFile`), as recipients' apps would not show it; others are sent as images (`SimpleImage`). The preview is made by core from the file (`resizeImageFileToStrSize`), from the first frame of an animation; the preview of an image for which core returns no preview is made from the bitmap of `getBitmapFromUri`, decoded by core in its sandbox as a picked file and converted by the platform only from a format the sandbox does not decode.
 3. Videos: Extracts thumbnail and duration, creates `Video` upload content.
 4. Generates base64 preview thumbnails (max 14KB).
 5. Sets `ComposePreview.MediaPreview` with thumbnails and content list.

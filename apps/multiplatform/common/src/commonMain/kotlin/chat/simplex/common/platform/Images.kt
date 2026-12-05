@@ -102,10 +102,16 @@ fun openPicture(key: PictureKey): PictureResult<OpenedPicture> {
   val info = IntArray(7)
   val handle = chatImageOpen(key.source, key.maxSize, info)
   return when {
-    handle != 0L -> PictureResult.Opened(OpenedPicture(handle, PictureInfo(info[0], info[1], info[2], info[3], info[4] != 0, if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb, if (info[5] == 3) ShownFrames.FirstFrame else ShownFrames.AllFrames)))
+    handle != 0L -> PictureResult.Opened(OpenedPicture(handle, PictureInfo(info[0], info[1], info[2], info[3], info[4] != 0, if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb, shownFrames(info[5]))))
     info[5] == 1 -> PictureResult.Unsupported
     else -> PictureResult.Refused
   }
+}
+
+private fun shownFrames(status: Int): ShownFrames = when (status) {
+  3 -> ShownFrames.FirstFrame
+  4 -> ShownFrames.FirstFrameBeyondReceivedLimits
+  else -> ShownFrames.AllFrames
 }
 
 fun decodePicture(key: PictureKey): PictureResult<DecodedPicture> = readPicture(key) { it.firstFrame() }
@@ -138,8 +144,10 @@ enum class ImageFileType(val signatures: List<List<Int?>>) {
 
 fun isJpegOrPng(data: ByteArray): Boolean = ImageFileType.JPEG.matches(data) || ImageFileType.PNG.matches(data)
 
-fun isAnimImage(uri: URI): Boolean =
-  !isJpegOrPngFile(uri) && readPictureInfo(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE)).let { it is PictureResult.Opened && (it.value.frameCount > 1 || it.value.shownFrames == ShownFrames.FirstFrame) }
+fun pickedAnimation(uri: URI): ShownFrames? =
+  if (isJpegOrPngFile(uri)) null
+  else (readPictureInfo(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE)) as? PictureResult.Opened)?.value
+    ?.takeIf { it.frameCount > 1 || it.shownFrames != ShownFrames.AllFrames }?.shownFrames
 
 private fun isJpegOrPngFile(uri: URI): Boolean = fileHeader(uri)?.let(::isJpegOrPng) == true
 

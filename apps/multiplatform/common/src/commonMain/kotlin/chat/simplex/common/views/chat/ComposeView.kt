@@ -377,12 +377,13 @@ suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text:
       isImage(uri) -> {
         // Image
         fun bitmapPreview() = getBitmapFromUri(uri, withAlertOnException = !AlertManager.shared.hasAlertsShown())?.let { resizeImageToStrSize(it, maxDataSize = 14000) }
-        if (isAnimImage(uri)) {
+        val animation = pickedAnimation(uri)
+        if (animation != null) {
           // It's a gif or webp
           val fileSize = getFileSize(uri)
           if (fileSize != null && fileSize <= maxFileSize) {
             preview = resizeImageFileToStrSize(uri, maxDataSize = 14000) ?: bitmapPreview()
-            UploadContent.AnimatedImage(uri)
+            if (animation == ShownFrames.FirstFrameBeyondReceivedLimits) UploadContent.File(uri) else UploadContent.AnimatedImage(uri)
           } else {
             showLargeFileAlert(fileSize ?: 0, value.sendIncognito, chatModel.currentUser.value?.profile)
             null
