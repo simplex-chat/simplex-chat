@@ -38,8 +38,10 @@ flowchart LR
 | Your SimpleX name | One name for your public channel and contact address.<br>Primary: I have a code.<br>Text button: I already have a name. |
 | 2·1 Enter your code | The code field with Paste.<br>Below it, green: Name code of dynamism.simplex.<br>Primary: Continue. |
 | 3·1 Bring in a name | Rows: Name code (masked, ✓), Name, Until, Opens.<br>Note: Moved into this app, it is controlled by your recovery key, and its name code can no longer be used for it.<br>Checkbox: I accept the SimpleX Names Conditions of Use.<br>Primary: Move into this app. |
+| 1·4 Set up your recovery key | Shown on Move into this app when the device has no recovery key ([images/1-02-flow-store.png](2026-11-26-names-in-app/images/1-02-flow-store.png)).<br>Your names are on a public blockchain, and this key on this device controls them. SimpleX does not hold this key.<br>Primary: Create a new key.<br>I already have a key belongs to the recovery release and is not shown. |
+| 1·4a Your key is created | A sheet: It's on this device and controls your names. Save it now, or later from your name's screen.<br>The words masked; Show shows them, Hide masks them; the copy icon copies them.<br>Primary: Continue, then the move as from 3·1. |
 | 3·2 Moving | Steps: Released, Moving, Shown.<br>Note: The name is moved from its name code to this app on this device, at no charge.<br>Row: Until.<br>Primary: Close. |
-| 3·3 The name is in your app | dynamism.simplex is yours, controlled by your recovery key. Its name code can no longer be used for it.<br>Steps: Released, Moved, Shown, all done.<br>Note: The name is shown on Alice's address now.<br>Row: Until.<br>Primary: Close. |
+| 3·3 The name is in your app | dynamism.simplex is yours, controlled by your recovery key. Its name code can no longer be used for it.<br>Steps: Released, Moved, Shown, all done.<br>Note: The name is shown on Alice's address now.<br>Row: Until.<br>Primary: Close.<br>Text button, until the words were shown once: Save your key, which opens 1·4a. |
 
 3·1 when the record does not open the profile's address:
 
