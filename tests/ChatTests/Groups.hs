@@ -213,6 +213,7 @@ chatGroupTests = do
     it "pins recorded for the apps" testGroupPinsRecorded
     it "pin of a message not received yet applies when it arrives" testGroupPinPending
     it "moderator pins in a member support chat" testGroupPinSupportScope
+    it "earlier action of another moderator does not override a later pin" testGroupPinLaterActionWins
     it "receivers reject pins of members, as group and from the future" testGroupPinRejected
   describe "group delivery receipts" $ do
     it "should send delivery receipts in group" testSendGroupDeliveryReceipts
@@ -7784,23 +7785,47 @@ testGroupPinPending ps = do
     pendingPins cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT count(1) FROM chat_item_pins WHERE chat_item_id IS NULL" :: IO [[Int]]
 
 testGroupPinSupportScope :: HasCallStack => TestParams -> IO ()
-testGroupPinSupportScope =
-  testChat2 aliceProfile bobProfile $
-    \alice bob -> do
+testGroupPinSupportScope ps = do
+  events <- newTVarIO []
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordItemEvent events evt}} testOpts {markRead = False} "bob" bobProfile $ \bob -> do
       createGroup2' "team" alice (bob, GRMember) True
       bob ##> "/_send #1(_support) text help"
       bob <# "#team (support) help"
       alice <# "#team (support: bob) bob> help"
       helpId <- lastItemId alice
-      alice ##> ("/_pin #1(_support:2) " <> helpId <> " on")
-      alice <## "#team (support: bob) pinned: help"
-      bob <## "#team (support) pinned: help"
+      eventsFixture "pins/support-pinned" events $ do
+        alice ##> ("/_pin #1(_support:2) " <> helpId <> " on")
+        alice <## "#team (support: bob) pinned: help"
+        bob <## "#team (support) pinned: help"
+        (length <$> readTVarIO events) `shouldEventuallyReturn` 2
       bob ##> "/_get pinned #1(_support)"
       bob <# "#team (support) help"
       alice ##> "/_get pinned #1(_support:2)"
       alice <# "#team (support: bob) bob> help"
       alice ##> ("/_pin #1 " <> helpId <> " off")
       alice <## "bad chat command: messages are not in this chat scope"
+
+testGroupPinLaterActionWins :: HasCallStack => TestParams -> IO ()
+testGroupPinLaterActionWins =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
+      alice #> "#team agenda"
+      [bob, cath] *<# "#team alice> agenda"
+      agendaId <- itemSharedMsgId alice
+      aliceMemId <- memberIdByName cath "alice"
+      ts <- getCurrentTime
+      bob ##> "/pin #team agenda"
+      bob <## "#team pinned: agenda"
+      alice <## "#team pinned: agenda"
+      cath <## "#team pinned: agenda"
+      aliceConnId <- relayConnIdToMember alice "cath"
+      agentSendBody alice aliceConnId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing $ XMsgPin agendaId (Just aliceMemId) Nothing Nothing False (addUTCTime (-60) ts)
+      alice #> "#team after"
+      [bob, cath] *<# "#team alice> after"
+      cath ##> "/_get pinned #1"
+      cath <# "#team alice> agenda"
 
 testGroupPinRejected :: HasCallStack => TestParams -> IO ()
 testGroupPinRejected =

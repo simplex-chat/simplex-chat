@@ -1079,11 +1079,8 @@ processChatCommand cxt nm = \case
   APIPinChatItems (ChatRef cType chatId scope) itemIds pin -> withUser $ \user -> case cType of
     CTDirect -> withContactLock "pinChatItems" chatId $ do
       (ct, items) <- getCommandDirectChatItems user chatId itemIds
-      unless (all sharedPinAllowed items) $ throwCmdError "message cannot be pinned"
-      changed <- changedPins items
-      let pinEvent (CChatItem _ ChatItem {meta = CIMeta {itemSharedMsgId}}, pinTs) =
-            (\msgId -> XMsgPin msgId Nothing Nothing Nothing pin pinTs) <$> itemSharedMsgId
-          pinEvents = mapMaybe (\cp -> (cp,) <$> pinEvent cp) changed
+      changed <- changedPins fst =<< sharedPinItems items
+      let pinEvents = map (\((cci, msgId), pinTs) -> ((cci, pinTs), XMsgPin msgId Nothing Nothing Nothing pin pinTs)) changed
       forM_ (L.nonEmpty pinEvents) $ \pinEvents' -> do
         msgs <- sendDirectContactMessages user ct $ L.map snd pinEvents'
         forM_ (zip (map fst pinEvents) msgs) $ \case
@@ -1096,16 +1093,16 @@ processChatCommand cxt nm = \case
     CTGroup -> withGroupLock "pinChatItems" chatId $ do
       (g@(GIK gInfo@GroupInfo {membership} _), items) <- getCommandGroupChatItems user chatId itemIds
       assertUserGroupRole gInfo GRModerator
-      unless (all sharedPinAllowed items) $ throwCmdError "message cannot be pinned"
+      shared <- sharedPinItems items
       itemScopes <- withFastStore $ \db -> mapM (getGroupChatScopeInfoForItem db cxt user gInfo . cChatItemId) items
       unless (all ((scope ==) . fmap toChatScope) itemScopes) $ throwCmdError "messages are not in this chat scope"
       chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
       recipients <- getGroupRecipients cxt user gInfo chatScopeInfo groupKnockingVersion
-      changed <- changedPins items
+      changed <- changedPins fst shared
       let asGroup = sendAsGroup' gInfo scope
-          pinEvent (CChatItem _ ci@ChatItem {meta = CIMeta {itemSharedMsgId}}, pinTs) =
-            (\msgId -> XMsgPin msgId (memberId' <$> chatItemMember gInfo ci) (toMsgScope gInfo <$> chatScopeInfo) (justTrue asGroup) pin pinTs) <$> itemSharedMsgId
-          pinEvents = mapMaybe (\cp -> (cp,) <$> pinEvent cp) changed
+          pinEvent (cci@(CChatItem _ ci), msgId) pinTs =
+            ((cci, pinTs), XMsgPin msgId (memberId' <$> chatItemMember gInfo ci) (toMsgScope gInfo <$> chatScopeInfo) (justTrue asGroup) pin pinTs)
+          pinEvents = map (uncurry pinEvent) changed
       forM_ (L.nonEmpty pinEvents) $ \pinEvents' -> do
         (msgs, _) <- sendGroupSignedMessages user g scope asGroup recipients $ L.map (\(_, evt) -> (groupMsgSigning True g evt, evt)) pinEvents'
         forM_ (L.zip (L.map fst pinEvents') msgs) $ \case
@@ -1119,20 +1116,25 @@ processChatCommand cxt nm = \case
     CTLocal -> do
       (nf, items) <- getCommandLocalChatItems user chatId itemIds
       unless (all (\(CChatItem _ ci) -> ciPinAllowed ci) items) $ throwCmdError "message cannot be pinned"
-      changed <- changedPins items
+      changed <- changedPins id items
       withFastStore' $ \db -> forM_ changed $ \(cci, pinTs) -> setChatItemPin db (cChatItemId cci) (ChatItemPin pin pinTs Nothing Nothing)
       items' <- withFastStore $ \db -> mapM (getLocalChatItem db user chatId . cChatItemId) items
       pure $ CRChatItemsPinned user $ map (\(CChatItem md ci) -> AChatItem SCTLocal md (LocalChat nf) ci) items'
     CTContactRequest -> throwCmdError "not supported"
     CTContactConnection -> throwCmdError "not supported"
     where
-      sharedPinAllowed :: CChatItem c -> Bool
-      sharedPinAllowed (CChatItem _ ci@ChatItem {meta = CIMeta {itemSharedMsgId}}) = ciPinAllowed ci && isJust itemSharedMsgId
-      changedPins :: [CChatItem c] -> CM [(CChatItem c, UTCTime)]
-      changedPins items = do
+      sharedPinItems :: [CChatItem c] -> CM [(CChatItem c, SharedMsgId)]
+      sharedPinItems = maybe (throwCmdError "message cannot be pinned") pure . mapM sharedPinItem
+        where
+          sharedPinItem :: CChatItem c' -> Maybe (CChatItem c', SharedMsgId)
+          sharedPinItem cci@(CChatItem _ ci@ChatItem {meta = CIMeta {itemSharedMsgId}})
+            | ciPinAllowed ci = (cci,) <$> itemSharedMsgId
+            | otherwise = Nothing
+      changedPins :: (x -> CChatItem c) -> [x] -> CM [(x, UTCTime)]
+      changedPins toItem xs = do
         currentTs <- liftIO getCurrentTime
-        withFastStore' $ \db -> forM (filter (\(CChatItem _ ci) -> ciPinChanged pin ci) items) $ \cci ->
-          (cci,) . maybe currentTs (max currentTs . addUTCTime 0.001) <$> getChatItemPinTs db (cChatItemId cci)
+        withFastStore' $ \db -> forM (filter (\x -> case toItem x of CChatItem _ ci -> ciPinChanged pin ci) xs) $ \x ->
+          (x,) . maybe currentTs (max currentTs . addUTCTime 0.001) <$> getChatItemPinTs db (cChatItemId $ toItem x)
   APIGetPinnedChatItems (ChatRef cType chatId scope) -> withUser $ \user -> case cType of
     CTDirect -> withFastStore $ \db -> do
       ct <- getContact db cxt user chatId
