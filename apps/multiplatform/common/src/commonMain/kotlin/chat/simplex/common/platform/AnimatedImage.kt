@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import java.util.concurrent.ConcurrentHashMap
 
 private const val MAX_UNSPECIFIED_FRAME_DURATION_MS = 10
 private const val DEFAULT_FRAME_DURATION_MS = 100L
@@ -27,14 +28,19 @@ fun rememberAnimatedImage(picture: LoadedPicture, hidden: () -> Boolean = { fals
 @OptIn(ExperimentalCoroutinesApi::class)
 private val animationDecoder = Dispatchers.Default.limitedParallelism(2)
 
+internal val stoppedAnimations: MutableSet<PictureKey> = ConcurrentHashMap.newKeySet()
+
 internal suspend fun playAnimation(key: PictureKey, hidden: () -> Boolean, showFrame: (ImageBitmap) -> Unit) {
+  if (key in stoppedAnimations) return
   try {
+    awaitFramesAreSeen(hidden)
     var playback: Playback? = null
     while (true) {
       val opened = openPicture(key)
       if (opened !is PictureResult.Opened) return
       val end = opened.value.use { picture -> playFrames(picture, playback ?: Playback(picture.info).also { playback = it }, hidden, showFrame) }
-      if (end == PlaybackEnd.Finished) return
+      if (end == PlaybackEnd.Stopped) stoppedAnimations += key
+      if (end != PlaybackEnd.FrameFailed) return
     }
   } catch (e: CancellationException) {
     throw e
@@ -49,7 +55,7 @@ private class Playback(info: PictureInfo) {
   var debt = 0
 }
 
-private enum class PlaybackEnd { Finished, FrameFailed }
+private enum class PlaybackEnd { Finished, Stopped, FrameFailed }
 
 private suspend fun playFrames(picture: OpenedPicture, playback: Playback, hidden: () -> Boolean, showFrame: (ImageBitmap) -> Unit): PlaybackEnd {
   while (true) {
@@ -63,7 +69,7 @@ private suspend fun playFrames(picture: OpenedPicture, playback: Playback, hidde
       if (duration < 0) {
         if (index == 0) {
           Log.d(TAG, "Animation frame not decoded, stopping")
-          return PlaybackEnd.Finished
+          return PlaybackEnd.Stopped
         }
         Log.d(TAG, "Animation frame not decoded, playing the frames before it")
         playback.frames = index
@@ -73,7 +79,7 @@ private suspend fun playFrames(picture: OpenedPicture, playback: Playback, hidde
       showFrame(picture.frame.rewrapped())
       if (playback.debt >= MAX_SLOW_FRAME_DEBT || !frameCostWithinBounds(decodedIn)) {
         Log.d(TAG, "Animation too expensive to decode, stopping on this frame")
-        return PlaybackEnd.Finished
+        return PlaybackEnd.Stopped
       }
       delay(frameWait(frameDuration(duration), decodedIn) - (startedDecoding - awaitingFrame) / 1_000_000)
     }

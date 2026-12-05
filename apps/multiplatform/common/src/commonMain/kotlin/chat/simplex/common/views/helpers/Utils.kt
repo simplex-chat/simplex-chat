@@ -149,6 +149,7 @@ expect fun getAppFileUri(fileName: String): URI
 
 fun clearImageCaches() {
   decodedPictures.clear()
+  stoppedAnimations.clear()
 }
 
 suspend fun getLoadedImage(file: CIFile?, maxSize: IntSize): PictureResult<LoadedPicture>? {

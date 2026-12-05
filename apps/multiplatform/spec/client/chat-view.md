@@ -264,7 +264,7 @@ that it cannot be shown. The core writes the pixels in the picture's own colour 
 it decodes are tagged with that space: Display P3 when the core reports that profile, sRGB otherwise
 (`OpenedPicture.frame`, the one bitmap that the core writes the frames of an opened picture into). `SimpleAndAnimatedImageView` and `FullScreenImageView` play an animation, a picture with more
 than one frame, with `rememberAnimatedImage(picture, hidden)` in `platform/AnimatedImage.kt`, which opens the picture
-again and returns the frame to draw. The core writes the first frame after the last one, so each further play reads the
+again once its frames can be seen and returns the frame to draw. The core writes the first frame after the last one, so each further play reads the
 frames of the same opened picture. Frames are decoded off the UI thread on two threads of the shared pool, at the
 frame clock, and decoding pauses while the window is minimized or hidden, while the image is behind the privacy blur, and
 while a full screen modal covers the chat. A frame declared at 10 ms or less is shown for 100 ms and others for at least
@@ -273,7 +273,8 @@ clock. An animation stops on the frame it
 reached when a frame is decoded in more than a second or when its frames cost too much to decode (a debt of 2 for a
 frame decoded in more than 100 ms, less 1 for any other, up to 4). When a later frame is not decoded, the frames before
 it keep playing, each play from the picture opened again, as the core decodes no frame of an opened picture after a
-failed one; an animation whose first frame is not decoded stops. The chat list preview
+failed one; an animation whose first frame is not decoded stops. An animation that stopped is not opened again until
+the cache of decoded pictures is cleared (`stoppedAnimations`). The chat list preview
 (`smallView`) stays a still image.
 
 ### Pictures in Messages
