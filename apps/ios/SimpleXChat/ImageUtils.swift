@@ -91,13 +91,19 @@ public struct ImageFrame {
     public let durationMs: Int
 }
 
+enum ShownFrames {
+    case allFrames
+    case firstFrame
+    case firstFrameBeyondReceivedLimits
+}
+
 public final class ImageFrames {
     public let width: Int
     public let height: Int
     public let frameCount: Int
     public let loopCount: Int
     public let hasAlpha: Bool
-    let firstFrameOfAnimation: Bool
+    let shownFrames: ShownFrames
     private let colourSpace: CGColorSpace
     private let api: ChatImageAPI
     private let handle: UnsafeMutableRawPointer
@@ -110,7 +116,11 @@ public final class ImageFrames {
         frameCount = Int(info.frame_count)
         loopCount = Int(info.loop_count)
         hasAlpha = info.has_alpha != 0
-        firstFrameOfAnimation = info.status == 3
+        shownFrames = switch info.status {
+        case 3: .firstFrame
+        case 4: .firstFrameBeyondReceivedLimits
+        default: .allFrames
+        }
         colourSpace = CGColorSpace(name: info.colour_profile == 1 ? CGColorSpace.displayP3 : CGColorSpace.sRGB)!
     }
 
@@ -186,12 +196,10 @@ public func decodeImage(_ request: ImageRequest) -> DecodedImage {
     case let .opened(frames):
         guard let frame = frames.nextFrame() else { return .refused }
         let image = UIImage(cgImage: frame.image)
-        return if frames.frameCount > 1 {
-            .animated(image)
-        } else if frames.firstFrameOfAnimation {
-            .firstFrameOfAnimation(image)
-        } else {
-            .still(image)
+        return switch frames.shownFrames {
+        case .allFrames: frames.frameCount > 1 ? .animated(image) : .still(image)
+        case .firstFrame: .firstFrameOfAnimation(image)
+        case .firstFrameBeyondReceivedLimits: .firstFrameBeyondReceivedLimits(image)
         }
     case .unsupported: return .unsupported
     case .refused: return .refused
