@@ -720,6 +720,97 @@ class EarlierRunTest(ScriptTest):
         self.assertEqual(copy, (scripts / "desktop-linux/earlier-run.sh").read_text())
 
 
+class ApprovedRunTest(ScriptTest):
+    RUNS = [
+        "api",
+        f"repos/{REPOSITORY}/actions/workflows/internal-release.yml/runs?status=completed&per_page=100",
+        "--jq",
+        '.workflow_runs[] | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | .id',
+    ]
+
+    def setUp(self):
+        super().setUp()
+        self.fake("gh", GH)
+        self.output = self.tmp / "output"
+        self.output.write_text("")
+
+    def approved_run(self, runs: list[tuple[int, str]], *responses: dict | list | None) -> subprocess.CompletedProcess:
+        self.respond("gh", {"workflow_runs": [{"id": run, "event": event} for run, event in runs]}, *responses)
+        return self.run_script("approved-run.sh", "core-1", cwd=self.tmp, GITHUB_REPOSITORY=REPOSITORY, GITHUB_OUTPUT=str(self.output))
+
+    @staticmethod
+    def approvals(*states: str, environment: str = "internal-release") -> list[dict]:
+        return [{"state": state, "environments": [{"name": environment}, {"name": environment}]} for state in states]
+
+    @staticmethod
+    def artifacts(*expired: bool) -> dict:
+        return {"artifacts": [{"name": "core-1", "expired": state} for state in expired]}
+
+    @staticmethod
+    def checks(run: int, artifacts: bool = False) -> list[list[str]]:
+        approvals = [
+            "api",
+            f"repos/{REPOSITORY}/actions/runs/{run}/approvals",
+            "--jq",
+            '[.[] | select(any(.environments[]; .name == "internal-release")) | .state] | unique == ["approved"]',
+        ]
+        core = ["api", f"repos/{REPOSITORY}/actions/runs/{run}/artifacts?name=core-1", "--jq", "any(.artifacts[]; .expired | not)"]
+        return [approvals, core] if artifacts else [approvals]
+
+    def requests(self) -> list[list[str]]:
+        return [call.argv for call in self.calls("gh")]
+
+    def assert_used(self, result: subprocess.CompletedProcess, run: int | None, line: str) -> None:
+        self.assertEqual((result.returncode, result.stdout), (0, f"core-1: {line}\n"))
+        self.assertEqual(self.output.read_text(), f"run-id={run}\n" if run else "")
+
+    def test_core_of_the_last_approved_release_is_used(self):
+        result = self.approved_run([(3, "schedule"), (2, "push"), (1, "workflow_dispatch")], [], self.approvals("approved"), self.artifacts(False))
+        self.assert_used(result, 2, "from run 2, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(3), *self.checks(2, artifacts=True)])
+
+    def test_core_missing_from_the_last_approved_release_is_built(self):
+        for artifacts in [self.artifacts(), self.artifacts(True)]:
+            with self.subTest(artifacts):
+                shutil.rmtree(self.tmp / "responses" / "gh", ignore_errors=True)
+                shutil.rmtree(self.tmp / "calls")
+                (self.tmp / "calls").mkdir()
+                result = self.approved_run([(2, "schedule"), (1, "schedule")], self.approvals("approved"), artifacts, self.approvals("approved"), self.artifacts(False))
+                self.assert_used(result, None, "not in run 2, the last approved release")
+                self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, artifacts=True)])
+
+    def test_releases_with_a_rejection_are_not_used(self):
+        result = self.approved_run(
+            [(3, "schedule"), (2, "schedule"), (1, "push")], self.approvals("rejected"), self.approvals("approved", "rejected"), self.approvals("approved"), self.artifacts(False)
+        )
+        self.assert_used(result, 1, "from run 1, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(3), *self.checks(2), *self.checks(1, artifacts=True)])
+
+    def test_approvals_of_other_environments_are_not_counted(self):
+        result = self.approved_run([(2, "workflow_dispatch"), (1, "schedule")], self.approvals("approved", environment="app-sim-claude"), self.approvals("approved"), self.artifacts(False))
+        self.assert_used(result, 1, "from run 1, the last approved release")
+
+    def test_runs_of_other_events_are_not_checked(self):
+        result = self.approved_run([(3, "pull_request"), (2, "workflow_run"), (1, "schedule")], self.approvals("approved"), self.artifacts(False))
+        self.assert_used(result, 1, "from run 1, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(1, artifacts=True)])
+
+    def test_failed_requests_leave_the_core_to_be_built(self):
+        result = self.approved_run([(2, "schedule"), (1, "schedule")], None, self.approvals("approved"), None)
+        self.assert_used(result, None, "not in run 1, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(2), *self.checks(1, artifacts=True)])
+
+    def test_core_is_built_without_an_approved_release(self):
+        result = self.approved_run([(1, "schedule")], [])
+        self.assert_used(result, None, "no approved release")
+
+    def test_failed_runs_request_fails(self):
+        self.respond("gh", None)
+        result = self.run_script("approved-run.sh", "core-1", cwd=self.tmp, GITHUB_REPOSITORY=REPOSITORY, GITHUB_OUTPUT=str(self.output))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((result.stdout, self.output.read_text()), ("", ""))
+
+
 class BuildPassedTest(ScriptTest):
     def setUp(self):
         super().setUp()
@@ -1122,9 +1213,10 @@ class CleanUpTest(ScriptTest):
             {"id": 2, "name": "android-apks-unsigned"},
             {"id": 3, "name": "android-bundle-unsigned"},
             {"id": 4, "name": "ios-archive-unsigned"},
-            {"id": 5, "name": "android-core-arm64-v8a"},
+            {"id": 5, "name": "android-core-arm64-v8a-0f1e"},
             {"id": 6, "name": "android-app"},
             {"id": 7, "name": "desktop-test-report"},
+            {"id": 8, "name": "desktop-linux-core-ubuntu-22.04-x86_64-5c8b2c0a6c745bc1-ghc9.6.3-0f1e"},
         ]
     }
     APPROVALS = ["api", f"repos/{REPOSITORY}/actions/runs/9/approvals", "--jq", '[.[] | select(.state == "rejected")] | length']
@@ -1599,6 +1691,7 @@ class MacosScriptsTest(unittest.TestCase):
     def test_scripts_of_macos_runners_need_no_more_than_bash_3_2(self):
         scripts = macos_scripts()
         known = {
+            "scripts/ci/internal-release/approved-run.sh",
             "scripts/ci/internal-release/testflight.sh",
             "scripts/ci/internal-release/ios-archive.sh",
             "scripts/ci/internal-release/build-numbers.sh",
