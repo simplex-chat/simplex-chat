@@ -1,0 +1,336 @@
+[
+  {
+    "result": {
+      "chatItems": [
+        {
+          "chatInfo": {
+            "groupInfo": {
+              "chatSettings": {
+                "enableNtfs": "all",
+                "favorite": false
+              },
+              "chatTags": [],
+              "chatTs": "1970-01-01T00:00:00Z",
+              "createdAt": "1970-01-01T00:00:00Z",
+              "fullGroupPreferences": {
+                "commands": [],
+                "comments": {
+                  "enable": "off"
+                },
+                "directMessages": {
+                  "enable": "on"
+                },
+                "editing": {
+                  "enable": "off"
+                },
+                "files": {
+                  "enable": "on"
+                },
+                "fullDelete": {
+                  "enable": "off"
+                },
+                "history": {
+                  "enable": "on"
+                },
+                "msgPriority": {
+                  "enable": "on",
+                  "role": "admin"
+                },
+                "reactions": {
+                  "enable": "on"
+                },
+                "reports": {
+                  "enable": "on"
+                },
+                "sessions": {
+                  "enable": "off"
+                },
+                "signMessages": {
+                  "enable": "off"
+                },
+                "simplexLinks": {
+                  "enable": "on"
+                },
+                "support": {
+                  "enable": "on"
+                },
+                "timedMessages": {
+                  "enable": "off",
+                  "ttl": 86400
+                },
+                "voice": {
+                  "enable": "on"
+                }
+              },
+              "groupId": 1,
+              "groupProfile": {
+                "displayName": "team",
+                "fullName": "",
+                "groupPreferences": {
+                  "directMessages": {
+                    "enable": "on"
+                  },
+                  "history": {
+                    "enable": "on"
+                  }
+                }
+              },
+              "groupSummary": {
+                "currentMembers": 3
+              },
+              "localAlias": "",
+              "localDisplayName": "team",
+              "membersRequireAttention": 0,
+              "membership": {
+                "blockedByAdmin": false,
+                "createdAt": "1970-01-01T00:00:00Z",
+                "groupId": 1,
+                "groupMemberId": 2,
+                "indexInGroup": 1,
+                "invitedBy": {
+                  "byContactId": 2,
+                  "type": "contact"
+                },
+                "invitedByGroupMemberId": 1,
+                "localDisplayName": "cath",
+                "memberCategory": "user",
+                "memberChatVRange": {
+                  "maxVersion": 23,
+                  "minVersion": 9
+                },
+                "memberContactId": 1,
+                "memberContactProfileId": 1,
+                "memberId": "memberId0",
+                "memberProfile": {
+                  "displayName": "cath",
+                  "fullName": "",
+                  "localAlias": "",
+                  "preferences": {
+                    "calls": {
+                      "allow": "yes"
+                    },
+                    "commands": [],
+                    "files": {
+                      "allow": "always"
+                    },
+                    "fullDelete": {
+                      "allow": "no"
+                    },
+                    "reactions": {
+                      "allow": "yes"
+                    },
+                    "sessions": {
+                      "allow": "no"
+                    },
+                    "timedMessages": {
+                      "allow": "yes"
+                    },
+                    "voice": {
+                      "allow": "yes"
+                    }
+                  },
+                  "profileId": 1,
+                  "shortDescr": "Catherine"
+                },
+                "memberPubKey": "memberPubKey",
+                "memberRole": "member",
+                "memberSettings": {
+                  "showMessages": true
+                },
+                "memberStatus": "connected",
+                "updatedAt": "1970-01-01T00:00:00Z"
+              },
+              "updatedAt": "1970-01-01T00:00:00Z",
+              "useRelays": false,
+              "userMemberProfileSentAt": "1970-01-01T00:00:00Z"
+            },
+            "type": "group"
+          },
+          "chatItem": {
+            "chatDir": {
+              "groupMember": {
+                "activeConn": {
+                  "agentConnId": "agentConnId",
+                  "authErrCounter": 0,
+                  "connChatVersion": 23,
+                  "connId": 2,
+                  "connLevel": 0,
+                  "connStatus": {
+                    "type": "ready"
+                  },
+                  "connType": "member",
+                  "contactConnInitiated": false,
+                  "createdAt": "1970-01-01T00:00:00Z",
+                  "entityId": 1,
+                  "localAlias": "",
+                  "peerChatVRange": {
+                    "maxVersion": 23,
+                    "minVersion": 9
+                  },
+                  "pqEncryption": false,
+                  "pqSupport": false,
+                  "quotaErrCounter": 0,
+                  "viaGroupLink": false
+                },
+                "blockedByAdmin": false,
+                "createdAt": "1970-01-01T00:00:00Z",
+                "groupId": 1,
+                "groupMemberId": 1,
+                "indexInGroup": 0,
+                "invitedBy": {
+                  "type": "unknown"
+                },
+                "localDisplayName": "alice",
+                "memberCategory": "host",
+                "memberChatVRange": {
+                  "maxVersion": 23,
+                  "minVersion": 9
+                },
+                "memberContactId": 2,
+                "memberContactProfileId": 2,
+                "memberId": "memberId1",
+                "memberProfile": {
+                  "displayName": "alice",
+                  "fullName": "",
+                  "localAlias": "",
+                  "preferences": {
+                    "calls": {
+                      "allow": "yes"
+                    },
+                    "commands": [],
+                    "files": {
+                      "allow": "always"
+                    },
+                    "fullDelete": {
+                      "allow": "no"
+                    },
+                    "reactions": {
+                      "allow": "yes"
+                    },
+                    "sessions": {
+                      "allow": "no"
+                    },
+                    "timedMessages": {
+                      "allow": "yes"
+                    },
+                    "voice": {
+                      "allow": "yes"
+                    }
+                  },
+                  "profileId": 2,
+                  "shortDescr": "Alice"
+                },
+                "memberPubKey": "memberPubKey",
+                "memberRole": "owner",
+                "memberSettings": {
+                  "showMessages": true
+                },
+                "memberStatus": "connected",
+                "updatedAt": "1970-01-01T00:00:00Z"
+              },
+              "type": "groupRcv"
+            },
+            "content": {
+              "msgContent": {
+                "text": "agenda",
+                "type": "text"
+              },
+              "type": "rcvMsgContent"
+            },
+            "mentions": {},
+            "meta": {
+              "createdAt": "1970-01-01T00:00:00Z",
+              "deletable": false,
+              "editable": false,
+              "hasLink": false,
+              "itemEdited": false,
+              "itemId": 23,
+              "itemSharedMsgId": "itemSharedMsgId",
+              "itemStatus": {
+                "type": "rcvNew"
+              },
+              "itemText": "agenda",
+              "itemTs": "1970-01-01T00:00:00Z",
+              "pinnedAt": "1970-01-01T00:00:00Z",
+              "showGroupAsSender": false,
+              "updatedAt": "1970-01-01T00:00:00Z",
+              "userMention": false
+            },
+            "reactions": []
+          }
+        }
+      ],
+      "type": "newChatItems",
+      "user": {
+        "activeOrder": 1,
+        "activeUser": true,
+        "agentUserId": "1",
+        "autoAcceptGroupInvitations": false,
+        "autoAcceptMemberContacts": false,
+        "clientService": false,
+        "fullPreferences": {
+          "calls": {
+            "allow": "yes"
+          },
+          "commands": [],
+          "files": {
+            "allow": "always"
+          },
+          "fullDelete": {
+            "allow": "no"
+          },
+          "reactions": {
+            "allow": "yes"
+          },
+          "sessions": {
+            "allow": "no"
+          },
+          "timedMessages": {
+            "allow": "yes"
+          },
+          "voice": {
+            "allow": "yes"
+          }
+        },
+        "localDisplayName": "cath",
+        "profile": {
+          "displayName": "cath",
+          "fullName": "",
+          "localAlias": "",
+          "preferences": {
+            "calls": {
+              "allow": "yes"
+            },
+            "commands": [],
+            "files": {
+              "allow": "always"
+            },
+            "fullDelete": {
+              "allow": "no"
+            },
+            "reactions": {
+              "allow": "yes"
+            },
+            "sessions": {
+              "allow": "no"
+            },
+            "timedMessages": {
+              "allow": "yes"
+            },
+            "voice": {
+              "allow": "yes"
+            }
+          },
+          "profileId": 1,
+          "shortDescr": "Catherine"
+        },
+        "sendRcptsContacts": true,
+        "sendRcptsSmallGroups": true,
+        "showNtfs": true,
+        "userChatRelay": false,
+        "userContactId": 1,
+        "userId": 1
+      }
+    }
+  }
+]

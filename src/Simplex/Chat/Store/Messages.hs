@@ -398,8 +398,7 @@ getPendingGroupMessages db groupMemberId =
       (Only groupMemberId)
   where
     pendingGroupMessage (msgId, sharedMsgId, msgBody, chatBinding_ :: Maybe ChatBinding, sigs_ :: Maybe ByteString) =
-      let signedMsg_ = SignedMsg <$> chatBinding_ <*> (sigs_ >>= eitherToMaybe . smpDecode) <*> pure msgBody
-       in SndMessage {msgId, sharedMsgId, msgBody, signedMsg_}
+      SndMessage {msgId, sharedMsgId, msgBody, signedMsg_ = toSignedMsg chatBinding_ sigs_ (Just msgBody)}
 
 deletePendingGroupMessage :: DB.Connection -> Int64 -> MessageId -> IO ()
 deletePendingGroupMessage db groupMemberId messageId =
@@ -3814,7 +3813,7 @@ linkPendingGroupPin db GroupInfo {groupId} itemMemberId sharedMsgId itemId = do
             <> " ORDER BY pin_ts DESC LIMIT 1) RETURNING pinned, pin_ts"
         )
         (itemId, currentTs, groupId, itemMemberId, sharedMsgId)
-  DB.execute db ("DELETE FROM chat_item_pins WHERE " <> pendingPinCond) (groupId, itemMemberId, sharedMsgId)
+  forM_ pin_ $ \_ -> DB.execute db ("DELETE FROM chat_item_pins WHERE " <> pendingPinCond) (groupId, itemMemberId, sharedMsgId)
   pure $ pin_ >>= \(BI pinned, pinTs) -> pinTs <$ guard pinned
 
 pendingPinCond :: Query
@@ -3857,20 +3856,26 @@ getGroupHistoryPins db GroupInfo {groupId} count =
   reverse . map toPin
     <$> DB.query
       db
-      [sql|
-        SELECT p.chat_item_id, p.pin_ts, p.pin_group_member_id, p.pin_chat_binding, p.pin_signatures, p.pin_msg_body
-        FROM chat_item_pins p
-        JOIN chat_items i ON i.chat_item_id = p.chat_item_id
-        JOIN group_members pm ON pm.group_member_id = p.pin_group_member_id
-        JOIN group_member_status_predicates sp ON sp.member_status = pm.member_status
-        WHERE p.group_id = ? AND p.pinned = 1 AND p.pin_msg_body IS NOT NULL
-          AND sp.current_member = 1 AND pm.member_role IN (?,?,?)
-          AND i.include_in_history = 1 AND i.item_deleted = 0
-        ORDER BY p.pin_ts DESC, p.chat_item_id DESC
-        LIMIT ?
-      |]
+      ( [sql|
+          SELECT p.chat_item_id, p.pin_ts, p.pin_group_member_id, p.pin_chat_binding, p.pin_signatures, p.pin_msg_body
+          FROM chat_item_pins p
+          JOIN chat_items i ON i.chat_item_id = p.chat_item_id
+          JOIN group_members pm ON pm.group_member_id = p.pin_group_member_id
+          WHERE p.group_id = ? AND p.pinned = 1 AND p.pin_msg_body IS NOT NULL
+            AND pm.member_role IN (?,?,?)
+            AND i.include_in_history = 1 AND i.item_deleted = 0
+            AND
+        |]
+          <> currentPinner
+          <> " ORDER BY p.pin_ts DESC, p.chat_item_id DESC LIMIT ?"
+      )
       (groupId, GRModerator, GRAdmin, GROwner, count)
   where
+#if defined(dbPostgres)
+    currentPinner = "is_current_member(pm.member_status)"
+#else
+    currentPinner = "pm.member_status IN (SELECT member_status FROM group_member_status_predicates WHERE current_member = 1)"
+#endif
     toPin :: (ChatItemId, UTCTime, Maybe GroupMemberId, Maybe ChatBinding, Maybe ByteString, Maybe ByteString) -> (ChatItemId, ChatItemPin)
     toPin (itemId, pinTs, pinMember, cb_, sigs_, body_) =
       (itemId, ChatItemPin {pinned = True, pinTs, pinMember, pinMsg = toSignedMsg cb_ sigs_ body_})

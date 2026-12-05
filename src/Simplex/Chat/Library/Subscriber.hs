@@ -2264,9 +2264,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             else pure Nothing
 
     directMsgPin :: Contact -> SharedMsgId -> Bool -> UTCTime -> MsgMeta -> CM ()
-    directMsgPin ct@Contact {contactId} sharedMsgId pin pinTs msgMeta
-      | futurePinTs pinTs brokerTs = messageError "x.msg.pin: pin time is in the future"
-      | otherwise = pinItem `catchCINotFound` \_ -> pure ()
+    directMsgPin ct@Contact {contactId} sharedMsgId pin pinTs msgMeta =
+      ifM (futurePinTs pinTs brokerTs) (messageError "x.msg.pin: pin time is in the future") (pinItem `catchCINotFound` \_ -> pure ())
       where
         brokerTs = metaBrokerTs msgMeta
         pinItem = do
@@ -2274,7 +2273,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           let itemId = chatItemId' ci
           updated <- applyItemPin ci $ ChatItemPin pin pinTs Nothing Nothing
           when updated $ do
-            CChatItem md' ci' <- withStore $ \db -> getDirectChatItem db user contactId itemId
+            CChatItem md' ci' <- withStore $ \db -> getDirectCIWithReactions db user ct itemId
             toView $ CEvtChatItemsPinned user [AChatItem SCTDirect md' (DirectChat ct) ci']
             when (ciPinChanged pin ci) $ createInternalChatItem user (CDDirectRcv ct) (CIRcvMsgPin $ CIMsgPin pin itemId) (Just brokerTs)
 
@@ -2282,8 +2281,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     groupMsgPin g m sharedMsgId itemMemberId scope_ asGroup_ pin pinTs RcvMessage {signedMsg_} brokerTs
       | memberRole' m < GRModerator = messageError "x.msg.pin: member is not allowed to pin messages" $> Nothing
       | asGroup && memberRole' m < GROwner = messageError "x.msg.pin: member is not allowed to pin as group" $> Nothing
-      | futurePinTs pinTs brokerTs = messageError "x.msg.pin: pin time is in the future" $> Nothing
-      | otherwise = pinItem `catchCINotFound` \_ -> pinPending
+      | otherwise =
+          ifM (futurePinTs pinTs brokerTs) (messageError "x.msg.pin: pin time is in the future" $> Nothing) (pinItem `catchCINotFound` \_ -> pinPending)
       where
         asGroup = asGroup_ == Just True
         itemPin = ChatItemPin pin pinTs (Just $ groupMemberId' m) signedMsg_
@@ -2315,8 +2314,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       | ciPinAllowed ci = (&& (pinned || isJust pinnedAt)) <$> withStore' (\db -> setChatItemPin db (chatItemId' ci) itemPin)
       | otherwise = pure False
 
-    futurePinTs :: UTCTime -> UTCTime -> Bool
-    futurePinTs pinTs brokerTs = pinTs > addUTCTime nominalDay brokerTs
+    futurePinTs :: UTCTime -> UTCTime -> CM Bool
+    futurePinTs pinTs brokerTs = do
+      currentTs <- liftIO getCurrentTime
+      pure $ pinTs > addUTCTime nominalDay (min brokerTs currentTs)
 
     reactionAllowed :: Bool -> MsgReaction -> [MsgReaction] -> Bool
     reactionAllowed add reaction rs = (reaction `elem` rs) /= add && not (add && length rs >= maxMsgReactions)

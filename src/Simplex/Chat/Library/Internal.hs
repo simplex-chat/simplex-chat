@@ -1424,11 +1424,12 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
   (pins, (errs, items)) <- withStore' $ \db -> do
     pins <- getGroupHistoryPins db gInfo historyCount
     (pins,) . partitionEithers <$> getGroupHistoryItems db user gInfo m historyCount (map fst pins)
-  (errs', fwdMsgsByItem) <- partitionEithers <$> mapM (tryAllErrors . itemForwardMsgs) items
-  let errors = map ChatErrorStore errs <> errs'
+  itemResults <- mapM (\item -> (cChatItemId $ fst item,) <$> tryAllErrors (itemForwardMsgs item)) items
+  let (errs', fwdMsgsByItem) = partitionEithers $ map snd itemResults
+      errors = map ChatErrorStore errs <> errs'
   unless (null errors) $ toView $ CEvtChatErrors errors
-  let historyItemIds = map (cChatItemId . fst) items
-  pinFwdMsgs <- catMaybes <$> mapM pinForwardMsg (filter ((`elem` historyItemIds) . fst) pins)
+  let sentItemIds = [itemId | (itemId, Right (_ : _)) <- itemResults]
+  pinFwdMsgs <- catMaybes <$> mapM pinForwardMsg (filter ((`elem` sentItemIds) . fst) pins)
   -- signed items keep the author's original bytes/signature, unsigned are re-encoded; the welcome message
   -- (regular groups only; never channels) is an authored element -- all batch together in order.
   let fwdEls = map (uncurry encodeFwdElement) (concat fwdMsgsByItem <> pinFwdMsgs)

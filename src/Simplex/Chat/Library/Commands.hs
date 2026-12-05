@@ -1085,7 +1085,7 @@ processChatCommand cxt nm = \case
       forM_ (L.nonEmpty events) $ sendDirectContactMessages user ct
       withFastStore' $ \db -> forM_ changed $ \(cci, pinTs) -> setChatItemPin db (cChatItemId cci) (ChatItemPin pin pinTs Nothing Nothing)
       forM_ changed $ \(cci, _) -> createInternalChatItem user (CDDirectSnd ct) (CISndMsgPin $ CIMsgPin pin (cChatItemId cci)) Nothing
-      items' <- withFastStore $ \db -> mapM (getDirectChatItem db user chatId . cChatItemId) items
+      items' <- withFastStore $ \db -> mapM (getDirectCIWithReactions db user ct . cChatItemId) items
       pure $ CRChatItemsPinned user $ map (\(CChatItem md ci) -> AChatItem SCTDirect md (DirectChat ct) ci) items'
     CTGroup -> withGroupLock "pinChatItems" chatId $ do
       (g@(GIK gInfo@GroupInfo {membership} _), items) <- getCommandGroupChatItems user chatId itemIds

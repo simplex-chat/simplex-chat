@@ -322,7 +322,7 @@ ciContentToText = \case
   CISndGroupE2EEInfo e2eeInfo -> groupE2EInfoToText e2eeInfo
   CIRcvGroupE2EEInfo e2eeInfo -> groupE2EInfoToText e2eeInfo
   CIChatBanner -> "chat banner"
-  CISndMsgPin msgPin -> msgPinText msgPin
+  CISndMsgPin msgPin -> "you " <> msgPinText msgPin
   CIRcvMsgPin msgPin -> msgPinText msgPin
   CIInvalidJSON _ -> "invalid content JSON"
 

@@ -194,6 +194,7 @@ chatDirectTests = do
   describe "pinned messages" $ do
     it "either contact pins and unpins messages" testDirectPinnedMessages
     it "later action wins" testDirectPinLaterActionWins
+    it "pins recorded for the apps" testDirectPinsRecorded
   describe "delivery receipts" $ do
     it "should send delivery receipts" testSendDeliveryReceipts
     it "should send delivery receipts depending on configuration" testConfigureDeliveryReceipts
@@ -3691,8 +3692,8 @@ testDirectPinnedMessages =
       bob ##> "/_get pinned @2"
       bob <# "@alice how are you"
       bob <# "alice> hello"
-      alice #$> ("/_get chat @2 count=4", chat, [(1, "hello"), (0, "how are you"), (1, "pinned a message"), (0, "pinned a message")])
-      bob #$> ("/_get chat @2 count=4", chat, [(0, "hello"), (1, "how are you"), (0, "pinned a message"), (1, "pinned a message")])
+      alice #$> ("/_get chat @2 count=4", chat, [(1, "hello"), (0, "how are you"), (1, "you pinned a message"), (0, "pinned a message")])
+      bob #$> ("/_get chat @2 count=4", chat, [(0, "hello"), (1, "how are you"), (0, "pinned a message"), (1, "you pinned a message")])
       bob ##> "/pin @alice hello"
       bob <## "@alice pinned: hello"
       bob ##> "/unpin @alice hello"
@@ -3703,7 +3704,7 @@ testDirectPinnedMessages =
       bob ##> "/_get pinned @2"
       bob <# "@alice how are you"
       alice #$> ("/_get chat @2 count=1", chat, [(0, "unpinned a message")])
-      bob #$> ("/_get chat @2 count=1", chat, [(1, "unpinned a message")])
+      bob #$> ("/_get chat @2 count=1", chat, [(1, "you unpinned a message")])
 
 testDirectPinLaterActionWins :: HasCallStack => TestParams -> IO ()
 testDirectPinLaterActionWins =
@@ -3730,6 +3731,24 @@ testDirectPinLaterActionWins =
     setPinTs cc ciId ts =
       withCCTransaction cc $ \db ->
         DB.execute db "UPDATE chat_item_pins SET pin_ts = ? WHERE chat_item_id = ?" (ts :: String, read ciId :: ChatItemId)
+
+testDirectPinsRecorded :: HasCallStack => TestParams -> IO ()
+testDirectPinsRecorded ps = do
+  events <- newTVarIO []
+  withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordItemEvent events evt}} testOpts {markRead = False} "alice" aliceProfile $ \alice ->
+    withNewTestChat ps "bob" bobProfile $ \bob -> do
+      connectUsers alice bob
+      bob #> "@alice hello"
+      alice <# "bob> hello"
+      alice ##> "+1 bob hello"
+      alice <## "added 👍"
+      bob <# "alice> >> hello"
+      bob <## "    + 👍"
+      eventsFixture "pins/direct-pinned" events $ do
+        bob ##> "/pin @alice hello"
+        bob <## "@alice pinned: hello"
+        alice <## "@bob pinned: hello"
+        (length <$> readTVarIO events) `shouldEventuallyReturn` 2
 
 testSendDeliveryReceipts :: HasCallStack => TestParams -> IO ()
 testSendDeliveryReceipts ps =

@@ -814,7 +814,10 @@ viewChatItemsPinned = map $ \(AChatItem _ _ chat ChatItem {content, meta = CIMet
     to = \case
       DirectChat ct -> ttyToContact' ct
       GroupChat g scopeInfo -> ttyToGroup g scopeInfo
-      _ -> "* "
+      LocalChat _ -> "* "
+      ContactRequest {} -> ""
+      ContactConnection {} -> ""
+      CInfoInvalidJSON {} -> ""
 
 viewChatItemInfo :: AChatItem -> ChatItemInfo -> TimeZone -> [StyledString]
 viewChatItemInfo (AChatItem _ msgDir _ ChatItem {meta = CIMeta {itemTs, itemTimed, createdAt, itemForwarded}}) ChatItemInfo {itemVersions, forwardedFromChatItem} tz =
