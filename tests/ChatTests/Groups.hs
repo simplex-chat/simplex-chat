@@ -158,6 +158,7 @@ chatGroupTests = do
     it "receive messages while joining group" testJoinGroupWhileServerHolds
     it "two adds of one contact create one member" testAddMemberTwiceWhileServerHolds
     it "second join of one group fails as already joined" testJoinGroupTwiceWhileServerHolds
+    it "receive messages while joining channel via relays" testJoinChannelWhileServerHolds
   describe "group links" $ do
     it "create group link, join via group link" testGroupLink
     it "join via group link with group profile near the size limit" testGroupLinkLargeGroupProfile
@@ -6569,6 +6570,49 @@ testJoinGroupTwiceWhileServerHolds ps =
     joinSent _ = False
     alreadyJoined (Left (ChatErrorStore SEGroupAlreadyJoined)) = True
     alreadyJoined _ = False
+
+testJoinChannelWhileServerHolds :: HasCallStack => TestParams -> IO ()
+testJoinChannelWhileServerHolds ps =
+  withHoldingProxyOn (proxyTestPort ps) (smpTestPort ps) $ \holdResponses ->
+    withNewTestChat ps "alice" aliceProfile $ \alice ->
+      withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+        withNewTestChatOpts ps relayTestOpts "dan" danProfile $ \dan ->
+          withNewTestChat ps "eve" eveProfile $ \eve -> do
+            setProxyServer dan
+            (shortLink, fullLink) <- prepareChannel2Relays "team" alice bob dan
+            eve ##> ("/_connect plan 1 " <> shortLink)
+            eve <## "group link: ok to connect via relays"
+            groupSLinkData <- getTermLine eve
+            eve ##> ("/_prepare group 1 " <> fullLink <> " " <> shortLink <> " direct=off " <> groupSLinkData)
+            eve <## "#team: group is prepared"
+            connectUsers alice eve
+            atomically $ writeTVar holdResponses $ const True
+            eve `send` "/_connect group #1"
+            eve <## "/_connect group #1"
+            receivedWhileHeld $ do
+              concurrentlyN_
+                [ eve
+                    <### [ "#team: joining the group (connecting to relay bob)...",
+                           "#team: you joined the group (connected to relay bob)"
+                         ],
+                  do
+                    bob <## "eve (Eve): accepting request to join group #team..."
+                    bob <## "#team: eve joined the group",
+                  alice <### [EndsWith "introduced eve (Eve) in the channel"]
+                ]
+              alice #> "@eve hi"
+              eve <# "alice> hi"
+            atomically $ writeTVar holdResponses $ const False
+            concurrentlyN_
+              [ eve
+                  <### [ "#team: connection started",
+                         "#team: joining the group (connecting to relay dan)...",
+                         "#team: you joined the group (connected to relay dan)"
+                       ],
+                do
+                  dan <## "eve (Eve): accepting request to join group #team..."
+                  dan <## "#team: eve joined the group"
+              ]
 
 setProxyServer :: HasCallStack => TestCC -> IO ()
 setProxyServer cc = do

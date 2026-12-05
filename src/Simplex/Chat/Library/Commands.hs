@@ -2437,8 +2437,7 @@ processChatCommand cxt nm = \case
                   _ -> Nothing
             void $ createLinkOwnerMember db cxt user gInfo' ctId_ (MemberId ownerId) ownerKey
           pure g'
-        rs <- withGroupLock "connectPreparedGroup" groupId $
-          mapConcurrently (connectToRelay user g') relays
+        rs <- mapConcurrently (connectToRelay user g') relays
         let relayFailed = \case (_, _, Left _) -> True; _ -> False
             (failed, succeeded) = partition relayFailed rs
         if null succeeded
@@ -4172,7 +4171,7 @@ processChatCommand cxt nm = \case
     connectToRelay user g@(GIK gInfo _) relayLink = do
       gVar <- asks random
       -- Save relayLink to re-use relay member record on retry (check by relayLink)
-      relayMember <- withFastStore $ \db -> getCreateRelayForMember db cxt gVar user gInfo relayLink
+      relayMember <- withGroupLock "connectToRelay" (groupId' gInfo) . withFastStore $ \db -> getCreateRelayForMember db cxt gVar user gInfo relayLink
       r <- tryAllErrors $ do
         (FixedLinkData {rootKey = relayKey, linkEntityId}, _, cReq, sLinkData_) <- getShortLinkConnReq nm user relayLink
         relayMemberId <- case (sLinkData_, linkEntityId) of
@@ -4232,7 +4231,10 @@ processChatCommand cxt nm = \case
           encodeConnInfoPQ pqSup $ XContact profileToSend Nothing (Just xContactId) welcomeSharedMsgId msg_
       subMode <- chatReadVar subscriptionMode
       void $ withAgent $ \a -> joinConnection a nm (aUserId user) (aConnId conn) True cReq dm pqSup subMode
-      withFastStore' $ \db -> updateConnectionStatusFromTo db conn ConnPrepared ConnJoined
+      let setJoined = withFastStore' $ \db -> updateConnectionStatusFromTo db conn ConnPrepared ConnJoined
+      case gInfo_ of
+        Just (Just (GIK g _)) -> withGroupLock "joinContact" (groupId' g) setJoined
+        _ -> setJoined
       where
         presHeader_ = case gInfo_ of
           Just (Just (GIK g _)) | useRelays' g -> groupPresHeader g
