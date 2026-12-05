@@ -573,19 +573,30 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     func testMarkdownPicturesAreReencodedFromTheCore() throws {
-        let shown = pngDataURI()
+        let opaque = pngDataURI()
+        let transparent = pngDataURI()
         let refused = pngDataURI()
         let wide = pngDataURI()
-        images.add(.dataURI(shown), .still(3, 2))
+        images.add(.dataURI(opaque), .still(3, 2))
+        images.add(.dataURI(transparent), FakeImage(status: 0, width: 2, height: 3, frames: [FakeFrame(duration: 0)], loopCount: 1, hasAlpha: 1))
         images.add(.dataURI(refused), .refused)
         images.add(.dataURI(wide), .still(4321, 1))
-        let html = htmlShowingTagsAsText("![a](\(shown))\n\n![b](\(refused))\n\n![c](\(wide))")
+        let html = htmlShowingTagsAsText("![a](\(opaque))\n\n![b](\(transparent))\n\n![c](\(refused))\n\n![d](\(wide))")
         let sources = imageSources(html)
-        XCTAssertEqual(sources.count, 1)
-        let png = try XCTUnwrap(Data(base64Encoded: String(try XCTUnwrap(sources.first).dropFirst("data:image/png;base64,".count))))
-        XCTAssertEqual(UIImage(data: png)?.size, CGSize(width: 3, height: 2))
-        XCTAssertFalse(html.contains(shown))
-        XCTAssertEqual(images.requests.map(\.maxWidth), [4321, 4321, 4321])
+        XCTAssertEqual(sources.map { $0.prefix { $0 != "," } }, ["data:image/jpeg;base64", "data:image/png;base64"])
+        let pictures = try sources.map { try XCTUnwrap(Data(base64Encoded: String($0.drop { $0 != "," }.dropFirst()))) }
+        XCTAssertEqual(pictures.map { UIImage(data: $0)?.size }, [CGSize(width: 3, height: 2), CGSize(width: 2, height: 3)])
+        XCTAssertFalse(html.contains(opaque))
+        XCTAssertEqual(images.requests.map(\.maxWidth), [4321, 4321, 4321, 4321])
+    }
+
+    func testMarkdownPicturesBeyondAHundredAreNotDecoded() {
+        let pictures = (0 ..< 101).map { _ in pngDataURI() }
+        for picture in pictures {
+            images.add(.dataURI(picture), .still(1, 1))
+        }
+        XCTAssertEqual(imageSources(htmlShowingTagsAsText(pictures.map { "![p](\($0))" }.joined(separator: "\n\n"))).count, 100)
+        XCTAssertEqual(images.requests.count, 100)
     }
 
     func testMarkdownPicturesWithinTheFileBudget() {
