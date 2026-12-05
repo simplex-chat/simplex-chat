@@ -1098,9 +1098,13 @@ updateConnectionStatus db Connection {connId} = updateConnectionStatus_ db connI
 
 updateConnectionStatusFromTo :: DB.Connection -> Connection -> ConnStatus -> ConnStatus -> IO Connection
 updateConnectionStatusFromTo db conn@Connection {connId} fromStatus toStatus = do
-  maybeFirstRow fromOnly (DB.query db "SELECT conn_status FROM connections WHERE connection_id = ?" (Only connId)) >>= \case
-    Just status | status == fromStatus -> updateConnectionStatus_ db connId toStatus $> conn {connStatus = toStatus}
-    _ -> pure conn
+  currentTs <- getCurrentTime
+  updated :: Maybe Int <- maybeFirstRow fromOnly $ DB.query db (setStatus <> " WHERE connection_id = ? AND conn_status = ? RETURNING 1") (toStatus, currentTs, connId, fromStatus)
+  pure $ maybe conn (\_ -> conn {connStatus = toStatus}) updated
+  where
+    setStatus
+      | toStatus == ConnReady = "UPDATE connections SET conn_status = ?, updated_at = ?, conn_req_inv = NULL, short_link_inv = NULL"
+      | otherwise = "UPDATE connections SET conn_status = ?, updated_at = ?"
 
 updateConnectionStatus_ :: DB.Connection -> Int64 -> ConnStatus -> IO ()
 updateConnectionStatus_ db connId connStatus = do

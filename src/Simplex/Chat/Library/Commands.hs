@@ -2892,18 +2892,19 @@ processChatCommand cxt nm = \case
       pure (gInfo, relays)
     pure $ CRGroupRelays user gInfo relays
   APIAddGroupRelays groupId relayIds -> withUser $ \user -> do
-    relays <- withGroupLock "addGroupRelays" groupId $ do
-      void $ checkAddRelays user
-      withFastStore $ \db -> mapM (getChatRelayById db user) (L.toList relayIds)
+    void $ checkAddRelays user
+    relays <- withFastStore $ \db -> mapM (getChatRelayById db user) (L.toList relayIds)
     subMode <- chatReadVar subscriptionMode
     relayReqs <- mapConcurrently (\relay -> (relay,) <$> tryAllErrors (getRelayConnReq user relay)) relays
-    (g@(GIK gInfo _), gLink, sLnk, existingRelays, newRelays) <- withGroupLock "addGroupRelays" groupId $ do
-      (g, gLink, sLnk, existingRelays) <- checkAddRelays user
+    (g@(GIK gInfo _), gLink, sLnk, newRelays) <- withGroupLock "addGroupRelays" groupId $ do
+      (g, gLink, sLnk) <- checkAddRelays user
       newRelays <- forM relayReqs $ \(relay, cReq_) -> (relay,) <$> (pure cReq_ $>>= tryAllErrors . createGroupRelay user g subMode relay)
-      pure (g, gLink, sLnk, existingRelays, newRelays)
+      pure (g, gLink, sLnk, newRelays)
     results <- mapConcurrently (\(relay, newRelay_) -> (relay,) <$> (pure newRelay_ $>>= tryAllErrors . joinGroupRelay user g sLnk subMode)) newRelays
     case partitionEithers (map snd results) of
-      ([], addedRelays) -> pure $ CRGroupRelaysAdded user gInfo gLink (existingRelays <> addedRelays)
+      ([], _) -> do
+        relays' <- withGroupLock "addGroupRelays" groupId . withFastStore' $ \db -> getGroupRelays db gInfo
+        pure $ CRGroupRelaysAdded user gInfo gLink relays'
       (errors@(e : _), _) -> do
         if all isTempErr errors
           then throwError e
@@ -2912,7 +2913,7 @@ processChatCommand cxt nm = \case
                 toRelayResult (r, Right _) = AddRelayResult r Nothing
             pure $ CRGroupRelaysAddFailed user (map toRelayResult results)
     where
-      checkAddRelays :: User -> CM (GroupInfoKeys, GroupLink, ShortLinkContact, [GroupRelay])
+      checkAddRelays :: User -> CM (GroupInfoKeys, GroupLink, ShortLinkContact)
       checkAddRelays user = do
         (g@(GIK gInfo _), existingRelays) <- withFastStore $ \db -> do
           g@(GIK gi _) <- getGroupInfoKeys db cxt user groupId
@@ -2926,7 +2927,7 @@ processChatCommand cxt nm = \case
         sLnk <- case connShortLink' ccLink of
           Just sl -> pure sl
           Nothing -> throwChatError $ CEException "group link has no short link"
-        pure (g, gLink, sLnk, existingRelays)
+        pure (g, gLink, sLnk)
       isTempErr :: ChatError -> Bool
       isTempErr = \case
         ChatErrorAgent {agentError = e} -> temporaryOrHostError e
@@ -3514,7 +3515,7 @@ processChatCommand cxt nm = \case
         runUpdateGroupProfile user gInfo p {publicGroup = Just pg {publicGroupAccess = Just access}} (isJust newClaim && domainChanged)
       Nothing -> throwChatError $ CECommandError "not a public group"
   APICreateGroupLink groupId mRole -> withUser $ \user -> do
-    GroupInfo {groupProfile} <- withGroupLock "createGroupLink" groupId $ checkCreateGroupLink user
+    GroupInfo {groupProfile} <- checkCreateGroupLink user
     groupLinkId <- GroupLinkId <$> drgRandomBytes 16
     subMode <- chatReadVar subscriptionMode
     let userData = encodeShortLinkData $ GroupShortLinkData {groupProfile, publicGroupData = Nothing}
@@ -4179,10 +4180,12 @@ processChatCommand cxt nm = \case
             withFastStore $ \db -> updateRelayMemberData db cxt user relayMember (MemberId entityId) (MemberKey relayKey) p
             pure $ MemberId entityId
           _ -> throwChatError $ CEException "relay link: no relay link data or entity id"
+        GroupMember {activeConn} <- withGroupLock "connectToRelay" (groupId' gInfo) . withFastStore $ \db -> getGroupMember db cxt user (groupId' gInfo) (groupMemberId' relayMember)
         let relayLinkToConnect = CCLink cReq (Just relayLink)
-        void $ connectViaContact user (Just $ PCEGroup g (relayMember {memberId = relayMemberId})) (incognitoMembership gInfo) relayLinkToConnect Nothing Nothing
-      relayMember' <- withFastStore $ \db -> getGroupMember db cxt user (groupId' gInfo) (groupMemberId' relayMember)
-      pure (relayLink, relayMember', r)
+        unless (isNothing (memberConn relayMember) && isJust activeConn) $
+          void $ connectViaContact user (Just $ PCEGroup g (relayMember {memberId = relayMemberId})) (incognitoMembership gInfo) relayLinkToConnect Nothing Nothing
+      relayMember' <- tryAllErrors $ withFastStore $ \db -> getGroupMember db cxt user (groupId' gInfo) (groupMemberId' relayMember)
+      pure (relayLink, fromRight relayMember relayMember', relayMember' *> r)
     syncSubscriberRelays :: User -> GroupInfo -> [ShortLinkContact] -> CM ()
     syncSubscriberRelays user gInfo currentRelayLinks = void . tryAllErrors $ do
       localRelayMembers <- withFastStore' $ \db -> getGroupRelayMembers db cxt user gInfo
@@ -4231,10 +4234,7 @@ processChatCommand cxt nm = \case
           encodeConnInfoPQ pqSup $ XContact profileToSend Nothing (Just xContactId) welcomeSharedMsgId msg_
       subMode <- chatReadVar subscriptionMode
       void $ withAgent $ \a -> joinConnection a nm (aUserId user) (aConnId conn) True cReq dm pqSup subMode
-      let setJoined = withFastStore' $ \db -> updateConnectionStatusFromTo db conn ConnPrepared ConnJoined
-      case gInfo_ of
-        Just (Just (GIK g _)) -> withGroupLock "joinContact" (groupId' g) setJoined
-        _ -> setJoined
+      withFastStore' $ \db -> updateConnectionStatusFromTo db conn ConnPrepared ConnJoined
       where
         presHeader_ = case gInfo_ of
           Just (Just (GIK g _)) | useRelays' g -> groupPresHeader g
@@ -4603,7 +4603,7 @@ processChatCommand cxt nm = \case
         conn <- createRelayConnection db cxt user (groupMemberId' relayMember) connId ConnPrepared chatV subMode
         pure (cReq, relayMember, conn, groupRelay)
     joinGroupRelay :: User -> GroupInfoKeys -> ShortLinkContact -> SubscriptionMode -> (ConnReqContact, GroupMember, Connection, GroupRelay) -> CM GroupRelay
-    joinGroupRelay user g@(GIK gInfo@GroupInfo {groupId, membership} gks) groupSLink subMode (cReq, relayMember, conn, groupRelay@GroupRelay {groupRelayId}) = do
+    joinGroupRelay user g@(GIK gInfo@GroupInfo {membership} gks) groupSLink subMode (cReq, relayMember, conn, groupRelay@GroupRelay {groupRelayId}) = do
       let GroupMember {memberRole = userRole, memberId = userMemberId} = membership
           GroupMember {memberId = relayMemberId} = relayMember
       membershipProfile <- membershipHandshakeProfile user gInfo
@@ -4619,7 +4619,7 @@ processChatCommand cxt nm = \case
       dm <- encodeConnInfoSigning PQSupportOff (groupMsgSigning False g msg) msg
       sqSecured <- withAgent $ \a -> joinConnection a nm (aUserId user) (aConnId conn) True cReq dm PQSupportOff subMode
       let newConnStatus = if sqSecured then ConnSndReady else ConnJoined
-      withGroupLock "addRelay" groupId . withFastStore $ \db -> do
+      withFastStore $ \db -> do
         liftIO $ do
           void $ updateConnectionStatusFromTo db conn ConnPrepared newConnStatus
           void $ updateRelayStatusFromTo db groupRelay RSNew RSInvited

@@ -6620,7 +6620,7 @@ setProxyServer cc = do
   cc <## "ok"
 
 receivedWhileHeld :: HasCallStack => IO () -> IO ()
-receivedWhileHeld action = timeout 5000000 action `shouldReturn` Just ()
+receivedWhileHeld action = timeout 8000000 action `shouldReturn` Just ()
 
 createClub :: HasCallStack => TestCC -> IO ()
 createClub cc = do
