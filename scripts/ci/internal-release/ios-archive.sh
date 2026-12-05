@@ -23,7 +23,8 @@ EOF
   sh "$work/nix-install" --daemon --yes --no-channel-add --nix-extra-conf-file "$work/nix.conf"
   NIX_SSL_CERT_FILE=$nix/etc/ssl/certs/ca-bundle.crt "$nix/bin/nix" build -L --out-link "$work/core" \
     ".#hydraJobs.aarch64-darwin.aarch64-darwin-ios:lib:simplex-chat"
-  cp "$work/core/pkg-ios-aarch64-swift-json.zip" "$core"
+  cp "$work/core/pkg-ios-aarch64-swift-json.zip" "$core.tmp"
+  mv "$core.tmp" "$core"
 fi
 
 cp "$core" ~/Downloads/
