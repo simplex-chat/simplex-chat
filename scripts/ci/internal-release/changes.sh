@@ -3,6 +3,7 @@
 set -euo pipefail
 
 since=$1
+export GIT_NO_LAZY_FETCH=1
 
 omit() {
   echo "::notice title=Changes::$1: the release notes list no changes"

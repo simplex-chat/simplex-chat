@@ -269,16 +269,6 @@ def base64url(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def der_signature(raw: bytes) -> bytes:
-    def integer(value: bytes) -> bytes:
-        value = value.lstrip(b"\0")
-        value = b"\0" + value if value[0] & 0x80 else value
-        return b"\x02" + bytes([len(value)]) + value
-
-    body = integer(raw[:32]) + integer(raw[32:])
-    return b"\x30" + bytes([len(body)]) + body
-
-
 def sha256(file: Path) -> str:
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
@@ -892,10 +882,10 @@ class ChangesTest(ScriptTest):
         self.repo.write("README.md", message)
         return self.repo.commit(message)
 
-    def changes(self, since: str, *responses: list | None) -> subprocess.CompletedProcess:
+    def changes(self, since: str, *responses: list | None, cwd: Path | None = None) -> subprocess.CompletedProcess:
         self.respond("gh", *responses)
         return self.run_script(
-            "changes.sh", since, cwd=self.repo.path, GITHUB_REPOSITORY=REPOSITORY, GITHUB_SERVER_URL="https://github.com", GITHUB_OUTPUT=str(self.output)
+            "changes.sh", since, cwd=cwd or self.repo.path, GITHUB_REPOSITORY=REPOSITORY, GITHUB_SERVER_URL="https://github.com", GITHUB_OUTPUT=str(self.output)
         )
 
     def releases(self) -> list[dict]:
@@ -964,6 +954,17 @@ class ChangesTest(ScriptTest):
         notice = f"::notice title=Changes::the history since {unknown} could not be read: the release notes list no changes\n"
         self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, notice, ""))
         self.assertEqual(self.calls(), [])
+
+    def test_commit_missing_from_a_partial_clone_is_not_fetched(self):
+        self.repo.git("config", "uploadpack.allowFilter", "true")
+        self.repo.git("config", "uploadpack.allowAnySHA1InWant", "true")
+        clone = self.tmp / "clone"
+        self.repo.git("clone", "-q", "--filter=tree:0", f"file://{self.repo.path}", str(clone))
+        self.repo.git("checkout", "-q", "-b", "deleted")
+        missing = self.commit("a commit of a branch deleted after its release")
+        result = self.changes(missing, cwd=clone)
+        notice = f"::notice title=Changes::the history since {missing} could not be read: the release notes list no changes\n"
+        self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, notice, ""))
 
 
 class BuildPassedTest(ScriptTest):
@@ -1638,12 +1639,11 @@ class TestFlightTest(ScriptTest):
         }
 
     def upload(self, **secrets: str) -> subprocess.CompletedProcess:
-        return self.run_script("testflight.sh", self.archive, cwd=self.tmp, GITHUB_OUTPUT=str(self.tmp / "output"), **secrets)
+        return self.run_script("testflight.sh", self.archive, cwd=self.tmp, **secrets)
 
     def test_archive_is_exported_with_the_distribution_identity_and_uploaded(self):
         result = self.upload(**self.secrets)
         self.assertEqual((result.returncode, result.stdout), (0, "::notice title=TestFlight::build 373 is uploaded for internal testing\n"))
-        self.assertEqual((self.tmp / "output").read_text(), "build=373\n")
         calls = self.calls()
         keychain = calls[0].argv[-1]
         work = Path(keychain).parent
@@ -1734,126 +1734,6 @@ class TestFlightTest(ScriptTest):
                 notice = "::notice title=TestFlight::IOS_DISTRIBUTION_CERTIFICATE or APP_STORE_CONNECT_KEY is not set: the archive is not uploaded\n"
                 self.assertEqual((result.returncode, result.stdout), (0, notice))
                 self.assertEqual(self.calls(), [])
-                self.assertFalse((self.tmp / "output").exists())
-
-
-class TestFlightNotesTest(ScriptTest):
-    API = "https://api.appstoreconnect.apple.com/v1"
-    APPS = {"data": [{"id": "1605771084"}]}
-    CREATED = {"data": {"id": "localization-1"}}
-
-    def setUp(self):
-        super().setUp()
-        self.fake("curl", CURL)
-        self.fake("sleep", "")
-        self.key = self.tmp / "AuthKey.p8"
-        openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", self.key)
-        self.changes = ["Changes since 7.2-178:", f"- core: a change ({REPOSITORY}#8401)", f"All changes: https://github.com/{REPOSITORY}/compare/a...b"]
-
-    def notes(self, *responses: dict | None, changes: list[str] | None = None, failing: int | None = None) -> subprocess.CompletedProcess:
-        self.respond("curl", *responses)
-        if failing:
-            (self.tmp / f"responses/curl/{failing}.exit").write_text("22")
-        return self.run_script(
-            "testflight-notes.sh",
-            "375",
-            cwd=self.tmp,
-            APP_STORE_CONNECT_KEY=self.key.read_text(),
-            APP_STORE_CONNECT_KEY_ID="KEY1",
-            APP_STORE_CONNECT_ISSUER_ID="issuer1",
-            CHANGES="\n".join(changes or self.changes),
-        )
-
-    @staticmethod
-    def builds(state: str | None) -> dict:
-        return {"data": [] if state is None else [{"id": "build-375", "attributes": {"processingState": state}}]}
-
-    def requests(self) -> list[list[str]]:
-        return [["Authorization: Bearer <token>" if arg.startswith("Authorization: Bearer ") else arg for arg in call.argv] for call in self.calls("curl")]
-
-    def request(self, *args: str) -> list[str]:
-        return ["-sS", "-g", "--fail-with-body", "--max-time", "60", "-H", "Authorization: Bearer <token>", *args]
-
-    def localization(self) -> dict:
-        [post] = [call for call in self.calls("curl") if "POST" in call.argv]
-        [body] = [arg for arg in post.argv if arg.startswith("@")]
-        return json.loads(post.file(body))
-
-    def reset(self) -> None:
-        shutil.rmtree(self.tmp / "responses" / "curl", ignore_errors=True)
-        shutil.rmtree(self.tmp / "calls")
-        (self.tmp / "calls").mkdir()
-
-    def test_what_to_test_is_set_after_the_build_is_processed(self):
-        result = self.notes(self.APPS, self.builds(None), self.builds("PROCESSING"), self.builds("VALID"), self.CREATED)
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "::notice title=TestFlight::What to Test of build 375 is set\n", ""))
-        builds = self.request(f"{self.API}/builds?filter[app]=1605771084&filter[version]=375")
-        [body] = [arg for arg in self.calls("curl")[-1].argv if arg.startswith("@")]
-        post = self.request("-X", "POST", "-H", "Content-Type: application/json", "--data-binary", body, f"{self.API}/betaBuildLocalizations")
-        self.assertEqual(self.requests(), [self.request(f"{self.API}/apps?filter[bundleId]=chat.simplex.app"), builds, builds, builds, post])
-        self.assertEqual([call.argv for call in self.calls("sleep")], [["30"], ["30"]])
-        localization = {
-            "type": "betaBuildLocalizations",
-            "attributes": {"locale": "en-US", "whatsNew": "\n".join(self.changes)},
-            "relationships": {"build": {"data": {"type": "builds", "id": "build-375"}}},
-        }
-        self.assertEqual(self.localization(), {"data": localization})
-        self.assertEqual(self.temporary_files(), [])
-
-    def test_requests_carry_a_token_signed_with_the_app_store_connect_key(self):
-        issued_after = int(time.time())
-        self.notes(self.APPS, self.builds("VALID"), self.CREATED).check_returncode()
-        issued_before = int(time.time())
-        tokens = [arg.removeprefix("Authorization: Bearer ") for call in self.calls("curl") for arg in call.argv if arg.startswith("Authorization: ")]
-        self.assertEqual(len(tokens), 3)
-        header, claims, signature = tokens[0].split(".")
-        self.assertEqual(json.loads(base64url(header)), {"alg": "ES256", "kid": "KEY1", "typ": "JWT"})
-        issued = json.loads(base64url(claims))
-        self.assertEqual(issued, {"iss": "issuer1", "iat": issued["iat"], "exp": issued["iat"] + 600, "aud": "appstoreconnect-v1"})
-        self.assertTrue(issued_after <= issued["iat"] <= issued_before)
-        self.assertEqual(len(base64url(signature)), 64)
-        (self.tmp / "public.pem").write_bytes(openssl("pkey", "-in", self.key, "-pubout"))
-        (self.tmp / "signature").write_bytes(der_signature(base64url(signature)))
-        verified = openssl("dgst", "-sha256", "-verify", self.tmp / "public.pem", "-signature", self.tmp / "signature", stdin=f"{header}.{claims}".encode())
-        self.assertEqual(verified, b"Verified OK\n")
-
-    def test_what_to_test_is_cut_below_the_limit_of_app_store_connect(self):
-        changes = ["Changes since 7.2-178:", *[f"- core: change {number:03} {'x' * 40}" for number in range(200, 0, -1)], self.changes[-1]]
-        self.notes(self.APPS, self.builds("VALID"), self.CREATED, changes=changes).check_returncode()
-        lines = self.localization()["data"]["attributes"]["whatsNew"].split("\n")
-        self.assertLessEqual(len("\n".join(lines)), 3900)
-        self.assertEqual(lines, changes[: len(lines) - 1] + changes[-1:])
-        self.assertGreater(len("\n".join(changes[: len(lines)] + changes[-1:])), 3900)
-
-    def test_token_is_signed_by_the_openssl_of_homebrew_when_present(self):
-        homebrew = self.tmp / "homebrew/openssl@3"
-        self.fake("brew", f"echo {homebrew}\n")
-        self.fake("openssl@3", 'exec openssl "$@" < "$call/stdin"\n', homebrew / "bin/openssl")
-        self.notes(self.APPS, self.builds("VALID"), self.CREATED).check_returncode()
-        self.assertEqual([call.argv for call in self.calls("brew")], [["--prefix", "openssl@3"]])
-        signed = [call.argv[:3] for call in self.calls("openssl@3") if call.argv[0] == "dgst"]
-        self.assertEqual(signed, [["dgst", "-sha256", "-sign"]] * 3)
-        self.assertEqual(self.localization()["data"]["attributes"]["whatsNew"], "\n".join(self.changes))
-
-    def test_failures_leave_the_upload_with_a_warning(self):
-        error = {"errors": [{"status": "409", "code": "ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE"}]}
-        answered = f"App Store Connect answered: {json.dumps(error)}"
-        warning = "::warning title=TestFlight::What to Test of build 375 is not set: {}\n"
-        failures = [
-            ("the app request fails", answered, [error], 1),
-            ("the app is missing", "App Store Connect has no app chat.simplex.app", [{"data": []}], None),
-            ("the build request fails", answered, [self.APPS, error], 2),
-            ("the processing fails", "its processing state in App Store Connect is FAILED", [self.APPS, self.builds("FAILED")], None),
-            ("the processing takes too long", "its processing state in App Store Connect is PROCESSING", [self.APPS, *[self.builds("PROCESSING")] * 60], None),
-            ("the localization is refused", answered, [self.APPS, self.builds("VALID"), error], 3),
-        ]
-        for name, reason, responses, failing in failures:
-            with self.subTest(name):
-                self.reset()
-                result = self.notes(*responses, failing=failing)
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", warning.format(reason)))
-                self.assertEqual(len(self.calls("curl")), len(responses))
-                self.assertEqual(self.temporary_files(), [])
 
 
 class GooglePlayTest(ScriptTest):
@@ -2002,7 +1882,6 @@ class MacosScriptsTest(unittest.TestCase):
             "scripts/ci/internal-release/approved-run.sh",
             "scripts/ci/internal-release/build-core.sh",
             "scripts/ci/internal-release/testflight.sh",
-            "scripts/ci/internal-release/testflight-notes.sh",
             "scripts/ci/internal-release/ios-archive.sh",
             "scripts/ci/internal-release/build-numbers.sh",
             "scripts/ci/internal-release/build-macos-dmg.sh",

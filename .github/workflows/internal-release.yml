@@ -40,6 +40,8 @@ jobs:
 
       - name: The last approved release
         id: approved
+        continue-on-error: true
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/internal-release/approved-run.sh
@@ -65,6 +67,8 @@ jobs:
 
       - name: Changes since the last approved release, for the release notes
         id: changes
+        continue-on-error: true
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
           SINCE: ${{ steps.approved.outputs.sha }}
@@ -962,7 +966,7 @@ jobs:
     needs: [start, ios-build, report]
     if: ${{ !cancelled() && needs.start.outputs.testflight == 'true' && needs.ios-build.outputs.archive != '' }}
     runs-on: macos-26
-    timeout-minutes: 100
+    timeout-minutes: 60
     environment: internal-release
     steps:
       - name: Checkout code
@@ -991,7 +995,6 @@ jobs:
         run: python3 scripts/ci/internal-release/digests.py check "$RUNNER_TEMP/ios" "$ARCHIVE"
 
       - name: Export and upload
-        id: upload
         env:
           IOS_DISTRIBUTION_CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE }}
           IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
@@ -1004,18 +1007,6 @@ jobs:
         run: |
           unzip -q "$RUNNER_TEMP/ios/SimpleX.xcarchive.zip" -d "$RUNNER_TEMP/ios"
           scripts/ci/internal-release/testflight.sh "$RUNNER_TEMP/ios/SimpleX.xcarchive"
-
-      - name: What to Test, after App Store Connect has processed the build
-        if: steps.upload.outputs.build != '' && needs.start.outputs.changes != ''
-        continue-on-error: true
-        timeout-minutes: 40
-        env:
-          APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          CHANGES: ${{ needs.start.outputs.changes }}
-          BUILD: ${{ steps.upload.outputs.build }}
-        run: scripts/ci/internal-release/testflight-notes.sh "$BUILD"
 
   publish:
     name: simplex-chat-test release
