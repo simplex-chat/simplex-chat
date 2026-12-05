@@ -99,8 +99,16 @@ BUILD_CHANGES = {
         "flake.lock",
         "scripts/nix/**",
         "cabal.project",
+        "apps/multiplatform/common/src/commonMain/cpp/android/**",
+        "apps/multiplatform/common/src/androidMain/kotlin/chat/simplex/common/platform/Images.android.kt",
     ],
-    "desktop-linux": [".github/workflows/desktop-linux.yml", "scripts/ci/desktop-linux/**", ":!scripts/ci/desktop-linux/README.md"],
+    "desktop-linux": [
+        ".github/workflows/desktop-linux.yml",
+        "scripts/ci/desktop-linux/**",
+        ":!scripts/ci/desktop-linux/README.md",
+        "apps/multiplatform/common/src/commonMain/cpp/desktop/**",
+        "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/Images.desktop.kt",
+    ],
     "ios-sim": [".github/workflows/ios-sim.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md"],
     "vlc": [
         "scripts/desktop/*vlc*",
