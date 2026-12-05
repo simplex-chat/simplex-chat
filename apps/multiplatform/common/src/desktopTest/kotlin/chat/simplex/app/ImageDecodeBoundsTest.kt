@@ -184,6 +184,14 @@ class ImageDecodeBoundsTest {
   }
 
   @Test
+  fun testReceivedFileReplacedUnderItsNameIsDecodedAgain() = runBlocking {
+    val file = receivedFile(fixtureFile("test.jpg").readBytes())
+    assertEquals(576, loaded(file)?.decoded?.bitmap?.height)
+    File(appFilesDir, assertNotNull(file.fileSource).filePath).writeBytes(fixtureFile("logo-large-rgba.png").readBytes())
+    assertEquals(293, loaded(file)?.decoded?.bitmap?.height)
+  }
+
+  @Test
   fun testReceivedImageWhoseFrameFailsInTheAppIsDecodedAgain() = runBlocking {
     val file = receivedFile(fixtureFile("test.jpg").readBytes())
     core.throwOnNextFrame(OutOfMemoryError("frame bitmap"))
