@@ -504,6 +504,16 @@ final class ImageDecodingTests: XCTestCase {
         for channel in try colour(image) { XCTAssertEqual(Double(channel), 128, accuracy: 3) }
     }
 
+    @MainActor
+    func testPickedCameraRawFileIsConvertedByThePlatformAtItsFullSize() throws {
+        let url = fixtureURL("raw/blackmagic.dng")
+        guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("converted image") }
+        defer { removeTempFile(copy) }
+        XCTAssertEqual(image.size, CGSize(width: 1920, height: 1080))
+        XCTAssertEqual(try Data(contentsOf: copy), try Data(contentsOf: url))
+        XCTAssertEqual(images.requests, [ImageRequest(.pickedFile(url), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)])
+    }
+
     func testSharedPictureFileIsDownsampled() throws {
         let url = try pickedFile(try imageData(400, 300, "public.png"))
         XCTAssertEqual(downsampleImage(at: url, to: 100)?.size, CGSize(width: 100, height: 75))
