@@ -1,8 +1,10 @@
 #!/bin/bash
 
 # Installs the APK in the booted emulator (emulator.sh) and runs the scripted UI cases with the ui helper: onboarding to
-# the chat list, a local group, then the chat list with the reachable toolbar (the default) and with the top bar, then
-# tests/fixtures/test.jpg and logo-large-rgba.png picked in the system's image picker and sent in the group.
+# the chat list, a local group with tests/fixtures/test.jpg picked in Google Photos as its picture, then the chat list
+# with the reachable toolbar (the default) and with the top bar, then test.jpg, logo-large-rgba.png and a GIF animation
+# picked in Google Photos and sent in the group, then, with Google Photos off, the GIF animation picked in the
+# documents UI and sent, and test.jpg picked there as the picture of a new group.
 # Usage: scripts/ci/android/smoke-test.sh <apk> <output dir> [start|onboarding|layouts|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list. "backend"
 # also adds the test SMP server (NAMES_SERVER, from backend.sh, reached through emulator.sh reverse) under Your servers
@@ -27,6 +29,7 @@ esac
 package=chat.simplex.app
 local_chat="seeded notes"
 search_field="Search or paste SimpleX link"
+picture_colour=230,120,20
 ui=$(dirname "$0")/ui
 fixtures=$(dirname "$0")/../../../tests/fixtures
 checks=$UI_OUT/checks.txt
@@ -226,12 +229,14 @@ test_server() {
   "$ui" relaunch
 }
 
-# A group of the user's own: without chats the chat list shows the onboarding pages, not the search field. The new
-# group's name field has the focus.
+# A group of the user's own, with tests/fixtures/test.jpg picked in Google Photos as its picture: without chats the
+# chat list shows the onboarding pages, not the search field.
 create_local_chat() {
   "$ui" click-text "Start new chat" 10
   "$ui" click-text "Create group" 10
   "$ui" wait "Enter group name" 10
+  group_picture photos test-card jpg-photos-group
+  "$ui" click-text "Enter group name" 10
   "$ui" type "$local_chat"
   "$ui" wait "$local_chat" 10
   "$ui" shot new-group
@@ -260,12 +265,80 @@ check_layout() {
   fi
 }
 
+# Pictures in folders of Pictures, which Google Photos lists as device folders, and in Download, which the documents
+# UI lists, with an animation of two frames.
 add_images() {
+  local made=$UI_OUT/pictures image
+  mkdir -p "$made"
+  convert -size 160x120 "xc:rgb($picture_colour)" "xc:rgb(20,120,230)" -set delay 50 -loop 0 "$made/two-frames.gif"
   adb push "$fixtures/logo-large-rgba.png" /sdcard/Pictures/simplex-logo/simplex-logo.png
   adb push "$fixtures/test.jpg" /sdcard/Pictures/test-card/test-card.jpg
-  for image in simplex-logo/simplex-logo.png test-card/test-card.jpg; do
-    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/$image" > /dev/null
+  adb push "$made/two-frames.gif" /sdcard/Pictures/two-frames/two-frames.gif
+  adb push "$fixtures/test.jpg" /sdcard/Download/picked-card.jpg
+  adb push "$made/two-frames.gif" /sdcard/Download/picked-frames.gif
+  for image in Pictures/simplex-logo/simplex-logo.png Pictures/test-card/test-card.jpg Pictures/two-frames/two-frames.gif \
+    Download/picked-card.jpg Download/picked-frames.gif; do
+    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/$image" > /dev/null
   done
+}
+
+# In Google Photos: the device folder, then its photo; a picker of several photos also needs Done. Fails when Google
+# Photos does not list the folder or its photo.
+pick_in_photos() {
+  local folder=$1 picked=$2
+  if ! "$ui" click-text "$folder" 30; then
+    "$ui" shot "no-folder-$folder"
+    return 1
+  fi
+  sleep 2
+  "$ui" shot "picker-folder-$folder"
+  "$ui" click-text Photo 30 || return 1
+  if ! "$ui" wait "$picked" 10; then
+    "$ui" shot "picker-selected-$folder"
+    "$ui" click-text Done 5 || "$ui" click-text Add 5 || true
+  fi
+}
+
+# In the documents UI: the file by its name, in the files it opens with, else in Downloads among its roots. Fails when
+# neither shows the file.
+pick_in_documents() {
+  local name=$1
+  "$ui" click-text "$name" 20 && return 0
+  "$ui" shot "documents-$name"
+  "$ui" click-text "Show roots" 10 && "$ui" click-text Downloads 10 && "$ui" click-text "$name" 20 && return 0
+  "$ui" shot "no-file-$name"
+  return 1
+}
+
+# The app that opens ACTION_PICK for images, the image picker of Attach > Image and of Edit image.
+image_picker_package() {
+  adb shell cmd package resolve-activity --brief -a android.intent.action.PICK -t 'image/*' | tail -n 1 | cut -d / -f 1
+}
+
+no_decoding_error() {
+  ! "$ui" find "Decoding error" > /dev/null 2>&1
+}
+
+# Edit image > From Gallery of a group being created: the picked picture becomes the group's picture, which "Delete
+# image" next to it shows, unless the app shows that it cannot decode the picture.
+group_picture() {
+  local picker=$1 name=$2 label=$3
+  "$ui" click-text "Edit image" 10
+  "$ui" click-text "From Gallery" 10
+  sleep 3
+  "$ui" shot "picker-$label"
+  if ! "pick_in_$picker" "$name" "Delete image"; then
+    echo "FAIL $label: the picker shows the picture" | tee -a "$checks"
+    back_to "Enter group name" || fail "no new group after the picker"
+    return 0
+  fi
+  "$ui" wait "Delete image" 20 || "$ui" wait "Decoding error" 10 || true
+  "$ui" shot "group-picture-$label"
+  check "$label: no decoding error" no_decoding_error
+  check "$label: the picture becomes the group's picture" "$ui" find "Delete image"
+  if ! no_decoding_error; then
+    "$ui" click-text OK 10
+  fi
 }
 
 sent_files() {
@@ -284,36 +357,58 @@ core_returned_no_image() {
   grep -c "core returned no image" "$UI_OUT/app.log" || true
 }
 
+# Attach > Image, the picture picked in the picker, previewed and sent. Missing in Google Photos, the picture is noted,
+# not failed.
 send_image() {
-  local folder=$1 ext=$2 sent no_image
+  local picker=$1 name=$2 ext=$3 label=$4 sent no_image
   sent=$(sent_files "$ext")
   no_image=$(core_returned_no_image)
   "$ui" click-text Attach 10
   "$ui" click-text Image 10
   sleep 3
-  "$ui" shot "picker-$ext"
-  "$ui" click-text "$folder" 30 || fail "no $folder folder in the image picker"
-  sleep 2
-  "$ui" shot "picker-folder-$ext"
-  "$ui" click-text Photo 30 || fail "no photo in the $folder folder of the image picker"
-  if ! "$ui" wait "Cancel image preview" 10; then
-    "$ui" shot "picker-selected-$ext"
-    "$ui" click-text Done 5 || "$ui" click-text Add 5 || true
+  "$ui" shot "picker-$label"
+  if ! "pick_in_$picker" "$name" "Cancel image preview"; then
+    if [ "$picker" = photos ]; then
+      echo "NOTE $label: Google Photos does not list the folder $name" | tee -a "$checks"
+    else
+      echo "FAIL $label: the documents UI shows no $name" | tee -a "$checks"
+    fi
+    back_to Attach || fail "no chat after the picker"
+    return 0
   fi
-  check "$ext: the compose area shows the picked image" "$ui" wait "Cancel image preview" 30
-  "$ui" shot "preview-$ext"
+  check "$label: the compose area shows the picked image" "$ui" wait "Cancel image preview" 30
+  "$ui" shot "preview-$label"
   "$ui" click-text "Send Message" 10
-  check "$ext: the image is sent as a .$ext file" sent_file "$ext" "$sent"
-  "$ui" shot "sent-$ext"
-  check "$ext: the core resized the image" [ "$(core_returned_no_image)" -eq "$no_image" ]
+  check "$label: the image is sent as a .$ext file" sent_file "$ext" "$sent"
+  "$ui" shot "sent-$label"
+  check "$label: the core resized the image" [ "$(core_returned_no_image)" -eq "$no_image" ]
 }
 
 send_images() {
-  add_images
   "$ui" click-text "$local_chat" 10
   "$ui" wait Attach 10
-  send_image test-card jpg
-  send_image simplex-logo png
+  send_image photos test-card jpg jpg
+  send_image photos simplex-logo png png
+  send_image photos two-frames gif gif-photos
+}
+
+# Google Photos turned off for the image pickers to fall back to the documents UI: the animation sent in the group, and
+# the card picked as the picture of a new group.
+pick_in_documents_ui() {
+  local photos
+  photos=$(image_picker_package)
+  echo "image picker: $photos"
+  [[ "$photos" =~ ^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$ ]] || fail "no single app opens ACTION_PICK for images: $photos"
+  adb shell pm disable-user --user 0 "$photos"
+  echo "image picker with $photos off: $(image_picker_package)"
+  send_image documents picked-frames.gif gif gif-documents
+  back_to "Start new chat" || fail "no chat list after the documents UI"
+  "$ui" click-text "Start new chat" 10
+  "$ui" click-text "Create group" 10
+  "$ui" wait "Enter group name" 10
+  group_picture documents picked-card.jpg jpg-documents-group
+  back_to "Start new chat" || fail "no chat list after the group picture"
+  adb shell pm enable --user 0 "$photos"
 }
 
 # private routing to unknown servers only: the preset servers that would proxy to the test SMP server can't reach the
@@ -348,11 +443,13 @@ if [ "$cases" != onboarding ]; then
     : "${NAMES_SERVER:?NAMES_SERVER must be the test SMP server address}"
     test_server
   fi
+  add_images
   create_local_chat
   check_layout reachable
   "$ui" layout top
   check_layout top
   send_images
+  pick_in_documents_ui
 fi
 check "the app is running and logged no crash" app_running
 
