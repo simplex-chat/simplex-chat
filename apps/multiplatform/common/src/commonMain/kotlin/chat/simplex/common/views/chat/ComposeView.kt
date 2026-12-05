@@ -936,11 +936,16 @@ fun ComposeView(
               is UploadContent.Video ->
                 if (remoteHost == null) saveFileFromUri(it.uri, cs.maxFileSize, hiddenFileNamePrefix = "video")
                 else CryptoFile.desktopPlain(it.uri)
+              is UploadContent.File ->
+                if (remoteHost == null) saveFileFromUri(it.uri, cs.maxFileSize)
+                else CryptoFile.desktopPlain(it.uri)
             }
             if (file != null) {
               files.add(file)
               if (it is UploadContent.Video) {
                 msgs.add(MsgContent.MCVideo(if (preview.content.lastIndex == index) msgText else "", preview.images[index], it.duration))
+              } else if (it is UploadContent.File) {
+                msgs.add(MsgContent.MCFile(if (preview.content.lastIndex == index) msgText else ""))
               } else {
                 msgs.add(MsgContent.MCImage(if (preview.content.lastIndex == index) msgText else "", preview.images[index]))
               }

@@ -71,7 +71,7 @@ data class PictureKey(val source: PictureSource, val maxSize: IntSize)
 
 class PictureInfo(val width: Int, val height: Int, val frameCount: Int, val loopCount: Int, val hasAlpha: Boolean, val colorSpace: ColorSpace, val shownFrames: ShownFrames)
 
-enum class ShownFrames { AllFrames, FirstFrame }
+enum class ShownFrames { AllFrames, FirstFrame, FirstFrameBeyondReceivedLimits }
 
 class DecodedPicture(val bitmap: ImageBitmap, val info: PictureInfo)
 

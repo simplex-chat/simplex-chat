@@ -129,6 +129,16 @@ class ImageFileTypeTest {
   }
 
   @Test
+  fun testPickedAnimationBeyondTheLimitsOfPicturesFromOthersIsSentAsAFileAttachment() = withFakeCoreImages { core ->
+    val gif = fixtureFile("gif/animated-4320x4321.gif").toURI()
+    chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
+    val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(gif))
+    assertEquals(listOf("file preview 14000"), picked.images)
+    assertEquals(listOf<UploadContent>(UploadContent.File(gif)), picked.content)
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(gif), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+  }
+
+  @Test
   fun testPickedWebpOfOneFrameIsSentAsAnImage() = withFakeCoreImages { core ->
     chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
     assertSentAsImage(core, fixtureFile("webp/lossless-alpha.webp").toURI(), "file preview 14000")
