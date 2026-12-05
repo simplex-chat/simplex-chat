@@ -222,11 +222,10 @@ public final class DecodedImages: @unchecked Sendable {
     }()
     private let lock = NSLock()
     private var waiting: [ImageRequest: [UUID: CheckedContinuation<DecodedImage?, Never>]] = [:]
-    private var returnsToForeground = 0
-    private var foregroundObserver: NSObjectProtocol?
+    private var foregroundReturnCount = 0
 
     private init() {
-        foregroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
             self?.returnedToForeground()
         }
     }
@@ -234,12 +233,12 @@ public final class DecodedImages: @unchecked Sendable {
     public var foregroundReturns: Int {
         lock.lock()
         defer { lock.unlock() }
-        return returnsToForeground
+        return foregroundReturnCount
     }
 
     private func returnedToForeground() {
         lock.lock()
-        returnsToForeground += 1
+        foregroundReturnCount += 1
         lock.unlock()
     }
 
