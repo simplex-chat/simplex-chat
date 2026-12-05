@@ -8,7 +8,7 @@ out=$(cd "$2" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
 
 convert -size 1920x1920 "xc:rgb(230,120,20)" "xc:rgb(20,120,230)" -set delay 10 -loop 0 "$out/small-file.gif"
-for i in 1 2 3 4 5 6; do
+for i in 1 2 3 4 5 6 7 8; do
   convert -size 1920x1920 -seed "$i" xc:gray +noise Random "$out/noise-$i.png"
 done
 convert -delay 10 -loop 0 "$out"/noise-*.png "$out/large-file.gif"
@@ -35,7 +35,7 @@ run_in_emulator() {
 case "$platform" in
   desktop)
     libs=$PWD/apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-$(uname -m)
-    gcc -O2 -o "$out/animation-memory" "$here/animation-memory.c" -L"$libs" -lsimplex -Wl,-rpath,"$libs"
+    gcc -O2 -o "$out/animation-memory" "$here/animation-memory.c" "$libs"/libHSrts*_thr-*.so -L"$libs" -lsimplex -Wl,-rpath,"$libs"
     measure "desktop, Linux x86_64" run_on_runner 500x1165
     ;;
   android)
