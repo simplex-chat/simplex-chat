@@ -22,7 +22,7 @@ trust_forwarded_for = on
 ; Prometheus metrics of the store, on 127.0.0.1 whatever host is
 ; metrics_port = 9300
 
-; omit this whole section to disable Bitcoin and Monero (the browser shows the provider-unavailable screen)
+; badge orders' BTCPay store; omit this whole section to disable Bitcoin and Monero for badges (the browser shows the provider-unavailable screen)
 [btcpay]
 host = https://btcpay.example.org
 api_key = replace-me
@@ -32,7 +32,7 @@ expiry_minutes = 60
 speed_policy = MediumSpeed
 payment_tolerance = 0.5
 
-; omit this whole section to disable card payments (the browser shows the provider-unavailable screen)
+; badge orders' Stripe account; omit this whole section to disable card payments for badges (the browser shows the provider-unavailable screen)
 [stripe]
 ; restricted key (rk_): Payment Intents write + Charges read — never a full secret key (sk_)
 secret_key = rk_test_replace-me
@@ -143,6 +143,25 @@ idle_seconds = 60
 ; before the presale. Keep sale_start set after the sale: /sale off is the stop
 ;testing_token = <token>
 ;invoices_at_once = 4
+;
+; the BTCPay store and the Stripe account of name orders, with [names] only, with the keys of
+; [btcpay] and [stripe]; badge orders use those. Without [names_btcpay] names take no Bitcoin or
+; Monero, without [names_stripe] no cards. Their webhooks are /webhooks/names/btcpay and
+; /webhooks/names/stripe. speed_policy = HighSpeed is refused here
+;[names_btcpay]
+;host = https://btcpay.example.org
+;api_key = replace-me
+;store_id = replace-me
+;webhook_secret = replace-me
+;expiry_minutes = 60
+;speed_policy = MediumSpeed
+;payment_tolerance = 0.5
+;
+;[names_stripe]
+;secret_key = rk_test_replace-me
+;publishable_key = pk_test_REPLACEME
+;webhook_secret = whsec_replace-me
+;session_minutes = 60
 ;
 ; what each community name is for, with [names] only (the name policy on chain lists the names):
 ; one line per name, `<label> = <what it is for>`, the label in

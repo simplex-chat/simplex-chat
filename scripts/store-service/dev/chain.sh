@@ -129,13 +129,13 @@ confirmations = 1
 accept_unverified_store_receipts = off
 
 ; dev_keys accepts only Stripe test keys: sk_test_ or rk_test_, and pk_test_
-;[stripe]
+;[names_stripe]
 ;secret_key = rk_test_replace-me
 ;publishable_key = pk_test_replace-me
 ;webhook_secret = whsec_replace-me
 
 ; dev_keys accepts only a BTCPay on loopback: 127.0.0.1, ::1 or localhost
-;[btcpay]
+;[names_btcpay]
 ;host = https://127.0.0.1
 ;api_key = replace-me
 ;store_id = replace-me

@@ -62,6 +62,7 @@ module StoreService.Web.Http
     amountJSON,
     confirmationsFor,
     invoiceWindow,
+    paymentConfigs,
     providerFor,
   )
 where
@@ -95,9 +96,9 @@ import Simplex.Chat.PaymentService.Types (CardProvider (..), CurrencyAmount (..)
 import Simplex.Messaging.Encoding.String (strDecode, strEncode, textEncode)
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, stateTVar', tshow)
-import StoreService.Config (BTCPayConfig (..), ListenerConfig (..), ServiceConfig (..), SpeedPolicy (..), StripeConfig (..), defaultExpiryMinutes, defaultSessionMinutes)
+import StoreService.Config (BTCPayConfig (..), ListenerConfig (..), NamesConfig (..), ServiceConfig (..), SpeedPolicy (..), StripeConfig (..), defaultExpiryMinutes, defaultSessionMinutes)
 import StoreService.Providers (Provider (..), providerNamed)
-import StoreService.Store.Invoices (InvoicePayment (..), InvoiceRow (..), paymentHolds)
+import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceRow (..), paymentHolds)
 
 data HttpEnv = HttpEnv
   { heBuckets :: TVar (Map Text Bucket),
@@ -442,8 +443,8 @@ amountJSON :: CurrencyAmount -> J.Value
 amountJSON (CurrencyAmount a) = J.toJSON a
 
 -- | Greenfield reports no confirmation count, so this comes from the store's speed policy.
-confirmationsFor :: ServiceConfig -> Maybe Int
-confirmationsFor cfg = speedPolicyConfirmations . bSpeedPolicy <$> btcpay cfg
+confirmationsFor :: ServiceConfig -> InvoiceKind -> Maybe Int
+confirmationsFor cfg kind = speedPolicyConfirmations . bSpeedPolicy <$> fst (paymentConfigs cfg kind)
 
 -- | BTCPay's own store setting, whose numbering is not in speed order.
 speedPolicyConfirmations :: SpeedPolicy -> Int
@@ -457,12 +458,18 @@ secondsPerMinute :: Int
 secondsPerMinute = 60
 
 -- | The expiry shown and stored must come from the same key the provider sets the invoice's real expiry from.
-invoiceWindow :: ServiceConfig -> ServicePaymentMethod -> NominalDiffTime
-invoiceWindow cfg = \case
-  SPMCard CPStripe -> minutes (maybe defaultSessionMinutes sSessionMinutes (stripe cfg))
-  SPMCrypto _ -> minutes (maybe defaultExpiryMinutes bExpiryMinutes (btcpay cfg))
+invoiceWindow :: ServiceConfig -> InvoiceKind -> ServicePaymentMethod -> NominalDiffTime
+invoiceWindow cfg kind = \case
+  SPMCard CPStripe -> minutes (maybe defaultSessionMinutes sSessionMinutes stripeCfg)
+  SPMCrypto _ -> minutes (maybe defaultExpiryMinutes bExpiryMinutes btcpayCfg)
   where
+    (btcpayCfg, stripeCfg) = paymentConfigs cfg kind
     minutes n = fromIntegral (secondsPerMinute * n)
+
+paymentConfigs :: ServiceConfig -> InvoiceKind -> (Maybe BTCPayConfig, Maybe StripeConfig)
+paymentConfigs ServiceConfig {btcpay, stripe, names} = \case
+  IKBadge -> (btcpay, stripe)
+  IKName -> (nBTCPay =<< names, nStripe =<< names)
 
 providerFor :: [Provider] -> ServicePaymentMethod -> Maybe Provider
 providerFor providers method = providerNamed providers (providerOf method)

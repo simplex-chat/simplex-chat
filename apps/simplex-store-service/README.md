@@ -155,8 +155,9 @@ so below `note` the SMP agent's lines print too. With
 ### Running the web checkout
 
 `store_service.ini` holds the listener bind address, its ports and `badges_static_dir`, an optional
-`[btcpay]` section (omitting it disables Bitcoin and Monero), an optional `[stripe]`
-section (omitting it disables card payments), an optional `[group]` section (omitting it
+`[btcpay]` section (omitting it disables Bitcoin and Monero for badges), an optional `[stripe]`
+section (omitting it disables card payments for badges), with `[names]` the optional `[names_btcpay]`
+and `[names_stripe]`, the same for name orders, an optional `[group]` section (omitting it
 turns off the group's commands, though a group created earlier still has its code messages updated),
 the poll cadence, optional `[apple]` and `[google]` sections that verify store purchases (see
 [Store purchases](#store-purchases-app-store-and-google-play)), and optional `[names]` and `[chain]` sections for the names store (omitting both
@@ -220,7 +221,7 @@ lets whoever has it mark an invoice settled by hand, and the service takes a `Se
 paid, so they get the badge code or the name without paying. The service logs `btcpay: invoice <ref>
 additionalStatus Marked` at note only when it reads that invoice on its own, not from BTCPay's list.
 
-**`speed_policy = HighSpeed` is refused beside `[names]`**: under it BTCPay marks a payment `Settled`
+**`speed_policy = HighSpeed` is refused in `[names_btcpay]`**: under it BTCPay marks a payment `Settled`
 with no confirmation, which a double spend would turn into a free name, and crypto reaching a name
 invoice after it closed could never be credited. The service judges each invoice by the policy it was
 created with. With `MediumSpeed` (the template's value) or a slower policy, late bitcoin is credited to
@@ -315,8 +316,9 @@ cannot be tried on it one after another, and the buyer starts a new checkout. Ad
 Dashboard too, such as blocking a card fingerprint or IP address that has failed several times.
 
 Both pages read `publishable_key` from `GET /api/config`, which every port answers with
-`{"stripePublishableKey": "pk_…" | null, "names": {"codesOnly", "chainId", "resolver", "sponsor", "tld", "termStart"} | null}`, so the ini is the only place
-the key is set and the built pages are served as they are. With no `[stripe]` section the key is
+`{"stripePublishableKey": "pk_…" | null, "names": {"codesOnly", "chainId", "resolver", "sponsor", "tld", "termStart", "stripePublishableKey"} | null}`, so the ini is the only place
+the key is set and the built pages are served as they are. The badges site's key is `[stripe]`'s;
+the names page's is `names.stripePublishableKey`, `[names_stripe]`'s, absent without that section. With no `[stripe]` section the key is
 `null` and the page shows its development stand-in card form. The dev mock
 (`web/mock/server.py`) answers the same route from `$STRIPE_PUBLISHABLE_KEY`, since it runs
 without an ini.
@@ -393,7 +395,8 @@ the service's operators.
 | `GET /api/invoice/:id?wait=<status>&seenPaid=<figure>&seenFull=<0\|1>` | The same, held for up to 30 seconds while the invoice's status is still `<status>` **and** its payment is the one the caller says it has rendered. `wait=paid` and any value that is not a status answer at once, since neither can change. A status the caller has not seen, or a payment it has not seen, answers at once — the provider's verdict counts as much as the figure, because Monero reports an invoice as confirming while its figures are still zero. A request that omits `seenPaid` holds on the status alone. |
 | `POST /api/invoice/:id/cancel` | Invalidates an open invoice at the provider and expires it here. Refuses a settled or expired one with `not_open`, and one that already holds a payment with `funded`. The provider is told first, and a payment landing in between does not keep the invoice open: nothing can reach that address any more, so the row is expired either way and the poller settles or reports what arrived. |
 | `POST /webhooks/btcpay` | Verifies `BTCPay-Sig` over the bytes as received and queues a read. A hint only: the poller is what carries authority, so an unverified or unreadable delivery costs nothing but a log line. |
-| `POST /webhooks/stripe` | Verifies `Stripe-Signature` over the bytes as received and queues a read. The card lane's equivalent of the row above, and a hint just the same: the poller carries authority, so an unverified or unreadable delivery costs nothing but a log line. A name order's dispute, refund or early fraud warning is acted on at once (see Stripe above). |
+| `POST /webhooks/stripe` | Verifies `Stripe-Signature` over the bytes as received and queues a read. The card lane's equivalent of the row above, and a hint just the same: the poller carries authority, so an unverified or unreadable delivery costs nothing but a log line. |
+| `POST /webhooks/names/btcpay`, `POST /webhooks/names/stripe` | The same for name orders, verified with `[names_btcpay]` and `[names_stripe]`. A delivery naming an invoice of the other product is ignored. A name order's dispute, refund or early fraud warning is acted on at once (see Stripe above). |
 
 Every refusal is `{"type": "<code>", …}`, with its data beside the code, such as
 `{"type": "catalog_changed", "price": 1500}`, and `rate_limited` gives the seconds of its
@@ -922,8 +925,9 @@ register.simplex.domains {
 ```
 
 - Both sites call `/api/*` on their own origin, so there is no CORS.
-- `/webhooks/*` is proxied on badges.simplex.chat only. BTCPay and Stripe send every event there,
-  names payments included.
+- `/webhooks/*` is proxied on badges.simplex.chat, where the badges BTCPay store and Stripe account
+  send their events. The names ones send theirs to `/webhooks/names/*` on the API's host, whose
+  block proxies that path too.
 - `/assets/*` file names carry a content hash, so they are kept a year, and only when found: a
   missing asset is a 404 that is not cached. Everything else, the shells and `/sw.js` among them, is
   `no-cache`, since the shells name the build's hashed files and Caddy's `file_server` sends no

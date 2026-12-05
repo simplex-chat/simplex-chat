@@ -70,7 +70,7 @@ import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Names.View (NameRefusal (..), registrationView)
 import StoreService.Orders (cancelNameInvoices, closeWaiting, publishRegistration)
 import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), expiresItself, providerErrorText, providerNamed)
-import StoreService.Store.Invoices (InvoiceRow (..), NewNameInvoice (..), getInvoice, insertNameInvoice, newInvoiceId)
+import StoreService.Store.Invoices (InvoiceKind (..), InvoiceRow (..), NewNameInvoice (..), getInvoice, insertNameInvoice, newInvoiceId)
 import StoreService.Waiters (Waiters, publish)
 import StoreService.Web.Http (CheckoutClient (..), HttpEnv, Respond, apiHeaders, confirmationsFor, invoiceAt, invoicePairs, invoiceWindow, invoicesLimit, jsonResponse, limitedCheckout, limitedOrder, nameBodyBytes, providerFor, readBoundedBody, takeToken)
 
@@ -287,7 +287,7 @@ providerInvoice what cfg provider method price hash now write = do
   pCreateInvoice provider method OrderDraft {odAmount = amount, odCurrency = catalogCurrency, odReference = "name:" <> safeDecodeUtf8 (strEncode hash)} >>= \case
     Left e -> Nothing <$ logError (what <> " failed at the provider: " <> providerErrorText e)
     Right ProviderInvoice {piProviderRef, piDestination} -> do
-      let invoice = NewNameInvoice {nniInvoiceId = invId, nniProvider = pProvider provider, nniProviderRef = piProviderRef, nniAmount = amount, nniCurrency = catalogCurrency, nniDestination = piDestination, nniExpiresAt = addUTCTime (invoiceWindow cfg method) now, nniCreatedAt = now}
+      let invoice = NewNameInvoice {nniInvoiceId = invId, nniProvider = pProvider provider, nniProviderRef = piProviderRef, nniAmount = amount, nniCurrency = catalogCurrency, nniDestination = piDestination, nniExpiresAt = addUTCTime (invoiceWindow cfg IKName method) now, nniCreatedAt = now}
       Just . (invoice,) <$> write invoice `E.catch` strandedBy piProviderRef
   where
     -- An invoice created at the provider for an order that was not written would stay payable with nothing watching it.
@@ -339,7 +339,7 @@ resentOrder env@OrdersEnv {oeStore} cfg now r@NameRegistrationOrder {nrId = Regi
     invoiceAnswer invId = getInvoice oeStore invId >>= maybe (E.throwIO $ BrokenInvariant $ "the invoice of order " <> ridText <> " is missing") (fmap answerNow . invoiceViewResponse env cfg r . invoiceAt now)
 
 invoiceViewResponse :: OrdersEnv -> ServiceConfig -> NameRegistrationOrder -> InvoiceRow -> IO Response
-invoiceViewResponse env cfg r row = jsonResponse status200 <$> nameInvoiceView env (confirmationsFor cfg) row r
+invoiceViewResponse env cfg r row = jsonResponse status200 <$> nameInvoiceView env (confirmationsFor cfg IKName) row r
 {-# INLINE invoiceViewResponse #-}
 
 registrationAnswer :: RegistrationId -> Response

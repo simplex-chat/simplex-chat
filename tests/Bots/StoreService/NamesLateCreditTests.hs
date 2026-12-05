@@ -32,7 +32,7 @@ import StoreService.Orders (cancelOpenInvoice, settleOrder)
 import Control.Concurrent.STM (readTVarIO)
 import StoreService.Poller (PollerEnv (..), ReadHints, cleanupUnpaid, creditPass, drainHints, forgetRates, newPollerEnv, newReadHints, queueReadHint, runOnePass)
 import StoreService.Providers (Confirmation (..), CryptoReceived (..), Funded (..), PaymentSignal (..), Provider (..), ProviderError (..), Rate (..), Received (..), Uncreditable (..), settleWindow)
-import StoreService.Store.Invoices (unpaidRefs)
+import StoreService.Store.Invoices (InvoiceKind (..), unpaidRefs)
 import StoreService.Waiters (Waiters, newWaiters)
 import Test.Hspec
 
@@ -113,7 +113,7 @@ withLateOn lStore action = do
   lHints <- newReadHints
   let crypto = stubProvider lStub
       card = crypto {pProvider = PPStripe, pCurrentRate = Nothing}
-  lPoller <- newPollerEnv lStore lWaiters Nothing lHints [crypto, card] PollConfig {pWaitingSeconds = 1, pIdleSeconds = 1}
+  lPoller <- newPollerEnv lStore lWaiters Nothing lHints [] [crypto, card] PollConfig {pWaitingSeconds = 1, pIdleSeconds = 1}
   action Late {lStore, lStub, lPoller, lHints, lWaiters}
 
 -- | The invoices' rate, 62500 dollars a bitcoin, is 0.0625 cents a satoshi.
@@ -470,7 +470,7 @@ testHintPastWindow = withLate $ \l@Late {lStore = st} -> do
   now <- getCurrentTime
   let longAgo = addUTCTime (negate $ settleWindow + 3600) now
   withTransaction st $ \db -> DB.execute db "UPDATE sx_badge_service_invoices SET created_at = ? WHERE invoice_id = 'inv-x'" (Only longAgo)
-  snd <$> unpaidRefs st (addUTCTime (negate settleWindow) now) >>= (`shouldNotSatisfy` elem (PPCrypto, refOf "x"))
+  snd <$> unpaidRefs st (addUTCTime (negate settleWindow) now) >>= (`shouldNotSatisfy` elem ((IKName, PPCrypto), refOf "x"))
   void $ readSignal l "x" (SigClosed (btcPaid lateUnits lateUnits) PaidInPart)
   balanceOf st "x" `shouldReturn` Just (19200, 19200, 0)
 
