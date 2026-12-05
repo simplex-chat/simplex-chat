@@ -168,7 +168,7 @@ expect fun getFileSize(uri: URI): Long?
 fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true, maxSize: IntSize = MAX_PICTURE_SIZE): ImageBitmap? =
   when (val picture = decodePicture(PictureKey(PictureSource.PickedFile(uri), maxSize))) {
     is PictureResult.Opened -> picture.value.bitmap
-    PictureResult.Unsupported -> convertPickedImage(uri, withAlertOnException)
+    PictureResult.Unsupported -> pickedImageConversion(uri, withAlertOnException)
     PictureResult.Refused -> {
       if (withAlertOnException) showImageDecodingException()
       null
@@ -176,6 +176,8 @@ fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true, maxSize: In
   }
 
 expect fun convertPickedImage(uri: URI, withAlertOnException: Boolean): ImageBitmap?
+
+var pickedImageConversion: (URI, Boolean) -> ImageBitmap? = ::convertPickedImage
 
 fun getThemeFromUri(uri: URI, withAlertOnException: Boolean = true): ThemeOverrides? {
   uri.inputStream().use {

@@ -21,6 +21,7 @@ import chat.simplex.common.ui.theme.ThemeWallpaper
 import chat.simplex.common.views.helpers.WallpaperType
 import chat.simplex.common.views.helpers.getBitmapFromUri
 import chat.simplex.common.views.helpers.getLoadedImage
+import chat.simplex.common.views.helpers.pickedImageConversion
 import chat.simplex.common.views.helpers.removeWallpaperFile
 import chat.simplex.common.views.helpers.savePickedWallpaperFile
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +53,7 @@ import kotlin.test.assertTrue
 class ImageDecodeBoundsTest {
   private val receivedFiles = mutableListOf<File>()
   private val resizeImage = chatResizeImage
+  private val imageConversion = pickedImageConversion
   private lateinit var core: FakeCoreImages
 
   @BeforeTest
@@ -63,6 +65,7 @@ class ImageDecodeBoundsTest {
   fun tearDown() {
     receivedFiles.forEach { it.delete() }
     chatResizeImage = resizeImage
+    pickedImageConversion = imageConversion
     core.restore()
   }
 
@@ -215,6 +218,14 @@ class ImageDecodeBoundsTest {
   }
 
   @Test
+  fun testPickedCameraRawFileIsConvertedByThePlatformAtItsSize() {
+    pickedImageConversion = { _, _ -> ImageBitmap(1952, 1104) }
+    val picked = fixtureFile("raw/blackmagic.dng").toURI()
+    assertEquals(1952, assertNotNull(getBitmapFromUri(picked, withAlertOnException = false)).width)
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(picked), MAX_PICTURE_SIZE)), core.opened.toList())
+  }
+
+  @Test
   fun testPickedImageThatIsRefusedIsNotConverted() = withTempDir { dir ->
     val picked = dir.resolve("picked.png").toFile().apply { writeBytes(encodePng(7, 5).copyOf(40)) }
     assertNull(getBitmapFromUri(picked.toURI(), withAlertOnException = false))
@@ -284,6 +295,20 @@ class ImageDecodeBoundsTest {
   }
 
   @Test
+  fun testWallpaperPickedAsCameraRawIsSavedAsAJpegOfThePlatformsConversion() {
+    chatResizeImage = { buffer, _, _ -> Base64.getEncoder().encodeToString(ByteArray(buffer.remaining()).also { buffer.get(it) }) }
+    pickedImageConversion = { _, _ -> ImageBitmap(1952, 1104) }
+    val fileName = assertNotNull(savePickedWallpaperFile(fixtureFile("raw/blackmagic.dng").toURI()))
+    try {
+      val saved = File(getWallpaperFilePath(fileName))
+      assertTrue(ImageFileType.JPEG.matches(saved.readBytes()))
+      assertEquals(1952, ImageIO.read(saved).width)
+    } finally {
+      removeWallpaperFile(fileName)
+    }
+  }
+
+  @Test
   fun testWallpaperThatCannotBeDecodedIsNotImported() {
     assertEquals(ThemeWallpaper(), ThemeWallpaper(image = "data:image/png;base64,AAAA").importFromString())
   }
@@ -305,7 +330,7 @@ class ImageDecodeBoundsTest {
     val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
     try {
       assertContentEquals(picked.readBytes(), File(getWallpaperFilePath(fileName)).readBytes())
-      assertEquals(listOf(), core.opened.toList())
+      assertEquals(listOf(PictureKey(PictureSource.PickedFile(picked.toURI()), PREVIEW_PICTURE_SIZE)), core.opened.toList())
     } finally {
       removeWallpaperFile(fileName)
     }
