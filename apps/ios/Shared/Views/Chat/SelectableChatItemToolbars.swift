@@ -34,6 +34,7 @@ struct SelectedItemsBottomToolbar: View {
     var moderateItems: () -> Void
     //var shareItems: () -> Void
     var forwardItems: () -> Void
+    var pinItems: (Bool) -> Void
     @State var deleteEnabled: Bool = false
     @State var deleteForEveryoneEnabled: Bool = false
 
@@ -43,6 +44,9 @@ struct SelectedItemsBottomToolbar: View {
     @State var moderateEnabled: Bool = false
 
     @State var forwardEnabled: Bool = false
+
+    @State var pinEnabled: Bool = false
+    @State var allPinned: Bool = false
 
     @State var deleteCountProhibited = false
     @State var forwardCountProhibited = false
@@ -79,6 +83,20 @@ struct SelectedItemsBottomToolbar: View {
                 }
                 .disabled(!moderateEnabled || deleteCountProhibited || im.secondaryIMFilter != nil)
                 .opacity(canModerate ? 1 : 0)
+
+                if chatInfo.canPin {
+                    Spacer()
+                    Button {
+                        pinItems(!allPinned)
+                    } label: {
+                        Image(systemName: allPinned ? "pin.slash" : "pin")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 20, height: 20, alignment: .center)
+                            .foregroundColor(!pinEnabled || deleteCountProhibited ? theme.colors.secondary : theme.colors.primary)
+                    }
+                    .disabled(!pinEnabled || deleteCountProhibited)
+                }
 
                 Spacer()
                 Button {
@@ -140,6 +158,9 @@ struct SelectedItemsBottomToolbar: View {
                 }
             }
             moderateEnabled = me && !onlyOwnGroupItems
+            let selectedItems = chatItems.filter { selected.contains($0.id) }
+            pinEnabled = !selectedItems.isEmpty && selectedItems.allSatisfy { $0.content.msgContent != nil && $0.meta.itemDeleted == nil && !$0.isLiveDummy && !$0.isReport }
+            allPinned = !selectedItems.isEmpty && selectedItems.allSatisfy { $0.meta.pinnedAt != nil }
         }
     }
 

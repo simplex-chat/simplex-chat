@@ -1402,6 +1402,20 @@ object ChatController {
     return null
   }
 
+  suspend fun apiPinChatItems(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, itemIds: List<Long>, pin: Boolean): List<AChatItem>? {
+    val r = sendCmd(rh, CC.ApiPinChatItems(type, id, scope, itemIds, pin))
+    if (r is API.Result && r.res is CR.ChatItemsPinned) return r.res.chatItems
+    apiErrorAlert("apiPinChatItems", generalGetString(if (pin) MR.strings.error_pinning_message else MR.strings.error_unpinning_message), r)
+    return null
+  }
+
+  suspend fun apiGetPinnedChatItems(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?): List<ChatItem>? {
+    val r = sendCmd(rh, CC.ApiGetPinnedChatItems(type, id, scope))
+    if (r is API.Result && r.res is CR.ChatItems) return r.res.chatItems.map { it.chatItem }
+    Log.e(TAG, "apiGetPinnedChatItems bad response: ${r.responseType} ${r.details}")
+    return null
+  }
+
   suspend fun apiDeleteMemberChatItems(rh: Long?, groupId: Long, itemIds: List<Long>): List<ChatItemDeletion>? {
     val r = sendCmd(rh, CC.ApiDeleteMemberChatItem(groupId, itemIds))
     if (r is API.Result && r.res is CR.ChatItemsDeleted) return r.res.chatItemDeletions
@@ -3182,6 +3196,16 @@ object ChatController {
         }
       is CR.ChatItemUpdated ->
         if (r.chatItemUpdate != null) chatItemUpdateNotify(rhId, r.user, r.chatItemUpdate)
+      is CR.ChatItemsPinned -> {
+        if (active(r.user)) {
+          withContext(Dispatchers.Main) {
+            r.chatItems.forEach { chatModel.chatsContext.updateChatItem(it.chatInfo, it.chatItem) }
+          }
+          withContext(Dispatchers.Main) {
+            r.chatItems.forEach { chatModel.secondaryChatsContext.value?.updateChatItem(it.chatInfo, it.chatItem) }
+          }
+        }
+      }
       is CR.ChatItemReaction -> {
         if (active(r.user)) {
           withContext(Dispatchers.Main) {
@@ -4125,6 +4149,8 @@ sealed class CC {
   class ApiReportMessage(val groupId: Long, val chatItemId: Long, val reportReason: ReportReason, val reportText: String): CC()
   class ApiUpdateChatItem(val type: ChatType, val id: Long, val scope: GroupChatScope?, val itemId: Long, val updatedMessage: UpdatedMessage, val live: Boolean): CC()
   class ApiDeleteChatItem(val type: ChatType, val id: Long, val scope: GroupChatScope?, val itemIds: List<Long>, val mode: CIDeleteMode): CC()
+  class ApiPinChatItems(val type: ChatType, val id: Long, val scope: GroupChatScope?, val itemIds: List<Long>, val pin: Boolean): CC()
+  class ApiGetPinnedChatItems(val type: ChatType, val id: Long, val scope: GroupChatScope?): CC()
   class ApiDeleteMemberChatItem(val groupId: Long, val itemIds: List<Long>): CC()
   class ApiArchiveReceivedReports(val groupId: Long): CC()
   class ApiDeleteReceivedReports(val groupId: Long, val itemIds: List<Long>, val mode: CIDeleteMode): CC()
@@ -4337,6 +4363,8 @@ sealed class CC {
     is ApiReportMessage -> "/_report #$groupId $chatItemId reason=${json.encodeToString(reportReason).trim('"')} $reportText"
     is ApiUpdateChatItem -> "/_update item ${chatRef(type, id, scope)} $itemId live=${onOff(live)} ${updatedMessage.cmdString}"
     is ApiDeleteChatItem -> "/_delete item ${chatRef(type, id, scope)} ${itemIds.joinToString(",")} ${mode.deleteMode}"
+    is ApiPinChatItems -> "/_pin ${chatRef(type, id, scope)} ${itemIds.joinToString(",")} ${onOff(pin)}"
+    is ApiGetPinnedChatItems -> "/_get pinned ${chatRef(type, id, scope)}"
     is ApiDeleteMemberChatItem -> "/_delete member item #$groupId ${itemIds.joinToString(",")}"
     is ApiArchiveReceivedReports -> "/_archive reports #$groupId"
     is ApiDeleteReceivedReports -> "/_delete reports #$groupId ${itemIds.joinToString(",")} ${mode.deleteMode}"
@@ -4542,6 +4570,8 @@ sealed class CC {
     is ApiReportMessage -> "apiReportMessage"
     is ApiUpdateChatItem -> "apiUpdateChatItem"
     is ApiDeleteChatItem -> "apiDeleteChatItem"
+    is ApiPinChatItems -> "apiPinChatItems"
+    is ApiGetPinnedChatItems -> "apiGetPinnedChatItems"
     is ApiDeleteMemberChatItem -> "apiDeleteMemberChatItem"
     is ApiArchiveReceivedReports -> "apiArchiveReceivedReports"
     is ApiDeleteReceivedReports -> "apiDeleteReceivedReports"
@@ -6981,6 +7011,8 @@ sealed class CR {
   @Serializable @SerialName("chatMsgContent") class ChatMsgContent(val user: UserRef, val msgContent: MsgContent): CR()
   @Serializable @SerialName("chatItemsStatusesUpdated") class ChatItemsStatusesUpdated(val user: UserRef, val chatItems: List<AChatItem>): CR()
   @Serializable @SerialName("chatItemUpdated") class ChatItemUpdated(val user: UserRef, val chatItem: AChatItem? = null, val chatItemUpdate: AChatItemUpdate? = null): CR()
+  @Serializable @SerialName("chatItemsPinned") class ChatItemsPinned(val user: UserRef, val chatItems: List<AChatItem>): CR()
+  @Serializable @SerialName("chatItems") class ChatItems(val user: UserRef, val chatItems: List<AChatItem>): CR()
   @Serializable @SerialName("chatItemNotChanged") class ChatItemNotChanged(val user: UserRef, val chatItem: AChatItem): CR()
   @Serializable @SerialName("chatItemReaction") class ChatItemReaction(val user: UserRef, val added: Boolean, val reaction: ACIReaction): CR()
   @Serializable @SerialName("reactionMembers") class ReactionMembers(val user: UserRef, val memberReactions: List<MemberReaction>): CR()
@@ -7188,6 +7220,8 @@ sealed class CR {
     is ChatMsgContent -> "chatMsgContent"
     is ChatItemsStatusesUpdated -> "chatItemsStatusesUpdated"
     is ChatItemUpdated -> "chatItemUpdated"
+    is ChatItemsPinned -> "chatItemsPinned"
+    is ChatItems -> "chatItems"
     is ChatItemNotChanged -> "chatItemNotChanged"
     is ChatItemReaction -> "chatItemReaction"
     is ReactionMembers -> "reactionMembers"
@@ -7385,6 +7419,8 @@ sealed class CR {
     is ChatMsgContent -> withUser(user, msgContent.toString())
     is ChatItemsStatusesUpdated -> withUser(user, chatItems.joinToString("\n") { json.encodeToString(it) })
     is ChatItemUpdated -> withUser(user, "chatItem: ${json.encodeToString(chatItem)}\nchatItemUpdate: ${json.encodeToString(chatItemUpdate)}")
+    is ChatItemsPinned -> withUser(user, json.encodeToString(chatItems))
+    is ChatItems -> withUser(user, json.encodeToString(chatItems))
     is ChatItemNotChanged -> withUser(user, json.encodeToString(chatItem))
     is ChatItemReaction -> withUser(user, "added: $added\n${json.encodeToString(reaction)}")
     is ReactionMembers -> withUser(user, "memberReactions: ${json.encodeToString(memberReactions)}")

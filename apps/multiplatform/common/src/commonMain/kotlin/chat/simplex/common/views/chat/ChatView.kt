@@ -386,6 +386,12 @@ fun ChatView(
                       }
                     }
                   },
+                  pinItems = { pin ->
+                    val itemIds = selectedChatItems.value
+                    if (itemIds != null) {
+                      pinMessages(chatRh, chatInfo, itemIds.sorted(), pin) { selectedChatItems.value = null }
+                    }
+                  },
                 )
               }
             },
@@ -992,6 +998,14 @@ fun ChatLayout(
 ) {
   val chatInfo = remember { derivedStateOf { chat.value?.chatInfo } }
   val scope = rememberCoroutineScope()
+  LaunchedEffect(chatInfo.value?.id) {
+    val cInfo = chatInfo.value
+    if (cInfo != null && chatsCtx.secondaryContextFilter == null) {
+      chatsCtx.loadPinnedItems(remoteHostId.value, cInfo)
+    } else {
+      chatsCtx.pinnedItems.value = emptyList()
+    }
+  }
   val attachmentDisabled = remember { derivedStateOf { composeState.value.attachmentDisabled } }
   Box(
     Modifier
@@ -1130,13 +1144,21 @@ fun ChatLayout(
         }
         val reportsCount = reportsCount(chatInfo?.id)
         val supportUnreadCount = supportUnreadCount(chatInfo?.id)
+        val showPinnedBar = chatInfo != null && chatsCtx.secondaryContextFilter == null && chatsCtx.pinnedItems.value.isNotEmpty()
         if (oneHandUI.value && chatBottomBar.value) {
           if (
             chatInfo is ChatInfo.Group
             && chatsCtx.secondaryContextFilter == null
             && (reportsCount > 0 || supportUnreadCount > 0)
           ) {
-            SupportChatsCountToolbar(chatInfo, reportsCount, supportUnreadCount, withStatusBar = true, showReports, showSupportChats)
+            Column {
+              SupportChatsCountToolbar(chatInfo, reportsCount, supportUnreadCount, withStatusBar = true, showReports, showSupportChats)
+              if (showPinnedBar) {
+                PinnedItemsBar(chatsCtx, chatInfo, withStatusBar = false, scrollToItemId)
+              }
+            }
+          } else if (showPinnedBar && chatInfo != null) {
+            PinnedItemsBar(chatsCtx, chatInfo, withStatusBar = true, scrollToItemId)
           } else {
             StatusBarBackground()
           }
@@ -1200,6 +1222,9 @@ fun ChatLayout(
                 && (!oneHandUI.value || !chatBottomBar.value)
               ) {
                 SupportChatsCountToolbar(chatInfo, reportsCount, supportUnreadCount, withStatusBar = false, showReports, showSupportChats)
+              }
+              if (showPinnedBar && chatInfo != null && (!oneHandUI.value || !chatBottomBar.value)) {
+                PinnedItemsBar(chatsCtx, chatInfo, withStatusBar = false, scrollToItemId)
               }
             }
           }
@@ -1757,6 +1782,66 @@ private fun SupportChatsCountToolbar(
 }
 
 @Composable
+private fun PinnedItemsBar(chatsCtx: ChatModel.ChatsContext, chatInfo: ChatInfo, withStatusBar: Boolean, scrollToItemId: MutableState<Long?>) {
+  val items = chatsCtx.pinnedItems.value
+  if (items.isEmpty()) return
+  val shownIndex = remember(chatInfo.id) { mutableStateOf(0) }
+  val showList = remember { mutableStateOf(false) }
+  val i = minOf(shownIndex.value, items.size - 1)
+  val item = items[i]
+  val statusBarPadding = if (withStatusBar) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() else 0.dp
+  Box {
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .height(AppBarHeight * fontSizeSqrtMultiplier + statusBarPadding)
+        .background(MaterialTheme.colors.background)
+        .clickable {
+          scrollToItemId.value = item.id
+          shownIndex.value = (i + 1) % items.size
+        }
+        .padding(top = statusBarPadding, start = DEFAULT_PADDING, end = DEFAULT_PADDING_HALF),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Icon(painterResource(MR.images.ic_keep_filled), null, Modifier.size(22.dp), tint = MaterialTheme.colors.primary)
+      Spacer(Modifier.width(DEFAULT_PADDING_HALF))
+      Column(Modifier.weight(1f)) {
+        Text(
+          if (items.size == 1) stringResource(MR.strings.pinned_message) else String.format(stringResource(MR.strings.pinned_message_n_of_m), i + 1, items.size),
+          color = MaterialTheme.colors.primary,
+          fontSize = 13.sp,
+          maxLines = 1
+        )
+        Text(pinnedItemText(item), maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      if (items.size > 1) {
+        Box {
+          IconButton({ showList.value = true }) {
+            Icon(painterResource(MR.images.ic_list), stringResource(MR.strings.pinned_messages), Modifier.size(22.dp), tint = MaterialTheme.colors.primary)
+          }
+          DefaultDropdownMenu(showList) {
+            items.forEach { pinned ->
+              ItemAction(
+                pinnedItemText(pinned),
+                { Icon(painterResource(MR.images.ic_keep), null, tint = MenuTextColor) },
+                onClick = {
+                  scrollToItemId.value = pinned.id
+                  showList.value = false
+                },
+                lineLimit = 1
+              )
+            }
+          }
+        }
+      }
+    }
+    Divider(Modifier.align(Alignment.BottomStart))
+  }
+}
+
+private fun pinnedItemText(ci: ChatItem): String = ci.content.text.ifEmpty { ci.file?.fileName ?: "" }
+
+@Composable
 private fun ContactVerifiedShield() {
   Icon(painterResource(MR.images.ic_verified_user), null, Modifier.size(18.dp * fontSizeSqrtMultiplier).padding(end = 3.dp, top = 1.dp), tint = MaterialTheme.colors.secondary)
 }
@@ -1837,7 +1922,9 @@ fun BoxScope.ChatItemsList(
   val supportUnreadCount = supportUnreadCount(chatInfo.id)
   val topPaddingToContent = topPaddingToContent(
     chatView = chatsCtx.secondaryContextFilter == null,
-    additionalTopBar = chatsCtx.secondaryContextFilter == null && (reportsCount > 0 || supportUnreadCount > 0)
+    additionalTopBars = if (chatsCtx.secondaryContextFilter == null) {
+      (if (reportsCount > 0 || supportUnreadCount > 0) 1 else 0) + (if (chatsCtx.pinnedItems.value.isNotEmpty()) 1 else 0)
+    } else 0
   )
   val topPaddingToContentPx = rememberUpdatedState(with(LocalDensity.current) { topPaddingToContent.roundToPx() })
   val numberOfBottomAppBars = numberOfBottomAppBars()
@@ -2923,10 +3010,10 @@ private fun TopEndFloatingButton(
 }
 
 @Composable
-fun topPaddingToContent(chatView: Boolean, additionalTopBar: Boolean = false): Dp {
+fun topPaddingToContent(chatView: Boolean, additionalTopBars: Int = 0): Dp {
   val oneHandUI = remember { appPrefs.oneHandUI.state }
   val chatBottomBar = remember { appPrefs.chatBottomBar.state }
-  val reportsPadding = if (additionalTopBar) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
+  val reportsPadding = AppBarHeight * fontSizeSqrtMultiplier * additionalTopBars
   return if (oneHandUI.value && (!chatView || chatBottomBar.value)) {
     WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + reportsPadding
   } else {
@@ -3519,6 +3606,19 @@ private fun archiveReports(chatRh: Long?, chatInfo: ChatInfo, itemIds: List<Long
             }
           }
         }
+        onSuccess()
+      }
+    }
+  }
+}
+
+fun pinMessages(chatRh: Long?, chatInfo: ChatInfo, itemIds: List<Long>, pin: Boolean, onSuccess: () -> Unit = {}) {
+  withBGApi {
+    val items = chatModel.controller.apiPinChatItems(chatRh, chatInfo.chatType, chatInfo.apiId, chatInfo.groupChatScope(), itemIds, pin)
+    if (items != null) {
+      withContext(Dispatchers.Main) {
+        items.forEach { chatModel.chatsContext.updateChatItem(it.chatInfo, it.chatItem) }
+        items.forEach { chatModel.secondaryChatsContext.value?.updateChatItem(it.chatInfo, it.chatItem) }
         onSuccess()
       }
     }

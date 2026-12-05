@@ -66,7 +66,16 @@ fun SelectedItemsButtonsToolbar(
   archiveItems: () -> Unit,
   moderateItems: () -> Unit,
   forwardItems: () -> Unit,
+  pinItems: ((Boolean) -> Unit)? = null,
 ) {
+  val pinState = remember(chatInfo) {
+    derivedStateOf {
+      val selected = selectedChatItems.value ?: emptySet()
+      val items = chatsCtx.chatItems.value.filter { selected.contains(it.id) }
+      val pinEnabled = items.isNotEmpty() && items.all { it.content.msgContent != null && it.meta.itemDeleted == null && !it.isLiveDummy && !it.isReport }
+      pinEnabled to (items.isNotEmpty() && items.all { it.meta.pinnedAt != null })
+    }
+  }
   val deleteEnabled = remember { mutableStateOf(false) }
   val deleteForEveryoneEnabled = remember { mutableStateOf(false) }
   val canArchiveReports = remember { mutableStateOf(false) }
@@ -108,6 +117,18 @@ fun SelectedItemsButtonsToolbar(
           Modifier.size(22.dp),
           tint = if (!moderateEnabled.value || deleteCountProhibited.value || chatsCtx.secondaryContextFilter != null) MaterialTheme.colors.secondary else MaterialTheme.colors.error
         )
+      }
+
+      if (pinItems != null && chatInfo.canPin) {
+        val (pinEnabled, allPinned) = pinState.value
+        IconButton({ pinItems(!allPinned) }, enabled = pinEnabled && !deleteCountProhibited.value) {
+          Icon(
+            painterResource(if (allPinned) MR.images.ic_keep_off else MR.images.ic_keep),
+            null,
+            Modifier.size(22.dp),
+            tint = if (!pinEnabled || deleteCountProhibited.value) MaterialTheme.colors.secondary else MaterialTheme.colors.primary
+          )
+        }
       }
 
       IconButton({ forwardItems() }, enabled = forwardEnabled.value && !forwardCountProhibited.value && chatsCtx.secondaryContextFilter == null) {

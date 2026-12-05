@@ -683,6 +683,18 @@ func apiGetReactionMembers(groupId: Int64, itemId: Int64, reaction: MsgReaction)
     throw r.unexpected
 }
 
+func apiPinChatItems(type: ChatType, id: Int64, scope: GroupChatScope?, itemIds: [Int64], pin: Bool) async throws -> [AChatItem] {
+    let r: ChatResponse1 = try await chatSendCmd(.apiPinChatItems(type: type, id: id, scope: scope, itemIds: itemIds, pin: pin), bgDelay: msgDelay)
+    if case let .chatItemsPinned(_, chatItems) = r { return chatItems }
+    throw r.unexpected
+}
+
+func apiGetPinnedChatItems(type: ChatType, id: Int64, scope: GroupChatScope?) async throws -> [ChatItem] {
+    let r: ChatResponse1 = try await chatSendCmd(.apiGetPinnedChatItems(type: type, id: id, scope: scope))
+    if case let .chatItems(_, chatItems) = r { return chatItems.map { $0.chatItem } }
+    throw r.unexpected
+}
+
 func apiDeleteChatItems(type: ChatType, id: Int64, scope: GroupChatScope?, itemIds: [Int64], mode: CIDeleteMode) async throws -> [ChatItemDeletion] {
     let r: ChatResponse1 = try await chatSendCmd(.apiDeleteChatItem(type: type, id: id, scope: scope, itemIds: itemIds, mode: mode), bgDelay: msgDelay)
     if case let .chatItemsDeleted(_, items, _) = r {
@@ -2816,6 +2828,14 @@ func processReceivedMsg(_ res: ChatEvent) async {
         }
     case let .chatItemUpdated(user, update):
         await chatItemUpdate(user, update)
+    case let .chatItemsPinned(user, chatItems):
+        if active(user) {
+            await MainActor.run {
+                for aci in chatItems {
+                    m.updateChatItem(aci.chatInfo, aci.chatItem)
+                }
+            }
+        }
     case let .chatItemReaction(user, _, r):
         if active(user) {
             await MainActor.run {

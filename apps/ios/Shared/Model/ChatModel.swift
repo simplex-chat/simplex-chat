@@ -90,12 +90,37 @@ class ItemsModel: ObservableObject {
     // this will cause reversedChatItems to be rendered without throttling
     @Published var isLoading = false
     @Published var showLoadingProgress: ChatId? = nil
+    @Published var pinnedItems: [ChatItem] = []
 
     private var navigationTimeoutTask: Task<Void, Never>? = nil
     private var loadChatTask: Task<Void, Never>? = nil
 
     var lastItemsLoaded: Bool {
         chatState.splits.isEmpty || chatState.splits.first != reversedChatItems.first?.id
+    }
+
+    func setPinnedItem(_ cItem: ChatItem) {
+        let wasPinned = pinnedItems.contains { $0.id == cItem.id }
+        guard wasPinned || cItem.meta.pinnedAt != nil else { return }
+        var items = pinnedItems.filter { $0.id != cItem.id }
+        if let pinnedAt = cItem.meta.pinnedAt {
+            let i = items.firstIndex { ($0.meta.pinnedAt ?? .distantPast) < pinnedAt } ?? items.count
+            items.insert(cItem, at: i)
+        }
+        pinnedItems = items
+    }
+
+    func removePinnedItem(_ itemId: Int64) {
+        if pinnedItems.contains(where: { $0.id == itemId }) {
+            pinnedItems.removeAll { $0.id == itemId }
+        }
+    }
+
+    func loadPinnedItems(_ cInfo: ChatInfo) {
+        Task {
+            let items = (try? await apiGetPinnedChatItems(type: cInfo.chatType, id: cInfo.apiId, scope: cInfo.groupChatScope())) ?? []
+            await MainActor.run { pinnedItems = items }
+        }
     }
 
     init(secondaryIMFilter: SecondaryItemsModelFilter? = nil) {
@@ -815,6 +840,7 @@ final class ChatModel: ObservableObject {
         // update current scope
         if let ciIM = getCIItemsModel(cInfo, cItem) {
             itemAdded = _upsertChatItem(ciIM, cInfo, cItem)
+            ciIM.setPinnedItem(cItem)
         }
         return itemAdded
     }
@@ -893,10 +919,12 @@ final class ChatModel: ObservableObject {
     }
 
     func updateChatItem(_ cInfo: ChatInfo, _ cItem: ChatItem, status: CIStatus? = nil) {
-        if let ciIM = getCIItemsModel(cInfo, cItem),
-           let i = getChatItemIndex(ciIM, cItem) {
-            withConditionalAnimation {
-                _updateChatItem(ciIM: ciIM, at: i, with: cItem)
+        if let ciIM = getCIItemsModel(cInfo, cItem) {
+            ciIM.setPinnedItem(cItem)
+            if let i = getChatItemIndex(ciIM, cItem) {
+                withConditionalAnimation {
+                    _updateChatItem(ciIM: ciIM, at: i, with: cItem)
+                }
             }
         }
     }
@@ -925,6 +953,7 @@ final class ChatModel: ObservableObject {
         }
         // remove from current scope
         if let ciIM = getCIItemsModel(cInfo, cItem) {
+            ciIM.removePinnedItem(cItem.id)
             if let i = getChatItemIndex(ciIM, cItem) {
                 withAnimation {
                     let item = ciIM.reversedChatItems.remove(at: i)
@@ -941,6 +970,7 @@ final class ChatModel: ObservableObject {
         let fullDelete = fullDeletePref.on
             && byMember.memberRole >= (fullDeletePref.role ?? .observer)
         if chatId == groupInfo.id {
+            im.loadPinnedItems(.group(groupInfo: groupInfo, groupChatScope: nil))
             if fullDelete {
                 var removed: [(Int64, Int, Bool)] = []
                 let cInfo = ChatInfo.group(groupInfo: groupInfo, groupChatScope: nil)
@@ -1102,6 +1132,7 @@ final class ChatModel: ObservableObject {
         if chatId == cInfo.id {
             im.reversedChatItems = []
             im.chatState.clear()
+            im.pinnedItems = []
         }
     }
 

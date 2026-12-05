@@ -95,6 +95,8 @@ struct ChatView: View {
     @State private var showUserSupportChatSheet = false
     @State private var showCommandsMenu = false
     @State private var supportChatMemberInfoLinkActive = false
+    @State private var pinnedItemIndex = 0
+    @State private var showPinnedItems = false
     @State private var scrollView: EndlessScrollView<MergedItem> = EndlessScrollView(frame: .zero)
 
     @AppStorage(DEFAULT_TOOLBAR_MATERIAL) private var toolbarMaterial = ToolbarMaterial.defaultMaterial
@@ -196,7 +198,12 @@ struct ChatView: View {
                                 showModerateSelectedMessagesAlert(groupInfo)
                             }
                         },
-                        forwardItems: forwardSelectedMessages
+                        forwardItems: forwardSelectedMessages,
+                        pinItems: { pin in
+                            if let selected = selectedChatItems {
+                                pinMessages(chat, selected.sorted(), pin: pin) { selectedChatItems = nil }
+                            }
+                        }
                     )
                 }
             }
@@ -229,9 +236,20 @@ struct ChatView: View {
         .safeAreaInset(edge: .top) {
             VStack(spacing: .zero) {
                 if showSearch { searchToolbar() }
+                if !showSearch && !im.pinnedItems.isEmpty {
+                    PinnedItemsBar(im: im, shownIndex: $pinnedItemIndex, scrollToItemId: $scrollToItemId) {
+                        showPinnedItems = true
+                    }
+                    Divider()
+                }
                 Divider()
             }
             .background(ToolbarMaterial.material(toolbarMaterial))
+        }
+        .appSheet(isPresented: $showPinnedItems) {
+            PinnedItemsList(chat: chat, im: im, scrollToItemId: $scrollToItemId) {
+                showPinnedItems = false
+            }
         }
         .navigationTitle(
             memberSupportChat == nil
@@ -747,6 +765,7 @@ struct ChatView: View {
         let cInfo = chat.chatInfo
         // This check prevents the call to apiContactInfo after the app is suspended, and the database is closed.
         if case .active = scenePhase {
+            im.loadPinnedItems(cInfo)
             if case let .direct(contact) = cInfo {
                 Task {
                     do {
@@ -2510,6 +2529,9 @@ struct ChatView: View {
                     && !ci.isLiveDummy && !live {
                     forwardButton
                 }
+                if ci.meta.itemDeleted == nil && !ci.isLiveDummy && !live && chat.chatInfo.canPin {
+                    pinButton(ci)
+                }
                 if !ci.isLiveDummy {
                     viewInfoButton(ci)
                 }
@@ -2586,6 +2608,18 @@ struct ChatView: View {
                 Label(
                     NSLocalizedString("Forward", comment: "chat item action"),
                     systemImage: "arrowshape.turn.up.forward"
+                )
+            }
+        }
+
+        private func pinButton(_ ci: ChatItem) -> Button<some View> {
+            let pinned = ci.meta.pinnedAt != nil
+            return Button {
+                pinMessages(chat, [ci.id], pin: !pinned)
+            } label: {
+                Label(
+                    pinned ? NSLocalizedString("Unpin", comment: "chat item action") : NSLocalizedString("Pin", comment: "chat item action"),
+                    systemImage: pinned ? "pin.slash" : "pin"
                 )
             }
         }
@@ -3225,6 +3259,111 @@ private func deleteMessages(_ chat: Chat, _ deletingItems: [Int64], _ mode: CIDe
                 await MainActor.run {
                     showAlert(NSLocalizedString("Error deleting message", comment: "alert title"), message: responseError(error))
                 }
+            }
+        }
+    }
+}
+
+struct PinnedItemsBar: View {
+    @EnvironmentObject var theme: AppTheme
+    @ObservedObject var im: ItemsModel
+    @Binding var shownIndex: Int
+    @Binding var scrollToItemId: ChatItem.ID?
+    var showList: () -> Void
+
+    var body: some View {
+        let items = im.pinnedItems
+        let i = min(shownIndex, items.count - 1)
+        let item = items[i]
+        HStack(spacing: 10) {
+            Image(systemName: "pin.fill")
+                .foregroundColor(theme.colors.primary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(
+                    items.count == 1
+                    ? NSLocalizedString("Pinned message", comment: "pinned bar")
+                    : String.localizedStringWithFormat(NSLocalizedString("Pinned message %d of %d", comment: "pinned bar"), i + 1, items.count)
+                )
+                .font(.caption)
+                .foregroundColor(theme.colors.primary)
+                Text(pinnedItemText(item))
+                    .font(.callout)
+                    .lineLimit(1)
+            }
+            Spacer()
+            if items.count > 1 {
+                Button(action: showList) {
+                    Image(systemName: "list.bullet")
+                }
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            scrollToItemId = item.id
+            shownIndex = (i + 1) % items.count
+        }
+    }
+}
+
+struct PinnedItemsList: View {
+    @ObservedObject var chat: Chat
+    @ObservedObject var im: ItemsModel
+    @Binding var scrollToItemId: ChatItem.ID?
+    var dismiss: () -> Void
+
+    var body: some View {
+        NavigationView {
+            List {
+                ForEach(im.pinnedItems) { item in
+                    Button {
+                        scrollToItemId = item.id
+                        dismiss()
+                    } label: {
+                        Text(pinnedItemText(item))
+                            .lineLimit(2)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if chat.chatInfo.canPin {
+                            Button {
+                                pinMessages(chat, [item.id], pin: false)
+                            } label: {
+                                Label(NSLocalizedString("Unpin", comment: "chat item action"), systemImage: "pin.slash")
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(NSLocalizedString("Pinned messages", comment: "navigation title"))
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+private func pinnedItemText(_ ci: ChatItem) -> String {
+    let text = ci.content.text
+    return text.isEmpty ? (ci.file?.fileName ?? "") : text
+}
+
+func pinMessages(_ chat: Chat, _ itemIds: [Int64], pin: Bool, _ onSuccess: @escaping () -> Void = {}) {
+    let chatInfo = chat.chatInfo
+    Task {
+        do {
+            let items = try await apiPinChatItems(type: chatInfo.chatType, id: chatInfo.apiId, scope: chatInfo.groupChatScope(), itemIds: itemIds, pin: pin)
+            await MainActor.run {
+                for aci in items {
+                    ChatModel.shared.updateChatItem(aci.chatInfo, aci.chatItem)
+                }
+                onSuccess()
+            }
+        } catch {
+            logger.error("ChatView.pinMessages error: \(error.localizedDescription)")
+            await MainActor.run {
+                showAlert(
+                    pin ? NSLocalizedString("Error pinning message", comment: "alert title") : NSLocalizedString("Error unpinning message", comment: "alert title"),
+                    message: responseError(error)
+                )
             }
         }
     }

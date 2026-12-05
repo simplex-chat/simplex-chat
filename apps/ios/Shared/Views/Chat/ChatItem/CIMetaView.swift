@@ -138,6 +138,9 @@ func ciMetaText(
     if showEdited, meta.itemEdited {
         r = r + statusIconText("pencil", resolved) + joiner
     }
+    if meta.pinnedAt != nil {
+        r = r + statusIconText("pin.fill", resolved) + joiner
+    }
     if meta.disappearing {
         r = r + statusIconText("timer", resolved).font(.caption2) + joiner
         let ttl = meta.itemTimed?.ttl

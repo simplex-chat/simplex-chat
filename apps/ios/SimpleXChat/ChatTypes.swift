@@ -2163,6 +2163,17 @@ public enum ChatInfo: Identifiable, Decodable, NamedChat, Hashable {
         }
     }
 
+    public var canPin: Bool {
+        switch self {
+        case let .direct(contact): contact.sndReady
+        case let .group(groupInfo, _): groupInfo.membership.memberActive && groupInfo.membership.memberRole >= .moderator
+        case .local: true
+        case .contactRequest: false
+        case .contactConnection: false
+        case .invalidJSON: false
+        }
+    }
+
     public var chatDeleted: Bool {
         get {
             switch self {
@@ -4185,6 +4196,8 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
         case .sndGroupE2EEInfo: return false
         case .rcvGroupE2EEInfo: return false
         case .chatBanner: return false
+        case .sndMsgPin: return false
+        case .rcvMsgPin: return false
         case .invalidJSON: return false
         }
     }
@@ -4558,6 +4571,7 @@ public struct CIMeta: Decodable, Hashable {
     public var showGroupAsSender: Bool
     public var msgVerified: MsgVerified?
     public var priority: Int?
+    public var pinnedAt: Date?
 
     public var timestampText: Text { Text(formatTimestampMeta(itemTs)) }
     public var recent: Bool { updatedAt + 10 > .now }
@@ -4988,6 +5002,8 @@ public enum CIContent: Decodable, ItemContent, Hashable {
     case sndGroupE2EEInfo(e2eeInfo: E2EEInfo)
     case rcvGroupE2EEInfo(e2eeInfo: E2EEInfo)
     case chatBanner
+    case sndMsgPin(msgPin: CIMsgPin)
+    case rcvMsgPin(msgPin: CIMsgPin)
     case invalidJSON(json: Data?)
 
     public var text: String { text(isChannel: false) }
@@ -5026,6 +5042,8 @@ public enum CIContent: Decodable, ItemContent, Hashable {
         case let .sndGroupE2EEInfo(e2eeInfo): return groupE2EEInfoStr(e2eeInfo)
         case let .rcvGroupE2EEInfo(e2eeInfo): return groupE2EEInfoStr(e2eeInfo)
         case .chatBanner: return ""
+        case let .sndMsgPin(msgPin): return msgPin.text
+        case let .rcvMsgPin(msgPin): return msgPin.text
         case .invalidJSON: return NSLocalizedString("invalid data", comment: "invalid chat item")
         }
     }
@@ -5082,6 +5100,14 @@ public enum CIContent: Decodable, ItemContent, Hashable {
             case let .rcvMsgContent(mc): return mc
             default: return nil
             }
+        }
+    }
+
+    public var pinEvent: CIMsgPin? {
+        switch self {
+        case let .sndMsgPin(msgPin): msgPin
+        case let .rcvMsgPin(msgPin): msgPin
+        default: nil
         }
     }
 
@@ -6519,6 +6545,17 @@ public enum CIGroupInvitationStatus: String, Decodable, Hashable {
 public struct E2EEInfo: Decodable, Hashable {
     public var pqEnabled: Bool?
     public var `public`: Bool?
+}
+
+public struct CIMsgPin: Decodable, Hashable {
+    public var pinned: Bool
+    public var pinnedItemId: Int64
+
+    public var text: String {
+        pinned
+        ? NSLocalizedString("pinned a message", comment: "chat item text")
+        : NSLocalizedString("unpinned a message", comment: "chat item text")
+    }
 }
 
 public enum RcvDirectEvent: Decodable, Hashable {
