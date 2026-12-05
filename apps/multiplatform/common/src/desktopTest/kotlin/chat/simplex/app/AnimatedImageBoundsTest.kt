@@ -55,9 +55,10 @@ class AnimatedImageBoundsTest {
   }
 
   @Test
-  fun testAnimationStopsOnTheShownFrameWhenALaterFrameIsNotDecoded() {
-    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20), FakeFrame(Color.BLUE, 20, fails = true)))
-    assertEquals(listOf(Color.RED, Color.GREEN), shownFrames())
+  fun testFramesBeforeAFrameThatIsNotDecodedKeepPlaying() {
+    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20), FakeFrame(Color.BLUE, 20, fails = true)), loopCount = 2)
+    assertEquals(listOf(Color.RED, Color.GREEN, Color.RED, Color.GREEN), shownFrames())
+    assertEquals(listOf(animation, animation), core.opened.toList())
     assertEquals(0, core.openHandles())
   }
 
