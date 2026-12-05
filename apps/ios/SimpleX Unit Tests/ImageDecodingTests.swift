@@ -591,7 +591,7 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(resized, [14000])
     }
 
-    func testThemeWallpaperIsImportedAndExportedThroughTheCore() throws {
+    func testThemeWallpaperIsImportedWithinTheLimitsOfPicturesFromOthersAndExportedThroughTheCore() throws {
         let png = try imageData(2, 2, "public.png")
         var resized: [(maxSize: Int32, png: Int32)] = []
         chatResizeImage = { _, maxSize, format in
@@ -604,17 +604,22 @@ final class ImageDecodingTests: XCTestCase {
             return "data:image/png;base64,AA=="
         }
         try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
-        let theme = ThemeWallpaper(scale: 1, scaleType: .fill, image: "data:image/png;base64,\(try imageData(3, 3, "public.png").base64EncodedString())").importFromString()
+        let wallpaper = "data:image/png;base64,\(try imageData(3, 3, "public.png").base64EncodedString())"
+        let refused = "data:image/png;base64,\(try imageData(4, 4, "public.png").base64EncodedString())"
+        images.add(.dataURI(wallpaper), .still(3, 3))
+        images.add(.dataURI(refused), .refused)
+        let theme = ThemeWallpaper(scale: 1, scaleType: .fill, image: wallpaper).importFromString()
         let filename = try XCTUnwrap(theme.imageFile)
         defer { removeWallpaperFile(fileName: filename) }
         XCTAssertNil(theme.image)
         XCTAssertEqual(try Data(contentsOf: getWallpaperFilePath(filename)), png)
+        XCTAssertEqual(ThemeWallpaper(scale: 1, scaleType: .fill, image: refused).importFromString(), ThemeWallpaper())
         XCTAssertEqual(resized.map(\.maxSize), [5_000_000])
-        XCTAssertEqual(resized.map(\.png), [-1])
+        XCTAssertEqual(resized.map(\.png), [0])
         XCTAssertEqual(theme.withFilledWallpaperBase64().image, "data:image/png;base64,AA==")
         XCTAssertEqual(exported.map(\.path), [getWallpaperFilePath(filename).path])
         XCTAssertEqual(exported.map(\.maxSize), [5_000_000])
-        XCTAssertEqual(images.requests, [])
+        XCTAssertEqual(images.requests, [wallpaper, refused].map { ImageRequest(.dataURI($0), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION) })
     }
 
     func testSharedPicturesAreSavedFromTheCoreDecode() throws {
