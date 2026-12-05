@@ -1675,7 +1675,7 @@ fun ComposeView(
 
     when (val shared = chatModel.sharedContent.value) {
       is SharedContent.Text -> onMessageChange(ComposeMessage(shared.text))
-      is SharedContent.Media -> composeState.processPickedMedia(shared.uris, shared.text)
+      is SharedContent.Media -> withContext(Dispatchers.IO) { composeState.processPickedMedia(shared.uris, shared.text) }
       is SharedContent.File -> composeState.processPickedFile(shared.uri, shared.text)
       is SharedContent.Forward -> composeState.value = composeState.value.copy(
         contextItem = ComposeContextItem.ForwardingItems(shared.chatItems, shared.fromChatInfo),

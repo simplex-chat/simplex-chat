@@ -321,6 +321,8 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 4. Generates base64 preview thumbnails (max 14KB).
 5. Sets `ComposePreview.MediaPreview` with thumbnails and content list.
 
+Media picked, shared to the app or inserted from the keyboard (`SharedContent.Media`) are processed on the IO dispatcher. A picture picked as a profile picture (`GetImageBottomSheet`) is decoded off the UI thread within 1024 × 1024 (`PREVIEW_PICTURE_SIZE`).
+
 **`onFilesAttached`** (line ~270):
 Groups dropped/pasted files into images and non-images; routes to `processPickedMedia` or `processPickedFile`.
 

@@ -17,9 +17,12 @@ import chat.simplex.common.ui.theme.ThemeManager.colorFromReadableHex
 import chat.simplex.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.StringResource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.*
 
 enum class PresetWallpaper(
@@ -271,32 +274,16 @@ enum class WallpaperScaleType(val contentScale: ContentScale, val text: StringRe
 sealed class WallpaperType {
   abstract val scale: Float?
 
-  val image by lazy {
-    val filename = when (this) {
-      is Preset -> filename
-      is Image -> filename
-      else -> return@lazy null
+  val image: ImageBitmap?
+    get() = when (this) {
+      is Preset ->
+        if (filename == "") null
+        else presetImages.getOrPut(filename) { (PresetWallpaper.from(filename) ?: PresetWallpaper.CATS).res.toComposeImageBitmap()!!.apply { prepareToDraw() } }
+      is Image ->
+        if (filename == "") null
+        else cachedImages[filename] ?: null.also { loadImage(filename) }
+      Empty -> null
     }
-    if (filename == "") return@lazy null
-    if (cachedImages[filename] != null) {
-      cachedImages[filename]
-    } else {
-      val res = if (this is Preset) {
-        (PresetWallpaper.from(filename) ?: PresetWallpaper.CATS).res.toComposeImageBitmap()!!
-      } else {
-        try {
-          // In case of unintentional image deletion don't crash the app
-          decodePicture(PictureKey(PictureSource.PickedFile(File(getWallpaperFilePath(filename)).toURI()), MAX_PICTURE_SIZE)).bitmap
-        } catch (e: Exception) {
-          Log.e(TAG, "Error while loading wallpaper file: ${e.stackTraceToString()}")
-          null
-        }
-      }
-      res?.prepareToDraw()
-      cachedImages[filename] = res ?: return@lazy null
-      res
-    }
-  }
 
   fun sameType(other: WallpaperType?): Boolean =
     if (this is Preset && other is Preset) this.filename == other.filename
@@ -339,7 +326,18 @@ sealed class WallpaperType {
     }
 
   companion object {
-    var cachedImages: MutableMap<String, ImageBitmap> = mutableMapOf()
+    var cachedImages: MutableMap<String, ImageBitmap> = mutableStateMapOf()
+    private val presetImages = ConcurrentHashMap<String, ImageBitmap>()
+    private val loadingImages = ConcurrentHashMap.newKeySet<String>()
+
+    private fun loadImage(filename: String) {
+      if (loadingImages.add(filename)) CoroutineScope(pictureDecoder).launch {
+        decodePicture(PictureKey(PictureSource.PickedFile(File(getWallpaperFilePath(filename)).toURI()), MAX_PICTURE_SIZE)).bitmap?.let {
+          it.prepareToDraw()
+          cachedImages[filename] = it
+        }
+      }
+    }
 
     fun from(wallpaper: ThemeWallpaper?): WallpaperType? {
       return if (wallpaper == null) {
