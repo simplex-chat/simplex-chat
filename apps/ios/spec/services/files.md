@@ -158,13 +158,14 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 - Pictures are decoded by the core in its sandbox through the C functions `chat_image_*` of [`SimpleX.h`](../../SimpleXChat/SimpleX.h), replaced in unit tests by [`chatImageAPI`](../../SimpleXChat/ImageUtils.swift#L73):
   - chat files and website pictures of link previews: `chat_image_open_file`, the limits of pictures from others; the decode of a chat file is requested and cached with its file ID, as a received file can take the name of a deleted one
   - data URIs of messages, profiles, link previews and Markdown files: `chat_image_open_data_uri`, the same limits
-  - files the user picks, pastes or shares to the app, and wallpaper files: `chat_image_open_picked_file`, the limits of picked pictures; the platform converts a picked file only in a format the core does not decode, to at most `MAX_IMAGE_DIMENSION` pixels a side ([`UploadContent.loadFromURL`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L364))
+  - files the user picks, pastes or shares to the app, and wallpaper files: `chat_image_open_picked_file`, the limits of picked pictures; the platform converts a picked file only in a format the core does not decode or a camera RAW file, both of status 1, to at most `MAX_IMAGE_DIMENSION` pixels a side ([`UploadContent.loadFromURL`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L364))
 - Each frame is a `CGImage` in the colour space of the picture: Display P3 when `colour_profile` is 1, otherwise sRGB ([`ImageFrames`](../../SimpleXChat/ImageUtils.swift#L94))
 
 ### Animated Images
 
 - Animations are played by `AnimatedImageView` from the frames the core decodes
 - A picked animation is sent as its file, also a GIF or WebP animation outside the bounds of animations, which the core opens as its first frame ([`saveSharedImage`](../../SimpleXChat/ImageUtils.swift#L419), [`UploadContent.loadFromURL`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L364))
+- A picked animation beyond the limits of pictures from others, which the core opens as its first frame with status 4, is shown as that frame and sent as a file attachment, from the app (`UploadContent.animationFile`) and from the share extension (`SharedImage.file`), as the apps of its recipients would refuse it as a picture
 
 ---
 
