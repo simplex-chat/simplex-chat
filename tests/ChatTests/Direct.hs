@@ -3215,8 +3215,8 @@ testDebugPQ ps =
   withNewTestChat ps "alice" aliceProfile $ \alice -> do
     alice ##> "/debug pq 20"
     alice <## "post-quantum cost, ms, average of 20 rounds:"
-    alice <##. "sntrup761 current: key pair "
-    alice <##. "sntrup761 OpenSSH: key pair "
+    alice <##. "sntrup761 previous: key pair "
+    alice <##. "sntrup761 OpenSSH, used for messages: key pair "
     alice <##. "sntrup761 libntruprime: key pair "
     alice <##. "ratchet step: "
     alice <##. "ratchet step with KEM: "
