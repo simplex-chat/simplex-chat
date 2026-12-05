@@ -7628,6 +7628,7 @@ testGroupPinnedMessages =
       [bob, cath] *<# "#team alice> agenda"
       cath #> "#team question"
       [alice, bob] *<# "#team cath> question"
+      questionId <- lastItemId bob
       cath ##> "/pin #team agenda"
       cath <## "#team: you have insufficient permissions for this action, the required role is moderator"
       bob ##> "/pin #team agenda"
@@ -7674,6 +7675,8 @@ testGroupPinnedMessages =
         (cath <# "#team cath> [marked deleted by bob] question")
       cath ##> "/_get pinned #1"
       cath <# "#team alice> one"
+      bob ##> ("/_pin #1 " <> questionId <> " on")
+      bob <## "bad chat command: message cannot be pinned"
 
 testGroupPinnedHistory :: HasCallStack => TestParams -> IO ()
 testGroupPinnedHistory =

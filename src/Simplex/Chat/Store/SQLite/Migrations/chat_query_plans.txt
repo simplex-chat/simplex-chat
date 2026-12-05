@@ -1280,12 +1280,16 @@ Query:
             UPDATE chat_item_pins
             SET chat_item_id = ?, updated_at = ?
             WHERE chat_item_pin_id = (
-              SELECT chat_item_pin_id FROM chat_item_pins
-           WHERE group_id = ? AND chat_item_id IS NULL AND item_member_id IS NOT DISTINCT FROM ? AND shared_msg_id = ? ORDER BY pin_ts DESC LIMIT 1) RETURNING pinned, pin_ts
+              SELECT p.chat_item_pin_id FROM chat_item_pins p
+           WHERE group_id = ? AND chat_item_id IS NULL AND item_member_id IS NOT DISTINCT FROM ? AND shared_msg_id = ? AND EXISTS (SELECT 1 FROM group_members pm WHERE pm.group_member_id = p.pin_group_member_id AND pm.member_role IN (?,?,?) AND (p.pin_as_group = 0 OR pm.member_role = ?) AND pm.member_status IN (SELECT member_status FROM group_member_status_predicates WHERE current_member = 1)) ORDER BY pin_ts DESC, pinned ASC LIMIT 1) RETURNING pinned, pin_ts
 Plan:
 SEARCH chat_item_pins USING INTEGER PRIMARY KEY (rowid=?)
-SCALAR SUBQUERY 1
-SEARCH chat_item_pins USING INDEX idx_chat_item_pins_group_id (group_id=? AND item_member_id=? AND shared_msg_id=?)
+SCALAR SUBQUERY 3
+SEARCH p USING INDEX idx_chat_item_pins_group_id (group_id=? AND item_member_id=? AND shared_msg_id=?)
+CORRELATED SCALAR SUBQUERY 2
+SEARCH pm USING INTEGER PRIMARY KEY (rowid=?)
+LIST SUBQUERY 1
+SCAN group_member_status_predicates
 USE TEMP B-TREE FOR ORDER BY
 
 Query: 
@@ -1406,6 +1410,7 @@ Query:
             pin_signatures = excluded.pin_signatures,
             updated_at = excluded.updated_at
           WHERE excluded.pin_ts > chat_item_pins.pin_ts
+            OR (excluded.pin_ts = chat_item_pins.pin_ts AND excluded.pinned < chat_item_pins.pinned)
           RETURNING chat_item_id
         
 Plan:
@@ -2035,8 +2040,8 @@ SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
 Query: 
           SELECT p.chat_item_id
           FROM chat_item_pins p
-          JOIN chat_items i ON i.chat_item_id = p.chat_item_id
-          WHERE p.pinned = 1 AND i.item_deleted = 0
+          CROSS JOIN chat_items i
+          WHERE i.chat_item_id = p.chat_item_id AND p.pinned = 1 AND i.item_deleted = 0
          AND p.contact_id = ? ORDER BY p.pin_ts DESC, p.chat_item_id DESC
 Plan:
 SEARCH p USING INDEX idx_chat_item_pins_contact_id (contact_id=?)
@@ -2046,19 +2051,19 @@ USE TEMP B-TREE FOR ORDER BY
 Query: 
           SELECT p.chat_item_id
           FROM chat_item_pins p
-          JOIN chat_items i ON i.chat_item_id = p.chat_item_id
-          WHERE p.pinned = 1 AND i.item_deleted = 0
+          CROSS JOIN chat_items i
+          WHERE i.chat_item_id = p.chat_item_id AND p.pinned = 1 AND i.item_deleted = 0
          AND p.group_id = ? AND i.group_scope_tag = ? AND i.group_scope_group_member_id IS NOT DISTINCT FROM ? ORDER BY p.pin_ts DESC, p.chat_item_id DESC
 Plan:
-SEARCH i USING INDEX idx_chat_items_group_scope_group_member_id (group_scope_group_member_id=?)
-SEARCH p USING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
+SEARCH p USING INDEX idx_chat_item_pins_group_id (group_id=?)
+SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
 USE TEMP B-TREE FOR ORDER BY
 
 Query: 
           SELECT p.chat_item_id
           FROM chat_item_pins p
-          JOIN chat_items i ON i.chat_item_id = p.chat_item_id
-          WHERE p.pinned = 1 AND i.item_deleted = 0
+          CROSS JOIN chat_items i
+          WHERE i.chat_item_id = p.chat_item_id AND p.pinned = 1 AND i.item_deleted = 0
          AND p.group_id = ? AND i.group_scope_tag IS NULL ORDER BY p.pin_ts DESC, p.chat_item_id DESC
 Plan:
 SEARCH p USING INDEX idx_chat_item_pins_group_id (group_id=?)
@@ -2068,8 +2073,8 @@ USE TEMP B-TREE FOR ORDER BY
 Query: 
           SELECT p.chat_item_id
           FROM chat_item_pins p
-          JOIN chat_items i ON i.chat_item_id = p.chat_item_id
-          WHERE p.pinned = 1 AND i.item_deleted = 0
+          CROSS JOIN chat_items i
+          WHERE i.chat_item_id = p.chat_item_id AND p.pinned = 1 AND i.item_deleted = 0
          AND p.note_folder_id = ? ORDER BY p.pin_ts DESC, p.chat_item_id DESC
 Plan:
 SEARCH p USING INDEX idx_chat_item_pins_note_folder_id (note_folder_id=?)
@@ -2253,8 +2258,8 @@ SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
         INSERT INTO chat_item_pins
-          (group_id, item_member_id, shared_msg_id, pinned, pin_ts, pin_group_member_id, pin_msg_body, pin_chat_binding, pin_signatures, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)
+          (group_id, item_member_id, shared_msg_id, pinned, pin_ts, pin_group_member_id, pin_as_group, pin_msg_body, pin_chat_binding, pin_signatures, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
       
 Plan:
 
@@ -8587,10 +8592,6 @@ SCAN CONSTANT ROW
 SCALAR SUBQUERY 1
 SEARCH group_relays USING COVERING INDEX idx_group_relays_chat_relay_id (chat_relay_id=?)
 
-Query: SELECT MAX(pin_ts) FROM chat_item_pins WHERE group_id = ? AND chat_item_id IS NULL AND item_member_id IS NOT DISTINCT FROM ? AND shared_msg_id = ?
-Plan:
-SEARCH chat_item_pins USING INDEX idx_chat_item_pins_group_id (group_id=? AND item_member_id=? AND shared_msg_id=?)
-
 Query: SELECT accepted_at FROM operator_usage_conditions WHERE server_operator_id = ? AND conditions_commit = ?
 Plan:
 SEARCH operator_usage_conditions USING INDEX idx_operator_usage_conditions_conditions_commit (conditions_commit=? AND server_operator_id=?)
@@ -8828,6 +8829,10 @@ Query: SELECT count(1) FROM chat_items WHERE chat_item_id > ?
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid>?)
 
+Query: SELECT count(1) FROM chat_items WHERE item_content_tag = 'rcvMsgPin'
+Plan:
+SCAN chat_items
+
 Query: SELECT count(1) FROM files WHERE file_digest IS NOT NULL
 Plan:
 SCAN files
@@ -8860,6 +8865,10 @@ SEARCH gm USING INTEGER PRIMARY KEY (rowid=?)
 Query: SELECT count(1) FROM pending_group_messages
 Plan:
 SCAN pending_group_messages USING COVERING INDEX idx_pending_group_messages_group_member_id
+
+Query: SELECT count(chat_item_id), count(1) - count(chat_item_id) FROM chat_item_pins
+Plan:
+SCAN chat_item_pins
 
 Query: SELECT credential FROM badge_issuances WHERE entry_id = ?
 Plan:
@@ -9162,9 +9171,22 @@ Query: SELECT payment, next_attempt_at FROM badge_store_receipts WHERE payment I
 Plan:
 SCAN badge_store_receipts
 
+Query: SELECT pin_group_member_id, pin_as_group FROM chat_item_pins WHERE chat_item_id = ? AND pinned = 1 AND pin_group_member_id IS NOT NULL
+Plan:
+SEARCH chat_item_pins USING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
+
 Query: SELECT pin_ts FROM chat_item_pins WHERE chat_item_id = ?
 Plan:
 SEARCH chat_item_pins USING INDEX idx_chat_item_pins_chat_item_id (chat_item_id=?)
+
+Query: SELECT pin_ts, pinned FROM chat_item_pins WHERE group_id = ? AND chat_item_id IS NULL AND item_member_id IS NOT DISTINCT FROM ? AND shared_msg_id = ? ORDER BY pin_ts DESC, pinned ASC LIMIT 1
+Plan:
+SEARCH chat_item_pins USING INDEX idx_chat_item_pins_group_id (group_id=? AND item_member_id=? AND shared_msg_id=?)
+USE TEMP B-TREE FOR ORDER BY
+
+Query: SELECT pinned FROM chat_item_pins
+Plan:
+SCAN chat_item_pins
 
 Query: SELECT purchase_key FROM badge_code_redemptions
 Plan:
