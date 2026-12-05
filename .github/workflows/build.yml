@@ -142,6 +142,7 @@ jobs:
                 echo "kotlin=true"
                 echo "ios=true"
                 echo "vlc=true"
+                echo "macos-clipboard=true"
                 python3 scripts/ci/packages_release.py scopes
               fi
               ;;
