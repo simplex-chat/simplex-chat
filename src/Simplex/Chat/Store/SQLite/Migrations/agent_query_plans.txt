@@ -54,6 +54,19 @@ SEARCH cs USING PRIMARY KEY (conn_id=?)
 SEARCH c USING INDEX idx_commands_server_commands (host=? AND port=?)
 
 Query: 
+              SELECT c.command_id FROM commands c
+              JOIN connections cs ON cs.conn_id = c.conn_id
+              WHERE c.conn_id = ? AND c.host = ? AND c.port = ? AND c.failed = 0
+                AND cs.deleted = 0
+                AND NOT (c.command_tag IN (?,?) AND cs.ratchet_sync_state IN (?,?,?))
+              ORDER BY c.command_id ASC
+              LIMIT 1
+            
+Plan:
+SEARCH cs USING PRIMARY KEY (conn_id=?)
+SEARCH c USING INDEX idx_commands_host_port (host=? AND port=?)
+
+Query: 
               SELECT command_id FROM commands
               WHERE conn_id = ? AND host = ? AND port = ? AND failed = 0
               ORDER BY created_at ASC, command_id ASC
@@ -61,6 +74,15 @@ Query:
             
 Plan:
 SEARCH commands USING INDEX idx_commands_server_commands (host=? AND port=?)
+
+Query: 
+              SELECT command_id FROM commands
+              WHERE conn_id = ? AND host IS NULL AND port IS NULL AND failed = 0
+              ORDER BY command_id ASC
+              LIMIT 1
+            
+Plan:
+SEARCH commands USING INDEX idx_commands_conn_id (conn_id=?)
 
 Query: 
               SELECT command_id FROM commands
@@ -173,6 +195,19 @@ Query:
           
 Plan:
 SEARCH snd_message_deliveries USING COVERING INDEX idx_snd_message_deliveries_expired (conn_id=? AND snd_queue_id=? AND failed=? AND internal_id<?)
+
+Query: 
+            SELECT internal_id
+            FROM snd_message_deliveries d
+            WHERE conn_id = ? AND snd_queue_id = ? AND failed = 0
+              AND NOT EXISTS (SELECT 1 FROM connections c WHERE c.conn_id = d.conn_id AND c.deleted = 1)
+            ORDER BY internal_id ASC
+            LIMIT 1
+          
+Plan:
+SEARCH d USING COVERING INDEX idx_snd_message_deliveries_expired (conn_id=? AND snd_queue_id=? AND failed=?)
+CORRELATED SCALAR SUBQUERY 1
+SEARCH c USING PRIMARY KEY (conn_id=?)
 
 Query: 
             SELECT internal_id
@@ -525,6 +560,19 @@ Plan:
 SEARCH q USING INDEX idx_rcv_queues_to_subscribe (to_subscribe=?)
 SEARCH s USING PRIMARY KEY (host=? AND port=?)
 SEARCH c USING PRIMARY KEY (conn_id=?)
+USE TEMP B-TREE FOR DISTINCT
+
+Query: 
+        SELECT DISTINCT cs.user_id, c.conn_id, c.host, c.port, COALESCE(c.server_key_hash, s.key_hash)
+        FROM commands c
+        JOIN connections cs ON c.conn_id = cs.conn_id
+        LEFT JOIN servers s ON s.host = c.host AND s.port = c.port
+        WHERE cs.deleted = 0
+      
+Plan:
+SEARCH cs USING INDEX idx_connections_deleted (deleted=?)
+SEARCH c USING INDEX idx_commands_conn_id (conn_id=?)
+SEARCH s USING PRIMARY KEY (host=? AND port=?) LEFT-JOIN
 USE TEMP B-TREE FOR DISTINCT
 
 Query: 

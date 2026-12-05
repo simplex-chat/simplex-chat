@@ -8629,6 +8629,10 @@ Query: SELECT count(1) FROM group_members
 Plan:
 SCAN group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id
 
+Query: SELECT count(1) FROM group_members WHERE local_display_name = 'bob'
+Plan:
+SCAN group_members USING COVERING INDEX idx_group_members_user_id_local_display_name
+
 Query: SELECT count(1) FROM groups WHERE silently_removed = 1
 Plan:
 SCAN groups
@@ -9257,6 +9261,10 @@ Query: UPDATE connections SET conn_status = ?, updated_at = ? WHERE connection_i
 Plan:
 SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: UPDATE connections SET conn_status = ?, updated_at = ? WHERE connection_id = ? AND conn_status = ? RETURNING 1
+Plan:
+SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: UPDATE connections SET conn_status = ?, updated_at = ?, conn_req_inv = NULL, short_link_inv = NULL WHERE connection_id = ?
 Plan:
 SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
@@ -9558,6 +9566,10 @@ Plan:
 SCAN group_profiles
 
 Query: UPDATE group_relays SET relay_status = ?, updated_at = ? WHERE group_relay_id = ?
+Plan:
+SEARCH group_relays USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE group_relays SET relay_status = ?, updated_at = ? WHERE group_relay_id = ? AND relay_status = ? RETURNING 1
 Plan:
 SEARCH group_relays USING INTEGER PRIMARY KEY (rowid=?)
 
