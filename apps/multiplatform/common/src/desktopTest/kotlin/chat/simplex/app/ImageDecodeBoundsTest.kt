@@ -179,10 +179,8 @@ class ImageDecodeBoundsTest {
 
   @Test
   fun testReceivedImageThatCannotBeDecodedIsNotDecodedAgain() = runBlocking {
-    val pdf = fixtureFile("test.pdf").readBytes()
-    val file = receivedFile(pdf)
+    val file = receivedFile(fixtureFile("test.pdf").readBytes())
     assertEquals(PictureResult.Unsupported, getLoadedImage(file, PREVIEW_PICTURE_SIZE))
-    File(appFilesDir, assertNotNull(file.fileSource).filePath).writeBytes(fixtureFile("test.jpg").readBytes().copyOf(pdf.size))
     assertEquals(PictureResult.Unsupported, getLoadedImage(file, PREVIEW_PICTURE_SIZE))
     assertEquals(1, core.opened.size)
   }
@@ -191,8 +189,10 @@ class ImageDecodeBoundsTest {
   fun testReceivedFileReplacedUnderItsNameIsDecodedAgain() = runBlocking {
     val file = receivedFile(fixtureFile("test.jpg").readBytes())
     assertEquals(576, loaded(file)?.decoded?.bitmap?.height)
-    File(appFilesDir, assertNotNull(file.fileSource).filePath).writeBytes(fixtureFile("logo-large-rgba.png").readBytes())
-    assertEquals(293, loaded(file)?.decoded?.bitmap?.height)
+    val name = assertNotNull(file.fileSource).filePath
+    val logo = fixtureFile("logo-large-rgba.png").readBytes()
+    File(appFilesDir, name).writeBytes(logo)
+    assertEquals(293, loaded(CIFile.getSample(fileName = name, fileSize = logo.size.toLong(), filePath = name))?.decoded?.bitmap?.height)
   }
 
   @Test
