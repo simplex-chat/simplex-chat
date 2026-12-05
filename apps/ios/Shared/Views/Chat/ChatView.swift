@@ -54,7 +54,15 @@ struct ChatView: View {
     @Environment(\.dynamicTypeSize) private var userFont
     @Environment(\.presentationMode) var presentationMode
     @Environment(\.scenePhase) var scenePhase
-    @State @ObservedObject var chat: Chat
+    // Xcode 27's @State is a macro and can't be combined with @ObservedObject (both synthesize _chat and $chat).
+    // @State keeps the reassignable chat and its binding; chatChangeTick re-renders the view on the chat's own changes,
+    // which @ObservedObject did before.
+    @State var chat: Chat
+    @State private var chatChangeTick = 0
+    // ChatItemWithMenu takes @Binding @ObservedObject; this is the binding that @State @ObservedObject used to produce.
+    private var observedChatBinding: Binding<ObservedObject<Chat>> {
+        Binding(get: { ObservedObject(wrappedValue: chat) }, set: { chat = $0.wrappedValue })
+    }
     @ObservedObject var im: ItemsModel
     @State var mergedItems: BoxedValue<MergedItems>
     @State var floatingButtonModel: FloatingButtonModel
@@ -108,13 +116,17 @@ struct ChatView: View {
 
     // Spec: spec/client/chat-view.md#body
     var body: some View {
-        if #available(iOS 16.0, *) {
-            viewBody
-                .scrollDismissesKeyboard(.immediately)
-                .toolbarBackground(.hidden, for: .navigationBar)
-        } else {
-            viewBody
+        let _ = chatChangeTick
+        Group {
+            if #available(iOS 16.0, *) {
+                viewBody
+                    .scrollDismissesKeyboard(.immediately)
+                    .toolbarBackground(.hidden, for: .navigationBar)
+            } else {
+                viewBody
+            }
         }
+        .onReceive(chat.objectWillChange) { _ in chatChangeTick &+= 1 }
     }
 
     private var viewBody: some View {
@@ -948,7 +960,7 @@ struct ChatView: View {
                         : (g.size.width - 32) * 0.84
                         ChatItemWithMenu(
                             im: im,
-                            chat: $chat,
+                            chat: observedChatBinding,
                             index: index,
                             isLastItem: index == mergedItems.boxedValue.items.count - 1,
                             chatItem: ci,
