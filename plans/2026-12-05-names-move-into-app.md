@@ -16,15 +16,7 @@ U3 of [the names-in-app plan](2026-11-26-names-in-app/1-people.md), without reco
 
 Condition: the name's record opens the person's address.
 
-## 3. Decisions
-
-Decided by the owner on 2026-12-05:
-
-- Base: `app-names`. This pull request adds the parts of the names-in-app plan that the move requires.
-- Q52, option a: the move's three chain intents are sent in the request body, as the record edits are; the request is unsigned; the contracts check each signer.
-- Acceptance: a run on a local chain and store service, with screenshots of each screen.
-
-## 4. Screens
+## 3. Screens
 
 The screens of flow 4 ([images/1-05-flow-site.png](2026-11-26-names-in-app/images/1-05-flow-site.png)), without 3·0.
 
@@ -63,7 +55,7 @@ Refusals, as an alert on 2·1:
 | No registered name of the code | This code has no registered name. |
 | The service refuses the move | The name was not moved: \<reason\>. |
 
-## 5. Sequence
+## 4. Sequence
 
 ```mermaid
 sequenceDiagram
@@ -99,7 +91,7 @@ sequenceDiagram
   C-->>A: CEvtNameMoveChanged: shown
 ```
 
-## 6. Chain intents
+## 5. Chain intents
 
 Contracts: simplex-network/ens-contracts ebf7698, branch `simplex`.
 
@@ -121,7 +113,7 @@ Order on chain: release, acceptance, claim; each is mined before the next is sen
 
 The build pins the chain and the two contracts (`namesDeployments` in `ChatConfig`); the core signs for a pinned deployment only.
 
-## 7. Types
+## 6. Types
 
 `Simplex.Chat.Names.Move`, in the chat library, used by the core and the service:
 
@@ -174,7 +166,9 @@ These service types move to the chat library, and their service modules re-expor
 - `RequestKeyBinding`, `NameCommandTag`: `StoreService.Names.Signatures` (Signatures.hs:130, 170).
 - `FoundOrder`: `StoreService.Web.Names.Owner` (Owner.hs:55).
 
-## 8. Store service
+## 7. Store service
+
+The move's three intents are sent in the request's body, as the record edits are. The request is unsigned; the contracts check the signer of each intent.
 
 SMP commands:
 
@@ -222,7 +216,7 @@ stateDiagram-v2
   claiming --> refused: reverted or deadline passed
 ```
 
-## 9. Core
+## 8. Core
 
 Commands:
 
@@ -264,13 +258,13 @@ stateDiagram-v2
 
 The worker runs per profile while a move is `moving` or `moved`: it sends the stored `STCMoveName` every `nameMoveReadInterval` (10 seconds) and records each change. It starts at chat start and at `APIMoveName`.
 
-## 10. Apps
+## 9. Apps
 
-Android and desktop, in `views/names/`: the screens of section 4 and their API in `model/SimpleXAPI.kt`.
+Android and desktop, in `views/names/`: the screens of section 3 and their API in `model/SimpleXAPI.kt`.
 
 iOS: a later pull request.
 
-## 11. Tests
+## 10. Tests
 
 | Test | Checks | Where |
 |---|---|---|
@@ -280,7 +274,7 @@ iOS: a later pull request.
 | apps | the screens on the recordings; snapshot scenes of 2·1, 3·1, 3·2, 3·3 | apps/multiplatform desktopTest |
 | local run | a name bought with a name code on a local chain, moved in the Android app and shown on the address; screenshots of each screen | the pull request's page |
 
-## 12. Files
+## 11. Files
 
 | Area | Files |
 |---|---|
