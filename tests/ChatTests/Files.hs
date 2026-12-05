@@ -10,8 +10,8 @@ import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, issueTestBadgeType, testBadgeKeys)
 import ChatTests.Utils
-import Codec.Picture (PixelRGB8 (..), generateImage)
-import Codec.Picture.JPEGTurbo (encodeRGB)
+import Codec.Picture (PixelYCbCr8 (..), generateImage)
+import Codec.Picture.Jpg (encodeJpegAtQuality)
 import Control.Concurrent (isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
@@ -228,22 +228,22 @@ testForwardImagePreviewLimits =
   testChat2 aliceProfile bobProfile $
     \alice bob -> withXFTPServer alice $ do
       connectUsers alice bob
-      let picture = tmpFile alice "4320x4321.jpg"
+      let picture = tmpFile alice "64800x289.jpg"
           received = tmpFile bob "received.jpg"
-      B.writeFile picture =<< encodeRGB 90 Nothing (generateImage (\_ _ -> PixelRGB8 128 128 128) 4320 4321)
+      LB.writeFile picture $ encodeJpegAtQuality 90 $ generateImage (\_ _ -> PixelYCbCr8 128 128 128) 64800 289
       alice ##> ("/img @bob " <> picture)
       alice <# ("/f @bob " <> picture)
       alice <## "use /fc 1 to cancel sending"
-      bob <#. "alice> sends file 4320x4321.jpg ("
+      bob <#. "alice> sends file 64800x289.jpg ("
       bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
-      alice <## "completed uploading file 1 (4320x4321.jpg) for bob"
+      alice <## "completed uploading file 1 (64800x289.jpg) for bob"
       lastImagePreview bob 2 >>= (`shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`))
       bob ##> ("/fr 1 " <> received)
       bob
         <### [ ConsoleString $ "saving file 1 from alice to " <> received,
-               "started receiving file 1 (4320x4321.jpg) from alice"
+               "started receiving file 1 (64800x289.jpg) from alice"
              ]
-      bob <## "completed receiving file 1 (4320x4321.jpg) from alice"
+      bob <## "completed receiving file 1 (64800x289.jpg) from alice"
       bob ##> "/imgf @alice 1"
       bob <# ("/f @alice " <> received)
       bob <## "use /fc 2 to cancel sending"
