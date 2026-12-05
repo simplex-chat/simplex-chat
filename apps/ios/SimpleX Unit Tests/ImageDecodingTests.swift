@@ -139,6 +139,25 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertFalse(images.requests.contains(cancelled))
     }
 
+    func testRefusalOfADecodeAcrossAReturnToTheForegroundIsDecodedAgain() async throws {
+        let interrupted = request()
+        images.add(interrupted.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: -1)], decodeMs: 300))
+        let decode = Task { await DecodedImages.shared.decode(interrupted) }
+        try await waitFor { self.images.requests.contains(interrupted) }
+        images.add(interrupted.source, .still(4, 4))
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        guard case .still? = await decode.value else { return XCTFail("decoded again after the return to the foreground") }
+        XCTAssertEqual(images.requests, [interrupted, interrupted])
+    }
+
+    func testRefusalOfADecodeInTheForegroundStaysRefused() async {
+        let refused = request()
+        images.add(refused.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: -1)], decodeMs: 300))
+        guard case .refused? = await DecodedImages.shared.decode(refused) else { return XCTFail("refused") }
+        guard case .refused? = await DecodedImages.shared.decode(refused) else { return XCTFail("refused from the cache") }
+        XCTAssertEqual(images.requests, [refused])
+    }
+
     @MainActor
     func testRemovedViewCancelsItsDecode() async throws {
         let queued = try await slowDecodes()
@@ -362,6 +381,23 @@ final class ImageDecodingTests: XCTestCase {
         try images.slow(animation, 120)
         let shown = ShownImages()
         await playAnimation(animation) { shown.record($0) }
+        XCTAssertEqual(shown.images.count, 2)
+        XCTAssertEqual(images.closed, 1)
+    }
+
+    @MainActor
+    func testFramesDecodedAcrossAReturnToTheForegroundAreNotSlow() async {
+        let animation = request()
+        images.add(animation.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: 50), FakeFrame(duration: 50)], loopCount: 1, decodeMs: 1100))
+        let returns = Task {
+            while !Task.isCancelled {
+                NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
+        let shown = ShownImages()
+        await playAnimation(animation) { shown.record($0) }
+        returns.cancel()
         XCTAssertEqual(shown.images.count, 2)
         XCTAssertEqual(images.closed, 1)
     }
