@@ -1,12 +1,12 @@
 # SimpleX Chat and SimpleX servers dependencies
 
-[Compact ICC Profiles](https://github.com/saucecontrol/Compact-ICC-Profiles): Display P3 colour profile of resized images ([CC0 1.0](./licences/apps/compact-icc-profiles/license))
+[Compact ICC Profiles](https://github.com/saucecontrol/Compact-ICC-Profiles): Display P3 colour profile of resized images, and the sRGB, Display P3 and grey profiles into which the sandboxed image decoders convert colours ([CC0 1.0](./licences/apps/compact-icc-profiles/license))
 
 [Emscripten](https://github.com/emscripten-core/emscripten): SSE2 intrinsics in WebAssembly SIMD for libwebp of the sandboxed image decoders ([MIT or NCSA](./licences/apps/emscripten/LICENSE))
 
 [libspng](https://github.com/randy408/libspng): PNG decoding and encoding of resized images ([BSD-2-clause](./licences/apps/libspng/LICENSE) and [libpng-2.0](./licences/apps/libspng/LICENSE-libpng))
 
-[libtiff](https://gitlab.com/libtiff/libtiff): TIFF decoding of images ([libtiff](./licences/apps/libtiff/LICENSE.md))
+[libtiff](https://gitlab.com/libtiff/libtiff): TIFF decoding of images ([libtiff](./licences/apps/libtiff/LICENSE.md), with the [notices](./licences/apps/libtiff/NOTICES) of its source files)
 
 [libwebp](https://chromium.googlesource.com/webm/libwebp): WebP decoding of images and animations ([BSD-3-clause](./licences/apps/libwebp/COPYING) and [patent grant](./licences/apps/libwebp/PATENTS))
 
@@ -15,6 +15,8 @@
 [mozjpeg](https://github.com/mozilla/mozjpeg): JPEG decoding and encoding of resized images ([IJG and BSD-3-clause](./licences/apps/mozjpeg/LICENSE.md)). This software is based in part on the work of the Independent JPEG Group.
 
 [SIMDe](https://github.com/simd-everywhere/simde): WebAssembly SIMD of the sandboxed image decoders, translated to the SIMD of the device ([MIT](./licences/apps/simde/COPYING))
+
+[skcms](https://skia.googlesource.com/skcms): conversion of the colours of ICC profiles by the sandboxed image decoders ([BSD-3-clause](./licences/apps/skcms/LICENSE))
 
 [SQLCipher](https://github.com/sqlcipher/sqlcipher): Extension of [SQLite](https://sqlite.org) with encryption ([BSD-style](./licences/apps/sqlcipher/LICENSE.md))
 
