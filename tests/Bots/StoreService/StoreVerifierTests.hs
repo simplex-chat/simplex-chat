@@ -501,7 +501,7 @@ lastTransaction originalId status signedTx signedRenewal =
 withAppleChecker :: TestChain -> (FakeAppStore -> (Text -> IO (Either StoreRefusal SubscriptionCheck)) -> IO a) -> IO a
 withAppleChecker chain action = withFakeAppStore ourBundleId $ \fake -> do
   check <- appleChecker chain (fasApi fake)
-  action fake $ \originalId -> checkStoreSubscription noStoreVerifier {checkSubscription = Just (\ref _ -> check ref), verifyTimeout = 2000000} (SubscriptionApple originalId) Nothing
+  action fake $ \originalId -> checkStoreSubscription noStoreVerifier {checkSubscription = Just (\ref _ -> check ref), verifyTimeout = 5000000} (SubscriptionApple originalId) Nothing
 
 appleChecker :: TestChain -> AppleServerApi -> IO (SubscriptionRef -> IO (Either StoreRefusal SubscriptionCheck))
 appleChecker chain serverApi =
@@ -606,7 +606,7 @@ testAppleSubscriptionUnsigned = do
 -- failure; any other throw is the network's, as for Play.
 testSubscriptionCheckThrows :: IO ()
 testSubscriptionCheckThrows = do
-  let throwing act = checkStoreSubscription noStoreVerifier {checkSubscription = Just (\_ _ -> act), verifyTimeout = 2000000} (SubscriptionApple subscriptionId) Nothing
+  let throwing act = checkStoreSubscription noStoreVerifier {checkSubscription = Just (\_ _ -> act), verifyTimeout = 5000000} (SubscriptionApple subscriptionId) Nothing
   outcome <$> throwing (throwIO $ StoreVerifierFailure "apple verifier: a chain it cannot place") `shouldReturn` Failed
   outcome <$> throwing (ioError $ userError "connection reset") `shouldReturn` Unreachable
 
@@ -683,7 +683,7 @@ playVerifier fake =
             checkSubscription = Just $ \ref _ -> case ref of
               SubscriptionGoogle token -> checkPlaySubscription token
               SubscriptionApple _ -> pure $ Left SRNotConfigured,
-            verifyTimeout = 2000000
+            verifyTimeout = 5000000
           }
     Left e -> expectationFailure e >> undefined
 

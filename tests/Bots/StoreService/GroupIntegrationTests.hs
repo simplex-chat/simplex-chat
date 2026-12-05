@@ -41,7 +41,7 @@ import Control.Concurrent.MVar (MVar, newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.Async (Async, async, asyncThreadId, cancel, poll, wait, waitCatchSTM)
 import Control.Concurrent.STM (TQueue, atomically, newTMVarIO, newTQueueIO, orElse, readTMVar, readTQueue, readTVarIO, tryReadTMVar, writeTQueue)
 import Control.Exception (IOException, bracket, catch, finally, throwIO, try)
-import Control.Monad (forM_, guard, mfilter, replicateM_, unless, void, when)
+import Control.Monad (forM_, guard, mfilter, replicateM_, void, when)
 import qualified Data.Aeson as J
 import qualified Data.ByteArray as BA
 import qualified Data.ByteString as B
@@ -736,13 +736,14 @@ runGroupServiceAs svc groupCfg action = do
   -- The web listener starts after group start-up, so the stop cannot land inside start-up's database calls.
   let started = pollUntilTrue (listening port) >> pollUntil (getStoredGroup cc)
       -- A stop inside a lane's database call leaves a statement open, and closing the store then fails.
-      settle gid = when (isJust groupCfg) $ settleServingLane cc env gid
+      settle gid = when (isJust groupCfg) $ void $ settleServingLane cc env gid
   (started >>= \ManagedGroup {mgGroupId} -> action cc env mgGroupId <* settle mgGroupId) `finally` (stopGroupService t cc >> pollUntilTrue (not <$> listening port))
 
-settleServingLane :: HasCallStack => ChatController -> ServiceState -> Int64 -> IO ()
-settleServingLane cc env gid = do
-  status <- memberStatus cc gid badgeBotName
-  forM_ status $ \s -> unless (s `elem` ["removed", "left", "deleted"]) $ settleLane cc env gid
+settleServingLane :: HasCallStack => ChatController -> ServiceState -> Int64 -> IO (Maybe Text)
+settleServingLane cc env gid =
+  memberStatus cc gid badgeBotName >>= \case
+    Just s | s `notElem` ["removed", "left", "deleted"] -> Just <$> settleLane cc env gid
+    _ -> pure Nothing
 
 -- It returns once chat has started, while group start-up may still run; the Int is its web listener's port.
 startGroupService :: HasCallStack => GroupSvc -> Maybe GroupConfig -> IO (Async (), ChatController, ServiceState, Int)
@@ -811,8 +812,8 @@ withOwnerJoined ps cc env gid action =
     drainUntil alice ["#" <> groupName <> ": " <> botName <> " changed your role from member to owner", "changed member admission rules"]
     joined <- lastMessageId cc
     r <- action alice
-    settleServingLane cc env gid
-    awaitBroadcasts cc joined "alice" alice
+    settled <- settleServingLane cc env gid
+    awaitBroadcasts cc joined "alice" settled alice
     drainConsole alice
     pure r
 
@@ -825,8 +826,8 @@ withMemberJoined ps cc env gid alice admit action =
     admit
     joined <- lastMessageId cc
     r <- action bob
-    settleServingLane cc env gid
-    awaitBroadcasts cc joined "bob" bob
+    settled <- settleServingLane cc env gid
+    awaitBroadcasts cc joined "bob" settled bob
     drainConsole bob
     pure r
 
@@ -951,7 +952,7 @@ testOwnDeletedGroupNotServed ps = do
   svc <- prepareGroupService ps
   runGroupService svc $ \cc env gid -> do
     -- The harness cannot settle a deleted group, so the lane must be idle before the delete.
-    settleLane cc env gid
+    void $ settleLane cc env gid
     sendChatCmdStr cc ("/d #" <> groupName) >>= (`shouldSatisfy` isRight)
   runGroupService svc $ \cc _ _ ->
     ensureManagedGroup cc testGroupConfig `shouldReturn` Nothing
@@ -1757,13 +1758,17 @@ awaitLaneOnConsoles :: HasCallStack => ChatController -> ServiceState -> [TestCC
 awaitLaneOnConsoles cc env members = awaitLane cc env >> forM_ members (`awaitOnConsole` "Code: SB-")
 
 -- Saving a tracker's item id is the lane's last write for its command, so the lane is idle after it.
-settleLane :: HasCallStack => ChatController -> ServiceState -> Int64 -> IO ()
+settleLane :: HasCallStack => ChatController -> ServiceState -> Int64 -> IO Text
 settleLane cc env gid = do
   anchoredBefore <- anchored
   atomically $ writeTQueue (groupEventQ env) (GEInGroup gid (GACommand GROwner ("/issue supporter uses " <> tshow settleUses)))
   pollUntilTrue $ (> anchoredBefore) <$> anchored
+  extractCode <$> queryOne cc "no settling tracker" settledSql (Only settleUses)
   where
     anchored = countRows cc "sx_badge_service_badge_codes WHERE redeem_limit = ? AND group_item_id IS NOT NULL" (Only settleUses)
+    settledSql =
+      "SELECT ci.item_text FROM sx_badge_service_badge_codes c JOIN chat_items ci ON ci.chat_item_id = c.group_item_id "
+        <> "WHERE c.redeem_limit = ? ORDER BY c.badge_code_id DESC LIMIT 1"
 
 -- No test tracks a code with this many uses, so the settling codes never match a test's lookup.
 settleUses :: Int
@@ -1992,13 +1997,14 @@ drainConsole cc =
 lastMessageId :: ChatController -> IO Int64
 lastMessageId cc = fromMaybe 0 <$> queryFirst cc "SELECT COALESCE(MAX(message_id), 0) FROM messages" ()
 
-awaitBroadcasts :: HasCallStack => ChatController -> Int64 -> Text -> TestCC -> IO ()
-awaitBroadcasts cc joined name TestCC {chatController = memberCC} = do
+awaitBroadcasts :: HasCallStack => ChatController -> Int64 -> Text -> Maybe Text -> TestCC -> IO ()
+awaitBroadcasts cc joined name settled member@TestCC {chatController = memberCC} = do
   lastBroadcast <- listToMaybe <$> queryRows cc lastBroadcastSql (Only joined)
   forM_ lastBroadcast $ \(gid, sharedMsgId :: Text) -> do
     status <- memberStatus cc gid name
-    when (maybe False (`notElem` ["removed", "left", "deleted"]) status) $
+    when (maybe False (`notElem` ["removed", "left", "deleted"]) status) $ do
       pollUntilTrue $ isJust <$> (queryFirst memberCC receivedSql (Only sharedMsgId) :: IO (Maybe Int64))
+      mapM_ (awaitOnConsole member) settled
   where
     lastBroadcastSql =
       "SELECT group_id, " <> hexSharedMsgId <> " FROM messages WHERE msg_sent = 1 AND message_id > ?"
