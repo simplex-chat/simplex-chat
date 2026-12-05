@@ -91,6 +91,7 @@ import Simplex.Messaging.Crypto.BBS (BBSPublicKey)
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Crypto.Ratchet (PQEncryption)
+import Simplex.Messaging.Crypto.SNTRUP761.Bindings (KEMTimes)
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Notifications.Protocol (DeviceToken (..), NtfTknStatus)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, parseAll, parseString, sumTypeJSON)
@@ -712,6 +713,7 @@ data ChatCommand
   | QuitChat
   | ShowVersion
   | DebugLocks
+  | DebugPQ Int
   | DebugEvent ChatEvent
   | GetAgentSubsTotal UserId
   | GetAgentServersSummary UserId
@@ -975,6 +977,7 @@ data ChatResponse
   | CRSlowSQLQueries {chatQueries :: [SlowSQLQuery], agentQueries :: [SlowSQLQuery]}
 #endif
   | CRDebugLocks {chatLockName :: Maybe Text, chatEntityLocks :: Map Text Text, agentLocks :: AgentLocks}
+  | CRDebugPQ {pqCost :: PQCost}
   | CRAgentSubsTotal {user :: User, subsTotal :: SMPServerSubs, hasSession :: Bool}
   | CRAgentServersSummary {user :: User, serversSummary :: PresentedServersSummary}
   | CRAgentWorkersDetails {agentWorkersDetails :: AgentWorkersDetails}
@@ -1511,6 +1514,14 @@ data CoreVersionInfo = CoreVersionInfo
   }
   deriving (Show)
 
+data PQCost = PQCost
+  { rounds :: Int,
+    kemTimes :: [KEMTimes],
+    ratchetStepMs :: Double,
+    ratchetStepPQMs :: Double
+  }
+  deriving (Show)
+
 #if !defined(dbPostgres)
 data SlowSQLQuery = SlowSQLQuery
   { query :: Text,
@@ -1964,6 +1975,8 @@ $(JQ.deriveJSON defaultJSON ''ChatItemDeletion)
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "ServiceSub") ''ServiceSubEvent)
 
 $(JQ.deriveJSON defaultJSON ''CoreVersionInfo)
+
+$(JQ.deriveJSON defaultJSON ''PQCost)
 
 #if !defined(dbPostgres)
 $(JQ.deriveJSON defaultJSON ''SlowSQLQuery)

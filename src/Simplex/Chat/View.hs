@@ -70,6 +70,7 @@ import Simplex.Messaging.Client (SMPProxyFallback, SMPProxyMode (..), SocksMode 
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.Ratchet as CR
+import Simplex.Messaging.Crypto.SNTRUP761.Bindings (KEMTimes (..))
 import Simplex.Messaging.Encoding
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (dropPrefix, taggedObjectJSON)
@@ -330,6 +331,10 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
       "chat entity locks: " <> viewJSON chatEntityLocks,
       "agent locks: " <> viewJSON agentLocks
     ]
+  CRDebugPQ PQCost {rounds, kemTimes, ratchetStepMs, ratchetStepPQMs} ->
+    ["post-quantum cost, ms, average of " <> sShow rounds <> " rounds:"]
+      <> map viewKEMTimes kemTimes
+      <> ["ratchet step: " <> sShow ratchetStepMs, "ratchet step with KEM: " <> sShow ratchetStepPQMs]
   CRAgentSubsTotal u subsTotal _ -> ttyUser u ["total subscriptions: " <> sShow subsTotal]
   CRAgentServersSummary u serversSummary -> ttyUser u ["agent servers summary: " <> viewJSON serversSummary]
   CRAgentSubs {activeSubs, pendingSubs, removedSubs} ->
@@ -436,6 +441,10 @@ viewSubErrorsSummary subErrs = [ttyError (T.pack . show $ length subErrs) <> " s
 
 contactList :: [ContactRef] -> String
 contactList cs = T.unpack . T.intercalate ", " $ map (\ContactRef {localDisplayName = n} -> "@" <> n) cs
+
+viewKEMTimes :: KEMTimes -> StyledString
+viewKEMTimes KEMTimes {implementation, keyPairMs, encapsulationMs, decapsulationMs, totalMs} =
+  "sntrup761 " <> plain implementation <> ": key pair " <> sShow keyPairMs <> ", encapsulation " <> sShow encapsulationMs <> ", decapsulation " <> sShow decapsulationMs <> ", sum " <> sShow totalMs
 
 chatEventToView :: (Maybe RemoteHostId, Maybe User) -> ChatConfig -> Bool -> CurrentTime -> TimeZone -> Maybe RemoteHostId -> ChatEvent -> [StyledString]
 chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} liveItems ts tz outputRH = \case
