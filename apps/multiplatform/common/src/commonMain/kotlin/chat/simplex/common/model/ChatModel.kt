@@ -4290,12 +4290,18 @@ data class CITimed(
   val deleteAt: Instant?
 )
 
-private val patternFormatters = ConcurrentHashMap<Pair<String, Locale>, DateTimeFormatter>()
+private val localeFormatters = ConcurrentHashMap<Pair<Any, Locale>, DateTimeFormatter>()
 
-internal fun patternFormatter(pattern: String): DateTimeFormatter {
+private inline fun localeFormatter(key: Any, create: (Locale) -> DateTimeFormatter): DateTimeFormatter {
   val locale = Locale.getDefault(Locale.Category.FORMAT)
-  return patternFormatters.getOrPut(pattern to locale) { DateTimeFormatter.ofPattern(pattern, locale) }
+  return localeFormatters.getOrPut(key to locale) { create(locale) }
 }
+
+internal fun patternFormatter(pattern: String): DateTimeFormatter =
+  localeFormatter(pattern) { DateTimeFormatter.ofPattern(pattern, it) }
+
+internal fun shortTimeFormatter(): DateTimeFormatter =
+  localeFormatter(FormatStyle.SHORT) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(it) }
 
 fun getTimestampDateText(t: Instant): String {
   val tz = TimeZone.currentSystemDefault()
@@ -4317,7 +4323,7 @@ fun getTimestampText(t: Instant, shortFormat: Boolean = false): String {
       (period.years == 0 && period.months == 0 && period.days == 1 && now.hour < 12 && time.hour >= 18 )
   val dateFormatter =
     if (recent || shortFormat) {
-      DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+      shortTimeFormatter()
     } else {
       val dayMonthFormat = when (Locale.getDefault().country) {
         "US" -> "M/dd"

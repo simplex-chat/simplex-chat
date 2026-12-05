@@ -3,11 +3,13 @@ package chat.simplex.app
 import chat.simplex.common.model.getTimestampDateText
 import chat.simplex.common.model.getTimestampText
 import chat.simplex.common.model.patternFormatter
+import chat.simplex.common.model.shortTimeFormatter
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import kotlinx.datetime.toJavaInstant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.test.*
@@ -40,7 +42,10 @@ class TimestampTextTest {
           val thisYear = now.toJavaInstant().atZone(ZoneId.systemDefault()).year == time.year
           val dateText = time.format(DateTimeFormatter.ofPattern("EEE")) + ", " + time.format(DateTimeFormatter.ofPattern(if (thisYear) "d MMM" else "d MMM yyyy"))
           assertEquals(dateText, getTimestampDateText(t), "$zone $l $t")
+          assertEquals(time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)), getTimestampText(t, shortFormat = true), "$zone $l $t")
         }
+        val nowTime = now.toJavaInstant().atZone(ZoneId.systemDefault()).toLocalDateTime()
+        assertEquals(nowTime.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)), getTimestampText(now), "$zone $l")
         val past = Instant.parse("2001-02-03T23:30:00Z")
         val pastTime = past.toJavaInstant().atZone(ZoneId.systemDefault()).toLocalDateTime()
         val pastPattern = when (l.country) {
@@ -66,5 +71,20 @@ class TimestampTextTest {
     assertEquals(DateTimeFormatter.ofPattern("EEE").locale, de.locale)
     Locale.setDefault(Locale.US)
     assertSame(us, patternFormatter("EEE"))
+  }
+
+  @Test
+  fun shortTimeFormatterIsCreatedOncePerFormatLocale() {
+    Locale.setDefault(Locale.US)
+    val us = shortTimeFormatter()
+    assertSame(us, shortTimeFormatter())
+    assertNotSame(us, patternFormatter("EEE"))
+    Locale.setDefault(Locale.Category.FORMAT, Locale.GERMANY)
+    val de = shortTimeFormatter()
+    assertNotSame(us, de)
+    assertSame(de, shortTimeFormatter())
+    assertEquals(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).locale, de.locale)
+    Locale.setDefault(Locale.US)
+    assertSame(us, shortTimeFormatter())
   }
 }
