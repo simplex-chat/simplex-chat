@@ -83,7 +83,7 @@ struct SelectedItemsBottomToolbar: View {
                 .disabled(!moderateEnabled || deleteCountProhibited || im.secondaryIMFilter != nil)
                 .opacity(canModerate ? 1 : 0)
 
-                if chatInfo.canPin {
+                if chatInfo.canPin && im.contentTag == nil {
                     Spacer()
                     Button {
                         pinItems(!allPinned)

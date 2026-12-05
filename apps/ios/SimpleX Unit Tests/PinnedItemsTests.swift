@@ -61,7 +61,7 @@ final class PinnedItemsTests: XCTestCase {
         loadUnpinned(aci)
         await processReceivedMsg(pinned[0])
         XCTAssertNotNil(loadedItem(aci.chatItem.id)?.meta.pinnedAt)
-        XCTAssertEqual(loadedItem(aci.chatItem.id)?.reactions.count, 1)
+        XCTAssertEqual(loadedItem(aci.chatItem.id)?.reactions.map(\.reaction), [.emoji(emoji: .thumbsup)])
         await processReceivedMsg(pinned[1])
         XCTAssertEqual(loadedTexts(), ["hello", "pinned a message"])
     }
@@ -116,6 +116,8 @@ final class PinnedItemsTests: XCTestCase {
         ChatModel.shared.chatId = try chatInfo(received[0]).id
         await processReceivedMsg(received[0])
         XCTAssertEqual(ChatModel.shared.im.pinnedItems.map(\.text), ["agenda"])
+        await processReceivedMsg(received[1])
+        XCTAssertEqual(loadedTexts(), ["agenda", "pinned a message"])
     }
 
     @MainActor
@@ -145,6 +147,27 @@ final class PinnedItemsTests: XCTestCase {
         await processReceivedMsg(pinned[0])
         XCTAssertNil(loadedItem(aci.chatItem.id)?.meta.pinnedAt)
         XCTAssertEqual(ChatModel.shared.im.pinnedItems.map(\.id), [])
+    }
+
+    @MainActor
+    func testPinnedListIsOrderedByPinTimeThenItemId() {
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        func item(_ id: Int64, _ pinnedAt: Date?) -> ChatItem {
+            var ci = ChatItem.getSample(id, .directSnd, t, "hello")
+            ci.meta.pinnedAt = pinnedAt
+            return ci
+        }
+        let im = ChatModel.shared.im
+        im.setPinnedItem(item(1, t))
+        im.setPinnedItem(item(3, t + 1))
+        im.setPinnedItem(item(2, t))
+        im.setPinnedItem(item(4, t))
+        XCTAssertEqual(im.pinnedItems.map(\.id), [3, 4, 2, 1])
+        im.setPinnedItem(item(1, t + 2))
+        XCTAssertEqual(im.pinnedItems.map(\.id), [1, 3, 4, 2])
+        im.setPinnedItem(item(4, nil))
+        im.setPinnedItem(item(5, nil))
+        XCTAssertEqual(im.pinnedItems.map(\.id), [1, 3, 2])
     }
 
     @MainActor

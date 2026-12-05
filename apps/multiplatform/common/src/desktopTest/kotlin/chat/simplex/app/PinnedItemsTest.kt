@@ -8,10 +8,12 @@ import chat.simplex.common.views.helpers.withBGApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.Instant
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.*
+import kotlin.time.Duration.Companion.seconds
 
 class PinnedItemsTest {
   private val sendCmd = chatSendCmdRetry
@@ -122,12 +124,14 @@ class PinnedItemsTest {
   }
 
   @Test
-  fun messageArrivingAfterItsPinIsListed() = recorded("pins/group-pending") { (received) ->
+  fun messageArrivingAfterItsPinIsListed() = recorded("pins/group-pending") { (received, pinEvent) ->
     val aci = (received.result as CR.NewChatItems).chatItems.single()
     listChat(aci)
     ChatModel.chatId.value = aci.chatInfo.id
     receive(received)
     assertEventually(listOf("agenda")) { ChatModel.chatsContext.pinnedItems.value.map { it.text } }
+    receive(pinEvent)
+    assertEventually(listOf("agenda", "pinned a message")) { loadedTexts() }
   }
 
   @Test
@@ -155,6 +159,23 @@ class PinnedItemsTest {
     receive(pinned)
     assertNull(loadedItem(aci.chatItem.id).meta.pinnedAt)
     assertEquals(listOf(), ChatModel.chatsContext.pinnedItems.value)
+  }
+
+  @Test
+  fun pinnedListIsOrderedByPinTimeThenItemId() {
+    val t = Instant.fromEpochSeconds(1_000_000)
+    fun item(id: Long, pinnedAt: Instant?) = ChatItem.getSampleData(id, ts = t).let { it.copy(meta = it.meta.copy(pinnedAt = pinnedAt)) }
+    val ctx = ChatModel.chatsContext
+    ctx.setPinnedItem(item(1, t))
+    ctx.setPinnedItem(item(3, t + 1.seconds))
+    ctx.setPinnedItem(item(2, t))
+    ctx.setPinnedItem(item(4, t))
+    assertEquals(listOf(3L, 4L, 2L, 1L), ctx.pinnedItems.value.map { it.id })
+    ctx.setPinnedItem(item(1, t + 2.seconds))
+    assertEquals(listOf(1L, 3L, 4L, 2L), ctx.pinnedItems.value.map { it.id })
+    ctx.setPinnedItem(item(4, null))
+    ctx.setPinnedItem(item(5, null))
+    assertEquals(listOf(1L, 3L, 2L), ctx.pinnedItems.value.map { it.id })
   }
 
   @Test
