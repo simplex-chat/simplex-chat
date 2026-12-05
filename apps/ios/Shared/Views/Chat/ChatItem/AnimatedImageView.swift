@@ -79,11 +79,13 @@ func onAnimationDecoder<T>(_ decode: @escaping () -> T) async -> T? {
     }
 }
 
-private func timedDecode<T>(_ decode: @escaping () -> T) async -> (result: T, decodedMs: Int)? {
-    await onAnimationDecoder {
+private func timedDecode<T>(_ decode: @escaping () -> T) async -> (result: T, decodedMs: Int?)? {
+    let returns = DecodedImages.shared.foregroundReturns
+    return await onAnimationDecoder {
         let started = DispatchTime.now()
         let result = decode()
-        return (result: result, decodedMs: Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000))
+        let decodedMs = Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)
+        return (result: result, decodedMs: DecodedImages.shared.foregroundReturns == returns ? decodedMs : nil)
     }
 }
 
@@ -96,27 +98,24 @@ func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) 
     }
     var reopened = false
     while true {
-        let returns = DecodedImages.shared.foregroundReturns
         guard let (opened, openedMs) = await timedDecode({ openImage(request) }),
               case let .opened(frames) = opened,
               frames.frameCount > 1
         else { return }
-        if reopened && DecodedImages.shared.foregroundReturns == returns && slowDecodeStops(openedMs) { return }
+        if reopened, let openedMs, slowDecodeStops(openedMs) { return }
         reopened = true
         var sessionEnded = false
         while !sessionEnded {
             for shown in 0 ..< frames.frameCount {
                 await appActive()
                 if Task.isCancelled { return }
-                let returns = DecodedImages.shared.foregroundReturns
                 guard let (frame, decodedMs) = await timedDecode({ frames.nextFrame() }) else { return }
-                let suspended = DecodedImages.shared.foregroundReturns != returns
                 if let frame {
                     await show(UIImage(cgImage: frame.image))
-                    if !suspended && slowDecodeStops(decodedMs) { return }
-                    try? await Task.sleep(nanoseconds: UInt64(frameWait(frame.durationMs, decodedMs: suspended ? 0 : decodedMs)) * 1_000_000)
+                    if let decodedMs, slowDecodeStops(decodedMs) { return }
+                    try? await Task.sleep(nanoseconds: UInt64(frameWait(frame.durationMs, decodedMs: decodedMs ?? 0)) * 1_000_000)
                 } else {
-                    if !suspended && (slowDecodeStops(decodedMs) || shown < 2) { return }
+                    if let decodedMs, slowDecodeStops(decodedMs) || shown < 2 { return }
                     sessionEnded = true
                     break
                 }
