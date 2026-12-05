@@ -45,12 +45,12 @@ import Foreign.Storable (peek)
 import GHC.IO.Encoding (setLocaleEncoding, setFileSystemEncoding, setForeignEncoding)
 import qualified GHC.IO.FD as FD
 import GHC.IO.Handle.FD (fdToHandle)
-import ImageTests (adobeCmykJpeg, avifFixture, baselineJpeg, blue, cameraRawFiles, cameraRawTiffs, gifAnimation, gifColours, gifFrame, green, greyTiff, iccChunk, iccProfile, jpegWithExif, linear128AsSrgb, linearProfile, littleEndianInt, orientedTiff, p3Primaries, p3Profile, pngShortImageData, pngSideAbove16384, pngWithIccProfile, quadrant, quadrants, red, srgbPrimaries, webpAnimation, webpChunk, webpContainer, webpVp8x, white, withIccProfile)
+import ImageTests (adobeCmykJpeg, avifFixture, baselineJpeg, blue, blueImage, cameraRawFiles, cameraRawTiffs, gifAnimation, gifColours, gifFrame, green, greyTiff, iccChunk, iccProfile, jpegWithExif, linear128AsSrgb, linearProfile, littleEndianInt, orientedTiff, p3Primaries, p3Profile, pngShortImageData, pngSideAbove16384, pngWithIccProfile, quadrant, quadrants, red, srgbPrimaries, webpAnimation, webpChunk, webpContainer, webpVp8x, white, withIccProfile)
 import JSONFixtures
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatDatabase (..))
-import Simplex.Chat.Image (ColourProfile (..), ImageFormat (..), ImageLimits (..), ShownFrames (..), maxDecodeMemoryMB, receivedImageLimits, resizeImage)
+import Simplex.Chat.Image (ColourProfile (..), ImageFormat (..), ShownFrames (..), maxDecodeMemoryMB, resizeImage)
 import Simplex.Chat.Mobile hiding (error)
 import Simplex.Chat.Mobile.Badges hiding (error)
 import Simplex.Chat.Mobile.File
@@ -129,7 +129,13 @@ mobileTests = do
       it "should return the status of a format not decoded for camera RAW files via C API" testImageCameraRawCApi
       it "should return the BMP file header of a DIB via C API" testImageBmpHeaderCApi
       it "should open encrypted picture files via C API" testImageEncryptedFileCApi
-      it "should apply the limits of pictures from others and of picked pictures via C API" testImageLimitsCApi
+      it "should open JPEG from others up to 4320 x 4320 pixels via C API" $ testImagePixelLimitCApi "jpg" False $ encodeRGB 90 Nothing . blueImage
+      it "should open PNG from others up to 4320 x 4320 pixels via C API" $ testImagePixelLimitCApi "png" False $ pure . LB.toStrict . encodePng . blueImage
+      it "should open WebP from others up to 4320 x 4320 pixels via C API" $ testImagePixelLimitCApi "webp" True $ \(w, h) -> webpWithSides w h <$> B.readFile "./tests/fixtures/webp/lossless-alpha-9000x9000.webp"
+      it "should open GIF from others up to 4320 x 4320 pixels via C API" $ testImagePixelLimitCApi "gif" True $ \size -> pure $ gifAnimation size LoopingNever [gifFrame size 0 $ \_ _ -> 2]
+      it "should open BMP from others up to 4320 x 4320 pixels via C API" $ testImagePixelLimitCApi "bmp" True $ pure . LB.toStrict . encodeBitmap . greyImage
+      it "should open TIFF from others up to 4320 x 4320 pixels via C API" $ testImagePixelLimitCApi "tiff" True $ pure . LB.toStrict . encodeTiff . greyImage
+      it "should apply the memory and file limits of pictures from others and of picked pictures via C API" testImageLimitsCApi
       it "should read pictures from a pipe up to the limit via C API" testImagePipeCApi
       it "should refuse invalid frame arguments via C API" testImageFrameArgumentsCApi
       it "should open pictures on several threads via C API" testImageThreadsCApi
@@ -699,30 +705,36 @@ testImageEncryptedFileCApi ps = do
   open cKey nullPtr `shouldReturn` OIRefused
   open nullPtr cNonce `shouldReturn` OIRefused
 
-testImageLimitsCApi :: TestParams -> IO ()
-testImageLimitsCApi ps = do
-  webp <- B.readFile "./tests/fixtures/webp/lossless-alpha-9000x9000.webp"
+testImagePixelLimitCApi :: String -> Bool -> ((Int, Int) -> IO ByteString) -> TestParams -> IO ()
+testImagePixelLimitCApi format alpha encode ps =
   forM_ [(4320, opened64), (4321, OIRefused)] $ \(h, fromOthers) -> do
-    let picture = webpWithSides 4320 h webp
-        path = tmpPath ps </> ("4320x" <> show h <> ".webp")
+    picture <- encode (4320, h)
+    let path = tmpPath ps </> ("4320x" <> show h <> "." <> format)
     B.writeFile path picture
     openedImage (openImageFile path 64 64) `shouldReturn` fromOthers
-    openedImage (openDataUri ("data:image/webp;base64," <> B64.encode picture) 64 64) `shouldReturn` fromOthers
+    openedImage (openDataUri ("data:image/" <> BS.pack format <> ";base64," <> B64.encode picture) 64 64) `shouldReturn` fromOthers
     openedImage (openPickedFile path 64 64) `shouldReturn` opened64
+  where
+    opened64 = OIOpened ImageInfo {frameWidth = 64, frameHeight = 64, frameCount = 1, loopCount = 1, hasAlpha = alpha, frameProfile = CPNone, shownFrames = AllFrames}
+
+testImageLimitsCApi :: TestParams -> IO ()
+testImageLimitsCApi ps = do
+  let bmp = tmpPath ps </> "4320x4320-rgba.bmp"
+  LB.writeFile bmp $ encodeBitmap $ generateImage (\_ _ -> PixelRGBA8 0 0 255 255) 4320 4320
+  openedImage (openImageFile bmp 64 64) `shouldReturn` OIRefused
+  openedImage (openPickedFile bmp 64 64) `shouldReturn` OIOpened ImageInfo {frameWidth = 64, frameHeight = 64, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
   let large = tmpPath ps </> "large.jpg"
   copyFile "./tests/fixtures/test.jpg" large
-  withBinaryFile large ReadWriteMode (`hSetFileSize` (fromIntegral (memoryLimitMB receivedImageLimits) * 1048576 + 1))
+  withBinaryFile large ReadWriteMode (`hSetFileSize` (128 * 1048576 + 1))
   openedImage (openImageFile large 400 400) `shouldReturn` OIRefused
   openedImage (openPickedFile large 400 400) `shouldReturn` OIOpened ImageInfo {frameWidth = 400, frameHeight = 225, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone, shownFrames = AllFrames}
-  where
-    opened64 = OIOpened ImageInfo {frameWidth = 64, frameHeight = 64, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
 
 testImagePipeCApi :: TestParams -> IO ()
 testImagePipeCApi _ = do
   jpeg <- B.readFile "./tests/fixtures/test.jpg"
   (Right (), picked) <- piped jpeg $ \path -> openedImage $ openPickedFile path 400 400
   picked `shouldBe` OIOpened ImageInfo {frameWidth = 400, frameHeight = 225, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone, shownFrames = AllFrames}
-  (Left _, received) <- piped (jpeg <> B.replicate ((memoryLimitMB receivedImageLimits + 1) * 1048576) 0) $ \path -> openedImage $ openImageFile path 400 400
+  (Left _, received) <- piped (jpeg <> B.replicate (129 * 1048576) 0) $ \path -> openedImage $ openImageFile path 400 400
   received `shouldBe` OIRefused
   where
     piped s open = do
@@ -807,6 +819,8 @@ testImageAnimationBoundsCApi ps = do
       (pixelFrames (1921, 1920) 2, (1, FirstFrame)),
       (webp (4096, 128), (2, AllFrames)),
       (webp (4097, 128), (1, FirstFrame)),
+      (webp (1920, 1920), (2, AllFrames)),
+      (webp (1921, 1920), (1, FirstFrame)),
       (fileOf $ 32 * 1048576, (2, AllFrames)),
       (fileOf $ 32 * 1048576 + 1, (1, FirstFrame))
     ]
@@ -962,6 +976,9 @@ swapRedBlue :: ByteString -> ByteString
 swapRedBlue rgba = B.pack $ concat [[at (i + 2), at (i + 1), at i, at (i + 3)] | i <- [0, 4 .. B.length rgba - 4]]
   where
     at = B.index rgba
+
+greyImage :: (Int, Int) -> Image Pixel8
+greyImage (w, h) = generateImage (\_ _ -> 128) w h
 
 webpWithSides :: Int -> Int -> ByteString -> ByteString
 webpWithSides w h webp = B.take 21 webp <> littleEndianInt 4 (w - 1 + (h - 1) * 16384 + 2 ^ (28 :: Int)) <> B.drop 25 webp
