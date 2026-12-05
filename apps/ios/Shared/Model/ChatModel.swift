@@ -119,6 +119,10 @@ class ItemsModel: ObservableObject {
     func loadPinnedItems(_ cInfo: ChatInfo) {
         pinnedItems = []
         if contentTag != nil { return }
+        switch cInfo {
+        case .direct, .group, .local: break
+        default: return
+        }
         Task {
             let items = (try? await apiGetPinnedChatItems(type: cInfo.chatType, id: cInfo.apiId, scope: cInfo.groupChatScope())) ?? []
             await MainActor.run {

@@ -3302,6 +3302,7 @@ struct PinnedItemsBar: View {
             .padding(.horizontal)
             .padding(.vertical, 6)
             .contentShape(Rectangle())
+            .accessibilityAddTraits(.isButton)
             .onTapGesture {
                 scrollToItem(item.id)
                 shownIndex = (i + 1) % items.count

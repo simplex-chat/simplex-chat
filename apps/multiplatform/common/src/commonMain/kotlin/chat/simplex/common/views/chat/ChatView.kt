@@ -202,7 +202,7 @@ fun ChatView(
             val cInfo = openedChat?.chatInfo
             val openedChatRh = openedChat?.remoteHostId
             chatsCtx.pinnedItems.value = emptyList()
-            if (cInfo != null && chatsCtx.secondaryContextFilter !is SecondaryContextFilter.MsgContentTagContext) {
+            if (cInfo != null && (cInfo is ChatInfo.Direct || cInfo is ChatInfo.Group || cInfo is ChatInfo.Local) && chatsCtx.secondaryContextFilter !is SecondaryContextFilter.MsgContentTagContext) {
               val scopeInfo = chatsCtx.groupScopeInfo
               val pinsChatInfo = if (cInfo is ChatInfo.Group && scopeInfo != null) cInfo.copy(groupChatScope = scopeInfo) else cInfo
               withBGApi { chatsCtx.loadPinnedItems(openedChatRh, pinsChatInfo) }
