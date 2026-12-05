@@ -39,7 +39,7 @@ import StoreService.Web.Http
 import StoreService.Web.Names (NameCommand (..), nameRequest, namesApp, namesRoutes, sessionHandler)
 import StoreService.Web.Names.Orders (Requester (..), codeOrderHandler, legacyNameInvoiceHandler, nameInvoiceHandler, nameInvoiceView, ownedRegistration, refusalAnswer, refusalResponse, refused, sendAnswer)
 import StoreService.Web.Names.Owner (findHandler, selectNameHandler)
-import StoreService.Web.Names.Registration (heldFor, registrationChanged, registrationHandler, retryHandler, revealHandler, versionParam)
+import StoreService.Web.Names.Registration (cancelWaitingHandler, heldFor, registrationChanged, registrationHandler, retryHandler, revealHandler, versionParam)
 import Control.Concurrent.Async (race)
 import Control.Concurrent.STM (atomically, readTVarIO)
 import qualified Control.Exception as E
@@ -391,6 +391,7 @@ namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros}
         NCReveal {registrationId, reveal} -> revealHandler orders (RBound owner) registrationId reveal respond
         NCRetry {registrationId} -> retryHandler orders (RBound owner) registrationId respond
         NCCancel {invoiceId} -> cancelInvoiceHandler env (RBound owner) invoiceId respond
+        NCCancelWaiting {registrationId} -> cancelWaitingHandler orders (RBound owner) registrationId respond
   where
     ordered sent handle = either (refused "POST /api/names") handle (sentFields sent) >>= sendAnswer respond
 

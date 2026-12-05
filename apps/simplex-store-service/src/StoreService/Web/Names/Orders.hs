@@ -23,6 +23,7 @@ module StoreService.Web.Names.Orders
     announceHeld,
     nameInvoiceView,
     orderRefusal,
+    registrationAnswer,
   )
 where
 
