@@ -744,31 +744,49 @@ class ApprovedRunTest(ScriptTest):
         return [{"state": state, "environments": [{"name": environment}, {"name": environment}]} for state in states]
 
     @staticmethod
+    def jobs(testflight: str = "success", publish: str = "success") -> dict:
+        return {
+            "jobs": [
+                {"name": "Desktop Windows", "conclusion": "success"},
+                {"name": "TestFlight", "conclusion": testflight},
+                {"name": "simplex-chat-test release", "conclusion": publish},
+            ]
+        }
+
+    @staticmethod
     def artifacts(*expired: bool) -> dict:
         return {"artifacts": [{"name": "core-1", "expired": state} for state in expired]}
 
     @staticmethod
-    def checks(run: int, artifacts: bool = False) -> list[list[str]]:
-        approvals = [
-            "api",
-            f"repos/{REPOSITORY}/actions/runs/{run}/approvals",
-            "--jq",
-            '[.[] | select(any(.environments[]; .name == "internal-release")) | .state] | unique == ["approved"]',
-        ]
-        core = ["api", f"repos/{REPOSITORY}/actions/runs/{run}/artifacts?name=core-1", "--jq", "any(.artifacts[]; .expired | not)"]
-        return [approvals, core] if artifacts else [approvals]
+    def checks(run: int, until: str = "approvals") -> list[list[str]]:
+        requests = {
+            "approvals": [
+                "api",
+                f"repos/{REPOSITORY}/actions/runs/{run}/approvals",
+                "--jq",
+                '[.[] | select(any(.environments[]; .name == "internal-release")) | .state] | unique == ["approved"]',
+            ],
+            "jobs": [
+                "api",
+                f"repos/{REPOSITORY}/actions/runs/{run}/jobs?filter=latest&per_page=100",
+                "--jq",
+                'any(.jobs[]; (.name == "TestFlight" or .name == "simplex-chat-test release") and (.conclusion == "success" or .conclusion == "failure"))',
+            ],
+            "artifacts": ["api", f"repos/{REPOSITORY}/actions/runs/{run}/artifacts?name=core-1", "--jq", "any(.artifacts[]; .expired | not)"],
+        }
+        return list(requests.values())[: list(requests).index(until) + 1]
 
     def requests(self) -> list[list[str]]:
         return [call.argv for call in self.calls("gh")]
 
     def assert_used(self, result: subprocess.CompletedProcess, run: int | None, line: str) -> None:
-        self.assertEqual((result.returncode, result.stdout), (0, f"core-1: {line}\n"))
+        self.assertEqual((result.returncode, result.stdout), (0, f"{line}\n"))
         self.assertEqual(self.output.read_text(), f"run-id={run}\n" if run else "")
 
     def test_core_of_the_last_approved_release_is_used(self):
-        result = self.approved_run([(3, "schedule"), (2, "push"), (1, "workflow_dispatch")], [], self.approvals("approved"), self.artifacts(False))
-        self.assert_used(result, 2, "from run 2, the last approved release")
-        self.assertEqual(self.requests(), [self.RUNS, *self.checks(3), *self.checks(2, artifacts=True)])
+        result = self.approved_run([(3, "schedule"), (2, "push"), (1, "workflow_dispatch")], [], self.approvals("approved"), self.jobs(), self.artifacts(False))
+        self.assert_used(result, 2, "::notice title=core-1::from run 2, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(3), *self.checks(2, until="artifacts")])
 
     def test_core_missing_from_the_last_approved_release_is_built(self):
         for artifacts in [self.artifacts(), self.artifacts(True)]:
@@ -776,32 +794,45 @@ class ApprovedRunTest(ScriptTest):
                 shutil.rmtree(self.tmp / "responses" / "gh", ignore_errors=True)
                 shutil.rmtree(self.tmp / "calls")
                 (self.tmp / "calls").mkdir()
-                result = self.approved_run([(2, "schedule"), (1, "schedule")], self.approvals("approved"), artifacts, self.approvals("approved"), self.artifacts(False))
-                self.assert_used(result, None, "not in run 2, the last approved release")
-                self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, artifacts=True)])
+                responses = [self.approvals("approved"), self.jobs(), artifacts, self.approvals("approved"), self.jobs(), self.artifacts(False)]
+                result = self.approved_run([(2, "schedule"), (1, "schedule")], *responses)
+                self.assert_used(result, None, "core-1: not in run 2, the last approved release")
+                self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, until="artifacts")])
 
     def test_releases_with_a_rejection_are_not_used(self):
-        result = self.approved_run(
-            [(3, "schedule"), (2, "schedule"), (1, "push")], self.approvals("rejected"), self.approvals("approved", "rejected"), self.approvals("approved"), self.artifacts(False)
-        )
-        self.assert_used(result, 1, "from run 1, the last approved release")
-        self.assertEqual(self.requests(), [self.RUNS, *self.checks(3), *self.checks(2), *self.checks(1, artifacts=True)])
+        responses = [self.approvals("rejected"), self.approvals("approved", "rejected"), self.approvals("approved"), self.jobs(), self.artifacts(False)]
+        result = self.approved_run([(3, "schedule"), (2, "schedule"), (1, "push")], *responses)
+        self.assert_used(result, 1, "::notice title=core-1::from run 1, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(3), *self.checks(2), *self.checks(1, until="artifacts")])
+
+    def test_releases_whose_latest_attempt_did_not_reach_the_uploads_are_not_used(self):
+        responses = [self.approvals("approved"), self.jobs("cancelled", "skipped"), self.approvals("approved"), self.jobs(), self.artifacts(False)]
+        result = self.approved_run([(2, "schedule"), (1, "schedule")], *responses)
+        self.assert_used(result, 1, "::notice title=core-1::from run 1, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, until="jobs"), *self.checks(1, until="artifacts")])
+
+    def test_release_with_a_failed_upload_is_used(self):
+        result = self.approved_run([(2, "schedule"), (1, "schedule")], self.approvals("approved"), self.jobs("failure", "success"), self.artifacts(False))
+        self.assert_used(result, 2, "::notice title=core-1::from run 2, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, until="artifacts")])
 
     def test_approvals_of_other_environments_are_not_counted(self):
-        result = self.approved_run([(2, "workflow_dispatch"), (1, "schedule")], self.approvals("approved", environment="app-sim-claude"), self.approvals("approved"), self.artifacts(False))
-        self.assert_used(result, 1, "from run 1, the last approved release")
+        responses = [self.approvals("approved", environment="app-sim-claude"), self.approvals("approved"), self.jobs(), self.artifacts(False)]
+        result = self.approved_run([(2, "workflow_dispatch"), (1, "schedule")], *responses)
+        self.assert_used(result, 1, "::notice title=core-1::from run 1, the last approved release")
 
     def test_runs_of_other_events_are_not_checked(self):
-        result = self.approved_run([(3, "pull_request"), (2, "workflow_run"), (1, "schedule")], self.approvals("approved"), self.artifacts(False))
-        self.assert_used(result, 1, "from run 1, the last approved release")
-        self.assertEqual(self.requests(), [self.RUNS, *self.checks(1, artifacts=True)])
+        result = self.approved_run([(3, "pull_request"), (2, "workflow_run"), (1, "schedule")], self.approvals("approved"), self.jobs(), self.artifacts(False))
+        self.assert_used(result, 1, "::notice title=core-1::from run 1, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(1, until="artifacts")])
 
     def test_failed_request_leaves_the_core_to_be_built(self):
         notice = "::notice title=core-1::{} could not be read: the core library is built\n"
         failures = {
             "the runs of internal-release.yml": (None, [], [self.RUNS]),
             "the approvals of run 2": ([(3, "schedule"), (2, "schedule"), (1, "schedule")], [self.approvals("rejected"), None], [self.RUNS, *self.checks(3), *self.checks(2)]),
-            "the artifacts of run 2": ([(2, "schedule"), (1, "schedule")], [self.approvals("approved"), None], [self.RUNS, *self.checks(2, artifacts=True)]),
+            "the jobs of run 2": ([(2, "schedule"), (1, "schedule")], [self.approvals("approved"), None], [self.RUNS, *self.checks(2, until="jobs")]),
+            "the artifacts of run 2": ([(2, "schedule"), (1, "schedule")], [self.approvals("approved"), self.jobs(), None], [self.RUNS, *self.checks(2, until="artifacts")]),
         }
         for failed, (runs, responses, requests) in failures.items():
             with self.subTest(failed):
@@ -814,13 +845,13 @@ class ApprovedRunTest(ScriptTest):
 
     def test_core_is_built_without_an_approved_release(self):
         result = self.approved_run([(1, "schedule")], [])
-        self.assert_used(result, None, "no approved release")
+        self.assert_used(result, None, "core-1: no approved release")
 
     def test_carriage_returns_of_gh_are_ignored(self):
         self.fake("gh", GH.replace('jq -r "$filter" "$response"', 'jq -r "$filter" "$response" | perl -pe "s/\\n/\\r\\n/"'))
-        result = self.approved_run([(2, "schedule")], self.approvals("approved"), self.artifacts(False))
-        self.assert_used(result, 2, "from run 2, the last approved release")
-        self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, artifacts=True)])
+        result = self.approved_run([(2, "schedule")], self.approvals("approved"), self.jobs(), self.artifacts(False))
+        self.assert_used(result, 2, "::notice title=core-1::from run 2, the last approved release")
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, until="artifacts")])
 
 
 class BuildPassedTest(ScriptTest):
@@ -952,6 +983,29 @@ class UiZipTest(ScriptTest):
         jars = {name: sha256(self.jars / name) for name in OWN_JARS}
         self.assertEqual(manifest, {"version_code": 176, "base": app_ui_base(), "jars": jars})
         self.assertEqual(self.result.stdout, f"{update.name}: {', '.join(sorted(OWN_JARS))}\n")
+
+
+class BuildCoreTest(ScriptTest):
+    def build(self, os_name: str, arch: str) -> tuple[Call, dict[str, bytes]]:
+        tree = self.tmp / "tree"
+        libs = f"{LIBS}/{os_name}-{arch}"
+        self.fake(f"build-lib-{os_name}.sh", f"mkdir -p {libs}\necho core > {libs}/libsimplex\n", tree / f"scripts/desktop/build-lib-{os_name}.sh")
+        self.run_script("build-core.sh", os_name, arch, cwd=tree).check_returncode()
+        [build] = self.calls()
+        with tarfile.open(tree / "core/desktop-core.tar.gz") as core:
+            files = {member.name: core.extractfile(member).read() for member in core.getmembers() if member.isfile()}
+        return build, files
+
+    def test_mac_core_is_the_library_folder_without_vlc(self):
+        build, files = self.build("mac", "aarch64")
+        self.assertEqual((build.name, build.argv, build.env("SKIP_VLC")), ("build-lib-mac.sh", [], "1"))
+        self.assertEqual(files, {"./libsimplex": b"core\n"})
+
+    def test_windows_core_is_built_with_the_ghc_of_ghcup(self):
+        build, files = self.build("windows", "x86_64")
+        self.assertEqual((build.name, build.argv, build.env("SKIP_VLC")), ("build-lib-windows.sh", [], "1"))
+        self.assertTrue(build.env("PATH").endswith(":/c/ghcup/bin:/c/tools/ghc-*/bin"), build.env("PATH"))
+        self.assertEqual(files, {"./libsimplex": b"core\n"})
 
 
 class BuildLinuxPackagesTest(ScriptTest):
@@ -1704,6 +1758,7 @@ class MacosScriptsTest(unittest.TestCase):
         scripts = macos_scripts()
         known = {
             "scripts/ci/internal-release/approved-run.sh",
+            "scripts/ci/internal-release/build-core.sh",
             "scripts/ci/internal-release/testflight.sh",
             "scripts/ci/internal-release/ios-archive.sh",
             "scripts/ci/internal-release/build-numbers.sh",

@@ -82,7 +82,9 @@ jobs:
         run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
 
       - name: Download core library
+        id: download
         if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ steps.core.outputs.name }}
@@ -91,7 +93,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Build core library
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         run: scripts/ci/android/build-core.sh "$RUNNER_TEMP/core/android-core-$CORE_ABI.tar.gz" "$CORE_ARCH"
 
       - name: Upload core library
@@ -150,10 +152,6 @@ jobs:
     if: needs.start.outputs.release == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
-    permissions:
-      contents: read
-      actions: read
-      packages: read
     outputs:
       ubuntu-22_04-x86_64: ${{ steps.files.outputs.ubuntu-22_04-x86_64 }}
       ubuntu-24_04-x86_64: ${{ steps.files.outputs.ubuntu-24_04-x86_64 }}
@@ -191,7 +189,9 @@ jobs:
         run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
 
       - name: Download core library
+        id: download
         if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ steps.core.outputs.name }}
@@ -202,42 +202,14 @@ jobs:
       - name: Free disk space
         run: scripts/ci/linux_util_free_space.sh
 
-      - name: Set up Docker Buildx
-        uses: simplex-chat/docker-setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2
-
-      - name: Log in to GitHub Container Registry
-        env:
-          GHCR_TOKEN: ${{ github.token }}
-        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-      - name: Image build arguments and caches
-        id: image
-        run: |
-          cache=ghcr.io/$GITHUB_REPOSITORY_OWNER/simplex-chat-build-cache:${{ matrix.os }}-${{ matrix.arch }}-ghc$GHC_VER
-          echo "uid=$(id -u)" >> "$GITHUB_OUTPUT"
-          echo "gid=$(id -g)" >> "$GITHUB_OUTPUT"
-          echo "week=$cache-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
-          echo "previous=$cache-$(date -u -d '7 days ago' +%G-W%V)" >> "$GITHUB_OUTPUT"
-
-      - name: Build the container image
-        uses: simplex-chat/docker-build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4
-        with:
-          context: .
-          load: true
-          file: Dockerfile.build
-          tags: build
-          build-args: |
-            TAG=${{ matrix.os }}
-            HASH=${{ matrix.hash }}
-            GHC=${{ env.GHC_VER }}
-            USER_UID=${{ steps.image.outputs.uid }}
-            USER_GID=${{ steps.image.outputs.gid }}
-          cache-from: |
-            type=registry,ref=${{ steps.image.outputs.week }}
-            type=registry,ref=${{ steps.image.outputs.previous }}
-
       - name: Start the build container
         run: |
+          for attempt in 1 2 3; do
+            docker build -f Dockerfile.build -t build --build-arg TAG=${{ matrix.os }} --build-arg HASH=${{ matrix.hash }} --build-arg GHC="$GHC_VER" \
+              --build-arg USER_UID="$(id -u)" --build-arg USER_GID="$(id -g)" . && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 60
+          done
           mkdir -p ~/.cabal ~/.gradle/caches ~/.gradle/wrapper
           docker run -t -d --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined --name builder \
             -e CABAL_DIR=/home/builder/.cabal -v ~/.cabal:/home/builder/.cabal \
@@ -246,7 +218,7 @@ jobs:
 
       - name: Compute cache key prefixes
         id: keys
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         run: |
           toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
           target=ubuntu-${{ matrix.os }}-${{ matrix.arch }}-ghc$GHC_VER-$toolchain
@@ -255,7 +227,7 @@ jobs:
 
       - name: Restore dependencies from cache
         id: restore-deps
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cabal/store
@@ -266,7 +238,7 @@ jobs:
 
       - name: Restore build directory from cache
         id: restore-build
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
@@ -278,27 +250,28 @@ jobs:
             ${{ steps.keys.outputs.dist }}-
 
       - name: Build core library
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         shell: docker exec -t builder sh -eu {0}
         run: |
           cabal update
           scripts/ci/prune-old-builds.sh dist-newstyle
+          rm -rf dist-newstyle/build/*/ghc-*/simplex-chat-*/build/deps
           scripts/ci/desktop-linux/build-core.sh core/desktop-core.tar.gz
 
       - name: Compute dependency cache key
         id: hash-deps
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         run: echo "hash=$(ls ~/.cabal/store/ghc-*/ | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Save dependencies to cache
-        if: steps.approved.outputs.run-id == '' && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.keys.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash)
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.keys.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash)
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cabal/store
           key: ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-${{ steps.hash-deps.outputs.hash }}
 
       - name: Save build directory to cache
-        if: steps.approved.outputs.run-id == '' && steps.restore-build.outputs.cache-hit != 'true'
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-build.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
@@ -393,12 +366,19 @@ jobs:
       - name: Install OpenSSL
         run: brew install openssl@3.0
 
+      - name: Prepare cabal.project.local
+        env:
+          OPENSSL: ${{ matrix.openssl }}/openssl@3.0
+        run: |
+          printf 'ignore-project: False\npackage simplexmq\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n\npackage direct-sqlcipher\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n    flags: +openssl\n' \
+            "$OPENSSL" "$OPENSSL" "$OPENSSL" "$OPENSSL" > cabal.project.local
+
       - name: Core library name and cache keys
         id: core
         run: |
           toolchain=$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)
           openssl=$(brew list --versions openssl@3.0 | shasum -a 256 | cut -c1-16)
-          echo "name=desktop-macos-core-${{ matrix.arch }}-ghc$GHC_VER-$toolchain-$openssl-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-mac.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "name=desktop-macos-core-${{ matrix.arch }}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-$openssl-${{ hashFiles('src/**', 'cabal.project', 'cabal.project.local', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-mac.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
           echo "ghcup=ghcup-${{ matrix.runner }}-${{ matrix.arch }}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain" >> "$GITHUB_OUTPUT"
           echo "deps=deps-${{ matrix.runner }}-${{ matrix.arch }}-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
           echo "libffi=libffi-${{ matrix.arch }}-$toolchain-${{ hashFiles('scripts/desktop/build-lib-mac.sh') }}" >> "$GITHUB_OUTPUT"
@@ -410,7 +390,9 @@ jobs:
         run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
 
       - name: Download core library
+        id: download
         if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ steps.core.outputs.name }}
@@ -420,7 +402,7 @@ jobs:
 
       - name: Restore toolchain from cache
         id: restore-toolchain
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
@@ -431,14 +413,14 @@ jobs:
 
       - name: Setup Haskell
         id: haskell
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
         with:
           ghc-version: ${{ env.GHC_VER }}
           cabal-version: ${{ env.CABAL_VER }}
 
       - name: Save toolchain to cache
-        if: steps.approved.outputs.run-id == '' && steps.restore-toolchain.outputs.cache-hit != 'true'
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
@@ -449,7 +431,7 @@ jobs:
 
       - name: Restore dependencies from cache
         id: restore-deps
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ steps.haskell.outputs.cabal-store }}
@@ -460,37 +442,30 @@ jobs:
 
       - name: Restore libffi from cache
         id: restore-libffi
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: /tmp/libffi-*/*-apple-darwin*/.libs
           key: ${{ steps.core.outputs.libffi }}
 
       - name: Build core library
-        if: steps.approved.outputs.run-id == ''
-        env:
-          OPENSSL: ${{ matrix.openssl }}/openssl@3.0
-        run: |
-          printf 'ignore-project: False\npackage simplexmq\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n\npackage direct-sqlcipher\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n    flags: +openssl\n' \
-            "$OPENSSL" "$OPENSSL" "$OPENSSL" "$OPENSSL" > cabal.project.local
-          SKIP_VLC=1 scripts/desktop/build-lib-mac.sh
-          mkdir -p core
-          tar -C apps/multiplatform/common/src/commonMain/cpp/desktop/libs/mac-${{ matrix.arch }} -czf core/desktop-core.tar.gz .
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        run: scripts/ci/internal-release/build-core.sh mac ${{ matrix.arch }}
 
       - name: Compute dependency cache key
         id: hash-deps
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         run: echo "hash=$(ls '${{ steps.haskell.outputs.cabal-store }}'/ghc-*/ | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Save dependencies to cache
-        if: steps.approved.outputs.run-id == '' && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.core.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash)
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.core.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash)
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ steps.haskell.outputs.cabal-store }}
           key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ steps.hash-deps.outputs.hash }}
 
       - name: Save libffi to cache
-        if: steps.approved.outputs.run-id == '' && steps.restore-libffi.outputs.cache-hit != 'true'
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-libffi.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: /tmp/libffi-*/*-apple-darwin*/.libs
@@ -589,7 +564,7 @@ jobs:
         shell: msys2 {0}
         run: |
           toolchain=$(gcc --version | sha256sum | cut -c1-16)
-          echo "name=desktop-windows-core-ghc$GHC_VER-$toolchain-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'scripts/desktop/build-lib-windows.sh', 'scripts/desktop/prepare-openssl-windows.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "name=desktop-windows-core-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'scripts/desktop/build-lib-windows.sh', 'scripts/desktop/prepare-openssl-windows.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
           echo "deps=deps-windows-x86_64-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
           echo "openssl=openssl-windows-x86_64-$toolchain-${{ hashFiles('scripts/desktop/prepare-openssl-windows.sh') }}" >> "$GITHUB_OUTPUT"
 
@@ -601,7 +576,9 @@ jobs:
         run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
 
       - name: Download core library
+        id: download
         if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ steps.core.outputs.name }}
@@ -611,14 +588,13 @@ jobs:
 
       - name: Setup Haskell
         id: haskell
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
         with:
           ghc-version: ${{ env.GHC_VER }}
           cabal-version: ${{ env.CABAL_VER }}
 
       - name: Configure pagefile
-        if: steps.approved.outputs.run-id == ''
         uses: simplex-chat/configure-pagefile-action@a3b6ebd6b634da88790d9c58d4b37a7f4a7b8708
         with:
           minimum-size: 16GB
@@ -627,7 +603,7 @@ jobs:
 
       - name: Restore dependencies from cache
         id: restore-deps
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ steps.haskell.outputs.cabal-store }}
@@ -638,36 +614,32 @@ jobs:
 
       - name: Restore OpenSSL from cache
         id: restore-openssl
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: dist-newstyle/openssl-*
           key: ${{ steps.core.outputs.openssl }}
 
       - name: Build core library
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         shell: msys2 {0}
-        run: |
-          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
-          SKIP_VLC=1 scripts/desktop/build-lib-windows.sh
-          mkdir -p core
-          tar -C apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64 -czf core/desktop-core.tar.gz .
+        run: scripts/ci/internal-release/build-core.sh windows x86_64
 
       - name: Compute dependency cache key
         id: hash-deps
-        if: steps.approved.outputs.run-id == ''
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         shell: msys2 {0}
         run: echo "hash=$(ls "$(cygpath -u '${{ steps.haskell.outputs.cabal-store }}')"/ghc-*/ | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Save dependencies to cache
-        if: steps.approved.outputs.run-id == '' && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.core.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash)
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.core.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash)
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ steps.haskell.outputs.cabal-store }}
           key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ steps.hash-deps.outputs.hash }}
 
       - name: Save OpenSSL to cache
-        if: steps.approved.outputs.run-id == '' && steps.restore-openssl.outputs.cache-hit != 'true'
+        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-openssl.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: dist-newstyle/openssl-*
@@ -884,13 +856,19 @@ jobs:
         run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
 
       - name: Download core library
+        id: download
         if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ steps.core.outputs.name }}
           path: ${{ runner.temp }}/ios
           run-id: ${{ steps.approved.outputs.run-id }}
           github-token: ${{ github.token }}
+
+      - name: Delete a partly downloaded core library
+        if: steps.download.outcome == 'failure'
+        run: rm -f "$RUNNER_TEMP/ios/pkg-ios-aarch64-swift-json.zip"
 
       - name: Use the macOS 26 SDK
         run: scripts/ci/ios-sim/use-macos26-sdk.sh
@@ -922,13 +900,14 @@ jobs:
         run: python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/ios/SimpleX.xcarchive.zip" archive >> "$GITHUB_OUTPUT"
 
       - name: Upload core library
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ steps.core.outputs.name }}
           path: ${{ runner.temp }}/ios/pkg-ios-aarch64-swift-json.zip
           compression-level: 0
           retention-days: 30
-          if-no-files-found: error
+          if-no-files-found: warn
           overwrite: true
 
   report:

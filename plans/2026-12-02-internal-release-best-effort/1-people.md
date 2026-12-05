@@ -71,7 +71,7 @@ Today every upload waits for every build and every test, and the Android build w
 
 0. Fixes of the first test release: Google's reply printed when a Play request fails; the Windows build with the release's desktop build number, checked after the msi.
 1. Release what passed: R1–R6, R8, R9; the Android test without the 32-bit test app.
-2. Caches for internal releases: R7's core libraries of the last approved release and Haskell caches, the build container from build.yml's image cache, a Gradle dependency cache.
+2. Caches for internal releases: R7's core libraries of the last approved release and Haskell caches, a Gradle dependency cache.
 3. macOS signing and notarization in a macOS job after the approval.
 4. Into master: a revert of the test commits of #8414, then master-test-release merged into master.
 
