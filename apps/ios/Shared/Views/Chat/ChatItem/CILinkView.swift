@@ -32,6 +32,8 @@ struct CILinkView: View {
                                 openBrowserAlert(uri: linkPreview.uri)
                             })
                         }
+                } else if let size = base64ImageSize(linkPreview.image) {
+                    Color.clear.frame(width: maxWidth, height: maxWidth * heightRatio(size))
                 }
             }
             VStack(alignment: .leading, spacing: 6) {

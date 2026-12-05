@@ -274,6 +274,19 @@ final class ImageDecodingTests: XCTestCase {
         }
     }
 
+    func testPreviewSizeIsReadFromTheHeaderOfAJpegOrPng() throws {
+        let app0: [UInt8] = [0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]
+        let progressiveFrame: [UInt8] = [0xFF, 0xC2, 0x00, 0x0B, 0x08, 0x00, 0x48, 0x01, 0x40, 0x01, 0x01, 0x11, 0x00]
+        let progressive = "data:image/jpeg;base64,\(Data([0xFF, 0xD8] + app0 + progressiveFrame + [0xFF, 0xD9]).base64EncodedString())"
+        XCTAssertEqual(base64ImageSize(progressive), CGSize(width: 320, height: 72))
+        XCTAssertEqual(base64ImageSize(jpegHeaderURI(300, 400)), CGSize(width: 300, height: 400))
+        XCTAssertEqual(base64ImageSize(try XCTUnwrap(dataURIs("png").first)), CGSize(width: 16, height: 8))
+        XCTAssertNil(base64ImageSize(try truncatedJpegURI()))
+        XCTAssertNil(base64ImageSize(try XCTUnwrap(dataURIs("gif").first)))
+        XCTAssertNil(base64ImageSize(jpegHeaderURI(300, 0)))
+        XCTAssertNil(base64ImageSize(String(jpegHeaderURI(300, 400).dropFirst("data:".count))))
+    }
+
     @MainActor
     func testChatRowsOutsideAWindowAreNotMeasured() async throws {
         let scrollView = EndlessScrollView<PictureRow>(frame: .zero)

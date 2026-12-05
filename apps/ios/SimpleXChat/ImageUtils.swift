@@ -780,6 +780,48 @@ public func base64ImageRequest(_ base64Encoded: String) -> ImageRequest {
     ImageRequest(.dataURI(base64Encoded), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)
 }
 
+public func base64ImageSize(_ base64Encoded: String) -> CGSize? {
+    guard base64Encoded.hasPrefix("data:image/"),
+          let start = base64Encoded.range(of: ";base64,"),
+          let data = Data(base64Encoded: String(base64Encoded[start.upperBound...]))
+    else { return nil }
+    let bytes = [UInt8](data)
+    let size: CGSize? = if ImageFileType.png.matches(data) {
+        pngHeaderSize(bytes)
+    } else if ImageFileType.jpeg.matches(data) {
+        jpegFrameSize(bytes)
+    } else {
+        nil
+    }
+    return size.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
+}
+
+private func pngHeaderSize(_ bytes: [UInt8]) -> CGSize? {
+    bytes.count >= 24 && bytes[12 ..< 16].elementsEqual("IHDR".utf8)
+    ? CGSize(width: uint16(bytes, 16) << 16 | uint16(bytes, 18), height: uint16(bytes, 20) << 16 | uint16(bytes, 22))
+    : nil
+}
+
+private func jpegFrameSize(_ bytes: [UInt8]) -> CGSize? {
+    var pos = 2
+    while pos + 8 < bytes.count {
+        if bytes[pos] != 0xFF { return nil }
+        let marker = bytes[pos + 1]
+        switch marker {
+        case 0xFF: pos += 1
+        case 0xC0 ... 0xCF where marker != 0xC4 && marker != 0xC8 && marker != 0xCC:
+            return CGSize(width: uint16(bytes, pos + 7), height: uint16(bytes, pos + 5))
+        case 0xD0 ... 0xD7, 0x01: pos += 2
+        default: pos += 2 + uint16(bytes, pos + 2)
+        }
+    }
+    return nil
+}
+
+private func uint16(_ bytes: [UInt8], _ pos: Int) -> Int {
+    Int(bytes[pos]) << 8 | Int(bytes[pos + 1])
+}
+
 public func cachedImageFromBase64(_ base64Encoded: String?) -> UIImage? {
     base64Encoded.flatMap { DecodedImages.shared.cached(base64ImageRequest($0))?.image }
 }

@@ -722,6 +722,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(ClassicOverviewDirect_Previews.self),
         SnapshotScene(ClassicOverviewGroup_Previews.self),
         SnapshotScene(ClassicParagraphs_Previews.self, allSizes: true),
+        SnapshotScene(ClassicUndecodedMedia_Previews.self),
         SnapshotScene(ComposeVoiceView_Previews.self),
         SnapshotScene(ConnectDesktopView_Previews.self, device: true),
         SnapshotScene(ContactArchivedAlert_Previews.self, alert: true),
@@ -841,6 +842,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(TerminalRuleOnly_Previews.self, allSizes: true),
         SnapshotScene(TerminalSession_Previews.self),
         SnapshotScene(TerminalSpacing_Previews.self, allSizes: true),
+        SnapshotScene(TerminalUndecodedMedia_Previews.self),
         SnapshotScene(UserAddressLearnMore_Previews.self),
         SnapshotScene(UserAddressView_Previews.self),
         SnapshotScene(UserPicker_Previews.self, fitting: true),
@@ -952,6 +954,18 @@ struct TerminalQuoteThumbnail_Previews: PreviewProvider {
 struct TerminalMedia_Previews: PreviewProvider {
     static var previews: some View {
         SnapshotFixtures().media()
+    }
+}
+
+struct TerminalUndecodedMedia_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().undecodedMedia(terminal: true)
+    }
+}
+
+struct ClassicUndecodedMedia_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().undecodedMedia(terminal: false)
     }
 }
 
@@ -1298,6 +1312,11 @@ private func imageBase64(_ color: UIColor, _ size: CGSize) -> String {
         ctx.cgContext.fillEllipse(in: CGRect(x: size.width * 0.55, y: size.height * 0.15, width: size.height * 0.4, height: size.height * 0.4))
     }
     return "data:image/jpg;base64," + (image.jpegData(compressionQuality: 0.8)?.base64EncodedString() ?? "")
+}
+
+private func jpegHeaderBase64(_ width: UInt16, _ height: UInt16) -> String {
+    let frame: [UInt8] = [0xFF, 0xC0, 0x00, 0x11, 0x08, UInt8(height >> 8), UInt8(height & 0xFF), UInt8(width >> 8), UInt8(width & 0xFF), 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01]
+    return "data:image/jpg;base64,\(Data([0xFF, 0xD8] + frame + [0xFF, 0xD9]).base64EncodedString())"
 }
 
 private final class SnapshotFixtures {
@@ -1654,6 +1673,15 @@ private final class SnapshotFixtures {
                 msg(.channelRcv, "Selected post", -5, content: .image(text: "Selected post", image: landscape), file: imageFile("post.jpg"))
             ], terminal: true, selected: [])
         }
+    }
+
+    func undecodedMedia(terminal: Bool) -> some View {
+        let link = MsgContent.link(text: "https://simplex.chat", preview: LinkPreview(uri: "https://simplex.chat", title: "SimpleX Chat: private and secure messenger without any user IDs", image: jpegHeaderBase64(400, 210)))
+        return chatRows(direct, [
+            msg(.directRcv, "", -12, content: .image(text: "", image: jpegHeaderBase64(300, 400)), file: imageFile("portrait.jpg")),
+            msg(.directRcv, "", -11, content: .video(text: "", image: jpegHeaderBase64(400, 225), duration: 42), file: CIFile.getSample(fileId: id(), fileName: "video.mp4", fileSize: 1_048_576, filePath: nil, fileStatus: .rcvInvitation)),
+            msg(.directRcv, "https://simplex.chat", -10, content: link)
+        ], terminal: terminal)
     }
 
     func deleted(terminal: Bool) -> some View {
