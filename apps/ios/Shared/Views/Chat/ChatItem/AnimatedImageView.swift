@@ -79,29 +79,43 @@ func onAnimationDecoder<T>(_ decode: @escaping () -> T) async -> T? {
     }
 }
 
-private func decodeFrame(_ frames: ImageFrames) async -> (frame: ImageFrame, decodedMs: Int)? {
-    await onAnimationDecoder { () -> (frame: ImageFrame, decodedMs: Int)? in
+private func decodeFrame(_ frames: ImageFrames) async -> (frame: ImageFrame?, decodedMs: Int)? {
+    await onAnimationDecoder { () -> (frame: ImageFrame?, decodedMs: Int) in
         let started = DispatchTime.now()
-        return frames.nextFrame().map { (frame: $0, decodedMs: Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)) }
-    } ?? nil
+        let frame = frames.nextFrame()
+        return (frame: frame, decodedMs: Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000))
+    }
 }
 
 func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) async {
-    guard case let .opened(frames)? = await onAnimationDecoder({ openImage(request) }), frames.frameCount > 1 else { return }
     var debt = 0
     var plays = 0
-    while true {
-        for _ in 0 ..< frames.frameCount {
-            await appActive()
-            if Task.isCancelled { return }
-            guard let (frame, decodedMs) = await decodeFrame(frames) else { return }
-            await show(UIImage(cgImage: frame.image))
-            debt = slowFrameDebt(debt, decodedMs: decodedMs)
-            if debt >= MAX_SLOW_FRAME_DEBT || decodedMs > MAX_WAITED_FRAME_DECODE_MS { return }
-            try? await Task.sleep(nanoseconds: UInt64(frameWait(frame.durationMs, decodedMs: decodedMs)) * 1_000_000)
+    func slowDecodeStops(_ decodedMs: Int) -> Bool {
+        debt = slowFrameDebt(debt, decodedMs: decodedMs)
+        return debt >= MAX_SLOW_FRAME_DEBT || decodedMs > MAX_WAITED_FRAME_DECODE_MS
+    }
+    while case let .opened(frames)? = await onAnimationDecoder({ openImage(request) }), frames.frameCount > 1 {
+        var sessionEnded = false
+        while !sessionEnded {
+            for shown in 0 ..< frames.frameCount {
+                await appActive()
+                if Task.isCancelled { return }
+                let returns = DecodedImages.shared.foregroundReturns
+                guard let (frame, decodedMs) = await decodeFrame(frames) else { return }
+                let suspended = DecodedImages.shared.foregroundReturns != returns
+                if let frame {
+                    await show(UIImage(cgImage: frame.image))
+                    if !suspended && slowDecodeStops(decodedMs) { return }
+                    try? await Task.sleep(nanoseconds: UInt64(frameWait(frame.durationMs, decodedMs: suspended ? 0 : decodedMs)) * 1_000_000)
+                } else {
+                    if !suspended && (slowDecodeStops(decodedMs) || shown < 2) { return }
+                    sessionEnded = true
+                    break
+                }
+            }
+            plays += 1
+            if frames.loopCount > 0 && plays >= frames.loopCount { return }
         }
-        plays += 1
-        if frames.loopCount > 0 && plays >= frames.loopCount { return }
     }
 }
 
