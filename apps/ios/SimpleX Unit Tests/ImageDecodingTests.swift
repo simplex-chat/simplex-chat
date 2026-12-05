@@ -408,6 +408,17 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testAnimationStopsWhenItsReopeningIsSlow() async {
+        let animation = request()
+        images.add(animation.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: 20), FakeFrame(duration: 20), FakeFrame(duration: -1)], openMs: 1100))
+        let shown = ShownImages()
+        await playAnimation(animation) { shown.record($0) }
+        XCTAssertEqual(shown.images.count, 2)
+        XCTAssertEqual(images.requests, [animation, animation])
+        XCTAssertEqual(images.closed, 2)
+    }
+
+    @MainActor
     func testAnimationStopsOnSlowFrames() async throws {
         let animation = try gifRequest()
         try images.slow(animation, 120)
@@ -1005,6 +1016,7 @@ private struct FakeImage {
     var hasAlpha: Int32 = 0
     var colourProfile: Int32 = 0
     var decodeMs: UInt32 = 0
+    var openMs: UInt32 = 0
 
     static func still(_ width: Int32, _ height: Int32) -> FakeImage {
         FakeImage(status: 0, width: width, height: height, frames: [FakeFrame(duration: 0)], loopCount: 1)
@@ -1093,6 +1105,7 @@ private final class FakeImages {
 
     private func open(_ request: ImageRequest, _ info: UnsafeMutablePointer<chat_image_info>) -> UnsafeMutableRawPointer? {
         let image = locked { overrides[request.source] } ?? recorded(request)
+        usleep((image?.openMs ?? 0) * 1000)
         return locked {
             openedRequests.append(request)
             guard let image else {

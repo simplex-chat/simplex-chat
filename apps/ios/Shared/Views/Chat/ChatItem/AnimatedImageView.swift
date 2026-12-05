@@ -79,11 +79,11 @@ func onAnimationDecoder<T>(_ decode: @escaping () -> T) async -> T? {
     }
 }
 
-private func decodeFrame(_ frames: ImageFrames) async -> (frame: ImageFrame?, decodedMs: Int)? {
-    await onAnimationDecoder { () -> (frame: ImageFrame?, decodedMs: Int) in
+private func timedDecode<T>(_ decode: @escaping () -> T) async -> (result: T, decodedMs: Int)? {
+    await onAnimationDecoder {
         let started = DispatchTime.now()
-        let frame = frames.nextFrame()
-        return (frame: frame, decodedMs: Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000))
+        let result = decode()
+        return (result: result, decodedMs: Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000))
     }
 }
 
@@ -94,14 +94,22 @@ func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) 
         debt = slowFrameDebt(debt, decodedMs: decodedMs)
         return debt >= MAX_SLOW_FRAME_DEBT || decodedMs > MAX_WAITED_FRAME_DECODE_MS
     }
-    while case let .opened(frames)? = await onAnimationDecoder({ openImage(request) }), frames.frameCount > 1 {
+    var reopened = false
+    while true {
+        let returns = DecodedImages.shared.foregroundReturns
+        guard let (opened, openedMs) = await timedDecode({ openImage(request) }),
+              case let .opened(frames) = opened,
+              frames.frameCount > 1
+        else { return }
+        if reopened && DecodedImages.shared.foregroundReturns == returns && slowDecodeStops(openedMs) { return }
+        reopened = true
         var sessionEnded = false
         while !sessionEnded {
             for shown in 0 ..< frames.frameCount {
                 await appActive()
                 if Task.isCancelled { return }
                 let returns = DecodedImages.shared.foregroundReturns
-                guard let (frame, decodedMs) = await decodeFrame(frames) else { return }
+                guard let (frame, decodedMs) = await timedDecode({ frames.nextFrame() }) else { return }
                 let suspended = DecodedImages.shared.foregroundReturns != returns
                 if let frame {
                     await show(UIImage(cgImage: frame.image))
