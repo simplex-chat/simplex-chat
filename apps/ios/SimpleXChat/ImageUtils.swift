@@ -166,6 +166,7 @@ public enum DecodedImage {
     case still(UIImage)
     case animated(UIImage)
     case firstFrameOfAnimation(UIImage)
+    case firstFrameBeyondReceivedLimits(UIImage)
     case unsupported
     case refused
 
@@ -174,6 +175,7 @@ public enum DecodedImage {
         case let .still(image): image
         case let .animated(image): image
         case let .firstFrameOfAnimation(image): image
+        case let .firstFrameBeyondReceivedLimits(image): image
         case .unsupported, .refused: nil
         }
     }
@@ -416,11 +418,17 @@ public func saveImageFile(_ url: URL) -> CryptoFile? {
     return saveFile(data, generateNewFileName("IMG", ext), encrypted: privacyEncryptLocalFilesGroupDefault.get())
 }
 
-public func saveSharedImage(_ url: URL, maxSize: Int64) -> (image: UIImage, file: CryptoFile)? {
+public enum SharedImage {
+    case picture(UIImage, CryptoFile)
+    case file(CryptoFile)
+}
+
+public func saveSharedImage(_ url: URL, maxSize: Int64) -> SharedImage? {
     switch decodeImage(ImageRequest(.pickedFile(url), maxWidth: Int(maxSize), maxHeight: Int(maxSize))) {
-    case let .still(image): saveImage(image).map { (image: image, file: $0) }
-    case let .animated(image), let .firstFrameOfAnimation(image): (try? Data(contentsOf: url)).flatMap(saveAnimImage).map { (image: image, file: $0) }
-    case .unsupported: downsampleImage(at: url, to: maxSize).flatMap { image in saveImage(image).map { (image: image, file: $0) } }
+    case let .still(image): saveImage(image).map { SharedImage.picture(image, $0) }
+    case let .animated(image), let .firstFrameOfAnimation(image): (try? Data(contentsOf: url)).flatMap(saveAnimImage).map { SharedImage.picture(image, $0) }
+    case .firstFrameBeyondReceivedLimits: (try? Data(contentsOf: url)).flatMap(saveAnimImage).map(SharedImage.file)
+    case .unsupported: downsampleImage(at: url, to: maxSize).flatMap { image in saveImage(image).map { SharedImage.picture(image, $0) } }
     case .refused: nil
     }
 }

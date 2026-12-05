@@ -329,6 +329,7 @@ enum UploadContent: Equatable {
     case simpleImage(image: UIImage)
     case imageFile(image: UIImage, url: URL)
     case animatedImage(image: UIImage, data: Data)
+    case animationFile(image: UIImage, data: Data)
     case video(image: UIImage, url: URL, duration: Int)
 
     var uiImage: UIImage {
@@ -336,6 +337,7 @@ enum UploadContent: Equatable {
         case let .simpleImage(image): return image
         case let .imageFile(image, _): return image
         case let .animatedImage(image, _): return image
+        case let .animationFile(image, _): return image
         case let .video(image, _, _): return image
         }
     }
@@ -369,6 +371,9 @@ enum UploadContent: Equatable {
         case let .animated(image), let .firstFrameOfAnimation(image):
             logger.log("UploadContent: added animated image")
             return (try? Data(contentsOf: url)).map { .animatedImage(image: image, data: $0) }
+        case let .firstFrameBeyondReceivedLimits(image):
+            logger.log("UploadContent: added animation sent as a file")
+            return (try? Data(contentsOf: url)).map { .animationFile(image: image, data: $0) }
         case .unsupported:
             logger.log("UploadContent: added converted image")
             return downsampleImage(at: url, to: Int64(MAX_IMAGE_DIMENSION)).map { .simpleImage(image: $0) }
@@ -1668,6 +1673,8 @@ struct ComposeView: View {
                 (imageCryptoFile(url, image), .image(text: text, image: previewImage))
             case let .animatedImage(_, data):
                 (saveAnimImage(data), .image(text: text, image: previewImage))
+            case let .animationFile(_, data):
+                (saveAnimImage(data), .file(text))
             case let .video(_, url, duration):
                 (moveTempFileFromURL(url), .video(text: text, image: previewImage, duration: duration))
             case .none:

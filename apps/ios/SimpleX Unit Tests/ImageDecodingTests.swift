@@ -503,6 +503,27 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(data, try Data(contentsOf: url))
     }
 
+    func testPickedAnimationBeyondTheLimitsOfPicturesFromOthersIsSentAsAFile() throws {
+        let url = fixtureURL("gif/animated-4320x4321.gif")
+        let request = ImageRequest(.pickedFile(url), maxWidth: 16, maxHeight: 16)
+        guard case let .firstFrameBeyondReceivedLimits(first) = decodeImage(request) else { return XCTFail("first frame") }
+        XCTAssertEqual(try pixels(first), images.recorded(request)?.frames.first?.bgra)
+        guard case let .animationFile(image, data)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("animation sent as a file") }
+        XCTAssertEqual(image.size, CGSize(width: 1024, height: 1024))
+        XCTAssertEqual(data, try Data(contentsOf: url))
+    }
+
+    func testSharedAnimationBeyondTheLimitsOfPicturesFromOthersIsSavedAsAFile() throws {
+        let encrypt = privacyEncryptLocalFilesGroupDefault.get()
+        privacyEncryptLocalFilesGroupDefault.set(false)
+        defer { privacyEncryptLocalFilesGroupDefault.set(encrypt) }
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let url = fixtureURL("gif/animated-4320x4321.gif")
+        guard case let .file(file)? = saveSharedImage(url, maxSize: 1024) else { return XCTFail("file") }
+        defer { try? FileManager.default.removeItem(at: getAppFilePath(file.filePath)) }
+        XCTAssertEqual(try Data(contentsOf: getAppFilePath(file.filePath)), try Data(contentsOf: url))
+    }
+
     @MainActor
     func testAnimationOutsideTheBoundsIsShownAsItsFirstFrame() async throws {
         let filename = "first-frame-\(UUID().uuidString).webp"
@@ -697,10 +718,13 @@ final class ImageDecodingTests: XCTestCase {
         chatResizeImage = { _, _, _ in jpeg.base64EncodedString() }
         let avif = fixtureURL("avif/white_1x1.avif")
         images.add(.pickedFile(avif), .unsupported)
-        let still = try XCTUnwrap(saveSharedImage(fixtureURL("test.jpg"), maxSize: 1024))
-        let animation = try XCTUnwrap(saveSharedImage(fixtureURL("webp/animated.webp"), maxSize: 1024))
-        let outsideTheBounds = try XCTUnwrap(saveSharedImage(fixtureURL("webp/animated-4097x128.webp"), maxSize: 1024))
-        let converted = try XCTUnwrap(saveSharedImage(avif, maxSize: 1024))
+        func picture(_ url: URL) -> (image: UIImage, file: CryptoFile)? {
+            if case let .picture(image, file)? = saveSharedImage(url, maxSize: 1024) { (image, file) } else { nil }
+        }
+        let still = try XCTUnwrap(picture(fixtureURL("test.jpg")))
+        let animation = try XCTUnwrap(picture(fixtureURL("webp/animated.webp")))
+        let outsideTheBounds = try XCTUnwrap(picture(fixtureURL("webp/animated-4097x128.webp")))
+        let converted = try XCTUnwrap(picture(avif))
         defer { [still.file, animation.file, outsideTheBounds.file, converted.file].forEach { try? FileManager.default.removeItem(at: getAppFilePath($0.filePath)) } }
         XCTAssertNil(saveSharedImage(fixtureURL("missing.jpg"), maxSize: 1024))
         XCTAssertEqual(still.image.size, CGSize(width: 1024, height: 576))
