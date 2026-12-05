@@ -19,8 +19,8 @@ It follows [2026-11-28-core-image-sandbox.md](2026-11-28-core-image-sandbox.md),
 | C3-TIFF | On macOS, a picture that the source app offers only as TIFF is decoded in the sandbox by libtiff, limited to the codecs that macOS apps write. | 2026-12-01 |
 | C5 | A picked animation outside the bounds of animations is sent as its file, without resizing. | 2026-11-30 |
 | C7 | Animations of 2 to 1,000 frames are played. | 2026-11-30 |
-| R5 | Camera RAW files keep being sent: the platform converts them after the core's status 1, as HEIC. | 2026-12-04 |
-| R3, R4, R30 | JPEGs are decoded past the warnings of libjpeg-turbo, as browsers decode them; a cut-off JPEG, and a PNG cut off after its pixels, show what was received; Adobe CMYK JPEGs are shown and sent in their colours. | 2026-12-05 |
+| R5 | Camera RAW files are still sent: the platform converts them after the core's status 1, as HEIC. | 2026-12-04 |
+| R3, R4, R30 | JPEGs are decoded past the warnings of libjpeg-turbo, as browsers decode them; of a cut-off JPEG, and of a PNG cut off after its pixels, what was received is shown; Adobe CMYK JPEGs are shown and sent in their colours. | 2026-12-05 |
 | R22 | A picked animation beyond the limits of pictures from others is sent as a file attachment, not as a picture. | 2026-12-05 |
 | Q4 | The colours of pictures with ICC profiles other than sRGB and Display P3 are converted in the sandbox into the profile that the apps show, sRGB, or Display P3 when the picture's gamut is wider than sRGB. | 2026-12-05 |
 | P1 | One pull request per repository: hs-jpeg-turbo #4 for the package, simplex-chat #8315 for the core and the apps. | 2026-12-05 |
@@ -28,9 +28,9 @@ It follows [2026-11-28-core-image-sandbox.md](2026-11-28-core-image-sandbox.md),
 ## Rules
 
 Rules of 2026-12-04, by which the work is checked:
-- Pictures from others never exceed the limits of pictures from others, and they are decoded only in the sandbox.
+- Pictures from others are decoded only in the sandbox, within the limits of pictures from others.
 - A change of what users see from the current release is decided by its user stories: who is affected, when and how often.
-- Camera formats keep working: the platform converts the picked files of status 1.
+- Camera formats stay supported: the platform converts the picked files of status 1.
 - What the apps send is shown by the apps of whoever receives it; a minor deviation is decided by the project owner.
 - Each claim has a test that can fail, and a limit is measured before it is set.
 
@@ -129,9 +129,9 @@ The previews that the core makes take the same sets: the limits of picked pictur
 | a user shown a picture from others with more pixels than 4320 x 4320 | shown | the preview with the mark of a failed picture |
 | a user shown an animation | played by Coil (Android), Skia (desktop) or SwiftyGif (iOS) | played from the sandbox's frames by the rules of the desktop app on every platform: frames declared at 10 ms or less shown for 100 ms, others for at least 20 ms; a frame decoded in more than 100 ms adds 2 to a debt and any other takes 1 from it, and the animation stops on its frame at a debt of 4, after a frame decoded in more than 1 s, or after a frame error |
 | a user shown a Display P3 photo | colour-managed by the platform | colour-managed by the platform, from the core's profile |
-| a user shown a photo with an ICC profile other than sRGB and Display P3, such as Adobe RGB | colour-managed by the platform | its colours converted in the sandbox into sRGB, or into Display P3 when its gamut is wider than sRGB; a picture sent from it keeps these colours, and the profile Display P3 when they are in Display P3 |
+| a user shown a photo with an ICC profile other than sRGB and Display P3, such as Adobe RGB | colour-managed by the platform | its colours converted in the sandbox into sRGB, or into Display P3 when its gamut is wider than sRGB; these colours, and the profile Display P3 when they are in Display P3, are kept in a picture sent from it |
 | a user shown or sending a JPEG that libjpeg-turbo warns of, such as a Galaxy photo with bytes before a restart marker or a scan header of Samsung's encoder | shown by the platform; sent from the platform's decode | shown and sent from the sandbox's decode past the warnings, as browsers decode it |
-| a user shown a cut-off JPEG or PNG | the platform's behaviour | what was received: the blocks of a JPEG without data are grey, a PNG cut off after its pixels shows them, and a JPEG cut off before its first scan is refused |
+| a user shown a cut-off JPEG or PNG | the platform's behaviour | what was received: the blocks of a JPEG without data are grey, the pixels of a PNG cut off after them are shown, and a JPEG cut off before its first scan is refused |
 | a user shown or sending an Adobe CMYK JPEG, such as an Illustrator export | shown by the platform; sent nearly black | shown and sent in its colours; a CMYK JPEG written with the inks of other encoders, 0 as no ink, is shown inverted, as in Chrome |
 | a user shown a GIF, WebP, BMP or TIFF picture of a data URI, such as a profile picture or a quote | shown by the platform where it decodes the format | decoded in the sandbox on every platform, as JPEG and PNG |
 | a user who picks a picture in another format, such as HEIC on iOS | converted by the platform | converted by the platform after the core's status 1 |

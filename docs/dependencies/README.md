@@ -1,6 +1,6 @@
 # SimpleX Chat and SimpleX servers dependencies
 
-[Compact ICC Profiles](https://github.com/saucecontrol/Compact-ICC-Profiles): Display P3 colour profile of resized images, and the sRGB, Display P3 and grey profiles into which the sandboxed image decoders convert colours ([CC0 1.0](./licences/apps/compact-icc-profiles/license))
+[Compact ICC Profiles](https://github.com/saucecontrol/Compact-ICC-Profiles): Display P3 colour profile of resized images, and the sRGB, Display P3 and grey profiles into which colours are converted by the sandboxed image decoders ([CC0 1.0](./licences/apps/compact-icc-profiles/license))
 
 [Emscripten](https://github.com/emscripten-core/emscripten): SSE2 intrinsics in WebAssembly SIMD for libwebp of the sandboxed image decoders ([MIT or NCSA](./licences/apps/emscripten/LICENSE))
 
