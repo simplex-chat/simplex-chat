@@ -36,6 +36,8 @@
 
 The WebP test images in [tests/fixtures/webp](../../tests/fixtures/webp) are made from the repository's own test images [test.jpg](../../tests/fixtures/test.jpg) and [logo-large-rgba.png](../../tests/fixtures/logo-large-rgba.png) and from images of one colour by cwebp of libwebp 1.6.0, `animated.webp` and `animated-4097x128.webp` with two frames of `lossy.webp`, and are distributed under the licence of this repository.
 
+The GIF test image [tests/fixtures/gif/animated-4320x4321.gif](../../tests/fixtures/gif/animated-4320x4321.gif), two frames of one red pixel on a canvas of 4320 x 4321 pixels, is written byte by byte for the tests and is distributed under the licence of this repository.
+
 The AVIF test image [tests/fixtures/avif/white_1x1.avif](../../tests/fixtures/avif/white_1x1.avif), one white pixel, is the test image `white_1x1.avif` of [libavif](https://github.com/AOMediaCodec/libavif) 1.4.2 and is distributed under the licence of libavif ([BSD-2-clause](../../tests/fixtures/avif/LICENSE)).
 
 The camera RAW test files in [tests/fixtures/raw](../../tests/fixtures/raw) are samples of [raw.pixls.us](https://raw.pixls.us), dedicated to the public domain ([CC0 1.0](../../tests/fixtures/raw/LICENSE)): `blackmagic.dng`, the sample of the Blackmagic Micro Cinema Camera (SHA-256 4c65b8cda205087cfb94d8931811e53e15eb4df538ad67c1b4a3e76c1185b277), and `nikon-d2h.nef`, the first 174458 bytes of the sample of the Nikon D2H (SHA-256 155edb938f884ea7372ce98d4ff5f965c3e413b43b95bc9923da6e92082cf914), its header, its first directory and the preview of that directory.

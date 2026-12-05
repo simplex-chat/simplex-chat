@@ -547,6 +547,10 @@ testImageInfoLayoutCApi _ = allocaBytes 28 $ \info -> do
   peekArray 7 info `shouldReturn` [400, 12, 1, 1, 1, 3, 0]
   castStablePtrToPtr firstFrame `shouldNotBe` nullPtr
   cChatImageClose firstFrame
+  beyondReceived <- withCString "./tests/fixtures/gif/animated-4320x4321.gif" $ \path -> cChatImageOpenPickedFile path 400 400 (castPtr info)
+  peekArray 7 info `shouldReturn` [400, 400, 1, 1, 1, 4, 0]
+  castStablePtrToPtr beyondReceived `shouldNotBe` nullPtr
+  cChatImageClose beyondReceived
 
 testImageFrameCApi :: TestParams -> IO ()
 testImageFrameCApi _ = do
@@ -815,7 +819,11 @@ testImageAnimationBoundsCApi ps = do
         cChatImageClose image
   B.writeFile path $ pixelFrames (4320, 4321) 2
   openedImage (openImageFile path 64 64) `shouldReturn` OIRefused
-  openedImage (openPickedFile path 64 64) `shouldReturn` OIOpened ImageInfo {frameWidth = 64, frameHeight = 64, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = FirstFrame}
+  openedImage (openPickedFile path 64 64) `shouldReturn` OIOpened ImageInfo {frameWidth = 64, frameHeight = 64, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = FirstFrameBeyondReceivedLimits}
+  B.writeFile path $ pixelFrames (1, 1) 2
+  withBinaryFile path ReadWriteMode (`hSetFileSize` (128 * 1048576 + 1))
+  openedImage (openImageFile path 64 64) `shouldReturn` OIRefused
+  openedImage (openPickedFile path 64 64) `shouldReturn` OIOpened ImageInfo {frameWidth = 1, frameHeight = 1, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = FirstFrameBeyondReceivedLimits}
 
 testImageFullSizeCApi :: TestParams -> IO ()
 testImageFullSizeCApi ps = do
