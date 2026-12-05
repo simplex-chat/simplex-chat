@@ -187,16 +187,22 @@ newest_picture() {
 }
 
 picture_plays() {
-  local x y w h i frames=$UI_OUT/animation
+  local x y w h i colour teal=0 orange=0 frames=$UI_OUT/animation
   read -r x y w h < <(newest_picture) || return 1
   mkdir -p "$frames"
   for i in 1 2 3 4 5 6 7 8; do
     xcrun simctl io "$SIM_UDID" screenshot "$frames/$i.png" > /dev/null
   done
   for i in 1 2 3 4 5 6 7 8; do
-    sips --cropOffset $((y * screen_scale)) $((x * screen_scale)) -c $((h * screen_scale)) $((w * screen_scale)) -s format bmp "$frames/$i.png" --out "$frames/$i.bmp" > /dev/null
+    sips --cropOffset $(((y + h / 2) * screen_scale)) $(((x + w / 2) * screen_scale)) -c 1 1 -s format bmp "$frames/$i.png" --out "$frames/$i.bmp" > /dev/null
+    colour=$(tail -c 4 "$frames/$i.bmp" | xxd -p)
+    echo "the centre of the picture in shot $i is $colour (blue, green, red, alpha)"
+    [ "${#colour}" -eq 8 ] || return 1
+    if [ $((16#${colour:4:2})) -le 110 ] && [ $((16#${colour:0:2})) -ge 100 ]; then teal=$((teal + 1)); fi
+    if [ $((16#${colour:4:2})) -ge 200 ] && [ $((16#${colour:0:2})) -le 90 ]; then orange=$((orange + 1)); fi
   done
-  [ "$(md5 -q "$frames"/*.bmp | sort -u | wc -l)" -gt 1 ]
+  echo "the teal first frame is in $teal shots, the orange second frame in $orange"
+  [ "$teal" -gt 0 ] && [ "$orange" -gt 0 ]
 }
 
 first_frame_shown() {
