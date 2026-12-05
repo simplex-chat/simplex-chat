@@ -93,9 +93,9 @@ final class ImageDecodingTests: XCTestCase {
         let file = CIFile(fileId: 1, fileName: "image.jpg", fileSize: 100, fileSource: CryptoFile(filePath: "image.jpg", cryptoArgs: cryptoArgs), fileStatus: .rcvComplete, fileProtocol: .xftp)
         XCTAssertEqual(
             loadedImageRequest(file, maxSize: CGSize(width: 300, height: 900), scale: 3),
-            ImageRequest(.file(getAppFilePath("image.jpg"), cryptoArgs), maxWidth: 900, maxHeight: 2700)
+            ImageRequest(.file(getAppFilePath("image.jpg"), cryptoArgs, 1), maxWidth: 900, maxHeight: 2700)
         )
-        XCTAssertEqual(fullImageRequest(file), ImageRequest(.file(getAppFilePath("image.jpg"), cryptoArgs), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION))
+        XCTAssertEqual(fullImageRequest(file), ImageRequest(.file(getAppFilePath("image.jpg"), cryptoArgs, 1), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION))
         XCTAssertEqual(loadedImageRequest(file, maxSize: CGSize(width: CGFloat.infinity, height: 0), scale: 3)?.maxWidth, MAX_IMAGE_DIMENSION)
         XCTAssertEqual(loadedImageRequest(file, maxSize: CGSize(width: CGFloat.infinity, height: 0), scale: 3)?.maxHeight, 1)
         XCTAssertNil(loadedImageRequest(CIFile.getSample(fileStatus: .rcvInvitation), maxSize: CGSize(width: 1, height: 1), scale: 1))
@@ -119,7 +119,7 @@ final class ImageDecodingTests: XCTestCase {
         let source = try XCTUnwrap(file.fileSource)
         XCTAssertEqual(
             loadedImageRequest(file, maxSize: CGSize(width: 100, height: 300), scale: 2),
-            ImageRequest(.file(getAppFilePath(source.filePath), source.cryptoArgs), maxWidth: 200, maxHeight: 600)
+            ImageRequest(.file(getAppFilePath(source.filePath), source.cryptoArgs, file.fileId), maxWidth: 200, maxHeight: 600)
         )
     }
 
@@ -307,14 +307,14 @@ final class ImageDecodingTests: XCTestCase {
     func testChatRowPictureIsRequestedAtTheScreenScale() async throws {
         let file = CIFile.getSample(fileName: "row.jpg", filePath: "row.jpg", fileStatus: .rcvComplete)
         let item = ChatItem.getSample(1, .directRcv, .now, "", file: file)
-        images.add(.file(getAppFilePath("row.jpg"), nil), .refused)
+        images.add(.file(getAppFilePath("row.jpg"), nil, file.fileId), .refused)
         let window = try showRow(EndlessScrollView<PictureRow>(frame: .zero)) {
             CIImageView(chatItem: item, maxWidth: 100, showFullScreenImage: .constant(false))
                 .environmentObject(ChatModel.shared)
         }
         try await waitFor { !self.images.requests.isEmpty }
         let scale = Int(try XCTUnwrap(window.windowScene).screen.scale)
-        XCTAssertEqual(Set(images.requests), [ImageRequest(.file(getAppFilePath("row.jpg"), nil), maxWidth: 100 * scale, maxHeight: 300 * scale)])
+        XCTAssertEqual(Set(images.requests), [ImageRequest(.file(getAppFilePath("row.jpg"), nil, file.fileId), maxWidth: 100 * scale, maxHeight: 300 * scale)])
     }
 
     @MainActor
@@ -472,7 +472,7 @@ final class ImageDecodingTests: XCTestCase {
 
     @MainActor
     func testStillImageIsNotPlayed() async {
-        let still = ImageRequest(.file(fixtureURL("test.jpg"), nil), maxWidth: 16, maxHeight: 16)
+        let still = ImageRequest(.file(fixtureURL("test.jpg"), nil, 1), maxWidth: 16, maxHeight: 16)
         let shown = ShownImages()
         await playAnimation(still) { shown.record($0) }
         XCTAssertEqual(shown.images.count, 0)
@@ -687,7 +687,7 @@ final class ImageDecodingTests: XCTestCase {
         }
         let url = fixtureURL("test.jpg")
         XCTAssertEqual(linkPreviewImage(url), "data:image/jpg;base64,AA==")
-        XCTAssertEqual(images.requests, [ImageRequest(.file(url, nil), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)])
+        XCTAssertEqual(images.requests, [ImageRequest(.linkPreview(url), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)])
         XCTAssertEqual(resized, [14000])
     }
 
@@ -1067,7 +1067,7 @@ private final class FakeImages {
 
     func recorded(_ request: ImageRequest) -> FakeImage? {
         let picture: [String: FakeImage]? = switch request.source {
-        case let .file(url, nil): fixturePath(url).flatMap { recording["chat_image_open_file"]?[$0] }
+        case let .file(url, nil, _), let .linkPreview(url): fixturePath(url).flatMap { recording["chat_image_open_file"]?[$0] }
         case .file: nil
         case let .pickedFile(url): fixturePath(url).flatMap { recording["chat_image_open_picked_file"]?[$0] }
         case let .dataURI(uri): recording["chat_image_open_data_uri"]?[uri]

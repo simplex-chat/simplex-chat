@@ -23,7 +23,8 @@ public let MAX_IMAGE_DIMENSION = 4320
 public let MAX_PREVIEW_DIMENSION = 1024
 
 public enum ImageSource: Hashable, Sendable {
-    case file(URL, CryptoFileArgs?)
+    case file(URL, CryptoFileArgs?, Int64)
+    case linkPreview(URL)
     case pickedFile(URL)
     case dataURI(String)
 }
@@ -49,9 +50,8 @@ private func imagePixels(_ side: CGFloat) -> Int {
 }
 
 public func loadedImageRequest(_ file: CIFile?, maxSize: CGSize, scale: CGFloat) -> ImageRequest? {
-    getLoadedFileSource(file).map {
-        ImageRequest(.file(getAppFilePath($0.filePath), $0.cryptoArgs), maxSize: maxSize, scale: scale)
-    }
+    guard let file, let source = getLoadedFileSource(file) else { return nil }
+    return ImageRequest(.file(getAppFilePath(source.filePath), source.cryptoArgs, file.fileId), maxSize: maxSize, scale: scale)
 }
 
 public struct ChatImageAPI {
@@ -74,8 +74,8 @@ public var chatImageAPI = ChatImageAPI(
     open: { request, info in
         let (w, h) = (Int32(request.maxWidth), Int32(request.maxHeight))
         return switch request.source {
-        case let .file(url, cryptoArgs?): chat_image_open_file(url.path, cryptoArgs.fileKey, cryptoArgs.fileNonce, w, h, info)
-        case let .file(url, nil): chat_image_open_file(url.path, nil, nil, w, h, info)
+        case let .file(url, cryptoArgs?, _): chat_image_open_file(url.path, cryptoArgs.fileKey, cryptoArgs.fileNonce, w, h, info)
+        case let .file(url, nil, _), let .linkPreview(url): chat_image_open_file(url.path, nil, nil, w, h, info)
         case let .pickedFile(url): chat_image_open_picked_file(url.path, w, h, info)
         case let .dataURI(uri): chat_image_open_data_uri(uri, w, h, info)
         }
@@ -884,7 +884,7 @@ public func getLinkPreview(url: URL, cb: @escaping (LinkPreview?) -> Void) {
 }
 
 func linkPreviewImage(_ url: URL) -> String? {
-    decodeImage(ImageRequest(.file(url, nil), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)).image
+    decodeImage(ImageRequest(.linkPreview(url), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)).image
         .flatMap { resizeImageToStrSizeSync($0, maxDataSize: 14000) }
 }
 
