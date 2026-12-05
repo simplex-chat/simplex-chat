@@ -2315,6 +2315,17 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       pinCI <- createChatItem user pinDir showAsGroup (CIRcvMsgPin $ CIMsgPin pinned itemId) Nothing Nothing (Just brokerTs)
       toView $ CEvtNewChatItems user [pinCI]
 
+    linkedPinEvent :: GroupInfo -> Maybe GroupChatScopeInfo -> ChatItem 'CTGroup 'MDRcv -> UTCTime -> CM ()
+    linkedPinEvent gInfo scopeInfo ci@ChatItem {meta = CIMeta {pinnedAt}} brokerTs =
+      forM_ pinnedAt $ \_ -> do
+        pinner_ <- withStore' $ \db -> getGroupItemPinner db (chatItemId' ci)
+        forM_ pinner_ $ \(pinnerId, asGroup) -> do
+          pinDir <-
+            if asGroup
+              then pure $ CDChannelRcv gInfo scopeInfo
+              else CDGroupRcv gInfo scopeInfo <$> withStore (\db -> getGroupMemberById db cxt user pinnerId)
+          createPinEvent pinDir True (chatItemId' ci) brokerTs
+
     futurePinTs :: UTCTime -> UTCTime -> CM Bool
     futurePinTs pinTs brokerTs = do
       currentTs <- liftIO getCurrentTime
@@ -2428,16 +2439,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           let memberId_ = memberId' <$> m'
           reactions <- maybe (pure []) (\sharedMsgId -> withStore' $ \db -> getGroupCIReactions db gInfo' memberId_ sharedMsgId) sharedMsgId_
           groupMsgToView cInfo ci' {reactions}
-          let ChatItem {meta = CIMeta {pinnedAt}} = ci'
-          forM_ pinnedAt $ \_ -> linkedPinEvent gInfo' scopeInfo (chatItemId' ci')
-        linkedPinEvent gInfo' scopeInfo itemId = do
-          pinner_ <- withStore' $ \db -> getGroupItemPinner db itemId
-          forM_ pinner_ $ \(pinnerId, asGroup) -> do
-            pinDir <-
-              if asGroup
-                then pure $ CDChannelRcv gInfo' scopeInfo
-                else CDGroupRcv gInfo' scopeInfo <$> withStore (\db -> getGroupMemberById db cxt user pinnerId)
-            createPinEvent pinDir True itemId brokerTs
+          linkedPinEvent gInfo' scopeInfo ci' brokerTs
 
     groupMessageUpdate :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> MsgContent -> Map MemberName MsgMention -> Maybe MsgScope -> RcvMessage -> UTCTime -> Maybe Int -> Maybe Bool -> Maybe Bool -> MsgPriority -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
     groupMessageUpdate gInfo@GroupInfo {groupId} m_ sharedMsgId mc mentions msgScope_ msg@RcvMessage {msgId, msgSigned, signedMsg_, signedByGMId_} brokerTs ttl_ live_ asGroup_ priority_ asNew_
@@ -2478,6 +2480,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       CDGroupRcv gi' _ m' -> blockedMemberCI gi' m' ci'
                       CDChannelRcv {} -> pure ci'
                     groupMsgToView cInfo ci''
+                    linkedPinEvent gInfo' scopeInfo ci'' brokerTs
                     let fwdPriority = allowedPriority (rcvPriorityAllowed blockedByAdmin chatDir) priority_
                         fwdAsNew = asNew_ == Just True && isNothing scopeInfo && not (maybe False blockedByAdmin m_)
                     pure $ Just (infoToDeliveryContext gInfo' scopeInfo showGroupAsSender :: DeliveryTaskContext) {updateNotification = updateHasNotification fwdAsNew fwdPriority Nothing}

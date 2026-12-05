@@ -3812,18 +3812,27 @@ linkPendingGroupPin db GroupInfo {groupId} itemMemberId sharedMsgId itemId = do
             UPDATE chat_item_pins
             SET chat_item_id = ?, updated_at = ?
             WHERE chat_item_pin_id = (
-              SELECT chat_item_pin_id FROM chat_item_pins
+              SELECT p.chat_item_pin_id FROM chat_item_pins p
           |]
             <> " WHERE "
             <> pendingPinCond
-            <> " ORDER BY pin_ts DESC, pinned ASC LIMIT 1) RETURNING pinned, pin_ts"
+            <> " AND EXISTS (SELECT 1 FROM group_members pm WHERE pm.group_member_id = p.pin_group_member_id AND pm.member_role IN (?,?,?) AND (p.pin_as_group = 0 OR pm.member_role = ?) AND "
+            <> currentPinnerCond
+            <> ") ORDER BY pin_ts DESC, pinned ASC LIMIT 1) RETURNING pinned, pin_ts"
         )
-        (itemId, currentTs, groupId, itemMemberId, sharedMsgId)
+        ((itemId, currentTs, groupId, itemMemberId, sharedMsgId) :. (GRModerator, GRAdmin, GROwner, GROwner))
   forM_ pin_ $ \_ -> DB.execute db ("DELETE FROM chat_item_pins WHERE " <> pendingPinCond) (groupId, itemMemberId, sharedMsgId)
   pure $ pin_ >>= \(BI pinned, pinTs) -> pinTs <$ guard pinned
 
 pendingPinCond :: Query
 pendingPinCond = "group_id = ? AND chat_item_id IS NULL AND item_member_id IS NOT DISTINCT FROM ? AND shared_msg_id = ?"
+
+currentPinnerCond :: Query
+#if defined(dbPostgres)
+currentPinnerCond = "is_current_member(pm.member_status)"
+#else
+currentPinnerCond = "pm.member_status IN (SELECT member_status FROM group_member_status_predicates WHERE current_member = 1)"
+#endif
 
 deleteOldPendingPins :: DB.Connection -> UTCTime -> IO ()
 deleteOldPendingPins db createdAtCutoff =
@@ -3878,16 +3887,11 @@ getGroupHistoryPins db GroupInfo {groupId} count =
             AND i.include_in_history = 1 AND i.item_deleted = 0
         |]
           <> " AND "
-          <> currentPinner
+          <> currentPinnerCond
           <> " ORDER BY p.pin_ts DESC, p.chat_item_id DESC LIMIT ?"
       )
       (groupId, GRModerator, GRAdmin, GROwner, count)
   where
-#if defined(dbPostgres)
-    currentPinner = "is_current_member(pm.member_status)"
-#else
-    currentPinner = "pm.member_status IN (SELECT member_status FROM group_member_status_predicates WHERE current_member = 1)"
-#endif
     toPin :: (ChatItemId, UTCTime, Maybe GroupMemberId, Maybe ChatBinding, Maybe ByteString, Maybe ByteString) -> (ChatItemId, ChatItemPin)
     toPin (itemId, pinTs, pinMember, cb_, sigs_, body_) =
       (itemId, ChatItemPin {pinned = True, pinTs, pinMember, pinMsg = toSignedMsg cb_ sigs_ body_})
