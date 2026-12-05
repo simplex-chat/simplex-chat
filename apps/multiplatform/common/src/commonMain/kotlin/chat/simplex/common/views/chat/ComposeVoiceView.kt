@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
@@ -22,6 +23,8 @@ import chat.simplex.common.model.durationText
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.platform.AudioPlayer
+import chat.simplex.common.platform.PlaybackSpeed
+import chat.simplex.common.views.chat.item.PlaybackSpeedButton
 import chat.simplex.res.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -35,6 +38,7 @@ fun ComposeVoiceView(
 ) {
   val progress = rememberSaveable { mutableStateOf(0) }
   val duration = rememberSaveable(recordedDurationMs) { mutableStateOf(recordedDurationMs) }
+  val speed = rememberSaveable { mutableStateOf(PlaybackSpeed.X1) }
   val sentColor = MaterialTheme.appColors.sentMessage
   Box {
     Box(
@@ -53,7 +57,7 @@ fun ComposeVoiceView(
         IconButton(
           onClick = {
             if (!audioPlaying.value) {
-              AudioPlayer.play(CryptoFile.plain(filePath), audioPlaying, progress, duration, resetOnEnd = false, smallView = false)
+              AudioPlayer.play(CryptoFile.plain(filePath), audioPlaying, progress, duration, speed, resetOnEnd = false, smallView = false)
             } else {
               AudioPlayer.pause(audioPlaying, progress)
             }
@@ -78,11 +82,17 @@ fun ComposeVoiceView(
             }
           }
         }
-        Text(
-          durationText(numberInText.value),
-          fontSize = 18.sp,
-          color = MaterialTheme.colors.secondary,
-        )
+        Box {
+          Text("66:66", Modifier.clearAndSetSemantics {}, fontSize = 18.sp, color = Color.Transparent)
+          Text(
+            durationText(numberInText.value),
+            fontSize = 18.sp,
+            color = MaterialTheme.colors.secondary,
+          )
+        }
+        if (audioPlaying.value || progress.value in 1 until duration.value) {
+          PlaybackSpeedButton(speed, MaterialTheme.appColors.sentQuote, PaddingValues(start = 12.dp)) { AudioPlayer.setSpeed(it, speed, filePath) }
+        }
         Spacer(Modifier.weight(1f))
         if (cancelEnabled) {
           IconButton(

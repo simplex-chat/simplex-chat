@@ -21,6 +21,7 @@ struct CIVoiceView: View {
     @State var audioPlayer: AudioPlayer? = nil
     @State var playbackState: VoiceMessagePlaybackState = .noPlayback
     @State var playbackTime: TimeInterval? = nil
+    @State var playbackSpeed: PlaybackSpeed = .x1
 
     @Binding var allowMenu: Bool
     var smallViewSize: CGFloat?
@@ -33,6 +34,9 @@ struct CIVoiceView: View {
                     player()
                     playerTime()
                         .allowsHitTesting(false)
+                    if playbackInProgress {
+                        speedButton()
+                    }
                     if .playing == playbackState || (playbackTime ?? 0) > 0 || !allowMenu {
                         playbackSlider()
                     }
@@ -42,6 +46,9 @@ struct CIVoiceView: View {
                     HStack {
                         if .playing == playbackState || (playbackTime ?? 0) > 0 || !allowMenu {
                             playbackSlider()
+                        }
+                        if playbackInProgress {
+                            speedButton()
                         }
                         playerTime()
                         player()
@@ -57,6 +64,9 @@ struct CIVoiceView: View {
                         HStack {
                             player()
                             playerTime()
+                            if playbackInProgress {
+                                speedButton()
+                            }
                             if .playing == playbackState || (playbackTime ?? 0) > 0 || !allowMenu {
                                 playbackSlider()
                             }
@@ -72,6 +82,14 @@ struct CIVoiceView: View {
         .padding(.top, terminal ? 0 : 4)
         .padding(.bottom, terminal ? terminalCardBottomGap(chatItem) : 8)
         .padding(.leading, terminal ? chatItemTextPadding : 0)
+    }
+
+    private var playbackInProgress: Bool {
+        .playing == playbackState || (playbackTime ?? 0) > 0
+    }
+
+    private func speedButton() -> some View {
+        PlaybackSpeedButton(speed: $playbackSpeed, fill: terminal ? chatItemFrameContextColor(chatItem, theme) : chatItemFrameColor(chatItem, theme))
     }
 
     private func player() -> some View {
@@ -90,6 +108,7 @@ struct CIVoiceView: View {
             audioPlayer: $audioPlayer,
             playbackState: $playbackState,
             playbackTime: $playbackTime,
+            playbackSpeed: $playbackSpeed,
             allowMenu: $allowMenu,
             sizeMultiplier: sizeMultiplier
         )
@@ -146,6 +165,42 @@ struct VoiceMessagePlayerTime: View {
     }
 }
 
+struct PlaybackSpeedButton: View {
+    @EnvironmentObject var theme: AppTheme
+    @Binding var speed: PlaybackSpeed
+    var fill: Color
+
+    var body: some View {
+        Menu {
+            speedPicker(PlaybackSpeed.main)
+            Menu("More…") {
+                speedPicker(PlaybackSpeed.allCases)
+            }
+        } label: {
+            ZStack {
+                ForEach(PlaybackSpeed.allCases, id: \.self) { Text($0.text).hidden() }
+                Text(speed.text).foregroundColor(speed == .x1 ? theme.colors.secondary : theme.colors.primary)
+            }
+            .font(.footnote.weight(.semibold))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(fill, in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        } primaryAction: {
+            speed = speed.next
+        }
+        .accessibilityLabel("Playback speed")
+        .accessibilityValue(speed.text)
+    }
+
+    private func speedPicker(_ speeds: [PlaybackSpeed]) -> some View {
+        Picker(String(), selection: $speed) {
+            ForEach(speeds, id: \.self) { Text($0.text).tag($0) }
+        }
+    }
+}
+
 struct VoiceMessagePlayer: View {
     @ObservedObject var chat: Chat
     @EnvironmentObject var chatModel: ChatModel
@@ -160,6 +215,7 @@ struct VoiceMessagePlayer: View {
     @Binding var audioPlayer: AudioPlayer?
     @Binding var playbackState: VoiceMessagePlaybackState
     @Binding var playbackTime: TimeInterval?
+    @Binding var playbackSpeed: PlaybackSpeed
 
     @Binding var allowMenu: Bool
     var sizeMultiplier: CGFloat
@@ -215,6 +271,7 @@ struct VoiceMessagePlayer: View {
                 audioPlayer = small ? VoiceItemState.smallView[VoiceItemState.id(chat, chatItem)]?.audioPlayer : VoiceItemState.chatView[VoiceItemState.id(chat, chatItem)]?.audioPlayer
                 playbackState = (small ? VoiceItemState.smallView[VoiceItemState.id(chat, chatItem)]?.playbackState : VoiceItemState.chatView[VoiceItemState.id(chat, chatItem)]?.playbackState) ?? .noPlayback
                 playbackTime = small ? VoiceItemState.smallView[VoiceItemState.id(chat, chatItem)]?.playbackTime : VoiceItemState.chatView[VoiceItemState.id(chat, chatItem)]?.playbackTime
+                playbackSpeed = (small ? VoiceItemState.smallView[VoiceItemState.id(chat, chatItem)]?.playbackSpeed : VoiceItemState.chatView[VoiceItemState.id(chat, chatItem)]?.playbackSpeed) ?? .x1
             }
             seek = { to in audioPlayer?.seek(to) }
             let audioPath: URL? = if let recordingSource = getLoadedFileSource(recordingFile) {
@@ -235,6 +292,7 @@ struct VoiceMessagePlayer: View {
             audioPlayer?.onFinishPlayback = {
                 playbackState = .noPlayback
                 playbackTime = TimeInterval(0)
+                playbackSpeed = .x1
                 notifyStateChange()
             }
             // One voice message was paused, then scrolled far from it, started to play another one, drop to stopped state
@@ -247,6 +305,10 @@ struct VoiceMessagePlayer: View {
                chatModel.stopPreviousRecPlay != getAppFilePath(recordingFileName) {
                 stopPlayback()
             }
+        }
+        .onChange(of: playbackSpeed) { speed in
+            audioPlayer?.setSpeed(speed)
+            notifyStateChange()
         }
         .onChange(of: playbackState) { state in
             allowMenu = state == .paused || state == .noPlayback
@@ -327,9 +389,9 @@ struct VoiceMessagePlayer: View {
 
     func notifyStateChange() {
         if sizeMultiplier != 1 {
-            VoiceItemState.smallView[VoiceItemState.id(chat, chatItem)] = VoiceItemState(audioPlayer: audioPlayer, playbackState: playbackState, playbackTime: playbackTime)
+            VoiceItemState.smallView[VoiceItemState.id(chat, chatItem)] = VoiceItemState(audioPlayer: audioPlayer, playbackState: playbackState, playbackTime: playbackTime, playbackSpeed: playbackSpeed)
         } else {
-            VoiceItemState.chatView[VoiceItemState.id(chat, chatItem)] = VoiceItemState(audioPlayer: audioPlayer, playbackState: playbackState, playbackTime: playbackTime)
+            VoiceItemState.chatView[VoiceItemState.id(chat, chatItem)] = VoiceItemState(audioPlayer: audioPlayer, playbackState: playbackState, playbackTime: playbackTime, playbackSpeed: playbackSpeed)
         }
     }
 
@@ -390,10 +452,11 @@ struct VoiceMessagePlayer: View {
             onFinishPlayback: {
                 playbackState = .noPlayback
                 playbackTime = TimeInterval(0)
+                playbackSpeed = .x1
                 notifyStateChange()
             }
         )
-        audioPlayer?.start(fileSource: recordingSource, at: playbackTime)
+        audioPlayer?.start(fileSource: recordingSource, at: playbackTime, speed: playbackSpeed)
         playbackState = .playing
         notifyStateChange()
     }
@@ -402,6 +465,7 @@ struct VoiceMessagePlayer: View {
         audioPlayer?.stop()
         playbackState = .noPlayback
         playbackTime = TimeInterval(0)
+        playbackSpeed = .x1
         notifyStateChange()
     }
 }
@@ -416,11 +480,13 @@ class VoiceItemState {
     var audioPlayer: AudioPlayer?
     var playbackState: VoiceMessagePlaybackState
     var playbackTime: TimeInterval?
+    var playbackSpeed: PlaybackSpeed
 
-    init(audioPlayer: AudioPlayer? = nil, playbackState: VoiceMessagePlaybackState, playbackTime: TimeInterval? = nil) {
+    init(audioPlayer: AudioPlayer? = nil, playbackState: VoiceMessagePlaybackState, playbackTime: TimeInterval? = nil, playbackSpeed: PlaybackSpeed) {
         self.audioPlayer = audioPlayer
         self.playbackState = playbackState
         self.playbackTime = playbackTime
+        self.playbackSpeed = playbackSpeed
     }
 
     @inline(__always)

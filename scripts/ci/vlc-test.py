@@ -28,6 +28,7 @@ VOICE_RATE = 16000
 SECONDS = 2
 FRAMES = 3
 PLAY_TIMEOUT = 30
+FAST_RATE = 2.0
 PARSE_TIMEOUT_MS = 10000
 POLL_SECONDS = 0.05
 PARSE_LOCAL = 0
@@ -122,6 +123,7 @@ class Playback:
     tracks: list[TrackInfo]
     decoded_audio: int
     played_audio: int
+    seconds: float
 
 
 class Stats(Structure):
@@ -172,6 +174,7 @@ SIGNATURES = {
     "libvlc_video_set_callbacks": (None, [c_void_p, LOCK, UNLOCK, DISPLAY, c_void_p]),
     "libvlc_video_set_format_callbacks": (None, [c_void_p, SETUP, CLEANUP]),
     "libvlc_media_player_play": (c_int, [c_void_p]),
+    "libvlc_media_player_set_rate": (c_int, [c_void_p, c_float]),
     "libvlc_media_player_get_state": (c_int, [c_void_p]),
     "libvlc_media_player_stop": (None, [c_void_p]),
     "libvlc_media_player_release": (None, [c_void_p]),
@@ -338,20 +341,23 @@ class Player:
         self.libvlc.libvlc_media_release(media)
         return parsed
 
-    def play(self, media: int, frames: Frames | None = None) -> Playback:
+    def play(self, media: int, frames: Frames | None = None, rate: float = 1.0) -> Playback:
         player = self.libvlc.libvlc_media_player_new_from_media(media)
         if frames is not None:
             self.libvlc.libvlc_video_set_callbacks(player, frames.lock, frames.unlock, frames.display, None)
             self.libvlc.libvlc_video_set_format_callbacks(player, frames.setup, frames.cleanup)
+        self.libvlc.libvlc_media_player_set_rate(player, rate)
+        started = time.monotonic()
         self.libvlc.libvlc_media_player_play(player)
-        deadline = time.monotonic() + PLAY_TIMEOUT
+        deadline = started + PLAY_TIMEOUT
         state = self.libvlc.libvlc_media_player_get_state(player)
         while state not in (STATE_ENDED, STATE_ERROR) and time.monotonic() < deadline and (frames is None or frames.count < FRAMES):
             time.sleep(POLL_SECONDS)
             state = self.libvlc.libvlc_media_player_get_state(player)
+        seconds = time.monotonic() - started
         stats = Stats()
         self.libvlc.libvlc_media_get_stats(media, byref(stats))
-        playback = Playback(state, self.tracks(media), stats.decoded_audio, stats.played_abuffers)
+        playback = Playback(state, self.tracks(media), stats.decoded_audio, stats.played_abuffers, seconds)
         self.libvlc.libvlc_media_player_stop(player)
         self.libvlc.libvlc_media_player_release(player)
         self.libvlc.libvlc_media_release(media)
@@ -423,6 +429,17 @@ def check_played_audio(player: Player, path: Path) -> list[str]:
     return []
 
 
+def check_fast_audio(player: Player, path: Path) -> list[str]:
+    normal = player.play(player.media(path))
+    fast = player.play(player.media(path), rate=FAST_RATE)
+    stretched = ("audio filter", "scaletempo") in player.modules
+    result = f"{path.name}: {normal.seconds:.2f} s at rate 1, {fast.seconds:.2f} s at rate {FAST_RATE}, state {fast.state}, scaletempo {'loaded' if stretched else 'not loaded'}"
+    print(result, flush=True)
+    if fast.state != STATE_ENDED or fast.seconds > normal.seconds * 0.75 or not stretched:
+        return [result]
+    return []
+
+
 def report(failures: list[str]) -> None:
     for failure in failures:
         print(f"FAIL {failure}", flush=True)
@@ -456,6 +473,7 @@ def check_audio(vlc_dir: Path, media_dir: Path) -> list[str]:
     failures = []
     for path in [media_dir / media.name for media in GENERATED if not media.video] + [APP_SOUNDS / sound.name for sound in SOUNDS]:
         failures += check_played_audio(player, path)
+    failures += check_fast_audio(player, media_dir / "voice.m4a")
     failures += player.unexpected_modules()
     player.release()
     return failures
@@ -477,7 +495,7 @@ def main() -> int:
     media.add_argument("dir", type=Path)
     for command, description in (
         ("check", "check the plugins of a VLC bundle, show the test media in frame callbacks and record their audio as voice messages"),
-        ("audio", "check the plugins of a VLC bundle and play the audio test media and the call sounds on the system audio output"),
+        ("audio", "check the plugins of a VLC bundle and play the audio test media, the voice message also at double rate, and the call sounds on the system audio output"),
     ):
         bundle = commands.add_parser(command, help=description)
         bundle.add_argument("vlc_dir", type=Path)

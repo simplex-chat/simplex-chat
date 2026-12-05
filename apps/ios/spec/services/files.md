@@ -185,6 +185,8 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 - Shows waveform visualization and play/pause control
 - `ChatModel.stopPreviousRecPlay` ensures only one audio source plays at a time
 - Playback position and progress tracked
+- While a message plays or is paused mid-way, `PlaybackSpeedButton` is shown between the time and the slider: a tap sets 1× → 1.4× → 0.7× → 1×; a long press opens 0.5×, 0.7×, 1×, 1.4×, 2× and "More…" with the nine speeds of `PlaybackSpeed`, 2^(k/4) for k = -4...4. The speed holds for one playback and is set back to 1× when playback stops
+- `AudioPlayer` sets `enableRate` before `prepareToPlay()` and plays at `PlaybackSpeed.rate`, which keeps the pitch
 
 ---
 
