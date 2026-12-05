@@ -45,7 +45,7 @@ import Foreign.Storable (peek)
 import GHC.IO.Encoding (setLocaleEncoding, setFileSystemEncoding, setForeignEncoding)
 import qualified GHC.IO.FD as FD
 import GHC.IO.Handle.FD (fdToHandle)
-import ImageTests (adobeCmykJpeg, avifFixture, baselineJpeg, blue, gifAnimation, gifColours, gifFrame, green, iccChunk, iccProfile, jpegWithExif, linear128AsSrgb, linearProfile, littleEndianInt, orientedTiff, p3Primaries, p3Profile, pngShortImageData, pngSideAbove16384, pngWithIccProfile, quadrant, quadrants, red, srgbPrimaries, webpAnimation, webpChunk, webpContainer, webpVp8x, white, withIccProfile)
+import ImageTests (adobeCmykJpeg, avifFixture, baselineJpeg, blue, cameraRawFiles, cameraRawTiffs, gifAnimation, gifColours, gifFrame, green, greyTiff, iccChunk, iccProfile, jpegWithExif, linear128AsSrgb, linearProfile, littleEndianInt, orientedTiff, p3Primaries, p3Profile, pngShortImageData, pngSideAbove16384, pngWithIccProfile, quadrant, quadrants, red, srgbPrimaries, webpAnimation, webpChunk, webpContainer, webpVp8x, white, withIccProfile)
 import JSONFixtures
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
@@ -126,6 +126,7 @@ mobileTests = do
       it "should open BMP pictures via C API" $ testImageFormatCApi "bmp" encodeBitmap
       it "should open TIFF pictures via C API" $ testImageFormatCApi "tiff" encodeTiff
       it "should decode TIFF in its orientation at the size that fits the box via C API" testImageTiffOrientationCApi
+      it "should return the status of a format not decoded for camera RAW files via C API" testImageCameraRawCApi
       it "should return the BMP file header of a DIB via C API" testImageBmpHeaderCApi
       it "should open encrypted picture files via C API" testImageEncryptedFileCApi
       it "should apply the limits of pictures from others and of picked pictures via C API" testImageLimitsCApi
@@ -650,6 +651,19 @@ testImageTiffOrientationCApi _ =
     pixel :: Int -> Int -> PixelRGB8
     pixel x y = PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 8) (fromIntegral $ x * y)
     rgba (PixelRGB8 r g b) = [r, g, b, 255]
+
+testImageCameraRawCApi :: TestParams -> IO ()
+testImageCameraRawCApi ps = do
+  layouts <- forM (zip [1 :: Int ..] cameraRawTiffs) $ \(i, tiff) -> do
+    let path = tmpPath ps </> ("raw-" <> show i <> ".tiff")
+    path <$ B.writeFile path tiff
+  forM_ (cameraRawFiles <> layouts) $ \path -> do
+    raw <- B.readFile path
+    forM_ [openImageFile path 64 64, openPickedFile path 64 64, openDataUri ("data:image/tiff;base64," <> B64.encode raw) 64 64] $ \open ->
+      openedImage open `shouldReturn` OIUnsupported
+  let path = tmpPath ps </> "grey.tiff"
+  B.writeFile path $ greyTiff "" 1 []
+  openedImage (openPickedFile path 64 64) `shouldReturn` OIOpened ImageInfo {frameWidth = 1, frameHeight = 1, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
 
 testImageBmpHeaderCApi :: TestParams -> IO ()
 testImageBmpHeaderCApi _ =

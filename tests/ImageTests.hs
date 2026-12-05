@@ -18,6 +18,7 @@ import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Builder as BB
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
+import Data.List (sortOn)
 import qualified Data.Text as T
 import Data.Word (Word32, Word8)
 import Simplex.Chat.Image
@@ -88,6 +89,7 @@ imageTests = do
     it "should decode TIFF at the display size" $ testDisplaySizeOf $ LB.toStrict . encodeTiff . blueImage
     it "should apply the orientation of TIFF" testTiffOrientation
     it "should decode Deflate, JPEG, floating-point and CCITT TIFF" testTiffLayouts
+    it "should refuse camera RAW files" testCameraRawRefused
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -677,6 +679,33 @@ testTiffLayouts =
     quadrants img `shouldBe` expected
   where
     colours = [red, green, blue, white]
+
+testCameraRawRefused :: IO ()
+testCameraRawRefused = do
+  raws <- mapM B.readFile cameraRawFiles
+  forM_ (raws <> cameraRawTiffs) $ \raw -> decodeError raw `shouldReturn` Just "unsupported image format"
+  decodeError (greyTiff "" 1 []) `shouldReturn` Nothing
+
+cameraRawFiles :: [FilePath]
+cameraRawFiles = ["tests/fixtures/raw/blackmagic.dng", "tests/fixtures/raw/nikon-d2h.nef"]
+
+cameraRawTiffs :: [B.ByteString]
+cameraRawTiffs =
+  [ greyTiff "CR\2\0" 1 [],
+    greyTiff "" 1 [(254, 4, 1, 1)],
+    greyTiff "" 1 [(330, 4, 1, 0)],
+    greyTiff "" 1 [(50706, 1, 4, 0x401)],
+    greyTiff "" 32803 [],
+    greyTiff "" 34892 []
+  ]
+
+greyTiff :: B.ByteString -> Int -> [(Int, Int, Int, Int)] -> B.ByteString
+greyTiff afterHeader photometric extra = "II*\0" <> word 4 (pixels + 2) <> afterHeader <> "\255\0" <> word 2 (length entries) <> B.concat (map entry entries) <> word 4 0
+  where
+    pixels = 8 + B.length afterHeader
+    entries = sortOn (\(tag, _, _, _) -> tag) $ [(256, 4, 1, 1), (257, 4, 1, 1), (258, 3, 1, 8), (262, 3, 1, photometric), (273, 4, 1, pixels), (277, 3, 1, 1), (279, 4, 1, 1)] <> extra
+    entry (tag, kind, count, value) = word 2 tag <> word 2 kind <> word 4 count <> word 4 value
+    word = littleEndianInt
 
 testScaleResearch :: IO ()
 testScaleResearch = do
