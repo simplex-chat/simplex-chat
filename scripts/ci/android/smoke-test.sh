@@ -4,8 +4,8 @@
 # the chat list, a local group with tests/fixtures/test.jpg picked in Google Photos as its picture, then the chat list
 # with the reachable toolbar (the default) and with the top bar, then test.jpg, logo-large-rgba.png, a JPEG of one
 # colour and a GIF animation picked in Google Photos and sent in the group, then, with Google Photos off, the GIF
-# animation picked in the documents UI and sent, and test.jpg picked there as the picture of a new group, then the
-# JPEG of one colour added to Private notes under a file name of an emoji and checked for its colour.
+# animation picked in the system photo picker and sent, and a photo picked there as the picture of a new group, then
+# the JPEG of one colour added to Private notes under a file name of an emoji and checked for its colour.
 # Usage: scripts/ci/android/smoke-test.sh <apk> <output dir> [start|onboarding|layouts|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list. "backend"
 # also adds the test SMP server (NAMES_SERVER, from backend.sh, reached through emulator.sh reverse) under Your servers
@@ -275,11 +275,8 @@ add_images() {
   adb push "$fixtures/test.jpg" /sdcard/Pictures/test-card/test-card.jpg
   adb push "$made/one-colour.jpg" /sdcard/Pictures/one-colour/one-colour.jpg
   adb push "$made/two-frames.gif" /sdcard/Pictures/two-frames/two-frames.gif
-  adb push "$fixtures/test.jpg" /sdcard/Download/picked-card.jpg
-  adb push "$made/two-frames.gif" /sdcard/Download/picked-frames.gif
-  for image in Pictures/simplex-logo/simplex-logo.png Pictures/test-card/test-card.jpg Pictures/one-colour/one-colour.jpg \
-    Pictures/two-frames/two-frames.gif Download/picked-card.jpg Download/picked-frames.gif; do
-    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/$image" > /dev/null
+  for image in simplex-logo/simplex-logo.png test-card/test-card.jpg one-colour/one-colour.jpg two-frames/two-frames.gif; do
+    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/$image" > /dev/null
   done
 }
 
@@ -298,13 +295,13 @@ pick_in_photos() {
   fi
 }
 
-pick_in_documents() {
-  local name=$1
-  "$ui" click-text "$name" 20 && return 0
-  "$ui" shot "documents-$name"
-  "$ui" click-text "Show roots" 10 && "$ui" click-text Downloads 10 && "$ui" click-text "$name" 20 && return 0
-  "$ui" shot "no-file-$name"
-  return 1
+pick_in_system() {
+  local item=$1 picked=$2
+  "$ui" click-text "$item" 20 || return 1
+  if ! "$ui" wait "$picked" 10; then
+    "$ui" shot picker-selected
+    "$ui" click-text Add 5 || true
+  fi
 }
 
 image_picker_package() {
@@ -383,7 +380,7 @@ send_image() {
     if [ "$picker" = photos ]; then
       echo "NOTE $label: Google Photos does not list the folder $name" | tee -a "$checks"
     else
-      echo "FAIL $label: the documents UI shows no $name" | tee -a "$checks"
+      echo "FAIL $label: the system photo picker shows no \"$name\"" | tee -a "$checks"
     fi
     back_to Attach || fail "no chat after the picker"
     return 0
@@ -408,19 +405,19 @@ send_images() {
   send_image photos two-frames gif gif-photos
 }
 
-pick_in_documents_ui() {
+pick_in_system_photo_picker() {
   local photos
   photos=$(image_picker_package)
   echo "image picker: $photos"
   [[ "$photos" =~ ^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$ ]] || fail "no single app opens ACTION_PICK for images: $photos"
   adb shell pm disable-user --user 0 "$photos"
   echo "image picker with $photos off: $(image_picker_package)"
-  send_image documents picked-frames.gif gif gif-documents
-  back_to "Start new chat" || fail "no chat list after the documents UI"
+  send_image system "GIF taken on" gif gif-system-picker
+  back_to "Start new chat" || fail "no chat list after the system photo picker"
   "$ui" click-text "Start new chat" 10
   "$ui" click-text "Create group" 10
   "$ui" wait "Enter group name" 10
-  group_picture documents picked-card.jpg jpg-documents-group
+  group_picture system "Photo taken on" system-picker-group
   back_to "Start new chat" || fail "no chat list after the group picture"
   adb shell pm enable --user 0 "$photos"
 }
@@ -495,7 +492,7 @@ if [ "$cases" != onboarding ]; then
   "$ui" layout top
   check_layout top
   send_images
-  pick_in_documents_ui
+  pick_in_system_photo_picker
   picture_named_with_emoji
 fi
 check "the app is running and logged no crash" app_running
