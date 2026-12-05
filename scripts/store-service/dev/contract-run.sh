@@ -53,7 +53,7 @@ AMOUNTS="expects the mock's coin amounts, a price at the invoice's rate, or its 
 PROFILES="expects the profiles the mock makes up for its links; the service reads a link's profile from the link's server, which these links are not on"
 MONERO="pays late in Monero, which the service credits only when BTCPay's Monero settled-confirmation threshold is 1 or more; the fake BTCPay's Monero fixture sets none"
 UNREGISTER="ends a registration with /control/unregister, which only the mock does; the service sets ended only in its hourly sweep or at a register check, which the run does not reach after an unregister"
-SALE="sets the sale's time, switch and testing tokens at /control/sale and closes waiting orders at /control/waiting-closed, which only the mock does; the service reads its sale from its ini at start"
+SALE="sets the sale's time, switch and testing token at /control/sale and closes waiting orders at /control/waiting-closed, which only the mock does; the service reads its sale from its ini at start"
 
 EXCLUDED=(
   "the service's mode is at /api/config: open by default, codes once the mock takes codes only, the page the same in both" "$STATE"

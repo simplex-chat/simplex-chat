@@ -1230,12 +1230,12 @@ build. Codes for investors come from the group (needs `[group]`, see
 `[names] sale_start` (none by default) is the sale's start, an ISO 8601 UTC time. Read at startup with it:
 
 - `presale_hours` (24 by default, 0 to 144): from that long before the start, a paid order waits without an invoice;
-- `testing_tokens` (none by default): testers' tokens, `<name>:<token>` separated by commas;
+- `testing_token` (none by default): the token of test orders, 22 or more letters, digits, `-` and `_`;
 - `invoices_at_once` (4 by default): how many waiting orders get invoices at once.
 
 With `sale_start` set and `codes_only = off`:
 
-- before the presale, a paid order answers `403 codes_only`, unless it has a tester's token;
+- before the presale, a paid order answers `403 codes_only`, unless it has the testing token;
 - in the presale, a paid order waits without an invoice, and its page shows its place in the queue. At
   most 7 orders from one address (an IPv4 address or an IPv6 /64) and 100 from one network (an IPv4 /24
   or an IPv6 /48) wait at once, counted in memory;
@@ -1250,14 +1250,14 @@ The group's owners show and switch the sale:
 /sale off
 ```
 
-`/sale` answers the sale's state, its presale and sale times, the count of testers, `codes_only` and the
+`/sale` answers the sale's state, its presale and sale times, `codes_only` and the
 counts of waiting and unpaid orders. `/sale off` is the stop: no invoice is made for a waiting order, the
 waiting orders keep their places, and invoices already made stay payable. The switch is kept in the
 database, on at the start. Keep `sale_start` set after the sale.
 
 A tester opens `https://simplex.domains/register#token=<token>&opens=<ISO 8601 UTC time>`. The tab shows the
 presale as started and counts down to that time, and the tester's orders get their invoices from it, or at
-once without `opens`; 20 testers' orders are taken until the service restarts. A token removed from the
+once without `opens`; 20 test orders are taken until the service restarts. A token removed from the
 settings counts as none.
 
 Do not roll back the `20261202_names_sale` migration while orders wait: its down migration deletes every

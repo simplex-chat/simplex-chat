@@ -25,10 +25,12 @@ import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Char (isDigit)
 import Data.Foldable (toList)
+import Data.Int (Int64)
 import Data.List (elemIndex, foldl', isPrefixOf, isSuffixOf, nub)
 import Data.Maybe (fromMaybe)
 import Data.String
 import qualified Data.Text as T
+import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
@@ -1093,7 +1095,8 @@ stableJSON value = stable value
       J.Array a -> J.Array $ fmap stable a
       v -> v
     stableField k v
-      | k `elem` ["createdAt", "updatedAt", "chatTs", "userMemberProfileSentAt", "itemTs", "deletedTs", "fileExpires"] = J.String "1970-01-01T00:00:00Z"
+      | k == "itemTs", J.String ts <- v = J.String $ "1970-01-01T00:00:00" <> secondFraction ts
+      | k `elem` ["createdAt", "updatedAt", "chatTs", "userMemberProfileSentAt", "deletedTs", "fileExpires"] = J.String "1970-01-01T00:00:00Z"
       | k == "expiresAt", J.String _ <- v = J.String "2099-01-01T12:00:00Z"
       | k `elem` memberIdKeys, J.String s <- v = J.String $ maybe (JK.toText k) (\i -> "memberId" <> T.pack (show i)) (elemIndex s memberIds)
       | k `elem` ["agentConnId", "agentInvitationId", "xContactId", "connFullLink", "connShortLink", "contactLink", "groupLink", "viaGroupLinkUri", "simplexUri", "memberPubKey", "publicGroupId", "groupLinkId", "relayLink", "itemSharedMsgId", "fileDescrText"], J.String _ <- v = J.String $ JK.toText k
@@ -1101,9 +1104,22 @@ stableJSON value = stable value
       | k == "groupRelays", J.Array a <- v = J.Array $ J.String "groupRelay" <$ a
       | k == "authErrCounter", J.Number _ <- v = J.Number 0
       | otherwise = stable v
+    secondFraction ts = case T.breakOn "." ts of
+      (_, "") -> "Z"
+      (_, fraction) -> fraction
     memberIdKeys = ["memberId", "businessId", "customerId"]
     memberIds = nub $ memberIdValues value
     memberIdValues = \case
       J.Object o -> concat [if k `elem` memberIdKeys then [s | J.String s <- [v]] else memberIdValues v | (k, v) <- JM.toList o]
       J.Array a -> concatMap memberIdValues $ toList a
       _ -> []
+
+getItemText :: TestCC -> String -> IO String
+getItemText cc i = do
+  [Only t] <- withCCTransaction cc $ \db -> DB.query db "SELECT item_text FROM chat_items WHERE chat_item_id = ?" (Only (read i :: Int64))
+  pure t
+
+setItemAge :: TestCC -> String -> NominalDiffTime -> IO ()
+setItemAge cc ciId age = do
+  ts <- addUTCTime (negate age) <$> getCurrentTime
+  withCCTransaction cc $ \db -> DB.execute db "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE chat_item_id = ?" (ts, ts, read ciId :: Int64)

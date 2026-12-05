@@ -568,8 +568,6 @@ CREATE TABLE @name_sale(
 
 INSERT INTO @name_sale (sale_on) VALUES (1);
 
-ALTER TABLE @name_registrations ADD COLUMN tester TEXT;
-
 ALTER TABLE @name_registrations ADD COLUMN tester_opens_at TIMESTAMPTZ;
 
 DROP INDEX @idx_name_registrations_held_label;
@@ -590,8 +588,6 @@ DROP INDEX @idx_name_registrations_held_label;
 CREATE UNIQUE INDEX @idx_name_registrations_held_label ON @name_registrations(label_hash) WHERE live = 1 AND phase <> 'unpaid';
 
 ALTER TABLE @name_registrations DROP COLUMN tester_opens_at;
-
-ALTER TABLE @name_registrations DROP COLUMN tester;
 
 DROP TABLE @name_sale;
 |]

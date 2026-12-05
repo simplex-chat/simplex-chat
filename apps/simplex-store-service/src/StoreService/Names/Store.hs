@@ -84,7 +84,7 @@ module StoreService.Names.Store
     waitingPlace,
     phaseCount,
     nextWaiting,
-    testersDue,
+    testOrdersDue,
     getSaleOn,
     setSaleOn,
     labelHolder,
@@ -792,9 +792,9 @@ createPaidRegistration db new@NewRegistration {nrgId} PaidOrder {poMethod, poPri
   when inserted $ insertInvoiceLink db nrgId poInvoiceId now
   pure inserted
 
-createWaitingRegistration :: DB.Connection -> NewRegistration -> ServicePaymentMethod -> USDCents -> Maybe (Text, UTCTime) -> UTCTime -> IO Bool
-createWaitingRegistration db new method price tester =
-  insertRegistration db new PWaiting price (Just method) Nothing (methodDisputeDays method) tester
+createWaitingRegistration :: DB.Connection -> NewRegistration -> ServicePaymentMethod -> USDCents -> Maybe UTCTime -> UTCTime -> IO Bool
+createWaitingRegistration db new method price testerOpens =
+  insertRegistration db new PWaiting price (Just method) Nothing (methodDisputeDays method) testerOpens
 
 rechooseWaiting :: DB.Connection -> NameRegistrationOrder -> NewRegistration -> ServicePaymentMethod -> USDCents -> UTCTime -> IO VersionWrite
 rechooseWaiting db r@NameRegistrationOrder {nrId = RegistrationId rid} NewRegistration {nrgOrder, nrgReveal, nrgOrderHash} method price now =
@@ -827,8 +827,8 @@ createCodeRegistration db new@NewRegistration {nrgId = regId} PrepaidCode {pcId}
         False -> pure $ Left CIRCodeNotReservable
 
 -- | False when the registration would be a second live one for its commitment, or for its owner and label hash.
-insertRegistration :: DB.Connection -> NewRegistration -> NamePhase -> USDCents -> Maybe ServicePaymentMethod -> Maybe CodeId -> DisputeDays -> Maybe (Text, UTCTime) -> UTCTime -> IO Bool
-insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal, nrgYears, nrgOrderHash} phase price method codeId days tester now =
+insertRegistration :: DB.Connection -> NewRegistration -> NamePhase -> USDCents -> Maybe ServicePaymentMethod -> Maybe CodeId -> DisputeDays -> Maybe UTCTime -> UTCTime -> IO Bool
+insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal, nrgYears, nrgOrderHash} phase price method codeId days testerOpens now =
   (> 0)
     <$> executeChanging
       db
@@ -836,15 +836,15 @@ insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrg
           [sql|
         INSERT INTO @name_registrations
           (registration_id, version, label_hash, length, duration, owner, commitment, sealed, phase, years,
-           price, method, name_prepaid_code_id, dispute_days, live, order_hash, created_at, updated_at, agreed_terms, settled_at, selected_at, read_at, tester, tester_opens_at,
+           price, method, name_prepaid_code_id, dispute_days, live, order_hash, created_at, updated_at, agreed_terms, settled_at, selected_at, read_at, tester_opens_at,
            label, secret, contact_link, channel_link, intent_nonce, intent_deadline, intent_signature, accept_terms, accept_nonce, accept_signature)
-        VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?)
+        VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT DO NOTHING
       |]
       )
       ( (rid, initialVersion, ofLabelHash, nameLengthInt ofLength, int64 ofDuration, nrgOwner, ofCommitment, ofSealed, phase, nrgYears)
           :. (price, method, codeId, unDisputeDays days, BI True, nrgOrderHash, now, now)
-          :. (ofAgreedTerms, placedAt, placedAt, now, fst <$> tester, snd <$> tester)
+          :. (ofAgreedTerms, placedAt, placedAt, now, testerOpens)
           :. revealRow (Just nrgReveal)
       )
   where
@@ -1180,10 +1180,10 @@ nextWaiting db n =
   map (RegistrationId . fromOnly)
     <$> DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE phase = ? ORDER BY created_at, name_registration_id LIMIT ?") (PWaiting, n)
 
-testersDue :: DB.Connection -> UTCTime -> IO [(RegistrationId, Text)]
-testersDue db now =
-  map (\(rid, tester) -> (RegistrationId rid, tester))
-    <$> DB.query db (mkQuery "SELECT registration_id, tester FROM @name_registrations WHERE phase = ? AND tester IS NOT NULL AND tester_opens_at <= ? ORDER BY created_at, name_registration_id") (PWaiting, now)
+testOrdersDue :: DB.Connection -> UTCTime -> IO [RegistrationId]
+testOrdersDue db now =
+  map (RegistrationId . fromOnly)
+    <$> DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE phase = ? AND tester_opens_at <= ? ORDER BY created_at, name_registration_id") (PWaiting, now)
 
 getSaleOn :: DB.Connection -> IO Bool
 getSaleOn db = maybeFirstRow' True (\(Only (BI saleOn)) -> saleOn) $ DB.query_ db (mkQuery "SELECT sale_on FROM @name_sale LIMIT 1")

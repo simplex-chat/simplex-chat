@@ -137,11 +137,11 @@ idle_seconds = 60
 ; past the start while /sale is on. Owners switch /sale on or off in the group
 ;sale_start = 2026-12-12T18:00:00Z
 ;presale_hours = 24
-; testers' tokens, <name>:<token> separated by commas, each token of 22 or more letters, digits, - and _:
-; an order with a token is taken at any time, and gets its invoice from the time its testing link
-; names, or at once, 20 such orders until the service restarts; without tokens, no order is taken
+; the token of test orders, 22 or more letters, digits, - and _:
+; an order with the token is taken at any time, and gets its invoice from the time its testing link
+; names, or at once, 20 such orders until the service restarts; without the token, no order is taken
 ; before the presale. Keep sale_start set after the sale: /sale off is the stop
-;testing_tokens = alice:<token>
+;testing_token = <token>
 ;invoices_at_once = 4
 ;
 ; what each community name is for, with [names] only (the name policy on chain lists the names):
