@@ -291,7 +291,8 @@ the size of its bitmap, which differs from the header's for a JPEG that the core
 (`Base64ImagePainter.intrinsicSize`). Pictures are decoded within 1024 × 1024
 (`PREVIEW_PICTURE_SIZE`). The cache of decoded pictures (`decodedPictures`), keyed by the picture's source and size,
 also holds the pictures of chat items; it holds up to 1000 entries and 64 MB of bitmap memory and data URIs, and keeps
-the refusal of a picture that cannot be decoded. Android clears the cache when the app's UI is hidden or memory is low
+the core's refusal of a picture that cannot be decoded, but not a failure in the app, such as a bitmap that cannot be
+allocated, after which the picture is decoded again. Android clears the cache when the app's UI is hidden or memory is low
 (`onTrimMemory` at `TRIM_MEMORY_UI_HIDDEN` or above).
 
 Notifications of contact requests and incoming calls decode the contact's picture with `base64ToBitmap` where they are

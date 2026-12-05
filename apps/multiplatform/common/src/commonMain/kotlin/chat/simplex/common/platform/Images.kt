@@ -114,15 +114,17 @@ private fun shownFrames(status: Int): ShownFrames = when (status) {
   else -> ShownFrames.AllFrames
 }
 
-fun decodePicture(key: PictureKey): PictureResult<DecodedPicture> = readPicture(key) { it.firstFrame() }
+fun decodePicture(key: PictureKey): PictureResult<DecodedPicture> = refusedOnError { decodeFirstFrame(key) }
 
-fun readPictureInfo(key: PictureKey): PictureResult<PictureInfo> = readPicture(key) { PictureResult.Opened(it.info) }
+fun readPictureInfo(key: PictureKey): PictureResult<PictureInfo> = refusedOnError { openPicture(key).flatMap { opened -> opened.use { PictureResult.Opened(it.info) } } }
 
-private inline fun <T> readPicture(key: PictureKey, read: (OpenedPicture) -> PictureResult<T>): PictureResult<T> =
+private fun decodeFirstFrame(key: PictureKey): PictureResult<DecodedPicture> = openPicture(key).flatMap { opened -> opened.use { it.firstFrame() } }
+
+private inline fun <T> refusedOnError(read: () -> PictureResult<T>): PictureResult<T> =
   try {
-    openPicture(key).flatMap { opened -> opened.use(read) }
+    read()
   } catch (e: Throwable) {
-    Log.e(TAG, "readPicture error: $e")
+    Log.e(TAG, "Unable to read the picture: $e")
     PictureResult.Refused
   }
 
@@ -217,10 +219,13 @@ internal val pictureDecoder = Dispatchers.IO.limitedParallelism(pictureDecoderTh
 private val decodingPictures = ConcurrentHashMap<PictureKey, Lazy<PictureResult<DecodedPicture>>>()
 
 fun loadPicture(key: PictureKey): PictureResult<DecodedPicture> =
-  decodedPictures[key] ?: decodingPictures
-    .computeIfAbsent(key) { lazy { decodedPictures.getOrPut(key) { decodePicture(key) } } }
-    .value
-    .also { decodingPictures.remove(key) }
+  decodedPictures[key] ?: refusedOnError {
+    try {
+      decodingPictures.computeIfAbsent(key) { lazy { decodedPictures.getOrPut(key) { decodeFirstFrame(key) } } }.value
+    } finally {
+      decodingPictures.remove(key)
+    }
+  }
 
 suspend fun loadPictureInBackground(key: PictureKey): PictureResult<DecodedPicture> =
   decodedPictures[key] ?: withContext(pictureDecoder) { loadPicture(key) }
