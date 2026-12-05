@@ -30,14 +30,25 @@ jobs:
       testflight: ${{ steps.testflight.outputs.open }}
       core-hash: ${{ steps.core-hash.outputs.hash }}
       gradle-hash: ${{ steps.gradle-hash.outputs.hash }}
+      changes: ${{ steps.changes.outputs.changes }}
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: The last approved release
+        id: approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/approved-run.sh
 
       - name: Build numbers above master and the last release
         id: numbers
         env:
           GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ steps.approved.outputs.sha }}
         run: scripts/ci/internal-release/build-numbers.sh next >> "$GITHUB_OUTPUT"
 
       - name: TestFlight train of the marketing version
@@ -51,6 +62,13 @@ jobs:
       - name: Hash of the Gradle build files, for the Gradle caches
         id: gradle-hash
         run: echo "hash=${{ hashFiles('apps/multiplatform/**/*.gradle*', 'apps/multiplatform/gradle.properties', 'apps/multiplatform/gradle/wrapper/gradle-wrapper.properties') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Changes since the last approved release, for the release notes
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ steps.approved.outputs.sha }}
+        run: scripts/ci/internal-release/changes.sh "$SINCE"
 
   android-core-arm64:
     name: Android core library arm64-v8a
@@ -944,7 +962,7 @@ jobs:
     needs: [start, ios-build, report]
     if: ${{ !cancelled() && needs.start.outputs.testflight == 'true' && needs.ios-build.outputs.archive != '' }}
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 100
     environment: internal-release
     steps:
       - name: Checkout code
@@ -973,6 +991,7 @@ jobs:
         run: python3 scripts/ci/internal-release/digests.py check "$RUNNER_TEMP/ios" "$ARCHIVE"
 
       - name: Export and upload
+        id: upload
         env:
           IOS_DISTRIBUTION_CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE }}
           IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
@@ -985,6 +1004,18 @@ jobs:
         run: |
           unzip -q "$RUNNER_TEMP/ios/SimpleX.xcarchive.zip" -d "$RUNNER_TEMP/ios"
           scripts/ci/internal-release/testflight.sh "$RUNNER_TEMP/ios/SimpleX.xcarchive"
+
+      - name: What to Test, after App Store Connect has processed the build
+        if: steps.upload.outputs.build != '' && needs.start.outputs.changes != ''
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          CHANGES: ${{ needs.start.outputs.changes }}
+          BUILD: ${{ steps.upload.outputs.build }}
+        run: scripts/ci/internal-release/testflight-notes.sh "$BUILD"
 
   publish:
     name: simplex-chat-test release
@@ -1064,6 +1095,7 @@ jobs:
         env:
           NUMBERS: ${{ needs.start.outputs.numbers }}
           MISSING: ${{ needs.report.outputs.missing }}
+          CHANGES: ${{ needs.start.outputs.changes }}
           PLAY_SHARING_URL: ${{ steps.play.outputs.url }}
           DESKTOP_UI_UPDATE_KEY: ${{ secrets.DESKTOP_UI_UPDATE_KEY }}
           ANDROID_TEST_KEYSTORE: ${{ secrets.ANDROID_TEST_KEYSTORE }}

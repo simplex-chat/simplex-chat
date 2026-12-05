@@ -83,3 +83,4 @@ xcodebuild -exportArchive \
   -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
 build=$(plutil -extract CFBundleVersion raw "$archive/Products/Applications/SimpleX.app/Info.plist")
 echo "::notice title=TestFlight::build $build is uploaded for internal testing"
+echo "build=$build" >> "$GITHUB_OUTPUT"

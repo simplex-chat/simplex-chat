@@ -269,6 +269,16 @@ def base64url(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
+def der_signature(raw: bytes) -> bytes:
+    def integer(value: bytes) -> bytes:
+        value = value.lstrip(b"\0")
+        value = b"\0" + value if value[0] & 0x80 else value
+        return b"\x02" + bytes([len(value)]) + value
+
+    body = integer(raw[:32]) + integer(raw[32:])
+    return b"\x30" + bytes([len(body)]) + body
+
+
 def sha256(file: Path) -> str:
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
@@ -488,24 +498,25 @@ class BuildNumbersTest(ScriptTest):
         self.assertEqual(result, (numbered(401, 178, 375, self.commit), "new=true"))
         self.assertEqual(self.requests(), [LAST_RELEASE, self.scheduled_runs(), self.approvals(7)])
 
-    def test_next_writes_the_approval_summary(self):
+    def test_next_writes_the_approval_summary_with_the_changes_since_the_last_approved_release(self):
         summary = self.tmp / "summary.md"
         last = last_release(numbered(400, 177, 374, "c0"))
-        env = {"GITHUB_STEP_SUMMARY": str(summary), "GITHUB_ACTOR": "epoberezkin", "GITHUB_EVENT_NAME": "schedule", "GITHUB_SERVER_URL": "https://github.com"}
+        env = {"GITHUB_STEP_SUMMARY": str(summary), "GITHUB_ACTOR": "epoberezkin", "GITHUB_EVENT_NAME": "schedule", "GITHUB_SERVER_URL": "https://github.com", "SINCE": "c9"}
         self.next_numbers(last, **env)
         self.assertEqual(
             summary.read_text(),
             f"### Internal release of {self.commit}\n"
             "\n"
             "- Started by epoberezkin, event schedule\n"
-            f"- Changes since the last release: https://github.com/{REPOSITORY}/compare/c0...{self.commit}\n"
+            f"- Changes since the last approved release: https://github.com/{REPOSITORY}/compare/c9...{self.commit}\n"
             "- Android 7.1.5 (401), desktop 7.1.5 (178), iOS 7.1.5 (375)\n",
         )
 
-    def test_approval_summary_of_the_first_release_has_no_changes_link(self):
+    def test_approval_summary_without_an_approved_release_has_no_changes_link(self):
         summary = self.tmp / "summary.md"
-        self.next_numbers(None, GITHUB_STEP_SUMMARY=str(summary), GITHUB_ACTOR="epoberezkin", GITHUB_EVENT_NAME="workflow_dispatch")
-        self.assertIn("\n- The first internal release\n", summary.read_text())
+        last = last_release(numbered(400, 177, 374, "c0"))
+        self.next_numbers(last, GITHUB_STEP_SUMMARY=str(summary), GITHUB_ACTOR="epoberezkin", GITHUB_EVENT_NAME="workflow_dispatch")
+        self.assertIn("\n- No approved release to compare with\n", summary.read_text())
 
     def test_next_fails_when_release_json_is_not_read(self):
         self.respond("gh", {"sha": "blob1", "content": b64("not json")})
@@ -725,7 +736,7 @@ class ApprovedRunTest(ScriptTest):
         "api",
         f"repos/{REPOSITORY}/actions/workflows/internal-release.yml/runs?status=completed&per_page=100",
         "--jq",
-        '.workflow_runs[] | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | .id',
+        '.workflow_runs[] | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | "\\(.id):\\(.head_sha)"',
     ]
 
     def setUp(self):
@@ -734,10 +745,10 @@ class ApprovedRunTest(ScriptTest):
         self.output = self.tmp / "output"
         self.output.write_text("")
 
-    def approved_run(self, runs: list[tuple[int, str]] | None, *responses: dict | list | None) -> subprocess.CompletedProcess:
-        listed = None if runs is None else {"workflow_runs": [{"id": run, "event": event} for run, event in runs]}
+    def approved_run(self, runs: list[tuple[int, str]] | None, *responses: dict | list | None, core: str = "core-1") -> subprocess.CompletedProcess:
+        listed = None if runs is None else {"workflow_runs": [{"id": run, "event": event, "head_sha": f"sha{run}"} for run, event in runs]}
         self.respond("gh", listed, *responses)
-        return self.run_script("approved-run.sh", "core-1", cwd=self.tmp, GITHUB_REPOSITORY=REPOSITORY, GITHUB_OUTPUT=str(self.output))
+        return self.run_script("approved-run.sh", *filter(None, [core]), cwd=self.tmp, GITHUB_REPOSITORY=REPOSITORY, GITHUB_OUTPUT=str(self.output))
 
     @staticmethod
     def approvals(*states: str, environment: str = "internal-release") -> list[dict]:
@@ -827,7 +838,7 @@ class ApprovedRunTest(ScriptTest):
         self.assertEqual(self.requests(), [self.RUNS, *self.checks(1, until="artifacts")])
 
     def test_failed_request_leaves_the_core_to_be_built(self):
-        notice = "::notice title=core-1::{} could not be read: the core library is built\n"
+        notice = "::notice title=core-1::{} could not be read: the last approved release is not used\n"
         failures = {
             "the runs of internal-release.yml": (None, [], [self.RUNS]),
             "the approvals of run 2": ([(3, "schedule"), (2, "schedule"), (1, "schedule")], [self.approvals("rejected"), None], [self.RUNS, *self.checks(3), *self.checks(2)]),
@@ -852,6 +863,107 @@ class ApprovedRunTest(ScriptTest):
         result = self.approved_run([(2, "schedule")], self.approvals("approved"), self.jobs(), self.artifacts(False))
         self.assert_used(result, 2, "::notice title=core-1::from run 2, the last approved release")
         self.assertEqual(self.requests(), [self.RUNS, *self.checks(2, until="artifacts")])
+
+    def test_without_a_core_the_commit_of_the_last_approved_release_is_written(self):
+        result = self.approved_run([(3, "schedule"), (2, "push")], [], self.approvals("approved"), self.jobs(), core="")
+        self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, "the last approved release is run 2\n", "sha=sha2\n"))
+        self.assertEqual(self.requests(), [self.RUNS, *self.checks(3), *self.checks(2, until="jobs")])
+
+    def test_without_a_core_and_an_approved_release_no_commit_is_written(self):
+        result = self.approved_run([(1, "schedule")], [], core="")
+        self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, "no approved release\n", ""))
+
+    def test_without_a_core_a_failed_request_writes_no_commit(self):
+        result = self.approved_run(None, core="")
+        notice = "::notice title=Changes::the runs of internal-release.yml could not be read: the last approved release is not used\n"
+        self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, notice, ""))
+
+
+class ChangesTest(ScriptTest):
+    def setUp(self):
+        super().setUp()
+        self.fake("gh", GH)
+        self.repo = Repo(self.tmp / "repo", self.env)
+        self.since = self.commit("ui: the change of the last release (#8400)")
+        self.output = self.tmp / "output"
+        self.output.write_text("")
+
+    def commit(self, message: str) -> str:
+        self.repo.write("README.md", message)
+        return self.repo.commit(message)
+
+    def changes(self, since: str, *responses: list | None) -> subprocess.CompletedProcess:
+        self.respond("gh", *responses)
+        return self.run_script(
+            "changes.sh", since, cwd=self.repo.path, GITHUB_REPOSITORY=REPOSITORY, GITHUB_SERVER_URL="https://github.com", GITHUB_OUTPUT=str(self.output)
+        )
+
+    def releases(self) -> list[dict]:
+        return [
+            {"tag_name": "7.2-179", "body": f"Internal build of https://github.com/{REPOSITORY}/commit/{'1' * 40}"},
+            {"tag_name": "7.2-178", "body": f"Internal build of https://github.com/{REPOSITORY}/commit/{self.since}\n\nAndroid 7.2 (401)"},
+            {"tag_name": "7.2-177", "body": None},
+        ]
+
+    def written(self) -> str:
+        match = re.fullmatch(r"changes<<CHANGES\n(.*)\nCHANGES\n", self.output.read_text(), re.S)
+        self.assertIsNotNone(match, self.output.read_text())
+        return match[1]
+
+    def test_first_parent_changes_since_the_last_release_are_listed_newest_first(self):
+        self.commit("core: a change (#8401)")
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.commit("a commit of a merged branch")
+        self.repo.git("checkout", "-q", "-")
+        self.repo.git("merge", "-q", "--no-ff", "-m", "Merge branch feature", "feature")
+        head = self.commit("docs: a guide")
+        result = self.changes(self.since, self.releases())
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        self.assertEqual(
+            self.written(),
+            "Changes since 7.2-178:\n"
+            "- docs: a guide\n"
+            "- Merge branch feature\n"
+            f"- core: a change ({REPOSITORY}#8401)\n"
+            f"All changes: https://github.com/{REPOSITORY}/compare/{self.since}...{head}",
+        )
+        tag = f'first(.[] | select(.body // "" | contains("/commit/{self.since}")) | .tag_name) // ""'
+        self.assertEqual([call.argv for call in self.calls("gh")], [["api", f"repos/{TEST_REPOSITORY}/releases?per_page=100", "--jq", tag]])
+
+    def test_list_is_cut_to_50_changes_and_links_all_of_them(self):
+        for number in range(1, 56):
+            head = self.commit(f"core: change {number}")
+        self.changes(self.since, self.releases()).check_returncode()
+        lines = self.written().split("\n")
+        self.assertEqual(len(lines), 52)
+        self.assertEqual(lines[:2], ["Changes since 7.2-178:", "- core: change 55"])
+        self.assertEqual(lines[-2:], ["- core: change 6", f"All changes: https://github.com/{REPOSITORY}/compare/{self.since}...{head}"])
+
+    def test_heading_names_the_commit_without_a_release_of_it(self):
+        self.commit("core: a change (#8401)")
+        for name, responses in {"no release names the commit": [[]], "the releases could not be read": [None]}.items():
+            with self.subTest(name):
+                shutil.rmtree(self.tmp / "responses" / "gh", ignore_errors=True)
+                self.output.write_text("")
+                self.changes(self.since, *responses).check_returncode()
+                self.assertEqual(self.written().split("\n")[0], f"Changes since {self.since[:9]}:")
+
+    def test_release_of_the_same_commit_lists_no_changes(self):
+        self.changes(self.since, self.releases()).check_returncode()
+        self.assertEqual(self.written(), "No changes since 7.2-178.")
+
+    def test_without_the_commit_of_the_last_approved_release_no_changes_are_listed(self):
+        result = self.changes("")
+        notice = "::notice title=Changes::the commit of the last approved release is not known: the release notes list no changes\n"
+        self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, notice, ""))
+        self.assertEqual(self.calls(), [])
+
+    def test_commit_outside_the_history_lists_no_changes(self):
+        unknown = "0" * 40
+        result = self.changes(unknown)
+        notice = f"::notice title=Changes::the history since {unknown} could not be read: the release notes list no changes\n"
+        self.assertEqual((result.returncode, result.stdout, self.output.read_text()), (0, notice, ""))
+        self.assertEqual(self.calls(), [])
 
 
 class BuildPassedTest(ScriptTest):
@@ -1462,6 +1574,15 @@ class PublishTest(ScriptTest):
         self.assertEqual(create[create.index("--notes") + 1], f"{self.notes}\n\nMissing from this release: Windows, Android")
         self.assertEqual(self.calls("apksigner-35.0.0"), [])
 
+    def test_release_notes_list_the_changes_after_the_versions(self):
+        changes = f"Changes since 7.1.5-175:\n- core: a change ({REPOSITORY}#8401)\nAll changes: https://github.com/{REPOSITORY}/compare/a...b"
+        self.respond("gh", RELEASE_URL)
+        self.publish(**self.secrets, CHANGES=changes, MISSING="Windows").check_returncode()
+        [create] = [call.argv for call in self.calls("gh")]
+        notes = create[create.index("--notes") + 1]
+        self.assertEqual(notes, f"{self.notes}\n\n{changes}\n\nMissing from this release: Windows")
+        self.assertNotIn("Commits:", notes.split("\n"))
+
     def test_release_without_desktop_builds_has_the_apks(self):
         shutil.rmtree(self.desktop)
         self.respond("gh", RELEASE_URL)
@@ -1517,11 +1638,12 @@ class TestFlightTest(ScriptTest):
         }
 
     def upload(self, **secrets: str) -> subprocess.CompletedProcess:
-        return self.run_script("testflight.sh", self.archive, cwd=self.tmp, **secrets)
+        return self.run_script("testflight.sh", self.archive, cwd=self.tmp, GITHUB_OUTPUT=str(self.tmp / "output"), **secrets)
 
     def test_archive_is_exported_with_the_distribution_identity_and_uploaded(self):
         result = self.upload(**self.secrets)
         self.assertEqual((result.returncode, result.stdout), (0, "::notice title=TestFlight::build 373 is uploaded for internal testing\n"))
+        self.assertEqual((self.tmp / "output").read_text(), "build=373\n")
         calls = self.calls()
         keychain = calls[0].argv[-1]
         work = Path(keychain).parent
@@ -1612,6 +1734,126 @@ class TestFlightTest(ScriptTest):
                 notice = "::notice title=TestFlight::IOS_DISTRIBUTION_CERTIFICATE or APP_STORE_CONNECT_KEY is not set: the archive is not uploaded\n"
                 self.assertEqual((result.returncode, result.stdout), (0, notice))
                 self.assertEqual(self.calls(), [])
+                self.assertFalse((self.tmp / "output").exists())
+
+
+class TestFlightNotesTest(ScriptTest):
+    API = "https://api.appstoreconnect.apple.com/v1"
+    APPS = {"data": [{"id": "1605771084"}]}
+    CREATED = {"data": {"id": "localization-1"}}
+
+    def setUp(self):
+        super().setUp()
+        self.fake("curl", CURL)
+        self.fake("sleep", "")
+        self.key = self.tmp / "AuthKey.p8"
+        openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", self.key)
+        self.changes = ["Changes since 7.2-178:", f"- core: a change ({REPOSITORY}#8401)", f"All changes: https://github.com/{REPOSITORY}/compare/a...b"]
+
+    def notes(self, *responses: dict | None, changes: list[str] | None = None, failing: int | None = None) -> subprocess.CompletedProcess:
+        self.respond("curl", *responses)
+        if failing:
+            (self.tmp / f"responses/curl/{failing}.exit").write_text("22")
+        return self.run_script(
+            "testflight-notes.sh",
+            "375",
+            cwd=self.tmp,
+            APP_STORE_CONNECT_KEY=self.key.read_text(),
+            APP_STORE_CONNECT_KEY_ID="KEY1",
+            APP_STORE_CONNECT_ISSUER_ID="issuer1",
+            CHANGES="\n".join(changes or self.changes),
+        )
+
+    @staticmethod
+    def builds(state: str | None) -> dict:
+        return {"data": [] if state is None else [{"id": "build-375", "attributes": {"processingState": state}}]}
+
+    def requests(self) -> list[list[str]]:
+        return [["Authorization: Bearer <token>" if arg.startswith("Authorization: Bearer ") else arg for arg in call.argv] for call in self.calls("curl")]
+
+    def request(self, *args: str) -> list[str]:
+        return ["-sS", "-g", "--fail-with-body", "--max-time", "60", "-H", "Authorization: Bearer <token>", *args]
+
+    def localization(self) -> dict:
+        [post] = [call for call in self.calls("curl") if "POST" in call.argv]
+        [body] = [arg for arg in post.argv if arg.startswith("@")]
+        return json.loads(post.file(body))
+
+    def reset(self) -> None:
+        shutil.rmtree(self.tmp / "responses" / "curl", ignore_errors=True)
+        shutil.rmtree(self.tmp / "calls")
+        (self.tmp / "calls").mkdir()
+
+    def test_what_to_test_is_set_after_the_build_is_processed(self):
+        result = self.notes(self.APPS, self.builds(None), self.builds("PROCESSING"), self.builds("VALID"), self.CREATED)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "::notice title=TestFlight::What to Test of build 375 is set\n", ""))
+        builds = self.request(f"{self.API}/builds?filter[app]=1605771084&filter[version]=375")
+        [body] = [arg for arg in self.calls("curl")[-1].argv if arg.startswith("@")]
+        post = self.request("-X", "POST", "-H", "Content-Type: application/json", "--data-binary", body, f"{self.API}/betaBuildLocalizations")
+        self.assertEqual(self.requests(), [self.request(f"{self.API}/apps?filter[bundleId]=chat.simplex.app"), builds, builds, builds, post])
+        self.assertEqual([call.argv for call in self.calls("sleep")], [["30"], ["30"]])
+        localization = {
+            "type": "betaBuildLocalizations",
+            "attributes": {"locale": "en-US", "whatsNew": "\n".join(self.changes)},
+            "relationships": {"build": {"data": {"type": "builds", "id": "build-375"}}},
+        }
+        self.assertEqual(self.localization(), {"data": localization})
+        self.assertEqual(self.temporary_files(), [])
+
+    def test_requests_carry_a_token_signed_with_the_app_store_connect_key(self):
+        issued_after = int(time.time())
+        self.notes(self.APPS, self.builds("VALID"), self.CREATED).check_returncode()
+        issued_before = int(time.time())
+        tokens = [arg.removeprefix("Authorization: Bearer ") for call in self.calls("curl") for arg in call.argv if arg.startswith("Authorization: ")]
+        self.assertEqual(len(tokens), 3)
+        header, claims, signature = tokens[0].split(".")
+        self.assertEqual(json.loads(base64url(header)), {"alg": "ES256", "kid": "KEY1", "typ": "JWT"})
+        issued = json.loads(base64url(claims))
+        self.assertEqual(issued, {"iss": "issuer1", "iat": issued["iat"], "exp": issued["iat"] + 600, "aud": "appstoreconnect-v1"})
+        self.assertTrue(issued_after <= issued["iat"] <= issued_before)
+        self.assertEqual(len(base64url(signature)), 64)
+        (self.tmp / "public.pem").write_bytes(openssl("pkey", "-in", self.key, "-pubout"))
+        (self.tmp / "signature").write_bytes(der_signature(base64url(signature)))
+        verified = openssl("dgst", "-sha256", "-verify", self.tmp / "public.pem", "-signature", self.tmp / "signature", stdin=f"{header}.{claims}".encode())
+        self.assertEqual(verified, b"Verified OK\n")
+
+    def test_what_to_test_is_cut_below_the_limit_of_app_store_connect(self):
+        changes = ["Changes since 7.2-178:", *[f"- core: change {number:03} {'x' * 40}" for number in range(200, 0, -1)], self.changes[-1]]
+        self.notes(self.APPS, self.builds("VALID"), self.CREATED, changes=changes).check_returncode()
+        lines = self.localization()["data"]["attributes"]["whatsNew"].split("\n")
+        self.assertLessEqual(len("\n".join(lines)), 3900)
+        self.assertEqual(lines, changes[: len(lines) - 1] + changes[-1:])
+        self.assertGreater(len("\n".join(changes[: len(lines)] + changes[-1:])), 3900)
+
+    def test_token_is_signed_by_the_openssl_of_homebrew_when_present(self):
+        homebrew = self.tmp / "homebrew/openssl@3"
+        self.fake("brew", f"echo {homebrew}\n")
+        self.fake("openssl@3", 'exec openssl "$@" < "$call/stdin"\n', homebrew / "bin/openssl")
+        self.notes(self.APPS, self.builds("VALID"), self.CREATED).check_returncode()
+        self.assertEqual([call.argv for call in self.calls("brew")], [["--prefix", "openssl@3"]])
+        signed = [call.argv[:3] for call in self.calls("openssl@3") if call.argv[0] == "dgst"]
+        self.assertEqual(signed, [["dgst", "-sha256", "-sign"]] * 3)
+        self.assertEqual(self.localization()["data"]["attributes"]["whatsNew"], "\n".join(self.changes))
+
+    def test_failures_leave_the_upload_with_a_warning(self):
+        error = {"errors": [{"status": "409", "code": "ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE"}]}
+        answered = f"App Store Connect answered: {json.dumps(error)}"
+        warning = "::warning title=TestFlight::What to Test of build 375 is not set: {}\n"
+        failures = [
+            ("the app request fails", answered, [error], 1),
+            ("the app is missing", "App Store Connect has no app chat.simplex.app", [{"data": []}], None),
+            ("the build request fails", answered, [self.APPS, error], 2),
+            ("the processing fails", "its processing state in App Store Connect is FAILED", [self.APPS, self.builds("FAILED")], None),
+            ("the processing takes too long", "its processing state in App Store Connect is PROCESSING", [self.APPS, *[self.builds("PROCESSING")] * 60], None),
+            ("the localization is refused", answered, [self.APPS, self.builds("VALID"), error], 3),
+        ]
+        for name, reason, responses, failing in failures:
+            with self.subTest(name):
+                self.reset()
+                result = self.notes(*responses, failing=failing)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", warning.format(reason)))
+                self.assertEqual(len(self.calls("curl")), len(responses))
+                self.assertEqual(self.temporary_files(), [])
 
 
 class GooglePlayTest(ScriptTest):
@@ -1760,6 +2002,7 @@ class MacosScriptsTest(unittest.TestCase):
             "scripts/ci/internal-release/approved-run.sh",
             "scripts/ci/internal-release/build-core.sh",
             "scripts/ci/internal-release/testflight.sh",
+            "scripts/ci/internal-release/testflight-notes.sh",
             "scripts/ci/internal-release/ios-archive.sh",
             "scripts/ci/internal-release/build-numbers.sh",
             "scripts/ci/internal-release/build-macos-dmg.sh",
