@@ -419,13 +419,16 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
         switch type {
             // Prepare Image message
         case .image:
-            let shared = await sharedImage()
-            return if case let .picture(image, cryptoFile)? = shared,
-                      let preview = await resizeImageToStrSize(image, maxDataSize: MAX_DATA_SIZE) {
-                .success(.image(preview: preview, cryptoFile: cryptoFile))
-            } else if case let .file(cryptoFile)? = shared {
-                .success(.data(cryptoFile: cryptoFile))
-            } else { .failure(ErrorAlert("Error preparing message")) }
+            switch await sharedImage() {
+            case let .picture(image, cryptoFile)?:
+                if let preview = await resizeImageToStrSize(image, maxDataSize: MAX_DATA_SIZE) {
+                    return .success(.image(preview: preview, cryptoFile: cryptoFile))
+                }
+            case let .file(cryptoFile)?:
+                return .success(.data(cryptoFile: cryptoFile))
+            case nil: ()
+            }
+            return .failure(ErrorAlert("Error preparing message"))
 
         // Prepare Movie message
         case .movie:
