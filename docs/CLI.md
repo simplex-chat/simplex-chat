@@ -73,8 +73,6 @@ actual=$( (printf 'blob %s\0' "$(wc -c < install.sh | tr -d ' ')"; cat install.s
 if [ "$actual" = "$expected" ]; then bash install.sh; else echo "install.sh hash mismatch"; fi
 ```
 
-The script hash is the Git blob SHA-1 of the file in the GitHub API. The checks cover the integrity of the downloads in transit; the hashes come from GitHub.
-
 Once the chat client downloads, you can run it with `simplex-chat` command in your terminal.
 
 Alternatively, you can manually download the chat binary for your system from the [latest stable release](https://github.com/simplex-chat/simplex-chat/releases) and make it executable as shown below.
