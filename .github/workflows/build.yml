@@ -1525,6 +1525,10 @@ jobs:
         shell: bash
         run: python3 "apps/ios/SimpleX Snapshots/check-previews.py"
 
+      - name: Check the platform picture decoders of the app
+        shell: bash
+        run: python3 apps/ios/check-picture-decoders.py
+
       - name: Build iOS app
         timeout-minutes: 60
         shell: bash
