@@ -45,7 +45,7 @@ import Foreign.Storable (peek)
 import GHC.IO.Encoding (setLocaleEncoding, setFileSystemEncoding, setForeignEncoding)
 import qualified GHC.IO.FD as FD
 import GHC.IO.Handle.FD (fdToHandle)
-import ImageTests (avifFixture, baselineJpeg, blue, gifAnimation, gifColours, gifFrame, green, iccChunk, iccProfile, jpegWithExif, littleEndianInt, orientedTiff, p3Primaries, p3Profile, pngShortImageData, pngSideAbove16384, pngWithIccProfile, quadrant, quadrants, red, webpAnimation, webpChunk, webpContainer, webpVp8x, white, withIccProfile)
+import ImageTests (adobeCmykJpeg, avifFixture, baselineJpeg, blue, gifAnimation, gifColours, gifFrame, green, iccChunk, iccProfile, jpegWithExif, linear128AsSrgb, linearProfile, littleEndianInt, orientedTiff, p3Primaries, p3Profile, pngShortImageData, pngSideAbove16384, pngWithIccProfile, quadrant, quadrants, red, srgbPrimaries, webpAnimation, webpChunk, webpContainer, webpVp8x, white, withIccProfile)
 import JSONFixtures
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
@@ -137,6 +137,8 @@ mobileTests = do
       it "should open animations outside their bounds as their first frame via C API" testImageAnimationBoundsCApi
       it "should open a received 4320x4320 JPEG and GIF at full size via C API" testImageFullSizeCApi
       it "should report the Display P3 profile of pictures and animations via C API" testImageColourProfileCApi
+      it "should convert the colours of other profiles via C API" testImageColourConversionCApi
+      it "should show Adobe CMYK JPEG in its colours via C API" testImageAdobeCmykCApi
       it "should record the info and frames of the fixture pictures via C API" testImageFixturesCApi
 
 noActiveUser :: LB.ByteString
@@ -844,6 +846,25 @@ testImageColourProfileCApi _ = do
       (OIOpened ImageInfo {frameCount, frameProfile}, image) <- openDataUri uri 400 400
       (frameCount, frameProfile) `shouldBe` (frames, profile)
       cChatImageClose image
+
+testImageColourConversionCApi :: TestParams -> IO ()
+testImageColourConversionCApi _ = do
+  let png = LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 128 128 128) 16 16
+  forM_ [(srgbPrimaries, CPNone), (p3Primaries, CPDisplayP3)] $ \(primaries, profile) -> do
+    (OIOpened ImageInfo {frameProfile}, image) <- openDataUri ("data:image/png;base64," <> B64.encode (pngWithIccProfile (linearProfile primaries) png)) 16 16
+    frameProfile `shouldBe` profile
+    (0, frame) <- readFrame image 16 16 0
+    [r, g, b, 255] <- pure $ B.unpack $ B.take 4 frame
+    all linear128AsSrgb [r, g, b] `shouldBe` True
+    cChatImageClose image
+
+testImageAdobeCmykCApi :: TestParams -> IO ()
+testImageAdobeCmykCApi _ = do
+  (info, image) <- openDataUri ("data:image/jpg;base64," <> B64.encode (adobeCmykJpeg $ generateImage quadrant 64 32)) 64 32
+  info `shouldBe` OIOpened ImageInfo {frameWidth = 64, frameHeight = 32, frameCount = 1, loopCount = 1, hasAlpha = False, frameProfile = CPNone, shownFrames = AllFrames}
+  (0, frame) <- readFrame image 64 32 0
+  quadrants (ImageRGBA8 $ Image 64 32 $ VS.fromList $ B.unpack frame) `shouldBe` [red, green, blue, white]
+  cChatImageClose image
 
 testImageFixturesCApi :: TestParams -> IO ()
 testImageFixturesCApi _ = do
