@@ -29,7 +29,7 @@ After:
 - The pinned bar at the top of the chat shows the latest pin: "Pinned message" with one pin, "Pinned message 2 of 3" with more, and one line of its text. With a tap on the bar, the chat is scrolled to the message, and the bar then shows the next older pin. With the list button, all pins are listed, newest first.
 - A pinned message has a pin mark next to its time.
 - A pin or unpin adds an event line to the chat, such as "alice pinned a message" or "you unpinned a message"; with a tap on the line, the chat is scrolled to the message. The line has no notification and no unread count. Private notes have no event lines.
-- In a channel, a pin by an owner in the main chat is shown as by the channel, as the owner's posts are.
+- In a channel, a pin by an owner in the main chat is shown as by the channel, as the owner's posts are: its event line names no member.
 - A deleted, moderated or blocked message is not shown as pinned; a message removed by the chat's message retention or by its disappearing timer loses its pin. An edited message is shown with its current text.
 - When two people pin and unpin one message at the same time, every participant ends with the action of the later time.
 - A member who joins a group or channel with "Recent history" on receives the 100 most recent pins of current owners, admins and moderators, with their messages, also when the messages are older than the 100 most recent ones.
@@ -118,7 +118,7 @@ indexes
 ```
 
 - One row per message: the last applied pin or unpin, by `pin_ts`. An action with an earlier or equal `pin_ts` is not applied (upsert with `WHERE excluded.pin_ts > chat_item_pins.pin_ts`).
-- The unique index on `chat_item_id` is partial, so that the lookups of pending rows use `idx_chat_item_pins_group_id` and read only the rows of their message.
+- The unique index on `chat_item_id` is partial, so that the lookups of pending rows use `idx_chat_item_pins_group_id`: on SQLite by group, author and message ID; on PostgreSQL by group, as `IS NOT DISTINCT FROM` is not an index condition there.
 - A row with `chat_item_id` NULL is an action received before its message (pending). A pending action replaces an older one in the same transaction; when the message is received, the newest pending action is linked and the others are deleted. Pending rows older than 30 days are deleted with old messages (`cleanupManager`, Commands.hs:6808).
 - A deleted chat item deletes its row by the cascade.
 
