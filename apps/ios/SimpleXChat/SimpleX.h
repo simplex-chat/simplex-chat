@@ -73,7 +73,7 @@ typedef struct {
 // chat_image_open_file opens the picture of the file at path, decrypted with key and nonce unless both are NULL, within the limits of pictures from others and at its size fitted within max_w x max_h, writes info with status 0 (opened), 1 (a format other than JPEG, PNG, WebP, GIF, BMP and TIFF, or a camera RAW file), 2 (refused or stopped) or 3 (an animation outside the bounds, opened as its first frame), and returns the picture, or NULL unless status is 0 or 3
 extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
 
-// chat_image_open_picked_file is chat_image_open_file for the plain file at path that the user picked, within the limits of picked pictures, with status 4 in place of 3 for an animation beyond the limits of pictures from others, returned as for status 3
+// chat_image_open_picked_file is chat_image_open_file for the plain file at path that the user picked, within the limits of picked pictures, writing status 4 in place of 3, and returning the picture, for an animation beyond the limits of pictures from others
 extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
 
 // chat_image_open_data_uri is chat_image_open_file for the picture of a data:image/...;base64, uri
