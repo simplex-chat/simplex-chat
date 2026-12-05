@@ -11,9 +11,12 @@ import boofcv.android.ConvertBitmap
 import boofcv.struct.image.GrayU8
 import chat.simplex.common.R
 import chat.simplex.common.helpers.toUri
+import chat.simplex.common.views.helpers.copyInputStreamToFile
+import chat.simplex.common.views.helpers.createTmpFileAndDelete
 import chat.simplex.common.views.helpers.errorBitmap
 import chat.simplex.common.views.helpers.getFileName
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FileNotFoundException
 import java.net.URI
 import kotlin.math.min
@@ -80,10 +83,13 @@ internal actual fun windowShowsPictures(): Boolean = true
 
 internal actual fun ImageBitmap.rewrapped(): ImageBitmap = asAndroidBitmap().asImageBitmap()
 
-internal actual fun <T> withPickedFilePath(uri: URI, open: (String) -> T): T =
-  (androidAppContext.contentResolver.openFileDescriptor(uri.toUri(), "r") ?: throw FileNotFoundException(uri.toString())).use {
-    open("/proc/self/fd/${it.fd}")
+internal actual fun <T> withPickedFile(uri: URI, read: (File) -> T): T =
+  createTmpFileAndDelete { file ->
+    (uri.inputStream() ?: throw FileNotFoundException(uri.toString())).use { copyInputStreamToFile(it, file, MAX_PICKED_PICTURE_BYTES) }
+    read(file)
   }
+
+private const val MAX_PICKED_PICTURE_BYTES = 512L * 1024 * 1024
 
 actual fun resizeImageFileUri(uri: URI, maxSize: Int): String =
   imageFileDescriptor(uri)?.let { chatResizeImageFdUri(it, maxSize) } ?: ""

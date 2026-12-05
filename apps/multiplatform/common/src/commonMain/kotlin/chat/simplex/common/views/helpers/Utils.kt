@@ -166,18 +166,26 @@ expect fun getAppFilePath(uri: URI): String?
 expect fun getFileSize(uri: URI): Long?
 
 fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true, maxSize: IntSize = MAX_PICTURE_SIZE): ImageBitmap? =
-  when (val picture = decodePicture(PictureKey(PictureSource.PickedFile(uri), maxSize))) {
-    is PictureResult.Opened -> picture.value.bitmap
-    PictureResult.Unsupported -> pickedImageConversion(uri, withAlertOnException)
-    PictureResult.Refused -> {
-      if (withAlertOnException) showImageDecodingException()
-      null
+  try {
+    withPickedFile(uri) { file ->
+      when (val picture = decodePicture(PictureKey(PictureSource.PickedFile(file), maxSize))) {
+        is PictureResult.Opened -> picture.value.bitmap
+        PictureResult.Unsupported -> pickedImageConversion(file, withAlertOnException)
+        PictureResult.Refused -> {
+          if (withAlertOnException) showImageDecodingException()
+          null
+        }
+      }
     }
+  } catch (e: Exception) {
+    Log.e(TAG, "Unable to read the picked picture: ${e.stackTraceToString()}")
+    if (withAlertOnException) showImageDecodingException()
+    null
   }
 
-expect fun convertPickedImage(uri: URI, withAlertOnException: Boolean): ImageBitmap?
+expect fun convertPickedImage(file: File, withAlertOnException: Boolean): ImageBitmap?
 
-var pickedImageConversion: (URI, Boolean) -> ImageBitmap? = ::convertPickedImage
+var pickedImageConversion: (File, Boolean) -> ImageBitmap? = ::convertPickedImage
 
 fun getThemeFromUri(uri: URI, withAlertOnException: Boolean = true): ThemeOverrides? {
   uri.inputStream().use {
@@ -368,7 +376,7 @@ fun copyInputStreamToFile(inputStream: InputStream, destFile: File, maxBytes: Lo
 }
 
 fun savePickedWallpaperFile(uri: URI): String? =
-  if (readPictureInfo(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE)) is PictureResult.Unsupported) getBitmapFromUri(uri)?.let { saveWallpaperFile(it) }
+  if (readPickedPictureInfo(uri) is PictureResult.Unsupported) getBitmapFromUri(uri)?.let { saveWallpaperFile(it) }
   else saveWallpaperFile(uri)
 
 fun saveWallpaperFile(uri: URI): String? {

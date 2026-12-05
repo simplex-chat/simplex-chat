@@ -102,7 +102,7 @@ class ImageFileTypeTest {
     assertEquals(listOf(webp.path to 14000), requests)
     assertEquals(listOf(recorded), picked.images)
     assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(webp.toURI())), picked.content)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(webp.toURI()), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(webp), PREVIEW_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -115,7 +115,7 @@ class ImageFileTypeTest {
     assertEquals(listOf(14000), bitmapRequests)
     assertEquals(listOf("frame preview"), picked.images)
     assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(webp)), picked.content)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(webp), PREVIEW_PICTURE_SIZE), PictureKey(PictureSource.PickedFile(webp), MAX_PICTURE_SIZE)), core.opened.toList())
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(webp)), PREVIEW_PICTURE_SIZE), PictureKey(PictureSource.PickedFile(File(webp)), MAX_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -125,7 +125,7 @@ class ImageFileTypeTest {
     val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(webp))
     assertEquals(listOf("file preview 14000"), picked.images)
     assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(webp)), picked.content)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(webp), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(webp)), PREVIEW_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -135,7 +135,7 @@ class ImageFileTypeTest {
     val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(gif))
     assertEquals(listOf("file preview 14000"), picked.images)
     assertEquals(listOf<UploadContent>(UploadContent.File(gif)), picked.content)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(gif), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(gif)), PREVIEW_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -292,7 +292,7 @@ class ImageFileTypeTest {
     val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(uri))
     assertEquals(listOf(preview), picked.images)
     assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(uri)), picked.content)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(uri)), PREVIEW_PICTURE_SIZE)), core.opened.toList())
   }
 
   private fun transferable(vararg offered: Pair<DataFlavor, () -> Any>): Transferable = object : Transferable {

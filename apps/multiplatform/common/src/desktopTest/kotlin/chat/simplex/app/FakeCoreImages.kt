@@ -175,7 +175,7 @@ class FakeCoreImages {
 
   private fun bytes(source: PictureSource): ByteArray? = when (source) {
     is PictureSource.ChatFile -> if (source.cryptoArgs == null) File(source.path).readBytes() else null
-    is PictureSource.PickedFile -> File(source.uri).readBytes()
+    is PictureSource.PickedFile -> source.file.readBytes()
     is PictureSource.DataUri ->
       if (source.uri.startsWith("data:image/") && source.uri.contains(";base64,")) Base64.getDecoder().decode(source.uri.substringAfter(";base64,"))
       else null

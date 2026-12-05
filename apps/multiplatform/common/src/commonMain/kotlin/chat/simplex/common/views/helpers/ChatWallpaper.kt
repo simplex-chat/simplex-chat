@@ -332,7 +332,7 @@ sealed class WallpaperType {
 
     private fun loadImage(filename: String) {
       if (loadingImages.add(filename)) CoroutineScope(pictureDecoder).launch {
-        decodePicture(PictureKey(PictureSource.PickedFile(File(getWallpaperFilePath(filename)).toURI()), MAX_PICTURE_SIZE)).bitmap?.let {
+        decodePicture(PictureKey(PictureSource.PickedFile(File(getWallpaperFilePath(filename))), MAX_PICTURE_SIZE)).bitmap?.let {
           it.prepareToDraw()
           cachedImages[filename] = it
         }

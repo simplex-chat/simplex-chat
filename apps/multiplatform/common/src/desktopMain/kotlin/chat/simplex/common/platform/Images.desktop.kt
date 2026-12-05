@@ -156,7 +156,7 @@ internal actual fun windowShowsPictures(): Boolean =
 
 internal actual fun ImageBitmap.rewrapped(): ImageBitmap = asSkiaBitmap().asComposeImageBitmap()
 
-internal actual fun <T> withPickedFilePath(uri: URI, open: (String) -> T): T = open(uri.toFile().absolutePath)
+internal actual fun <T> withPickedFile(uri: URI, read: (File) -> T): T = read(uri.toFile())
 
 actual fun resizeImageFileUri(uri: URI, maxSize: Int): String = chatResizeImageFileUri(uri.toFile().absolutePath, maxSize)
 

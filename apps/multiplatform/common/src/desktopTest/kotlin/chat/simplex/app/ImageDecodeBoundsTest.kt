@@ -208,7 +208,7 @@ class ImageDecodeBoundsTest {
   fun testPickedImageIsOpenedAsAPickedFile() {
     val picked = fixtureFile("test.jpg").toURI()
     assertEquals(1280, assertNotNull(getBitmapFromUri(picked, withAlertOnException = false)).width)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(picked), MAX_PICTURE_SIZE)), core.opened.toList())
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(picked)), MAX_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -222,7 +222,7 @@ class ImageDecodeBoundsTest {
     pickedImageConversion = { _, _ -> ImageBitmap(1952, 1104) }
     val picked = fixtureFile("raw/blackmagic.dng").toURI()
     assertEquals(1952, assertNotNull(getBitmapFromUri(picked, withAlertOnException = false)).width)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(picked), MAX_PICTURE_SIZE)), core.opened.toList())
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(picked)), MAX_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -237,7 +237,7 @@ class ImageDecodeBoundsTest {
     val wallpaper = File(getWallpaperFilePath(fileName)).apply { writeBytes(fixtureFile("test.jpg").readBytes()) }
     try {
       assertEquals(1280, assertNotNull(loadedWallpaper(fileName)).width)
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(wallpaper.toURI()), MAX_PICTURE_SIZE)), core.opened.toList())
+      assertEquals(listOf(PictureKey(PictureSource.PickedFile(wallpaper), MAX_PICTURE_SIZE)), core.opened.toList())
     } finally {
       removeWallpaperFile(fileName)
     }
@@ -330,7 +330,7 @@ class ImageDecodeBoundsTest {
     val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
     try {
       assertContentEquals(picked.readBytes(), File(getWallpaperFilePath(fileName)).readBytes())
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(picked.toURI()), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+      assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(picked.toURI())), PREVIEW_PICTURE_SIZE)), core.opened.toList())
     } finally {
       removeWallpaperFile(fileName)
     }

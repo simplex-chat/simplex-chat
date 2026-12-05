@@ -46,7 +46,7 @@ expect fun ImageBitmap.scale(width: Int, height: Int): ImageBitmap
 expect fun isImage(uri: URI): Boolean
 
 internal expect fun writeNativeFrame(image: Long, frame: ImageBitmap): Int
-internal expect fun <T> withPickedFilePath(uri: URI, open: (String) -> T): T
+internal expect fun <T> withPickedFile(uri: URI, read: (File) -> T): T
 
 var chatImageOpen: (PictureSource, IntSize, IntArray) -> Long = ::openNativePicture
 var chatImageNextFrame: (Long, ImageBitmap) -> Int = ::writeNativeFrame
@@ -54,7 +54,7 @@ var chatImageClose: (Long) -> Unit = ::nativeChatImageClose
 
 private fun openNativePicture(source: PictureSource, maxSize: IntSize, info: IntArray): Long = when (source) {
   is PictureSource.ChatFile -> nativeChatImageOpenFile(source.path, source.cryptoArgs?.fileKey, source.cryptoArgs?.fileNonce, maxSize.width, maxSize.height, info)
-  is PictureSource.PickedFile -> withPickedFilePath(source.uri) { nativeChatImageOpenPickedFile(it, maxSize.width, maxSize.height, info) }
+  is PictureSource.PickedFile -> nativeChatImageOpenPickedFile(source.file.absolutePath, maxSize.width, maxSize.height, info)
   is PictureSource.DataUri -> nativeChatImageOpenDataUri(source.uri, maxSize.width, maxSize.height, info)
 }
 
@@ -66,7 +66,7 @@ sealed class PictureSource {
   data class ChatFile(val path: String, val cryptoArgs: CryptoFileArgs?, val length: Long, val modified: Long) : PictureSource() {
     constructor(path: String, cryptoArgs: CryptoFileArgs?) : this(path, cryptoArgs, File(path).length(), File(path).lastModified())
   }
-  data class PickedFile(val uri: URI) : PictureSource()
+  data class PickedFile(val file: File) : PictureSource()
   data class DataUri(val uri: String) : PictureSource()
 }
 
@@ -151,8 +151,11 @@ fun isJpegOrPng(data: ByteArray): Boolean = ImageFileType.JPEG.matches(data) || 
 
 fun pickedAnimation(uri: URI): ShownFrames? =
   if (isJpegOrPngFile(uri)) null
-  else (readPictureInfo(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE)) as? PictureResult.Opened)?.value
+  else (readPickedPictureInfo(uri) as? PictureResult.Opened)?.value
     ?.takeIf { it.frameCount > 1 || it.shownFrames != ShownFrames.AllFrames }?.shownFrames
+
+fun readPickedPictureInfo(uri: URI): PictureResult<PictureInfo> =
+  refusedOnError { withPickedFile(uri) { readPictureInfo(PictureKey(PictureSource.PickedFile(it), PREVIEW_PICTURE_SIZE)) } }
 
 private fun isJpegOrPngFile(uri: URI): Boolean = fileHeader(uri)?.let(::isJpegOrPng) == true
 

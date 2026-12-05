@@ -195,10 +195,10 @@ actual fun getFileSize(uri: URI): Long? {
   }
 }
 
-actual fun convertPickedImage(uri: URI, withAlertOnException: Boolean): ImageBitmap? {
+actual fun convertPickedImage(file: File, withAlertOnException: Boolean): ImageBitmap? {
   return if (Build.VERSION.SDK_INT >= 28) {
     try {
-      val source = ImageDecoder.createSource(androidAppContext.contentResolver, uri.toUri())
+      val source = ImageDecoder.createSource(file)
       ImageDecoder.decodeBitmap(source)
     } catch (e: Exception) {
       Log.e(TAG, "Unable to decode the image: ${e.stackTraceToString()}")
@@ -207,7 +207,7 @@ actual fun convertPickedImage(uri: URI, withAlertOnException: Boolean): ImageBit
       null
     }
   } else {
-    BitmapFactory.decodeFile(getAppFilePath(uri))
+    BitmapFactory.decodeFile(file.path)
   }?.asImageBitmap()
 }
 

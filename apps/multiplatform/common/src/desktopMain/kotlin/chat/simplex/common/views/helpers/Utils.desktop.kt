@@ -116,11 +116,9 @@ actual fun getAppFilePath(uri: URI): String? = uri.toFile().absolutePath
 
 actual fun getFileSize(uri: URI): Long? = uri.toFile().length()
 
-actual fun convertPickedImage(uri: URI, withAlertOnException: Boolean): ImageBitmap? =
+actual fun convertPickedImage(file: File, withAlertOnException: Boolean): ImageBitmap? =
   try {
-    uri.inputStream().use {
-      ImageIO.read(it).toComposeImageBitmap()
-    }
+    ImageIO.read(file).toComposeImageBitmap()
   } catch (e: Exception) {
     Log.e(TAG, "Error while decoding drawable: ${e.stackTraceToString()}")
     if (withAlertOnException) showImageDecodingException()
