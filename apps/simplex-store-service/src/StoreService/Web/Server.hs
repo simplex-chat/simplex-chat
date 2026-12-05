@@ -152,10 +152,12 @@ webhookResponse st = responseLBS st [(hCacheControl, "no-store")] ""
 
 -- | The badges port's app.
 webApp :: WebEnv -> Application
-webApp env = siteApp env (lBadgesSite $ listenerConfig env)
+webApp env = siteApp env (BadgesFiles <$> lBadgesSite (listenerConfig env))
+
+data SiteFiles = BadgesFiles FilePath | NamesFiles FilePath
 
 -- | Every port answers the API and the webhooks, and serves its own site's files.
-siteApp :: WebEnv -> Maybe FilePath -> Application
+siteApp :: WebEnv -> Maybe SiteFiles -> Application
 siteApp env@WebEnv {weHttp} served req respond = case pathInfo req of
   path | Just site <- served, sitePath path -> only "GET" req respond $ serveSite site path respond
   ["api", "config"] -> only "GET" req respond $ limited weHttp configLimit req respond $ respond . jsonResponse status200 =<< siteConfig (weStore env) (weOrders env) (weConfig env)
@@ -178,13 +180,17 @@ sitePath = \case
   _ -> True
 
 -- | A @".."@ check would miss separators WAI has already decoded, an absolute path, and a symlink out of the tree.
-serveSite :: FilePath -> [Text] -> Respond -> IO ResponseReceived
-serveSite siteDir path respond =
-  resolveInside siteDir (if null path then ["index.html"] else path) >>= maybe pageFile (pure . Just) >>= \case
+serveSite :: SiteFiles -> [Text] -> Respond -> IO ResponseReceived
+serveSite site path respond =
+  resolved >>= \case
     Nothing -> respond notFound
     Just (root, file) -> respond (responseFile status200 (staticHeaders root file) file Nothing)
   where
-    pageFile = case path of
+    resolved = case site of
+      BadgesFiles siteDir -> resolveInside siteDir requested
+      NamesFiles siteDir -> resolveInside siteDir requested >>= maybe (pageFile siteDir) (pure . Just)
+    requested = if null path then ["index.html"] else path
+    pageFile siteDir = case path of
       [page] | not (T.any (== '.') page) -> resolveInside siteDir [page <> ".html"]
       _ -> pure Nothing
 
@@ -597,7 +603,7 @@ logRequestException _ e = when (Warp.defaultShouldDisplayException e) $ logError
 
 -- | Each port with its app: the badges site's, and the names site's when it is served.
 webListeners :: WebEnv -> [(Int, Application)]
-webListeners env = (lBadgesPort, webApp env) : [(port, siteApp env (Just dir)) | Just (port, dir) <- [lNamesSite]]
+webListeners env = (lBadgesPort, webApp env) : [(port, siteApp env (Just (NamesFiles dir))) | Just (port, dir) <- [lNamesSite]]
   where
     ListenerConfig {lBadgesPort, lNamesSite} = listenerConfig env
 

@@ -787,7 +787,7 @@ from `GET /api/config`.
 
 With `serve_webapp = on` (all in one), the service listens on both ports, and each serves only its
 own site: every path outside `/api/` and `/webhooks/` is a file of that site, `/` and `/index.html`
-its shell, and a path of one segment without a file, as `/register`, its `.html` file. Both ports answer `/api/` and `/webhooks/`, whatever the `Host`. A reverse proxy sends
+its shell, and on the names port a path of one segment without a file, as `/register`, its `.html` file. Both ports answer `/api/` and `/webhooks/`, whatever the `Host`. A reverse proxy sends
 each domain to its own port, as the all-in-one example in [Caddy](#caddy) does. With
 `serve_webapp = off`, the service listens on `badges_port` alone, for the API and the webhooks. With
 `metrics_port`, it also listens on `127.0.0.1` on that port, for `/metrics` alone.
@@ -1251,7 +1251,7 @@ The group's owners show and switch the sale:
 ```
 
 `/sale` answers the sale's state, its presale and sale times, `codes_only` and the
-counts of waiting and unpaid orders. `/sale off` is the stop: no invoice is made for a waiting order, the
+counts of waiting and unpaid orders. Other members get the reply "Only owners can show or switch the sale." `/sale off` is the stop: no invoice is made for a waiting order, the
 waiting orders keep their places, and invoices already made stay payable. The switch is kept in the
 database, on at the start. Keep `sale_start` set after the sale.
 
@@ -1846,7 +1846,7 @@ why issuing codes lives in the service rather than in core. `//balance`, `//reco
 With `[group]` in `store_service.ini`, the service manages one group and serves six commands in
 it: `/issue` and `/bulk` for moderators and above, `/revoke <code>` for admins and owners, and
 `/balance`, `/record_refund` and `/close` for owners (see [Balances and failed orders in the
-group](#balances-and-failed-orders-in-the-group)). Each name code
+group](#balances-and-failed-orders-in-the-group)). A member who may not run a command is told who may. Each name code
 registers at the sponsor allowance's and the gas key's cost, so the group issues at most
 `[group] name_codes_per_day` of them in 24 hours, 10 by default and 0 for none (`//issue name` in
 `--run-cli` has no limit, and its codes are not counted). Raise it for a planned batch, restart the
@@ -2068,7 +2068,7 @@ amount read, so a late credit meanwhile makes it refuse rather than write. The g
 chain node delays the group's other replies by up to its three reads' timeouts. `/close` reads the chain through the client the console uses, made at
 start with `[names]`, and without `[names]` answers that names are not enabled.
 
-A member below owner gets no reply and nothing runs; a malformed command from an owner gets the usage
+A member below owner gets the reply that the command is for owners, and nothing runs; a malformed command from an owner gets the usage
 reply. The reference and the answer, with the order and invoice id that paid, are read by every
 member and kept in the service's chat database, as codes are, so the group's members must be people
 who may see them. A command the service received but had not run when it stopped is dropped with no

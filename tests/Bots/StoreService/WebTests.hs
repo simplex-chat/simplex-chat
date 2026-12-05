@@ -306,7 +306,7 @@ badgeWebTests = do
   describe "StoreService names: sites" $ do
     it "answers GET /api/config on both ports with the publishable key and the names deployment, never cached" testServesSiteConfig
     it "serves both shells as built, whatever the mode and the key" testServesShellsAsBuilt
-    it "serves each site on its own port only, whatever the Host, a path's page from its .html file, and the API on both" testEachPortServesItsSite
+    it "serves each site on its own port only, whatever the Host, a names path's page from its .html file but no badges one, and the API on both" testEachPortServesItsSite
     it "listens on the badges port alone without the names site" testOneListenerWithoutTheNamesSite
     it "serves a names asset with its type" testServesANamesAsset
     it "keeps every traversal spelling on the names port inside the names build" testNamesTraversalRefused
@@ -1269,6 +1269,7 @@ prepareStaticDir root = do
   createDirectoryIfMissing True assetDir
   LB.writeFile (root </> "secret.txt") outsideMarker
   LB.writeFile (staticDir </> "index.html") shellHtml
+  LB.writeFile (staticDir </> "register.html") namesRegisterHtml
   LB.writeFile (staticDir </> "sw.js") workerJs
   LB.writeFile (assetDir </> "main.js") assetJs
   createFileLink (".." </> ".." </> "secret.txt") (staticDir </> "assets" </> "escape.txt")
@@ -1415,6 +1416,7 @@ testEachPortServesItsSite = bounded "each port its site" $ withBothSites $ \badg
   registerPage <- webGet names "/register"
   (statusOf registerPage, responseBody registerPage) `shouldBe` (200, namesRegisterHtml)
   (statusOf <$> webGet names "/code") `shouldReturn` 404
+  (statusOf <$> webGet badges "/register") `shouldReturn` 404
   (statusOf <$> webGet names ("/assets/" <> buildHash <> "/main.js")) `shouldReturn` 404
   (statusOf <$> webGet names "/sw.js") `shouldReturn` 404
   (statusOf <$> webGet badges ("/" <> namesFontPath)) `shouldReturn` 404

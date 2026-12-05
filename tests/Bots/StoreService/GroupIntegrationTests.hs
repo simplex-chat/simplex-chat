@@ -119,7 +119,7 @@ badgeGroupIntegrationTests = do
   it "drops the old group's trackers when it creates a new group" testReplacedGroupDropsTrackers
   it "stops rather than create a second group when the group lookup fails" testGroupLookupFailureStops
   it "stops the service's lanes when its runner is cancelled" testCancelStopsLanes
-  it "issues on a privileged member's command, ignores a plain member's" testRoleGatedIssue
+  it "issues on a privileged member's command, and tells a plain member it is for moderators" testRoleGatedIssue
   it "ignores a command from a privileged member blocked for all" testBlockedMemberCommandIgnored
   it "ignores a command sent in a member support scope" testSupportScopeIgnored
   it "ignores a command sent as a live message" testLiveMessageIgnored
@@ -1148,6 +1148,7 @@ testRoleGatedIssue ps = do
         let preMember name = "#" <> groupName <> ": member " <> name
             newMember name = "#" <> groupName <> ": new member " <> name <> " is connected"
             usageReply = "#" <> groupName <> " " <> botName <> "> Usage:"
+            refusalReply = "#" <> groupName <> " " <> botName <> "> Only moderators can generate codes."
         joinGroup cc bob
         drainUntil alice [newMember "bob"]
         admitMember cc gid alice "bob"
@@ -1170,9 +1171,9 @@ testRoleGatedIssue ps = do
         sendGroupCmd alice "/issue supporter uses 0"
         waitStoredItem cc issueUsage
         codeCount cc `shouldReturn` 2
-        drainUntil alice [usageReply]
-        drainUntil bob [usageReply, preMember "alice", newMember "cath"]
-        drainUntil cath [usageReply]
+        drainUntil alice [refusalReply, usageReply]
+        drainUntil bob [refusalReply, usageReply, preMember "alice", newMember "cath"]
+        drainUntil cath [refusalReply, usageReply]
         drainConsole bob
         drainConsole cath
 
