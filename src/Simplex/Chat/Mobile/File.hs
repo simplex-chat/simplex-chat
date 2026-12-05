@@ -57,7 +57,7 @@ import Foreign.StablePtr
 import Foreign.Storable (Storable (..))
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), ShownFrames (..), closeDisplayImage, decodeResizable, hasSandboxSignature, imageFormat, maxDecodeMemoryMB, openDisplayImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, writeDisplayFrame)
+import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), ShownFrames (..), closeDisplayImage, decodeResizable, imageFormat, maxDecodeMemoryMB, openDisplayImage, openPickedImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, sandboxDecodable, writeDisplayFrame)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
@@ -216,7 +216,7 @@ cResizeImageData input maxSize png = cResizeImage LB64.encode resize input
 
 cResizeImage :: (LB.ByteString -> LB.ByteString) -> (DynamicImage -> ColourProfile -> IO (Either String LB.ByteString)) -> IO ByteString -> IO CString
 cResizeImage encode resize input = do
-  r <- runCatchExceptT $ ExceptT . uncurry resize =<< ExceptT (decodeResizable =<< input)
+  r <- runCatchExceptT $ ExceptT . uncurry resize =<< ExceptT (decodeResizable pickedImageLimits =<< input)
   newCStringFromLazyBS $ either (const "") encode r
 
 data OpenedImage = OIOpened ImageInfo | OIUnsupported | OIRefused
@@ -230,6 +230,7 @@ instance Storable OpenedImage where
       0 -> opened AllFrames
       1 -> pure OIUnsupported
       3 -> opened FirstFrame
+      4 -> opened FirstFrameBeyondReceivedLimits
       _ -> pure OIRefused
     where
       opened shown = fmap OIOpened $ ImageInfo <$> field 0 <*> field 4 <*> field 8 <*> field 12 <*> ((/= 0) <$> field 16) <*> (profile <$> field 24) <*> pure shown
@@ -246,12 +247,13 @@ instance Storable OpenedImage where
       shownCode = \case
         AllFrames -> 0
         FirstFrame -> 3
+        FirstFrameBeyondReceivedLimits -> 4
       profileCode = \case
         CPNone -> 0
         CPDisplayP3 -> 1
 
 cChatImageOpenFile :: CString -> CString -> CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
-cChatImageOpenFile cPath cKey cNonce = cOpenImage receivedImageLimits $ do
+cChatImageOpenFile cPath cKey cNonce = cOpenImage (openDisplayImage receivedImageLimits) $ do
   path <- liftIO $ peekCString cPath
   keys <- liftIO $ (,) <$> maybePeek B.packCString cKey <*> maybePeek B.packCString cNonce
   fileArgs <- liftEither $ case keys of
@@ -261,10 +263,10 @@ cChatImageOpenFile cPath cKey cNonce = cOpenImage receivedImageLimits $ do
   readImageFile receivedImageLimits $ CryptoFile path fileArgs
 
 cChatImageOpenPickedFile :: CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
-cChatImageOpenPickedFile cPath = cOpenImage pickedImageLimits $ readImageFile pickedImageLimits . CF.plain =<< liftIO (peekCString cPath)
+cChatImageOpenPickedFile cPath = cOpenImage openPickedImage $ readImageFile pickedImageLimits . CF.plain =<< liftIO (peekCString cPath)
 
 cChatImageOpenDataUri :: CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
-cChatImageOpenDataUri cUri = cOpenImage receivedImageLimits $ liftEither . parseAll dataUriP =<< liftIO (B.packCString cUri)
+cChatImageOpenDataUri cUri = cOpenImage (openDisplayImage receivedImageLimits) $ liftEither . parseAll dataUriP =<< liftIO (B.packCString cUri)
   where
     dataUriP = "data:image/" *> A.takeTill (== ';') *> ";base64," *> base64P
 
@@ -276,8 +278,8 @@ readImageFile limits = \case
     when (size > fromIntegral (memoryLimitMB limits) * 1048576) $ throwError "image file is too large"
     LB.toStrict <$> withExceptT show (CF.readFile file)
 
-cOpenImage :: ImageLimits -> ExceptT String IO ByteString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
-cOpenImage limits input maxWidth maxHeight info =
+cOpenImage :: ((Int, Int) -> ByteString -> IO (Either String DisplayImage)) -> ExceptT String IO ByteString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
+cOpenImage openImage input maxWidth maxHeight info =
   runCatchExceptT open >>= \case
     Right (Just image) -> do
       poke info $ OIOpened $ displayInfo image
@@ -289,8 +291,8 @@ cOpenImage limits input maxWidth maxHeight info =
     open = do
       when (maxWidth < 1 || maxHeight < 1) $ throwError "invalid image size"
       s <- input
-      if hasSandboxSignature s
-        then Just <$> ExceptT (openDisplayImage limits (fromIntegral maxWidth, fromIntegral maxHeight) s)
+      if sandboxDecodable s
+        then Just <$> ExceptT (openImage (fromIntegral maxWidth, fromIntegral maxHeight) s)
         else pure Nothing
 
 cChatImageNextFrame :: StablePtr DisplayImage -> Ptr Word8 -> CInt -> CInt -> IO CInt

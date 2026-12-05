@@ -2,7 +2,7 @@
 
 module ImageTests where
 
-import Codec.Picture (DynamicImage (..), GifDelay, GifLooping (..), Image (..), Palette, Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeTiff, generateImage, pixelAt, pixelMap)
+import Codec.Picture (DynamicImage (..), GifDelay, GifLooping (..), Image (..), Palette, Pixel8, PixelCMYK8 (..), PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeTiff, generateImage, pixelAt, pixelMap)
 import Codec.Picture.Gif (GifDisposalMethod (..), GifEncode (..), GifFrame (..), encodeComplexGifImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
@@ -18,9 +18,11 @@ import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Builder as BB
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
+import Data.List (sortOn)
 import qualified Data.Text as T
 import Data.Word (Word32, Word8)
-import Simplex.Chat.Image
+import Simplex.Chat.Image hiding (decodeResizable)
+import qualified Simplex.Chat.Image as Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
@@ -53,16 +55,19 @@ imageTests = do
     it "should generate preview of an image file" $ testFilePreview $ CryptoFile "tests/fixtures/test.jpg" Nothing
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
     it "should keep the fixed preview when the file is not an image" $
-      imagePreview (CryptoFile "tests/fixtures/test.pdf" Nothing) `shouldReturn` fixedImagePreview
+      imagePreview pickedImageLimits (CryptoFile "tests/fixtures/test.pdf" Nothing) `shouldReturn` fixedImagePreview
     it "should stop an image preview at its time limit" testImagePreviewTimeLimit
   describe "JPEG decoding" $ do
     it "should decode JPEG at the display size" testJpegDisplaySize
     it "should decode JPEG colour spaces" testJpegColourSpaces
     it "should refuse unsupported and malformed JPEG" testJpegRefused
+    it "should decode JPEG past the warnings of libjpeg-turbo" testJpegWarnings
+    it "should decode Adobe CMYK JPEG in its colours" testJpegAdobeCmyk
     it "should apply EXIF orientation of JPEG" testJpegOrientation
   describe "PNG decoding" $ do
     it "should decode PNG as JuicyPixels does" testPngDecoding
     it "should refuse malformed PNG and other formats" testPngRefused
+    it "should decode the pixels of PNG cut off after them" testPngCutOff
     it "should decode PNG at the display size" testPngDisplaySize
     it "should decode interlaced PNG as the same image without interlacing" testPngInterlaced
     it "should refuse interlaced PNG above the memory limit" testPngInterlacedMemory
@@ -85,6 +90,7 @@ imageTests = do
     it "should decode TIFF at the display size" $ testDisplaySizeOf $ LB.toStrict . encodeTiff . blueImage
     it "should apply the orientation of TIFF" testTiffOrientation
     it "should decode Deflate, JPEG, floating-point and CCITT TIFF" testTiffLayouts
+    it "should refuse camera RAW files" testCameraRawRefused
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -95,6 +101,7 @@ imageTests = do
     it "should write the Display P3 profile for Display P3 JPEG" testJpegProfile
     it "should write the Display P3 profile for Display P3 PNG" testPngProfile
     it "should drop colour profiles other than Display P3" testProfileDropped
+    it "should convert the colours of other profiles to sRGB or Display P3" testProfileConverted
     it "should drop the Display P3 profile above a tenth of the limit" testProfileAboveLimit
     it "should ignore inconsistent JPEG colour profiles" testJpegProfileInconsistent
 
@@ -190,7 +197,7 @@ testFullSizeQuality = do
 
 testFilePreview :: CryptoFile -> IO ()
 testFilePreview f = do
-  ImageData preview <- imagePreview f
+  ImageData preview <- imagePreview pickedImageLimits f
   T.length preview `shouldSatisfy` (<= 14000)
   preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
 
@@ -206,7 +213,7 @@ testImagePreviewTimeLimit = withTempDirectory "tests/tmp" "image-preview" $ \dir
   let path = dir </> "test.jpg"
   callProcess "mkfifo" [path]
   bracket (openFile path ReadWriteMode) hClose $ \_ ->
-    timeout 100000 (imagePreview $ CryptoFile path Nothing) `shouldReturn` Nothing
+    timeout 100000 (imagePreview pickedImageLimits $ CryptoFile path Nothing) `shouldReturn` Nothing
 
 testJpegDisplaySize :: IO ()
 testJpegDisplaySize =
@@ -240,6 +247,7 @@ testJpegRefused =
   where
     jpeg = baselineJpeg $ generateImage (\_ _ -> PixelRGB8 128 128 128) 64 48
     sof = B.length $ fst $ B.breakSubstring "\xFF\xC0" jpeg
+    sos = B.length $ fst $ B.breakSubstring "\xFF\xDA" jpeg
     patchAt i bytes = B.take i jpeg <> B.pack bytes <> B.drop (i + length bytes) jpeg
     sides w h = patchAt (sof + 5) $ concatMap (\v -> [fromIntegral (v `shiftR` 8), fromIntegral v]) [h, w :: Int]
     inputs =
@@ -247,9 +255,33 @@ testJpegRefused =
         patchAt (sof + 1) [0xC3],
         sides 65501 16,
         sides 16385 16384,
-        B.init jpeg,
-        B.take sof jpeg <> "\0" <> B.drop sof jpeg
+        B.take sos jpeg
       ]
+
+testJpegWarnings :: IO ()
+testJpegWarnings = do
+  let jpeg = baselineJpeg $ generateImage quadrant 64 32
+      sof = B.length $ fst $ B.breakSubstring "\xFF\xC0" jpeg
+      sos = B.length $ fst $ B.breakSubstring "\xFF\xDA" jpeg
+  Right (img, _) <- decodeResizable jpeg
+  forM_ [B.init jpeg, B.take sof jpeg <> "\0" <> B.drop sof jpeg] $ \input -> do
+    Right (img', _) <- decodeResizable input
+    imageData (convertRGB8 img') `shouldBe` imageData (convertRGB8 img)
+  Right (cut, _) <- decodeResizable $ B.take (sos + (B.length jpeg - sos) `div` 2) jpeg
+  imageSize cut `shouldBe` (64, 32)
+  take 1 (quadrants cut) `shouldBe` [red]
+  pixelAt (convertRGB8 cut) 63 31 `shouldBe` PixelRGB8 128 128 128
+
+testJpegAdobeCmyk :: IO ()
+testJpegAdobeCmyk = do
+  Right (img@(ImageCMYK8 _), _) <- decodeResizable $ adobeCmykJpeg $ generateImage quadrant 64 32
+  quadrants img `shouldBe` [red, green, blue, white]
+
+adobeCmykJpeg :: Image PixelRGB8 -> B.ByteString
+adobeCmykJpeg rgb = B.take 2 jpeg <> "\xFF\xEE" <> bigEndian 2 14 <> "Adobe" <> B.pack [0, 100, 0, 0, 0, 0, 0] <> B.drop 2 jpeg
+  where
+    jpeg = LB.toStrict $ encodeDirectJpegAtQualityWithMetadata 100 mempty $ pixelMap adobeInks (convertImage rgb :: Image PixelCMYK8)
+    adobeInks (PixelCMYK8 c m y k) = PixelCMYK8 (255 - c) (255 - m) (255 - y) (255 - k)
 
 testJpegOrientation :: IO ()
 testJpegOrientation = do
@@ -337,6 +369,13 @@ testPngRefused = do
       [ (pngShortImageData, "IDAT stream too short"),
         (pngSideAbove16384, "image width exceeds user limit")
       ]
+
+testPngCutOff :: IO ()
+testPngCutOff = do
+  let png = LB.toStrict $ encodePng transparentGradient
+  forM_ [12, 6] $ \cut -> do
+    Right (ImageRGBA8 img, _) <- decodeResizable $ B.take (B.length png - cut) png
+    imageData img `shouldBe` imageData transparentGradient
 
 testPngDisplaySize :: IO ()
 testPngDisplaySize =
@@ -642,6 +681,33 @@ testTiffLayouts =
   where
     colours = [red, green, blue, white]
 
+testCameraRawRefused :: IO ()
+testCameraRawRefused = do
+  raws <- mapM B.readFile cameraRawFiles
+  forM_ (raws <> cameraRawTiffs) $ \raw -> decodeError raw `shouldReturn` Just "unsupported image format"
+  decodeError (greyTiff "" 1 []) `shouldReturn` Nothing
+
+cameraRawFiles :: [FilePath]
+cameraRawFiles = ["tests/fixtures/raw/blackmagic.dng", "tests/fixtures/raw/nikon-d2h.nef"]
+
+cameraRawTiffs :: [B.ByteString]
+cameraRawTiffs =
+  [ greyTiff "CR\2\0" 1 [],
+    greyTiff "" 1 [(254, 4, 1, 1)],
+    greyTiff "" 1 [(330, 4, 1, 0)],
+    greyTiff "" 1 [(50706, 1, 4, 0x401)],
+    greyTiff "" 32803 [],
+    greyTiff "" 34892 []
+  ]
+
+greyTiff :: B.ByteString -> Int -> [(Int, Int, Int, Int)] -> B.ByteString
+greyTiff afterHeader photometric extra = "II*\0" <> word 4 (pixels + 2) <> afterHeader <> "\255\0" <> word 2 (length entries) <> B.concat (map entry entries) <> word 4 0
+  where
+    pixels = 8 + B.length afterHeader
+    entries = sortOn (\(tag, _, _, _) -> tag) $ [(256, 4, 1, 1), (257, 4, 1, 1), (258, 3, 1, 8), (262, 3, 1, photometric), (273, 4, 1, pixels), (277, 3, 1, 1), (279, 4, 1, 1)] <> extra
+    entry (tag, kind, count, value) = word 2 tag <> word 2 kind <> word 4 count <> word 4 value
+    word = littleEndianInt
+
 testScaleResearch :: IO ()
 testScaleResearch = do
   Right src <- decodeImage <$> B.readFile "tests/fixtures/preview-issue1.png"
@@ -737,8 +803,32 @@ testProfileDropped = do
         patch 128 (bigEndian 4 9) p3Profile,
         patch 160 (bigEndian 4 209) p3Profile
       ]
-    srgbPrimaries = [28576, 14581, 912, 25239, 46983, 6361, 9375, 3972, 46787]
     patch i bytes profile = B.take i profile <> bytes <> B.drop (i + B.length bytes) profile
+
+testProfileConverted :: IO ()
+testProfileConverted = do
+  displayP3 <- B.readFile displayP3File
+  let grey = generateImage (\_ _ -> PixelRGB8 128 128 128) 16 16
+  jpeg <- encodeRGB 90 Nothing grey
+  forM_ [(srgbPrimaries, CPNone), (p3Primaries, CPDisplayP3)] $ \(primaries, expected) -> do
+    let profile = linearProfile primaries
+    forM_ [withIccProfile [iccChunk 1 1 profile] jpeg, pngWithIccProfile profile $ LB.toStrict $ encodePng grey] $ \picture -> do
+      Right (img, converted) <- decodeResizable picture
+      converted `shouldBe` expected
+      let PixelRGB8 r g b = pixelAt (convertRGB8 img) 8 8
+      all linear128AsSrgb [r, g, b] `shouldBe` True
+      Right sent <- resizeImage IFJpeg 261120 img converted
+      (displayP3 `B.isInfixOf` LB.toStrict sent) `shouldBe` (expected == CPDisplayP3)
+
+linearProfile :: [Int] -> B.ByteString
+linearProfile primaries = header <> bigEndian 4 6 <> B.concat entries <> B.concat tags <> "curv" <> B.replicate 8 0
+  where
+    header = bigEndian 4 276 <> B.replicate 4 0 <> bigEndian 4 0x2100000 <> "mntrRGB XYZ " <> B.replicate 12 0 <> "acsp" <> B.replicate 28 0 <> B.concat (map (bigEndian 4) [63190, 65536, 54061]) <> B.replicate 48 0
+    entries = [sig <> bigEndian 4 offset <> bigEndian 4 size | (sig, offset, size) <- zip3 ["rXYZ", "gXYZ", "bXYZ", "rTRC", "gTRC", "bTRC"] [204, 224, 244, 264, 264, 264] [20, 20, 20, 12, 12, 12]]
+    tags = ["XYZ \0\0\0\0" <> B.concat (map (bigEndian 4) $ take 3 $ drop (3 * k) primaries) | k <- [0 .. 2]]
+
+linear128AsSrgb :: Word8 -> Bool
+linear128AsSrgb c = abs (fromIntegral c - 188 :: Int) <= 2
 
 testProfileAboveLimit :: IO ()
 testProfileAboveLimit = do
@@ -784,12 +874,18 @@ p3Profile = iccProfile "RGB " p3Primaries
 p3Primaries :: [Int]
 p3Primaries = [33759, 15807, -69, 19135, 45367, 2745, 10296, 4363, 51385]
 
+srgbPrimaries :: [Int]
+srgbPrimaries = [28576, 14581, 912, 25239, 46983, 6361, 9375, 3972, 46787]
+
 iccProfile :: B.ByteString -> [Int] -> B.ByteString
 iccProfile colourSpace primaries = header <> bigEndian 4 3 <> B.concat entries <> B.concat tags
   where
     header = bigEndian 4 228 <> B.replicate 12 0 <> colourSpace <> "XYZ " <> B.replicate 104 0
     entries = [sig <> bigEndian 4 (168 + 20 * k) <> bigEndian 4 20 | (k, sig) <- zip [0 ..] ["rXYZ", "gXYZ", "bXYZ"]]
     tags = ["XYZ \0\0\0\0" <> B.concat (map (bigEndian 4) $ take 3 $ drop (3 * k) primaries) | k <- [0 .. 2]]
+
+decodeResizable :: B.ByteString -> IO (Either String (DynamicImage, ColourProfile))
+decodeResizable = Image.decodeResizable pickedImageLimits
 
 resizedProfile :: LB.ByteString -> IO ColourProfile
 resizedProfile = fmap (either (const CPNone) snd) . decodeResizable . LB.toStrict
