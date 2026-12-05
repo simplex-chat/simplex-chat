@@ -505,6 +505,9 @@ class ChangesTest(GitRepoTest):
     def test_shared_earlier_run_script_runs_desktop_and_android_workflows(self):
         self.assertEqual(self.builds("scripts/ci/desktop-linux/earlier-run.sh"), {"desktop-linux", "android"})
 
+    def test_shared_animation_memory_scripts_run_desktop_and_android_workflows(self):
+        self.assertEqual(self.builds("scripts/ci/desktop-linux/animation-memory.sh", "scripts/ci/desktop-linux/animation-memory.c"), {"desktop-linux", "android"})
+
     def test_nix_change_runs_the_android_workflow(self):
         self.assertEqual(self.builds("flake.lock", "scripts/nix/sha256map.nix"), {"android"})
 

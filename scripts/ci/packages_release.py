@@ -95,6 +95,8 @@ BUILD_CHANGES = {
         "scripts/ci/android/**",
         ":!scripts/ci/android/README.md",
         "scripts/ci/desktop-linux/earlier-run.sh",
+        "scripts/ci/desktop-linux/animation-memory.sh",
+        "scripts/ci/desktop-linux/animation-memory.c",
         "flake.nix",
         "flake.lock",
         "scripts/nix/**",

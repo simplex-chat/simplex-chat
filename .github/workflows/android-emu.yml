@@ -394,6 +394,12 @@ jobs:
           fi
           scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/$APK" "$RUNNER_TEMP/smoke-test" ${cases:-}
 
+      - name: Measure the memory of open animations
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          adb shell am force-stop chat.simplex.app
+          scripts/ci/desktop-linux/animation-memory.sh android "$RUNNER_TEMP/animation-memory"
+
       - name: Emulator state after a failed smoke test
         if: ${{ !cancelled() && steps.smoke.outcome == 'failure' }}
         run: |
