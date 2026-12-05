@@ -328,7 +328,7 @@ sealed class WallpaperType {
   companion object {
     var cachedImages: MutableMap<String, ImageBitmap> = mutableStateMapOf()
     private val presetImages = ConcurrentHashMap<String, ImageBitmap>()
-    private val loadingImages = ConcurrentHashMap.newKeySet<String>()
+    internal val loadingImages = ConcurrentHashMap.newKeySet<String>()
 
     private fun loadImage(filename: String) {
       if (loadingImages.add(filename)) CoroutineScope(pictureDecoder).launch {

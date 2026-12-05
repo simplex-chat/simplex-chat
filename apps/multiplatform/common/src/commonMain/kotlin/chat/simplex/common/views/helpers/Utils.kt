@@ -409,6 +409,7 @@ fun removeWallpaperFile(fileName: String? = null) {
     if (it.name == fileName) it.delete()
   }
   WallpaperType.cachedImages.remove(fileName)
+  if (fileName != null) WallpaperType.loadingImages.remove(fileName)
 }
 
 fun removeWallpaperFilesFromTheme(theme: ThemeModeOverrides?) {
