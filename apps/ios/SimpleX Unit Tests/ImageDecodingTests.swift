@@ -216,6 +216,38 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testMediaItemsHaveTheirSizeBeforeTheirPreviewsAreDecoded() async throws {
+        let image = jpegHeaderURI(300, 400)
+        let video = jpegHeaderURI(400, 300)
+        let link = LinkPreview(uri: "https://simplex.chat", title: "SimpleX Chat", image: jpegHeaderURI(400, 200))
+        let items: [(content: MsgContent, preview: String, width: Int32, height: Int32)] = [
+            (.image(text: "", image: image), image, 300, 400),
+            (.video(text: "", image: video, duration: 10), video, 400, 300),
+            (.link(text: link.uri, preview: link), link.image, 400, 200)
+        ]
+        for (id, item) in items.enumerated() {
+            images.add(.dataURI(item.preview), FakeImage(status: 0, width: item.width, height: item.height, frames: [FakeFrame(duration: 0)], loopCount: 1, decodeMs: 500))
+            let chatItem = ChatItem(
+                chatDir: .directRcv,
+                meta: CIMeta.getSample(Int64(id + 1), .now, item.content.text, .rcvRead),
+                content: .rcvMsgContent(msgContent: item.content),
+                file: item.content.isImageOrVideo ? CIFile.getSample(fileId: Int64(id + 1), fileName: "media", filePath: nil, fileStatus: .rcvInvitation) : nil
+            )
+            let host = UIHostingController(rootView: ChatItemView(chat: Chat.sampleData, im: ItemsModel.shared, chatItem: chatItem, scrollToItem: { _ in }, maxWidth: 300)
+                .environmentObject(ChatModel.shared)
+                .environmentObject(AppTheme.shared)
+                .environmentObject(Chat.sampleData))
+            _ = try show(host)
+            let fitting = CGSize(width: 360, height: CGFloat.greatestFiniteMagnitude)
+            let undecoded = host.sizeThatFits(in: fitting)
+            try await waitFor { DecodedImages.shared.cached(base64ImageRequest(item.preview)) != nil }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            XCTAssertEqual(host.sizeThatFits(in: fitting), undecoded, "\(item.content.cmdString)")
+            XCTAssertGreaterThan(undecoded.height, 150, "\(item.content.cmdString)")
+        }
+    }
+
+    @MainActor
     func testChatRowsOutsideAWindowAreNotMeasured() async throws {
         let scrollView = EndlessScrollView<PictureRow>(frame: .zero)
         let window = try showRow(scrollView) { Color.clear.frame(height: 10) }
@@ -731,6 +763,11 @@ final class ImageDecodingTests: XCTestCase {
 
     private func pngDataURI() -> String {
         "data:image/png;base64,\((Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) + Data(UUID().uuidString.utf8)).base64EncodedString())"
+    }
+
+    private func jpegHeaderURI(_ width: UInt16, _ height: UInt16) -> String {
+        let frame: [UInt8] = [0xFF, 0xC0, 0x00, 0x11, 0x08, UInt8(height >> 8), UInt8(height & 0xFF), UInt8(width >> 8), UInt8(width & 0xFF), 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01]
+        return "data:image/jpg;base64,\(Data([0xFF, 0xD8] + frame + [0xFF, 0xD9]).base64EncodedString())"
     }
 
     private func imageData(_ width: Int, _ height: Int, _ type: String) throws -> Data {
