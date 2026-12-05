@@ -101,6 +101,7 @@ chat_item_pins
   pinned                INTEGER NOT NULL                                            1: pinned, 0: unpinned
   pin_ts                TEXT NOT NULL                                               pinTs of the last applied action
   pin_group_member_id   INTEGER REFERENCES group_members ON DELETE SET NULL         group member of the last applied action
+  pin_as_group          INTEGER NOT NULL DEFAULT 0                                  pending action sent as the channel
   pin_msg_body          BLOB                                                        signed x.msg.pin of the last applied action
   pin_chat_binding      TEXT
   pin_signatures        BLOB
@@ -117,7 +118,7 @@ indexes
   idx_chat_item_pins_pin_group_member_id  (pin_group_member_id)
 ```
 
-- One row per message: the last applied pin or unpin, by `pin_ts`. An action with an earlier or equal `pin_ts` is not applied (upsert with `WHERE excluded.pin_ts > chat_item_pins.pin_ts`).
+- One row per message: the last applied pin or unpin, by `pin_ts`. An action with an earlier `pin_ts` is not applied; at an equal `pin_ts` only an unpin over a pin is applied, so that every member ends in the same state (upsert with `WHERE excluded.pin_ts > chat_item_pins.pin_ts OR (excluded.pin_ts = chat_item_pins.pin_ts AND excluded.pinned < chat_item_pins.pinned)`).
 - The unique index on `chat_item_id` is partial, so that the lookups of pending rows use `idx_chat_item_pins_group_id`: on SQLite by group, author and message ID; on PostgreSQL by group, as `IS NOT DISTINCT FROM` is not an index condition there.
 - A row with `chat_item_id` NULL is an action received before its message (pending). A pending action replaces an older one in the same transaction; when the message is received, the newest pending action is linked and the others are deleted. Pending rows older than 30 days are deleted with old messages (`cleanupManager`, Commands.hs:6808).
 - A deleted chat item deletes its row by the cascade.
@@ -188,7 +189,8 @@ events
 
 ```
 each chat       items whose pinned state changes (ciPinChanged)
-                pinTs = the current time, or 1 ms after the stored pin_ts when that is later
+                pinTs = the current time in whole seconds, or 1 s after the stored pin_ts when that is later;
+                whole seconds, as the item times sent in quotes, so that pinTs reveals no finer device clock offset
 1:1 chat        contact lock; items with a shared ID; x.msg.pin per item, one batch (sendDirectContactMessages)
 group           group lock; user role >= moderator and active (assertUserGroupRole, Commands.hs:4344)
                 each item in the scope of the chat reference
@@ -216,12 +218,12 @@ flowchart TD
   F -->|found, pinnable, pinTs newer| GA["apply; event line when pinned state changed;<br>forward in the message's scope"]
   F -->|found, otherwise| GN["forward only"]
   F -->|not found| P["pending action, forward in the event's scope"]
-  P --> A["message received: newest pending action linked"]
+  P --> A["message received: newest pending action linked;<br>event line when it is a pin"]
 ```
 
 - 1:1 chats: `processEvent` (Subscriber.hs:595).
 - Groups: `processEvent` (:1092) and `processForwardedMsg` (:4152), next to `groupMsgReaction` (:2226). The role is the sender's role at receipt; in channels the signature is required (`withVerifiedMsg`, :4182).
-- An applied action is reported by `CEvtChatItemsPinned` when the item is or was pinned; the event line `CIRcvMsgPin` is by the sender (`CDGroupRcv`) or by the channel for `asGroup` (`CDChannelRcv`), at the broker time of the event; a pending action has no event line.
+- An applied action is reported by `CEvtChatItemsPinned` when the item is or was pinned; the event line `CIRcvMsgPin` is by the sender (`CDGroupRcv`) or by the channel for `asGroup` (`CDChannelRcv`), at the broker time of the event. A linked pending pin adds its event line after the message, at the broker time of the message, by the pinner or by the channel (`pin_as_group`).
 - Relays apply pins as members and forward them.
 
 ```mermaid
@@ -284,7 +286,7 @@ model            pinned items of the open chat or member support scope, newest p
                    an error is ignored without an alert (older core of a remote host)
                    updated by the items of newChatItems, chatItemsPinned, chatItemUpdated and chatItemsDeleted
                    items of a removed member dropped; cleared with the chat
-can pin          1:1 chats: the contact is ready; notes: always; groups: user role >= moderator, member active
+can pin          1:1 chats: messages can be sent to the contact (sndReady); notes: always; groups: user role >= moderator, member active
                  the core refuses items without a shared ID in 1:1 chats and groups
 item menu        Pin / Unpin, after Forward
 selection        Pin / Unpin in the toolbar: Unpin when all selected are pinned
