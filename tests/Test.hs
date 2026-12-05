@@ -55,9 +55,6 @@ import OperatorTests
 import RandomServers
 import RemoteTests
 import Test.Hspec hiding (it)
-#if !MIN_VERSION_hspec(2,10,10)
-import Test.Hspec.Core.Spec (sequential)
-#endif
 import UnliftIO.Temporary (withTempDirectory)
 import ValidNames
 import ViewTests
@@ -126,9 +123,7 @@ main = do
             ]
             serviceSchemaDumpDBOpts
             "apps/simplex-store-service/src/StoreService/Store/SQLite/store_service_schema.sql"
-#if MIN_VERSION_base(4,18,0)
       sequential $ describe "Bot API docs" apiDocsTest
-#endif
       around tmpBracket $ describe "WebRTC encryption" webRTCTests
 #endif
       describe "Supporter badges" badgeTests

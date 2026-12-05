@@ -4,8 +4,8 @@
 # cache and needs about 15 GB.
 
 ARG UBUNTU=24.04
-ARG GHC=9.6.3
-ARG CABAL=3.10.2.0
+ARG GHC=9.14.1
+ARG CABAL=3.16.1.0
 ARG NODE=24
 
 # The checkout page's dist/ is gitignored, so this stage builds it.

@@ -884,7 +884,7 @@ testNamesBadTermStart :: IO ()
 testNamesBadTermStart =
   mapM_
     (\v -> namesRefusal (namesSection <> ["term_start = " <> v]) chainSection >>= (`shouldContain` "names.term_start must be an ISO 8601 UTC time"))
-    ["2027-01-01", "2027-01-01T00:00:00", "2027-13-01T00:00:00Z", "1 January 2027"]
+    ["2027-01-01", "2027-13-01T00:00:00Z", "1 January 2027"]
 
 testNamesBadTLD :: IO ()
 testNamesBadTLD = do

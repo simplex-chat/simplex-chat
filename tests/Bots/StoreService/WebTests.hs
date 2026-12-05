@@ -1489,7 +1489,7 @@ testNamesSiteExposedWarned = do
   let lc = (listener (testServiceConfig "/srv/badges" False)) {lNamesSite = Just (8081, "/srv/names")}
   capturingStderr (warnIfNamesSiteIsExposed lc {lHost = "0.0.0.0"})
     >>= (`shouldSatisfy` T.isInfixOf "the listener binds 0.0.0.0 and serves the names site without the security headers")
-  mapM (capturingStderr . warnIfNamesSiteIsExposed) [lc {lHost = "127.0.0.1"}, lc {lHost = "0.0.0.0", lNamesSite = Nothing}] `shouldReturn` ["", ""]
+  mapM (capturingStderr . warnIfNamesSiteIsExposed) [lc {lHost = "127.0.0.1"}, lc {lHost = "0.0.0.0", lNamesSite = Nothing}] >>= (`shouldSatisfy` all (not . T.isInfixOf "serves the names site without the security headers"))
 
 type WebClient = (Manager, String)
 

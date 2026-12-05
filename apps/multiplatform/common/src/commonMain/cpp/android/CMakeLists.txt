@@ -49,10 +49,6 @@ add_library( simplex SHARED IMPORTED )
 set_target_properties( simplex PROPERTIES IMPORTED_LOCATION
     ${CMAKE_SOURCE_DIR}/libs/${ANDROID_ABI}/libsimplex.so)
 
-add_library( support SHARED IMPORTED )
-set_target_properties( support PROPERTIES IMPORTED_LOCATION
-    ${CMAKE_SOURCE_DIR}/libs/${ANDROID_ABI}/libsupport.so)
-
 target_compile_options(app-lib PRIVATE
     -g0
 )
@@ -70,7 +66,7 @@ target_link_options(app-lib PRIVATE
 target_link_libraries( # Specifies the target library.
     app-lib
 
-    simplex support
+    simplex
 
     # Links the target library to the log library
     # included in the NDK.

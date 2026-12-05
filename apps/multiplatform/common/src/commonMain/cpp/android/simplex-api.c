@@ -1,6 +1,10 @@
 #include <jni.h>
 #include <string.h>
 #include <stdint.h>
+#include <stddef.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 //#include <stdlib.h>
 //#include <android/log.h>
 
@@ -9,10 +13,6 @@ void free(void *ptr);
 
 // from the RTS
 void hs_init_with_rtsopts(int * argc, char **argv[]);
-
-// from android-support
-void setLineBuffering(void);
-int pipe_std_to_socket(const char * name);
 
 extern void __svfscanf(void){};
 extern void __vfwscanf(void){};
@@ -25,6 +25,30 @@ extern void __rel_iplt_start(void){};
 // Android 9 only, not 13
 extern void reallocarray(void){};
 
+static int pipe_std_to_socket(const char *name) {
+    int localsocket, len;
+    if ((localsocket = socket(AF_UNIX, SOCK_STREAM, 0)) == -1) {
+        return 1;
+    }
+
+    size_t name_len = strlen(name);
+    struct sockaddr_un remote;
+
+    remote.sun_path[0] = '\0';
+    strcpy(remote.sun_path + 1, name);
+    remote.sun_family = AF_UNIX;
+
+    len = 1 + name_len + offsetof(struct sockaddr_un, sun_path);
+
+    if (connect(localsocket, (struct sockaddr *) &remote, len) == -1) {
+        return 1;
+    }
+    dup2(localsocket, STDOUT_FILENO);
+    dup2(localsocket, STDERR_FILENO);
+
+    return 0;
+}
+
 JNIEXPORT jint JNICALL
 Java_chat_simplex_common_platform_CoreKt_pipeStdOutToSocket(JNIEnv *env, __unused jclass clazz, jstring socket_name) {
     const char *name = (*env)->GetStringUTFChars(env, socket_name, JNI_FALSE);
@@ -35,18 +59,18 @@ Java_chat_simplex_common_platform_CoreKt_pipeStdOutToSocket(JNIEnv *env, __unuse
 
 JNIEXPORT void JNICALL
 Java_chat_simplex_common_platform_CoreKt_initHS(__unused JNIEnv *env, __unused jclass clazz) {
-    int argc = 5;
+    int argc = 6;
     char *argv[] = {
         "simplex",
         "+RTS", // requires `hs_init_with_rtsopts`
         "-A64m", // chunk size for new allocations
         "-H64m", // initial heap size
         "-xn", // non-moving GC
+        "-xr16G",
         NULL
     };
     char **pargv = argv;
     hs_init_with_rtsopts(&argc, &pargv);
-    setLineBuffering();
 }
 
 // from simplex-chat

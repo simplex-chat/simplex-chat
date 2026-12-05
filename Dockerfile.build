@@ -7,8 +7,8 @@ FROM ubuntu:${TAG}@${HASH} AS build
 
 # Ubuntu archive state that all apt packages are installed from; bump it to pick up package updates
 ARG UBUNTU_SNAPSHOT=20261021T000000Z
-ARG GHC=9.6.3
-ARG CABAL=3.10.2.0
+ARG GHC=9.14.1
+ARG CABAL=3.16.1.0
 ARG GHCUP_VER=0.2.6.2
 ARG GHCUP_HASH_AMD64=9ed5da5449b48043a0d17e767c05d2ef585e25a639bb934329496c6d2fad9cf8
 ARG GHCUP_HASH_ARM64=65a5f05120288ee4f1a81d28825374b6af317456a351a586adfce90c6dc29e3b
@@ -28,6 +28,7 @@ ARG USER_NAME=builder
 # apt still verifies every index against the GPG-signed InRelease files.
 RUN sed -i -E "s#http://(archive|security|ports)\.ubuntu\.com/ubuntu(-ports)?/?#https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}/#" \
         $(grep -rlsE 'http://(archive|security|ports)\.ubuntu\.com' /etc/apt/sources.list /etc/apt/sources.list.d) && \
+    echo 'Acquire::Retries "10";' > /etc/apt/apt.conf.d/80-retries && \
     apt-get -o Acquire::https::Verify-Peer=false update --error-on=any && \
     apt-get -o Acquire::https::Verify-Peer=false install -y ca-certificates
 
@@ -62,8 +63,8 @@ RUN apt-get update --error-on=any && \
                        python3 \
                        python3-venv \
                        xz-utils \
-                       unzip &&\
-    ln -s /bin/fusermount /bin/fusermount3 || :
+                       unzip && \
+    { ln -s /bin/fusermount /bin/fusermount3 || :; }
 
 RUN apt-get install -y fonts-droid-fallback \
                        fonts-lato \
