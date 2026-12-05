@@ -230,6 +230,7 @@ instance Storable OpenedImage where
       0 -> opened AllFrames
       1 -> pure OIUnsupported
       3 -> opened FirstFrame
+      4 -> opened FirstFrameBeyondReceivedLimits
       _ -> pure OIRefused
     where
       opened shown = fmap OIOpened $ ImageInfo <$> field 0 <*> field 4 <*> field 8 <*> field 12 <*> ((/= 0) <$> field 16) <*> (profile <$> field 24) <*> pure shown
@@ -246,6 +247,7 @@ instance Storable OpenedImage where
       shownCode = \case
         AllFrames -> 0
         FirstFrame -> 3
+        FirstFrameBeyondReceivedLimits -> 4
       profileCode = \case
         CPNone -> 0
         CPDisplayP3 -> 1

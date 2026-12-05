@@ -86,7 +86,7 @@ data ImageInfo = ImageInfo
   }
   deriving (Eq, Show)
 
-data ShownFrames = AllFrames | FirstFrame
+data ShownFrames = AllFrames | FirstFrame | FirstFrameBeyondReceivedLimits
   deriving (Eq, Show)
 
 data DisplayImage = DisplayImage
