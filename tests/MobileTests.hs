@@ -905,21 +905,26 @@ testImageAdobeCmykCApi _ = do
 testImageFixturesCApi :: TestParams -> IO ()
 testImageFixturesCApi _ = do
   avif <- B.readFile avifFixture
+  webp <- B.readFile "./tests/fixtures/webp/lossy.webp"
   fileOpens <- forM files $ \file -> (JK.fromString file J..=) <$> recordOpens (\w h info -> withCString (fixture file) $ \path -> cChatImageOpenFile path nullPtr nullPtr w h info)
   pickedOpens <- forM files $ \file -> (JK.fromString file J..=) <$> recordOpens (\w h info -> withCString (fixture file) $ \path -> cChatImageOpenPickedFile path w h info)
-  uriOpens <- forM (uris avif) $ \uri -> (JK.fromString (BS.unpack uri) J..=) <$> recordOpens (\w h info -> B.useAsCString uri $ \cUri -> cChatImageOpenDataUri cUri w h info)
+  uriOpens <- forM (uris avif webp) $ \uri -> (JK.fromString (BS.unpack uri) J..=) <$> recordOpens (\w h info -> B.useAsCString uri $ \cUri -> cChatImageOpenDataUri cUri w h info)
   writeFixture "api/images/open-frames" $ J.object ["chat_image_open_file" J..= J.object fileOpens, "chat_image_open_picked_file" J..= J.object pickedOpens, "chat_image_open_data_uri" J..= J.object uriOpens]
   where
-    files = ["test.jpg", "test.bmp", "test.tiff", "tiff/deflate.tiff", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp", "webp/animated-4097x128.webp", "test.pdf", "missing.jpg"]
+    files = ["test.jpg", "test.bmp", "test.tiff", "tiff/deflate.tiff", "logo-large-rgba.png", "webp/lossless-alpha.webp", "webp/animated.webp", "webp/animated-4097x128.webp", "gif/animated-4320x4321.gif", "raw/blackmagic.dng", "test.pdf", "missing.jpg"]
     fixture = ("./tests/fixtures/" <>)
-    uris avif =
+    uris avif webp =
       [ "data:image/gif;base64," <> B64.encode (gifAnimation (4, 2) (LoopingRepeat 2) [gifFrame (4, 2) delay $ \_ _ -> colour | (colour, delay) <- [(0, 10), (1, 25), (2, 0)]]),
         "data:image/jpg;base64," <> B64.encode rotated,
         "data:image/jpg;base64," <> B.take 100 (B64.encode rotated),
+        "data:image/png;base64," <> B64.encode (LB.toStrict $ encodePng small),
+        "data:image/webp;base64," <> B64.encode webp,
         "data:image/bmp;base64," <> B64.encode (LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16),
+        "data:image/tiff;base64," <> B64.encode (LB.toStrict $ encodeTiff small),
         "data:image/avif;base64," <> B64.encode avif
       ]
     rotated = jpegWithExif False 8 6 $ baselineJpeg $ generateImage quadrant 64 32
+    small = generateImage (\x y -> quadrant (x * 4) (y * 4)) 16 8
     recordOpens open = J.object <$> forM [(16, 16), (1024, 1024), (4320, 4320)] (\(w, h) -> (JK.fromString (show w <> "x" <> show h) J..=) <$> recordOpen (open w h))
     recordOpen open = allocaBytes 28 $ \info -> do
       image <- open $ castPtr info
