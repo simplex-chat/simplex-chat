@@ -25,6 +25,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
+import java.io.File
 import java.net.URI
 import java.util.Base64
 import java.util.Collections
@@ -62,7 +63,9 @@ val PREVIEW_PICTURE_SIZE = IntSize(1024, 1024)
 val MAX_PICTURE_SIZE = IntSize(MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
 
 sealed class PictureSource {
-  data class ChatFile(val path: String, val cryptoArgs: CryptoFileArgs?) : PictureSource()
+  data class ChatFile(val path: String, val cryptoArgs: CryptoFileArgs?, val length: Long, val modified: Long) : PictureSource() {
+    constructor(path: String, cryptoArgs: CryptoFileArgs?) : this(path, cryptoArgs, File(path).length(), File(path).lastModified())
+  }
   data class PickedFile(val uri: URI) : PictureSource()
   data class DataUri(val uri: String) : PictureSource()
 }
