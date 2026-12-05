@@ -45,6 +45,7 @@ flowchart LR
 
 - Opens: Another address, in red.
 - Note: Set your address on the name at simplex.domains first.
+- Text button: Edit links on simplex.domains, which opens https://simplex.domains/ in the browser.
 - Move into this app: off.
 
 Refusals, as an alert on 2·1:
