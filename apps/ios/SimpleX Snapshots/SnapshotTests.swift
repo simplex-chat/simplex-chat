@@ -232,6 +232,57 @@ final class SnapshotTests: XCTestCase {
         XCTAssertEqual(ThemeWallpaper(image: "data:image/png;base64,AAAA").importFromString(), ThemeWallpaper())
     }
 
+    func testMemoryOfSharedPictures() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard (env["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let encrypt = privacyEncryptLocalFilesGroupDefault.get()
+        privacyEncryptLocalFilesGroupDefault.set(false)
+        defer { privacyEncryptLocalFilesGroupDefault.set(encrypt) }
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let quality = [kCGImageDestinationLossyCompressionQuality: 0.9] as [CFString: Any]
+        let progressive = quality.merging([kCGImagePropertyJFIFDictionary: [kCGImagePropertyJFIFIsProgressive: true]]) { a, _ in a }
+        let pictures = [
+            ("48 MP baseline JPEG", try writePicture(8000, 6000, "public.jpeg", quality, noiseOnly: false)),
+            ("24 MP progressive JPEG", try writePicture(6000, 4000, "public.jpeg", progressive, noiseOnly: false)),
+            ("20 MB PNG", try writePicture(2600, 2600, "public.png", [:], noiseOnly: true)),
+            ("24 MP TIFF", try writePicture(6000, 4000, "public.tiff", [:], noiseOnly: false))
+        ]
+        var measured: [[String: Any]] = []
+        for (name, url) in pictures {
+            defer { try? FileManager.default.removeItem(at: url) }
+            var shared: SharedImage?
+            let memory = footprintPeak {
+                shared = saveSharedImage(url, maxSize: 2000)
+                if case let .picture(image, _)? = shared { _ = resizeImageToStrSizeSync(image, maxDataSize: 14000) }
+            }
+            if case let .picture(_, file)? = shared { try? FileManager.default.removeItem(at: getAppFilePath(file.filePath)) }
+            XCTAssertNotNil(shared, name)
+            let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+            measured.append(["picture": name, "fileMB": megabytes(Int64(bytes)), "beforeMB": megabytes(memory.before), "peakMB": megabytes(memory.peak), "increaseMB": megabytes(memory.peak - memory.before)])
+        }
+        try writeMeasurements(env, "share-extension-pictures", measured)
+    }
+
+    func testMemoryOfOpenAnimations() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard (env["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let url = try writeAnimation(1920, 1920, frames: 2)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let request = ImageRequest(.file(url, nil, 1), maxWidth: 900, maxHeight: 2700)
+        var animations: [(frames: ImageFrames, shown: ImageFrame)] = []
+        var measured: [[String: Any]] = []
+        let before = physFootprint()
+        for count in [10, 20, 40] {
+            while animations.count < count {
+                guard case let .opened(frames) = openImage(request), frames.frameCount == 2, let shown = frames.nextFrame() else { return XCTFail("animation \(animations.count + 1)") }
+                animations.append((frames, shown))
+            }
+            measured.append(["animations": count, "beforeMB": megabytes(before), "footprintMB": megabytes(physFootprint()), "increaseMB": megabytes(physFootprint() - before)])
+        }
+        animations = []
+        try writeMeasurements(env, "open-animations", measured)
+    }
+
     func testIceCandidateIndexValidation() async {
         let responses = CallResponses()
         let client = WebRTCClient({ await responses.add($0) }, .constant(nil))
@@ -489,6 +540,101 @@ private func pngData(_ width: Int, _ height: Int) -> Data {
     let format = UIGraphicsImageRendererFormat.default()
     format.scale = 1
     return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).pngData { _ in }
+}
+
+private func physFootprint() -> Int64 {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    return result == KERN_SUCCESS ? Int64(info.phys_footprint) : 0
+}
+
+private final class FootprintPeak: @unchecked Sendable {
+    private let lock = NSLock()
+    private var bytes: Int64 = 0
+
+    func record() {
+        let footprint = physFootprint()
+        lock.lock()
+        bytes = max(bytes, footprint)
+        lock.unlock()
+    }
+
+    var value: Int64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return bytes
+    }
+}
+
+private func footprintPeak(_ operation: () -> Void) -> (before: Int64, peak: Int64) {
+    let before = physFootprint()
+    let peak = FootprintPeak()
+    let sampler = Thread {
+        while !Thread.current.isCancelled {
+            peak.record()
+            usleep(1000)
+        }
+    }
+    sampler.start()
+    operation()
+    sampler.cancel()
+    peak.record()
+    return (before, peak.value)
+}
+
+private func megabytes(_ bytes: Int64) -> Double {
+    (Double(bytes) / 1_048_576 * 10).rounded() / 10
+}
+
+private func writeMeasurements(_ env: [String: String], _ name: String, _ measured: [[String: Any]]) throws {
+    let dir = URL(fileURLWithPath: env["SNAPSHOT_DIR"] ?? NSTemporaryDirectory() + "snapshots", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let data = try JSONSerialization.data(withJSONObject: measured, options: [.prettyPrinted, .sortedKeys])
+    try data.write(to: dir.appendingPathComponent("memory-\(name).json"))
+    print("memory of \(name): \(String(decoding: data, as: UTF8.self))")
+}
+
+private func noiseImage(_ width: Int, _ height: Int, noiseOnly: Bool) throws -> CGImage {
+    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    if noiseOnly {
+        arc4random_buf(try XCTUnwrap(context.data), width * height * 4)
+    } else {
+        let gradient = try XCTUnwrap(CGGradient(colorsSpace: space, colors: [UIColor.systemTeal.cgColor, UIColor.systemOrange.cgColor] as CFArray, locations: nil))
+        context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: width, y: height), options: [])
+        var tile = [UInt8](repeating: 0, count: 256 * 256 * 4)
+        arc4random_buf(&tile, tile.count)
+        let noise = try XCTUnwrap(CGImage(width: 256, height: 256, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 1024, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: try XCTUnwrap(CGDataProvider(data: Data(tile) as CFData)), decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        context.setAlpha(0.2)
+        context.draw(noise, in: CGRect(x: 0, y: 0, width: 256, height: 256), byTiling: true)
+    }
+    return try XCTUnwrap(context.makeImage())
+}
+
+private func writePicture(_ width: Int, _ height: Int, _ type: String, _ properties: [CFString: Any], noiseOnly: Bool) throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try autoreleasepool {
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, type as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try noiseImage(width, height, noiseOnly: noiseOnly), properties as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+    }
+    return url
+}
+
+private func writeAnimation(_ width: Int, _ height: Int, frames: Int) throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try autoreleasepool {
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, "com.compuserve.gif" as CFString, frames, nil))
+        CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        for _ in 0 ..< frames {
+            CGImageDestinationAddImage(destination, try noiseImage(width, height, noiseOnly: false), [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.1]] as CFDictionary)
+        }
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+    }
+    return url
 }
 
 private actor CallResponses {
