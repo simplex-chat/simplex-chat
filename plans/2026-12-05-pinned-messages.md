@@ -1,25 +1,16 @@
 # Pinned messages
 
-Status: plan; principles P1-P4 decided by the user on 2026-12-05. Code references: master `569c95310`.
+Status: plan, revised after review round 1. Code references: master `569c95310`.
 
 The request:
 
 > implement pinning single or multiple messages to any chat by an owner, admin or moderator
 
-Feature requests: #3749, #6263, #8337 (closed as a duplicate of #4349, itself a duplicate of #3749), #3527.
-
-Decisions:
-
-| ID | Decision |
-|---|---|
-| P1 | 1:1 chats: either contact pins or unpins any message; the pin is sent to the other contact. |
-| P2 | Members who join later receive the pinned messages and their pins with the group history, also beyond the 100 most recent messages; nothing without history. |
-| P3 | A pin or unpin adds an event line to the chat, without a notification. |
-| P4 | No limit on the number of pins in a chat. |
+Feature requests: #3749, #6263, #8337.
 
 ## 1. What users see
 
-Before: a message cannot be kept visible; an announcement in a group or channel scrolls away, and a new member sees it only among the last 100 messages of the history.
+Before: a message cannot be kept visible. An announcement in a group or channel scrolls away, and a member who joins later receives it only among the last 100 messages of the history.
 
 After:
 
@@ -28,20 +19,23 @@ After:
 | 1:1 chat | either contact | both contacts |
 | group | owners, admins, moderators | all members |
 | channel | owners, admins, moderators | all subscribers |
-| business chat | business owners, admins, moderators | all participants |
+| business chat | owners, admins, moderators of the business | all participants |
 | member support chat | owners, admins, moderators | the member and the moderators of that chat |
 | private notes | the user | the user |
 
-- Any message with content can be pinned: text, link, image, video, voice, file, chat link. Reports, deleted, moderated and blocked messages, events and calls cannot be pinned.
+- Messages with content can be pinned: text, link, image, video, voice, file, chat link. Reports, deleted, moderated and blocked messages, events and calls cannot be pinned.
 - In groups, a moderator pins any message, also one of an owner.
 - Several messages are pinned at once from the selection toolbar.
-- The pinned bar at the top of the chat shows the latest pin: "Pinned message" with one pin, "Pinned message 2 of 3" with more, and one line of its text. A tap scrolls to the message and shows the next older pin. A list button shows all pins, newest first.
+- The pinned bar at the top of the chat shows the latest pin: "Pinned message" with one pin, "Pinned message 2 of 3" with more, and one line of its text. With a tap on the bar, the chat is scrolled to the message, and the bar then shows the next older pin. With the list button, all pins are listed, newest first.
 - A pinned message has a pin mark next to its time.
-- A pin or unpin adds an event line, "alice pinned a message", "you unpinned a message"; a tap on it scrolls to the message. No notification and no unread count. Private notes have no event line.
+- A pin or unpin adds an event line to the chat, such as "alice pinned a message" or "you unpinned a message"; with a tap on the line, the chat is scrolled to the message. The line has no notification and no unread count. Private notes have no event lines.
 - In a channel, a pin by an owner in the main chat is shown as by the channel, as the owner's posts are.
-- A deleted, moderated or blocked message is not shown as pinned. An edited message is shown with its current text.
-- A member who joins a group or channel with "Recent history" on receives each pinned message with the history, and its pin.
-- An app or a core of an earlier release ignores pins; a pin reaches members who receive messages through such a forwarding admin or relay only after it is upgraded.
+- A deleted, moderated or blocked message is not shown as pinned; a message removed by the chat's message retention or by its disappearing timer loses its pin. An edited message is shown with its current text.
+- When two people pin and unpin one message at the same time, every participant ends with the action of the later time.
+- A member who joins a group or channel with "Recent history" on receives the 100 most recent pins of current owners, admins and moderators, with their messages, also when the messages are older than the 100 most recent ones.
+- A member who joined after a message had left the 100-message history, and before the message was pinned, does not see that pin. The pin is applied if the message is received later.
+- An app or a core of an earlier release ignores pins. A forwarding admin or a relay of an earlier release does not forward pins, so its members do not receive them.
+- The public web page of a channel is unchanged.
 
 ```
 ┌──────────────────────────────────────┐
@@ -72,73 +66,69 @@ x.msg.pin params
   scope      msgScope     optional: member support scope of the message
   asGroup    boolean      optional: sent only as true, by an owner pinning as the channel
   pin        boolean      true: pin, false: unpin
+  pinTs      timestamp    time of the action, set by the sender
 ```
 
 ```
 Protocol.hs
-  ChatMsgEvent          XMsgPin {msgId :: SharedMsgId, memberId :: Maybe MemberId, scope :: Maybe MsgScope, asGroup :: Maybe Bool, pin :: Bool}, after XMsgReact (:490)
+  ChatMsgEvent          XMsgPin {msgId, memberId, scope, asGroup, pin :: Bool, pinTs :: UTCTime}, after XMsgReact (:490)
   CMEventTag            XMsgPin_ "x.msg.pin": strEncode (:1209), strP (:1270), toCMEventTag (:1333)
-  appJsonToCM           XMsgPin <$> p "msgId" <*> opt "memberId" <*> opt "scope" <*> opt "asGroup" <*> p "pin" (:1519)
-  chatToAppMessage      "memberId" .=? , "scope" .=? , "asGroup" .=? , "msgId", "pin" (:1604)
+  appJsonToCM           XMsgPin <$> p "msgId" <*> opt "memberId" <*> opt "scope" <*> opt "asGroup" <*> p "pin" <*> p "pinTs" (:1519)
+  chatToAppMessage      "memberId" .=? , "scope" .=? , "asGroup" .=? , "msgId", "pin", "pinTs" (:1604)
   isForwardedGroupMsg   True (:552)
-  requiresSignature     True (:1442): always signed by groupMsgSigning (Internal.hs:2424), required in channels (withVerifiedMsg, Subscriber.hs:4201)
-  hasNotification       False (:1408)
-  hasDeliveryReceipt    False (:1434)
+  requiresSignature     True (:1442): signed by groupMsgSigning (Internal.hs:2424), required in channels (withVerifiedMsg, Subscriber.hs:4201)
 ```
 
 - The chat protocol version is unchanged.
 - A core of an earlier release parses the event as XUnknown and emits a logged error event only: 1:1 chats Subscriber.hs:617, groups :1142, which neither app decodes. As a forwarding admin of a group (`isUserGrpFwdRelay`, :3911) or as a relay it creates no delivery task for the event (:1143).
-- `docs/protocol/simplex-chat.md` and `docs/protocol/simplex-chat.schema.json`: the event and its receiver rules.
+- A forwarded x.msg.pin requires an author (`withAuthor`, Subscriber.hs:4177): a pin forwarded as the channel (`FwdChannel`, :4139) is rejected.
+- `pinTs` more than one day after the broker time of the event: the event is rejected.
+- `docs/protocol/simplex-chat.md`, `docs/protocol/simplex-chat.schema.json`: the event and its receiver rules; `docs/protocol/channels-protocol.md` (:111-127): x.msg.pin in the table of signed events.
 
 ## 3. Database
 
-Migration `M20261205_pinned_items`, SQLite and Postgres.
+Migration `M20261205_chat_item_pins`, SQLite (STRICT) and Postgres.
 
 ```
 chat_item_pins
-  chat_item_pin_id            INTEGER PRIMARY KEY
-  user_id                     INTEGER NOT NULL REFERENCES users ON DELETE CASCADE
-  contact_id                  INTEGER REFERENCES contacts ON DELETE CASCADE
-  group_id                    INTEGER REFERENCES groups ON DELETE CASCADE
-  note_folder_id              INTEGER REFERENCES note_folders ON DELETE CASCADE
-  chat_item_id                INTEGER UNIQUE REFERENCES chat_items ON DELETE CASCADE      NULL until the message is received
-  item_member_id              BLOB                                                        member ID of the author; NULL in 1:1 chats, notes, channel posts
-  shared_msg_id               BLOB                                                        NULL in notes
-  pin_sent                    INTEGER NOT NULL                                            1: pinned by the user
-  pinned_by_group_member_id   INTEGER REFERENCES group_members ON DELETE SET NULL         group member who pinned
-  pinned_as_group             INTEGER NOT NULL DEFAULT 0
-  pinned_at                   TEXT NOT NULL                                               broker time of the event; local time of the user's pin
-  pin_msg_body                BLOB                                                        signed x.msg.pin
-  pin_chat_binding            TEXT
-  pin_signatures              BLOB
-  created_at                  TEXT NOT NULL
-  updated_at                  TEXT NOT NULL
+  chat_item_pin_id      INTEGER PRIMARY KEY
+  contact_id            INTEGER REFERENCES contacts ON DELETE CASCADE
+  group_id              INTEGER REFERENCES groups ON DELETE CASCADE
+  note_folder_id        INTEGER REFERENCES note_folders ON DELETE CASCADE
+  chat_item_id          INTEGER UNIQUE REFERENCES chat_items ON DELETE CASCADE      NULL while the message is not received
+  item_member_id        BLOB                                                        member ID of the author; NULL in 1:1 chats, notes, channel posts
+  shared_msg_id         BLOB                                                        NULL in notes
+  pinned                INTEGER NOT NULL                                            1: pinned, 0: unpinned
+  pin_ts                TEXT NOT NULL                                               pinTs of the last applied action
+  pin_group_member_id   INTEGER REFERENCES group_members ON DELETE SET NULL         group member of the last applied action
+  pin_msg_body          BLOB                                                        signed x.msg.pin of the last applied action
+  pin_chat_binding      TEXT
+  pin_signatures        BLOB
+  created_at            TEXT NOT NULL
+  updated_at            TEXT NOT NULL
 ```
 
 ```
 indexes
-  idx_chat_item_pins_user_id                    (user_id)
-  idx_chat_item_pins_contact_id                 (contact_id)
-  idx_chat_item_pins_note_folder_id             (note_folder_id)
-  idx_chat_item_pins_pinned_by_group_member_id  (pinned_by_group_member_id)
-  idx_chat_item_pins_group_shared_msg_id        (group_id, item_member_id, shared_msg_id)
+  idx_chat_item_pins_contact_id           (contact_id)
+  idx_chat_item_pins_group_id             (group_id, item_member_id, shared_msg_id)
+  idx_chat_item_pins_note_folder_id       (note_folder_id)
+  idx_chat_item_pins_pin_group_member_id  (pin_group_member_id)
 ```
 
-- One row per pinned message; an unpin deletes the row; a deleted chat item deletes it by the cascade.
-- A row with `chat_item_id` NULL is a pin received before its message (pending).
-- The pin of a message that is deleted, moderated or blocked is kept and not shown (section 4.1).
-- Postgres: `BIGINT`/`BYTEA`/`TIMESTAMPTZ`/`SMALLINT`, as in `M20261113_item_priority`.
+- One row per message: the last applied pin or unpin, by `pin_ts`. An action with an earlier or equal `pin_ts` is not applied (upsert with `WHERE excluded.pin_ts > chat_item_pins.pin_ts`).
+- A row with `chat_item_id` NULL is an action received before its message (pending). A pending action replaces an older one in the same transaction; when the message is received, the newest pending action is linked and the others are deleted. Pending rows older than 30 days are deleted with old messages (`cleanupManager`, Commands.hs:6808).
+- A deleted chat item deletes its row by the cascade.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Pending: x.msg.pin pin, message not received
-  [*] --> Pinned: pin of a received message
-  Pending --> Pinned: message received
-  Pending --> [*]: x.msg.pin unpin
-  Pinned --> Pinned: pin again, new pinned_at
-  Pinned --> Hidden: message deleted, moderated or blocked
-  Pinned --> [*]: unpin, or chat item deleted
-  Hidden --> [*]: chat item deleted
+  [*] --> Pending: action received before its message
+  [*] --> Applied: action on a received message
+  Pending --> Pending: newer action
+  Pending --> Applied: message received
+  Pending --> [*]: 30 days without the message
+  Applied --> Applied: newer pin or unpin
+  Applied --> [*]: chat item deleted
 ```
 
 ## 4. Core
@@ -147,20 +137,25 @@ stateDiagram-v2
 
 ```
 Messages.hs
-  CIMeta.pinnedAt :: Maybe UTCTime                      new field (:546); JSON omitted when Nothing
-  mkCIMeta                                              new parameter pinnedAt_; pinnedAt = pinnedAt_ when itemDeleted is Nothing (:555)
-  ChatItemModeRow                                       + Maybe UTCTime, p.pinned_at (Store/Messages.hs:2314)
-  item queries                                          LEFT JOIN chat_item_pins p ON p.chat_item_id = i.chat_item_id
-                                                        direct (Store/Messages.hs:2750), group (:3169), local (:3282)
-  meta of a deleted, moderated or blocked item          pinnedAt = Nothing, with editable and deletable:
-                                                        Store/Messages.hs :2709, :2929, :3000, :3029, :3067, :3080
-  created items                                         Internal.hs:3177 pinnedAt of a resolved pending pin, else Nothing
-
+  CIMeta.pinnedAt :: Maybe UTCTime         new field (:546), pin_ts of a pinned row; JSON omitted when Nothing
+  mkCIMeta                                 new parameter; pinnedAt = Nothing when itemDeleted is set (:555)
+  dummyMeta                                pinnedAt = Nothing (:617)
+  deletedCIMeta                            itemDeleted, editable, deletable and pinnedAt of a deleted item,
+                                           used by the six functions of Store/Messages.hs that mark items deleted (:2709, :2929, :3000, :3029, :3067, :3080)
+  ciPinAllowed, ciContentPinAllowed        message content other than a report, not deleted
+  ciPinChanged pin                         ciPinAllowed and the pinned state differs from pin
+  ChatItemPin {pinned, pinTs, pinMember :: Maybe GroupMemberId, pinMsg :: Maybe SignedMsg}
+Store/Messages.hs
+  ChatItemModeRow                          + Maybe UTCTime (:2314)
+  item queries                             LEFT JOIN chat_item_pins cip ON cip.chat_item_id = i.chat_item_id AND cip.pinned = 1
+                                           direct (:2750), group (:3169), local (:3282)
+Internal.hs
+  saveRcvChatItem'                         links the pending action of a received group item with message content (:3132)
 CIContent.hs
-  CIMsgPin {pinned :: Bool, pinnedItemId :: Maybe ChatItemId}
+  CIMsgPin {pinned :: Bool, pinnedItemId :: Int64}
   CISndMsgPin :: CIMsgPin -> CIContent 'MDSnd           "pinned a message" / "unpinned a message"
   CIRcvMsgPin :: CIMsgPin -> CIContent 'MDRcv
-  JSON, DB JSON, toCIContentTag "sndMsgPin" / "rcvMsgPin"; ciRequiresAttention False (created read, CIContent.hs:215)
+  JSON, DB JSON, toCIContentTag "sndMsgPin" / "rcvMsgPin"; ciRequiresAttention False, so created read (CIContent.hs:215)
 ```
 
 ### 4.2 API
@@ -175,53 +170,57 @@ commands
     /pin <chatName> <text>
     /unpin <chatName> <text>
 responses
-  CRChatItemsPinned {user :: User, pinned :: Bool, chatItems :: [AChatItem]}
-  CRChatItems for APIGetPinnedChatItems, newest pin first
+  CRChatItemsPinned {user :: User, chatItems :: [AChatItem]}       the requested items after the action
+  CRChatItems                                                       for APIGetPinnedChatItems, newest pin first
 events
-  CEvtChatItemsPinned {user :: User, pinned :: Bool, chatItems :: [AChatItem]}
+  CEvtChatItemsPinned {user :: User, chatItems :: [AChatItem]}     an item whose pin or order changed
+  CEvtNewChatItems                                                  event lines, also of the user's own actions (createInternalChatItem, Internal.hs:3425)
 ```
 
-- `bots/src/API/Docs`: the commands, the response and the event; generated `bots/api`, TypeScript and Python types.
-- `View.hs`: CLI lines of the response, the event and the event lines.
+- `bots/src/API/Docs`: APIPinChatItems, CRChatItemsPinned, CEvtChatItemsPinned and CIMsgPin documented; APIGetPinnedChatItems undocumented, as APIGetChatItems; PinMessage among the CLI commands. Generated `bots/api`, TypeScript and Python types.
+- `View.hs`: one line per item, `<chat> pinned: <text>` or `<chat> unpinned: <text>`.
 
 ### 4.3 Sending
 
 `APIPinChatItems`, next to `APIChatItemReaction` (Commands.hs:1018):
 
 ```
-1:1 chat        contact lock; items of the contact; each item pinnable (content, shared ID, not deleted, not a report)
-                items whose state changes: x.msg.pin per item, one batch (sendDirectContactMessages)
+each chat       items whose pinned state changes (ciPinChanged)
+                pinTs = the current time, or 1 ms after the stored pin_ts when that is later
+1:1 chat        contact lock; items with a shared ID; x.msg.pin per item, one batch (sendDirectContactMessages)
 group           group lock; user role >= moderator and active (assertUserGroupRole, Commands.hs:4344)
-                scope of the chat reference; recipients of getGroupRecipients (as for reactions, :1045)
-                asGroup = useRelays && user role = owner && no scope
-                memberId of each item: author, own member ID, or none for channel posts (as itemsMsgMemIds, :4370)
+                each item in the scope of the chat reference
+                recipients of getGroupRecipients (as for reactions, :1045)
+                asGroup = sendAsGroup' (Messages.hs:122)
+                memberId of each item: chatItemMember (Messages.hs:374), as for reactions (:1052)
                 x.msg.pin per item, signed, one batch (sendGroupSignedMessages)
-notes           no event
-each chat       store the pins with the signed message, the event lines (except notes), CRChatItemsPinned
+notes           no event, no event line
+stored          the action with its signed message; event lines; CRChatItemsPinned
 ```
 
 ### 4.4 Receiving
 
 ```mermaid
 flowchart TD
-  E["x.msg.pin"] --> C{chat}
+  E["x.msg.pin"] --> T{"pinTs within one day<br>of the broker time"}
+  T -->|no| X["error event, not forwarded"]
+  T -->|yes| C{chat}
   C -->|1:1| D["message by shared ID, either direction"]
-  D -->|found, pinnable, state changes| DA["apply, event line"]
+  D -->|found, pinnable, pinTs newer| DA["apply; event line when pinned state changed"]
   D -->|otherwise| DI["ignore"]
-  C -->|group| R{"sender role >= moderator,<br>asGroup only by an owner,<br>sender not blocked"}
-  R -->|no| GI["error event, not forwarded"]
+  C -->|group| R{"sender role >= moderator,<br>asGroup only by an owner"}
+  R -->|no| X
   R -->|yes| F["message by memberId and shared ID,<br>or channel post"]
-  F -->|found, pinnable, state changes| GA["apply, event line, forward in the message's scope"]
-  F -->|found, no change| GN["forward only"]
-  F -->|not found| P["pending row, forward in the event's scope"]
-  P --> A["message received: row linked,<br>item shown pinned"]
+  F -->|found, pinnable, pinTs newer| GA["apply; event line when pinned state changed;<br>forward in the message's scope"]
+  F -->|found, otherwise| GN["forward only"]
+  F -->|not found| P["pending action, forward in the event's scope"]
+  P --> A["message received: newest pending action linked"]
 ```
 
-- 1:1 chats: in `processEvent` (Subscriber.hs:595); a message not found is ignored.
-- Groups: in `processEvent` (:1092) and `processForwardedMsg` (:4152), next to `groupMsgReaction` (:2226). The role is the sender's role at receipt; channels require the signature (`withVerifiedMsg`, :4182).
-- Pending pins: as pending moderation (:2515-2535); linked when the item is created (`newGroupContentMessage`, :2282), and the item event shows it pinned.
-- Event line: `CIRcvMsgPin`, by the pinner (`CDGroupRcv`) or by the channel for `asGroup` (`CDChannelRcv`), at the broker time of the event; none for a pending pin.
-- Relays apply pins as members and forward them; delivery context of the item's scope (`infoToDeliveryContext`), or of the event's scope for a pending pin.
+- 1:1 chats: `processEvent` (Subscriber.hs:595).
+- Groups: `processEvent` (:1092) and `processForwardedMsg` (:4152), next to `groupMsgReaction` (:2226). The role is the sender's role at receipt; in channels the signature is required (`withVerifiedMsg`, :4182).
+- An applied action is reported by `CEvtChatItemsPinned` when the item is or was pinned; the event line `CIRcvMsgPin` is by the sender (`CDGroupRcv`) or by the channel for `asGroup` (`CDChannelRcv`), at the broker time of the event; a pending action has no event line.
+- Relays apply pins as members and forward them.
 
 ```mermaid
 sequenceDiagram
@@ -230,10 +229,10 @@ sequenceDiagram
   participant S as Subscriber core
   participant A as Subscriber app
   O->>O: chat_item_pins row, event line
-  O->>R: x.msg.pin, signed
+  O->>R: x.msg.pin with pinTs, signed
   R->>R: verify, role >= moderator, row
   R->>S: forward with the signature
-  S->>S: verify, role >= moderator, row, event line
+  S->>S: verify, role >= moderator, row when pinTs is newer, event line
   S->>A: chatItemsPinned, newChatItems
   A->>A: pinned bar, pin mark, event line
 ```
@@ -243,61 +242,75 @@ sequenceDiagram
 `sendHistory` (Internal.hs:1421), when "Recent history" is on:
 
 ```
-items     getGroupHistoryItems (Store/Messages.hs:3812): the 100 most recent items
-          and every pinned item of the main scope (include_in_history, not deleted), ordered by time
-pins      after the items: each pin of those items, the stored signed x.msg.pin forwarded as by its pinner
-          (FwdMember of the pinner, own membership for the user's pins), msgTs = pinned_at
-receiver  applies each pin as received (4.4), event line at pinned_at
+pins      the 100 newest pinned rows of main-scope items in the history (include_in_history, not deleted)
+items     getGroupHistoryItems (Store/Messages.hs:3812): the 100 most recent items,
+          preceded by the items of those pins that are older, in time order
+forwards  after the items: each pin whose pinner is a current member with role >= moderator,
+          its stored signed x.msg.pin forwarded as by the pinner (FwdMember), msgTs = pin_ts
+receiver  applies each pin as received (4.4), event line at pin_ts
 ```
 
 ```mermaid
 sequenceDiagram
   participant H as Host or relay core
   participant N as New member core
-  H->>N: history items: last 100 and pinned, oldest first
-  H->>N: x.msg.pin of each pinned item, signed by its pinner
+  H->>N: history: older pinned items, then the last 100 items
+  H->>N: x.msg.pin of each pin, signed by its pinner
   N->>N: items, pins, event lines at their times
 ```
+
+### 4.6 Threat model
+
+| Party | Can | Cannot |
+|---|---|---|
+| member below moderator | nothing | pin: rejected by every receiver |
+| moderator, admin, owner | pin and unpin any message of the chat's scope, with a time up to one day ahead | pin as the channel unless owner; pin after demotion |
+| relay | withhold, delay or replay a signed pin or unpin; serve a stale pin to a new subscriber | forge or alter a pin: the signature is required; override a newer action by a replay: `pinTs` is signed |
+| forwarding admin of a group | as a relay, without the signature requirement | |
+| contact in a 1:1 chat | pin and unpin any message of the chat | |
+| client of an earlier release | ignore pins | |
 
 ## 5. Apps
 
 Both apps, iOS (`apps/ios`) and Android/desktop (`apps/multiplatform`):
 
 ```
-types            CIMeta.pinnedAt; CIContent sndMsgPin, rcvMsgPin with CIMsgPin
+types            CIMeta.pinnedAt; CIContent sndMsgPin, rcvMsgPin with CIMsgPin; showNotification false for both
 API              apiPinChatItems, apiGetPinnedChatItems; response chatItemsPinned; event chatItemsPinned
 model            pinned items of the open chat, newest pin first:
-                   loaded with the chat (apiGetPinnedChatItems)
-                   updated by chatItemsPinned, chatItemUpdated, chatItemsDeleted, newChatItems with a pinned item
-can pin          1:1 chats and notes: content items with a shared ID
+                   loaded with the chat (apiGetPinnedChatItems); an error is ignored without an alert (older core of a remote host)
+                   updated by chatItemsPinned, chatItemUpdated and chatItemsDeleted
+                   reloaded after member items are removed, after the chat is cleared, and when items expire
+can pin          1:1 chats: content items with a shared ID; notes: content items
                  groups: user role >= moderator, member active
 item menu        Pin / Unpin, after Forward
 selection        Pin / Unpin in the toolbar: Unpin when all selected are pinned
 pinned bar       below the chat toolbar, above the items (iOS ChatView.swift:229, Kotlin ChatView.kt:1197, topPaddingToContent :2926)
                  pin icon, "Pinned message" or "Pinned message n of N", one line of text or the media type
-                 tap: scroll to the item (load around it when not loaded), then show the next older pin
+                 tap: scroll to the item (loaded around it when not loaded), then the next older pin
                  list button with 2 or more pins
-pinned list      sheet: pinned items newest first; tap scrolls; Unpin for users who can pin
+pinned list      sheet: pinned items newest first; tap: scroll to the item; Unpin for users who can pin
 pin mark         pin icon in the item's meta, before the time
-event line       CIEventView text; tap scrolls to pinnedItemId
+event line       CIEventView text; tap: scroll to pinnedItemId
 strings          base strings.xml; iOS Localizable
 ```
 
-## 6. Tests
+## 6. Tests and docs
 
 ```
-core                 Direct.hs: pin, unpin, pin by either contact, ignored when the message is missing
+core                 Direct.hs: pin and unpin by either contact, pinned list, event lines, concurrent actions by time
                      Groups.hs: moderator pins, member refused, owner's message pinned by a moderator, several at once,
-                                order of pins, unpin, deleted message hidden, pending pin, history beyond 100 messages,
-                                member support scope, previous version member
-                     channel tests: owner pins as the channel, subscriber refused, relay forwards with the signature,
+                                order of pins, unpin, deleted message hidden, pending action, history beyond 100 messages,
+                                history without pins of a removed moderator, member support scope, previous version member
+                     ChatRelays.hs: owner pins as the channel, subscriber refused, relay forwards with the signature,
                                     forged unsigned pin rejected, history to a new subscriber
                      Local.hs: pins in notes
                      ProtocolTests.hs: x.msg.pin encoding
-app fixtures         tests/fixtures/api/pins: responses of /_pin and /_get pinned, events chatItemsPinned and newChatItems
+app fixtures         tests/fixtures/api/pins: responses of /_pin and /_get pinned, events chatItemsPinned and newChatItems;
+                     the recording tests listed in scripts/ci/README.md, "App test fixtures"
 Kotlin desktopTest   model updates from the fixtures; snapshots of the pinned bar, the pinned list, the pin mark, the event line
 iOS unit tests       the same model updates; snapshots of the same views
 app workflows        a case in android-emu, desktop-linux and ios-sim: pin from the menu, bar, list, unpin
 ```
 
-Generated and docs: schema dumps, query plans, bot API docs, `docs/guide` (pinning messages), app specs (`apps/ios/spec`, `apps/multiplatform/spec`).
+Generated and docs: schema dumps, query plans, bot API docs, `docs/guide` (pinning messages), app specs and product docs (`apps/ios/spec`, `apps/ios/product`, `apps/multiplatform/spec`, `apps/multiplatform/product`).
