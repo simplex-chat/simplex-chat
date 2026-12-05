@@ -523,8 +523,17 @@ class ChangesTest(GitRepoTest):
     def test_desktop_player_change_builds_kotlin_and_tests_the_vlc_bundles(self):
         self.assertEqual(self.builds("apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt"), {"kotlin", "vlc"})
 
-    def test_desktop_clipboard_change_builds_kotlin_and_tests_the_macos_pasteboard(self):
-        self.assertEqual(self.builds("apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/Images.desktop.kt"), {"kotlin", "macos-clipboard"})
+    def test_desktop_picture_change_builds_kotlin_tests_the_macos_pasteboard_and_runs_the_desktop_workflow(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/Images.desktop.kt"), {"kotlin", "macos-clipboard", "desktop-linux"})
+
+    def test_android_picture_change_builds_kotlin_and_runs_the_android_workflow(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/androidMain/kotlin/chat/simplex/common/platform/Images.android.kt"), {"kotlin", "android"})
+
+    def test_android_native_code_change_builds_kotlin_and_runs_the_android_workflow(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/commonMain/cpp/android/simplex-api.c"), {"kotlin", "android"})
+
+    def test_desktop_native_code_change_builds_kotlin_and_runs_the_desktop_workflow(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/commonMain/cpp/desktop/simplex-api.c"), {"kotlin", "desktop-linux"})
 
     def test_pasteboard_script_change_tests_only_the_macos_pasteboard(self):
         self.assertEqual(self.builds("scripts/ci/macos-copy-image.swift"), {"macos-clipboard"})
