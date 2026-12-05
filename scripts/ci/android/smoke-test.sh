@@ -4,7 +4,8 @@
 # the chat list, a local group with tests/fixtures/test.jpg picked in Google Photos as its picture, then the chat list
 # with the reachable toolbar (the default) and with the top bar, then test.jpg, logo-large-rgba.png, a JPEG of one
 # colour and a GIF animation picked in Google Photos and sent in the group, then, with Google Photos off, the GIF
-# animation picked in the documents UI and sent, and test.jpg picked there as the picture of a new group.
+# animation picked in the documents UI and sent, and test.jpg picked there as the picture of a new group, then the
+# JPEG of one colour added to Private notes under a file name of an emoji and checked for its colour.
 # Usage: scripts/ci/android/smoke-test.sh <apk> <output dir> [start|onboarding|layouts|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list. "backend"
 # also adds the test SMP server (NAMES_SERVER, from backend.sh, reached through emulator.sh reverse) under Your servers
@@ -424,6 +425,38 @@ pick_in_documents_ui() {
   adb shell pm enable --user 0 "$photos"
 }
 
+console_command() {
+  local x y
+  open_settings
+  for _ in 1 2 3 4; do
+    "$ui" click-text "Developer tools" 5 && break
+    "$ui" scroll 540 1600 down
+  done
+  "$ui" click-text "Chat console" 10
+  read -r x y < <("$ui" tree | sed -n -E 's/^EditText .* at ([0-9]+),([0-9]+) size ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/p' | awk '{ print $1 + int($3 / 2), $2 + int($4 / 2) }' | tail -n 1)
+  "$ui" click "$x" "$y"
+  "$ui" type "$1"
+  "$ui" click-text "Send Message" 10
+  sleep 3
+  "$ui" shot console
+  back_to "$search_field"
+}
+
+picture_named_with_emoji() {
+  local made=$UI_OUT/pictures preview
+  convert -size 16x16 "xc:rgb(20,120,230)" "$made/preview.png"
+  preview=$(base64 -w 0 "$made/preview.png")
+  printf 'cp /data/local/tmp/one-colour.jpg "files/app_files/\360\237\214\210.jpg"\n' > "$made/copy.sh"
+  adb push "$made/one-colour.jpg" "$made/copy.sh" /data/local/tmp/ > /dev/null
+  adb shell run-as "$package" sh /data/local/tmp/copy.sh
+  console_command "/_create *1 json [{\"filePath\":\"\\ud83c\\udf08.jpg\",\"msgContent\":{\"type\":\"image\",\"text\":\"\",\"image\":\"data:image/png;base64,$preview\"}}]"
+  "$ui" click-text "Private notes" 10
+  "$ui" wait Image 20
+  sleep 3
+  check "a picture whose file name has an emoji is shown in its colour" in_picture_colour Image emoji-picture
+  back_to "$search_field"
+}
+
 # private routing to unknown servers only: the preset servers that would proxy to the test SMP server can't reach the
 # runner's 127.0.0.1; developer tools at the debug level put the app's debug log in logcat
 started=$SECONDS
@@ -463,6 +496,7 @@ if [ "$cases" != onboarding ]; then
   check_layout top
   send_images
   pick_in_documents_ui
+  picture_named_with_emoji
 fi
 check "the app is running and logged no crash" app_running
 
