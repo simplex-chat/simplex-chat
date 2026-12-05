@@ -114,6 +114,19 @@ private_key = replace-me
 ; any payment; a search answers the name as any other
 ;unavailable_file = /etc/simplex-store-service/unavailable.txt
 ;
+; the sale's start, an ISO 8601 UTC time; unset, a paid order gets its invoice at once.
+; Set, a paid order waits without an invoice, from presale_hours (0 to 144) before the start, and the waiting
+; orders get invoices in the order they were placed, invoices_at_once at a time, once the sale is open:
+; past the start while /sale is on. Owners switch /sale on or off in the group
+;sale_start = 2026-12-12T18:00:00Z
+;presale_hours = 24
+; the token of test orders, 22 or more letters, digits, - and _:
+; an order with the token is taken at any time, and gets its invoice from the time its testing link
+; names, or at once, 20 such orders until the service restarts; without the token, no order is taken
+; before the presale. Keep sale_start set after the sale: /sale off is the stop
+;testing_token = <token>
+;invoices_at_once = 4
+;
 ; what each community name is for, with [names] only (the name policy on chain lists the names):
 ; one line per name, `<label> = <what it is for>`, the label in
 ; lower case and listed once, the text 1 to 200 characters without a full stop at the end, which

@@ -9,9 +9,10 @@ import Simplex.Messaging.Agent.Store.Common (DBStore)
 import StoreService.Config (NamesConfig (..))
 import StoreService.Names.Chain (newChainClient)
 import StoreService.Names.Contracts (Contracts, newContracts)
-import StoreService.Names.Phases (Phases, newPhases)
+import StoreService.Names.Phases (Phases)
 import StoreService.Names.Profiles (Profiles, chatProfile, defaultProfileLimits, monotonicSeconds, newProfiles, systemResolver)
 import StoreService.Names.Records (Records, newRecords)
+import StoreService.Names.Sale (SaleState, newSaleState)
 import StoreService.Names.Sender (Sender, newSender)
 import StoreService.Names.Turns (Turns)
 import StoreService.Names.Unavailable (Unavailable)
@@ -33,15 +34,16 @@ data NamesEnv = NamesEnv
     neWaiters :: Waiters,
     neProviders :: [Provider],
     neReport :: Text -> IO (),
-    neUnavailable :: Unavailable
+    neUnavailable :: Unavailable,
+    neSale :: SaleState
   }
 
-newNamesEnv :: ChatController -> User -> NamesConfig -> DBStore -> Turns -> Waiters -> [Provider] -> (Text -> IO ()) -> Unavailable -> IO NamesEnv
-newNamesEnv neChat@ChatController {random} neUser neConfig@NamesConfig {nTLD, nChain, nRecordEditsPerYear, nMinPriceCentsPerYear} neStore neTurns neWaiters neProviders neReport neUnavailable = do
-  nePhases <- newPhases
+newNamesEnv :: ChatController -> User -> NamesConfig -> DBStore -> Turns -> Phases -> Waiters -> [Provider] -> (Text -> IO ()) -> Unavailable -> IO NamesEnv
+newNamesEnv neChat@ChatController {random} neUser neConfig@NamesConfig {nTLD, nChain, nRecordEditsPerYear, nMinPriceCentsPerYear} neStore neTurns nePhases neWaiters neProviders neReport neUnavailable = do
   chain <- newChainClient random nChain
   neContracts <- newContracts neStore nTLD nMinPriceCentsPerYear chain
   neProfiles <- newProfiles defaultProfileLimits monotonicSeconds (chatProfile neChat neUser) systemResolver
   neSender <- newSender random chain neStore currentSecond
   neRecords <- newRecords neStore neTurns neContracts neSender nTLD nRecordEditsPerYear currentSecond
-  pure NamesEnv {neChat, neUser, neConfig, neStore, nePhases, neTurns, neContracts, neProfiles, neSender, neRecords, neWaiters, neProviders, neReport, neUnavailable}
+  neSale <- newSaleState
+  pure NamesEnv {neChat, neUser, neConfig, neStore, nePhases, neTurns, neContracts, neProfiles, neSender, neRecords, neWaiters, neProviders, neReport, neUnavailable, neSale}
