@@ -1076,6 +1076,77 @@ processChatCommand cxt nm = \case
       CChatItem _ ChatItem {meta = CIMeta {itemSharedMsgId = Just itemSharedMId}} <- getGroupChatItem db user g itemId
       liftIO $ getReactionMembers db cxt user groupId itemSharedMId reaction
     pure $ CRReactionMembers user memberReactions
+  APIPinChatItems (ChatRef cType chatId scope) itemIds pin -> withUser $ \user -> case cType of
+    CTDirect -> withContactLock "pinChatItems" chatId $ do
+      (ct, items) <- getCommandDirectChatItems user chatId itemIds
+      unless (all sharedPinAllowed items) $ throwCmdError "message cannot be pinned"
+      changed <- changedPins items
+      let events = mapMaybe (\(CChatItem _ ChatItem {meta = CIMeta {itemSharedMsgId}}, pinTs) -> (\msgId -> XMsgPin msgId Nothing Nothing Nothing pin pinTs) <$> itemSharedMsgId) changed
+      forM_ (L.nonEmpty events) $ sendDirectContactMessages user ct
+      withFastStore' $ \db -> forM_ changed $ \(cci, pinTs) -> setChatItemPin db (cChatItemId cci) (ChatItemPin pin pinTs Nothing Nothing)
+      forM_ changed $ \(cci, _) -> createInternalChatItem user (CDDirectSnd ct) (CISndMsgPin $ CIMsgPin pin (cChatItemId cci)) Nothing
+      items' <- withFastStore $ \db -> mapM (getDirectChatItem db user chatId . cChatItemId) items
+      pure $ CRChatItemsPinned user $ map (\(CChatItem md ci) -> AChatItem SCTDirect md (DirectChat ct) ci) items'
+    CTGroup -> withGroupLock "pinChatItems" chatId $ do
+      (g@(GIK gInfo@GroupInfo {membership} _), items) <- getCommandGroupChatItems user chatId itemIds
+      assertUserGroupRole gInfo GRModerator
+      unless (all sharedPinAllowed items) $ throwCmdError "message cannot be pinned"
+      itemScopes <- withFastStore $ \db -> mapM (getGroupChatScopeInfoForItem db cxt user gInfo . cChatItemId) items
+      unless (all ((scope ==) . fmap toChatScope) itemScopes) $ throwCmdError "messages are not in this chat scope"
+      chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
+      recipients <- getGroupRecipients cxt user gInfo chatScopeInfo groupKnockingVersion
+      changed <- changedPins items
+      let asGroup = sendAsGroup' gInfo scope
+          pinEvent (CChatItem _ ci@ChatItem {meta = CIMeta {itemSharedMsgId}}, pinTs) =
+            (\msgId -> XMsgPin msgId (memberId' <$> chatItemMember gInfo ci) (toMsgScope gInfo <$> chatScopeInfo) (justTrue asGroup) pin pinTs) <$> itemSharedMsgId
+          pinEvents = mapMaybe (\cp -> (cp,) <$> pinEvent cp) changed
+      forM_ (L.nonEmpty pinEvents) $ \pinEvents' -> do
+        (msgs, _) <- sendGroupSignedMessages user g scope asGroup recipients $ L.map (\(_, evt) -> (groupMsgSigning True g evt, evt)) pinEvents'
+        forM_ (L.zip (L.map fst pinEvents') msgs) $ \case
+          ((cci, pinTs), Right SndMessage {signedMsg_}) -> do
+            void $ withFastStore' $ \db -> setChatItemPin db (cChatItemId cci) (ChatItemPin pin pinTs (Just $ groupMemberId' membership) signedMsg_)
+            pinCI <- createChatItem user (CDGroupSnd gInfo chatScopeInfo) asGroup (CISndMsgPin $ CIMsgPin pin (cChatItemId cci)) Nothing Nothing Nothing
+            toView $ CEvtNewChatItems user [pinCI]
+          (_, Left e) -> eToView e
+      items' <- withFastStore $ \db -> mapM (getGroupCIWithReactions db user gInfo . cChatItemId) items
+      pure $ CRChatItemsPinned user $ map (\(CChatItem md ci) -> AChatItem SCTGroup md (GroupChat gInfo chatScopeInfo) ci) items'
+    CTLocal -> do
+      (nf, items) <- getCommandLocalChatItems user chatId itemIds
+      unless (all (\(CChatItem _ ci) -> ciPinAllowed ci) items) $ throwCmdError "message cannot be pinned"
+      changed <- changedPins items
+      withFastStore' $ \db -> forM_ changed $ \(cci, pinTs) -> setChatItemPin db (cChatItemId cci) (ChatItemPin pin pinTs Nothing Nothing)
+      items' <- withFastStore $ \db -> mapM (getLocalChatItem db user chatId . cChatItemId) items
+      pure $ CRChatItemsPinned user $ map (\(CChatItem md ci) -> AChatItem SCTLocal md (LocalChat nf) ci) items'
+    CTContactRequest -> throwCmdError "not supported"
+    CTContactConnection -> throwCmdError "not supported"
+    where
+      sharedPinAllowed :: CChatItem c -> Bool
+      sharedPinAllowed (CChatItem _ ci@ChatItem {meta = CIMeta {itemSharedMsgId}}) = ciPinAllowed ci && isJust itemSharedMsgId
+      changedPins :: [CChatItem c] -> CM [(CChatItem c, UTCTime)]
+      changedPins items = do
+        currentTs <- liftIO getCurrentTime
+        withFastStore' $ \db -> forM (filter (\(CChatItem _ ci) -> ciPinChanged pin ci) items) $ \cci ->
+          (cci,) . maybe currentTs (max currentTs . addUTCTime 0.001) <$> getChatItemPinTs db (cChatItemId cci)
+  APIGetPinnedChatItems (ChatRef cType chatId scope) -> withUser $ \user -> case cType of
+    CTDirect -> withFastStore $ \db -> do
+      ct <- getContact db cxt user chatId
+      itemIds <- liftIO $ getDirectPinnedItemIds db chatId
+      items <- mapM (getDirectCIWithReactions db user ct) itemIds
+      pure $ CRChatItems user Nothing $ map (\(CChatItem md ci) -> AChatItem SCTDirect md (DirectChat ct) ci) items
+    CTGroup -> do
+      chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
+      withFastStore $ \db -> do
+        gInfo <- getGroupInfo db cxt user chatId
+        itemIds <- liftIO $ getGroupPinnedItemIds db chatId scope
+        items <- mapM (getGroupCIWithReactions db user gInfo) itemIds
+        pure $ CRChatItems user Nothing $ map (\(CChatItem md ci) -> AChatItem SCTGroup md (GroupChat gInfo chatScopeInfo) ci) items
+    CTLocal -> withFastStore $ \db -> do
+      nf <- getNoteFolder db user chatId
+      itemIds <- liftIO $ getLocalPinnedItemIds db chatId
+      items <- mapM (getLocalChatItem db user chatId) itemIds
+      pure $ CRChatItems user Nothing $ map (\(CChatItem md ci) -> AChatItem SCTLocal md (LocalChat nf) ci) items
+    CTContactRequest -> throwCmdError "not supported"
+    CTContactConnection -> throwCmdError "not supported"
   -- TODO [knocking] forward from scope?
   APIPlanForwardChatItems (ChatRef fromCType fromChatId _scope) itemIds -> withUser $ \user -> case fromCType of
     CTDirect -> planForward user . snd =<< getCommandDirectChatItems user fromChatId itemIds
@@ -2805,6 +2876,10 @@ processChatCommand cxt nm = \case
     chatRef <- getChatRef user chatName
     chatItemId <- getChatItemIdByText user chatRef msg
     processChatCommand cxt nm $ APIChatItemReaction chatRef chatItemId add reaction
+  PinMessage pin chatName msg -> withUser $ \user -> do
+    chatRef <- getChatRef user chatName
+    chatItemId <- getChatItemIdByText user chatRef msg
+    processChatCommand cxt nm $ APIPinChatItems chatRef (chatItemId :| []) pin
   APINewGroup userId incognito gProfile -> withUserId userId $ \user -> do
     g <- asks random
     memberId <- liftIO $ MemberId <$> encodedRandomBytes g 12
@@ -6738,6 +6813,7 @@ cleanupManager = do
       ts <- liftIO getCurrentTime
       let cutoffTs = addUTCTime (-(30 * nominalDay)) ts
       withStore' (`deleteOldMessages` cutoffTs)
+      withStore' (`deleteOldPendingPins` cutoffTs)
     cleanupDeliveryTasks = do
       ts <- liftIO getCurrentTime
       let cutoffTs = addUTCTime (-(7 * nominalDay)) ts
@@ -6965,6 +7041,8 @@ chatCommandP =
       "/_delete reports #" *> (APIDeleteReceivedReports <$> A.decimal <*> _strP <*> _strP),
       "/_reaction " *> (APIChatItemReaction <$> chatRefP <* A.space <*> A.decimal <* A.space <*> onOffP <* A.space <*> (knownReaction <$?> jsonP)),
       "/_reaction members " *> (APIGetReactionMembers <$> A.decimal <* " #" <*> A.decimal <* A.space <*> A.decimal <* A.space <*> (knownReaction <$?> jsonP)),
+      "/_pin " *> (APIPinChatItems <$> chatRefP <*> _strP <* A.space <*> onOffP),
+      "/_get pinned " *> (APIGetPinnedChatItems <$> chatRefP),
       "/_forward plan " *> (APIPlanForwardChatItems <$> chatRefP <*> _strP),
       "/_forward " *> (APIForwardChatItems <$> chatRefP <*> (" as_group=" *> onOffP <|> pure False) <* A.space <*> chatRefP <*> _strP <*> sendMessageTTLP),
       "/_share chat content " *> (APIShareChatMsgContent <$> chatRefP <* A.space <*> sendRefP),
@@ -7188,6 +7266,7 @@ chatCommandP =
       ("\\\\ #" <|> "\\\\#") *> (DeleteMemberMessage <$> displayNameP <* A.space <* char_ '@' <*> displayNameP <* A.space <*> textP),
       ("! " <|> "!") *> (EditMessage <$> chatNameP <* A.space <*> (quotedMsg <|> pure "") <*> msgTextP),
       ReactToMessage <$> (("+" $> True) <|> ("-" $> False)) <*> reactionP <* A.space <*> chatNameP' <* A.space <*> textP,
+      PinMessage <$> ("/pin " $> True <|> "/unpin " $> False) <*> chatNameP <* A.space <*> textP,
       "/feed " *> (SendMessageBroadcast . MCText <$> msgTextP),
       ("/chats" <|> "/cs") *> (LastChats <$> (" all" $> Nothing <|> Just <$> (A.space *> A.decimal <|> pure 20))),
       ("/tail" <|> "/t") *> (LastMessages <$> optional (A.space *> chatNameP) <*> msgCountP <*> pure Nothing),

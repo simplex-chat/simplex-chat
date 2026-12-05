@@ -138,6 +138,15 @@ module Simplex.Chat.Store.Messages
     createCIModeration,
     getCIModeration,
     deleteCIModeration,
+    setChatItemPin,
+    getChatItemPinTs,
+    setPendingGroupPin,
+    linkPendingGroupPin,
+    deleteOldPendingPins,
+    getDirectPinnedItemIds,
+    getGroupPinnedItemIds,
+    getLocalPinnedItemIds,
+    getGroupHistoryPins,
     createGroupSndStatus,
     getGroupSndStatus,
     updateGroupSndStatus,
@@ -159,7 +168,7 @@ import Data.ByteString.Char8 (ByteString)
 import Data.Char (toLower)
 import Data.Either (fromRight, rights)
 import Data.Int (Int64)
-import Data.List (foldl', sortBy)
+import Data.List (foldl', sortBy, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
@@ -1121,7 +1130,7 @@ getLocalChatPreview_ db user (LocalChatPD _ noteFolderId lastItemId_ stats) = do
 
 -- this function can be changed so it never fails, not only avoid failure on invalid json
 toLocalChatItem :: UTCTime -> ChatItemRow -> Either StoreError (CChatItem 'CTLocal)
-toLocalChatItem currentTs ((itemId, itemTs, AMsgDirection msgDir, itemContentText, itemText, itemStatus, sentViaProxy, sharedMsgId) :. (itemDeleted, deletedTs, itemEdited, createdAt, updatedAt) :. forwardedFromRow :. (timedTTL, timedDeleteAt, itemLive, BI userMention, itemPriority, BI hasLink, msgSigned) :. (fileId_, fileName_, fileSize_, filePath, fileKey, fileNonce, fileStatus_, fileProtocol_, fileExpires) :. (fileMaxSize_, fileBadgeStatus_)) =
+toLocalChatItem currentTs ((itemId, itemTs, AMsgDirection msgDir, itemContentText, itemText, itemStatus, sentViaProxy, sharedMsgId) :. (itemDeleted, deletedTs, itemEdited, createdAt, updatedAt) :. forwardedFromRow :. (timedTTL, timedDeleteAt, itemLive, BI userMention, itemPriority, BI hasLink, msgSigned, pinnedAt) :. (fileId_, fileName_, fileSize_, filePath, fileKey, fileNonce, fileStatus_, fileProtocol_, fileExpires) :. (fileMaxSize_, fileBadgeStatus_)) =
   chatItem $ fromRight invalid $ dbParseACIContent itemContentText
   where
     invalid = ACIContent msgDir $ CIInvalidJSON itemContentText
@@ -1157,7 +1166,7 @@ toLocalChatItem currentTs ((itemId, itemTs, AMsgDirection msgDir, itemContentTex
             _ -> Just (CIDeleted @'CTLocal deletedTs)
           itemEdited' = maybe False unBI itemEdited
           itemForwarded = toCIForwardedFrom forwardedFromRow
-       in mkCIMeta itemId content itemText status (unBI <$> sentViaProxy) sharedMsgId itemForwarded itemDeleted' itemEdited' ciTimed (unBI <$> itemLive) userMention itemPriority hasLink Nothing currentTs itemTs Nothing False msgSigned createdAt updatedAt
+       in mkCIMeta itemId content itemText status (unBI <$> sentViaProxy) sharedMsgId itemForwarded itemDeleted' itemEdited' ciTimed (unBI <$> itemLive) userMention itemPriority hasLink Nothing currentTs itemTs Nothing False msgSigned pinnedAt createdAt updatedAt
     ciTimed :: Maybe CITimed
     ciTimed = timedTTL >>= \ttl -> Just CITimed {ttl, deleteAt = timedDeleteAt}
 
@@ -2311,7 +2320,7 @@ updateLocalChatItemsRead db User {userId} noteFolderId = do
 
 type MaybeCIFIleRow = (Maybe Int64, Maybe String, Maybe Integer, Maybe FilePath, Maybe C.SbKey, Maybe C.CbNonce, Maybe ACIFileStatus, Maybe FileProtocol, Maybe UTCTime) :. (Maybe Integer, Maybe BadgeStatus)
 
-type ChatItemModeRow = (Maybe Int, Maybe UTCTime, Maybe BoolInt, BoolInt, MsgPriority, BoolInt, Maybe MsgVerified)
+type ChatItemModeRow = (Maybe Int, Maybe UTCTime, Maybe BoolInt, BoolInt, MsgPriority, BoolInt, Maybe MsgVerified, Maybe UTCTime)
 
 type ChatItemForwardedFromRow = (Maybe CIForwardedFromTag, Maybe Text, Maybe MsgDirection, Maybe Int64, Maybe Int64, Maybe Int64) :. ChatItemForwardedLinkRow
 
@@ -2337,7 +2346,7 @@ toQuote (quotedItemId, quotedSharedMsgId, quotedSentAt, quotedMsgContent, _) dir
 
 -- this function can be changed so it never fails, not only avoid failure on invalid json
 toDirectChatItem :: UTCTime -> ChatItemRow :. QuoteRow -> Either StoreError (CChatItem 'CTDirect)
-toDirectChatItem currentTs (((itemId, itemTs, AMsgDirection msgDir, itemContentText, itemText, itemStatus, sentViaProxy, sharedMsgId) :. (itemDeleted, deletedTs, itemEdited, createdAt, updatedAt) :. forwardedFromRow :. (timedTTL, timedDeleteAt, itemLive, BI userMention, itemPriority, BI hasLink, msgSigned) :. (fileId_, fileName_, fileSize_, filePath, fileKey, fileNonce, fileStatus_, fileProtocol_, fileExpires) :. (fileMaxSize_, fileBadgeStatus_)) :. quoteRow) =
+toDirectChatItem currentTs (((itemId, itemTs, AMsgDirection msgDir, itemContentText, itemText, itemStatus, sentViaProxy, sharedMsgId) :. (itemDeleted, deletedTs, itemEdited, createdAt, updatedAt) :. forwardedFromRow :. (timedTTL, timedDeleteAt, itemLive, BI userMention, itemPriority, BI hasLink, msgSigned, pinnedAt) :. (fileId_, fileName_, fileSize_, filePath, fileKey, fileNonce, fileStatus_, fileProtocol_, fileExpires) :. (fileMaxSize_, fileBadgeStatus_)) :. quoteRow) =
   chatItem $ fromRight invalid $ dbParseACIContent itemContentText
   where
     invalid = ACIContent msgDir $ CIInvalidJSON itemContentText
@@ -2373,7 +2382,7 @@ toDirectChatItem currentTs (((itemId, itemTs, AMsgDirection msgDir, itemContentT
             _ -> Just (CIDeleted @'CTDirect deletedTs)
           itemEdited' = maybe False unBI itemEdited
           itemForwarded = toCIForwardedFrom forwardedFromRow
-       in mkCIMeta itemId content itemText status (unBI <$> sentViaProxy) sharedMsgId itemForwarded itemDeleted' itemEdited' ciTimed (unBI <$> itemLive) userMention itemPriority hasLink directEditTimeLimit currentTs itemTs Nothing False msgSigned createdAt updatedAt
+       in mkCIMeta itemId content itemText status (unBI <$> sentViaProxy) sharedMsgId itemForwarded itemDeleted' itemEdited' ciTimed (unBI <$> itemLive) userMention itemPriority hasLink directEditTimeLimit currentTs itemTs Nothing False msgSigned pinnedAt createdAt updatedAt
     ciTimed :: Maybe CITimed
     ciTimed = timedTTL >>= \ttl -> Just CITimed {ttl, deleteAt = timedDeleteAt}
 
@@ -2416,7 +2425,7 @@ toGroupChatItem
   ( ( (itemId, itemTs, AMsgDirection msgDir, itemContentText, itemText, itemStatus, sentViaProxy, sharedMsgId)
         :. (itemDeleted, deletedTs, itemEdited, createdAt, updatedAt)
         :. forwardedFromRow
-        :. (timedTTL, timedDeleteAt, itemLive, BI userMention, itemPriority, BI hasLink, msgSigned)
+        :. (timedTTL, timedDeleteAt, itemLive, BI userMention, itemPriority, BI hasLink, msgSigned, pinnedAt)
         :. (fileId_, fileName_, fileSize_, filePath, fileKey, fileNonce, fileStatus_, fileProtocol_, fileExpires)
         :. (fileMaxSize_, fileBadgeStatus_)
       )
@@ -2472,7 +2481,7 @@ toGroupChatItem
             itemEdited' = maybe False unBI itemEdited
             itemForwarded = toCIForwardedFrom forwardedFromRow
             editTimeLimit = memberEditTimeLimit (memberRole' membership) g
-         in mkCIMeta itemId content itemText status (unBI <$> sentViaProxy) sharedMsgId itemForwarded itemDeleted' itemEdited' ciTimed (unBI <$> itemLive) userMention itemPriority hasLink editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgSigned createdAt updatedAt
+         in mkCIMeta itemId content itemText status (unBI <$> sentViaProxy) sharedMsgId itemForwarded itemDeleted' itemEdited' ciTimed (unBI <$> itemLive) userMention itemPriority hasLink editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgSigned pinnedAt createdAt updatedAt
       ciTimed :: Maybe CITimed
       ciTimed = timedTTL >>= \ttl -> Just CITimed {ttl, deleteAt = timedDeleteAt}
 
@@ -2706,7 +2715,7 @@ markDirectChatItemDeleted db User {userId} Contact {contactId} ci@ChatItem {meta
       WHERE user_id = ? AND contact_id = ? AND chat_item_id = ?
     |]
     (DBCIDeleted, deletedTs, currentTs, userId, contactId, itemId)
-  pure ci {meta = meta {itemDeleted = Just $ CIDeleted $ Just deletedTs, editable = False, deletable = False}}
+  pure ci {meta = deletedCIMeta (CIDeleted $ Just deletedTs) meta}
 
 getDirectChatItemBySharedMsgId :: DB.Connection -> User -> ContactId -> SharedMsgId -> ExceptT StoreError IO (CChatItem 'CTDirect)
 getDirectChatItemBySharedMsgId db user@User {userId} contactId sharedMsgId = do
@@ -2747,13 +2756,14 @@ getDirectChatItem db User {userId} contactId itemId = ExceptT $ do
             i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
             i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
             i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
-            i.timed_ttl, i.timed_delete_at, i.item_live, i.user_mention, i.item_priority, i.has_link, i.msg_signed,
+            i.timed_ttl, i.timed_delete_at, i.item_live, i.user_mention, i.item_priority, i.has_link, i.msg_signed, cip.pin_ts,
             -- CIFile
             f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
             -- DirectQuote
             ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent
           FROM chat_items i
           LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
+          LEFT JOIN chat_item_pins cip ON cip.chat_item_id = i.chat_item_id AND cip.pinned = 1
           LEFT JOIN chat_items ri ON ri.user_id = i.user_id AND ri.contact_id = i.contact_id AND ri.shared_msg_id = i.quoted_shared_msg_id
           WHERE i.user_id = ? AND i.contact_id = ? AND i.chat_item_id = ?
         |]
@@ -2830,12 +2840,7 @@ updateChatItemSignedMsg db itemId signedMsg_ signedByGMId_ =
   DB.execute
     db
     "UPDATE chat_items SET item_msg_body = ?, item_chat_binding = ?, item_signatures = ?, item_signed_by_group_member_id = ? WHERE chat_item_id = ? AND include_in_history = 1"
-    (body_, cb_, sigs_, author_, itemId)
-  where
-    (body_, cb_, sigs_, author_) = case signedMsg_ of
-      Just SignedMsg {chatBinding, signatures, signedBody} ->
-        (Just (DB.Binary signedBody), Just chatBinding, Just (DB.Binary (smpEncode signatures)), signedByGMId_)
-      Nothing -> (Nothing, Nothing, Nothing, Nothing)
+    (signedMsgRow signedMsg_ :. (signedByGMId_ <* signedMsg_, itemId))
 
 -- this function assumes that the group item with correct chat direction already exists,
 -- it should be checked before calling it
@@ -2926,7 +2931,7 @@ updateGroupChatItemModerated db User {userId} GroupInfo {groupId} ci m@GroupMemb
         WHERE user_id = ? AND group_id = ? AND chat_item_id = ?
       |]
       (deletedTs, groupMemberId, toContent, toText, currentTs, userId, groupId, itemId)
-  pure ci {content = toContent, meta = (meta ci) {itemText = toText, itemDeleted = Just (CIModerated (Just deletedTs) m), editable = False, deletable = False}, formattedText = Nothing, markdownBlocks = Nothing}
+  pure ci {content = toContent, meta = (deletedCIMeta (CIModerated (Just deletedTs) m) (meta ci)) {itemText = toText}, formattedText = Nothing, markdownBlocks = Nothing}
 
 deleteMemberCIs :: DB.Connection -> User -> GroupInfo -> GroupMember -> IO ()
 deleteMemberCIs db User {userId} GroupInfo {groupId, membership} member = do
@@ -2997,7 +3002,7 @@ updateGroupCIBlockedByAdmin db User {userId} GroupInfo {groupId} ci deletedTs = 
         WHERE user_id = ? AND group_id = ? AND chat_item_id = ?
       |]
       (DBCIBlockedByAdmin, deletedTs, currentTs, userId, groupId, itemId)
-  pure $ ci {meta = (meta ci) {itemDeleted = Just (CIBlockedByAdmin $ Just deletedTs), editable = False, deletable = False}, formattedText = Nothing, markdownBlocks = Nothing}
+  pure $ ci {meta = deletedCIMeta (CIBlockedByAdmin $ Just deletedTs) (meta ci), formattedText = Nothing, markdownBlocks = Nothing}
 
 pattern DBCINotDeleted :: Int
 pattern DBCINotDeleted = 0
@@ -3016,8 +3021,8 @@ markGroupChatItemDeleted db User {userId} GroupInfo {groupId} ci@ChatItem {meta}
   currentTs <- liftIO getCurrentTime
   let itemId = chatItemId' ci
       (deletedByGroupMemberId, itemDeleted) = case byGroupMember_ of
-        Just m@GroupMember {groupMemberId} -> (Just groupMemberId, Just $ CIModerated (Just deletedTs) m)
-        _ -> (Nothing, Just $ CIDeleted @'CTGroup (Just deletedTs))
+        Just m@GroupMember {groupMemberId} -> (Just groupMemberId, CIModerated (Just deletedTs) m)
+        _ -> (Nothing, CIDeleted @'CTGroup (Just deletedTs))
   DB.execute
     db
     [sql|
@@ -3026,7 +3031,7 @@ markGroupChatItemDeleted db User {userId} GroupInfo {groupId} ci@ChatItem {meta}
       WHERE user_id = ? AND group_id = ? AND chat_item_id = ?
     |]
     (DBCIDeleted, deletedTs, deletedByGroupMemberId, currentTs, userId, groupId, itemId)
-  pure ci {meta = meta {itemDeleted, editable = False, deletable = False}}
+  pure ci {meta = deletedCIMeta itemDeleted meta}
 
 markMemberCIsDeleted :: DB.Connection -> User -> GroupInfo -> GroupMember -> GroupMember -> UTCTime -> IO ()
 markMemberCIsDeleted db User {userId} GroupInfo {groupId, membership} member byGroupMember deletedTs =
@@ -3064,7 +3069,7 @@ markGroupChatItemBlocked db User {userId} GroupInfo {groupId} ci@ChatItem {meta}
       WHERE user_id = ? AND group_id = ? AND chat_item_id = ?
     |]
     (DBCIBlocked, deletedTs, deletedTs, userId, groupId, chatItemId' ci)
-  pure ci {meta = meta {itemDeleted = Just $ CIBlocked $ Just deletedTs, editable = False, deletable = False}}
+  pure ci {meta = deletedCIMeta (CIBlocked $ Just deletedTs) meta}
 
 markGroupCIBlockedByAdmin :: DB.Connection -> User -> GroupInfo -> ChatItem 'CTGroup 'MDRcv -> IO (ChatItem 'CTGroup 'MDRcv)
 markGroupCIBlockedByAdmin db User {userId} GroupInfo {groupId} ci@ChatItem {meta} = do
@@ -3077,7 +3082,7 @@ markGroupCIBlockedByAdmin db User {userId} GroupInfo {groupId} ci@ChatItem {meta
       WHERE user_id = ? AND group_id = ? AND chat_item_id = ?
     |]
     (DBCIBlockedByAdmin, deletedTs, deletedTs, userId, groupId, chatItemId' ci)
-  pure ci {meta = meta {itemDeleted = Just $ CIBlockedByAdmin $ Just deletedTs, editable = False, deletable = False}}
+  pure ci {meta = deletedCIMeta (CIBlockedByAdmin $ Just deletedTs) meta}
 
 markMessageReportsDeleted :: DB.Connection -> User -> GroupInfo -> ChatItem 'CTGroup d -> GroupMember -> UTCTime -> IO [ChatItemId]
 markMessageReportsDeleted db User {userId} GroupInfo {groupId} ChatItem {meta = CIMeta {itemSharedMsgId}} GroupMember {groupMemberId} deletedTs = do
@@ -3166,7 +3171,7 @@ getGroupChatItem db User {userId, userContactId} g@GroupInfo {groupId} itemId = 
             i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
             i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
             i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
-            i.timed_ttl, i.timed_delete_at, i.item_live, i.user_mention, i.item_priority, i.has_link, i.msg_signed,
+            i.timed_ttl, i.timed_delete_at, i.item_live, i.user_mention, i.item_priority, i.has_link, i.msg_signed, cip.pin_ts,
             -- CIFile
             f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
             -- CIMeta forwardedByMember, showGroupAsSender
@@ -3196,6 +3201,7 @@ getGroupChatItem db User {userId, userContactId} g@GroupInfo {groupId} itemId = 
             dbm.support_chat_ts, dbm.support_chat_items_unread, dbm.support_chat_items_member_attention, dbm.support_chat_items_mentions, dbm.support_chat_last_msg_from_member_ts, dbm.member_pub_key, dbm.relay_link, dbm.member_security_code, dbm.member_security_code_verified_at
           FROM chat_items i
           LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
+          LEFT JOIN chat_item_pins cip ON cip.chat_item_id = i.chat_item_id AND cip.pinned = 1
           LEFT JOIN group_members m ON m.group_member_id = i.group_member_id
           LEFT JOIN contact_profiles p ON p.contact_profile_id = COALESCE(m.member_profile_id, m.contact_profile_id)
           LEFT JOIN chat_items ri ON ri.shared_msg_id = i.quoted_shared_msg_id AND ri.group_id = i.group_id
@@ -3279,11 +3285,12 @@ getLocalChatItem db User {userId} folderId itemId = ExceptT $ do
             i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
             i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
             i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
-            i.timed_ttl, i.timed_delete_at, i.item_live, i.user_mention, i.item_priority, i.has_link, i.msg_signed,
+            i.timed_ttl, i.timed_delete_at, i.item_live, i.user_mention, i.item_priority, i.has_link, i.msg_signed, cip.pin_ts,
             -- CIFile
             f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status
           FROM chat_items i
           LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
+          LEFT JOIN chat_item_pins cip ON cip.chat_item_id = i.chat_item_id AND cip.pinned = 1
           WHERE i.user_id = ? AND i.note_folder_id = ? AND i.chat_item_id = ?
         |]
         (userId, folderId, itemId)
@@ -3739,6 +3746,143 @@ deleteCIModeration db GroupInfo {groupId} itemMemberId (Just sharedMsgId) =
     "DELETE FROM chat_item_moderations WHERE group_id = ? AND item_member_id = ? AND shared_msg_id = ?"
     (groupId, itemMemberId, sharedMsgId)
 
+setChatItemPin :: DB.Connection -> ChatItemId -> ChatItemPin -> IO Bool
+setChatItemPin db itemId ChatItemPin {pinned, pinTs, pinMember, pinMsg} = do
+  currentTs <- getCurrentTime
+  applied :: Maybe ChatItemId <-
+    maybeFirstRow fromOnly $
+      DB.query
+        db
+        [sql|
+          INSERT INTO chat_item_pins
+            (contact_id, group_id, note_folder_id, chat_item_id, pinned, pin_ts, pin_group_member_id, pin_msg_body, pin_chat_binding, pin_signatures, created_at, updated_at)
+          SELECT contact_id, group_id, note_folder_id, chat_item_id, ?, ?, ?, ?, ?, ?, ?, ?
+          FROM chat_items
+          WHERE chat_item_id = ?
+          ON CONFLICT (chat_item_id) DO UPDATE SET
+            pinned = excluded.pinned,
+            pin_ts = excluded.pin_ts,
+            pin_group_member_id = excluded.pin_group_member_id,
+            pin_msg_body = excluded.pin_msg_body,
+            pin_chat_binding = excluded.pin_chat_binding,
+            pin_signatures = excluded.pin_signatures,
+            updated_at = excluded.updated_at
+          WHERE excluded.pin_ts > chat_item_pins.pin_ts
+          RETURNING chat_item_id
+        |]
+        ((BI pinned, pinTs, pinMember) :. signedMsgRow pinMsg :. (currentTs, currentTs, itemId))
+  pure $ isJust applied
+
+getChatItemPinTs :: DB.Connection -> ChatItemId -> IO (Maybe UTCTime)
+getChatItemPinTs db itemId =
+  maybeFirstRow fromOnly $ DB.query db "SELECT pin_ts FROM chat_item_pins WHERE chat_item_id = ?" (Only itemId)
+
+setPendingGroupPin :: DB.Connection -> GroupInfo -> Maybe MemberId -> SharedMsgId -> ChatItemPin -> IO ()
+setPendingGroupPin db GroupInfo {groupId} itemMemberId sharedMsgId ChatItemPin {pinned, pinTs, pinMember, pinMsg} = do
+  pendingTs :: Maybe UTCTime <-
+    join
+      <$> maybeFirstRow
+        fromOnly
+        (DB.query db ("SELECT MAX(pin_ts) FROM chat_item_pins WHERE " <> pendingPinCond) (groupId, itemMemberId, sharedMsgId))
+  when (maybe True (pinTs >) pendingTs) $ do
+    DB.execute db ("DELETE FROM chat_item_pins WHERE " <> pendingPinCond) (groupId, itemMemberId, sharedMsgId)
+    currentTs <- getCurrentTime
+    DB.execute
+      db
+      [sql|
+        INSERT INTO chat_item_pins
+          (group_id, item_member_id, shared_msg_id, pinned, pin_ts, pin_group_member_id, pin_msg_body, pin_chat_binding, pin_signatures, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)
+      |]
+      ((groupId, itemMemberId, sharedMsgId, BI pinned, pinTs, pinMember) :. signedMsgRow pinMsg :. (currentTs, currentTs))
+
+linkPendingGroupPin :: DB.Connection -> GroupInfo -> Maybe MemberId -> SharedMsgId -> ChatItemId -> IO (Maybe UTCTime)
+linkPendingGroupPin db GroupInfo {groupId} itemMemberId sharedMsgId itemId = do
+  currentTs <- getCurrentTime
+  pin_ <-
+    maybeFirstRow id $
+      DB.query
+        db
+        ( [sql|
+            UPDATE chat_item_pins
+            SET chat_item_id = ?, updated_at = ?
+            WHERE chat_item_pin_id = (
+              SELECT chat_item_pin_id FROM chat_item_pins
+              WHERE
+          |]
+            <> pendingPinCond
+            <> " ORDER BY pin_ts DESC LIMIT 1) RETURNING pinned, pin_ts"
+        )
+        (itemId, currentTs, groupId, itemMemberId, sharedMsgId)
+  DB.execute db ("DELETE FROM chat_item_pins WHERE " <> pendingPinCond) (groupId, itemMemberId, sharedMsgId)
+  pure $ pin_ >>= \(BI pinned, pinTs) -> pinTs <$ guard pinned
+
+pendingPinCond :: Query
+pendingPinCond = "group_id = ? AND chat_item_id IS NULL AND item_member_id IS NOT DISTINCT FROM ? AND shared_msg_id = ?"
+
+deleteOldPendingPins :: DB.Connection -> UTCTime -> IO ()
+deleteOldPendingPins db createdAtCutoff =
+  DB.execute db "DELETE FROM chat_item_pins WHERE chat_item_id IS NULL AND created_at <= ?" (Only createdAtCutoff)
+
+getDirectPinnedItemIds :: DB.Connection -> ContactId -> IO [ChatItemId]
+getDirectPinnedItemIds db contactId = getPinnedItemIds_ db "p.contact_id = ?" (Only contactId)
+
+getGroupPinnedItemIds :: DB.Connection -> GroupId -> Maybe GroupChatScope -> IO [ChatItemId]
+getGroupPinnedItemIds db groupId = \case
+  Nothing -> getPinnedItemIds_ db "p.group_id = ? AND i.group_scope_tag IS NULL" (Only groupId)
+  Just (GCSMemberSupport gmId_) ->
+    getPinnedItemIds_ db "p.group_id = ? AND i.group_scope_tag = ? AND i.group_scope_group_member_id IS NOT DISTINCT FROM ?" (groupId, GCSTMemberSupport_, gmId_)
+
+getLocalPinnedItemIds :: DB.Connection -> NoteFolderId -> IO [ChatItemId]
+getLocalPinnedItemIds db noteFolderId = getPinnedItemIds_ db "p.note_folder_id = ?" (Only noteFolderId)
+
+getPinnedItemIds_ :: ToRow q => DB.Connection -> Query -> q -> IO [ChatItemId]
+getPinnedItemIds_ db chatCond params =
+  map fromOnly
+    <$> DB.query
+      db
+      ( [sql|
+          SELECT p.chat_item_id
+          FROM chat_item_pins p
+          JOIN chat_items i ON i.chat_item_id = p.chat_item_id
+          WHERE p.pinned = 1 AND i.item_deleted = 0 AND
+        |]
+          <> chatCond
+          <> " ORDER BY p.pin_ts DESC, p.chat_item_id DESC"
+      )
+      params
+
+getGroupHistoryPins :: DB.Connection -> GroupInfo -> Int -> IO [(ChatItemId, ChatItemPin)]
+getGroupHistoryPins db GroupInfo {groupId} count =
+  reverse . map toPin
+    <$> DB.query
+      db
+      [sql|
+        SELECT p.chat_item_id, p.pin_ts, p.pin_group_member_id, p.pin_chat_binding, p.pin_signatures, p.pin_msg_body
+        FROM chat_item_pins p
+        JOIN chat_items i ON i.chat_item_id = p.chat_item_id
+        JOIN group_members pm ON pm.group_member_id = p.pin_group_member_id
+        JOIN group_member_status_predicates sp ON sp.member_status = pm.member_status
+        WHERE p.group_id = ? AND p.pinned = 1 AND p.pin_msg_body IS NOT NULL
+          AND sp.current_member = 1 AND pm.member_role IN (?,?,?)
+          AND i.include_in_history = 1 AND i.item_deleted = 0
+        ORDER BY p.pin_ts DESC, p.chat_item_id DESC
+        LIMIT ?
+      |]
+      (groupId, GRModerator, GRAdmin, GROwner, count)
+  where
+    toPin :: (ChatItemId, UTCTime, Maybe GroupMemberId, Maybe ChatBinding, Maybe ByteString, Maybe ByteString) -> (ChatItemId, ChatItemPin)
+    toPin (itemId, pinTs, pinMember, cb_, sigs_, body_) =
+      (itemId, ChatItemPin {pinned = True, pinTs, pinMember, pinMsg = toSignedMsg cb_ sigs_ body_})
+
+signedMsgRow :: Maybe SignedMsg -> (Maybe (DB.Binary ByteString), Maybe ChatBinding, Maybe (DB.Binary ByteString))
+signedMsgRow = \case
+  Just SignedMsg {chatBinding, signatures, signedBody} -> (Just (DB.Binary signedBody), Just chatBinding, Just (DB.Binary (smpEncode signatures)))
+  Nothing -> (Nothing, Nothing, Nothing)
+
+toSignedMsg :: Maybe ChatBinding -> Maybe ByteString -> Maybe ByteString -> Maybe SignedMsg
+toSignedMsg cb_ sigs_ body_ = SignedMsg <$> cb_ <*> (sigs_ >>= eitherToMaybe . smpDecode) <*> body_
+
 createGroupSndStatus :: DB.Connection -> ChatItemId -> GroupMemberId -> GroupSndStatus -> IO ()
 createGroupSndStatus db itemId memberId status =
   DB.execute
@@ -3809,10 +3953,11 @@ getGroupSndStatusCounts db itemId =
     |]
     (Only itemId)
 
-getGroupHistoryItems :: DB.Connection -> User -> GroupInfo -> GroupMember -> Int -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId))]
-getGroupHistoryItems db user@User {userId} g@GroupInfo {groupId} m count = do
+getGroupHistoryItems :: DB.Connection -> User -> GroupInfo -> GroupMember -> Int -> [ChatItemId] -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId))]
+getGroupHistoryItems db user@User {userId} g@GroupInfo {groupId} m count pinnedItemIds = do
   items <- getLastItems_
-  reverse <$> mapM loadItem items
+  olderPinned <- map snd . sortOn fst . catMaybes <$> mapM getPinnedItem_ (filter (`notElem` map fst items) pinnedItemIds)
+  mapM loadItem $ olderPinned <> reverse items
   where
     -- forward-info (stored signature + author, both NULL for unsigned/regular items) rides along with the item id,
     -- so signed items can be re-served as FwdMember (attributed, verifiable) rather than FwdChannel
@@ -3834,9 +3979,22 @@ getGroupHistoryItems db user@User {userId} g@GroupInfo {groupId} m count = do
             LIMIT ?
           |]
           (groupMemberId' m, userId, groupId, count)
+    getPinnedItem_ :: ChatItemId -> IO (Maybe ((UTCTime, ChatItemId), (ChatItemId, (Maybe SignedMsg, Maybe GroupMemberId))))
+    getPinnedItem_ itemId =
+      maybeFirstRow (\(itemTs, ciId, cb_, sigs_, body_, signedByGMId_) -> ((itemTs, ciId), toItem (ciId, cb_, sigs_, body_, signedByGMId_))) $
+        DB.query
+          db
+          [sql|
+            SELECT i.item_ts, i.chat_item_id, i.item_chat_binding, i.item_signatures, i.item_msg_body, i.item_signed_by_group_member_id
+            FROM chat_items i
+            LEFT JOIN group_snd_item_statuses s ON s.chat_item_id = i.chat_item_id AND s.group_member_id = ?
+            WHERE s.group_snd_item_status_id IS NULL
+              AND i.user_id = ? AND i.group_id = ? AND i.chat_item_id = ?
+          |]
+          (groupMemberId' m, userId, groupId, itemId)
     toItem :: (ChatItemId, Maybe ChatBinding, Maybe ByteString, Maybe ByteString, Maybe GroupMemberId) -> (ChatItemId, (Maybe SignedMsg, Maybe GroupMemberId))
     toItem (ciId, cb_, sigs_, body_, signedByGMId_) =
-      (ciId, (SignedMsg <$> cb_ <*> (sigs_ >>= eitherToMaybe . smpDecode) <*> body_, signedByGMId_))
+      (ciId, (toSignedMsg cb_ sigs_ body_, signedByGMId_))
 
 getGroupWebPreviewItems :: DB.Connection -> User -> GroupInfo -> Int -> IO [Either StoreError (CChatItem 'CTGroup)]
 getGroupWebPreviewItems db user@User {userId} g@GroupInfo {groupId} count = do

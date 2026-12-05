@@ -172,6 +172,8 @@ data CIContent (d :: MsgDirection) where
   CISndGroupE2EEInfo :: E2EInfo -> CIContent 'MDSnd -- when new group is created
   CIRcvGroupE2EEInfo :: E2EInfo -> CIContent 'MDRcv -- when enabled with some member
   CIChatBanner :: CIContent 'MDSnd
+  CISndMsgPin :: CIMsgPin -> CIContent 'MDSnd
+  CIRcvMsgPin :: CIMsgPin -> CIContent 'MDRcv
   CIInvalidJSON :: Text -> CIContent d -- this is also used for logical database errors, e.g. SEBadChatItem
 
 -- ^ This type is used both in API and in DB, so we use different JSON encodings for the database and for the API
@@ -182,6 +184,9 @@ deriving instance Show (CIContent d)
 
 -- stored in database, all changed must be backward compatible
 data E2EInfo = E2EInfo {public :: Maybe Bool, pqEnabled :: Maybe PQEncryption}
+  deriving (Eq, Show)
+
+data CIMsgPin = CIMsgPin {pinned :: Bool, pinnedItemId :: Int64}
   deriving (Eq, Show)
 
 e2eInfoEncrypted :: Maybe PQEncryption -> E2EInfo
@@ -255,6 +260,7 @@ ciRequiresAttention content = case msgDirection @d of
     CIRcvBlocked -> False
     CIRcvDirectE2EEInfo _ -> False
     CIRcvGroupE2EEInfo _ -> False
+    CIRcvMsgPin _ -> False
     CIInvalidJSON _ -> False
 
 newtype DBMsgErrorType = DBME MsgErrorType
@@ -316,7 +322,12 @@ ciContentToText = \case
   CISndGroupE2EEInfo e2eeInfo -> groupE2EInfoToText e2eeInfo
   CIRcvGroupE2EEInfo e2eeInfo -> groupE2EInfoToText e2eeInfo
   CIChatBanner -> "chat banner"
+  CISndMsgPin msgPin -> msgPinText msgPin
+  CIRcvMsgPin msgPin -> msgPinText msgPin
   CIInvalidJSON _ -> "invalid content JSON"
+
+msgPinText :: CIMsgPin -> Text
+msgPinText CIMsgPin {pinned} = (if pinned then "pinned" else "unpinned") <> " a message"
 
 directE2EInfoToText :: E2EInfo -> Text
 directE2EInfoToText E2EInfo {pqEnabled} = case pqEnabled of
@@ -509,6 +520,8 @@ data JSONCIContent
   | JCISndGroupE2EEInfo {e2eeInfo :: E2EInfo}
   | JCIRcvGroupE2EEInfo {e2eeInfo :: E2EInfo}
   | JCIChatBanner
+  | JCISndMsgPin {msgPin :: CIMsgPin}
+  | JCIRcvMsgPin {msgPin :: CIMsgPin}
   | JCIInvalidJSON {direction :: MsgDirection, json :: Text}
 
 jsonCIContent :: forall d. MsgDirectionI d => CIContent d -> JSONCIContent
@@ -545,6 +558,8 @@ jsonCIContent = \case
   CISndGroupE2EEInfo e2eeInfo -> JCISndGroupE2EEInfo e2eeInfo
   CIRcvGroupE2EEInfo e2eeInfo -> JCIRcvGroupE2EEInfo e2eeInfo
   CIChatBanner -> JCIChatBanner
+  CISndMsgPin msgPin -> JCISndMsgPin msgPin
+  CIRcvMsgPin msgPin -> JCIRcvMsgPin msgPin
   CIInvalidJSON json -> JCIInvalidJSON (toMsgDirection $ msgDirection @d) json
 
 aciContentJSON :: JSONCIContent -> ACIContent
@@ -581,6 +596,8 @@ aciContentJSON = \case
   JCISndGroupE2EEInfo {e2eeInfo} -> ACIContent SMDSnd $ CISndGroupE2EEInfo e2eeInfo
   JCIRcvGroupE2EEInfo {e2eeInfo} -> ACIContent SMDRcv $ CIRcvGroupE2EEInfo e2eeInfo
   JCIChatBanner -> ACIContent SMDSnd CIChatBanner
+  JCISndMsgPin msgPin -> ACIContent SMDSnd $ CISndMsgPin msgPin
+  JCIRcvMsgPin msgPin -> ACIContent SMDRcv $ CIRcvMsgPin msgPin
   JCIInvalidJSON dir json -> case fromMsgDirection dir of
     AMsgDirection d -> ACIContent d $ CIInvalidJSON json
 
@@ -618,6 +635,8 @@ data DBJSONCIContent
   | DBJCISndGroupE2EEInfo {e2eeInfo :: E2EInfo}
   | DBJCIRcvGroupE2EEInfo {e2eeInfo :: E2EInfo}
   | DBJCIChatBanner
+  | DBJCISndMsgPin {msgPin :: CIMsgPin}
+  | DBJCIRcvMsgPin {msgPin :: CIMsgPin}
   | DBJCIInvalidJSON {direction :: MsgDirection, json :: Text}
 
 dbJsonCIContent :: forall d. MsgDirectionI d => CIContent d -> DBJSONCIContent
@@ -654,6 +673,8 @@ dbJsonCIContent = \case
   CISndGroupE2EEInfo e2eeInfo -> DBJCISndGroupE2EEInfo e2eeInfo
   CIRcvGroupE2EEInfo e2eeInfo -> DBJCIRcvGroupE2EEInfo e2eeInfo
   CIChatBanner -> DBJCIChatBanner
+  CISndMsgPin msgPin -> DBJCISndMsgPin msgPin
+  CIRcvMsgPin msgPin -> DBJCIRcvMsgPin msgPin
   CIInvalidJSON json -> DBJCIInvalidJSON (toMsgDirection $ msgDirection @d) json
 
 aciContentDBJSON :: DBJSONCIContent -> ACIContent
@@ -690,6 +711,8 @@ aciContentDBJSON = \case
   DBJCISndGroupE2EEInfo e2eeInfo -> ACIContent SMDSnd $ CISndGroupE2EEInfo e2eeInfo
   DBJCIRcvGroupE2EEInfo e2eeInfo -> ACIContent SMDRcv $ CIRcvGroupE2EEInfo e2eeInfo
   DBJCIChatBanner -> ACIContent SMDSnd CIChatBanner
+  DBJCISndMsgPin msgPin -> ACIContent SMDSnd $ CISndMsgPin msgPin
+  DBJCIRcvMsgPin msgPin -> ACIContent SMDRcv $ CIRcvMsgPin msgPin
   DBJCIInvalidJSON dir json -> case fromMsgDirection dir of
     AMsgDirection d -> ACIContent d $ CIInvalidJSON json
 
@@ -734,6 +757,8 @@ $(JQ.deriveJSON (enumJSON $ dropPrefix "CIGIS") ''CIGroupInvitationStatus)
 $(JQ.deriveJSON defaultJSON ''CIGroupInvitation)
 
 $(JQ.deriveJSON (enumJSON $ dropPrefix "CISCall") ''CICallStatus)
+
+$(JQ.deriveJSON defaultJSON ''CIMsgPin)
 
 -- platform specific
 $(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "JCI") ''JSONCIContent)
@@ -811,4 +836,6 @@ toCIContentTag ciContent = case ciContent of
   CISndGroupE2EEInfo _ -> "sndGroupE2EEInfo"
   CIRcvGroupE2EEInfo _ -> "rcvGroupE2EEInfo"
   CIChatBanner -> "chatBanner"
+  CISndMsgPin _ -> "sndMsgPin"
+  CIRcvMsgPin _ -> "rcvMsgPin"
   CIInvalidJSON _ -> "invalidJSON"

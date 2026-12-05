@@ -191,6 +191,9 @@ chatDirectTests = do
 #endif
   describe "message reactions" $ do
     it "set message reactions" testSetMessageReactions
+  describe "pinned messages" $ do
+    it "either contact pins and unpins messages" testDirectPinnedMessages
+    it "later action wins" testDirectPinLaterActionWins
   describe "delivery receipts" $ do
     it "should send delivery receipts" testSendDeliveryReceipts
     it "should send delivery receipts depending on configuration" testConfigureDeliveryReceipts
@@ -3666,6 +3669,67 @@ testSetMessageReactions =
       bob ##> "/tail @alice 1"
       bob <# "alice> hi"
       bob <## "      👍 1"
+
+testDirectPinnedMessages :: HasCallStack => TestParams -> IO ()
+testDirectPinnedMessages =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      alice #> "@bob hello"
+      bob <# "alice> hello"
+      bob #> "@alice how are you"
+      alice <# "bob> how are you"
+      alice ##> "/pin @bob hello"
+      alice <## "@bob pinned: hello"
+      bob <## "@alice pinned: hello"
+      bob ##> "/pin @alice how are you"
+      bob <## "@alice pinned: how are you"
+      alice <## "@bob pinned: how are you"
+      alice ##> "/_get pinned @2"
+      alice <# "bob> how are you"
+      alice <# "@bob hello"
+      bob ##> "/_get pinned @2"
+      bob <# "@alice how are you"
+      bob <# "alice> hello"
+      alice #$> ("/_get chat @2 count=4", chat, [(1, "hello"), (0, "how are you"), (1, "pinned a message"), (0, "pinned a message")])
+      bob #$> ("/_get chat @2 count=4", chat, [(0, "hello"), (1, "how are you"), (0, "pinned a message"), (1, "pinned a message")])
+      bob ##> "/pin @alice hello"
+      bob <## "@alice pinned: hello"
+      bob ##> "/unpin @alice hello"
+      bob <## "@alice unpinned: hello"
+      alice <## "@bob unpinned: hello"
+      alice ##> "/_get pinned @2"
+      alice <# "bob> how are you"
+      bob ##> "/_get pinned @2"
+      bob <# "@alice how are you"
+      alice #$> ("/_get chat @2 count=1", chat, [(0, "unpinned a message")])
+      bob #$> ("/_get chat @2 count=1", chat, [(1, "unpinned a message")])
+
+testDirectPinLaterActionWins :: HasCallStack => TestParams -> IO ()
+testDirectPinLaterActionWins =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      alice #> "@bob hello"
+      bob <# "alice> hello"
+      helloId <- lastItemId alice
+      alice ##> ("/_pin @2 " <> helloId <> " on")
+      alice <## "@bob pinned: hello"
+      bob <## "@alice pinned: hello"
+      setPinTs alice helloId "2099-01-01 00:00:00"
+      bob ##> "/unpin @alice hello"
+      bob <## "@alice unpinned: hello"
+      bob #> "@alice after unpin"
+      alice <# "bob> after unpin"
+      alice ##> "/_get pinned @2"
+      alice <# "@bob hello"
+      alice ##> "/unpin @bob hello"
+      alice <## "@bob unpinned: hello"
+      bob <## "error: x.msg.pin: pin time is in the future"
+  where
+    setPinTs cc ciId ts =
+      withCCTransaction cc $ \db ->
+        DB.execute db "UPDATE chat_item_pins SET pin_ts = ? WHERE chat_item_id = ?" (ts :: String, read ciId :: ChatItemId)
 
 testSendDeliveryReceipts :: HasCallStack => TestParams -> IO ()
 testSendDeliveryReceipts ps =

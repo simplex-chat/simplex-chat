@@ -536,6 +536,22 @@
         }
       }
     },
+    "x.msg.pin": {
+      "properties": {
+        "msgId": {"ref": "base64url"},
+        "params": {
+          "properties": {
+            "msgId": {"ref": "base64url"},
+            "pin": {"type": "boolean"},
+            "pinTs": {"type": "timestamp"}
+          },
+          "optionalProperties": {
+            "memberId": {"ref": "base64url"},
+            "asGroup": {"type": "boolean"}
+          }
+        }
+      }
+    },
     "x.file.acpt": {
       "properties": {
         "msgId": {"ref": "base64url"},

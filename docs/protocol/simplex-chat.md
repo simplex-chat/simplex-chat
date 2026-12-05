@@ -196,6 +196,12 @@ Optional `priority` property sets the priority of the chat item, as in `x.msg.ne
 
 This message is used to delete previously sent chat items. Receiving clients MUST implement it as soft-delete, replacing the original chat item with a special chat item indicating that "message is deleted" that can be fully deleted by the user. If the referenced message does not exist or was sent by the different user than the one sending `x.msg.del`, the receiving clients MUST ignore this message. Clients are also RECOMMENDED to limit the time during which message deletion is allowed, both for senders and for the recipients.
 
+### x.msg.pin - pin or unpin a message
+
+This message is used to pin (`"pin": true`) or unpin (`"pin": false`) a content message referenced by `msgId`. In groups, `memberId` is the member ID of the author of the message, absent for posts sent as the channel; `scope` is the member support scope of the message; `asGroup` with the value `true` is sent by an owner pinning as the channel. `pinTs` is the time of the action, set by the sender.
+
+In direct conversations either contact can send this message. In groups, receiving clients MUST ignore this message from members with a role below moderator, and with `asGroup` from members with a role below owner. In groups with relays the message MUST be signed by its sender. Clients MUST ignore the message when `pinTs` is more than one day later than the time the message was received, and MUST apply the message only when its `pinTs` is later than the `pinTs` of the last applied pin or unpin of the same message, also when the referenced message was not received yet.
+
 ## Sub-protocol for sending and receiving files
 
 When content message `x.msg.new` contains file attachment (the invitation to receive the file), this sub-protocol is used to accept this file or to notify the recipient that sending the file was cancelled.

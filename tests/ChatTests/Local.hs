@@ -23,11 +23,30 @@ chatLocalChatsTests = do
     it "chat pagination" testChatPagination
     it "stores files" testFiles
     it "deleting files does not interfere with other chat types" testOtherFiles
+    it "pin and unpin notes" testPinNotes
   describe "batch create messages" $ do
     it "create multiple messages api" testCreateMulti
     it "create multiple messages with files" testCreateMultiFiles
   describe "link content filter" $ do
     it "filter notes by link content" testLinkContentFilter
+
+testPinNotes :: TestParams -> IO ()
+testPinNotes ps = withNewTestChat ps "alice" aliceProfile $ \alice -> do
+  createCCNoteFolder alice
+  alice >* "first note"
+  alice >* "second note"
+  alice ##> "/pin * first note"
+  alice <## "* pinned: first note"
+  alice ##> "/pin * second note"
+  alice <## "* pinned: second note"
+  alice ##> "/_get pinned *1"
+  alice <# "* second note"
+  alice <# "* first note"
+  alice ##> "/unpin * second note"
+  alice <## "* unpinned: second note"
+  alice ##> "/_get pinned *1"
+  alice <# "* first note"
+  alice #$> ("/_get chat *1 count=10", chat, [(1, "first note"), (1, "second note")])
 
 testNotes :: TestParams -> IO ()
 testNotes ps = withNewTestChat ps "alice" aliceProfile $ \alice -> do
