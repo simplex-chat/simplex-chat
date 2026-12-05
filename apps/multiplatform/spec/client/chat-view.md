@@ -278,11 +278,11 @@ decoded in more than 100 ms, less 1 for any other, up to 4), or when a later fra
 
 The pictures that messages contain as base64 are drawn by `rememberBase64ImagePainter` in `platform/Images.kt`:
 previews of images, videos and links, quoted pictures, profile pictures and the pictures of chat links. A picture in
-the cache of decoded pictures is drawn at once, and so is the error picture of a picture that is not a JPEG or PNG
-(`isJpegOrPng`) or whose header cannot be read or exceeds the size limits. For any other picture, the size of the decoded picture is read from its header
-(`base64BitmapSize`, read in Kotlin from the PNG or JPEG header of the data URI), the picture's area has that size and is
-blank, and the picture is decoded by the core in its sandbox (`chat_image_open_data_uri`) on background threads
-(`pictureDecoder`); the other parts of the item, such as file status icons, are drawn meanwhile. The pictures of chat
+the cache of decoded pictures is drawn at once. Any other picture is decoded by the core in its sandbox
+(`chat_image_open_data_uri`), in every format that the sandbox decodes, on background threads (`pictureDecoder`); until
+it is decoded, the picture's area is blank and has the size of the decoded picture read from its header for a PNG or JPEG
+within 4320 × 4320 (`base64BitmapSize`, read in Kotlin from the PNG or JPEG header of the data URI), and 1024 × 1024
+otherwise; the other parts of the item, such as file status icons, are drawn meanwhile. The pictures of chat
 items are decoded on the same threads, at most 2 at once in a 32-bit Android process and 4 elsewhere
 (`pictureDecoderThreads`); a picture that several views load at once is decoded once (`loadPicture`). A picture whose view
 leaves the composition before its decoding starts is not decoded. A picture whose header is readable keeps the header's

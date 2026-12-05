@@ -226,8 +226,7 @@ suspend fun loadPictureInBackground(key: PictureKey): PictureResult<DecodedPictu
   decodedPictures[key] ?: withContext(pictureDecoder) { loadPicture(key) }
 
 fun base64ToBitmap(base64ImageString: String): ImageBitmap =
-  if (base64BitmapSize(base64ImageString) == null) errorImageBitmap
-  else loadPicture(previewKey(base64ImageString)).bitmap ?: errorImageBitmap
+  loadPicture(previewKey(base64ImageString)).bitmap ?: errorImageBitmap
 
 fun base64BitmapSize(base64ImageString: String): IntSize? =
   dataUriBytes(base64ImageString)
@@ -308,7 +307,7 @@ fun rememberBase64ImagePainter(base64ImageString: String): Base64ImagePainter {
     if (decoded != null && decoded !== errorImageBitmap) {
       Base64ImagePainter(decoded)
     } else {
-      base64BitmapSize(base64ImageString)?.let { Base64ImagePainter(it, decoded) } ?: Base64ImagePainter(errorImageBitmap)
+      Base64ImagePainter(base64BitmapSize(base64ImageString) ?: PREVIEW_PICTURE_SIZE, decoded)
     }
   }
   LaunchedEffect(painter) {
