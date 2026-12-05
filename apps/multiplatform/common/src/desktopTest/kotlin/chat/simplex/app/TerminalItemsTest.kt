@@ -40,6 +40,7 @@ class TerminalItemsTest {
     add(300)
     assertEquals(500, ChatModel.terminalItems.value.size)
     ChatModel.terminalItems.value = listOf()
+    expected = listOf()
     add(10)
     assertEquals((1700 until 1710).map { "> $it" }, ChatModel.terminalItems.value.map { it.label })
   }
