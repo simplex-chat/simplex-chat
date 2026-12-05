@@ -101,6 +101,14 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertNil(loadedImageRequest(CIFile.getSample(fileStatus: .rcvInvitation), maxSize: CGSize(width: 1, height: 1), scale: 1))
     }
 
+    func testChatFilesAtOnePathAreDecodedApart() {
+        let deleted = CIFile.getSample(fileId: 1, fileName: "photo.jpg", filePath: "photo.jpg", fileStatus: .rcvComplete)
+        let received = CIFile.getSample(fileId: 2, fileName: "photo.jpg", filePath: "photo.jpg", fileStatus: .rcvComplete)
+        let box = CGSize(width: 100, height: 100)
+        XCTAssertNotEqual(loadedImageRequest(deleted, maxSize: box, scale: 1), loadedImageRequest(received, maxSize: box, scale: 1))
+        XCTAssertNotEqual(fullImageRequest(deleted), fullImageRequest(received))
+    }
+
     func testReceivedPictureRequest() async throws {
         let commands = try XCTUnwrap(try fixtureJSON("files/received-image") as? [String: [String: Any]])["commands"] ?? [:]
         let sendCmd = sendSimpleXCmdStr
