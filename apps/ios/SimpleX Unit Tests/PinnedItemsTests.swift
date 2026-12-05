@@ -21,6 +21,7 @@ final class PinnedItemsTests: XCTestCase {
         for chat in ChatModel.shared.chats { ChatModel.shared.removeChat(chat.id) }
         ChatModel.shared.im.reversedChatItems = []
         ChatModel.shared.im.pinnedItems = []
+        ChatModel.shared.secondaryIM = nil
         ChatModel.shared.chatId = nil
         ChatModel.shared.currentUser = nil
         ChatModel.shared.users = []
@@ -115,6 +116,24 @@ final class PinnedItemsTests: XCTestCase {
         ChatModel.shared.chatId = try chatInfo(received[0]).id
         await processReceivedMsg(received[0])
         XCTAssertEqual(ChatModel.shared.im.pinnedItems.map(\.text), ["agenda"])
+    }
+
+    @MainActor
+    func testSupportChatPinUpdatesItsItemsModel() async throws {
+        let pinned = try recordedEvents("pins/support-pinned")
+        let aci = try pinnedItem(pinned[0])
+        guard case let .group(_, scopeInfo?) = aci.chatInfo else {
+            return XCTFail("not a support chat item")
+        }
+        let supportIM = ItemsModel(secondaryIMFilter: .groupChatScopeContext(groupScopeInfo: scopeInfo))
+        ChatModel.shared.secondaryIM = supportIM
+        ChatModel.shared.chatId = aci.chatInfo.id
+        var item = aci.chatItem
+        item.meta.pinnedAt = nil
+        supportIM.reversedChatItems = [item]
+        await processReceivedMsg(pinned[0])
+        XCTAssertEqual(supportIM.pinnedItems.map(\.text), ["help"])
+        XCTAssertEqual(ChatModel.shared.im.pinnedItems.map(\.id), [])
     }
 
     @MainActor

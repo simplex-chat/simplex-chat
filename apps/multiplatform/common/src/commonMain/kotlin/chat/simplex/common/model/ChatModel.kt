@@ -454,7 +454,10 @@ object ChatModel {
       pinnedItems.value = if (pinnedAt == null) {
         rest
       } else {
-        val i = rest.indexOfFirst { (it.meta.pinnedAt ?: Instant.DISTANT_PAST) < pinnedAt }
+        val i = rest.indexOfFirst {
+          val itemPinnedAt = it.meta.pinnedAt ?: Instant.DISTANT_PAST
+          itemPinnedAt < pinnedAt || (itemPinnedAt == pinnedAt && it.id < cItem.id)
+        }
         rest.toMutableList().apply { add(if (i < 0) rest.size else i, cItem) }
       }
     }

@@ -38,6 +38,7 @@ class PinnedItemsTest {
     ChatModel.chatsContext.chats.value.clear()
     ChatModel.chatsContext.chatItems.value.clear()
     ChatModel.chatsContext.pinnedItems.value = emptyList()
+    ChatModel.secondaryChatsContext.value = null
     ChatModel.chatId.value = null
     ChatModel.currentUser.value = null
     ChatModel.users.clear()
@@ -127,6 +128,23 @@ class PinnedItemsTest {
     ChatModel.chatId.value = aci.chatInfo.id
     receive(received)
     assertEventually(listOf("agenda")) { ChatModel.chatsContext.pinnedItems.value.map { it.text } }
+  }
+
+  @Test
+  fun supportChatPinUpdatesItsContext() = recorded("pins/support-pinned") { (pinned, pinEvent) ->
+    val aci = pinnedItem(pinned)
+    val scopeInfo = assertNotNull((aci.chatInfo as ChatInfo.Group).groupChatScope)
+    val supportCtx = ChatModel.ChatsContext(SecondaryContextFilter.GroupChatScopeContext(scopeInfo))
+    ChatModel.secondaryChatsContext.value = supportCtx
+    withContext(Dispatchers.Main) {
+      supportCtx.addToChatItems(aci.chatItem.copy(meta = aci.chatItem.meta.copy(pinnedAt = null)))
+    }
+    ChatModel.chatId.value = aci.chatInfo.id
+    receive(pinned)
+    assertEquals(listOf("help"), supportCtx.pinnedItems.value.map { it.text })
+    assertEquals(listOf(), ChatModel.chatsContext.pinnedItems.value)
+    receive(pinEvent)
+    assertEventually(listOf("help", "pinned a message")) { supportCtx.chatItems.value.map { it.text } }
   }
 
   @Test

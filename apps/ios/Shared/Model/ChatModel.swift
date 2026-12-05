@@ -104,7 +104,10 @@ class ItemsModel: ObservableObject {
         guard wasPinned || cItem.meta.pinnedAt != nil else { return }
         var items = pinnedItems.filter { $0.id != cItem.id }
         if let pinnedAt = cItem.meta.pinnedAt {
-            let i = items.firstIndex { ($0.meta.pinnedAt ?? .distantPast) < pinnedAt } ?? items.count
+            let i = items.firstIndex {
+                let itemPinnedAt = $0.meta.pinnedAt ?? .distantPast
+                return itemPinnedAt < pinnedAt || (itemPinnedAt == pinnedAt && $0.id < cItem.id)
+            } ?? items.count
             items.insert(cItem, at: i)
         }
         pinnedItems = items
