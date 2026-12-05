@@ -10,6 +10,8 @@ import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, issueTestBadgeType, testBadgeKeys)
 import ChatTests.Utils
+import Codec.Picture (PixelRGB8 (..), generateImage)
+import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
@@ -28,7 +30,7 @@ import GHC.IO.Handle.Internals (withHandle_)
 import Simplex.Chat.Badges (BadgeProof, BadgeStatus (..), BadgeType (..), FileSizeLimits (..), ProofPresHeader (..), badgeProof, defaultFileSizeLimits)
 import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatController (rcvFiles), ChatEvent (CEvtChatItemUpdated, CEvtNewChatItems, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRNewChatItems), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
-import Simplex.Chat.Library.Commands (execChatCommand')
+import Simplex.Chat.Library.Commands (execChatCommand', fixedImagePreview)
 import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, getFileHandle, roundedFDCount)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
 import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIFile (..), CIQuote (CIQuote, content, formattedText), Chat (..), ChatItem (..), ChatRef (..), ChatType (..))
@@ -55,6 +57,7 @@ chatFileTests = do
     it "send and receive message with file" runTestMessageWithFile
     it "send and receive image" testSendImage
     it "send image with generated preview" testSendImagePreview
+    it "forward image with the preview within the limits of pictures from others" testForwardImagePreviewLimits
     it "sender marking chat item deleted cancels file" testSenderMarkItemDeleted
     it "files folder: send and receive image" testFilesFoldersSendImage
     it "files folder: sender deleted file" testFilesFoldersImageSndDelete -- TODO add test deleting during upload
@@ -219,6 +222,36 @@ testSendImagePreview =
       preview <- lastImagePreview bob 2
       T.length preview `shouldSatisfy` (<= 14000)
       preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
+
+testForwardImagePreviewLimits :: HasCallStack => TestParams -> IO ()
+testForwardImagePreviewLimits =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> withXFTPServer alice $ do
+      connectUsers alice bob
+      let picture = tmpFile alice "4320x4321.jpg"
+          received = tmpFile bob "received.jpg"
+      B.writeFile picture =<< encodeRGB 90 Nothing (generateImage (\_ _ -> PixelRGB8 128 128 128) 4320 4321)
+      alice ##> ("/img @bob " <> picture)
+      alice <# ("/f @bob " <> picture)
+      alice <## "use /fc 1 to cancel sending"
+      bob <#. "alice> sends file 4320x4321.jpg ("
+      bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+      alice <## "completed uploading file 1 (4320x4321.jpg) for bob"
+      lastImagePreview bob 2 >>= (`shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`))
+      bob ##> ("/fr 1 " <> received)
+      bob
+        <### [ ConsoleString $ "saving file 1 from alice to " <> received,
+               "started receiving file 1 (4320x4321.jpg) from alice"
+             ]
+      bob <## "completed receiving file 1 (4320x4321.jpg) from alice"
+      bob ##> "/imgf @alice 1"
+      bob <# ("/f @alice " <> received)
+      bob <## "use /fc 2 to cancel sending"
+      alice <#. "bob> sends file received.jpg ("
+      alice <## "use /fr 2 [<dir>/ | <path>] to receive it"
+      bob <## "completed uploading file 2 (received.jpg) for alice"
+      let ImageData fixed = fixedImagePreview
+      lastImagePreview alice 2 `shouldReturn` fixed
 
 lastImagePreview :: TestCC -> Int64 -> IO T.Text
 lastImagePreview TestCC {chatController = cc} contactId = do
