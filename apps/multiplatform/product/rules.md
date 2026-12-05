@@ -121,6 +121,16 @@ This document specifies invariants enforced by the Android and Desktop (Kotlin/C
 
 ---
 
+### RULE-19: Pins Are Shared by Who May Pin
+
+**Invariant:** Either contact pins and unpins in a chat with a contact; moderators, admins and owners pin in groups, channels, business chats and member support chats; private notes pins stay local. All participants see the pins, and the later pin time wins.
+
+**Enforcement:** The core refuses `APIPinChatItems` below moderator in groups, and rejects received pins of members below moderator, pins as group from non-owners and pins more than a day ahead. The app offers pinning only when `ChatInfo.canPin`.
+
+**Location:** `ChatModel.kt` -- `ChatInfo.canPin`; `SimpleXAPI.kt` -- `apiPinChatItems`
+
+---
+
 ## 3. Group Integrity
 
 ### RULE-10: Role-Based Access Control

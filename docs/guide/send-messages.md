@@ -138,9 +138,9 @@ Who can pin messages:
 When a message is pinned or unpinned, the chat shows "pinned a message" or
 "unpinned a message", without a notification. Tap it to go to the message.
 
-When "Recent history" is enabled in a group, new members receive the messages
-pinned by its current moderators, admins and owners, also when they are older
-than the last 100 messages. A member who joined after a message became older
+When "Recent history" is enabled in a group, new members receive the 100 latest
+pins of its current moderators, admins and owners, with the pinned messages,
+also when these are older than the last 100 messages. A member who joined after a message became older
 than the last 100 messages, and before it was pinned, does not see this pin.
 
 ## Deleting messages

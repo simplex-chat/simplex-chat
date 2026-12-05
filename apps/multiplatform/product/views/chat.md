@@ -63,6 +63,7 @@ Each type has a dedicated composable in `views/chat/item/`:
 | Emoji-only | `EmojiItemView` | Large emoji rendering without message bubble |
 | Call event | `CICallItemView` | Call status (missed, ended, duration) |
 | Group event | `CIEventView` | Member joined/left, role changes, group updates |
+| Pin event | `CIEventView` | "pinned a message" / "unpinned a message"; a tap scrolls to the message |
 | E2EE info | `CIChatFeatureView` | Encryption status and feature change notifications |
 | Group invitation | `CIGroupInvitationView` | Inline group join invitation card |
 | Deleted | `DeletedItemView` / `MarkedDeletedItemView` | Placeholder for deleted messages |
@@ -83,6 +84,7 @@ Long-press context menu on any message:
 | Delete | Delete for self or delete for everyone (with confirmation via `deleteMessagesAlertDialog`) |
 | Moderate | Group moderators can delete messages for all members (`moderateMessagesAlertDialog`) |
 | React | Emoji reaction picker |
+| Pin / Unpin | Pins or unpins the message for everyone in the chat (when the user may pin) |
 | Report | Report message to group moderators (`ComposeContextItem.ReportedItem` with `ReportReason`) |
 | Select multiple | Enters multi-select mode (`selectedChatItems`) with bulk delete/forward/archive toolbar |
 | Archive | Archive selected reports (moderators) |
@@ -121,6 +123,15 @@ Shown when `selectedChatItems != null`:
 | Delete / Archive | Delete selected messages (for self, or for everyone if allowed by `fullDeleteAllowed`); shown as Archive for report items (group moderators only) |
 | Forward | Forward selected messages to another chat |
 | Moderate | Delete selected messages for all members (group moderators only) |
+| Pin / Unpin | Pin the selected messages, or unpin them when all are pinned (when the user may pin) |
+
+### Pinned Messages (`PinnedItemsBar`)
+
+| Element | Description |
+|---|---|
+| Pinned bar | At the top of the chat while it has pins, also in member support chats: "Pinned message n of N" and the text or file name of one pin; a tap scrolls to it and shows the next older pin |
+| List button | On the bar with several pins: a dropdown of all pins, newest pin first; a click scrolls to the message |
+| Pin mark | Pin icon in the message metadata of a pinned message |
 
 ### Timed/Disappearing Messages
 

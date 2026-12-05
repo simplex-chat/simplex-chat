@@ -201,6 +201,7 @@ ChatTagsModel (singleton -- filter state)
 | `chatState` | `ActiveChatState` | Pagination splits and loaded ranges | [L87](../Shared/Model/ChatModel.swift#L87) |
 | `isLoading` | `Bool` | Whether messages are currently loading | [L91](../Shared/Model/ChatModel.swift#L91) |
 | `showLoadingProgress` | `ChatId?` | Chat ID showing loading spinner | [L92](../Shared/Model/ChatModel.swift#L92) |
+| `pinnedItems` | `[ChatItem]` | Pinned messages of the open chat or scope, newest pin first | [L93](../Shared/Model/ChatModel.swift#L93) |
 | `preloadState` | `PreloadState` | State for infinite-scroll preloading | [L77](../Shared/Model/ChatModel.swift#L77) |
 | `secondaryIMFilter` | `SecondaryItemsModelFilter?` | Filter for secondary instances | [L76](../Shared/Model/ChatModel.swift#L76) |
 
@@ -232,6 +233,9 @@ Direct `@Published` properties (`isLoading`, `showLoadingProgress`) bypass throt
 | `loadOpenChat(_ chatId:)` | Load chat with 250ms navigation delay | [L117](../Shared/Model/ChatModel.swift#L117) |
 | `loadOpenChatNoWait(_ chatId:, _ openAroundItemId:)` | Load chat without delay | [L143](../Shared/Model/ChatModel.swift#L143) |
 | `loadSecondaryChat(_ chatId:, chatFilter:)` | Create secondary ItemsModel instance | [L110](../Shared/Model/ChatModel.swift#L110) |
+| `setPinnedItem(_:)` | Insert, move or remove an item in `pinnedItems` by its `meta.pinnedAt`; called when an item of the open chat is added, upserted, updated or edited | [L102](../Shared/Model/ChatModel.swift#L102) |
+| `removePinnedItem(_:)` | Remove a deleted item from `pinnedItems` | [L113](../Shared/Model/ChatModel.swift#L113) |
+| `loadPinnedItems(_:)` | Clear `pinnedItems` and load them with `apiGetPinnedChatItems`, kept only while the chat is open; called when a chat opens and after member messages are removed | [L119](../Shared/Model/ChatModel.swift#L119) |
 
 ### [SecondaryItemsModelFilter](../Shared/Model/ChatModel.swift#L58-L70)
 
@@ -382,6 +386,7 @@ public enum ChatInfo: Identifiable, Decodable, NamedChat, Hashable {
 | `image` | `String?` | Profile image (base64) |
 | `chatSettings` | `ChatSettings?` | Notification/favorite settings |
 | `chatTags` | `[Int64]?` | Assigned tag IDs |
+| [`canPin`](../SimpleXChat/ChatTypes.swift#L2166) | `Bool` | The user may pin: either contact, a current group moderator or above, notes |
 
 ### Relay-Related Data Model (Channels)
 

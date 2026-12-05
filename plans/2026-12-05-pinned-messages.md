@@ -1,12 +1,12 @@
 # Pinned messages
 
-Status: plan, revised after review round 1. Code references: master `569c95310`.
+Code references: master `569c95310`.
 
 The request:
 
 > implement pinning single or multiple messages to any chat by an owner, admin or moderator
 
-Feature requests: #3749, #6263, #8337.
+Feature requests: #3749, #6263, #1684, #3724.
 
 ## 1. What users see
 
@@ -277,40 +277,43 @@ Both apps, iOS (`apps/ios`) and Android/desktop (`apps/multiplatform`):
 ```
 types            CIMeta.pinnedAt; CIContent sndMsgPin, rcvMsgPin with CIMsgPin; showNotification false for both
 API              apiPinChatItems, apiGetPinnedChatItems; response chatItemsPinned; event chatItemsPinned
-model            pinned items of the open chat, newest pin first:
-                   loaded with the chat (apiGetPinnedChatItems); an error is ignored without an alert (older core of a remote host)
-                   updated by chatItemsPinned, chatItemUpdated and chatItemsDeleted
-                   reloaded after member items are removed, after the chat is cleared, and when items expire
+model            pinned items of the open chat or member support scope, newest pin first:
+                   loaded with the chat (apiGetPinnedChatItems), kept only while that chat is open;
+                   an error is ignored without an alert (older core of a remote host)
+                   updated by the items of newChatItems, chatItemsPinned, chatItemUpdated and chatItemsDeleted
+                   reloaded after member items are removed; cleared with the chat
 can pin          1:1 chats: content items with a shared ID; notes: content items
                  groups: user role >= moderator, member active
 item menu        Pin / Unpin, after Forward
 selection        Pin / Unpin in the toolbar: Unpin when all selected are pinned
-pinned bar       below the chat toolbar, above the items (iOS ChatView.swift:229, Kotlin ChatView.kt:1197, topPaddingToContent :2926)
-                 pin icon, "Pinned message" or "Pinned message n of N", one line of text or the media type
+pinned bar       below the chat toolbar, above the items, also in member support chats
+                 pin icon, "Pinned message" or "Pinned message n of N", one line of text or the file name
                  tap: scroll to the item (loaded around it when not loaded), then the next older pin
                  list button with 2 or more pins
-pinned list      sheet: pinned items newest first; tap: scroll to the item; Unpin for users who can pin
+pinned list      iOS: sheet, newest pin first; tap: scroll to the item; swipe: Unpin for users who can pin
+                 Kotlin: dropdown on the bar, newest pin first; click: scroll to the item
 pin mark         pin icon in the item's meta, before the time
-event line       CIEventView text; tap: scroll to pinnedItemId
-strings          base strings.xml; iOS Localizable
+event line       CIEventView text, "you pinned a message" for the user's own action; tap: scroll to pinnedItemId
+strings          base strings.xml; iOS NSLocalizedString keys
 ```
 
 ## 6. Tests and docs
 
 ```
 core                 Direct.hs: pin and unpin by either contact, pinned list, event lines, concurrent actions by time
-                     Groups.hs: moderator pins, member refused, owner's message pinned by a moderator, several at once,
-                                order of pins, unpin, deleted message hidden, pending action, history beyond 100 messages,
-                                history without pins of a removed moderator, member support scope, previous version member
-                     ChatRelays.hs: owner pins as the channel, subscriber refused, relay forwards with the signature,
-                                    forged unsigned pin rejected, history to a new subscriber
+                     Groups.hs: moderator pins, member refused, several at once, order of pins, unpin,
+                                deleted message hidden, pin of a message not received yet, history beyond 100 messages,
+                                history without pins of a removed moderator, receivers reject pins of members,
+                                as group from non-owners and from the future
+                                channels: owner pins as the channel, subscriber refused,
+                                forged pins of a relay rejected
                      Local.hs: pins in notes
                      ProtocolTests.hs: x.msg.pin encoding
-app fixtures         tests/fixtures/api/pins: responses of /_pin and /_get pinned, events chatItemsPinned and newChatItems;
+app fixtures         tests/fixtures/api/pins: responses of /_pin and /_get pinned; events of a 1:1 pin of a reacted message,
+                     of a group pin, unpin and edit, and of a message that arrives after its pin;
                      the recording tests listed in scripts/ci/README.md, "App test fixtures"
-Kotlin desktopTest   model updates from the fixtures; snapshots of the pinned bar, the pinned list, the pin mark, the event line
-iOS unit tests       the same model updates; snapshots of the same views
-app workflows        a case in android-emu, desktop-linux and ios-sim: pin from the menu, bar, list, unpin
+Kotlin desktopTest   model updates from the fixtures; snapshot of the pinned bar
+iOS unit tests       the same model updates; snapshot of the pinned bar
 ```
 
 Generated and docs: schema dumps, query plans, bot API docs, `docs/guide` (pinning messages), app specs and product docs (`apps/ios/spec`, `apps/ios/product`, `apps/multiplatform/spec`, `apps/multiplatform/product`).
