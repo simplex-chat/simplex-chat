@@ -2,9 +2,9 @@
 
 # Installs the APK in the booted emulator (emulator.sh) and runs the scripted UI cases with the ui helper: onboarding to
 # the chat list, a local group with tests/fixtures/test.jpg picked in Google Photos as its picture, then the chat list
-# with the reachable toolbar (the default) and with the top bar, then test.jpg, logo-large-rgba.png and a GIF animation
-# picked in Google Photos and sent in the group, then, with Google Photos off, the GIF animation picked in the
-# documents UI and sent, and test.jpg picked there as the picture of a new group.
+# with the reachable toolbar (the default) and with the top bar, then test.jpg, logo-large-rgba.png, a JPEG of one
+# colour and a GIF animation picked in Google Photos and sent in the group, then, with Google Photos off, the GIF
+# animation picked in the documents UI and sent, and test.jpg picked there as the picture of a new group.
 # Usage: scripts/ci/android/smoke-test.sh <apk> <output dir> [start|onboarding|layouts|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list. "backend"
 # also adds the test SMP server (NAMES_SERVER, from backend.sh, reached through emulator.sh reverse) under Your servers
@@ -266,18 +266,20 @@ check_layout() {
 }
 
 # Pictures in folders of Pictures, which Google Photos lists as device folders, and in Download, which the documents
-# UI lists, with an animation of two frames.
+# UI lists: a picture of one colour, for the colour of its preview, and an animation of two frames.
 add_images() {
   local made=$UI_OUT/pictures image
   mkdir -p "$made"
+  convert -size 320x240 "xc:rgb($picture_colour)" "$made/one-colour.jpg"
   convert -size 160x120 "xc:rgb($picture_colour)" "xc:rgb(20,120,230)" -set delay 50 -loop 0 "$made/two-frames.gif"
   adb push "$fixtures/logo-large-rgba.png" /sdcard/Pictures/simplex-logo/simplex-logo.png
   adb push "$fixtures/test.jpg" /sdcard/Pictures/test-card/test-card.jpg
+  adb push "$made/one-colour.jpg" /sdcard/Pictures/one-colour/one-colour.jpg
   adb push "$made/two-frames.gif" /sdcard/Pictures/two-frames/two-frames.gif
   adb push "$fixtures/test.jpg" /sdcard/Download/picked-card.jpg
   adb push "$made/two-frames.gif" /sdcard/Download/picked-frames.gif
-  for image in Pictures/simplex-logo/simplex-logo.png Pictures/test-card/test-card.jpg Pictures/two-frames/two-frames.gif \
-    Download/picked-card.jpg Download/picked-frames.gif; do
+  for image in Pictures/simplex-logo/simplex-logo.png Pictures/test-card/test-card.jpg Pictures/one-colour/one-colour.jpg \
+    Pictures/two-frames/two-frames.gif Download/picked-card.jpg Download/picked-frames.gif; do
     adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/$image" > /dev/null
   done
 }
@@ -341,6 +343,28 @@ group_picture() {
   fi
 }
 
+# The colour "r,g,b" of the pixel at the centre of the element with the text, on a new screenshot.
+colour_at_centre() {
+  local x y png
+  read -r x y _ < <("$ui" find "$1") || return 1
+  "$ui" shot "$2" > /dev/null || return 1
+  png=$(find "$UI_OUT" -maxdepth 1 -name "*-$2.png" | sort | tail -n 1)
+  convert "$png" -alpha off -crop "1x1+$x+$y" -depth 8 txt:- | sed -n 's/^0,0: *(\([0-9]*\),\([0-9]*\),\([0-9]*\)).*/\1,\2,\3/p'
+}
+
+# Each channel of the element's centre within 40 of the colour of the picture of one colour.
+in_picture_colour() {
+  local colour expected i
+  colour=$(colour_at_centre "$1" "$2") || return 1
+  echo "colour at the centre of \"$1\": $colour, of the picture: $picture_colour"
+  IFS=, read -r -a colour <<< "$colour"
+  IFS=, read -r -a expected <<< "$picture_colour"
+  [ "${#colour[@]}" -eq 3 ] || return 1
+  for i in 0 1 2; do
+    [ "${colour[i]}" -ge $((expected[i] - 40)) ] && [ "${colour[i]}" -le $((expected[i] + 40)) ] || return 1
+  done
+}
+
 sent_files() {
   adb shell run-as "$package" ls files/app_files 2> /dev/null | grep -c "^IMG_.*\.$1\$" || true
 }
@@ -357,10 +381,10 @@ core_returned_no_image() {
   grep -c "core returned no image" "$UI_OUT/app.log" || true
 }
 
-# Attach > Image, the picture picked in the picker, previewed and sent. Missing in Google Photos, the picture is noted,
-# not failed.
+# Attach > Image, the picture picked in the picker, previewed and sent; with "colour", the preview's centre has the
+# colour of the picture of one colour. Missing in Google Photos, the picture is noted, not failed.
 send_image() {
-  local picker=$1 name=$2 ext=$3 label=$4 sent no_image
+  local picker=$1 name=$2 ext=$3 label=$4 colour=${5:-} sent no_image
   sent=$(sent_files "$ext")
   no_image=$(core_returned_no_image)
   "$ui" click-text Attach 10
@@ -378,6 +402,9 @@ send_image() {
   fi
   check "$label: the compose area shows the picked image" "$ui" wait "Cancel image preview" 30
   "$ui" shot "preview-$label"
+  if [ -n "$colour" ]; then
+    check "$label: the preview has the picture's colour" in_picture_colour "preview image" "preview-colour-$label"
+  fi
   "$ui" click-text "Send Message" 10
   check "$label: the image is sent as a .$ext file" sent_file "$ext" "$sent"
   "$ui" shot "sent-$label"
@@ -389,6 +416,7 @@ send_images() {
   "$ui" wait Attach 10
   send_image photos test-card jpg jpg
   send_image photos simplex-logo png png
+  send_image photos one-colour jpg jpg-one-colour colour
   send_image photos two-frames gif gif-photos
 }
 
