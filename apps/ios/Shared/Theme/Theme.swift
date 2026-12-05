@@ -107,8 +107,8 @@ extension ThemeWallpaper {
     public func importFromString() -> ThemeWallpaper {
         if preset == nil, let image {
             // Need to save image from string and to save its path
-            if let data = Data(base64Encoded: dropImagePrefix(image)),
-               let filename = saveWallpaperFile(data: data) {
+            if let decoded = decodeImage(ImageRequest(.dataURI(image), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION)).image,
+               let filename = saveWallpaperFile(image: decoded) {
                 var copy = self
                 copy.image = nil
                 copy.imageFile = filename

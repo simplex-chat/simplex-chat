@@ -609,10 +609,6 @@ public func saveWallpaperFile(image: UIImage) -> String? {
     return writeWallpaperFile(dataResized, hasAlpha ? "png" : "jpg")
 }
 
-public func saveWallpaperFile(data: Data) -> String? {
-    data.isEmpty ? nil : saveResizedWallpaperFile(chatResizeImage(data, 5_000_000, -1))
-}
-
 public func saveWallpaperFile(pickedFile url: URL) -> String? {
     saveResizedWallpaperFile(chatResizeImageFile(url.path, 5_000_000, -1))
 }
@@ -686,14 +682,6 @@ private func getTimestamp() -> String {
         tsFormatter = df
     }
     return df.string(from: Date())
-}
-
-public func dropImagePrefix(_ s: String) -> String {
-    dropPrefix(dropPrefix(s, "data:image/png;base64,"), "data:image/jpg;base64,")
-}
-
-private func dropPrefix(_ s: String, _ prefix: String) -> String {
-    s.hasPrefix(prefix) ? String(s.dropFirst(prefix.count)) : s
 }
 
 public func makeVideoQualityLower(_ input: URL, outputUrl: URL) async -> Bool {
