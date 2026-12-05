@@ -195,16 +195,18 @@ testServiceCounts = withServiceStore $ \st -> do
         "INSERT INTO sx_badge_service_badge_codes (code_hash, badge_type, months, code_payment_status, redeem_limit, redeem_count, revoked_at, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)"
         (Binary $ digestFixture n, "supporter" :: Text, 1 :: Int, paymentStatus, redeemLimit, redeemCount, revokedAt, expiresAt, t0)
   (invoices, badges) <- withTransaction st $ \db -> (,) <$> openInvoiceCounts db (at 10) <*> badgeCounts db (at 10)
-  invoices `shouldBe` [(IKBadge, PPCrypto, 2, 1), (IKBadge, PPStripe, 1, 0)]
-  let times = ProviderTimes {ptListedOk = M.fromList [((IKBadge, PPCrypto), at 11), ((IKBadge, PPStripe), at 12)], ptWebhookAt = M.fromList [((IKBadge, PPStripe), at 13)]}
-  typedSamples (serviceText [(IKBadge, PPCrypto), (IKBadge, PPStripe)] invoices badges times)
-    `shouldBe` [ "simplex_store_invoices_open{product=\"badge\",provider=\"stripe\"} 1",
-                 "simplex_store_invoices_open{product=\"badge\",provider=\"crypto\"} 2",
-                 "simplex_store_invoices_overdue{product=\"badge\",provider=\"stripe\"} 0",
-                 "simplex_store_invoices_overdue{product=\"badge\",provider=\"crypto\"} 1",
-                 "simplex_store_provider_list_ok_timestamp_seconds{product=\"badge\",provider=\"stripe\"} " <> seconds (at 12),
-                 "simplex_store_provider_list_ok_timestamp_seconds{product=\"badge\",provider=\"crypto\"} " <> seconds (at 11),
-                 "simplex_store_provider_webhook_timestamp_seconds{product=\"badge\",provider=\"stripe\"} " <> seconds (at 13),
+  invoices `shouldBe` [(IKName, PPCrypto, 2, 1), (IKName, PPStripe, 1, 0)]
+  let times = ProviderTimes {ptListedOk = M.fromList [((IKName, PPCrypto), at 11), ((IKName, PPStripe), at 12)], ptWebhookAt = M.fromList [((IKName, PPStripe), at 13)]}
+  typedSamples (serviceText [(IKBadge, PPCrypto), (IKName, PPCrypto), (IKName, PPStripe)] invoices badges times)
+    `shouldBe` [ "simplex_store_invoices_open{product=\"badge\",provider=\"crypto\"} 0",
+                 "simplex_store_invoices_open{product=\"name\",provider=\"stripe\"} 1",
+                 "simplex_store_invoices_open{product=\"name\",provider=\"crypto\"} 2",
+                 "simplex_store_invoices_overdue{product=\"badge\",provider=\"crypto\"} 0",
+                 "simplex_store_invoices_overdue{product=\"name\",provider=\"stripe\"} 0",
+                 "simplex_store_invoices_overdue{product=\"name\",provider=\"crypto\"} 1",
+                 "simplex_store_provider_list_ok_timestamp_seconds{product=\"name\",provider=\"stripe\"} " <> seconds (at 12),
+                 "simplex_store_provider_list_ok_timestamp_seconds{product=\"name\",provider=\"crypto\"} " <> seconds (at 11),
+                 "simplex_store_provider_webhook_timestamp_seconds{product=\"name\",provider=\"stripe\"} " <> seconds (at 13),
                  "simplex_store_badges_purchases{status=\"acquiring\"} 0",
                  "simplex_store_badges_purchases{status=\"failed\"} 0",
                  "simplex_store_badges_purchases{status=\"issued\"} 2",
@@ -219,11 +221,11 @@ testServiceCounts = withServiceStore $ \st -> do
     DB.execute_ db "UPDATE sx_badge_service_invoices SET status = 'expired' WHERE status = 'open'"
     openInvoiceCounts db (at 10)
   closed `shouldBe` []
-  filter ("simplex_store_invoices_" `T.isPrefixOf`) (typedSamples (serviceText [(IKBadge, PPCrypto), (IKBadge, PPStripe)] closed badges times))
-    `shouldBe` [ "simplex_store_invoices_open{product=\"badge\",provider=\"stripe\"} 0",
-                 "simplex_store_invoices_open{product=\"badge\",provider=\"crypto\"} 0",
-                 "simplex_store_invoices_overdue{product=\"badge\",provider=\"stripe\"} 0",
-                 "simplex_store_invoices_overdue{product=\"badge\",provider=\"crypto\"} 0"
+  filter ("simplex_store_invoices_" `T.isPrefixOf`) (typedSamples (serviceText [(IKName, PPCrypto), (IKName, PPStripe)] closed badges times))
+    `shouldBe` [ "simplex_store_invoices_open{product=\"name\",provider=\"stripe\"} 0",
+                 "simplex_store_invoices_open{product=\"name\",provider=\"crypto\"} 0",
+                 "simplex_store_invoices_overdue{product=\"name\",provider=\"stripe\"} 0",
+                 "simplex_store_invoices_overdue{product=\"name\",provider=\"crypto\"} 0"
                ]
   where
     -- open: the first two; then unpaid, used up, revoked, expired
