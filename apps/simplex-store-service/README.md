@@ -2111,7 +2111,7 @@ of the service's tests in place of the payment providers. CI runs it in the `nam
    `BASE_URL` at the names site, as the webapp's own CI runs them against `vite preview`.
 
 The mock passes `/api/` to the service with the case's `X-Forwarded-For`, and `/api/config` without
-the Stripe key, so the dev server shows its stand-in card form. Its controls:
+the Stripe keys, the badges site's and `names.stripePublishableKey`, so the dev server shows its stand-in card form. Its controls:
 
 | Request | Against the service |
 |---|---|
