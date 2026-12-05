@@ -418,7 +418,7 @@ pick_in_system_photo_picker() {
   "$ui" click-text "Create group" 10
   "$ui" wait "Enter group name" 10
   group_picture system "Photo taken on" system-picker-group
-  back_to "Start new chat" || fail "no chat list after the group picture"
+  back_to "$search_field" || fail "no chat list after the group picture"
   adb shell pm enable --user 0 "$photos"
 }
 
