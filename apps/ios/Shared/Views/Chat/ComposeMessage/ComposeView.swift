@@ -349,6 +349,28 @@ enum UploadContent: Equatable {
         return await resizeImageToStrSize(uiImage, maxDataSize: 14000)
     }
 
+    func composedContent(preview: String, text: String) -> (CryptoFile?, MsgContent) {
+        switch self {
+        case let .simpleImage(image):
+            (saveImage(image), .image(text: text, image: preview))
+        case let .imageFile(image, url):
+            (Self.imageCryptoFile(url, image), .image(text: text, image: preview))
+        case let .animatedImage(_, data):
+            (saveAnimImage(data), .image(text: text, image: preview))
+        case let .animationFile(_, data):
+            (saveAnimImage(data), .file(text))
+        case let .video(_, url, duration):
+            (moveTempFileFromURL(url), .video(text: text, image: preview, duration: duration))
+        }
+    }
+
+    private static func imageCryptoFile(_ url: URL, _ image: UIImage) -> CryptoFile? {
+        let file = saveImageFile(url) ?? saveImage(image)
+        removeFile(url)
+        ChatModel.shared.filesToDelete.remove(url)
+        return file
+    }
+
     static func loadImageFileFromURL(url: URL) -> UploadContent? {
         let content = loadFromURL(url: url)
         guard case let .simpleImage(image)? = content else { return content }
@@ -1630,11 +1652,11 @@ struct ComposeView: View {
                             // Sleep to allow `progressByTimeout` update be rendered
                             try? await Task.sleep(nanoseconds: 100_000000)
                         }
-                        if let (fileSource, msgContent) = mediaContent(media[i], text: "") {
+                        if let (fileSource, msgContent) = media[i].1?.composedContent(preview: media[i].0, text: "") {
                             msgs.append(ComposedMessage(fileSource: fileSource, msgContent: msgContent))
                         }
                     }
-                    if let (fileSource, msgContent) = mediaContent(media[last], text: msgText) {
+                    if let (fileSource, msgContent) = media[last].1?.composedContent(preview: media[last].0, text: msgText) {
                         msgs.append(ComposedMessage(fileSource: fileSource, quotedItemId: quoted, msgContent: msgContent))
                     }
                 }
@@ -1663,31 +1685,6 @@ struct ComposeView: View {
             }
         }
         return sent
-
-        func mediaContent(_ media: (String, UploadContent?), text: String) -> (CryptoFile?, MsgContent)? {
-            let (previewImage, uploadContent) = media
-            return switch uploadContent {
-            case let .simpleImage(image):
-                (saveImage(image), .image(text: text, image: previewImage))
-            case let .imageFile(image, url):
-                (imageCryptoFile(url, image), .image(text: text, image: previewImage))
-            case let .animatedImage(_, data):
-                (saveAnimImage(data), .image(text: text, image: previewImage))
-            case let .animationFile(_, data):
-                (saveAnimImage(data), .file(text))
-            case let .video(_, url, duration):
-                (moveTempFileFromURL(url), .video(text: text, image: previewImage, duration: duration))
-            case .none:
-                nil
-            }
-        }
-
-        func imageCryptoFile(_ url: URL, _ image: UIImage) -> CryptoFile? {
-            let file = saveImageFile(url) ?? saveImage(image)
-            removeFile(url)
-            ChatModel.shared.filesToDelete.remove(url)
-            return file
-        }
 
         func updateMessage(_ ei: ChatItem, live: Bool) async -> ChatItem? {
             if let oldMsgContent = ei.content.msgContent {

@@ -537,6 +537,22 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(data, try Data(contentsOf: url))
     }
 
+    func testPickedAnimationsAreComposedAsPicturesOrAsFileAttachments() throws {
+        let encrypt = privacyEncryptLocalFilesGroupDefault.get()
+        privacyEncryptLocalFilesGroupDefault.set(false)
+        defer { privacyEncryptLocalFilesGroupDefault.set(encrypt) }
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let beyond = try Data(contentsOf: fixtureURL("gif/animated-4320x4321.gif"))
+        let within = try Data(contentsOf: fixtureURL("webp/animated.webp"))
+        let (attachment, attachmentContent) = UploadContent.animationFile(image: UIImage(), data: beyond).composedContent(preview: "preview", text: "caption")
+        let (picture, pictureContent) = UploadContent.animatedImage(image: UIImage(), data: within).composedContent(preview: "preview", text: "caption")
+        defer { [attachment, picture].compactMap { $0 }.forEach { try? FileManager.default.removeItem(at: getAppFilePath($0.filePath)) } }
+        XCTAssertEqual(attachmentContent, .file("caption"))
+        XCTAssertEqual(try Data(contentsOf: getAppFilePath(try XCTUnwrap(attachment).filePath)), beyond)
+        XCTAssertEqual(pictureContent, .image(text: "caption", image: "preview"))
+        XCTAssertEqual(try Data(contentsOf: getAppFilePath(try XCTUnwrap(picture).filePath)), within)
+    }
+
     func testSharedAnimationBeyondTheLimitsOfPicturesFromOthersIsSavedAsAFile() throws {
         let encrypt = privacyEncryptLocalFilesGroupDefault.get()
         privacyEncryptLocalFilesGroupDefault.set(false)
