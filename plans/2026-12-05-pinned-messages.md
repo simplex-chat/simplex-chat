@@ -95,7 +95,7 @@ chat_item_pins
   contact_id            INTEGER REFERENCES contacts ON DELETE CASCADE
   group_id              INTEGER REFERENCES groups ON DELETE CASCADE
   note_folder_id        INTEGER REFERENCES note_folders ON DELETE CASCADE
-  chat_item_id          INTEGER UNIQUE REFERENCES chat_items ON DELETE CASCADE      NULL while the message is not received
+  chat_item_id          INTEGER REFERENCES chat_items ON DELETE CASCADE             NULL while the message is not received
   item_member_id        BLOB                                                        pending rows: member ID of the author, NULL for channel posts
   shared_msg_id         BLOB                                                        pending rows: shared ID of the message
   pinned                INTEGER NOT NULL                                            1: pinned, 0: unpinned
@@ -110,6 +110,7 @@ chat_item_pins
 
 ```
 indexes
+  idx_chat_item_pins_chat_item_id         UNIQUE (chat_item_id) WHERE chat_item_id IS NOT NULL
   idx_chat_item_pins_contact_id           (contact_id)
   idx_chat_item_pins_group_id             (group_id, item_member_id, shared_msg_id)
   idx_chat_item_pins_note_folder_id       (note_folder_id)
@@ -117,6 +118,7 @@ indexes
 ```
 
 - One row per message: the last applied pin or unpin, by `pin_ts`. An action with an earlier or equal `pin_ts` is not applied (upsert with `WHERE excluded.pin_ts > chat_item_pins.pin_ts`).
+- The unique index on `chat_item_id` is partial, so that the lookups of pending rows use `idx_chat_item_pins_group_id` and read only the rows of their message.
 - A row with `chat_item_id` NULL is an action received before its message (pending). A pending action replaces an older one in the same transaction; when the message is received, the newest pending action is linked and the others are deleted. Pending rows older than 30 days are deleted with old messages (`cleanupManager`, Commands.hs:6808).
 - A deleted chat item deletes its row by the cascade.
 
@@ -282,8 +284,8 @@ model            pinned items of the open chat or member support scope, newest p
                    an error is ignored without an alert (older core of a remote host)
                    updated by the items of newChatItems, chatItemsPinned, chatItemUpdated and chatItemsDeleted
                    items of a removed member dropped; cleared with the chat
-can pin          1:1 chats: content items with a shared ID; notes: content items
-                 groups: user role >= moderator, member active
+can pin          1:1 chats: the contact is ready; notes: always; groups: user role >= moderator, member active
+                 the core refuses items without a shared ID in 1:1 chats and groups
 item menu        Pin / Unpin, after Forward
 selection        Pin / Unpin in the toolbar: Unpin when all selected are pinned
 pinned bar       below the chat toolbar, above the items, also in member support chats
