@@ -6617,7 +6617,7 @@ testJoinChannelWhileServerHolds ps =
                   do
                     bob <## "eve (Eve): accepting request to join group #team..."
                     bob <## "#team: eve joined the group",
-                  alice <### [EndsWith "introduced eve (Eve) in the channel"]
+                  alice <### [EndsWith "introduced eve_1 (Eve) in the channel"]
                 ]
               alice #> "@eve hi"
               eve <# "alice> hi"
