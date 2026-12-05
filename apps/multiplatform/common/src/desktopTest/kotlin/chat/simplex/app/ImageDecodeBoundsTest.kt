@@ -1,5 +1,6 @@
 package chat.simplex.app
 
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.model.CIFile
@@ -224,8 +225,22 @@ class ImageDecodeBoundsTest {
     val fileName = "wallpaper-test-${UUID.randomUUID()}.jpg"
     val wallpaper = File(getWallpaperFilePath(fileName)).apply { writeBytes(fixtureFile("test.jpg").readBytes()) }
     try {
-      assertEquals(1280, assertNotNull(WallpaperType.Image(fileName, null, null).image).width)
+      assertEquals(1280, assertNotNull(loadedWallpaper(fileName)).width)
       assertEquals(listOf(PictureKey(PictureSource.PickedFile(wallpaper.toURI()), MAX_PICTURE_SIZE)), core.opened.toList())
+    } finally {
+      removeWallpaperFile(fileName)
+    }
+  }
+
+  @Test
+  fun testWallpaperFileIsDecodedByThePictureDecoder() {
+    val fileName = "wallpaper-test-${UUID.randomUUID()}.jpg"
+    File(getWallpaperFilePath(fileName)).writeBytes(fixtureFile("test.jpg").readBytes())
+    try {
+      whileDecoderIsBusy {
+        assertNull(WallpaperType.Image(fileName, null, null).image)
+      }
+      assertEquals(1280, assertNotNull(loadedWallpaper(fileName)).width)
     } finally {
       removeWallpaperFile(fileName)
     }
@@ -236,7 +251,7 @@ class ImageDecodeBoundsTest {
     val fileName = "wallpaper-test-${UUID.randomUUID()}.jpg"
     File(getWallpaperFilePath(fileName)).writeBytes(binaryImage(7, 5, "wbmp"))
     try {
-      assertNull(WallpaperType.Image(fileName, null, null).image)
+      assertNull(loadedWallpaper(fileName))
     } finally {
       removeWallpaperFile(fileName)
     }
@@ -262,7 +277,7 @@ class ImageDecodeBoundsTest {
     val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
     try {
       assertTrue(ImageFileType.JPEG.matches(File(getWallpaperFilePath(fileName)).readBytes()))
-      assertEquals(7, assertNotNull(WallpaperType.Image(fileName, null, null).image).width)
+      assertEquals(7, assertNotNull(loadedWallpaper(fileName)).width)
     } finally {
       removeWallpaperFile(fileName)
     }
@@ -294,6 +309,12 @@ class ImageDecodeBoundsTest {
     } finally {
       removeWallpaperFile(fileName)
     }
+  }
+
+  private fun loadedWallpaper(fileName: String): ImageBitmap? {
+    WallpaperType.Image(fileName, null, null).image
+    awaitDecodedPictures()
+    return WallpaperType.Image(fileName, null, null).image
   }
 
   private suspend fun loaded(file: CIFile, size: IntSize = PREVIEW_PICTURE_SIZE): LoadedPicture? =
