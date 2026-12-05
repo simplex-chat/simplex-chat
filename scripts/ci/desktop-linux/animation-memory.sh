@@ -29,7 +29,7 @@ run_on_runner() {
 }
 
 run_in_emulator() {
-  adb shell "cd /data/local/tmp/animation-memory && LD_LIBRARY_PATH=/data/local/tmp/animation-memory ./animation-memory $*"
+  adb shell "cd /data/local/tmp/animation-memory && ./animation-memory $*"
 }
 
 case "$platform" in
@@ -41,7 +41,8 @@ case "$platform" in
   android)
     libs=$PWD/apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a
     "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" -O2 \
-      -o "$out/animation-memory" "$here/animation-memory.c" -L"$libs" -lsimplex -lsupport -Wl,--allow-shlib-undefined
+      -o "$out/animation-memory" "$here/animation-memory.c" -L"$libs" -lsimplex -lsupport -Wl,--allow-shlib-undefined \
+      -Wl,-rpath,/data/local/tmp/animation-memory
     adb shell mkdir -p /data/local/tmp/animation-memory
     adb push "$libs"/*.so "$out/animation-memory" "$out/small-file.gif" "$out/large-file.gif" /data/local/tmp/animation-memory > /dev/null
     adb shell chmod 755 /data/local/tmp/animation-memory/animation-memory
