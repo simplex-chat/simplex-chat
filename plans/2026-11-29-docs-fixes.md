@@ -53,8 +53,6 @@ Documentation changes, and hash checks in the CLI install script. Master: 7f28c9
 
 ### CLI install script
 
-Hash checks cover transport integrity; the hashes come from the GitHub API.
-
 - `install.sh`:
   - the expected SHA-256 hash of the asset is read from the `digest` field of `GET /repos/simplex-chat/simplex-chat/releases/{latest | tags/<tag>}`;
   - the binary is downloaded to `$BIN_PATH.download` and replaces `$BIN_PATH` only when its hash matches;
