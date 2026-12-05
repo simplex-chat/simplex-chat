@@ -193,7 +193,11 @@ fun ChatPreviewView(
         } else if (cInfo.contact.sendMsgToConnect) {
           stringResource(MR.strings.open_to_connect) to Color.Unspecified
         } else if (cInfo.contact.nextAcceptContactRequest) {
-          stringResource(MR.strings.open_to_accept) to Color.Unspecified
+          if (cInfo.contact.contactRequestId != null && cInfo.contact.activeConn?.connStatus == ConnStatus.New) {
+            stringResource(MR.strings.failed_to_accept) to Color.Unspecified
+          } else {
+            stringResource(MR.strings.open_to_accept) to Color.Unspecified
+          }
         } else if (!cInfo.contact.sndReady && cInfo.contact.activeConn != null && cInfo.contact.active) {
           if ((cInfo.contact.preparedContact?.uiConnLinkType == ConnectionMode.Con && !cInfo.contact.isBot) || cInfo.contact.contactGroupMemberId != null) {
             stringResource(MR.strings.contact_should_accept) to Color.Unspecified

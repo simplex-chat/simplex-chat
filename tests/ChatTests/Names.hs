@@ -88,7 +88,8 @@ testConnectByName ps = withSmpServerAndNames ps $ \reg ->
       alice <## "to accept: /ac bob"
       alice <## "to reject: /rc bob (the sender will NOT be notified)"
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -123,7 +124,8 @@ testUpdateProfileKeepsName ps = withSmpServerAndNames ps $ \reg ->
       alice <## "to accept: /ac bob"
       alice <## "to reject: /rc bob (the sender will NOT be notified)"
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -160,7 +162,8 @@ testAddressSharingOffRemovesName ps = withSmpServerAndNames ps $ \reg ->
       alice <## "to accept: /ac bob"
       alice <## "to reject: /rc bob (the sender will NOT be notified)"
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -200,7 +203,8 @@ testAddressDeleteRemovesName ps = withSmpServerAndNames ps $ \reg ->
       alice <## "to accept: /ac bob"
       alice <## "to reject: /rc bob (the sender will NOT be notified)"
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -250,7 +254,8 @@ testConnectByNameKnownContactNotClaimed ps = withSmpServerAndNames ps $ \reg ->
       alice <## "to accept: /ac bob"
       alice <## "to reject: /rc bob (the sender will NOT be notified)"
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -580,7 +585,8 @@ connectBobByName name alice bob = do
   alice <## "to accept: /ac bob"
   alice <## "to reject: /rc bob (the sender will NOT be notified)"
   alice ##> "/ac bob"
-  alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+  alice <## "bob (Bob): accepting contact request..."
+  alice <## "bob (Bob): you can send messages to contact"
   concurrently_
     (bob <## "alice (Alice): contact is connected")
     (alice <## "bob (Bob): contact is connected")
@@ -801,7 +807,8 @@ testPlanKnownNameMovedToKnownChat = withKnownAliceName $ \reg alice bob cath -> 
   bob ##> ("/c " <> cathLink)
   cath <#? bob
   cath ##> "/ac bob"
-  cath <## "bob (Bob): accepting contact request, you can send messages to contact"
+  cath <## "bob (Bob): accepting contact request..."
+  cath <## "bob (Bob): you can send messages to contact"
   concurrently_
     (bob <## "cath (Catherine): contact is connected")
     (cath <## "bob (Bob): contact is connected")
@@ -813,7 +820,8 @@ testPlanKnownNameMovedToKnownChat = withKnownAliceName $ \reg alice bob cath -> 
   alice ##> ("/c " <> cathLink)
   cath <#? alice
   cath ##> "/ac alice"
-  cath <## "alice (Alice): accepting contact request, you can send messages to contact"
+  cath <## "alice (Alice): accepting contact request..."
+  cath <## "alice (Alice): you can send messages to contact"
   concurrently_
     (alice <## "cath (Catherine): contact is connected")
     (cath <## "alice (Alice): contact is connected")

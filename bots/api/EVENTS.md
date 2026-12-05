@@ -114,6 +114,8 @@ This event is sent after a user connects via bot SimpleX address (not a business
 
 Contact profile of another user is updated.
 
+This event is also sent when a contact request accepted with [APIAcceptContact](./COMMANDS.md#apiacceptcontact) fails: the contact connection status is "new".
+
 **Record type**:
 - type: "contactUpdated"
 - user: [User](./TYPES.md#user)

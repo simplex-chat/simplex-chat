@@ -980,66 +980,26 @@ getRcvFilePath fileId fPath_ fn keepHandle = case fPath_ of
               liftIO $ B.hPut h "" >> hFlush h
           | otherwise = liftIO $ B.writeFile fPath ""
 
--- TODO [short links]
--- Please note:
--- - the connection here is created as ConnNew, even though when joining it is created as ConnPrepared.
---   (changing it is risky, as there may be existing "prepared" connections that were not accepted in ConnNew status).
--- - after accepted, the status is changed by this func caller to ConnSndReady if it is sndSecure, and not changed otherwise - joined changed to ConnJoined in this case.
--- - xContactId is set on the contact at the first acceptance attempt, not after accept success, which prevents profile updates after such attempt.
---   It may be reasonable to set it when contact is first prepared, but then we can't use it to ignore requests after acceptance,
---   and it may lead to race conditions with XInfo events.
-acceptContactRequest :: NetworkRequestMode -> User -> UserContactRequest -> IncognitoEnabled -> CM (Contact, Connection, SndQueueSecured)
-acceptContactRequest nm user@User {userId} UserContactRequest {agentInvitationId = AgentInvId invId, contactId_, cReqChatVRange, localDisplayName = cName, profileId, profile = cp, userContactLinkId_, xContactId, pqSupport} incognito = do
-  subMode <- chatReadVar subscriptionMode
-  let pqSup = PQSupportOn
-      pqSup' = pqSup `CR.pqSupportAnd` pqSupport
-  cxt <- chatStoreCxt
-  let chatV = vr cxt `peerConnChatVersion` cReqChatVRange
-  (ct, conn, incognitoProfile, getPresHeader) <- case contactId_ of
-    Nothing -> do
-      incognitoProfile <- if incognito then Just . NewIncognito <$> liftIO (generateIncognitoProfile user) else pure Nothing
-      (connId, binding) <- withAgent $ \a -> prepareConnectionToAccept a (aUserId user) True invId pqSup'
-      (ct, conn) <- withStore' $ \db ->
-        createContactFromRequest db user userContactLinkId_ connId chatV cReqChatVRange cName profileId cp xContactId incognitoProfile subMode pqSup' False
-      pure (ct, conn, incognitoProfile, pure $ Just $ directPresHeader binding)
-    Just contactId -> do
-      ct <- withFastStore $ \db -> getContact db cxt user contactId
-      case contactConn ct of
-        Nothing -> do
-          incognitoProfile <- if incognito then Just . NewIncognito <$> liftIO (generateIncognitoProfile user) else pure Nothing
-          (connId, binding) <- withAgent $ \a -> prepareConnectionToAccept a (aUserId user) True invId pqSup'
-          currentTs <- liftIO getCurrentTime
-          conn <- withStore' $ \db -> do
-            forM_ xContactId $ \xcId -> setContactAcceptedXContactId db ct xcId
-            createAcceptedContactConn db user userContactLinkId_ contactId connId chatV cReqChatVRange pqSup' incognitoProfile subMode currentTs
-          pure (ct {activeConn = Just conn} :: Contact, conn, incognitoProfile, pure $ Just $ directPresHeader binding)
-        Just conn@Connection {customUserProfileId} -> do
-          incognitoProfile <- forM customUserProfileId $ \pId -> withFastStore $ \db -> getProfileById db userId pId
-          pure (ct, conn, ExistingIncognito <$> incognitoProfile, connPresHeader conn)
-  profileToSend <- presentUserBadgeWith user incognitoProfile getPresHeader $ userProfileDirect user (fromIncognitoProfile <$> incognitoProfile) (Just ct) True
-  dm <- encodeConnInfoPQ pqSup' $ XInfo profileToSend Nothing
-  (ct,conn,) <$> withAgent (\a -> acceptContact a nm (aUserId user) (aConnId conn) True invId dm pqSup' subMode)
-
-acceptContactRequestAsync :: User -> Int64 -> Contact -> UserContactRequest -> Maybe IncognitoProfile -> CM Contact
+acceptContactRequestAsync :: User -> Maybe Int64 -> Bool -> Contact -> UserContactRequest -> Maybe IncognitoProfile -> CM Contact
 acceptContactRequestAsync
   user
-  uclId
+  uclId_
+  manualAccept
   ct@Contact {contactId}
   UserContactRequest {agentInvitationId = AgentInvId cReqInvId, cReqChatVRange, xContactId, pqSupport = cReqPQSup}
   incognitoProfile = do
     subMode <- chatReadVar subscriptionMode
     cxt <- chatStoreCxt
     let chatV = vr cxt `peerConnChatVersion` cReqChatVRange
-    ((cmdId, acId), presHeader) <- prepareAgentAccept user True cReqInvId cReqPQSup
+        cmdFunc = if manualAccept then CFAcceptContactRequest else CFAcceptContact
+    ((cmdId, acId), presHeader) <- prepareAgentAccept user cmdFunc True cReqInvId cReqPQSup
     profileToSend <- presentUserBadge user incognitoProfile (Just presHeader) $ userProfileDirect user (fromIncognitoProfile <$> incognitoProfile) (Just ct) True
     currentTs <- liftIO getCurrentTime
-    ct' <- withStore $ \db -> do
+    conn <- withStore $ \db -> do
       forM_ xContactId $ \xcId -> liftIO $ setContactAcceptedXContactId db ct xcId
-      Connection {connId} <- liftIO $ createAcceptedContactConn db user (Just uclId) contactId acId chatV cReqChatVRange cReqPQSup incognitoProfile subMode currentTs
-      liftIO $ setCommandConnId db user cmdId connId
-      getContact db cxt user contactId
-    agentAcceptContactAsync cmdId acId True cReqInvId (XInfo profileToSend Nothing) cReqPQSup subMode
-    pure ct'
+      conn@Connection {connId} <- liftIO $ createAcceptedContactConn db user uclId_ contactId acId chatV cReqChatVRange cReqPQSup incognitoProfile subMode currentTs
+      conn <$ liftIO (setCommandConnId db user cmdId connId)
+    acceptContactConnAsync user contactId conn cmdId manualAccept cReqInvId (XInfo profileToSend Nothing) cReqPQSup subMode
 
 acceptGroupJoinRequestAsync :: User -> Int64 -> GroupInfoKeys -> InvitationId -> VersionRangeChat -> Profile -> Maybe ProofPresHeader -> Maybe XContactId -> Maybe MemberId -> Maybe SharedMsgId -> GroupAcceptance -> GroupMemberRole -> Maybe IncognitoProfile -> Maybe MemberKey -> Maybe GroupMember -> CM GroupMember
 acceptGroupJoinRequestAsync
@@ -1089,11 +1049,11 @@ acceptGroupJoinRequestAsync
               }
     subMode <- chatReadVar subscriptionMode
     let chatV = vr cxt `peerConnChatVersion` cReqChatVRange
-    ((cmdId, acId), _) <- prepareAgentAccept user True cReqInvId PQSupportOff
+    ((cmdId, acId), _) <- prepareAgentAccept user CFAcceptContact True cReqInvId PQSupportOff
     m <- withStore $ \db -> do
       liftIO $ createJoiningMemberConnection db user uclId (cmdId, acId) chatV cReqChatVRange groupMemberId subMode
       getGroupMemberById db cxt user groupMemberId
-    agentAcceptContactAsync cmdId acId True cReqInvId msg PQSupportOff subMode
+    agentAcceptContactAsync cmdId False acId True cReqInvId msg PQSupportOff subMode
     pure m
 
 acceptGroupJoinSendRejectAsync :: User -> Int64 -> GroupInfo -> InvitationId -> VersionRangeChat -> Profile -> Maybe XContactId -> GroupRejectionReason -> CM GroupMember
@@ -1121,11 +1081,11 @@ acceptGroupJoinSendRejectAsync
               }
     subMode <- chatReadVar subscriptionMode
     let chatV = vr cxt `peerConnChatVersion` cReqChatVRange
-    ((cmdId, acId), _) <- prepareAgentAccept user False cReqInvId PQSupportOff
+    ((cmdId, acId), _) <- prepareAgentAccept user CFAcceptContact False cReqInvId PQSupportOff
     m <- withStore $ \db -> do
       liftIO $ createJoiningMemberConnection db user uclId (cmdId, acId) chatV cReqChatVRange groupMemberId subMode
       getGroupMemberById db cxt user groupMemberId
-    agentAcceptContactAsync cmdId acId False cReqInvId msg PQSupportOff subMode
+    agentAcceptContactAsync cmdId False acId False cReqInvId msg PQSupportOff subMode
     pure m
 
 acceptBusinessJoinRequestAsync :: User -> Int64 -> Maybe ChatLayout -> GroupInfoKeys -> GroupMember -> UserContactRequest -> CM (GroupInfo, GroupMember)
@@ -1157,11 +1117,11 @@ acceptBusinessJoinRequestAsync
               }
     subMode <- chatReadVar subscriptionMode
     let chatV = vr cxt `peerConnChatVersion` cReqChatVRange
-    ((cmdId, acId), _) <- prepareAgentAccept user True cReqInvId PQSupportOff
+    ((cmdId, acId), _) <- prepareAgentAccept user CFAcceptContact True cReqInvId PQSupportOff
     withStore' $ \db -> do
       forM_ xContactId $ \xcId -> setBusinessChatAcceptedXContactId db gInfo xcId
       createJoiningMemberConnection db user uclId (cmdId, acId) chatV cReqChatVRange groupMemberId subMode
-    agentAcceptContactAsync cmdId acId True cReqInvId msg PQSupportOff subMode
+    agentAcceptContactAsync cmdId False acId True cReqInvId msg PQSupportOff subMode
     let cd = CDGroupSnd gInfo Nothing
     -- TODO [short links] move to profileContactRequest?
     createInternalChatItem user cd (CISndGroupE2EEInfo $ e2eInfoGroup gInfo) Nothing
@@ -1184,13 +1144,13 @@ acceptRelayJoinRequestAsync
     subMode <- chatReadVar subscriptionMode
     cxt <- chatStoreCxt
     let chatV = vr cxt `peerConnChatVersion` cReqChatVRange
-    ((cmdId, acId), _) <- prepareAgentAccept user True cReqInvId PQSupportOff
+    ((cmdId, acId), _) <- prepareAgentAccept user CFAcceptContact True cReqInvId PQSupportOff
     r <- withStore $ \db -> do
       liftIO $ createJoiningMemberConnection db user uclId (cmdId, acId) chatV cReqChatVRange groupMemberId subMode
       gInfo' <- liftIO $ updateRelayOwnStatusFromTo db gInfo RSInvited RSAccepted
       ownerMember' <- getGroupMemberById db cxt user groupMemberId
       pure (gInfo', ownerMember')
-    agentAcceptContactAsync cmdId acId True cReqInvId msg PQSupportOff subMode
+    agentAcceptContactAsync cmdId False acId True cReqInvId msg PQSupportOff subMode
     pure r
 
 rejectRelayInvitationAsync
@@ -1212,10 +1172,10 @@ rejectRelayInvitationAsync user uclId cxt groupRelayInv presHeader_ invId reqCha
   subMode <- chatReadVar subscriptionMode
   chatVR <- chatVersionRange
   let chatV = chatVR `peerConnChatVersion` reqChatVRange
-  ((cmdId, acId), _) <- prepareAgentAccept user False invId PQSupportOff
+  ((cmdId, acId), _) <- prepareAgentAccept user CFAcceptContact False invId PQSupportOff
   withStore' $ \db ->
     createJoiningMemberConnection db user uclId (cmdId, acId) chatV reqChatVRange groupMemberId subMode
-  agentAcceptContactAsync cmdId acId False invId msg PQSupportOff subMode
+  agentAcceptContactAsync cmdId False acId False invId msg PQSupportOff subMode
 
 businessGroupProfile :: Profile -> GroupPreferences -> Maybe ChatLayout -> GroupProfile
 businessGroupProfile Profile {displayName, fullName, shortDescr, description, image} groupPreferences chatLayout =
@@ -3217,16 +3177,23 @@ allowAgentConnectionInfo user conn@Connection {connId} confId dm = do
   withAgent $ \a -> allowConnectionAsync a (aCorrId cmdId) (aConnId conn) confId dm
   withStore' $ \db -> updateConnectionStatus db conn ConnAccepted
 
-prepareAgentAccept :: User -> Bool -> InvitationId -> PQSupport -> CM ((CommandId, ConnId), ProofPresHeader)
-prepareAgentAccept user enableNtfs invId pqSup = do
-  cmdId <- withStore' $ \db -> createCommand db user Nothing CFAcceptContact
+prepareAgentAccept :: User -> CommandFunction -> Bool -> InvitationId -> PQSupport -> CM ((CommandId, ConnId), ProofPresHeader)
+prepareAgentAccept user cmdFunc enableNtfs invId pqSup = do
+  cmdId <- withStore' $ \db -> createCommand db user Nothing cmdFunc
   (connId, binding) <- withAgent $ \a -> prepareConnectionToAccept a (aUserId user) enableNtfs invId pqSup
   pure ((cmdId, connId), directPresHeader binding)
 
-agentAcceptContactAsync :: MsgEncodingI e => CommandId -> ConnId -> Bool -> InvitationId -> ChatMsgEvent e -> PQSupport -> SubscriptionMode -> CM ()
-agentAcceptContactAsync cmdId connId enableNtfs invId msg pqSup subMode = do
+agentAcceptContactAsync :: MsgEncodingI e => CommandId -> Bool -> ConnId -> Bool -> InvitationId -> ChatMsgEvent e -> PQSupport -> SubscriptionMode -> CM ()
+agentAcceptContactAsync cmdId manualAccept connId enableNtfs invId msg pqSup subMode = do
   dm <- encodeConnInfoPQ pqSup msg
-  withAgent $ \a -> acceptContactAsync a (aCorrId cmdId) connId enableNtfs invId dm pqSup subMode
+  withAgent $ \a -> acceptContactAsync a (aCorrId cmdId) manualAccept connId enableNtfs invId dm pqSup subMode
+
+acceptContactConnAsync :: MsgEncodingI e => User -> ContactId -> Connection -> CommandId -> Bool -> InvitationId -> ChatMsgEvent e -> PQSupport -> SubscriptionMode -> CM Contact
+acceptContactConnAsync user contactId conn cmdId manualAccept invId msg pqSup subMode =
+  withContactLock "acceptContact" contactId $ do
+    agentAcceptContactAsync cmdId manualAccept (aConnId conn) True invId msg pqSup subMode
+    cxt <- chatStoreCxt
+    withStore $ \db -> liftIO (updateConnectionStatusFromTo db conn ConnNew ConnJoined) >> getContact db cxt user contactId
 
 deleteAgentConnectionAsync :: ConnId -> CM ()
 deleteAgentConnectionAsync acId = deleteAgentConnectionAsync' acId False
@@ -3236,6 +3203,9 @@ deleteAgentConnectionAsync' :: ConnId -> Bool -> CM ()
 deleteAgentConnectionAsync' acId waitDelivery = do
   withAgent (\a -> deleteConnectionAsync a waitDelivery acId) `catchAllErrors` eToView
 
+deleteConnOnError :: ConnId -> CM a -> CM a
+deleteConnOnError acId action = action `catchAllErrors` \e -> deleteAgentConnectionAsync acId >> throwError e
+
 deleteAgentConnectionsAsync :: [ConnId] -> CM ()
 deleteAgentConnectionsAsync acIds = deleteAgentConnectionsAsync' acIds False
 {-# INLINE deleteAgentConnectionsAsync #-}
@@ -3244,6 +3214,10 @@ deleteAgentConnectionsAsync' :: [ConnId] -> Bool -> CM ()
 deleteAgentConnectionsAsync' [] _ = pure ()
 deleteAgentConnectionsAsync' acIds waitDelivery = do
   withAgent (\a -> deleteConnectionsAsync a waitDelivery acIds) `catchAllErrors` eToView
+
+deleteAgentRequests :: [AgentInvId] -> CM ()
+deleteAgentRequests invIds =
+  withAgent (\a -> forM_ invIds $ \(AgentInvId invId) -> deleteRequestInvitation a invId) `catchAllErrors` eToView
 
 setAgentConnShortLinkAsync :: User -> Connection -> UserConnLinkData 'CMContact -> Maybe CRClientData -> CM ()
 setAgentConnShortLinkAsync user conn@Connection {connId} userLinkData crClientData_ = do

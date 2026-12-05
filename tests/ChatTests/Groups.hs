@@ -15,10 +15,10 @@ module ChatTests.Groups where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Profiles (addTestBadge, futureDate, invalidLink, issueTestBadge, setLinkType, setTestGroupLinkData, testBadgeKeys)
+import ChatTests.Profiles (addTestBadge, futureDate, invalidLink, issueTestBadge, setLinkType, setTestGroupLinkData, smpServer2Cfg, testBadgeKeys)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (concurrently_)
+import Control.Concurrent.Async (concurrently_, wait, withAsync)
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO, writeTVar)
 import Control.Monad (forM_, void, when)
 import Control.Monad.Except (runExceptT)
@@ -37,7 +37,7 @@ import Data.List (find, intercalate, isInfixOf, isSubsequenceOf, isSuffixOf)
 import qualified Data.Map.Strict as M
 import qualified Data.Text as T
 import Simplex.Chat.Badges (FileSizeLimits (..))
-import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAgent, subscriptionMode), ChatConfig (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated, CEvtDuplicateGroupMessage, CEvtNewChatItems), ChatHooks (..), ChatLogLevel (..), ChatResponse (CRApiChat, CRApiChats), defaultChatHooks, withAgent, withStore, withStore')
+import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAgent, subscriptionMode), ChatConfig (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated, CEvtDuplicateGroupMessage, CEvtNewChatItems), ChatHooks (..), ChatLogLevel (..), ChatResponse (CRApiChat, CRApiChats, CRSentGroupInvitation, CRUserAcceptedGroupSent), defaultChatHooks, withAgent, withStore, withStore')
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, getShortLinkConnReq, memberInfo, sendDirectMemberMessage, sendGroupMessage', uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
@@ -47,7 +47,7 @@ import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publ
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
 import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers)
-import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId), capExpiry, getGroupInfoKeys, ttlEndTime)
+import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId, SEGroupAlreadyJoined), capExpiry, getGroupInfoKeys, ttlEndTime)
 import Simplex.Chat.Terminal.Notification (Notification (Notification))
 import Simplex.Chat.Terminal.Output (ChatTerminal (sendNotification), chatEventNotification)
 import Simplex.Chat.Types
@@ -75,17 +75,16 @@ import Simplex.Messaging.Util (($>>=))
 import Simplex.Messaging.Version
 import System.Directory (copyFile, doesFileExist)
 import System.FilePath ((</>))
+import System.Timeout (timeout)
 import Test.Hspec hiding (it)
 #if defined(dbPostgres)
 import Control.Concurrent (newEmptyMVar, putMVar, takeMVar)
-import Control.Concurrent.Async (wait, withAsync)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isNothing)
 import Database.PostgreSQL.Simple (Only (..), Query)
 import Database.PostgreSQL.Simple.SqlQQ (sql)
 import Simplex.Chat.Library.Subscriber (processAgentMessage)
 import Simplex.Messaging.Agent.Protocol (AEvent (MERRS), AgentErrorType (INTERNAL))
-import System.Timeout (timeout)
 #else
 import Database.SQLite.Simple (Only (..), Query)
 import Database.SQLite.Simple.QQ (sql)
@@ -151,6 +150,15 @@ chatGroupTests = do
     it "member key is generated at the first read of a group created without one" testGroupMemberKeyGenerated
   describe "async group connections" $ do
     it "create and join group when clients go offline" testGroupAsync
+  describe "group commands while the server holds responses" $ do
+    it "receive messages while adding member" testAddMemberWhileServerHolds
+    it "receive messages while adding member via group" testAddMemberViaGroupWhileServerHolds
+    it "receive messages while creating group link" testCreateGroupLinkWhileServerHolds
+    it "receive messages while adding relay" testAddRelayWhileServerHolds
+    it "receive messages while joining group" testJoinGroupWhileServerHolds
+    it "two adds of one contact create one member" testAddMemberTwiceWhileServerHolds
+    it "second join of one group fails as already joined" testJoinGroupTwiceWhileServerHolds
+    it "receive messages while joining channel via relays" testJoinChannelWhileServerHolds
   describe "group links" $ do
     it "create group link, join via group link" testGroupLink
     it "join via group link with group profile near the size limit" testGroupLinkLargeGroupProfile
@@ -3860,7 +3868,8 @@ testGroupLink =
       cath ##> ("/c " <> cLink)
       alice <#? cath
       alice ##> "/ac cath"
-      alice <## "cath (Catherine): accepting contact request, you can send messages to contact"
+      alice <## "cath (Catherine): accepting contact request..."
+      alice <## "cath (Catherine): you can send messages to contact"
       concurrently_
         (cath <## "alice (Alice): contact is connected")
         (alice <## "cath (Catherine): contact is connected")
@@ -6332,6 +6341,305 @@ testInviteMemberViaGroupPrevVersion ps =
       GroupMember {groupMemberId = bobId} <- getTestMember alice "team" "bob"
       alice ##> ("/_add #2 #1 " <> show bobId <> " member")
       alice <## "peer chat protocol version range incompatible"
+
+testAddMemberWhileServerHolds :: HasCallStack => TestParams -> IO ()
+testAddMemberWhileServerHolds ps =
+  withHoldingProxyOn (proxyTestPort ps) (smpTestPort ps) $ \holdResponses ->
+    testChat4 aliceProfile bobProfile cathProfile danProfile (test holdResponses) ps
+  where
+    test holdResponses alice bob cath dan = do
+      createGroup2 "team" alice bob
+      connectUsers alice cath
+      connectUsers alice dan
+      setProxyServer alice
+      atomically $ writeTVar holdResponses $ const True
+      alice `send` "/a team cath"
+      alice <## "/a team cath"
+      receivedWhileHeld $ do
+        bob #> "#team hello"
+        alice <# "#team bob> hello"
+        dan #> "@alice hi"
+        alice <# "dan> hi"
+      atomically $ writeTVar holdResponses $ const False
+      concurrentlyN_
+        [ alice <## "invitation to join the group #team sent to cath",
+          do
+            cath <## "#team: alice invites you to join the group as member"
+            cath <## "use /j team to accept"
+        ]
+
+testAddMemberViaGroupWhileServerHolds :: HasCallStack => TestParams -> IO ()
+testAddMemberViaGroupWhileServerHolds ps =
+  withHoldingProxyOn (proxyTestPort ps) (smpTestPort ps) $ \holdResponses ->
+    testChat4 aliceProfile bobProfile cathProfile danProfile (test holdResponses) ps
+  where
+    test holdResponses alice bob cath dan = do
+      createGroup2 "team" alice bob
+      createGroup2 "club" alice cath
+      connectUsers alice dan
+      GroupMember {groupMemberId = bobId} <- getTestMember alice "team" "bob"
+      setProxyServer alice
+      atomically $ writeTVar holdResponses $ const True
+      let addCmd = "/_add #2 #1 " <> show bobId <> " member"
+      alice `send` addCmd
+      alice <## addCmd
+      receivedWhileHeld $ do
+        cath #> "#club hello"
+        alice <# "#club cath> hello"
+        dan #> "@alice hi"
+        alice <# "dan> hi"
+      atomically $ writeTVar holdResponses $ const False
+      concurrentlyN_
+        [ alice <## "invitation to join the group #club sent to bob in #team",
+          do
+            bob <## "#club: alice in #team invites you to join the group as member"
+            bob <## "use /j club to accept"
+        ]
+
+testCreateGroupLinkWhileServerHolds :: HasCallStack => TestParams -> IO ()
+testCreateGroupLinkWhileServerHolds ps =
+  withHoldingProxyOn (proxyTestPort ps) (smpTestPort ps) $ \holdResponses ->
+    testChat3 aliceProfile bobProfile cathProfile (test holdResponses) ps
+  where
+    test holdResponses alice bob cath = do
+      createGroup2 "team" alice bob
+      connectUsers alice cath
+      setProxyServer alice
+      atomically $ writeTVar holdResponses $ const True
+      alice `send` "/create link #team"
+      alice <## "/create link #team"
+      receivedWhileHeld $ do
+        bob #> "#team hello"
+        alice <# "#team bob> hello"
+        cath #> "@alice hi"
+        alice <# "cath> hi"
+      atomically $ writeTVar holdResponses $ const False
+      void $ getGroupLink alice "team" GRMember True
+
+testAddRelayWhileServerHolds :: HasCallStack => TestParams -> IO ()
+testAddRelayWhileServerHolds ps =
+  withHoldingProxyOn (proxyTestPort ps) (smpTestPort ps) $ \holdResponses ->
+    withNewTestChat ps "alice" aliceProfile $ \alice ->
+      withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+        withNewTestChat ps "cath" cathProfile $ \cath ->
+          withNewTestChatOpts ps relayTestOpts "dan" danProfile $ \dan ->
+            withNewTestChat ps "eve" eveProfile $ \eve -> do
+              (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+              memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+              promoteChannelMember "team" alice bob cath []
+              connectUsers alice eve
+              setProxyServer dan
+              dan ##> "/ad"
+              (danSLink, _cLink) <- getContactLinks dan True
+              alice ##> ("/relays name=dan " <> danSLink)
+              alice <## "ok"
+              atomically $ writeTVar holdResponses $ const True
+              alice `send` "/_add relays #1 2"
+              alice <## "/_add relays #1 2"
+              receivedWhileHeld $ do
+                cath #> "#team hi"
+                bob <# "#team cath> hi"
+                alice <# "#team cath> hi [>>]"
+                eve #> "@alice hello"
+                alice <# "eve> hello"
+              atomically $ writeTVar holdResponses $ const False
+              alice <## "#team: group relays:"
+              alice <## "  - relay id 1: active"
+              alice <## "  - relay id 2: invited"
+              concurrentlyN_
+                [ do
+                    alice <## "#team: group link relays updated, current relays:"
+                    alice
+                      <### [ "  - relay id 1: active",
+                             "  - relay id 2: active"
+                           ]
+                    alice <## "group link:"
+                    void $ getTermLine alice,
+                  dan <## "#team: you joined the group as relay"
+                ]
+              concurrentlyN_
+                [ do
+                    cath <## "#team: joining the group (connecting to relay dan)..."
+                    cath <## "#team: you joined the group (connected to relay dan)",
+                  do
+                    dan <## "cath (Catherine): accepting request to join group #team..."
+                    dan <## "#team: member cath (Catherine) is connected"
+                ]
+
+testJoinGroupWhileServerHolds :: HasCallStack => TestParams -> IO ()
+testJoinGroupWhileServerHolds ps =
+  withHoldingProxyOn (proxyTestPort ps) (smpTestPort ps) $ \holdResponses ->
+    testChatCfg3 testCfg {agentConfig = testAgentCfg {persistErrorInterval = 0}} aliceProfile bobProfile danProfile (test holdResponses) ps
+  where
+    test holdResponses alice bob dan = do
+      connectUsers alice bob
+      connectUsers bob dan
+      alice ##> "/g team"
+      alice <## "group #team is created"
+      alice <## "to add members use /a team <name> or /create link #team"
+      setProxyServer alice
+      alice ##> "/a team bob"
+      concurrentlyN_
+        [ alice <## "invitation to join the group #team sent to bob",
+          do
+            bob <## "#team: alice invites you to join the group as member"
+            bob <## "use /j team to accept"
+        ]
+      bob ##> ("/smp " <> smpServer2Str ps)
+      bob <## "ok"
+      bob ##> "/j team"
+      bob <##. "smp agent error: BROKER"
+      withSmpServer' (smpServer2Cfg ps) $ do
+        atomically $ writeTVar holdResponses (== 1)
+        bob `send` "/j team"
+        bob <## "/j team"
+        receivedWhileHeld $ do
+          bob <## "#team: you joined the group"
+          dan #> "@bob hi"
+          bob <# "dan> hi"
+        atomically $ writeTVar holdResponses $ const False
+        alice <## "#team: bob joined the group"
+        alice #> "#team hello"
+        bob <# "#team alice> hello"
+      bob <## "disconnected 1 connections on server localhost"
+
+testAddMemberTwiceWhileServerHolds :: HasCallStack => TestParams -> IO ()
+testAddMemberTwiceWhileServerHolds ps =
+  withHoldingProxyOn (proxyTestPort ps) (smpTestPort ps) $ \holdResponses ->
+    testChat2 aliceProfile bobProfile (test holdResponses) ps
+  where
+    test holdResponses alice bob = do
+      connectUsers alice bob
+      alice ##> "/g team"
+      alice <## "group #team is created"
+      alice <## "to add members use /a team <name> or /create link #team"
+      setProxyServer alice
+      atomically $ writeTVar holdResponses $ const True
+      let addCmd = sendChatCmdStr (chatController alice) "/a team bob"
+      withAsync addCmd $ \add1 -> withAsync addCmd $ \add2 -> do
+        threadDelay 1000000
+        atomically $ writeTVar holdResponses $ const False
+        r1 <- wait add1
+        r2 <- wait add2
+        [r1, r2] `shouldSatisfy` all invitationSent
+      bob <## "#team: alice invites you to join the group as member"
+      bob <## "use /j team to accept"
+      bob <## "#team: alice invites you to join the group as member"
+      bob <## "use /j team to accept"
+      bob ##> "/j team"
+      concurrently_
+        (alice <## "#team: bob joined the group")
+        (bob <## "#team: you joined the group")
+      withCCTransaction alice (\db -> DB.query_ db "SELECT count(1) FROM group_members WHERE local_display_name = 'bob'") `shouldReturn` [[1 :: Int]]
+    invitationSent (Right CRSentGroupInvitation {}) = True
+    invitationSent _ = False
+
+testJoinGroupTwiceWhileServerHolds :: HasCallStack => TestParams -> IO ()
+testJoinGroupTwiceWhileServerHolds ps =
+  withHoldingProxyOn (proxyTestPort ps) (smpTestPort ps) $ \holdResponses ->
+    testChat2 aliceProfile bobProfile (test holdResponses) ps
+  where
+    test holdResponses alice bob = do
+      connectUsers alice bob
+      alice ##> "/g team"
+      alice <## "group #team is created"
+      alice <## "to add members use /a team <name> or /create link #team"
+      setProxyServer alice
+      alice ##> "/a team bob"
+      concurrentlyN_
+        [ alice <## "invitation to join the group #team sent to bob",
+          do
+            bob <## "#team: alice invites you to join the group as member"
+            bob <## "use /j team to accept"
+        ]
+      atomically $ writeTVar holdResponses $ const True
+      let joinCmd = sendChatCmdStr (chatController bob) "/j team"
+      withAsync joinCmd $ \join1 -> do
+        threadDelay 500000
+        withAsync joinCmd $ \join2 -> do
+          threadDelay 500000
+          atomically $ writeTVar holdResponses $ const False
+          r1 <- wait join1
+          r2 <- wait join2
+          r1 `shouldSatisfy` joinSent
+          r2 `shouldSatisfy` alreadyJoined
+      concurrently_
+        (alice <## "#team: bob joined the group")
+        (bob <## "#team: you joined the group")
+    joinSent (Right CRUserAcceptedGroupSent {}) = True
+    joinSent _ = False
+    alreadyJoined (Left (ChatErrorStore SEGroupAlreadyJoined)) = True
+    alreadyJoined _ = False
+
+testJoinChannelWhileServerHolds :: HasCallStack => TestParams -> IO ()
+testJoinChannelWhileServerHolds ps =
+  withHoldingProxyOn (proxyTestPort ps) (smpTestPort ps) $ \holdResponses ->
+    withNewTestChat ps "alice" aliceProfile $ \alice ->
+      withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+        withNewTestChatOpts ps relayTestOpts "dan" danProfile $ \dan ->
+          withNewTestChat ps "eve" eveProfile $ \eve -> do
+            (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+            setProxyServer dan
+            dan ##> "/ad"
+            (danSLink, _cLink) <- getContactLinks dan True
+            alice ##> ("/relays name=dan " <> danSLink)
+            alice <## "ok"
+            alice ##> "/_add relays #1 2"
+            alice <## "#team: group relays:"
+            alice <## "  - relay id 1: active"
+            alice <## "  - relay id 2: invited"
+            concurrentlyN_
+              [ do
+                  alice <## "#team: group link relays updated, current relays:"
+                  alice
+                    <### [ "  - relay id 1: active",
+                           "  - relay id 2: active"
+                         ]
+                  alice <## "group link:"
+                  void $ getTermLine alice,
+                dan <## "#team: you joined the group as relay"
+              ]
+            eve ##> ("/_connect plan 1 " <> shortLink)
+            eve <## "group link: ok to connect via relays"
+            groupSLinkData <- getTermLine eve
+            eve ##> ("/_prepare group 1 " <> fullLink <> " " <> shortLink <> " direct=off " <> groupSLinkData)
+            eve <## "#team: group is prepared"
+            connectUsers alice eve
+            atomically $ writeTVar holdResponses $ const True
+            eve `send` "/_connect group #1"
+            eve <## "/_connect group #1"
+            receivedWhileHeld $ do
+              concurrentlyN_
+                [ eve
+                    <### [ "#team: joining the group (connecting to relay bob)...",
+                           "#team: you joined the group (connected to relay bob)"
+                         ],
+                  do
+                    bob <## "eve (Eve): accepting request to join group #team..."
+                    bob <## "#team: eve joined the group",
+                  alice <### [EndsWith "introduced eve_1 (Eve) in the channel"]
+                ]
+              alice #> "@eve hi"
+              eve <# "alice> hi"
+            atomically $ writeTVar holdResponses $ const False
+            concurrentlyN_
+              [ eve
+                  <### [ "#team: connection started",
+                         "#team: joining the group (connecting to relay dan)...",
+                         "#team: you joined the group (connected to relay dan)"
+                       ],
+                do
+                  dan <## "eve (Eve): accepting request to join group #team..."
+                  dan <## "#team: eve joined the group"
+              ]
+
+setProxyServer :: HasCallStack => TestCC -> IO ()
+setProxyServer cc = do
+  cc ##> ("/smp " <> proxyServerStr cc)
+  cc <## "ok"
+
+receivedWhileHeld :: HasCallStack => IO () -> IO ()
+receivedWhileHeld action = timeout 8000000 action `shouldReturn` Just ()
 
 createClub :: HasCallStack => TestCC -> IO ()
 createClub cc = do

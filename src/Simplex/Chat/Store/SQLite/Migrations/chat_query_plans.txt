@@ -4177,6 +4177,16 @@ Plan:
 SEARCH cp USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
+        SELECT cr.agent_invitation_id
+        FROM contact_requests cr
+        LEFT JOIN connections c ON c.contact_id = cr.contact_id
+        WHERE cr.user_id = ? AND (c.connection_id IS NULL OR c.conn_status NOT IN (?,?))
+      
+Plan:
+SEARCH cr USING INDEX idx_contact_requests_xcontact_id (user_id=?)
+SEARCH c USING INDEX idx_connections_contact_id (contact_id=?) LEFT-JOIN
+
+Query: 
         SELECT credential FROM badge_issuances
         WHERE badge_purchase_id = ?
         ORDER BY entry_id DESC
@@ -7748,6 +7758,44 @@ Plan:
 SEARCH contact_requests USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH contacts USING COVERING INDEX idx_contacts_contact_request_id (contact_request_id=?)
 
+Query: DELETE FROM contacts WHERE local_display_name = 'bob'
+Plan:
+SCAN contacts
+SEARCH chat_tags_chats USING COVERING INDEX idx_chat_tags_chats_chat_tag_id_contact_id (contact_id=?)
+SEARCH received_probes USING COVERING INDEX idx_received_probes_contact_id (contact_id=?)
+SEARCH sent_probe_hashes USING COVERING INDEX idx_sent_probe_hashes_contact_id (contact_id=?)
+SEARCH sent_probes USING COVERING INDEX idx_sent_probes_contact_id (contact_id=?)
+SEARCH chat_item_reactions USING COVERING INDEX idx_chat_item_reactions_contact_id (contact_id=?)
+SEARCH calls USING COVERING INDEX idx_calls_contact_id (contact_id=?)
+SEARCH chat_items USING COVERING INDEX idx_chat_items_fwd_from_contact_id (fwd_from_contact_id=?)
+SEARCH chat_items USING COVERING INDEX idx_chat_items_contact_id (contact_id=?)
+SEARCH contact_requests USING COVERING INDEX idx_contact_requests_contact_id (contact_id=?)
+SEARCH connections USING COVERING INDEX idx_connections_contact_id (contact_id=?)
+SEARCH connections USING COVERING INDEX idx_connections_via_contact (via_contact=?)
+SEARCH files USING COVERING INDEX idx_files_contact_id (contact_id=?)
+SEARCH group_members USING COVERING INDEX idx_group_members_contact_id (contact_id=?)
+SEARCH group_members USING COVERING INDEX idx_group_members_invited_by (invited_by=?)
+SEARCH users USING COVERING INDEX sqlite_autoindex_users_1 (contact_id=?)
+
+Query: DELETE FROM contacts WHERE local_display_name = 'cath'
+Plan:
+SCAN contacts
+SEARCH chat_tags_chats USING COVERING INDEX idx_chat_tags_chats_chat_tag_id_contact_id (contact_id=?)
+SEARCH received_probes USING COVERING INDEX idx_received_probes_contact_id (contact_id=?)
+SEARCH sent_probe_hashes USING COVERING INDEX idx_sent_probe_hashes_contact_id (contact_id=?)
+SEARCH sent_probes USING COVERING INDEX idx_sent_probes_contact_id (contact_id=?)
+SEARCH chat_item_reactions USING COVERING INDEX idx_chat_item_reactions_contact_id (contact_id=?)
+SEARCH calls USING COVERING INDEX idx_calls_contact_id (contact_id=?)
+SEARCH chat_items USING COVERING INDEX idx_chat_items_fwd_from_contact_id (fwd_from_contact_id=?)
+SEARCH chat_items USING COVERING INDEX idx_chat_items_contact_id (contact_id=?)
+SEARCH contact_requests USING COVERING INDEX idx_contact_requests_contact_id (contact_id=?)
+SEARCH connections USING COVERING INDEX idx_connections_contact_id (contact_id=?)
+SEARCH connections USING COVERING INDEX idx_connections_via_contact (via_contact=?)
+SEARCH files USING COVERING INDEX idx_files_contact_id (contact_id=?)
+SEARCH group_members USING COVERING INDEX idx_group_members_contact_id (contact_id=?)
+SEARCH group_members USING COVERING INDEX idx_group_members_invited_by (invited_by=?)
+SEARCH users USING COVERING INDEX sqlite_autoindex_users_1 (contact_id=?)
+
 Query: DELETE FROM contacts WHERE user_id = ? AND contact_id = ?
 Plan:
 SEARCH contacts USING INTEGER PRIMARY KEY (rowid=?)
@@ -8131,6 +8179,10 @@ Query: INSERT INTO contacts (contact_profile_id, user_preferences, local_display
 Plan:
 SEARCH users USING COVERING INDEX sqlite_autoindex_users_1 (contact_id=?)
 
+Query: INSERT INTO contacts (user_id, local_display_name, contact_profile_id, enable_ntfs, user_preferences, created_at, updated_at, chat_ts, xcontact_id, contact_used, contact_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+Plan:
+SEARCH users USING COVERING INDEX sqlite_autoindex_users_1 (contact_id=?)
+
 Query: INSERT INTO display_names (local_display_name, ldn_base, user_id, created_at, updated_at) VALUES (?,?,?,?,?)
 Plan:
 SEARCH contact_requests USING COVERING INDEX sqlite_autoindex_contact_requests_1 (user_id=? AND local_display_name=?)
@@ -8424,6 +8476,11 @@ SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH d USING INDEX idx_msg_deliveries_message_id (message_id=?)
 SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: SELECT c.conn_status, ct.contact_request_id FROM contacts ct JOIN connections c ON c.contact_id = ct.contact_id WHERE ct.local_display_name = ?
+Plan:
+SCAN ct
+SEARCH c USING INDEX idx_connections_contact_id (contact_id=?)
+
 Query: SELECT chat_deleted FROM contacts WHERE contact_id = 2
 Plan:
 SEARCH contacts USING INTEGER PRIMARY KEY (rowid=?)
@@ -8571,6 +8628,10 @@ SCAN files
 Query: SELECT count(1) FROM group_members
 Plan:
 SCAN group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id
+
+Query: SELECT count(1) FROM group_members WHERE local_display_name = 'bob'
+Plan:
+SCAN group_members USING COVERING INDEX idx_group_members_user_id_local_display_name
 
 Query: SELECT count(1) FROM groups WHERE silently_removed = 1
 Plan:
@@ -9200,6 +9261,10 @@ Query: UPDATE connections SET conn_status = ?, updated_at = ? WHERE connection_i
 Plan:
 SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: UPDATE connections SET conn_status = ?, updated_at = ? WHERE connection_id = ? AND conn_status = ? RETURNING 1
+Plan:
+SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: UPDATE connections SET conn_status = ?, updated_at = ?, conn_req_inv = NULL, short_link_inv = NULL WHERE connection_id = ?
 Plan:
 SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
@@ -9255,6 +9320,22 @@ SEARCH contact_requests USING INTEGER PRIMARY KEY (rowid=?)
 Query: UPDATE contact_requests SET contact_id = ? WHERE contact_request_id = ?
 Plan:
 SEARCH contact_requests USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE contact_requests SET contact_id = ? WHERE user_id = ? AND local_display_name = ?
+Plan:
+SEARCH contact_requests USING INDEX sqlite_autoindex_contact_requests_1 (user_id=? AND local_display_name=?)
+
+Query: UPDATE contact_requests SET contact_id = NULL
+Plan:
+SCAN contact_requests
+
+Query: UPDATE contact_requests SET contact_id = NULL WHERE local_display_name = 'bob'
+Plan:
+SCAN contact_requests
+
+Query: UPDATE contact_requests SET contact_id = NULL WHERE local_display_name = 'cath'
+Plan:
+SCAN contact_requests
 
 Query: UPDATE contacts SET chat_deleted = ?, updated_at = ? WHERE user_id = ? AND contact_id = ?
 Plan:
@@ -9485,6 +9566,10 @@ Plan:
 SCAN group_profiles
 
 Query: UPDATE group_relays SET relay_status = ?, updated_at = ? WHERE group_relay_id = ?
+Plan:
+SEARCH group_relays USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE group_relays SET relay_status = ?, updated_at = ? WHERE group_relay_id = ? AND relay_status = ? RETURNING 1
 Plan:
 SEARCH group_relays USING INTEGER PRIMARY KEY (rowid=?)
 

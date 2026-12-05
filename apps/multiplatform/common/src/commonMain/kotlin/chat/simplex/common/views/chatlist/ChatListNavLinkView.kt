@@ -757,10 +757,11 @@ fun acceptContactRequest(
     if (contact != null && isCurrentUser) {
       val chat = Chat(remoteHostId = rhId, ChatInfo.Direct(contact), listOf())
       withContext(Dispatchers.Main) {
-        if (contact.contactRequestId != null) { // means contact request was initially created with contact, so we don't need to replace it
-          chatModel.chatsContext.updateContact(rhId, contact)
+        val requestChatId = contactRequestChatId(contactRequestId)
+        if (chatModel.chatsContext.hasChat(rhId, requestChatId)) {
+          chatModel.chatsContext.replaceChat(rhId, requestChatId, chat)
         } else {
-          chatModel.chatsContext.replaceChat(rhId, contactRequestChatId(contactRequestId), chat)
+          chatModel.chatsContext.updateContact(rhId, contact)
         }
         inProgress?.value = false
       }

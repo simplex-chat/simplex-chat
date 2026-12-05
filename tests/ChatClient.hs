@@ -22,6 +22,7 @@ import Control.Logger.Simple (LogLevel (..))
 import Control.Monad
 import Control.Monad.Except
 import Control.Monad.Reader
+import qualified Data.ByteString as BS
 import Data.Functor (($>))
 import Data.List (dropWhileEnd, find)
 import qualified Data.List.NonEmpty as L
@@ -30,6 +31,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (getCurrentTime)
 import Network.Socket
+import Network.Socket.ByteString (recv, sendAll)
 import Simplex.Chat
 import Simplex.Chat.Controller (ChatCommand (..), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatLogLevel (..), ChatResponse (..), WebPreviewConfig (..), defaultSimpleNetCfg)
 import Simplex.Chat.Core
@@ -64,7 +66,7 @@ import Simplex.Messaging.Server.Env.STM (ServerConfig (..), ServerStoreCfg (..),
 import NameResolver (NameRegistry, resolverNamesConfig, withNameResolver)
 import Simplex.Messaging.Server.MsgStore.STM (STMMsgStore)
 import Simplex.Messaging.Transport
-import Simplex.Messaging.Transport.Server (ServerCredentials (..), mkTransportServerConfig)
+import Simplex.Messaging.Transport.Server (ServerCredentials (..), mkTransportServerConfig, runLocalTCPServer)
 import Simplex.Messaging.Version
 import Simplex.Messaging.Version.Internal
 import System.Directory (createDirectoryIfMissing, listDirectory, removePathForcibly)
@@ -138,6 +140,9 @@ smpTestPort2 = testPort 3
 remoteTestPort :: HasTestParams a => a -> ServiceName
 remoteTestPort = testPort 4
 
+proxyTestPort :: HasTestParams a => a -> ServiceName
+proxyTestPort = testPort 5
+
 testServerKeyHash :: String
 testServerKeyHash = "LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI="
 
@@ -146,6 +151,9 @@ smpServerStr p = "smp://" <> testServerKeyHash <> ":server_password@localhost:" 
 
 smpServer2Str :: HasTestParams a => a -> String
 smpServer2Str p = "smp://" <> testServerKeyHash <> ":server_password@localhost:" <> smpTestPort2 p
+
+proxyServerStr :: HasTestParams a => a -> String
+proxyServerStr p = "smp://" <> testServerKeyHash <> ":server_password@localhost:" <> proxyTestPort p
 
 xftpServerStr :: HasTestParams a => a -> String
 xftpServerStr p = "xftp://" <> testServerKeyHash <> ":server_password@localhost:" <> xftpTestPort p
@@ -325,7 +333,7 @@ testAgentCfgVPrev =
 testAgentCfgV1 :: AgentConfig
 testAgentCfgV1 =
   testAgentCfg
-    { smpClientVRange = v1Range,
+    { smpClientVRange = versionToRange (Version 3),
       smpAgentVRange = versionToRange (Version 6),
       e2eEncryptVRange = versionToRange(Version 3),
       smpCfg = (smpCfg testAgentCfg) {serverVRange = versionToRange minClientSMPRelayVersion}
@@ -350,9 +358,6 @@ prevRange vr = vr {maxVersion = max (minVersion vr) (prevVersion $ maxVersion vr
 
 nextRange :: VersionRange v -> VersionRange v
 nextRange vr = vr {maxVersion = max (minVersion vr) (nextVersion $ maxVersion vr)}
-
-v1Range :: VersionRange v
-v1Range = mkVersionRange (Version 1) (Version 1)
 
 prevVersion :: Version v -> Version v
 prevVersion (Version v) = Version (v - 1)
@@ -695,6 +700,22 @@ withSmpServer p = withSmpServer' (smpServerCfg p)
 
 withSmpServer' :: ServerConfig STMMsgStore -> IO a -> IO a
 withSmpServer' cfg = serverBracket (\started -> runSMPServerBlocking started cfg Nothing)
+
+withHoldingProxyOn :: ServiceName -> ServiceName -> (TVar (Int -> Bool) -> IO a) -> IO a
+withHoldingProxyOn port srvPort action = do
+  holdResponses <- newTVarIO $ const False
+  accepted <- newTVarIO (0 :: Int)
+  let forward from to = recv from 4096 >>= \s -> unless (BS.null s) $ sendAll to s >> forward from to
+      forwardHeld n from to = recv from 4096 >>= \s -> unless (BS.null s) $ atomically (readTVar holdResponses >>= check . not . ($ n)) >> sendAll to s >> forwardHeld n from to
+  serverBracket
+    ( \started -> runLocalTCPServer started port $ \sock -> do
+        n <- atomically $ stateTVar accepted $ \i -> (i, i + 1)
+        addr : _ <- getAddrInfo (Just defaultHints {addrSocketType = Stream}) (Just "127.0.0.1") (Just srvPort)
+        bracket (socket (addrFamily addr) (addrSocketType addr) (addrProtocol addr)) close $ \srvSock -> do
+          connect srvSock $ addrAddress addr
+          race_ (forward sock srvSock) (forwardHeld n srvSock sock)
+    )
+    (action holdResponses)
 
 -- | SMP server with a local names resolver attached; the action gets the resolver
 -- registry to map names to the addresses it creates.

@@ -655,8 +655,8 @@ def APIConnectContactViaAddress_cmd_string(self: APIConnectContactViaAddress) ->
 APIConnectContactViaAddress_Response = CR.SentInvitationToContact | CR.ChatCmdError
 
 
-# Accept contact request.
-# Network usage: interactive.
+# Accept contact request. The request is accepted in the background: messages can be sent to the contact after ContactSndReady event, or after ContactConnected event for contacts with older apps. If the acceptance fails, ContactUpdated event is sent with the contact connection status "new", and the request can be accepted again.
+# Network usage: background.
 class APIAcceptContact(TypedDict):
     contactReqId: int  # int64
 

@@ -16,6 +16,7 @@ import ChatTests.DBUtils
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently, concurrently_)
+import Control.Concurrent.STM (newTVarIO)
 import Control.Monad
 import Control.Monad.Except
 import Control.Monad.Reader (runReaderT)
@@ -29,7 +30,7 @@ import Data.Time.Format (defaultTimeLocale, formatTime)
 import qualified Data.Map.Strict as M
 import ProtocolTests (testGroupProfile)
 import Simplex.Chat.Badges (BadgeCredential, BadgeInfo (..), BadgeProof, BadgePurchase (..), BadgeRequest (..), BadgeStatus (..), BadgeType (..), LocalBadge (..), ProofPresHeader (..), badgeProof, generateMasterKey, issueBadge, verifyPayment)
-import Simplex.Chat.Controller (CM, ChatConfig (..), ChatController (ChatController, smpAgent), ChatHooks (..), defaultChatHooks, storeCxt, withAgent)
+import Simplex.Chat.Controller (CM, ChatConfig (..), ChatController (ChatController, smpAgent), ChatEvent (CEvtContactUpdated), ChatHooks (..), defaultChatHooks, storeCxt, withAgent)
 import Simplex.Chat.Library.Internal (encodeConnInfo, encodeShortLinkData, getShortLinkConnReq, groupMemberKey, redactedMemberProfile, sendDirectContactMessage, sendGroupMessage')
 import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..))
 import Simplex.Chat.Protocol (ChatBinding (..), ChatMsgEvent (XContact, XInfo, XOk), ContactShortLinkData (ContactShortLinkData), GroupShortLinkData (GroupShortLinkData), LinkOwnerSig, MsgChatLink (..), MsgContent (..), encodeChatBinding)
@@ -50,6 +51,7 @@ import Simplex.Messaging.Client (pattern NRMInteractive)
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Protocol (SubscriptionMode (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
+import Simplex.Messaging.Server.MsgStore.STM (STMMsgStore)
 import Simplex.Messaging.Transport
 import Simplex.Messaging.Util (decodeJSON, encodeJSON)
 import Simplex.Messaging.Version (mkVersionRange)
@@ -111,6 +113,12 @@ chatProfileTests = do
     it "create address on specified server" testCreateAddressOnServer
     it "retry connecting via contact link" testRetryConnectingViaContactLink
     it "retry connecting via address in contact profile after address keys rotation" testRetryConnectingContactViaAddress
+    it "failed acceptance is shown and accepted again" testAcceptContactFailed
+    it "auto-accepted contact is joined and connects after the acceptance time limit" testAutoAcceptRetriedBeyondBound
+    it "acceptance of request without contact keeps the request, failure at once leaves new connection" testAcceptRequestWithoutContactFailed
+    it "accept requests stored with and without contact" testAcceptRequestsWithAndWithoutContact
+    it "deleting contact with pending request deletes agent request" testDeleteRequestContact
+    it "deleting user deletes agent requests of pending requests" testDeleteUserWithRequests
     it "add contact link to profile" testProfileLink
     it "auto accept contact requests" testUserContactLinkAutoAccept
     it "deduplicate contact requests" testDeduplicateContactRequests
@@ -119,6 +127,7 @@ chatProfileTests = do
     it "contact requests with invalid or unsupported messages" testContactRequestsInvalidMessages
     it "reject contact and delete contact link" testRejectContactAndDeleteUserContact
     it "reject contact and notify the sender" testRejectContactNotifySender
+    it "failed rejection notice is shown" testRejectContactNotifyFailed
     it "keep connection requests when contact link deleted" testKeepConnectionRequests
     it "connected contact works when contact link deleted" testContactLinkDeletedConnectedContactWorks
     it "auto-reply message" testAutoReplyMessage
@@ -663,7 +672,8 @@ testUserBadgeContactAddress ps = do
       bob ##> ("/c " <> cLink)
       alice <#? bob
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice, * supporter): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -762,7 +772,8 @@ testUserBadgeAddressRequest ps = do
       alice <#? bob
       requestBadgeHeader alice "bob" `shouldReturn` Just ("R", BSActive)
       alice ##> "/ac bob"
-      alice <## "bob (Bob, * supporter): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob, * supporter): accepting contact request..."
+      alice <## "bob (Bob, * supporter): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob, * supporter): contact is connected")
@@ -781,7 +792,8 @@ testUserBadgeAddressRequestRatchet ps = do
       alice <#? bob
       requestBadgeHeader alice "bob" `shouldReturn` Just ("CD", BSActive)
       alice ##> "/ac bob"
-      alice <## "bob (Bob, * supporter): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob, * supporter): accepting contact request..."
+      alice <## "bob (Bob, * supporter): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob, * supporter): contact is connected")
@@ -831,7 +843,8 @@ testUserBadgeAddressConnectRetry ps = do
         alice <## "to reject: /rc bob (the sender will NOT be notified)"
         requestBadgeHeader alice "bob" `shouldReturn` Just ("R", BSActive)
         alice ##> "/ac bob"
-        alice <## "bob (Bob, * supporter): accepting contact request, you can send messages to contact"
+        alice <## "bob (Bob, * supporter): accepting contact request..."
+        alice <## "bob (Bob, * supporter): you can send messages to contact"
         concurrently_
           (bob <## "alice (Alice): contact is connected")
           (alice <## "bob (Bob, * supporter): contact is connected")
@@ -1419,7 +1432,8 @@ testUserContactLink =
       alice <#? bob
       alice @@@ [("@bob", "Audio/video calls: enabled")]
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -1431,7 +1445,8 @@ testUserContactLink =
       alice <#? cath
       alice @@@ [("@cath", "Audio/video calls: enabled"), ("@bob", "hey")]
       alice ##> "/ac cath"
-      alice <## "cath (Catherine): accepting contact request, you can send messages to contact"
+      alice <## "cath (Catherine): accepting contact request..."
+      alice <## "cath (Catherine): you can send messages to contact"
       concurrently_
         (cath <## "alice (Alice): contact is connected")
         (alice <## "cath (Catherine): contact is connected")
@@ -1456,7 +1471,8 @@ testRotateAddressRatchetKeys =
     bob ##> ("/c " <> sLink2)
     alice <#? bob
     alice ##> "/ac bob"
-    alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+    alice <## "bob (Bob): accepting contact request..."
+    alice <## "bob (Bob): you can send messages to contact"
     concurrently_
       (bob <## "alice (Alice): contact is connected")
       (alice <## "bob (Bob): contact is connected")
@@ -1513,15 +1529,17 @@ testRetryConnectingViaContactLink ps = testChatCfgOpts2 cfg' opts' aliceProfile 
       alice <## "disconnected 1 connections on server localhost"
       bob <## "disconnected 1 connections on server localhost"
       alice ##> "/ac bob"
-      alice <##. "smp agent error: BROKER"
+      alice <## "bob (Bob): accepting contact request..."
       withSmpServer' serverCfg' $ do
-        alice <## "subscribed 1 connections on server localhost"
-        bob <## "subscribed 1 connections on server localhost"
-        alice ##> "/ac bob"
-        alice <## "bob (Bob): accepting contact request, you can send messages to contact"
-        concurrently_
-          (bob <## "alice (Alice): contact is connected")
-          (alice <## "bob (Bob): contact is connected")
+        alice
+          <### [ "subscribed 1 connections on server localhost",
+                 "bob (Bob): you can send messages to contact",
+                 "bob (Bob): contact is connected"
+               ]
+        bob
+          <### [ "subscribed 1 connections on server localhost",
+                 "alice (Alice): contact is connected"
+               ]
         alice #> "@bob message 1"
         bob <# "alice> message 1"
         bob #> "@alice message 2"
@@ -1575,7 +1593,8 @@ testRetryConnectingContactViaAddress ps =
             alice <## "to accept: /ac bob"
             alice <## "to reject: /rc bob (the sender will NOT be notified)"
             alice ##> "/ac bob"
-            alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+            alice <## "bob (Bob): accepting contact request..."
+            alice <## "bob (Bob): you can send messages to contact"
             concurrently_
               (bob <## "alice (Alice): contact is connected")
               (alice <## "bob (Bob): contact is connected")
@@ -1596,6 +1615,166 @@ testRetryConnectingContactViaAddress ps =
               }
         }
 
+testAcceptContactFailed :: HasCallStack => TestParams -> IO ()
+testAcceptContactFailed ps = do
+  events <- newTVarIO []
+  let recordUpdate _ evt = evt <$ case evt of
+        Right CEvtContactUpdated {} -> recordEvent events evt
+        _ -> pure ()
+  withNewTestChatCfgOpts ps acceptBoundCfg {chatHooks = defaultChatHooks {eventHook = Just recordUpdate}} smpServer2Opts "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps acceptBoundCfg smpServer2Opts "bob" bobProfile $ \bob -> do
+      withSmpServer' (smpServer2Cfg ps) $ do
+        alice ##> "/ad"
+        cLink <- getContactLink alice True
+        bob ##> ("/c " <> cLink)
+        alice <#? bob
+      alice <## "disconnected 1 connections on server localhost"
+      bob <## "disconnected 1 connections on server localhost"
+      eventsFixture "connect/accept-failed-event" events $ do
+        alice ##> "/ac bob"
+        alice <## "bob (Bob): accepting contact request..."
+        alice <##. "bob (Bob): failed to accept contact request: "
+      contactAcceptState alice "bob" `shouldReturn` [("new", Just 1)]
+      apiFixture "connect/accept-failed" alice [] FixtureRequests {frMarkdown = [""], frUris = [], frCommands = ["/_get chats 1 pcc=on"]}
+      withSmpServer' (smpServer2Cfg ps) $ do
+        alice <## "subscribed 1 connections on server localhost"
+        bob <## "subscribed 1 connections on server localhost"
+        alice ##> "/ac bob"
+        alice <## "bob (Bob): accepting contact request..."
+        alice <## "bob (Bob): you can send messages to contact"
+        concurrently_
+          (bob <## "alice (Alice): contact is connected")
+          (alice <## "bob (Bob): contact is connected")
+        alice <##> bob
+      alice <## "disconnected 2 connections on server localhost"
+      bob <## "disconnected 1 connections on server localhost"
+
+testAutoAcceptRetriedBeyondBound :: HasCallStack => TestParams -> IO ()
+testAutoAcceptRetriedBeyondBound ps =
+  withNewTestChatCfgOpts ps acceptBoundCfg smpServer2Opts "alice" aliceProfile $ \alice ->
+    withNewTestChatCfg ps acceptBoundCfg "bob" bobProfile $ \bob -> do
+      alice ##> ("/_address 1 " <> smpServerStr ps)
+      cLink <- getContactLink alice True
+      alice ##> "/auto_accept on"
+      alice <## "auto_accept on"
+      bob ##> ("/c " <> cLink)
+      bob <## "connection request sent!"
+      alice <## "bob (Bob): accepting contact request..."
+      contactAcceptState alice "bob" `shouldReturn` [("joined", Just 1)]
+      threadDelay 2000000
+      contactAcceptState alice "bob" `shouldReturn` [("joined", Just 1)]
+      withSmpServer' (smpServer2Cfg ps) $ do
+        alice <## "bob (Bob): you can send messages to contact"
+        concurrently_
+          (bob <## "alice (Alice): contact is connected")
+          (alice <## "bob (Bob): contact is connected")
+        alice <##> bob
+      alice <## "disconnected 1 connections on server localhost"
+
+testAcceptRequestWithoutContactFailed :: HasCallStack => TestParams -> IO ()
+testAcceptRequestWithoutContactFailed ps = testChatCfgOpts2 acceptBoundCfg smpServer2Opts aliceProfile bobProfile test ps
+  where
+    test alice bob = do
+      withSmpServer' (smpServer2Cfg ps) $ do
+        alice ##> "/ad"
+        cLink <- getContactLink alice True
+        bob ##> ("/c " <> cLink)
+        alice <#? bob
+      alice <## "disconnected 1 connections on server localhost"
+      bob <## "disconnected 1 connections on server localhost"
+      withCCTransaction alice $ \db -> do
+        DB.execute_ db "UPDATE contact_requests SET contact_id = NULL"
+        DB.execute_ db "DELETE FROM contacts WHERE local_display_name = 'bob'"
+      alice ##> "/ac bob"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <##. "bob (Bob): failed to accept contact request: "
+      contactAcceptState alice "bob" `shouldReturn` [("new", Just 1)]
+      withCCAgentTransaction alice $ \db -> DB.execute_ db "DELETE FROM conn_invitations"
+      alice ##> "/ac bob"
+      alice <##. "error: command is prohibited, SEInvitationNotFound"
+      contactAcceptState alice "bob" `shouldReturn` [("new", Just 1)]
+
+testAcceptRequestsWithAndWithoutContact :: HasCallStack => TestParams -> IO ()
+testAcceptRequestsWithAndWithoutContact =
+  testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
+    alice ##> "/ad"
+    cLink <- getContactLink alice True
+    bob ##> ("/c " <> cLink)
+    alice <#? bob
+    cath ##> ("/c " <> cLink)
+    alice <#? cath
+    withCCTransaction alice $ \db -> do
+      DB.execute_ db "UPDATE contact_requests SET contact_id = NULL WHERE local_display_name = 'bob'"
+      DB.execute_ db "DELETE FROM contacts WHERE local_display_name = 'bob'"
+    apiFixture "connect/accept-request" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chats 1 pcc=on", "/_accept incognito=off 1", "/_accept incognito=off 2"]}
+    alice
+      <### [ "bob (Bob): you can send messages to contact",
+             "cath (Catherine): you can send messages to contact",
+             "bob (Bob): contact is connected",
+             "cath (Catherine): contact is connected"
+           ]
+    bob <## "alice (Alice): contact is connected"
+    cath <## "alice (Alice): contact is connected"
+    alice ##> "/_get chat @4 count=100"
+    (chat <$> getTermLine alice) >>= (`shouldSatisfy` (`elem` [chatFeatures, chatFeaturesNoPQ]))
+    alice <##> bob
+    alice <##> cath
+
+testDeleteRequestContact :: HasCallStack => TestParams -> IO ()
+testDeleteRequestContact =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    alice ##> "/ad"
+    cLink <- getContactLink alice True
+    bob ##> ("/c " <> cLink)
+    alice <#? bob
+    checkPendingInvitations alice 1
+    alice ##> "/_delete @2 full notify=off"
+    alice <## "bob: contact is deleted"
+    checkPendingInvitations alice 0
+
+testDeleteUserWithRequests :: HasCallStack => TestParams -> IO ()
+testDeleteUserWithRequests =
+  testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
+    alice ##> "/ad"
+    cLink <- getContactLink alice True
+    bob ##> ("/c " <> cLink)
+    alice <#? bob
+    cath ##> ("/c " <> cLink)
+    alice <#? cath
+    withCCTransaction alice $ \db -> do
+      DB.execute_ db "UPDATE contact_requests SET contact_id = NULL WHERE local_display_name = 'cath'"
+      DB.execute_ db "DELETE FROM contacts WHERE local_display_name = 'cath'"
+    checkPendingInvitations alice 2
+    alice ##> "/create user alisa"
+    showActiveUser alice "alisa"
+    alice ##> "/_delete user 1 del_smp=off"
+    alice <## "ok"
+    checkPendingInvitations alice 0
+
+contactAcceptState :: TestCC -> String -> IO [(String, Maybe Int)]
+contactAcceptState cc name =
+  withCCTransaction cc $ \db ->
+    DB.query db "SELECT c.conn_status, ct.contact_request_id FROM contacts ct JOIN connections c ON c.contact_id = ct.contact_id WHERE ct.local_display_name = ?" (Only name)
+
+acceptBoundCfg :: ChatConfig
+acceptBoundCfg = testCfg {agentConfig = testAgentCfg {helloTimeout = 1, persistErrorInterval = 0}}
+
+smpServer2Cfg :: TestParams -> ServerConfig STMMsgStore
+smpServer2Cfg ps =
+  (smpServerCfg ps)
+    { transports = [(smpTestPort2 ps, transport @TLS, False)],
+      serverStoreCfg = persistentServerStoreCfg (tmpPath ps)
+    }
+
+smpServer2Opts :: ChatOpts
+smpServer2Opts =
+  testOpts
+    { coreOptions =
+        testCoreOpts
+          { smpServers = ["smp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=:server_password@localhost:7003"]
+          }
+    }
+
 testProfileLink :: HasCallStack => TestParams -> IO ()
 testProfileLink =
   testChat3 aliceProfile bobProfile cathProfile $
@@ -1606,7 +1785,8 @@ testProfileLink =
       bob ##> ("/c " <> sLink)
       alice <#? bob
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -1621,7 +1801,8 @@ testProfileLink =
       cath ##> ("/c " <> sLink)
       alice <#? cath
       alice ##> "/ac cath"
-      alice <## "cath (Catherine): accepting contact request, you can send messages to contact"
+      alice <## "cath (Catherine): accepting contact request..."
+      alice <## "cath (Catherine): you can send messages to contact"
       concurrently_
         (cath <## "alice (Alice): contact is connected")
         (alice <## "cath (Catherine): contact is connected")
@@ -1688,7 +1869,8 @@ testUserContactLinkAutoAccept =
       alice <#? bob
       alice @@@ [("@bob", "Audio/video calls: enabled")]
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -1717,7 +1899,8 @@ testUserContactLinkAutoAccept =
       alice <#? dan
       alice @@@ [("@dan", "Audio/video calls: enabled"), ("@cath", "hey"), ("@bob", "hey")]
       alice ##> "/ac dan"
-      alice <## "dan (Daniel): accepting contact request, you can send messages to contact"
+      alice <## "dan (Daniel): accepting contact request..."
+      alice <## "dan (Daniel): you can send messages to contact"
       concurrently_
         (dan <## "alice (Alice): contact is connected")
         (alice <## "dan (Daniel): contact is connected")
@@ -1745,7 +1928,8 @@ testDeduplicateContactRequests = testChat3 aliceProfile bobProfile cathProfile $
     checkPendingInvitations alice 1
 
     alice ##> "/ac bob"
-    alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+    alice <## "bob (Bob): accepting contact request..."
+    alice <## "bob (Bob): you can send messages to contact"
     concurrently_
       (bob <## "alice (Alice): contact is connected")
       (alice <## "bob (Bob): contact is connected")
@@ -1779,7 +1963,8 @@ testDeduplicateContactRequests = testChat3 aliceProfile bobProfile cathProfile $
     alice <#? cath
     alice @@@ [("@cath", "Audio/video calls: enabled"), ("@bob", "hey")]
     alice ##> "/ac cath"
-    alice <## "cath (Catherine): accepting contact request, you can send messages to contact"
+    alice <## "cath (Catherine): accepting contact request..."
+    alice <## "cath (Catherine): you can send messages to contact"
     concurrently_
       (cath <## "alice (Alice): contact is connected")
       (alice <## "cath (Catherine): contact is connected")
@@ -1821,7 +2006,8 @@ testDeduplicateContactRequestsProfileChange = testChat3 aliceProfile bobProfile 
     alice ##> "/ac bob"
     alice <## "no contact request from bob"
     alice ##> "/ac robert"
-    alice <## "robert (Robert): accepting contact request, you can send messages to contact"
+    alice <## "robert (Robert): accepting contact request..."
+    alice <## "robert (Robert): you can send messages to contact"
     concurrently_
       (bob <## "alice (Alice): contact is connected")
       (alice <## "robert (Robert): contact is connected")
@@ -1857,7 +2043,8 @@ testDeduplicateContactRequestsProfileChange = testChat3 aliceProfile bobProfile 
     alice <#? cath
     alice @@@ [("@cath", "Audio/video calls: enabled"), ("@robert", "hey")]
     alice ##> "/ac cath"
-    alice <## "cath (Catherine): accepting contact request, you can send messages to contact"
+    alice <## "cath (Catherine): accepting contact request..."
+    alice <## "cath (Catherine): you can send messages to contact"
     concurrently_
       (cath <## "alice (Alice): contact is connected")
       (alice <## "cath (Catherine): contact is connected")
@@ -1873,7 +2060,8 @@ testDuplicateContactRequestConnected = testChat2 aliceProfile bobProfile $
     bob ##> ("/c " <> cLink)
     alice <#? bob
     alice ##> "/ac bob"
-    alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+    alice <## "bob (Bob): accepting contact request..."
+    alice <## "bob (Bob): you can send messages to contact"
     concurrently_
       (bob <## "alice (Alice): contact is connected")
       (alice <## "bob (Bob): contact is connected")
@@ -1895,7 +2083,8 @@ testContactRequestsInvalidMessages = testChat2 aliceProfile bobProfile $
     alice <#? bob
     checkPendingInvitations alice 1
     alice ##> "/ac bob"
-    alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+    alice <## "bob (Bob): accepting contact request..."
+    alice <## "bob (Bob): you can send messages to contact"
     concurrently_
       (bob <## "alice (Alice): contact is connected")
       (alice <## "bob (Bob): contact is connected")
@@ -1959,6 +2148,27 @@ testRejectContactNotifySender =
     bob <## "alice: contact request rejected"
     apiFixture "connect/request-rejected" bob [] FixtureRequests {frMarkdown = [""], frUris = [], frCommands = ["/_get chats 1 pcc=on"]}
 
+testRejectContactNotifyFailed :: HasCallStack => TestParams -> IO ()
+testRejectContactNotifyFailed =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    alice ##> "/ad pq_ratchet=on"
+    (shortLink, fullLink) <- getContactLinks alice True
+    bob ##> ("/_connect plan 1 " <> shortLink)
+    bob <## "contact address: ok to connect"
+    contactSLinkData <- getTermLine bob
+    bob ##> ("/_prepare contact 1 " <> fullLink <> " " <> shortLink <> " " <> contactSLinkData)
+    bob <## "alice: contact is prepared"
+    bob ##> "/_connect contact @2"
+    bob <## "alice: connection started"
+    alice <## "bob (Bob) wants to connect to you!"
+    alice <## "to accept: /ac bob"
+    alice <## "to reject: /rc bob (the sender will NOT be notified)"
+    bob ##> "/_delete @2 full notify=off"
+    bob <## "alice: contact is deleted"
+    (withCCAgentTransaction bob $ \db -> DB.query_ db "SELECT count(1) FROM connections" :: IO [[Int]]) `shouldEventuallyReturn` [[0]]
+    alice ##> "/rc bob notify"
+    alice <### ["bob: contact request rejected", StartsWith "error sending contact request rejection: SMP"]
+
 testKeepConnectionRequests :: HasCallStack => TestParams -> IO ()
 testKeepConnectionRequests = testChat3 aliceProfile bobProfile cathProfile $
   \alice bob cath -> do
@@ -1975,7 +2185,8 @@ testKeepConnectionRequests = testChat3 aliceProfile bobProfile cathProfile $
 
     -- can accept and reject requests after address deletion
     alice ##> "/ac bob"
-    alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+    alice <## "bob (Bob): accepting contact request..."
+    alice <## "bob (Bob): you can send messages to contact"
     concurrently_
       (bob <## "alice (Alice): contact is connected")
       (alice <## "bob (Bob): contact is connected")
@@ -1997,7 +2208,8 @@ testKeepConnectionRequests = testChat3 aliceProfile bobProfile cathProfile $
     alice <## "to reject: /rc bob_1 (the sender will NOT be notified)"
 
     alice ##> "/ac bob_1"
-    alice <## "bob_1 (Bob): accepting contact request, you can send messages to contact"
+    alice <## "bob_1 (Bob): accepting contact request..."
+    alice <## "bob_1 (Bob): you can send messages to contact"
     concurrently_
       (bob <## "alice_1 (Alice): contact is connected")
       (alice <## "bob_1 (Bob): contact is connected")
@@ -2011,7 +2223,8 @@ testKeepConnectionRequests = testChat3 aliceProfile bobProfile cathProfile $
     alice <#? cath
 
     alice ##> "/ac cath"
-    alice <## "cath (Catherine): accepting contact request, you can send messages to contact"
+    alice <## "cath (Catherine): accepting contact request..."
+    alice <## "cath (Catherine): you can send messages to contact"
     concurrently_
       (cath <## "alice (Alice): contact is connected")
       (alice <## "cath (Catherine): contact is connected")
@@ -2028,7 +2241,8 @@ testContactLinkDeletedConnectedContactWorks = testChat2 aliceProfile bobProfile 
     alice <#? bob
 
     alice ##> "/ac bob"
-    alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+    alice <## "bob (Bob): accepting contact request..."
+    alice <## "bob (Bob): you can send messages to contact"
     concurrently_
       (bob <## "alice (Alice): contact is connected")
       (alice <## "bob (Bob): contact is connected")
@@ -2349,7 +2563,8 @@ testPlanAddressOkKnown =
       alice <#? bob
       alice @@@ [("@bob", "Audio/video calls: enabled")]
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -2390,7 +2605,8 @@ testPlanAddressOwn ps =
            ]
     alice @@@ [("@alice_1", "Audio/video calls: enabled"), (":2", "")]
     alice ##> "/ac alice_1"
-    alice <## "alice_1 (Alice): accepting contact request, you can send messages to contact"
+    alice <## "alice_1 (Alice): accepting contact request..."
+    alice <## "alice_1 (Alice): you can send messages to contact"
     alice
       <### [ "alice_1 (Alice): contact is connected",
              "alice_2 (Alice): contact is connected"
@@ -2443,7 +2659,9 @@ testPlanAddressConnecting ps = do
              "to reject: /rc bob (the sender will NOT be notified)"
            ]
     alice ##> "/ac bob"
-    alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+    alice <## "bob (Bob): accepting contact request..."
+    alice <## "bob (Bob): you can send messages to contact"
+    (withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT count(1) FROM snd_message_deliveries" :: IO [[Int]]) `shouldEventuallyReturn` [[0]]
   withTestChat ps "bob" $ \bob -> do
     threadDelay 500000
     bob <## "subscribed 1 connections on server localhost"
@@ -2473,7 +2691,8 @@ testPlanAddressContactDeletedReconnected =
       bob ##> ("/c " <> cLink)
       alice <#? bob
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -2506,7 +2725,8 @@ testPlanAddressContactDeletedReconnected =
       alice <## "to accept: /ac bob"
       alice <## "to reject: /rc bob (the sender will NOT be notified)"
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice_1 (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -2585,7 +2805,8 @@ connectViaLink owner cc link = do
   ccName <- userName cc
   ccFullName <- showName cc
   owner ##> ("/ac " <> ccName)
-  owner <## (ccFullName <> ": accepting contact request, you can send messages to contact")
+  owner <## (ccFullName <> ": accepting contact request...")
+  owner <## (ccFullName <> ": you can send messages to contact")
   concurrently_
     (cc <## (ownerName <> ": contact is connected"))
     (owner <## (ccFullName <> ": contact is connected"))
@@ -2747,7 +2968,8 @@ testPlanAddressContactViaAddress =
       alice <## "to accept: /ac bob"
       alice <## "to reject: /rc bob (the sender will NOT be notified)"
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrentlyN_
         [ do
             bob <## "alice set new contact address, use /info alice to view"
@@ -2805,7 +3027,8 @@ testPlanAddressContactViaShortAddress =
       alice <## "to accept: /ac bob"
       alice <## "to reject: /rc bob (the sender will NOT be notified)"
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -2898,7 +3121,8 @@ testConnectIncognitoContactAddress = testChat2 aliceProfile bobProfile $
     alice <## ("to accept: /ac " <> bobIncognito)
     alice <## ("to reject: /rc " <> bobIncognito <> " (the sender will NOT be notified)")
     alice ##> ("/ac " <> bobIncognito)
-    alice <## (bobIncognito <> ": accepting contact request, you can send messages to contact")
+    alice <## (bobIncognito <> ": accepting contact request...")
+    alice <## (bobIncognito <> ": you can send messages to contact")
     _ <- getTermLine bob
     concurrentlyN_
       [ do
@@ -4488,7 +4712,8 @@ testShortLinkContactAddress =
       cc ##> ("/c " <> cLink)
       alice <#? cc
       alice ##> ("/ac " <> name)
-      alice <## (sName <> ": accepting contact request, you can send messages to contact")
+      alice <## (sName <> ": accepting contact request...")
+      alice <## (sName <> ": you can send messages to contact")
       concurrently_
         (cc <## "alice (Alice): contact is connected")
         (alice <## (sName <> ": contact is connected"))
@@ -4831,7 +5056,8 @@ testShortLinkAddressPrepareContact = testChat2 aliceProfile bobProfile test
       alice ##> "/ac i bob"
       alice <## "bad chat command: incognito not allowed for address with short link data"
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -4871,7 +5097,8 @@ testShortLinkAddressDeleteContact = testChat2 aliceProfile bobProfile test
       alice <## "to accept: /ac bob"
       alice <## "to reject: /rc bob (the sender will NOT be notified)"
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -4957,7 +5184,8 @@ testShortLinkAddressConnectRetry ps =
         alice <## "to accept: /ac bob"
         alice <## "to reject: /rc bob (the sender will NOT be notified)"
         alice ##> "/ac bob"
-        alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+        alice <## "bob (Bob): accepting contact request..."
+        alice <## "bob (Bob): you can send messages to contact"
         concurrently_
           (bob <## "alice (Alice): contact is connected")
           (alice <## "bob (Bob): contact is connected")
@@ -5014,7 +5242,8 @@ testShortLinkAddressConnectRetryIncognito ps =
         alice <## ("to accept: /ac " <> bobIncognito)
         alice <## ("to reject: /rc " <> bobIncognito <> " (the sender will NOT be notified)")
         alice ##> ("/ac " <> bobIncognito)
-        alice <## (bobIncognito <> ": accepting contact request, you can send messages to contact")
+        alice <## (bobIncognito <> ": accepting contact request...")
+        alice <## (bobIncognito <> ": you can send messages to contact")
         concurrentlyN_
           [ do
               _ <- getTermLine bob
@@ -5393,7 +5622,8 @@ testShortLinkAddressConnectPreparedContactIncognito = testChat2 aliceProfile bob
       alice <## ("to accept: /ac " <> bobIncognito)
       alice <## ("to reject: /rc " <> bobIncognito <> " (the sender will NOT be notified)")
       alice ##> ("/ac " <> bobIncognito)
-      alice <## (bobIncognito <> ": accepting contact request, you can send messages to contact")
+      alice <## (bobIncognito <> ": accepting contact request...")
+      alice <## (bobIncognito <> ": you can send messages to contact")
       _ <- getTermLine bob
       concurrentlyN_
         [ alice <## (bobIncognito <> ": contact is connected"),
@@ -5868,7 +6098,8 @@ testShortLinkAddressChangeProfile = testChat2 aliceProfile bobProfile test
       alice ##> "/ac i bob"
       alice <## "bad chat command: incognito not allowed for address with short link data"
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alisa: contact is connected")
         (alice <## "bob (Bob): contact is connected")
