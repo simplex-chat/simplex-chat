@@ -666,6 +666,7 @@ object ChatModel {
           if (chatItems.value.none { it.id == cItem.id }) {
             addLastChatItem(cItem)
           }
+          setPinnedItem(cItem)
         }
       }
     }
@@ -882,7 +883,7 @@ object ChatModel {
         byMember.memberRole >= (fullDeletePref.role ?: GroupMemberRole.Observer)
       val cInfo = ChatInfo.Group(groupInfo, groupChatScope = null) // TODO [knocking] review
       if (chatId.value == groupInfo.id) {
-        loadPinnedItems(rhId, cInfo)
+        if (secondaryContextFilter == null) loadPinnedItems(rhId, cInfo)
         if (fullDelete) {
           for (item in chatItems.value) {
             if (isRemovedMemberItem(item)) {
@@ -4675,8 +4676,8 @@ sealed class CIContent: ItemContent {
       is RcvDirectE2EEInfo -> directE2EEInfoStr(e2eeInfo)
       is SndGroupE2EEInfo -> groupE2EEInfoStr(e2eeInfo)
       is RcvGroupE2EEInfo -> groupE2EEInfoStr(e2eeInfo)
-      is SndMsgPin -> msgPin.text
-      is RcvMsgPin -> msgPin.text
+      is SndMsgPin -> msgPin.sndText
+      is RcvMsgPin -> msgPin.rcvText
       is ChatBanner -> ""
       is InvalidJSON -> "invalid data"
     }
@@ -5258,7 +5259,8 @@ class E2EEInfo (val pqEnabled: Boolean?, val public: Boolean? = null) {}
 
 @Serializable
 class CIMsgPin(val pinned: Boolean, val pinnedItemId: Long) {
-  val text: String get() = generalGetString(if (pinned) MR.strings.pinned_a_message else MR.strings.unpinned_a_message)
+  val sndText: String get() = generalGetString(if (pinned) MR.strings.you_pinned_a_message else MR.strings.you_unpinned_a_message)
+  val rcvText: String get() = generalGetString(if (pinned) MR.strings.pinned_a_message else MR.strings.unpinned_a_message)
 }
 
 object MsgContentSerializer : KSerializer<MsgContent> {

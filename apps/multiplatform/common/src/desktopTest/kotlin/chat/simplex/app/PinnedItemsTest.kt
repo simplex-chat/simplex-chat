@@ -56,14 +56,48 @@ class PinnedItemsTest {
     assertNotNull(loadedItem(aci.chatItem.id).meta.pinnedAt)
     assertEquals(listOf("agenda"), ChatModel.chatsContext.pinnedItems.value.map { it.text })
     receive(pinEvent)
-    assertEquals(listOf("agenda", "pinned a message"), loadedTexts())
+    assertEventually(listOf("agenda", "pinned a message")) { loadedTexts() }
     assertEquals(aci.chatItem.id, (ChatModel.chatsContext.chatItems.value.last().content as CIContent.RcvMsgPin).msgPin.pinnedItemId)
     receive(unpinned)
     assertNull(loadedItem(aci.chatItem.id).meta.pinnedAt)
     assertEquals(listOf(), ChatModel.chatsContext.pinnedItems.value)
     receive(unpinEvent)
-    assertEquals(listOf("agenda", "pinned a message", "unpinned a message"), loadedTexts())
-    assertEquals(listOf(), synchronized(notifications) { notifications.toList() })
+    assertEventually(listOf("agenda", "pinned a message", "unpinned a message")) { loadedTexts() }
+    assertEventually(listOf<String>()) { synchronized(notifications) { notifications.toList() } }
+  }
+
+  @Test
+  fun directPinKeepsReactions() = recorded("pins/direct-pinned") { (pinned, pinEvent) ->
+    val aci = pinnedItem(pinned)
+    listChat(aci)
+    loadUnpinned(aci)
+    ChatModel.chatId.value = aci.chatInfo.id
+    receive(pinned)
+    assertNotNull(loadedItem(aci.chatItem.id).meta.pinnedAt)
+    assertEquals(1, loadedItem(aci.chatItem.id).reactions.size)
+    receive(pinEvent)
+    assertEventually(listOf("hello", "pinned a message")) { loadedTexts() }
+  }
+
+  @Test
+  fun editOfPinnedItemUpdatesPinnedList() = recorded("pins/group-pinned") { (pinned) ->
+    val (edited) = json.decodeFromString<List<API>>(fixtureText("pins/group-pinned-edited"))
+    val aci = pinnedItem(pinned)
+    listChat(aci)
+    loadUnpinned(aci)
+    ChatModel.chatId.value = aci.chatInfo.id
+    receive(pinned)
+    receive(edited)
+    assertEquals(listOf("agenda 2"), ChatModel.chatsContext.pinnedItems.value.map { it.text })
+  }
+
+  @Test
+  fun messageArrivingAfterItsPinIsListed() = recorded("pins/group-pending") { (received) ->
+    val aci = (received.result as CR.NewChatItems).chatItems.single()
+    listChat(aci)
+    ChatModel.chatId.value = aci.chatInfo.id
+    receive(received)
+    assertEventually(listOf("agenda")) { ChatModel.chatsContext.pinnedItems.value.map { it.text } }
   }
 
   @Test

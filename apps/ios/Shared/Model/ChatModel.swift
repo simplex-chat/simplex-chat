@@ -117,9 +117,15 @@ class ItemsModel: ObservableObject {
     }
 
     func loadPinnedItems(_ cInfo: ChatInfo) {
+        pinnedItems = []
+        if contentTag != nil { return }
         Task {
             let items = (try? await apiGetPinnedChatItems(type: cInfo.chatType, id: cInfo.apiId, scope: cInfo.groupChatScope())) ?? []
-            await MainActor.run { pinnedItems = items }
+            await MainActor.run {
+                if ChatModel.shared.chatId == cInfo.id {
+                    pinnedItems = items
+                }
+            }
         }
     }
 
@@ -774,6 +780,7 @@ final class ChatModel: ObservableObject {
         // add to current scope
         if let ciIM = getCIItemsModel(cInfo, cItem) {
             _ = _upsertChatItem(ciIM, cInfo, cItem)
+            ciIM.setPinnedItem(cItem)
         }
     }
 
@@ -883,6 +890,7 @@ final class ChatModel: ObservableObject {
             } else if let i {
                 _replaceChatItem(ciIM, at: i, with: cItem)
             }
+            ciIM.setPinnedItem(cItem)
         }
         return chatAdded
     }

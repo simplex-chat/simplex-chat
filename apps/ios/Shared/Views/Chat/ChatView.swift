@@ -237,17 +237,16 @@ struct ChatView: View {
             VStack(spacing: .zero) {
                 if showSearch { searchToolbar() }
                 if !showSearch && !im.pinnedItems.isEmpty {
-                    PinnedItemsBar(im: im, shownIndex: $pinnedItemIndex, scrollToItemId: $scrollToItemId) {
+                    PinnedItemsBar(im: im, shownIndex: $pinnedItemIndex, scrollToItem: scrollToItem) {
                         showPinnedItems = true
                     }
-                    Divider()
                 }
                 Divider()
             }
             .background(ToolbarMaterial.material(toolbarMaterial))
         }
         .appSheet(isPresented: $showPinnedItems) {
-            PinnedItemsList(chat: chat, im: im, scrollToItemId: $scrollToItemId) {
+            PinnedItemsList(chat: chat, im: im, scrollToItem: scrollToItem) {
                 showPinnedItems = false
             }
         }
@@ -3268,41 +3267,43 @@ struct PinnedItemsBar: View {
     @EnvironmentObject var theme: AppTheme
     @ObservedObject var im: ItemsModel
     @Binding var shownIndex: Int
-    @Binding var scrollToItemId: ChatItem.ID?
+    var scrollToItem: (ChatItem.ID) -> Void
     var showList: () -> Void
 
     var body: some View {
         let items = im.pinnedItems
-        let i = min(shownIndex, items.count - 1)
-        let item = items[i]
-        HStack(spacing: 10) {
-            Image(systemName: "pin.fill")
-                .foregroundColor(theme.colors.primary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(
-                    items.count == 1
-                    ? NSLocalizedString("Pinned message", comment: "pinned bar")
-                    : String.localizedStringWithFormat(NSLocalizedString("Pinned message %d of %d", comment: "pinned bar"), i + 1, items.count)
-                )
-                .font(.caption)
-                .foregroundColor(theme.colors.primary)
-                Text(pinnedItemText(item))
-                    .font(.callout)
-                    .lineLimit(1)
-            }
-            Spacer()
-            if items.count > 1 {
-                Button(action: showList) {
-                    Image(systemName: "list.bullet")
+        let i = max(0, min(shownIndex, items.count - 1))
+        if i < items.count {
+            let item = items[i]
+            HStack(spacing: 10) {
+                Image(systemName: "pin.fill")
+                    .foregroundColor(theme.colors.primary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(
+                        items.count == 1
+                        ? NSLocalizedString("Pinned message", comment: "pinned bar")
+                        : String.localizedStringWithFormat(NSLocalizedString("Pinned message %d of %d", comment: "pinned bar"), i + 1, items.count)
+                    )
+                    .font(.caption)
+                    .foregroundColor(theme.colors.primary)
+                    Text(pinnedItemText(item))
+                        .font(.callout)
+                        .lineLimit(1)
+                }
+                Spacer()
+                if items.count > 1 {
+                    Button(action: showList) {
+                        Image(systemName: "list.bullet")
+                    }
                 }
             }
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            scrollToItemId = item.id
-            shownIndex = (i + 1) % items.count
+            .padding(.horizontal)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                scrollToItem(item.id)
+                shownIndex = (i + 1) % items.count
+            }
         }
     }
 }
@@ -3310,7 +3311,7 @@ struct PinnedItemsBar: View {
 struct PinnedItemsList: View {
     @ObservedObject var chat: Chat
     @ObservedObject var im: ItemsModel
-    @Binding var scrollToItemId: ChatItem.ID?
+    var scrollToItem: (ChatItem.ID) -> Void
     var dismiss: () -> Void
 
     var body: some View {
@@ -3318,8 +3319,8 @@ struct PinnedItemsList: View {
             List {
                 ForEach(im.pinnedItems) { item in
                     Button {
-                        scrollToItemId = item.id
                         dismiss()
+                        scrollToItem(item.id)
                     } label: {
                         Text(pinnedItemText(item))
                             .lineLimit(2)
@@ -3670,5 +3671,16 @@ struct ChatViewFloatingButtons_Previews: PreviewProvider {
             ChatView.FloatingButtonsPreview(label: "Normal unread", chatStats: ChatStats(unreadCount: 5))
             ChatView.FloatingButtonsPreview(label: "Silent only", chatStats: ChatStats(unreadCount: 5, unreadSilent: 5))
         }
+    }
+}
+
+struct PinnedItemsBar_Previews: PreviewProvider {
+    static var previews: some View {
+        let im = ItemsModel()
+        im.pinnedItems = [
+            ChatItem.getSample(2, .groupRcv(groupMember: GroupMember.sampleData), previewDate, "Meeting on Friday at 10:00"),
+            ChatItem.getSample(1, .groupSnd, previewDate, "Welcome! Please read the rules first.")
+        ]
+        return PinnedItemsBar(im: im, shownIndex: .constant(0), scrollToItem: { _ in }, showList: {})
     }
 }

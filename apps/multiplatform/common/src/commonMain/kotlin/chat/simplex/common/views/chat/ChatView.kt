@@ -1000,7 +1000,7 @@ fun ChatLayout(
   val scope = rememberCoroutineScope()
   LaunchedEffect(chatInfo.value?.id) {
     val cInfo = chatInfo.value
-    if (cInfo != null && chatsCtx.secondaryContextFilter == null) {
+    if (cInfo != null && chatsCtx.secondaryContextFilter !is SecondaryContextFilter.MsgContentTagContext) {
       chatsCtx.loadPinnedItems(remoteHostId.value, cInfo)
     } else {
       chatsCtx.pinnedItems.value = emptyList()
@@ -1144,7 +1144,7 @@ fun ChatLayout(
         }
         val reportsCount = reportsCount(chatInfo?.id)
         val supportUnreadCount = supportUnreadCount(chatInfo?.id)
-        val showPinnedBar = chatInfo != null && chatsCtx.secondaryContextFilter == null && chatsCtx.pinnedItems.value.isNotEmpty()
+        val showPinnedBar = chatInfo != null && chatsCtx.secondaryContextFilter !is SecondaryContextFilter.MsgContentTagContext && chatsCtx.pinnedItems.value.isNotEmpty()
         if (oneHandUI.value && chatBottomBar.value) {
           if (
             chatInfo is ChatInfo.Group
@@ -1181,6 +1181,9 @@ fun ChatLayout(
                     } else {
                       SelectedItemsCounterToolbar(selectedChatItems, !oneHandUI.value)
                     }
+                  }
+                  if (showPinnedBar && chatInfo != null && (!oneHandUI.value || !chatBottomBar.value)) {
+                    PinnedItemsBar(chatsCtx, chatInfo, withStatusBar = false, scrollToItemId)
                   }
                 }
               }
@@ -1922,9 +1925,11 @@ fun BoxScope.ChatItemsList(
   val supportUnreadCount = supportUnreadCount(chatInfo.id)
   val topPaddingToContent = topPaddingToContent(
     chatView = chatsCtx.secondaryContextFilter == null,
-    additionalTopBars = if (chatsCtx.secondaryContextFilter == null) {
-      (if (reportsCount > 0 || supportUnreadCount > 0) 1 else 0) + (if (chatsCtx.pinnedItems.value.isNotEmpty()) 1 else 0)
-    } else 0
+    additionalTopBars = when (chatsCtx.secondaryContextFilter) {
+      null -> (if (reportsCount > 0 || supportUnreadCount > 0) 1 else 0) + (if (chatsCtx.pinnedItems.value.isNotEmpty()) 1 else 0)
+      is SecondaryContextFilter.GroupChatScopeContext -> if (chatsCtx.pinnedItems.value.isNotEmpty()) 1 else 0
+      is SecondaryContextFilter.MsgContentTagContext -> 0
+    }
   )
   val topPaddingToContentPx = rememberUpdatedState(with(LocalDensity.current) { topPaddingToContent.roundToPx() })
   val numberOfBottomAppBars = numberOfBottomAppBars()
@@ -4316,6 +4321,24 @@ fun PreviewUnreadScrollButtons() {
           )
         }
       }
+    }
+  }
+}
+
+@Preview
+@Composable
+fun PreviewPinnedItemsBar() {
+  SimpleXTheme {
+    val chatsCtx = remember {
+      ChatModel.ChatsContext(secondaryContextFilter = null).also {
+        it.pinnedItems.value = listOf(
+          ChatItem.getSampleData(2, CIDirection.GroupRcv(GroupMember.sampleData), previewDate, "Meeting on Friday at 10:00"),
+          ChatItem.getSampleData(1, CIDirection.GroupSnd(), previewDate, "Welcome! Please read the rules first.")
+        )
+      }
+    }
+    Box {
+      PinnedItemsBar(chatsCtx, ChatInfo.Group.sampleData, withStatusBar = false, remember { mutableStateOf(null) })
     }
   }
 }

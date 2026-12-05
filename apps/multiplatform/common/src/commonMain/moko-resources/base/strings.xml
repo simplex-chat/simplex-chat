@@ -72,6 +72,8 @@
   <string name="moderated_description">moderated</string>
   <string name="pinned_a_message">pinned a message</string>
   <string name="unpinned_a_message">unpinned a message</string>
+  <string name="you_pinned_a_message">you pinned a message</string>
+  <string name="you_unpinned_a_message">you unpinned a message</string>
   <string name="forwarded_description">forwarded</string>
   <string name="forwarded_from">forwarded from</string>
   <string name="saved_description">saved</string>

@@ -5042,8 +5042,8 @@ public enum CIContent: Decodable, ItemContent, Hashable {
         case let .sndGroupE2EEInfo(e2eeInfo): return groupE2EEInfoStr(e2eeInfo)
         case let .rcvGroupE2EEInfo(e2eeInfo): return groupE2EEInfoStr(e2eeInfo)
         case .chatBanner: return ""
-        case let .sndMsgPin(msgPin): return msgPin.text
-        case let .rcvMsgPin(msgPin): return msgPin.text
+        case let .sndMsgPin(msgPin): return msgPin.sndText
+        case let .rcvMsgPin(msgPin): return msgPin.rcvText
         case .invalidJSON: return NSLocalizedString("invalid data", comment: "invalid chat item")
         }
     }
@@ -6551,7 +6551,13 @@ public struct CIMsgPin: Decodable, Hashable {
     public var pinned: Bool
     public var pinnedItemId: Int64
 
-    public var text: String {
+    public var sndText: String {
+        pinned
+        ? NSLocalizedString("you pinned a message", comment: "chat item text")
+        : NSLocalizedString("you unpinned a message", comment: "chat item text")
+    }
+
+    public var rcvText: String {
         pinned
         ? NSLocalizedString("pinned a message", comment: "chat item text")
         : NSLocalizedString("unpinned a message", comment: "chat item text")

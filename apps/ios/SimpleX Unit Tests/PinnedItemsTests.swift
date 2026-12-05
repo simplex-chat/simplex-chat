@@ -52,6 +52,42 @@ final class PinnedItemsTests: XCTestCase {
     }
 
     @MainActor
+    func testDirectPinKeepsReactions() async throws {
+        let pinned = try recordedEvents("pins/direct-pinned")
+        let aci = try pinnedItem(pinned[0])
+        ChatModel.shared.addChat(Chat(chatInfo: aci.chatInfo, chatItems: []))
+        ChatModel.shared.chatId = aci.chatInfo.id
+        loadUnpinned(aci)
+        await processReceivedMsg(pinned[0])
+        XCTAssertNotNil(loadedItem(aci.chatItem.id)?.meta.pinnedAt)
+        XCTAssertEqual(loadedItem(aci.chatItem.id)?.reactions.count, 1)
+        await processReceivedMsg(pinned[1])
+        XCTAssertEqual(loadedTexts(), ["hello", "pinned a message"])
+    }
+
+    @MainActor
+    func testEditOfPinnedItemUpdatesPinnedList() async throws {
+        let pinned = try recordedEvents("pins/group-pinned")
+        let edited = try recordedEvents("pins/group-pinned-edited")
+        let aci = try pinnedItem(pinned[0])
+        ChatModel.shared.addChat(Chat(chatInfo: aci.chatInfo, chatItems: []))
+        ChatModel.shared.chatId = aci.chatInfo.id
+        loadUnpinned(aci)
+        await processReceivedMsg(pinned[0])
+        await processReceivedMsg(edited[0])
+        XCTAssertEqual(ChatModel.shared.im.pinnedItems.map(\.text), ["agenda 2"])
+    }
+
+    @MainActor
+    func testMessageArrivingAfterItsPinIsListed() async throws {
+        let received = try recordedEvents("pins/group-pending")
+        try listChat(received[0])
+        ChatModel.shared.chatId = try chatInfo(received[0]).id
+        await processReceivedMsg(received[0])
+        XCTAssertEqual(ChatModel.shared.im.pinnedItems.map(\.text), ["agenda"])
+    }
+
+    @MainActor
     func testPinOfAnotherChatChangesNothing() async throws {
         let pinned = try recordedEvents("pins/group-pinned")
         let aci = try pinnedItem(pinned[0])
