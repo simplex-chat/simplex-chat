@@ -10,6 +10,7 @@ module StoreService.Store.Invoices
     InvoiceProduct (..),
     InvoiceKind (..),
     productKind,
+    byKind,
     InvoicePayment (..),
     paymentHolds,
     note,
@@ -115,6 +116,11 @@ productKind :: InvoiceProduct -> InvoiceKind
 productKind = \case
   IPBadge {} -> IKBadge
   IPName _ -> IKName
+
+byKind :: a -> a -> InvoiceKind -> a
+byKind b n = \case
+  IKBadge -> b
+  IKName -> n
 
 instance TextEncoding InvoiceKind where
   textEncode = \case
@@ -620,7 +626,7 @@ overdueInvoices st cutoff = do
         logError ("store: overdue invoice " <> oiProviderRef <> " names provider " <> providerTxt <> ", which this build does not know, so it is left open")
         pure Nothing
 
--- | Open invoices by provider, each with how many of them the sweep would expire at this cutoff.
+-- | Open invoices by product and provider, each with how many of them the sweep would expire at this cutoff.
 openInvoiceCounts :: DB.Connection -> UTCTime -> IO [(InvoiceKind, PaymentProvider, Int, Int)]
 openInvoiceCounts db cutoff = DB.query db qOpenInvoiceCounts (Only (truncateToSecond cutoff))
 

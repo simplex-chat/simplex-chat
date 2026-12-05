@@ -130,15 +130,15 @@ withOwnerAs change action = withOrders $ \ctx -> do
 -- | The owner routes over the context's settings.
 serveOwner :: Ctx -> (Ctx -> IO a) -> IO a
 serveOwner ctx@Ctx {cOrders = orders, cWeb = web, cHandlers} action = do
-  let routes path = ownerRoutes orders web path <|> codeRoutes orders (weProviders web) (weWaiters web) path
+  let routes path = ownerRoutes orders web path <|> codeRoutes orders (weNameProviders web) (weWaiters web) path
       app req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) routes req respond)
   withApp (recordingHandlers cHandlers app) $ \client -> action ctx {cClient = client}
 
 ownerRoutes :: OrdersEnv -> WebEnv -> [Text] -> Maybe Route
-ownerRoutes orders WebEnv {weHttp, weProviders, weWaiters} = \case
+ownerRoutes orders WebEnv {weHttp, weNameProviders, weWaiters} = \case
   ["api", "registration", "find"] -> Just Route {rMethod = "POST", rLimit = findLimit, rHandler = legacyFindHandler orders}
   ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = legacyRegistrationHandler orders weHttp holdMicros (RegistrationId rid)}
-  ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler orders weProviders weWaiters (RegistrationId rid)}
+  ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler orders weNameProviders weWaiters (RegistrationId rid)}
   _ -> Nothing
 
 signWith :: Ctx -> Secp256k1PrivateKey -> ByteString -> IO Text

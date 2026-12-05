@@ -98,7 +98,7 @@ import Simplex.Messaging.Transport.Client (TransportHost (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, stateTVar', tshow)
 import StoreService.Config (BTCPayConfig (..), ListenerConfig (..), NamesConfig (..), ServiceConfig (..), SpeedPolicy (..), StripeConfig (..), defaultExpiryMinutes, defaultSessionMinutes)
 import StoreService.Providers (Provider (..), providerNamed)
-import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceRow (..), paymentHolds)
+import StoreService.Store.Invoices (InvoiceKind, InvoicePayment (..), InvoiceRow (..), byKind, paymentHolds)
 
 data HttpEnv = HttpEnv
   { heBuckets :: TVar (Map Text Bucket),
@@ -467,9 +467,7 @@ invoiceWindow cfg kind = \case
     minutes n = fromIntegral (secondsPerMinute * n)
 
 paymentConfigs :: ServiceConfig -> InvoiceKind -> (Maybe BTCPayConfig, Maybe StripeConfig)
-paymentConfigs ServiceConfig {btcpay, stripe, names} = \case
-  IKBadge -> (btcpay, stripe)
-  IKName -> (nBTCPay =<< names, nStripe =<< names)
+paymentConfigs ServiceConfig {btcpay, stripe, names} = byKind (btcpay, stripe) (nBTCPay =<< names, nStripe =<< names)
 
 providerFor :: [Provider] -> ServicePaymentMethod -> Maybe Provider
 providerFor providers method = providerNamed providers (providerOf method)

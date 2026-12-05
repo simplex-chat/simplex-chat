@@ -33,7 +33,7 @@ import StoreService.Names.View (NameRefusal (..), lapseMoment, registrationVersi
 import StoreService.Orders (RegistrationChanged (..), cancelOpenInvoice)
 import StoreService.Poller (ReadHints, queueReadHint)
 import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), WebhookError (..), WebhookEvent (..), providerErrorText, providerNamed)
-import StoreService.Store.Invoices (CreateError (..), InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), codeHashExists, createInvoiceRows, currentSecond, getInvoice, getInvoiceByProviderRef, newInvoiceId, paymentHolds, productKind, readCatalogRows, truncateToSecond)
+import StoreService.Store.Invoices (CreateError (..), InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), byKind, codeHashExists, createInvoiceRows, currentSecond, getInvoice, getInvoiceByProviderRef, newInvoiceId, paymentHolds, productKind, readCatalogRows, truncateToSecond)
 import StoreService.Waiters (Seen, Waiters, awaitStatus)
 import StoreService.Web.Http
 import StoreService.Web.Names (NameCommand (..), nameRequest, namesApp, namesRoutes, sessionHandler)
@@ -138,9 +138,7 @@ listenerConfig :: WebEnv -> ListenerConfig
 listenerConfig WebEnv {weConfig} = listener weConfig
 
 kindProviders :: WebEnv -> InvoiceKind -> [Provider]
-kindProviders WebEnv {weProviders, weNameProviders} = \case
-  IKBadge -> weProviders
-  IKName -> weNameProviders
+kindProviders WebEnv {weProviders, weNameProviders} = byKind weProviders weNameProviders
 
 maxWebhookBytes :: Int
 maxWebhookBytes = 64 * 1024

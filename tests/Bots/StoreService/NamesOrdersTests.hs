@@ -227,6 +227,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads at most a pass's share of the provider in a cleanup, carrying the rest to the next pass" testCleanupCapped
     it "runs the day's cleanup again at the next pass when reading its orders fails" testCleanupReadFails
     it "answers 503 for a name invoice while names are off, cancelling nothing" testNamesOff
+    it "makes a name invoice with a names provider and a badge invoice with a badges provider" testOrdersUseTheirProductsProviders
   describe "codes only" $ do
     it "answers a name invoice 403 codes_only after its format and signature checks, reaching no provider and writing nothing" testInvoiceCodesOnly
     it "sells a badge as before" testBadgeCodesOnly
@@ -547,7 +548,7 @@ withSettings change ctx action = do
     action ctx' {cClient = (mgr, "http://127.0.0.1:" <> show port)}
 
 ordersApp :: WebEnv -> OrdersEnv -> Application
-ordersApp web orders req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) (codeRoutes orders (weProviders web) (weWaiters web)) req respond)
+ordersApp web orders req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) (codeRoutes orders (weNameProviders web) (weWaiters web)) req respond)
 
 recordingHandlers :: TVar [ThreadId] -> Application -> Application
 recordingHandlers handlers app req respond = myThreadId >>= \t -> atomically (modifyTVar' handlers (t :)) >> app req respond
@@ -1664,7 +1665,7 @@ dynamisOrder :: Order
 dynamisOrder = aliceOrder {oLabel = "dynamis", oPrice = 20000, oSealed = "sealed-dynamis-1"}
 
 queueOnce :: Ctx -> IO [QueueStep]
-queueOnce Ctx {cOrders, cWeb} = queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weProviders cWeb) (fromJust $ nSale $ oeConfig cOrders)
+queueOnce Ctx {cOrders, cWeb} = queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weNameProviders cWeb) (fromJust $ nSale $ oeConfig cOrders)
 
 waited :: Ctx -> Order -> IO RegistrationId
 waited ctx o =
@@ -1891,7 +1892,7 @@ testQueueWithoutSale = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ct
   rid <- waited ctx' aliceOrder
   withTransaction cStore (`setSaleOn` False)
   let Ctx {cOrders, cWeb} = configured (\cfg -> cfg {nSale = Nothing}) ctx'
-  queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weProviders cWeb) openSale `shouldReturn` [QSDone INWritten]
+  queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weNameProviders cWeb) openSale `shouldReturn` [QSDone INWritten]
   void $ invoiceOf ctx' rid
 
 testRechooseMethod :: IO ()
@@ -1959,6 +1960,25 @@ testBadgeCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx@Ct
   stubCalls (cStub ctx) >>= \case
     [StubCreate method OrderDraft {odReference}] -> (method, Just (J.String odReference)) `shouldBe` (btc, (`fieldOf` "invoiceId") =<< view)
     other -> expectationFailure ("provider calls: " <> show other)
+
+testOrdersUseTheirProductsProviders :: IO ()
+testOrdersUseTheirProductsProviders = withOrders $ \ctx0@Ctx {cStore} -> do
+  seedCheckoutCatalog cStore
+  let refusing p = p {pCreateInvoice = \_ _ -> pure $ Left $ ProviderError "the other product's account"}
+      badgeOrder ctx = fst <$> post ctx "/api/invoice" (createBody supporterPriceId Nothing "btc" (codeHashText sampleCode))
+  withProviders (map refusing) id ctx0 $ \ctx -> do
+    fst <$> placeOrder ctx aliceOrder `shouldReturn` 200
+    badgeOrder ctx `shouldReturn` 503
+  withProviders id (map refusing) ctx0 $ \ctx -> do
+    fst <$> placeOrder ctx (bobOrder 1) `shouldReturn` 503
+    badgeOrder ctx `shouldReturn` 200
+
+-- | Another server of the context with its badge and name providers changed.
+withProviders :: ([Provider] -> [Provider]) -> ([Provider] -> [Provider]) -> Ctx -> (Ctx -> IO a) -> IO a
+withProviders badges names ctx@Ctx {cWeb} action = do
+  let web = cWeb {weProviders = badges (weProviders cWeb), weNameProviders = names (weNameProviders cWeb)}
+  mgr <- newManager defaultManagerSettings
+  Warp.testWithApplication (pure (webApp web)) $ \port -> action ctx {cWeb = web, cClient = (mgr, "http://127.0.0.1:" <> show port)}
 
 -- | The provider's cancel settles the invoice with the signal before it answers.
 withOrdersCancelling :: PaymentSignal -> (Ctx -> IO a) -> IO a
@@ -2102,9 +2122,9 @@ testCleanupIn ctx@Ctx {cStore = st} = do
   setSignals (cStub ctx) [(ref "late", SigClosed (rcv 5000 (Just "0.00078")) PaidInPart)]
   failing <- newIORef False
   let reading p = p {pReadInvoice = \r -> readIORef failing >>= \f -> if f && r == ref "unread" then pure (Left $ ProviderError "down") else pReadInvoice p r}
-      providers = map reading (weProviders $ cWeb ctx)
+      providers = map reading (weNameProviders $ cWeb ctx)
   writeIORef failing True
-  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) providers providers (poll $ weConfig $ cWeb ctx)
+  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) [] providers (poll $ weConfig $ cWeb ctx)
   logs <- capturingStderr $ cleanupUnpaid poller due
   let present rid = isJust <$> withTransaction st (`getRegistration` RegistrationId rid)
   mapM present ["gone", "funded", "late", "unread", "recent"] `shouldReturn` [False, True, True, True, True]

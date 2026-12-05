@@ -41,7 +41,7 @@ import StoreService.Names.Phases (Phases, RegistrationId (..))
 import StoreService.Names.Store (CleanupKept (..), CreditAmount (..), LateAlert (..), LateCredit (..), LateCreditState (..), LateFigures (..), LatePending (..), LateSupport (..), claimLateAlert, creditCents, deleteUnpaidRegistration, lateAlertDue, latePending, uncreditedLateInvoices, unpaidCleanupCandidates)
 import StoreService.Orders (cancelNameInvoices, decide, expireOverdue, publishRegistration, settleOrder, signalReceived)
 import StoreService.Providers (CryptoReceived (..), ListPass (..), PaymentSignal (..), Provider (..), ProviderError (..), Rate (..), Received (..), Uncreditable (..), expiresItself, isTimeout, providerErrorText, providerNamed, settleWindow, unitName)
-import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), currentSecond, getInvoice, getInvoiceByProviderRef, overdueInvoices, paymentHolds, productKind, unpaidRefs)
+import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), byKind, currentSecond, getInvoice, getInvoiceByProviderRef, overdueInvoices, paymentHolds, productKind, unpaidRefs)
 import StoreService.Waiters (Waiters, publishPayment, waitingCount, waitingCountSTM)
 import Control.Applicative ((<|>))
 import Control.Concurrent.STM
@@ -167,9 +167,7 @@ runOnePass env@PollerEnv {peProviders, peNameProviders} = do
   runPass env {peProviders = providers, peNameProviders = nameProviders}
 
 kindProviders :: PollerEnv -> InvoiceKind -> [Provider]
-kindProviders PollerEnv {peProviders, peNameProviders} = \case
-  IKBadge -> peProviders
-  IKName -> peNameProviders
+kindProviders PollerEnv {peProviders, peNameProviders} = byKind peProviders peNameProviders
 
 accountProvider :: PollerEnv -> (InvoiceKind, PaymentProvider) -> Maybe Provider
 accountProvider env (kind, provider) = providerNamed (kindProviders env kind) provider
@@ -302,7 +300,7 @@ moneyAfterPaid env now InvoiceRow {irProviderRef, irProduct, irPayment} signal
       when due $ logError alert
   | otherwise = pure ()
 
--- | provider_ref is unique table-wide, not per provider, so check the provider too.
+-- | provider_ref is unique table-wide, not per provider, so check the product and the provider too.
 -- A name invoice's late money is credited after the settlement that recorded it commits.
 settleMoved :: PollerEnv -> (InvoiceKind, PaymentProvider) -> UTCTime -> (Text, PaymentSignal) -> IO ()
 settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peNameProviders} account now (ref, signal) =
