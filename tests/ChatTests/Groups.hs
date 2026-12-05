@@ -7660,6 +7660,17 @@ testGroupPinnedMessages =
       cath ##> "/_get pinned #1"
       cath <# "#team alice> one"
       cath #$> ("/_get chat #1 count=1", chat, [(0, "unpinned a message")])
+      bob ##> "/pin #team question"
+      bob <## "#team pinned: question"
+      alice <## "#team pinned: question"
+      cath <## "#team pinned: question"
+      bob ##> "\\\\ #team @cath question"
+      bob <## "message marked deleted by you"
+      concurrently_
+        (alice <# "#team cath> [marked deleted by bob] question")
+        (cath <# "#team cath> [marked deleted by bob] question")
+      cath ##> "/_get pinned #1"
+      cath <# "#team alice> one"
 
 testGroupPinnedHistory :: HasCallStack => TestParams -> IO ()
 testGroupPinnedHistory =

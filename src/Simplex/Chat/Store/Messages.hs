@@ -633,10 +633,9 @@ createNewChatItem_ db User {userId} chatDirection showGroupAsSender msgId_ share
     itemRow = (msgDirection @d, itemTs, ciContent, toCIContentTag ciContent, ciContentToText ciContent, ciCreateStatus ciContent, mcTag_, sharedMsgId, forwardedByMember, BI includeInHistory) :. (createdAt, createdAt, BI <$> justTrue live, BI userMention, priority, BI hasLink, BI itemViewed, BI showGroupAsSender, msgVerified) :. signedRow :. ciTimedRow timed
     -- keep the signature and its author on history items so sendHistory can re-forward them signed and attributed
     signedRow :: (Maybe (DB.Binary ByteString), Maybe ChatBinding, Maybe (DB.Binary ByteString), Maybe GroupMemberId)
-    signedRow = case signedMsg_ of
-      Just SignedMsg {chatBinding, signatures, signedBody} | includeInHistory ->
-        (Just (DB.Binary signedBody), Just chatBinding, Just (DB.Binary (smpEncode signatures)), signedByGMId_)
-      _ -> (Nothing, Nothing, Nothing, Nothing)
+    signedRow =
+      let (body_, cb_, sigs_) = signedMsgRow $ mfilter (const includeInHistory) signedMsg_
+       in (body_, cb_, sigs_, signedByGMId_ <* body_)
     quoteRow' = let (a, b, c, d, e) = quoteRow in (a, b, c, BI <$> d, e)
     idsRow :: (Maybe ContactId, Maybe GroupId, Maybe GroupMemberId, Maybe NoteFolderId)
     idsRow = case chatDirection of
@@ -3843,8 +3842,8 @@ getPinnedItemIds_ db chatCond params =
       ( [sql|
           SELECT p.chat_item_id
           FROM chat_item_pins p
-          JOIN chat_items i ON i.chat_item_id = p.chat_item_id
-          WHERE p.pinned = 1 AND i.item_deleted = 0
+          CROSS JOIN chat_items i
+          WHERE i.chat_item_id = p.chat_item_id AND p.pinned = 1 AND i.item_deleted = 0
         |]
           <> " AND "
           <> chatCond

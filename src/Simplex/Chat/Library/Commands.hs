@@ -1089,7 +1089,7 @@ processChatCommand cxt nm = \case
             createInternalChatItem user (CDDirectSnd ct) (CISndMsgPin $ CIMsgPin pin (cChatItemId cci)) Nothing
           (_, Left e) -> eToView e
       items' <- withFastStore $ \db -> mapM (getDirectCIWithReactions db user ct . cChatItemId) items
-      pure $ CRChatItemsPinned user $ map (\(CChatItem md ci) -> AChatItem SCTDirect md (DirectChat ct) ci) items'
+      pure $ CRChatItemsPinned user $ map (toAChatItem $ DirectChat ct) items'
     CTGroup -> withGroupLock "pinChatItems" chatId $ do
       (g@(GIK gInfo@GroupInfo {membership} _), items) <- getCommandGroupChatItems user chatId itemIds
       assertUserGroupRole gInfo GRModerator
@@ -1112,14 +1112,14 @@ processChatCommand cxt nm = \case
             toView $ CEvtNewChatItems user [pinCI]
           (_, Left e) -> eToView e
       items' <- withFastStore $ \db -> mapM (getGroupCIWithReactions db user gInfo . cChatItemId) items
-      pure $ CRChatItemsPinned user $ map (\(CChatItem md ci) -> AChatItem SCTGroup md (GroupChat gInfo chatScopeInfo) ci) items'
+      pure $ CRChatItemsPinned user $ map (toAChatItem $ GroupChat gInfo chatScopeInfo) items'
     CTLocal -> do
       (nf, items) <- getCommandLocalChatItems user chatId itemIds
       unless (all (\(CChatItem _ ci) -> ciPinAllowed ci) items) $ throwCmdError "message cannot be pinned"
       changed <- changedPins id items
       withFastStore' $ \db -> forM_ changed $ \(cci, pinTs) -> setChatItemPin db (cChatItemId cci) (ChatItemPin pin pinTs Nothing Nothing)
       items' <- withFastStore $ \db -> mapM (getLocalChatItem db user chatId . cChatItemId) items
-      pure $ CRChatItemsPinned user $ map (\(CChatItem md ci) -> AChatItem SCTLocal md (LocalChat nf) ci) items'
+      pure $ CRChatItemsPinned user $ map (toAChatItem $ LocalChat nf) items'
     CTContactRequest -> throwCmdError "not supported"
     CTContactConnection -> throwCmdError "not supported"
     where
@@ -1140,19 +1140,19 @@ processChatCommand cxt nm = \case
       ct <- getContact db cxt user chatId
       itemIds <- liftIO $ getDirectPinnedItemIds db chatId
       items <- mapM (getDirectCIWithReactions db user ct) itemIds
-      pure $ CRChatItems user Nothing $ map (\(CChatItem md ci) -> AChatItem SCTDirect md (DirectChat ct) ci) items
+      pure $ CRChatItems user Nothing $ map (toAChatItem $ DirectChat ct) items
     CTGroup -> do
       chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
       withFastStore $ \db -> do
         gInfo <- getGroupInfo db cxt user chatId
         itemIds <- liftIO $ getGroupPinnedItemIds db chatId scope
         items <- mapM (getGroupCIWithReactions db user gInfo) itemIds
-        pure $ CRChatItems user Nothing $ map (\(CChatItem md ci) -> AChatItem SCTGroup md (GroupChat gInfo chatScopeInfo) ci) items
+        pure $ CRChatItems user Nothing $ map (toAChatItem $ GroupChat gInfo chatScopeInfo) items
     CTLocal -> withFastStore $ \db -> do
       nf <- getNoteFolder db user chatId
       itemIds <- liftIO $ getLocalPinnedItemIds db chatId
       items <- mapM (getLocalChatItem db user chatId) itemIds
-      pure $ CRChatItems user Nothing $ map (\(CChatItem md ci) -> AChatItem SCTLocal md (LocalChat nf) ci) items
+      pure $ CRChatItems user Nothing $ map (toAChatItem $ LocalChat nf) items
     CTContactRequest -> throwCmdError "not supported"
     CTContactConnection -> throwCmdError "not supported"
   -- TODO [knocking] forward from scope?
