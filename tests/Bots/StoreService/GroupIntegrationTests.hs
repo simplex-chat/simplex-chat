@@ -1763,7 +1763,7 @@ settleLane cc env gid = do
   anchoredBefore <- anchored
   atomically $ writeTQueue (groupEventQ env) (GEInGroup gid (GACommand GROwner ("/issue supporter uses " <> tshow settleUses)))
   pollUntilTrue $ (> anchoredBefore) <$> anchored
-  queryOne cc "no settling tracker" settledSql (Only settleUses)
+  extractCode <$> queryOne cc "no settling tracker" settledSql (Only settleUses)
   where
     anchored = countRows cc "sx_badge_service_badge_codes WHERE redeem_limit = ? AND group_item_id IS NOT NULL" (Only settleUses)
     settledSql =
