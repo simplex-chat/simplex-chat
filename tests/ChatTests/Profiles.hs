@@ -1635,7 +1635,7 @@ testAcceptContactFailed ps = do
         alice <## "bob (Bob): accepting contact request..."
         alice <##. "bob (Bob): failed to accept contact request: "
       contactAcceptState alice "bob" `shouldReturn` [("new", Just 1)]
-      apiFixture "connect/accept-failed" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chats 1 pcc=on"]}
+      apiFixture "connect/accept-failed" alice [] FixtureRequests {frMarkdown = [""], frUris = [], frCommands = ["/_get chats 1 pcc=on"]}
       withSmpServer' (smpServer2Cfg ps) $ do
         alice <## "subscribed 1 connections on server localhost"
         bob <## "subscribed 1 connections on server localhost"

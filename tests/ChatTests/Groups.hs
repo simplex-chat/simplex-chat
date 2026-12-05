@@ -6463,13 +6463,13 @@ testAddRelayWhileServerHolds ps =
                     cath <## "#team: you joined the group (connected to relay dan)",
                   do
                     dan <## "cath (Catherine): accepting request to join group #team..."
-                    dan <## "#team: cath joined the group"
+                    dan <## "#team: member cath (Catherine) is connected"
                 ]
 
 testJoinGroupWhileServerHolds :: HasCallStack => TestParams -> IO ()
 testJoinGroupWhileServerHolds ps =
   withHoldingProxyOn (proxyTestPort ps) (smpTestPort ps) $ \holdResponses ->
-    testChat3 aliceProfile bobProfile danProfile (test holdResponses) ps
+    testChatCfg3 testCfg {agentConfig = testAgentCfg {persistErrorInterval = 0}} aliceProfile bobProfile danProfile (test holdResponses) ps
   where
     test holdResponses alice bob dan = do
       connectUsers alice bob
@@ -6578,8 +6578,27 @@ testJoinChannelWhileServerHolds ps =
       withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
         withNewTestChatOpts ps relayTestOpts "dan" danProfile $ \dan ->
           withNewTestChat ps "eve" eveProfile $ \eve -> do
+            (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
             setProxyServer dan
-            (shortLink, fullLink) <- prepareChannel2Relays "team" alice bob dan
+            dan ##> "/ad"
+            (danSLink, _cLink) <- getContactLinks dan True
+            alice ##> ("/relays name=dan " <> danSLink)
+            alice <## "ok"
+            alice ##> "/_add relays #1 2"
+            alice <## "#team: group relays:"
+            alice <## "  - relay id 1: active"
+            alice <## "  - relay id 2: invited"
+            concurrentlyN_
+              [ do
+                  alice <## "#team: group link relays updated, current relays:"
+                  alice
+                    <### [ "  - relay id 1: active",
+                           "  - relay id 2: active"
+                         ]
+                  alice <## "group link:"
+                  void $ getTermLine alice,
+                dan <## "#team: you joined the group as relay"
+              ]
             eve ##> ("/_connect plan 1 " <> shortLink)
             eve <## "group link: ok to connect via relays"
             groupSLinkData <- getTermLine eve
