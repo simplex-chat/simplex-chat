@@ -251,7 +251,7 @@ Renders file attachments with filename, size, and download/open actions. Shows t
 
 **File**: [`Shared/Views/Chat/ChatItem/MarkdownFileView.swift`](../../Shared/Views/Chat/ChatItem/MarkdownFileView.swift)
 
-Sheet with a viewer of Markdown files up to `MAX_MARKDOWN_VIEW_SIZE` (1 MB), formatted or as text, with Save. Opened by a tap on the file item, or when reception completes after the tap that started it.
+Sheet with a viewer of Markdown files up to `MAX_MARKDOWN_VIEW_SIZE` (1 MB), formatted or as text, with Save. Opened by a tap on the file item, or when reception completes after the tap that started it. The formatted view shows the JPEG and PNG pictures of the file's data URIs decoded by the core, at most `MAX_MARKDOWN_IMAGES` (100) of them within `MAX_MARKDOWN_IMAGE_PIXELS`, as JPEG data URIs when they are opaque and PNG ones otherwise ([`imagesWithinBudget`](../../Shared/Views/Chat/ChatItem/MarkdownFileView.swift#L115)).
 
 ### [CILinkView](../../Shared/Views/Chat/ChatItem/CILinkView.swift#L14)
 
