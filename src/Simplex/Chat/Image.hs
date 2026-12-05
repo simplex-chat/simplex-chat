@@ -20,6 +20,7 @@ module Simplex.Chat.Image
     decodeResizable,
     sandboxDecodable,
     openDisplayImage,
+    openPickedImage,
     writeDisplayFrame,
     closeDisplayImage,
     resizePremultiplied,
@@ -37,7 +38,7 @@ import Codec.Picture.JPEGTurbo (encodeRGB)
 import qualified Codec.Picture.STBIR as STBIR
 import qualified Codec.Picture.Sandbox as Sandbox
 import qualified Codec.Picture.Spng as Spng
-import Control.Exception (evaluate, finally)
+import Control.Exception (evaluate, finally, onException)
 import Control.Monad (forM, forM_, guard, unless, when, (<=<))
 import Control.Monad.Except (ExceptT (..), liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
@@ -173,6 +174,15 @@ openDisplayImage limits box s = runExceptT $ do
           liftIO $ evaluate $ displayImage (imageWidth, imageHeight) (1, 1) stillShown $ StillFrame still
   where
     plan = displayPlan box s
+
+openPickedImage :: (Int, Int) -> ByteString -> IO (Either String DisplayImage)
+openPickedImage box s = openDisplayImage pickedImageLimits box s >>= traverse checkReceived
+  where
+    checkReceived image@DisplayImage {displayInfo = info@ImageInfo {shownFrames = FirstFrame}} =
+      (openDisplayImage receivedImageLimits box s `onException` closeDisplayImage image) >>= \case
+        Right received -> image <$ closeDisplayImage received
+        Left _ -> pure image {displayInfo = info {shownFrames = FirstFrameBeyondReceivedLimits}}
+    checkReceived image = pure image
 
 displayPlan :: (Int, Int) -> ByteString -> Sandbox.ImageHeader -> (Sandbox.Playback, (Int, Int))
 displayPlan box s header@Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount}
