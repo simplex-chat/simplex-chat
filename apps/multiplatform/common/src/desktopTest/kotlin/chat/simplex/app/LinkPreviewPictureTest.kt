@@ -69,6 +69,30 @@ class LinkPreviewPictureTest {
     assertEquals("data:image/jpg;base64,preview", preview.image)
   }
 
+  @Test
+  fun testWebsiteIconInAFormatOfTheCoreIsTakenBeforeSvgIcons() {
+    val icons = listOf(
+      "<link rel=\"icon\" href=\"${url("/favicon.ico")}\">",
+      "<link rel=\"icon\" type=\"image/svg+xml\" href=\"${url("/icon")}\">",
+      "<link rel=\"icon\" href=\"${url("/vector.svg?v=2")}\">",
+      "<link rel=\"apple-touch-icon\" href=\"${url("/apple-touch-icon.png")}\">"
+    )
+    serve("/", "<html><head><title>Site</title>${icons.joinToString("")}</head></html>".toByteArray())
+    serve("/icon", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".toByteArray())
+    serve("/vector.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".toByteArray())
+    serve("/apple-touch-icon.png", fixtureFile("logo-large-rgba.png").readBytes())
+    chatResizeImageUri = { _, _ -> "data:image/jpg;base64,preview" }
+    val preview = assertNotNull(runBlocking { getLinkPreview(url("/")) })
+    assertEquals("data:image/jpg;base64,preview", preview.image)
+  }
+
+  @Test
+  fun testLinkToAnIcoPictureIsNotDecoded() {
+    serve("/favicon.ico", ByteArray(64))
+    assertNull(runBlocking { getLinkPreview(url("/favicon.ico")) })
+    assertEquals(listOf(), core.opened.toList())
+  }
+
   private fun serve(path: String, body: ByteArray) {
     server.createContext(path) { exchange ->
       exchange.sendResponseHeaders(200, body.size.toLong())
