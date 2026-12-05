@@ -226,6 +226,9 @@ actual object AudioPlayer: AudioPlayerInterface {
     realDuration?.let { duration.value = it }
   }
 
+  fun playSound(file: File) =
+    play(CryptoFile.plain(file.absolutePath), mutableStateOf(true), mutableStateOf(0), mutableStateOf(0), mutableStateOf(PlaybackSpeed.X1), resetOnEnd = true, smallView = false)
+
   override fun pause(audioPlaying: MutableState<Boolean>, pro: MutableState<Int>) {
     pro.value = pause()
     audioPlaying.value = false
@@ -301,7 +304,7 @@ actual object SoundPlayer: SoundPlayerInterface {
     playing = true
     scope.launch {
       while (playing && sound) {
-        AudioPlayer.play(CryptoFile.plain(tmpFile.absolutePath), mutableStateOf(true), mutableStateOf(0), mutableStateOf(0), mutableStateOf(PlaybackSpeed.X1), resetOnEnd = true, smallView = false)
+        AudioPlayer.playSound(tmpFile)
         delay(3500)
       }
     }
@@ -323,7 +326,7 @@ actual object CallSoundsPlayer: CallSoundsPlayerInterface {
     SoundPlayer::class.java.getResource(soundPath)!!.openStream()!!.use { it.copyTo(tmpFile.outputStream()) }
     playingJob = scope.launch {
       while (isActive) {
-        AudioPlayer.play(CryptoFile.plain(tmpFile.absolutePath), mutableStateOf(true), mutableStateOf(0), mutableStateOf(0), mutableStateOf(PlaybackSpeed.X1), resetOnEnd = true, smallView = false)
+        AudioPlayer.playSound(tmpFile)
         delay(delay)
       }
     }

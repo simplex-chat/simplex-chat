@@ -279,7 +279,7 @@ fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, fill: Color, padding: Paddi
     Box(
       Modifier
         .defaultMinSize(minHeight = 48.dp)
-        .combinedClickable(onClick = { onSpeedChanged(current.next) }, onLongClick = { showMenu.value = true })
+        .combinedClickable(role = Role.Button, onClick = { onSpeedChanged(current.next) }, onLongClick = { showMenu.value = true })
         .onRightClick { showMenu.value = true }
         .semantics { contentDescription = description; stateDescription = current.text },
       contentAlignment = Alignment.Center

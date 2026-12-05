@@ -120,6 +120,7 @@ struct CIVoiceView: View {
             playbackState: $playbackState,
             playbackTime: $playbackTime
         )
+        .fixedSize()
         .foregroundColor(theme.colors.secondary)
     }
     
@@ -181,6 +182,7 @@ struct PlaybackSpeedButton: View {
                 ForEach(PlaybackSpeed.allCases, id: \.self) { Text($0.text).hidden() }
                 Text(speed.text).foregroundColor(speed == .x1 ? theme.colors.secondary : theme.colors.primary)
             }
+            .fixedSize()
             .font(.footnote.weight(.semibold))
             .padding(.horizontal, 9)
             .padding(.vertical, 5)

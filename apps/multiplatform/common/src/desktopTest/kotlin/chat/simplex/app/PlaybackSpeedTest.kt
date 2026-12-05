@@ -6,9 +6,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -16,8 +17,6 @@ import chat.simplex.common.platform.PlaybackSpeed
 import chat.simplex.common.platform.PlaybackSpeed.*
 import chat.simplex.common.views.chat.item.LocalTerminalLayout
 import chat.simplex.common.views.chat.item.PreviewVoiceMessage
-import chat.simplex.common.views.helpers.generalGetString
-import chat.simplex.res.MR
 import java.util.Locale
 import kotlin.math.pow
 import kotlin.test.Test
@@ -69,7 +68,7 @@ class PlaybackSpeedTest {
           }
         }
       }
-      val play = onNode(hasClickAction() and !hasContentDescription(generalGetString(MR.strings.voice_playback_speed))).fetchSemanticsNode().boundsInRoot
+      val play = onNode(hasClickAction() and !SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode().boundsInRoot
       val time = onNodeWithText(if (playing) "00:08" else "00:21").fetchSemanticsNode().boundsInRoot
       placed = play to if (endAligned) time.right else time.left
     }
