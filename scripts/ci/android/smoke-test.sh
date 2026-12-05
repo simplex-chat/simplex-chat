@@ -265,8 +265,6 @@ check_layout() {
   fi
 }
 
-# Pictures in folders of Pictures, which Google Photos lists as device folders, and in Download, which the documents
-# UI lists: a picture of one colour, for the colour of its preview, and an animation of two frames.
 add_images() {
   local made=$UI_OUT/pictures image
   mkdir -p "$made"
@@ -284,8 +282,6 @@ add_images() {
   done
 }
 
-# In Google Photos: the device folder, then its photo; a picker of several photos also needs Done. Fails when Google
-# Photos does not list the folder or its photo.
 pick_in_photos() {
   local folder=$1 picked=$2
   if ! "$ui" click-text "$folder" 30; then
@@ -301,8 +297,6 @@ pick_in_photos() {
   fi
 }
 
-# In the documents UI: the file by its name, in the files it opens with, else in Downloads among its roots. Fails when
-# neither shows the file.
 pick_in_documents() {
   local name=$1
   "$ui" click-text "$name" 20 && return 0
@@ -312,7 +306,6 @@ pick_in_documents() {
   return 1
 }
 
-# The app that opens ACTION_PICK for images, the image picker of Attach > Image and of Edit image.
 image_picker_package() {
   adb shell cmd package resolve-activity --brief -a android.intent.action.PICK -t 'image/*' | tail -n 1 | cut -d / -f 1
 }
@@ -321,8 +314,6 @@ no_decoding_error() {
   ! "$ui" find "Decoding error" > /dev/null 2>&1
 }
 
-# Edit image > From Gallery of a group being created: the picked picture becomes the group's picture, which "Delete
-# image" next to it shows, unless the app shows that it cannot decode the picture.
 group_picture() {
   local picker=$1 name=$2 label=$3
   "$ui" click-text "Edit image" 10
@@ -343,7 +334,6 @@ group_picture() {
   fi
 }
 
-# The colour "r,g,b" of the pixel at the centre of the element with the text, on a new screenshot.
 colour_at_centre() {
   local x y png
   read -r x y _ < <("$ui" find "$1") || return 1
@@ -352,7 +342,6 @@ colour_at_centre() {
   convert "$png" -alpha off -crop "1x1+$x+$y" -depth 8 txt:- | sed -n 's/^0,0: *(\([0-9]*\),\([0-9]*\),\([0-9]*\)).*/\1,\2,\3/p'
 }
 
-# Each channel of the element's centre within 40 of the colour of the picture of one colour.
 in_picture_colour() {
   local colour expected i
   colour=$(colour_at_centre "$1" "$2") || return 1
@@ -381,8 +370,6 @@ core_returned_no_image() {
   grep -c "core returned no image" "$UI_OUT/app.log" || true
 }
 
-# Attach > Image, the picture picked in the picker, previewed and sent; with "colour", the preview's centre has the
-# colour of the picture of one colour. Missing in Google Photos, the picture is noted, not failed.
 send_image() {
   local picker=$1 name=$2 ext=$3 label=$4 colour=${5:-} sent no_image
   sent=$(sent_files "$ext")
@@ -420,8 +407,6 @@ send_images() {
   send_image photos two-frames gif gif-photos
 }
 
-# Google Photos turned off for the image pickers to fall back to the documents UI: the animation sent in the group, and
-# the card picked as the picture of a new group.
 pick_in_documents_ui() {
   local photos
   photos=$(image_picker_package)

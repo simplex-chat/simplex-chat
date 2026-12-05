@@ -373,8 +373,6 @@ core_returned_no_image() {
   grep -c "core returned no image" "$UI_OUT/app.log" || true
 }
 
-# Pixels of the compose area within the fuzz of the colour of the picture of one colour, which its preview of 80 x 60
-# shows: Skia's channels swapped, other row bytes or the picture of a failed decode show none or few of them.
 compose_in_picture_colour() {
   local pixels
   pixels=$(convert "$(latest_shot "$1")" -alpha off -crop "$compose_area" +repage -fuzz 15% -fill black +opaque "rgb($picture_colour)" \
@@ -398,7 +396,6 @@ send_shown_image() {
   check "$label: the core resized the image" [ "$(core_returned_no_image)" -eq "$no_image" ]
 }
 
-# With "colour", the preview has the colour of the picture of one colour.
 send_image() {
   local file=$1 ext=$2 label=$3 colour=${4:-} sent no_image x y
   sent=$(sent_files "$ext")
