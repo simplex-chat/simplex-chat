@@ -211,3 +211,18 @@ fun PreviewSetSimplexDomainView() {
     )
   }
 }
+
+@Preview
+@Composable
+fun PreviewSetSimplexDomainViewNoName() {
+  SimpleXTheme {
+    SetSimplexDomainView(
+      title = generalGetString(MR.strings.set_simplex_name),
+      footer = generalGetString(MR.strings.set_user_simplex_name_footer),
+      placeholder = "@yourname.simplex",
+      simplexName = "",
+      save = { true },
+      close = {}
+    )
+  }
+}
