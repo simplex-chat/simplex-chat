@@ -125,6 +125,7 @@ private val previewScenes = listOf(
   SnapshotScene("SettingsView.PreviewSettingsLayout") { PreviewSettingsLayout() },
   SnapshotScene("UserAddressView.PreviewUserAddressLayoutNoAddress") { PreviewUserAddressLayoutNoAddress() },
   SnapshotScene("UserAddressView.PreviewUserAddressLayoutAddressCreated") { PreviewUserAddressLayoutAddressCreated() },
+  SnapshotScene("SetSimplexNameView.PreviewSetSimplexDomainView") { PreviewSetSimplexDomainView() },
   SnapshotScene("AdvancedNetworkSettings.PreviewAdvancedNetworkSettingsLayout") { PreviewAdvancedNetworkSettingsLayout() },
   SnapshotScene("NetworkAndServers.PreviewNetworkAndServersLayout") { PreviewNetworkAndServersLayout() },
 )
