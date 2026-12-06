@@ -260,29 +260,34 @@ Pictures of chat items are decoded by the core in its sandbox (`chat_image_open_
 (`chatPictureSize`) or within 4320 × 4320 in full screen (`MAX_PICTURE_SIZE`), there within 1024 × 1024 (`PREVIEW_PICTURE_SIZE`)
 when the core refuses the picture at full size, or the picture's refusal: a picture refused by the
 core or in a format it does not decode is shown as the sender's preview with the mark of a failed file, and a tap shows
-that it cannot be shown. The core writes the pixels in the picture's own colour space, and the bitmaps of every picture
-it decodes are tagged with that space: Display P3 when the core reports that profile, sRGB otherwise
+that it cannot be shown. The core writes the pixels in sRGB or in Display P3, converting the colours of a picture with
+another ICC profile into Display P3 when the picture's gamut is wider than sRGB and into sRGB otherwise, and the bitmaps
+of every picture it decodes are tagged with the space it reports: Display P3 when the core reports that profile, sRGB
+otherwise
 (`OpenedPicture.frame`, the one bitmap that the core writes the frames of an opened picture into). `SimpleAndAnimatedImageView` and `FullScreenImageView` play an animation, a picture with more
 than one frame, with `rememberAnimatedImage(picture, hidden)` in `platform/AnimatedImage.kt`, which opens the picture
-again and returns the frame to draw. The core writes the first frame after the last one, so each further play reads the
+again once its frames can be seen and returns the frame to draw. The core writes the first frame after the last one, so each further play reads the
 frames of the same opened picture. Frames are decoded off the UI thread on two threads of the shared pool, at the
 frame clock, and decoding pauses while the window is minimized or hidden, while the image is behind the privacy blur, and
 while a full screen modal covers the chat. A frame declared at 10 ms or less is shown for 100 ms and others for at least
 20 ms; the wait after a frame is the longer of its duration and its decode time, less the time it waited for the frame
 clock. An animation stops on the frame it
-reached when a frame is decoded in more than a second, when its frames cost too much to decode (a debt of 2 for a frame
-decoded in more than 100 ms, less 1 for any other, up to 4), or when a later frame is not decoded. The chat list preview
+reached when a frame is decoded in more than a second or when its frames cost too much to decode (a debt of 2 for a
+frame decoded in more than 100 ms, less 1 for any other, up to 4). When a later frame is not decoded, the frames before
+it keep playing, each play from the picture opened again, as the core decodes no frame of an opened picture after a
+failed one; an animation whose first frame is not decoded stops. An animation that stopped is not opened again until
+the cache of decoded pictures is cleared (`stoppedAnimations`). The chat list preview
 (`smallView`) stays a still image.
 
 ### Pictures in Messages
 
 The pictures that messages contain as base64 are drawn by `rememberBase64ImagePainter` in `platform/Images.kt`:
 previews of images, videos and links, quoted pictures, profile pictures and the pictures of chat links. A picture in
-the cache of decoded pictures is drawn at once, and so is the error picture of a picture that is not a JPEG or PNG
-(`isJpegOrPng`) or whose header cannot be read or exceeds the size limits. For any other picture, the size of the decoded picture is read from its header
-(`base64BitmapSize`, read in Kotlin from the PNG or JPEG header of the data URI), the picture's area has that size and is
-blank, and the picture is decoded by the core in its sandbox (`chat_image_open_data_uri`) on background threads
-(`pictureDecoder`); the other parts of the item, such as file status icons, are drawn meanwhile. The pictures of chat
+the cache of decoded pictures is drawn at once. Any other picture is decoded by the core in its sandbox
+(`chat_image_open_data_uri`), in every format that the sandbox decodes, on background threads (`pictureDecoder`); until
+it is decoded, the picture's area is blank and has the size of the decoded picture read from its header for a PNG or JPEG
+within 4320 × 4320 (`base64BitmapSize`, read in Kotlin from the PNG or JPEG header of the data URI), and 1024 × 1024
+otherwise; the other parts of the item, such as file status icons, are drawn meanwhile. The pictures of chat
 items are decoded on the same threads, at most 2 at once in a 32-bit Android process and 4 elsewhere
 (`pictureDecoderThreads`); a picture that several views load at once is decoded once (`loadPicture`). A picture whose view
 leaves the composition before its decoding starts is not decoded. A picture whose header is readable keeps the header's
@@ -290,8 +295,10 @@ size until it is decoded: when its decoding fails, the error picture is drawn at
 the size of its bitmap, which differs from the header's for a JPEG that the core rotates by its EXIF orientation
 (`Base64ImagePainter.intrinsicSize`). Pictures are decoded within 1024 × 1024
 (`PREVIEW_PICTURE_SIZE`). The cache of decoded pictures (`decodedPictures`), keyed by the picture's source and size,
-also holds the pictures of chat items; it holds up to 1000 entries and 64 MB of bitmap memory and data URIs, and keeps
-the refusal of a picture that cannot be decoded. Android clears the cache when the app's UI is hidden or memory is low
+the source of a chat file with the file's length and modification time, so that a file written under the name of a
+deleted one is decoded again, also holds the pictures of chat items; it holds up to 1000 entries and 64 MB of bitmap memory and data URIs, and keeps
+the core's refusal of a picture that cannot be decoded, but not a failure in the app, such as a bitmap that cannot be
+allocated, after which the picture is decoded again. Android clears the cache when the app's UI is hidden or memory is low
 (`onTrimMemory` at `TRIM_MEMORY_UI_HIDDEN` or above).
 
 Notifications of contact requests and incoming calls decode the contact's picture with `base64ToBitmap` where they are

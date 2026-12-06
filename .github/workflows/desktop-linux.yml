@@ -299,6 +299,10 @@ jobs:
           fi
           scripts/ci/desktop-linux/smoke-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/smoke-test" ${cases:-}
 
+      - name: Measure the memory of open animations
+        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
+        run: scripts/ci/desktop-linux/animation-memory.sh desktop "$RUNNER_TEMP/animation-memory"
+
       - name: Stop test backend
         if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
         run: scripts/ci/desktop-linux/backend.sh stop "$RUNNER_TEMP/backend"

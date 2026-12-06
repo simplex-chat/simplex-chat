@@ -55,9 +55,19 @@ class AnimatedImageBoundsTest {
   }
 
   @Test
-  fun testAnimationStopsOnTheShownFrameWhenALaterFrameIsNotDecoded() {
-    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20), FakeFrame(Color.BLUE, 20, fails = true)))
-    assertEquals(listOf(Color.RED, Color.GREEN), shownFrames())
+  fun testFramesBeforeAFrameThatIsNotDecodedKeepPlaying() {
+    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20), FakeFrame(Color.BLUE, 20, fails = true)), loopCount = 2)
+    assertEquals(listOf(Color.RED, Color.GREEN, Color.RED, Color.GREEN), shownFrames())
+    assertEquals(listOf(animation, animation), core.opened.toList())
+    assertEquals(0, core.openHandles())
+  }
+
+  @Test
+  fun testAnimationWhoseFirstFrameIsNotDecodedIsNotOpenedAgain() {
+    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20, fails = true), FakeFrame(Color.GREEN, 20)))
+    assertEquals(listOf(), shownFrames())
+    assertEquals(listOf(), shownFrames())
+    assertEquals(listOf(animation), core.opened.toList())
     assertEquals(0, core.openHandles())
   }
 
@@ -65,6 +75,14 @@ class AnimatedImageBoundsTest {
   fun testAnimationStopsAfterTwoFramesDecodedInOver100Ms() {
     core.animate(animation.source, List(4) { FakeFrame(Color.RED, 20, decodeMs = 120) })
     assertEquals(2, shownFrames().size)
+  }
+
+  @Test
+  fun testAnimationStoppedForItsCostIsNotOpenedAgain() {
+    core.animate(animation.source, List(4) { FakeFrame(Color.RED, 20, decodeMs = 120) })
+    assertEquals(2, shownFrames().size)
+    assertEquals(listOf(), shownFrames())
+    assertEquals(listOf(animation), core.opened.toList())
   }
 
   @Test
@@ -90,6 +108,7 @@ class AnimatedImageBoundsTest {
       val playing = launch(Dispatchers.Default) { playAnimation(recordedGif, { hidden.value }) { shown += it.color() } }
       delay(200)
       assertEquals(listOf(), shown.toList())
+      assertEquals(listOf(), core.opened.toList())
       hidden.value = false
       Snapshot.sendApplyNotifications()
       playing.join()

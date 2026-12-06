@@ -375,6 +375,7 @@ JNIEXPORT jbyteArray JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatImageBmpHeader(JNIEnv *env, jclass clazz, jbyteArray dib) {
     jsize len = (*env)->GetArrayLength(env, dib);
     jbyte *_dib = (*env)->GetByteArrayElements(env, dib, NULL);
+    if (!_dib) return (*env)->NewByteArray(env, 0);
     uint8_t header[14];
     chat_image_bmp_header((uint8_t *) _dib, len, header);
     (*env)->ReleaseByteArrayElements(env, dib, _dib, JNI_ABORT);

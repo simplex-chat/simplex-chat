@@ -25,6 +25,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
+import java.io.File
 import java.net.URI
 import java.util.Base64
 import java.util.Collections
@@ -45,7 +46,7 @@ expect fun ImageBitmap.scale(width: Int, height: Int): ImageBitmap
 expect fun isImage(uri: URI): Boolean
 
 internal expect fun writeNativeFrame(image: Long, frame: ImageBitmap): Int
-internal expect fun <T> withPickedFilePath(uri: URI, open: (String) -> T): T
+internal expect fun <T> withPickedFile(uri: URI, read: (File) -> T): T
 
 var chatImageOpen: (PictureSource, IntSize, IntArray) -> Long = ::openNativePicture
 var chatImageNextFrame: (Long, ImageBitmap) -> Int = ::writeNativeFrame
@@ -53,7 +54,7 @@ var chatImageClose: (Long) -> Unit = ::nativeChatImageClose
 
 private fun openNativePicture(source: PictureSource, maxSize: IntSize, info: IntArray): Long = when (source) {
   is PictureSource.ChatFile -> nativeChatImageOpenFile(source.path, source.cryptoArgs?.fileKey, source.cryptoArgs?.fileNonce, maxSize.width, maxSize.height, info)
-  is PictureSource.PickedFile -> withPickedFilePath(source.uri) { nativeChatImageOpenPickedFile(it, maxSize.width, maxSize.height, info) }
+  is PictureSource.PickedFile -> nativeChatImageOpenPickedFile(source.file.absolutePath, maxSize.width, maxSize.height, info)
   is PictureSource.DataUri -> nativeChatImageOpenDataUri(source.uri, maxSize.width, maxSize.height, info)
 }
 
@@ -62,8 +63,10 @@ val PREVIEW_PICTURE_SIZE = IntSize(1024, 1024)
 val MAX_PICTURE_SIZE = IntSize(MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
 
 sealed class PictureSource {
-  data class ChatFile(val path: String, val cryptoArgs: CryptoFileArgs?) : PictureSource()
-  data class PickedFile(val uri: URI) : PictureSource()
+  data class ChatFile(val path: String, val cryptoArgs: CryptoFileArgs?, val length: Long, val modified: Long) : PictureSource() {
+    constructor(path: String, cryptoArgs: CryptoFileArgs?) : this(path, cryptoArgs, File(path).length(), File(path).lastModified())
+  }
+  data class PickedFile(val file: File) : PictureSource()
   data class DataUri(val uri: String) : PictureSource()
 }
 
@@ -71,7 +74,7 @@ data class PictureKey(val source: PictureSource, val maxSize: IntSize)
 
 class PictureInfo(val width: Int, val height: Int, val frameCount: Int, val loopCount: Int, val hasAlpha: Boolean, val colorSpace: ColorSpace, val shownFrames: ShownFrames)
 
-enum class ShownFrames { AllFrames, FirstFrame }
+enum class ShownFrames { AllFrames, FirstFrame, FirstFrameBeyondReceivedLimits }
 
 class DecodedPicture(val bitmap: ImageBitmap, val info: PictureInfo)
 
@@ -102,21 +105,29 @@ fun openPicture(key: PictureKey): PictureResult<OpenedPicture> {
   val info = IntArray(7)
   val handle = chatImageOpen(key.source, key.maxSize, info)
   return when {
-    handle != 0L -> PictureResult.Opened(OpenedPicture(handle, PictureInfo(info[0], info[1], info[2], info[3], info[4] != 0, if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb, if (info[5] == 3) ShownFrames.FirstFrame else ShownFrames.AllFrames)))
+    handle != 0L -> PictureResult.Opened(OpenedPicture(handle, PictureInfo(info[0], info[1], info[2], info[3], info[4] != 0, if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb, shownFrames(info[5]))))
     info[5] == 1 -> PictureResult.Unsupported
     else -> PictureResult.Refused
   }
 }
 
-fun decodePicture(key: PictureKey): PictureResult<DecodedPicture> = readPicture(key) { it.firstFrame() }
+private fun shownFrames(status: Int): ShownFrames = when (status) {
+  3 -> ShownFrames.FirstFrame
+  4 -> ShownFrames.FirstFrameBeyondReceivedLimits
+  else -> ShownFrames.AllFrames
+}
 
-fun readPictureInfo(key: PictureKey): PictureResult<PictureInfo> = readPicture(key) { PictureResult.Opened(it.info) }
+fun decodePicture(key: PictureKey): PictureResult<DecodedPicture> = refusedOnError { decodeFirstFrame(key) }
 
-private inline fun <T> readPicture(key: PictureKey, read: (OpenedPicture) -> PictureResult<T>): PictureResult<T> =
+fun readPictureInfo(key: PictureKey): PictureResult<PictureInfo> = refusedOnError { openPicture(key).flatMap { opened -> opened.use { PictureResult.Opened(it.info) } } }
+
+private fun decodeFirstFrame(key: PictureKey): PictureResult<DecodedPicture> = openPicture(key).flatMap { opened -> opened.use { it.firstFrame() } }
+
+private inline fun <T> refusedOnError(read: () -> PictureResult<T>): PictureResult<T> =
   try {
-    openPicture(key).flatMap { opened -> opened.use(read) }
+    read()
   } catch (e: Throwable) {
-    Log.e(TAG, "readPicture error: $e")
+    Log.e(TAG, "Unable to read the picture: $e")
     PictureResult.Refused
   }
 
@@ -138,12 +149,15 @@ enum class ImageFileType(val signatures: List<List<Int?>>) {
 
 fun isJpegOrPng(data: ByteArray): Boolean = ImageFileType.JPEG.matches(data) || ImageFileType.PNG.matches(data)
 
-fun isAnimImage(uri: URI): Boolean =
-  !isJpegOrPngFile(uri) && readPictureInfo(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE)).let { it is PictureResult.Opened && (it.value.frameCount > 1 || it.value.shownFrames == ShownFrames.FirstFrame) }
+fun pickedAnimation(uri: URI): ShownFrames? =
+  if (isJpegOrPngFile(uri)) null
+  else (readPickedPictureInfo(uri) as? PictureResult.Opened)?.value
+    ?.takeIf { it.frameCount > 1 || it.shownFrames != ShownFrames.AllFrames }?.shownFrames
+
+fun readPickedPictureInfo(uri: URI): PictureResult<PictureInfo> =
+  refusedOnError { withPickedFile(uri) { readPictureInfo(PictureKey(PictureSource.PickedFile(it), PREVIEW_PICTURE_SIZE)) } }
 
 private fun isJpegOrPngFile(uri: URI): Boolean = fileHeader(uri)?.let(::isJpegOrPng) == true
-
-fun hasSandboxSignature(uri: URI): Boolean = fileHeader(uri)?.let { header -> ImageFileType.entries.any { it.matches(header) } } == true
 
 private fun fileHeader(uri: URI): ByteArray? =
   try {
@@ -209,17 +223,19 @@ internal val pictureDecoder = Dispatchers.IO.limitedParallelism(pictureDecoderTh
 private val decodingPictures = ConcurrentHashMap<PictureKey, Lazy<PictureResult<DecodedPicture>>>()
 
 fun loadPicture(key: PictureKey): PictureResult<DecodedPicture> =
-  decodedPictures[key] ?: decodingPictures
-    .computeIfAbsent(key) { lazy { decodedPictures.getOrPut(key) { decodePicture(key) } } }
-    .value
-    .also { decodingPictures.remove(key) }
+  decodedPictures[key] ?: refusedOnError {
+    try {
+      decodingPictures.computeIfAbsent(key) { lazy { decodedPictures.getOrPut(key) { decodeFirstFrame(key) } } }.value
+    } finally {
+      decodingPictures.remove(key)
+    }
+  }
 
 suspend fun loadPictureInBackground(key: PictureKey): PictureResult<DecodedPicture> =
   decodedPictures[key] ?: withContext(pictureDecoder) { loadPicture(key) }
 
 fun base64ToBitmap(base64ImageString: String): ImageBitmap =
-  if (base64BitmapSize(base64ImageString) == null) errorImageBitmap
-  else loadPicture(previewKey(base64ImageString)).bitmap ?: errorImageBitmap
+  loadPicture(previewKey(base64ImageString)).bitmap ?: errorImageBitmap
 
 fun base64BitmapSize(base64ImageString: String): IntSize? =
   dataUriBytes(base64ImageString)
@@ -300,7 +316,7 @@ fun rememberBase64ImagePainter(base64ImageString: String): Base64ImagePainter {
     if (decoded != null && decoded !== errorImageBitmap) {
       Base64ImagePainter(decoded)
     } else {
-      base64BitmapSize(base64ImageString)?.let { Base64ImagePainter(it, decoded) } ?: Base64ImagePainter(errorImageBitmap)
+      Base64ImagePainter(base64BitmapSize(base64ImageString) ?: PREVIEW_PICTURE_SIZE, decoded)
     }
   }
   LaunchedEffect(painter) {

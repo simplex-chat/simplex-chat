@@ -6,6 +6,7 @@
 //#include <android/log.h>
 
 // from libc (stdlib.h is not included because of the reallocarray stub below)
+void *malloc(size_t size);
 void free(void *ptr);
 
 // from the RTS
@@ -323,34 +324,49 @@ static jlong opened_image(JNIEnv *env, void *image, chat_image_info *info, jintA
     return (jlong) (intptr_t) image;
 }
 
+static char *encode_to_utf8_chars(JNIEnv *env, jstring string) {
+    jclass cls_string = (*env)->FindClass(env, "java/lang/String");
+    jmethodID mid_get_bytes = (*env)->GetMethodID(env, cls_string, "getBytes", "(Ljava/lang/String;)[B");
+    jstring charset = (*env)->NewStringUTF(env, "UTF-8");
+    jbyteArray bytes = (jbyteArray) (*env)->CallObjectMethod(env, string, mid_get_bytes, charset);
+    jsize length = (*env)->GetArrayLength(env, bytes);
+    char *chars = malloc(length + 1);
+    (*env)->GetByteArrayRegion(env, bytes, 0, length, (jbyte *) chars);
+    chars[length] = '\0';
+    (*env)->DeleteLocalRef(env, bytes);
+    (*env)->DeleteLocalRef(env, charset);
+    (*env)->DeleteLocalRef(env, cls_string);
+    return chars;
+}
+
 JNIEXPORT jlong JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatImageOpenFile(JNIEnv *env, __unused jclass clazz, jstring path, jstring key, jstring nonce, jint maxWidth, jint maxHeight, jintArray info) {
-    const char *_path = (*env)->GetStringUTFChars(env, path, JNI_FALSE);
-    const char *_key = key ? (*env)->GetStringUTFChars(env, key, JNI_FALSE) : NULL;
-    const char *_nonce = nonce ? (*env)->GetStringUTFChars(env, nonce, JNI_FALSE) : NULL;
+    char *_path = encode_to_utf8_chars(env, path);
+    char *_key = key ? encode_to_utf8_chars(env, key) : NULL;
+    char *_nonce = nonce ? encode_to_utf8_chars(env, nonce) : NULL;
     chat_image_info _info;
     void *image = chat_image_open_file(_path, _key, _nonce, maxWidth, maxHeight, &_info);
-    (*env)->ReleaseStringUTFChars(env, path, _path);
-    if (key) (*env)->ReleaseStringUTFChars(env, key, _key);
-    if (nonce) (*env)->ReleaseStringUTFChars(env, nonce, _nonce);
+    free(_path);
+    free(_key);
+    free(_nonce);
     return opened_image(env, image, &_info, info);
 }
 
 JNIEXPORT jlong JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatImageOpenPickedFile(JNIEnv *env, __unused jclass clazz, jstring path, jint maxWidth, jint maxHeight, jintArray info) {
-    const char *_path = (*env)->GetStringUTFChars(env, path, JNI_FALSE);
+    char *_path = encode_to_utf8_chars(env, path);
     chat_image_info _info;
     void *image = chat_image_open_picked_file(_path, maxWidth, maxHeight, &_info);
-    (*env)->ReleaseStringUTFChars(env, path, _path);
+    free(_path);
     return opened_image(env, image, &_info, info);
 }
 
 JNIEXPORT jlong JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatImageOpenDataUri(JNIEnv *env, __unused jclass clazz, jstring uri, jint maxWidth, jint maxHeight, jintArray info) {
-    const char *_uri = (*env)->GetStringUTFChars(env, uri, JNI_FALSE);
+    char *_uri = encode_to_utf8_chars(env, uri);
     chat_image_info _info;
     void *image = chat_image_open_data_uri(_uri, maxWidth, maxHeight, &_info);
-    (*env)->ReleaseStringUTFChars(env, uri, _uri);
+    free(_uri);
     return opened_image(env, image, &_info, info);
 }
 

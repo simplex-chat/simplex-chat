@@ -29,7 +29,6 @@ import chat.simplex.common.views.helpers.*
 import chat.simplex.res.*
 import dev.icerock.moko.resources.StringResource
 import kotlinx.coroutines.delay
-import java.awt.Toolkit
 import java.io.File
 import java.net.URI
 import java.util.*
@@ -167,7 +166,7 @@ actual fun PlatformTextField(
               onFilesPasted(parseToFiles(clipboard.getText()))
               true
             } else {
-              val picture = transferredPictureFile(Toolkit.getDefaultToolkit().systemClipboard.getContents(null))
+              val picture = clipboardPictureFile()
               if (picture != null) {
                 withBGApi {
                   composeState.processPickedMedia(listOf(picture.toURI()), composeState.value.message.text)

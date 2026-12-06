@@ -25,6 +25,7 @@ import java.io.File
 import java.util.Base64
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.ImageIO
@@ -39,6 +40,7 @@ class FakeCoreImages {
   private val displayP3Sources = ConcurrentHashMap.newKeySet<PictureSource>()
   private val refused = ConcurrentHashMap.newKeySet<PictureKey>()
   private val held = ConcurrentHashMap<PictureSource, CountDownLatch>()
+  private val frameErrors = ConcurrentLinkedQueue<Throwable>()
   private val handles = ConcurrentHashMap<Long, Session>()
   private val nextHandle = AtomicLong(1)
   private val open = chatImageOpen
@@ -86,6 +88,10 @@ class FakeCoreImages {
   }
 
   fun hold(source: PictureSource): CountDownLatch = CountDownLatch(1).also { held[source] = it }
+
+  fun throwOnNextFrame(error: Throwable) {
+    frameErrors += error
+  }
 
   fun openHandles(): Int = handles.size
 
@@ -138,6 +144,7 @@ class FakeCoreImages {
   }
 
   private fun writeFrame(handle: Long, bitmap: ImageBitmap): Int {
+    frameErrors.poll()?.let { throw it }
     val paint = Paint().apply { blendMode = BlendMode.Src }
     return when (val session = handles[handle]) {
       is Session.Still -> {
@@ -168,7 +175,7 @@ class FakeCoreImages {
 
   private fun bytes(source: PictureSource): ByteArray? = when (source) {
     is PictureSource.ChatFile -> if (source.cryptoArgs == null) File(source.path).readBytes() else null
-    is PictureSource.PickedFile -> File(source.uri).readBytes()
+    is PictureSource.PickedFile -> source.file.readBytes()
     is PictureSource.DataUri ->
       if (source.uri.startsWith("data:image/") && source.uri.contains(";base64,")) Base64.getDecoder().decode(source.uri.substringAfter(";base64,"))
       else null
@@ -229,6 +236,8 @@ private val PictureSource.recordedFunction: String
 private val recordedDataUris: Set<String> get() = recording.getValue("chat_image_open_data_uri").keys
 
 val recordedGifUri: String get() = recordedDataUris.single { it.startsWith("data:image/gif") }
+
+fun recordedDataUri(format: String): String = recordedDataUris.single { it.startsWith("data:image/$format;") }
 
 val recordedRotatedJpegUri: String get() = recordedDataUris.filter { it.startsWith("data:image/jpg") }.maxBy { it.length }
 

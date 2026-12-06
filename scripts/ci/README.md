@@ -104,10 +104,10 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 #### macos-clipboard
 
-- Globs: `BUILD_CHANGES["macos-clipboard"]` in packages_release.py: the desktop app's clipboard code (Images.desktop.kt), its tests (ImageFileTypeTest.kt), both also in the kotlin globs, and scripts/ci/macos-copy-image.swift.
+- Globs: `BUILD_CHANGES["macos-clipboard"]` in packages_release.py: the desktop app's clipboard code (Images.desktop.kt), its paste and drop handlers (PlatformTextField.desktop.kt, Modifier.desktop.kt), DesktopApp.kt, which maps the clipboard's picture formats to their bytes at the start, and its tests (ImageFileTypeTest.kt), all also in the kotlin globs, and scripts/ci/macos-copy-image.swift. Pushes to master and stable run it with the other scopes.
 - CI, in build-ios, whose iOS steps run only for the ios scope:
   - macos-copy-image.swift puts on the pasteboard a TIFF of the pixels of tests/fixtures/logo-large-rgba.png, written by `CGImageDestination`, under the legacy TIFF type of NSPasteboard, as WebKit writes the picture of a copied image (`Pasteboard::write` in PasteboardMac.mm), and no other type; the TIFF is also saved to a file (step "Copy an image as Safari does");
-  - `testTiffOnTheMacosPasteboardIsTakenAsItsBytes` of ImageFileTypeTest reads the pasteboard with the desktop app's clipboard code, with Corretto 17, and checks that the picture is taken as a TIFF file of those bytes (step "Paste it with the desktop app's clipboard code"). It runs when `MACOS_PASTEBOARD_TIFF` names the saved TIFF, and is skipped otherwise; the step fails when it is skipped.
+  - `testTiffOnTheMacosPasteboardIsTakenAsItsBytes` of ImageFileTypeTest reads the pasteboard with `clipboardPictureFile`, the function that the app's paste calls, which maps the picture formats to their bytes before it reads the pasteboard, with Corretto 17, and checks that the picture is taken as a TIFF file of those bytes (step "Paste it with the desktop app's clipboard code"). It runs when `MACOS_PASTEBOARD_TIFF` names the saved TIFF, and is skipped otherwise; the step fails when it is skipped.
 - Local, on macOS, which replaces the pasteboard's contents:
   ```sh
   swift scripts/ci/macos-copy-image.swift tests/fixtures/logo-large-rgba.png /tmp/copied.tiff
@@ -117,7 +117,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 #### app workflows
 
-- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core.
+- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh` and `animation-memory.sh` and `.c`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for android and desktop-linux also the app's native code of their platform (apps/multiplatform/common/src/commonMain/cpp/android/** and cpp/desktop/**) and the code that writes the core's frames into the platform's bitmaps (Images.android.kt and Images.desktop.kt), which only the app workflows run.
 - CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds the 32-bit core and app (`armv7a`), and ios-sim also runs for the ios scope or a core change, with `previews` unless its own CI files changed ([ios](#ios)). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
 

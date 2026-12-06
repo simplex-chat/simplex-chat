@@ -149,6 +149,7 @@ expect fun getAppFileUri(fileName: String): URI
 
 fun clearImageCaches() {
   decodedPictures.clear()
+  stoppedAnimations.clear()
 }
 
 suspend fun getLoadedImage(file: CIFile?, maxSize: IntSize): PictureResult<LoadedPicture>? {
@@ -164,17 +165,27 @@ expect fun getAppFilePath(uri: URI): String?
 
 expect fun getFileSize(uri: URI): Long?
 
-fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true): ImageBitmap? =
-  when (val picture = decodePicture(PictureKey(PictureSource.PickedFile(uri), MAX_PICTURE_SIZE))) {
-    is PictureResult.Opened -> picture.value.bitmap
-    PictureResult.Unsupported -> convertPickedImage(uri, withAlertOnException)
-    PictureResult.Refused -> {
-      if (withAlertOnException) showImageDecodingException()
-      null
+fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true, maxSize: IntSize = MAX_PICTURE_SIZE): ImageBitmap? =
+  try {
+    withPickedFile(uri) { file ->
+      when (val picture = decodePicture(PictureKey(PictureSource.PickedFile(file), maxSize))) {
+        is PictureResult.Opened -> picture.value.bitmap
+        PictureResult.Unsupported -> pickedImageConversion(file, withAlertOnException)
+        PictureResult.Refused -> {
+          if (withAlertOnException) showImageDecodingException()
+          null
+        }
+      }
     }
+  } catch (e: Exception) {
+    Log.e(TAG, "Unable to read the picked picture: ${e.stackTraceToString()}")
+    if (withAlertOnException) showImageDecodingException()
+    null
   }
 
-expect fun convertPickedImage(uri: URI, withAlertOnException: Boolean): ImageBitmap?
+expect fun convertPickedImage(file: File, withAlertOnException: Boolean): ImageBitmap?
+
+var pickedImageConversion: (File, Boolean) -> ImageBitmap? = ::convertPickedImage
 
 fun getThemeFromUri(uri: URI, withAlertOnException: Boolean = true): ThemeOverrides? {
   uri.inputStream().use {
@@ -365,7 +376,8 @@ fun copyInputStreamToFile(inputStream: InputStream, destFile: File, maxBytes: Lo
 }
 
 fun savePickedWallpaperFile(uri: URI): String? =
-  if (hasSandboxSignature(uri)) saveWallpaperFile(uri) else getBitmapFromUri(uri)?.let { saveWallpaperFile(it) }
+  if (readPickedPictureInfo(uri) is PictureResult.Unsupported) getBitmapFromUri(uri)?.let { saveWallpaperFile(it) }
+  else saveWallpaperFile(uri)
 
 fun saveWallpaperFile(uri: URI): String? {
   val destFileName = generateNewFileName("wallpaper", "jpg", File(getWallpaperFilePath("")))
@@ -397,6 +409,7 @@ fun removeWallpaperFile(fileName: String? = null) {
     if (it.name == fileName) it.delete()
   }
   WallpaperType.cachedImages.remove(fileName)
+  if (fileName != null) WallpaperType.loadingImages.remove(fileName)
 }
 
 fun removeWallpaperFilesFromTheme(theme: ThemeModeOverrides?) {

@@ -9,6 +9,7 @@ import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.platform.chatImageBmpHeader
 import chat.simplex.common.platform.chatResizeImageFileUri
 import chat.simplex.common.platform.chatResizeImageUri
+import chat.simplex.common.platform.clipboardPictureFile
 import chat.simplex.common.platform.isImage
 import chat.simplex.common.platform.mapPictureFormatsToBytes
 import chat.simplex.common.platform.transferredPictureFile
@@ -22,7 +23,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.AssumptionViolatedException
-import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.SystemFlavorMap
 import java.awt.datatransfer.Transferable
@@ -102,7 +102,7 @@ class ImageFileTypeTest {
     assertEquals(listOf(webp.path to 14000), requests)
     assertEquals(listOf(recorded), picked.images)
     assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(webp.toURI())), picked.content)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(webp.toURI()), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(webp), PREVIEW_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -115,7 +115,7 @@ class ImageFileTypeTest {
     assertEquals(listOf(14000), bitmapRequests)
     assertEquals(listOf("frame preview"), picked.images)
     assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(webp)), picked.content)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(webp), PREVIEW_PICTURE_SIZE), PictureKey(PictureSource.PickedFile(webp), MAX_PICTURE_SIZE)), core.opened.toList())
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(webp)), PREVIEW_PICTURE_SIZE), PictureKey(PictureSource.PickedFile(File(webp)), MAX_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -125,7 +125,17 @@ class ImageFileTypeTest {
     val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(webp))
     assertEquals(listOf("file preview 14000"), picked.images)
     assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(webp)), picked.content)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(webp), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(webp)), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+  }
+
+  @Test
+  fun testPickedAnimationBeyondTheLimitsOfPicturesFromOthersIsSentAsAFileAttachment() = withFakeCoreImages { core ->
+    val gif = fixtureFile("gif/animated-4320x4321.gif").toURI()
+    chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
+    val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(gif))
+    assertEquals(listOf("file preview 14000"), picked.images)
+    assertEquals(listOf<UploadContent>(UploadContent.File(gif)), picked.content)
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(gif)), PREVIEW_PICTURE_SIZE)), core.opened.toList())
   }
 
   @Test
@@ -230,8 +240,7 @@ class ImageFileTypeTest {
   @Test
   fun testTiffOnTheMacosPasteboardIsTakenAsItsBytes() {
     val copied = System.getenv("MACOS_PASTEBOARD_TIFF") ?: throw AssumptionViolatedException("no TIFF picture on the macOS pasteboard")
-    mapPictureFormatsToBytes()
-    assertTakenAsFile(Toolkit.getDefaultToolkit().systemClipboard.getContents(null), "tiff", File(copied).readBytes())
+    assertPictureFile(clipboardPictureFile(), "tiff", File(copied).readBytes())
   }
 
   @Test
@@ -257,8 +266,11 @@ class ImageFileTypeTest {
     assertNull(transferredPictureFile(transferable(DataFlavor.stringFlavor to { "text" })))
   }
 
-  private fun assertTakenAsFile(offered: Transferable, ext: String, bytes: ByteArray) {
-    val file = assertNotNull(transferredPictureFile(offered))
+  private fun assertTakenAsFile(offered: Transferable, ext: String, bytes: ByteArray) =
+    assertPictureFile(transferredPictureFile(offered), ext, bytes)
+
+  private fun assertPictureFile(picture: File?, ext: String, bytes: ByteArray) {
+    val file = assertNotNull(picture)
     try {
       assertTrue(file.name.endsWith(".$ext"))
       assertContentEquals(bytes, file.readBytes())
@@ -280,7 +292,7 @@ class ImageFileTypeTest {
     val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(uri))
     assertEquals(listOf(preview), picked.images)
     assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(uri)), picked.content)
-    assertEquals(listOf(PictureKey(PictureSource.PickedFile(uri), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+    assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(uri)), PREVIEW_PICTURE_SIZE)), core.opened.toList())
   }
 
   private fun transferable(vararg offered: Pair<DataFlavor, () -> Any>): Transferable = object : Transferable {

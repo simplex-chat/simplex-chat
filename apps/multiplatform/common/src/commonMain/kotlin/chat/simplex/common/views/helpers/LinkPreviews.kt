@@ -41,7 +41,9 @@ import java.util.UUID
 
 private const val OG_SELECT_QUERY = "meta[property^=og:]"
 private const val ICON_SELECT_QUERY = "link[rel^=icon],link[rel^=apple-touch-icon],link[rel^=shortcut icon]"
-private val IMAGE_SUFFIXES = listOf(".jpg", ".png", ".ico", ".webp", ".gif")
+private val IMAGE_SUFFIXES = listOf(".jpg", ".png", ".webp", ".gif")
+private val UNDECODED_ICON_SUFFIXES = listOf(".ico", ".svg")
+private val UNDECODED_ICON_TYPES = listOf("image/x-icon", "image/vnd.microsoft.icon", "image/svg+xml")
 private const val MAX_LINK_PREVIEW_IMAGE_SIZE: Long = 16 * 1024 * 1024
 
 // Authenticator.setDefault is process-global. The mutex serializes preview fetches
@@ -233,10 +235,12 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
   }
 }
 
-private fun Document.iconHref(): String? {
-  val icons = select(ICON_SELECT_QUERY).toList().filter { it.attr("rel").contains("icon") }
-  return (icons.firstOrNull { !it.attr("href").substringBefore('?').lowercase().endsWith(".ico") } ?: icons.firstOrNull())?.attr("href")
-}
+private fun Document.iconHref(): String? =
+  select(ICON_SELECT_QUERY).firstOrNull { icon ->
+    icon.attr("rel").contains("icon") &&
+      UNDECODED_ICON_SUFFIXES.none { icon.attr("href").substringBefore('?').lowercase().endsWith(it) } &&
+      icon.attr("type").lowercase() !in UNDECODED_ICON_TYPES
+  }?.attr("href")
 
 private fun normalizeImageUri(u: URL, imageUri: String) = when {
   !imageUri.lowercase().startsWith("http") -> {

@@ -11,6 +11,7 @@ import chat.simplex.common.views.helpers.copyInputStreamToFile
 import chat.simplex.res.*
 import org.jetbrains.skia.ColorType
 import java.awt.RenderingHints
+import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.SystemFlavorMap
 import java.awt.datatransfer.Transferable
@@ -155,7 +156,7 @@ internal actual fun windowShowsPictures(): Boolean =
 
 internal actual fun ImageBitmap.rewrapped(): ImageBitmap = asSkiaBitmap().asComposeImageBitmap()
 
-internal actual fun <T> withPickedFilePath(uri: URI, open: (String) -> T): T = open(uri.toFile().absolutePath)
+internal actual fun <T> withPickedFile(uri: URI, read: (File) -> T): T = read(uri.toFile())
 
 actual fun resizeImageFileUri(uri: URI, maxSize: Int): String = chatResizeImageFileUri(uri.toFile().absolutePath, maxSize)
 
@@ -206,6 +207,11 @@ fun mapPictureFormatsToBytes() {
     addFlavorForUnencodedNative("DIB", windowsBitmapFlavor)
     addFlavorForUnencodedNative("TIFF", DataFlavor("image/tiff; class=java.io.InputStream"))
   }
+}
+
+fun clipboardPictureFile(): File? {
+  mapPictureFormatsToBytes()
+  return transferredPictureFile(Toolkit.getDefaultToolkit().systemClipboard.getContents(null))
 }
 
 fun transferredPictureFile(transferable: Transferable?): File? {

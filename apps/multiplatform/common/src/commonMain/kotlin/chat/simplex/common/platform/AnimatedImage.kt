@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import java.util.concurrent.ConcurrentHashMap
 
 private const val MAX_UNSPECIFIED_FRAME_DURATION_MS = 10
 private const val DEFAULT_FRAME_DURATION_MS = 100L
@@ -27,10 +28,20 @@ fun rememberAnimatedImage(picture: LoadedPicture, hidden: () -> Boolean = { fals
 @OptIn(ExperimentalCoroutinesApi::class)
 private val animationDecoder = Dispatchers.Default.limitedParallelism(2)
 
+internal val stoppedAnimations: MutableSet<PictureKey> = ConcurrentHashMap.newKeySet()
+
 internal suspend fun playAnimation(key: PictureKey, hidden: () -> Boolean, showFrame: (ImageBitmap) -> Unit) {
+  if (key in stoppedAnimations) return
   try {
-    val opened = openPicture(key)
-    if (opened is PictureResult.Opened) opened.value.use { playFrames(it, hidden, showFrame) }
+    awaitFramesAreSeen(hidden)
+    var playback: Playback? = null
+    while (true) {
+      val opened = openPicture(key)
+      if (opened !is PictureResult.Opened) return
+      val end = opened.value.use { picture -> playFrames(picture, playback ?: Playback(picture.info).also { playback = it }, hidden, showFrame) }
+      if (end == PlaybackEnd.Stopped) stoppedAnimations += key
+      if (end != PlaybackEnd.FrameFailed) return
+    }
   } catch (e: CancellationException) {
     throw e
   } catch (e: Throwable) {
@@ -38,11 +49,17 @@ internal suspend fun playAnimation(key: PictureKey, hidden: () -> Boolean, showF
   }
 }
 
-private suspend fun playFrames(picture: OpenedPicture, hidden: () -> Boolean, showFrame: (ImageBitmap) -> Unit) {
-  var playsLeft = picture.info.loopCount
+private class Playback(info: PictureInfo) {
+  var frames = info.frameCount
+  var playsLeft = info.loopCount
   var debt = 0
+}
+
+private enum class PlaybackEnd { Finished, Stopped, FrameFailed }
+
+private suspend fun playFrames(picture: OpenedPicture, playback: Playback, hidden: () -> Boolean, showFrame: (ImageBitmap) -> Unit): PlaybackEnd {
   while (true) {
-    repeat(picture.info.frameCount) {
+    for (index in 0 until playback.frames) {
       awaitFramesAreSeen(hidden)
       val awaitingFrame = System.nanoTime()
       withFrameNanos {}
@@ -50,19 +67,25 @@ private suspend fun playFrames(picture: OpenedPicture, hidden: () -> Boolean, sh
       val duration = picture.nextFrame()
       val decodedIn = (System.nanoTime() - startedDecoding) / 1_000_000
       if (duration < 0) {
-        Log.d(TAG, "Animation frame not decoded, stopping on the previous frame")
-        return
+        if (index == 0) {
+          Log.d(TAG, "Animation frame not decoded, stopping")
+          return PlaybackEnd.Stopped
+        }
+        Log.d(TAG, "Animation frame not decoded, playing the frames before it")
+        playback.frames = index
+        break
       }
-      debt = slowFrameDebt(debt, decodedIn > MAX_FRAME_DECODE_MS)
+      playback.debt = slowFrameDebt(playback.debt, decodedIn > MAX_FRAME_DECODE_MS)
       showFrame(picture.frame.rewrapped())
-      if (debt >= MAX_SLOW_FRAME_DEBT || !frameCostWithinBounds(decodedIn)) {
+      if (playback.debt >= MAX_SLOW_FRAME_DEBT || !frameCostWithinBounds(decodedIn)) {
         Log.d(TAG, "Animation too expensive to decode, stopping on this frame")
-        return
+        return PlaybackEnd.Stopped
       }
       delay(frameWait(frameDuration(duration), decodedIn) - (startedDecoding - awaitingFrame) / 1_000_000)
     }
-    if (playsLeft == 1) return
-    if (playsLeft > 1) playsLeft--
+    if (playback.playsLeft == 1) return PlaybackEnd.Finished
+    if (playback.playsLeft > 1) playback.playsLeft--
+    if (playback.frames < picture.info.frameCount) return PlaybackEnd.FrameFailed
   }
 }
 
