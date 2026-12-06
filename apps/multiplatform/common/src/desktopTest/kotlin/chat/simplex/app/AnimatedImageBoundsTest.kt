@@ -136,6 +136,21 @@ class AnimatedImageBoundsTest {
   }
 
   @Test
+  fun testAnimationOpenedAgainAfterAFrameThatFailsKeepsPlaying() {
+    val reopened = playingAnimation(1)
+    core.animate(reopened.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20), FakeFrame(Color.BLUE, 20, fails = true)))
+    val waiting = playingAnimation(6)
+    runBlocking(frameClock) {
+      val playing = (listOf(reopened) + (2..5).map(::playingAnimation)).map { key -> launch(Dispatchers.Default) { playAnimation(key, { false }) {} } }
+      awaitOpened(5)
+      val playingWaiting = launch(Dispatchers.Default) { playAnimation(waiting, { false }) {} }
+      withTimeout(10_000) { while (core.opened.toList().count { it == reopened } < 3) delay(10) }
+      assertFalse(waiting in core.opened)
+      (playing + playingWaiting).forEach { it.cancel() }
+    }
+  }
+
+  @Test
   fun testAnimationOpensWhenFivePlayingAnimationsAreHidden() {
     val hidden = mutableStateOf(false)
     val shown = playingAnimation(6)
