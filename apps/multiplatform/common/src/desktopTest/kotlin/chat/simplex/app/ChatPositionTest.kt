@@ -371,13 +371,13 @@ class ChatPositionTest {
     fun Content() {
       val noUnread = remember { mutableStateOf(0) }
       val items = remember { derivedStateOf { MergedItems.create(ChatModel.chatsContext.chatItems.value.asReversed(), noUnread, emptySet(), ChatModel.chatsContext.chatState, false) } }
-      val reversedItems = remember { derivedStateOf { ChatModel.chatsContext.chatItems.value.asReversed() } }
       val state = remember { mutableStateOf(listState) }
+      val topPadding = remember { mutableStateOf(TOP_PADDING) }
       mergedItems = items
       scope = rememberCoroutineScope()
       selection.listState = state
       selection.mergedItemsState = items
-      SmallScrollOnNewMessage(state, reversedItems)
+      KeepChatPosition(state, items, topPadding, selection)
       LazyColumn(state = listState, reverseLayout = true, contentPadding = PaddingValues(top = TOP_PADDING.dp)) {
         itemsIndexed(items.value.items, key = { _, merged -> keyForItem(merged.newest().item) }) { _, merged ->
           val item = merged.newest().item

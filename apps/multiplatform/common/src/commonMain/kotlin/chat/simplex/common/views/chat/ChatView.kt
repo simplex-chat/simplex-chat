@@ -1926,7 +1926,7 @@ fun BoxScope.ChatItemsList(
       }
     }
   }
-  SmallScrollOnNewMessage(listState, reversedChatItems)
+  KeepChatPosition(listState, mergedItems, topPaddingToContentPx, LocalSelectionManager.current)
   val finishedInitialComposition = remember { mutableStateOf(false) }
   NotifyChatListOnFinishingComposition(finishedInitialComposition, chatInfo, revealedItems, listState, onComposed)
 
@@ -2561,41 +2561,87 @@ private fun lastItemsLoaded(chatsCtx: ChatModel.ChatsContext): Boolean {
   return chatState.splits.value.isEmpty() || chatState.splits.value.firstOrNull() != chatsCtx.chatItems.value.lastOrNull()?.id
 }
 
-// TODO: in extra rare case when after loading last items only 1 item is loaded, the view will jump like when receiving new message
-// can be reproduced by forwarding a message to notes that is (ChatPagination.INITIAL_COUNT - 1) away from bottom and going to that message
+private class ChatPositionRecord(var items: MergedItems) {
+  var selectionNewestId: Long? = null
+}
+
 @Composable
-internal fun SmallScrollOnNewMessage(listState: State<LazyListState>, reversedChatItems: State<List<ChatItem>>) {
+internal fun KeepChatPosition(listState: State<LazyListState>, mergedItems: State<MergedItems>, topPaddingToContentPx: State<Int>, selectionManager: SelectionManager?) {
+  val items = mergedItems.value
   val scrollDistance = with(LocalDensity.current) { -39.dp.toPx() }
-  LaunchedEffect(Unit) {
-    var prevTotalItems = listState.value.layoutInfo.totalItemsCount
-    var newestItemId = reversedChatItems.value.firstOrNull()?.id
-    snapshotFlow { listState.value.layoutInfo.totalItemsCount }
-      .distinctUntilChanged()
-      .drop(1)
-      .collect {
-        val diff = listState.value.layoutInfo.totalItemsCount - prevTotalItems
-        val sameNewestItem = newestItemId == reversedChatItems.value.firstOrNull()?.id
-        prevTotalItems = listState.value.layoutInfo.totalItemsCount
-        newestItemId = reversedChatItems.value.firstOrNull()?.id
-        if (diff < 1 || diff > 2 || sameNewestItem) {
-          return@collect
-        }
-        try {
-          if (listState.value.firstVisibleItemIndex == 0 || listState.value.firstVisibleItemIndex == 1) {
-            if (appPlatform.isAndroid) listState.value.animateScrollToItem(0) else listState.value.scrollToItem(0)
-          } else {
-            if (appPlatform.isAndroid) listState.value.animateScrollBy(scrollDistance) else listState.value.scrollBy(scrollDistance)
-          }
-        } catch (e: CancellationException) {
-          /**
-           * When you tap and hold a finger on a lazy column with reversedChatItems, and then you receive a message,
-           * this coroutine will be canceled with the message "Current mutation had a higher priority" because of animatedScroll.
-           * Which breaks auto-scrolling to bottom. So just ignoring the exception
-           * */
-        } catch (e: IllegalArgumentException) {
-          Log.e(TAG, "Failed to scroll: ${e.stackTraceToString()}")
-        }
+  val scope = rememberCoroutineScope()
+  val record = remember { ChatPositionRecord(items) }
+  SideEffect {
+    val previous = record.items
+    if (previous === items) return@SideEffect
+    record.items = items
+    val state = listState.value
+    val atBottom = state.firstVisibleItemIndex == 0
+    val selecting = selectionManager?.selectionState == SelectionState.Selecting
+    if (!state.isScrollInProgress && (!atBottom || selecting)) {
+      if (atBottom && record.selectionNewestId == null) {
+        record.selectionNewestId = previous.items.firstOrNull()?.newest()?.item?.id
       }
+      val top = topItemPosition(state.layoutInfo, topPaddingToContentPx.value, previous, items)
+      if (top != null) state.requestScrollToItem(top.first, top.second)
+    }
+    val newest = items.items.firstOrNull()?.newest()?.item ?: return@SideEffect
+    val previousNewest = previous.items.firstOrNull()?.newest()?.item ?: return@SideEffect
+    val newestAdded = newest.id != previousNewest.id && items.indexInParentItems.containsKey(previousNewest.id) && previous.splits.firstOrNull()?.indexRangeInParentItems?.first != 0
+    if (!newestAdded) return@SideEffect
+    when {
+      atBottom && (newest.chatDir.sent || !selecting) -> scope.launch {
+        scrollIgnoringErrors { if (appPlatform.isAndroid) state.animateScrollToItem(0) else state.scrollToItem(0) }
+      }
+      !atBottom && newest.chatDir.sent -> scope.launch {
+        scrollIgnoringErrors { if (appPlatform.isAndroid) state.animateScrollBy(scrollDistance) else state.scrollBy(scrollDistance) }
+      }
+    }
+  }
+  if (selectionManager != null) {
+    LaunchedEffect(selectionManager) {
+      snapshotFlow { selectionManager.selectionState == SelectionState.Selecting }
+        .filter { !it }
+        .collect {
+          val newestId = record.selectionNewestId ?: return@collect
+          record.selectionNewestId = null
+          val index = mergedItems.value.indexInParentItems[newestId]
+          if (index != null && listState.value.firstVisibleItemIndex <= index) {
+            scrollIgnoringErrors { listState.value.scrollToItem(0) }
+          }
+        }
+    }
+  }
+}
+
+private fun topItemPosition(layoutInfo: LazyListLayoutInfo, topPaddingToContentPx: Int, previous: MergedItems, current: MergedItems): Pair<Int, Int>? {
+  val visible = layoutInfo.visibleItemsInfo
+  val top = visible.indexOfLast { it.offset < layoutInfo.viewportEndOffset - topPaddingToContentPx }
+  if (top < 0) return null
+  val topEdge = visible[top].offset + visible[top].size
+  fun newIndex(id: Long?): Int? = id?.let { current.indexInParentItems[it] }
+  for (i in top downTo 0) {
+    val info = visible[i]
+    val index = newIndex((info.key as? ChatViewItemKey)?.first) ?: continue
+    val newer = newIndex(previous.items.getOrNull(info.index - 1)?.newest()?.item?.id)
+    if (newer != null && newer >= index) continue
+    val edge = if (i == top) topEdge else min(topEdge, layoutInfo.viewportEndOffset)
+    return if (index < current.items.lastIndex) index + 1 to -edge else index to -info.offset
+  }
+  return null
+}
+
+private suspend fun scrollIgnoringErrors(scroll: suspend () -> Unit) {
+  try {
+    scroll()
+  } catch (e: CancellationException) {
+    /**
+     * When you tap and hold a finger on a lazy column with reversedChatItems, and then you receive a message,
+     * this coroutine will be canceled with the message "Current mutation had a higher priority" because of animatedScroll.
+     * Which breaks auto-scrolling to bottom. So just ignoring the exception
+     * */
+  } catch (e: IllegalArgumentException) {
+    Log.e(TAG, "Failed to scroll: ${e.stackTraceToString()}")
   }
 }
 

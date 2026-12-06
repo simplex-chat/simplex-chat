@@ -3494,11 +3494,16 @@ enum ContentFilter: CaseIterable {
 
 extension EndlessScrollView where ScrollItem == MergedItem {
     func updateItemsKeepingPosition(_ items: [MergedItem], itemAdded: Bool) {
+        let atBottom = listState.firstVisibleItemIndex == 0
+        let sent = items.first?.id != listState.items.first?.id && items.first?.newest().item.chatDir.sent == true
+        if !atBottom && !listState.isScrolling && !listState.isAnimatedScrolling {
+            anchorOnTopVisibleItem(items)
+        }
         updateItems(items)
         if itemAdded {
-            if listState.firstVisibleItemIndex < 2 {
+            if atBottom {
                 scrollToBottomAnimated()
-            } else {
+            } else if sent {
                 scroll(by: 34)
             }
         }
