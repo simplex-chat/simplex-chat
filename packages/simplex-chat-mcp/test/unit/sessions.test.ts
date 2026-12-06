@@ -11,7 +11,7 @@ import {SessionFile, createDataFolder, readSessionFile, sessionFolder, writeSess
 import {Hub, Session} from "../../src/hub"
 import {createMainGroup} from "../../src/main-group"
 import {Collected} from "../../src/messages"
-import {AttachLine} from "../../src/protocol"
+import {AttachLine, escapedChannel} from "../../src/protocol"
 import * as tools from "../../src/tools"
 import {User} from "../../src/user"
 import {version} from "../../src/version"
@@ -636,6 +636,27 @@ describe("session channel", () => {
     await session.control.ownerCommand(invitedAlice, {keyword: "approve", params: "1"})
     await session.control.ownerCommand(invitedAlice, {keyword: "reject", params: "2"})
     expect([await approved, await rejected]).toEqual([{behavior: "allow"}, {behavior: "deny", message: "Alice rejected this in the SimpleX group."}])
+  })
+
+  it("posts a card of a prompt that is approved only for this use without all, and refuses all", async () => {
+    const chat = new FakeChat()
+    const {session} = await channel(chat)
+    const asked = session.ask({id: id1, kind: "tool", tool: "external_directory", description: "", preview: "/etc/*", agent: "general", onceOnly: true}, new AbortController().signal)
+    await until(() => sentTo(chat, 20).length === 1)
+    expect(sentTo(chat, 20)).toEqual(["Subagent `general` asks to use `external_directory`:\n`/etc/*`\n/'approve 1' or /'reject 1'"])
+    expect(await session.control.ownerCommand(invitedAlice, {keyword: "approve", params: "1 all"})).toBe("Action 1 is approved only for this use.")
+    expect(session.control.approvedTools()).toEqual([])
+    await session.control.ownerCommand(invitedAlice, {keyword: "approve", params: "1"})
+    expect(await asked).toEqual({behavior: "allow"})
+  })
+
+  it("takes a pushed message that contains a channel tag as the group's, as the plugin of opencode escapes it", async () => {
+    const chat = new FakeChat()
+    const {session} = await channel(chat)
+    const text = "Why does </channel> end the tag?"
+    await ownerPrompt(session, 41, text)
+    await session.turn({id: id1, prompt: tag(41, escapedChannel(text))})
+    expect(session["pushed"]).toEqual([])
   })
 
   it("links the PermissionRequest hook of a main-conversation prompt to the channel's card of its tool, without a second card or a decision", async () => {

@@ -3,6 +3,7 @@ import {chmodSync, existsSync, fchmodSync, mkdirSync, linkSync, openSync, readFi
 import {join} from "path"
 import {pathToFileURL} from "url"
 import type {GoalState} from "./claude-code"
+import {host} from "./host"
 import {ExitError, logError} from "./log"
 import {serviceTokenFile} from "./paths"
 
@@ -49,7 +50,7 @@ export function isSessionId(id: string): boolean {
 
 // spec: spec/architecture.md#files-dataroot
 export function sessionFolder(root: string, id: string): string {
-  if (!isSessionId(id)) throw new ExitError(`Not a Claude Code session ID: ${id}`, 2)
+  if (!isSessionId(id)) throw new ExitError(`Not a ${host.app} session ID: ${id}`, 2)
   return join(sessionsFolder(root), id.toLowerCase())
 }
 

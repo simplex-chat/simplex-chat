@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "./host-option"
 import {homedir} from "os"
 import {join, resolve} from "path"
 import {Mode} from "./actions"
@@ -20,6 +21,8 @@ export const helpText = `Usage:
   simplex-mcp hook ask                 Claude Code PermissionRequest and Elicitation hooks (run by the plugin)
   simplex-mcp link                     show the Main group link, or its owners
   simplex-mcp reset-owners             replace the Main group and its owners
+  simplex-mcp link --opencode          the same for the plugin of opencode,
+  simplex-mcp reset-owners --opencode  whose data folder is ~/.simplex-mcp-opencode
 
 Claude Code plugin:
   /plugin marketplace add https://raw.githubusercontent.com/simplex-chat/simplex-chat/master/.claude-plugin/marketplace.json

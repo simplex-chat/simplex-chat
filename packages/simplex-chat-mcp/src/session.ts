@@ -8,7 +8,7 @@ import {Config, ConfigError, defaultConfig, interactive, readConfig} from "./con
 import {dataRoot, isSessionId} from "./files"
 import {ExitError, errorText, logError} from "./log"
 import {ToolCall} from "./messages"
-import {AttachLine, CallLine, PermissionRequest, SessionRequest, unattendedStatus} from "./protocol"
+import {AttachLine, CallLine, PermissionRequest, SessionRequest, stoppingStatus, unattendedStatus, unknownSessionStatus} from "./protocol"
 import {SocketError, isNotRunning} from "./socket"
 import {ToolName, instructions, registerTools, replyTool} from "./tools"
 import {version} from "./version"
@@ -16,13 +16,11 @@ import {version} from "./version"
 const serviceStopped = "The SimpleX service stopped; repeat the call."
 // spec: spec/architecture.md#session-unattendedrun
 const unattendedRun = "This Claude Code run is not interactive, so it has no SimpleX group; the SimpleX tools work in interactive sessions."
-const unknownSessionStatus = 409
-const stoppingStatus = 503
 const callAttempts = 2
 const firstRetry = 1_000
-const lastRetry = 30_000
+export const lastRetry = 30_000
 // spec: spec/architecture.md#session-unattendedrun
-const channelInstructions = `Members of the SimpleX group of this session talk to you in the simplex channel.
+export const channelInstructions = `Members of the SimpleX group of this session talk to you in the simplex channel.
 Each of their messages is delivered to you as a prompt with these attributes:
 - \`from\`: the sender's name;
 - \`item\`: the ID of the message;
@@ -107,7 +105,7 @@ export async function startSession(env: NodeJS.ProcessEnv = process.env, io: Ses
   if (configError === undefined) link.start()
 }
 
-class ServiceLink {
+export class ServiceLink {
   private connecting?: Promise<void>
   private attach?: AbortController
   private closed = false
@@ -116,7 +114,7 @@ class ServiceLink {
   private retryTimer?: NodeJS.Timeout
   private readonly approvedTools = new WeakMap<AbortController, Map<string, string>>()
 
-  constructor(private readonly client: ServiceClient, private readonly request: SessionRequest, private readonly io: SessionIo, private readonly onLine: (line: unknown) => void) {}
+  constructor(private readonly client: ServiceClient, private readonly request: SessionRequest, private readonly io: Pick<SessionIo, "spawnService" | "version">, private readonly onLine: (line: unknown) => void) {}
 
   // spec: spec/architecture.md#session-servicelink-approvedby
   approvedBy(tool: string): string | undefined {

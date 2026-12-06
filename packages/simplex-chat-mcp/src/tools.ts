@@ -7,6 +7,8 @@ import {CallToolResult, JsonSchemaType, McpServer, ServerContext, fromJsonSchema
 import {CEvt, CR, ChatEvent, T} from "@simplex-chat/types"
 import {api, core} from "simplex-chat"
 import {Action, Actions, Attachment, ConnRef, ConnectAction, DownloadAction, LeaveAction, Mode, NewAction, SendAction, Standing, Subject, ToolError, hasUnknownServers, isDecided} from "./actions"
+import {hosts} from "./host"
+import {commonRoot} from "./paths"
 import {chatErrorOf, chatErrorText, errorText, fileError, fullDomainName, logError, oneLine} from "./log"
 import {
   Changes,
@@ -746,7 +748,7 @@ A preference of the group can refuse it, for example when files and media are of
 }
 
 // spec: spec/architecture.md#tools-definitions
-const definitions: ToolDefinition[] = [
+export const definitions: ToolDefinition[] = [
   {name: "connect", description: connectDescription, inputSchema: connectSchema, outputSchema: connectOutput, action: true},
   {name: "send", description: sendDescription, inputSchema: sendSchema, outputSchema: sendOutput, action: true},
   {name: "receive", description: receiveDescription, inputSchema: receiveSchema, outputSchema: receiveOutput, action: false},
@@ -1306,7 +1308,7 @@ export class AgentTools {
     const home = homedir()
     const data = this.agent.data
     const within = (folder: string): boolean => path.startsWith(`${realFolder(folder)}${sep}`)
-    return refusedName.test(basename(path)) || within(join(home, ".ssh")) || within(join(home, ".gnupg")) || ((within(this.agent.dataRoot ?? data) || within(join(home, ".simplex-mcp"))) && !within(join(data, "files")))
+    return refusedName.test(basename(path)) || within(join(home, ".ssh")) || within(join(home, ".gnupg")) || ((within(commonRoot(this.agent.dataRoot ?? data)) || hosts.some(({dataFolder}) => within(join(home, dataFolder)))) && !within(join(data, "files")))
   }
 
   // spec: spec/architecture.md#tools-agenttools-attachment

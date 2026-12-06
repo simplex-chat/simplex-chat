@@ -44,8 +44,18 @@ export function log(line: string): void {
 }
 
 // spec: spec/architecture.md#log-log
+let writeError = (line: string): void => {
+  process.stderr.write(line)
+}
+
+// spec: spec/architecture.md#log-log
+export function logErrorsTo(write: (line: string) => void): void {
+  writeError = write
+}
+
+// spec: spec/architecture.md#log-log
 export function logError(context: string, error: unknown): void {
-  process.stderr.write(`${context}: ${errorText(error)}\n`)
+  writeError(`${context}: ${errorText(error)}\n`)
 }
 
 // spec: spec/architecture.md#log-errortext

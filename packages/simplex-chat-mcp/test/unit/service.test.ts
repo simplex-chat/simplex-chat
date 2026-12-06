@@ -12,6 +12,7 @@ import {Mode} from "../../src/actions"
 import {ServiceClient} from "../../src/client"
 import {defaultConfig} from "../../src/config"
 import {LockedError, createDataFolder, readSessionFile, serviceToken, sessionFolder, socketPath, writeSessionFile} from "../../src/files"
+import {host} from "../../src/host"
 import {protocolVersion} from "../../src/protocol"
 import {HubLike, Service, ServiceDeps, SessionLike, processStart, productionDeps, runService} from "../../src/service"
 import * as socket from "../../src/socket"
@@ -749,6 +750,33 @@ describe("service", () => {
     await second.attached
   })
 
+  it("sends a prompt to the newest attachment only, when a process of the host can attach twice, and other lines to all", async () => {
+    storeSession(id1, 1, "app")
+    const {d, agents} = deps(root)
+    service = await Service.start(d, readDefaultConfig)
+    await post("/session", {id: id1, pid: 300, project: "/p/app", config: defaultConfig})
+    const controller = new AbortController()
+    const first = attach(id1, controller.signal, 300)
+    await first.firstLine
+    const second = attach(id1, controller.signal, 300)
+    await second.firstLine
+    const tools = {tools: [{tool: "bash", approvedBy: "Alice"}]}
+    const prompt = {prompt: {text: "hi", from: "Alice", item: 7}}
+    try {
+      host.oneSessionPerProcess = false
+      agents[0].onLine!(prompt)
+      agents[0].onLine!(tools)
+    } finally {
+      host.oneSessionPerProcess = true
+    }
+    await until(() => first.lines.length === 2 && second.lines.length === 3)
+    expect(first.lines.slice(1)).toEqual([tools])
+    expect(second.lines.slice(1)).toEqual([prompt, tools])
+    controller.abort()
+    await first.attached
+    await second.attached
+  })
+
   it("reads the start time of a running process, the same at each read and another for a later process, and nothing for a process that does not run or an ID that is not a positive integer", async () => {
     const reads = ["linux", "darwin", "win32"].includes(process.platform)
     const start = await processStart(process.pid)
@@ -1295,6 +1323,7 @@ describe("service", () => {
     expect(await requestJson(socketPath(root), token, "GET", "/status")).toEqual({
       version: "0.2.0",
       protocol: protocolVersion,
+      host: "claude-code",
       mainGroup: "SimpleX MCP",
       owner: {owners: []},
       sessions: [{number: 1, name: "1 · app", attached: 0}],

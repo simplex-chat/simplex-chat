@@ -4,7 +4,7 @@
 
 `@simplex-chat/mcp` is a local server that gives an AI agent its own presence on the SimpleX network. The agent connects to people, bots, groups, channels and directories, as itself or incognito, sends messages and files, and receives all the responses, with the files people send it. Bots tell it which commands they understand, so every bot on the network becomes a service the agent can use. You supervise the agent from its control chat in SimpleX: it asks there before it connects, sends, downloads a file or leaves, and you approve or reject from your phone with one tap, or approve all its messages to a chat you trust, or all files from it. Six tools cover it: `connect`, `send`, `receive`, `download`, `list`, `leave`. Setup is one command to start the agent, a scan to join its control chat, and one command to add it to Claude Code.
 
-The package is also a Claude Code plugin, which gives each Claude Code session its own SimpleX group. There you prompt the session, approve its actions and tool use, and read its answers, see [Claude Code plugin](#claude-code-plugin).
+The package is also a Claude Code plugin, which gives each Claude Code session its own SimpleX group. There you prompt the session, approve its actions and tool use, and read its answers, see [Claude Code plugin](#claude-code-plugin). It is a plugin of opencode as well, see [opencode plugin](#opencode-plugin).
 
 What it isn't:
 - **Not a directory or a search service.** The agent reaches chats through links, SimpleX names and the directories it connects to.
@@ -35,6 +35,7 @@ Status: v0.3. [`TESTING.md`](TESTING.md) describes a local build and test. The d
 - [Data folder](#data-folder)
 - [Security](#security)
 - [Claude Code plugin](#claude-code-plugin)
+- [opencode plugin](#opencode-plugin)
 
 ## Requirements
 
@@ -907,3 +908,120 @@ The folders, and the files the service writes, are readable only by the user, ex
 - The plugin refuses to send private keys and the files of its data folder, except the files under `files/` of the session's own folder.
 - Peers of a chat see the profile `Claude`, or a random profile in a chat connected incognito.
 - These protections hold against Claude's tools, but not against a shell running as the same user. Such a shell can read the data folder, with the token and the chat databases, and send requests to the service.
+
+## opencode plugin
+
+The plugin gives every opencode session its own SimpleX group, as the [Claude Code plugin](#claude-code-plugin) does for Claude Code. [The Main group](#the-main-group), [the sessions' groups](#sessions-and-their-groups), the rights of their members, the cards and the texts of a turn are the same. Peers and groups see the profile `opencode`. It was checked with opencode 1.19.5 and 1.19.6.
+
+### Install in opencode
+
+Add the plugin to `opencode.json`, with options when you want them, and the tools that you want to approve:
+
+```json
+{
+  "plugin": [["@simplex-chat/mcp", {"main_group": "opencode Control", "expire_hours": 23}]],
+  "permission": {"bash": "ask", "edit": "ask", "webfetch": "ask", "read": {"*": "allow", "*.env": "ask", "*.env.*": "ask", "*.env.example": "allow"}},
+  "agent": {"plan": {"permission": {"edit": "deny"}}, "explore": {"permission": {"edit": "deny"}}}
+}
+```
+
+opencode asks only for the tools that its `permission` names. Without it, it asks only for folders outside of the project, for `.env` files that the agent opens with `read` and for a call that the model repeats, and whoever can prompt in the group can have commands run and files changed without an approval. `permission` replaces the rules of opencode's agents: the rules of `read` apply to each of them, and the last line keeps `plan` and `explore` from editing. The SimpleX tools ask when a rule for them, such as `simplex_send`, or for every tool says so; approvals of their actions are asked for in any case.
+
+opencode's [security policy](https://github.com/anomalyco/opencode/blob/v1.19.5/SECURITY.md) says of its permissions: "The permission system exists as a UX feature to help users stay aware of what actions the agent is taking - it prompts for confirmation before executing commands, writing files, etc. However, it is not designed to provide security isolation." and: "If you need true isolation, run OpenCode inside a Docker container or VM." An approval in the group is an answer to these prompts. Run opencode in a container or a virtual machine when people who may not approve can prompt it, or when it works on files you don't trust.
+
+The options are those of [Claude Code's plugin](#options), except that `approve` can't be `host`: opencode has no prompt of its own that it shows before every action, so the actions are approved in the group. Instead of the package name, the entry can be the absolute path of an unpacked package. `node` of version 22 or later must be on the `PATH` of opencode, because the service runs in Node.js and opencode in its own runtime.
+
+While the Main group has no owner, opencode shows the command that prints its link. Run it in another terminal:
+
+```
+npx -y @simplex-chat/mcp@VERSION link --opencode
+```
+
+`reset-owners` takes `--opencode` too.
+
+### Sessions of opencode
+
+| When | What happens |
+|---|---|
+| opencode starts in a project with sessions that have groups | The group of the newest of them is connected, of those that no other opencode process has. Prompts sent there run in that session. `opencode --continue` shows it in the terminal. |
+| `opencode serve` or `opencode web` starts in a project without such a session | The plugin creates a session with a group, so that the first prompt can come from the group. |
+| The terminal interface starts in a project without any session | The same after 2 seconds, unless you opened a session first. The terminal shows the new session. |
+| The terminal interface starts in a project with sessions, none of which has a free group | Nothing until you type a prompt: the terminal may show one of those sessions. |
+| A session is created, or gets a prompt | It gets a group, or its group is connected. |
+| A subagent works | Its steps and its permission requests are shown in the group of the session that started it. |
+
+Groups are opened by the terminal interface, `opencode serve` and `opencode web`. `opencode serve` and `opencode web` load plugins at the first request for a project, so open the project once in a client. `opencode run`, the minimal interface `opencode --mini` and the other commands open no group.
+
+### Permissions and questions
+
+- A permission that opencode's configuration asks for is a card in the group: `/approve N`, `/approve N all` for the rest of the session, or `/reject N`. The configuration applies first, so a tool with `allow` runs without a card, and one with `deny` doesn't run.
+- The card names opencode's permission, such as `bash`, `edit` or `external_directory`, and shows the command with its folder, each changed file with its destination and the diff, the folders, or the fields that the tool has, for an MCP tool all of its input. The further lines of a command, a path or a value start with two blanks, a backtick is shown as `ˋ`, and a control or invisible character by its code.
+- A request over 3,000 bytes or 60 lines can only be rejected in the group; approve it in opencode. A diff over 6,000 bytes or 150 lines is replaced with its number of lines.
+- `external_directory` and `doom_loop`, a call that the model repeats, are approved each time, without `all`.
+- opencode shows its own dialog at the same time. The first answer applies. When you answer in opencode, the card ends.
+- A card also ends when its turn is interrupted or its tool call ends. It can't be approved after that.
+- `/approve N all` is kept by the service, not in opencode, and ends with opencode's process, with the service, or with `/revoke`.
+- A request that gets no card, or whose card expired, is announced by a line. Answer it in opencode.
+- After a rejection, opencode passes the text to the model, which goes on without the tool. When other permissions of that session are pending, opencode rejects them too and ends the turn.
+- A question of the agent is a card. Tap one of its options, or reply to it in your own words.
+
+Where the plugin opens groups, it checks these calls of the agent by opencode's rules, in the main session and in subagents:
+
+- A command runs after a request, when the rules allow any command that no other rule names, or when it consists of plain steps and the rules allow each of them, those of "Allow always" included. Any other is refused, and the agent is told to pass it to a shell, such as `bash -c '...'`, or, when the rules deny that, to write plain steps. A plain step has words without variables, escapes and redirections, other than to `/dev/null`; with `*` or `?` only while no rule for `bash` asks for or denies particular commands; the first may be `cd` to a folder below the one of the call. A step is evaluated as written and without its quotes and repeated blanks. The commands that you type in opencode are not checked.
+- With rules that allow commands by default, such as `{"*": "allow", "rm *": "ask"}`, opencode alone evaluates the commands.
+- "Allow always" for a shell, such as `bash *`, allows any command that is passed to it, for everyone who prompts, until opencode ends.
+- A path argument of a tool that leads through a link is refused with the name of its real place, unless the rules allow that place. A link without a target is refused. The paths are checked again before an approval of the group is sent to opencode, and a line says when it is not sent.
+- A file is not moved by a patch to a place with stricter rules.
+- A file in a subfolder is not read when the instructions that opencode would add from there are a link to a place out of the project that the rules don't allow, or to one with stricter rules.
+- A card shows the diff of a file only when the rules allow to read it, and otherwise the text that the agent gave for the change.
+- A reference with `@` in the prompt that the agent writes for a subagent is kept only when the rules allow the file, or every agent.
+- A subagent is continued only by the session that started it.
+
+The checks were made for opencode 1.19.5 and tested with 1.19.6. They cover these calls, and they don't isolate the agent.
+
+### What differs from Claude Code
+
+- In place of the limits of a plan, the end line shows the accumulated cost of the session, such as `session cost $7.06`, with that of its subagents. opencode computes it in US dollars from the tokens and the prices of its model configuration (`cost`), and keeps it across restarts. Requests for a session's title are not in it, an undo lowers it, and a fork starts with the cost of its original. Without prices, no cost is shown.
+- The title, the goal and the recap of a session, and the account are not shown.
+- A line is posted when a turn is interrupted in opencode, when it ends without an answer, and when opencode repeats a request, as at a rate limit.
+- A session stays connected while opencode runs.
+- Prompts of the group run with the agent, the model and the variant that the session has.
+- The tools have the prefix `simplex_`, such as `simplex_send`.
+
+### opencode 2
+
+The same entry, `"plugin": ["@simplex-chat/mcp"]` or `"plugins": ["@simplex-chat/mcp"]`, loads the plugin in opencode 2, which reads the `permission` of opencode 1 as its `permissions`. It was checked with opencode 2.4.3. The groups, cards, texts and checks of opencode 1 apply, with these differences:
+
+| When | What happens |
+|---|---|
+| opencode's background service loads a project, for a terminal, the web or desktop app, `opencode run`, an automation or the move of a session | The plugin of that project connects the group of the newest session that has one and that no other process has, or else creates a session with a group. |
+| The first terminal opens the project and shows no session | It shows the session that the plugin created, when the plugin created one. |
+| The plugin has a notice, such as the command of the Main group link | Each terminal of the project shows it. |
+| The last terminal of the background service is closed | The groups stay connected, and prompts of the groups run, until opencode unloads the project, 60 minutes after its last activity by default (`experimental.location_idle_timeout`). |
+| `opencode --standalone` starts | Its private server opens groups once its terminal is there, and again when it loads the project anew while that terminal runs. |
+| `opencode run` runs a prompt while the background service runs | Its session gets a group, as it runs in the service. |
+| `opencode run --standalone` runs a prompt, or `opencode run` without the service | Its session gets no group. |
+| An editor runs a session through `opencode acp` | Its session gets no group, as it runs in a private server without a terminal. |
+
+- "Allow always", given in opencode, is kept by opencode for the project, also after a restart, and is shown and removed there. `/approve N all` in the group is kept by the service, as with opencode 1. It applies to the calls that the model makes in the session and its subagents, after their paths, and those of the open calls of programs of Code Mode, are checked again. It doesn't apply to an automation of opencode: its creation and the other requests of the tools `automation_…`, the calls of its programs, the start of its subagent and the calls of that subagent and of its subagents. Nor does it cover a session, with its subagents, from the step after an automation's prompt or after a message of OpenCode Console's watches (opencode's flag `console_watches`) to the step after a person's prompt. Each prompt that doesn't come from an automation counts as a person's, such as one of the group or of opencode's terminal, once the plugin has seen it; after a restart of opencode, such a session waits for a new one.
+- A question is answered in the group or in opencode's form; the first answer applies, and the other one ends. When the rules ask for the permission `question`, the group shows the request for it and the question at once; an answer to the question ends that request, and its card ends with the call.
+- A command is checked by its steps, each as written and without its quotes and repeated blanks. One that the rules for `shell` deny in either form is refused. Unless these rules allow every command, as `{"shell": "allow"}` does, these commands are asked for as a whole:
+  - one that is not plain steps, such as one with `>`, `$(…)` or `eval`;
+  - one with a step whose forms the rules treat differently;
+  - one with a step with `*` or `?`, while a rule asks for or denies particular commands;
+  - one that changes to a folder out of the project, and while `CDPATH` is set, one that changes to any folder.
+
+  Once someone approves it, opencode's own requests for its parts are allowed. An "Allow always" given to another request doesn't answer it. A rejection in opencode without a message ends the turn, and one with a message ends the call, as with opencode's own requests. "Allow always" saves the command when it has no `*`, `?` or `\`, which opencode would read as a pattern, and the rules don't allow it already. When a saved "Allow always" allows the whole command without a question, opencode's request for its parts is asked for, unless opencode allows all of them and a saved "Allow always" allows at least one. Inside a program of Code Mode, such a command is refused.
+- The command that an automation of opencode stores is checked the same way when the automation is created, and asked for as a whole when it is not plain.
+- The paths of `generate_image` and `generate_video`, the images and videos they read and the path they write to, are checked when the tool is called. They write their files later, in the background; the further videos of one call, `clip-1.mp4`, `clip-2.mp4` and so on, are written beside the path without a check. A request of such a background job stays open after the turn. The folder that `opencode_session_move` moves a session to is checked as well, also when the model calls the tool by its Code Mode name, `opencode.session.move`. With opencode's flag `machines`, a path of another machine is left as written, and the tool `cd` is refused, as the checks resolve paths in the project's folder; set the folder of a command with its `workdir`.
+- A path that starts with `~` is in the home folder. The instructions that opencode adds after a read, `AGENTS.md` or `CLAUDE.md`, are checked in the folders from the real place of the file up to the project. On macOS, the rules for paths ignore case, as opencode's do. On Windows, a path such as `/c/x`, `/c:/x`, `/cygdrive/c/x` or `/mnt/c/x` is `C:/x`, and `~\` starts a path in the home folder, as in opencode.
+- opencode 2 doesn't add the files of `@` references in the prompt of a subagent, so the plugin leaves them as they are. A subagent is continued only by the session that started it, which opencode checks itself.
+- A subagent runs in the background: it is shown from the start of its session to the end of its work.
+- The cost in the end line includes the requests for the session's title, as opencode 2 counts them.
+- The SimpleX tools are called directly, not from a program of Code Mode.
+- The checks cover the calls of tools. With opencode's flag `full_codemode`, a program of Code Mode also reads and writes files itself, without such calls.
+- The checks apply in every session, also in one without a group, such as one of `opencode run --standalone`, `opencode acp` or an automation, and while an invalid option of the plugin keeps it from opening groups. `opencode run` rejects their requests, also that for a command as a whole, unless it runs with `--auto`, which approves each of them.
+
+### Data folder of opencode
+
+The data folder is `~/.simplex-mcp-opencode`, or `_opencode/` in the folder of `SIMPLEX_MCP_HOME`, so that Claude Code and opencode never share one. It has the files of [Claude Code's plugin](#plugin-data-folder), and `_records/` with the state of each session. Each machine and each container needs its own data folder, as with [Claude Code](#shared-settings).

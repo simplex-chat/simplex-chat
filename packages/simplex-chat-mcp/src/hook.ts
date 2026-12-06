@@ -6,7 +6,7 @@ import {interactive, interactiveEntrypoint, readConfig} from "./config"
 import {dataRoot} from "./files"
 import {errorText, logError, oneLine} from "./log"
 import {duration} from "./messages"
-import {AskLine, Decision, Failure, Prompt, Question, Step, TaskEnd, TaskStatus, TitleReply, TurnRequest} from "./protocol"
+import {AskLine, Decision, Failure, Prompt, Question, Step, TaskEnd, TaskStatus, TitleReply, TurnRequest, unknownSessionStatus} from "./protocol"
 import {qrCodeText} from "./qr"
 import {claudePid} from "./service-request"
 import {SocketError, isNotRunning} from "./socket"
@@ -14,7 +14,6 @@ import {version} from "./version"
 
 const minNodeMajor = 22
 const serviceStopped = "The SimpleX service stopped; it starts again with the next tool call."
-const unknownSession = 409
 const turnAttempts = 15
 const turnRetryMs = 1_000
 // spec: spec/api.md#plugin-commands
@@ -240,7 +239,7 @@ export async function turn(stdin: string, env: NodeJS.ProcessEnv = process.env, 
         await client.request("POST", "/turn", request)
         break
       } catch (error) {
-        if (!(error instanceof SocketError && error.status === unknownSession) || attempt === turnAttempts) throw error
+        if (!(error instanceof SocketError && error.status === unknownSessionStatus) || attempt === turnAttempts) throw error
         await new Promise(resolve => setTimeout(resolve, retryMs))
       }
     }
@@ -425,6 +424,11 @@ function usageOf(tail: string, promptId: string, {at, usage}: AnswerUsage): stri
   }
   const written = [...output.values()].reduce((sum, tokens) => sum + tokens, 0)
   const context = count(usage.input_tokens) + count(usage.cache_creation_input_tokens) + count(usage.cache_read_input_tokens)
+  return usageText(ms, written, context)
+}
+
+// spec: spec/architecture.md#hook-turnusage
+export function usageText(ms: number, written: number, context: number): string {
   return `${duration(ms)} · ${tokenCount.format(written)} output tokens · ${tokenCount.format(context)} tokens in context`
 }
 
@@ -681,12 +685,12 @@ function figures(tokens: unknown, steps: unknown, ms: unknown): Pick<TaskEnd, "t
 }
 
 // spec: spec/architecture.md#hook-stepof
-function small(text: string): string {
+export function small(text: string): string {
   return `!- ${text.replaceAll("!", "ǃ")}!`
 }
 
 // spec: spec/architecture.md#hook-stepof
-function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string | undefined): string {
+export function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string | undefined): string {
   const field = (name: string): string => firstLine(stringOf(fields[name]) ?? "")
   const path = (name: string): string => displayPath(field(name), cwd)
   switch (tool) {
@@ -727,7 +731,7 @@ function displayPath(path: string, cwd: string | undefined): string {
 }
 
 // spec: spec/architecture.md#hook-noteof
-function firstLine(text: string): string {
+export function firstLine(text: string): string {
   return text.split("\n").map(line => oneLine(line).trim()).find(line => line !== "") ?? ""
 }
 
@@ -737,12 +741,12 @@ function decoded(text: string): string {
 }
 
 // spec: spec/architecture.md#hook-noteof
-function stringOf(value: unknown): string | undefined {
+export function stringOf(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
 }
 
 // spec: spec/architecture.md#hook-noteof
-function shortened(note: string): string {
+export function shortened(note: string): string {
   const chars = [...note]
   return chars.length <= maxNote ? note : `${chars.slice(0, maxNote - 1).join("")}…`
 }
@@ -765,8 +769,8 @@ function textOf(content: unknown): string {
 }
 
 // spec: spec/api.md#plugin-commands
-function cut(text: string, max?: number): string
-function cut(text: string | undefined, max?: number): string | undefined
-function cut(text: string | undefined, max = maxText): string | undefined {
+export function cut(text: string, max?: number): string
+export function cut(text: string | undefined, max?: number): string | undefined
+export function cut(text: string | undefined, max = maxText): string | undefined {
   return text === undefined || text.length <= max ? text : `${text.slice(0, max).replace(/[\ud800-\udbff]$/, "")}…`
 }
