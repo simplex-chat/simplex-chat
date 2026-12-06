@@ -988,14 +988,9 @@ struct ChatView: View {
             }
             .onChange(of: im.reversedChatItems) { items in
                 mergedItems.boxedValue = MergedItems.create(im, revealedItems)
-                scrollView.updateItems(mergedItems.boxedValue.items)
+                scrollView.updateItemsKeepingPosition(mergedItems.boxedValue.items, itemAdded: im.itemAdded)
                 if im.itemAdded {
                     im.itemAdded = false
-                    if scrollView.listState.firstVisibleItemIndex < 2 {
-                        scrollView.scrollToBottomAnimated()
-                    } else {
-                        scrollView.scroll(by: 34)
-                    }
                 }
             }
             .onChange(of: revealedItems) { revealed in
@@ -3493,6 +3488,19 @@ enum ContentFilter: CaseIterable {
         case .voice: "mic.fill"
         case .files: "doc.fill"
         case .links: "link.circle.fill"
+        }
+    }
+}
+
+extension EndlessScrollView where ScrollItem == MergedItem {
+    func updateItemsKeepingPosition(_ items: [MergedItem], itemAdded: Bool) {
+        updateItems(items)
+        if itemAdded {
+            if listState.firstVisibleItemIndex < 2 {
+                scrollToBottomAnimated()
+            } else {
+                scroll(by: 34)
+            }
         }
     }
 }
