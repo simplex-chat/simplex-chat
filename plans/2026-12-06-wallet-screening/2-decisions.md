@@ -37,6 +37,10 @@ The owner's decisions of 2026-12-06.
 - Decision: the wallet that registers in the dApp, the wallet that pays a store invoice in crypto, and the name's owner address.
 - Shapes: R1, R3, R4, R9
 
+### D18. Badges
+- Decision: wallet screening applies to badges too.
+- Shapes: R1, R2
+
 ### D8. The dApp
 - Decision: the dApp screens before a registration; registrations are also screened afterwards, within the dispute period.
 - Shapes: R3, R4

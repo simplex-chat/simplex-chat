@@ -4,7 +4,7 @@ Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md).
 
 ## 1. Problem
 
-Names are paid for in Bitcoin and Monero at the store, by card, and from the buyer's own wallet in the dApp. A name is not registered for, nor paid for by, a wallet whose key or script hash is on the SECO, OFAC or UK sanctions lists, whichever chain the list names for it.
+Names are paid for in Bitcoin and Monero at the store, by card, and from the buyer's own wallet in the dApp; badges in Bitcoin and Monero, by card, and in the App Store and Google Play. A name or a badge is not registered for, nor paid for by, a wallet whose key or script hash is on the SECO, OFAC or UK sanctions lists, whichever chain the list names for it.
 
 ## 2. User stories
 
@@ -17,10 +17,12 @@ Names are paid for in Bitcoin and Monero at the store, by card, and from the buy
 | U5 | The operators | Are told when a list has not been read for more than 2 days; sales continue |
 | U6 | Support | Refunds crypto only to the paying address, after a new match against the lists |
 | U7 | A buyer ordering at the store with a listed owner key | The order is refused when it is made, before any payment, with "Please contact support." |
+| U8 | A buyer paying for a badge in Bitcoin | The badge code is shown as before when none of the paying hashes is listed; on a match, no code is shown, and the order is held as a name order is |
 
 ## 3. Product surface
 
 - The order page: a new state, "We are reviewing this order. Please contact support."
+- The badge checkout: a held invoice shows no code (its text is Q6).
 - The store's order: a refusal, "Please contact support.", when the owner address is listed.
 - The dApp: the name check sends the wallet; a listed wallet sees "We cannot register a name to this address. Please contact support."
 - The operators' group: messages about held orders, names registered from listed wallets, and old lists.
@@ -72,15 +74,15 @@ sequenceDiagram
 
 | | Rule |
 |---|---|
-| R1 (U1, U2) | A Bitcoin payment is screened before its order is registered: every input of the paying transaction, read from BTCPay's Bitcoin node. |
-| R2 (U2, U4) | A match holds the order: it is not registered, refunded or credited, and its money stays; the operators are told. A held order stays held in the service; the operators act outside it. |
+| R1 (U1, U2, U8) | A Bitcoin payment is screened before its name is registered or its badge code is shown: every input of the paying transaction, read from the Bitcoin node of the BTCPay that took it. |
+| R2 (U2, U4, U8) | A match holds the order: it is not registered, refunded or credited, no badge code is shown, and its money stays; the operators are told. A held order stays held in the service; the operators act outside it. |
 | R3 (U3) | The dApp's name check includes the wallet, which is also the owner; a listed wallet is refused before any transaction. Searches are not screened. |
 | R4 (U4) | Once a day, the names registered from wallets in the last 14 days are checked; a listed wallet is told to the operators, who can end the registration within its dispute period. |
 | R5 (U5) | The lists are refreshed every 6 hours outside the service; a list that cannot be read keeps its last hashes; the service tells the operators when one is more than 2 days old, and sales continue. |
 | R6 (U1–U4, U7) | Each listed address is reduced to the hash it encodes: the 20-byte key hash of EVM and TRON addresses, the key or script hash of Bitcoin-family addresses. A payer or owner matches when its hash equals a listed one, whichever chain the list names. |
 | R7 (U6) | A crypto refund goes only to the paying address, after a new match against the lists. |
 | R8 (U1–U3, U7) | Each sale records the time of the lists it was screened against. |
-| R9 (U7) | A store order's owner address is checked once, when the order is made; a listed one is refused before any invoice. A Monero payer's address cannot be seen, and a card order has no wallet. |
+| R9 (U7) | A store order's owner address is checked once, when the order is made; a listed one is refused before any invoice. A Monero payer's address cannot be seen, and card and app store purchases have no wallet. |
 | R10 | The service keeps no client IP address, only salted hashes in memory. |
 
 ## 6. System design
@@ -91,7 +93,7 @@ flowchart LR
   T --> F["sanctioned-addresses.txt"]
   F --> A["Store service: listed hashes"]
   A --> OC["Order made: owner address"]
-  A --> SB["Bitcoin payment settled"]
+  A --> SB["Bitcoin payment settled: name or badge"]
   A --> DC["dApp name check"]
   A --> RC["Daily check of wallet registrations"]
   SB --> H["Held order"]
