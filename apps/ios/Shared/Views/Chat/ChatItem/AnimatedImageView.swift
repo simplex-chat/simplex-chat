@@ -20,13 +20,14 @@ private let SLOW_FRAME_DEBT = 2
 struct AnimatedImageView: View {
     let request: ImageRequest
     let first: UIImage
+    var inFullScreen = false
     @State private var frame: (request: ImageRequest, image: UIImage)?
 
     var body: some View {
         Image(uiImage: shownFrame)
             .resizable()
             .task(id: request) {
-                await playAnimation(request) { frame = (request, $0) }
+                await playAnimation(request, inFullScreen: inFullScreen) { frame = (request, $0) }
             }
     }
 
@@ -89,7 +90,7 @@ private func timedDecode<T>(_ decode: @escaping () -> T) async -> (result: T, de
     }
 }
 
-func playAnimation(_ request: ImageRequest, show: @MainActor (UIImage) -> Void) async {
+func playAnimation(_ request: ImageRequest, inFullScreen: Bool = false, show: @MainActor (UIImage) -> Void) async {
     var debt = 0
     var plays = 0
     func slowDecodeStops(_ decodedMs: Int) -> Bool {

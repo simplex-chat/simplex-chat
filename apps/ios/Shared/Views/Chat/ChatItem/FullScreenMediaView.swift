@@ -134,7 +134,7 @@ struct FullScreenMediaView: View {
             DecodedImageView(img.request) { decoded in
                 switch decoded {
                 case let .animated(first):
-                    AnimatedImageView(request: img.request, first: first)
+                    AnimatedImageView(request: img.request, first: first, inFullScreen: true)
                         .scaledToFit()
                 case .unsupported, .refused:
                     Text("Image cannot be shown")
