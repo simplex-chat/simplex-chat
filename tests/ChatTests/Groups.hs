@@ -7711,8 +7711,9 @@ testGroupPinnedHistory =
         ]
       cath ##> "/set receipts all off"
       cath <## "ok"
-      forM_ [1 .. 100 :: Int] $ \i -> alice #> ("#team m" <> show i)
-      forM_ [1 .. 100 :: Int] $ \i -> cath <# ("#team alice> m" <> show i)
+      forM_ [0, 10 .. 90 :: Int] $ \n -> do
+        forM_ [n + 1 .. n + 10] $ \i -> alice #> ("#team m" <> show i)
+        forM_ [n + 1 .. n + 10] $ \i -> cath <# ("#team alice> m" <> show i)
       connectUsers alice dan
       addMember "team" alice dan GRMember
       dan ##> "/j team"
