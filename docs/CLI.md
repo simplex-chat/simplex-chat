@@ -64,6 +64,15 @@ curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/inst
 wget -qO- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
 ```
 
+The SHA-256 hash of the downloaded binary is checked by the install script against the hash in the GitHub API. To verify the hash of the install script against the GitHub API before running it:
+
+```sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh
+expected=$(curl -fsSL "https://api.github.com/repos/simplex-chat/simplex-chat/contents/install.sh?ref=stable" | grep '"sha"' | cut -d'"' -f4)
+actual=$( (printf 'blob %s\0' "$(wc -c < install.sh | tr -d ' ')"; cat install.sh) | shasum -a 1 | cut -d' ' -f1)
+if [ "$actual" = "$expected" ]; then bash install.sh; else echo "install.sh hash mismatch"; fi
+```
+
 Once the chat client downloads, you can run it with `simplex-chat` command in your terminal.
 
 Alternatively, you can manually download the chat binary for your system from the [latest stable release](https://github.com/simplex-chat/simplex-chat/releases) and make it executable as shown below.

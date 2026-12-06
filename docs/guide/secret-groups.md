@@ -13,7 +13,9 @@ them from there. For large audiences, use [channels](./channels.md).
 
 <img src="./images/groups-create.png" alt="Create group screen with the group name field, the Create group button and the Incognito switch" width="330"> <img src="./images/groups-chat.png" alt="A group conversation with messages from several members" width="330">
 
-- Tap on the pencil button in the lower right-hand of the chat list.
+- Tap the pencil button of the chat list:
+  - Android and desktop: in the bottom toolbar, or in the lower right corner when "Reachable app toolbars" is off.
+  - iOS: in the bottom toolbar, or in the top toolbar when "Reachable chat toolbar" is off.
 - Tap on "Create group".
 - Enter group display name.
 - Tap on "Create group".
@@ -42,6 +44,11 @@ When you receive the invitation to join the group you can accept it both from th
 
 To join a group via its link, open the link in the app, tap "Open group", then
 "Join group" (see [Join some user groups](./README.md#join-some-user-groups)).
+
+Joining completes while the app of the member who invited you, or of the member
+who created the link, is running and connected. When "Review members" in
+"Member admission" is set to "all", a moderator, admin or owner of the group
+also approves members who join by a link.
 
 ## Leaving a group
 
@@ -104,6 +111,14 @@ If you are a group owner or admin, you can create a link that can be used by any
 - Tap on "Create group link".
 
 Once the link is created, you can also change the role assigned to members when they join.
+
+When a group is listed in [SimpleX Directory](../DIRECTORY.md), members who
+join by the directory service link connect while you are offline. When "Review
+members" is "all", each of them then waits for approval by a moderator, admin or
+owner. A listed group
+is public: the directory service is an admin member and receives the group's
+messages, and the conditions of [Which groups can be
+added](../DIRECTORY.md#which-groups-can-be-added) apply.
 
 ## Welcome message
 
