@@ -364,7 +364,7 @@ class Base64ImagePainter internal constructor(private val pictureSize: IntSize?,
     internal set
 
   override val intrinsicSize: Size
-    get() = (bitmap?.takeIf { it !== errorImageBitmap || pictureSize == null }?.let { IntSize(it.width, it.height) } ?: pictureSize ?: PREVIEW_PICTURE_SIZE).toSize()
+    get() = (bitmap?.takeIf { it !== errorImageBitmap }?.let { IntSize(it.width, it.height) } ?: pictureSize ?: IntSize(errorImageBitmap.width, errorImageBitmap.height)).toSize()
 
   override fun DrawScope.onDraw() {
     bitmap?.let { drawImage(it, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())) }

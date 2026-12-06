@@ -291,7 +291,7 @@ the cache of decoded pictures is drawn at once. Any other picture is decoded by 
 it is decoded, the picture's area is blank and has the size of the decoded picture read from its header for a PNG,
 JPEG, GIF, WebP, BMP or TIFF within 4320 × 4320 (`base64BitmapSize`, read in Kotlin from the header of the data URI: the
 PNG IHDR chunk, the JPEG frame header, the GIF logical screen, the canvas of a WebP's VP8, VP8L or VP8X chunk, the BMP
-DIB header, and the image width and length of the first TIFF directory), and 1024 × 1024 otherwise; the other parts of
+DIB header, and the image width and length of the first TIFF directory), and the size of the error picture otherwise; the other parts of
 the item, such as file status icons, are drawn meanwhile. The pictures of chat
 items are decoded on the same threads, at most 2 at once in a 32-bit Android process and 4 elsewhere
 (`pictureDecoderThreads`); a picture that several views load at once is decoded once (`loadPicture`). A picture whose view
