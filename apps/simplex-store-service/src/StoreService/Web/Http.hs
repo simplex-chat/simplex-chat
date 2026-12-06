@@ -16,6 +16,7 @@ module StoreService.Web.Http
     only,
     CheckoutClient (..),
     checkoutClient,
+    saltedKey,
     sockHost,
     maxBuckets,
     readLimit,
@@ -303,9 +304,8 @@ checkoutClient env req = CheckoutClient {ccNetwork = clientKey networkPrefix env
 
 -- | Every line is joined first, so a second header line a caller adds cannot leave its own line the one we read.
 clientKey :: KeyPrefix -> HttpEnv -> Request -> Text
-clientKey prefix HttpEnv {heTrustForwardedFor, heClientSalt} req = salted $ maybe peerKey (hostKey prefix) forwarded
+clientKey prefix env@HttpEnv {heTrustForwardedFor} req = saltedKey env $ maybe peerKey (hostKey prefix) forwarded
   where
-    salted key = safeDecodeUtf8 $ strEncode $ sha256Hash $ heClientSalt <> encodeUtf8 key
     forwarded
       | not heTrustForwardedFor = Nothing
       | otherwise = case reverse (concatMap entries (requestHeaders req)) of
@@ -321,6 +321,9 @@ clientKey prefix HttpEnv {heTrustForwardedFor, heClientSalt} req = salted $ mayb
       where
         s = encodeUtf8 ip
     peerKey = maybe (tshow $ remoteHost req) (hostKey prefix) $ sockHost $ remoteHost req
+
+saltedKey :: HttpEnv -> Text -> Text
+saltedKey HttpEnv {heClientSalt} key = safeDecodeUtf8 $ strEncode $ sha256Hash $ heClientSalt <> encodeUtf8 key
 
 sockHost :: SockAddr -> Maybe TransportHost
 sockHost = \case
