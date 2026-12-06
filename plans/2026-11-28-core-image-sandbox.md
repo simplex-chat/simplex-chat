@@ -11,7 +11,7 @@ It covers every picture the core decodes:
 - with #8297, the pictures of link previews.
 
 Haskell paths without a directory are in `src/Simplex/Chat/`.
-The package is pinned in cabal.project at a commit of evgeny-simplex/hs-jpeg-turbo, branch `ep/image-sandbox`, until it is merged into simplex-chat/hs-jpeg-turbo.
+The package is pinned in cabal.project at a commit of evgeny-simplex/hs-jpeg-turbo, branch `ep/image-sandbox-frames`, until it is merged into simplex-chat/hs-jpeg-turbo.
 This plan replaces the decoder of plans/2026-11-22-core-webp-decoding.md; its app changes, fixtures and tests stay.
 
 ## Decisions
