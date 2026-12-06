@@ -13,7 +13,7 @@ Names are paid for in Bitcoin and Monero at the store, by card, and from the buy
 | U1 | A buyer paying in Bitcoin at the store | The order registers as before when none of the paying hashes is listed |
 | U2 | A buyer whose paying hash is listed | The order page says "We are reviewing this order. Please contact support."; the name is not registered and nothing is returned |
 | U3 | A buyer registering from a wallet in the dApp | The dApp asks the service once the name is chosen, and before each transaction; a listed wallet sees "We cannot register a name to this address. Please contact support." |
-| U4 | The operators | Are told in their group of each held order, and of each name registered from a listed wallet in the last 14 days, with the list entries; they report each match to SECO without delay |
+| U4 | The operators | Are told in their group of each held order, and of each name registered from a listed wallet in the last 14 days, with the list entries |
 | U5 | The operators | Are told when a list has not been read for more than 2 days; sales continue |
 | U6 | Support | Refunds crypto only to the paying address, after a new match against the lists |
 | U7 | A buyer ordering at the store with a listed owner key | The order is refused when it is made, before any payment, with "Please contact support." |
@@ -87,7 +87,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  L["SECO, OFAC and UK lists"] --> T["Timer: update-sanctioned-addresses (rundocs)"]
+  L["SECO, OFAC and UK lists"] --> T["Timer on the server: update-sanctioned-addresses"]
   T --> F["sanctioned-addresses.txt"]
   F --> A["Store service: listed hashes"]
   A --> OC["Order made: owner address"]
