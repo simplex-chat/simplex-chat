@@ -100,7 +100,7 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
     /// starts from bottom and ends at top, not vice versa as usual
     var oldScreenHeight: CGFloat = 0
 
-    /// Not 100% correct height of the content since the items loaded lazily and their dimensions are unkown until they are on screen
+    /// Not 100% correct height of the content since the items loaded lazily and their dimensions are unknown until they are on screen
     var estimatedContentHeight: ContentHeight = ContentHeight()
 
     /// Specify here the value that is small enough to NOT see any weird animation when you scroll to items. Minimum expected item size is ok. Scroll speed depends on it too
@@ -593,7 +593,7 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
             }
             contentOffset = CGPointMake(contentOffset.x, adjustedOffset)
 
-            // skipping unneded relayout if this offset is already processed
+            // skipping unneeded relayout if this offset is already processed
             if prevProcessedOffset - contentOffset.y != 0 {
                 adaptItems(listState.items, false)
                 snapToContent(animated: false)
