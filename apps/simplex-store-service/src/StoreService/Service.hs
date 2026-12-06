@@ -51,10 +51,10 @@ import StoreService.Names.Balances (RefundRecord (..), RefundRefusal (..), dolla
 import StoreService.Names.Chain (ChainClient, newChainClient, nodeChainId)
 import StoreService.Names.Contracts (Contracts, Terms (..), communityName, namePolicy, newContracts, runTermsFetch, termsLinks)
 import StoreService.Names.Env (NamesEnv (..), newNamesEnv)
+import StoreService.Names.Label (domainText)
 import StoreService.Names.Orders (closeUnavailableWaiting, ordersEnv)
 import StoreService.Names.Phases (Phases, RegistrationId (..), newPhases)
 import StoreService.Names.Records (runRecordEdits)
-import StoreService.Names.Registration (tldLabel)
 import StoreService.Names.Sender (checkPendingSignatures, runSender)
 import StoreService.Names.Sale (openSale, presaleStart, saleOpen)
 import StoreService.Names.Store (Balance (..), BalanceLink (..), CmdSource (..), LateCredit (..), NamePhase (..), OrderPayment (..), balanceByReference, balanceLink, creditCents, getSaleOn, labelledOrders, phaseCount, setSaleOn)
@@ -456,7 +456,7 @@ runNameListCmd chain_ unavailable turns phases cc@ChatController {chatStore} cmd
         matched -> T.intercalate "; " $ map (orderText tld) matched
       Left _ -> "they could not be read"
     orderText tld (RegistrationId rid, label, phase, disputeUntil) =
-      label <> "." <> tldLabel tld <> ", order " <> rid <> ", " <> textEncode phase <> foldMap ((", disputeUntil " <>) . tshow) disputeUntil
+      domainText tld label <> ", order " <> rid <> ", " <> textEncode phase <> foldMap ((", disputeUntil " <>) . tshow) disputeUntil
     refusalText = \case
       LRNoFile -> "Nothing changed: [names] unavailable_file is not set."
       LRNoLetters -> "Nothing changed: the name has no letters or digits."

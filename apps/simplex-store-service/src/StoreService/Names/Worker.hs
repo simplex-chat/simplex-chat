@@ -67,10 +67,10 @@ import StoreService.Names.Chain (Block (..), BlockTag (..), ChainError (..), Hex
 import StoreService.Names.Codes (releaseCode)
 import StoreService.Names.Contracts (CommitmentAges (..), Contracts (..), acceptedTerms, commitmentAges, commitmentTime, communityName, confirmedTag, controllerAvailable, disputeUntil, forgetNamePolicy, namePolicy)
 import StoreService.Names.Orders (Landing (..), OrderRefusal, OrdersEnv (..), WriteRefusal (..), checkLanded, confirmLanded, versionWritten)
-import StoreService.Names.Label (isClientLabel)
+import StoreService.Names.Label (domainText, isClientLabel)
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, publish)
 import StoreService.Names.Records (deepBlock)
-import StoreService.Names.Registration (TermsAcceptance (..), acceptCalldata, commitCalldata, disputeSeconds, policyDomain, registerWithCreditCalldata, sponsorDomain, termsKind, tldLabel, verifyAcceptance, verifyRegisterIntent)
+import StoreService.Names.Registration (TermsAcceptance (..), acceptCalldata, commitCalldata, disputeSeconds, policyDomain, registerWithCreditCalldata, sponsorDomain, termsKind, verifyAcceptance, verifyRegisterIntent)
 import StoreService.Names.Reveal (intentOf)
 import StoreService.Names.Revert (RevertName (..), RevertReason (..))
 import StoreService.Names.Sender (PendingTx, SendError (..), Sender, awaitOutcome, inFlightTransaction, ptHash, submitTransaction, submitTransactionIf)
@@ -476,7 +476,7 @@ judge w@Worker {wkOrders = oe@OrdersEnv {oeConfig = NamesConfig {nTLD}, oeContra
         Just (RRNamed RNNameReserved) -> notRegistered True
         _ -> notRegistered False
   where
-    name = maybe "label not stored" (\NameReveal {rvLabel, rvChannelLink} -> (if any (not . T.null) rvChannelLink then "#" else "@") <> rvLabel <> "." <> tldLabel nTLD) nrReveal
+    name = maybe "label not stored" (\NameReveal {rvLabel, rvChannelLink} -> (if any (not . T.null) rvChannelLink then "#" else "@") <> domainText nTLD rvLabel) nrReveal
     payment = case nrPayment of
       OPAwaiting _ -> E.throw $ BrokenInvariant $ "registration " <> rid <> " completed while waiting for its invoice"
       OPInvoice method _ -> dollars nrPrice <> " paid by " <> textEncode method
@@ -810,7 +810,7 @@ reportListedNames w@Worker {wkOrders = OrdersEnv {oeStore, oeConfig = NamesConfi
       pure 0
   where
     shown ListedName {lnRegistration = ListedRegistration {lrLabelHash = LabelHash h, lrDisputeUntil}, lnLabel} =
-      (if isClientLabel nTLD lnLabel then lnLabel <> "." <> tldLabel nTLD else "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h))
+      (if isClientLabel nTLD lnLabel then domainText nTLD lnLabel else "label hash " <> safeDecodeUtf8 (strEncode $ Hex32 h))
         <> foldMap (\end -> " (disputeUntil " <> tshow (roundedSeconds end) <> ")") lrDisputeUntil
 
 listedCheckFailed :: Worker -> (Text -> IO ()) -> Int -> Text -> IO Int
