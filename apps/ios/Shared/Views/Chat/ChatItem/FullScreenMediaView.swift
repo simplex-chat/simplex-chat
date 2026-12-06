@@ -73,9 +73,11 @@ struct FullScreenMediaView: View {
             }
         }
         .onAppear {
+            AppSheetState.shared.fullScreenMediaShown = true
             startPlayerAndNotify()
         }
         .onDisappear {
+            AppSheetState.shared.fullScreenMediaShown = false
             player?.pause()
         }
         .gesture(

@@ -526,6 +526,7 @@ final class ImageDecodingTests: XCTestCase {
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(images.openSessions, 1)
         playing.forEach { $0.cancel() }
+        AppSheetState.shared.fullScreenMediaShown = false
         for task in playing { await task.value }
     }
 

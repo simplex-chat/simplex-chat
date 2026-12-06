@@ -15,6 +15,7 @@ private let MIN_FRAME_DURATION_MS = 20
 private let MAX_FRAME_DECODE_MS = 100
 private let MAX_WAITED_FRAME_DECODE_MS = 1000
 private let SLOW_FRAME_DEBT = 2
+private let MAX_PLAYING_ANIMATIONS = 5
 
 // Spec: spec/client/chat-view.md#AnimatedImageView
 struct AnimatedImageView: View {
@@ -98,31 +99,91 @@ func playAnimation(_ request: ImageRequest, inFullScreen: Bool = false, show: @M
         return debt >= MAX_SLOW_FRAME_DEBT || decodedMs > MAX_WAITED_FRAME_DECODE_MS
     }
     var reopened = false
+    func playUntilCovered() async -> Bool {
+        while true {
+            if await coveredByFullScreenMedia(inFullScreen) { return true }
+            guard let (opened, openedMs) = await timedDecode({ openImage(request) }),
+                  case let .opened(frames) = opened,
+                  frames.frameCount > 1
+            else { return false }
+            if reopened, let openedMs, slowDecodeStops(openedMs) { return false }
+            reopened = true
+            var sessionEnded = false
+            while !sessionEnded {
+                for shown in 0 ..< frames.frameCount {
+                    if await coveredByFullScreenMedia(inFullScreen) { return true }
+                    await appActive()
+                    if Task.isCancelled { return false }
+                    guard let (frame, decodedMs) = await timedDecode({ frames.nextFrame() }) else { return false }
+                    if let frame {
+                        await show(UIImage(cgImage: frame.image))
+                        if let decodedMs, slowDecodeStops(decodedMs) { return false }
+                        try? await Task.sleep(nanoseconds: UInt64(frameWait(frame.durationMs, decodedMs: decodedMs ?? 0)) * 1_000_000)
+                    } else {
+                        if let decodedMs, slowDecodeStops(decodedMs) || shown < 2 { return false }
+                        sessionEnded = true
+                        break
+                    }
+                }
+                plays += 1
+                if frames.loopCount > 0 && plays >= frames.loopCount { return false }
+            }
+        }
+    }
     while true {
-        guard let (opened, openedMs) = await timedDecode({ openImage(request) }),
-              case let .opened(frames) = opened,
-              frames.frameCount > 1
-        else { return }
-        if reopened, let openedMs, slowDecodeStops(openedMs) { return }
-        reopened = true
-        var sessionEnded = false
-        while !sessionEnded {
-            for shown in 0 ..< frames.frameCount {
-                await appActive()
-                if Task.isCancelled { return }
-                guard let (frame, decodedMs) = await timedDecode({ frames.nextFrame() }) else { return }
-                if let frame {
-                    await show(UIImage(cgImage: frame.image))
-                    if let decodedMs, slowDecodeStops(decodedMs) { return }
-                    try? await Task.sleep(nanoseconds: UInt64(frameWait(frame.durationMs, decodedMs: decodedMs ?? 0)) * 1_000_000)
+        await uncoveredByFullScreenMedia(inFullScreen)
+        guard await playingAnimations.acquire() else { return }
+        let covered = await playUntilCovered()
+        playingAnimations.release()
+        if !covered { return }
+    }
+}
+
+private let playingAnimations = AnimationSlots(MAX_PLAYING_ANIMATIONS)
+
+private final class AnimationSlots: @unchecked Sendable {
+    private let lock = NSLock()
+    private var free: Int
+    private var waiting: [(id: UUID, slot: CheckedContinuation<Bool, Never>)] = []
+
+    init(_ count: Int) {
+        free = count
+    }
+
+    func acquire() async -> Bool {
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { slot in
+                lock.lock()
+                if Task.isCancelled {
+                    lock.unlock()
+                    slot.resume(returning: false)
+                } else if free > 0 {
+                    free -= 1
+                    lock.unlock()
+                    slot.resume(returning: true)
                 } else {
-                    if let decodedMs, slowDecodeStops(decodedMs) || shown < 2 { return }
-                    sessionEnded = true
-                    break
+                    waiting.append((id, slot))
+                    lock.unlock()
                 }
             }
-            plays += 1
-            if frames.loopCount > 0 && plays >= frames.loopCount { return }
+        } onCancel: {
+            lock.lock()
+            let slot = waiting.firstIndex { $0.id == id }.map { waiting.remove(at: $0).slot }
+            lock.unlock()
+            slot?.resume(returning: false)
+        }
+    }
+
+    func release() {
+        lock.lock()
+        if waiting.isEmpty {
+            free += 1
+            lock.unlock()
+        } else {
+            let next = waiting.removeFirst().slot
+            lock.unlock()
+            next.resume(returning: true)
         }
     }
 }
@@ -130,4 +191,15 @@ func playAnimation(_ request: ImageRequest, inFullScreen: Bool = false, show: @M
 @MainActor
 private func appActive() async {
     for await active in AppSheetState.shared.$scenePhaseActive.values where active { return }
+}
+
+@MainActor
+private func coveredByFullScreenMedia(_ inFullScreen: Bool) -> Bool {
+    !inFullScreen && AppSheetState.shared.fullScreenMediaShown
+}
+
+@MainActor
+private func uncoveredByFullScreenMedia(_ inFullScreen: Bool) async {
+    if inFullScreen { return }
+    for await shown in AppSheetState.shared.$fullScreenMediaShown.values where !shown { return }
 }
