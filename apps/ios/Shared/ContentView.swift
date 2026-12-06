@@ -340,7 +340,7 @@ struct ContentView: View {
            case let .direct(contact) = chat.chatInfo {
             let activeCall = chatModel.activeCall
             // This line works when a user clicks on a video button in CallKit UI while in call.
-            // The app tries to make another call to the same contact and overwite activeCall instance making its state broken
+            // The app tries to make another call to the same contact and overwrite activeCall instance making its state broken
             if let activeCall, contactId == activeCall.contact.id, mediaType == .video, !activeCall.hasVideo {
                 Task {
                     await chatModel.callCommand.processCommand(.media(source: .camera, enable: true))
