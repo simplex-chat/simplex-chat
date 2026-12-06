@@ -498,6 +498,21 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testAnimationOpenedAgainAfterAFrameErrorKeepsPlaying() async throws {
+        let reopened = request()
+        images.add(reopened.source, .animation(4, 4, [20, 20, -1]))
+        let waiting = playingAnimation()
+        let playing = ([reopened] + (0 ..< 4).map { _ in playingAnimation() }).map { animation in Task { await playAnimation(animation) { _ in } } }
+        try await waitFor { self.images.openSessions == 5 }
+        let playingWaiting = Task { await playAnimation(waiting) { _ in } }
+        try await waitFor { self.images.requests.filter { $0 == reopened }.count >= 3 }
+        XCTAssertFalse(images.requests.contains(waiting))
+        let tasks = playing + [playingWaiting]
+        tasks.forEach { $0.cancel() }
+        for task in tasks { await task.value }
+    }
+
+    @MainActor
     func testAnimationsCoveredByTheFullScreenViewCloseTheirSessions() async throws {
         let playing = (0 ..< 5).map { _ in playingAnimation() }.map { animation in Task { await playAnimation(animation) { _ in } } }
         try await waitFor { self.images.openSessions == 5 }
