@@ -14,7 +14,7 @@ import StoreService.Config (BadgeIssuerKey (..), ChainConfig (cChainId, cControl
 import StoreService.Group (GroupAction (..), GroupEvent (..), codeInTracker, ensureManagedGroup, fmtTime, joinerAcceptance)
 import StoreService.Group.Command (maxUses)
 import StoreService.Names.Codes (issueNameCode, prepaidCodeHash, revokeNameCode)
-import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, addressWord, selector, uint256)
+import StoreService.Names.Abi (addressWord, selector, uint256)
 import StoreService.Names.Chain (Hex32 (..), SignedTx (..), TxHash (..), newChainClient, signTransaction)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Store (CmdSource (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OFailed), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode)
@@ -79,7 +79,6 @@ import Simplex.Messaging.Agent (disposeAgentClient)
 import Simplex.Messaging.Agent.Protocol (AConnShortLink (..), ConnShortLink (..), ContactConnType (..))
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
-import Simplex.Messaging.Crypto (keccak256)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (mkPrivateKey)
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
@@ -167,7 +166,6 @@ namesBootTests = do
   it "refuses unverified store receipts with an issuer key clients trust, and takes them with a dev key" testUnverifiedReceiptsKey
   it "refuses a second instance on the same Postgres database until the first ends, exits when the lock's connection fails, and takes no lock on SQLite" testInstanceLock
   it "exits before the chat core starts while a pending transaction was signed by another key" testOtherKeyPendingStops
-  it "answers //unavailable that nothing changed when the list's file cannot be changed" testListNotWritten
   it "boots codes-only, refusing a malformed name order 400 and answering code orders and code checks, the badges shell as built and /api/config in codes mode" testNamesBootCodesOnly
   it "boots with [names] and [chain], routing fixed /api/name paths ahead of a search, find ahead of registrations, the community terms, the signing read and registrations to GET, the selection of a name, a reveal and a retry to POST, a path no route knows and a taken order's code to 404, and each route under its limit, shared by the routes of that limit" testNamesBoot
   it "searches with the configured price floor, answering a price at it and 503 to one cent under it" testNamesBootPriceFloor
@@ -218,15 +216,6 @@ testOtherKeyPendingStops ps = do
   started <- atomically (tryReadTMVar (serviceCC env))
   mapM_ stopChat started
   (isNothing started, ended) `shouldBe` (True, Just (Left (ExitFailure 1)))
-
-testListNotWritten :: HasCallStack => TestParams -> IO ()
-testListNotWritten ps@TestParams {tmpPath} = do
-  svc <- prepareGroupService ps
-  let list = T.pack $ tmpPath </> "absent" </> "unavailable.txt"
-  (t, cc, _, port) <- startGroupService svc {gsIniSections = "" : namesSection <> ["unavailable_file = " <> list] <> sepoliaChain} Nothing
-  flip finally (stopGroupService t cc) $ do
-    pollUntilTrue (listening port)
-    operatorCmd cc "//unavailable hamas" `shouldReturn` Left "Nothing changed: the list's file could not be changed, the reason is in the service's log."
 
 #if defined(dbPostgres)
 terminateInstanceLockSession :: IO ()
@@ -467,28 +456,7 @@ sepoliaChain :: [Text]
 sepoliaChain = withChainId "11155111"
 
 namesWorkerBootTests :: SpecWith TestParams
-namesWorkerBootTests = do
-  it "starts the workers and the terms fetch with the service, sending the commit of an order queued after the start and storing both terms texts" testWorkerBoot
-  it "posts in the group, at the start and without metrics_port, a registered name on the unavailable list" testListedReportBoot
-
-testListedReportBoot :: HasCallStack => TestParams -> IO ()
-testListedReportBoot ps@TestParams {tmpPath} = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
-  svc <- prepareGroupService ps
-  let list = tmpPath </> "unavailable.txt"
-      registrar = address $ encodeUtf8 registrarAddr
-      token = keccak256 "alicebakery"
-      answer (signature, args, value) = answerCall node registrar (selector signature <> args) $ Returns value
-  B.writeFile list "bakery\n"
-  mapM_
-    answer
-    [ ("totalSupply()", "", uint256 (1 :: Int)),
-      ("tokenByIndex(uint256)", uint256 (0 :: Int), token),
-      ("nameExpires(uint256)", token, uint256 (4102444800 :: Int)),
-      ("labelOf(uint256)", token, abiTuple [Dynamic $ abiBytes "alicebakery"]),
-      ("disputeUntil(uint256)", token, uint256 (0 :: Int))
-    ]
-  runGroupService svc {gsIniSections = "" : namesSection <> ["unavailable_file = " <> T.pack list] <> withRpcUrl (T.pack fnUrl)} $ \cc _ _ ->
-    waitStoredItem cc "names: registered on chain and on the unavailable list: alicebakery.testing"
+namesWorkerBootTests = it "starts the workers and the terms fetch with the service, sending the commit of an order queued after the start and storing both terms texts" testWorkerBoot
 
 testWorkerBoot :: HasCallStack => TestParams -> IO ()
 testWorkerBoot ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do

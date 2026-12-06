@@ -19,7 +19,7 @@ where
 
 import StoreService.Names.Phases (Phases, RegistrationId (..))
 import qualified StoreService.Names.Phases as Phases
-import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), LateSupport (..), NamePhase (..), NameRegistrationOrder (..), OrderPhase (..), VersionWrite (..), creditBalance, getRegistration, labelHeld, namePhase, openInvoicesOfHeldName, queueSettled, reversalRecorded, setLateSupport, setSettledAt, updateRegistration, waitingOfHeldName)
+import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), LateSupport (..), NamePhase (..), NameRegistrationOrder (..), OrderPhase (..), VersionWrite (..), creditBalance, getRegistration, labelHolder, namePhase, openInvoicesOfHeldName, queueSettled, reversalRecorded, setLateSupport, setSettledAt, updateRegistration, waitingOfHeldName)
 import StoreService.Providers (Confirmation (..), Confirmed (..), CryptoReceived (..), Funded (..), PaymentSignal (..), Provider (..), Received (..), providerErrorText, providerNamed, receivedAmount, receivedConfirmed)
 import StoreService.Store.Invoices (InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), currentSecond, expireOverdueInvoice, lockInvoice, markCodePaid, paymentHolds, paymentStatusText, settlementCodeHash, settlementInvoice, truncateToSecond, updateInvoiceStatus, upsertPayment)
 import StoreService.Waiters (Waiters, publish, publishPayment)
@@ -213,7 +213,7 @@ nameSettled db ref before after money r@NameRegistrationOrder {nrId, nrLabelHash
                     pure [NOWritten nrId v, NOReversed ref]
                   _ -> E.throwIO (RegistrationChanged nrId)
               False -> do
-                held <- labelHeld db nrLabelHash
+                held <- isJust <$> labelHolder db nrLabelHash
                 queued <- if held then pure Nothing else queueSettled db r now
                 let taken = isNothing queued
                 maybe (updateRegistration db r {nrPhase = OTaken now} now) pure queued >>= \case

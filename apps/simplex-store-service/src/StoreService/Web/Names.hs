@@ -15,6 +15,7 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1)
@@ -37,7 +38,7 @@ import StoreService.Names.Orders (OrdersEnv (..), SentFields, ordersEnv)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Reveal (RevealRequest)
 import StoreService.Names.Signatures (NameCommandTag (..), RequestKeyBinding (..), checkBinding, requestMessage)
-import StoreService.Names.Store (labelHeld)
+import StoreService.Names.Store (labelHolder)
 import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Names.View (NameRefusal (..))
@@ -101,7 +102,7 @@ nameCheckApp http OrdersEnv {oeStore, oeUnavailable} req respond = case lookup "
   where
     dappOrigin = "https://app.simplex.domains"
     answer = respond . mapResponseHeaders (("Access-Control-Allow-Origin", dappOrigin) :)
-    listedOrHeld label = anyM [unavailableName oeUnavailable label, withTransaction oeStore (`labelHeld` labelHash label)]
+    listedOrHeld label = anyM [unavailableName oeUnavailable label, isJust <$> withTransaction oeStore (`labelHolder` labelHash label)]
 
 sessionHandler :: HttpEnv -> Request -> Respond -> IO ResponseReceived
 sessionHandler http _ respond = newSession http >>= \session -> respond $ jsonResponse status200 $ J.object ["session" .= decodeLatin1 (strEncode session)]

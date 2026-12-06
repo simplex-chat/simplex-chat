@@ -111,10 +111,8 @@ private_key = replace-me
 ;
 ; a file of entries, one per line, which /unavailable and /available change: an order of a name that
 ; contains an entry of 5 letters or more, or equals a shorter one, is answered 409 name_taken before
-; any payment; a search answers the name as any other; POST /api/name/check answers it unavailable to
-; app.simplex.domains; each registration of a name on the list is logged once while it is listed, by an
-; hourly check, and posted in the group with [group]
-;unavailable_file = /var/lib/simplex-store-service/unavailable.txt
+; any payment; a search answers the name as any other
+;unavailable_file = /etc/simplex-store-service/unavailable.txt
 ;
 ; the sale's start, an ISO 8601 UTC time; unset, a paid order gets its invoice at once.
 ; Set, a paid order waits without an invoice, from presale_hours (0 to 144) before the start, and the waiting

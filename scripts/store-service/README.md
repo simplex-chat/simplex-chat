@@ -1,7 +1,7 @@
 # Store service deployment
 
-- `compose.yml`: the service, built from `Dockerfile`, with `./config` mounted read-only and `./lists`
-  writable, and the webapps service, which copies both built sites into `./webapps/badges` and `./webapps/names` for
+- `compose.yml`: the service, built from `Dockerfile`, with `./config` mounted read-only, and the
+  webapps service, which copies both built sites into `./webapps/badges` and `./webapps/names` for
   Caddy with rsync and exits.
 - `compose.dev.yml`: adds a local chain and database to `compose.yml`, for development.
 - `Dockerfile`, `Dockerfile.dockerignore`: the image, built from the repository root. Its names site
@@ -9,14 +9,14 @@
 - `store_service.ini.example`: the template of `config/store_service.ini`.
 - `dev/chain.sh`: the dev chain, which also writes the dev `config/store_service.ini`.
 - `dev/contract-run.sh`: runs the names webapp's end-to-end cases against the service.
-- `config/`, `lists/`, `webapps/`, `data/`, `.env`: local state, gitignored.
+- `config/`, `webapps/`, `data/`, `.env`: local state, gitignored.
 
 Production, with PostgreSQL at `BADGE_DB_CONN` (by default
 `postgresql://simplex@127.0.0.1:5432/badge_service`), and the ini filled in before the last command:
 
 ```
 git submodule update --init ../../apps/simplex-domains
-install -d -m 700 config lists
+install -d -m 700 config
 install -d webapps
 install -m 600 store_service.ini.example config/store_service.ini
 docker compose up -d --build
@@ -29,7 +29,7 @@ git clone https://github.com/simplex-chat/simplex-chat && cd simplex-chat
 git submodule update --init apps/simplex-domains
 cd scripts/store-service
 printf '%s\n' COMPOSE_FILE=compose.yml:compose.dev.yml BADGE_DB_CONN=postgresql://simplex@127.0.0.1:5433/store_service > .env
-install -d lists webapps
+install -d webapps
 docker compose up -d --build
 ```
 

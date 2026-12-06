@@ -7,7 +7,6 @@ module StoreService.Names.Unavailable
     ListRefusal (..),
     readUnavailable,
     unavailableName,
-    unavailableNow,
     addUnavailable,
     removeUnavailable,
     normalizedName,
@@ -17,22 +16,17 @@ where
 
 import Control.Concurrent.MVar (MVar, newMVar, withMVar)
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO)
-import Control.Exception (IOException, catch, throwIO)
-import Control.Logger.Simple (logError, logNote, logWarn)
 import Data.Char (isAsciiLower, isDigit)
-import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
-import Simplex.Messaging.Util (tshow)
-import System.Directory (renameFile)
-import System.IO.Error (isDoesNotExistError)
+import System.Directory (doesFileExist, renameFile)
 
 data Unavailable = Unavailable {uFile :: Maybe FilePath, uEntries :: TVar (Set Text), uLock :: MVar ()}
 
-data ListRefusal = LRNoFile | LRNoLetters | LRListed Text | LRNotListed Text | LRNotWritten
+data ListRefusal = LRNoFile | LRNoLetters | LRListed Text | LRNotListed Text
   deriving (Eq, Show)
 
 normalizedName :: Text -> Text
@@ -62,11 +56,9 @@ readUnavailable uFile = do
   traverse (\es -> (\uEntries uLock -> Unavailable {uFile, uEntries, uLock}) <$> newTVarIO (S.fromList es) <*> newMVar ()) entries
   where
     fileEntries path =
-      readListFile path >>= \case
-        Nothing -> Right [] <$ logWarn ("names: unavailable_file " <> T.pack path <> " does not exist, the list is empty")
-        Just text -> do
-          let entries = concat <$> traverse entryOf (zip [1 :: Int ..] $ T.lines text)
-          entries <$ mapM_ (\es -> logNote $ "names: " <> tshow (S.size $ S.fromList es) <> " entries in unavailable_file " <> T.pack path) entries
+      doesFileExist path >>= \case
+        False -> pure $ Right []
+        True -> fmap concat . traverse entryOf . zip [1 :: Int ..] . T.lines <$> TIO.readFile path
     entryOf (n, line)
       | T.null (T.strip line) = Right []
       | T.null entry = Left $ "names.unavailable_file: line " <> show n <> " has no letters or digits"
@@ -75,24 +67,13 @@ readUnavailable uFile = do
         entry = normalizedName line
 
 unavailableName :: Unavailable -> Text -> IO Bool
-unavailableName u label = maybe False ($ label) <$> unavailableNow u
-
-unavailableNow :: Unavailable -> IO (Maybe (Text -> Bool))
-unavailableNow Unavailable {uEntries} = listed <$> readTVarIO uEntries
-  where
-    listed entries
-      | S.null entries = Nothing
-      | otherwise = Just $ \label -> any (matchesEntry $ normalizedName label) entries
+unavailableName Unavailable {uEntries} label = any (matchesEntry $ normalizedName label) <$> readTVarIO uEntries
 
 addUnavailable :: Unavailable -> Text -> IO (Either ListRefusal Text)
 addUnavailable u@Unavailable {uEntries} typed = changeList u typed $ \path entries entry ->
   if entry `S.member` entries
     then pure $ Left $ LRListed entry
-    else do
-      text <- if S.null entries then fromMaybe "" <$> readListFile path else TIO.readFile path
-      let lineEnd = if T.null text || "\n" `T.isSuffixOf` text then "" else "\n"
-      TIO.appendFile path (lineEnd <> entry <> "\n")
-      Right entry <$ atomically (modifyTVar' uEntries $ S.insert entry)
+    else Right entry <$ (TIO.appendFile path (entry <> "\n") >> atomically (modifyTVar' uEntries $ S.insert entry))
 
 removeUnavailable :: Unavailable -> Text -> IO (Either ListRefusal Text)
 removeUnavailable u@Unavailable {uEntries} typed = changeList u typed $ \path entries entry ->
@@ -104,16 +85,11 @@ removeUnavailable u@Unavailable {uEntries} typed = changeList u typed $ \path en
       Right entry <$ atomically (modifyTVar' uEntries $ S.delete entry)
     else pure $ Left $ LRNotListed entry
 
-readListFile :: FilePath -> IO (Maybe Text)
-readListFile path = (Just <$> TIO.readFile path) `catch` \e -> if isDoesNotExistError e then pure Nothing else throwIO e
-
 changeList :: Unavailable -> Text -> (FilePath -> Set Text -> Text -> IO (Either ListRefusal Text)) -> IO (Either ListRefusal Text)
 changeList Unavailable {uFile, uEntries, uLock} typed change = case uFile of
   Nothing -> pure $ Left LRNoFile
   Just path
     | T.null entry -> pure $ Left LRNoLetters
-    | otherwise -> withMVar uLock (\_ -> readTVarIO uEntries >>= \entries -> change path entries entry) `catch` notWritten
+    | otherwise -> withMVar uLock $ \_ -> readTVarIO uEntries >>= \entries -> change path entries entry
   where
     entry = normalizedName typed
-    notWritten :: IOException -> IO (Either ListRefusal Text)
-    notWritten e = Left LRNotWritten <$ logError ("names: the unavailable list could not be changed: " <> tshow e)

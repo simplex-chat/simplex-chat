@@ -51,17 +51,17 @@ import StoreService.Names.Balances (RefundRecord (..), RefundRefusal (..), dolla
 import StoreService.Names.Chain (ChainClient, newChainClient, nodeChainId)
 import StoreService.Names.Contracts (Contracts, Terms (..), communityName, namePolicy, newContracts, runTermsFetch, termsLinks)
 import StoreService.Names.Env (NamesEnv (..), newNamesEnv)
-import StoreService.Names.Label (domainText)
 import StoreService.Names.Orders (closeUnavailableWaiting, ordersEnv)
 import StoreService.Names.Phases (Phases, RegistrationId (..), newPhases)
 import StoreService.Names.Records (runRecordEdits)
+import StoreService.Names.Registration (tldLabel)
 import StoreService.Names.Sender (checkPendingSignatures, runSender)
 import StoreService.Names.Sale (openSale, presaleStart, saleOpen)
 import StoreService.Names.Store (Balance (..), BalanceLink (..), CmdSource (..), LateCredit (..), NamePhase (..), OrderPayment (..), balanceByReference, balanceLink, creditCents, getSaleOn, labelledOrders, phaseCount, setSaleOn)
 import StoreService.Names.Turns (Turns, newTurns)
 import StoreService.Names.Unavailable (ListRefusal (..), Unavailable, addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable)
 import StoreService.Names.View (addressText)
-import StoreService.Names.Worker (CloseRefusal (..), Closed (..), closeRegistration, newWorker, runEndedSweep, runListedReports, runMonthEnds, runUnregisteredAlerts, runWorkers)
+import StoreService.Names.Worker (CloseRefusal (..), Closed (..), closeRegistration, newWorker, runEndedSweep, runMonthEnds, runUnregisteredAlerts, runWorkers)
 import StoreService.Options
 import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk), newPollerEnv, newReadHints, runPoller)
 import StoreService.Providers (Provider (pProvider))
@@ -368,11 +368,11 @@ logNamePolicy NamesConfig {nCommunity} ct =
       Nothing -> logWarn $ "names: the name policy has no " <> what <> " the service takes, so " <> sold <> " cannot be ordered until the owner sets them"
       Just Terms {tmLink, tmHash} -> logNote $ "names: " <> what <> " " <> tmLink <> ", hash " <> safeDecodeUtf8 (strEncode tmHash)
 
--- | The workers resume every registration in their phases, and the ended sweep, the terms fetch and the listed reports run at the start and then hourly.
+-- | The workers resume every registration in their phases, and the ended sweep and the terms fetch run at the start and then hourly.
 namesLanes :: TVar UTCTime -> TVar UTCTime -> NamesEnv -> IO [IO ()]
 namesLanes monthPassAt endedPassAt ne@NamesEnv {neContracts, neSender, neRecords} = do
   worker <- newWorker (ordersEnv ne) neSender
-  pure [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts, runListedReports worker]
+  pure [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts]
 
 seedServiceCatalog :: DBStore -> IO ()
 seedServiceCatalog st = do
@@ -456,13 +456,12 @@ runNameListCmd chain_ unavailable turns phases cc@ChatController {chatStore} cmd
         matched -> T.intercalate "; " $ map (orderText tld) matched
       Left _ -> "they could not be read"
     orderText tld (RegistrationId rid, label, phase, disputeUntil) =
-      domainText tld label <> ", order " <> rid <> ", " <> textEncode phase <> foldMap ((", disputeUntil " <>) . tshow) disputeUntil
+      label <> "." <> tldLabel tld <> ", order " <> rid <> ", " <> textEncode phase <> foldMap ((", disputeUntil " <>) . tshow) disputeUntil
     refusalText = \case
       LRNoFile -> "Nothing changed: [names] unavailable_file is not set."
       LRNoLetters -> "Nothing changed: the name has no letters or digits."
       LRListed entry -> entry <> " is already listed."
       LRNotListed entry -> entry <> " is not listed."
-      LRNotWritten -> "Nothing changed: the list's file could not be changed, the reason is in the service's log."
 
 runSaleCmd :: Maybe NamesConfig -> DBStore -> SaleCmd -> IO (Either T.Text T.Text)
 runSaleCmd names_ st cmd = case nSale =<< names_ of
