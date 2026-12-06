@@ -42,13 +42,17 @@ internal suspend fun playAnimation(key: PictureKey, hidden: () -> Boolean, showF
     while (true) {
       awaitFramesAreSeen(hidden)
       val end = playingAnimations.withPermit {
-        if (!framesAreSeen(hidden)) return@withPermit PlaybackEnd.Hidden
-        val opened = openPicture(key)
-        if (opened !is PictureResult.Opened) return
-        opened.value.use { picture -> playFrames(picture, playback ?: Playback(picture.info).also { playback = it }, hidden, showFrame) }
+        var played: PlaybackEnd
+        do {
+          if (!framesAreSeen(hidden)) return@withPermit PlaybackEnd.Hidden
+          val opened = openPicture(key)
+          if (opened !is PictureResult.Opened) return
+          played = opened.value.use { picture -> playFrames(picture, playback ?: Playback(picture.info).also { playback = it }, hidden, showFrame) }
+        } while (played == PlaybackEnd.FrameFailed)
+        played
       }
       if (end == PlaybackEnd.Stopped) stoppedAnimations += key
-      if (end == PlaybackEnd.Finished || end == PlaybackEnd.Stopped) return
+      if (end != PlaybackEnd.Hidden) return
     }
   } catch (e: CancellationException) {
     throw e
