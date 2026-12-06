@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1679" viewBox="0 0 720 1679" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<defs>
+<symbol id="person" viewBox="0 0 34 34"><circle cx="17" cy="17" r="17" fill="#cdd3da"/><circle cx="17" cy="13" r="5.6" fill="#fff"/><path d="M6.4 28.4 C8.4 23.4 12.3 20.8 17 20.8 C21.7 20.8 25.6 23.4 27.6 28.4 C24.8 31.1 21.1 32.6 17 32.6 C12.9 32.6 9.2 31.1 6.4 28.4 Z" fill="#fff"/></symbol>
+<symbol id="agent" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#fff"/><circle cx="17" cy="10.3" r="3.6" fill="#cdd3da"/><circle cx="9.4" cy="21.6" r="3.6" fill="#cdd3da"/><circle cx="24.6" cy="21.6" r="3.6" fill="#cdd3da"/></symbol>
+</defs>
+<rect width="720" height="1679" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">Addressing (D9, D15 to D26)</text>
+<rect x="0" y="40" width="390" height="1639" fill="#e8f5ff"/>
+<rect x="0" y="40" width="390" height="52" fill="#e6eff5"/>
+<line x1="0" y1="92" x2="390" y2="92" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<path d="M22 57 L14 66 L22 75" fill="none" stroke="#0088ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="138" cy="66" r="15" fill="#cdd3da"/>
+<circle cx="134" cy="63" r="3.6" fill="#fff"/><path d="M127.5 74 C127.5 70 130.3 68 134 68 C137.7 68 140.5 70 140.5 74 Z" fill="#fff"/>
+<circle cx="142.5" cy="62.4" r="3" fill="#fff" fill-opacity="0.85"/>
+<text x="160" y="72" font-size="17" font-weight="600" fill="#000">1 · my-project</text>
+<use href="#person" x="10" y="102.5" width="30" height="30"/>
+<text x="50.0" y="122.8" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="122.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="146.2" font-size="17" fill="#000" xml:space="preserve">@reviewer also check the iOS</text>
+<text x="50.0" y="169.6" font-size="17" fill="#000" xml:space="preserve">view.</text>
+<text x="378.0" y="169.6" font-size="12" fill="#8b8786" text-anchor="end">14:10</text>
+<use href="#agent" x="10" y="180.5" width="30" height="30"/>
+<text x="50.0" y="200.8" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="200.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<rect x="50" y="215.0" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="230.0" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="250.0" font-size="15" fill="rgba(0,0,0,0.7)">@reviewer also check the iOS view.</text>
+<text x="50.0" y="276.8" font-size="13" fill="#868b92" xml:space="preserve">forwarded to @reviewer</text>
+<text x="378.0" y="276.8" font-size="12" fill="#8b8786" text-anchor="end">14:10</text>
+<use href="#person" x="10" y="286.3" width="30" height="30"/>
+<text x="50.0" y="306.6" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="306.6" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="330.0" font-size="17" fill="#000" xml:space="preserve">@reviewer @tester run the</text>
+<text x="50.0" y="353.4" font-size="17" fill="#000" xml:space="preserve">snapshot tests.</text>
+<text x="378.0" y="353.4" font-size="12" fill="#8b8786" text-anchor="end">14:11</text>
+<use href="#agent" x="10" y="364.3" width="30" height="30"/>
+<text x="50.0" y="384.6" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="384.6" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<rect x="50" y="398.8" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="413.8" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="433.8" font-size="15" fill="rgba(0,0,0,0.7)">@reviewer @tester run the snapshot…</text>
+<text x="50.0" y="460.6" font-size="13" fill="#868b92" xml:space="preserve">forwarded to @reviewer, @tester</text>
+<text x="378.0" y="460.6" font-size="12" fill="#8b8786" text-anchor="end">14:11</text>
+<use href="#person" x="10" y="470.1" width="30" height="30"/>
+<text x="50.0" y="490.4" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="490.4" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="513.8" font-size="17" fill="#000" xml:space="preserve">@kotlin-revert revert the iOS</text>
+<text x="50.0" y="537.2" font-size="17" fill="#000" xml:space="preserve">app too.</text>
+<text x="378.0" y="537.2" font-size="12" fill="#8b8786" text-anchor="end">14:12</text>
+<use href="#agent" x="10" y="548.1" width="30" height="30"/>
+<text x="50.0" y="568.4" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="568.4" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<rect x="50" y="582.6" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="597.6" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="617.6" font-size="15" fill="rgba(0,0,0,0.7)">@kotlin-revert revert the iOS app too.</text>
+<text x="50.0" y="644.4" font-size="13" fill="#868b92" xml:space="preserve">forwarded to @kotlin-revert</text>
+<text x="378.0" y="644.4" font-size="12" fill="#8b8786" text-anchor="end">14:12</text>
+<use href="#person" x="10" y="653.9" width="30" height="30"/>
+<text x="50.0" y="674.2" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="674.2" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="697.6" font-size="17" fill="#000" xml:space="preserve">@reviewer what about Android?</text>
+<text x="378.0" y="697.6" font-size="12" fill="#8b8786" text-anchor="end">✎ 14:13</text>
+<use href="#agent" x="10" y="708.5" width="30" height="30"/>
+<text x="50.0" y="728.8" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="728.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<rect x="50" y="743.0" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="758.0" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="778.0" font-size="15" fill="rgba(0,0,0,0.7)">@reviwer what about Android?</text>
+<text x="50.0" y="807.8" font-size="17" fill="#000" xml:space="preserve">@reviwer is not an agent of this</text>
+<text x="50.0" y="831.2" font-size="17" fill="#000" xml:space="preserve">session. Did you mean</text>
+<text x="50.0" y="854.6" font-size="17" fill="#000" xml:space="preserve">@reviewer?</text>
+<text x="378.0" y="854.6" font-size="12" fill="#8b8786" text-anchor="end">14:13</text>
+<rect x="50" y="868.8" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="883.8" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="903.8" font-size="15" fill="rgba(0,0,0,0.7)">@reviewer what about Android?</text>
+<text x="50.0" y="930.6" font-size="13" fill="#868b92" xml:space="preserve">forwarded to @reviewer</text>
+<text x="378.0" y="930.6" font-size="12" fill="#8b8786" text-anchor="end">14:14</text>
+<use href="#person" x="10" y="940.1" width="30" height="30"/>
+<text x="50.0" y="960.4" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="960.4" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="983.8" font-size="17" fill="#000" xml:space="preserve">@tset rerun the iOS snapshots.</text>
+<text x="378.0" y="983.8" font-size="12" fill="#8b8786" text-anchor="end">14:15</text>
+<use href="#agent" x="10" y="994.7" width="30" height="30"/>
+<text x="50.0" y="1015.0" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="1015.0" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<rect x="50" y="1029.2" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="1044.2" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="1064.2" font-size="15" fill="rgba(0,0,0,0.7)">@tset rerun the iOS snapshots.</text>
+<text x="50.0" y="1094.0" font-size="17" fill="#000" xml:space="preserve">@tset is not an agent of this</text>
+<text x="50.0" y="1117.4" font-size="17" fill="#000" xml:space="preserve">session. Did you mean @tester?</text>
+<text x="378.0" y="1117.4" font-size="12" fill="#8b8786" text-anchor="end">14:15</text>
+<rect x="50" y="1127.8" width="43.3" height="22" rx="11" fill="#fff" stroke="rgba(0,0,0,0.12)" stroke-width="0.5"/>
+<text x="58.0" y="1143.3" font-size="13" fill="#000">👍 1</text>
+<rect x="50" y="1157.6" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="1172.6" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="1192.6" font-size="15" fill="rgba(0,0,0,0.7)">@tset rerun the iOS snapshots.</text>
+<text x="50.0" y="1219.4" font-size="13" fill="#868b92" xml:space="preserve">forwarded to @tester</text>
+<text x="378.0" y="1219.4" font-size="12" fill="#8b8786" text-anchor="end">14:15</text>
+<use href="#person" x="10" y="1228.9" width="30" height="30"/>
+<text x="50.0" y="1249.2" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="1249.2" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="1272.6" font-size="17" fill="#000" xml:space="preserve">@Claude what next?</text>
+<text x="378.0" y="1272.6" font-size="12" fill="#8b8786" text-anchor="end">14:16</text>
+<use href="#agent" x="10" y="1283.5" width="30" height="30"/>
+<text x="50.0" y="1303.8" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="1303.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="1327.2" font-size="17" fill="#000" xml:space="preserve">Wait for reviewer's test, then</text>
+<text x="50.0" y="1350.6" font-size="17" fill="#000" xml:space="preserve">merge #8314.</text>
+<text x="50.0" y="1371.0" font-size="13" fill="#868b92" xml:space="preserve">Done in 5 s · 0.1K output tokens · 93K</text>
+<text x="50.0" y="1390.0" font-size="13" fill="#868b92" xml:space="preserve">tokens in context · 5 h: 12% · week: 40%</text>
+<text x="378.0" y="1390.0" font-size="12" fill="#8b8786" text-anchor="end">14:16</text>
+<use href="#person" x="10" y="1399.5" width="30" height="30"/>
+<text x="50.0" y="1419.8" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="1419.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="1443.2" font-size="17" fill="#000" xml:space="preserve">What did @reviewer find?</text>
+<text x="378.0" y="1443.2" font-size="12" fill="#8b8786" text-anchor="end">14:17</text>
+<use href="#agent" x="10" y="1454.1" width="30" height="30"/>
+<text x="50.0" y="1474.4" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="1474.4" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="1497.8" font-size="17" fill="#000" xml:space="preserve">Two issues in hub.ts; the second</text>
+<text x="50.0" y="1521.2" font-size="17" fill="#000" xml:space="preserve">one has no test yet.</text>
+<text x="50.0" y="1541.6" font-size="13" fill="#868b92" xml:space="preserve">Done in 7 s · 0.2K output tokens · 94K</text>
+<text x="50.0" y="1560.6" font-size="13" fill="#868b92" xml:space="preserve">tokens in context · 5 h: 12% · week: 40%</text>
+<text x="378.0" y="1560.6" font-size="12" fill="#8b8786" text-anchor="end">14:17</text>
+<text x="50.0" y="1587.4" font-size="13" fill="#868b92" xml:space="preserve">⛔ @tester stopped: You've hit your weekly</text>
+<text x="50.0" y="1606.4" font-size="13" fill="#868b92" xml:space="preserve">limit · resets Dec 8, 1am (UTC)</text>
+<text x="378.0" y="1606.4" font-size="12" fill="#8b8786" text-anchor="end">14:18</text>
+<rect x="0" y="1625.4" width="390" height="54.0" fill="#e6eff5"/>
+<line x1="0" y1="1625.4" x2="390" y2="1625.4" stroke="rgba(0,0,0,0.12)" stroke-width="0.5"/>
+<rect x="50" y="1633.4" width="328" height="38" rx="19" fill="#fff" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<text x="14" y="1659.4" font-size="21" fill="#0088ff">//</text>
+<path d="M392 117.8 L404 117.8 L408 117.8" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="117.8" r="9" fill="#d9730d"/>
+<text x="418" y="121.8" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="434" y="122.3" font-size="13" fill="#3a3a3a">Starts with an agent's @name: the</text>
+<text x="434" y="139.3" font-size="13" fill="#3a3a3a">plugin sends it to that agent. Claude</text>
+<text x="434" y="156.3" font-size="13" fill="#3a3a3a">reads it at its next turn, with no turn</text>
+<text x="434" y="173.3" font-size="13" fill="#3a3a3a">or alert of its own (D17, D20).</text>
+<path d="M392 301.6 L404 301.6 L408 301.6" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="301.6" r="9" fill="#d9730d"/>
+<text x="418" y="305.6" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="434" y="306.1" font-size="13" fill="#3a3a3a">Several names at the start: to each.</text>
+<path d="M392 485.4 L404 485.4 L408 485.4" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="485.4" r="9" fill="#d9730d"/>
+<text x="418" y="489.4" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="434" y="489.9" font-size="13" fill="#3a3a3a">kotlin-revert had finished: it is</text>
+<text x="434" y="506.9" font-size="13" fill="#3a3a3a">resumed with the message, and its</text>
+<text x="434" y="523.9" font-size="13" fill="#3a3a3a">progress message shows it working</text>
+<text x="434" y="540.9" font-size="13" fill="#3a3a3a">again (D17).</text>
+<path d="M392 669.2 L404 669.2 L408 669.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="669.2" r="9" fill="#d9730d"/>
+<text x="418" y="673.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text x="434" y="673.7" font-size="13" fill="#3a3a3a">Sent as “@reviwer what about</text>
+<text x="434" y="690.7" font-size="13" fill="#3a3a3a">Android?”: no agent, member or</text>
+<text x="434" y="707.7" font-size="13" fill="#3a3a3a">mention, so it is held, and Claude</text>
+<text x="434" y="724.7" font-size="13" fill="#3a3a3a">does not get it (D16, D21).</text>
+<path d="M392 723.8 L404 723.8 L408 749.7" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="749.7" r="9" fill="#d9730d"/>
+<text x="418" y="753.7" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">5</text>
+<text x="434" y="754.2" font-size="13" fill="#3a3a3a">The plugin only asks, with no</text>
+<text x="434" y="771.2" font-size="13" fill="#3a3a3a">commands and no instruction</text>
+<text x="434" y="788.2" font-size="13" fill="#3a3a3a">(D19, D24).</text>
+<path d="M392 878.8 L404 878.8 L408 878.8" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="878.8" r="9" fill="#d9730d"/>
+<text x="418" y="882.8" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">6</text>
+<text x="434" y="883.3" font-size="13" fill="#3a3a3a">alice edits the name, and the plugin</text>
+<text x="434" y="900.3" font-size="13" fill="#3a3a3a">sends the message on (D19).</text>
+<path d="M392 955.4 L404 955.4 L408 955.4" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="955.4" r="9" fill="#d9730d"/>
+<text x="418" y="959.4" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">7</text>
+<text x="434" y="959.9" font-size="13" fill="#3a3a3a">@tset: no agent, member or mention,</text>
+<text x="434" y="976.9" font-size="13" fill="#3a3a3a">so it is held, and the plugin asks.</text>
+<path d="M392 1138.8 L404 1138.8 L408 1138.8" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="1138.8" r="9" fill="#d9730d"/>
+<text x="418" y="1142.8" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">8</text>
+<text x="434" y="1143.3" font-size="13" fill="#3a3a3a">One agent is close: alice's 👍 or ✅</text>
+<text x="434" y="1160.3" font-size="13" fill="#3a3a3a">on the question sends the message</text>
+<text x="434" y="1177.3" font-size="13" fill="#3a3a3a">on to it (D24).</text>
+<path d="M392 1244.2 L404 1244.2 L408 1244.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="1244.2" r="9" fill="#d9730d"/>
+<text x="418" y="1248.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">9</text>
+<text x="434" y="1248.7" font-size="13" fill="#3a3a3a">Typed, @Claude is plain text; picked</text>
+<text x="434" y="1265.7" font-size="13" fill="#3a3a3a">from the @ menu, it is a mention.</text>
+<text x="434" y="1282.7" font-size="13" fill="#3a3a3a">Either way Claude gets it, as today</text>
+<text x="434" y="1299.7" font-size="13" fill="#3a3a3a">(D21).</text>
+<path d="M392 1414.8 L404 1414.8 L408 1414.8" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="1414.8" r="9" fill="#d9730d"/>
+<text x="418" y="1418.8" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">10</text>
+<text x="434" y="1419.3" font-size="13" fill="#3a3a3a">@name later in the text: only Claude</text>
+<text x="434" y="1436.3" font-size="13" fill="#3a3a3a">gets it, as today (D15).</text>
+<path d="M392 1582.4 L404 1582.4 L408 1582.4" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="1582.4" r="9" fill="#d9730d"/>
+<text x="418" y="1586.4" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">11</text>
+<text x="434" y="1586.9" font-size="13" fill="#3a3a3a">An agent's stop: an alert, as today,</text>
+<text x="434" y="1603.9" font-size="13" fill="#3a3a3a">with the mark in place of</text>
+<text x="434" y="1620.9" font-size="13" fill="#3a3a3a">Teammate "tester".</text>
+</svg>
