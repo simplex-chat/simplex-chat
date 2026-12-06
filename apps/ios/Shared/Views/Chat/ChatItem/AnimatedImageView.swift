@@ -99,7 +99,7 @@ func playAnimation(_ request: ImageRequest, inFullScreen: Bool = false, show: @M
         return debt >= MAX_SLOW_FRAME_DEBT || decodedMs > MAX_WAITED_FRAME_DECODE_MS
     }
     var reopened = false
-    func playUntilCovered() async -> Bool {
+    func playUntilCovered(_ show: @MainActor (UIImage) -> Void) async -> Bool {
         while true {
             if await coveredByFullScreenMedia(inFullScreen) { return true }
             guard let (opened, openedMs) = await timedDecode({ openImage(request) }),
@@ -133,7 +133,7 @@ func playAnimation(_ request: ImageRequest, inFullScreen: Bool = false, show: @M
     while true {
         await uncoveredByFullScreenMedia(inFullScreen)
         guard await playingAnimations.acquire() else { return }
-        let covered = await playUntilCovered()
+        let covered = await playUntilCovered(show)
         playingAnimations.release()
         if !covered { return }
     }
