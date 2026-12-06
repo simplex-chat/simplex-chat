@@ -3243,7 +3243,7 @@ describe("goals", () => {
 
   it("shows the goal on the board and in the short description: 🟠 while blocked or paused and attached, the goal in the details otherwise, and Claude Code's goal while it is set", async () => {
     const chat = new FakeChat()
-    const {hub, session, send, setStatus} = await goalSession(chat)
+    const {hub, session, send} = await goalSession(chat)
     const board = (): string[] => session.boardSession().text.split("\n")
     const described = (): string | undefined => chat.profiles.filter(({groupId}) => groupId === 20).at(-1)?.groupProfile.shortDescr
     await send(message(40, "/goal Fix the build"))
@@ -3260,7 +3260,6 @@ describe("goals", () => {
     session.onLine = undefined
     expect(board()).toEqual(["⚪ 1 · auth: stopped", "goal blocked"])
     session.onLine = () => undefined
-    setStatus("idle")
     await send(message(41, "Go on"))
     await session.call("goal", {status: "completed"}, signal().call)
     await session.turn({id: id1, answer: "Done."})

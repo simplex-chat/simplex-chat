@@ -956,8 +956,8 @@ export class Session {
     const sending: Reminder = {state: "sending", checkIns}
     this.saveGoal({...goal, reminder: sending})
     const current = (): (Goal & {state: "active"}) | undefined => {
-      const now = this.data.goal
-      return now?.state === "active" && now.reminder === sending ? now : undefined
+      const latest = this.data.goal
+      return latest?.state === "active" && latest.reminder === sending ? latest : undefined
     }
     this.post([{text: small(goalReminderLine), priority: -1}], goal.item).then(
       ([sent]) => {
