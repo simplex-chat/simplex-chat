@@ -119,6 +119,8 @@ While there are no stickers and GIFs in the app itself, you can send them using 
 
 An animation with more than 1,000 frames, a side longer than 4096 pixels, more pixels than 1920 × 1920 or a file larger than 32 MB is shown as its first frame and sent as its original file. An animation too large for the apps of your contacts to show, for example with more pixels than 4320 × 4320, is sent as a file.
 
+Up to 5 animations play at once in the app; other animations show their first frame until one of the playing animations leaves the screen.
+
 ### Message drafts
 
 Messages are kept in the chat until they are sent, even if you leave the chat.
