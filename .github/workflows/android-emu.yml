@@ -218,6 +218,16 @@ jobs:
           free -h
           df -h /
 
+      - name: Add swap on a runner without it
+        run: |
+          if [ -z "$(swapon --show)" ]; then
+            sudo fallocate -l 4G /swapfile
+            sudo chmod 600 /swapfile
+            sudo mkswap /swapfile
+            sudo swapon /swapfile
+          fi
+          free -h
+
       - name: Build core library
         run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE32_PKG }} armv7a
 
