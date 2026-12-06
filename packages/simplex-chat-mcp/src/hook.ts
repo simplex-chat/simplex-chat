@@ -5,7 +5,7 @@ import {ServiceClient} from "./client"
 import {interactive, interactiveEntrypoint, readConfig} from "./config"
 import {dataRoot} from "./files"
 import {errorText, logError, oneLine} from "./log"
-import {duration} from "./messages"
+import {duration, small} from "./messages"
 import {AskLine, Decision, Failure, Prompt, Question, Step, TaskEnd, TaskStatus, TitleReply, TurnRequest} from "./protocol"
 import {qrCodeText} from "./qr"
 import {claudePid} from "./service-request"
@@ -432,7 +432,9 @@ function usageOf(tail: string, promptId: string, answer: AnswerUsage | undefined
   const output = new Map<unknown, number>()
   const toolUses = new Set<unknown>()
   for (const line of lines.slice(first + 1)) {
-    const entry = line.includes('"type":"assistant"') ? transcriptEntry(line) : undefined
+    const otherTurn = line.includes('"type":"user"') && !line.includes(promptId)
+    const entry = otherTurn || line.includes('"type":"assistant"') ? transcriptEntry(line) : undefined
+    if (entry !== undefined && isPrompt(entry)) break
     if (entry?.type !== "assistant" || entry.isSidechain === true) continue
     if (entry.message?.model !== syntheticModel) output.set(entry.message?.id, count(entry.message?.usage?.output_tokens))
     for (const toolUse of toolUseIds(entry.message?.content)) toolUses.add(toolUse)
@@ -695,11 +697,6 @@ function taskOf(prompt: string | undefined): TaskEnd | undefined {
 function figures(tokens: unknown, steps: unknown, ms: unknown): Pick<TaskEnd, "tokens" | "steps" | "ms"> {
   const of = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined)
   return {tokens: of(tokens), steps: of(steps), ms: of(ms)}
-}
-
-// spec: spec/architecture.md#hook-stepof
-function small(text: string): string {
-  return `!- ${text.replaceAll("!", "ǃ")}!`
 }
 
 // spec: spec/architecture.md#hook-stepof

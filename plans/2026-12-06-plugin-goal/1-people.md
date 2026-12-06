@@ -316,7 +316,7 @@ stateDiagram-v2
 
 - `set` contains `active`, `blocked` and `paused`, which are shown as `goal set` in the short description (D18). A new goal starts in `active`.
 - A report of the `goal` tool is applied when its turn ends: the plugin posts its line after the answer, and changes the state (D12). While the goal is set, the state is changed by a report in `active`, and in `blocked` or `paused` at the answer to one of Claude Code's own prompts, such as the end of a background command. After the goal's end, and without a goal, a call of the tool is refused, and nothing is changed.
-- No reminder is sent after an answer while subagents or workflows work (D9), or while Claude Code's own goal is set (D15); the state is unchanged, and once they end, a reminder is sent after the next answer of an active goal.
+- No reminder is sent after an answer while subagents or workflows work (D9), or while Claude Code's own goal is set (D15); the state is unchanged. Once subagents and workflows end, a reminder is sent after the next answer of an active goal; after the end of Claude Code's own goal, the reminder of the last answer is sent.
 - While a background job runs, the reminder after an answer of an active goal is held, and sent as a check-in after 30 minutes of waiting, then after 1 hour, then every 2 hours, without a limit; the state is `active` throughout (D22, D27).
 - In `blocked`, the state is unchanged by a report of `blocked`; in `blocked` and in `paused`, it is unchanged by an answer of a turn without a report. Only answers to reminders and check-ins without a tool use are counted towards `paused`, and the count is set to zero by a turn with a tool use (D26).
 - The service stores `active`, `blocked`, `paused`, `completed` and `failed`; after `/goal clear`, it stores no goal (D24).
@@ -373,8 +373,8 @@ type Goal = {text: string; item: number; from: string; at: number; turns: number
 )
 
 type Reminder = // new
-  | {state: "due"; checkIns: number}
-  | {state: "held"; checkIns: number; until: number}
+  | {state: "due"; checkIns: number; answeredAt: number}
+  | {state: "held"; checkIns: number; answeredAt: number; until: number}
   | {state: "sending"; checkIns: number}
   | {state: "sent"; checkIns: number; item: number; started: boolean}
 ```
@@ -392,5 +392,5 @@ type Reminder = // new
 | `report` | Claude's report in the turn under way, applied when the turn ends (D12) |
 | `resend` | the next reminder contains the whole goal: after a summary of the context (D11), and after `/clear` (D20) |
 | `answersWithoutTools` | the answers in a row to reminders and check-ins without a tool use, 0 to 2; at the third, the state is `paused` (D8, D26) |
-| `reminder` | the reminder after an answer of an active goal: due, held while a background job runs, being posted, or sent; dropped after a restart (D20, D22) |
+| `reminder` | the reminder after an answer of an active goal: due, held while a background job runs, being posted, or sent; in memory only, so none after a restart (D20, D22); a due or held one is replaced by the answer of a later turn, and dropped after a turn ended with Esc (D6) |
 | `endedAt` | the time of the answer that ended the goal, for the reply to `/goal` alone (D23) |

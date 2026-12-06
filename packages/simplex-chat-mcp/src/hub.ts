@@ -12,7 +12,7 @@ import {openCore} from "./core"
 import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile} from "./files"
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
-import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, getChat, isLive, nextChange, quoteLine, storedName, toReplyTo, validName} from "./messages"
+import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, getChat, isLive, nextChange, quoteLine, small, storedName, toReplyTo, validName} from "./messages"
 import {AgentEvent, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
 import {Machine, limitParts, machineParts, machineState} from "./status-line"
@@ -140,8 +140,8 @@ type Goal = {text: string; item: number; from: string; at: number; turns: number
 
 // spec: spec/architecture.md#hub-goal
 type Reminder =
-  | {state: "due"; checkIns: number}
-  | {state: "held"; checkIns: number; until: number}
+  | {state: "due"; checkIns: number; answeredAt: number}
+  | {state: "held"; checkIns: number; answeredAt: number; until: number}
   | {state: "sending"; checkIns: number}
   | {state: "sent"; checkIns: number; item: number; started: boolean}
 
@@ -399,7 +399,7 @@ export class Session {
   // spec: spec/api.md#session-board
   private reminding(): boolean {
     const {goal} = this.data
-    const reminder = goal?.state === "active" ? goal.reminder : undefined
+    const reminder = goal?.state === "active" && this.claude.goal !== "set" ? goal.reminder : undefined
     return reminder?.state === "due" || reminder?.state === "sending" || (reminder?.state === "sent" && !reminder.started)
   }
 
@@ -917,8 +917,8 @@ export class Session {
       this.saveGoal({...fields, state: "paused", resend: goal.resend})
       return this.goalLine(goal, goalPausedLine, 1)
     }
-    const held = this.agents.live().length > 0 || this.claude.goal === "set"
-    this.saveGoal({...goal, turns: fields.turns, answersWithoutTools, reminder: held ? undefined : {state: "due", checkIns: reminder?.checkIns ?? 0}})
+    const held = this.agents.live().length > 0
+    this.saveGoal({...goal, turns: fields.turns, answersWithoutTools, reminder: held ? undefined : {state: "due", checkIns: reminder?.checkIns ?? 0, answeredAt: this.answeredAt}})
   }
 
   // spec: spec/architecture.md#hub-session-goal
@@ -931,15 +931,18 @@ export class Session {
   private followReminder(): void {
     const {goal} = this.data
     if (goal?.state !== "active" || goal.reminder === undefined) return
-    const {reminder} = goal
+    const {reminder, report} = goal
     const status = this.claudeStatus
+    const replaced = (answeredAt: number): boolean => report !== undefined || this.answeredAt > answeredAt || this.pushed.some(({at}) => at > answeredAt) || this.turns.some(({at, added}) => added !== true && at > answeredAt)
     switch (reminder.state) {
       case "due":
-        if (status === "busy") return
-        if (status === "shell") return this.saveGoal({...goal, reminder: {state: "held", checkIns: reminder.checkIns, until: Date.now() + checkInWaits[Math.min(reminder.checkIns, checkInWaits.length - 1)]}})
+        if (replaced(reminder.answeredAt)) return this.saveGoal({...goal, reminder: undefined})
+        if (status === "busy" || status === "waiting" || this.claude.goal === "set") return
+        if (status === "shell") return this.saveGoal({...goal, reminder: {...reminder, state: "held", until: Date.now() + checkInWaits[Math.min(reminder.checkIns, checkInWaits.length - 1)]}})
         return this.sendReminder(goal, goalReminder, 0)
       case "held":
-        if (Date.now() < reminder.until) return
+        if (replaced(reminder.answeredAt)) return this.saveGoal({...goal, reminder: undefined})
+        if (Date.now() < reminder.until || status === "waiting" || this.claude.goal === "set") return
         if (status === "busy") return this.saveGoal({...goal, reminder: undefined})
         return status === "shell" ? this.sendReminder(goal, goalCheckIn, reminder.checkIns + 1) : this.sendReminder(goal, goalReminder, 0)
       case "sending":
@@ -952,7 +955,6 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-reminder
   private sendReminder(goal: Goal & {state: "active"}, prompt: string, checkIns: number): void {
-    if (this.claude.goal === "set") return this.saveGoal({...goal, reminder: undefined})
     const sending: Reminder = {state: "sending", checkIns}
     this.saveGoal({...goal, reminder: sending})
     const current = (): (Goal & {state: "active"}) | undefined => {
@@ -986,7 +988,9 @@ export class Session {
   // spec: spec/architecture.md#hub-session-goal
   private saveGoal(goal: Goal | undefined): void {
     const {goal: _, ...data} = this.data
-    this.saveData(goal === undefined ? data : {...data, goal}).catch(error => logError(`session ${this.number}`, error))
+    const next = goal === undefined ? data : {...data, goal}
+    if (JSON.stringify(storedData(next)) === JSON.stringify(storedData(this.data))) this.data = next
+    else this.saveData(next).catch(error => logError(`session ${this.number}`, error))
     this.describe().catch(error => logError(`description of session ${this.number}`, error))
   }
 
@@ -1550,7 +1554,7 @@ export class Session {
 
   private saveData(data: SessionGroupData): Promise<void> {
     this.data = data
-    return this.control.saveData({[sessionKey]: data})
+    return this.control.saveData({[sessionKey]: storedData(data)})
   }
 }
 
@@ -1900,11 +1904,6 @@ function withLine(parts: string[], line: string | undefined, quote?: Parameters<
 }
 
 // spec: spec/architecture.md#hub-quoteof
-function small(text: string): string {
-  return `!- ${text.replaceAll("!", "ǃ")}!`
-}
-
-// spec: spec/architecture.md#hub-quoteof
 function keepLast(ids: Set<string>, id: string): void {
   ids.add(id)
   const [oldest] = ids
@@ -1924,6 +1923,13 @@ function sessionDataOf(customData: object | undefined): SessionGroupData | undef
   const {goal, ...rest} = data
   const parsed = goalOf(goal)
   return parsed === undefined ? rest : {...rest, goal: parsed}
+}
+
+// spec: spec/architecture.md#hub-goal
+function storedData({goal, ...data}: SessionGroupData): SessionGroupData {
+  if (goal?.state !== "active") return goal === undefined ? data : {...data, goal}
+  const {reminder: _, ...stored} = goal
+  return {...data, goal: stored}
 }
 
 // spec: spec/architecture.md#hub-goal

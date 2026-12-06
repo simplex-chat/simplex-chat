@@ -798,7 +798,7 @@ Posts:
 | a running session | `🟠 N · NAME: goal blocked` or `goal paused`, with `, K approvals` for K pending cards | the group's goal is blocked or paused, and the session is attached ([Goals](#goals)) |
 | | `🟠 N · NAME: waiting for you, K approvals`, `1 approval` for one | K pending cards of the session, without those cancelled by a stop, whatever Claude Code's state: a subagent's tool-use card has no dialog in the terminal, so Claude Code's state stays `busy` while it waits |
 | | `⛔️ N · NAME: waiting for you in Claude Code` | no card; attached; state `waiting` |
-| | `🟢 N · NAME: working` | no card; attached; state `busy`, or state `idle` while the reminder of an active goal is due, is being posted, or was sent and no read has found `busy` since |
+| | `🟢 N · NAME: working` | no card; attached; state `busy`, or state `idle` while the reminder of an active goal is due, is being posted, or was sent and no read has found `busy` since, and Claude Code's own goal is not set |
 | | `🔴 N · NAME: idle` | no card; attached; state `idle` |
 | | `⚙️ N · NAME: working in the background` | no card; attached; state `shell` |
 | | `▶️ N · NAME: running` | no card; attached; no record path, no record file, or another state |
@@ -1036,20 +1036,23 @@ after an answer, also a blank one, while the goal has not ended:          turns 
                                     toolUses above 0: count 0; toolUses absent: count unchanged
     count 3:                        paused; post "!- ⏸️ Goal paused: 3 turns without a tool use. Send a message here to continue.!",
                                     priority 1, quoting the goal's message
-    subagents or workflows working, or Claude Code's own goal set:          no reminder
-    otherwise:                      the reminder is due
+    subagents or workflows working: no reminder
+    otherwise:                      the reminder is due, after this answer
 at each read of Claude Code's record, every 2 s while the session is attached:
-  due, state busy:                  waits
+  due or held, with a report in the turn under way, or a later answer, prompt to the session or turn start than its answer:
+                                    dropped; the next one is made at that turn's answer, and none after a turn ended with Esc
+  due, state busy or waiting, or Claude Code's own goal set:                kept
   due, state shell:                 held until 30 minutes from now, 1 hour after one check-in, 2 hours after more
   due, another state or none:       the reminder: post "!- ↻ goal reminder!", priority -1, quoting the goal's message,
                                     then the prompt line from Claude, item the line's, replyTo the goal's message and sender
+  held, state waiting or Claude Code's own goal set:                        kept
   held, at its time:                state busy: no reminder; shell: the check-in, as the reminder with its text; otherwise: the reminder
 a prompt of a person delivered, or typed in the terminal, while the goal is blocked or paused:
                                     active, count 0; post "!- ▶️ Goal resumed!", priority -1, quoting the goal's message
 at the end of a turn with a failure, at an attachment and at the last detach:     no reminder
 ```
 
-The prompt of a reminder is the quote line of `/goal TEXT`, then ``Continue working on the goal in the quoted message. If it is done, if you cannot continue until a member answers, or if it cannot be done, call the `goal` tool.``, or for a check-in ``A background command is still running. Check its output now. If it is stuck, fix it or stop it. Then continue working on the goal in the quoted message, or call the `goal` tool.``. After a summary of the context, a `/clear` or a `/resume`, until the next reminder is sent, `The goal:` and TEXT follow on two more lines. Each line of a goal is one small-print span, with each `!` replaced with `ǃ`; a REASON is on one line, trimmed. A refused reminder, report, pause or resumed line is replaced as a note is. After a restart of the service the goal is read again without its reminder, so no reminder is sent and no turn starts until the next answer.
+The prompt of a reminder is the quote line of `/goal TEXT`, then ``Continue working on the goal in the quoted message. If it is done, if you cannot continue until a member answers, or if it cannot be done, call the `goal` tool.``, or for a check-in ``A background command is still running. Check its output now. If it is stuck, fix it or stop it. Then continue working on the goal in the quoted message, or call the `goal` tool.``. After a summary of the context, a `/clear` or a `/resume`, until the next reminder is sent, `The goal:` and TEXT follow on two more lines. Each line of a goal is one small-print span, with each `!` replaced with `ǃ`; a REASON is on one line, trimmed. A refused reminder, report, pause or resumed line is replaced as a note is. The reminder is kept in memory only, and nothing is written to the group's custom data for a change of the reminder alone, so after a restart of the service no reminder is sent and no turn starts until the next answer.
 
 Turn records, added at a `/turn` with `prompt`, are read and changed before the first await of each `/turn` ([`Session.turns`, `turn`, `turnQuote`](../src/hub.ts)):
 
@@ -1331,14 +1334,14 @@ Claude Code 2.1.322 runs the MessageDisplay hook while Claude's text of the main
 The Stop hook reads `type`, `isSidechain`, `message.model` and the `text` parts of `message.content` from the last entries of the transcript ([`lastAnswer`, `transcriptEntry`, `textOf`](../src/hook.ts)). It reads the transcript up to 20 times, 100 ms apart, until Claude's last entry is the answer. A missing transcript is read again, as a transcript without that entry is ([`answerReads`, `answerRecord`, `findInTranscript`](../src/hook.ts)).
 
 The Stop hook then sends `usage`, the text `DURATION · OUTPUT output tokens · CONTEXT tokens in context` of its turn ([`usageTailBytes`, `tokenCount`, `turnUsage`, `usageOf`, `startsTurn`, `timeOf`, `count`](../src/hook.ts)):
-- The turn's first entry is the first user entry of the main conversation, not a tool result, whose `promptId` is the hook's `prompt_id`. The hook looks for it in the tail of the answer's read, and then in the last 4, 16 and 64 MiB of the transcript, until one has it. It parses only the lines that contain that ID or an assistant entry.
+- The turn's first entry is the first user entry of the main conversation, not a tool result, whose `promptId` is the hook's `prompt_id`. The hook looks for it in the tail of the answer's read, and then in the last 4, 16 and 64 MiB of the transcript, until one has it. The turn's entries are those before the first such entry of another `promptId`, the start of a later turn. The hook parses only the lines that contain that ID, the lines of assistant entries and the user lines without that ID.
 - DURATION is the answer's `timestamp` minus the first entry's, in the format of the step lines.
-- OUTPUT is the sum of `message.usage.output_tokens` over the distinct `message.id` of the assistant entries after the first entry, without subagent entries and `<synthetic>` entries. Claude Code writes one entry per content block of a response, each with the response's usage.
+- OUTPUT is the sum of `message.usage.output_tokens` over the distinct `message.id` of the turn's assistant entries after the first entry, without subagent entries and `<synthetic>` entries. Claude Code writes one entry per content block of a response, each with the response's usage.
 - CONTEXT is `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` of the answer's entry, as Claude Code counts the context in use.
 - Tokens are shown in the compact notation of `Intl.NumberFormat`, as in the note of a compaction: `861`, `1.6K`, `16K`, `673K`, `1.2M`.
 - No usage is sent without `prompt_id`, for an answer that is not found, is `<synthetic>` or has no `message.usage` or `timestamp`, or when the first entry is not in the last 64 MiB.
 
-With the usage, also for a blank answer and for an answer whose usage is not sent, the Stop hook sends `toolUses`, the count of the distinct `id` of the `tool_use` parts of `message.content` of the assistant entries after the turn's first entry, without subagent entries; it sends none without `prompt_id` or when the first entry is not in the last 64 MiB ([`TurnFigures`, `toolUseIds`, `usageOf`](../src/hook.ts)).
+With the usage, also for a blank answer and for an answer whose usage is not sent, the Stop hook sends `toolUses`, the count of the distinct `id` of the `tool_use` parts of `message.content` of the turn's assistant entries after its first entry, without subagent entries; it sends none without `prompt_id` or when the first entry is not in the last 64 MiB ([`TurnFigures`, `toolUseIds`, `usageOf`](../src/hook.ts)).
 
 The PostModelSwitch hook sends `to_model` as `model`, with `switched: true` ([`turn`](../src/hook.ts)).
 

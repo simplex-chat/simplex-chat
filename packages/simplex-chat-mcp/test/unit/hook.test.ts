@@ -338,7 +338,7 @@ describe("turn hooks", () => {
     }
   })
 
-  it("pass the distinct tool uses of a Stop hook's turn after its first prompt entry, also for a blank answer, without those of earlier turns and subagents", async () => {
+  it("pass the distinct tool uses of a Stop hook's turn after its first prompt entry, also for a blank answer, without those of earlier and later turns and subagents", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-transcript-"))
     try {
       const line = (entry: object) => `${JSON.stringify(entry)}\n`
@@ -356,6 +356,8 @@ describe("turn hooks", () => {
         response("msg_3", [toolUse("t3")], {isSidechain: true}),
         response("msg_4", [toolUse("t4")]),
         response("msg_5", [{type: "text", text: "Fixed."}]),
+        prompt("p2"),
+        response("msg_6", [toolUse("t6")]),
       ].join(""))
       const {client, requests} = turnClient()
       const stop = (answer: string) => turn(JSON.stringify({session_id: id, hook_event_name: "Stop", transcript_path: transcript, prompt_id: "p1", last_assistant_message: answer}), {}, client, 0, 1, 1)

@@ -1087,7 +1087,7 @@ Notes:
   - The model is the `message.model` of Claude's last entry in the transcript, an entry of type `assistant` without `isSidechain`. It is taken once the text of that entry is equal to the answer.
   - Only the end of the transcript is read, 1 MiB plus twice the answer's size in bytes. The hook reads it up to 20 times, 100 ms apart, as Claude Code writes the transcript every 100 ms.
   - No model and no usage are sent for the model `<synthetic>`, for an answer without text, for an empty `transcript_path` or an unreadable transcript, and when the answer's entry is not written within the reads.
-  - The usage runs from the turn's first entry, the first user entry with the hook's `prompt_id` that is not a tool result, to the answer. When the tail of the answer's read lacks that entry, the hook reads the last 4, 16 and 64 MiB, until one has it. It sums the output tokens of the distinct responses of the main conversation after that entry, and takes the context tokens of the answer's response. No usage is sent without `prompt_id`, for an answer without `message.usage` or `timestamp`, and when the entry is not in the last 64 MiB.
+  - The usage runs from the turn's first entry, the first user entry with the hook's `prompt_id` that is not a tool result, to the answer. When the tail of the answer's read lacks that entry, the hook reads the last 4, 16 and 64 MiB, until one has it. It sums the output tokens of the distinct responses of the main conversation after that entry and before the next user entry of another `prompt_id` that is not a tool result, the start of a later turn, and takes the context tokens of the answer's response. No usage is sent without `prompt_id`, for an answer without `message.usage` or `timestamp`, and when the entry is not in the last 64 MiB.
 - PostModelSwitch sends `{id, pid, at, model, switched: true}`, with `effort` when the hook's input has it ([`turn`](../src/hook.ts)). When the model differs from the shown one, Claude posts `!- Model changed to MODEL!`, silent, and the hub writes the model to `session.json` and updates the short description ([`Session.turn`](../src/hub.ts)).
 - A known effort level that changes, from the Stop hook, a tool hook or the status line command, gets `!- Effort changed to LEVEL!`, silent, before the other posts of its request. Once the status line command reports, only its level counts ([flow 38](#38-the-status-line-command)). The first model and the first effort level of a session get no line.
 - An answer's model equal to the shown model without a final `[1m]` keeps the shown model, as the transcript names the 1M context variant without that suffix, so the first answer after a start with `X[1m]` changes no description.
@@ -2081,12 +2081,29 @@ sequenceDiagram
   HK->>HK: the transcript: model, usage, toolUses
   HK->>N: POST /turn {answer, usage, toolUses}
   N->>O: the answer, its last part with priority 1
-  N->>N: afterAnswer: turns + 1, count, reminder due
+  N->>N: afterAnswer: turns + 1, count, reminder due, the goal without it in the group's custom data
   N->>R: readStatus, every 2 s
   R-->>N: idle
   N->>O: !- ↻ goal reminder!, priority -1, quoting /goal TEXT
   N->>S: prompt line from Claude: > /goal TEXT, the reminder text, replyTo the goal's message
   S->>CC: notifications/claude/channel
+```
+
+Another turn between an answer and its reminder:
+
+```mermaid
+sequenceDiagram
+  participant HK as Hooks
+  participant N as Session N
+  participant R as Claude Code's record
+  HK->>N: Stop of turn 1: the answer, reminder due with the answer's hook start
+  N->>N: a member's message delivered to the session: a pushed prompt, then turn 2 in Claude Code
+  HK->>N: UserPromptSubmit of turn 2, its hook started later: a turn record
+  N->>R: readStatus
+  N->>N: followReminder: the reminder dropped at a later pushed prompt, turn record or answer, or at a report of turn 2
+  HK->>N: Stop of turn 2: the answer, then its reminder due
+  Note over N: after Esc, turn 2 has no Stop and no reminder
+  Note over N: a due reminder is also kept while the state is busy or waiting, and while Claude Code's own goal is set
 ```
 
 A report, the pause and the resumption:
@@ -2128,4 +2145,4 @@ sequenceDiagram
   Note over N: an attachment, the last detach, a failed turn and a failed post drop the reminder
 ```
 
-Source: [`turn`, `postTurn`, `sessionStart`, `answerRecord`, `usageOf`](../src/hook.ts), [`goalTool`, `AgentTools.report`](../src/tools.ts), [`parseGoal`](../src/control.ts), [`Session.goalCommand`, `setGoal`, `editGoal`, `dropGoal`, `report`, `afterAnswer`, `resumeGoal`, `followReminder`, `sendReminder`, `dropReminder`, `resendGoal`](../src/hub.ts), [`Service.applyTitle`](../src/service.ts).
+Source: [`turn`, `postTurn`, `sessionStart`, `answerRecord`, `usageOf`](../src/hook.ts), [`goalTool`, `AgentTools.report`](../src/tools.ts), [`parseGoal`](../src/control.ts), [`Session.goalCommand`, `setGoal`, `editGoal`, `dropGoal`, `report`, `afterAnswer`, `resumeGoal`, `followReminder`, `sendReminder`, `dropReminder`, `resendGoal`, `saveGoal`, `storedData`](../src/hub.ts), [`Service.applyTitle`](../src/service.ts).
