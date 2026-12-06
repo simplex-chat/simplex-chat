@@ -1727,7 +1727,7 @@ Notes:
 
 - The session process sends the absolute paths of Claude Code's record of its parent process, `CLAUDE_CONFIG_DIR` or `~/.claude`, then `sessions/PID.json`, and of Claude Code's global config, `CLAUDE_CONFIG_DIR` or `~`, then `.claude.json`. The SessionStart hook sends the transcript's path. The service keeps them in the session ([`startSession`](../src/session.ts), [`sessionStart`](../src/hook.ts), [`Service.onSession`, `applyTitle`](../src/service.ts)).
 - The summary is edited as new in each render that posts or edits a session's message, 1 s after them, so it stays the last message of the board: the core gives moves within one second the same time and orders them by item ID; an invitation or a reply follows it until the next such render ([`MainGroup.showBoard`, `renderSummary`](../src/main-group.ts)).
-- Claude Code writes `status` in its record at each change of its state: `busy` while a query runs or delegated work is active, `waiting` while a dialog or another request waits for the person, `idle` otherwise, and `shell` in place of `idle` while a background Bash task runs. It writes the file in place, so a read can find it half written; the hub then keeps the last status. The hub opens the record without blocking and reads only a regular file, and a render waits at most 1 s for a read; a slower read keeps the last status ([`Session.readRecord`, `recordStatus`](../src/hub.ts)).
+- Claude Code writes `status` in its record at each change of its state: `busy` while a query runs or delegated work is active, `waiting` while a dialog or another request waits for the person, `idle` otherwise, and `shell` in place of `idle` while a background Bash task runs, a monitor of a command included. The hub also reads `idle` as `shell` while a monitor of a WebSocket that Claude started runs ([flow 44](#44-a-goal-in-the-session-group)). Claude Code writes the file in place, so a read can find it half written; the hub then keeps the last status. The hub opens the record without blocking and reads only a regular file, and a render waits at most 1 s for a read; a slower read keeps the last status ([`Session.readRecord`, `recordStatus`](../src/hub.ts)).
 - Every pending card counts, whatever the status: a subagent's tool-use card has no dialog in the terminal, so the status stays `busy` while it waits. A card answered in the terminal stays, and counts, until the turn ends ([`Session.state`](../src/hub.ts)).
 - When the session process detaches, the session's permissions end and its message shows `⚪ N · NAME: stopped`. At the service's stop, the hub renders the board once more, with every session stopped, before it waits for the cancelled cards ([`Hub.stop`](../src/hub.ts)).
 - The first messages wait for an owner, so they follow the greeting. The items and their times are kept in the Main group's custom data, so a new service edits the same messages. A reset of the owners creates a new Main group, which gets its own board once an owner joins ([`MainGroup.showBoard`, `saveBoard`, `replace`](../src/main-group.ts)).
@@ -2146,4 +2146,30 @@ sequenceDiagram
   Note over N: an attachment, the last detach, a failed turn and a failed post drop the reminder
 ```
 
-Source: [`turn`, `postTurn`, `sessionStart`, `answerRecord`, `usageOf`](../src/hook.ts), [`goalTool`, `AgentTools.report`](../src/tools.ts), [`parseGoal`](../src/control.ts), [`Session.goalCommand`, `setGoal`, `editGoal`, `dropGoal`, `report`, `afterAnswer`, `resumeGoal`, `followReminder`, `sendReminder`, `dropReminder`, `resendGoal`, `saveGoal`, `storedData`](../src/hub.ts), [`Service.applyTitle`](../src/service.ts).
+A monitor of a WebSocket:
+
+```mermaid
+sequenceDiagram
+  participant CC as Claude Code
+  participant HK as Hooks
+  participant N as Session N
+  participant R as Claude Code's record
+  participant O as Owner
+  CC->>HK: PostToolUse of Monitor {tool_input: {ws}, tool_response: {taskId}}
+  HK->>N: POST /turn {step: (in background), monitor: {start: taskId}}
+  N->>N: onMonitor: monitors + taskId
+  CC->>HK: Stop {last_assistant_message, background_tasks}
+  HK->>N: POST /turn {answer, monitor: {running: the IDs of type monitor}}
+  N->>N: onMonitor: the monitors not in the list dropped, artifact watches never added
+  N->>R: readStatus
+  R-->>N: idle
+  N->>N: idle read as shell while a monitor is kept: reminder held, check-ins as for a background command
+  N->>O: the board: ⚙️ N · NAME: working in the background
+  Note over CC: the socket's close, the timeout or TaskStop: a task notification without a status
+  CC->>HK: Stop of a later turn, the monitor no more in background_tasks
+  HK->>N: POST /turn {answer, monitor: {running}}
+  N->>N: the monitor dropped: idle, and the reminder after that answer
+  Note over N: an attachment and the last detach clear the monitors
+```
+
+Source: [`turn`, `postTurn`, `sessionStart`, `answerRecord`, `usageOf`, `monitorStart`, `runningMonitors`](../src/hook.ts), [`goalTool`, `AgentTools.report`](../src/tools.ts), [`parseGoal`](../src/control.ts), [`Session.goalCommand`, `setGoal`, `editGoal`, `dropGoal`, `report`, `afterAnswer`, `resumeGoal`, `followReminder`, `sendReminder`, `dropReminder`, `resendGoal`, `saveGoal`, `storedData`, `onMonitor`, `readStatus`](../src/hub.ts), [`Service.applyTitle`](../src/service.ts).

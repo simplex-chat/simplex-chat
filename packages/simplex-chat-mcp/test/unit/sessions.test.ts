@@ -3096,6 +3096,34 @@ describe("goals", () => {
     expect(lines).toHaveLength(1)
   })
 
+  it("holds the reminder while a monitor of a WebSocket that Claude started runs and Claude Code is idle, showing working in the background, and sends it after the answer of a turn whose end lists the monitor no more, counting no monitor that Claude did not start", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await session.turn({id: id1, answer: "Watching the build events.", toolUses: 1, monitor: {running: ["s1", "s2"]}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
+    expect(goal()).toMatchObject({state: "active", reminder: {state: "held"}})
+    expect(lines).toHaveLength(1)
+    await session.turn({id: id1, answer: "The build passed.", toolUses: 1, monitor: {running: ["s2"]}})
+    await remind()
+    expect(lines.at(-1)!.prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
+    expect(session.stateLine()).toBe("🟢 1 · auth: working")
+  })
+
+  it("forgets the monitors when Claude Code attaches again, as a new Claude Code process runs none", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines} = await goalSession(chat)
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
+    session.onLine = undefined
+    session.onLine = line => lines.push(line)
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+  })
+
   it("adds The goal: and the goal's text to the first reminder after a summary of the context and after a new context, and keeps the goal across a restart of the service without a reminder or a post", async () => {
     const chat = new FakeChat()
     const {session, lines, send, remind} = await goalSession(chat)

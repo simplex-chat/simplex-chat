@@ -13,7 +13,7 @@ import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
 import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, getChat, isLive, nextChange, quoteLine, small, storedName, toReplyTo, validName} from "./messages"
-import {AgentEvent, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
+import {AgentEvent, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
 import {Machine, limitParts, machineParts, machineState} from "./status-line"
 import {AgentTools, GoalReport, ToolName, featureOff, fitsMessage, maxMessageLength, ownerOf, refusedFeature, sessionKey} from "./tools"
@@ -245,6 +245,7 @@ export class Session {
   private readonly accountReader: AccountReader
   private readonly transcriptReader: TranscriptReader
   private readonly agents = new Agents()
+  private readonly monitors = new Set<string>()
   private profileShown?: string
   private profileAt = -Infinity
   private profileTimer?: NodeJS.Timeout
@@ -313,6 +314,7 @@ export class Session {
     this.sentTools = "[]"
     this.sendTools()
     this.dropReminder()
+    this.monitors.clear()
     this.attaching.notify()
   }
 
@@ -341,12 +343,18 @@ export class Session {
     }
     await recordStatus(this.record).then(
       status => {
-        this.claudeStatus = status
+        this.claudeStatus = status === "idle" && this.monitors.size > 0 ? "shell" : status
       },
       error => {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") this.claudeStatus = undefined
       },
     )
+  }
+
+  // spec: spec/architecture.md#hub-session-onmonitor
+  private onMonitor(monitor: MonitorEvent): void {
+    if ("start" in monitor) this.monitors.add(monitor.start)
+    else for (const id of this.monitors) if (!monitor.running.includes(id)) this.monitors.delete(id)
   }
 
   // spec: spec/architecture.md#hub-session-readclaudecode
@@ -727,8 +735,9 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-turn
-  async turn({at, prompt, typed, note, alert, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, failure, waiting}: TurnRequest): Promise<void> {
+  async turn({at, prompt, typed, note, alert, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, monitor, failure, waiting}: TurnRequest): Promise<void> {
     const owned = this.onAgents(agent, task, workflow)
+    if (monitor !== undefined) this.onMonitor(monitor)
     if (compacted === true) this.resendGoal()
     const startsTurn = prompt !== undefined && midTurn !== true
     if (answer !== undefined) this.failedText = undefined
