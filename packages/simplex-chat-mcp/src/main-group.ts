@@ -69,7 +69,7 @@ export class MainGroup {
   private linkText?: string
   private board: Board
   private oldList?: number
-  private readonly shown = new Map<number, string>()
+  private readonly shown = new Map<number, BoardSession>()
   private shownSummary?: string
 
   constructor(
@@ -171,25 +171,28 @@ export class MainGroup {
       if (this.oldList !== undefined) await this.deleteItem(this.oldList, "old list of sessions")
       const owned = this.owners().length > 0
       const posted: number[] = []
+      const moved: number[] = []
       const entries: BoardEntry[] = []
       for (const session of sessions) {
         const entry = this.board.sessions.find(known => known.session === session.session)
-        const kept = entry === undefined ? (session.running && owned ? await this.postEntry(session, posted) : undefined) : await this.renderEntry(entry, session, posted)
+        const kept = entry === undefined ? (session.running && owned ? await this.postEntry(session, posted) : undefined) : await this.renderEntry(entry, session, posted, moved)
         if (kept !== undefined) entries.push(kept)
       }
       for (const entry of this.board.sessions) if (!sessions.some(({session}) => session === entry.session)) await this.deleteEntry(entry)
       const shown = sessions.filter(({session}) => entries.some(entry => entry.session === session))
-      const summary = await this.renderSummary(summaryText(shown), owned && entries.length > 0, posted)
+      const summary = await this.renderSummary(summaryText(shown), owned && entries.length > 0, posted, posted.length + moved.length > 0)
       await this.saveBoard({...(summary === undefined ? {} : {summary}), sessions: entries}, posted)
     })
   }
 
   // spec: spec/architecture.md#main-group-maingroup-showboard
-  private async renderEntry(entry: BoardEntry, session: BoardSession, posted: number[]): Promise<BoardEntry | undefined> {
+  private async renderEntry(entry: BoardEntry, session: BoardSession, posted: number[], moved: number[]): Promise<BoardEntry | undefined> {
     if (!session.running && entry.at <= Date.now() - boardAge) return this.deleteEntry(entry)
-    if (session.text === this.shown.get(entry.session)) return entry
-    if (await this.edited(entry.item, session.text)) {
-      this.shown.set(entry.session, session.text)
+    const shown = this.shown.get(entry.session)
+    if (session.text === shown?.text) return entry
+    if (await this.edited(entry.item, session.text, shown !== undefined && shown.emoji !== session.emoji ? 0 : -1)) {
+      this.shown.set(entry.session, session)
+      moved.push(entry.item)
       return entry
     }
     await this.deleteEntry(entry)
@@ -199,7 +202,7 @@ export class MainGroup {
   // spec: spec/architecture.md#main-group-maingroup-showboard
   private async postEntry(session: BoardSession, posted: number[]): Promise<BoardEntry> {
     const item = await this.postItem(session.text, posted)
-    this.shown.set(session.session, session.text)
+    this.shown.set(session.session, session)
     return {session: session.session, ...item}
   }
 
@@ -211,9 +214,9 @@ export class MainGroup {
   }
 
   // spec: spec/architecture.md#main-group-maingroup-showboard
-  private async renderSummary(text: string, postable: boolean, posted: number[]): Promise<BoardItem | undefined> {
+  private async renderSummary(text: string, postable: boolean, posted: number[], followed: boolean): Promise<BoardItem | undefined> {
     const {summary} = this.board
-    if (summary !== undefined && (text === this.shownSummary || (await this.edited(summary.item, text)))) {
+    if (summary !== undefined && ((text === this.shownSummary && !followed) || (await this.edited(summary.item, text, -1)))) {
       this.shownSummary = text
       return summary
     }
@@ -224,9 +227,9 @@ export class MainGroup {
   }
 
   // spec: spec/architecture.md#main-group-maingroup-showboard
-  private async edited(item: number, text: string): Promise<boolean> {
+  private async edited(item: number, text: string, priority: number): Promise<boolean> {
     try {
-      await this.chat.apiUpdateChatItem(T.ChatType.Group, this.groupId, item, {type: "text", text})
+      await this.chat.apiUpdateChatItem(T.ChatType.Group, this.groupId, item, {type: "text", text}, false, priority, true)
       return true
     } catch (error) {
       if (!isRefusedEdit(error)) throw error

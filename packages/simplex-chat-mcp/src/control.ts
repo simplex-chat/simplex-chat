@@ -225,7 +225,7 @@ export class Control implements Pick<ActionHooks, "refusal" | "saveCounter" | "p
 
   // spec: spec/architecture.md#control-control-postcard
   async postCard(action: Action): Promise<number> {
-    return this.postCardContent(action, await this.cardContent(action))
+    return this.postCardContent(action, await this.cardContent(action), 1)
   }
 
   // spec: spec/api.md#cards
@@ -642,15 +642,15 @@ export class Control implements Pick<ActionHooks, "refusal" | "saveCounter" | "p
   }
 
   // spec: spec/api.md#cards
-  private async postCardContent(action: Action, msgContent: T.MsgContent): Promise<number> {
+  private async postCardContent(action: Action, msgContent: T.MsgContent, priority?: number): Promise<number> {
     try {
-      return await this.postMessage({msgContent, mentions: {}, quotedItemId: action.tool === "plan" ? action.quote : undefined})
+      return await this.postMessage({msgContent, mentions: {}, quotedItemId: action.tool === "plan" ? action.quote : undefined, priority})
     } catch (error) {
       const feature = this.sessionRefusal(error)
       if (feature === undefined) throw error
       if (feature === filesAndMedia && msgContent.type !== "text") {
         action.cardImage = ""
-        return this.postCardContent(action, {type: "text", text: msgContent.text})
+        return this.postCardContent(action, {type: "text", text: msgContent.text}, priority)
       }
       await this.post(`${refusedCardSubject(action, "posted")}: ${featureOff(feature)}`)
       throw new ToolError(featureOff(feature))

@@ -1,7 +1,7 @@
 import {constants, mkdirSync, rmSync} from "fs"
 import {open} from "fs/promises"
 import {dirname, join} from "path"
-import {CC, CEvt, ChatEvent, T} from "@simplex-chat/types"
+import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Action, Actions, HostTexts, Mode, NewAction, PlanAction, QuestionAction, ToolError, isDecided, maxPending} from "./actions"
 import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardText, journalPath, workflowAgentTranscript} from "./agents"
@@ -447,7 +447,7 @@ export class Session {
     card.sent = text
     card.sentAt = now
     card.item = card.item.then(async itemId => {
-      if (itemId !== undefined) await this.updateItem(itemId, text, live).catch(error => logError(`agents of session ${this.number}`, error))
+      if (itemId !== undefined) await this.updateItem(itemId, text, live, -1, true).catch(error => logError(`agents of session ${this.number}`, error))
       return itemId
     })
     return card.item
@@ -734,8 +734,8 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-postnote
-  async postNote(text: string): Promise<void> {
-    await this.post([{text: small(text), priority: -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
+  async postNote(text: string, priority = -1): Promise<void> {
+    await this.post([{text: small(text), priority}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
   }
 
   // spec: spec/architecture.md#hub-session-endpermissions
@@ -828,7 +828,7 @@ export class Session {
       return undefined
     })
     if (this.onLine === undefined) {
-      await this.post([{text: `Session ${this.number} is not running.`}], chatItem.meta.itemId)
+      await this.post([{text: `Session ${this.number} is not running.`, priority: 1}], chatItem.meta.itemId)
       return
     }
     const promptText = replyTo === undefined ? text : `${quoteLine(replyTo)}\n${text}`
@@ -879,7 +879,7 @@ export class Session {
   private async answer(text: string, quoted: T.ChatItem | undefined, at: number, streamed: boolean, end: string): Promise<void> {
     if (text.trim() === "") {
       const opening = this.takeOpening(at)
-      if (opening !== undefined) await this.finalize(opening.item, end, textLines)
+      if (opening !== undefined) await this.finalize(opening.item, end, textLines, 1)
     } else if (!streamed) await this.postAnswer(text, quoted, at, end)
     this.closeOpenings(({at: start, until}) => (until ?? start) <= at)
   }
@@ -1166,12 +1166,8 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-text
-  private async updateItem(itemId: number, text: string, live: boolean, priority?: number): Promise<T.ChatItem> {
-    if (priority === undefined) return this.hub.chat.apiUpdateChatItem(T.ChatType.Group, this.control.groupId, itemId, {type: "text", text}, live)
-    const updatedMessage: T.UpdatedMessage & {priority: number} = {msgContent: {type: "text", text}, mentions: {}, priority}
-    const r = await this.hub.chat.sendChatCmd(CC.APIUpdateChatItem.cmdString({chatRef: {chatType: T.ChatType.Group, chatId: this.control.groupId}, chatItemId: itemId, liveMessage: live, updatedMessage}))
-    if (r.type === "chatItemUpdated" || r.type === "chatItemNotChanged") return r.chatItem.chatItem
-    throw new api.ChatCommandError("error updating chat item", r)
+  private updateItem(itemId: number, text: string, live: boolean, priority = -1, asNew = false): Promise<T.ChatItem> {
+    return this.hub.chat.apiUpdateChatItem(T.ChatType.Group, this.control.groupId, itemId, {type: "text", text}, live, priority, asNew)
   }
 
   // spec: spec/architecture.md#hub-session-step
@@ -1182,9 +1178,9 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-step
-  private finalize(item: Promise<number | undefined>, text: string, {log}: LineKind): Promise<void> {
+  private finalize(item: Promise<number | undefined>, text: string, {log}: LineKind, priority?: number): Promise<void> {
     const updated = item
-      .then(itemId => (itemId === undefined ? undefined : this.updateItem(itemId, text, false)))
+      .then(itemId => (itemId === undefined ? undefined : this.updateItem(itemId, text, false, priority)))
       .then(() => undefined, error => logError(`${log} of session ${this.number}`, error))
     this.finalizing = Promise.all([this.finalizing, updated]).then(() => undefined)
     return updated
@@ -1223,7 +1219,7 @@ export class Session {
     const feature = refusedFeature(error)
     if (feature === undefined) throw error
     const text = `${subject}: ${refusal(feature)}${line === undefined ? "" : `\n${line}`}`
-    await (itemId === undefined ? this.post([{text, ...(line === undefined ? {} : {priority: 1})}], quotedItemId) : this.updateItem(itemId, text, false, line === undefined ? undefined : 1))
+    await (itemId === undefined ? this.post([{text, ...(line === undefined ? {} : {priority: 1})}], quotedItemId) : this.updateItem(itemId, text, false, line === undefined ? 0 : 1))
   }
 
   // spec: spec/architecture.md#hub-session-deliver
@@ -1499,7 +1495,7 @@ export class Hub implements SessionGroups {
       }
     }
     if (event.type === "chatItemReaction") sessions.find(({control}) => isGroupMessage(event.reaction, control.groupId))?.onReaction(event)
-    if (event.type === "chatItemUpdated") sessions.find(({control}) => isGroupMessage(event.chatItem, control.groupId))?.onUpdate(event.chatItem)
+    if (event.type === "chatItemUpdated") sessions.find(({control}) => isGroupMessage(event.chatItemUpdate, control.groupId))?.onUpdate(event.chatItemUpdate)
     const {file} = event.type === "rcvFileComplete" ? event.chatItem.chatItem : {}
     if (file !== undefined) sessions.forEach(session => session.fileDone(file.fileId))
     if (event.type === "rcvFileError") sessions.forEach(session => session.fileDone(event.rcvFileTransfer.fileId, errorText(event.agentError)))
