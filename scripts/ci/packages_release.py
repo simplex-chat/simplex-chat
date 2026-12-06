@@ -80,7 +80,6 @@ BUILD_CHANGES = {
         "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/Images.desktop.kt",
         "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/PlatformTextField.desktop.kt",
         "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/Modifier.desktop.kt",
-        "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/DesktopApp.kt",
         "apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/ImageFileTypeTest.kt",
         "scripts/ci/macos-copy-image.swift",
     ],

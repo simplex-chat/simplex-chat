@@ -39,7 +39,6 @@ fun showApp() {
   // Probe SystemTray off the EDT — the lazy's first read would otherwise block the
   // EDT during composition; JDK-8322750's GNOME detection forks a subprocess.
   trayIsAvailable
-  mapPictureFormatsToBytes()
   if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_EVENT_SYSTEM_SLEEP)) {
     Desktop.getDesktop().addAppEventListener(object : SystemSleepListener {
       override fun systemAboutToSleep(e: SystemSleepEvent) {}

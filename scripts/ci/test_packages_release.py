@@ -546,7 +546,7 @@ class ChangesTest(GitRepoTest):
 
     def test_desktop_paste_and_drop_change_builds_kotlin_and_tests_the_macos_pasteboard(self):
         desktop = "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common"
-        self.assertEqual(self.builds(f"{desktop}/platform/PlatformTextField.desktop.kt", f"{desktop}/platform/Modifier.desktop.kt", f"{desktop}/DesktopApp.kt"), {"kotlin", "macos-clipboard"})
+        self.assertEqual(self.builds(f"{desktop}/platform/PlatformTextField.desktop.kt", f"{desktop}/platform/Modifier.desktop.kt"), {"kotlin", "macos-clipboard"})
 
     def test_pasteboard_script_change_tests_only_the_macos_pasteboard(self):
         self.assertEqual(self.builds("scripts/ci/macos-copy-image.swift"), {"macos-clipboard"})
