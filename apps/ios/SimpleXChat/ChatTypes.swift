@@ -21,6 +21,10 @@ public let GROUP_KNOCKING_VERSION = 15
 
 public let CALL_RECONNECT_VERSION = 22
 
+public let LINK_NOTICE_VERSION = 23
+
+public let bansGuideLink = URL(string: "https://simplex.chat/docs/guide/secret-groups.html#blocking-members")!
+
 public let contentModerationPostLink = URL(string: "https://simplex.chat/blog/20250114-simplex-network-large-groups-privacy-preserving-content-moderation.html#preventing-server-abuse-without-compromising-e2e-encryption")!
 
 public let previewDate = Date(timeIntervalSince1970: 1_736_936_100)
@@ -2671,6 +2675,9 @@ public struct Contact: Identifiable, Decodable, NamedChat, Hashable {
     public var active: Bool { get { contactStatus == .active } }
     public var nextSendGrpInv: Bool { get { contactGroupMemberId != nil && !contactGrpInvSent } }
     public var callReconnectSupported: Bool { (activeConn?.peerChatVRange.maxVersion ?? 0) >= CALL_RECONNECT_VERSION }
+    public var canDeleteAndBan: Bool {
+        sndReady && active && activeConn?.viaUserContactLink != nil && (activeConn?.peerChatVRange.maxVersion ?? 0) >= LINK_NOTICE_VERSION
+    }
     public var nextConnectPrepared: Bool { active && preparedContact != nil && (activeConn == nil || activeConn?.connStatus == .prepared) }
     public var profileChangeProhibited: Bool { activeConn != nil }
     public var nextAcceptContactRequest: Bool {
@@ -2805,6 +2812,7 @@ public struct Connection: Decodable, Hashable {
     public var peerChatVRange: VersionRange
     public var connStatus: ConnStatus
     public var connLevel: Int
+    public var viaUserContactLink: Int64?
     public var viaGroupLink: Bool
     public var customUserProfileId: Int64?
     public var connectionCode: SecurityCode?
@@ -2818,7 +2826,7 @@ public struct Connection: Decodable, Hashable {
     public var connectionStats: ConnectionStats? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case connId, agentConnId, peerChatVRange, connStatus, connLevel, viaGroupLink, customUserProfileId, connectionCode, pqSupport, pqEncryption, pqSndEnabled, pqRcvEnabled, authErrCounter, quotaErrCounter
+        case connId, agentConnId, peerChatVRange, connStatus, connLevel, viaUserContactLink, viaGroupLink, customUserProfileId, connectionCode, pqSupport, pqEncryption, pqSndEnabled, pqRcvEnabled, authErrCounter, quotaErrCounter
     }
 
     public var id: ChatId { get { ":\(connId)" } }
@@ -3088,6 +3096,14 @@ public struct GroupInfo: Identifiable, Decodable, NamedChat, Hashable {
 
     public var isOwner: Bool {
         return membership.memberRole == .owner && membership.memberCurrent
+    }
+
+    public var isCustomerChatOwner: Bool {
+        isOwner && membership.memberActive && businessChat?.chatType == .customer
+    }
+
+    public func canDeleteAndBanCustomer(_ members: [GroupMember]) -> Bool {
+        isCustomerChatOwner && members.contains { $0.memberId == businessChat?.customerId && $0.canBanAndRemove(groupInfo: self) }
     }
 
     public var canDelete: Bool {
@@ -3445,6 +3461,12 @@ public struct BusinessChatInfo: Decodable, Hashable {
     public var businessId: String
     public var customerId: String
     public var businessDomain: SimplexDomainClaim?
+
+    public static let sampleData = BusinessChatInfo(
+        chatType: .customer,
+        businessId: "business",
+        customerId: "customer"
+    )
 }
 
 public enum BusinessChatType: String, Codable, Hashable {
@@ -3471,7 +3493,6 @@ public struct GroupMember: Identifiable, Decodable, Hashable {
     public var memberChatVRange: VersionRange
     public var relayLink: String?
     public var memberVerifiedCode: SecurityCode?
-    public var memberVia: String?
 
     public var id: String { groupMemberEntityId(groupId, groupMemberId) }
     public var ready: Bool { get { activeConn?.connStatus == .ready } }
@@ -3612,7 +3633,11 @@ public struct GroupMember: Identifiable, Decodable, Hashable {
         let userRole = groupInfo.membership.memberRole
         return memberRole != .relay && memberRole < .moderator
             && userRole >= .moderator && userRole >= memberRole && groupInfo.membership.memberActive
-            && !memberPending
+            && ![.memRejected, .memRemoved, .memLeft, .memGroupDeleted].contains(memberStatus)
+    }
+
+    public func canBanAndRemove(groupInfo: GroupInfo) -> Bool {
+        canBeRemoved(groupInfo: groupInfo) && memberCurrentOrPending && memberRole < .moderator && versionRange.maxVersion >= LINK_NOTICE_VERSION
     }
 
     public var canReceiveReports: Bool {
@@ -4040,6 +4065,14 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
 
     public var isRcvNew: Bool { meta.isRcvNew }
 
+    public func isRaised(from prevItem: ChatItem) -> Bool {
+        meta.highPriority && !prevItem.meta.highPriority
+    }
+
+    public func isAsNew(from prevItem: ChatItem) -> Bool {
+        meta.itemTs != prevItem.meta.itemTs
+    }
+
     public var isDeletedContent: Bool {
         switch content {
         case .sndDeleted: return true
@@ -4196,6 +4229,13 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
         switch chatDir {
         case .localSnd, .localRcv: return true
         default: return false
+        }
+    }
+
+    public var messageSigned: Bool {
+        switch chatDir {
+        case .groupSnd, .groupRcv, .channelRcv: meta.msgVerified?.verified == true
+        default: true
         }
     }
 
@@ -4489,10 +4529,6 @@ public enum CIDirection: Decodable, Hashable {
         if case let .groupRcv(groupMember) = self { groupMember.groupMemberId } else { nil }
     }
 
-    public var memberVia: String? {
-        if case let .groupRcv(groupMember) = self { groupMember.memberVia } else { nil }
-    }
-
     public func sameDirection(_ dir: CIDirection) -> Bool {
         switch (self, dir) {
         case let (.groupRcv(m1), .groupRcv(m2)): m1.groupMemberId == m2.groupMemberId
@@ -4522,7 +4558,6 @@ public struct CIMeta: Decodable, Hashable {
     public var showGroupAsSender: Bool
     public var msgVerified: MsgVerified?
     public var priority: Int?
-    public var sentAsMember: GroupMember?
 
     public var timestampText: Text { Text(formatTimestampMeta(itemTs)) }
     public var recent: Bool { updatedAt + 10 > .now }
@@ -4723,16 +4758,6 @@ public enum CIStatus: Decodable, Hashable {
 
 public func unreadCountChange(_ prevItem: ChatItem, _ cItem: ChatItem, _ counted: (ChatItem) -> Bool) -> Int {
     (counted(cItem) ? 1 : 0) - (counted(prevItem) ? 1 : 0)
-}
-
-extension ChatItem {
-    public func isRaised(from prevItem: ChatItem) -> Bool {
-        meta.highPriority && !prevItem.meta.highPriority
-    }
-
-    public func isAsNew(from prevItem: ChatItem) -> Bool {
-        meta.itemTs != prevItem.meta.itemTs
-    }
 }
 
 public func shouldKeepOldSndCIStatus(oldStatus: CIStatus, newStatus: CIStatus) -> Bool {
@@ -6072,6 +6097,7 @@ public enum Format: Decodable, Equatable, Hashable {
     case hyperLink(showText: String?, linkUri: String)
     case simplexLink(showText: String?, linkType: SimplexLinkType, simplexUri: String, smpHosts: [String])
     case simplexName(nameInfo: SimplexNameInfo)
+    case chainAddressLink(showText: String?, chainAddress: ChainAddress, shortAddress: String, amount: String?, walletUri: String)
     case command(commandStr: String)
     case mention(memberName: String)
     case modal(modalName: String, text: String)
@@ -6091,6 +6117,60 @@ public enum Format: Decodable, Equatable, Hashable {
             default: return false
             }
         }
+    }
+}
+
+public enum ChainAddress: Decodable, Hashable {
+    case symbol(symbol: String)
+    case ticker(ticker: String, chainName: String?)
+    case unknownChain(chainId: Int64)
+    case unknownToken(tokenChain: TokenChain)
+
+    public func linkText(_ showText: String?, shortAddress: String, amount: String?, messageSigned: Bool) -> ChainLinkText {
+        let notSigned = messageSigned ? [] : [NSLocalizedString("not signed", comment: "chain address link")]
+        func link(_ sign: String?, _ text: String, chainName: String? = nil, reason: String? = nil) -> ChainLinkText {
+            let reasons = [reason].compactMap { $0 } + notSigned
+            return ChainLinkText(label: showText, sign: sign, text: text, chainName: chainName, warning: reasons.isEmpty ? nil : reasons.joined(separator: ", "), toAddress: amount == nil ? nil : shortAddress)
+        }
+        switch self {
+        case let .symbol(symbol): return link(symbol, amount ?? shortAddress)
+        case let .ticker(ticker, chainName): return link(nil, "\(ticker)\u{00A0}\(amount ?? shortAddress)", chainName: chainName)
+        case let .unknownChain(chainId): return link(nil, amount ?? shortAddress, chainName: chainIdName(chainId))
+        case let .unknownToken(tokenChain): return link(nil, shortAddress, chainName: tokenChain.name, reason: NSLocalizedString("unknown token", comment: "chain address link"))
+        }
+    }
+}
+
+public enum TokenChain: Decodable, Hashable {
+    case listed(chainName: String?)
+    case unlisted(chainId: Int64)
+
+    var name: String? {
+        switch self {
+        case let .listed(chainName): chainName
+        case let .unlisted(chainId): chainIdName(chainId)
+        }
+    }
+}
+
+private func chainIdName(_ chainId: Int64) -> String {
+    String.localizedStringWithFormat(NSLocalizedString("chain %@", comment: "chain address link"), String(chainId))
+}
+
+public struct ChainLinkText {
+    public var label: String?
+    public var sign: String?
+    public var text: String
+    public var chainName: String?
+    public var warning: String?
+    public var toAddress: String?
+
+    public var signs: [String] {
+        [warning == nil ? nil : "⚠\u{FE0E}", sign].compactMap { $0 }
+    }
+
+    public var shown: String {
+        [label, (signs + [text]).joined(separator: "\u{00A0}"), chainName.map { "(\($0))" }, warning.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")
     }
 }
 
@@ -6201,18 +6281,18 @@ public enum FormatColor: String, Decodable, Hashable {
 
 public enum ReportReason: Hashable {
     case spam
-    case illegal
+    case content
     case community
     case profile
     case other
     case unknown(type: String)
 
-    public static var supportedReasons: [ReportReason] = [.spam, .illegal, .community, .profile, .other]
+    public static var supportedReasons: [ReportReason] = [.spam, .content, .community, .profile, .other]
 
     public var text: String {
         switch self {
         case .spam: return NSLocalizedString("Spam", comment: "report reason")
-        case .illegal: return NSLocalizedString("Inappropriate content", comment: "report reason")
+        case .content: return NSLocalizedString("Inappropriate content", comment: "report reason")
         case .community: return NSLocalizedString("Community guidelines violation", comment: "report reason")
         case .profile: return NSLocalizedString("Inappropriate profile", comment: "report reason")
         case .other: return NSLocalizedString("Another reason", comment: "report reason")
@@ -6234,7 +6314,7 @@ extension ReportReason: Encodable {
         var container = encoder.singleValueContainer()
         switch self {
         case .spam: try container.encode("spam")
-        case .illegal: try container.encode("illegal")
+        case .content: try container.encode("content")
         case .community: try container.encode("community")
         case .profile: try container.encode("profile")
         case .other: try container.encode("other")
@@ -6249,7 +6329,7 @@ extension ReportReason: Decodable {
         let type = try container.decode(String.self)
         switch type {
         case "spam": self = .spam
-        case "illegal": self = .illegal
+        case "content", "illegal": self = .content
         case "community": self = .community
         case "profile": self = .profile
         case "other": self = .other

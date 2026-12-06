@@ -1,6 +1,5 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
-{-# LANGUAGE DeriveTraversable #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE KindSignatures #-}
@@ -120,21 +119,10 @@ checkChatType x = case testEquality (chatTypeI @c) (chatTypeI @c') of
 data GroupChatScope = GCSMemberSupport {groupMemberId_ :: Maybe GroupMemberId} -- Nothing means own conversation with support
   deriving (Eq, Show, Ord)
 
-data SendAs m = SAUser | SAGroup | SAMember m
-  deriving (Eq, Show, Functor, Foldable, Traversable)
-
-sendAsMember :: SendAs m -> Maybe m
-sendAsMember = \case
-  SAMember m -> Just m
-  _ -> Nothing
-
-sendAsGroupIf :: Bool -> SendAs m
-sendAsGroupIf asGroup = if asGroup then SAGroup else SAUser
-
-sendAsGroup' :: GroupInfo -> Maybe GroupChatScope -> SendAs m
+sendAsGroup' :: GroupInfo -> Maybe GroupChatScope -> Bool
 sendAsGroup' gInfo@GroupInfo {membership} scope = case scope of
-  Nothing -> sendAsGroupIf $ useRelays' gInfo && memberRole' membership == GROwner
-  Just (GCSMemberSupport _) -> SAUser
+  Nothing -> useRelays' gInfo && memberRole' membership == GROwner
+  Just (GCSMemberSupport _) -> False
 
 data GroupChatScopeTag
   = GCSTMemberSupport_
@@ -384,10 +372,10 @@ timedDeleteAt' :: CITimed -> Maybe UTCTime
 timedDeleteAt' CITimed {deleteAt} = deleteAt
 
 chatItemMember :: GroupInfo -> ChatItem 'CTGroup d -> Maybe GroupMember
-chatItemMember GroupInfo {membership} ChatItem {chatDir, meta = CIMeta {showGroupAsSender, sentAsMember}} = case chatDir of
+chatItemMember GroupInfo {membership} ChatItem {chatDir, meta = CIMeta {showGroupAsSender}} = case chatDir of
   CIGroupSnd
     | showGroupAsSender -> Nothing
-    | otherwise -> Just $ fromMaybe membership sentAsMember
+    | otherwise -> Just membership
   CIGroupRcv m -> Just m
   CIChannelRcv -> Nothing
 
@@ -553,7 +541,6 @@ data CIMeta (c :: ChatType) (d :: MsgDirection) = CIMeta
     editable :: Bool,
     forwardedByMember :: Maybe GroupMemberId,
     showGroupAsSender :: ShowGroupAsSender,
-    sentAsMember :: Maybe GroupMember,
     msgVerified :: Maybe MsgVerified,
     createdAt :: UTCTime,
     updatedAt :: UTCTime
@@ -565,47 +552,45 @@ type ShowGroupAsSender = Bool
 highPriority :: CIMeta c d -> Bool
 highPriority CIMeta {priority} = priority == MPHigh
 
-mkCIMeta :: ChatItemId -> CIContent d -> Text -> CIStatus d -> Maybe Bool -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe (CIDeleted c) -> Bool -> Maybe CITimed -> Maybe Bool -> Bool -> MsgPriority -> Bool -> Maybe NominalDiffTime -> UTCTime -> ChatItemTs -> Maybe GroupMemberId -> SendAs GroupMember -> Maybe MsgVerified -> UTCTime -> UTCTime -> CIMeta c d
-mkCIMeta itemId itemContent itemText itemStatus sentViaProxy itemSharedMsgId itemForwarded itemDeleted itemEdited itemTimed itemLive userMention priority hasLink_ window currentTs itemTs forwardedByMember sendAs msgVerified createdAt updatedAt =
-  let deletable = deletable' itemContent itemDeleted window createdAt currentTs
+mkCIMeta :: ChatItemId -> CIContent d -> Text -> CIStatus d -> Maybe Bool -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe (CIDeleted c) -> Bool -> Maybe CITimed -> Maybe Bool -> Bool -> MsgPriority -> Bool -> Maybe NominalDiffTime -> UTCTime -> ChatItemTs -> Maybe GroupMemberId -> Bool -> Maybe MsgVerified -> UTCTime -> UTCTime -> CIMeta c d
+mkCIMeta itemId itemContent itemText itemStatus sentViaProxy itemSharedMsgId itemForwarded itemDeleted itemEdited itemTimed itemLive userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgVerified createdAt updatedAt =
+  let deletable = deletable' itemContent itemDeleted editTimeLimit itemTs currentTs
       editable = deletable && isNothing itemForwarded
       hasLink = BoolDef hasLink_
-      showGroupAsSender = sendAs == SAGroup
-      sentAsMember = sendAsMember sendAs
-   in CIMeta {itemId, itemTs, itemText, itemStatus, sentViaProxy, itemSharedMsgId, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, userMention, priority, hasLink, deletable, editable, forwardedByMember, showGroupAsSender, sentAsMember, msgVerified, createdAt, updatedAt}
+   in CIMeta {itemId, itemTs, itemText, itemStatus, sentViaProxy, itemSharedMsgId, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, userMention, priority, hasLink, deletable, editable, forwardedByMember, showGroupAsSender, msgVerified, createdAt, updatedAt}
 
 deletable' :: CIContent d -> Maybe (CIDeleted c) -> Maybe NominalDiffTime -> UTCTime -> UTCTime -> Bool
-deletable' itemContent itemDeleted window createdAt currentTs =
+deletable' itemContent itemDeleted editTimeLimit itemTs currentTs =
   case itemContent of
-    CISndMsgContent _ -> withinItemWindow window createdAt currentTs && isNothing itemDeleted
+    CISndMsgContent _ -> withinEditTimeLimit editTimeLimit itemTs currentTs && isNothing itemDeleted
     _ -> False
 
-withinItemWindow :: Maybe NominalDiffTime -> UTCTime -> UTCTime -> Bool
-withinItemWindow window sinceTs ts = maybe True (diffUTCTime ts sinceTs <) window
+withinEditTimeLimit :: Maybe NominalDiffTime -> UTCTime -> UTCTime -> Bool
+withinEditTimeLimit editTimeLimit sentTs ts = maybe True (diffUTCTime ts sentTs <) editTimeLimit
 
-userItemWindow :: ChatInfo c -> Maybe NominalDiffTime
-userItemWindow = \case
-  DirectChat _ -> directItemWindow
-  GroupChat g@GroupInfo {membership} _ -> groupItemWindow (memberRole' membership) g
+userEditTimeLimit :: ChatInfo c -> Maybe NominalDiffTime
+userEditTimeLimit = \case
+  DirectChat _ -> directEditTimeLimit
+  GroupChat g@GroupInfo {membership} _ -> memberEditTimeLimit (memberRole' membership) g
   _ -> Nothing
 
-directItemWindow :: Maybe NominalDiffTime
-directItemWindow = Just nominalDay
+directEditTimeLimit :: Maybe NominalDiffTime
+directEditTimeLimit = Just nominalDay
 
-groupItemWindow :: GroupMemberRole -> GroupInfo -> Maybe NominalDiffTime
-groupItemWindow role GroupInfo {fullGroupPreferences = prefs@FullGroupPreferences {edits = EditsGroupPreference {duration}}}
-  | groupFeatureMemberAllowed' SGFEdits role prefs = Nothing
+memberEditTimeLimit :: GroupMemberRole -> GroupInfo -> Maybe NominalDiffTime
+memberEditTimeLimit role GroupInfo {fullGroupPreferences = prefs@FullGroupPreferences {editing = EditingGroupPreference {duration}}}
+  | groupFeatureMemberAllowed' SGFEditing role prefs = Nothing
   | otherwise = Just $ maybe nominalDay fromIntegral $ mfilter (>= 1) duration
 
 sndItemEditable :: Maybe NominalDiffTime -> UTCTime -> ChatItem c d -> Bool
-sndItemEditable window currentTs ChatItem {content, meta = CIMeta {itemForwarded, itemDeleted, createdAt}} =
-  deletable' content itemDeleted (sndItemWindow window) createdAt currentTs && isNothing itemForwarded
+sndItemEditable editTimeLimit currentTs ChatItem {content, meta = CIMeta {itemForwarded, itemDeleted, itemTs}} =
+  deletable' content itemDeleted (senderEditTimeLimit editTimeLimit) itemTs currentTs && isNothing itemForwarded
 
-sndItemWindow :: Maybe NominalDiffTime -> Maybe NominalDiffTime
-sndItemWindow = fmap (+ 6 * 3600)
+senderEditTimeLimit :: Maybe NominalDiffTime -> Maybe NominalDiffTime
+senderEditTimeLimit = fmap (+ 6 * 3600)
 
-rcvItemWindow :: Maybe NominalDiffTime -> Maybe NominalDiffTime
-rcvItemWindow = fmap (+ 54 * 3600)
+receiverEditTimeLimit :: Maybe NominalDiffTime -> Maybe NominalDiffTime
+receiverEditTimeLimit = fmap (+ 54 * 3600)
 
 dummyMeta :: ChatItemId -> UTCTime -> Text -> CIMeta c 'MDSnd
 dummyMeta itemId ts itemText =
@@ -628,7 +613,6 @@ dummyMeta itemId ts itemText =
       editable = False,
       forwardedByMember = Nothing,
       showGroupAsSender = False,
-      sentAsMember = Nothing,
       msgVerified = Nothing,
       createdAt = ts,
       updatedAt = ts
@@ -1242,8 +1226,7 @@ data SndMessage = SndMessage
   { msgId :: MessageId,
     sharedMsgId :: SharedMsgId,
     msgBody :: MsgBody,
-    signedMsg_ :: Maybe SignedMsg,
-    fwdElement_ :: Maybe MsgBody
+    signedMsg_ :: Maybe SignedMsg
   }
   deriving (Show)
 

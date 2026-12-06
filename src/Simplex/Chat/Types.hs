@@ -38,7 +38,6 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.Encoding as JE
 import qualified Data.Aeson.TH as JQ
 import qualified Data.Attoparsec.ByteString.Char8 as A
-import Data.Attoparsec.Combinator (lookAhead)
 import qualified Data.ByteString.Base64 as B64
 import Data.ByteString.Char8 (ByteString, pack, unpack)
 import qualified Data.ByteString.Char8 as B
@@ -1125,8 +1124,7 @@ data MemberInfo = MemberInfo
     memberRole :: GroupMemberRole,
     v :: Maybe ChatVersionRange,
     profile :: Profile,
-    memberKey :: Maybe MemberKey,
-    via :: Maybe MemberId
+    memberKey :: Maybe MemberKey
   }
   deriving (Eq, Show)
 
@@ -1205,7 +1203,6 @@ data GroupMember = GroupMember
     blockedByAdmin :: Bool,
     invitedBy :: InvitedBy,
     invitedByGroupMemberId :: Maybe GroupMemberId,
-    memberVia :: Maybe MemberId,
     localDisplayName :: ContactName,
     -- for membership, memberProfile can be either user's profile or incognito profile, based on memberIncognito test.
     -- for other members it's whatever profile the local user can see (there is no info about whether it's main or incognito profile for remote users).
@@ -1313,9 +1310,6 @@ memberSecurityCode GroupMember {activeConn, memberVerifiedCode} = memberVerified
 
 memberBlocked :: GroupMember -> Bool
 memberBlocked m = blockedByAdmin m || not (showMessages $ memberSettings m)
-
-memberViaUser :: GroupInfo -> GroupMember -> Bool
-memberViaUser GroupInfo {membership} GroupMember {memberVia} = memberVia == Just (memberId' membership)
 
 data NewGroupMember = NewGroupMember
   { memInfo :: MemberInfo,
@@ -1918,11 +1912,9 @@ instance StrEncoding AConnectTarget where
     CTDomain d -> strEncode d
     CTInv l -> strEncode l
   strP =
-    (ACTarget SCMContact . CTShortContact . CTName <$> (lookAhead nameStart *> strP))
+    (ACTarget SCMContact . CTShortContact . CTName <$> strP)
       <|> (aConnectTarget <$> strP)
       <|> (ACTarget SCMContact . CTDomain <$> strP)
-    where
-      nameStart = "@" <|> "#" <|> "simplex:/name"
 
 instance ConnectionModeI m => StrEncoding (ConnectTarget m) where
   strEncode t = strEncode $ ACTarget sConnectionMode t

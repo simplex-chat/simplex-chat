@@ -33,6 +33,7 @@ import Simplex.Chat.Protocol
 import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Store.Shared
 import Simplex.Chat.Operators
+import Simplex.Chat.ChainAddress
 import Simplex.Messaging.Agent.Store.Entity (DBStored (..))
 import Simplex.Chat.Badges
 import Simplex.Chat.StoreService
@@ -233,8 +234,9 @@ chatTypesDocsData =
     (sti @BrokerErrorType, STUnion, "", [], "", ""),
     (sti @BusinessChatInfo, STRecord, "", [], "", ""),
     (sti @BusinessChatType, STEnum, "BC", [], "", ""),
+    (sti @ChainAddress, STUnion, "CA", [], "", ""),
     (sti @ChatBotCommand, STUnion, "CBC", [], "", ""),
-    (sti @ChatDeleteMode, STUnion, "CDM", [], Param "type" <> Choice "self" [("messages", "")] (OnOffParam "notify" "notify" (Just True)), ""),
+    (sti @ChatDeleteMode, STUnion, "CDM", [], Param "type" <> Choice "self" [("messages", ""), ("archive", "")] (OnOffParam "notify" "notify" (Just True)), ""),
     (sti @ChatError, STUnion, "Chat", ["ChatErrorDatabase", "ChatErrorRemoteHost", "ChatErrorRemoteCtrl"], "", ""),
     (sti @ChatErrorType, STUnion, "CE", ["CEContactNotFound", "CEServerProtocol", "CECallState", "CEInvalidChatMessage"], "", ""),
     (sti @BadgeStatus, STEnum, "BS", [], "", ""),
@@ -283,7 +285,7 @@ chatTypesDocsData =
     (sti @DomainVerification, STEnum, "DV", [], "", ""),
     (sti @DroppedMsg, STRecord, "", [], "", ""),
     (sti @E2EInfo, STRecord, "", [], "", ""),
-    (sti @EditsGroupPreference, STRecord, "", [], "", ""),
+    (sti @EditingGroupPreference, STRecord, "", [], "", ""),
     (sti @ErrorType, STUnion, "", [], "", ""),
     (sti @FeatureAllowed, STEnum, "FA", [], "", ""),
     (sti @FileDescr, STRecord, "", [], "", ""),
@@ -332,6 +334,7 @@ chatTypesDocsData =
     (sti @InvitedBy, STUnion, "IB", [], "", ""),
     (sti @KeepAliveOpts, STRecord, "", [], "", ""),
     (sti @LinkContent, STUnion, "LC", [], "", ""),
+    (sti @LinkNotice, STRecord, "", [], "", "The app of the removed member or deleted contact does not join or connect via the link for `ttl` seconds, rounded up to a whole hour; a notice without `ttl` does not expire. `ttl` must be positive."),
     (sti @LinkOwnerSig, STRecord, "", [], "", ""),
     (sti @LinkPreview, STRecord, "", [], "", ""),
     (sti @ListEntry, STRecord, "", [], "", ""),
@@ -425,6 +428,7 @@ chatTypesDocsData =
     (sti @TableAlign, STEnum, "TA", [], "", ""),
     (sti @TimedMessagesGroupPreference, STRecord, "", [], "", ""),
     (sti @TimedMessagesPreference, STRecord, "", [], "", ""),
+    (sti @TokenChain, STUnion, "TC", [], "", ""),
     (sti @TransportError, STUnion, "TE", [], "", ""),
     (sti @TransportSessionMode, STEnum, "TSM", [], "", ""),
     (sti @UIColorMode, STEnum, "UCM", [], "", ""),
@@ -497,6 +501,7 @@ deriving instance Generic BusinessChatInfo
 deriving instance Generic BusinessChatType
 deriving instance Generic BadgeStatus
 deriving instance Generic BadgeType
+deriving instance Generic ChainAddress
 deriving instance Generic ChatBotCommand
 deriving instance Generic ChatDeleteMode
 deriving instance Generic ChatError
@@ -545,7 +550,7 @@ deriving instance Generic CryptoFileArgs
 deriving instance Generic DomainVerification
 deriving instance Generic DroppedMsg
 deriving instance Generic E2EInfo
-deriving instance Generic EditsGroupPreference
+deriving instance Generic EditingGroupPreference
 deriving instance Generic ErrorType
 deriving instance Generic FeatureAllowed
 deriving instance Generic FileDescr
@@ -601,6 +606,7 @@ deriving instance Generic JSONCIFileStatus
 deriving instance Generic JSONCIStatus
 deriving instance Generic KeepAliveOpts
 deriving instance Generic LinkContent
+deriving instance Generic LinkNotice
 deriving instance Generic LinkOwnerSig
 deriving instance Generic LinkPreview
 deriving instance Generic ListEntry
@@ -692,6 +698,7 @@ deriving instance Generic SwitchPhase
 deriving instance Generic TableAlign
 deriving instance Generic TimedMessagesGroupPreference
 deriving instance Generic TimedMessagesPreference
+deriving instance Generic TokenChain
 deriving instance Generic TransportError
 deriving instance Generic TransportSessionMode
 deriving instance Generic UIColorMode

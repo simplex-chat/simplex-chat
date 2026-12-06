@@ -642,7 +642,7 @@ directoryServiceEvent opts@DirectoryOpts {adminUsers, superUsers, serviceName, o
           mc <- getCaptchaContent s
           sendComposedMessages_ cc sendRef [(quotedId, MCText noticeText), (Nothing, mc)]
       where
-        sendRef = SRGroup groupId (Just $ GCSMemberSupport (Just gmId)) SAUser
+        sendRef = SRGroup groupId (Just $ GCSMemberSupport (Just gmId)) False
         gmId = groupMemberId' m
 
     sendVoiceCaptcha :: SendRef -> String -> IO ()
@@ -691,7 +691,7 @@ directoryServiceEvent opts@DirectoryOpts {adminUsers, superUsers, serviceName, o
     dePendingMemberMsg g@GroupInfo {groupId, groupProfile = GroupProfile {displayName = n}} m@GroupMember {memberProfile = LocalProfile {displayName}} ciId msgText
       | memberRequiresCaptcha a m = do
           let gmId = groupMemberId' m
-              sendRef = SRGroup groupId (Just $ GCSMemberSupport (Just gmId)) SAUser
+              sendRef = SRGroup groupId (Just $ GCSMemberSupport (Just gmId)) False
               -- /audio is matched as text, not as DirectoryCmd, because it is only valid
               -- in group context at captcha stage, while DirectoryCmd is for DM commands.
               isAudioCmd = T.strip msgText == "/audio"
@@ -727,8 +727,8 @@ directoryServiceEvent opts@DirectoryOpts {adminUsers, superUsers, serviceName, o
         a = groupMemberAcceptance g
         rejectPendingMember rjctNotice = do
           let gmId = groupMemberId' m
-          sendComposedMessages cc (SRGroup groupId (Just $ GCSMemberSupport (Just gmId)) SAUser) [MCText rjctNotice]
-          sendChatCmd cc (APIRemoveMembers groupId [gmId] False) >>= \case
+          sendComposedMessages cc (SRGroup groupId (Just $ GCSMemberSupport (Just gmId)) False) [MCText rjctNotice]
+          sendChatCmd cc (APIRemoveMembers groupId [gmId] False Nothing) >>= \case
             Right (CRUserDeletedMembers _ _ (_ : _) _ _) -> do
               atomically $ TM.delete gmId $ pendingCaptchas env
               logInfo $ "Member " <> viewName displayName <> " rejected, group " <> tshow groupId <> ":" <> viewGroupName g
@@ -954,6 +954,7 @@ directoryServiceEvent opts@DirectoryOpts {adminUsers, superUsers, serviceName, o
         GLPNoRelays _ -> sendMessage cc ct $ T.toTitle gt <> " has no active relays. Please try again later."
         GLPUpdateRequired _ -> sendMessage cc ct $ T.toTitle gt <> " requires a newer version."
         GLPOwnLink _ -> sendMessage cc ct "Unexpected error. Please report it to directory admins."
+        GLPLinkNotice {} -> sendMessage cc ct $ "Directory is blocked from joining this " <> gt <> "."
       _ -> sendMessage cc ct "Unexpected error. Please report it to directory admins."
 
     joinAndRegisterPublicGroup :: Contact -> CreatedLinkContact -> MemberId -> Text -> GroupShortLinkData -> IO ()

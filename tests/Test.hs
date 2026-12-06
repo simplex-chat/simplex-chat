@@ -3,6 +3,7 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE TupleSections #-}
 
+import APIDocs
 import Bots.StoreService.BTCPayTests
 import Bots.StoreService.BotTests
 import Bots.StoreService.CatalogTests
@@ -67,7 +68,6 @@ import Simplex.Chat.Store.Postgres.Migrations (migrations)
 import Simplex.Messaging.Agent.Store.Postgres.Util (createDBAndUserIfNotExists, dropDatabaseAndUser)
 import StoreService.Store.Postgres.Migrations (storeServiceSchemaMigrations)
 #else
-import APIDocs
 import ChatTests.Names (chatNamesTests)
 import ChatTests.Utils (ifCI)
 import qualified Simplex.Messaging.TMap as TM
@@ -86,7 +86,7 @@ main = do
   agentQueryStats <- TM.emptyIO
 #endif
   portBases <- newPortBases
-  withTestDB . withTmpFiles . withGlobalLogging logCfg . hspec . parallel
+  withTestDB . withTmpFiles . withGlobalLogging logCfg . hspec . afterAll_ checkGeneratedFiles . parallel
     $ do
 #if defined(dbPostgres)
       sequential $

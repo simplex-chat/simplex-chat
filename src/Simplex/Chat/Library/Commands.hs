@@ -371,8 +371,8 @@ startFilesToReceive users = do
 startReceiveUserFiles :: User -> CM ()
 startReceiveUserFiles user = do
   filesToReceive <- withStore' (`getRcvFilesToReceive` user)
-  forM_ filesToReceive $ \ft ->
-    flip catchAllErrors eToView $
+  forM_ filesToReceive $ \ft@RcvFileTransfer {fileId} ->
+    flip catchAllErrors eToView $ withFileLock "startReceiveUserFiles" fileId $
       toView =<< receiveFileEvt' user ft False Nothing Nothing
 
 restoreCalls :: CM' ()
@@ -777,21 +777,15 @@ processChatCommand cxt nm = \case
       mapM_ assertNoMentions cms
       withContactLock "sendMessage" chatId $
         sendContactContentMessages user chatId live itemTTL (L.map composedMessageReq cms)
-    SRGroup chatId gsScope sendAs -> do
-      case (gsScope, sendAs) of
-        (Just (GCSMemberSupport _), SAGroup) -> throwCmdError "cannot send as group in support scope"
-        (Just (GCSMemberSupport _), SAMember _) -> throwCmdError "cannot send as member in support scope"
-        _ -> pure ()
+    SRGroup chatId gsScope asGroup -> do
+      case gsScope of
+        Just (GCSMemberSupport _) -> when asGroup $ throwCmdError "cannot send as group in support scope"
+        Nothing -> pure ()
       withGroupLock "sendMessage" chatId $ do
-        (gInfo@(GIK g _), sendAs', cmrs) <- withFastStore $ \db -> do
+        (gInfo, cmrs) <- withFastStore $ \db -> do
           gik@(GIK g _) <- getGroupInfoKeys db cxt user chatId
-          sendAs' <- mapM (getGroupMember db cxt user chatId) sendAs
-          (gik,sendAs',) <$> mapM (composedMessageReqMentions db user g) cms
-        forM_ sendAs' $ \m -> do
-          assertSendAsMember g m
-          when (any (\ComposedMessage {fileSource, quotedItemId} -> isJust fileSource || isJust quotedItemId) cms) $
-            throwCmdError "files and quotes cannot be sent as member"
-        sendGroupContentMessages user gInfo gsScope sendAs' live itemTTL sign cmrs
+          (gik,) <$> mapM (composedMessageReqMentions db user g) cms
+        sendGroupContentMessages user gInfo gsScope asGroup live itemTTL sign cmrs
   APICreateChatTag (ChatTagData emoji text) -> withUser $ \user -> withFastStore' $ \db -> do
     _ <- createChatTag db user emoji text
     CRChatTags user <$> getUserChatTags db user
@@ -822,7 +816,7 @@ processChatCommand cxt nm = \case
       gInfo <- withFastStore $ \db -> getGroupInfoKeys db cxt user gId
       let mc = MCReport reportText reportReason
           cm = ComposedMessage {fileSource = Nothing, quotedItemId = Just reportedItemId, msgContent = mc, mentions = M.empty, priority = MPNormal}
-      sendGroupContentMessages user gInfo (Just $ GCSMemberSupport Nothing) SAUser False Nothing False [composedMessageReq cm]
+      sendGroupContentMessages user gInfo (Just $ GCSMemberSupport Nothing) False False Nothing False [composedMessageReq cm]
   ReportMessage {groupName, contactName_, reportReason, reportedMessage} -> withUser $ \user -> do
     gId <- withFastStore $ \db -> getGroupIdByName db user groupName
     reportedItemId <- withFastStore $ \db -> getGroupChatItemIdByText db user gId contactName_ reportedMessage
@@ -836,7 +830,7 @@ processChatCommand cxt nm = \case
       currentTs <- liftIO getCurrentTime
       case cci of
         CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, priority}, content = ciContent} -> do
-          case (ciContent, itemSharedMsgId, sndItemEditable (userItemWindow $ DirectChat ct) currentTs ci) of
+          case (ciContent, itemSharedMsgId, sndItemEditable (userEditTimeLimit $ DirectChat ct) currentTs ci) of
             (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
               let changed = mc /= oldMC
                   priority' = allowedPriority False priority_
@@ -865,15 +859,14 @@ processChatCommand cxt nm = \case
           (cci, itemScopeInfo) <- withFastStore $ \db -> (,) <$> getGroupCIWithReactions db user gInfo itemId <*> getGroupChatScopeInfoForItem db cxt user gInfo itemId
           currentTs <- liftIO getCurrentTime
           case cci of
-            CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, sentAsMember, msgVerified, priority}, content = ciContent} -> do
-              case (ciContent, itemSharedMsgId, sndItemEditable (maybe (userItemWindow $ GroupChat gInfo Nothing) (\m -> groupItemWindow (memberRole' m) gInfo) sentAsMember) currentTs ci) of
+            CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, msgVerified, priority}, content = ciContent} -> do
+              case (ciContent, itemSharedMsgId, sndItemEditable (memberEditTimeLimit (memberRole' membership) gInfo) currentTs ci) of
                 (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
-                  forM_ sentAsMember $ assertSendAsMember gInfo
                   chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
                   recipients <- getGroupRecipients cxt user gInfo chatScopeInfo groupKnockingVersion
                   let changed = mc /= oldMC
                       newTs_ = if asNew && isNothing scope && isNothing itemScopeInfo then asNewItemTs (chatItemTs' ci) currentTs else Nothing
-                      priority' = allowedPriority (maybe (groupFeatureUserAllowed SGFMsgPriority gInfo) (\m -> groupFeatureMemberAllowed SGFMsgPriority m gInfo) sentAsMember) priority_
+                      priority' = allowedPriority (groupFeatureMemberAllowed SGFMsgPriority membership gInfo) priority_
                   if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_
                     then do
                       ciMentions <- withFastStore $ \db -> getCIMentions db user gInfo ft_ mentions
@@ -881,22 +874,30 @@ processChatCommand cxt nm = \case
                           mentions' = M.map (\CIMention {memberId} -> MsgMention {memberId}) ciMentions
                           event = XMsgUpdate itemSharedMId mc mentions' (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) msgScope (Just showGroupAsSender) priority' (justTrue $ isJust newTs_)
                           reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
-                          msgFlags = MsgFlags {notification = if isJust newTs_ then priority' /= MPSilent else priority' == MPHigh && priority /= MPHigh}
-                      event' <- maybe (pure event) (fmap ($ event) . memberFwdEvent) sentAsMember
-                      SndMessage {msgId} <- sendGroupMessageFlags user g scope recipients reuseSign msgFlags event'
-                      ci' <- withFastStore' $ \db -> do
+                          msgFlags = MsgFlags {notification = updateHasNotification (isJust newTs_) priority' (Just priority)}
+                      SndMessage {msgId, signedMsg_} <- sendGroupMessageFlags user g scope recipients (reuseSign || maybe False hasChainAddress ft_) msgFlags event
+                      (cInfo, ci') <- withFastStore' $ \db -> do
                         when changed $
                           addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
                         let edited = changed && itemLive /= Just True
-                        ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDSnd) {priority = priority'}} (CISndMsgContent mc) edited live $ Just msgId
+                        ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDSnd) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) (MSSVerified <$ signedMsg_)}} (CISndMsgContent mc) edited live $ Just msgId
+                        updateChatItemSignedMsg db itemId signedMsg_ Nothing
                         ci'' <- updateGroupCIMentions db gInfo ci' ciMentions
-                        case newTs_ of
+                        cInfo <- case newTs_ of
                           Just newTs -> do
-                            void $ updateChatTsStats db cxt user (CDGroupSnd gInfo Nothing) currentTs Nothing
                             setChatItemTs db ci'' newTs
-                          Nothing -> pure ci''
-                      startUpdatedTimedItemThread user (ChatRef CTGroup groupId scope) ci ci'
-                      pure $ CRChatItemUpdated user (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo) ci')
+                            updateChatTsStats db cxt user (CDGroupSnd gInfo Nothing) currentTs Nothing
+                          Nothing -> pure $ GroupChat gInfo chatScopeInfo
+                        pure (cInfo, ci'')
+                      -- reloaded for editable and deletable at the new item time
+                      ci'' :: ChatItem 'CTGroup 'MDSnd <- case newTs_ of
+                        Just _ ->
+                          withFastStore (\db -> getGroupCIWithReactions db user gInfo itemId) >>= \case
+                            CChatItem SMDSnd moved -> pure moved
+                            _ -> throwChatError CEInvalidChatItemUpdate
+                        Nothing -> pure ci'
+                      startUpdatedTimedItemThread user (ChatRef CTGroup groupId scope) ci ci''
+                      pure $ CRChatItemUpdated user (AChatItem SCTGroup SMDSnd cInfo ci'')
                     else pure $ CRChatItemNotChanged user (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo) ci)
                 _ -> throwChatError CEInvalidChatItemUpdate
             CChatItem SMDRcv _ -> throwChatError CEInvalidChatItemUpdate
@@ -922,7 +923,7 @@ processChatCommand cxt nm = \case
         CIDMInternalMark -> markDirectCIsDeleted user ct items =<< liftIO getCurrentTime
         CIDMHistory -> throwChatError CEInvalidChatItemDelete
         CIDMBroadcast -> do
-          assertDeletable (userItemWindow $ DirectChat ct) items
+          assertDeletable (userEditTimeLimit $ DirectChat ct) items
           assertDirectAllowed user MDSnd ct XMsgDel_
           let msgIds = itemsMsgIds items
               events = map (\msgId -> XMsgDel msgId Nothing Nothing False) msgIds
@@ -944,7 +945,7 @@ processChatCommand cxt nm = \case
           markGroupCIsDeleted user gInfo chatScopeInfo items Nothing =<< liftIO getCurrentTime
         CIDMBroadcast -> do
           recipients <- getGroupRecipients cxt user gInfo chatScopeInfo groupKnockingVersion
-          assertDeletable (userItemWindow $ GroupChat gInfo chatScopeInfo) items
+          assertDeletable (userEditTimeLimit $ GroupChat gInfo chatScopeInfo) items
           assertUserGroupRole gInfo GRObserver -- can still delete messages sent earlier
           let signedEvents = L.nonEmpty $ mapMaybe (delEventSigned g chatScopeInfo False) items
           mapM_ (sendGroupSignedMessages user g Nothing False recipients) signedEvents
@@ -963,15 +964,15 @@ processChatCommand cxt nm = \case
     CTContactConnection -> throwCmdError "not supported"
     where
       assertDeletable :: forall c. Maybe NominalDiffTime -> [CChatItem c] -> CM ()
-      assertDeletable window items = do
+      assertDeletable editTimeLimit items = do
         currentTs <- liftIO getCurrentTime
         unless (all (itemDeletable currentTs) items) $ throwChatError CEInvalidChatItemDelete
         where
           itemDeletable :: UTCTime -> CChatItem c -> Bool
-          itemDeletable currentTs (CChatItem msgDir ChatItem {meta = CIMeta {itemSharedMsgId, createdAt, itemDeleted, sentAsMember}, content}) =
+          itemDeletable currentTs (CChatItem msgDir ChatItem {meta = CIMeta {itemSharedMsgId, itemTs, itemDeleted}, content}) =
             case msgDir of
               -- We check with a 6 hour margin compared to CIMeta deletable to account for deletion on the border
-              SMDSnd -> isJust itemSharedMsgId && isNothing sentAsMember && deletable' content itemDeleted (sndItemWindow window) createdAt currentTs
+              SMDSnd -> isJust itemSharedMsgId && deletable' content itemDeleted (senderEditTimeLimit editTimeLimit) itemTs currentTs
               SMDRcv -> False
       itemsMsgIds :: [CChatItem c] -> [SharedMsgId]
       itemsMsgIds = mapMaybe (\(CChatItem _ ChatItem {meta = CIMeta {itemSharedMsgId}}) -> itemSharedMsgId)
@@ -1138,7 +1139,7 @@ processChatCommand cxt nm = \case
         Just cmrs' ->
           withGroupLock "forwardChatItem, to group" toChatId $ do
             gInfo <- withFastStore $ \db -> getGroupInfoKeys db cxt user toChatId
-            sendGroupContentMessages user gInfo toScope (sendAsGroupIf sendAsGroup) False itemTTL False cmrs'
+            sendGroupContentMessages user gInfo toScope sendAsGroup False itemTTL False cmrs'
         Nothing -> pure $ CRNewChatItems user []
     CTLocal -> do
       cmrs <- prepareForward user
@@ -1386,9 +1387,11 @@ processChatCommand cxt nm = \case
         liftIO $ updateNoteFolderUnreadChat db user nf unreadChat
       ok user
     _ -> throwCmdError "not supported"
-  APIDeleteChat cRef@(ChatRef cType chatId scope) cdm -> withUser $ \user@User {userId} -> case cType of
+  APIDeleteChat cRef@(ChatRef cType chatId scope) cdm notice_ -> withUser $ \user@User {userId} -> case cType of
     CTDirect -> do
       ct <- withFastStore $ \db -> getContact db cxt user chatId
+      when (any invalidNotice notice_) $ throwCmdError "notice ttl must be positive"
+      when (isJust notice_ && not (noticeSupported ct)) $ throwCmdError "contact does not support notice"
       filesInfo <- withFastStore' $ \db -> getContactFileInfo db user ct
       withContactLock "deleteChat direct" chatId $
         case cdm of
@@ -1411,52 +1414,82 @@ processChatCommand cxt nm = \case
               getContact db cxt user chatId
             pure $ CRContactDeleted user ct'
           CDMMessages -> do
+            when (isJust notice_) $ throwCmdError "notice requires deleting the contact"
             void $ processChatCommand cxt nm $ APIClearChat cRef
             withFastStore' $ \db -> setContactChatDeleted db user ct True
             pure $ CRContactDeleted user ct {chatDeleted = True}
+          CDMArchive -> do
+            when (isJust notice_) $ throwCmdError "notice requires deleting the contact"
+            withFastStore' $ \db -> setContactChatDeleted db user ct True
+            pure $ CRContactDeleted user ct {chatDeleted = True}
       where
+        noticeSupported ct = contactReady ct && contactActive ct && any (\Connection {peerChatVRange} -> maxVersion peerChatVRange >= linkNoticeVersion) (contactConn ct)
         sendDelDeleteConns ct notify = do
-          let doSendDel = contactReady ct && contactActive ct && notify
-          when doSendDel $ void (sendDirectContactMessage user ct XDirectDel) `catchAllErrors` const (pure ())
+          let doSendDel = contactReady ct && contactActive ct && (notify || isJust notice_)
+          when doSendDel $ void (sendDirectContactMessage user ct (XDirectDel (isJust notice_) notice_)) `catchAllErrors` const (pure ())
           contactConnIds <- map aConnId <$> withFastStore' (\db -> getContactConnections db cxt userId ct)
           deleteAgentConnectionsAsync' contactConnIds doSendDel
     CTContactConnection -> withConnectionLock "deleteChat contactConnection" chatId $ do
+      when (isJust notice_) $ throwCmdError "notice is not supported for pending connections"
+      when (cdm == CDMArchive) $ throwCmdError "archive is not supported for pending connections"
       conn@PendingContactConnection {pccAgentConnId = AgentConnId acId} <- withFastStore $ \db -> getPendingContactConnection db userId chatId
       deleteAgentConnectionAsync acId
       withFastStore' $ \db -> deletePendingContactConnection db userId chatId
       pure $ CRContactConnectionDeleted user conn
     CTGroup | isNothing scope -> do
-      g@(GIK gInfo@GroupInfo {membership} _) <- withFastStore $ \db -> getGroupInfoKeys db cxt user chatId
+      g@(GIK gInfo@GroupInfo {membership, businessChat} _) <- withFastStore $ \db -> getGroupInfoKeys db cxt user chatId
       let isOwner = memberRole' membership == GROwner
           canDelete = isOwner || not (memberCurrent membership)
+          doSendDel = memberActive membership && isOwner
       unless canDelete $ throwChatError $ CEGroupUserRole gInfo GROwner
       filesInfo <- withFastStore' $ \db -> getGroupFileInfo db user gInfo
-      withGroupLock "deleteChat group" chatId $ do
-        deleteCIFiles user filesInfo
-        -- the roster blob file has no chat item, so it is missed by getGroupFileInfo above
-        cleanupGroupRosterFile user gInfo
-        (members, recipients) <- getRecipients gInfo
-        let doSendDel = memberActive membership && isOwner
-        msgSigned <-
-          if doSendDel
-            then (\SndMessage {signedMsg_} -> isJust signedMsg_) <$> sendGroupMessage' user g recipients XGrpDel
-            else pure False
-        deleteGroupLinkIfExists user gInfo
-        deleteMembersConnections' user members doSendDel
-        updateCIGroupInvitationStatus user gInfo CIGISRejected `catchAllErrors` \_ -> pure ()
-        withFastStore' $ \db -> deleteGroupChatItems db user gInfo
-        withFastStore' $ \db -> cleanupHostGroupLinkConn db user gInfo
-        withFastStore' $ \db -> deleteGroupMembers db user gInfo
-        withFastStore' $ \db -> deleteGroup db user gInfo
-        pure $ CRGroupDeletedUser user gInfo msgSigned (not doSendDel)
-        where
-          getRecipients gInfo
-            | useRelays' gInfo = do
-                relays <- withFastStore' $ \db -> getGroupRelayMembers db cxt user gInfo
-                pure (relays, relays)
-            | otherwise = do
-                ms <- withFastStore' $ \db -> getGroupMembers db cxt user gInfo
-                pure (ms, filter memberCurrentOrPending ms)
+      let sendDelDeleteConns = do
+            (members, recipients) <- getRecipients gInfo
+            msgSigned <-
+              if doSendDel
+                then (\SndMessage {signedMsg_} -> isJust signedMsg_) <$> sendGroupMessage' user g recipients XGrpDel
+                else pure False
+            deleteGroupLinkIfExists user gInfo
+            deleteMembersConnections' user members doSendDel
+            updateCIGroupInvitationStatus user gInfo CIGISRejected `catchAllErrors` \_ -> pure ()
+            pure msgSigned
+      case cdm of
+        CDMFull _ -> do
+          removeCustomer gInfo businessChat
+          withGroupLock "deleteChat group" chatId $ do
+            deleteCIFiles user filesInfo
+            -- the roster blob file has no chat item, so it is missed by getGroupFileInfo above
+            cleanupGroupRosterFile user gInfo
+            msgSigned <- sendDelDeleteConns
+            withFastStore' $ \db -> deleteGroupChatItems db user gInfo
+            withFastStore' $ \db -> cleanupHostGroupLinkConn db user gInfo
+            withFastStore' $ \db -> deleteGroupMembers db user gInfo
+            withFastStore' $ \db -> deleteGroup db user gInfo
+            pure $ CRGroupDeletedUser user gInfo msgSigned (not doSendDel)
+        CDMEntity _
+          | doSendDel -> do
+              removeCustomer gInfo businessChat
+              withGroupLock "deleteChat group" chatId $ do
+                cancelFilesInProgress user filesInfo
+                msgSigned <- sendDelDeleteConns
+                withFastStore' $ \db -> cleanupHostGroupLinkConn db user gInfo
+                withFastStore' $ \db -> updateGroupMemberStatus db userId membership GSMemGroupDeleted
+                pure $ CRGroupDeletedUser user gInfo {membership = membership {memberStatus = GSMemGroupDeleted}} msgSigned False
+          | otherwise -> throwCmdError "keeping the conversation requires an active owner"
+        _ -> throwCmdError "only full deletion or keeping the conversation is supported for groups"
+      where
+        getRecipients gInfo
+          | useRelays' gInfo = do
+              relays <- withFastStore' $ \db -> getGroupRelayMembers db cxt user gInfo
+              pure (relays, relays)
+          | otherwise = do
+              ms <- withFastStore' $ \db -> getGroupMembers db cxt user gInfo
+              pure (ms, filter memberCurrentOrPending ms)
+        removeCustomer gInfo businessChat = forM_ notice_ $ \notice -> case businessChat of
+          Just BusinessChatInfo {chatType = BCCustomer, customerId} -> do
+            GroupMember {groupMemberId} <- withFastStore $ \db -> getGroupMemberByMemberId db cxt user gInfo customerId
+            void $ processChatCommand cxt nm $ APIRemoveMembers chatId [groupMemberId] False (Just notice)
+          _ -> throwCmdError "notice is supported only for business chats"
     _ -> throwCmdError "not supported"
   APIClearChat (ChatRef cType chatId scope) -> withUser $ \user@User {userId} -> case cType of
     CTDirect -> do
@@ -2365,6 +2398,7 @@ processChatCommand cxt nm = \case
     case gInfo of
       GroupInfo {preparedGroup = Nothing} -> throwCmdError "group doesn't have link to connect"
       GroupInfo {useRelays = BoolDef True, preparedGroup = Just PreparedGroup {connLinkToConnect}} -> do
+        checkLinkNotice $ connFullLink connLinkToConnect
         sLnk <- case connShortLink' connLinkToConnect of
           Just sl -> pure sl
           Nothing -> throwChatError $ CEException "failed to retrieve relays: no short link"
@@ -2518,7 +2552,7 @@ processChatCommand cxt nm = \case
   ConnectSimplex incognito -> withUser $ \user -> do
     plan <- contactRequestPlan user adminContactReq Nothing Nothing `catchAllErrors` const (pure $ CPContactAddress (CAPOk Nothing Nothing) Nothing)
     connectWithPlan user incognito (ACCL SCMContact (CCLink adminContactReq Nothing)) Nothing Nothing plan
-  DeleteContact cName cdm -> withContactName cName $ \ctId -> APIDeleteChat (ChatRef CTDirect ctId Nothing) cdm
+  DeleteContact cName cdm -> withContactName cName $ \ctId -> APIDeleteChat (ChatRef CTDirect ctId Nothing) cdm Nothing
   ClearContact cName -> withContactName cName $ \chatId -> APIClearChat $ ChatRef CTDirect chatId Nothing
   APIListContacts userId -> withUserId userId $ \user ->
     CRContactsList user <$> withFastStore' (\db -> getUserContacts db cxt user)
@@ -2631,7 +2665,7 @@ processChatCommand cxt nm = \case
       ChatRef CTDirect ctId _ -> pure $ SRDirect ctId
       ChatRef CTGroup gId scope_ -> do
         gInfo <- withFastStore $ \db -> getGroupInfo db cxt user gId
-        pure $ SRGroup gId scope_ (sendAsGroupIf $ useRelays' gInfo)
+        pure $ SRGroup gId scope_ (useRelays' gInfo)
       _ -> throwCmdError "unsupported share target"
     processChatCommand cxt nm (APIShareChatMsgContent (ChatRef CTGroup groupId Nothing) sendRef) >>= \case
       CRChatMsgContent _ mc ->
@@ -2643,7 +2677,7 @@ processChatCommand cxt nm = \case
       ChatRef CTDirect ctId _ -> pure $ SRDirect ctId
       ChatRef CTGroup gId scope_ -> do
         gInfo <- withFastStore $ \db -> getGroupInfo db cxt user gId
-        pure $ SRGroup gId scope_ (sendAsGroupIf $ useRelays' gInfo)
+        pure $ SRGroup gId scope_ (useRelays' gInfo)
       _ -> throwCmdError "unsupported share target"
     processChatCommand cxt nm (APIShareMyAddress sendRef) >>= \case
       CRChatMsgContent _ mc ->
@@ -2744,7 +2778,7 @@ processChatCommand cxt nm = \case
       combineResults _ _ (Left e) = Left e
       createCI :: DB.Connection -> User -> Bool -> UTCTime -> (Contact, SndMessage) -> IO ()
       createCI db user hasLink createdAt (ct, sndMsg) =
-        void $ createNewSndChatItem db user (CDDirectSnd ct) SAUser sndMsg (CISndMsgContent mc) Nothing Nothing Nothing False MPNormal hasLink (roundDownToSecond createdAt) createdAt
+        void $ createNewSndChatItem db user (CDDirectSnd ct) False sndMsg (CISndMsgContent mc) Nothing Nothing Nothing False MPNormal hasLink (roundDownToSecond createdAt) createdAt
   SendMessageQuote cName (AMsgDirection msgDir) quotedMsg msg -> withUser $ \user@User {userId} -> do
     contactId <- withFastStore $ \db -> getContactIdByName db user cName
     quotedItemId <- withFastStore $ \db -> getDirectChatItemIdByText db userId contactId msgDir quotedMsg
@@ -2941,15 +2975,6 @@ processChatCommand cxt nm = \case
                 pure $ CRSentGroupInvitationViaGroup user gInfo member {memberRole = memRole} viaGInfo m
               Nothing -> throwChatError $ CEGroupCantResendInvitation gInfo mName
         | otherwise -> throwChatError $ CEGroupDuplicateMember mName
-  APIAddViaMember groupId memRole profile -> withUser $ \user -> withGroupLock "addViaMember" groupId $ do
-    (Group gInfo members, gks) <- withFastStore $ \db -> getGroupKeys_ db cxt user groupId
-    assertViaAllowed gInfo
-    assertUserGroupRole gInfo $ max GRAdmin memRole
-    when (incognitoMembership gInfo) $ throwChatError CEGroupIncognitoCantInvite
-    gVar <- asks random
-    member <- withFastStore $ \db -> createViaMember db gVar cxt user gInfo memRole profile
-    void $ sendGroupMessage user (GIK gInfo gks) Nothing (filter memberCurrent members) False $ XGrpMemNew (memberInfo gInfo member) Nothing
-    pure $ CRViaMemberAdded user gInfo member
   APIJoinGroup groupId enableNtfs -> withUser $ \user@User {userId} -> do
     withGroupLock "joinGroup" groupId $ do
       (invitation, ct_) <- withFastStore $ \db -> do
@@ -2990,6 +3015,7 @@ processChatCommand cxt nm = \case
     (g@(GIK gInfo _), m) <- withFastStore $ \db -> (,) <$> getGroupInfoKeys db cxt user groupId <*> getGroupMemberById db cxt user gmId
     -- same rule as role change (moderators grant up to member); pending member's role is a stand-in, so treat it as member
     assertUserGroupRole gInfo $ roleRequiredToChange GRMember role
+    when (blockedByAdmin m) $ throwCmdError "can't accept blocked member, unblock first"
     case memberStatus m of
       GSMemPendingApproval | memberCategory m == GCInviteeMember -> do -- only host can approve
         let GroupInfo {groupProfile = GroupProfile {memberAdmission}} = gInfo
@@ -3067,6 +3093,8 @@ processChatCommand cxt nm = \case
       when (length memberIds > 1 && (anyAdmin || newRole >= GRAdmin)) $
         throwCmdError "can't change role of multiple members when admins selected, or new role is admin"
       when anyPending $ throwCmdError "can't change role of members pending approval"
+      when (newRole >= GRModerator && any blockedByAdmin (invitedMems <> currentMems <> unchangedMems)) $
+        throwCmdError "can't make blocked member a moderator or above, unblock first"
       when (anyRelay || newRole == GRRelay) $ throwCmdError "relay role can't be changed"
       -- TODO [multi-owner] allow once owners are added via link data - until then promoted owner would lack link authority
       when (useRelays' gInfo && newRole == GROwner) $ throwCmdError "owner role can't be assigned in channels"
@@ -3133,7 +3161,7 @@ processChatCommand cxt nm = \case
           (msgs_, _gsr) <- sendGroupMessages user (GIK gInfo gks) Nothing False recipients False events
           let signed = any (either (const False) (\SndMessage {signedMsg_} -> isJust signedMsg_)) msgs_
               itemsData = zipWith (fmap . sndItemData) memsToChange (L.toList msgs_)
-          cis_ <- saveSndChatItems user (CDGroupSnd gInfo Nothing) SAUser itemsData Nothing False
+          cis_ <- saveSndChatItems user (CDGroupSnd gInfo Nothing) False itemsData Nothing False
           when (length cis_ /= length memsToChange) $ logError "changeRoleCurrentMems: memsToChange and cis_ length mismatch"
           let acis = map (AChatItem SCTGroup SMDSnd (GroupChat gInfo Nothing)) $ rights cis_
           (errs, changed) <- lift $ partitionEithers <$> withStoreBatch' (\db -> map (updMember db) memsToChange)
@@ -3156,7 +3184,7 @@ processChatCommand cxt nm = \case
       let (blockMems, remainingMems, maxRole, anyAdmin, anyPending) = selectMembers members
       when (length blockMems /= length memberIds) $ throwChatError CEGroupMemberNotFound
       when (length memberIds > 1 && anyAdmin) $ throwCmdError "can't block/unblock multiple members when admins selected"
-      when anyPending $ throwCmdError "can't block/unblock members pending approval"
+      when (length memberIds > 1 && anyPending) $ throwCmdError "can't block/unblock multiple members when members pending approval selected"
       assertUserGroupRole gInfo $ max GRModerator maxRole
       blockMembers user (GIK gInfo gks) blockMems remainingMems
     where
@@ -3177,11 +3205,10 @@ processChatCommand cxt nm = \case
         Just blockMems' -> do
           let mrs = if blockFlag then MRSBlocked else MRSUnrestricted
               events = L.map (\GroupMember {memberId} -> XGrpMemRestrict memberId MemberRestrictions {restriction = mrs}) blockMems'
-              recipients = filter memberCurrent remainingMems
           (msgs_, _gsr) <- sendGroupMessages_ user g recipients False events
           let msgSigned = any (either (const False) (\SndMessage {signedMsg_} -> isJust signedMsg_)) msgs_
               itemsData = zipWith (fmap . sndItemData) blockMems (L.toList msgs_)
-          cis_ <- saveSndChatItems user (CDGroupSnd gInfo Nothing) SAUser itemsData Nothing False
+          cis_ <- saveSndChatItems user (CDGroupSnd gInfo Nothing) False itemsData Nothing False
           when (length cis_ /= length blockMems) $ logError "blockMembers: blockMems and cis_ length mismatch"
           let acis = map (AChatItem SCTGroup SMDSnd (GroupChat gInfo Nothing)) $ rights cis_
           unless (null acis) $ toView $ CEvtNewChatItems user acis
@@ -3191,12 +3218,16 @@ processChatCommand cxt nm = \case
           forM_ blocked $ \m -> toggleNtf m (not blockFlag)
           pure CRMembersBlockedForAllUser {user, groupInfo = gInfo, members = blocked, blocked = blockFlag, msgSigned}
         where
+          recipients = case blockMems of
+            [GroupMember {memberStatus = GSMemPendingApproval}] -> []
+            [GroupMember {memberStatus = GSMemPendingReview}] -> filter (\m -> memberRole' m >= GRModerator && memberCurrent m) remainingMems
+            _ -> filter memberCurrent remainingMems
           sndItemData :: GroupMember -> SndMessage -> NewSndChatItemData c
           sndItemData GroupMember {groupMemberId, memberProfile} msg =
             let content = CISndGroupEvent $ SGEMemberBlocked groupMemberId (fromLocalProfile memberProfile) blockFlag
                 ts = ciContentTexts content
              in NewSndChatItemData msg content ts M.empty Nothing Nothing Nothing MPNormal
-  APIRemoveMembers {groupId, groupMemberIds, withMessages} -> withUser $ \user ->
+  APIRemoveMembers {groupId, groupMemberIds, withMessages, notice} -> withUser $ \user ->
     withGroupLock "removeMembers" groupId $ do
       -- TODO [relays] possible optimization is to read only required members + relays
       (Group gInfo members, gks) <- withFastStore $ \db -> getGroupKeys_ db cxt user groupId
@@ -3208,6 +3239,9 @@ processChatCommand cxt nm = \case
       assertUserGroupRole gInfo $ max GRAdmin maxRole
       when (useRelays' gInfo && anyPrivilegedRemoved && memberRole' (membership gInfo) /= GROwner) $
         throwCmdError "only the group owner can remove members, moderators and admins"
+      when (any invalidNotice notice) $ throwCmdError "notice ttl must be positive"
+      when (isJust notice && any noticeUnsupported (invitedMems <> pendingApprvMems <> pendingRvwMems <> currentMems)) $
+        throwCmdError "notice is not supported for moderators, admins, owners, relays, members on old versions and members not in the group"
       (errs1, deleted1) <- deleteInvitedMems user invitedMems
       let recipients = filter memberCurrent members
       let doBumpRoster = useRelays' gInfo && memberRole' (membership gInfo) == GROwner && anyRosterRemoved
@@ -3252,6 +3286,7 @@ processChatCommand cxt nm = \case
                       -- removed current member: alters the roster blob iff it currently holds a roster role
                       _ -> (n', invited, pendingApprv, pendingRvw, m : current, maxRole', anyAdmin', anyPrivRemoved', anyRosterRemoved || isRosterRole memberRole)
             | otherwise = acc
+      noticeUnsupported m = not (memberCurrentOrPending m) || isRelay m || memberRole' m >= GRModerator || not (m `supportsVersion` linkNoticeVersion)
       deleteInvitedMems :: User -> [GroupMember] -> CM ([ChatError], [GroupMember])
       deleteInvitedMems user memsToDelete = do
         deleteMembersConnections user memsToDelete
@@ -3270,7 +3305,7 @@ processChatCommand cxt nm = \case
         Nothing -> pure ([], [], [], False)
         Just memsToDelete' -> do
           let chatScope = toChatScope <$> chatScopeInfo
-              events = L.map (\GroupMember {memberId} -> XGrpMemDel memberId withMessages rosterVer) memsToDelete'
+              events = L.map (\GroupMember {memberId} -> XGrpMemDel (GrpMemDel memberId withMessages rosterVer (isJust notice) notice)) memsToDelete'
           (msgs_, _gsr) <- sendGroupMessages user g chatScope False recipients False events
           let signed = any (either (const False) (\SndMessage {signedMsg_} -> isJust signedMsg_)) msgs_
               itemsData_ = zipWith (fmap . sndItemData) memsToDelete (L.toList msgs_)
@@ -3279,7 +3314,7 @@ processChatCommand cxt nm = \case
                 Right (Just a) -> Just $ Right a
                 Left e -> Just $ Left e
               itemsData = mapMaybe skipUnwantedItem itemsData_
-          cis_ <- saveSndChatItems user (CDGroupSnd gInfo chatScopeInfo) SAUser itemsData Nothing False
+          cis_ <- saveSndChatItems user (CDGroupSnd gInfo chatScopeInfo) False itemsData Nothing False
           -- MUST run before delMember so getGroupMemberFileInfo can still resolve file info under fullDelete.
           when withMessages $ deleteMessages user gInfo memsToDelete
           deleteMembersConnections' user memsToDelete True
@@ -3370,12 +3405,12 @@ processChatCommand cxt nm = \case
   AcceptMember gName gMemberName memRole -> withMemberName gName gMemberName $ \gId gMemberId -> APIAcceptMember gId gMemberId memRole
   MemberRole gName gMemberName memRole -> withMemberName gName gMemberName $ \gId gMemberId -> APIMembersRole gId [gMemberId] memRole
   BlockForAll gName gMemberName blocked -> withMemberName gName gMemberName $ \gId gMemberId -> APIBlockMembersForAll gId [gMemberId] blocked
-  RemoveMembers gName gMemberNames withMessages -> withUser $ \user -> do
+  RemoveMembers gName gMemberNames withMessages notice -> withUser $ \user -> do
     (gId, gMemberIds) <- withStore $ \db -> do
       gId <- getGroupIdByName db user gName
       gMemberIds <- mapM (getGroupMemberIdByName db user gId) gMemberNames
       pure (gId, gMemberIds)
-    processChatCommand cxt nm $ APIRemoveMembers gId gMemberIds withMessages
+    processChatCommand cxt nm $ APIRemoveMembers gId gMemberIds withMessages notice
   LeaveGroup gName -> withUser $ \user -> do
     groupId <- withFastStore $ \db -> getGroupIdByName db user gName
     processChatCommand cxt nm $ APILeaveGroup groupId
@@ -3384,7 +3419,7 @@ processChatCommand cxt nm = \case
     processChatCommand cxt nm $ APIAllowRelayGroup groupId
   DeleteGroup gName -> withUser $ \user -> do
     groupId <- withFastStore $ \db -> getGroupIdByName db user gName
-    processChatCommand cxt nm $ APIDeleteChat (ChatRef CTGroup groupId Nothing) (CDMFull True)
+    processChatCommand cxt nm $ APIDeleteChat (ChatRef CTGroup groupId Nothing) (CDMFull True) Nothing
   ClearGroup gName -> withUser $ \user -> do
     groupId <- withFastStore $ \db -> getGroupIdByName db user gName
     processChatCommand cxt nm $ APIClearChat (ChatRef CTGroup groupId Nothing)
@@ -3871,7 +3906,7 @@ processChatCommand cxt nm = \case
         _ -> throwCmdError "not supported"
       pure $ ChatRef cType chatId Nothing
     getSendAsGroup :: User -> ChatRef -> CM ShowGroupAsSender
-    getSendAsGroup user' (ChatRef CTGroup chatId scope) = (\g -> sendAsGroup' g scope == SAGroup @GroupMemberId) <$> withFastStore (\db -> getGroupInfo db cxt user' chatId)
+    getSendAsGroup user' (ChatRef CTGroup chatId scope) = (`sendAsGroup'` scope) <$> withFastStore (\db -> getGroupInfo db cxt user' chatId)
     getSendAsGroup _ _ = pure False
     getChatRefAndMentions :: User -> ChatName -> Text -> CM (ChatRef, Map MemberName GroupMemberId)
     getChatRefAndMentions user cName msg = do
@@ -4015,6 +4050,7 @@ processChatCommand cxt nm = \case
           Just (PCEGroup (GIK gInfo _) m) | useRelays' gInfo -> Just (memberId' m)
           _ -> Nothing
         joinPreparedConn' xContactId_ conn@Connection {connId, customUserProfileId} gInfo_ = do
+          checkLinkNotice cReq
           when (incognito /= isJust customUserProfileId) $ throwCmdError "incognito mode is different from prepared connection"
           -- TODO [relays] member: refactor joinContact and up avoiding parallel ifs, xContactId is not used
           xContactId <- mkXContactId xContactId_
@@ -4023,6 +4059,7 @@ processChatCommand cxt nm = \case
           conn' <- joinContact user conn cReq' incognitoProfile reqHeader_ xContactId welcomeSharedMsgId msg_ gInfo_ relayMemberId_ PQSupportOn
           pure $ CVRSentInvitation conn' incognitoProfile
         connect' groupLinkId xContactId_ gInfo_ = do
+          checkLinkNotice cReq
           let inGroup = isJust groupLinkId
               pqSup = if inGroup then PQSupportOff else PQSupportOn
           (connId, chatV, reqHeader) <- prepareContact user cReq pqSup
@@ -4038,7 +4075,8 @@ processChatCommand cxt nm = \case
           conn' <- joinContact user conn cReq incognitoProfile (Just reqHeader) xContactId welcomeSharedMsgId msg_ gInfo_ relayMemberId_ pqSup
           pure $ CVRSentInvitation conn' incognitoProfile
     connectContactViaAddress :: User -> IncognitoEnabled -> Contact -> CreatedLinkContact -> CM ChatResponse
-    connectContactViaAddress user@User {userId} incognito ct@Contact {contactId, activeConn} (CCLink cReq shortLink) =
+    connectContactViaAddress user@User {userId} incognito ct@Contact {contactId, activeConn} (CCLink cReq shortLink) = do
+      checkLinkNotice cReq
       withInvitationLock "connectContactViaAddress" (strEncode cReq) $
         case activeConn of
           Nothing -> do
@@ -4082,11 +4120,12 @@ processChatCommand cxt nm = \case
     syncSubscriberRelays :: User -> GroupInfo -> [ShortLinkContact] -> CM ()
     syncSubscriberRelays user gInfo currentRelayLinks = void . tryAllErrors $ do
       localRelayMembers <- withFastStore' $ \db -> getGroupRelayMembers db cxt user gInfo
+      silentlyRemoved <- withFastStore' $ \db -> getGroupSilentlyRemoved db gInfo
       let activeRelayMembers = filter memberCurrent localRelayMembers
           memberRelayLink GroupMember {relayLink = rl} = rl
           localRelayLinks = mapMaybe memberRelayLink activeRelayMembers
           newRelayLinks = filter (`notElem` localRelayLinks) currentRelayLinks
-      forM_ newRelayLinks $ \rlnk -> void . tryAllErrors $
+      unless silentlyRemoved $ forM_ newRelayLinks $ \rlnk -> void . tryAllErrors $
         connectToRelayAsync user gInfo rlnk
       forM_ localRelayMembers $ \m ->
         case memberRelayLink m of
@@ -4308,15 +4347,6 @@ processChatCommand cxt nm = \case
       when (memberStatus membership == GSMemInvited) $ throwChatError (CEGroupNotJoined g)
       when (memberRemoved membership) $ throwChatError CEGroupMemberUserRemoved
       unless (memberActive membership) $ throwChatError CEGroupMemberNotActive
-    assertViaAllowed :: GroupInfo -> CM ()
-    assertViaAllowed g = when (useRelays' g) $ throwCmdError "members via another member are not supported in channels"
-    assertSendAsMember :: GroupInfo -> GroupMember -> CM ()
-    assertSendAsMember g m = do
-      assertViaAllowed g
-      assertUserGroupRole g GRAdmin
-      unless (memberViaUser g m) $ throwCmdError "member is not via you"
-      unless (memberCurrent m) $ throwChatError CEGroupMemberNotActive
-      when (memberRole' m <= GRObserver) $ throwCmdError "member is not allowed to send messages"
     delGroupChatItemsForMembers :: User -> GroupInfoKeys -> Maybe GroupChatScopeInfo -> [GroupMember] -> [CChatItem 'CTGroup] -> CM [ChatItemDeletion]
     delGroupChatItemsForMembers user g@(GIK gInfo _) chatScopeInfo ms items = do
       assertDeletable gInfo items
@@ -4341,10 +4371,10 @@ processChatCommand cxt nm = \case
         itemsMsgMemIds GroupInfo {membership = GroupMember {memberId = membershipMemId}} = mapMaybe itemMsgMemIds
           where
             itemMsgMemIds :: CChatItem 'CTGroup -> Maybe (SharedMsgId, Maybe MemberId)
-            itemMsgMemIds (CChatItem _ ChatItem {chatDir, meta = CIMeta {itemSharedMsgId, sentAsMember}}) =
+            itemMsgMemIds (CChatItem _ ChatItem {chatDir, meta = CIMeta {itemSharedMsgId}}) =
               join <$> forM itemSharedMsgId $ \msgId -> Just $ case chatDir of
                 CIGroupRcv GroupMember {memberId} -> (msgId, Just memberId)
-                CIGroupSnd -> (msgId, Just $ maybe membershipMemId memberId' sentAsMember)
+                CIGroupSnd -> (msgId, Just membershipMemId)
                 CIChannelRcv -> (msgId, Nothing)
 
     delGroupChatItems :: User -> GroupInfo -> Maybe GroupChatScopeInfo -> [CChatItem 'CTGroup] -> Bool -> CM [ChatItemDeletion]
@@ -4884,57 +4914,71 @@ processChatCommand cxt nm = \case
       let cReqSchemas = contactCReqSchemas cReq
           cReqHashes = bimap contactCReqHash contactCReqHash cReqSchemas
           plan p = pure $ CPContactAddress p Nothing
-      withFastStore' (\db -> getUserContactLinkByConnReq db user cReqSchemas) >>= \case
-        Just _ -> plan $ CAPOwnLink
-        Nothing ->
+      ts <- liftIO getCurrentTime
+      withFastStore' (\db -> (,) <$> getUserContactLinkByConnReq db user cReqSchemas <*> getLinkNotice db ts cReqHashes) >>= \case
+        (Just _, _) -> plan $ CAPOwnLink
+        (Nothing, notice_) -> do
+          let okPlan = plan $ maybe (CAPOk cld ov) (`CAPLinkNotice` cld) notice_
           withFastStore' (\db -> getContactConnEntityByConnReqHash db cxt user cReqHashes) >>= \case
             Nothing ->
               withFastStore' (\db -> getContactWithoutConnViaAddress db cxt user cReqSchemas) >>= \case
                 Just ct | not (contactDeleted ct) -> plan $ CAPContactViaAddress ct
-                _ -> plan $ CAPOk cld ov
+                _ ->
+                  withFastStore' (\db -> getGroupInfoByGroupLinkHash db cxt user cReqHashes)
+                    >>= maybe okPlan (\gInfo -> groupPlan gInfo notice_ Nothing Nothing Nothing [])
             Just (RcvDirectMsgConnection Connection {connStatus} Nothing)
-              | connStatus == ConnPrepared -> plan $ CAPOk cld ov
+              | connStatus == ConnPrepared -> okPlan
               | otherwise -> plan CAPConnectingConfirmReconnect
             Just (RcvDirectMsgConnection _ (Just ct))
               | not (contactReady ct) && contactActive ct -> plan $ CAPConnectingProhibit ct
-              | contactDeleted ct -> plan $ CAPOk cld ov
+              | contactDeleted ct -> okPlan
               | otherwise -> plan $ CAPKnown ct
             -- TODO [short links] RcvGroupMsgConnection branch is deprecated? (old group link protocol?)
-            Just (RcvGroupMsgConnection _ gInfo _) -> groupPlan gInfo Nothing Nothing Nothing []
+            Just (RcvGroupMsgConnection _ gInfo _) -> groupPlan gInfo notice_ Nothing Nothing Nothing []
             Just _ -> throwCmdError "found connection entity is not RcvDirectMsgConnection or RcvGroupMsgConnection"
     groupJoinRequestPlan :: User -> ConnReqContact -> Maybe GroupShortLinkInfo -> Maybe GroupShortLinkData -> Maybe OwnerVerification -> [GroupLinkOwner] -> CM ConnectionPlan
     groupJoinRequestPlan user cReq linkInfo gld ov glOwners = do
       let cReqSchemas = contactCReqSchemas cReq
           cReqHashes = bimap contactCReqHash contactCReqHash cReqSchemas
           plan p = pure $ CPGroupLink p Nothing
-      withFastStore' (\db -> getGroupInfoByUserContactLinkConnReq db cxt user cReqSchemas) >>= \case
-        Just g -> plan $ GLPOwnLink g
-        Nothing -> do
+      ts <- liftIO getCurrentTime
+      withFastStore' (\db -> (,) <$> getGroupInfoByUserContactLinkConnReq db cxt user cReqSchemas <*> getLinkNotice db ts cReqHashes) >>= \case
+        (Just g, _) -> plan $ GLPOwnLink g
+        (Nothing, notice_) -> do
           connEnt_ <- withFastStore' $ \db -> getContactConnEntityByConnReqHash db cxt user cReqHashes
           gInfo_ <- withFastStore' $ \db -> getGroupInfoByGroupLinkHash db cxt user cReqHashes
           case (gInfo_, connEnt_) of
-            (Nothing, Nothing) -> plan $ GLPOk linkInfo gld ov
+            (Nothing, Nothing) -> plan $ groupOkPlan notice_ linkInfo gld ov
             -- TODO [short links] RcvDirectMsgConnection branches are deprecated? (old group link protocol?)
             (Nothing, Just (RcvDirectMsgConnection _conn Nothing)) -> plan $ GLPConnectingConfirmReconnect
             (Nothing, Just (RcvDirectMsgConnection _ (Just ct)))
               | not (contactReady ct) && contactActive ct -> plan $ GLPConnectingProhibit gInfo_
-              | otherwise -> plan $ GLPOk linkInfo gld ov
+              | otherwise -> plan $ groupOkPlan notice_ linkInfo gld ov
             (Nothing, Just _) -> throwCmdError "found connection entity is not RcvDirectMsgConnection"
-            (Just gInfo, _) -> groupPlan gInfo linkInfo gld ov glOwners
-    groupPlan :: GroupInfo -> Maybe GroupShortLinkInfo -> Maybe GroupShortLinkData -> Maybe OwnerVerification -> [GroupLinkOwner] -> CM ConnectionPlan
-    groupPlan gInfo@GroupInfo {membership} linkInfo gld ov glOwners
+            (Just gInfo, _) -> groupPlan gInfo notice_ linkInfo gld ov glOwners
+    groupPlan :: GroupInfo -> Maybe (Maybe UTCTime) -> Maybe GroupShortLinkInfo -> Maybe GroupShortLinkData -> Maybe OwnerVerification -> [GroupLinkOwner] -> CM ConnectionPlan
+    groupPlan gInfo@GroupInfo {membership} notice_ linkInfo gld ov glOwners
       | memberStatus membership == GSMemRejected = plan $ GLPKnown gInfo False ov (ListDef glOwners)
       | not (memberActive membership) && not (memberRemoved membership) =
           plan $ GLPConnectingProhibit $ Just gInfo
       | memberActive membership = plan $ GLPKnown gInfo False ov (ListDef glOwners)
-      | otherwise = plan $ GLPOk linkInfo gld ov
+      | otherwise = plan $ groupOkPlan notice_ linkInfo gld ov
       where
         plan p = pure $ CPGroupLink p Nothing
+    groupOkPlan :: Maybe (Maybe UTCTime) -> Maybe GroupShortLinkInfo -> Maybe GroupShortLinkData -> Maybe OwnerVerification -> GroupLinkPlan
+    groupOkPlan notice_ linkInfo gld ov = maybe (GLPOk linkInfo gld ov) GLPLinkNotice notice_
     contactCReqSchemas :: ConnReqContact -> (ConnReqContact, ConnReqContact)
     contactCReqSchemas (CRContactUri crData e2e) =
       ( CRContactUri crData {crScheme = SSSimplex} e2e,
         CRContactUri crData {crScheme = simplexChat} e2e
       )
+    contactCReqHashes :: ConnReqContact -> (ConnReqUriHash, ConnReqUriHash)
+    contactCReqHashes = bimap contactCReqHash contactCReqHash . contactCReqSchemas
+    checkLinkNotice :: ConnReqContact -> CM ()
+    checkLinkNotice cReq = do
+      ts <- liftIO getCurrentTime
+      withFastStore' (\db -> getLinkNotice db ts $ contactCReqHashes cReq)
+        >>= mapM_ (throwChatError . CELinkNotice)
     -- This function is needed, as UI uses simplex:/ schema in message view, so that the links can be handled without browser,
     -- and short links are stored with server hostname schema, so they wouldn't match without it.
     serverShortLink :: ConnShortLink m -> ConnShortLink m
@@ -4953,12 +4997,12 @@ processChatCommand cxt nm = \case
         ct <- withFastStore $ \db -> getContact db cxt u contactId
         forM (contactConn ct) $ \conn ->
           (CBDirect,) . codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
-      SRGroup toGroupId _ sendAs -> do
+      SRGroup toGroupId _ asGroup -> do
         GroupInfo {groupProfile = GroupProfile {publicGroup}, membership = m} <- withFastStore $ \db -> getGroupInfo db cxt u toGroupId
         pure $ mkBinding m <$> publicGroup
         where
           mkBinding GroupMember {memberId} PublicGroupProfile {publicGroupId = pgId}
-            | sendAs == SAGroup = (CBChannel, smpEncode pgId)
+            | asGroup = (CBChannel, smpEncode pgId)
             | otherwise = (CBGroup, smpEncode (pgId, memberId))
     verifyLinkOwner :: ConnectionModeI m => C.PublicKeyEd25519 -> [OwnerAuth] -> ConnShortLink m -> Maybe LinkOwnerSig -> Maybe OwnerVerification
     verifyLinkOwner rootKey owners connLink =
@@ -5036,7 +5080,7 @@ processChatCommand cxt nm = \case
           msgs_ <- sendDirectContactMessages user ct $ L.map XMsgNew msgContainers
           let itemsData = prepareSndItemsData (L.toList cmrs') (L.toList ciFiles_) (L.toList quotedItems_) msgs_
           when (length itemsData /= length cmrs) $ logError "sendContactContentMessages: cmrs and itemsData length mismatch"
-          r@(_, cis) <- partitionEithers <$> saveSndChatItems user (CDDirectSnd ct) SAUser itemsData timed_ live
+          r@(_, cis) <- partitionEithers <$> saveSndChatItems user (CDDirectSnd ct) False itemsData timed_ live
           processSendErrs r
           forM_ (timed_ >>= timedDeleteAt') $ \deleteAt ->
             forM_ cis $ \ci ->
@@ -5078,23 +5122,22 @@ processChatCommand cxt nm = \case
                 quoteData ChatItem {content = CISndMsgContent qmc} = pure (qmc, CIQDirectSnd, True)
                 quoteData ChatItem {content = CIRcvMsgContent qmc} = pure (qmc, CIQDirectRcv, False)
                 quoteData _ = throwError SEInvalidQuote
-    sendGroupContentMessages :: User -> GroupInfoKeys -> Maybe GroupChatScope -> SendAs GroupMember -> Bool -> Maybe Int -> Bool -> NonEmpty ComposedMessageReq -> CM ChatResponse
-    sendGroupContentMessages user gInfo@(GIK g _) scope sendAs live itemTTL sign cmrs = do
+    sendGroupContentMessages :: User -> GroupInfoKeys -> Maybe GroupChatScope -> ShowGroupAsSender -> Bool -> Maybe Int -> Bool -> NonEmpty ComposedMessageReq -> CM ChatResponse
+    sendGroupContentMessages user gInfo@(GIK g _) scope showGroupAsSender live itemTTL sign cmrs = do
       assertMultiSendable live cmrs
       chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
       recipients <- getGroupRecipients cxt user g chatScopeInfo modsCompatVersion
-      sendGroupContentMessages_ user gInfo scope sendAs chatScopeInfo recipients live itemTTL sign cmrs
+      sendGroupContentMessages_ user gInfo scope showGroupAsSender chatScopeInfo recipients live itemTTL sign cmrs
         where
           hasReport = any (\(ComposedMessage {msgContent}, _, _, _) -> isReport msgContent) cmrs
           modsCompatVersion = if hasReport then contentReportsVersion else groupKnockingVersion
-    sendGroupContentMessages_ :: User -> GroupInfoKeys -> Maybe GroupChatScope -> SendAs GroupMember -> Maybe GroupChatScopeInfo -> [GroupMember] -> Bool -> Maybe Int -> Bool -> NonEmpty ComposedMessageReq -> CM ChatResponse
-    sendGroupContentMessages_ user g@(GIK gInfo@GroupInfo {groupId, membership} _) scope sendAs chatScopeInfo recipients live itemTTL sign cmrs = do
+    sendGroupContentMessages_ :: User -> GroupInfoKeys -> Maybe GroupChatScope -> ShowGroupAsSender -> Maybe GroupChatScopeInfo -> [GroupMember] -> Bool -> Maybe Int -> Bool -> NonEmpty ComposedMessageReq -> CM ChatResponse
+    sendGroupContentMessages_ user g@(GIK gInfo@GroupInfo {groupId, membership} _) scope showGroupAsSender chatScopeInfo recipients live itemTTL sign cmrs = do
       forM_ allowedRole $ assertUserGroupRole gInfo
       assertGroupContentAllowed
       processComposedMessages
       where
-        showGroupAsSender = sendAs == SAGroup
-        signMsgs = sign || groupFeatureAllowed SGFSignMessages gInfo
+        signMsgs = sign || groupFeatureAllowed SGFSignMessages gInfo || any (\(_, _, (_, ParsedMarkdown ft _), _) -> maybe False hasChainAddress ft) cmrs
         allowedRole :: Maybe GroupMemberRole
         allowedRole = case scope of
           Nothing -> Just GRAuthor
@@ -5119,10 +5162,9 @@ processChatCommand cxt nm = \case
           (fInvs_, ciFiles_) <- L.unzip <$> setupSndFileTransfers (length recipients)
           timed_ <- sndGroupCITimed live gInfo itemTTL
           (chatMsgEvents, quotedItems_) <- L.unzip <$> prepareMsgs (L.zip cmrs' fInvs_) timed_
-          chatMsgEvents' <- maybe (pure chatMsgEvents) (fmap (`L.map` chatMsgEvents) . memberFwdEvent) $ sendAsMember sendAs
-          (msgs_, gsr) <- sendGroupMessages user g Nothing showGroupAsSender recipients signMsgs chatMsgEvents'
+          (msgs_, gsr) <- sendGroupMessages user g Nothing showGroupAsSender recipients signMsgs chatMsgEvents
           let itemsData = prepareSndItemsData (L.toList cmrs') (L.toList ciFiles_) (L.toList quotedItems_) (L.toList msgs_)
-          cis_ <- saveSndChatItems user (CDGroupSnd gInfo chatScopeInfo) sendAs itemsData timed_ live
+          cis_ <- saveSndChatItems user (CDGroupSnd gInfo chatScopeInfo) showGroupAsSender itemsData timed_ live
           when (length cis_ /= length cmrs) $ logError "sendGroupContentMessages: cmrs and cis_ length mismatch"
           createMemberSndStatuses cis_ msgs_ gsr
           let r@(_, cis) = partitionEithers cis_
@@ -5132,7 +5174,7 @@ processChatCommand cxt nm = \case
               startProximateTimedItemThread user (ChatRef CTGroup groupId scope, chatItemId' ci) deleteAt
           pure $ CRNewChatItems user (map (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo)) cis)
           where
-            cmrs' = L.map (limitSndPriority $ maybe (groupFeatureUserAllowed SGFMsgPriority gInfo) (\m -> groupFeatureMemberAllowed SGFMsgPriority m gInfo) (sendAsMember sendAs)) cmrs
+            cmrs' = L.map (limitSndPriority $ groupFeatureMemberAllowed SGFMsgPriority membership gInfo) cmrs
             setupSndFileTransfers :: Int -> CM (NonEmpty (Maybe FileInvitation, Maybe (CIFile 'MDSnd)))
             setupSndFileTransfers n =
               forM cmrs $ \(ComposedMessage {fileSource = file_}, _, _, _) -> case file_ of
@@ -6638,6 +6680,7 @@ cleanupManager = do
       -- TODO possibly, also cleanup async commands
       cleanupProbes `catchAllErrors` eToView
       cleanupStoreReceipts `catchAllErrors` eToView
+      cleanupLinkNotices `catchAllErrors` eToView
     liftIO $ threadDelay' $ diffToMicroseconds interval
   where
     runWithoutInitialDelay cleanupInterval = flip catchAllErrors eToView $ do
@@ -6712,6 +6755,9 @@ cleanupManager = do
       ts <- badgeNow
       let cutoffTs = addUTCTime (-(30 * nominalDay)) ts
       withStore' (`deleteUnfundedStoreReceipts` cutoffTs)
+    cleanupLinkNotices = do
+      ts <- liftIO getCurrentTime
+      withStore' (`deleteExpiredLinkNotices` ts)
 
 deleteInProgressGroup :: User -> GroupInfo -> CM ()
 deleteInProgressGroup user gInfo = do
@@ -6928,7 +6974,7 @@ chatCommandP =
       "/_read chat " *> (APIChatRead <$> chatRefP),
       "/_read chat items " *> (APIChatItemsRead <$> chatRefP <*> _strP),
       "/_unread chat " *> (APIChatUnread <$> chatRefP <* A.space <*> onOffP),
-      "/_delete " *> (APIDeleteChat <$> chatRefP <*> chatDeleteMode),
+      "/_delete " *> (APIDeleteChat <$> chatRefP <*> chatDeleteMode <*> optional (" notice=" *> jsonP)),
       "/_clear chat " *> (APIClearChat <$> chatRefP),
       "/_accept" *> (APIAcceptContact <$> incognitoOnOffP <* A.space <*> A.decimal),
       "/_reject " *> (APIRejectContact <$> A.decimal <*> (" notify=" *> onOffP <|> pure False)),
@@ -6970,13 +7016,12 @@ chatCommandP =
       "/_ntf conn messages " *> (APIGetConnNtfMessages <$> connMsgsP),
       "/_add #" *> (APIAddMember <$> A.decimal <* A.space <*> A.decimal <*> memberRole),
       "/_add #" *> (APIAddMemberViaGroup <$> A.decimal <* " #" <*> A.decimal <* A.space <*> A.decimal <*> memberRole),
-      "/_add via #" *> (APIAddViaMember <$> A.decimal <*> memberRole <* " json " <*> jsonP),
       "/_join #" *> (APIJoinGroup <$> A.decimal <*> pure MFAll), -- needs to be changed to support in UI
       "/_accept member #" *> (APIAcceptMember <$> A.decimal <* A.space <*> A.decimal <*> memberRole),
       "/_delete member chat #" *> (APIDeleteMemberSupportChat <$> A.decimal <* A.space <*> A.decimal),
       "/_member role #" *> (APIMembersRole <$> A.decimal <*> _strP <*> memberRole),
       "/_block #" *> (APIBlockMembersForAll <$> A.decimal <*> _strP <* " blocked=" <*> onOffP),
-      "/_remove #" *> (APIRemoveMembers <$> A.decimal <*> _strP <*> (" messages=" *> onOffP <|> pure False)),
+      "/_remove #" *> (APIRemoveMembers <$> A.decimal <*> _strP <*> (" messages=" *> onOffP <|> pure False) <*> optional (" notice=" *> jsonP)),
       "/_leave #" *> (APILeaveGroup <$> A.decimal),
       "/_members #" *> (APIListMembers <$> A.decimal),
       -- "/_archive conversations #" *> (APIArchiveGroupConversations <$> A.decimal <*> _strP),
@@ -7076,7 +7121,7 @@ chatCommandP =
       ("/member role " <|> "/mr ") *> char_ '#' *> (MemberRole <$> displayNameP <* A.space <* char_ '@' <*> displayNameP <*> memberRole),
       "/block for all #" *> (BlockForAll <$> displayNameP <* A.space <*> (char_ '@' *> displayNameP) <*> pure True),
       "/unblock for all #" *> (BlockForAll <$> displayNameP <* A.space <*> (char_ '@' *> displayNameP) <*> pure False),
-      ("/remove " <|> "/rm ") *> char_ '#' *> (RemoveMembers <$> displayNameP <* A.space <*> (L.fromList <$> (char_ '@' *> displayNameP) `A.sepBy1'` A.char ',') <*> (" messages=" *> onOffP <|> pure False)),
+      ("/remove " <|> "/rm ") *> char_ '#' *> (RemoveMembers <$> displayNameP <* A.space <*> (L.fromList <$> (char_ '@' *> displayNameP) `A.sepBy1'` A.char ',') <*> (" messages=" *> onOffP <|> pure False) <*> optional (" notice=" *> jsonP)),
       ("/leave " <|> "/l ") *> char_ '#' *> (LeaveGroup <$> displayNameP),
       ("/delete #" <|> "/d #") *> (DeleteGroup <$> displayNameP),
       ("/delete " <|> "/d ") *> char_ '@' *> (DeleteContact <$> displayNameP <*> chatDeleteMode),
@@ -7279,6 +7324,7 @@ chatCommandP =
         [ " full" *> (CDMFull <$> notifyP),
           " entity" *> (CDMEntity <$> notifyP),
           " messages" $> CDMMessages,
+          " archive" $> CDMArchive,
           CDMFull <$> notifyP -- backwards compatible
         ]
       where
@@ -7410,11 +7456,8 @@ chatCommandP =
         cType -> (\chatId -> ChatRef cType chatId Nothing) <$> A.decimal
     sendRefP =
       (A.char '@' $> SRDirect <*> A.decimal)
-        <|> (A.char '#' $> SRGroup <*> A.decimal <*> optional gcScopeP <*> sendAsP)
-    sendAsP =
-      ("(as_group=" *> (sendAsGroupIf <$> onOffP) <* A.char ')')
-        <|> ("(as_member=" *> (SAMember <$> A.decimal) <* A.char ')')
-        <|> pure SAUser
+        <|> (A.char '#' $> SRGroup <*> A.decimal <*> optional gcScopeP <*> asGroupP)
+    asGroupP = ("(as_group=" *> onOffP <* A.char ')') <|> pure False
     gcScopeP = "(_support" *> (GCSMemberSupport <$> optional (A.char ':' *> A.decimal)) <* A.char ')'
     sendNameP =
       (A.char '@' $> SNDirect <*> displayNameP)

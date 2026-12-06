@@ -166,21 +166,6 @@ Key differences from `.groupRcv`:
 - [`showMemberImage()`](../../Shared/Views/Chat/ChatView.swift#L2116) returns `true` when previous item is `.channelRcv` (different sender type)
 - [`memberToModerate()`](../../SimpleXChat/ChatTypes.swift#L3297) returns `nil` for `.channelRcv` (no per-member moderation)
 
-### Members via another member
-
-A member with `memberVia` is shown with its host: the member whose `memberId` is `memberVia`, from the loaded `groupMembers` ([`ChatModel.memberViaName`](../../Shared/Model/ChatModel.swift#L613)).
-
-```
-place                   shown
-Flat and Classic names  "via <host>" after the name and badge of a single member: regular, italic, 0.84 of the name size,
-                        the name's colour, on one line with the name shortened before it (MemberVia, NameWithBadge via:)
-quotes                  "via <host>" after the quoted member's name (FramedItemView)
-member list             "via <host>" in place of the status (MemberRowView.memberConnStatus)
-member info             row "Via" with the host's name, after the role
-loading                 ChatView loads the members when an item or its quote is from a member via another member and the
-                        members are not loaded (viaHostsNotLoaded)
-```
-
 ---
 
 ## 4. Message Renderers
@@ -412,7 +397,7 @@ bottom padding     newest row: 8pt; above a date separator: terminalLevelStep; o
 | [`terminalCardBottomGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L154) | `terminalParagraphGap` below a card that ends the item when reactions follow, otherwise 0 |
 | [`terminalTextTopGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L158) | Above the text of `FramedItemView`: 0 at the item top; `terminalParagraphGap` below a quote or media, or when the text starts with a code block, table or rule (0 when the text starts with empty lines, which are at least as high: `startsWithEmptyLine`; block markdown: `leadingEmptyLines`; other text: a line break at its start, except in reports, whose reason is drawn first); `terminalLevelStep` below a header when the text starts with a heading; otherwise 0 |
 | [`terminalRowsSeparated(olderRow)`](../../Shared/Views/Chat/ChatView.swift#L2186) | The newest item of the older row is the chat banner, or its `getItemSeparation` has a date (against its newer item only for single and revealed rows) |
-| [`chatItemSender(ci, range)`](../../Shared/Views/Chat/ChatView.swift#L2193) | Images of the flat avatar size, `terminalImageSize`. Channel as sender: group name, role "channel", group image. Received direct: contact name and badge. Group member: `memberNames`, badge, host (`memberViaName`) and role of a single member, member image (tap: member info). Own group items: membership name, badge, role, image. Other own items: user name and badge, or "Incognito" |
+| [`chatItemSender(ci, range)`](../../Shared/Views/Chat/ChatView.swift#L2193) | Images of the flat avatar size, `terminalImageSize`. Channel as sender: group name, role "channel", group image. Received direct: contact name and badge. Group member: `memberNames`, badge and role of a single member, member image (tap: member info). Own group items: membership name, badge, role, image. Other own items: user name and badge, or "Incognito" |
 | `CIContent.hasTerminalSender` | Sent messages, deleted and moderated items, calls and group invitations; received content with `showMemberName` |
 
 `ChatView` passes `olderRow`, the row of the nearest shown older item (`MergedItems.olderShownRow`). `MergedItem.revealed`: true for `.single`, the flag of `.grouped`.
@@ -578,6 +563,73 @@ background                wallpaper background colour, image omitted; preset til
 WallpaperPresetSelector   custom image tile hidden
 WallpaperSetupView        image scale type, scale slider and wallpaper tint hidden
 ```
+
+---
+
+## GroupChatInfoView and GroupMemberInfoView — Blocks
+
+Rows of the group member list (`GroupChatInfoView` `MemberRowView.memberInfo`) show "blocked" for a member blocked by admin, "hidden" for a member whose messages the user hid, and the role badge otherwise.
+
+Members below moderator get "Hide messages" / "Show messages" (`blockMemberAlert`, `unblockMemberAlert`), which change only the user's `memberSettings.showMessages`. Moderators and above get "Block for all" (`showBanMemberSheet`, which presents `banMemberDialog`), a sheet with "Block" (`BanDialog` with `withDuration` off); admins and owners also get "Block and remove" when `GroupMember.canBanAndRemove` (removal allowed, member current or pending, member below moderator, member supports `LINK_NOTICE_VERSION`), which opens `showRemoveBannedMemberSheet`. The sheet is closed before the chosen action runs. "Unblock for all" (`unblockForAllAlert`) ends a block. Removal of a blocked member that supports `LINK_NOTICE_VERSION` uses `showRemoveBannedMemberSheet` (`removeBannedMemberDialog`); every removal with a block goes through `removeBannedMember`, where Forever asks to type "yes" in "Remove forever?" (`removeForeverAlert`), and calls `removeMember` with a `LinkNotice`. Removal of a blocked member below `LINK_NOTICE_VERSION` shows today's alert with "1 member with the previous version: cannot block" (`cannotBlockWarning`). Choosing moderator or above in the role picker of a blocked member shows "Unblock first" with Cancel and Unblock (`unblockBeforeRoleChangeAlert`) and keeps the role.
+
+---
+
+## ChatInfoView and GroupChatInfoView — Deletion, Archive, Delete and Block
+
+Sheets: `showClosableAppSheet` (`AppSheet.swift`) presents a sheet with `showAppSheet` at the medium and large detents and passes it a `CloseSheet`, which dismisses the sheet and then runs the next step; `BanDialog` and `KeepConversationDialog` close before their action runs.
+
+`KeepConversationDialog` (`ChatInfoView.swift`):
+
+```
+title          optional navigation title
+toggle         Keep conversation, off
+confirmWord    optional field; the action is enabled when the trimmed, lowercased text equals the word
+action         destructive button, actionTitle; delete(keepConversation) after closing
+Cancel         closes
+footer         optional text
+```
+
+`ChatDeleteMode(keepConversation:notify:)` maps the toggle: on gives `.entity(notify:)`, off `.full(notify:)`.
+
+Contact deletion (`deleteContactDialog`):
+
+```
+ready and active    deleteActiveContactDialog: privacyContactDeletionDefault
+  .notify           deleteContactAlert (Alert): Delete, Cancel → dialog 2, notify on
+  .ask              deleteContactActionSheet: Delete and notify, Delete silently → dialog 2
+  dialog 2          deleteContactKeepDialog: Delete; footer "**<name>** will be notified." or "won't be notified.",
+                    with ", and can reconnect via your address." when ChatModel.userAddress is set
+otherwise           deleteNotReadyContact: Confirm contact deletion?
+```
+
+`deleteContactMessage` is the message of both dialog 1 forms: "Contact with **<name>** will be deleted - this cannot be undone!". `deleteContactMaybeErrorAlert` deletes with `deleteContactChat` and an optional `LinkNotice`, then shows `deleteContactNotice` after `.entity`: "Contact deleted!", with "in Archived contacts" for an archived contact (`chatDeleted`) and "in the list of chats" otherwise.
+
+Archive (`archiveContact`): `deleteContactChat` with `.archive` (`/_delete @<id> archive`), then `deleteConversationNotice` through `AlertManager`: "Contact archived!", with the text for an active contact or for a deleted one. For `.entity` and `.archive`, `deleteContactChat` updates the contact in place (`ChatModel.updateContact`), so the chat keeps its items, stats, position and wallpaper files, and moves the chat's preset tag counts from the previous contact to the returned one.
+
+Delete and block (`showDeleteAndBanDialog`), with the name and the deletion line of the contact or the customer:
+
+```
+dialog 1        deleteAndBanDialog: BanDialog "Delete and block?", "Block for", Delete and block, Cancel; the deletion line
+1 day, 1 week   deleteAndBanKeepDialog: "Delete and block?", Keep conversation; "won't be notified, and can't connect to you for <duration>."
+Forever         deleteAndBanKeepDialog: "Delete and block forever?", Keep conversation, field "Type yes"; "won't be notified, and can't connect via your address again, except from another app."
+result          delete(keepConversation, duration.notice)
+```
+
+- contact: `deleteAndBanContactDialog`, shown when `Contact.canDeleteAndBan` (`sndReady`, `active`, `activeConn.viaUserContactLink` set, `peerChatVRange.maxVersion >= LINK_NOTICE_VERSION`): `deleteContactMaybeErrorAlert` with `notify: false` and the notice; entries: `ChatInfoView.deleteAndBanButton`, the chat list "Block", the Archived contacts "Block" (`ContactListNavLink.deletedChatNavLink`)
+- customer: `deleteAndBanCustomerDialog` (`GroupChatInfoView.swift`): `deleteChat` with the notice; `GroupChatInfoView.deleteAndBanButton` is shown when `GroupInfo.canDeleteAndBanCustomer(members)`: `isCustomerChatOwner` (`isOwner`, `membership.memberActive`, `businessChat.chatType == .customer`) and the member with `businessChat.customerId` passes `canBanAndRemove`
+
+Group deletion (`deleteGroupAlert`, `GroupChatInfoView.swift`, also used by the chat list):
+
+```
+alert           "Delete group?", "Delete channel?" or "Delete chat?"; name and deleteGroupAlertMessage
+owner           (isOwner && membership.memberActive && businessChat == nil) || isCustomerChatOwner:
+                deleteGroupKeepDialog, Delete; footer for isCustomerChatOwner "**<name>** will be notified.",
+                with ", and can reconnect via your address." when userAddress.addressSettings.businessAddress
+others          deletion after the alert
+deletion        deleteGroup → deleteChat(chatDeleteMode, notice); afterDeletion on success
+```
+
+`deleteChat` (`SimpleXAPI.swift`) returns whether the deletion succeeded; with `.entity` it updates the group that `apiDeleteChat` returns (membership `memGroupDeleted`), otherwise it removes the chat. From group info, `afterDeletion` dismisses the sheet and closes the chat.
 
 ---
 

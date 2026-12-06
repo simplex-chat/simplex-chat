@@ -763,7 +763,6 @@ class CIMeta(TypedDict):
     editable: bool
     forwardedByMember: NotRequired[int]  # int64
     showGroupAsSender: bool
-    sentAsMember: NotRequired["GroupMember"]
     msgVerified: NotRequired["MsgVerified"]
     createdAt: str  # ISO-8601 timestamp
     updatedAt: str  # ISO-8601 timestamp
@@ -839,6 +838,32 @@ class CITimed(TypedDict):
     ttl: int  # int
     deleteAt: NotRequired[str]  # ISO-8601 timestamp
 
+class ChainAddress_symbol(TypedDict):
+    type: Literal["symbol"]
+    symbol: str
+
+class ChainAddress_ticker(TypedDict):
+    type: Literal["ticker"]
+    ticker: str
+    chainName: NotRequired[str]
+
+class ChainAddress_unknownChain(TypedDict):
+    type: Literal["unknownChain"]
+    chainId: int  # int64
+
+class ChainAddress_unknownToken(TypedDict):
+    type: Literal["unknownToken"]
+    tokenChain: "TokenChain"
+
+ChainAddress = (
+    ChainAddress_symbol
+    | ChainAddress_ticker
+    | ChainAddress_unknownChain
+    | ChainAddress_unknownToken
+)
+
+ChainAddress_Tag = Literal["symbol", "ticker", "unknownChain", "unknownToken"]
+
 class ChatBotCommand_command(TypedDict):
     type: Literal["command"]
     keyword: str
@@ -865,13 +890,21 @@ class ChatDeleteMode_entity(TypedDict):
 class ChatDeleteMode_messages(TypedDict):
     type: Literal["messages"]
 
-ChatDeleteMode = ChatDeleteMode_full | ChatDeleteMode_entity | ChatDeleteMode_messages
+class ChatDeleteMode_archive(TypedDict):
+    type: Literal["archive"]
 
-ChatDeleteMode_Tag = Literal["full", "entity", "messages"]
+ChatDeleteMode = (
+    ChatDeleteMode_full
+    | ChatDeleteMode_entity
+    | ChatDeleteMode_messages
+    | ChatDeleteMode_archive
+)
+
+ChatDeleteMode_Tag = Literal["full", "entity", "messages", "archive"]
 
 
 def ChatDeleteMode_cmd_string(self: ChatDeleteMode) -> str:
-    return str(self['type']) + ('' if str(self['type']) == 'messages' else (' notify=off' if not self['notify'] else ''))  # type: ignore[typeddict-item]
+    return str(self['type']) + ('' if str(self['type']) == 'messages' else '' if str(self['type']) == 'archive' else (' notify=off' if not self['notify'] else ''))  # type: ignore[typeddict-item]
 
 class ChatError_error(TypedDict):
     type: Literal["error"]
@@ -979,6 +1012,10 @@ class ChatErrorType_unsupportedConnReq(TypedDict):
 
 class ChatErrorType_connReqMessageProhibited(TypedDict):
     type: Literal["connReqMessageProhibited"]
+
+class ChatErrorType_linkNotice(TypedDict):
+    type: Literal["linkNotice"]
+    expiresAt: NotRequired[str]  # ISO-8601 timestamp
 
 class ChatErrorType_contactNotReady(TypedDict):
     type: Literal["contactNotReady"]
@@ -1212,6 +1249,7 @@ ChatErrorType = (
     | ChatErrorType_notResolvedLocally
     | ChatErrorType_unsupportedConnReq
     | ChatErrorType_connReqMessageProhibited
+    | ChatErrorType_linkNotice
     | ChatErrorType_contactNotReady
     | ChatErrorType_contactNotActive
     | ChatErrorType_contactDisabled
@@ -1267,7 +1305,7 @@ ChatErrorType = (
     | ChatErrorType_exception
 )
 
-ChatErrorType_Tag = Literal["noActiveUser", "noConnectionUser", "noSndFileUser", "noRcvFileUser", "userUnknown", "userExists", "chatRelayExists", "differentActiveUser", "cantDeleteActiveUser", "cantDeleteLastUser", "cantHideLastUser", "hiddenUserAlwaysMuted", "emptyUserPassword", "userAlreadyHidden", "userNotHidden", "invalidDisplayName", "chatNotStarted", "chatNotStopped", "chatStoreChanged", "invalidConnReq", "simplexDomainNotReady", "notResolvedLocally", "unsupportedConnReq", "connReqMessageProhibited", "contactNotReady", "contactNotActive", "contactDisabled", "connectionDisabled", "groupUserRole", "groupMemberInitialRole", "contactIncognitoCantInvite", "groupIncognitoCantInvite", "groupContactRole", "groupDuplicateMember", "groupDuplicateMemberId", "groupNotJoined", "groupMemberNotActive", "cantBlockMemberForSelf", "groupMemberUserRemoved", "groupMemberNotFound", "groupCantResendInvitation", "groupInternal", "fileNotFound", "fileSize", "fileAlreadyReceiving", "fileCancelled", "fileCancel", "fileAlreadyExists", "fileWrite", "fileSend", "fileRcvChunk", "fileInternal", "fileImageType", "fileImageSize", "fileNotReceived", "fileNotApproved", "fallbackToSMPProhibited", "inlineFileProhibited", "invalidForward", "invalidChatItemUpdate", "invalidChatItemDelete", "hasCurrentCall", "noCurrentCall", "callContact", "directMessagesProhibited", "agentVersion", "agentNoSubResult", "commandError", "badgeRedeemError", "agentCommandError", "invalidFileDescription", "connectionIncognitoChangeProhibited", "connectionUserChangeProhibited", "peerChatVRangeIncompatible", "relayTestError", "internalError", "exception"]
+ChatErrorType_Tag = Literal["noActiveUser", "noConnectionUser", "noSndFileUser", "noRcvFileUser", "userUnknown", "userExists", "chatRelayExists", "differentActiveUser", "cantDeleteActiveUser", "cantDeleteLastUser", "cantHideLastUser", "hiddenUserAlwaysMuted", "emptyUserPassword", "userAlreadyHidden", "userNotHidden", "invalidDisplayName", "chatNotStarted", "chatNotStopped", "chatStoreChanged", "invalidConnReq", "simplexDomainNotReady", "notResolvedLocally", "unsupportedConnReq", "connReqMessageProhibited", "linkNotice", "contactNotReady", "contactNotActive", "contactDisabled", "connectionDisabled", "groupUserRole", "groupMemberInitialRole", "contactIncognitoCantInvite", "groupIncognitoCantInvite", "groupContactRole", "groupDuplicateMember", "groupDuplicateMemberId", "groupNotJoined", "groupMemberNotActive", "cantBlockMemberForSelf", "groupMemberUserRemoved", "groupMemberNotFound", "groupCantResendInvitation", "groupInternal", "fileNotFound", "fileSize", "fileAlreadyReceiving", "fileCancelled", "fileCancel", "fileAlreadyExists", "fileWrite", "fileSend", "fileRcvChunk", "fileInternal", "fileImageType", "fileImageSize", "fileNotReceived", "fileNotApproved", "fallbackToSMPProhibited", "inlineFileProhibited", "invalidForward", "invalidChatItemUpdate", "invalidChatItemDelete", "hasCurrentCall", "noCurrentCall", "callContact", "directMessagesProhibited", "agentVersion", "agentNoSubResult", "commandError", "badgeRedeemError", "agentCommandError", "invalidFileDescription", "connectionIncognitoChangeProhibited", "connectionUserChangeProhibited", "peerChatVRangeIncompatible", "relayTestError", "internalError", "exception"]
 
 ChatFeature = Literal["timedMessages", "fullDelete", "reactions", "voice", "files", "calls", "sessions"]
 
@@ -1716,6 +1754,11 @@ class ContactAddressPlan_contactViaAddress(TypedDict):
     type: Literal["contactViaAddress"]
     contact: "Contact"
 
+class ContactAddressPlan_linkNotice(TypedDict):
+    type: Literal["linkNotice"]
+    expiresAt: NotRequired[str]  # ISO-8601 timestamp
+    contactSLinkData_: NotRequired["ContactShortLinkData"]
+
 ContactAddressPlan = (
     ContactAddressPlan_ok
     | ContactAddressPlan_ownLink
@@ -1723,9 +1766,10 @@ ContactAddressPlan = (
     | ContactAddressPlan_connectingProhibit
     | ContactAddressPlan_known
     | ContactAddressPlan_contactViaAddress
+    | ContactAddressPlan_linkNotice
 )
 
-ContactAddressPlan_Tag = Literal["ok", "ownLink", "connectingConfirmReconnect", "connectingProhibit", "known", "contactViaAddress"]
+ContactAddressPlan_Tag = Literal["ok", "ownLink", "connectingConfirmReconnect", "connectingProhibit", "known", "contactViaAddress", "linkNotice"]
 
 class ContactShortLinkData(TypedDict):
     profile: "Profile"
@@ -1796,7 +1840,7 @@ class E2EInfo(TypedDict):
     public: NotRequired[bool]
     pqEnabled: NotRequired[bool]
 
-class EditsGroupPreference(TypedDict):
+class EditingGroupPreference(TypedDict):
     enable: "GroupFeatureEnabled"
     role: NotRequired["GroupMemberRole"]
     duration: NotRequired[int]  # int
@@ -2012,6 +2056,14 @@ class Format_simplexName(TypedDict):
     type: Literal["simplexName"]
     nameInfo: "SimplexNameInfo"
 
+class Format_chainAddressLink(TypedDict):
+    type: Literal["chainAddressLink"]
+    showText: NotRequired[str]
+    chainAddress: "ChainAddress"
+    shortAddress: str
+    amount: NotRequired[str]
+    walletUri: str
+
 class Format_command(TypedDict):
     type: Literal["command"]
     commandStr: str
@@ -2045,6 +2097,7 @@ Format = (
     | Format_hyperLink
     | Format_simplexLink
     | Format_simplexName
+    | Format_chainAddressLink
     | Format_command
     | Format_mention
     | Format_email
@@ -2053,7 +2106,7 @@ Format = (
     | Format_markup
 )
 
-Format_Tag = Literal["bold", "italic", "strikeThrough", "snippet", "secret", "small", "colored", "uri", "hyperLink", "simplexLink", "simplexName", "command", "mention", "email", "phone", "escape", "markup"]
+Format_Tag = Literal["bold", "italic", "strikeThrough", "snippet", "secret", "small", "colored", "uri", "hyperLink", "simplexLink", "simplexName", "chainAddressLink", "command", "mention", "email", "phone", "escape", "markup"]
 
 class FormattedText(TypedDict):
     format: NotRequired["Format"]
@@ -2074,7 +2127,7 @@ class FullGroupPreferences(TypedDict):
     comments: "CommentsGroupPreference"
     signMessages: "GroupPreference"
     msgPriority: "RoleGroupPreference"
-    edits: "EditsGroupPreference"
+    editing: "EditingGroupPreference"
     commands: list["ChatBotCommand"]
 
 class FullPreferences(TypedDict):
@@ -2118,7 +2171,7 @@ class GroupDirectInvitation(TypedDict):
     fromGroupMemberConnId_: NotRequired[int]  # int64
     groupDirectInvStartedConnection: bool
 
-GroupFeature = Literal["timedMessages", "directMessages", "fullDelete", "reactions", "voice", "files", "simplexLinks", "reports", "history", "support", "sessions", "comments", "signMessages", "msgPriority", "edits"]
+GroupFeature = Literal["timedMessages", "directMessages", "fullDelete", "reactions", "voice", "files", "simplexLinks", "reports", "history", "support", "sessions", "comments", "signMessages", "msgPriority", "editing"]
 
 GroupFeatureEnabled = Literal["on", "off"]
 
@@ -2192,6 +2245,10 @@ class GroupLinkPlan_updateRequired(TypedDict):
     type: Literal["updateRequired"]
     groupSLinkData_: NotRequired["GroupShortLinkData"]
 
+class GroupLinkPlan_linkNotice(TypedDict):
+    type: Literal["linkNotice"]
+    expiresAt: NotRequired[str]  # ISO-8601 timestamp
+
 GroupLinkPlan = (
     GroupLinkPlan_ok
     | GroupLinkPlan_ownLink
@@ -2200,9 +2257,10 @@ GroupLinkPlan = (
     | GroupLinkPlan_known
     | GroupLinkPlan_noRelays
     | GroupLinkPlan_updateRequired
+    | GroupLinkPlan_linkNotice
 )
 
-GroupLinkPlan_Tag = Literal["ok", "ownLink", "connectingConfirmReconnect", "connectingProhibit", "known", "noRelays", "updateRequired"]
+GroupLinkPlan_Tag = Literal["ok", "ownLink", "connectingConfirmReconnect", "connectingProhibit", "known", "noRelays", "updateRequired", "linkNotice"]
 
 class GroupMember(TypedDict):
     groupMemberId: int  # int64
@@ -2216,7 +2274,6 @@ class GroupMember(TypedDict):
     blockedByAdmin: bool
     invitedBy: "InvitedBy"
     invitedByGroupMemberId: NotRequired[int]  # int64
-    memberVia: NotRequired[str]
     localDisplayName: str
     memberProfile: "LocalProfile"
     memberContactId: NotRequired[int]  # int64
@@ -2272,7 +2329,7 @@ class GroupPreferences(TypedDict):
     comments: NotRequired["CommentsGroupPreference"]
     signMessages: NotRequired["GroupPreference"]
     msgPriority: NotRequired["RoleGroupPreference"]
-    edits: NotRequired["EditsGroupPreference"]
+    editing: NotRequired["EditingGroupPreference"]
     commands: NotRequired[list["ChatBotCommand"]]
 
 class GroupProfile(TypedDict):
@@ -2425,6 +2482,11 @@ class LinkContent_unknown(TypedDict):
 LinkContent = LinkContent_page | LinkContent_image | LinkContent_video | LinkContent_unknown
 
 LinkContent_Tag = Literal["page", "image", "video", "unknown"]
+
+# The app of the removed member or deleted contact does not join or connect via the link for `ttl` seconds, rounded up to a whole hour; a notice without `ttl` does not expire. `ttl` must be positive.
+
+class LinkNotice(TypedDict):
+    ttl: NotRequired[int]  # int64
 
 class LinkOwnerSig(TypedDict):
     ownerId: NotRequired[str]
@@ -4019,6 +4081,18 @@ class TimedMessagesGroupPreference(TypedDict):
 class TimedMessagesPreference(TypedDict):
     allow: "FeatureAllowed"
     ttl: NotRequired[int]  # int
+
+class TokenChain_listed(TypedDict):
+    type: Literal["listed"]
+    chainName: NotRequired[str]
+
+class TokenChain_unlisted(TypedDict):
+    type: Literal["unlisted"]
+    chainId: int  # int64
+
+TokenChain = TokenChain_listed | TokenChain_unlisted
+
+TokenChain_Tag = Literal["listed", "unlisted"]
 
 class TransportError_badBlock(TypedDict):
     type: Literal["badBlock"]

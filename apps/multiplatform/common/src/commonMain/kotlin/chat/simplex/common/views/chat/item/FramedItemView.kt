@@ -99,12 +99,10 @@ fun FramedItemView(
         Column(
           horizontalAlignment = Alignment.Start
         ) {
-          NameWithBadge(
+          Text(
             sender,
-            null,
             style = quoteBaseStyle.copy(fontSize = 13.5.sp, color = if (qi.chatDir is CIDirection.GroupSnd) CurrentColors.value.colors.primary else CurrentColors.value.colors.secondary).merge(chatTextStyle(13.5.sp)),
-            maxLines = 1,
-            via = (qi.chatDir as? CIDirection.GroupRcv)?.groupMember?.let { chatModel.memberViaName(it) }
+            maxLines = 1
           )
           ciQuotedMsgTextView(qi, lines = 2, showTimestamp = showTimestamp, stripLink = stripLink, prefix = prefix)
         }
@@ -310,7 +308,7 @@ fun FramedItemView(
                     FramedItemHeader(String.format(stringResource(MR.strings.moderated_item_description), ci.meta.itemDeleted.byGroupMember.chatViewName), true, painterResource(MR.images.ic_flag))
                   }
                   is CIDeleted.Blocked -> {
-                    FramedItemHeader(stringResource(MR.strings.blocked_item_description), true, painterResource(MR.images.ic_back_hand))
+                    FramedItemHeader(stringResource(MR.strings.hidden_item_description), true, painterResource(MR.images.ic_back_hand))
                   }
                   is CIDeleted.BlockedByAdmin -> {
                     FramedItemHeader(stringResource(MR.strings.blocked_by_admin_item_description), true, painterResource(MR.images.ic_back_hand))
@@ -523,6 +521,7 @@ fun CIMarkdownText(
         chatInfo is ChatInfo.Group -> chatInfo.groupInfo.membership.memberId
         else -> null
       },
+      messageSigned = ci.messageSigned,
       uriHandler = uriHandler, senderBold = true, onLinkLongClick = onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = prefix,
       stripLink = stripLink,
       selection = selection,

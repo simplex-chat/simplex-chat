@@ -106,10 +106,6 @@ struct ChatView: View {
         chat.chatInfo.activeChatLayout(profileChatLayout(ChatModel.shared.currentUser)) == .terminal
     }
 
-    private var viaHostsNotLoaded: Bool {
-        !chatModel.membersLoaded && im.reversedChatItems.contains { $0.chatDir.memberVia != nil || $0.quotedItem?.chatDir?.memberVia != nil }
-    }
-
     // Spec: spec/client/chat-view.md#body
     var body: some View {
         if #available(iOS 16.0, *) {
@@ -360,11 +356,6 @@ struct ChatView: View {
                     showUserSupportChatSheet = true
                     chatModel.secondaryPendingInviteeChatOpened = true
                 }
-            }
-        }
-        .task(id: viaHostsNotLoaded) {
-            if viaHostsNotLoaded, case let .group(groupInfo, _) = chat.chatInfo {
-                await chatModel.loadGroupMembers(groupInfo)
             }
         }
         .onChange(of: chatModel.secondaryPendingInviteeChatOpened) { secondaryChatOpened in
@@ -1378,6 +1369,24 @@ struct ChatView: View {
         }
     }
 
+    struct FloatingButtonsPreview: View {
+        @EnvironmentObject var theme: AppTheme
+        let label: String
+        let chatStats: ChatStats
+
+        var body: some View {
+            let im = ItemsModel(secondaryIMFilter: nil)
+            let scrollView = EndlessScrollView<MergedItem>(frame: .zero)
+            let model = FloatingButtonModel(im: im)
+            model.unreadAbove = chatStats.unreadCount
+            return ZStack(alignment: .topLeading) {
+                FloatingButtons(im: im, theme: theme, scrollView: scrollView, chat: Chat(chatInfo: ChatInfo.sampleData.direct, chatItems: [], chatStats: chatStats), loadingMoreItems: .constant(false), loadingTopItems: .constant(false), requestedTopScroll: .constant(false), loadingBottomItems: .constant(false), requestedBottomScroll: .constant(false), animatedScrollingInProgress: .constant(false), listState: scrollView.listState, model: model, reloadItems: {})
+                Text(verbatim: label).padding()
+            }
+            .frame(height: 76)
+        }
+    }
+
     private struct DateSeparator: View {
         let date: Date
 
@@ -2069,7 +2078,6 @@ struct ChatView: View {
                                 } else {
                                     (nil, 1)
                                 }
-                                let via = memCount == 1 && !ci.meta.showGroupAsSender ? m.memberViaName(member) : nil
                                 if memCount == 1 && (member.memberRole > .member || ci.meta.showGroupAsSender) {
                                     let (name, role) = if ci.meta.showGroupAsSender {
                                         (groupInfo.chatViewName, NSLocalizedString("group", comment: "shown on group welcome message"))
@@ -2079,7 +2087,7 @@ struct ChatView: View {
                                     Group {
                                         if #available(iOS 16.0, *) {
                                             MemberLayout(spacing: 16, msgWidth: msgWidth) {
-                                                NameWithBadge(Text(name), ci.meta.showGroupAsSender ? nil : member.nameBadge, .caption1, via: via)
+                                                NameWithBadge(Text(name), ci.meta.showGroupAsSender ? nil : member.nameBadge, .caption1)
                                                     .lineLimit(1)
                                                 Text(role)
                                                     .fontWeight(.semibold)
@@ -2088,7 +2096,7 @@ struct ChatView: View {
                                             }
                                         } else {
                                             HStack(spacing: 16) {
-                                                NameWithBadge(Text(name), ci.meta.showGroupAsSender ? nil : member.nameBadge, .caption1, via: via)
+                                                NameWithBadge(Text(name), ci.meta.showGroupAsSender ? nil : member.nameBadge, .caption1)
                                                     .lineLimit(1)
                                                 Text(role)
                                                     .fontWeight(.semibold)
@@ -2102,8 +2110,8 @@ struct ChatView: View {
                                         alignment: chatItem.chatDir.sent ? .trailing : .leading
                                     )
                                 } else {
-                                    NameWithBadge(Text(memberNames(member, prevMember, memCount)), memCount == 1 ? member.nameBadge : nil, .caption1, via: via)
-                                        .lineLimit(via == nil ? 2 : 1)
+                                    NameWithBadge(Text(memberNames(member, prevMember, memCount)), memCount == 1 ? member.nameBadge : nil, .caption1)
+                                        .lineLimit(2)
                                 }
                             }
                                 .font(.caption)
@@ -2238,7 +2246,6 @@ struct ChatView: View {
                 return ChatItemSender(
                     name: Text(memberNames(member, prevMember, memCount)),
                     badge: prevMember == nil && memCount == 1 ? member.nameBadge : nil,
-                    via: memCount == 1 ? m.memberViaName(member) : nil,
                     role: memCount == 1 ? senderRole(member, groupInfo) : nil,
                     own: false,
                     image: AnyView(
@@ -3515,26 +3522,6 @@ struct ChatView_Previews: PreviewProvider {
             scrollToItemId: Binding.constant(nil)
         )
         .environmentObject(chatModel)
-    }
-}
-
-extension ChatView {
-    struct FloatingButtonsPreview: View {
-        @EnvironmentObject var theme: AppTheme
-        let label: String
-        let chatStats: ChatStats
-
-        var body: some View {
-            let im = ItemsModel(secondaryIMFilter: nil)
-            let scrollView = EndlessScrollView<MergedItem>(frame: .zero)
-            let model = FloatingButtonModel(im: im)
-            model.unreadAbove = chatStats.unreadCount
-            return ZStack(alignment: .topLeading) {
-                FloatingButtons(im: im, theme: theme, scrollView: scrollView, chat: Chat(chatInfo: ChatInfo.sampleData.direct, chatItems: [], chatStats: chatStats), loadingMoreItems: .constant(false), loadingTopItems: .constant(false), requestedTopScroll: .constant(false), loadingBottomItems: .constant(false), requestedBottomScroll: .constant(false), animatedScrollingInProgress: .constant(false), listState: scrollView.listState, model: model, reloadItems: {})
-                Text(verbatim: label).padding()
-            }
-            .frame(height: 76)
-        }
     }
 }
 

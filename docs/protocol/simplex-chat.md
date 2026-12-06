@@ -182,11 +182,7 @@ Message content can be one of four types:
 
 See `/definition/msgContent` in [JTD schema](./simplex-chat.schema.json) for message container format.
 
-Optional `priority` property of the container is an integer set by the sender: -1 or below is silent, 0 or absent is normal, 1 or above is high. Receiving clients show a silent message and count it as unread, without a notification, a sound or a push. The sending client, and the members and relays that forward the message, send it with the SMP notification flag off, unless it is sent in one SMP message with a normal message, or as a pending message when a member connects. Silent messages are accepted from every sender in every chat.
-
-High priority is accepted in groups only, from a member whose role is allowed by the group preference `msgPriority`, by default admins and owners; a channel post is checked with the owner role. A high priority message of another sender, of a member blocked by the recipient, and every high priority message in a direct chat is received as normal. The member that sends group history to a new member sends high priority messages without the priority; a signed message is forwarded as its original bytes. Receiving clients treat a high priority message as a mention of the user: it notifies also in a chat set to notify about mentions only, and it is shown with a bell.
-
-Clients that do not support this property receive the message as normal.
+Optional `priority` property: -1 is silent (no notification), 0 or absent is normal, 1 is high (notifies as a mention). High priority is accepted only in groups, from the roles allowed by the group preference `msgPriority`; otherwise the message is received as normal.
 
 ### x.msg.update - update of the previously sent message
 
@@ -194,9 +190,7 @@ This message is used to update previously created chat item. Its `params` proper
 
 If the referenced message does not exist, the clients MUST create a new chat item with the ID of the referenced message. If the referenced message is not a content message, the clients MUST ignore this message.
 
-Optional `priority` property sets the priority of the chat item, with the values of `priority` of `x.msg.new`. An update without it makes the item normal, so the sending client repeats the priority in every update. High priority is accepted from the author, in the chats and from the roles where `x.msg.new` accepts it; otherwise the item becomes normal. An update leaves the priority of an item that the recipient deleted unchanged. Receiving clients notify once when an item changes to high priority, and an item already read stays read; a change to a lower priority is not notified. An update that changes neither the content, the live state nor the accepted priority of the item is not applied and is not forwarded. The SMP notification flag of an update is on only when the update changes the item to high priority or moves it as new (`asNew`), unless the update is sent in one SMP message with a message that has the flag on, or as a pending message when a member connects: the sending client compares the priority of its item before and after the update, and each member or relay that forwards the update compares the priority of its own item, so an edit that repeats high priority is sent without the flag; a member or relay that creates the item for a missing message sets the flag when the created item has high priority. A chat item created for a missing message has the priority of the update, accepted as `priority` of `x.msg.new`.
-
-Optional `asNew` property with the value `true` makes the updated chat item new, in groups only: each receiving client moves the item to the time it receives the update, marks it unread and notifies about it as about a new message. Moving the item is a change of the item, so such an update is applied and forwarded also when its content is unchanged. The sending client, and the members and relays that forward such an update, set the SMP notification flag as for a new message when they move the item, by the priority they sent or accepted: off for silent, on otherwise. It is accepted from the author of an item that is not deleted, in the main scope of a group, from a member not blocked by the recipient; otherwise the update is applied as an update without this property. The time limit of edits counts from the original time of the item. Clients that do not support this property apply the update in place.
+Optional `priority` property sets the priority of the chat item, as in `x.msg.new`; an update without it makes the item normal. Optional `asNew` property with the value `true` moves the item to the time of the update and marks it unread, in groups only.
 
 ### x.msg.del - request to delete previously sent message
 
@@ -254,23 +248,21 @@ Currently members can have one of four roles - `owner`, `admin`, `member` and `o
 
 `x.grp.mem.intro` messages are sent by the inviting user to the invited member, via their group member connection, one message for each existing member. When this message is sent by any other member than the one who invited the recipient it MUST be ignored.
 
+`x.grp.mem.new` and `x.grp.mem.intro` messages MAY include `memberRestrictions` of the announced or introduced member. Relays include them when they send a member's profile with the member's messages.
+
 `x.grp.mem.inv` messages are sent by the invited user to the inviting user, one message for each existing member previously introduced with `x.grp.mem.intro` message. When this message is sent by any other member than the one who was invited by the recipient it MUST be ignored.
 
 `x.grp.mem.fwd` message is used by the inviting user to forward the invitations received from invited member in `x.grp.mem.inv` messages to all other members. This message can only be sent by the member who previously announced the new member, otherwise the recipients MUST ignore it.
-
-A member can be in the group via another member, without its own client and connections. Its member info in `x.grp.mem.new` and `x.grp.mem.intro` has `via` property with the member ID of the member it is via. `x.grp.mem.new` with `via` MUST only be sent by the member it is via, and `x.grp.mem.intro` with `via` MUST only reference a current member with `admin` or `owner` role and the role not lower than the role of the introduced member, which is not itself via another member; receiving clients MUST ignore these messages otherwise, and in groups with chat relays. Clients create no connections with such members: `x.grp.mem.intro` with `via` is sent only to members of chat protocol version 23 or later, after the introduction of the member it is via, and is not followed by `x.grp.mem.inv`. A member via another member is removed with `x.grp.mem.del`.
-
-The messages of a member via another member are sent by the member it is via as `x.grp.msg.forward`, with the message ID in the forwarded message. Each forward of such message, by the member it is via, by the host of the recipient and in group history, has `via` property with the member ID of the member it is via; in binary forward elements it is the sender with tag `V`, sent only to members of chat protocol version 23 or later. The recipient that does not know the member records `via` from a forward by the member named as `via` or by the recipient's host, and never its own member ID; the recorded `via` of a known member is not changed, and the recipient ignores a forward with a different or not recorded `via`. When "sign messages" is on, the member it is via signs these messages with its own key, with the binding of the member ID of the member via it, and the recipients verify them with the key of the member recorded as `via`. The host of a member forwards the messages of a member via another member to it until it is connected to the member they are via, as it forwards the messages of that member.
 
 `x.grp.mem.info` this message is sent as part of member connection handshake - it includes group member profile.
 
 `x.grp.mem.role` message is sent to update group member role - it is sent to all members by the member who updated the role of the member referenced in this message. This message MUST only be sent by members with `admin` or `owner` role. Receiving clients MUST ignore this message if it is received from member with role less than `admin`.
 
-`x.grp.mem.restrict` message is sent to group members to communicate group member restrictions, such as member being blocked for sending messages.
+`x.grp.mem.restrict` message is sent to group members to communicate group member restrictions, such as member being blocked for sending messages. A block lasts until the member is unblocked, and it does not apply to a member who leaves and joins again. Clients forward messages of a blocked member only to members with `moderator` role or above, without notifications.
 
 `x.grp.mem.con` message is sent by members connecting inside group to inviting member, to notify the inviting member they have completed the connection and no longer require forwarding messages between them.
 
-`x.grp.mem.del` message is sent to delete a member - it is sent to all members by the member who deletes the member referenced in this message. This message MUST only be sent by members with `admin` or `owner` role. Receiving clients MUST ignore this message if it is received from member with `member` role.
+`x.grp.mem.del` message is sent to delete a member - it is sent to all members by the member who deletes the member referenced in this message. This message MUST only be sent by members with `admin` or `owner` role. Receiving clients MUST ignore this message if it is received from member with `member` role. The client of the deleted member applies optional `notice` property to the group link (see [Link notices](#link-notices)).
 
 `x.grp.leave` message is sent to all members by the member leaving the group. If the only group `owner` leaves the group, it will not be possible to delete it with `x.grp.del` message - but all members can still leave the group with `x.grp.leave` message and then delete a local copy of the group.
 
@@ -283,6 +275,17 @@ Group profile can include optional `chatLayout` property (`classic` or `terminal
 `x.grp.direct.inv` message is sent to a group member to propose establishing a direct connection between members, thus creating a contact with another member.
 
 `x.grp.msg.forward` message is sent by inviting member to forward messages between introduced members, while they are connecting. This message MUST NOT contain another `x.grp.msg.forward` message.
+
+### Link notices
+
+`x.grp.mem.del` and `x.direct.del` messages MAY include `notice` property with optional `ttl` (positive seconds; clients MUST NOT store a notice with `ttl` 0 or negative). The receiving client stores the notice for the link it joined or connected through, as recorded in its own group or contact record, and does not connect via this link until the notice expires. The notice expires `ttl` seconds after the earlier of the server timestamp of the message and the time the client receives it, rounded up to a whole hour; a notice without `ttl` does not expire. A new notice for the same link replaces the previous one. Clients MUST ignore a malformed notice and process the message.
+
+`x.grp.mem.del` and `x.direct.del` messages MAY include `"silent": true` property:
+- the client of the deleted contact does not delete the contact and shows nothing.
+- the client of the removed member shows nothing, keeps the group and stops sending messages to its members. A client that forwards group messages (an admin or owner in a group without relays, a relay in a channel) processes its own removal as without this property.
+- clients of other members do not show the removal.
+
+Clients use `silent` and `notice` of a forwarded `x.grp.mem.del` message only when it is forwarded by a relay with a verified signature or, in a group without relays, by a member with `admin` role or above and not below the removed member's role. Clients send `notice` only with `silent`, only for removed members below `moderator` role, and only for removed members and deleted contacts with chat protocol version 23 or later.
 
 ### Channels: relay-mediated groups
 

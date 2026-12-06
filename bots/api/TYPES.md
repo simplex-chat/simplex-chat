@@ -42,6 +42,7 @@ This file is generated automatically.
 - [CIReactionCount](#cireactioncount)
 - [CIStatus](#cistatus)
 - [CITimed](#citimed)
+- [ChainAddress](#chainaddress)
 - [ChatBotCommand](#chatbotcommand)
 - [ChatDeleteMode](#chatdeletemode)
 - [ChatError](#chaterror)
@@ -91,7 +92,7 @@ This file is generated automatically.
 - [DomainVerification](#domainverification)
 - [DroppedMsg](#droppedmsg)
 - [E2EInfo](#e2einfo)
-- [EditsGroupPreference](#editsgrouppreference)
+- [EditingGroupPreference](#editinggrouppreference)
 - [ErrorType](#errortype)
 - [FeatureAllowed](#featureallowed)
 - [FileDescr](#filedescr)
@@ -142,6 +143,7 @@ This file is generated automatically.
 - [InvitedBy](#invitedby)
 - [KeepAliveOpts](#keepaliveopts)
 - [LinkContent](#linkcontent)
+- [LinkNotice](#linknotice)
 - [LinkOwnerSig](#linkownersig)
 - [LinkPreview](#linkpreview)
 - [ListEntry](#listentry)
@@ -242,6 +244,7 @@ This file is generated automatically.
 - [TableAlign](#tablealign)
 - [TimedMessagesGroupPreference](#timedmessagesgrouppreference)
 - [TimedMessagesPreference](#timedmessagespreference)
+- [TokenChain](#tokenchain)
 - [TransportError](#transporterror)
 - [TransportSessionMode](#transportsessionmode)
 - [UIColorMode](#uicolormode)
@@ -1082,7 +1085,6 @@ GroupLink:
 - editable: bool
 - forwardedByMember: int64?
 - showGroupAsSender: bool
-- sentAsMember: [GroupMember](#groupmember)?
 - msgVerified: [MsgVerified](#msgverified)?
 - createdAt: UTCTime
 - updatedAt: UTCTime
@@ -1174,6 +1176,30 @@ Invalid:
 
 ---
 
+## ChainAddress
+
+**Discriminated union type**:
+
+Symbol:
+- type: "symbol"
+- symbol: string
+
+Ticker:
+- type: "ticker"
+- ticker: string
+- chainName: string?
+
+UnknownChain:
+- type: "unknownChain"
+- chainId: int64
+
+UnknownToken:
+- type: "unknownToken"
+- tokenChain: [TokenChain](#tokenchain)
+
+
+---
+
 ## ChatBotCommand
 
 **Discriminated union type**:
@@ -1207,18 +1233,21 @@ Entity:
 Messages:
 - type: "messages"
 
+Archive:
+- type: "archive"
+
 **Syntax**:
 
 ```
-full|entity|messages[ notify=off]
+full|entity|messages|archive[ notify=off]
 ```
 
 ```javascript
-type + (type == 'messages' ? '' : (!notify ? ' notify=off' : '')) // JavaScript
+type + (type == 'messages' ? '' : type == 'archive' ? '' : (!notify ? ' notify=off' : '')) // JavaScript
 ```
 
 ```python
-str(type) + ('' if str(type) == 'messages' else (' notify=off' if not notify else '')) # Python
+str(type) + ('' if str(type) == 'messages' else '' if str(type) == 'archive' else (' notify=off' if not notify else '')) # Python
 ```
 
 
@@ -1337,6 +1366,10 @@ UnsupportedConnReq:
 
 ConnReqMessageProhibited:
 - type: "connReqMessageProhibited"
+
+LinkNotice:
+- type: "linkNotice"
+- expiresAt: UTCTime?
 
 ContactNotReady:
 - type: "contactNotReady"
@@ -2151,6 +2184,11 @@ ContactViaAddress:
 - type: "contactViaAddress"
 - contact: [Contact](#contact)
 
+LinkNotice:
+- type: "linkNotice"
+- expiresAt: UTCTime?
+- contactSLinkData_: [ContactShortLinkData](#contactshortlinkdata)?
+
 
 ---
 
@@ -2298,7 +2336,7 @@ Remote controller application info.
 
 ---
 
-## EditsGroupPreference
+## EditingGroupPreference
 
 **Record type**:
 - enable: [GroupFeatureEnabled](#groupfeatureenabled)
@@ -2556,6 +2594,14 @@ SimplexName:
 - type: "simplexName"
 - nameInfo: [SimplexNameInfo](#simplexnameinfo)
 
+ChainAddressLink:
+- type: "chainAddressLink"
+- showText: string?
+- chainAddress: [ChainAddress](#chainaddress)
+- shortAddress: string
+- amount: string?
+- walletUri: string
+
 Command:
 - type: "command"
 - commandStr: string
@@ -2606,7 +2652,7 @@ Markup:
 - comments: [CommentsGroupPreference](#commentsgrouppreference)
 - signMessages: [GroupPreference](#grouppreference)
 - msgPriority: [RoleGroupPreference](#rolegrouppreference)
-- edits: [EditsGroupPreference](#editsgrouppreference)
+- editing: [EditingGroupPreference](#editinggrouppreference)
 - commands: [[ChatBotCommand](#chatbotcommand)]
 
 
@@ -2701,7 +2747,7 @@ MemberSupport:
 - "comments"
 - "signMessages"
 - "msgPriority"
-- "edits"
+- "editing"
 
 
 ---
@@ -2804,6 +2850,10 @@ UpdateRequired:
 - type: "updateRequired"
 - groupSLinkData_: [GroupShortLinkData](#groupshortlinkdata)?
 
+LinkNotice:
+- type: "linkNotice"
+- expiresAt: UTCTime?
+
 
 ---
 
@@ -2821,7 +2871,6 @@ UpdateRequired:
 - blockedByAdmin: bool
 - invitedBy: [InvitedBy](#invitedby)
 - invitedByGroupMemberId: int64?
-- memberVia: string?
 - localDisplayName: string
 - memberProfile: [LocalProfile](#localprofile)
 - memberContactId: int64?
@@ -2959,7 +3008,7 @@ contact=<contactId> owner=<memberId>
 - comments: [CommentsGroupPreference](#commentsgrouppreference)?
 - signMessages: [GroupPreference](#grouppreference)?
 - msgPriority: [RoleGroupPreference](#rolegrouppreference)?
-- edits: [EditsGroupPreference](#editsgrouppreference)?
+- editing: [EditingGroupPreference](#editinggrouppreference)?
 - commands: [[ChatBotCommand](#chatbotcommand)]?
 
 
@@ -3176,6 +3225,16 @@ Unknown:
 - type: "unknown"
 - tag: string
 - json: JSONObject
+
+
+---
+
+## LinkNotice
+
+The app of the removed member or deleted contact does not join or connect via the link for `ttl` seconds, rounded up to a whole hour; a notice without `ttl` does not expire. `ttl` must be positive.
+
+**Record type**:
+- ttl: int64?
 
 
 ---
@@ -5115,6 +5174,21 @@ NoSub:
 **Record type**:
 - allow: [FeatureAllowed](#featureallowed)
 - ttl: int?
+
+
+---
+
+## TokenChain
+
+**Discriminated union type**:
+
+Listed:
+- type: "listed"
+- chainName: string?
+
+Unlisted:
+- type: "unlisted"
+- chainId: int64
 
 
 ---

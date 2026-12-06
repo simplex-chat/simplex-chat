@@ -66,7 +66,7 @@ struct FramedItemView: View {
                         case let .moderated(_, byGroupMember):
                             framedItemHeader(icon: "flag", caption: Text("moderated by \(byGroupMember.displayName)").italic())
                         case .blocked:
-                            framedItemHeader(icon: "hand.raised", caption: Text("blocked").italic())
+                            framedItemHeader(icon: "hand.raised", caption: Text("hidden").italic())
                         case .blockedByAdmin:
                             framedItemHeader(icon: "hand.raised", caption: Text("blocked by admin").italic())
                         case .deleted:
@@ -360,17 +360,11 @@ struct FramedItemView: View {
         Group {
             if let sender = qi.getSender(membership()) {
                 VStack(alignment: .leading, spacing: terminal ? 0 : 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Text(sender)
-                            .font(terminal ? .system(size: terminalNameSize) : .caption)
-                            .foregroundColor(qi.chatDir == .groupSnd ? .accentColor : theme.colors.secondary)
-                            .lineLimit(1)
-                            .if(terminal) { $0.modifier(terminalLineBox(UIFont.systemFont(ofSize: terminalNameSize), nil, theme)) }
-                        if case let .groupRcv(member) = qi.chatDir, let via = m.memberViaName(member) {
-                            MemberVia(name: via, nameSize: terminal ? terminalNameSize : UIFont.preferredFont(forTextStyle: .caption1).pointSize)
-                                .foregroundColor(theme.colors.secondary)
-                        }
-                    }
+                    Text(sender)
+                        .font(terminal ? .system(size: terminalNameSize) : .caption)
+                        .foregroundColor(qi.chatDir == .groupSnd ? .accentColor : theme.colors.secondary)
+                        .lineLimit(1)
+                        .if(terminal) { $0.modifier(terminalLineBox(UIFont.systemFont(ofSize: terminalNameSize), nil, theme)) }
                     ciQuotedMsgTextView(qi, lines: 2, stripLink: stripLink, prefix: prefix)
                 }
             } else {
@@ -438,6 +432,7 @@ struct FramedItemView: View {
             meta: ci.meta,
             mentions: ci.mentions,
             userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
+            messageSigned: ci.messageSigned,
             rightToLeft: rtl,
             prefix: txtPrefix,
             stripLink: stripLink,

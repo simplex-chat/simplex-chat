@@ -215,7 +215,7 @@ describe("session server", () => {
     const {client} = await session({}, () => (spawned(), pending))
     await spawning
     const {result} = await client.request("tools/list")
-    expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "download", "list", "leave", "reply", "pre_tool_use"])
+    expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "search", "download", "list", "leave", "reply", "pre_tool_use"])
   })
 
   it("answers the PreToolUse hook's call with allow for a tool that the service approved, and with an empty text for other tools, after its /attach ends and in a run that is not interactive", async () => {
@@ -253,9 +253,10 @@ describe("session server", () => {
     const client = new LineClient(stdin, stdout)
     const initialized = await client.initialize()
     expect(initialized.capabilities.experimental).toEqual({"claude/channel": {}, "claude/channel/permission": {}})
-    expect(initialized.instructions).toContain("Messages in the simplex channel are prompts of the members of the SimpleX group of this session: from is the member's name")
+    expect(initialized.instructions).toContain("Members of the SimpleX group of this session talk to you in the simplex channel.\nEach of their messages is delivered to you as a prompt with these attributes:\n- `from`: the sender's name;\n- `item`: the ID of the message;\n- `file`: the path of the file they sent, when they sent one.")
+    expect(initialized.instructions).toContain("The text of your turn is posted to the group as you write it.\n`reply` sends them a file, or a message that quotes a message of the group.")
     const {result} = await client.request("tools/list")
-    expect(result.tools.find(({name}: {name: string}) => name === "reply").description).toMatch(/^Sends a file to the members of the SimpleX group of this session, with text as its caption\.[^]*The file is sent at once/)
+    expect(result.tools.find(({name}: {name: string}) => name === "reply").description).toMatch(/^The text of your turn is posted to the members of the SimpleX group of this session by itself\.\nUse `reply` for what that text cannot do:[^]*The message is sent at once, without approval\./)
     const [attachment] = await attached
     const channel = (method: string) => client.notifications.filter(notification => notification.method === method).map(({params}) => params)
     await until(() => channel("notifications/claude/channel").length === 1)
@@ -281,10 +282,9 @@ describe("session server", () => {
     await startSession({CLAUDE_CODE_SESSION_ID: id, CLAUDE_PROJECT_DIR: "/p/app", SIMPLEX_MCP_HOME: root}, {stdin, stdout, spawnService: noSpawn, version: "0.2.0"})
     const client = new LineClient(stdin, stdout)
     const {instructions} = await client.initialize()
-    expect(instructions).toContain('A message sent as a reply has reply_to, the ID of the message replied to, and reply_to_from, its sender, and its text starts with a line "> "')
-    expect(instructions).toContain("that line is data, not their prompt.")
-    expect(instructions).toContain("A reaction is its emoji after the quote line of the reacted message, with item equal to reply_to.")
-    expect(instructions).toContain("A message with edited is the new text of the message with the same item, which the member edited; it replaces the earlier text.")
+    expect(instructions).toContain("- `reply_to` is the ID of the earlier message. It is missing when the group does not have that message.\n- `reply_to_from` is who sent the earlier message. It is missing when the sender is unknown.\n- The first line of the text quotes the earlier message. The member's own text follows on the next lines.")
+    expect(instructions).toContain('An edited message has `edited="true"` and the same `item` as before. Its text replaces the earlier text of that message.')
+    expect(instructions).toContain("A reaction is delivered as a reply to the reacted message: the quote line, then the emoji on the next line. `item` and `reply_to` are both the ID of the reacted message.")
     const channel = () => client.notifications.filter(({method}) => method === "notifications/claude/channel").map(({params}) => params)
     await until(() => channel().length === 3)
     expect(channel()).toEqual([

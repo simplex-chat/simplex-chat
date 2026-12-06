@@ -87,20 +87,22 @@ An update as new has the priority of the update, by the rule of every update of 
 ```
 every update, with or without asNew (#8195)
   sender's item       allowedPriority highAllowed of UpdatedMessage.priority; absent: normal; support scopes included
-  receiver's item     deleted: its priority; otherwise allowedPriority (rcvPriorityAllowed cd) of the update's priority
+  receiver's item     deleted: its priority; otherwise allowedPriority (rcvPriorityAllowed memberBlocked cd) of the update's priority
   userMention         mention or reply of the updated content || high (updateGroupCIUserMention, #8219)
 
                       update in place (#8195)                  update as new, the item moved (newTs_ set)
   SMP flag            on for a change to high only             off for silent only
-  forward SMP flag    the same, by the forwarder's own item and its own newTs_
+  forward SMP flag    the same, by the forwarder's priority' and newTs_ (section 6);
+                      on for high when the item is missing
   apps notify         when raised (isRaised)                   when shown as new (isAsNew), unless silent
 ```
 
 ```
 SMP flag            newTs_ set: priority' /= MPSilent; otherwise priority' == MPHigh && priority /= MPHigh (#8195)
 sender              Commands.hs, group branch: MsgFlags of sendGroupMessageFlags (#8195)
-forwarder           Subscriber.hs, updateCI: DeliveryTaskContext.updateNotification
-                    an item created for a missing message: the created item is high, as in #8195, also with asNew
+forwarder           Subscriber.hs, updateCI: DeliveryTaskContext.updateNotification, the same rule by its priority' and newTs_ (section 6)
+                    an item created for a missing message: asNew in the main scope from an author not blocked for all:
+                      fwdPriority /= MPSilent; otherwise fwdPriority == MPHigh
 delivery task       Delivery.hs: priorityRaised of #8195 renamed updateNotification, in DeliveryTaskContext and MessageDeliveryTask
                     delivery_tasks.priority_raised of #8195 renamed update_notification, in M20261113_item_priority
                     taskHasNotification: updateNotification || msgHasNotification, as in #8195
@@ -108,8 +110,8 @@ delivery task       Delivery.hs: priorityRaised of #8195 renamed updateNotificat
 
 ```mermaid
 flowchart LR
-  U["x.msg.update applied<br>by the sender or a forwarder"] --> M{"item moved as new<br>(newTs_ set)"}
-  M -->|yes| S{priority'}
+  U["x.msg.update sent by the sender<br>or forwarded by a member or relay"] --> M{"item moved as new<br>newTs_ set"}
+  M -->|yes| S{"priority'"}
   S -->|silent| OFF[SMP flag off]
   S -->|normal or high| ON[SMP flag on]
   M -->|no| R{"priority' high,<br>item priority not high"}
@@ -155,7 +157,7 @@ response   CRChatItemUpdated with the item at its new time
 ```
 
 - `newTs_` requires the main scope: an update as new in a member support scope is an edit in place.
-- The edit limits of `2026-11-21-edit-window-preference.md` apply. The sender's core measures them from `created_at` of its item, which `setChatItemTs` keeps, so an update as new keeps the limits of the original send.
+- The edit limits of `2026-11-21-edit-window-preference.md` apply from `item_ts`, so an update as new restarts them (the maintainer, 2026-12-01).
 
 ## 6. Core: receiving
 
@@ -170,7 +172,7 @@ sequenceDiagram
   B->>S: x.msg.update asNew, priority p<br>SMP flag unless p = -1
   S->>R: message, broker time t1
   R->>R: item time := asNewItemTs(itemTs, t1)
-  R->>S: forward, fwdBrokerTs t1, SMP flag when R moved its item, unless p = -1
+  R->>S: forward, fwdBrokerTs t1, SMP flag when the update moves its item, unless p = -1
   S->>C: forward, push to iOS when flagged
   C->>C: item time := asNewItemTs(itemTs, t1)<br>status rcv_new, priority, chat_ts := now
   C->>A: chatItemUpdated: chatItem, prevChatItem
@@ -186,31 +188,48 @@ newTs_     = if asNew_ == Just True
                 && not (memberBlocked sender)      -- as for mentions
              then asNewItemTs (chatItemTs' ci) brokerTs
              else Nothing
-priority'  if isJust itemDeleted then priority else allowedPriority (rcvPriorityAllowed cd) priority_   -- #8195
+priority'  if isJust itemDeleted then priority else allowedPriority (rcvPriorityAllowed memberBlocked cd) priority_   -- #8195
 condition  changed || itemLive == Just True || priority' /= priority || isJust newTs_
-           otherwise chatItemNotChanged and no delivery task
+           otherwise chatItemNotChanged
 edited     changed && itemLive /= Just True                                  -- as in #8195
 store      updateGroupChatItem with meta.priority = priority', updateGroupCIMentions, updateGroupCIUserMention, then for newTs_:
              updateChatTsStats db cxt user cd now Nothing
              setGroupChatItemAsNew db ci'' newTs
 event      CEvtChatItemUpdated: the item at its new time with status rcv_new, the previous item; the chat info returned by updateChatTsStats
-delivery   Just context when the condition holds: an update as new that moves the item is forwarded also without a change of text
-           updateNotification of the context: the SMP flag of section 4, by priority', priority and newTs_ of the forwarder
+delivery   below: an update as new that moves the item is forwarded also without a change of text
+```
+
+A member or relay that forwards forwards the updates it applies (decided by the user in the review of #8314, 2026-12-04):
+
+```
+delivery            Just context when the condition holds; otherwise Nothing
+updateNotification  if isJust newTs_ then priority' /= MPSilent else priority' == MPHigh && priority /= MPHigh
+item missing        created by saveRcvChatItem' with the priority of the update, event newChatItems; delivery: Just context
+                    content prohibited by the group: a rejected item, no delivery
+                    fwdPriority = allowedPriority (rcvPriorityAllowed blockedByAdmin cd) priority_
+                    updateNotification: if asNew_ == Just True && main scope && not (blockedByAdmin sender)
+                                        then fwdPriority /= MPSilent else fwdPriority == MPHigh
+```
+
+```mermaid
+flowchart LR
+  U["x.msg.update at a member<br>or relay that forwards"] --> I{"its item"}
+  I -->|missing| C["created: newChatItems"]
+  C --> F1["forwarded<br>flag: asNew ? not silent : high"]
+  I -->|found| A{condition}
+  A -->|holds| F3["forwarded<br>flag: section 4"]
+  A -->|"does not hold"| N[not forwarded]
 ```
 
 `Store/Messages.hs`, new:
 ```
 setGroupChatItemAsNew :: DB.Connection -> ChatItem 'CTGroup 'MDRcv -> UTCTime -> IO (ChatItem 'CTGroup 'MDRcv)
-  UPDATE chat_items
-  SET item_original_ts = COALESCE(item_original_ts, item_ts), item_ts = ?, item_status = ?, item_viewed = 0
-  WHERE chat_item_id = ?
+  UPDATE chat_items SET item_ts = ?, item_status = ?, item_viewed = 0 WHERE chat_item_id = ?
   item_status = rcv_new; returns the item with meta.itemTs and meta.itemStatus set
 setChatItemTs :: DB.Connection -> ChatItem c d -> UTCTime -> IO (ChatItem c d)
   UPDATE chat_items SET item_ts = ? WHERE chat_item_id = ?
-getChatItemOriginalTs :: DB.Connection -> ChatItemId -> ExceptT StoreError IO UTCTime
-  SELECT COALESCE(item_original_ts, item_ts) FROM chat_items WHERE chat_item_id = ?
 ```
-`item_priority` and `user_mention` are written by `updateGroupChatItem_` of #8195. `item_original_ts` is the column of `2026-11-21-edit-window-preference.md`, added by migration `M20261113_item_priority` of #8195, one migration for both features, after `delivery_tasks.update_notification` (section 4); the down migration drops them in reverse order. The new queries are added to `tests/chat_query_plans.txt` by the query plan test.
+`item_priority` and `user_mention` are written by `updateGroupChatItem_` of #8195. The new queries are added to `tests/chat_query_plans.txt` by the query plan test.
 
 State of a received group item, read from the last row; `-` is unchanged:
 
@@ -225,7 +244,7 @@ x.msg.update asNew p=-1 at t2, same      floor(t2) + 0.999   now      rcv_new   
 x.msg.update asNew, not later            -                   -        -            -            -         as an update without asNew
 ```
 
-- An update of an item missing on the receiver creates the item at the time source, unread, as now (Subscriber.hs:2331): it is last already.
+- An update of an item missing on the receiver creates the item at the time source, unread, as now (Subscriber.hs:2331): it is last already. The event is newChatItems, so the apps show it as a new item and alert as for a new message, unless it is silent (`showNotification`, iOS `ChatTypes.swift`, Kotlin `ChatModel.kt`); a forwarder forwards an update as new of a missing item with the SMP flag of a new message, unless it is silent (decided by the user in the review of #8314).
 
 ## 7. Effects in groups
 
@@ -245,7 +264,7 @@ replies to the item         resolved by shared_msg_id (:702-748)                
 forward of the item         a new item with the content                              none
 expiration by chat TTL      item_ts <= cutoff AND created_at <= cutoff (:3662): kept a TTL after the update   none
 disappearing messages       deleteAt of an item read before the update continues     none
-edit and delete limits      sender from created_at, receivers from item_original_ts, kept across updates as new   2026-11-21-edit-window-preference.md
+edit and delete limits      from item_ts: restarted by an update as new               2026-11-21-edit-window-preference.md
 item info                   "sent at" shows the time of the update; versions keep the earlier texts and times   none
 terminal view               viewItemUpdate (View.hs:870) as for an edit                none
 ```
@@ -256,7 +275,8 @@ terminal view               viewItemUpdate (View.hs:870) as for an edit         
 ## 8. Relays, hosts and channels
 
 ```
-relay or host of this release     applies the update as new to its copy; forwards it with its SMP flag, an update without a change of text included
+relay or host of this release     applies the update as new to its copy when it is shown; forwards it by the rules of the group with its SMP flag (section 6),
+                                  an update without a change of text included
 relay or host before              signed update: forwarded as received bytes, asNew kept (Protocol.hs:1597)
                                   unsigned update: encoded again from the parsed message, asNew dropped: an edit in place
                                   an update as new without a change of text: not forwarded (condition :2400 of this master)

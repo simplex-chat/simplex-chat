@@ -195,9 +195,8 @@ keyRef         = %s"M"                        ; member key reference
 sigBytes       = 64*64 OCTET                  ; Ed25519 signature
 
 grpMsgForward  = fwdSender brokerTs
-fwdSender      = memberFwd / memberViaFwd / channelFwd
+fwdSender      = memberFwd / channelFwd
 memberFwd      = %s"M" memberId memberName    ; attributed to specific member
-memberViaFwd   = %s"V" memberId memberName viaMemberId ; attributed to member via another member, chat version 23
 channelFwd     = %s"C"                        ; attributed to channel as sender
 brokerTs       = 8*8 OCTET                    ; UTC system time
 ```
@@ -242,6 +241,8 @@ delivery_job:
 A **job worker** reads the body and delivers it to subscribers in paginated batches. For each page, it loads a bucket of subscribers by cursor position, sends the body to all of them, advances the cursor, and continues until all subscribers have been served. This avoids loading all subscribers into memory at once.
 
 For subsequent subscribers in a batch, the agent uses a value reference to the first subscriber's message body, avoiding redundant data transmission to the SMP server.
+
+Messages and events of a blocked member are delivered only to moderators and owners, without notifications. As with other senders, the relay adds the member's profile in `x.grp.mem.new` for a recipient that has no record of the member, with the block in `memberRestrictions`, so that a moderator who joined after the block shows the messages as blocked.
 
 ### Message deduplication
 

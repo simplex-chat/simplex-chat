@@ -22,7 +22,7 @@
                 "directMessages": {
                   "enable": "on"
                 },
-                "edits": {
+                "editing": {
                   "enable": "off"
                 },
                 "files": {
@@ -102,7 +102,7 @@
                 },
                 "memberContactId": 1,
                 "memberContactProfileId": 1,
-                "memberId": "memberId",
+                "memberId": "memberId0",
                 "memberProfile": {
                   "displayName": "bob",
                   "fullName": "",
@@ -191,7 +191,7 @@
                 },
                 "memberContactId": 2,
                 "memberContactProfileId": 2,
-                "memberId": "memberId",
+                "memberId": "memberId1",
                 "memberProfile": {
                   "displayName": "alice",
                   "fullName": "",
@@ -358,7 +358,7 @@
               "directMessages": {
                 "enable": "on"
               },
-              "edits": {
+              "editing": {
                 "enable": "off"
               },
               "files": {
@@ -438,7 +438,7 @@
               },
               "memberContactId": 1,
               "memberContactProfileId": 1,
-              "memberId": "memberId",
+              "memberId": "memberId0",
               "memberProfile": {
                 "displayName": "bob",
                 "fullName": "",
@@ -504,7 +504,7 @@
               },
               "memberContactId": 2,
               "memberContactProfileId": 2,
-              "memberId": "memberId",
+              "memberId": "memberId1",
               "memberProfile": {
                 "displayName": "alice",
                 "fullName": "",
@@ -593,7 +593,7 @@
               },
               "memberContactId": 2,
               "memberContactProfileId": 2,
-              "memberId": "memberId",
+              "memberId": "memberId1",
               "memberProfile": {
                 "displayName": "alice",
                 "fullName": "",
@@ -760,7 +760,7 @@
                 "directMessages": {
                   "enable": "on"
                 },
-                "edits": {
+                "editing": {
                   "enable": "off"
                 },
                 "files": {
@@ -840,7 +840,7 @@
                 },
                 "memberContactId": 1,
                 "memberContactProfileId": 1,
-                "memberId": "memberId",
+                "memberId": "memberId0",
                 "memberProfile": {
                   "displayName": "bob",
                   "fullName": "",
@@ -929,7 +929,7 @@
                 },
                 "memberContactId": 2,
                 "memberContactProfileId": 2,
-                "memberId": "memberId",
+                "memberId": "memberId1",
                 "memberProfile": {
                   "displayName": "alice",
                   "fullName": "",
@@ -1097,7 +1097,7 @@
               "directMessages": {
                 "enable": "on"
               },
-              "edits": {
+              "editing": {
                 "enable": "off"
               },
               "files": {
@@ -1177,7 +1177,7 @@
               },
               "memberContactId": 1,
               "memberContactProfileId": 1,
-              "memberId": "memberId",
+              "memberId": "memberId0",
               "memberProfile": {
                 "displayName": "bob",
                 "fullName": "",
@@ -1243,7 +1243,7 @@
               },
               "memberContactId": 2,
               "memberContactProfileId": 2,
-              "memberId": "memberId",
+              "memberId": "memberId1",
               "memberProfile": {
                 "displayName": "alice",
                 "fullName": "",
@@ -1332,7 +1332,7 @@
               },
               "memberContactId": 2,
               "memberContactProfileId": 2,
-              "memberId": "memberId",
+              "memberId": "memberId1",
               "memberProfile": {
                 "displayName": "alice",
                 "fullName": "",

@@ -121,7 +121,7 @@
         "live": {"type": "boolean"},
         "priority": {
           "type": "integer",
-          "metadata": {"comment": "-1 or below: silent, receiving clients do not alert; 0 or absent: normal; 1 or above: high, in groups from members allowed by the preference msgPriority, otherwise received as normal"}
+          "metadata": {"comment": "-1 silent, 0 normal, 1 high"}
         },
         "quote": {
           "properties": {
@@ -310,13 +310,22 @@
         "profile": {"ref": "profile"}
       },
       "optionalProperties": {
-        "v": {"ref": "chatVersionRange"},
-        "via": {"ref": "base64url"}
+        "v": {"ref": "chatVersionRange"}
       }
     },
     "memberRestrictions": {
       "properties": {
         "restriction": {"ref": "memberRestrictionStatus"}
+      }
+    },
+    "linkNotice": {
+      "optionalProperties": {
+        "ttl": {
+          "type": "integer",
+          "metadata": {
+            "format": "positive seconds from the server timestamp of the message, rounded up to a whole hour"
+          }
+        }
       }
     },
     "memberRestrictionStatus": {
@@ -489,11 +498,11 @@
             "live": {"type": "boolean"},
             "priority": {
               "type": "integer",
-              "metadata": {"comment": "the priority of the item after the update, as in msgContainer; absent: normal; 1 or above: high from its author, when allowed by the preference msgPriority, otherwise normal; an item deleted by the recipient keeps its priority; an item created for a missing message has this priority, as in msgContainer"}
+              "metadata": {"comment": "as in msgContainer"}
             },
             "asNew": {
               "type": "boolean",
-              "metadata": {"comment": "true: the item becomes new at the time of receiving the update, in the main scope of a group; sent only as true"}
+              "metadata": {"comment": "move the item to the time of the update"}
             }
           }
         }
@@ -565,7 +574,11 @@
       "properties": {
         "msgId": {"ref": "base64url"},
         "params": {
-          "properties": {}
+          "properties": {},
+          "optionalProperties": {
+            "silent": {"type": "boolean"},
+            "notice": {"ref": "linkNotice"}
+          }
         }
       }
     },
@@ -618,6 +631,9 @@
         "params": {
           "properties": {
             "memberInfo": {"ref": "memberInfo"}
+          },
+          "optionalProperties": {
+            "memberRestrictions": {"ref": "memberRestrictions"}
           }
         }
       }
@@ -706,6 +722,12 @@
         "params": {
           "properties": {
             "memberId": {"ref": "base64url"}
+          },
+          "optionalProperties": {
+            "messages": {"type": "boolean"},
+            "rosterVersion": {"type": "integer"},
+            "silent": {"type": "boolean"},
+            "notice": {"ref": "linkNotice"}
           }
         }
       }
@@ -777,9 +799,6 @@
                 "format": "ISO8601 UTC time of the message"
               }
             }
-          },
-          "optionalProperties": {
-            "via": {"ref": "base64url"}
           }
         }
       }
