@@ -1357,11 +1357,6 @@ private func showOpenKnownGroupAlert(
     )
 }
 
-private func namePrice(_ price: NamePrice) -> String {
-    let dollars = "$\(price.amount / 100)" + (price.amount % 100 == 0 ? "" : String(format: ".%02lld", price.amount % 100))
-    return String.localizedStringWithFormat(NSLocalizedString("%1$@ for %2$d years", comment: "name price"), dollars, price.years)
-}
-
 func showNameWarningAlert(
     domain: SimplexDomain,
     warning: NameWarning,
@@ -1377,7 +1372,7 @@ func showNameWarningAlert(
             okCleanupAlertAction(cleanup: cleanup)
         ].compactMap { $0 }})
     }
-    let openHowTo = { openBrowserAlert(uri: "https://simplex.domains/#testing") }
+    let openHowTo = { openBrowserAlert(uri: "https://simplex.domains") }
     switch warning {
     case let .expired(expiredAt, graceUntil) where !own:
         let message = if let graceUntil {
@@ -1393,16 +1388,16 @@ func showNameWarningAlert(
             String.localizedStringWithFormat(NSLocalizedString("Your name %1$@ expired on %2$@.", comment: "alert message"), nameStr, badgeDateText(expiredAt))
         }
         alert(NSLocalizedString("Your name has expired", comment: "alert title"), message, action: (NSLocalizedString("Renew", comment: "alert action"), openHowTo))
-    case let .available(price) where !own:
+    case .available where !own:
         alert(
             openExistingChat == nil ? NSLocalizedString("Name not registered", comment: "alert title") : NSLocalizedString("Name no longer registered", comment: "alert title"),
-            String.localizedStringWithFormat(NSLocalizedString("%1$@ is available for registration for %2$@.", comment: "alert message"), nameStr, namePrice(price)),
+            String.localizedStringWithFormat(NSLocalizedString("%@ is available for registration.", comment: "alert message"), nameStr),
             action: (NSLocalizedString("Register", comment: "alert action"), openHowTo)
         )
-    case let .available(price):
+    case .available:
         alert(
             NSLocalizedString("Your name has expired", comment: "alert title"),
-            String.localizedStringWithFormat(NSLocalizedString("Your name %1$@ is no longer registered. It is available for registration for %2$@.", comment: "alert message"), nameStr, namePrice(price)),
+            String.localizedStringWithFormat(NSLocalizedString("Your name %@ is no longer registered. It is available for registration.", comment: "alert message"), nameStr),
             action: (NSLocalizedString("Re-register", comment: "alert action"), openHowTo)
         )
     case .reservedForCommunity:
