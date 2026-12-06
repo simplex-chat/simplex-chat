@@ -30,7 +30,7 @@ where
 
 import StoreService.Codes (issueFailedText, issueOneCode, revokeBadgeCode, singleUse)
 import StoreService.Config (GroupConfig (..))
-import StoreService.Group.Command (CmdAction (..), GroupCmd (..), MoneyCmd, NameListCmd, groupCmdAction, groupCommands)
+import StoreService.Group.Command (CmdAction (..), GroupCmd (..), MoneyCmd, NameListCmd, SaleCmd, groupCmdAction, groupCommands)
 import StoreService.Names.Codes (issueNameCode, revokeNameCode)
 import StoreService.Names.Store (CmdSource (..), groupNameCodesIssuedSince)
 import StoreService.Names.Turns (Turns)
@@ -233,8 +233,8 @@ coalesceTrackerRefreshes = snd . foldr keepLast (S.empty, [])
 logUncaught :: HasCallStack => IO () -> IO ()
 logUncaught a = a `catchOwn'` withFrozenCallStack (logError . tshow)
 
-handleGroupEvent :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> GroupId -> GroupEvent -> IO ()
-handleGroupEvent cc turns nameCodesPerDay_ runMoney runNameList groupId ev = logUncaught (handle ev)
+handleGroupEvent :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> (SaleCmd -> IO (Either Text Text)) -> GroupId -> GroupEvent -> IO ()
+handleGroupEvent cc turns nameCodesPerDay_ runMoney runNameList runSale groupId ev = logUncaught (handle ev)
   where
     handle = \case
       GEInGroup gid action
@@ -243,7 +243,7 @@ handleGroupEvent cc turns nameCodesPerDay_ runMoney runNameList groupId ev = log
             GAJoined -> promoteOwner cc groupId
             GAProfileUpdated -> restoreServiceProfile cc groupId
             GACommand role t -> case groupCmdAction role t of
-              RunCmd cmd -> runGroupCmd cc turns nameCodesPerDay_ runMoney runNameList groupId cmd
+              RunCmd cmd -> runGroupCmd cc turns nameCodesPerDay_ runMoney runNameList runSale groupId cmd
               ReplyText txt -> void $ sendGroupText cc groupId "command reply" txt
               IgnoreMsg -> pure ()
       GETracker badgeCodeId code -> updateTracker cc groupId badgeCodeId code
@@ -265,15 +265,15 @@ promoteFirstOwner cc g@GroupInfo {groupId, groupProfile} member =
     _ -> pure ()
 
 -- Nothing is a group that is not served, so its events are drained.
-runGroupLane :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> TQueue GroupEvent -> Maybe GroupId -> IO ()
-runGroupLane cc turns nameCodesPerDay_ runMoney runNameList q groupId_ = case groupId_ of
+runGroupLane :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> (SaleCmd -> IO (Either Text Text)) -> TQueue GroupEvent -> Maybe GroupId -> IO ()
+runGroupLane cc turns nameCodesPerDay_ runMoney runNameList runSale q groupId_ = case groupId_ of
   Just groupId -> do
     promoteOwner cc groupId
     -- Reconciling precedes the first batch, so queued events write after the correction.
     reconcileTrackers cc groupId
     forever $ do
       evs <- atomically $ (:) <$> readTQueue q <*> flushTQueue q
-      mapM_ (handleGroupEvent cc turns nameCodesPerDay_ runMoney runNameList groupId) (coalesceTrackerRefreshes evs)
+      mapM_ (handleGroupEvent cc turns nameCodesPerDay_ runMoney runNameList runSale groupId) (coalesceTrackerRefreshes evs)
   Nothing -> forever $ void $ atomically (readTQueue q)
 
 -- The earliest joined member is promoted, not the one who just joined, so a join the lane never handled
@@ -303,8 +303,8 @@ noOwnerHint gName =
   "the badge group has no member owner, make one with /mr #" <> viewName gName <> " <member> owner in --run-cli mode"
     <> ", or a member pending review with /accept member #" <> viewName gName <> " @<member> owner in --run-cli mode"
 
-runGroupCmd :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> GroupId -> GroupCmd -> IO ()
-runGroupCmd cc turns nameCodesPerDay_ runMoney runNameList groupId = \case
+runGroupCmd :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> (SaleCmd -> IO (Either Text Text)) -> GroupId -> GroupCmd -> IO ()
+runGroupCmd cc turns nameCodesPerDay_ runMoney runNameList runSale groupId = \case
   GCIssue bt months uses status
     | hasTracker uses ->
         issueOneCode cc bt months status uses >>= \case
@@ -315,6 +315,7 @@ runGroupCmd cc turns nameCodesPerDay_ runMoney runNameList groupId = \case
               >>= mapM_ (\iid -> withDB' "setCodeGroupItem" cc $ \db -> setCodeGroupItem db badgeCodeId iid now)
   cmd@GCIssueName {} | Just nameCodesPerDay <- nameCodesPerDay_ -> withinNameCodes nameCodesPerDay $ answer cmd >>= reply
   cmd@GCMoney {} -> answer cmd >>= void . sendGroupText cc groupId "money reply, /balance shows what was recorded"
+  GCSale cmd -> runSale cmd >>= void . sendGroupText cc groupId "sale reply, /sale shows the sale" . either id id
   cmd -> answer cmd >>= reply
   where
     answer = fmap (either id id) . runCmd FromGroup cc turns (isJust nameCodesPerDay_) runMoney runNameList
@@ -344,6 +345,7 @@ runCmd source cc turns namesOn runMoney runNameList = \case
   GCRevokeName code -> named (formatNameCode code) <$> revokeNameCode turns cc code
   GCMoney cmd -> runMoney cmd
   GCNameList cmd -> runNameList cmd
+  GCSale _ -> pure $ Left "The sale is shown and switched only in the service's group."
   where
     codeReply format = bimap (const issueFailedText) (("Code: " <>) . format)
     named shown = let prefixed = ((shown <> ": ") <>) in bimap prefixed prefixed

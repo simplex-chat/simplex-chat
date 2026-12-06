@@ -43,9 +43,11 @@ module StoreService.Names.Orders
     versionWritten,
     confirmLanded,
     checkLanded,
+    closeUnavailableWaiting,
   )
 where
 
+import Control.Concurrent.STM (atomically)
 import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (forM, unless, when)
@@ -81,11 +83,12 @@ import StoreService.Names.Env (NamesEnv (..))
 import StoreService.Names.Phases (Phases, RegistrationId (..))
 import StoreService.Names.Chain (Block (..), BlockTag (..), Hex32 (..), TxHash, blockAt, confirmedNumber, latestBlock)
 import StoreService.Names.Registration (Commitment, LinkKind, disputeSeconds)
+import StoreService.Names.Sale (SaleState)
 import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), parseChecksumAddress, personalDigest)
-import StoreService.Names.Store (CodeInsertRefused (..), LiveOrder (..), NameRegistrationOrder (..), NameReveal, NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), PrepaidCode (..), TxHistory (..), NameTransaction (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxState (..), VersionWrite (..), closeOverdue, createCodeRegistration, getLiveOrders, getPrepaidCode, getPrepaidCodeById, getRegistrationByOrderHash, labelHolder, markRead, registrationTransactions, reservePrepaidCode, selectRegistration, spendBalance, updateRegistration)
-import StoreService.Names.Turns (Turns, withBalanceTurn, withCodeTurn)
-import StoreService.Names.Unavailable (Unavailable)
-import StoreService.Orders (RegistrationChanged (..))
+import StoreService.Names.Store (BrokenInvariant (..), CodeInsertRefused (..), InvoiceClose (..), LiveOrder (..), NamePhase (..), NameRegistrationOrder (..), NameReveal, NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), PrepaidCode (..), TxHistory (..), NameTransaction (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxState (..), VersionWrite (..), closeOverdue, createCodeRegistration, getLiveOrders, getPrepaidCode, getPrepaidCodeById, getRegistration, getRegistrationByOrderHash, labelHolder, markRead, registrationTransactions, reservePrepaidCode, selectRegistration, spendBalance, updateRegistration)
+import StoreService.Names.Turns (Turns, withBalanceTurn, withCodeTurn, withRegistrationTurn)
+import StoreService.Names.Unavailable (Unavailable, matchesEntry, normalizedName)
+import StoreService.Orders (RegistrationChanged (..), closeWaiting, publishRegistration)
 import StoreService.Store.Invoices (currentSecond)
 
 data OrdersEnv = OrdersEnv
@@ -96,12 +99,13 @@ data OrdersEnv = OrdersEnv
     oePhases :: Phases,
     oeNow :: IO UTCTime,
     oeReport :: Text -> IO (),
-    oeUnavailable :: Unavailable
+    oeUnavailable :: Unavailable,
+    oeSale :: SaleState
   }
 
 ordersEnv :: NamesEnv -> OrdersEnv
-ordersEnv NamesEnv {neStore, neConfig, neContracts, neTurns, nePhases, neReport, neUnavailable} =
-  OrdersEnv {oeStore = neStore, oeConfig = neConfig, oeContracts = neContracts, oeTurns = neTurns, oePhases = nePhases, oeNow = currentSecond, oeReport = neReport, oeUnavailable = neUnavailable}
+ordersEnv NamesEnv {neStore, neConfig, neContracts, neTurns, nePhases, neReport, neUnavailable, neSale} =
+  OrdersEnv {oeStore = neStore, oeConfig = neConfig, oeContracts = neContracts, oeTurns = neTurns, oePhases = nePhases, oeNow = currentSecond, oeReport = neReport, oeUnavailable = neUnavailable, oeSale = neSale}
 {-# INLINE ordersEnv #-}
 
 -- | The fields both kinds of order carry, with the owner's signature over them.
@@ -134,7 +138,7 @@ instance E.Exception OrderRefused
 
 -- | An exact resend of a stored order, live or not; a new order, which closes the overdue orders of the same wallet and name;
 -- or one meeting another live order.
-data ExistingOrder = EOResent NameRegistrationOrder | EONew | EOMeets
+data ExistingOrder = EOResent NameRegistrationOrder | EONew | EOMeets | EOWaiting NameRegistrationOrder
 
 -- | An overdue order a new order closed, at its new version; its invoice is now expired.
 data ClosedOrder = ClosedOrder {coRegistration :: NameRegistrationOrder, coVersion :: Int64}
@@ -214,20 +218,25 @@ checkSigner owner msg signature =
     _ -> pure $ Left $ ORBadRequest "the signature is not the owner's"
 
 existingOrder :: DB.Connection -> Address -> OrderFields -> OrderHash -> UTCTime -> IO ExistingOrder
-existingOrder db owner order hash now =
+existingOrder db owner order@OrderFields {ofLabelHash, ofCommitment} hash now =
   getRegistrationByOrderHash db hash >>= \case
     Just r -> pure $ EOResent r
-    Nothing -> maybe EOMeets (const EONew) <$> overdueOrdersMet db owner order now
+    Nothing ->
+      getLiveOrders db ofCommitment owner ofLabelHash now <&> \case
+        orders | all (closable owner order) orders -> EONew
+        [LiveOrder {loRegistration = r@NameRegistrationOrder {nrPhase = OWaiting, nrOwner, nrLabelHash}}] | nrOwner == owner && nrLabelHash == ofLabelHash -> EOWaiting r
+        _ -> EOMeets
 
 -- | The live orders of the request's commitment, or of its owner and label hash, when all are overdue orders of the same wallet and name;
 -- Nothing when any other live order holds them.
 overdueOrdersMet :: DB.Connection -> Address -> OrderFields -> UTCTime -> IO (Maybe [NameRegistrationOrder])
-overdueOrdersMet db owner OrderFields {ofLabelHash, ofCommitment} now = do
+overdueOrdersMet db owner order@OrderFields {ofLabelHash, ofCommitment} now = do
   orders <- getLiveOrders db ofCommitment owner ofLabelHash now
-  pure $ if all closable orders then Just (map loRegistration orders) else Nothing
-  where
-    closable LiveOrder {loRegistration = NameRegistrationOrder {nrOwner, nrLabelHash}, loOverdue} =
-      loOverdue && nrOwner == owner && nrLabelHash == ofLabelHash
+  pure $ if all (closable owner order) orders then Just (map loRegistration orders) else Nothing
+
+closable :: Address -> OrderFields -> LiveOrder -> Bool
+closable owner OrderFields {ofLabelHash} LiveOrder {loRegistration = NameRegistrationOrder {nrOwner, nrLabelHash}, loOverdue} =
+  loOverdue && nrOwner == owner && nrLabelHash == ofLabelHash
 
 -- | In one transaction, the overdue orders the request meets are closed, then the order is inserted.
 -- Refused, changing nothing, when it meets an order it cannot close, or the insert refuses.
@@ -331,6 +340,7 @@ selectName :: OrdersEnv -> Address -> OrderFields -> NameRegistrationOrder -> UT
 selectName env@OrdersEnv {oeStore, oeTurns, oeNow} owner fields@OrderFields {ofLength} r@NameRegistrationOrder {nrId, nrPayment, nrPrice} takenAt reveal =
   E.handle (\(RegistrationChanged _) -> pure $ Left WRChanged) $
     first WRRefused <$> case nrPayment of
+      OPAwaiting _ -> pure $ Left $ ORBadRequest "the order has no invoice yet"
       OPInvoice {} -> do
         now <- oeNow
         withBalanceTurn oeTurns nrId $ placeOrder env now owner fields $ \db at -> write db at $>>= \() -> spent db at
@@ -404,6 +414,7 @@ checkLanded st ct turns clock r@NameRegistrationOrder {nrId, nrOwner, nrLabelHas
           registered = r {nrPhase = phaseAt now, nrHistory = nrHistory {thRegisterTx = registerTx}}
           write db = versionWritten <$> updateRegistration db registered now
       case nrPayment of
+        OPAwaiting _ -> E.throwIO $ BrokenInvariant $ "registration " <> ridText nrId <> " landed while waiting for its invoice"
         OPInvoice {} -> withTransaction st write
         OPCode codeId -> spendLandedCode turns st now codeId nrId write >>= traverse (paidWith codeId)
     paidWith codeId (v, spent) = do
@@ -414,3 +425,16 @@ checkLanded st ct turns clock r@NameRegistrationOrder {nrId, nrOwner, nrLabelHas
             <> ", which was released and then spent, revoked or expired: the name was paid with it"
       pure v
     ridText (RegistrationId t) = t
+
+closeUnavailableWaiting :: DBStore -> Turns -> Phases -> Text -> [(RegistrationId, Text, NamePhase, Maybe Int64)] -> IO Int
+closeUnavailableWaiting st turns phases entry orders =
+  length . filter id <$> mapM closeOne [rid | (rid, label, PWaiting, _) <- orders, matchesEntry (normalizedName label) entry]
+  where
+    closeOne rid =
+      withTransaction st (`getRegistration` rid) >>= \case
+        Just r -> (== Just (Right True)) <$> withRegistrationTurn st turns r closeIfWaiting
+        Nothing -> pure False
+    closeIfWaiting r@NameRegistrationOrder {nrId, nrPhase = OWaiting} = do
+      now <- currentSecond
+      withTransaction st (\db -> closeWaiting db ICUnavailable now r) >>= maybe (pure False) (\v -> True <$ atomically (publishRegistration (Just phases) (nrId, v)))
+    closeIfWaiting _ = pure False

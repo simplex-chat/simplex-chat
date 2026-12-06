@@ -43,6 +43,7 @@ module Bots.StoreService.WebTests
     storeFixture,
     responseFixture,
     answerFixture,
+    stableRegistration,
     siteConfigJson,
     rcv,
     bounded,
@@ -60,7 +61,7 @@ module Bots.StoreService.WebTests
 where
 
 import StoreService.Catalog (catalogCurrency, defaultCatalog)
-import StoreService.Config (BTCPayConfig (..), ListenerConfig (..), NamesConfig, PollConfig (..), ServiceConfig (..), SpeedPolicy (..), StripeConfig (..), defaultLogLevel, providerCheckoutTimeoutMicros, providerTimeoutMicros)
+import StoreService.Config (BTCPayConfig (..), ListenerConfig (..), NamesConfig (..), PollConfig (..), ServiceConfig (..), SpeedPolicy (..), StripeConfig (..), defaultLogLevel, providerCheckoutTimeoutMicros, providerTimeoutMicros)
 import StoreService.Names.Signatures (AgreedTerms)
 import StoreService.Names.Store (BrokenInvariant (..))
 import StoreService.Orders (cancelOpenInvoice, codeLifetime, expireOverdue, settleOrder)
@@ -290,10 +291,11 @@ badgeWebTests = do
     it "takes the client from X-Forwarded-For only when it is trusted" testForwardedForOnlyWhenTrusted
     it "uses a forwarded client only when it parses as an IP address, an IPv4 one in its canonical form" testForwardedForMustBeAnAddress
     it "keys a client by its IPv4 /24 or IPv6 /48, an IPv4-mapped one by its IPv4 /24" testIPv6ClientKey
+    it "keeps no client address in memory, only its salted hash" testClientKeysHashed
     it "caps checkouts of every client together, counting only those that reach the provider" testInvoicesLimitForAll
     it "caps checkouts per IPv4 /24 and IPv6 /48 before the shared cap, so the refused ones take none of it" testCheckoutLimitPerNetwork
     it "admits a card checkout while the BTCPay ones are used up, the refused BTCPay ones taking none of the network's" testCardCheckoutPastSpentBTCPay
-    it "keys a checkout by the socket's IPv4 /24 or IPv6 /48 while forwarded addresses are not trusted" testCheckoutClientOfPeer
+    it "keys a checkout by the socket's IPv4 /24 or IPv6 /48, and its address by the IPv4 address or IPv6 /64, while forwarded addresses are not trusted" testCheckoutClientOfPeer
     it "refuses every badly signed webhook, logging only the first few of a minute" testWebhookRefusalLogCapped
     it "answers a poll at once with rate_limited while every hold slot is taken, and frees each slot after its hold" testHoldSlots
     it "runs a search's chain reads only in a free search slot, and frees each slot after them" testSearchSlots
@@ -305,7 +307,7 @@ badgeWebTests = do
   describe "StoreService names: sites" $ do
     it "answers GET /api/config on both ports with the publishable key and the names deployment, never cached" testServesSiteConfig
     it "serves both shells as built, whatever the mode and the key" testServesShellsAsBuilt
-    it "serves each site on its own port only, whatever the Host, and the API on both" testEachPortServesItsSite
+    it "serves each site on its own port only, whatever the Host, a names path's page from its .html file but no badges one, and the API on both" testEachPortServesItsSite
     it "listens on the badges port alone without the names site" testOneListenerWithoutTheNamesSite
     it "serves a names asset with its type" testServesANamesAsset
     it "keeps every traversal spelling on the names port inside the names build" testNamesTraversalRefused
@@ -479,7 +481,7 @@ testMigrationOrder = do
   [(a, b) | (a, b) <- zip declared (drop 1 declared), a >= b] `shouldBe` []
   let (badges, ours) = span (`elem` badgeMigrations) (map name storeServiceSchemaMigrations)
   badges `shouldBe` badgeMigrations
-  ours `shouldBe` ["20261013_names"]
+  ours `shouldBe` ["20261013_names", "20261202_names_sale"]
   length (mapMaybe toDownMigration storeServiceSchemaMigrations) `shouldBe` length storeServiceSchemaMigrations
   where
     badgeMigrations = ["20260915_badge_service_schema", "20260918_badge_group_ops", "20260925_badge_store_receipts", "20261012_badge_subscriptions"]
@@ -675,7 +677,7 @@ expireNamed st now invIds = newWaiters >>= \waiters -> mapM (overdueOf st) invId
 overdueOf :: DBStore -> InvoiceId -> IO OverdueInvoice
 overdueOf st invId =
   getInvoice st invId >>= \case
-    Just InvoiceRow {irInvoiceId, irProvider, irProviderRef, irCreatedAt} -> pure OverdueInvoice {oiInvoiceId = irInvoiceId, oiProvider = irProvider, oiProviderRef = irProviderRef, oiCreatedAt = irCreatedAt}
+    Just InvoiceRow {irInvoiceId, irProduct, irProvider, irProviderRef, irCreatedAt} -> pure OverdueInvoice {oiInvoiceId = irInvoiceId, oiKind = productKind irProduct, oiProvider = irProvider, oiProviderRef = irProviderRef, oiCreatedAt = irCreatedAt}
     Nothing -> fail $ "no invoice " <> show invId
 
 testRevokeAndRedeemExcludeEachOther :: IO ()
@@ -1268,6 +1270,7 @@ prepareStaticDir root = do
   createDirectoryIfMissing True assetDir
   LB.writeFile (root </> "secret.txt") outsideMarker
   LB.writeFile (staticDir </> "index.html") shellHtml
+  LB.writeFile (staticDir </> "register.html") namesRegisterHtml
   LB.writeFile (staticDir </> "sw.js") workerJs
   LB.writeFile (assetDir </> "main.js") assetJs
   createFileLink (".." </> ".." </> "secret.txt") (staticDir </> "assets" </> "escape.txt")
@@ -1310,6 +1313,9 @@ testServeWebappOff =
 namesShellHtml :: LB.ByteString
 namesShellHtml = "<!doctype html><title>simplex.domains</title>"
 
+namesRegisterHtml :: LB.ByteString
+namesRegisterHtml = "<!doctype html><title>register</title>"
+
 namesFont :: LB.ByteString
 namesFont = "wOF2 Manrope Bold"
 
@@ -1324,6 +1330,7 @@ prepareNamesDir root = do
   let namesDir = root </> "names"
   createDirectoryIfMissing True (namesDir </> "fonts" </> "Manrope")
   LB.writeFile (namesDir </> "index.html") namesShellHtml
+  LB.writeFile (namesDir </> "register.html") namesRegisterHtml
   LB.writeFile (namesDir </> namesFontPath) namesFont
   LB.writeFile (namesDir </> "manifest.webmanifest") namesManifest
   pure namesDir
@@ -1355,11 +1362,11 @@ namesWithCodesOnly on = parsedNames (namesSection <> ["codes_only = " <> if on t
 configOf :: WebClient -> IO (Int, Maybe ByteString, Maybe J.Value)
 configOf client = (\r -> (statusOf r, headerOf r hCacheControl, J.decode (responseBody r))) <$> webGet client "/api/config"
 
-siteConfigJson :: Maybe Bool -> Maybe Text -> Maybe J.Value
-siteConfigJson codesOnly key = Just $ J.object ["stripePublishableKey" J..= key, "names" J..= (namesSiteJson <$> codesOnly)]
+siteConfigJson :: Maybe Bool -> Maybe Text -> Maybe Text -> Maybe J.Value
+siteConfigJson codesOnly key namesKey = Just $ J.object ["stripePublishableKey" J..= key, "names" J..= (namesSiteJson <$> codesOnly)]
   where
     namesSiteJson on =
-      J.object
+      J.object $
         [ "codesOnly" J..= on,
           "chainId" J..= (31337 :: Int),
           "resolver" J..= resolverAddr,
@@ -1367,6 +1374,10 @@ siteConfigJson codesOnly key = Just $ J.object ["stripePublishableKey" J..= key,
           "tld" J..= ("testing" :: Text),
           "termStart" J..= (1798761600 :: Int)
         ]
+          <> ["stripePublishableKey" J..= k | Just k <- [namesKey]]
+
+namesTestStripe :: StripeConfig
+namesTestStripe = publishTestStripe {sPublishableKey = "pk_test_names"}
 
 testServesSiteConfig :: IO ()
 testServesSiteConfig = bounded "site config" $ do
@@ -1374,12 +1385,14 @@ testServesSiteConfig = bounded "site config" $ do
   open <- namesWithCodesOnly False
   let answers settings expected = withBothSitesAs settings $ \badges namesSite ->
         forM_ [badges, namesSite] $ \client -> configOf client `shouldReturn` (200, Just "no-store", expected)
-  answers (\cfg -> cfg {names = Just codesOnly}) (siteConfigJson (Just True) Nothing)
-  answers (\cfg -> cfg {names = Just codesOnly, stripe = Just publishTestStripe}) (siteConfigJson (Just True) (Just "pk_test_injected"))
-  answers (\cfg -> cfg {names = Just open, stripe = Just publishTestStripe}) (siteConfigJson (Just False) (Just "pk_test_injected"))
-  answers (\cfg -> cfg {names = Nothing}) (siteConfigJson Nothing Nothing)
+  answers (\cfg -> cfg {names = Just codesOnly}) (siteConfigJson (Just True) Nothing Nothing)
+  answers (\cfg -> cfg {names = Just codesOnly, stripe = Just publishTestStripe}) (siteConfigJson (Just True) (Just "pk_test_injected") Nothing)
+  answers (\cfg -> cfg {names = Just open, stripe = Just publishTestStripe}) (siteConfigJson (Just False) (Just "pk_test_injected") Nothing)
+  answers (\cfg -> cfg {names = Just open {nStripe = Just namesTestStripe}, stripe = Just publishTestStripe}) (siteConfigJson (Just False) (Just "pk_test_injected") (Just "pk_test_names"))
+  answers (\cfg -> cfg {names = Just open {nStripe = Just namesTestStripe}}) (siteConfigJson (Just False) Nothing (Just "pk_test_names"))
+  answers (\cfg -> cfg {names = Nothing}) (siteConfigJson Nothing Nothing Nothing)
   let fixture name settings = withBothSitesAs settings $ \_ namesSite -> webGet namesSite "/api/config" >>= responseFixture name
-  fixture "config" (\cfg -> cfg {names = Just open, stripe = Just publishTestStripe})
+  fixture "config" (\cfg -> cfg {names = Just open {nStripe = Just namesTestStripe}, stripe = Just publishTestStripe})
   fixture "config-codes-only" (\cfg -> cfg {names = Just codesOnly})
 
 testServesShellsAsBuilt :: IO ()
@@ -1407,6 +1420,10 @@ testEachPortServesItsSite = bounded "each port its site" $ withBothSites $ \badg
     (statusOf badgesShell, responseBody badgesShell) `shouldBe` (200, shellHtml)
   namesIndex <- webGet names "/index.html"
   (statusOf namesIndex, responseBody namesIndex) `shouldBe` (200, namesShellHtml)
+  registerPage <- webGet names "/register"
+  (statusOf registerPage, responseBody registerPage) `shouldBe` (200, namesRegisterHtml)
+  (statusOf <$> webGet names "/code") `shouldReturn` 404
+  (statusOf <$> webGet badges "/register") `shouldReturn` 404
   (statusOf <$> webGet names ("/assets/" <> buildHash <> "/main.js")) `shouldReturn` 404
   (statusOf <$> webGet names "/sw.js") `shouldReturn` 404
   (statusOf <$> webGet badges ("/" <> namesFontPath)) `shouldReturn` 404
@@ -1508,7 +1525,7 @@ withListener providers rethrow hold st cfg action = do
   let runner = if rethrow then Warp.testWithApplicationSettings else Warp.withApplicationSettings
   waiters <- newWaiters
   hints <- newReadHints
-  built <- newWebEnv st cfg waiters hints providers Nothing
+  built <- newWebEnv st cfg waiters hints providers [] Nothing
   let env = built {weHoldMicros = hold}
   mgr <- newManager defaultManagerSettings
   runner (webSettings (listener cfg)) (pure (webApp env)) $ \prt ->
@@ -1583,8 +1600,13 @@ answerFixture :: String -> (Int, Maybe J.Object) -> IO ()
 answerFixture name (status, body) = storeFixture name status (J.Object . KM.mapWithKey stableId <$> body) Nothing
   where
     stableId k = \case
-      J.Object v | k == "registration" -> J.Object $ KM.insert "id" "registration" v
+      J.Object v | k == "registration" -> J.Object $ stableRegistration v
       v -> v
+
+stableRegistration :: J.Object -> J.Object
+stableRegistration v = KM.insert "id" "registration" $ case KM.lookup "payment" v of
+  Just (J.Object p) | KM.member "invoiceId" p -> KM.insert "payment" (J.Object $ KM.insert "invoiceId" "invoice" p) v
+  _ -> v
 
 timedGet :: WebClient -> String -> IO (NominalDiffTime, Response LB.ByteString)
 timedGet client target = do
@@ -1947,6 +1969,13 @@ testIPv6ClientKey = bounded "IPv6 client key" $ withWebAppForwarded True $ \_ cl
   from "::ffff:192.0.2.45" `shouldReturn` 429
   from "192.0.3.44" `shouldReturn` 404
 
+testClientKeysHashed :: IO ()
+testClientKeysHashed = bounded "client keys hashed" $ withWebAppForwarded True $ \env client -> do
+  _ <- webRequest client "GET" "/api/invoice/no-such-invoice" [("X-Forwarded-For", "192.0.2.44")]
+  keys <- Map.keys <$> readTVarIO (heBuckets (weHttp env))
+  keys `shouldSatisfy` (not . null)
+  keys `shouldSatisfy` all (not . ("192.0.2" `T.isInfixOf`))
+
 testInvoicesLimitForAll :: IO ()
 testInvoicesLimitForAll = bounded "checkouts for all" $ withSeededCheckout $ \client -> do
   let malformed i = statusOf <$> postCreateAs client i "{}"
@@ -1987,14 +2016,21 @@ testCardCheckoutPastSpentBTCPay = bounded "card past spent btcpay" $ withCheckou
 testCheckoutClientOfPeer :: IO ()
 testCheckoutClientOfPeer = do
   http <- newHttpEnv (listener (testServiceConfig "" False))
-  let from addr = checkoutClient http Wai.defaultRequest {Wai.remoteHost = addr, Wai.requestHeaders = [("X-Forwarded-For", "203.0.113.1")]}
+  let client addr = checkoutClient http Wai.defaultRequest {Wai.remoteHost = addr, Wai.requestHeaders = [("X-Forwarded-For", "203.0.113.1")]}
+      from = ccNetwork . client
+      at = ccAddress . client
       v4 a b c d = SockAddrInet 0 (tupleToHostAddress (a, b, c, d))
       v6 a b c d = SockAddrInet6 0 0 (tupleToHostAddress6 (a, b, c, d, 0, 0, 0, 1)) 0
+      host6 e = SockAddrInet6 0 0 (tupleToHostAddress6 (0x2001, 0xdb8, 1, 1, 0, 0, 0, e)) 0
   from (v4 198 51 100 1) `shouldBe` from (v4 198 51 100 200)
   from (v4 198 51 100 1) `shouldNotBe` from (v4 198 51 101 1)
   from (v6 0x2001 0xdb8 1 1) `shouldBe` from (v6 0x2001 0xdb8 1 0xffff)
   from (v6 0x2001 0xdb8 1 1) `shouldNotBe` from (v6 0x2001 0xdb8 2 1)
   from (SockAddrInet6 0 0 (tupleToHostAddress6 (0, 0, 0, 0, 0, 0xffff, 0xc633, 0x6407)) 0) `shouldBe` from (v4 198 51 100 1)
+  at (v4 198 51 100 1) `shouldNotBe` at (v4 198 51 100 200)
+  at (v6 0x2001 0xdb8 1 1) `shouldNotBe` at (v6 0x2001 0xdb8 1 0xffff)
+  at (host6 1) `shouldBe` at (host6 2)
+  at (SockAddrInet6 0 0 (tupleToHostAddress6 (0, 0, 0, 0, 0, 0xffff, 0xc633, 0x6407)) 0) `shouldBe` at (v4 198 51 100 7)
 
 checkoutFrom :: WebClient -> Text -> String -> IO Int
 checkoutFrom client methodText address =
@@ -2932,8 +2968,8 @@ testCryptoAmountFillsInFromNull = bounded "crypto fills in" $ withServiceStore $
   ipAmount <$> paymentRow st iid `shouldReturn` Just (CurrencyAmount 500)
 
 pollerFor :: WebEnv -> IO PollerEnv
-pollerFor WebEnv {weStore, weConfig, weWaiters, weHints, weProviders} =
-  newPollerEnv weStore weWaiters Nothing weHints weProviders (poll weConfig)
+pollerFor WebEnv {weStore, weConfig, weWaiters, weHints, weProviders, weNameProviders} =
+  newPollerEnv weStore weWaiters Nothing weHints weProviders weNameProviders (poll weConfig)
 
 withStubPoller :: Int -> (IORef StubState -> PollerEnv -> WebEnv -> WebClient -> IO a) -> IO a
 withStubPoller = withStubPollerOf stubProvider
@@ -3058,7 +3094,7 @@ testPassReadsWhatItAwaits = bounded "reads what it awaits" $ withStubPoller race
   stubCalls ref `shouldReturn` [StubRead "p-1", StubRead "p-2", StubRead "p-3", StubListOpen]
   mapM (invoiceStatus (weStore env)) [a, b, c] `shouldReturn` [ISPaid, ISPaid, ISPaid]
   listed <- readTVarIO (peListedOk poller)
-  Map.keys listed `shouldBe` [PPCrypto]
+  Map.keys listed `shouldBe` [(IKBadge, PPCrypto)]
   all (>= passStarted) listed `shouldBe` True
 
 testIdlePassAsksNothing :: IO ()
@@ -3234,7 +3270,7 @@ testHintsDoNotPostponeThePass :: IO ()
 testHintsDoNotPostponeThePass = bounded "hints do not postpone the pass" $ withStubPoller raceHold $ \ref _ env _ -> do
   seedBadgePrice (weStore env) "price1"
   mapM_ (\i -> seedOpenRef (weStore env) i (burstRef i) someExpiry) burstRefs
-  built <- newPollerEnv (weStore env) (weWaiters env) Nothing (weHints env) (weProviders env) PollConfig {pWaitingSeconds = 1, pIdleSeconds = 1}
+  built <- newPollerEnv (weStore env) (weWaiters env) Nothing (weHints env) (weProviders env) (weNameProviders env) PollConfig {pWaitingSeconds = 1, pIdleSeconds = 1}
   let poller = built {peStrayEvery = 0}
   setSignals ref [(burstRef i, settledSignal) | i <- burstRefs]
   runOnePass poller
@@ -3266,7 +3302,7 @@ awaitCalls ref p = do
 testWaiterCutsTheIdleSleepShort :: IO ()
 testWaiterCutsTheIdleSleepShort = bounded "waiter cuts the sleep" $ withStubPoller raceHold $ \_ _ env client -> do
   iid <- seedOpenInvoice env
-  poller <- newPollerEnv (weStore env) (weWaiters env) Nothing (weHints env) (weProviders env) PollConfig {pWaitingSeconds = 1, pIdleSeconds = 10}
+  poller <- newPollerEnv (weStore env) (weWaiters env) Nothing (weHints env) (weProviders env) (weNameProviders env) PollConfig {pWaitingSeconds = 1, pIdleSeconds = 10}
   started <- getCurrentTime
   slept <- async (passDue poller >>= atomically)
   threadDelay 200000
@@ -3617,7 +3653,7 @@ testListResetPassRuns = bounded "a list reset" $ withFakeBTCPay $ \fake -> withR
   provider <- btcpayProvider (fbConfig fake) {bHost = T.pack url}
   waiters <- newWaiters
   hints <- newReadHints
-  poller <- newPollerEnv st waiters Nothing hints [provider] PollConfig {pWaitingSeconds = 1, pIdleSeconds = 1}
+  poller <- newPollerEnv st waiters Nothing hints [provider] [] PollConfig {pWaitingSeconds = 1, pIdleSeconds = 1}
   hourAgo <- addUTCTime (-3600) <$> getCurrentTime
   atomically $ writeTVar (peCreditPassAt poller) hourAgo
   logged <- capturingStderr $ runOnePass poller
@@ -3754,11 +3790,11 @@ testSkipNamingOurInvoiceIsRaised :: IO ()
 testSkipNamingOurInvoiceIsRaised = bounded "skip ownership" $ withStubPoller raceHold $ \ref poller env _ -> do
   seedBadgePrice (weStore env) "price1"
   _ <- seedOpenRef (weStore env) 1 "p-ours" someExpiry
-  skipOwner poller PPCrypto (Just "p-ours") `shouldReturn` SkipOurs
-  skipOwner poller PPCrypto (Just "SOMEONEELSESINVOICE") `shouldReturn` SkipStranger
-  skipOwner poller PPCrypto Nothing `shouldReturn` SkipUnaccounted
+  skipOwner poller (IKBadge, PPCrypto) (Just "p-ours") `shouldReturn` SkipOurs
+  skipOwner poller (IKBadge, PPCrypto) (Just "SOMEONEELSESINVOICE") `shouldReturn` SkipStranger
+  skipOwner poller (IKBadge, PPCrypto) Nothing `shouldReturn` SkipUnaccounted
   _ <- seedOtherProvider (weStore env) 3 "p-stripe-skip"
-  skipOwner poller PPCrypto (Just "p-stripe-skip") `shouldReturn` SkipStranger
+  skipOwner poller (IKBadge, PPCrypto) (Just "p-stripe-skip") `shouldReturn` SkipStranger
   iid <- seedOpenRef (weStore env) 2 "p-2" someExpiry
   setSkipped
     ref
@@ -3917,8 +3953,10 @@ testWebhookVerifiesARealSignature = bounded "real signature" $ withFakePoller $ 
   delivered <- postWebhook client (webhookSigHeader secret body) body
   statusOf delivered `shouldBe` 200
   responseBody delivered `shouldBe` ""
+  namesRoute <- webRequestBody client "POST" "/webhooks/names/btcpay" (webhookSigHeader secret body) body
+  statusOf namesRoute `shouldBe` 400
   verifiedAt <- readTVarIO (weWebhookAt env)
-  Map.keys verifiedAt `shouldBe` [PPCrypto]
+  Map.keys verifiedAt `shouldBe` [(IKBadge, PPCrypto)]
   tampered <- postWebhook client (webhookSigHeader secret body) (body <> " ")
   statusOf tampered `shouldBe` 400
   responseBody tampered `shouldBe` ""
