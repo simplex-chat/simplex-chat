@@ -4,6 +4,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.ConcurrentHashMap
 
 private const val MAX_UNSPECIFIED_FRAME_DURATION_MS = 10
@@ -13,6 +15,7 @@ private const val MAX_FRAME_DECODE_MS = 100L
 private const val MAX_WAITED_FRAME_COST_MS = 10 * MAX_FRAME_DECODE_MS
 private const val SLOW_FRAME_COST = 2
 internal const val MAX_SLOW_FRAME_DEBT = 4
+private const val MAX_PLAYING_ANIMATIONS = 5
 
 @Composable
 fun rememberAnimatedImage(picture: LoadedPicture, hidden: () -> Boolean = { false }): ImageBitmap {
@@ -28,19 +31,24 @@ fun rememberAnimatedImage(picture: LoadedPicture, hidden: () -> Boolean = { fals
 @OptIn(ExperimentalCoroutinesApi::class)
 private val animationDecoder = Dispatchers.Default.limitedParallelism(2)
 
+private val playingAnimations = Semaphore(MAX_PLAYING_ANIMATIONS)
+
 internal val stoppedAnimations: MutableSet<PictureKey> = ConcurrentHashMap.newKeySet()
 
 internal suspend fun playAnimation(key: PictureKey, hidden: () -> Boolean, showFrame: (ImageBitmap) -> Unit) {
   if (key in stoppedAnimations) return
   try {
-    awaitFramesAreSeen(hidden)
     var playback: Playback? = null
     while (true) {
-      val opened = openPicture(key)
-      if (opened !is PictureResult.Opened) return
-      val end = opened.value.use { picture -> playFrames(picture, playback ?: Playback(picture.info).also { playback = it }, hidden, showFrame) }
+      awaitFramesAreSeen(hidden)
+      val end = playingAnimations.withPermit {
+        if (!framesAreSeen(hidden)) return@withPermit PlaybackEnd.Hidden
+        val opened = openPicture(key)
+        if (opened !is PictureResult.Opened) return
+        opened.value.use { picture -> playFrames(picture, playback ?: Playback(picture.info).also { playback = it }, hidden, showFrame) }
+      }
       if (end == PlaybackEnd.Stopped) stoppedAnimations += key
-      if (end != PlaybackEnd.FrameFailed) return
+      if (end == PlaybackEnd.Finished || end == PlaybackEnd.Stopped) return
     }
   } catch (e: CancellationException) {
     throw e
@@ -55,12 +63,12 @@ private class Playback(info: PictureInfo) {
   var debt = 0
 }
 
-private enum class PlaybackEnd { Finished, Stopped, FrameFailed }
+private enum class PlaybackEnd { Finished, Stopped, FrameFailed, Hidden }
 
 private suspend fun playFrames(picture: OpenedPicture, playback: Playback, hidden: () -> Boolean, showFrame: (ImageBitmap) -> Unit): PlaybackEnd {
   while (true) {
     for (index in 0 until playback.frames) {
-      awaitFramesAreSeen(hidden)
+      if (!framesAreSeen(hidden)) return PlaybackEnd.Hidden
       val awaitingFrame = System.nanoTime()
       withFrameNanos {}
       val startedDecoding = System.nanoTime()

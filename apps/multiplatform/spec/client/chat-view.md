@@ -268,8 +268,10 @@ otherwise
 than one frame, with `rememberAnimatedImage(picture, hidden)` in `platform/AnimatedImage.kt`, which opens the picture
 again once its frames can be seen and returns the frame to draw. The core writes the first frame after the last one, so each further play reads the
 frames of the same opened picture. Frames are decoded off the UI thread on two threads of the shared pool, at the
-frame clock, and decoding pauses while the window is minimized or hidden, while the image is behind the privacy blur, and
-while a full screen modal covers the chat. A frame declared at 10 ms or less is shown for 100 ms and others for at least
+frame clock. At most 5 animations play at once in the app (`MAX_PLAYING_ANIMATIONS`): another one shows its first frame
+until a playing one leaves the screen, in the order they wait. An animation that cannot be seen, while the window is
+minimized or hidden, while the image is behind the privacy blur, or while a full screen modal covers the chat, closes its
+opened picture and stops counting as playing, and plays again from its first frame once it can be seen. A frame declared at 10 ms or less is shown for 100 ms and others for at least
 20 ms; the wait after a frame is the longer of its duration and its decode time, less the time it waited for the frame
 clock. An animation stops on the frame it
 reached when a frame is decoded in more than a second or when its frames cost too much to decode (a debt of 2 for a
