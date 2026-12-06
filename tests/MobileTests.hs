@@ -140,6 +140,7 @@ mobileTests = do
       it "should refuse invalid frame arguments via C API" testImageFrameArgumentsCApi
       it "should open pictures on several threads via C API" testImageThreadsCApi
       it "should play GIF frames in order with their durations and loop count via C API" testImageGifAnimationCApi
+      it "should play a GIF frame that fails to decode as the frame before it via C API" testImageGifFrameErrorCApi
       it "should play WebP frames in order at the size within the box via C API" testImageWebpAnimationCApi
       it "should open animations outside their bounds as their first frame via C API" testImageAnimationBoundsCApi
       it "should open a received 4320x4320 JPEG and GIF at full size via C API" testImageFullSizeCApi
@@ -784,6 +785,18 @@ testImageGifAnimationCApi _ = do
   where
     rgba i = let PixelRGB8 r g b = gifColours !! i in B.pack $ concat $ replicate 8 [r, g, b, 255]
     bgra i = let PixelRGB8 r g b = gifColours !! i in B.pack $ concat $ replicate 8 [b, g, r, 255]
+
+testImageGifFrameErrorCApi :: TestParams -> IO ()
+testImageGifFrameErrorCApi _ = do
+  let gif = gifAnimation (4, 2) (LoopingRepeat 2) [gifFrame (4, 2) 10 $ \_ _ -> colour | colour <- [0, 1, 2]]
+      afterLastDescriptor = B.length gif - B.length (fst $ B.breakSubstring (B.reverse "\x2C\0\0\0\0\x04\0\x02\0") $ B.reverse gif)
+      damaged = B.take (afterLastDescriptor + 2) gif <> "\x02\xFF\xFF\0;"
+  (info, image) <- openDataUri ("data:image/gif;base64," <> B64.encode damaged) 64 64
+  info `shouldBe` OIOpened ImageInfo {frameWidth = 4, frameHeight = 2, frameCount = 3, loopCount = 3, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
+  replicateM 6 (readFrame image 4 2 0) `shouldReturn` concat (replicate 2 [(100, rgba 0), (100, rgba 1), (0, rgba 1)])
+  cChatImageClose image
+  where
+    rgba i = let PixelRGB8 r g b = gifColours !! i in B.pack $ concat $ replicate 8 [r, g, b, 255]
 
 testImageWebpAnimationCApi :: TestParams -> IO ()
 testImageWebpAnimationCApi _ = do
