@@ -74,7 +74,8 @@ for each session, by number:
 messages of sessions the hub does not have -> delete
 summary:
   text = shown text, posted and moved empty -> nothing
-  otherwise                                 -> edit, priority -1, as new
+  text changed, posted and moved empty      -> edit, priority -1, as new
+  posted or moved not empty                 -> after 1 s: edit, priority -1, as new
   edit refused, or no summary               -> post, priority -1
 ```
 

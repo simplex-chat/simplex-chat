@@ -65,3 +65,9 @@ The user's decisions, each with the words it follows. All were made in the Simpl
 - Date: 2026-12-05
 - Words: "yes, this makes more sense - this way notification shows what changed and chat list shows the current state of all sessions (so that if multiple sessions changed you still see all - the game is to keep all green)"
 - Shapes: R3
+
+### D11. The summary moves 1 s after the sessions' messages
+- Decision: after a render posts or moves a session's message, the plugin waits 1 s before it moves the summary, so that the summary's move is in a later second; the core is unchanged.
+- Date: 2026-12-06
+- Words: "I'd do that. Adding one second in the core seems hacky, plus it's more complex and expensive - you need to read. Better just to hold off sending the update."
+- Shapes: R3
