@@ -22,7 +22,7 @@ stored      new inserted, and rows not listed now deleted, in one transaction
 message     logged as a warning, and posted in the managed group with [group]:
             names: registered on chain and on the unavailable list: alicebakery.simplex, bobsbakery.simplex
             one message for each 100 names
-name        <label>.<tld> for a label of lower-case ASCII letters and digits joined by single hyphens,
+name        <label>.<tld> for a label of at most 63 lower-case ASCII letters and digits joined by single hyphens,
             as SimpleX clients parse a label, else label hash 0x<keccak256 of the label>, the name's token ID in the registrar;
             followed by (disputeUntil <seconds>) for a registration with a dispute period
 empty list  no chain reads; the stored names are deleted, as none is listed
@@ -33,7 +33,8 @@ failure     a failed check is logged, and the next check is made in an hour;
 - Subnames are not checked.
 - Each registration of a name is reported once while the checks find it listed, also over restarts. The
   registrar changes `disputeUntil` only in `unregister` and in a later registration.
-- A name whose message was not sent, or not before an exit, is not reported again; it is logged as a warning.
+- Each message is logged as a warning before it is posted, and its names are stored before both, so a name whose
+  message fails or is interrupted by an exit is not reported again.
 - The report requires no `metrics_port`, and reads no records and no subnames: 3 reads for each name and one
   more for each listed name, at most 16 at once.
 - Nothing is done to the name.
@@ -101,8 +102,9 @@ StoreService.Names.Worker
 
 ## Order
 
-A migration dated before 20261206, such as `20261125_invoice_address_proof` of #8344, is deployed first or
-renamed to a later date: a service does not start on a database where a later migration ran before it.
+`20261125_invoice_address_proof` of #8344 is dated before `20261202_names_sale` of master and
+`20261206_listed_reports`, so it is renamed to a date after the last migration when #8344 is merged: a service
+does not start on a database where a later migration ran before it.
 
 ## Rollback
 

@@ -1325,14 +1325,16 @@ then every hour, and reports those that match an entry, whichever client registe
 log, and with `[group]` a message in the managed group, for at most 100 names each. Each registration of a
 name is reported once while the checks find it listed: the reported names are kept in the database with their
 `disputeUntil` (`sx_badge_service_name_listed_reports`), which is changed only by `unregister` and by a later
-registration. A message not sent before an exit is not repeated; its names are logged as a warning. A label
-other than lower-case ASCII letters and digits joined by single hyphens is shown by its hash, which is the
+registration. Each message is logged as a warning before it is posted, and its names are recorded before both, so
+a message that fails or that an exit interrupts is not repeated. A label other than one of at most 63 lower-case
+ASCII letters and digits joined by single hyphens is shown by its hash, which is the
 name's token ID in the registrar's `labelOf` and `ownerOf`, and a registration with a dispute period is
 followed by `(disputeUntil <seconds>)`, until which it can be unregistered. Subnames are not compared, and
 nothing is done to a name. A name renewed in its grace period, after its expiry, is reported again. While the
-list is empty, the chain is not read and the stored reports are deleted, so after a start with the file missing
-the listed names are reported again once the file is back. Each check reads the token, expiry and label of every
-registered name, and one failed read fails the check. A failed check is logged as a warning, or as an error when
+list is empty, the chain is not read and the stored reports are deleted, so the listed names are reported again
+once the list has entries, after a `/unavailable` or a start with the file. Each check reads the token and expiry
+of every registered name, the label of every live one and the `disputeUntil` of every listed one, and one failed
+read fails the check. A failed check is logged as a warning, or as an error when
 it throws, and the third failed check in a row is also posted in the group.
 
 A build without the migration `20261206_listed_reports` does not start on the migrated database with
