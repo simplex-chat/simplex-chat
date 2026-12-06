@@ -277,7 +277,7 @@ class ChainAddressesTest : RecordedApiTest() {
     val composed = listOf(
       ComposeState(ComposeMessage(item.text), item.formattedText.orEmpty(), useLinkPreviews = false),
       ComposeState(ComposeMessage("thanks"), FormattedText.plain("thanks"), useLinkPreviews = false),
-      ComposeState(item, useLinkPreviews = false),
+      ComposeState.edit(item, useLinkPreviews = false, previewsOn = true),
       ComposeState(contextItem = ComposeContextItem.ForwardingItems(listOf(item), chat.chatInfo), useLinkPreviews = false)
     )
     assertEquals(listOf(true, false, false, true), composed.map { it.signedForChainAddress(chat) })

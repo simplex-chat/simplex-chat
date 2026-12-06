@@ -187,7 +187,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
         let composed = [
             ComposeState(message: item.text, parsedMessage: item.formattedText ?? []),
             ComposeState(message: "thanks", parsedMessage: FormattedText.plain("thanks")),
-            ComposeState(editingItem: item),
+            ComposeState(editingItem: item, previewsOn: true),
             ComposeState(forwardingItems: [item], fromChatInfo: chat.chatInfo)
         ]
         XCTAssertEqual(composed.map { $0.signedForChainAddress(chat) }, [true, false, false, true])

@@ -10,40 +10,8 @@ import OSLog
 import Foundation
 import SimpleXChat
 
-let logger = Logger()
-
-func apiGetActiveUser() throws -> User? {
-    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.showActiveUser)
-    switch r {
-    case let .result(.activeUser(user)): return user
-    case .error(.error(.noActiveUser)): return nil
-    default: throw r.unexpected
-    }
-}
-
-func apiStartChat() throws -> Bool {
-    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.startChat(mainApp: false, enableSndFiles: true))
-    switch r {
-    case .result(.chatStarted): return true
-    case .result(.chatRunning): return false
-    default: throw r.unexpected
-    }
-}
-
 func apiSetNetworkConfig(_ cfg: NetCfg) throws {
     let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.apiSetNetworkConfig(networkConfig: cfg))
-    if case .result(.cmdOk) = r { return }
-    throw r.unexpected
-}
-
-func apiSetAppFilePaths(filesFolder: String, tempFolder: String, assetsFolder: String) throws {
-    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.apiSetAppFilePaths(filesFolder: filesFolder, tempFolder: tempFolder, assetsFolder: assetsFolder))
-    if case .result(.cmdOk) = r { return }
-    throw r.unexpected
-}
-
-func apiSetEncryptLocalFiles(_ enable: Bool) throws {
-    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.apiSetEncryptLocalFiles(enable: enable))
     if case .result(.cmdOk) = r { return }
     throw r.unexpected
 }
@@ -82,6 +50,16 @@ func apiSendMessages(
         }
         throw r.unexpected
     }
+}
+
+func apiGetLinkPreview(uri: String) async throws -> LinkPreview {
+    let r: APIResult<SEChatResponse> = await withCheckedContinuation { cont in
+        DispatchQueue.global().async {
+            cont.resume(returning: sendSimpleXCmd(SEChatCommand.apiGetLinkPreview(uri: uri)))
+        }
+    }
+    if case let .result(.linkPreview(linkPreview)) = r { return linkPreview }
+    throw r.unexpected
 }
 
 func apiActivateChat() throws {
@@ -126,7 +104,8 @@ enum SEChatCommand: ChatCmdProtocol {
     case apiGetChats(userId: Int64)
     case apiCreateChatItems(noteFolderId: Int64, composedMessages: [ComposedMessage])
     case apiSendMessages(type: ChatType, id: Int64, scope: GroupChatScope?, sendAsGroup: Bool, live: Bool, ttl: Int?, composedMessages: [ComposedMessage])
-    
+    case apiGetLinkPreview(uri: String)
+
     var cmdString: String {
         switch self {
         case .showActiveUser: return "/u"
@@ -146,6 +125,7 @@ enum SEChatCommand: ChatCmdProtocol {
             let ttlStr = ttl != nil ? "\(ttl!)" : "default"
             let asGroup = sendAsGroup ? "(as_group=on)" : ""
             return "/_send \(ref(type, id, scope: scope))\(asGroup) live=\(onOff(live)) ttl=\(ttlStr) json \(msgs)"
+        case let .apiGetLinkPreview(uri): return "/_link preview \(uri)"
         }
     }
     
@@ -175,7 +155,8 @@ enum SEChatResponse: Decodable, ChatAPIResult {
     case apiChats(user: UserRef, chats: [SEChatData])
     case newChatItems(user: UserRef, chatItems: [AChatItem])
     case cmdOk(user_: UserRef?)
-    
+    case linkPreview(linkPreview: LinkPreview)
+
     var responseType: String {
         switch self {
         case .activeUser: "activeUser"
@@ -184,6 +165,7 @@ enum SEChatResponse: Decodable, ChatAPIResult {
         case .apiChats: "apiChats"
         case .newChatItems: "newChatItems"
         case .cmdOk: "cmdOk"
+        case .linkPreview: "linkPreview"
         }
     }
     
@@ -197,6 +179,7 @@ enum SEChatResponse: Decodable, ChatAPIResult {
             let itemsString = chatItems.map { chatItem in String(describing: chatItem) }.joined(separator: "\n")
             return withUser(u, itemsString)
         case .cmdOk: return noDetails
+        case let .linkPreview(linkPreview): return String(describing: linkPreview)
         }
     }
 

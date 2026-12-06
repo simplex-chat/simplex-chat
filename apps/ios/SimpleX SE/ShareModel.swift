@@ -9,7 +9,40 @@
 import UniformTypeIdentifiers
 import AVFoundation
 import SwiftUI
+import OSLog
 import SimpleXChat
+
+let logger = Logger()
+
+func apiGetActiveUser() throws -> User? {
+    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.showActiveUser)
+    switch r {
+    case let .result(.activeUser(user)): return user
+    case .error(.error(.noActiveUser)): return nil
+    default: throw r.unexpected
+    }
+}
+
+func apiStartChat() throws -> Bool {
+    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.startChat(mainApp: false, enableSndFiles: true))
+    switch r {
+    case .result(.chatStarted): return true
+    case .result(.chatRunning): return false
+    default: throw r.unexpected
+    }
+}
+
+func apiSetAppFilePaths(filesFolder: String, tempFolder: String, assetsFolder: String) throws {
+    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.apiSetAppFilePaths(filesFolder: filesFolder, tempFolder: tempFolder, assetsFolder: assetsFolder))
+    if case .result(.cmdOk) = r { return }
+    throw r.unexpected
+}
+
+func apiSetEncryptLocalFiles(_ enable: Bool) throws {
+    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.apiSetEncryptLocalFiles(enable: enable))
+    if case .result(.cmdOk) = r { return }
+    throw r.unexpected
+}
 
 /// Maximum size of hex encoded media previews
 private let MAX_DATA_SIZE: Int64 = 14000
@@ -481,7 +514,7 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
         case .url:
             if let url = try? await ip.loadItem(forTypeIdentifier: type.identifier) as? URL {
                 let content: SharedContent
-                if privacyLinkPreviewsGroupDefault.get() && !privacyLinkPreviewsShowAlertGroupDefault.get(), let linkPreview = await getLinkPreview(for: url) {
+                if privacyLinkPreviewsGroupDefault.get(), let linkPreview = try? await apiGetLinkPreview(uri: url.absoluteString) {
                     content = .url(preview: linkPreview)
                 } else {
                     content = .text(string: url.absoluteString)
