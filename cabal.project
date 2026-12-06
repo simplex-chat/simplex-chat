@@ -13,6 +13,23 @@ packages: .
 
 index-state: 2023-12-12T00:00:00Z
 
+if impl(ghc >= 9.14)
+    index-state: 2026-10-06T00:00:00Z
+    allow-newer:
+        aeson:ghc-prim,
+        aeson:hashable,
+        aeson:primitive,
+        aeson:template-haskell,
+        aeson:th-abstraction,
+        aeson:witherable,
+        android-support:base,
+        network-transport:hashable,
+        simplex-chat:constraints,
+        simplex-chat:template-haskell,
+        simplexmq:constraints,
+        simplexmq:scientific,
+        simplexmq:template-haskell
+
 package cryptostore
     flags: +use_crypton
 
