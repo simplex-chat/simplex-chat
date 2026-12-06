@@ -36,7 +36,7 @@ flowchart LR
 
 ## Change
 
-1. simplex-chat/haskell.nix, branch `simplex`: a patch of GHC 9.14 for Android targets, overlays/patches/ghc/ghc-9.14-deterministic-preload-units.patch: the preload units are ordered by unit id, as in a8aa18688d2a. It applies to 9.14.1 and 9.14.2.
+1. simplex-chat/haskell.nix, branch `simplex` (simplex-chat/haskell.nix#10): a patch of GHC 9.14 for Android targets, overlays/patches/ghc/ghc-9.14-deterministic-preload-units.patch: the preload units are ordered by unit id, as in a8aa18688d2a. It applies to 9.14.1 and 9.14.2. The other compilers are unchanged: their outputs are not verified as reproducible, and the native GHC is taken from the cache.
 2. flake.nix, flake.lock: haskell.nix with this patch.
 3. android-emu, input `reproduce`, set by build.yml: each core is built again on another runner, with `/nix` and the build directories on an ext4 file system with another hash seed; the job `reproducible` fails when a file of the two core packages differs.
 
@@ -54,7 +54,7 @@ flowchart LR
 
 ## Verification
 
-The workflow android-repro-probe of the branch ep/android-repro-probe builds each core of master-914 (GHC 9.14.1), of master-914 with the patch, and of master (GHC 9.6.3) on two runners, each with its store and build directories on ext4 with another hash seed, and then builds the last derivation again with its build directory on a third file system:
+The workflow android-repro-probe of the branch ep/android-repro-probe builds each core of master-914 (GHC 9.14.1), of master-914 with the patch, and of master (GHC 9.6.3) on two runners, each with its store and build directories on ext4 with another hash seed, and then builds the last derivation again with its build directory on the file system of the other seed:
 
 | Build | Seed of the store and build directories |
 |---|---|
@@ -63,4 +63,4 @@ The workflow android-repro-probe of the branch ep/android-repro-probe builds eac
 | runner 2 | seed 2 |
 | runner 2, last derivation again | seed 1 |
 
-The change is verified when the patched cores are equal in all four builds of each ABI, and when android-emu with `reproduce` passes on this branch.
+The change is verified when the patched cores are equal in all four builds of each ABI, and when android-emu with `reproduce` passes on this branch and fails with the haskell.nix of master-914.
