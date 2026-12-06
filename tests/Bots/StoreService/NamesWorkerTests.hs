@@ -11,8 +11,9 @@ import Bots.StoreService.NamesContractsTests (availableCall, maxCommitmentAgeCal
 import Bots.StoreService.NamesOrdersTests
 import Bots.StoreService.NamesOwnerTests (answerDisputeUntil, answerExpiry, answerFree, answerOwner, answerUnowned, byB, codeIn, committedPhase, dynamisOrder, failedPhase, labelBytes, ownerOfSelector, paidIn, rewrite, select, selectionOf, sentRegister, stored)
 import Bots.StoreService.NamesPhasesTests (held, prompt, registrationPath, woken)
+import Bots.StoreService.NamesRevealTests (channelLink)
 import Bots.StoreService.NamesStoreTests (hashFixture, ownerA, reveal)
-import Bots.StoreService.WebTests (answerOf, blockedInSTM, capturingStderr, fieldOf, jsonObject, lengthOf, phaseOf, phaseValue, refusedWith, renameTable, statusOf, storeFixture, stubCalls, webGet, withApp)
+import Bots.StoreService.WebTests (answerOf, blockedInSTM, capturingStderr, fieldOf, jsonObject, lengthOf, phaseOf, phaseValue, refusedWith, renameTable, stableRegistration, statusOf, storeFixture, stubCalls, webGet, withApp)
 import Control.Applicative ((<|>))
 import Control.Arrow ((&&&))
 import Control.Concurrent (threadDelay)
@@ -24,7 +25,6 @@ import Control.Concurrent.STM (atomically, check, modifyTVar', newTVarIO, readTV
 import Control.Monad (forM_, replicateM_, void, when)
 import Data.ByteString (ByteString)
 import qualified Data.Aeson as J
-import qualified Data.Aeson.KeyMap as KM
 import Data.IORef (readIORef, writeIORef)
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing)
 import Data.Text (Text)
@@ -100,7 +100,7 @@ workerTests = describe "StoreService names: worker" $ do
   describe "register" $ do
     it "ends taken on a revert that names no error of the contracts while the name is not available, keeping a code reserved and no balance" testRevertTaken
     it "logs and reports an order taken on chain once, and none taken at settlement, alerting neither 3 hours after payment" testTakeReported
-    it "reports a registered name once, with its code or its payment" testRegisteredReported
+    it "reports a registered name once, as #name with a channel link and @name otherwise, with its code or its payment" testRegisteredReported
     it "waits while the name reads taken only above the confirmation depth, and ends taken once it reads so at the depth" testTakenAtDepth
     it "keeps the phase on NameNotAvailable while the name still reads available, as for a pending competitor" testPendingCompetitor
     it "stores each failed dry run, fails an order at the fifth for a permanent reason, keeping a code, and retries one without data past the lapse, storing it once" testRevertFailed
@@ -745,19 +745,23 @@ testRegisteredReported = do
   withWorker $ \w@W {wCtx = ctx} -> do
     (text, _) <- issueCode ctx 8 2 id
     r <- registrationById ctx =<< registered ctx text aliceOrder
-    reportsOf w r `shouldReturn` [registeredReport r "with a code"]
+    reportsOf w r `shouldReturn` [registeredReport r "@" "with a code"]
   withWorker $ \w@W {wCtx = ctx} -> do
     (invId, _) <- placed ctx aliceOrder
     settleNow ctx invId settled `shouldReturn` ISPaid
     r <- invoiceRegistration ctx invId
-    reportsOf w r `shouldReturn` [registeredReport r "$100.00 paid by btc"]
+    reportsOf w r `shouldReturn` [registeredReport r "@" "$100.00 paid by btc"]
+  withWorker $ \w@W {wCtx = ctx} -> do
+    (text, _) <- issueCode ctx 8 2 id
+    r <- registrationById ctx =<< registered ctx text aliceOrder {oChannel = Just channelLink}
+    reportsOf w r `shouldReturn` [registeredReport r "#" "with a code"]
   where
     reportsOf w@W {wCtx = Ctx {cOrders}, wSender} r = do
       reports <- newTVarIO []
       worker <- newWorker cOrders {oeReport = \t -> atomically $ modifyTVar' reports (t :)} wSender
       commitWaitRegister w {wWorker = worker} r
       readTVarIO reports
-    registeredReport NameRegistrationOrder {nrId = RegistrationId rid} how = "names worker: registration " <> rid <> " completed: alicebakery.simplex, " <> how
+    registeredReport NameRegistrationOrder {nrId = RegistrationId rid} sigil how = "names worker: registration " <> rid <> " completed: " <> sigil <> "alicebakery.simplex, " <> how
 
 testTakenAtDepth :: IO ()
 testTakenAtDepth = withWorker $ \w@W {wCtx = ctx@Ctx {cNode}} -> do
@@ -1666,7 +1670,7 @@ viewOf :: Ctx -> NameRegistrationOrder -> IO J.Object
 viewOf Ctx {cClient} NameRegistrationOrder {nrId} = webGet cClient (registrationPath nrId) >>= jsonObject
 
 viewFixture :: String -> Maybe J.Object -> IO ()
-viewFixture name view = storeFixture name 200 (J.Object . KM.insert "id" "registration" <$> view) Nothing
+viewFixture name view = storeFixture name 200 (J.Object . stableRegistration <$> view) Nothing
 
 testRetryNotFailed :: IO ()
 testRetryNotFailed = withWorker $ \W {wCtx = ctx} -> do

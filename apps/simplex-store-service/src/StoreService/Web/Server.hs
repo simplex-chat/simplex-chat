@@ -21,13 +21,14 @@ module StoreService.Web.Server
 where
 
 import StoreService.Catalog (PricedOffer (..), priceOffer)
-import StoreService.Config (ChainConfig (..), ListenerConfig (..), NamesConfig (..), ServiceConfig (..), StripeConfig (..), isLoopbackHost)
+import StoreService.Config (ChainConfig (..), ListenerConfig (..), NamesConfig (..), SaleConfig (..), ServiceConfig (..), StripeConfig (..), isLoopbackHost)
 import StoreService.Names.Balances (reverseOrder, warnOfFraud)
 import StoreService.Names.Env (NamesEnv)
 import StoreService.Names.Orders (OrdersEnv (..), noteRead, ordersEnv, sentFields)
 import StoreService.Names.Phases (RegistrationId, awaitChange)
 import StoreService.Names.Registration (tldLabel)
-import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), namePhase)
+import StoreService.Names.Sale (SaleState (..), presaleStart, saleOpen)
+import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), getSaleOn, namePhase, phaseCount)
 import StoreService.Names.View (NameRefusal (..), lapseMoment, registrationVersion)
 import StoreService.Orders (RegistrationChanged (..), cancelOpenInvoice)
 import StoreService.Poller (ReadHints, queueReadHint)
@@ -38,9 +39,9 @@ import StoreService.Web.Http
 import StoreService.Web.Names (NameCommand (..), nameRequest, namesApp, namesRoutes, sessionHandler)
 import StoreService.Web.Names.Orders (Requester (..), codeOrderHandler, legacyNameInvoiceHandler, nameInvoiceHandler, nameInvoiceView, ownedRegistration, refusalAnswer, refusalResponse, refused, sendAnswer)
 import StoreService.Web.Names.Owner (findHandler, selectNameHandler)
-import StoreService.Web.Names.Registration (heldFor, registrationChanged, registrationHandler, retryHandler, revealHandler, versionParam)
+import StoreService.Web.Names.Registration (cancelWaitingHandler, heldFor, registrationChanged, registrationHandler, retryHandler, revealHandler, versionParam)
 import Control.Concurrent.Async (race)
-import Control.Concurrent.STM (atomically)
+import Control.Concurrent.STM (atomically, readTVarIO)
 import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (filterM, void, when)
@@ -68,11 +69,11 @@ import qualified Network.Wai.Handler.Warp as Warp
 import Simplex.Chat.Badges (BadgeType)
 import Simplex.Chat.Badges.Types (BadgeOfferId (..), BadgePriceId (..))
 import Simplex.Chat.PaymentService.Types (InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
-import Simplex.Messaging.Agent.Store.Common (DBStore)
+import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (textDecode, textEncode)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Parsers (defaultJSON)
-import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
+import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.TMap (TMap)
 import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Util (catchOwn', raceAny_, tshow, ($>>=))
@@ -90,8 +91,18 @@ data NamesSite = NamesSite
     resolver :: Address,
     sponsor :: Address,
     tld :: Text,
-    termStart :: SystemSeconds
+    termStart :: SystemSeconds,
+    sale :: Maybe SaleView
   }
+
+data SaleView = SaleView
+  { presaleAt :: SystemSeconds,
+    opensAt :: SystemSeconds,
+    open :: Bool,
+    waiting :: Int
+  }
+
+$(JQ.deriveToJSON defaultJSON ''SaleView)
 
 $(JQ.deriveToJSON defaultJSON ''NamesSite)
 
@@ -141,13 +152,15 @@ webhookResponse st = responseLBS st [(hCacheControl, "no-store")] ""
 
 -- | The badges port's app.
 webApp :: WebEnv -> Application
-webApp env = siteApp env (lBadgesSite $ listenerConfig env)
+webApp env = siteApp env (BadgesFiles <$> lBadgesSite (listenerConfig env))
+
+data SiteFiles = BadgesFiles FilePath | NamesFiles FilePath
 
 -- | Every port answers the API and the webhooks, and serves its own site's files.
-siteApp :: WebEnv -> Maybe FilePath -> Application
+siteApp :: WebEnv -> Maybe SiteFiles -> Application
 siteApp env@WebEnv {weHttp} served req respond = case pathInfo req of
   path | Just site <- served, sitePath path -> only "GET" req respond $ serveSite site path respond
-  ["api", "config"] -> only "GET" req respond $ limited weHttp readLimit req respond $ respond $ jsonResponse status200 $ siteConfig $ weConfig env
+  ["api", "config"] -> only "GET" req respond $ limited weHttp configLimit req respond $ respond . jsonResponse status200 =<< siteConfig (weStore env) (weOrders env) (weConfig env)
   ["api", "invoice"] -> only "POST" req respond $ limited weHttp createLimit req respond $ createInvoiceHandler env req respond
   ["api", "invoice", iid] -> only "GET" req respond $ limited weHttp readLimit req respond $ readInvoiceHandler env RUnsigned (InvoiceId iid) (invoiceSeen req) respond
   ["api", "invoice", iid, "cancel"] -> only "POST" req respond $ limited weHttp createLimit req respond $ cancelInvoiceHandler env RUnsigned (InvoiceId iid) respond
@@ -167,22 +180,35 @@ sitePath = \case
   _ -> True
 
 -- | A @".."@ check would miss separators WAI has already decoded, an absolute path, and a symlink out of the tree.
-serveSite :: FilePath -> [Text] -> Respond -> IO ResponseReceived
-serveSite siteDir path respond =
-  resolveInside siteDir (if null path then ["index.html"] else path) >>= \case
+serveSite :: SiteFiles -> [Text] -> Respond -> IO ResponseReceived
+serveSite site path respond =
+  resolved >>= \case
     Nothing -> respond notFound
     Just (root, file) -> respond (responseFile status200 (staticHeaders root file) file Nothing)
+  where
+    resolved = case site of
+      BadgesFiles siteDir -> resolveInside siteDir requested
+      NamesFiles siteDir -> resolveInside siteDir requested >>= maybe (pageFile siteDir) (pure . Just)
+    requested = if null path then ["index.html"] else path
+    pageFile siteDir = case path of
+      [page] | not (T.any (== '.') page) -> resolveInside siteDir [page <> ".html"]
+      _ -> pure Nothing
 
 -- | What the pages read at load: the Stripe publishable key, and what the names page needs of the deployment, which the badges site ignores.
-siteConfig :: ServiceConfig -> SiteConfig
-siteConfig ServiceConfig {names, stripe} =
-  SiteConfig
-    { stripePublishableKey = sPublishableKey <$> stripe,
-      names = namesSite <$> names
-    }
+siteConfig :: DBStore -> Maybe OrdersEnv -> ServiceConfig -> IO SiteConfig
+siteConfig st orders_ ServiceConfig {names, stripe} = do
+  names' <- mapM namesSite names
+  pure SiteConfig {stripePublishableKey = sPublishableKey <$> stripe, names = names'}
   where
-    namesSite NamesConfig {nCodesOnly, nTLD, nTermStart, nChain = ChainConfig {cChainId, cResolver, cSponsor}} =
-      NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = RoundedSystemTime $ systemSeconds $ utcToSystemTime nTermStart}
+    namesSite NamesConfig {nCodesOnly, nTLD, nTermStart, nSale, nChain = ChainConfig {cChainId, cResolver, cSponsor}} = do
+      sale <- mapM saleView nSale
+      pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale}
+    saleView sc@SaleConfig {scStart} = do
+      now <- maybe getCurrentTime oeNow orders_
+      kept <- maybe (pure Nothing) (readTVarIO . ssView . oeSale) orders_
+      (saleOn, waiting) <- maybe (withTransaction st $ \db -> (,) <$> getSaleOn db <*> phaseCount db PWaiting) pure kept
+      pure SaleView {presaleAt = seconds $ presaleStart sc, opensAt = seconds scStart, open = saleOpen sc saleOn now, waiting}
+    seconds = RoundedSystemTime . systemSeconds . utcToSystemTime
 
 resolveInside :: FilePath -> [Text] -> IO (Maybe (FilePath, FilePath))
 resolveInside dir segments = either ioFailed id <$> E.try attempt
@@ -353,7 +379,9 @@ namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros}
     nameRequest weHttp now req >>= \case
       Left refusal -> respond $ refusalResponse refusal
       Right (owner, command) -> case command of
-        NCOrder {order, method, price, reveal} -> ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weProviders weWaiters owner fields method (fromIntegral price) reveal
+        NCOrder {order, method, price, reveal, testingToken, testingOpensAt} ->
+          let testing = (,roundedToUTCTime <$> testingOpensAt) <$> testingToken
+           in ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weProviders weWaiters owner fields method (fromIntegral price) reveal testing
         NCCodeOrder {order, code, reveal} -> ordered order $ \fields -> codeOrderHandler orders weProviders weWaiters owner fields code reveal
         NCFind -> findHandler orders owner >>= sendAnswer respond
         NCReadRegistration {registrationId, seenVersion} -> registrationHandler orders weHttp weHoldMicros (RBound owner) registrationId seenVersion respond
@@ -363,6 +391,7 @@ namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros}
         NCReveal {registrationId, reveal} -> revealHandler orders (RBound owner) registrationId reveal respond
         NCRetry {registrationId} -> retryHandler orders (RBound owner) registrationId respond
         NCCancel {invoiceId} -> cancelInvoiceHandler env (RBound owner) invoiceId respond
+        NCCancelWaiting {registrationId} -> cancelWaitingHandler orders (RBound owner) registrationId respond
   where
     ordered sent handle = either (refused "POST /api/names") handle (sentFields sent) >>= sendAnswer respond
 
@@ -575,7 +604,7 @@ logRequestException _ e = when (Warp.defaultShouldDisplayException e) $ logError
 
 -- | Each port with its app: the badges site's, and the names site's when it is served.
 webListeners :: WebEnv -> [(Int, Application)]
-webListeners env = (lBadgesPort, webApp env) : [(port, siteApp env (Just dir)) | Just (port, dir) <- [lNamesSite]]
+webListeners env = (lBadgesPort, webApp env) : [(port, siteApp env (Just (NamesFiles dir))) | Just (port, dir) <- [lNamesSite]]
   where
     ListenerConfig {lBadgesPort, lNamesSite} = listenerConfig env
 

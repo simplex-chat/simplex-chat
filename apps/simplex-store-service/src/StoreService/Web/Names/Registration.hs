@@ -9,6 +9,7 @@ module StoreService.Web.Names.Registration
     legacyRevealHandler,
     revealHandler,
     retryHandler,
+    cancelWaitingHandler,
     registrationChanged,
     registrationRefusal,
     heldFor,
@@ -35,12 +36,13 @@ import StoreService.Config (boundedDecimal)
 import StoreService.Names.Orders (OrderRefusal (..), OrdersEnv (..), WriteRefusal (..), noteRead, orderFieldsOf, versionWritten)
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, publish)
 import StoreService.Names.Reveal (RevealRequest, checkReveal, isRepeat)
-import StoreService.Names.Store (BrokenInvariant (..), Commit (..), FailReason (..), NameRegistrationOrder (..), OrderPhase (..), getRegistration, noHistory, updateRegistration)
+import StoreService.Names.Store (BrokenInvariant (..), Commit (..), FailReason (..), InvoiceClose (..), NameRegistrationOrder (..), OrderPhase (..), getRegistration, noHistory, updateRegistration)
 import StoreService.Names.Turns (withRegistrationTurn)
 import StoreService.Names.View (NameRefusal (..), RegistrationView, lapseMoment, lapsedAt, registrationVersion, registrationView)
 import StoreService.Names.Worker (Retried (..), RetryRefusal (..), retryRegistration)
 import StoreService.Web.Http (HttpEnv, Respond, holdsFullSeconds, jsonResponse, maxBodyBytes, readBoundedBody, withHoldSlot)
-import StoreService.Web.Names.Orders (Requester (..), orderRefusal, ownedRegistration, refusalResponse)
+import StoreService.Orders (closeWaiting)
+import StoreService.Web.Names.Orders (Requester (..), orderRefusal, ownedRegistration, refusalResponse, registrationAnswer)
 
 legacyRegistrationHandler :: OrdersEnv -> HttpEnv -> Int -> RegistrationId -> Request -> Respond -> IO ResponseReceived
 legacyRegistrationHandler env http hold rid req = registrationHandler env http hold RUnsigned rid (versionParam req)
@@ -127,6 +129,20 @@ retryHandler env@OrdersEnv {oeStore, oeTurns, oePhases} requester rid respond =
       RTRefused refusal -> do
         logNote ("POST /api/registration/:id/retry refused: " <> tshow refusal)
         respond $ refusalResponse $ retryRefusal refusal
+
+cancelWaitingHandler :: OrdersEnv -> Requester -> RegistrationId -> Respond -> IO ResponseReceived
+cancelWaitingHandler env@OrdersEnv {oeStore, oeTurns, oePhases, oeNow} requester rid respond =
+  ownedRegistration env requester rid >>= \case
+    Nothing -> respond $ refusalResponse NRNotFound
+    Just r ->
+      withRegistrationTurn oeStore oeTurns r cancel >>= \case
+        Just (Right (Just v)) -> atomically (publish oePhases rid v) >> respond (registrationAnswer rid)
+        Just _ -> respond . refusalResponse =<< registrationChanged env rid
+        Nothing -> respond $ refusalResponse NRNotFound
+  where
+    cancel = \case
+      current@NameRegistrationOrder {nrPhase = OWaiting} -> oeNow >>= \now -> withTransaction oeStore (\db -> closeWaiting db ICCancelled now current)
+      _ -> pure Nothing
 
 retryRefusal :: RetryRefusal -> NameRefusal
 retryRefusal = \case

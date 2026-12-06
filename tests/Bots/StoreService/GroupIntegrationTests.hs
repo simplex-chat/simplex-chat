@@ -119,7 +119,7 @@ badgeGroupIntegrationTests = do
   it "drops the old group's trackers when it creates a new group" testReplacedGroupDropsTrackers
   it "stops rather than create a second group when the group lookup fails" testGroupLookupFailureStops
   it "stops the service's lanes when its runner is cancelled" testCancelStopsLanes
-  it "issues on a privileged member's command, ignores a plain member's" testRoleGatedIssue
+  it "issues on a privileged member's command, and tells a plain member it is for moderators" testRoleGatedIssue
   it "ignores a command from a privileged member blocked for all" testBlockedMemberCommandIgnored
   it "ignores a command sent in a member support scope" testSupportScopeIgnored
   it "ignores a command sent as a live message" testLiveMessageIgnored
@@ -1148,6 +1148,7 @@ testRoleGatedIssue ps = do
         let preMember name = "#" <> groupName <> ": member " <> name
             newMember name = "#" <> groupName <> ": new member " <> name <> " is connected"
             usageReply = "#" <> groupName <> " " <> botName <> "> Usage:"
+            refusalReply = "#" <> groupName <> " " <> botName <> "> Only moderators can generate codes."
         joinGroup cc bob
         drainUntil alice [newMember "bob"]
         admitMember cc gid alice "bob"
@@ -1170,9 +1171,9 @@ testRoleGatedIssue ps = do
         sendGroupCmd alice "/issue supporter uses 0"
         waitStoredItem cc issueUsage
         codeCount cc `shouldReturn` 2
-        drainUntil alice [usageReply]
-        drainUntil bob [usageReply, preMember "alice", newMember "cath"]
-        drainUntil cath [usageReply]
+        drainUntil alice [refusalReply, usageReply]
+        drainUntil bob [refusalReply, usageReply, preMember "alice", newMember "cath"]
+        drainUntil cath [refusalReply, usageReply]
         drainConsole bob
         drainConsole cath
 
@@ -1826,7 +1827,8 @@ expectedCommands =
     CBCCommand "record_refund" "Record a balance refund" (Just "<reference> <cents>"),
     CBCCommand "close" "Close a failed order" (Just "<reference>"),
     CBCCommand "unavailable" "Make a name unavailable" (Just "<name>"),
-    CBCCommand "available" "Make a name available again" (Just "<name>")
+    CBCCommand "available" "Make a name available again" (Just "<name>"),
+    CBCCommand "sale" "Show or switch the sale" (Just "[on|off]")
   ]
 
 advertisedCommands :: HasCallStack => ChatController -> Int64 -> IO (Maybe [ChatBotCommand])
@@ -1900,9 +1902,9 @@ backdateTracker cc uses = do
   setTrackedCodeTime cc uses "group_item_sent_at" past
   pure past
 
--- This is an hour past the core's 24-hour edit window.
+-- This is an hour past the core's 30-hour edit limit.
 pastEditWindow :: NominalDiffTime
-pastEditWindow = -25 * 3600
+pastEditWindow = -31 * 3600
 
 -- The code row keeps its sent time, so the service still tries an edit the core refuses.
 backdateTrackerItem :: ChatController -> Int64 -> IO ()
