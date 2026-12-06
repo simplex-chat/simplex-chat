@@ -1829,7 +1829,7 @@ fun BoxScope.ChatItemsList(
   // not using reversedChatItems inside to prevent possible derivedState bug in Compose when one derived state access can cause crash asking another derived state
   val mergedItems = remember(developerTools) {
     derivedStateOf {
-      MergedItems.create(chatsCtx.chatItems.value.asReversed(), unreadCount, revealedItems.value, chatsCtx.chatState, developerTools)
+      MergedItems.create(chatsCtx, unreadCount, revealedItems.value, developerTools)
     }
   }
   val reversedChatItems = remember { derivedStateOf { chatsCtx.chatItems.value.asReversed() } }
