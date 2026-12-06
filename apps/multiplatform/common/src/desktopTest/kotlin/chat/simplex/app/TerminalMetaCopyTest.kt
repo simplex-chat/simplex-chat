@@ -26,7 +26,7 @@ import chat.simplex.common.views.chat.item.MarkdownText
 import chat.simplex.common.views.chat.item.metaReserveCopy
 import chat.simplex.common.views.chat.item.reserveSpaceForMeta
 import chat.simplex.common.views.helpers.generalGetString
-import chat.simplex.res.MR
+import chat.simplex.res.*
 import kotlinx.datetime.Clock
 import kotlin.math.abs
 import kotlin.test.Test
