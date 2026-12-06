@@ -21,7 +21,7 @@ Every run builds the core library, and the backend when it's asked for, from the
 | `core-armv7a` (opt-in) | `build-core.sh` with `armv7a`: `lib:simplex-chat` and `lib:support` for armv7a-android, with GHC 8.10.7; the emulator uses only arm64 | skipped when reused, about 75–85 min not |
 | `app-armv7a` (opt-in) | after `core-armv7a`: the debug APK for armeabi-v7a only, as `chat.simplex.app.debug` named SimpleX Debug, so that it installs beside the released app; uploaded without a test | about 7 min |
 
-Results are artifacts: `android-smoke-test` (numbered screenshots, the accessibility tree and the text of each, `steps.log`, `checks.txt`, logcat as `app.log`, `emulator.log`, and after a failed test the emulator's crash reports in `emulator-crashes/`), `android-release-smoke-test`, `android-claude-test`, and the backend's logs; `android-app`, the APK for manual tests and the Claude job, and `android-app-armeabi-v7a`, the 32-bit APK for manual tests, are kept 14 days. The job summaries list the checks and the Claude usage.
+Results are artifacts: `android-smoke-test` (numbered screenshots, the accessibility tree and the text of each, `steps.log`, `checks.txt`, logcat as `app.log`, `emulator.log`, and after a failed test the emulator's crash reports in `emulator-crashes/`), `android-release-smoke-test`, `android-claude-test`, and the backend's logs; `android-app`, the APK for manual tests and the Claude job, `android-app-arm64-v8a`, the same APK as `chat.simplex.app.debug` named SimpleX Debug, so that it installs beside the released app, and `android-app-armeabi-v7a`, the 32-bit APK for manual tests, are kept 14 days. The job summaries list the checks and the Claude usage.
 
 ## The emulator
 
