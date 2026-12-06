@@ -445,13 +445,11 @@ console_command() {
 }
 
 picture_named_with_emoji() {
-  local made=$UI_OUT/pictures preview
-  convert -size 16x16 "xc:rgb(20,120,230)" "$made/preview.png"
-  preview=$(base64 -w 0 "$made/preview.png")
+  local made=$UI_OUT/pictures
   printf 'cp /data/local/tmp/one-colour.jpg "files/app_files/\360\237\214\210.jpg"\n' > "$made/copy.sh"
   adb push "$made/one-colour.jpg" "$made/copy.sh" /data/local/tmp/ > /dev/null
   adb shell run-as "$package" sh /data/local/tmp/copy.sh
-  console_command "/_create *1 json [{\"filePath\":\"\\ud83c\\udf08.jpg\",\"msgContent\":{\"type\":\"image\",\"text\":\"\",\"image\":\"data:image/png;base64,$preview\"}}]"
+  console_command "/_create *1 json [{\"filePath\":\"\\ud83c\\udf08.jpg\",\"msgContent\":{\"type\":\"image\",\"text\":\"\",\"image\":\"\"}}]"
   "$ui" click-text "Private notes" 10
   "$ui" wait Image 20
   sleep 3
