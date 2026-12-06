@@ -58,6 +58,7 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -214,6 +215,39 @@ class Base64ImagePainterTest {
     assertEquals(IntSize(301, 199), base64BitmapSize("data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg)))
     assertNull(base64BitmapSize(Base64.getEncoder().encodeToString(jpeg)))
     assertNull(base64BitmapSize("data:image/jpg;base64," + Base64.getEncoder().encodeToString(jpeg.copyOf(20))))
+  }
+
+  @Test
+  fun testGifWebpBmpAndTiffPictureSizesAreReadFromTheirHeaders() {
+    for ((format, size) in listOf("gif" to IntSize(4, 2), "webp" to IntSize(128, 128), "bmp" to IntSize(16, 16), "tiff" to IntSize(16, 8))) {
+      assertEquals(size, base64BitmapSize(recordedDataUri(format)), format)
+    }
+    for (format in listOf("gif", "bmp", "tiff")) {
+      assertEquals(IntSize(301, 199), base64BitmapSize(dataUri(format, encodeImage(301, 199, format))), format)
+    }
+    val headers = mapOf(
+      "lossless WebP" to littleEndian(25) { put("RIFF".toByteArray()).putInt(17).put("WEBPVP8L".toByteArray()).putInt(5).put(0x2f).putInt(300 or (198 shl 14)) },
+      "extended WebP" to littleEndian(30) { put("RIFF".toByteArray()).putInt(22).put("WEBPVP8X".toByteArray()).putInt(10).putInt(0).putShort(300).put(0).putShort(198).put(0) },
+      "top-down BMP" to littleEndian(26) { put("BM".toByteArray()).putInt(0).putInt(0).putInt(54).putInt(40).putInt(301).putInt(-199) },
+      "OS/2 BMP" to littleEndian(22) { put("BM".toByteArray()).putInt(0).putInt(0).putInt(26).putInt(12).putShort(301).putShort(199) },
+      "little-endian TIFF" to littleEndian(34) { put("II*\u0000".toByteArray()).putInt(8).putShort(2).putShort(256).putShort(3).putInt(1).putShort(301).putShort(0).putShort(257).putShort(4).putInt(1).putInt(199) }
+    )
+    for ((name, header) in headers) {
+      assertEquals(IntSize(301, 199), base64BitmapSize(dataUri("x", header)), name)
+    }
+    assertEquals(listOf(), core.opened.toList())
+  }
+
+  @Test
+  fun testRefusedPictureWithoutASizeInItsHeaderIsShownAtTheSizeOfTheErrorPicture() {
+    val avif = recordedDataUri("avif")
+    assertNull(base64BitmapSize(avif))
+    lateinit var painter: Base64ImagePainter
+    scene { Image(rememberBase64ImagePainter(avif).also { painter = it }, null, Modifier.fillMaxSize()) }.use { scene ->
+      assertTrue(scene.renderUntil { painter.bitmap != null })
+      assertSame(errorImageBitmap, painter.bitmap)
+      assertEquals(Size(errorImageBitmap.width.toFloat(), errorImageBitmap.height.toFloat()), painter.intrinsicSize)
+    }
   }
 
   @Test
@@ -594,6 +628,10 @@ class Base64ImagePainterTest {
     val header = ByteBuffer.allocate(33).put(png(1, 1).copyOf(8)).putInt(13).put(ihdr).putInt(crc).array()
     return pngDataUri(header)
   }
+
+  private fun dataUri(format: String, bytes: ByteArray): String = "data:image/$format;base64," + Base64.getEncoder().encodeToString(bytes)
+
+  private fun littleEndian(size: Int, write: ByteBuffer.() -> Unit): ByteArray = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(write).array()
 
   private fun encodeImage(width: Int, height: Int, format: String): ByteArray {
     val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
