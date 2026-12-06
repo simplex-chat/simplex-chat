@@ -105,7 +105,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 #### app workflows
 
 - Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core.
-- CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds the 32-bit core and app (`armv7a`), and ios-sim also runs for the ios scope or a core change, with `previews` unless its own CI files changed ([ios](#ios)). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
+- CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds the 32-bit core and app (`armv7a`) and builds each core a second time to compare the two builds (`reproduce`), and ios-sim also runs for the ios scope or a core change, with `previews` unless its own CI files changed ([ios](#ios)). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
 
 #### packages
@@ -277,6 +277,7 @@ Pushes start none of the app workflows. build.yml runs each for a pull request t
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
 | `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), uploaded without a test |
+| `reproduce` | — | — | also each core library built again on another runner, in another order of directory entries; the run fails when the two builds differ ([reproducible cores](android/README.md#reproducible-cores)) |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 
@@ -285,6 +286,7 @@ gh workflow run ios-sim.yml --ref <branch>
 gh workflow run ios-sim.yml --ref <branch> -f claude=true
 gh workflow run desktop-linux.yml --ref <branch> -f claude=true -f backend=true -f release=true
 gh workflow run android-emu.yml --ref <branch> -f claude=true
+gh workflow run android-emu.yml --ref <branch> -f armv7a=true -f reproduce=true
 ```
 
 A newer run of a workflow on the same branch cancels the older one.

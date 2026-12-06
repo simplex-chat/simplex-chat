@@ -1535,6 +1535,7 @@ jobs:
     uses: ./.github/workflows/android-emu.yml
     with:
       armv7a: true
+      reproduce: true
 
   desktop-linux:
     needs: maybe-release

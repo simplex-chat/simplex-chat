@@ -2,7 +2,7 @@
 
 # Builds the aarch64 or armv7a Android core (libsimplex.so with the libraries it needs) with Nix, as
 # scripts/android/build-android.sh does, and packs them as scripts/android/download-libs.sh lays them out.
-# Usage: scripts/ci/android/build-core.sh <output .tar.gz> [aarch64|armv7a]
+# Usage: scripts/ci/android/build-core.sh <output .tar.gz> [aarch64|armv7a] [directory hash seed]
 # Installs the Nix version that build-android.sh pins, in single-user mode, with the zw3rk Hydra's cache, which
 # builds these jobs for master: without it, the toolchain and every dependency would be compiled too.
 
@@ -11,7 +11,18 @@ set -euo pipefail
 nix_ver=nix-2.22.0
 nix_hash=4fed7db867186c01ce2a2077da4a6950ed16232efbf78d0cd19700cff80559f9
 arch=${2:-aarch64}
+hash_seed=${3:-}
 jobs=(".#hydraJobs.x86_64-linux.$arch-android:lib:simplex-chat")
+
+mount_nix_with_hash_seed() {
+  sudo truncate -s 100G /nix.img
+  sudo mkfs.ext4 -q -F -E hash_seed="$hash_seed" /nix.img
+  sudo mkdir -p /nix
+  sudo mount -o loop /nix.img /nix
+  sudo chown "$USER" /nix
+  mkdir /nix/tmp
+  export TMPDIR=/nix/tmp
+}
 
 install_nix() {
   local tmp
@@ -40,6 +51,9 @@ EOF
 
 mkdir -p "$(dirname "$1")"
 out="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+if [ -n "$hash_seed" ]; then
+  mount_nix_with_hash_seed
+fi
 install_nix
 pkg=$(mktemp -d)
 for job in "${jobs[@]}"; do
