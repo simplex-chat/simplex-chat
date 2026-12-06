@@ -241,12 +241,20 @@ class Base64ImagePainterTest {
   @Test
   fun testRefusedPictureWithoutASizeInItsHeaderIsShownAtTheSizeOfTheErrorPicture() {
     val avif = recordedDataUri("avif")
+    val errorPictureSize = Size(errorImageBitmap.width.toFloat(), errorImageBitmap.height.toFloat())
     assertNull(base64BitmapSize(avif))
     lateinit var painter: Base64ImagePainter
-    scene { Image(rememberBase64ImagePainter(avif).also { painter = it }, null, Modifier.fillMaxSize()) }.use { scene ->
-      assertTrue(scene.renderUntil { painter.bitmap != null })
-      assertSame(errorImageBitmap, painter.bitmap)
-      assertEquals(Size(errorImageBitmap.width.toFloat(), errorImageBitmap.height.toFloat()), painter.intrinsicSize)
+    whileDecoderIsBusy { release ->
+      scene { Image(rememberBase64ImagePainter(avif).also { painter = it }, null, Modifier.fillMaxSize()) }.use { scene ->
+        scene.render()
+        assertNull(painter.bitmap)
+        assertEquals(errorPictureSize, painter.intrinsicSize)
+        release()
+        awaitDecodedPictures()
+        assertTrue(scene.renderUntil { painter.bitmap != null })
+        assertSame(errorImageBitmap, painter.bitmap)
+        assertEquals(errorPictureSize, painter.intrinsicSize)
+      }
     }
   }
 
