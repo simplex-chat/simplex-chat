@@ -5,7 +5,6 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
-import android.security.keystore.StrongBoxUnavailableException
 import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.generalGetString
 import chat.simplex.res.*
@@ -82,7 +81,6 @@ internal class Cryptor: CryptorInterface {
         else -> return null
       }
     } else {
-      // isInsideSecureHardware does not distinguish StrongBox, which createSecretKey only requests on API 31+
       @Suppress("DEPRECATION")
       if (keyInfo.isInsideSecureHardware) MR.strings.keystore_key_storage_tee else MR.strings.keystore_key_storage_software
     }
@@ -91,13 +89,6 @@ internal class Cryptor: CryptorInterface {
 
   private fun createSecretKey(alias: String): SecretKey? {
     if (keyStore.containsAlias(alias)) return getSecretKey(alias)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      try {
-        return generateKey(keySpec(alias).setIsStrongBoxBacked(true))
-      } catch (e: StrongBoxUnavailableException) {
-        Log.i(TAG, "StrongBox is unavailable, using default keystore: ${e.message}")
-      }
-    }
     return generateKey(keySpec(alias))
   }
 
