@@ -37,6 +37,10 @@ case "$platform" in
     libs=$PWD/apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-$(uname -m)
     gcc -O2 -o "$out/animation-memory" "$here/animation-memory.c" "$libs"/libHSrts*_thr-*.so -L"$libs" -lsimplex -Wl,-rpath,"$libs"
     measure "desktop, Linux x86_64" run_on_runner 500x1165
+    convert -size 2000x2000 "xc:rgb(230,120,20)" "$out/still.png"
+    convert -size 2000x2000 "xc:rgb(230,120,20)" "xc:rgb(20,120,230)" -set delay 10 -loop 0 "$out/outside-bounds.gif"
+    echo "### A picked animation outside the bounds of animations, desktop" | tee -a "$out/summary.md"
+    run_on_runner picked still.png outside-bounds.gif 500 1165 | sed 's/^/- /' | tee -a "$out/summary.md"
     ;;
   android)
     libs=$PWD/apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a

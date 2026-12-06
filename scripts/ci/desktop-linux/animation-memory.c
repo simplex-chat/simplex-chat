@@ -13,6 +13,8 @@ typedef struct {
     int32_t colour_profile;
 } chat_image_info;
 
+#define RECEIVED_MEMORY_MIB 128
+
 #ifdef __ANDROID__
 void __svfscanf(void) {}
 void __vfwscanf(void) {}
@@ -26,6 +28,7 @@ void reallocarray(void) {}
 
 extern void hs_init_with_rtsopts(int *argc, char **argv[]);
 extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
+extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
 extern void chat_image_close(void *image);
 
@@ -45,15 +48,33 @@ static long status_mib(const char *field) {
     return kb / 1024;
 }
 
+static int open_picked_animation(const char *still, const char *animation, int max_w, int max_h) {
+    chat_image_info info = {0};
+    void *image = chat_image_open_picked_file(still, max_w, max_h, &info);
+    if (!image) {
+        printf("picked picture not opened: status %d\n", info.status);
+        return 1;
+    }
+    chat_image_close(image);
+    long peak = status_mib("VmPeak:");
+    image = chat_image_open_picked_file(animation, max_w, max_h, &info);
+    long grown = status_mib("VmPeak:") - peak;
+    if (image) chat_image_close(image);
+    printf("picked animation outside the bounds of animations: status %d, VmPeak grew by %ld MiB\n", info.status, grown);
+    return info.status == 3 && grown < RECEIVED_MEMORY_MIB / 2 ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
     if (argc < 5) {
         fprintf(stderr, "usage: %s <animation> <box width> <box height> <count>...\n", argv[0]);
+        fprintf(stderr, "       %s picked <still> <animation> <box width> <box height>\n", argv[0]);
         return 2;
     }
     int rts_argc = 5;
     char *rts_argv[] = {"simplex", "+RTS", "-A64m", "-H64m", "-xn", NULL};
     char **rts = rts_argv;
     hs_init_with_rtsopts(&rts_argc, &rts);
+    if (strcmp(argv[1], "picked") == 0) return argc == 6 ? open_picked_animation(argv[2], argv[3], atoi(argv[4]), atoi(argv[5])) : 2;
     int max_w = atoi(argv[2]);
     int max_h = atoi(argv[3]);
     int opened = 0;
