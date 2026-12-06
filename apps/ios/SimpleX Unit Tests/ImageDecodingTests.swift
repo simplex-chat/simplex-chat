@@ -387,13 +387,13 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
-    func testAnimationStopsOnFrameError() async {
+    func testAnimationStopsOnFrameError() async throws {
         let animation = request()
         images.add(animation.source, .animation(4, 4, [20, -1, 20]))
         let shown = ShownImages()
         await playAnimation(animation) { shown.record($0) }
         XCTAssertEqual(shown.images.count, 1)
-        XCTAssertEqual(images.closed, 1)
+        try await waitFor { self.images.closed == 1 }
     }
 
     @MainActor
@@ -408,14 +408,14 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
-    func testAnimationStopsWhenItsReopeningIsSlow() async {
+    func testAnimationStopsWhenItsReopeningIsSlow() async throws {
         let animation = request()
         images.add(animation.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: 20), FakeFrame(duration: 20), FakeFrame(duration: -1)], openMs: 1100))
         let shown = ShownImages()
         await playAnimation(animation) { shown.record($0) }
         XCTAssertEqual(shown.images.count, 2)
         XCTAssertEqual(images.requests, [animation, animation])
-        XCTAssertEqual(images.closed, 2)
+        try await waitFor { self.images.closed == 2 }
     }
 
     @MainActor
@@ -425,7 +425,7 @@ final class ImageDecodingTests: XCTestCase {
         let shown = ShownImages()
         await playAnimation(animation) { shown.record($0) }
         XCTAssertEqual(shown.images.count, 2)
-        XCTAssertEqual(images.closed, 1)
+        try await waitFor { self.images.closed == 1 }
     }
 
     @MainActor
