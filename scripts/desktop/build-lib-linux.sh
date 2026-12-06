@@ -9,7 +9,7 @@ function readlink() {
 OS=linux
 ARCH="$(uname -m)"
 DATABASE_BACKEND="${1:-sqlite}"
-GHC_VERSION=9.14.1
+GHC_VERSION=9.14.2
 
 if [ "$ARCH" == "aarch64" ]; then
     COMPOSE_ARCH=arm64

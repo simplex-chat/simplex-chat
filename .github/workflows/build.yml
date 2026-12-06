@@ -60,7 +60,7 @@ jobs:
   variables:
     runs-on: ubuntu-latest
     outputs:
-      GHC_VER: 9.14.1
+      GHC_VER: 9.14.2
       JAVA_VER: 17
     steps:
       - name: Dummy job when we have just simple variables

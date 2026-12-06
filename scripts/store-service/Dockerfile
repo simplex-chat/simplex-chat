@@ -4,7 +4,7 @@
 # cache and needs about 15 GB.
 
 ARG UBUNTU=24.04
-ARG GHC=9.14.1
+ARG GHC=9.14.2
 ARG CABAL=3.16.1.0
 ARG NODE=24
 

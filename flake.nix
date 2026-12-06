@@ -1,6 +1,6 @@
 {
   description = "nix flake for simplex-chat";
-  inputs.haskellNix.url = "github:simplex-chat/haskell.nix/simplex";
+  inputs.haskellNix.url = "github:evgeny-simplex/haskell.nix/ep/ghc9142";
   inputs.nixpkgs.follows = "haskellNix/nixpkgs-2305";
   inputs.mac2ios.url = "github:zw3rk/mobile-core-tools";
   inputs.flake-utils.url = "github:numtide/flake-utils";
@@ -26,7 +26,7 @@
       }; in
       # `appendOverlays` with a singleton is identical to `extend`.
       let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26]; in
-      let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc9141", ... }: pkgs'.haskell-nix.project {
+      let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc9142", ... }: pkgs'.haskell-nix.project {
         inherit compiler-nix-name;
         index-state = "2026-11-28T00:00:00Z";
         # We need this, to specify we want the cabal project.
