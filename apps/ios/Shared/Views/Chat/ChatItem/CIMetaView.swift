@@ -45,6 +45,7 @@ struct CIMetaView: View {
                     showEdited: showEdited,
                     showViaProxy: showSentViaProxy,
                     showTimesamp: showTimestamp,
+                    showLive: terminal && chatItem.meta.isLive,
                     signedFileVerified: chatItem.file?.loaded,
                     showSignature: showSignature,
                     showFileEncryption: showFileEncryption
@@ -60,6 +61,7 @@ struct CIMetaView: View {
                         showEdited: showEdited,
                         showViaProxy: showSentViaProxy,
                         showTimesamp: showTimestamp,
+                        showLive: terminal && chatItem.meta.isLive,
                         signedFileVerified: chatItem.file?.loaded,
                         showSignature: showSignature,
                         showFileEncryption: showFileEncryption
@@ -116,6 +118,7 @@ func ciMetaText(
     showEdited: Bool = true,
     showViaProxy: Bool,
     showTimesamp: Bool,
+    showLive: Bool = false,
     signedFileVerified: Bool? = nil,
     showSignature: Bool = true,
     showFileEncryption: Bool = true,
@@ -132,9 +135,6 @@ func ciMetaText(
         }
     }
     let resolved = colorMode.resolve(color)
-    if meta.highPriority {
-        r = r + statusIconText("bell.fill", colorMode.resolve(primaryColor)) + joiner
-    }
     if showEdited, meta.itemEdited {
         r = r + statusIconText("pencil", resolved) + joiner
     }
@@ -152,7 +152,7 @@ func ciMetaText(
     }
     if showStatus {
         appendSpace()
-        if let (image, statusColor) = meta.itemStatus.statusIcon(color, paleColor ?? color, primaryColor) {
+        if let (image, statusColor) = meta.itemStatus.statusIcon(color, paleColor ?? color, primaryColor, highPriority: meta.highPriority) {
             let metaColor = if onlyOverrides && statusColor == color {
                 Color.clear
             } else {
@@ -176,6 +176,11 @@ func ciMetaText(
     } else if meta.msgVerified == .sigMissing {
         appendSpace()
         r = r + colored(Text(Image(systemName: "xmark.seal")), colorMode.resolve(.red))
+        space = separator
+    }
+    if showLive {
+        appendSpace()
+        r = r + colored(Text("LIVE"), resolved)
         space = separator
     }
     if showTimesamp {

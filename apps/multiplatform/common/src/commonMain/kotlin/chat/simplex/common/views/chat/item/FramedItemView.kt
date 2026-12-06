@@ -317,7 +317,7 @@ fun FramedItemView(
                     FramedItemHeader(stringResource(MR.strings.marked_deleted_description), true, painterResource(MR.images.ic_delete))
                   }
                 }
-              } else if (ci.meta.isLive) {
+              } else if (ci.meta.isLive && !terminal) {
                 FramedItemHeader(stringResource(MR.strings.live), false)
               }
             }

@@ -4294,7 +4294,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
     }
 
     public var hasHeaderAboveQuote: Bool {
-        isReport || meta.itemDeleted != nil || meta.isLive
+        isReport || meta.itemDeleted != nil
     }
 
     public var hasQuoteOrHeader: Bool {
@@ -4703,7 +4703,7 @@ public enum CIStatus: Decodable, Hashable {
         }
     }
 
-    public func statusIcon(_ metaColor: Color, _ paleMetaColor: Color, _ primaryColor: Color = .accentColor) -> (Image, Color)? {
+    public func statusIcon(_ metaColor: Color, _ paleMetaColor: Color, _ primaryColor: Color = .accentColor, highPriority: Bool) -> (Image, Color)? {
         switch self {
         case .sndNew: nil
         case let .sndSent(sndProgress):
@@ -4716,8 +4716,8 @@ public enum CIStatus: Decodable, Hashable {
         case .sndErrorAuth: (Image(systemName: "multiply"), .red)
         case .sndError: (Image(systemName: "multiply"), .red)
         case .sndWarning: (Image(systemName: "exclamationmark.triangle.fill"), .orange)
-        case .rcvNew: (Image(systemName: "circlebadge.fill"), primaryColor)
-        case .rcvRead: nil
+        case .rcvNew: (Image(systemName: highPriority ? "bell.fill" : "circlebadge.fill"), primaryColor)
+        case .rcvRead: highPriority ? (Image(systemName: "bell.fill"), metaColor) : nil
         case .invalid: (Image(systemName: "questionmark"), metaColor)
         }
     }

@@ -72,7 +72,7 @@ struct FramedItemView: View {
                         case .deleted:
                             framedItemHeader(icon: "trash", caption: Text("marked deleted").italic())
                         }
-                    } else if chatItem.meta.isLive {
+                    } else if chatItem.meta.isLive && !terminal {
                         framedItemHeader(caption: Text("LIVE"))
                     }
 

@@ -833,8 +833,7 @@ fun ChatItemView(
   }
 }
 
-val ChatItem.hasQuoteOrHeader: Boolean get() =
-  quotedItem != null || meta.itemForwarded != null || meta.itemDeleted != null || meta.isLive || isReport
+val ChatItem.hasQuoteOrHeader: Boolean get() = hasTerminalQuoteOrHeader || meta.isLive
 
 @Composable
 expect fun ReactionIcon(text: String, fontSize: TextUnit = TextUnit.Unspecified)
@@ -1511,7 +1510,8 @@ fun BubblePreview(content: @Composable () -> Unit) {
 @Preview
 @Composable
 fun PreviewChatItemView(
-  chatItem: ChatItem = ChatItem.getSampleData(1, CIDirection.DirectSnd(), previewDate, "hello")
+  chatItem: ChatItem = ChatItem.getSampleData(1, CIDirection.DirectSnd(), previewDate, "hello"),
+  showTimestamp: Boolean = true
 ) = BubblePreview {
   ChatItemView(
     chatsCtx = ChatModel.ChatsContext(secondaryContextFilter = null),
@@ -1553,7 +1553,7 @@ fun PreviewChatItemView(
     showMemberInfo = { _, _ ->},
     showChatInfo = {},
     showViaProxy = false,
-    showTimestamp = true,
+    showTimestamp = showTimestamp,
     preview = true,
     itemSeparation = ItemSeparation(timestamp = true, largeGap = true, null)
   )
@@ -1599,15 +1599,35 @@ fun PreviewChatItemViewEmptyLinesTerminal() = CompositionLocalProvider(LocalTerm
 
 @Preview
 @Composable
-fun PreviewChatItemViewHighPriority() {
-  val rcvItem = ChatItem.getSampleData(1, CIDirection.DirectRcv(), previewDate, "Tests passed: 211", CIStatus.RcvRead(), priority = 1)
-  val sndItem = ChatItem.getSampleData(2, CIDirection.DirectSnd(), previewDate, "Deployed to staging", CIStatus.SndSent(SndCIStatusProgress.Complete), priority = 1)
+fun PreviewChatItemViewHighPriority() = PreviewChatItemViewLayouts(
+  listOf(
+    ChatItem.getSampleData(1, CIDirection.DirectRcv(), previewDate, "Tests passed: 211", CIStatus.RcvNew(), priority = 1) to true,
+    ChatItem.getSampleData(2, CIDirection.DirectRcv(), previewDate, "Build is green", CIStatus.RcvRead(), priority = 1) to true,
+    ChatItem.getSampleData(3, CIDirection.DirectRcv(), previewDate, "Starting the release", CIStatus.RcvNew()) to true,
+    ChatItem.getSampleData(4, CIDirection.DirectSnd(), previewDate, "Deployed to staging", CIStatus.SndSent(SndCIStatusProgress.Complete), priority = 1) to true,
+    ChatItem.getSampleData(5, CIDirection.DirectRcv(), previewDate, "Tests failed: 2", CIStatus.RcvNew(), priority = 1) to false,
+    ChatItem.getSampleData(6, CIDirection.DirectRcv(), previewDate, "Fixing them now", CIStatus.RcvNew()) to true
+  )
+)
+
+@Preview
+@Composable
+fun PreviewChatItemViewLive() = PreviewChatItemViewLayouts(
+  listOf(
+    ChatItem.getSampleData(1, CIDirection.DirectRcv(), previewDate, "Checking the build", CIStatus.RcvRead(), itemLive = true) to true,
+    ChatItem.getSampleData(2, CIDirection.DirectRcv(), previewDate, "Running the tests", CIStatus.RcvRead(), itemLive = true) to false,
+    ChatItem.getSampleData(3, CIDirection.DirectRcv(), previewDate, "Tests started", CIStatus.RcvRead()) to true,
+    ChatItem.getSampleData(4, CIDirection.DirectRcv(), previewDate, "The build is green", CIStatus.RcvRead()) to true
+  )
+)
+
+@Composable
+private fun PreviewChatItemViewLayouts(items: List<Pair<ChatItem, Boolean>>) {
   Column {
     listOf("Classic layout" to false, "Terminal layout" to true).forEach { (layout, terminal) ->
       Text(layout, Modifier.padding(start = 20.dp, top = 8.dp), color = MaterialTheme.colors.secondary, fontSize = 13.sp)
       CompositionLocalProvider(LocalTerminalLayout provides terminal) {
-        PreviewChatItemView(rcvItem)
-        PreviewChatItemView(sndItem)
+        items.forEach { (item, showTimestamp) -> PreviewChatItemView(item, showTimestamp) }
       }
     }
   }
