@@ -7,6 +7,8 @@ module Bots.StoreService.ConfigTests where
 
 import Bots.StoreService.FakeEthNode (address)
 import StoreService.Config
+import StoreService.Store.Invoices (InvoiceKind (..))
+import StoreService.Web.Http (paymentConfigs)
 import Control.Logger.Simple (LogLevel (..))
 import Control.Monad (forM_, void)
 import qualified Data.ByteArray as BA
@@ -727,7 +729,7 @@ namesConfigTests = describe "StoreService names: config" $ do
   it "accepts [issuer] dev_keys beside Stripe test keys and a BTCPay on loopback" testDevKeysTestPayments
   it "refuses [issuer] dev_keys beside a live Stripe key or a remote BTCPay, naming which and quoting no key" testDevKeysLivePayments
   it "accepts Stripe test keys with [names] only on chain 31337 or 11155111, and live keys on any chain" testStripeTestKeysChain
-  it "reads [names_btcpay] and [names_stripe] into the names config apart from [btcpay] and [stripe], and refuses them without [names]" testNamesPayments
+  it "reads [names_btcpay] and [names_stripe] into the names config apart from [btcpay] and [stripe], gives names none of the badges' without them, and refuses them without [names]" testNamesPayments
 
 rpcUrl :: T.Text
 rpcUrl = "https://eth.example.org/v2/rpc-token-value"
@@ -771,11 +773,16 @@ inSection s kvs = ("[" <> s <> "]") : drop 1 kvs
 
 testNamesPayments :: IO ()
 testNamesPayments = do
-  Right ServiceConfig {btcpay = Just BTCPayConfig {bStoreId = badgesStore}, stripe = badgesStripe, names = Just NamesConfig {nBTCPay = Just BTCPayConfig {bHost, bStoreId}, nStripe = Just StripeConfig {sPublishableKey}}} <-
+  Right ServiceConfig {btcpay = Just BTCPayConfig {bStoreId = badgesStore}, stripe = badgesStripe, names = Just NamesConfig {nBTCPay = Just BTCPayConfig {bHost, bStoreId = namesStore}, nStripe = Just StripeConfig {sPublishableKey = namesKey}}} <-
     parseIni (namesIni namesSection (chainSection <> namesBTCPay <> namesStripe))
-  (badgesStore, isJust badgesStripe, bHost, bStoreId, sPublishableKey) `shouldBe` ("store-value", False, "https://btcpay.names.example.org", "names-store", "pk_test_names")
+  (badgesStore, isJust badgesStripe, bHost, namesStore, namesKey) `shouldBe` ("store-value", False, "https://btcpay.names.example.org", "names-store", "pk_test_names")
   NamesConfig {nBTCPay, nStripe} <- parsedNames namesSection chainSection
   (isJust nBTCPay, isJust nStripe) `shouldBe` (False, False)
+  Right both <- parseIni (namesIni namesSection (chainSection <> namesBTCPay <> namesStripe))
+  Right badgesOnly <- parseIni (namesIni namesSection chainSection)
+  let stores cfg kind = (bStoreId <$> fst (paymentConfigs cfg kind), sPublishableKey <$> snd (paymentConfigs cfg kind))
+  map (stores both) [IKBadge, IKName] `shouldBe` [(Just "store-value", Nothing), (Just "names-store", Just "pk_test_names")]
+  map (stores badgesOnly) [IKBadge, IKName] `shouldBe` [(Just "store-value", Nothing), (Nothing, Nothing)]
   void <$> parseIni (fullIni <> T.unlines namesBTCPay) `shouldReturn` Left "[names_btcpay] is set but [names] is absent, so nothing would use it"
   void <$> parseIni (fullIni <> T.unlines namesStripe) `shouldReturn` Left "[names_stripe] is set but [names] is absent, so nothing would use it"
   void <$> parseIni (namesIni namesSection (chainSection <> take 4 namesBTCPay)) `shouldReturn` Left "names_btcpay.webhook_secret is required"

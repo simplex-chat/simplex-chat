@@ -227,7 +227,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads at most a pass's share of the provider in a cleanup, carrying the rest to the next pass" testCleanupCapped
     it "runs the day's cleanup again at the next pass when reading its orders fails" testCleanupReadFails
     it "answers 503 for a name invoice while names are off, cancelling nothing" testNamesOff
-    it "makes a name invoice with a names provider and a badge invoice with a badges provider" testOrdersUseTheirProductsProviders
+    it "makes a name invoice with a names provider and a badge invoice with a badges provider, and refuses a name order without a names provider while badges sell" testOrdersUseTheirProductsProviders
   describe "codes only" $ do
     it "answers a name invoice 403 codes_only after its format and signature checks, reaching no provider and writing nothing" testInvoiceCodesOnly
     it "sells a badge as before" testBadgeCodesOnly
@@ -1969,8 +1969,9 @@ testOrdersUseTheirProductsProviders = withOrders $ \ctx0@Ctx {cStore} -> do
   withProviders (map refusing) id ctx0 $ \ctx -> do
     fst <$> placeOrder ctx aliceOrder `shouldReturn` 200
     badgeOrder ctx `shouldReturn` 503
-  withProviders id (map refusing) ctx0 $ \ctx -> do
-    fst <$> placeOrder ctx (bobOrder 1) `shouldReturn` 503
+  withProviders id (map refusing) ctx0 $ \ctx -> fst <$> placeOrder ctx (bobOrder 1) `shouldReturn` 503
+  withProviders id (const []) ctx0 $ \ctx -> do
+    fst <$> placeOrder ctx (bobOrder 2) `shouldReturn` 503
     badgeOrder ctx `shouldReturn` 200
 
 -- | Another server of the context with its badge and name providers changed.
