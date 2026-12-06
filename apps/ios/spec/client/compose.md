@@ -325,12 +325,12 @@ An edit opens with `ComposeState(editingItem:previewsOn:)`: the links of the edi
 |----------|------|-------------|
 | [`init(editingItem:previewsOn:)`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L91) | L91 | State of an edit, with the links before the link of its card cancelled |
 | [`forwardingItems()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L120) | L120 | State of a forward to the same chat, with the text and its link preview |
-| [`updateLinkPreview()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L320) | L320 | Transition of the link preview state |
-| [`linksBeforePreview()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L352) | L352 | The links of an edited message before the link of its card |
-| [`getMessageLinks()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L359) | L359 | Returns the first URL outside `cancelledLinks` and SimpleX links |
-| [`checkLinkPreview()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L374) | L374 | Content of the sent message: `.link` when the shown card is of the selected URL of the text |
-| [`cancelLinkPreview()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L1979) | L1979 | Cancels the card |
-| [`loadLinkPreview()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L1984) | L1984 | Requests the preview of the loading link from the core after 1.5 s |
+| [`updateLinkPreview()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L330) | L330 | Transition of the link preview state |
+| [`linksBeforePreview()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L362) | L362 | The links of an edited message before the link of its card |
+| [`getMessageLinks()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L369) | L369 | Returns the first URL outside `cancelledLinks` and SimpleX links |
+| [`checkLinkPreview()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L384) | L384 | Content of the sent message: `.link` when the shown card is of the selected URL of the text |
+| [`cancelLinkPreview()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L2037) | L2037 | Cancels the card |
+| [`loadLinkPreview()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L2042) | L2042 | Requests the preview of the loading link from the core after 1.5 s |
 | [`apiGetLinkPreview()`](../../Shared/Model/SimpleXAPI.swift#L527) | L527 | Sends `/_link preview <uri>`; on failure returns no preview |
 
 ### Behavior
@@ -372,7 +372,7 @@ When `chat.chatInfo.groupInfo?.useRelays == true` (channel mode), compose behave
 - [`send()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L1498) passes `sendAsGroup: true` to `apiSendMessages` when `useRelays && memberRole >= .owner`
 - [`forwardItems()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L1526) passes `sendAsGroup: true` to `apiForwardChatItems` under same condition
 - Placeholder text shows "Broadcast" instead of "Message" (via `sendMessageView()` `placeholder:` parameter)
-- Share Extension ([`ShareAPI.swift`](../../SimpleX%20SE/ShareAPI.swift#L71)) uses the same `sendAsGroup` expression
+- Share Extension ([`ShareAPI.swift`](../../SimpleX%20SE/ShareAPI.swift#L39)) uses the same `sendAsGroup` expression
 
 ### Subscriber Compose
 - [`userCantSendReason`](../../SimpleXChat/ChatTypes.swift#L1566) returns `("you are subscriber", nil)` when `useRelays && memberRole == .observer`
