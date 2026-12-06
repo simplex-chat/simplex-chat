@@ -1,6 +1,6 @@
 # Goals in session groups: decisions
 
-The owner's decisions, each with the owner's words, made on 2026-12-06. A place is either a message in the SimpleX group of the Claude Code session, named by its item, or an answer saved on the plan's page, https://app.simplex.chat/artifacts/p/ep/plugin-goal, named by its question and, from its third draft, by the time of the answer in UTC. Words in quotation marks are as written, by the owner, on the page or by the lead; restated words, condensed, have no quotation marks. On what the owner left open, the lead decided the whole goal after a summary of the context (D11), and the owner confirmed it.
+The owner's decisions, each with the owner's words, made on 2026-12-06. A place is a message in the SimpleX group of the Claude Code session, named by its item, an answer saved on the plan's page, https://app.simplex.chat/artifacts/p/ep/plugin-goal, named by its question and, from its third draft, by the time of the answer in UTC, or a line of the page's panel "Decided" (D34). Words in quotation marks are as written, by the owner, on the page or by the lead; restated words, condensed, have no quotation marks. On what the owner left open, the lead decided the whole goal after a summary of the context (D11), and the owner confirmed it.
 
 ## Scope
 
@@ -47,6 +47,20 @@ The owner's decisions, each with the owner's words, made on 2026-12-06. A place 
 - Place: the plan's page, Q13, 19:02:56 UTC
 - Words: A, "As Claude Code: a new /goal TEXT replaces the goal in every state, with “Goal set: TEXT”; up to 4,000 characters …; stop, off, reset, none and cancel work as clear; …; refused with “Session N is not running.” while Claude Code is not running, and with “Claude Code's own goal is set; …” while that is set; an edit of the /goal message is ignored; menu entry “Set a goal for Claude”.", with the note "why would you ignore an edit to the goal message? I think it should be accepted." The parts of the option left out of the quote, as the plan's question Q13 stated them, condensed: a longer TEXT is refused with `A goal is limited to 4000 characters (got N).`; Claude gets the `/goal` message as a prompt from its sender; after the goal's end, the ended goal is removed from the board and the short description at `/goal clear`; while Claude Code does not run, `/goal` alone and `/goal clear` are handled. The reply `Goal set: TEXT` of the option is replaced by the ✅ reaction of D23.
 - Shapes: R10, R14
+
+### D33 (Q27). An accepted edit, confirmed by `✅ Goal set`
+- Decision: an accepted edit of the goal's message into another `/goal TEXT` is confirmed by a small reply `✅ Goal set` to the edited message.
+- Date: 2026-12-06
+- Place: the plan's page, Q27, 23:05:52 UTC
+- Words: A, "A small “✅ Goal set” reply to the edited message.", to the question "Confirming an edit of the goal's message", whose line "Today" was "Claude's ✅ is already on the /goal message, so a second ✅ shows nothing new."
+- Shapes: R10
+
+### D31 (Q25). The goal cleared by an edit of its message into another text, or by its deletion
+- Decision: when the goal's message is edited into a text that is not `/goal TEXT`, or deleted, the goal is cleared, as by `/goal clear`, and no more reminders are sent. Claude replies `✅ Goal cleared` in small print to the edited message, or posts it without a quote after the deletion. Claude gets the edit marked edited, as today.
+- Date: 2026-12-06
+- Place: the plan's page, Q25, 23:05:29 UTC
+- Words: B, "The goal is cleared, as by /goal clear, with a small “✅ Goal cleared” reply to the edited message, or without a quote after a deletion." The parts of the option left out of the quote, as the plan's question Q25 stated them, condensed: no more reminders are sent; Claude gets the edit marked edited, as today.
+- Shapes: R10
 
 ### D15 (Q4). No reminders while Claude Code's own goal is set
 - Decision: while Claude Code's own goal is set, the plugin sends no reminders, and Claude replies to `/goal` in the group that Claude Code's goal is cleared in its terminal.
@@ -148,6 +162,13 @@ The owner's decisions, each with the owner's words, made on 2026-12-06. A place 
 - Words: B, "No limit: a check-in every 2 hours for as long as the job runs.", with the note "background job can be stalled, reminder would unstall it. I'd change reminder text to make sure claude checks it and not just replies "waiting"."
 - Shapes: R8
 
+### D30 (Q24). The reminder held for monitors of MCP servers and WebSockets, in a second pull request
+- Decision: while a monitor of an MCP server or of a WebSocket runs, the reminder is held, as for a background command, with the check-ins of D22 and D27; the plugin follows such a monitor from the start of Claude Code's Monitor tool to the monitor's end. Such a monitor is also reported as background work: the session is shown as `⚙️ N · NAME: working in the background`, as for a background command. Both are built in a second pull request, after two checks in Claude Code that the plugin sees the monitor's end; until then, a reminder is sent after each answer while only such a monitor runs.
+- Date: 2026-12-06
+- Place: the plan's page, Q24, 23:06:37 UTC
+- Words: B, "They hold reminders too, as shell commands, tracked from the Monitor tool's start to its end; in a second pull request, after two checks in Claude Code that the end is visible to the plugin. Until then, A.", with the note "so we need to add these tasks as reported too." The question's line "Today", by the lead: "Claude Code reports “working in the background” only for background shell commands, also shell monitors; monitors of MCP servers and WebSockets are other task types it does not report." Option A: "They do not hold reminders: a reminder follows each answer while one runs."
+- Shapes: R8
+
 ### D10. Claude's own small silent line
 - Decision: Claude's profile posts the reminder in the group, as a small silent line `↻ goal reminder` replying to the `/goal` message; no separate member posts it.
 - Date: 2026-12-06
@@ -222,6 +243,13 @@ The owner's decisions, each with the owner's words, made on 2026-12-06. A place 
 - Words: A, with the note "goal status should be small print. Show all statuses.". The option, condensed: the pause line `⏸️ Goal paused: 3 turns without a tool use. Send a message here to continue.`, with an alert; the option's text of the reminder is replaced by D28. Then "ok, cool, and plugin itself then would post small size messages to show goal status, correct?"; the lead's answer, condensed: yes: the ✅ reaction on `/goal` and `/goal clear`; `↻ goal reminder`, silent; `goal blocked: REASON`, `goal completed: REASON` and `goal failed: REASON` when Claude calls the tool; `▶️ Goal resumed`; the pause line with an alert; the status reply to the goal's message for `/goal` alone. The owner: "yes, approved, I think you need to write implementation plan first? or is it done already?" D1 of the session alerts plan, condensed: a message is important when Claude stops progressing until a person acts.
 - Shapes: R5, R7, R12
 
+### D29 (Q23). Every line of the goal, a reply to the goal's message
+- Decision: the line of Claude's report, the pause line and `▶️ Goal resumed` are replies to the goal's message, as the reminder (D4) and the reply to `/goal` alone (D23) are, so the goal is shown in the quote of every line of the goal.
+- Date: 2026-12-06
+- Place: the plan's page, Q23, 23:04:33 UTC
+- Words: A, "All of them reply to the goal's message. Every goal line carries the goal in its quote; tapping it jumps to the goal.", to the question "Which goal lines reply to the goal's message"; the lines are named in its line "Decided": "the plugin posts the report line, the pause line and “▶️ Goal resumed” in small print."
+- Shapes: R12
+
 ## The board
 
 ### D18 (Q10). The goal's state on the board and in the short description
@@ -232,8 +260,29 @@ The owner's decisions, each with the owner's words, made on 2026-12-06. A place 
 - Shapes: R1, R15
 
 ### D25 (Q15, Q20). A blocked or paused goal in the first line
-- Decision: while the goal is blocked or paused, the first line of the session's message is `🟠 N · NAME: goal blocked` or `🟠 N · NAME: goal paused`, and the line of details has no goal; with pending approvals, both are in the first line, as `🟠 N · NAME: goal blocked, 1 approval`. Otherwise the first line is `🟢 N · NAME: working` between an answer and its reminder, and Claude Code's own state, `⚙️ N · NAME: working in the background`, while the reminder is held for a background job, as today; the line of details has the group's goal, and Claude Code's goal, as today, while the group has none or while Claude Code's own goal is set.
+- Decision: while the goal is blocked or paused and Claude Code runs (D32), the first line of the session's message is `🟠 N · NAME: goal blocked` or `🟠 N · NAME: goal paused`, and the line of details has no goal; with pending approvals, both are in the first line, as `🟠 N · NAME: goal blocked, 1 approval`. Otherwise the first line is `🟢 N · NAME: working` between an answer and its reminder, and Claude Code's own state, `⚙️ N · NAME: working in the background`, while the reminder is held for a background job, as today; the line of details has the group's goal, and Claude Code's goal, as today, while the group has none or while Claude Code's own goal is set.
 - Date: 2026-12-06
 - Place: the plan's page, Q15, 19:05:10 UTC, and Q20, answered between 19:11 and 19:14 UTC
 - Words: Q15, B, "“🟠 N · NAME: goal blocked” or “goal paused” as the first line, and no goal in the details line. The reason shows in the first line, which the chat list previews; approvals and a blocked goal at once need a rule for which one the first line names." The option B differs from the option A only while the goal is blocked or paused; the rest of A, condensed: between an answer and its reminder, `🟢 N · NAME: working`; while the reminder is held for a background command, `⚙️ N · NAME: working in the background`, as today; the line of details has the group's goal, and Claude Code's goal, as today, while the group has none or while Claude Code's own goal is set. Q20, A, "Both in the first line: “🟠 N · NAME: goal blocked, 1 approval”."
 - Shapes: R15
+
+### D32 (Q26). A blocked or paused goal while Claude Code does not run
+- Decision: while Claude Code does not run, a session whose goal is blocked or paused is shown as any stopped session: `⚪ N · NAME: stopped`, with `goal blocked` or `goal paused` in its line of details, and its message is deleted from the board 23 hours after its post.
+- Date: 2026-12-06
+- Place: the plan's page, Q26, 23:05:47 UTC
+- Words: A, "“⚪ N · NAME: stopped”, with “goal blocked” or “goal paused” in the details line, leaving the board after 23 hours as any stopped session."
+- Shapes: R15
+
+## Details accepted on the page
+
+### D34. Details as in Claude Code or as decided above
+- Decision: these details:
+  - Claude replies `No goal set` to `/goal clear` without a goal;
+  - while Claude Code's own goal is set, `/goal` in any form, `/goal` alone and `/goal clear` included, is refused with `Claude Code's own goal is set; clear it in its terminal with /goal clear.`;
+  - after `/resume` of another conversation, the whole goal is added to the next reminder, as after `/clear` (D20);
+  - after a restart, the plugin starts no turn (D20);
+  - the reminder is not held while teammates of an agent team work, until the plugin follows teammates.
+- Date: 2026-12-06
+- Place: the plan's page, the last line of its panel "Decided"; accepted without a note, with the answers to Q23 to Q27, 23:04:33 to 23:06:37 UTC
+- Words: the line, by the lead: "Details, as Claude Code or as decided above (say so in the note if any is wrong): /goal clear without a goal replies “No goal set”; while Claude Code's own goal is set, /goal in any form replies “Claude Code's own goal is set; clear it in its terminal with /goal clear.”; after /resume of another conversation the next reminder carries the goal, as after /clear; after a restart no turn starts by itself; teammates do not hold reminders until the plugin follows them." The owner left no note.
+- Shapes: R8, R9, R10, R14

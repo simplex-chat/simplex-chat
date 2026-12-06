@@ -84,7 +84,7 @@
 <text x="434" y="380.1" font-size="13" fill="#3a3a3a">After the answer, in place of the</text>
 <text x="434" y="397.1" font-size="13" fill="#3a3a3a">reminder, the plugin's line with</text>
 <text x="434" y="414.1" font-size="13" fill="#3a3a3a">Claude's reason: small print, with an</text>
-<text x="434" y="431.1" font-size="13" fill="#3a3a3a">alert (D12, D16). Its quote: Q23.</text>
+<text x="434" y="431.1" font-size="13" fill="#3a3a3a">alert (D12, D16). Its quote: D29.</text>
 <path d="M392 471.2 L404 471.2 L408 471.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
 <circle cx="418" cy="471.2" r="9" fill="#d9730d"/>
 <text x="418" y="475.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
@@ -96,7 +96,7 @@
 <circle cx="418" cy="581.4" r="9" fill="#d9730d"/>
 <text x="418" y="585.4" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">4</text>
 <text x="434" y="585.9" font-size="13" fill="#3a3a3a">▶️ Goal resumed, small and silent (D16).</text>
-<text x="434" y="602.9" font-size="13" fill="#3a3a3a">Its quote: Q23.</text>
+<text x="434" y="602.9" font-size="13" fill="#3a3a3a">Its quote: D29.</text>
 <path d="M392 685.2 L404 685.2 L408 685.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
 <circle cx="418" cy="685.2" r="9" fill="#d9730d"/>
 <text x="418" y="689.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">5</text>
