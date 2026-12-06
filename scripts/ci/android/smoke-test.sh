@@ -169,9 +169,12 @@ switch_of() {
     awk -v y="$y" '$2 <= y && y <= $2 + $4 { print $1 + int($3 / 2), $2 + int($4 / 2); exit }'
 }
 
-# The user picker's button in the toolbar, before the list has chats: chats show the same profile image placeholder.
+# The user picker's button in the toolbar, left of the chats that show the same profile image placeholder.
 open_settings() {
-  "$ui" click-text "profile image placeholder" 10
+  local x y
+  "$ui" wait "profile image placeholder" 10
+  read -r x y < <("$ui" text | sed -n 's/^\([0-9]*\),\([0-9]*\) profile image placeholder$/\1 \2/p' | sort -n | head -n 1)
+  "$ui" click "$x" "$y"
   "$ui" click-text "Settings" 10
 }
 
@@ -418,7 +421,7 @@ pick_in_system_photo_picker() {
   "$ui" click-text "Create group" 10
   "$ui" wait "Enter group name" 10
   group_picture system "Photo taken on" system-picker-group
-  back_to "$search_field" || fail "no chat list after the group picture"
+  back_to "profile image placeholder" || fail "no chat list after the group picture"
   adb shell pm enable --user 0 "$photos"
 }
 
@@ -436,7 +439,7 @@ console_command() {
   "$ui" click-text "Send Message" 10
   sleep 3
   "$ui" shot console
-  back_to "$search_field"
+  "$ui" relaunch
 }
 
 picture_named_with_emoji() {
