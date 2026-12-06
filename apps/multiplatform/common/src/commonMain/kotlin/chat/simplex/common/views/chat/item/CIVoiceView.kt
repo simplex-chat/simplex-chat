@@ -198,9 +198,6 @@ private fun VoiceLayout(
         VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, sizeMultiplier, play, pause, longClick, receiveFile)
         Row(Modifier.weight(1f, false), verticalAlignment = Alignment.CenterVertically) {
           DurationText(text, PaddingValues(start = 8.sp.toDp()), true)
-          if (playbackInProgress) {
-            PlaybackSpeedButton(speed, circleColor(sent), PaddingValues(start = 8.sp.toDp()), onSpeedChanged)
-          }
           Slider(MaterialTheme.colors.background, PaddingValues(start = 7.sp.toDp()))
         }
       }
@@ -213,9 +210,6 @@ private fun VoiceLayout(
         Spacer(Modifier.width(6.sp.toDp() * sizeMultiplier))
         VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
         DurationText(text, PaddingValues(start = 12.sp.toDp() * sizeMultiplier))
-        if (playbackInProgress) {
-          PlaybackSpeedButton(speed, if (sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote, PaddingValues(start = 12.sp.toDp()), onSpeedChanged)
-        }
         Row { Slider(if (ci.chatDir.sent) sentColor else receivedColor, sliderPadding) }
       }
     }
@@ -225,14 +219,14 @@ private fun VoiceLayout(
           Row(Modifier.weight(1f, false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
             Spacer(Modifier.height(56.sp.toDp() * sizeMultiplier))
             Slider(MaterialTheme.colors.background, PaddingValues(end = DEFAULT_PADDING_HALF + 3.dp))
-            if (playbackInProgress) {
-              PlaybackSpeedButton(speed, circleColor(sent), PaddingValues(end = 12.sp.toDp()), onSpeedChanged)
-            }
             DurationText(text, PaddingValues(end = 12.sp.toDp() * sizeMultiplier))
           }
           VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
         }
-        Box(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier, end = 6.sp.toDp() * sizeMultiplier)) {
+        Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier, end = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          if (playbackInProgress) {
+            PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged)
+          }
           CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
         }
       }
@@ -245,19 +239,26 @@ private fun VoiceLayout(
           VoiceControlsLayout(sliderPadding) {
             VoiceMsgIndicator(file, audioPlaying.value, sent, false, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
             DurationText(text, PaddingValues(start = 12.sp.toDp() * sizeMultiplier))
-            if (playbackInProgress) {
-              PlaybackSpeedButton(speed, circleColor(sent), PaddingValues(start = 12.sp.toDp()), onSpeedChanged)
-            }
             Row { Slider(MaterialTheme.colors.background, sliderPadding) }
           }
           if (inlineMeta != null) {
-            Box(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier)) {
+            Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
               inlineMeta()
+              if (playbackInProgress) {
+                PlaybackSpeedButton(speed, Alignment.CenterStart, onSpeedChanged)
+              }
             }
           }
         }
       }
-      if (hasText) VoiceRow(null) else ItemWithMeta(meta = { CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp) }, gapBelowCard = terminalReactionsGap(ci).toDp()) { VoiceRow(it) }
+      val terminal = LocalTerminalLayout.current
+      if (hasText) VoiceRow(null) else ItemWithMeta(meta = {
+        if (terminal && playbackInProgress) {
+          PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged)
+        } else {
+          CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+        }
+      }, gapBelowCard = terminalReactionsGap(ci).toDp()) { VoiceRow(it) }
     }
   }
 }
@@ -308,30 +309,22 @@ private fun DurationText(text: State<String>, padding: PaddingValues, smallView:
 }
 
 @Composable
-fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, fill: Color, padding: PaddingValues, onSpeedChanged: (PlaybackSpeed) -> Unit) {
+fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpeedChanged: (PlaybackSpeed) -> Unit) {
   val current = speed.value
   val showMenu = remember { mutableStateOf(false) }
   val showAllSpeeds = remember { mutableStateOf(false) }
   val description = stringResource(MR.strings.voice_playback_speed)
-  Box(Modifier.padding(padding)) {
+  Box {
     Box(
       Modifier
-        .defaultMinSize(minHeight = 48.dp)
         .combinedClickable(role = Role.Button, onClick = { onSpeedChanged(current.next) }, onLongClick = { showMenu.value = true })
         .onRightClick { showMenu.value = true }
         .semantics { contentDescription = description; stateDescription = current.text },
-      contentAlignment = Alignment.Center
+      contentAlignment = alignment
     ) {
-      Box(
-        Modifier
-          .clip(RoundedCornerShape(percent = 50))
-          .background(fill)
-          .padding(horizontal = 9.sp.toDp(), vertical = 5.sp.toDp())
-          .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center
-      ) {
+      Box(Modifier.clearAndSetSemantics {}, contentAlignment = alignment) {
         PlaybackSpeed.entries.forEach { SpeedText(it, Color.Transparent) }
-        SpeedText(current, if (current == PlaybackSpeed.X1) MaterialTheme.colors.secondary else MaterialTheme.colors.primary)
+        SpeedText(current, MaterialTheme.colors.primary)
       }
     }
     DefaultDropdownMenu(showMenu) {
@@ -349,7 +342,7 @@ fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, fill: Color, padding: Paddi
 
 @Composable
 private fun SpeedText(speed: PlaybackSpeed, color: Color) {
-  Text(speed.text, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+  Text(speed.text, color = color, fontSize = 12.sp, maxLines = 1)
 }
 
 @Composable

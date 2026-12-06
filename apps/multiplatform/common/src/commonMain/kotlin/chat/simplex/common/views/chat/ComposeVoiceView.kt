@@ -90,9 +90,6 @@ fun ComposeVoiceView(
             color = MaterialTheme.colors.secondary,
           )
         }
-        if (audioPlaying.value || progress.value in 1 until duration.value) {
-          PlaybackSpeedButton(speed, MaterialTheme.appColors.sentQuote, PaddingValues(start = 12.dp)) { AudioPlayer.setSpeed(it, speed, filePath) }
-        }
         Spacer(Modifier.weight(1f))
         if (cancelEnabled) {
           IconButton(

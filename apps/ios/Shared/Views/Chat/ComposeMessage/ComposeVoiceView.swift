@@ -103,9 +103,6 @@ struct ComposeVoiceView: View {
                     }
                 }
                 VoiceMessagePlayerTime(recordingTime: recordingTime ?? 0, playbackState: $playbackState, playbackTime: $playbackTime)
-                if playbackState != .noPlayback {
-                    PlaybackSpeedButton(speed: $playbackSpeed, fill: theme.appColors.sentQuote)
-                }
                 Spacer()
                 if cancelEnabled {
                     cancelButton()

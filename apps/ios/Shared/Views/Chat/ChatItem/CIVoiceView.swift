@@ -34,9 +34,6 @@ struct CIVoiceView: View {
                     player()
                     playerTime()
                         .allowsHitTesting(false)
-                    if playbackInProgress {
-                        speedButton()
-                    }
                     if showsSlider {
                         playbackSlider()
                     }
@@ -47,18 +44,25 @@ struct CIVoiceView: View {
                         if showsSlider {
                             playbackSlider()
                         }
-                        if playbackInProgress {
-                            speedButton()
-                        }
                         playerTime()
                         player()
                     }
                     .frame(alignment: .trailing)
-                    metaView().padding(.trailing, 10)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        if playbackInProgress {
+                            speedButton(.trailing)
+                        }
+                        metaView()
+                    }
+                    .padding(.trailing, 10)
                 }
             } else {
                 ItemWithMeta {
-                    metaView()
+                    if terminal && playbackInProgress {
+                        speedButton(.trailing)
+                    } else {
+                        metaView()
+                    }
                 } content: { inlineMeta in
                     VStack (alignment: .leading, spacing: 6) {
                         if #available(iOS 16, *) {
@@ -72,7 +76,13 @@ struct CIVoiceView: View {
                             .frame(alignment: .leading)
                         }
                         if let inlineMeta {
-                            inlineMeta.padding(.leading, -6)
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                inlineMeta
+                                if playbackInProgress {
+                                    speedButton(.leading)
+                                }
+                            }
+                            .padding(.leading, -6)
                         }
                     }
                 }
@@ -94,16 +104,13 @@ struct CIVoiceView: View {
     @ViewBuilder private func controls() -> some View {
         player()
         playerTime()
-        if playbackInProgress {
-            speedButton()
-        }
         if showsSlider {
             playbackSlider()
         }
     }
 
-    private func speedButton() -> some View {
-        PlaybackSpeedButton(speed: $playbackSpeed, fill: terminal ? chatItemFrameContextColor(chatItem, theme) : chatItemFrameColor(chatItem, theme))
+    private func speedButton(_ alignment: Alignment) -> some View {
+        PlaybackSpeedButton(speed: $playbackSpeed, alignment: alignment)
     }
 
     private func player() -> some View {
@@ -234,7 +241,7 @@ struct VoiceMessagePlayerTime: View {
 struct PlaybackSpeedButton: View {
     @EnvironmentObject var theme: AppTheme
     @Binding var speed: PlaybackSpeed
-    var fill: Color
+    var alignment: Alignment
 
     var body: some View {
         Menu {
@@ -243,17 +250,15 @@ struct PlaybackSpeedButton: View {
                 speedPicker(PlaybackSpeed.allCases)
             }
         } label: {
-            ZStack {
+            ZStack(alignment: alignment) {
                 ForEach(PlaybackSpeed.allCases, id: \.self) { Text($0.text).hidden() }
-                Text(speed.text).foregroundColor(speed == .x1 ? theme.colors.secondary : theme.colors.primary)
+                Text(speed.text).foregroundColor(theme.colors.primary)
             }
             .fixedSize()
-            .font(.footnote.weight(.semibold))
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(fill, in: Capsule())
-            .frame(minHeight: 44)
+            .font(.caption)
+            .padding(.vertical, 14)
             .contentShape(Rectangle())
+            .padding(.vertical, -14)
         } primaryAction: {
             speed = speed.next
         }

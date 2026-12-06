@@ -54,9 +54,6 @@ struct FramedCIVoiceView: View {
             .foregroundColor(theme.colors.secondary)
             .fixedSize()
             .frame(minWidth: 50, alignment: .leading)
-            if .playing == playbackState || (playbackTime ?? 0) > 0 {
-                PlaybackSpeedButton(speed: $playbackSpeed, fill: chatItemFrameContextColor(chatItem, theme))
-            }
             if .playing == playbackState || (playbackTime ?? 0) > 0 || !allowMenu {
                 playbackSlider()
             }
