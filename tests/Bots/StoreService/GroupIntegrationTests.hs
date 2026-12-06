@@ -169,7 +169,7 @@ namesBootTests = do
   it "boots codes-only, refusing a malformed name order 400 and answering code orders and code checks, the badges shell as built and /api/config in codes mode" testNamesBootCodesOnly
   it "boots with [names] and [chain], routing fixed /api/name paths ahead of a search, find ahead of registrations, the community terms, the signing read and registrations to GET, the selection of a name, a reveal and a retry to POST, a path no route knows and a taken order's code to 404, and each route under its limit, shared by the routes of that limit" testNamesBoot
   it "searches with the configured price floor, answering a price at it and 503 to one cent under it" testNamesBootPriceFloor
-  it "checks a name against the list for the pages of app.simplex.domains, as the list is changed while the service runs, every name free without a list, and 404 without [names], and logs no label" testNameCheck
+  it "checks a name against the list and the paid orders for the pages of app.simplex.domains, as the list is changed while the service runs, refusing another Origin, a listed name free without a list, and 404 without [names], and logs no label" testNameCheck
 
 testDevKeysWarned :: HasCallStack => TestParams -> IO ()
 testDevKeysWarned _ = do

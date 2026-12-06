@@ -1341,8 +1341,8 @@ none of the checks of its network. Its answers have
 without a preflight. A client's network has 60 checks a minute, and the label is not logged. Without
 `[names]`, the route is not found.
 
-Pages of app.simplex.domains that ask the service begin no registration without its answer, also while it is
-stopped for the console. A service with this route is deployed before them, and an earlier build is not
+The pages of app.simplex.domains begin no registration without its answer, also while the service is stopped
+for the console. A service with this route is deployed before them, and an earlier build is not
 deployed while they are in use.
 
 ### Dispute days

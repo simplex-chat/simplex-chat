@@ -44,7 +44,6 @@ content-type text/plain
   while they are in use: without an answer, the pages begin no registration.
 - A `text/plain` request with `POST` is sent by browsers without a preflight.
 - The label and the body are not logged.
-- The minimum length of a name is not checked.
 
 ```mermaid
 sequenceDiagram
@@ -55,7 +54,7 @@ sequenceDiagram
   D->>W: POST /api/name/check, the label
   W->>W: Origin, method, limit, body
   W->>L: the label against the entries, as for an order
-  W->>S: the label's hash against the paid orders
+  W->>S: the label's hash against the paid orders, when the list does not refuse it
   W-->>D: unavailable, true when either holds it
 ```
 
@@ -63,7 +62,7 @@ sequenceDiagram
 
 | Who | Can | Limited by |
 |---|---|---|
-| a client | ask about many labels, to learn the list's entries or the names paid for | 60 checks a minute per client network; the same answers come from orders and from the search's `taken` |
+| a client | ask about many labels | 60 checks a minute per client network |
 | a client | send large or malformed bodies | 8192 bytes; labels over 63 characters answered without a comparison |
 | a third-party page | ask through its visitors' browsers, using up the checks of their networks | a request with another `Origin`, which browsers set and pages cannot change, refused before the limit; the answer given only to app.simplex.domains |
 | an admin or owner of the managed group | refuse names in the pages by an entry of the list, as for orders | the group's admins and owners are operators; each change of the list is logged |
@@ -93,5 +92,5 @@ StoreService.Web.Server
 | a malformed body, with its text absent from the log | GroupIntegrationTests |
 | the header, exactly once, on 200, 400, 405 and 429, and absent from another route's answer | GroupIntegrationTests |
 | 60 requests with another `Origin` refused 403, the network's next check answered; the pages' `Origin` answered | GroupIntegrationTests |
-| every label free while `unavailable_file` is unset; 404 without `[names]`; the route in the table of limits | GroupIntegrationTests |
+| a listed label free while `unavailable_file` is unset; 404 without `[names]`; the route in the table of limits | GroupIntegrationTests |
 | the label of an unpaid order free, of a paid order unavailable, also in capitals, and free again once its month ends | GroupIntegrationTests |
