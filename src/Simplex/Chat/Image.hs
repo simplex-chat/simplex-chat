@@ -38,7 +38,7 @@ import Codec.Picture.JPEGTurbo (encodeRGB)
 import qualified Codec.Picture.STBIR as STBIR
 import qualified Codec.Picture.Sandbox as Sandbox
 import qualified Codec.Picture.Spng as Spng
-import Control.Exception (evaluate, finally, onException)
+import Control.Exception (evaluate, finally)
 import Control.Monad (forM, forM_, guard, unless, when, (<=<))
 import Control.Monad.Except (ExceptT (..), liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
@@ -176,13 +176,16 @@ openDisplayImage limits box s = runExceptT $ do
     plan = displayPlan box s
 
 openPickedImage :: (Int, Int) -> ByteString -> IO (Either String DisplayImage)
-openPickedImage box s = openDisplayImage pickedImageLimits box s >>= traverse checkReceived
+openPickedImage box s =
+  openDisplayImage pickedImageLimits box s >>= \case
+    Right image@DisplayImage {displayInfo = ImageInfo {shownFrames = FirstFrame}} -> do
+      closeDisplayImage image
+      openDisplayImage receivedImageLimits box s >>= \case
+        Left _ -> fmap beyondReceivedLimits <$> openDisplayImage pickedImageLimits box s
+        received -> pure received
+    opened -> pure opened
   where
-    checkReceived image@DisplayImage {displayInfo = info@ImageInfo {shownFrames = FirstFrame}} =
-      (openDisplayImage receivedImageLimits box s `onException` closeDisplayImage image) >>= \case
-        Right received -> image <$ closeDisplayImage received
-        Left _ -> pure image {displayInfo = info {shownFrames = FirstFrameBeyondReceivedLimits}}
-    checkReceived image = pure image
+    beyondReceivedLimits image@DisplayImage {displayInfo} = image {displayInfo = displayInfo {shownFrames = FirstFrameBeyondReceivedLimits}}
 
 displayPlan :: (Int, Int) -> ByteString -> Sandbox.ImageHeader -> (Sandbox.Playback, (Int, Int))
 displayPlan box s header@Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount}
