@@ -31,8 +31,7 @@ import Data.Set (Set)
 import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Text.Encoding (encodeUtf8)
-import qualified Data.Text.IO as TIO
+import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import Data.Time.Clock (NominalDiffTime, UTCTime, diffUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM, iso8601Show)
 import Simplex.Messaging.Eth.Address (Address, unAddress)
@@ -66,13 +65,11 @@ data Screening = Screened (Maybe UTCTime) | Listed [ListedAddress]
 data ListLine = LLSource Text UTCTime | LLAddress ListedHash ListedAddress | LLBlank
 
 parseSanctions :: Text -> Either String SanctionsList
-parseSanctions = fmap collect . mapM listLine . zip [1 :: Int ..] . T.lines
+parseSanctions content = mapM listLine (zip [1 :: Int ..] $ T.lines content) >>= collect
   where
-    collect ls =
-      SanctionsList
-        { slSources = [(source, at) | LLSource source at <- ls],
-          slHashes = M.fromListWith (flip (<>)) [(h, [a]) | LLAddress h a <- ls]
-        }
+    collect ls = case [(source, at) | LLSource source at <- ls] of
+      [] -> Left "no source line"
+      slSources -> Right SanctionsList {slSources, slHashes = M.fromListWith (flip (<>)) [(h, [a]) | LLAddress h a <- ls]}
     listLine (n, l)
       | T.null (T.strip l) = Right LLBlank
       | otherwise = either (\e -> Left $ "line " <> show n <> ": " <> e) Right $ case T.splitOn "\t" l of
@@ -102,7 +99,6 @@ screenOwner sanctions owner = case sanctions of
     pure $ case M.lookup (LHEvm $ unAddress owner) slHashes of
       Just listed -> Listed listed
       Nothing -> Screened $ if null slSources then Nothing else Just $ minimum $ map snd slSources
-{-# INLINE screenOwner #-}
 
 sanctionsPass :: Sanctions -> (Text -> IO ()) -> IO ()
 sanctionsPass s@Sanctions {sFile, sList, sAlerted} report = do
@@ -110,8 +106,9 @@ sanctionsPass s@Sanctions {sFile, sList, sAlerted} report = do
   now <- getCurrentTime
   SanctionsList {slSources} <- readTVarIO sList
   let old = [T.concat ["sanctions: the ", source, " list was read at ", T.pack (iso8601Show at), ", more than 2 days ago; sales continue"] | (source, at) <- slSources, diffUTCTime now at > maxListAge]
+      missing = ["sanctions: the " <> source <> " list is not in " <> T.pack sFile <> "; sales continue" | not (null slSources), source <- listSources, source `notElem` map fst slSources]
       none = ["sanctions: no list is read from " <> T.pack sFile <> ", so no wallet is screened; sales continue" | null slSources]
-      problems = maybe id (:) unread $ old <> none
+      problems = maybe id (:) unread $ old <> missing <> none
   new <- atomically $ do
     seen <- readTVar sAlerted
     writeTVar sAlerted $ S.fromList problems
@@ -124,18 +121,23 @@ runSanctionsReads s report = forever $ (sanctionsPass s report `catchOwn'` \e ->
 readChanged :: Sanctions -> IO (Maybe Text)
 readChanged Sanctions {sFile, sList, sFileTime} =
   E.try (getModificationTime sFile) >>= \case
-    Left (e :: E.IOException) -> pure $ Just $ "sanctions: " <> file <> " cannot be read, so the last list read is kept: " <> tshow e
+    Left e -> pure $ Just $ unreadable e
     Right modified ->
       readTVarIO sFileTime >>= \case
         Just seen | seen == modified -> pure Nothing
         _ ->
-          E.try (TIO.readFile sFile) >>= \case
-            Left (e :: E.IOException) -> pure $ Just $ "sanctions: " <> file <> " cannot be read, so the last list read is kept: " <> tshow e
-            Right text -> case parseSanctions text of
+          E.try (B.readFile sFile) >>= \case
+            Left e -> pure $ Just $ unreadable e
+            Right bytes -> case either (const $ Left "not UTF-8") parseSanctions $ decodeUtf8' bytes of
               Left e -> pure $ Just $ "sanctions: " <> file <> " is malformed, so the last list read is kept: " <> T.pack e
               Right l -> Nothing <$ atomically (writeTVar sList l >> writeTVar sFileTime (Just modified))
   where
     file = T.pack sFile
+    unreadable :: E.IOException -> Text
+    unreadable e = "sanctions: " <> file <> " cannot be read, so the last list read is kept: " <> tshow e
+
+listSources :: [Text]
+listSources = ["ofac", "seco", "uk"]
 
 maxListAge :: NominalDiffTime
 maxListAge = 2 * 86400

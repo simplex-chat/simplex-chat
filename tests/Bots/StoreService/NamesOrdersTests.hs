@@ -925,20 +925,31 @@ evmHash :: Address -> Text
 evmHash = T.drop 2 . hex . unAddress
 
 testOwnerListed :: IO ()
-testOwnerListed = withOrders $ \ctx@Ctx {cRandom, cStore, cOrders = OrdersEnv {oeSanctions}} -> do
+testOwnerListed = withOrders $ \ctx@Ctx {cNode = node, cRandom, cStore, cOrders = OrdersEnv {oeSanctions}} -> do
   Just sanctions@Sanctions {sFile} <- pure oeSanctions
   ownerC <- addressFromPrivateKey cRandom keyC
   let listedOrder = aliceOrder {oOwner = addressText ownerC, oKey = keyC}
+      LabelHash bakers = labelHash "alicebakers"
+      screenedAt = Just $ posixSecondsToUTCTime 1796464800
+  answerCall node (registrarOf node) (selector "nameExpires(uint256)" <> bakers) $ Returns $ uint256 (0 :: Int)
+  answerCall node fakeNamePolicy (selector "reservedNames(bytes32)" <> bakers) $ Returns $ uint256 (0 :: Int)
+  void $ placed ctx aliceOrder {oLabel = "dynamis", oPrice = 20000, oSecret = secretOf 2}
   TIO.writeFile sFile $ T.unlines ["# ofac 2026-12-06T10:00:00Z 1", "# seco 2026-12-05T10:00:00Z 1", "evm:" <> evmHash ownerC <> "\t" <> addressText ownerC <> "\tofac:1 seco:2"]
   sanctionsPass sanctions (\_ -> pure ())
   (code, issued) <- issueCode ctx 8 2 id
-  placeOrder ctx listedOrder `shouldReturn` refusedWith 403 "address_refused"
-  register ctx code listedOrder `shouldReturn` refusedWith 403 "address_refused"
-  stubCalls (cStub ctx) `shouldReturn` []
+  calls <- stubCalls (cStub ctx)
+  invoiceRefused <- placeOrder ctx listedOrder
+  invoiceRefused `shouldBe` refusedWith 403 "address_refused"
+  answerFixture "invoice-address-refused" invoiceRefused
+  codeRefused <- register ctx code listedOrder
+  codeRefused `shouldBe` refusedWith 403 "address_refused"
+  answerFixture "register-address-refused" codeRefused
+  stubCalls (cStub ctx) `shouldReturn` calls
   pcReservedBy <$> readCode ctx issued `shouldReturn` Nothing
   void $ placed ctx aliceOrder
-  withConnection cStore (\db -> map snd <$> (DB.query_ db "SELECT registration_id, sanctions_read_at FROM sx_badge_service_name_registrations" :: IO [(Text, Maybe UTCTime)]))
-    `shouldReturn` [Just $ posixSecondsToUTCTime 1796464800]
+  void $ registered ctx code aliceOrder {oLabel = "alicebakers", oSecret = secretOf 3}
+  withConnection cStore (\db -> DB.query_ db "SELECT label, sanctions_read_at FROM sx_badge_service_name_registrations ORDER BY label" :: IO [(Text, Maybe UTCTime)])
+    `shouldReturn` [("alicebakers", screenedAt), ("alicebakery", screenedAt), ("dynamis", Nothing)]
 
 testSanctionsFile :: IO ()
 testSanctionsFile = do
@@ -957,7 +968,9 @@ testSanctionsFile = do
   parseSanctions (T.unlines ["# ofac 2026-12-06T10:00:00Z 1", "evm:abab\t0xabab\tofac:1"]) `shouldBe` Left "line 2: a hash of another length or not hex"
   parseSanctions "# ofac yesterday 1\n" `shouldBe` Left "line 1: a source line without an ISO 8601 time"
   parseSanctions "0xabab ofac:1\n" `shouldBe` Left "line 1: neither a source line nor a hash, an address and its entries"
-  parseSanctions "xmr:abab\t44d\tofac:1\n" `shouldBe` Left "line 1: a hash other than evm: or btc:"
+  parseSanctions "# ofac 2026-12-06T10:00:00Z 1\nxmr:abab\t44d\tofac:1\n" `shouldBe` Left "line 2: a hash other than evm: or btc:"
+  parseSanctions "" `shouldBe` Left "no source line"
+  parseSanctions (evmKey <> "\t0xabab\tofac:1\n") `shouldBe` Left "no source line"
 
 testSanctionsPass :: IO ()
 testSanctionsPass = do
@@ -980,7 +993,10 @@ testSanctionsPass = do
     taken `shouldReturn` []
     TIO.writeFile path $ T.unlines ["# ofac " <> isoAt now <> " 1", "# seco " <> isoAt (addUTCTime (-3 * 86400) now) <> " 0", "evm:" <> evmHash listed <> "\t" <> ownerAText <> "\tofac:1"]
     pass
-    taken `shouldReturn` ["sanctions: the seco list was read at " <> isoAt (addUTCTime (-3 * 86400) now) <> ", more than 2 days ago; sales continue"]
+    taken
+      `shouldReturn` [ "sanctions: the seco list was read at " <> isoAt (addUTCTime (-3 * 86400) now) <> ", more than 2 days ago; sales continue",
+                       "sanctions: the uk list is not in " <> T.pack path <> "; sales continue"
+                     ]
     screenOwner (Just s) listed `shouldReturn` Listed [ListedAddress ownerAText "ofac:1"]
     pass
     taken `shouldReturn` []
@@ -988,6 +1004,11 @@ testSanctionsPass = do
     setModificationTime path (addUTCTime 60 now)
     pass
     taken `shouldReturn` ["sanctions: " <> T.pack path <> " is malformed, so the last list read is kept: line 1: a source line without an ISO 8601 time"]
+    screenOwner (Just s) listed `shouldReturn` Listed [ListedAddress ownerAText "ofac:1"]
+    TIO.writeFile path ""
+    setModificationTime path (addUTCTime 120 now)
+    pass
+    taken `shouldReturn` ["sanctions: " <> T.pack path <> " is malformed, so the last list read is kept: no source line"]
     screenOwner (Just s) listed `shouldReturn` Listed [ListedAddress ownerAText "ofac:1"]
     removeFile path
     pass

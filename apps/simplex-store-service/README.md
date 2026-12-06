@@ -1331,9 +1331,10 @@ made: a listed owner is answered `403 address_refused` before any invoice or cod
 the group is told the owner and the list entries. Each order records the oldest read time of the
 list's sources it was screened against, `sanctions_read_at`.
 
-A file that is missing, unreadable or malformed leaves the last list read in use. Such a file, a
-source read more than 2 days ago, and a list with no source are told to the group once while they
-last; sales continue. Without the setting no address is screened, and the service logs a warning at
+A file that is missing, unreadable, not UTF-8, without a source line or with a malformed line leaves
+the last list read in use. Such a file, a source read more than 2 days ago, one of ofac, seco and uk
+absent from the file, and no list read are each told to the group once while they last; sales
+continue. Without the setting no address is screened, and the service logs a warning at
 startup.
 
 ### Dispute days

@@ -798,9 +798,9 @@ createWaitingRegistration db new method price testerOpens =
   insertRegistration db new PWaiting price (Just method) Nothing (methodDisputeDays method) testerOpens
 
 rechooseWaiting :: DB.Connection -> NameRegistrationOrder -> NewRegistration -> ServicePaymentMethod -> UTCTime -> IO VersionWrite
-rechooseWaiting db r@NameRegistrationOrder {nrId = RegistrationId rid} NewRegistration {nrgOrder, nrgReveal, nrgOrderHash} method now =
+rechooseWaiting db r@NameRegistrationOrder {nrId = RegistrationId rid} NewRegistration {nrgOrder, nrgReveal, nrgOrderHash, nrgListsAt} method now =
   updateRegistration db r {nrDuration = ofDuration, nrCommitment = ofCommitment, nrSealed = ofSealed, nrReveal = Just nrgReveal} now >>= \case
-    w@(Written _) -> w <$ DB.execute db (mkQuery "UPDATE @name_registrations SET method = ?, dispute_days = ?, order_hash = ? WHERE registration_id = ?") (method, unDisputeDays $ methodDisputeDays method, nrgOrderHash, rid)
+    w@(Written _) -> w <$ DB.execute db (mkQuery "UPDATE @name_registrations SET method = ?, dispute_days = ?, order_hash = ?, sanctions_read_at = ? WHERE registration_id = ?") (method, unDisputeDays $ methodDisputeDays method, nrgOrderHash, nrgListsAt, rid)
     w -> pure w
   where
     OrderFields {ofDuration, ofCommitment, ofSealed} = nrgOrder

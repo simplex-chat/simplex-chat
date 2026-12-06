@@ -63,8 +63,8 @@ The list in memory:
 |---|---|---|---|
 | not configured | start | not configured | log a warning; every address is screened as not listed |
 | configured | start or a pass every 300 s, file read | read | `sList` replaced, `sFileTime` set |
-| configured | file missing, unreadable or malformed | kept | previous `sList` kept; alert once per reason and file time |
-| read | a source older than 2 days | read | alert once per source and read time; sales continue |
+| configured | file missing, unreadable, not UTF-8, without a source line, or with a malformed line | kept | previous `sList` kept; alert once while it lasts |
+| read | a source older than 2 days, or one of ofac, seco and uk absent | read | alert once while it lasts; sales continue |
 
 Pass, every 300 s:
 
@@ -72,7 +72,9 @@ Pass, every 300 s:
 mtime <- modification time of sFile
 if mtime /= sFileTime: parse sFile; Right l -> write sList l, sFileTime; Left e -> alert e
 for (source, at) in slSources: when now - at > 2 days -> alert "<source> read at <at>"
+for source in [ofac, seco, uk] absent from a non-empty slSources -> alert "<source> not in the file"
 when slSources is empty -> alert "no list read"
+an alert is sent when first seen, again only after a pass without it
 ```
 
 An order (POST /api/invoice of a name, POST /api/name/register):
@@ -80,7 +82,7 @@ An order (POST /api/invoice of a name, POST /api/name/register):
 ```
 screenOwner owner:
   Listed entries -> report to the group; refuse ORAddressListed
-  Screened at    -> the order's checks as before; the new registration holds nrgListsAt = at
+  Screened at    -> the order's checks as before; the new registration, or a waiting order sent again with another method, holds nrgListsAt = at
 ```
 
 ## 3. Flows
@@ -109,7 +111,7 @@ sequenceDiagram
 ## 4. Protocol and API
 
 - `403 {"type": "address_refused"}` answers an order whose owner address is listed, before any invoice.
-- The file format is that of [1-people.md](1-people.md), section 7. A line is `<hash> TAB <address> TAB <entries>`; `<hash>` is `evm:<40 hex>` or `btc:<40 or 64 hex>`. A header line is `# <source> <ISO 8601 time> <count>`. Any other line makes the file malformed.
+- The file format is that of [1-people.md](1-people.md), section 7, in UTF-8. A line is `<hash> TAB <address> TAB <entries>`; `<hash>` is `evm:<40 hex>` or `btc:<4 to 80 hex>`, a witness program of 2 to 40 bytes included. A header line is `# <source> <ISO 8601 time> <count>`. A file without a header line, or with any other line, is malformed.
 
 ## 5. Database
 
@@ -138,10 +140,10 @@ ALTER TABLE @name_registrations DROP COLUMN sanctions_read_at;
 
 | Rule | Test |
 |---|---|
-| R6 | the file parsed: headers, both hash kinds, several addresses of one hash, a malformed line |
-| R6, R9 | an owner listed as `evm:` refused with 403 `address_refused` for a paid and a code order, before any invoice; an owner of another hash placed |
-| R8 | a placed order's `sanctions_read_at` is the oldest source time; NULL without a list |
-| R5 | a pass re-reads a changed file; a source older than 2 days alerts once; a malformed file keeps the previous list and alerts once |
+| R6 | the file parsed: headers, both hash kinds, several addresses of one hash, a malformed line, a file without a header line |
+| R6, R9 | an owner listed as `evm:` refused with 403 `address_refused` for a paid and a code order, before any invoice or code reservation, with the answers recorded as fixtures; an owner of another hash placed |
+| R8 | a paid and a code order's `sanctions_read_at` is the oldest source time; NULL for an order placed without a list |
+| R5 | a pass re-reads a changed file; a source older than 2 days and an absent source alert once; a malformed or empty file keeps the previous list and alerts once; a missing file alerts once |
 | config | `[sanctions] addresses_file` read; an unknown key refused |
 
 ## 8. Order of work
