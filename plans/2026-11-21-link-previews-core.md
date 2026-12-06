@@ -2,7 +2,7 @@
 
 Repository: simplex-chat/simplex-chat.
 Branch: `ep/link-previews`.
-Base: master `20ee7cb14`, at which the citations hold. Merge base: master `d234df773`, merged into the branch in `a5b30c9ec`. simplexmq pinned at `5d0e735f` (cabal.project:23-24).
+Base: master `20ee7cb14`, at which the citations hold. Merge base: master `c98fb47cb`, merged into the branch in `93a5aadbe`. simplexmq pinned at `58b9ad47` (cabal.project:26-27).
 
 Citations: `mq:` is simplexmq at `5d0e735f`; other paths are in this repository at the base. `Kt:` is `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`.
 
