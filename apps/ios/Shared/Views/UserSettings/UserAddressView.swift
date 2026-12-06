@@ -886,14 +886,6 @@ struct SetSimplexDomainView: View {
             Section {
                 if editing {
                     Button {
-                        openBrowserAlert(uri: "https://simplex.domains")
-                    } label: {
-                        HStack {
-                            Text("How to register a name")
-                            Image(systemName: "arrow.up.right.circle")
-                        }
-                    }
-                    Button {
                         if let w = broadcastWarning, changed {
                             showAlert(w, actions: {[
                                 UIAlertAction(title: NSLocalizedString("Save", comment: "alert action"), style: .default) { _ in saveAndDismiss() },
@@ -914,7 +906,7 @@ struct SetSimplexDomainView: View {
                     }
                 }
             } footer: {
-                Text("SimpleX names can be registered at [simplex.domains](https://simplex.domains/)")
+                Text("Names can be registered at [simplex.domains](https://simplex.domains/)")
                     .foregroundColor(theme.colors.secondary)
                     .padding(.bottom)
             }

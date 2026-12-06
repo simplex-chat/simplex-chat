@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.*
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.*
-import chat.simplex.common.views.chat.item.openBrowserAlert
 import chat.simplex.common.views.helpers.*
 import chat.simplex.res.*
 import dev.icerock.moko.resources.compose.painterResource
@@ -164,13 +163,6 @@ fun SetSimplexDomainView(
       SectionDividerSpaced()
       SectionView {
         if (editing.value) {
-          SettingsActionItem(
-            painterResource(MR.images.ic_open_in_new),
-            stringResource(MR.strings.register_name_how),
-            { openBrowserAlert("https://simplex.domains", uriHandler) },
-            textColor = MaterialTheme.colors.primary,
-            iconColor = MaterialTheme.colors.primary
-          )
           SectionItemView({ if (broadcastWarning != null && !unchanged) AlertManager.shared.showAlertDialog(title = broadcastWarning, confirmText = generalGetString(MR.strings.save_verb), onConfirm = { doSave(close) }) else doSave(close) }, disabled = unchanged || saving.value || !isValid) {
             Text(
               stringResource(MR.strings.save_verb),
@@ -184,7 +176,7 @@ fun SetSimplexDomainView(
         }
       }
       SectionTextFooter(buildAnnotatedString {
-        append(generalGetString(MR.strings.simplex_names_registered_at))
+        append(generalGetString(MR.strings.names_registered_at))
         append(" ")
         withLink(LinkAnnotation.Url(SIMPLEX_DOMAINS_URL) { uriHandler.openUriCatching(SIMPLEX_DOMAINS_URL) }) {
           withStyle(SpanStyle(color = MaterialTheme.colors.primary)) {
