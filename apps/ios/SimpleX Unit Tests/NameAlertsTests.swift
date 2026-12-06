@@ -55,26 +55,26 @@ final class NameAlertsTests: RecordedAPITestCase {
         try await assertTexts(["Your name has expired", "Your name alice.simplex expired on January 1, 2026. Renew it before January 1, 2099.", "Renew", "Ok"])
         XCTAssertEqual(shownLocalChats, [])
         try await press("Renew")
-        try await assertTexts(["Open link?", "https://simplex.domains/#testing", "Cancel", "Open"])
+        try await assertTexts(["Open link?", "https://simplex.domains", "Cancel", "Open"])
     }
 
     @MainActor
     func testKnownNameAvailable() async throws {
         try recorded("names/plan-known-available")
         connect("@alice.simplex")
-        try await assertTexts(["Name no longer registered", "alice.simplex is available for registration for $20 for 2 years.", "Register", "Open chat", "Ok"])
+        try await assertTexts(["Name no longer registered", "alice.simplex is available for registration.", "Register", "Open chat", "Ok"])
         XCTAssertEqual(shownLocalChats, ["@2"])
         try await press("Register")
-        try await assertTexts(["Open link?", "https://simplex.domains/#testing", "Cancel", "Open"])
+        try await assertTexts(["Open link?", "https://simplex.domains", "Cancel", "Open"])
     }
 
     @MainActor
     func testOwnNameAvailable() async throws {
         try recorded("names/plan-own-available")
         connect("@alice.simplex")
-        try await assertTexts(["Your name has expired", "Your name alice.simplex is no longer registered. It is available for registration for $20 for 2 years.", "Re-register", "Ok"])
+        try await assertTexts(["Your name has expired", "Your name alice.simplex is no longer registered. It is available for registration.", "Re-register", "Ok"])
         try await press("Re-register")
-        try await assertTexts(["Open link?", "https://simplex.domains/#testing", "Cancel", "Open"])
+        try await assertTexts(["Open link?", "https://simplex.domains", "Cancel", "Open"])
     }
 
     @MainActor
@@ -102,7 +102,7 @@ final class NameAlertsTests: RecordedAPITestCase {
     func testNameAvailable() async throws {
         try recorded("names/error-available")
         connect("@nobody.simplex")
-        try await assertTexts(["Name not registered", "nobody.simplex is available for registration for $20 for 2 years.", "Register", "Ok"])
+        try await assertTexts(["Name not registered", "nobody.simplex is available for registration.", "Register", "Ok"])
     }
 
     @MainActor
