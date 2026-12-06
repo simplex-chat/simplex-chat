@@ -291,6 +291,7 @@ badgeWebTests = do
     it "takes the client from X-Forwarded-For only when it is trusted" testForwardedForOnlyWhenTrusted
     it "uses a forwarded client only when it parses as an IP address, an IPv4 one in its canonical form" testForwardedForMustBeAnAddress
     it "keys a client by its IPv4 /24 or IPv6 /48, an IPv4-mapped one by its IPv4 /24" testIPv6ClientKey
+    it "keeps no client address in memory, only its salted hash" testClientKeysHashed
     it "caps checkouts of every client together, counting only those that reach the provider" testInvoicesLimitForAll
     it "caps checkouts per IPv4 /24 and IPv6 /48 before the shared cap, so the refused ones take none of it" testCheckoutLimitPerNetwork
     it "admits a card checkout while the BTCPay ones are used up, the refused BTCPay ones taking none of the network's" testCardCheckoutPastSpentBTCPay
@@ -1967,6 +1968,13 @@ testIPv6ClientKey = bounded "IPv6 client key" $ withWebAppForwarded True $ \_ cl
   replicateM_ readsPerMinute $ from "192.0.2.44" `shouldReturn` 404
   from "::ffff:192.0.2.45" `shouldReturn` 429
   from "192.0.3.44" `shouldReturn` 404
+
+testClientKeysHashed :: IO ()
+testClientKeysHashed = bounded "client keys hashed" $ withWebAppForwarded True $ \env client -> do
+  _ <- webRequest client "GET" "/api/invoice/no-such-invoice" [("X-Forwarded-For", "192.0.2.44")]
+  keys <- Map.keys <$> readTVarIO (heBuckets (weHttp env))
+  keys `shouldSatisfy` (not . null)
+  keys `shouldSatisfy` all (not . ("192.0.2" `T.isInfixOf`))
 
 testInvoicesLimitForAll :: IO ()
 testInvoicesLimitForAll = bounded "checkouts for all" $ withSeededCheckout $ \client -> do
