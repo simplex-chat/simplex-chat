@@ -223,7 +223,7 @@ private fun VoiceLayout(
           }
           VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
         }
-        Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier, end = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier, end = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           if (playbackInProgress) {
             PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged)
           }
@@ -242,7 +242,7 @@ private fun VoiceLayout(
             Row { Slider(MaterialTheme.colors.background, sliderPadding) }
           }
           if (inlineMeta != null) {
-            Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               inlineMeta()
               if (playbackInProgress) {
                 PlaybackSpeedButton(speed, Alignment.CenterStart, onSpeedChanged)
@@ -680,7 +680,11 @@ fun PreviewVoiceMessagesTerminal() {
   SimpleXTheme {
     CompositionLocalProvider(LocalTerminalLayout provides true) {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PreviewVoiceMessage(sent = false, playing = false, progressMs = 0, speed = PlaybackSpeed.X1)
         PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X1)
+        PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X1_4)
+        PreviewVoiceMessage(sent = true, playing = false, progressMs = 0, speed = PlaybackSpeed.X1)
+        PreviewVoiceMessage(sent = true, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X1)
         PreviewVoiceMessage(sent = true, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X1_4)
       }
     }

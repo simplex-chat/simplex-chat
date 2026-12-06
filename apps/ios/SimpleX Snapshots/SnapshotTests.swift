@@ -1231,8 +1231,12 @@ struct VoicePlayback_Previews: PreviewProvider {
             voicePlayback(106, .directSnd, .playing, .x1_4)
             FramedVoicePlayback(chatItem: voiceItem(107, .directRcv))
             voicePlayback(108, .directRcv, .playing, .x1_4, smallViewSize: 36)
-            voicePlayback(109, .directRcv, .playing, .x1, terminal: true)
-            voicePlayback(110, .directSnd, .playing, .x1_4, terminal: true)
+            voicePlayback(109, .directRcv, .noPlayback, .x1, terminal: true)
+            voicePlayback(110, .directRcv, .playing, .x1, terminal: true)
+            voicePlayback(111, .directRcv, .playing, .x1_4, terminal: true)
+            voicePlayback(112, .directSnd, .noPlayback, .x1, terminal: true)
+            voicePlayback(113, .directSnd, .playing, .x1, terminal: true)
+            voicePlayback(114, .directSnd, .playing, .x1_4, terminal: true)
         }
     }
 }

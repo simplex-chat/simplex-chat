@@ -40,7 +40,6 @@ struct ComposeVoiceView: View {
     @State private var audioPlayer: AudioPlayer?
     @State private var playbackState: VoiceMessagePlaybackState = .noPlayback
     @State private var playbackTime: TimeInterval?
-    @State private var playbackSpeed: PlaybackSpeed = .x1
     @State private var startingPlayback: Bool = false
 
     private static let previewHeight: CGFloat = 55
@@ -87,6 +86,7 @@ struct ComposeVoiceView: View {
                     } label: {
                         playPauseIcon("play.fill", theme.colors.primary)
                     }
+                    Text(voiceMessageTime_(recordingTime))
                 case .playing:
                     Button {
                         audioPlayer?.pause()
@@ -94,6 +94,7 @@ struct ComposeVoiceView: View {
                     } label: {
                         playPauseIcon("pause.fill", theme.colors.primary)
                     }
+                    Text(voiceMessageTime_(playbackTime))
                 case .paused:
                     Button {
                         audioPlayer?.play()
@@ -101,8 +102,8 @@ struct ComposeVoiceView: View {
                     } label: {
                         playPauseIcon("play.fill", theme.colors.primary)
                     }
+                    Text(voiceMessageTime_(playbackTime))
                 }
-                VoiceMessagePlayerTime(recordingTime: recordingTime ?? 0, playbackState: $playbackState, playbackTime: $playbackTime)
                 Spacer()
                 if cancelEnabled {
                     cancelButton()
@@ -128,13 +129,9 @@ struct ComposeVoiceView: View {
                 audioPlayer?.stop()
                 playbackState = .noPlayback
                 playbackTime = TimeInterval(0)
-                playbackSpeed = .x1
             } else {
                 startingPlayback = false
             }
-        }
-        .onChange(of: playbackSpeed) { speed in
-            audioPlayer?.setSpeed(speed)
         }
     }
 
@@ -197,10 +194,9 @@ struct ComposeVoiceView: View {
             onFinishPlayback: {
                 playbackState = .noPlayback
                 playbackTime = recordingTime // animate progress bar to the end
-                playbackSpeed = .x1
             }
         )
-        audioPlayer?.start(fileSource: CryptoFile.plain(recordingFileName), at: playbackTime, speed: playbackSpeed)
+        audioPlayer?.start(fileSource: CryptoFile.plain(recordingFileName), at: playbackTime, speed: .x1)
         playbackState = .playing
     }
 }

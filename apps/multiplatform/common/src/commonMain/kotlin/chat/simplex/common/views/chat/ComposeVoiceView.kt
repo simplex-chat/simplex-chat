@@ -13,7 +13,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
@@ -24,7 +23,6 @@ import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.platform.AudioPlayer
 import chat.simplex.common.platform.PlaybackSpeed
-import chat.simplex.common.views.chat.item.PlaybackSpeedButton
 import chat.simplex.res.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -82,14 +80,11 @@ fun ComposeVoiceView(
             }
           }
         }
-        Box {
-          Text("66:66", Modifier.clearAndSetSemantics {}, fontSize = 18.sp, color = Color.Transparent)
-          Text(
-            durationText(numberInText.value),
-            fontSize = 18.sp,
-            color = MaterialTheme.colors.secondary,
-          )
-        }
+        Text(
+          durationText(numberInText.value),
+          fontSize = 18.sp,
+          color = MaterialTheme.colors.secondary,
+        )
         Spacer(Modifier.weight(1f))
         if (cancelEnabled) {
           IconButton(

@@ -11,14 +11,19 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import chat.simplex.common.model.CIDirection
+import chat.simplex.common.model.CIStatus
+import chat.simplex.common.model.ChatItem
 import chat.simplex.common.platform.PlaybackSpeed
 import chat.simplex.common.platform.PlaybackSpeed.*
 import chat.simplex.common.views.chat.item.LocalTerminalLayout
 import chat.simplex.common.views.chat.item.PreviewVoiceMessage
+import chat.simplex.common.views.chat.item.previewDate
 import java.util.Locale
 import kotlin.math.pow
 import kotlin.test.Test
@@ -62,17 +67,45 @@ class PlaybackSpeedTest {
 
   @Test
   fun sliderGoesUnderTheControlsWhenTheRowIsNarrow() {
-    assertEquals(false, sliderUnderControls(terminal = false, fontScale = 1.5f))
-    assertEquals(false, sliderUnderControls(terminal = true, fontScale = 1f))
-    assertEquals(true, sliderUnderControls(terminal = true, fontScale = 1.5f))
+    assertEquals(false, sliderUnderControls(terminal = false, fontScale = 1.5f, width = 402))
+    assertEquals(false, sliderUnderControls(terminal = true, fontScale = 1.5f, width = 402))
+    assertEquals(true, sliderUnderControls(terminal = true, fontScale = 1.5f, width = 280))
   }
 
-  private fun sliderUnderControls(terminal: Boolean, fontScale: Float): Boolean {
+  @Test
+  fun speedSitsByTheMessageTime() {
+    for (terminal in listOf(false, true)) {
+      runComposeUiTest {
+        setContent {
+          CompositionLocalProvider(LocalTerminalLayout provides terminal) {
+            Box(Modifier.width(402.dp)) {
+              PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = X1_4)
+            }
+          }
+        }
+        val play = onNode(hasClickAction() and !SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode().boundsInRoot
+        val speed = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode().boundsInRoot
+        if (terminal) {
+          assertTrue(speed.center.y in play.top..play.bottom, "flat: the speed is on the player's line")
+          assertTrue(onAllNodesWithText(previewTime()).fetchSemanticsNodes().isEmpty(), "flat: the speed takes the time's place")
+        } else {
+          assertTrue(speed.top >= play.bottom, "bubbles: the speed is on the time's line under the player")
+          val time = onNodeWithText(previewTime()).fetchSemanticsNode().boundsInRoot
+          assertTrue(speed.left > time.right, "bubbles: the speed follows the time")
+        }
+      }
+    }
+  }
+
+  private fun previewTime(): String =
+    ChatItem.getSampleData(1, CIDirection.DirectRcv(), previewDate, "", CIStatus.RcvRead()).timestampText
+
+  private fun sliderUnderControls(terminal: Boolean, fontScale: Float, width: Int): Boolean {
     var under: Boolean? = null
     runComposeUiTest {
       setContent {
         CompositionLocalProvider(LocalDensity provides Density(1f, fontScale), LocalTerminalLayout provides terminal) {
-          Box(Modifier.width(402.dp)) {
+          Box(Modifier.width(width.dp)) {
             PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = X1)
           }
         }

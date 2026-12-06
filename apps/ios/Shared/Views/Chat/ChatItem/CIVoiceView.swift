@@ -48,7 +48,7 @@ struct CIVoiceView: View {
                         player()
                     }
                     .frame(alignment: .trailing)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         if playbackInProgress {
                             speedButton(.trailing)
                         }
@@ -76,7 +76,7 @@ struct CIVoiceView: View {
                             .frame(alignment: .leading)
                         }
                         if let inlineMeta {
-                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 inlineMeta
                                 if playbackInProgress {
                                     speedButton(.leading)
