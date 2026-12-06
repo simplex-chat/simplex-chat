@@ -211,6 +211,7 @@ class AppPreferences {
   val getStakeBannerDismissed = mkBoolPreference(SHARED_PREFS_GET_STAKE_BANNER_DISMISSED, false)
   val showMuteProfileAlert = mkBoolPreference(SHARED_PREFS_SHOW_MUTE_PROFILE_ALERT, true)
   val showReportsInSupportChatAlert = mkBoolPreference(SHARED_PREFS_SHOW_REPORTS_IN_SUPPORT_CHAT_ALERT, true)
+  val showAddressSigningNotice = mkBoolPreference(SHARED_PREFS_SHOW_ADDRESS_SIGNING_NOTICE, true)
   val appLanguage = mkStrPreference(SHARED_PREFS_APP_LANGUAGE, null)
   val appUpdateChannel = mkEnumPreference(SHARED_PREFS_APP_UPDATE_CHANNEL, AppUpdatesChannel.DISABLED) { AppUpdatesChannel.entries.firstOrNull { it.name == this } }
   val appSkippedUpdate = mkStrPreference(SHARED_PREFS_APP_SKIPPED_UPDATE, "")
@@ -304,6 +305,7 @@ class AppPreferences {
     hintPref(showHiddenProfilesNotice, true),
     hintPref(showMuteProfileAlert, true),
     hintPref(showReportsInSupportChatAlert, true),
+    hintPref(showAddressSigningNotice, true),
     hintPref(showDeleteConversationNotice, true),
     hintPref(showDeleteContactNotice, true),
     hintPref(closeBehavior, CloseBehavior.default),
@@ -497,6 +499,7 @@ class AppPreferences {
     private const val SHARED_PREFS_GET_STAKE_BANNER_DISMISSED = "GetStakeBannerDismissed"
     private const val SHARED_PREFS_SHOW_MUTE_PROFILE_ALERT = "ShowMuteProfileAlert"
     private const val SHARED_PREFS_SHOW_REPORTS_IN_SUPPORT_CHAT_ALERT = "ShowReportsInSupportChatAlert"
+    private const val SHARED_PREFS_SHOW_ADDRESS_SIGNING_NOTICE = "ShowAddressSigningNotice"
     private const val SHARED_PREFS_STORE_DB_PASSPHRASE = "StoreDBPassphrase"
     private const val SHARED_PREFS_INITIAL_RANDOM_DB_PASSPHRASE = "InitialRandomDBPassphrase"
     private const val SHARED_PREFS_ENCRYPTED_DB_PASSPHRASE = "EncryptedDBPassphrase"
@@ -3156,7 +3159,7 @@ object ChatController {
               }
               chatModel.secondaryChatsContext.value?.addChatItem(rhId, cInfo, cItem)
             }
-          } else if (cItem.isRcvNew && cInfo.ntfsEnabled(cItem)) {
+          } else if (cInfo.ntfsEnabled(cItem) && cInfo.countedForUser(cItem)) {
             withContext(Dispatchers.Main) {
               chatModel.chatsContext.increaseUnreadCounter(rhId, r.user)
             }
@@ -3202,7 +3205,7 @@ object ChatController {
       is CR.ChatItemsDeleted -> {
         if (!active(r.user)) {
           r.chatItemDeletions.forEach { (deletedChatItem, toChatItem) ->
-            if (toChatItem == null && deletedChatItem.chatItem.isRcvNew && deletedChatItem.chatInfo.ntfsEnabled(deletedChatItem.chatItem)) {
+            if (toChatItem == null && deletedChatItem.chatInfo.ntfsEnabled(deletedChatItem.chatItem) && deletedChatItem.chatInfo.countedForUser(deletedChatItem.chatItem)) {
               withContext(Dispatchers.Main) {
                 chatModel.chatsContext.decreaseUnreadCounter(rhId, r.user)
               }
@@ -3901,13 +3904,15 @@ object ChatController {
     val cInfo = update.chatInfo
     val cItem = update.chatItem
     val prevItem = update.prevChatItem
+    val notify = cItem.meta.highPriority && !prevItem.meta.highPriority || cItem.isAsNew(prevItem)
     if (!activeUser(rh, user)) {
-      val unreadChange = unreadCountChange(prevItem, cItem) { it.isRcvNew && cInfo.ntfsEnabled(it) }
+      val unreadChange = unreadCountChange(prevItem, cItem) { cInfo.ntfsEnabled(it) && cInfo.countedForUser(it) }
       if (unreadChange > 0) {
         withContext(Dispatchers.Main) { chatModel.chatsContext.increaseUnreadCounter(rh, user) }
       } else if (unreadChange < 0) {
         withContext(Dispatchers.Main) { chatModel.chatsContext.decreaseUnreadCounter(rh, user) }
       }
+      if (notify) ntfManager.notifyMessageReceived(rh, user, cInfo, cItem)
     } else {
       val createdChat = withContext(Dispatchers.Main) {
         chatModel.chatsContext.applyChatItemUpdate(rh, cInfo, cItem, prevItem)
@@ -3915,7 +3920,7 @@ object ChatController {
       withContext(Dispatchers.Main) {
         chatModel.secondaryChatsContext.value?.applyChatItemUpdate(rh, cInfo, cItem, prevItem)
       }
-      if (createdChat) ntfManager.notifyMessageReceived(rh, user, cInfo, cItem)
+      if (createdChat || notify) ntfManager.notifyMessageReceived(rh, user, cInfo, cItem)
     }
   }
 
@@ -6560,6 +6565,7 @@ data class FullGroupPreferences(
   val history: GroupPreference,
   val support: GroupPreference,
   val signMessages: GroupPreference,
+  val msgPriority: RoleGroupPreference = RoleGroupPreference(GroupFeatureEnabled.ON, role = GroupMemberRole.Admin),
   val commands: List<ChatBotCommand>,
 ) {
   fun toGroupPreferences(): GroupPreferences =
@@ -6575,6 +6581,7 @@ data class FullGroupPreferences(
       history = history,
       support = support,
       signMessages = signMessages,
+      msgPriority = msgPriority,
       commands = commands,
     )
 
@@ -6609,6 +6616,7 @@ data class GroupPreferences(
   val history: GroupPreference? = null,
   val support: GroupPreference? = null,
   val signMessages: GroupPreference? = null,
+  val msgPriority: RoleGroupPreference? = null,
   val commands: List<ChatBotCommand>? = null
 ) {
   companion object {

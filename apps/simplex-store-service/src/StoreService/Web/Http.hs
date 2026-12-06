@@ -12,21 +12,29 @@ module StoreService.Web.Http
     takeToken,
     limited,
     limitedWith,
+    requestToken,
     only,
-    CheckoutClient,
+    CheckoutClient (..),
     checkoutClient,
+    saltedKey,
     sockHost,
     maxBuckets,
     readLimit,
+    configLimit,
     createLimit,
     searchLimit,
     previewLimit,
     codeLimit,
     findLimit,
     recordsLimit,
+    sessionLimit,
+    namesLimit,
+    newSession,
+    liveSession,
     checkoutLimit,
     invoicesLimit,
     limitedCheckout,
+    limitedOrder,
     holdMicros,
     maxHolds,
     withHoldSlot,
@@ -55,6 +63,7 @@ module StoreService.Web.Http
     amountJSON,
     confirmationsFor,
     invoiceWindow,
+    paymentConfigs,
     providerFor,
   )
 where
@@ -62,6 +71,7 @@ where
 import Control.Concurrent.STM
 import Control.Exception (bracket)
 import Control.Monad (foldM, when)
+import Crypto.Random (getRandomBytes)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import Data.Aeson.Types (Pair)
@@ -84,28 +94,33 @@ import Network.Socket (SockAddr (..), hostAddressToTuple)
 import Network.Wai
 import Numeric (showHex)
 import Simplex.Chat.PaymentService.Types (CardProvider (..), CurrencyAmount (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
+import Simplex.Messaging.Crypto (sha256Hash)
 import Simplex.Messaging.Encoding.String (strDecode, strEncode, textEncode)
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, stateTVar', tshow)
-import StoreService.Config (BTCPayConfig (..), ListenerConfig (..), ServiceConfig (..), SpeedPolicy (..), StripeConfig (..), defaultExpiryMinutes, defaultSessionMinutes)
+import StoreService.Config (BTCPayConfig (..), ListenerConfig (..), NamesConfig (..), ServiceConfig (..), SpeedPolicy (..), StripeConfig (..), defaultExpiryMinutes, defaultSessionMinutes)
 import StoreService.Providers (Provider (..), providerNamed)
-import StoreService.Store.Invoices (InvoicePayment (..), InvoiceRow (..), paymentHolds)
+import StoreService.Store.Invoices (InvoiceKind, InvoicePayment (..), InvoiceRow (..), byKind, paymentHolds)
 
 data HttpEnv = HttpEnv
   { heBuckets :: TVar (Map Text Bucket),
     heTrustForwardedFor :: Bool,
+    heClientSalt :: ByteString,
     -- | the long polls held now, of every client
     heHolds :: TVar Int,
     -- | the name searches reading the chain now, of every client
-    heSearches :: TVar Int
+    heSearches :: TVar Int,
+    heSessions :: TVar (Map ByteString UTCTime)
   }
 
 newHttpEnv :: ListenerConfig -> IO HttpEnv
 newHttpEnv ListenerConfig {lTrustForwardedFor} = do
   heBuckets <- newTVarIO Map.empty
+  heClientSalt <- getRandomBytes 32
   heHolds <- newTVarIO 0
   heSearches <- newTVarIO 0
-  pure HttpEnv {heBuckets, heTrustForwardedFor = lTrustForwardedFor, heHolds, heSearches}
+  heSessions <- newTVarIO Map.empty
+  pure HttpEnv {heBuckets, heTrustForwardedFor = lTrustForwardedFor, heClientSalt, heHolds, heSearches, heSessions}
 
 type Respond = Response -> IO ResponseReceived
 
@@ -115,7 +130,7 @@ holdMicros = 30 * 1000000
 
 -- | Held long polls of every client together, each a connection and a waiter.
 maxHolds :: Int
-maxHolds = 500
+maxHolds = 1000
 
 -- | When every hold is taken, how soon a poll is asked to come back.
 holdsFullSeconds :: Int
@@ -142,14 +157,43 @@ inSlot slots most action = bracket takeSlot releaseSlot $ \taken -> if taken the
     takeSlot = atomically $ stateTVar' slots $ \n -> if n < most then (True, n + 1) else (False, n)
     releaseSlot taken = when taken $ atomically $ modifyTVar' slots (subtract 1)
 
-readLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit :: Limit
-readLimit = Limit {lmName = "read", lmPerMinute = 60}
-createLimit = Limit {lmName = "create", lmPerMinute = 5}
-searchLimit = Limit {lmName = "search", lmPerMinute = 30}
-previewLimit = Limit {lmName = "preview", lmPerMinute = 20}
-codeLimit = Limit {lmName = "code", lmPerMinute = 10}
-findLimit = Limit {lmName = "find", lmPerMinute = 5}
-recordsLimit = Limit {lmName = "records", lmPerMinute = 10}
+readLimit, configLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit :: Limit
+readLimit = Limit {lmName = "read", lmPerMinute = 120}
+configLimit = Limit {lmName = "config", lmPerMinute = 120}
+createLimit = Limit {lmName = "create", lmPerMinute = 20}
+searchLimit = Limit {lmName = "search", lmPerMinute = 60}
+previewLimit = Limit {lmName = "preview", lmPerMinute = 40}
+codeLimit = Limit {lmName = "code", lmPerMinute = 20}
+findLimit = Limit {lmName = "find", lmPerMinute = 10}
+recordsLimit = Limit {lmName = "records", lmPerMinute = 20}
+
+sessionLimit, namesLimit :: Limit
+sessionLimit = Limit {lmName = "session", lmPerMinute = 50}
+namesLimit = Limit {lmName = "names", lmPerMinute = 240}
+
+maxSessions :: Int
+maxSessions = 32768
+
+sessionIdleSeconds :: NominalDiffTime
+sessionIdleSeconds = 3600
+
+newSession :: HttpEnv -> IO ByteString
+newSession HttpEnv {heSessions} = do
+  session <- getRandomBytes 32
+  now <- getCurrentTime
+  atomically $ modifyTVar' heSessions $ Map.insert session now . reclaim maxSessions (active now) id
+  pure session
+
+active :: UTCTime -> UTCTime -> Bool
+active now lastAt = diffUTCTime now lastAt < sessionIdleSeconds
+
+liveSession :: HttpEnv -> ByteString -> IO Bool
+liveSession HttpEnv {heSessions} session = do
+  now <- getCurrentTime
+  atomically $ stateTVar' heSessions $ \sessions -> case Map.lookup session sessions of
+    Just lastAt | active now lastAt -> (True, Map.insert session now sessions)
+    Just _ -> (False, Map.delete session sessions)
+    Nothing -> (False, sessions)
 
 checkoutLimit :: Limit
 checkoutLimit = Limit {lmName = "checkout", lmPerMinute = 5}
@@ -185,13 +229,13 @@ limitWindow = 60
 maxBuckets :: Int
 maxBuckets = 32768
 
-reclaim :: UTCTime -> Map Text Bucket -> Map Text Bucket
-reclaim now buckets
-  | Map.size buckets < maxBuckets = buckets
-  | Map.size live * 2 <= maxBuckets = live
-  | otherwise = Map.fromList (drop (Map.size live `div` 2) (sortOn (bkCount . snd) (Map.toList live)))
+reclaim :: (Ord k, Ord o) => Int -> (a -> Bool) -> (a -> o) -> Map k a -> Map k a
+reclaim most current order entries
+  | Map.size entries < most = entries
+  | Map.size live * 2 <= most = live
+  | otherwise = Map.fromList (drop (Map.size live `div` 2) (sortOn (order . snd) (Map.toList live)))
   where
-    live = Map.filter (fresh now) buckets
+    live = Map.filter current entries
 
 fresh :: UTCTime -> Bucket -> Bool
 fresh now Bucket {bkStarted} = diffUTCTime now bkStarted < limitWindow
@@ -210,7 +254,7 @@ takeTokens :: HttpEnv -> [(Limit, Text)] -> IO (Maybe Int)
 takeTokens HttpEnv {heBuckets} limits = do
   now <- getCurrentTime
   atomically $ do
-    buckets <- reclaim now <$> readTVar heBuckets
+    buckets <- reclaim maxBuckets (fresh now) bkCount <$> readTVar heBuckets
     let takeOne taken (Limit {lmName, lmPerMinute}, client) =
           let key = lmName <> "\t" <> client
            in (\bucket -> Map.insert key bucket taken) <$> takeFrom lmPerMinute now (Map.lookup key taken)
@@ -224,14 +268,20 @@ limited = limitedWith rateLimited
 
 limitedWith :: (Int -> Response) -> HttpEnv -> Limit -> Request -> Respond -> IO ResponseReceived -> IO ResponseReceived
 limitedWith refuse env limit req respond action =
-  takeToken env limit (clientKey hostPrefix env req) >>= \case
+  requestToken env limit req >>= \case
     Nothing -> action
     Just seconds -> respond (refuse seconds)
 
+requestToken :: HttpEnv -> Limit -> Request -> IO (Maybe Int)
+requestToken env limit req = takeToken env limit (clientKey networkPrefix env req)
+
 -- | The client network's limit and the one every client shares, taken just before the provider is asked, so refused requests do not use them.
 limitedCheckout :: HttpEnv -> CheckoutClient -> ServicePaymentMethod -> (Int -> IO a) -> IO a -> IO a
-limitedCheckout env (CheckoutClient client) method refuse action =
-  takeTokens env [(checkoutLimit, client), (invoicesLimit method, "")] >>= maybe action refuse
+limitedCheckout env CheckoutClient {ccNetwork} method refuse action =
+  takeTokens env [(checkoutLimit, ccNetwork), (invoicesLimit method, "")] >>= maybe action refuse
+
+limitedOrder :: HttpEnv -> CheckoutClient -> (Int -> IO a) -> IO a -> IO a
+limitedOrder env CheckoutClient {ccNetwork} refuse action = takeToken env checkoutLimit ccNetwork >>= maybe action refuse
 
 only :: Method -> Request -> Respond -> IO ResponseReceived -> IO ResponseReceived
 only method req respond action
@@ -240,22 +290,21 @@ only method req respond action
 
 data KeyPrefix = KeyPrefix {kpOctets :: Int, kpGroups :: Int}
 
--- | An IPv6 client is keyed by its /64, as one host holds a whole /64.
-hostPrefix :: KeyPrefix
-hostPrefix = KeyPrefix {kpOctets = 4, kpGroups = 4}
-
 networkPrefix :: KeyPrefix
 networkPrefix = KeyPrefix {kpOctets = 3, kpGroups = 3}
 
-newtype CheckoutClient = CheckoutClient Text
+addressPrefix :: KeyPrefix
+addressPrefix = KeyPrefix {kpOctets = 4, kpGroups = 4}
+
+data CheckoutClient = CheckoutClient {ccNetwork :: Text, ccAddress :: Text}
   deriving (Eq, Show)
 
 checkoutClient :: HttpEnv -> Request -> CheckoutClient
-checkoutClient env = CheckoutClient . clientKey networkPrefix env
+checkoutClient env req = CheckoutClient {ccNetwork = clientKey networkPrefix env req, ccAddress = clientKey addressPrefix env req}
 
 -- | Every line is joined first, so a second header line a caller adds cannot leave its own line the one we read.
 clientKey :: KeyPrefix -> HttpEnv -> Request -> Text
-clientKey prefix HttpEnv {heTrustForwardedFor} req = maybe peerKey (hostKey prefix) forwarded
+clientKey prefix env@HttpEnv {heTrustForwardedFor} req = saltedKey env $ maybe peerKey (hostKey prefix) forwarded
   where
     forwarded
       | not heTrustForwardedFor = Nothing
@@ -272,6 +321,9 @@ clientKey prefix HttpEnv {heTrustForwardedFor} req = maybe peerKey (hostKey pref
       where
         s = encodeUtf8 ip
     peerKey = maybe (tshow $ remoteHost req) (hostKey prefix) $ sockHost $ remoteHost req
+
+saltedKey :: HttpEnv -> Text -> Text
+saltedKey HttpEnv {heClientSalt} key = safeDecodeUtf8 $ strEncode $ sha256Hash $ heClientSalt <> encodeUtf8 key
 
 sockHost :: SockAddr -> Maybe TransportHost
 sockHost = \case
@@ -398,8 +450,8 @@ amountJSON :: CurrencyAmount -> J.Value
 amountJSON (CurrencyAmount a) = J.toJSON a
 
 -- | Greenfield reports no confirmation count, so this comes from the store's speed policy.
-confirmationsFor :: ServiceConfig -> Maybe Int
-confirmationsFor cfg = speedPolicyConfirmations . bSpeedPolicy <$> btcpay cfg
+confirmationsFor :: ServiceConfig -> InvoiceKind -> Maybe Int
+confirmationsFor cfg kind = speedPolicyConfirmations . bSpeedPolicy <$> fst (paymentConfigs cfg kind)
 
 -- | BTCPay's own store setting, whose numbering is not in speed order.
 speedPolicyConfirmations :: SpeedPolicy -> Int
@@ -413,12 +465,16 @@ secondsPerMinute :: Int
 secondsPerMinute = 60
 
 -- | The expiry shown and stored must come from the same key the provider sets the invoice's real expiry from.
-invoiceWindow :: ServiceConfig -> ServicePaymentMethod -> NominalDiffTime
-invoiceWindow cfg = \case
-  SPMCard CPStripe -> minutes (maybe defaultSessionMinutes sSessionMinutes (stripe cfg))
-  SPMCrypto _ -> minutes (maybe defaultExpiryMinutes bExpiryMinutes (btcpay cfg))
+invoiceWindow :: ServiceConfig -> InvoiceKind -> ServicePaymentMethod -> NominalDiffTime
+invoiceWindow cfg kind = \case
+  SPMCard CPStripe -> minutes (maybe defaultSessionMinutes sSessionMinutes stripeCfg)
+  SPMCrypto _ -> minutes (maybe defaultExpiryMinutes bExpiryMinutes btcpayCfg)
   where
+    (btcpayCfg, stripeCfg) = paymentConfigs cfg kind
     minutes n = fromIntegral (secondsPerMinute * n)
+
+paymentConfigs :: ServiceConfig -> InvoiceKind -> (Maybe BTCPayConfig, Maybe StripeConfig)
+paymentConfigs ServiceConfig {btcpay, stripe, names} = byKind (btcpay, stripe) (nBTCPay =<< names, nStripe =<< names)
 
 providerFor :: [Provider] -> ServicePaymentMethod -> Maybe Provider
 providerFor providers method = providerNamed providers (providerOf method)

@@ -134,12 +134,7 @@ suspend fun planAndConnect(
   return planAndConnectTask(rhId, shortOrFullLink, linkOwnerSig, close, cleanup, filterKnownContact, filterKnownGroup, showLocalChats, inProgress)
 }
 
-private fun namePrice(price: NamePrice): String {
-  val dollars = "$" + (price.amount / 100).toString() + (if (price.amount % 100 == 0L) "" else ".%02d".format(price.amount % 100))
-  return String.format(generalGetString(MR.strings.simplex_name_price_for_years), dollars, price.years)
-}
-
-private fun openNameHowTo(uriHandler: UriHandler) = openBrowserAlert("https://simplex.domains/#testing", uriHandler)
+private fun openNameHowTo(uriHandler: UriHandler) = openBrowserAlert("https://simplex.domains", uriHandler)
 
 fun showNameWarningAlert(
   rhId: Long?,
@@ -193,11 +188,11 @@ fun showNameWarningAlert(
     )
     is NameWarning.Available -> if (!own) alert(
       generalGetString(if (openExistingChat == null) MR.strings.simplex_name_not_registered else MR.strings.simplex_name_no_longer_registered),
-      String.format(generalGetString(MR.strings.simplex_name_available_desc), nameStr, namePrice(warning.price)),
+      String.format(generalGetString(MR.strings.simplex_name_available_registration_desc), nameStr),
       generalGetString(MR.strings.simplex_name_register) to ::openNameHowTo
     ) else alert(
       generalGetString(MR.strings.simplex_name_own_expired),
-      String.format(generalGetString(MR.strings.simplex_name_own_available_desc), nameStr, namePrice(warning.price)),
+      String.format(generalGetString(MR.strings.simplex_name_own_available_registration_desc), nameStr),
       generalGetString(MR.strings.simplex_name_re_register) to ::openNameHowTo
     )
     NameWarning.ReservedForCommunity -> alert(

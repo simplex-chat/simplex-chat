@@ -31,6 +31,9 @@ You can format messages with markdown. The formats are listed in the [app
 settings](./app-settings.md#opening-the-app-settings), in "Help & support" >
 "How to use it".
 
+Chain addresses in messages are shown as links: tap one to open it in your
+wallet app.
+
 ### Sending images and files
 
 - Tap 📎 (paperclip) button on the left of the message entry box.

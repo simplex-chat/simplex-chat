@@ -1,6 +1,7 @@
 @file:UseSerializers(UriSerializer::class, ComposeMessageSerializer::class)
 package chat.simplex.common.views.chat
 
+import SectionItemView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -156,6 +158,16 @@ data class ComposeState(
       .mapNotNull { name -> mentions[name]?.memberRef?.groupMemberId?.let { name to it } }
       .take(MAX_NUMBER_OF_MENTIONS)
       .toMap()
+
+  fun signedForChainAddress(chat: Chat): Boolean {
+    if (chat.chatInfo !is ChatInfo.Group || chat.groupFeatureEnabled(GroupFeature.SignMessages)) return false
+    val typed = hasChainAddress(parsedMessage)
+    return when (contextItem) {
+      is ComposeContextItem.ForwardingItems -> typed || contextItem.chatItems.any { hasChainAddress(it.formattedText) }
+      is ComposeContextItem.EditingItem -> typed && !contextItem.chatItem.messageSigned
+      else -> typed && liveMessage?.chatItem?.messageSigned != true
+    }
+  }
 
   val editing: Boolean
     get() =
@@ -551,6 +563,7 @@ fun ComposeView(
   val textStyle = remember(MaterialTheme.colors.isLight) { mutableStateOf(smallFont) }
   val recState: MutableState<RecordingState> = remember { mutableStateOf(RecordingState.NotStarted) }
   val emojiPickerShown = rememberSaveable { mutableStateOf(false) }
+  val liveAddressDeclined = remember { mutableStateOf(false) }
   AttachmentSelection(composeState, attachmentOption, composeState::processPickedFile) { uris, text -> CoroutineScope(Dispatchers.IO).launch { composeState.processPickedMedia(uris, text) } }
 
   fun previewsOn(): Boolean = chatModel.controller.appPrefs.privacyLinkPreviews.get()
@@ -1134,10 +1147,21 @@ fun ComposeView(
     return acc
   }
 
+  suspend fun liveAddressConfirmed(): Boolean {
+    if (!chatModel.controller.appPrefs.showAddressSigningNotice.get() || !composeState.value.signedForChainAddress(chat)) {
+      liveAddressDeclined.value = false
+      return true
+    }
+    if (liveAddressDeclined.value) return false
+    val confirmed = CompletableDeferred<Boolean>()
+    showAddressSigningNotice(send = { confirmed.complete(true) }, cancel = { confirmed.complete(false) })
+    return confirmed.await().also { liveAddressDeclined.value = !it }
+  }
+
   suspend fun sendLiveMessage() {
     val cs = composeState.value
     val typedMsg = cs.message.text
-    if ((cs.sendEnabled() || cs.contextItem is ComposeContextItem.QuotedItem) && (cs.liveMessage == null || !cs.liveMessage.sent)) {
+    if ((cs.sendEnabled() || cs.contextItem is ComposeContextItem.QuotedItem) && (cs.liveMessage == null || !cs.liveMessage.sent) && liveAddressConfirmed()) {
       val ci = sendMessageAsync(typedMsg, live = true, ttl = null)
       if (!ci.isNullOrEmpty()) {
         composeState.value = composeState.value.copy(liveMessage = LiveMessage(ci.last(), typedMsg = typedMsg, sentMsg = typedMsg, sent = true))
@@ -1158,7 +1182,7 @@ fun ComposeView(
     val liveMessage = composeState.value.liveMessage
     if (liveMessage != null) {
       val sentMsg = liveMessageToSend(liveMessage, typedMsg.text)
-      if (sentMsg != null) {
+      if (sentMsg != null && liveAddressConfirmed()) {
         val ci = sendMessageAsync(sentMsg, live = true, ttl = null)
         if (!ci.isNullOrEmpty()) {
           composeState.value = composeState.value.copy(liveMessage = LiveMessage(ci.last(), typedMsg = typedMsg.text, sentMsg = sentMsg, sent = true))
@@ -1384,7 +1408,8 @@ fun ComposeView(
       val liveMessageChat = if (prevChatId == null || prevChatId == chat.id) chat else chatsCtx.getChat(prevChatId)
       // if that chat is gone there is nowhere to send it, and it must not be sent to the chat opened instead
       // cs is captured on this thread, before the compose state is replaced below
-      if (liveMessageChat != null) sendMessage(null, toChat = liveMessageChat, composed = cs) else clearState()
+      val noticeDue = liveMessageChat != null && chatModel.controller.appPrefs.showAddressSigningNotice.get() && cs.signedForChainAddress(liveMessageChat)
+      if (liveMessageChat != null && !noticeDue) sendMessage(null, toChat = liveMessageChat, composed = cs) else clearState()
       clearPrevDraft(prevChatId)
       deleteUnusedFiles()
       // the sent message belongs to the chat it was composed in; the chat opened next shows its own draft
@@ -1498,7 +1523,10 @@ fun ComposeView(
       customDisappearingMessageTimePref = chatModel.controller.appPrefs.customDisappearingMessageTime,
       placeholder = if (userCantSendReason.value != null) "" else placeholder ?: composeState.value.placeholder,
       sendMessage = { ttl ->
-        sendMessage(ttl)
+        val send = {
+          sendMessage(ttl)
+        }
+        if (chatModel.controller.appPrefs.showAddressSigningNotice.get() && composeState.value.signedForChainAddress(chat)) showAddressSigningNotice(send, cancel = {}) else send()
       },
       sendSignedMessage = {
         sendMessage(null, sign = true)
@@ -1846,6 +1874,40 @@ fun ComposeView(
       }
     }
   }
+}
+
+private fun hasChainAddress(formattedText: List<FormattedText>?): Boolean =
+  formattedText.orEmpty().any { it.format is Format.ChainAddressLink }
+
+fun showAddressSigningNotice(send: () -> Unit, cancel: () -> Unit) {
+  AlertManager.shared.showAlertDialogButtonsColumn(
+    title = generalGetString(MR.strings.address_signing_notice_title),
+    text = generalGetString(MR.strings.address_signing_notice_desc),
+    onDismissRequest = cancel,
+    buttons = {
+      Column {
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+          send()
+        }) {
+          Text(stringResource(MR.strings.sign_and_send), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+          chatModel.controller.appPrefs.showAddressSigningNotice.set(false)
+          send()
+        }) {
+          Text(stringResource(MR.strings.dont_show_again), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+          cancel()
+        }) {
+          Text(stringResource(MR.strings.cancel_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+      }
+    }
+  )
 }
 
 @Composable

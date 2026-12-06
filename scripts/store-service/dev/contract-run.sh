@@ -53,6 +53,7 @@ AMOUNTS="expects the mock's coin amounts, a price at the invoice's rate, or its 
 PROFILES="expects the profiles the mock makes up for its links; the service reads a link's profile from the link's server, which these links are not on"
 MONERO="pays late in Monero, which the service credits only when BTCPay's Monero settled-confirmation threshold is 1 or more; the fake BTCPay's Monero fixture sets none"
 UNREGISTER="ends a registration with /control/unregister, which only the mock does; the service sets ended only in its hourly sweep or at a register check, which the run does not reach after an unregister"
+SALE="sets the sale's time, switch and testing token at /control/sale and closes waiting orders at /control/waiting-closed, which only the mock does; the service reads its sale from its ini at start"
 
 EXCLUDED=(
   "the service's mode is at /api/config: open by default, codes once the mock takes codes only, the page the same in both" "$STATE"
@@ -72,7 +73,6 @@ EXCLUDED=(
   "a closed invoice's page holding changed terms ticked again stays as the service takes codes only, until the reader leaves it" "$MODE"
   "Edit links saves both links with the last edit left, then keeps Save off until the edits return" "$EDITS"
   "a Save of both links from a tab opened before the name's edits ran out says when they return, and changes neither link" "$EDITS"
-  "a code on Check your order that is not valid, used, too short for the name or a name code says why, and the order is paid once it is removed" "$CODE_STATE"
   "Save pressed in Edit links while a link is still checked waits for its check, then saves it" "$SEARCH"
   "a failed code order opened again after its code was used elsewhere offers no other name, and from the first frame the time after" "$FAIL"
   "a failed code order is drawn before its code is checked, and says the code is kept only once the check answers" "$FAIL"
@@ -93,7 +93,7 @@ EXCLUDED=(
   "the marker stands where the mockup draws it on Check your order" "$COMMUNITY"
   "the marker stands where the mockup draws it in Your names" "$COMMUNITY"
   "a name selected for a taken order asks for that name's terms first, a community name's on their own step in place of the general terms' box, and signs them anew after they changed" "$COMMUNITY"
-  "an order is answered again only for an exact resend, at any age of its signature; anything else meeting it is order_exists" "$LIMIT"
+  "an order is answered again only for an exact resend signed within the window, the same fields signed again included; anything else meeting it is order_exists" "$LIMIT"
   "an order refuses a wrong signer, a stale timestamp, free days off the term, a missing or oversized sealed, and a price the chain does not quote" "$LIMIT"
   "an order past its invoice's expiry is closed by the next order of its wallet and name only while nothing has reached it" "$OVERDUE"
   "a code order closes an overdue invoice of its wallet and name with nothing received" "$OVERDUE"
@@ -120,7 +120,7 @@ EXCLUDED=(
   "Continue pressed while a link is checked is busy where it stands, says so, and goes on once the check ends" "$SEARCH"
   "a part payment on a closed invoice, once credited, says so and gets an invoice for the whole price of the same name in the main button's place" "$AMOUNTS"
   "an invoice past its rate window that part of the payment reached stays open, asks for no more, and registers once paid" "$OVERDUE"
-  "a browser restored before another browser made a new invoice carries on with that invoice" "$STATE"
+  "a browser restored before another browser made a new invoice carries on with that invoice once its name code is entered again" "$STATE"
   "a forgotten order whose code's lookup is rate limited waits as asked, then answers" "$SEARCH"
   "a code order's selection refused for its code says why in that refusal's words" "$CODE_STATE"
   "a code applied to the tab is taken off once Your names or Check your code reads it as one that cannot be used" "$CODE_STATE"
@@ -147,6 +147,10 @@ EXCLUDED=(
   "a whole payment after the close, once credited, says so and offers a new invoice beside the refund" "$MONERO"
   "a registration ended in its dispute period is shown with Register with code alone, as the other endings are" "$MODE"
   "a registration ended in its dispute period is shown as ended on its order's page, in Your names and in Edit links, and its name is available again" "$UNREGISTER"
+  "a waiting order is paid another way in its place in the queue" "$SALE"
+  "a presale order waits in the queue with its place, and its payment opens on its page when the sale opens" "$SALE"
+  "before the presale a search is by code only, and a testing link opens the sale for its tester at its time" "$SALE"
+  "the home is the countdown before the presale, and the search from it" "$SALE"
 )
 
 RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/names-contract-run.XXXXXX")"
@@ -340,16 +344,20 @@ async function control(path, body) {
 // fetch has decoded and measured the body itself, so these headers no longer describe it
 const NOT_PASSED = new Set(["content-encoding", "content-length", "transfer-encoding", "connection"])
 
-// the case's client, so a case's own requests and its page's share the service's rate limits
-const forwardedFor = (req) => (req.headers["x-forwarded-for"] ? { "x-forwarded-for": req.headers["x-forwarded-for"] } : {})
+// the case's client, so a case's own requests and its page's share the service's rate limits, and a names request's session and signature
+const PASSED = ["x-forwarded-for", "simplex-session", "simplex-signature"]
+const passed = (req) => Object.fromEntries(PASSED.filter((name) => req.headers[name]).map((name) => [name, req.headers[name]]))
 
 async function proxy(req, res, body) {
   const answer = await fetch(`${service}${req.url}`, {
     method: req.method,
-    headers: { "content-type": req.headers["content-type"] ?? "application/json", ...forwardedFor(req) },
+    headers: { "content-type": req.headers["content-type"] ?? "application/json", ...passed(req) },
     body: req.method === "GET" ? undefined : body,
   })
-  if (req.url === "/api/config") return json(res, answer.status, { ...(await answer.json()), stripePublishableKey: null })
+  if (req.url === "/api/config") {
+    const config = await answer.json()
+    return json(res, answer.status, { ...config, stripePublishableKey: null, names: config.names && { ...config.names, stripePublishableKey: null } })
+  }
   const headers = Object.fromEntries([...answer.headers].filter(([name]) => !NOT_PASSED.has(name)))
   res.writeHead(answer.status, headers).end(Buffer.from(await answer.arrayBuffer()))
 }

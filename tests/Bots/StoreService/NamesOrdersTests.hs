@@ -62,6 +62,7 @@ module Bots.StoreService.NamesOrdersTests
     termsEntry,
     otherCommunityTerms,
     listOnChain,
+    namesAs,
   )
 where
 
@@ -82,6 +83,7 @@ import Crypto.Random (ChaChaDRG)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
+import Data.Aeson.Types (Pair)
 import qualified Data.ByteArray as BA
 import Data.ByteString (ByteString)
 import qualified Data.ByteString.Char8 as BC
@@ -92,12 +94,13 @@ import qualified Data.Map.Strict as M
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
+import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import qualified Data.Text.IO as TIO
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime, getCurrentTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Data.Word (Word64)
-import Network.HTTP.Client (defaultManagerSettings, newManager, responseHeaders)
-import Network.HTTP.Types (hContentType, status404)
+import Network.HTTP.Client (defaultManagerSettings, newManager, responseBody, responseHeaders)
+import Network.HTTP.Types (Header, hContentType, status404)
 import Network.Wai (Application, requestHeaders)
 import qualified Network.Wai.Handler.Warp as Warp
 import Simplex.Chat.Badges.Code (formatNameCode, nameLength, nameLengthInt, randomNamePrepaidCode)
@@ -108,14 +111,14 @@ import Simplex.Messaging.Agent.Store.Common (DBStore, withConnection, withTransa
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (Secp256k1PrivateKey, mkPrivateKey, signRecoverable)
-import Simplex.Messaging.Encoding.String (TextEncoding (textDecode), strEncode)
+import Simplex.Messaging.Encoding (EncList (..), Encoding (..))
+import Simplex.Messaging.Encoding.String (TextEncoding (textDecode), strDecode, strEncode)
 import Simplex.Messaging.Eth.Address (Address)
-import Simplex.Messaging.Encoding (Encoding (..))
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD (..), labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
-import StoreService.Config (ChainConfig (..), NamesConfig (..), ServiceConfig (..))
+import StoreService.Config (ChainConfig (..), NamesConfig (..), SaleConfig (..), ServiceConfig (..))
 import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, hex, selector, uint256)
 import StoreService.Names.Chain (Hex32 (..), TxHash (..))
 import StoreService.Names.Contracts (Contracts (ctDeadline, ctViewSlots), newContracts)
@@ -125,21 +128,25 @@ import StoreService.Names.Orders (OrdersEnv (..))
 import qualified StoreService.Names.Orders as Orders
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, newPhases)
 import StoreService.Names.Registration (DisputeDays, Registration (..), acceptanceDigest, makeCommitment, methodDisputeDays, minDisputeDays, policyDomain, registerIntentDigest, sponsorDomain, termsKind)
-import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), orderMessage, parseChecksumAddress, personalDigest)
+import StoreService.Group.Command (SaleCmd (..))
+import StoreService.Names.Sale (SaleState (..), newSaleState, openSale, testerOrdersCap, waitingPerAddress, waitingPerNetwork)
+import StoreService.Names.Signatures (AgreedTerms (..), NameCommandTag (..), OrderFields (..), RequestKeyBinding (..), orderMessage, parseChecksumAddress, personalDigest, requestMessage)
 import StoreService.Names.Store
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.Unavailable (ListRefusal (..), addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable, unavailableName)
 import StoreService.Names.View (PaidWith (PWInvoice), PhaseView (PVClosed, PVCommitted, PVEnded, PVFailed, PVRegistered, PVTaken, PVUnpaid), RegistrationView (..), Signing (SAwaiting, SLapsed, SSigned), ToSign (TSRead, TSUnread), phaseView, readToSign, registrationView, toRegistrationView)
-import StoreService.Orders (cancelOpenInvoice, expireOverdue, settleOrder)
+import StoreService.Orders (cancelNameInvoices, cancelOpenInvoice, expireOverdue, settleOrder)
 import StoreService.Poller (cleanupInterval, cleanupReadsPerPass, cleanupUnpaid, drainHints, newPollerEnv, newReadHints, queueReadHint, runOnePass, unpaidRetention)
 import StoreService.Providers.BTCPay (btcpayProvider)
+import StoreService.Service (runSaleCmd)
 import StoreService.Providers (Funded (..), OrderDraft (..), PaymentSignal (..), Provider (..), ProviderError (..), ProviderInvoice (..))
-import StoreService.Store.Invoices (CreateError (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), OverdueInvoice (..), createInvoiceRows, getInvoice, getInvoiceByProviderRef, overdueInvoices, unpaidRefs)
+import StoreService.Store.Invoices (CreateError (..), InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), OverdueInvoice (..), createInvoiceRows, getInvoice, getInvoiceByProviderRef, overdueInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, newWaiters)
-import StoreService.Web.Http (Limit (..), codeLimit, invoicesLimit, takeToken)
+import StoreService.Web.Http (HttpEnv (..), Limit (..), codeLimit, invoicesLimit, saltedKey, takeToken)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Codes (codeCheckHandler)
-import StoreService.Web.Names.Orders (codeOrderHandler)
+import StoreService.Web.Names.Orders (Invoicing (..), legacyCodeOrderHandler)
+import StoreService.Web.Names.Queue (QueueStep (..), queuePass)
 import StoreService.Web.Server (WebEnv (..), newWebEnv, webApp, webSettings)
 import System.Directory (createDirectoryIfMissing)
 import System.Timeout (timeout)
@@ -150,7 +157,7 @@ namesOrdersTests :: Spec
 namesOrdersTests = describe "StoreService names: orders" $ do
   describe "paid orders" $ do
     it "places an order as an unpaid live registration and answers the name invoice view, recorded for the page" testPaidOrder
-    it "answers an exact resend with its invoice, also with a new timestamp and signature, and after the timestamp window" testExactResend
+    it "answers an exact resend with its invoice, also with a new timestamp and signature, and refuses one signed outside the timestamp window" testExactResend
     it "answers an exact resend after its order went past unpaid, before any chain read" testResendPastUnpaid
     it "reads an exact resend's unpaid invoice past its expiry as expired, and its lapsed commitment as lapsed, writing neither" testResendReadsTime
     it "refuses a resend differing in any one field, or a new commitment, with a bare order_exists" testOneFieldDiffers
@@ -168,7 +175,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads a name's letters and digits in lower case, each digit as the letter it stands for, and matches an entry of 5 letters or more anywhere in it, a shorter one only as the whole name" testNormalizedNames
     it "keeps the list in its file: an entry added is appended, one removed is left out, a repeat, one without letters or no file is refused, and a line without letters stops the start" testUnavailableFile
     it "answers name_check_unavailable when a status or price read fails, or the price is under the floor, reaching no provider" testNameCheckUnavailable
-    it "refuses a body over 16384 bytes, accepting the longest order" testSizes
+    it "refuses a body over 16384 bytes, accepting the longest order in the old and the new form" testSizes
     it "refuses a malformed owner, an unknown method, price or kind, and an order outside 6-63 letters" testFormats
     it "parses an order only with every field well formed, sealed of at most 11095 characters and terms of the agreed format" testOrderFormats
     it "answers after the name's turn, so a slow reader of one answer holds no other order for the name, paid or by code, answered at once" testSlowReaderHoldsNoTurn
@@ -176,7 +183,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "places a code order as a queued live registration holding its code, answering only its id" testCodeOrder
     it "answers an exact resend with its id in any phase, the code spent or not, also after the terms changed on chain, before any chain read" testCodeResend
     it "refuses a resend differing in any one field, the code included, with a bare order_exists" testCodeOneFieldDiffers
-    it "refuses a bad signature, or another signer's, after the code check, a reveal signed over a card's dispute days, and a refused link, reserving nothing" testCodeBadSignature
+    it "refuses a bad signature, or another signer's, before the code check, a reveal signed over a card's dispute days, and a refused link, reserving nothing" testCodeBadSignature
     it "refuses a code order meeting an open invoice for the name with order_exists" testCodeMeetsInvoice
     it "closes an overdue paid order of the same wallet and name, removing its reveal and cancelling its invoice after" testCodeClosesOverdue
     it "refuses each code that cannot pay with its tag" testCodeRefusals
@@ -220,9 +227,36 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads at most a pass's share of the provider in a cleanup, carrying the rest to the next pass" testCleanupCapped
     it "runs the day's cleanup again at the next pass when reading its orders fails" testCleanupReadFails
     it "answers 503 for a name invoice while names are off, cancelling nothing" testNamesOff
+    it "makes a name invoice with a names provider and a badge invoice with a badges provider, and refuses a name order without a names provider while badges sell" testOrdersUseTheirProductsProviders
   describe "codes only" $ do
-    it "answers a name invoice 403 codes_only before reading the order, reaching no provider and writing nothing" testInvoiceCodesOnly
+    it "answers a name invoice 403 codes_only after its format and signature checks, reaching no provider and writing nothing" testInvoiceCodesOnly
     it "sells a badge as before" testBadgeCodesOnly
+  describe "sale" $ do
+    it "refuses a paid order before the presale, also with an unknown testing token, and takes a code order" testBeforePresale
+    it "keeps a paid order in the presale waiting without an invoice, answering its id, as again to its resend" testPresaleWaits
+    it "makes the invoices once the sale is open, in the order placed, invoices_at_once a pass, for two orders of one name, the later payment ending taken" testSaleOpens
+    it "closes a waiting order at its turn when a payment holds its name" testHeldAtTurn
+    it "closes the waiting orders of a name once another order holds it, leaving other names waiting" testHeldClosesWaiting
+    it "closes a waiting order at its turn when its name is unavailable, making no invoice" testUnavailableAtTurn
+    it "keeps the orders waiting past the sale time while the sale is off" testSaleOff
+    it "keeps an open invoice payable while the sale is off, its order registering" testSaleOffPays
+    it "registers a code order while the sale is off" testCodeOrderSaleOff
+    it "takes a test order before the presale, invoiced at once without an opening time, else from it, while the token is in the settings" testTesterBeforePresale
+    it "makes a test order's invoice while earlier orders wait for the sale" testTesterBehindWaiting
+    it "refuses a waiting order for a method no provider serves" testWaitingUnserved
+    it "tries an order whose invoice was not made again a minute later, invoicing the next orders meanwhile" testKeptOrderPassed
+    it "queues an order meeting the invoice ceiling while the sale is open and nothing waits" testCeilingQueues
+    it "refuses an address's waiting order past 7 waiting, until one of them leaves the queue" testWaitingPerAddress
+    it "refuses a network's waiting order past 100 waiting, until one of them leaves the queue" testWaitingPerNetwork
+    it "admits an address whose orders left the queue after a neighbouring address's sweep removed them from the network's list" testWaitingStaleAddress
+    it "counts the testing token as none past 20 test orders" testTesterOrdersCap
+    it "closes the waiting orders of a name made unavailable, at once, with its own reason" testUnavailableClosesWaiting
+    it "invoices the waiting orders of a service whose sale_start was removed, the sale switched off or on" testQueueWithoutSale
+    it "changes a waiting order's method in its place in the queue, with the order built anew, and refuses another name secret with order_exists" testRechooseMethod
+    it "cancels a waiting order for its owner only, and answers registration_changed once it no longer waits" testCancelWaiting
+    it "answers names.sale in the config, with the waiting count of the queue's last pass and the orders placed since" testConfigSale
+    it "answers a waiting order's place among all waiting orders, at least 1 once it has left them" testWaitingPlaces
+    it "switches the sale with /sale, keeps the switch in the database, and answers its state" testSaleCommand
   describe "invoice side" $ do
     it "finds each product's invoice by its provider ref, and refuses a second invoice of one ref" testProviderRefs
     it "reads and sweeps name invoices with the badge ones" testPollerQueries
@@ -234,6 +268,13 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads the intent nonce and the acceptance of the terms of the name's kind only while a committed order awaits its signature, unread when either read fails" testViewReads
     it "reads the chain only in a free view slot and within one deadline, else answers unread" testViewReadsBounded
     it "reads the order's balance, none before its first credit, and its refunded cents after a refund" testViewBalance
+  describe "the new form" $ do
+    it "places an order whose invoice and registration its owner reads and cancels, refusing an unknown wait, and another owner's binding reads, retries, reveals and cancels as an unknown id, as any binding a badge invoice" testNewFormOwner
+    it "places a code order of its owner" testNewFormCodeOrder
+    it "refuses a missing, unknown or idle session with session_expired" testNewFormSessions
+    it "refuses a binding expired, over a day ahead, signed by another key or malformed, and a signature by another key or over another body, session or path" testNewFormSignatures
+    it "allows every command with an empty scope, only the listed ones otherwise, and none for an unknown tag" testNewFormScope
+    it "limits a client's requests at the route, before it reads the body" testNewFormRouteLimit
 
 -- fixtures
 
@@ -435,6 +476,9 @@ testNamesConfig node =
       nMinPriceCentsPerYear = minPriceCentsPerYear,
       nCommunity = M.empty,
       nUnavailableFile = Nothing,
+      nSale = Nothing,
+      nBTCPay = Just testBTCPayConfig,
+      nStripe = Nothing,
       nChain = fakeChainConfig node
     }
 
@@ -463,6 +507,7 @@ withOrdersOn cOpenStore via action = cOpenStore >>= \cStore -> withFakeEthNode $
   ct <- newContracts cStore TLDSimplex minPriceCentsPerYear =<< fakeChainClient cRandom cNode
   turns <- newTurns
   phases <- newPhases
+  sale <- newSaleState
   cClock <- newIORef orderTime
   cStub <- newIORef (newStubState (Right sampleProviderInvoice))
   cIps <- newIORef 1
@@ -471,13 +516,13 @@ withOrdersOn cOpenStore via action = cOpenStore >>= \cStore -> withFakeEthNode $
   withTempDirectory "tests/tmp" "names-orders" $ \root -> do
     staticDir <- prepareStaticDir root
     Right unavailable <- readUnavailable (Just $ root <> "/unavailable.txt")
-    let cfg = (testServiceConfig staticDir True) {btcpay = Just testBTCPayConfig}
-        cOrders = OrdersEnv {oeStore = cStore, oeConfig = testNamesConfig cNode, oeContracts = ct, oeTurns = turns, oePhases = phases, oeNow = readIORef cClock, oeReport = \_ -> pure (), oeUnavailable = unavailable}
+    let cfg = (testServiceConfig staticDir True) {btcpay = Just testBTCPayConfig, names = Just (testNamesConfig cNode)}
+        cOrders = OrdersEnv {oeStore = cStore, oeConfig = testNamesConfig cNode, oeContracts = ct, oeTurns = turns, oePhases = phases, oeNow = readIORef cClock, oeReport = \_ -> pure (), oeUnavailable = unavailable, oeSale = sale}
         crypto = via $ freshRefs (stubProvider cStub)
         card = via $ freshRefs (stubProvider cStub) {pProvider = PPStripe}
     waiters <- newWaiters
     hints <- newReadHints
-    built <- newWebEnv cStore cfg waiters hints [crypto, card] Nothing
+    built <- newWebEnv cStore cfg waiters hints [crypto, card] [crypto, card] Nothing
     let cWeb = built {weOrders = Just cOrders}
     mgr <- newManager defaultManagerSettings
     cHandlers <- newTVarIO []
@@ -503,7 +548,7 @@ withSettings change ctx action = do
     action ctx' {cClient = (mgr, "http://127.0.0.1:" <> show port)}
 
 ordersApp :: WebEnv -> OrdersEnv -> Application
-ordersApp web orders req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) (codeRoutes orders (weProviders web) (weWaiters web)) req respond)
+ordersApp web orders req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) (codeRoutes orders (weNameProviders web) (weWaiters web)) req respond)
 
 recordingHandlers :: TVar [ThreadId] -> Application -> Application
 recordingHandlers handlers app req respond = myThreadId >>= \t -> atomically (modifyTVar' handlers (t :)) >> app req respond
@@ -514,7 +559,7 @@ blockedRequests Ctx {cHandlers} = blockedInSTM (readTVarIO cHandlers)
 -- | The routes as namesRoutes registers them, since a NamesEnv needs a running chat controller.
 codeRoutes :: OrdersEnv -> [Provider] -> Waiters -> [Text] -> Maybe Route
 codeRoutes orders providers waiters = \case
-  ["api", "name", "register"] -> Just Route {rMethod = "POST", rLimit = codeLimit, rHandler = codeOrderHandler orders providers waiters}
+  ["api", "name", "register"] -> Just Route {rMethod = "POST", rLimit = codeLimit, rHandler = legacyCodeOrderHandler orders providers waiters}
   ["api", "code", "check"] -> Just Route {rMethod = "POST", rLimit = codeLimit, rHandler = codeCheckHandler (oeStore orders)}
   _ -> Nothing
 
@@ -535,10 +580,14 @@ dynamisReservedCall = unhex "389c074878b602f03f164366531da963764c1f2fdfd588d0487
 
 -- | Each request from its own client network, so the create and checkout limits count none twice.
 post :: Ctx -> String -> LB.ByteString -> IO (Int, Maybe J.Object)
-post Ctx {cClient, cIps} path body = do
+post ctx@Ctx {cClient} path body = do
+  client <- clientHeader ctx
+  answerOf <$> webRequestBody cClient "POST" path [(hContentType, "application/json"), client] body
+
+clientHeader :: Ctx -> IO Header
+clientHeader Ctx {cIps} = do
   n <- atomicModifyIORef' cIps (\i -> (i + 1, i))
-  let ip = "198." <> show (n `div` 250) <> "." <> show (n `mod` 250 + 1) <> ".1"
-  answerOf <$> webRequestBody cClient "POST" path [(hContentType, "application/json"), ("X-Forwarded-For", BC.pack ip)] body
+  pure ("X-Forwarded-For", BC.pack $ "198." <> show (n `div` 250) <> "." <> show (n `mod` 250 + 1) <> ".1")
 
 postOrder :: Ctx -> J.Object -> IO (Int, Maybe J.Object)
 postOrder ctx = post ctx "/api/invoice" . J.encode
@@ -640,7 +689,7 @@ testExactResend = withOrders $ \ctx -> do
   resigned <- placed ctx aliceOrder {oTimestamp = seconds orderTime + 60}
   resigned `shouldBe` (invId, first')
   advance ctx 600
-  postOrder ctx body `shouldReturn` (200, Just first')
+  postOrder ctx body `shouldReturn` refusedWith 400 "bad_request"
   length <$> stubCalls (cStub ctx) `shouldReturn` 1
   length <$> registrationsOf ctx ownerA `shouldReturn` 1
 
@@ -660,7 +709,7 @@ testResendReadsTime = do
   withOrders $ \ctx -> do
     (invId, _) <- placed ctx aliceOrder
     advance ctx (45 * 60 + 1)
-    (status, v) <- placeOrder ctx aliceOrder
+    (status, v) <- placeOrder ctx aliceOrder {oTimestamp = seconds orderTime + 45 * 60 + 1}
     (status, (`fieldOf` "status") =<< v, phaseOf . registrationOf =<< v) `shouldBe` (200, Just "expired", Just "unpaid")
     fmap irStatus <$> getInvoice (cStore ctx) invId `shouldReturn` Just ISOpen
   withOrders $ \ctx@Ctx {cStore, cClock} -> do
@@ -675,7 +724,7 @@ testResendReadsTime = do
     let signingOf v = case phaseFieldOf v "signature" of
           Just (J.Object s) -> fieldOf s "type"
           _ -> Nothing
-        resend = (\(status, v) -> (status, (`fieldOf` "status") =<< v, (phaseOf &&& signingOf) . registrationOf <$> v)) <$> placeOrder ctx aliceOrder
+        resend = (\(status, v) -> (status, (`fieldOf` "status") =<< v, (phaseOf &&& signingOf) . registrationOf <$> v)) <$> (readIORef cClock >>= \at -> placeOrder ctx aliceOrder {oTimestamp = seconds at})
     resend `shouldReturn` (200, Just "paid", Just (Just "committed", Just "awaiting"))
     advance ctx 601
     resend `shouldReturn` (200, Just "paid", Just (Just "committed", Just "lapsed"))
@@ -882,6 +931,9 @@ testSizes = withOrders $ \ctx -> do
   longest <- signedBody (cRandom ctx) aliceOrder {oSealed = T.replicate 11095 "a"}
   LB.length (J.encode longest) `shouldSatisfy` (< 16384)
   fst <$> postOrder ctx longest `shouldReturn` 200
+  byA <- namesAs ctx keyA ownerA
+  longestCommand <- orderCommand ctx aliceOrder {oLabel = "dynamis", oPrice = 20000, oSecret = secretOf 2, oSealed = T.replicate 11095 "a"}
+  fst <$> byA longestCommand `shouldReturn` 200
 
 testOrderFormats :: IO ()
 testOrderFormats = do
@@ -889,7 +941,7 @@ testOrderFormats = do
   good <- signedBody g aliceOrder
   longest <- signedBody g aliceOrder {oSealed = T.replicate 11095 "a"}
   let sentOrder body = Orders.parseBody "order" (fromMaybe J.Null $ KM.lookup "order" body) :: Either Orders.OrderRefusal Orders.SentOrder
-      parses body = case sentOrder body >>= Orders.orderRequest of
+      parses body = case sentOrder body >>= Orders.legacyOrderRequest of
         Left (Orders.ORBadRequest _) -> False
         _ -> True
       with k v = inOrder (KM.insert k v) good
@@ -1169,7 +1221,7 @@ testCodeResend = withOrders $ \ctx -> do
     spendLandedPrepaidCode db pcId rid now `shouldReturn` True
   advance ctx 3600
   setFault (cNode ctx) "eth_call" HttpFailure
-  postRegister ctx body `shouldReturn` registrationAnswer rid
+  postRegister ctx body `shouldReturn` refusedWith 400 "bad_request"
   register ctx code aliceOrder {oTimestamp = seconds orderTime + 3660} `shouldReturn` registrationAnswer rid
   length <$> registrationsOf ctx ownerA `shouldReturn` 1
 
@@ -1237,7 +1289,7 @@ testCodeBadSignature = withOrders $ \ctx -> do
   good <- signedCodeBody ctx code aliceOrder
   postRegister ctx (inOrder (KM.delete "signature") good) `shouldReturn` refusedWith 400 "bad_request"
   unknown <- unissuedCode ctx 8
-  register ctx unknown aliceOrder {oKey = keyB} `shouldReturn` refusedWith 400 "code_invalid"
+  register ctx unknown aliceOrder {oKey = keyB} `shouldReturn` refusedWith 400 "bad_request"
   register ctx code aliceOrder {oMethod = "card"} `shouldReturn` refusedWith 400 "bad_request"
   register ctx code aliceOrder {oContact = Just "https://smp8.simplex.im/a#contact"} `shouldReturn` (400, Just $ KM.fromList [("type", "invalid_link"), ("kind", "contact")])
   pcReservedBy <$> readCode ctx issued `shouldReturn` Nothing
@@ -1372,10 +1424,9 @@ testCodeNotReservable = withOrders $ \ctx@Ctx {cStore} -> do
   placeCode cStore "outsider" ownerB (order "holderone" 1) reservedLate `shouldReturn` Right ()
   (_, revokedLate) <- issueCode ctx 8 2 id
   withTransaction cStore $ \db -> void $ revokePrepaidCode db (pcCodeHash revokedLate) orderTime
-  req <- either (error . show) id . (\body -> Orders.parseBody "order" (fromMaybe J.Null $ KM.lookup "order" body) >>= Orders.orderRequest) <$> signedBody (cRandom ctx) aliceOrder
   forM_ [(reservedLate, CRReserved), (revokedLate, CRInvalid)] $ \(stale, refusal) -> do
     let new = codeReg "late" ownerA (fieldsOf aliceOrder) stale
-    placedOrder <- Orders.placeOrder (cOrders ctx) orderTime req (Orders.codeOrderInsert new stale)
+    placedOrder <- Orders.placeOrder (cOrders ctx) orderTime ownerA (fieldsOf aliceOrder) (Orders.codeOrderInsert new stale)
     either Just (const Nothing) placedOrder `shouldBe` Just (Orders.ORCode refusal)
   length <$> registrationsOf ctx ownerA `shouldReturn` 0
 
@@ -1490,7 +1541,7 @@ testLateBTCPayPayments :: IO ()
 testLateBTCPayPayments = withFakeBTCPay $ \fake -> do
   btcpay <- btcpayProvider (fbConfig fake)
   withOrdersVia (const btcpay) $ \ctx@Ctx {cStore = st, cWeb} -> do
-    poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (poll $ weConfig cWeb)
+    poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (weNameProviders cWeb) (poll $ weConfig cWeb)
     let refOf inv = maybe (error "no invoice") irProviderRef <$> getInvoice st inv
         readAt ref = queueReadHint (weHints cWeb) ref >> drainHints poller
         paidLate ref fields = capturingStderr $ setInvoiceState fake ref fields >> readAt ref
@@ -1522,7 +1573,7 @@ testOneLateAlert = withOrders $ \ctx@Ctx {cStore = st, cWeb} -> do
   (inv, _) <- placed ctx aliceOrder
   Just InvoiceRow {irProviderRef = ref} <- getInvoice st inv
   let paid = rcv 5000 (Just "0.00078")
-      newPoller = newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (poll $ weConfig cWeb)
+      newPoller = newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (weNameProviders cWeb) (poll $ weConfig cWeb)
       readWith poller = capturingStderr $ queueReadHint (weHints cWeb) ref >> drainHints poller
       refunds = length . T.breakOnAll ("invoice " <> ref <> " received money after")
   poller <- newPoller
@@ -1595,11 +1646,312 @@ testNamesOff = withOrders $ \ctx -> do
 testInvoiceCodesOnly :: IO ()
 testInvoiceCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx -> do
   placeOrder ctx aliceOrder `shouldReturn` refusedWith 403 "codes_only"
-  postOrder ctx (KM.fromList [("kind", "name")]) `shouldReturn` refusedWith 403 "codes_only"
+  postOrder ctx (KM.fromList [("kind", "name")]) `shouldReturn` refusedWith 400 "bad_request"
   stubCalls (cStub ctx) `shouldReturn` []
   registrationsOf ctx ownerA `shouldReturn` []
   -- nothing the refusals left meets the same order placed with codes_only off
   void $ placed open aliceOrder
+
+saleIn :: NominalDiffTime -> NamesConfig -> NamesConfig
+saleIn = saleAtOnce 2
+
+saleAtOnce :: Int -> NominalDiffTime -> NamesConfig -> NamesConfig
+saleAtOnce atOnce opensIn cfg = cfg {nSale = Just SaleConfig {scStart = addUTCTime opensIn orderTime, scPresaleHours = 24, scTestingToken = Just testerToken, scInvoicesAtOnce = atOnce}}
+
+testerToken :: Text
+testerToken = "tester-token-0123456789abcdef"
+
+dynamisOrder :: Order
+dynamisOrder = aliceOrder {oLabel = "dynamis", oPrice = 20000, oSealed = "sealed-dynamis-1"}
+
+queueOnce :: Ctx -> IO [QueueStep]
+queueOnce Ctx {cOrders, cWeb} = queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weNameProviders cWeb) (fromJust $ nSale $ oeConfig cOrders)
+
+waited :: Ctx -> Order -> IO RegistrationId
+waited ctx o =
+  placeOrder ctx o >>= \case
+    (200, Just v) | [("registrationId", J.String rid)] <- KM.toList v -> pure $ RegistrationId rid
+    other -> error $ "order not waiting: " <> show other
+
+testerOrder :: Ctx -> Order -> [Pair] -> IO (Int, Maybe J.Object)
+testerOrder ctx o testing = do
+  orderAs <- namesAs ctx (oKey o) (addressOf $ oOwner o)
+  command <- orderCommand ctx o
+  orderAs (command <> testing)
+
+invoiceOf :: Ctx -> RegistrationId -> IO InvoiceId
+invoiceOf ctx rid =
+  nrPhase <$> registrationById ctx rid >>= \case
+    OUnpaid invId -> pure invId
+    phase -> error $ "no invoice: " <> show phase
+
+testBeforePresale :: IO ()
+testBeforePresale = withOrders $ \ctx -> withSettings (saleIn $ 48 * 3600) ctx $ \ctx' -> do
+  placeOrder ctx' aliceOrder `shouldReturn` refusedWith 403 "codes_only"
+  testerOrder ctx' aliceOrder ["testingToken" .= ("unknown-token-0123456789abcdef" :: Text)] `shouldReturn` refusedWith 403 "codes_only"
+  stubCalls (cStub ctx') `shouldReturn` []
+  registrationsOf ctx' ownerA `shouldReturn` []
+  (code, _) <- issueCode ctx' 8 2 id
+  rid <- registered ctx' code aliceOrder
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OQueued
+
+testPresaleWaits :: IO ()
+testPresaleWaits = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  rid <- waited ctx' aliceOrder
+  r <- registrationById ctx' rid
+  (nrPhase r, nrPayment r, nrPrice r) `shouldBe` (OWaiting, OPAwaiting btc, alicePrice)
+  placeOrder ctx' aliceOrder `shouldReturn` registrationAnswer rid
+  queueOnce ctx' `shouldReturn` []
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
+  stubCalls (cStub ctx') `shouldReturn` []
+
+testSaleOpens :: IO ()
+testSaleOpens = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  [aliceRid, bobRid, dynamisRid] <- mapM (waited ctx') [aliceOrder, bobOrder 2, dynamisOrder]
+  queueOnce ctx' `shouldReturn` []
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` [QSDone INWritten, QSDone INWritten]
+  nrPhase <$> registrationById ctx' dynamisRid `shouldReturn` OWaiting
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' dynamisRid
+  aliceInv <- invoiceOf ctx' aliceRid
+  bobInv <- invoiceOf ctx' bobRid
+  settleNow ctx' aliceInv settled `shouldReturn` ISPaid
+  settleNow ctx' bobInv settled `shouldReturn` ISPaid
+  nrPhase <$> registrationById ctx' aliceRid `shouldReturn` OQueued
+  nrPhase <$> registrationById ctx' bobRid >>= \case
+    OTaken _ -> pure ()
+    phase -> expectationFailure $ "not taken: " <> show phase
+  queueOnce ctx' `shouldReturn` []
+
+testHeldAtTurn :: IO ()
+testHeldAtTurn = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  [aliceRid, _, bobRid] <- mapM (waited ctx') [aliceOrder, dynamisOrder, bobOrder 2]
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` [QSDone INWritten, QSDone INWritten]
+  aliceInv <- invoiceOf ctx' aliceRid
+  settleNow ctx' aliceInv settled `shouldReturn` ISPaid
+  creates <- length . filter (\case StubCreate {} -> True; _ -> False) <$> stubCalls (cStub ctx')
+  queueOnce ctx' `shouldReturn` [QSDone INClosed]
+  nrPhase <$> registrationById ctx' bobRid `shouldReturn` OClosed ICCancelled
+  length . filter (\case StubCreate {} -> True; _ -> False) <$> stubCalls (cStub ctx') `shouldReturn` creates
+
+testHeldClosesWaiting :: IO ()
+testHeldClosesWaiting = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cWeb, cOrders = OrdersEnv {oePhases}} -> do
+  [aliceRid, dynamisRid] <- mapM (waited ctx') [aliceOrder, dynamisOrder]
+  (code, _) <- issueCode ctx' 8 2 id
+  bobRid <- registered ctx' code (bobOrder 2)
+  cancelNameInvoices cStore (weWaiters cWeb) (Just oePhases) [] bobRid
+  nrPhase <$> registrationById ctx' aliceRid `shouldReturn` OClosed ICCancelled
+  nrReveal <$> registrationById ctx' aliceRid `shouldReturn` Nothing
+  nrPhase <$> registrationById ctx' dynamisRid `shouldReturn` OWaiting
+
+testUnavailableAtTurn :: IO ()
+testUnavailableAtTurn = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cOrders = OrdersEnv {oeUnavailable}} -> do
+  rid <- waited ctx' aliceOrder
+  addUnavailable oeUnavailable "bakery" `shouldReturn` Right "bakery"
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` [QSDone INClosed]
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OClosed ICUnavailable
+  stubCalls (cStub ctx') `shouldReturn` []
+
+testSaleOff :: IO ()
+testSaleOff = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore} -> do
+  rid <- waited ctx' aliceOrder
+  withTransaction cStore getSaleOn `shouldReturn` True
+  withTransaction cStore (`setSaleOn` False)
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` []
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
+  withTransaction cStore getSaleOn `shouldReturn` False
+  withTransaction cStore (`setSaleOn` True)
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' rid
+
+testSaleOffPays :: IO ()
+testSaleOffPays = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore} -> do
+  rid <- waited ctx' aliceOrder
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  inv <- invoiceOf ctx' rid
+  withTransaction cStore (`setSaleOn` False)
+  settleNow ctx' inv settled `shouldReturn` ISPaid
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OQueued
+
+testCodeOrderSaleOff :: IO ()
+testCodeOrderSaleOff = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore} -> do
+  withTransaction cStore (`setSaleOn` False)
+  (code, _) <- issueCode ctx' 8 2 id
+  rid <- registered ctx' code aliceOrder
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OQueued
+
+testTesterBeforePresale :: IO ()
+testTesterBeforePresale = withOrders $ \ctx -> withSettings (saleIn $ 48 * 3600) ctx $ \ctx' -> do
+  (status, v) <- testerOrder ctx' dynamisOrder ["testingToken" .= testerToken]
+  (status, isJust $ (`fieldOf` "invoiceId") =<< v) `shouldBe` (200, True)
+  (_, w) <- testerOrder ctx' aliceOrder ["testingToken" .= testerToken, "testingOpensAt" .= (seconds orderTime + 600)]
+  let rid = RegistrationId $ textOf "registrationId" w
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
+  queueOnce ctx' `shouldReturn` []
+  advance ctx' 600
+  queueOnce (configured withoutToken ctx') `shouldReturn` []
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' rid
+  where
+    withoutToken cfg = cfg {nSale = (\sale -> sale {scTestingToken = Nothing}) <$> nSale cfg}
+
+testTesterBehindWaiting :: IO ()
+testTesterBehindWaiting = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  earlier <- waited ctx' dynamisOrder
+  (_, w) <- testerOrder ctx' aliceOrder ["testingToken" .= testerToken]
+  let tester = RegistrationId $ textOf "registrationId" w
+  nrPhase <$> registrationById ctx' tester `shouldReturn` OWaiting
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' tester
+  nrPhase <$> registrationById ctx' earlier `shouldReturn` OWaiting
+
+testWaitingUnserved :: IO ()
+testWaitingUnserved = withOrdersVia (\p -> p {pProvider = PPCrypto}) $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  placeOrder ctx' aliceOrder {oMethod = "card"} `shouldReturn` refusedWith 503 "provider_unavailable"
+  registrationsOf ctx' ownerA `shouldReturn` []
+
+testKeptOrderPassed :: IO ()
+testKeptOrderPassed = withOrdersVia refusingCard $ \ctx -> withSettings (saleAtOnce 1 3600) ctx $ \ctx' -> do
+  [cardRid, bobRid] <- mapM (waited ctx') [aliceOrder {oMethod = "card"}, bobOrder 2]
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` [QSDone INKept]
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' bobRid
+  queueOnce ctx' `shouldReturn` []
+  nrPhase <$> registrationById ctx' cardRid `shouldReturn` OWaiting
+  advance ctx' 61
+  queueOnce ctx' `shouldReturn` [QSDone INKept]
+  where
+    refusingCard p = case pProvider p of
+      PPStripe -> p {pCreateInvoice = \_ _ -> pure $ Left $ ProviderError "refused"}
+      _ -> p
+
+testCeilingQueues :: IO ()
+testCeilingQueues = withOrders $ \ctx -> withSettings (saleIn (-60)) ctx $ \ctx'@Ctx {cWeb} -> do
+  let spend = takeToken (weHttp cWeb) (invoicesLimit btc) "" >>= maybe spend (\_ -> pure ())
+  spend
+  rid <- waited ctx' aliceOrder
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
+
+testWaitingPerAddress :: IO ()
+testWaitingPerAddress = waitingCapped waitingPerAddress "198.0.8.1"
+
+testWaitingPerNetwork :: IO ()
+testWaitingPerNetwork = waitingCapped waitingPerNetwork "198.0.8"
+
+testWaitingStaleAddress :: IO ()
+testWaitingStaleAddress = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cIps, cWeb, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
+  let stale = [RegistrationId $ "stale-" <> tshow n | n <- [1 .. waitingPerAddress]]
+      salted = saltedKey (weHttp cWeb)
+  atomically $ writeTVar ssWaiting $ M.fromList [(salted "198.0.8.1", stale), (salted "198.0.8", [])]
+  rid <- writeIORef cIps 7 >> waited ctx' aliceOrder
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
+
+waitingCapped :: Int -> Text -> IO ()
+waitingCapped cap counted = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cIps, cWeb, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
+  let filler n = RegistrationId $ "filler-" <> tshow n
+      fillerOrder n = order ("fillername" <> tshow n) (fromIntegral n)
+      fillerReg n = NewRegistration {nrgId = filler n, nrgOwner = ownerB, nrgOrder = fillerOrder n, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB (fillerOrder n) (OTInvoice btc 10000)}
+      fillers = [1 .. cap - 1]
+  aliceRid <- writeIORef cIps 7 >> waited ctx' aliceOrder
+  let keys = [saltedKey (weHttp cWeb) counted]
+  withTransaction cStore $ \db -> forM_ fillers $ \n -> createWaitingRegistration db (fillerReg n) btc 10000 Nothing orderTime
+  atomically $ modifyTVar' ssWaiting $ \m -> foldr (\key -> M.insert key (map filler fillers <> [aliceRid])) m keys
+  writeIORef cIps 7
+  fmap (fmap (KM.delete "retryAfter")) <$> placeOrder ctx' (bobOrder 2) `shouldReturn` refusedWith 429 "rate_limited"
+  r <- registrationById ctx' (filler (1 :: Int))
+  withTransaction cStore (\db -> updateRegistration db r {nrPhase = OClosed ICCancelled, nrReveal = Nothing} orderTime) `shouldReturn` Written 2
+  bobRid <- writeIORef cIps 7 >> waited ctx' (bobOrder 2)
+  nrPhase <$> registrationById ctx' bobRid `shouldReturn` OWaiting
+
+testTesterOrdersCap :: IO ()
+testTesterOrdersCap = withOrders $ \ctx -> withSettings (saleIn $ 48 * 3600) ctx $ \ctx'@Ctx {cOrders = OrdersEnv {oeSale = SaleState {ssTesterOrders}}} -> do
+  atomically $ writeTVar ssTesterOrders testerOrdersCap
+  testerOrder ctx' aliceOrder ["testingToken" .= testerToken] `shouldReturn` refusedWith 403 "codes_only"
+  atomically $ writeTVar ssTesterOrders (testerOrdersCap - 1)
+  fst <$> testerOrder ctx' aliceOrder ["testingToken" .= testerToken] `shouldReturn` 200
+  readTVarIO ssTesterOrders `shouldReturn` testerOrdersCap
+
+testUnavailableClosesWaiting :: IO ()
+testUnavailableClosesWaiting = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cOrders = OrdersEnv {oeTurns, oePhases}} -> do
+  [aliceRid, dynamisRid] <- mapM (waited ctx') [aliceOrder, dynamisOrder]
+  orders <- withTransaction cStore labelledOrders
+  Orders.closeUnavailableWaiting cStore oeTurns oePhases "alice" orders `shouldReturn` 1
+  nrPhase <$> registrationById ctx' aliceRid `shouldReturn` OClosed ICUnavailable
+  nrPhase <$> registrationById ctx' dynamisRid `shouldReturn` OWaiting
+  orderAs <- namesAs ctx' keyA ownerA
+  (status, v) <- orderAs ["type" .= ("readRegistration" :: Text), "registrationId" .= aliceRid]
+  (status, (`fieldOf` "phase") =<< v) `shouldBe` (200, Just $ J.object ["type" .= ("closed" :: Text), "closedBy" .= ("unavailable" :: Text)])
+
+testQueueWithoutSale :: IO ()
+testQueueWithoutSale = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore} -> do
+  rid <- waited ctx' aliceOrder
+  withTransaction cStore (`setSaleOn` False)
+  let Ctx {cOrders, cWeb} = configured (\cfg -> cfg {nSale = Nothing}) ctx'
+  queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weNameProviders cWeb) openSale `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' rid
+
+testRechooseMethod :: IO ()
+testRechooseMethod = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore} -> do
+  [aliceRid, _] <- mapM (waited ctx') [aliceOrder, bobOrder 2]
+  placeOrder ctx' aliceOrder {oMethod = "card"} `shouldReturn` registrationAnswer aliceRid
+  r <- registrationById ctx' aliceRid
+  (nrPhase r, nrPayment r, nrVersion r) `shouldBe` (OWaiting, OPAwaiting (SPMCard CPStripe), 2)
+  withTransaction cStore (`waitingPlace` aliceRid) `shouldReturn` (1, 2)
+  placeOrder ctx' aliceOrder {oMethod = "card"} `shouldReturn` registrationAnswer aliceRid
+  placeOrder ctx' aliceOrder {oSealed = "sealed-alicebakery-2"} `shouldReturn` registrationAnswer aliceRid
+  placeOrder ctx' aliceOrder {oMethod = "card", oSecret = secretOf 2} `shouldReturn` refusedWith 409 "order_exists"
+  (nrPayment &&& nrSealed) <$> registrationById ctx' aliceRid `shouldReturn` (OPAwaiting (SPMCrypto CCBtc), "sealed-alicebakery-2")
+  stubCalls (cStub ctx') `shouldReturn` []
+
+testCancelWaiting :: IO ()
+testCancelWaiting = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx' -> do
+  rid@(RegistrationId ridText) <- waited ctx' aliceOrder
+  session <- newSessionOf ctx'
+  (pk, binding) <- bindingOf ctx' keyA ownerA [] 3600
+  (pkB, bindingB) <- bindingOf ctx' keyB (addressOf ownerBText) [] 3600
+  let cancel = ["type" .= ("cancelWaiting" :: Text), "registrationId" .= ridText]
+  sendNames ctx' session pkB (namesRequest bindingB cancel) `shouldReturn` refusedWith 404 "not_found"
+  sendNames ctx' session pk (namesRequest binding ["type" .= ("cancelWaiting" :: Text), "registrationId" .= ("unknown" :: Text)]) `shouldReturn` refusedWith 404 "not_found"
+  sendNames ctx' session pk (namesRequest binding cancel) `shouldReturn` registrationAnswer rid
+  nrPhase <$> registrationById ctx' rid `shouldReturn` OClosed ICCancelled
+  (status, v) <- sendNames ctx' session pk (namesRequest binding cancel)
+  (status, textOf "type" v) `shouldBe` (409, "registration_changed")
+
+testConfigSale :: IO ()
+testConfigSale = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cClient} -> do
+  void $ queueOnce ctx'
+  void $ waited ctx' aliceOrder
+  r <- webGet cClient "/api/config"
+  let saleOf body = case J.decode body of
+        Just (J.Object o) | Just (J.Object n) <- KM.lookup "names" o -> KM.lookup "sale" n
+        _ -> Nothing
+  saleOf (responseBody r) `shouldBe` Just (J.object ["presaleAt" .= (seconds orderTime + 3600 - 86400), "opensAt" .= (seconds orderTime + 3600), "open" .= False, "waiting" .= (1 :: Int)])
+
+testWaitingPlaces :: IO ()
+testWaitingPlaces = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cOrders = OrdersEnv {oeContracts}} -> do
+  [aliceRid, bobRid] <- mapM (waited ctx') [aliceOrder, bobOrder 2]
+  r <- registrationById ctx' bobRid
+  J.toJSON <$> phaseView cStore oeContracts orderTime r `shouldReturn` J.object ["type" .= ("waiting" :: Text), "place" .= (2 :: Int), "waiting" .= (2 :: Int)]
+  aliceRow <- registrationById ctx' aliceRid
+  withTransaction cStore (\db -> updateRegistration db aliceRow {nrPhase = OClosed ICCancelled, nrReveal = Nothing} orderTime) `shouldReturn` Written 2
+  J.toJSON <$> phaseView cStore oeContracts orderTime aliceRow `shouldReturn` J.object ["type" .= ("waiting" :: Text), "place" .= (1 :: Int), "waiting" .= (2 :: Int)]
+
+testSaleCommand :: IO ()
+testSaleCommand = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cNode, cOrders = OrdersEnv {oeConfig}} -> do
+  void $ waited ctx' aliceOrder
+  let sale cmd = runSaleCmd (Just oeConfig) cStore cmd >>= either (fail . T.unpack) pure
+  sale (SCSale False) >>= (`shouldSatisfy` ("Sale: closed." `T.isPrefixOf`))
+  withTransaction cStore getSaleOn `shouldReturn` False
+  sale SCStatus >>= (`shouldSatisfy` ("Codes only: off. Waiting orders: 1, unpaid orders: 0." `T.isSuffixOf`))
+  sale (SCSale True) >>= (`shouldSatisfy` ("Sale: open." `T.isPrefixOf`))
+  withTransaction cStore getSaleOn `shouldReturn` True
+  runSaleCmd (Just $ testNamesConfig cNode) cStore SCStatus `shouldReturn` Left "The sale has no time: [names] sale_start is not set."
 
 testBadgeCodesOnly :: IO ()
 testBadgeCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx@Ctx {cStore} -> do
@@ -1610,12 +1962,32 @@ testBadgeCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx@Ct
     [StubCreate method OrderDraft {odReference}] -> (method, Just (J.String odReference)) `shouldBe` (btc, (`fieldOf` "invoiceId") =<< view)
     other -> expectationFailure ("provider calls: " <> show other)
 
+testOrdersUseTheirProductsProviders :: IO ()
+testOrdersUseTheirProductsProviders = withOrders $ \ctx0@Ctx {cStore} -> do
+  seedCheckoutCatalog cStore
+  let refusing p = p {pCreateInvoice = \_ _ -> pure $ Left $ ProviderError "the other product's account"}
+      badgeOrder ctx = fst <$> post ctx "/api/invoice" (createBody supporterPriceId Nothing "btc" (codeHashText sampleCode))
+  withProviders (map refusing) id ctx0 $ \ctx -> do
+    fst <$> placeOrder ctx aliceOrder `shouldReturn` 200
+    badgeOrder ctx `shouldReturn` 503
+  withProviders id (map refusing) ctx0 $ \ctx -> fst <$> placeOrder ctx (bobOrder 1) `shouldReturn` 503
+  withProviders id (const []) ctx0 $ \ctx -> do
+    fst <$> placeOrder ctx (bobOrder 2) `shouldReturn` 503
+    badgeOrder ctx `shouldReturn` 200
+
+-- | Another server of the context with its badge and name providers changed.
+withProviders :: ([Provider] -> [Provider]) -> ([Provider] -> [Provider]) -> Ctx -> (Ctx -> IO a) -> IO a
+withProviders badges names ctx@Ctx {cWeb} action = do
+  let web = cWeb {weProviders = badges (weProviders cWeb), weNameProviders = names (weNameProviders cWeb)}
+  mgr <- newManager defaultManagerSettings
+  Warp.testWithApplication (pure (webApp web)) $ \port -> action ctx {cWeb = web, cClient = (mgr, "http://127.0.0.1:" <> show port)}
+
 -- | The provider's cancel settles the invoice with the signal before it answers.
 withOrdersCancelling :: PaymentSignal -> (Ctx -> IO a) -> IO a
 withOrdersCancelling signal action = withOrders $ \ctx -> do
   let Ctx {cWeb} = ctx
       cancelling p = p {pCancelInvoice = \ref -> settleRef ctx ref >> pCancelInvoice p ref}
-      web = cWeb {weProviders = map cancelling (weProviders cWeb)}
+      web = cWeb {weProviders = map cancelling (weProviders cWeb), weNameProviders = map cancelling (weNameProviders cWeb)}
   mgr <- newManager defaultManagerSettings
   Warp.testWithApplication (pure (webApp web)) $ \port -> action ctx {cWeb = web, cClient = (mgr, "http://127.0.0.1:" <> show port)}
   where
@@ -1643,7 +2015,7 @@ invoiceRef Ctx {cStore} inv = maybe (error "no invoice") irProviderRef <$> getIn
 
 testPaymentHoldsName :: IO ()
 testPaymentHoldsName = withOrders $ \ctx@Ctx {cStore = st, cWeb, cStub} -> do
-  poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (poll $ weConfig cWeb)
+  poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (weNameProviders cWeb) (poll $ weConfig cWeb)
   (aliceInv, _) <- placed ctx aliceOrder
   (bobInv, _) <- placed ctx (bobOrder 2)
   aliceRef <- invoiceRef ctx aliceInv
@@ -1734,7 +2106,7 @@ testPassSweepsAroundFailures = do
     poisonedRef <- refOf poisoned
     refOf unread >>= writeIORef unreadable
     setSignals (cStub ctx) [(poisonedRef, SigClosed (rcv 0 Nothing) PaidInPart)]
-    poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (poll $ weConfig cWeb)
+    poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (weNameProviders cWeb) (poll $ weConfig cWeb)
     void $ capturingStderr $ runOnePass poller
     mapM (fmap (irStatus <$>) . getInvoice st) [poisoned, unread, good] `shouldReturn` map Just [ISOpen, ISOpen, ISExpired]
 
@@ -1752,9 +2124,9 @@ testCleanupIn ctx@Ctx {cStore = st} = do
   setSignals (cStub ctx) [(ref "late", SigClosed (rcv 5000 (Just "0.00078")) PaidInPart)]
   failing <- newIORef False
   let reading p = p {pReadInvoice = \r -> readIORef failing >>= \f -> if f && r == ref "unread" then pure (Left $ ProviderError "down") else pReadInvoice p r}
-      providers = map reading (weProviders $ cWeb ctx)
+      providers = map reading (weNameProviders $ cWeb ctx)
   writeIORef failing True
-  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) providers (poll $ weConfig $ cWeb ctx)
+  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) [] providers (poll $ weConfig $ cWeb ctx)
   logs <- capturingStderr $ cleanupUnpaid poller due
   let present rid = isJust <$> withTransaction st (`getRegistration` RegistrationId rid)
   mapM present ["gone", "funded", "late", "unread", "recent"] `shouldReturn` [False, True, True, True, True]
@@ -1780,7 +2152,7 @@ testCleanupCapped = withOrders $ \ctx@Ctx {cStore = st} -> do
       due = addUTCTime (unpaidRetention + 1) t0
       reads' = (\calls -> length [() | StubRead _ <- calls]) <$> stubCalls (cStub ctx)
   forM_ [1 .. count] $ \n -> placePaid st ("old" <> tshow n) ownerA (order ("oldname" <> tshow n) (fromIntegral n)) t0 `shouldReturn` Right ()
-  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) (weProviders $ cWeb ctx) (poll $ weConfig $ cWeb ctx)
+  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) (weProviders $ cWeb ctx) (weNameProviders $ cWeb ctx) (poll $ weConfig $ cWeb ctx)
   cleanupUnpaid poller due
   reads' `shouldReturn` cleanupReadsPerPass
   cleanupUnpaid poller (addUTCTime 1 due)
@@ -1791,7 +2163,7 @@ testCleanupReadFails :: IO ()
 testCleanupReadFails = withOrders $ \ctx@Ctx {cStore = st} -> do
   let due = addUTCTime (unpaidRetention + 1) t0
   placePaid st "old" ownerA (order "alicebakery" 1) t0 `shouldReturn` Right ()
-  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) (weProviders $ cWeb ctx) (poll $ weConfig $ cWeb ctx)
+  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) (weProviders $ cWeb ctx) (weNameProviders $ cWeb ctx) (poll $ weConfig $ cWeb ctx)
   -- the candidates query reads the payments table, so without it the read fails
   renameTable st "sx_badge_service_payments" "sx_badge_service_payments_away"
   logs <- capturingStderr $ void (E.try (cleanupUnpaid poller due) :: IO (Either E.SomeException ()))
@@ -1816,7 +2188,7 @@ testProviderRefs = withServiceStore $ \st -> do
 testPollerQueries :: IO ()
 testPollerQueries = withServiceStore $ \st -> do
   Right () <- placePaid st "r1" ownerA (order "alicebakery" 1) (addUTCTime 3600 t0)
-  unpaidRefs st (addUTCTime (-60) t0) `shouldReturn` ([], [(PPCrypto, "ref-inv-r1")])
+  unpaidRefs st (addUTCTime (-60) t0) `shouldReturn` ([], [((IKName, PPCrypto), "ref-inv-r1")])
   map oiProviderRef <$> overdueInvoices st (addUTCTime 7200 t0) `shouldReturn` ["ref-inv-r1"]
   overdueInvoices st t0 `shouldReturn` []
 
@@ -1860,7 +2232,7 @@ testViewFields = withServiceStore $ \st -> withFakeEthNode $ \node -> do
         vwYears = 2,
         vwDuration = 69292800,
         vwPrice = 20000,
-        vwPayment = PWInvoice "btc",
+        vwPayment = PWInvoice "btc" (Just $ InvoiceId "inv-r1"),
         vwDisputeDays = minDisputeDays,
         vwBalance = Nothing,
         vwLatePayment = Nothing,
@@ -1896,7 +2268,7 @@ testViewFields = withServiceStore $ \st -> withFakeEthNode $ \node -> do
                  J.object ["type" .= ("ended" :: Text)]
                ]
   map J.toJSON [FRSignatureRefused, FRMonthEnded, FRUnread] `shouldBe` ["signatureRefused", "monthEnded", "unread"]
-  map J.toJSON [ICExpired, ICCancelled, ICReversed] `shouldBe` ["expired", "cancelled", "reversed"]
+  map J.toJSON [ICExpired, ICCancelled, ICReversed, ICUnavailable] `shouldBe` ["expired", "cancelled", "reversed", "unavailable"]
   map J.toJSON [PUnpaid, PClosed, PRegistered, PEnded] `shouldBe` ["unpaid", "closed", "registered", "ended"]
   forM_
     [ ("unpaid", PVUnpaid),
@@ -1952,7 +2324,7 @@ testViewStates = withServiceStore $ \st -> withFakeEthNode $ \node -> do
               ("years", J.Number 2),
               ("duration", J.Number 69292800),
               ("price", J.Number 20000),
-              ("payment", J.object ["type" .= ("invoice" :: Text), "method" .= ("btc" :: Text)]),
+              ("payment", J.object ["type" .= ("invoice" :: Text), "method" .= ("btc" :: Text), "invoiceId" .= ("inv-r1" :: Text)]),
               ("disputeDays", J.Number 14),
               ("latePayment", J.Null),
               ("commitTx", txText 8),
@@ -1979,7 +2351,7 @@ testViewReads = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   committed <- inPhase $ OCommitted commitFixture
   answerCall node fakeNamePolicy noncesCall $ Returns $ uint256 (2 :: Int)
   let awaiting = PVCommitted (cmRevealAfter commitFixture) (cmRevealBefore commitFixture) . SAwaiting
-  phaseView ct t0 committed `shouldReturn` awaiting (TSRead 4 AcceptanceAsked {community = False, policy = fakeNamePolicy, termsHash = Hex32 fakeGeneralTerms, nonce = 2})
+  phaseView st ct t0 committed `shouldReturn` awaiting (TSRead 4 AcceptanceAsked {community = False, policy = fakeNamePolicy, termsHash = Hex32 fakeGeneralTerms, nonce = 2})
   -- the policy lists the name: the page signs the community terms' acceptance with the policy's nonce
   listCommunityName node $ labelHash "alicebakery"
   readToSignOf ct committed `shouldReturn` TSRead 4 AcceptanceAsked {community = True, policy = fakeNamePolicy, termsHash = Hex32 fakeCommunityTerms, nonce = 2}
@@ -1989,10 +2361,10 @@ testViewReads = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   setCommunityTerms node fakeCommunityTermsText
   taken <- inPhase $ OTaken t0
   setFault node "eth_call" HttpFailure
-  phaseView ct t0 committed {nrReveal = Just reveal} `shouldReturn` PVCommitted (cmRevealAfter commitFixture) (cmRevealBefore commitFixture) SSigned
-  phaseView ct (addUTCTime 1 $ roundedToUTCTime $ cmRevealBefore commitFixture) committed `shouldReturn` PVCommitted (cmRevealAfter commitFixture) (cmRevealBefore commitFixture) SLapsed
-  phaseView ct t0 taken `shouldReturn` PVTaken
-  phaseView ct t0 committed `shouldReturn` awaiting TSUnread
+  phaseView st ct t0 committed {nrReveal = Just reveal} `shouldReturn` PVCommitted (cmRevealAfter commitFixture) (cmRevealBefore commitFixture) SSigned
+  phaseView st ct (addUTCTime 1 $ roundedToUTCTime $ cmRevealBefore commitFixture) committed `shouldReturn` PVCommitted (cmRevealAfter commitFixture) (cmRevealBefore commitFixture) SLapsed
+  phaseView st ct t0 taken `shouldReturn` PVTaken
+  phaseView st ct t0 committed `shouldReturn` awaiting TSUnread
 
 readToSignOf :: Contracts -> NameRegistrationOrder -> IO ToSign
 readToSignOf ct NameRegistrationOrder {nrOwner, nrLabelHash} = readToSign ct "the view" nrOwner nrLabelHash
@@ -2032,7 +2404,7 @@ testViewBalance = withServiceStore $ \st -> withFakeEthNode $ \node -> do
       balanceOf v = (fieldOf v "balance", fieldOf v "payment")
       balance :: Int -> Int -> J.Value
       balance amount refunded = J.object ["amount" .= amount, "refunded" .= refunded]
-      invoicePaid = J.object ["type" .= ("invoice" :: Text), "method" .= ("btc" :: Text)]
+      invoicePaid = J.object ["type" .= ("invoice" :: Text), "method" .= ("btc" :: Text), "invoiceId" .= ("inv-source" :: Text)]
   Right () <- placePaid st "source" ownerA (order "alicebakery" 1) (addUTCTime 3600 t0)
   balanceOf <$> viewOf "source" t0 `shouldReturn` (Just J.Null, Just invoicePaid)
   withTransaction st $ \db -> creditBalance db (RegistrationId "source") 15000 t0
@@ -2042,3 +2414,144 @@ testViewBalance = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   v <- viewOf "source" t0
   balanceOf v `shouldBe` (Just $ balance 0 15000, Just invoicePaid)
   fieldOf v "version" `shouldBe` Just (J.toJSON version)
+
+newSessionOf :: Ctx -> IO ByteString
+newSessionOf ctx =
+  post ctx "/api/session" "" >>= \case
+    (200, Just v) | Just (J.String s) <- KM.lookup "session" v -> either error pure $ strDecode $ encodeUtf8 s
+    other -> error $ "no session: " <> show other
+
+bindingOf :: Ctx -> Secp256k1PrivateKey -> Address -> [NameCommandTag] -> NominalDiffTime -> IO (C.PrivateKeyEd25519, RequestKeyBinding)
+bindingOf Ctx {cRandom, cClock} nameKey owner keyScope ahead = do
+  (key, pk) <- atomically $ C.generateKeyPair cRandom
+  now <- readIORef cClock
+  let expires = RoundedSystemTime $ round $ utcTimeToPOSIXSeconds $ addUTCTime ahead now
+  signature <- either error id <$> signRecoverable cRandom nameKey (personalDigest $ "SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires))
+  pure (pk, RequestKeyBinding {owner, key, keyScope, expires, signature})
+
+namesRequest :: RequestKeyBinding -> [Pair] -> J.Value
+namesRequest binding command = J.object ["binding" .= decodeLatin1 (strEncode binding), "command" .= J.object command]
+
+namesAs :: Ctx -> Secp256k1PrivateKey -> Address -> IO ([Pair] -> IO (Int, Maybe J.Object))
+namesAs ctx nameKey owner = do
+  session <- newSessionOf ctx
+  (pk, binding) <- bindingOf ctx nameKey owner [] 3600
+  pure $ sendNames ctx session pk . namesRequest binding
+
+sendNames :: Ctx -> ByteString -> C.PrivateKeyEd25519 -> J.Value -> IO (Int, Maybe J.Object)
+sendNames ctx session pk = sendNamesSigned ctx session (strEncode . C.sign' pk . requestMessage session "/api/names")
+
+sendNamesSigned :: Ctx -> ByteString -> (ByteString -> ByteString) -> J.Value -> IO (Int, Maybe J.Object)
+sendNamesSigned ctx@Ctx {cClient} session sign v = do
+  client <- clientHeader ctx
+  answerOf <$> webRequestBody cClient "POST" "/api/names" [(hContentType, "application/json"), client, ("SimpleX-Session", strEncode session), ("SimpleX-Signature", sign body)] (LB.fromStrict body)
+  where
+    body = LB.toStrict $ J.encode v
+
+orderCommand :: Ctx -> Order -> IO [Pair]
+orderCommand Ctx {cRandom} o@Order {oMethod, oPrice} = do
+  rv <- revealOf cRandom o
+  pure ["type" .= ("order" :: Text), "order" .= fieldsJSON (fieldsOf o), "method" .= oMethod, "price" .= oPrice, "reveal" .= rv]
+
+addressOf :: Text -> Address
+addressOf = either (error . show) id . parseChecksumAddress
+
+testNewFormOwner :: IO ()
+testNewFormOwner = withOrders $ \ctx -> do
+  session <- newSessionOf ctx
+  (pk, binding) <- bindingOf ctx keyA ownerA [] 3600
+  (status, v) <- sendNames ctx session pk . namesRequest binding =<< orderCommand ctx aliceOrder
+  status `shouldBe` 200
+  let invId = textOf "invoiceId" v
+  RegistrationId rid <- nrId <$> invoiceRegistration ctx (InvoiceId invId)
+  textOf "invoiceId" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId]) `shouldReturn` invId
+  textOf "status" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId, "wait" .= ("paid" :: Text)]) `shouldReturn` "open"
+  sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId, "wait" .= ("unpaid" :: Text)]) `shouldReturn` refusedWith 400 "bad_request"
+  fst <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readRegistration" :: Text), "registrationId" .= rid]) `shouldReturn` 200
+  seedBadgePrice (cStore ctx) "price1"
+  createInvoiceRows (cStore ctx) sampleInvoice `shouldReturn` Right ()
+  let InvoiceId badgeInvoice = niInvoiceId sampleInvoice
+  forM_ [["type" .= ("readInvoice" :: Text), "invoiceId" .= badgeInvoice], ["type" .= ("cancel" :: Text), "invoiceId" .= badgeInvoice]] $ \command ->
+    sendNames ctx session pk (namesRequest binding command) `shouldReturn` refusedWith 404 "not_found"
+  rv <- revealOf (cRandom ctx) aliceOrder
+  (pkB, bindingB) <- bindingOf ctx keyB (addressOf ownerBText) [] 3600
+  let byB = sendNames ctx session pkB . namesRequest bindingB
+  forM_
+    [ ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId],
+      ["type" .= ("readRegistration" :: Text), "registrationId" .= rid],
+      ["type" .= ("retry" :: Text), "registrationId" .= rid],
+      ["type" .= ("reveal" :: Text), "registrationId" .= rid, "reveal" .= rv],
+      ["type" .= ("selectName" :: Text), "registrationId" .= rid, "order" .= fieldsJSON (fieldsOf aliceOrder), "reveal" .= rv],
+      ["type" .= ("cancel" :: Text), "invoiceId" .= invId],
+      ["type" .= ("readInvoice" :: Text), "invoiceId" .= ("unknown" :: Text)],
+      ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)],
+      ["type" .= ("selectName" :: Text), "registrationId" .= ("unknown" :: Text), "order" .= fieldsJSON (fieldsOf aliceOrder), "reveal" .= rv]
+    ]
+    $ \command -> byB command `shouldReturn` refusedWith 404 "not_found"
+  textOf "status" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId]) `shouldReturn` "open"
+  textOf "status" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("cancel" :: Text), "invoiceId" .= invId]) `shouldReturn` "expired"
+
+testNewFormSessions :: IO ()
+testNewFormSessions = withOrders $ \ctx@Ctx {cClient, cWeb} -> do
+  (pk, binding) <- bindingOf ctx keyA ownerA [] 3600
+  let find = namesRequest binding ["type" .= ("find" :: Text)]
+  answerOf <$> webRequestBody cClient "POST" "/api/names" [(hContentType, "application/json")] (J.encode find) `shouldReturn` refusedWith 401 "session_expired"
+  unknown <- atomically $ C.randomBytes 32 (cRandom ctx)
+  sendNames ctx unknown pk find `shouldReturn` refusedWith 401 "session_expired"
+  session <- newSessionOf ctx
+  fst <$> sendNames ctx session pk find `shouldReturn` 200
+  let HttpEnv {heSessions} = weHttp cWeb
+  atomically $ modifyTVar' heSessions $ M.adjust (addUTCTime (-3599)) session
+  fst <$> sendNames ctx session pk find `shouldReturn` 200
+  atomically $ modifyTVar' heSessions $ M.adjust (addUTCTime (-3601)) session
+  sendNames ctx session pk find `shouldReturn` refusedWith 401 "session_expired"
+  sendNames ctx session pk find `shouldReturn` refusedWith 401 "session_expired"
+
+testNewFormSignatures :: IO ()
+testNewFormSignatures = withOrders $ \ctx -> do
+  session <- newSessionOf ctx
+  let find binding = namesRequest binding ["type" .= ("find" :: Text)]
+  forM_ [(keyA, ownerA, -1), (keyA, ownerA, 86401), (keyB, ownerA, 3600)] $ \(nameKey, owner, ahead) -> do
+    (pk, binding) <- bindingOf ctx nameKey owner [] ahead
+    sendNames ctx session pk (find binding) `shouldReturn` refusedWith 400 "bad_request"
+  (pk, binding) <- bindingOf ctx keyA ownerA [] 3600
+  (otherKey, _) <- bindingOf ctx keyA ownerA [] 3600
+  sendNames ctx session otherKey (find binding) `shouldReturn` refusedWith 400 "bad_request"
+  let otherBody = LB.toStrict $ J.encode $ namesRequest binding ["type" .= ("find" :: Text), "extra" .= True]
+  sendNamesSigned ctx session (\_ -> strEncode $ C.sign' pk $ requestMessage session "/api/names" otherBody) (find binding) `shouldReturn` refusedWith 400 "bad_request"
+  otherSession <- atomically $ C.randomBytes 32 (cRandom ctx)
+  forM_ [(otherSession, "/api/names"), (session, "/api/other")] $ \(signedSession, path) ->
+    sendNamesSigned ctx session (strEncode . C.sign' pk . requestMessage signedSession path) (find binding) `shouldReturn` refusedWith 400 "bad_request"
+  let malformed = J.object ["binding" .= ("AAAA" :: Text), "command" .= J.object ["type" .= ("find" :: Text)]]
+  sendNames ctx session pk malformed `shouldReturn` refusedWith 400 "bad_request"
+  fst <$> sendNames ctx session pk (find binding) `shouldReturn` 200
+
+testNewFormCodeOrder :: IO ()
+testNewFormCodeOrder = withOrders $ \ctx -> do
+  (code, PrepaidCode {pcId}) <- issueCode ctx 8 2 id
+  rv <- revealOf (cRandom ctx) aliceOrder
+  byA <- namesAs ctx keyA ownerA
+  (status, v) <- byA ["type" .= ("codeOrder" :: Text), "order" .= fieldsJSON (fieldsOf aliceOrder), "code" .= code, "reveal" .= rv]
+  status `shouldBe` 200
+  r <- registrationById ctx $ RegistrationId $ textOf "registrationId" v
+  (nrPhase r, nrOwner r, nrPayment r) `shouldBe` (OQueued, ownerA, OPCode pcId)
+
+testNewFormScope :: IO ()
+testNewFormScope = withOrders $ \ctx -> do
+  session <- newSessionOf ctx
+  let find binding = namesRequest binding ["type" .= ("find" :: Text)]
+  (pkFind, findOnly) <- bindingOf ctx keyA ownerA [NCTFind] 3600
+  fst <$> sendNames ctx session pkFind (find findOnly) `shouldReturn` 200
+  sendNames ctx session pkFind (namesRequest findOnly ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)]) `shouldReturn` refusedWith 400 "bad_request"
+  (pkUnknown, unknownOnly) <- bindingOf ctx keyA ownerA [NCTUnknown "later"] 3600
+  sendNames ctx session pkUnknown (find unknownOnly) `shouldReturn` refusedWith 400 "bad_request"
+  (pkAll, allowed) <- bindingOf ctx keyA ownerA [] 3600
+  sendNames ctx session pkAll (namesRequest allowed ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)]) `shouldReturn` refusedWith 404 "not_found"
+
+testNewFormRouteLimit :: IO ()
+testNewFormRouteLimit = withOrders $ \ctx@Ctx {cClient} -> do
+  client <- clientHeader ctx
+  let send = answerOf <$> webRequestBody cClient "POST" "/api/names" [(hContentType, "application/json"), client] "{"
+  replicateM_ 240 $ send `shouldReturn` refusedWith 401 "session_expired"
+  limitedAnswer <- send
+  fmap (KM.delete "retryAfter") <$> limitedAnswer `shouldBe` refusedWith 429 "rate_limited"

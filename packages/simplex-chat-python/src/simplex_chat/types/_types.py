@@ -757,6 +757,7 @@ class CIMeta(TypedDict):
     itemTimed: NotRequired["CITimed"]
     itemLive: NotRequired[bool]
     userMention: bool
+    priority: NotRequired[int]  # int
     hasLink: bool
     deletable: bool
     editable: bool
@@ -836,6 +837,32 @@ CIStatus_Tag = Literal["sndNew", "sndSent", "sndRcvd", "sndErrorAuth", "sndError
 class CITimed(TypedDict):
     ttl: int  # int
     deleteAt: NotRequired[str]  # ISO-8601 timestamp
+
+class ChainAddress_symbol(TypedDict):
+    type: Literal["symbol"]
+    symbol: str
+
+class ChainAddress_ticker(TypedDict):
+    type: Literal["ticker"]
+    ticker: str
+    chainName: NotRequired[str]
+
+class ChainAddress_unknownChain(TypedDict):
+    type: Literal["unknownChain"]
+    chainId: int  # int64
+
+class ChainAddress_unknownToken(TypedDict):
+    type: Literal["unknownToken"]
+    tokenChain: "TokenChain"
+
+ChainAddress = (
+    ChainAddress_symbol
+    | ChainAddress_ticker
+    | ChainAddress_unknownChain
+    | ChainAddress_unknownToken
+)
+
+ChainAddress_Tag = Literal["symbol", "ticker", "unknownChain", "unknownToken"]
 
 class ChatBotCommand_command(TypedDict):
     type: Literal["command"]
@@ -1422,6 +1449,8 @@ class ChatSettings(TypedDict):
 class ChatStats(TypedDict):
     unreadCount: int  # int
     unreadMentions: int  # int
+    unreadSilent: int  # int
+    unreadHighPriority: int  # int
     reportsCount: int  # int
     minUnreadItemId: int  # int64
     unreadChat: bool
@@ -1510,6 +1539,7 @@ class ComposedMessage(TypedDict):
     quotedItemId: NotRequired[int]  # int64
     msgContent: "MsgContent"
     mentions: dict[str, int]  # str : int64
+    priority: NotRequired[int]  # int
 
 class ConditionsAcceptance_accepted(TypedDict):
     type: Literal["accepted"]
@@ -1815,6 +1845,11 @@ class E2EInfo(TypedDict):
     public: NotRequired[bool]
     pqEnabled: NotRequired[bool]
 
+class EditingGroupPreference(TypedDict):
+    enable: "GroupFeatureEnabled"
+    role: NotRequired["GroupMemberRole"]
+    duration: NotRequired[int]  # int
+
 class ErrorType_BLOCK(TypedDict):
     type: Literal["BLOCK"]
 
@@ -2026,6 +2061,14 @@ class Format_simplexName(TypedDict):
     type: Literal["simplexName"]
     nameInfo: "SimplexNameInfo"
 
+class Format_chainAddressLink(TypedDict):
+    type: Literal["chainAddressLink"]
+    showText: NotRequired[str]
+    chainAddress: "ChainAddress"
+    shortAddress: str
+    amount: NotRequired[str]
+    walletUri: str
+
 class Format_command(TypedDict):
     type: Literal["command"]
     commandStr: str
@@ -2059,6 +2102,7 @@ Format = (
     | Format_hyperLink
     | Format_simplexLink
     | Format_simplexName
+    | Format_chainAddressLink
     | Format_command
     | Format_mention
     | Format_email
@@ -2067,7 +2111,7 @@ Format = (
     | Format_markup
 )
 
-Format_Tag = Literal["bold", "italic", "strikeThrough", "snippet", "secret", "small", "colored", "uri", "hyperLink", "simplexLink", "simplexName", "command", "mention", "email", "phone", "escape", "markup"]
+Format_Tag = Literal["bold", "italic", "strikeThrough", "snippet", "secret", "small", "colored", "uri", "hyperLink", "simplexLink", "simplexName", "chainAddressLink", "command", "mention", "email", "phone", "escape", "markup"]
 
 class FormattedText(TypedDict):
     format: NotRequired["Format"]
@@ -2087,6 +2131,8 @@ class FullGroupPreferences(TypedDict):
     sessions: "RoleGroupPreference"
     comments: "CommentsGroupPreference"
     signMessages: "GroupPreference"
+    msgPriority: "RoleGroupPreference"
+    editing: "EditingGroupPreference"
     commands: list["ChatBotCommand"]
 
 class FullPreferences(TypedDict):
@@ -2130,7 +2176,7 @@ class GroupDirectInvitation(TypedDict):
     fromGroupMemberConnId_: NotRequired[int]  # int64
     groupDirectInvStartedConnection: bool
 
-GroupFeature = Literal["timedMessages", "directMessages", "fullDelete", "reactions", "voice", "files", "simplexLinks", "reports", "history", "support", "sessions", "comments", "signMessages"]
+GroupFeature = Literal["timedMessages", "directMessages", "fullDelete", "reactions", "voice", "files", "simplexLinks", "reports", "history", "support", "sessions", "comments", "signMessages", "msgPriority", "editing"]
 
 GroupFeatureEnabled = Literal["on", "off"]
 
@@ -2287,6 +2333,8 @@ class GroupPreferences(TypedDict):
     sessions: NotRequired["RoleGroupPreference"]
     comments: NotRequired["CommentsGroupPreference"]
     signMessages: NotRequired["GroupPreference"]
+    msgPriority: NotRequired["RoleGroupPreference"]
+    editing: NotRequired["EditingGroupPreference"]
     commands: NotRequired[list["ChatBotCommand"]]
 
 class GroupProfile(TypedDict):
@@ -4039,6 +4087,18 @@ class TimedMessagesPreference(TypedDict):
     allow: "FeatureAllowed"
     ttl: NotRequired[int]  # int
 
+class TokenChain_listed(TypedDict):
+    type: Literal["listed"]
+    chainName: NotRequired[str]
+
+class TokenChain_unlisted(TypedDict):
+    type: Literal["unlisted"]
+    chainId: int  # int64
+
+TokenChain = TokenChain_listed | TokenChain_unlisted
+
+TokenChain_Tag = Literal["listed", "unlisted"]
+
 class TransportError_badBlock(TypedDict):
     type: Literal["badBlock"]
 
@@ -4100,6 +4160,7 @@ class UIThemeEntityOverrides(TypedDict):
 class UpdatedMessage(TypedDict):
     msgContent: "MsgContent"
     mentions: dict[str, int]  # str : int64
+    priority: NotRequired[int]  # int
 
 class User(TypedDict):
     userId: int  # int64

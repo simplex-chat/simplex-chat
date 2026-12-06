@@ -10,40 +10,8 @@ import OSLog
 import Foundation
 import SimpleXChat
 
-let logger = Logger()
-
-func apiGetActiveUser() throws -> User? {
-    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.showActiveUser)
-    switch r {
-    case let .result(.activeUser(user)): return user
-    case .error(.error(.noActiveUser)): return nil
-    default: throw r.unexpected
-    }
-}
-
-func apiStartChat() throws -> Bool {
-    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.startChat(mainApp: false, enableSndFiles: true))
-    switch r {
-    case .result(.chatStarted): return true
-    case .result(.chatRunning): return false
-    default: throw r.unexpected
-    }
-}
-
 func apiSetNetworkConfig(_ cfg: NetCfg) throws {
     let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.apiSetNetworkConfig(networkConfig: cfg))
-    if case .result(.cmdOk) = r { return }
-    throw r.unexpected
-}
-
-func apiSetAppFilePaths(filesFolder: String, tempFolder: String, assetsFolder: String) throws {
-    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.apiSetAppFilePaths(filesFolder: filesFolder, tempFolder: tempFolder, assetsFolder: assetsFolder))
-    if case .result(.cmdOk) = r { return }
-    throw r.unexpected
-}
-
-func apiSetEncryptLocalFiles(_ enable: Bool) throws {
-    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.apiSetEncryptLocalFiles(enable: enable))
     if case .result(.cmdOk) = r { return }
     throw r.unexpected
 }

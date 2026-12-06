@@ -13,6 +13,7 @@ module ChatTests.Direct where
 
 import ChatClient
 import ChatTests.DBUtils
+import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
@@ -33,8 +34,9 @@ import Simplex.Chat.Call
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
 import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (supportedChatVRange)
+import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
 import Simplex.Chat.Terminal.Notification (hideException)
+import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
 import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, pattern VersionChat)
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
@@ -78,15 +80,21 @@ chatDirectTests = do
     it "direct message quoted replies" testDirectMessageQuotedReply
     it "direct message update" testDirectMessageUpdate
     it "updated item event has the previous item" testDirectMessageUpdatePrevItem
+    it "update as new is ignored in a direct chat" testDirectUpdateAsNewIgnored
+    it "receiver drops an edit after 78 hours" testDirectEditReceiverLimit
     it "direct message edit history" testDirectMessageEditHistory
     it "direct message delete" testDirectMessageDelete
     it "direct message delete multiple" testDirectMessageDeleteMultiple
     it "direct message delete multiple (many chat batches)" testDirectMessageDeleteMultipleManyBatches
     it "direct live message" testDirectLiveMessage
     it "direct timed message" testDirectTimedMessage
+    it "direct silent message" testDirectSilentMessage
+    it "silent message does not change terminal active chat" testDirectSilentMessageTerminal
     it "repeat AUTH errors disable contact" testRepeatAuthErrorsDisableContact
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
+    it "chain addresses in a received message" testChainAddressesMessage
+    it "phone link" testPhoneLink
     it "initial chat pagination" testChatPaginationInitial
   describe "batch send messages" $ do
     it "send multiple messages api" testSendMulti
@@ -893,6 +901,35 @@ testDirectMessageUpdatePrevItem ps = do
       J.Object evt : _ <- readTVarIO encoded
       KM.member "chatItemUpdate" evt `shouldBe` True
 
+testDirectUpdateAsNewIgnored :: HasCallStack => TestParams -> IO ()
+testDirectUpdateAsNewIgnored =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    connectUsers alice bob
+    bob #> "@alice status"
+    alice <# "bob> status"
+    statusId <- lastItemId bob
+    alice #> "@bob hi"
+    bob <# "alice> hi"
+    bob ##> ("/_update item @2 " <> statusId <> " as_new=on text status 2")
+    bob <# "@alice [edited] status 2"
+    alice <# "bob> [edited] status 2"
+    alice #$> ("/_get chat @2 count=2", chat, [(0, "status 2"), (1, "hi")])
+    bob #$> ("/_get chat @2 count=2", chat, [(1, "status 2"), (0, "hi")])
+
+testDirectEditReceiverLimit :: HasCallStack => TestParams -> IO ()
+testDirectEditReceiverLimit =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    connectUsers alice bob
+    bob #> "@alice hello"
+    alice <# "bob> hello"
+    helloId <- lastItemId bob
+    aliceHelloId <- lastItemId alice
+    setItemAge alice aliceHelloId (79 * 3600)
+    bob ##> ("/_update item @2 " <> helloId <> " text hello there")
+    bob <# "@alice [edited] hello there"
+    alice <## "error: x.msg.update: edit too late"
+    getItemText alice aliceHelloId `shouldReturn` "hello"
+
 testDirectMessageDelete :: HasCallStack => TestParams -> IO ()
 testDirectMessageDelete =
   testChat2 aliceProfile bobProfile $
@@ -1080,6 +1117,67 @@ testDirectTimedMessage =
       alice <# "@bob hi"
       bob <# "alice> hi"
 
+testDirectSilentMessage :: HasCallStack => TestParams -> IO ()
+testDirectSilentMessage ps = do
+  (rcvItems, cfg) <- rcvItemPrioritiesCfg
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfg ps cfg "bob" bobProfile $ \bob -> do
+      connectUsers alice bob
+      let sendWithPriority t p sent stored = do
+            alice ##> ("/_send @2 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"" <> t <> "\"}, \"priority\": " <> show (p :: Int) <> "}]")
+            alice <# ("@bob " <> t)
+            bob <# ("alice> " <> t)
+            lastSndMsgPriority alice `shouldReturn` sent
+            forM_ [alice, bob] $ \cc -> itemPriority cc "/_get chat @2 count=1" `shouldReturn` stored
+
+      sendWithPriority "hi" (-1) (Just (-1)) MPSilent
+      alice ##> "! @bob hi there"
+      alice <# "@bob [edited] hi there"
+      bob <# "alice> [edited] hi there"
+      lastSndEventPriority alice "x.msg.update" `shouldReturn` Nothing
+      forM_ [alice, bob] $ \cc -> itemPriority cc "/_get chat @2 count=1" `shouldReturn` MPNormal
+
+      sendWithPriority "hello again" 1 Nothing MPNormal
+      helloId <- lastItemId alice
+      alice ##> ("/_update item @2 " <> helloId <> " json {\"msgContent\": {\"type\": \"text\", \"text\": \"hello again\"}, \"mentions\": {}, \"priority\": 1}")
+      alice <## "message didn't change"
+      alice ##> ("/_update item @2 " <> helloId <> " json {\"msgContent\": {\"type\": \"text\", \"text\": \"hello again!\"}, \"mentions\": {}, \"priority\": 1}")
+      alice <# "@bob [edited] hello again!"
+      bob <# "alice> [edited] hello again!"
+      lastSndEventPriority alice "x.msg.update" `shouldReturn` Nothing
+      forM_ [alice, bob] $ \cc -> itemPriority cc "/_get chat @2 count=1" `shouldReturn` MPNormal
+      alice #> "@bob bye"
+      bob <# "alice> bye"
+      readTVarIO rcvItems `shouldReturn` [("hi", MPSilent, Just "F"), ("hello again", MPNormal, Just "T"), ("bye", MPNormal, Just "T")]
+
+testDirectSilentMessageTerminal :: HasCallStack => TestParams -> IO ()
+testDirectSilentMessageTerminal =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      connectUsers alice bob
+      connectUsers cath bob
+      cath #> "@bob hi"
+      bob <# "cath> hi"
+      activeChat bob `shouldEventuallyReturn` "@cath "
+
+      alice ##> "/_send @2 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"hello\"}, \"priority\": -1}]"
+      alice <# "@bob hello"
+      bob <# "alice> hello"
+      helloId <- lastItemId alice
+      alice ##> ("/_update item @2 " <> helloId <> " json {\"msgContent\": {\"type\": \"text\", \"text\": \"hello there\"}, \"mentions\": {}, \"priority\": -1}")
+      alice <# "@bob [edited] hello there"
+      bob <# "alice> [edited] hello there"
+      alice ##> "/_send @2 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"hey\"}, \"priority\": -1}]"
+      alice <# "@bob hey"
+      bob <# "alice> hey"
+      activeChat bob `shouldReturn` "@cath "
+
+      alice #> "@bob hi"
+      bob <# "alice> hi"
+      activeChat bob `shouldEventuallyReturn` "@alice "
+  where
+    activeChat TestCC {chatTerminal = ChatTerminal {activeTo}} = readTVarIO activeTo
+
 testRepeatAuthErrorsDisableContact :: HasCallStack => TestParams -> IO ()
 testRepeatAuthErrorsDisableContact =
   testChat2 aliceProfile bobProfile $ \alice bob -> do
@@ -1131,6 +1229,62 @@ testLargeMessage =
       alice <## "user profile is changed to alice2 (your 1 contacts are notified)"
       bob <## "contact alice changed to alice2"
       bob <## "use @alice2 <message> to send messages"
+
+testChainAddressesMessage :: HasCallStack => TestParams -> IO ()
+testChainAddressesMessage ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps testOpts {markRead = False} "bob" bobProfile $ \bob -> do
+      connectUsers alice bob
+      alice #> ("@bob " <> addressMsg)
+      bob <# ("alice> " <> addressMsg)
+      apiFixture "chain-addresses/links" bob [] FixtureRequests {frMarkdown = addressTexts, frUris = [], frCommands = ["/_get chat @2 count=1"]}
+      withCCTransaction alice (\db -> DB.query db "SELECT item_status FROM chat_items WHERE item_text = ?" (Only addressMsg)) `shouldEventuallyReturn` [Only ("snd_rcvd ok complete" :: String)]
+      apiFixture "chain-addresses/sent" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chat @2 count=1"]}
+      createCCNoteFolder alice
+      alice >* ("donate " <> btcAddr)
+      apiFixture "chain-addresses/note" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chat *1 count=1"]}
+  where
+    addressMsg = "donate " <> btcAddr <> ", [Donate](monero:" <> xmrAddr <> ") or " <> lnInvoice
+    addressTexts =
+      [ btcAddr,
+        "bitcoin:" <> btcAddr <> "?amount=0.001&label=SimpleX&message=Thank%20you",
+        "[Donate](monero:" <> xmrAddr <> ")",
+        "[Dinner](ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=" <> ethAddr <> "&uint256=10000000)",
+        "[Donate](ethereum:" <> ethAddr <> "@99999)",
+        lnInvoice,
+        "lightning:lno1pgx9getnwss8vetrw3hhyuckyypwa3eyt44h6txtxquqh7lz5djge4afgfjn7k4rgrkuag0jsd5xvxg",
+        "lightning:LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS",
+        "ethereum:0xd7047fe3eecb2f2ff78d839dd927be27bc12c86a",
+        "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@1/transfer?address=0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a&uint256=5000000",
+        "ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=" <> ethAddr <> "&uint256=10000000",
+        "ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=" <> ethAddr <> "&uint256=10000000",
+        "ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=" <> ethAddr <> "&uint256=10000000",
+        "ethereum:" <> ethAddr <> "@100?value=1e16",
+        "solana:7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu?amount=0.5",
+        "solana:7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu?amount=10&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "flux:t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg?amount=5&message=Thanks",
+        "zel:t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg?amount=5",
+        "za19w5tpzrsd8x250l6h8qdxv70kg4an9ywljf4cqs5qk2hkw5ej5jw0zc0htg7qxws8vgm6xs3pj3",
+        "Donations: " <> btcAddr <> ". Cheers",
+        "Suggested donation: bitcoin:" <> btcAddr <> "?amount=0.001&label=SimpleX Thank you!",
+        "For the coffee: " <> lnInvoice <> " thanks!",
+        "If you want to support the project: [Donate](monero:" <> xmrAddr <> "). Cheers",
+        "Or this exact amount: monero:" <> xmrAddr <> "?tx_amount=0.25&recipient_name=SimpleX",
+        "On Ethereum: " <> ethAddr,
+        "Cheaper on Arbitrum: ethereum:" <> ethAddr <> "@42161?value=1e16",
+        "Other networks: t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg, ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv, D99pV4n9TrPxBPCkQGx4w4SMSa6QjRBxPf, qq6c8vfvxqrk6rhdysgvkhqc24sggkfsx5nqvdlqcg, solana:7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu",
+        "[" <> btcAddr <> "](bitcoin:" <> btcAddr <> ")",
+        "<bitcoin:" <> btcAddr <> "?amount=0.001&label=SimpleX>"
+      ]
+    btcAddr = "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
+    ethAddr = "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a"
+    xmrAddr = "8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c"
+    lnInvoice = "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
+
+testPhoneLink :: HasCallStack => TestParams -> IO ()
+testPhoneLink ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    apiFixture "links/phone" alice [] FixtureRequests {frMarkdown = ["+44 7700 900123"], frUris = [], frCommands = []}
 
 testSendMulti :: HasCallStack => TestParams -> IO ()
 testSendMulti =
@@ -3718,6 +3872,9 @@ testLinkContentFilter =
 
       alice #> "@bob visit example.com for info"
       bob <# "alice> visit example.com for info"
+
+      bob #> "@alice donate bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
+      alice <# "bob> donate bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
 
       alice #> "@bob hello, no links here"
       bob <# "alice> hello, no links here"

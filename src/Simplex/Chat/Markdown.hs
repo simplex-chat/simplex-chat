@@ -37,6 +37,7 @@ import Data.String
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
+import Simplex.Chat.ChainAddress (ChainAddress, bareAddress, hyperlinkLabel, isChainScheme, shortenAddress, toWalletUri, uriAddress)
 import Simplex.Chat.Types
 import Simplex.Messaging.Agent.Protocol (AConnectionLink (..), ConnReqUriData (..), ConnShortLink (..), ConnectionLink (..), ConnectionRequestUri (..), ContactConnType (..), SMPQueue (..), SimplexNameInfo (..), simplexConnReqUri, simplexShortLink)
 import Simplex.Messaging.Encoding.String
@@ -63,6 +64,7 @@ data Format
   | HyperLink {showText :: Maybe Text, linkUri :: Text}
   | SimplexLink {showText :: Maybe Text, linkType :: SimplexLinkType, simplexUri :: AConnectionLink, smpHosts :: NonEmpty Text}
   | SimplexName {nameInfo :: SimplexNameInfo}
+  | ChainAddressLink {showText :: Maybe Text, chainAddress :: ChainAddress, shortAddress :: Text, amount :: Maybe Text, walletUri :: Text}
   | Command {commandStr :: Text}
   | Mention {memberName :: Text}
   | Email
@@ -328,6 +330,14 @@ isLink = \case
 hasLinks :: MarkdownList -> Bool
 hasLinks = any $ \(FormattedText f _) -> maybe False isLink f
 
+hasChainAddress :: MarkdownList -> Bool
+hasChainAddress = any $ \case
+  FormattedText (Just ChainAddressLink {}) _ -> True
+  _ -> False
+
+chainAddressLink :: Maybe Text -> (ChainAddress, Text, Maybe Text) -> Text -> Format
+chainAddressLink t (a, address, amount) = ChainAddressLink t a (shortenAddress address) amount
+
 hasObfuscatedSimplexLink :: Text -> Bool
 hasObfuscatedSimplexLink t =
   fromRight False $ AB.parseOnly findLinkP $ encodeUtf8 $ T.filter (not . isSpace) t
@@ -360,7 +370,7 @@ markdownP = joinMarkdown <$> A.many' fragmentP
           '<' -> autolinkP <|> wordP
           '\\' -> escapeP <|> wordP
           _
-            | isDigit c -> phoneP <|> wordP
+            | isDigit c -> addressWordP <|> phoneP <|> wordP
             | otherwise -> wordP
         Nothing -> fail ""
     formattedP :: Char -> Format -> Parser Markdown
@@ -458,13 +468,18 @@ markdownP = joinMarkdown <$> A.many' fragmentP
       l <- enclosedP '<' '>' (\c -> c == '<' || isSpace c)
       f <-if isEmail l then pure (HyperLink (Just l) ("mailto:" <> l)) else hyperLinkFormat l l
       pure $ markdown f $ "<" <> l <> ">"
+    hyperLinkFormat :: Text -> Text -> Parser Format
     hyperLinkFormat t l = case strDecode $ encodeUtf8 l of
       Right lnk@(ACL _ cLink) -> case cLink of
         CLShort _ -> pure $ simplexUriFormat (Just t) lnk
         CLFull _ -> fail "full SimpleX link in hyperlink"
       Left _ -> case parseUri $ encodeUtf8 l of
-        Right _ -> pure $ HyperLink (Just t) l
+        Right uri@U.URI {uriScheme = U.Scheme sch}
+          | isChainScheme sch -> maybe (fail "invalid payment link") (chainLink $ toWalletUri uri) $ uriAddress uri
+          | otherwise -> pure $ HyperLink (Just t) l
         Left e -> fail $ "not uri: " <> T.unpack e
+      where
+        chainLink u a@(_, address, _) = maybe (fail "other address in hyperlink text") (\label -> pure $ chainAddressLink label a u) $ hyperlinkLabel t l address
     enclosedP open close stop = A.char open *> A.takeWhile1 (\c -> c /= close && not (stop c)) <* A.char close
     colorP =
       A.anyChar >>= \case
@@ -492,8 +507,18 @@ markdownP = joinMarkdown <$> A.many' fragmentP
       | otherwise = optional ((<>) <$> phoneSep <*> A.takeWhile1 isDigit) >>= maybe (pure s) (segmentsP . (s <>))
     conc4 s1 s2 s3 s4 = s1 <> s2 <> s3 <> s4
     phoneSep = " " <|> "-" <|> "." <|> ""
+    addressWordP :: Parser Markdown
+    addressWordP = do
+      s <- wordTextP
+      let (s', punct) = T.splitAt (T.length s - linkEndLength s) s
+      case bareAddress $ encodeUtf8 s' of
+        Just (Just (a, u)) -> pure $ markdown (chainAddressLink Nothing a u) s' <> unmarked punct
+        Just Nothing -> pure $ unmarked s
+        Nothing -> fail "not a chain address"
     wordP :: Parser Markdown
-    wordP = wordMD . T.concat <$> A.many' (A.takeWhile1 (\c -> c /= ' ' && c /= '\n' && c /= '\\') <|> (notP escapeP *> A.string "\\"))
+    wordP = wordMD <$> wordTextP
+    wordTextP :: Parser Text
+    wordTextP = T.concat <$> A.many' (A.takeWhile1 (\c -> c /= ' ' && c /= '\n' && c /= '\\') <|> (notP escapeP *> A.string "\\"))
     wordMD :: Text -> Markdown
     wordMD s = fromMaybe (unmarked s) $ linkMD s <|> linkAfterParen
       where
@@ -513,11 +538,13 @@ markdownP = joinMarkdown <$> A.many' fragmentP
             CTInv cLink -> simplexUriFormat Nothing $ ACL m cLink
             CTDomain _ -> Uri
           Left _ -> case parseUri $ encodeUtf8 s' of
-            Right _ -> Just $ res $ markdown Uri s'
+            Right uri@U.URI {uriScheme = U.Scheme sch}
+              | isChainScheme sch -> res . flip markdown s' . flip (chainAddressLink Nothing) (toWalletUri uri) <$> uriAddress uri
+              | otherwise -> Just $ res $ markdown Uri s'
             Left _ -> Nothing
       | isDomain s' = Just $ res $ markdown Uri s'
       | isEmail s' = Just $ res $ markdown Email s'
-      | otherwise = Nothing
+      | otherwise = res . flip markdown s' . uncurry (chainAddressLink Nothing) <$> join (bareAddress $ encodeUtf8 s')
       where
         (s', punct) = T.splitAt (T.length s - linkEndLength s) s
         res md' = if T.null punct then md' else md' :|: unmarked punct
@@ -535,7 +562,7 @@ markdownP = joinMarkdown <$> A.many' fragmentP
       '_' -> False
       '!' -> False
       c -> isPunctuation c
-    isUri s = T.length s >= 10 && any (`T.isPrefixOf` s) ["http://", "https://", "simplex:"]
+    isUri s = T.length s >= 10 && (any (`T.isPrefixOf` s) ["http://", "https://", "simplex:"] || isChainScheme (encodeUtf8 $ T.takeWhile (/= ':') s))
     -- matches what is likely to be a domain, not all valid domain names
     isDomain s = case T.splitOn "." s of
       [name, tld] -> isDomain_ name tld
@@ -879,6 +906,7 @@ parseUri :: ByteString -> Either Text U.URI
 parseUri s = case U.parseURI U.laxURIParserOptions s of
   Left e -> Left $ "Invalid URI: " <> tshow e
   Right uri@U.URI {uriScheme = U.Scheme sch, uriAuthority}
+    | isChainScheme sch -> Right uri
     | sch /= "http" && sch /= "https" -> Left $ "Unsupported URI scheme: " <> safeDecodeUtf8 sch
     | otherwise -> case uriAuthority of
         Nothing -> Left "No URI host"
@@ -982,6 +1010,7 @@ markdownText (FormattedText f_ t) = case f_ of
     HyperLink {} -> t
     SimplexLink {} -> t
     SimplexName {} -> t
+    ChainAddressLink {} -> t
     Mention _ -> t
     Command _ -> t
     Email -> t

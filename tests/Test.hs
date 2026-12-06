@@ -3,6 +3,7 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE TupleSections #-}
 
+import APIDocs
 import Bots.StoreService.BTCPayTests
 import Bots.StoreService.BotTests
 import Bots.StoreService.CatalogTests
@@ -68,7 +69,6 @@ import Simplex.Chat.Store.Postgres.Migrations (migrations)
 import Simplex.Messaging.Agent.Store.Postgres.Util (createDBAndUserIfNotExists, dropDatabaseAndUser)
 import StoreService.Store.Postgres.Migrations (storeServiceSchemaMigrations)
 #else
-import APIDocs
 import ChatTests.Names (chatNamesTests)
 import ChatTests.Utils (ifCI)
 import qualified Simplex.Messaging.TMap as TM
@@ -87,7 +87,7 @@ main = do
   agentQueryStats <- TM.emptyIO
 #endif
   portBases <- newPortBases
-  withTestDB . withTmpFiles . withGlobalLogging logCfg . hspec . parallel
+  withTestDB . withTmpFiles . withGlobalLogging logCfg . hspec . afterAll_ checkGeneratedFiles . parallel
     $ do
 #if defined(dbPostgres)
       sequential $
@@ -121,7 +121,9 @@ main = do
               -- the index is re-created last
               "20260925_badge_store_receipts",
               -- the columns are re-added last
-              "20261012_badge_subscriptions"
+              "20261012_badge_subscriptions",
+              -- the index is re-created last
+              "20261202_names_sale"
             ]
             serviceSchemaDumpDBOpts
             "apps/simplex-store-service/src/StoreService/Store/SQLite/store_service_schema.sql"

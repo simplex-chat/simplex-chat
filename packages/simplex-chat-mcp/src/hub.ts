@@ -1,7 +1,7 @@
 import {constants, mkdirSync, rmSync} from "fs"
 import {open} from "fs/promises"
 import {dirname, join} from "path"
-import {CC, CEvt, ChatEvent, T} from "@simplex-chat/types"
+import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Action, Actions, HostTexts, Mode, NewAction, PlanAction, QuestionAction, ToolError, isDecided, maxPending} from "./actions"
 import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardText, journalPath, workflowAgentTranscript} from "./agents"
@@ -201,6 +201,7 @@ export class Session {
   private readonly linked = new WeakSet<Action>()
   private cardAt = -Infinity
   private failedText?: string
+  private failureItem: Promise<number | undefined> = Promise.resolve(undefined)
   private claude: ClaudeState
   private readonly accountReader: AccountReader
   private readonly transcriptReader: TranscriptReader
@@ -446,7 +447,7 @@ export class Session {
     card.sent = text
     card.sentAt = now
     card.item = card.item.then(async itemId => {
-      if (itemId !== undefined) await this.updateItem(itemId, text, live).catch(error => logError(`agents of session ${this.number}`, error))
+      if (itemId !== undefined) await this.updateItem(itemId, text, live, -1, true).catch(error => logError(`agents of session ${this.number}`, error))
       return itemId
     })
     return card.item
@@ -645,7 +646,7 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-turn
-  async turn({at, prompt, typed, note, midTurn, answer, model, switched, effort, step, text, usage, limits, statusLine, agent, task, workflow, failure, waiting}: TurnRequest): Promise<void> {
+  async turn({at, prompt, typed, note, alert, midTurn, answer, model, switched, effort, step, text, usage, limits, statusLine, agent, task, workflow, failure, waiting}: TurnRequest): Promise<void> {
     const owned = this.onAgents(agent, task, workflow)
     const startsTurn = prompt !== undefined && midTurn !== true
     if (answer !== undefined) this.failedText = undefined
@@ -680,7 +681,7 @@ export class Session {
       if (switches.length > 0) await this.post(switches).catch(error => this.postRefusal(error, noteRefused, featureOff))
       if (text !== undefined) this.text(text, at ?? Date.now())
       if (step !== undefined) await this.step(step, at ?? Date.now())
-      if (note !== undefined && !owned) await this.post([{text: note, priority: -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
+      if (note !== undefined && (!owned || alert === true)) await this.post([{text: note, priority: alert === true ? 1 : -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
       const typedPrompt = prompt !== undefined && typed !== false && prompt.replace(channelPrompt, "").trim() !== "" && matched.length === 0 && parseCommand(prompt) === undefined
       const userPost = typedPrompt ? this.hub.user?.post(this.number, textParts(prompt)).catch(error => this.postRefusal(error, "User's prompt was not posted", notAllowedForUser)) : undefined
       if (startsTurn && (typedPrompt || matched.length > 0) && (at ?? Date.now()) >= this.answeredAt) {
@@ -700,15 +701,41 @@ export class Session {
   private async fail(failure: Failure, at: number): Promise<void> {
     await this.endTexts(at)
     this.closeOpenings(({at: start, until}) => (until ?? start) <= at)
-    if (failure.text === this.failedText) return
+    const posted = this.failureItem.then(item => this.postFailure(failure, item))
+    this.failureItem = posted.catch(() => undefined)
+    await posted
+  }
+
+  // spec: spec/architecture.md#hub-session-fail
+  private async postFailure(failure: Failure, item: number | undefined): Promise<number | undefined> {
+    const repeated = failure.text === this.failedText && (item === undefined || [item, undefined].includes(await this.lastItemId()))
+    log(`${new Date().toISOString()} session ${this.number} stop ${failure.error}: ${failure.text} (${repeated ? "repeated" : "posted"})`)
+    if (repeated) return item
     this.failedText = failure.text
-    await this.post([{text: failureLine(failure), priority: 1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
+    return this.post([{text: failureLine(failure), priority: 1}]).then(
+      ([sent]) => sent?.chatItem.meta.itemId,
+      error => this.postRefusal(error, noteRefused, featureOff).then(() => undefined),
+    )
+  }
+
+  // spec: spec/architecture.md#hub-session-fail
+  private lastItemId(): Promise<number | undefined> {
+    return getChat(this.hub.chat, `#${this.control.groupId}`, {type: "last", count: 1}).then(
+      ({chatItems}) => chatItems.at(-1)?.meta.itemId,
+      error => (logError(`group of session ${this.number}`, error), undefined),
+    )
   }
 
   // spec: spec/architecture.md#hub-session-fail
   private async waits({kind, text}: Waiting, at: number): Promise<void> {
     const line = kind === "quota_auto_resume_stale" ? limitResetLine : kind === "quota_auto_resume_disabled" ? noContinueLine : waitingKinds.includes(kind) && this.cardAt < at - cardQuietMs ? `⏸️ Claude Code waits in its terminal: ${text}` : undefined
+    log(`${new Date().toISOString()} session ${this.number} waiting ${kind}: ${text} (${line === undefined ? "skipped" : "posted"})`)
     if (line !== undefined) await this.post([{text: line, priority: 1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
+  }
+
+  // spec: spec/architecture.md#hub-session-postnote
+  async postNote(text: string, priority = -1): Promise<void> {
+    await this.post([{text: small(text), priority}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
   }
 
   // spec: spec/architecture.md#hub-session-endpermissions
@@ -801,7 +828,7 @@ export class Session {
       return undefined
     })
     if (this.onLine === undefined) {
-      await this.post([{text: `Session ${this.number} is not running.`}], chatItem.meta.itemId)
+      await this.post([{text: `Session ${this.number} is not running.`, priority: 1}], chatItem.meta.itemId)
       return
     }
     const promptText = replyTo === undefined ? text : `${quoteLine(replyTo)}\n${text}`
@@ -852,7 +879,7 @@ export class Session {
   private async answer(text: string, quoted: T.ChatItem | undefined, at: number, streamed: boolean, end: string): Promise<void> {
     if (text.trim() === "") {
       const opening = this.takeOpening(at)
-      if (opening !== undefined) await this.finalize(opening.item, end, textLines)
+      if (opening !== undefined) await this.finalize(opening.item, end, textLines, 1)
     } else if (!streamed) await this.postAnswer(text, quoted, at, end)
     this.closeOpenings(({at: start, until}) => (until ?? start) <= at)
   }
@@ -864,8 +891,8 @@ export class Session {
     const opened = await this.takeOpening(at)?.item
     const filled = opened === undefined ? undefined : await this.fill(opened, parts[0].text, false, answerLines, undefined, end, parts.length === 1 ? 1 : undefined)
     if (filled === "refused") return
-    const posted = filled === "filled" ? (parts.length > 1 ? this.post(parts.slice(1)) : undefined) : this.post(parts, quote === undefined ? undefined : quoted?.meta.itemId)
-    await posted?.catch(error => this.postRefusal(error, answerLines.refused, featureOff, quoted?.meta.itemId, undefined, end))
+    const posted = filled === "filled" ? (parts.length > 1 ? this.post(parts.slice(1)) : undefined) : this.post(parts, await this.promptQuote(quoted, text))
+    await posted?.catch(async error => this.postRefusal(error, answerLines.refused, featureOff, await this.promptQuote(quoted, text), undefined, end))
   }
 
   // spec: spec/architecture.md#hub-session-step
@@ -891,12 +918,12 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-step
-  private async startLine(text: string, at: number, kind: LineKind, live = true, onRefused?: () => void): Promise<number | undefined> {
+  private async startLine(text: string, at: number, kind: LineKind, live = true, onRefused?: () => void, priority = -1): Promise<number | undefined> {
     const opened = await this.takeOpening(at)?.item
-    const filled = opened === undefined ? undefined : await this.fill(opened, text, live, kind, onRefused)
+    const filled = opened === undefined ? undefined : await this.fill(opened, text, live, kind, onRefused, undefined, priority)
     if (filled === "filled") return opened
     if (filled === "refused") return undefined
-    return this.sendLine(text, kind, live, undefined, onRefused)
+    return this.sendLine(text, kind, live, undefined, onRefused, priority)
   }
 
   // spec: spec/architecture.md#hub-session-step
@@ -916,9 +943,9 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-step
-  private async sendLine(text: string, kind: LineKind, live: boolean, quotedItemId?: number, onRefused?: () => void): Promise<number | undefined> {
+  private async sendLine(text: string, kind: LineKind, live: boolean, quotedItemId?: number, onRefused?: () => void, priority = -1): Promise<number | undefined> {
     try {
-      const [sent] = await this.post([{text, priority: -1}], quotedItemId, live)
+      const [sent] = await this.post([{text, priority}], quotedItemId, live)
       return sent?.chatItem.meta.itemId
     } catch (error) {
       if (await this.refused(error, kind)) onRefused?.()
@@ -940,11 +967,16 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-openturn
   private openTurn(at: number, quoted: T.ChatItem | undefined, after?: Promise<unknown>): void {
-    const quotedItemId = quoteOf(quoted, "") === undefined ? undefined : quoted?.meta.itemId
-    const send = () => this.sendLine("", textLines, true, quotedItemId)
+    const send = async () => this.sendLine("", textLines, true, await this.promptQuote(quoted, ""))
     const item = after === undefined ? send() : after.then(send, send)
     this.openings.push({at, item, sentAt: Date.now()})
     this.watchLive()
+  }
+
+  // spec: spec/architecture.md#hub-session-openturn
+  private async promptQuote(quoted: T.ChatItem | undefined, text: string): Promise<number | undefined> {
+    if (quoted === undefined || quoteOf(quoted, text) === undefined) return undefined
+    return (await this.lastItemId()) === quoted.meta.itemId ? undefined : quoted.meta.itemId
   }
 
   // spec: spec/architecture.md#hub-session-openturn
@@ -1068,7 +1100,8 @@ export class Session {
   // spec: spec/architecture.md#hub-session-text
   private async endPart(text: LiveText, [first, ...rest]: string[], alert = false): Promise<void> {
     clearTimeout(text.timer)
-    const shown = text.item === undefined ? await this.postPart(text, first) : await this.updateText(text, first, false, alert && rest.length === 0 ? 1 : undefined)
+    const priority = alert && rest.length === 0 ? 1 : -1
+    const shown = text.item === undefined ? await this.postPart(text, first, priority) : await this.updateText(text, first, false, priority)
     if (shown && rest.length > 0) {
       await this.post(rest.map((part, i) => ({text: part, priority: alert && i === rest.length - 1 ? 1 : -1}))).catch(async error => {
         if (await this.refused(error, textLines)) this.refuseText(text)
@@ -1077,9 +1110,9 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-text
-  private async postPart(text: LiveText, value: string): Promise<boolean> {
+  private async postPart(text: LiveText, value: string, priority: number): Promise<boolean> {
     if (value.trim() === "") return false
-    text.item = this.startLine(value, text.at, textLines, false, () => this.refuseText(text))
+    text.item = this.startLine(value, text.at, textLines, false, () => this.refuseText(text), priority)
     return (await text.item) !== undefined
   }
 
@@ -1134,12 +1167,8 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-text
-  private async updateItem(itemId: number, text: string, live: boolean, priority?: number): Promise<T.ChatItem> {
-    if (priority === undefined) return this.hub.chat.apiUpdateChatItem(T.ChatType.Group, this.control.groupId, itemId, {type: "text", text}, live)
-    const updatedMessage: T.UpdatedMessage & {priority: number} = {msgContent: {type: "text", text}, mentions: {}, priority}
-    const r = await this.hub.chat.sendChatCmd(CC.APIUpdateChatItem.cmdString({chatRef: {chatType: T.ChatType.Group, chatId: this.control.groupId}, chatItemId: itemId, liveMessage: live, updatedMessage}))
-    if (r.type === "chatItemUpdated" || r.type === "chatItemNotChanged") return r.chatItem.chatItem
-    throw new api.ChatCommandError("error updating chat item", r)
+  private updateItem(itemId: number, text: string, live: boolean, priority = -1, asNew = false): Promise<T.ChatItem> {
+    return this.hub.chat.apiUpdateChatItem(T.ChatType.Group, this.control.groupId, itemId, {type: "text", text}, live, priority, asNew)
   }
 
   // spec: spec/architecture.md#hub-session-step
@@ -1150,9 +1179,9 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-step
-  private finalize(item: Promise<number | undefined>, text: string, {log}: LineKind): Promise<void> {
+  private finalize(item: Promise<number | undefined>, text: string, {log}: LineKind, priority?: number): Promise<void> {
     const updated = item
-      .then(itemId => (itemId === undefined ? undefined : this.updateItem(itemId, text, false)))
+      .then(itemId => (itemId === undefined ? undefined : this.updateItem(itemId, text, false, priority)))
       .then(() => undefined, error => logError(`${log} of session ${this.number}`, error))
     this.finalizing = Promise.all([this.finalizing, updated]).then(() => undefined)
     return updated
@@ -1191,7 +1220,7 @@ export class Session {
     const feature = refusedFeature(error)
     if (feature === undefined) throw error
     const text = `${subject}: ${refusal(feature)}${line === undefined ? "" : `\n${line}`}`
-    await (itemId === undefined ? this.post([{text, ...(line === undefined ? {} : {priority: 1})}], quotedItemId) : this.updateItem(itemId, text, false, line === undefined ? undefined : 1))
+    await (itemId === undefined ? this.post([{text, ...(line === undefined ? {} : {priority: 1})}], quotedItemId) : this.updateItem(itemId, text, false, line === undefined ? 0 : 1))
   }
 
   // spec: spec/architecture.md#hub-session-deliver
@@ -1467,7 +1496,7 @@ export class Hub implements SessionGroups {
       }
     }
     if (event.type === "chatItemReaction") sessions.find(({control}) => isGroupMessage(event.reaction, control.groupId))?.onReaction(event)
-    if (event.type === "chatItemUpdated") sessions.find(({control}) => isGroupMessage(event.chatItem, control.groupId))?.onUpdate(event.chatItem)
+    if (event.type === "chatItemUpdated") sessions.find(({control}) => isGroupMessage(event.chatItemUpdate, control.groupId))?.onUpdate(event.chatItemUpdate)
     const {file} = event.type === "rcvFileComplete" ? event.chatItem.chatItem : {}
     if (file !== undefined) sessions.forEach(session => session.fileDone(file.fileId))
     if (event.type === "rcvFileError") sessions.forEach(session => session.fileDone(event.rcvFileTransfer.fileId, errorText(event.agentError)))
@@ -1576,7 +1605,7 @@ function textParts(text: string, quote?: Parameters<typeof fitsMessage>[2]): str
   return parts
 }
 
-function message({text, priority}: Part, quotedItemId?: number): T.ComposedMessage & {priority?: number} {
+function message({text, priority}: Part, quotedItemId?: number): T.ComposedMessage {
   return {msgContent: {type: "text", text}, quotedItemId, mentions: {}, priority}
 }
 

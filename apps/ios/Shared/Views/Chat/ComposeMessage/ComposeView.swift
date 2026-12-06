@@ -167,6 +167,16 @@ struct ComposeState {
         return result
     }
 
+    func signedForChainAddress(_ chat: ChatLike) -> Bool {
+        guard case .group = chat.chatInfo, !chat.groupFeatureEnabled(.signMessages) else { return false }
+        let typed = hasChainAddress(parsedMessage)
+        return switch contextItem {
+        case let .forwardingItems(chatItems, _): typed || chatItems.contains { hasChainAddress($0.formattedText) }
+        case let .editingItem(chatItem): typed && !chatItem.messageSigned
+        default: typed && liveMessage?.chatItem.messageSigned != true
+        }
+    }
+
     var editing: Bool {
         switch contextItem {
         case .editingItem: return true
@@ -380,6 +390,25 @@ struct ComposeState {
     }
 }
 
+private func hasChainAddress(_ formattedText: [FormattedText]?) -> Bool {
+    formattedText?.contains { if case .chainAddressLink = $0.format { true } else { false } } ?? false
+}
+
+func addressSigningNotice(send: @escaping () -> Void, cancel: @escaping () -> Void) -> UIAlertController {
+    alertController(
+        NSLocalizedString("Chain address", comment: "alert title"),
+        message: NSLocalizedString("Signed in groups and channels to protect message integrity.", comment: "alert message"),
+        actions: [
+            UIAlertAction(title: NSLocalizedString("Sign & send", comment: "alert button"), style: .default) { _ in send() },
+            UIAlertAction(title: NSLocalizedString("Don't show again", comment: "alert button"), style: .default) { _ in
+                showAddressSigningNoticeDefault.set(false)
+                send()
+            },
+            UIAlertAction(title: NSLocalizedString("Cancel", comment: "alert button"), style: .cancel) { _ in cancel() }
+        ]
+    )
+}
+
 // Spec: spec/client/compose.md#chatItemPreview
 func chatItemPreview(chatItem: ChatItem) -> ComposePreview {
     switch chatItem.content.msgContent {
@@ -514,6 +543,7 @@ struct ComposeView: View {
     @AppStorage(GROUP_DEFAULT_PRIVACY_LINK_PREVIEWS, store: groupDefaults) private var useLinkPreviews = true
     @State private var updatingCompose = false
     @State private var relayListExpanded = false
+    @State private var liveAddressDeclined = false
     @StateObject private var channelRelaysModel = ChannelRelaysModel.shared
 
     // Spec: spec/client/compose.md#body
@@ -808,7 +838,9 @@ struct ComposeView: View {
                 && (!composeState.message.isEmpty || composeState.liveMessage?.sentMsg != nil) {
                 cancelCurrentVoiceRecording()
                 clearCurrentDraft()
-                sendMessage(ttl: nil)
+                if !(showAddressSigningNoticeDefault.get() && composeState.signedForChainAddress(chat)) {
+                    sendMessage(ttl: nil)
+                }
             } else if (composeState.inProgress) {
                 clearCurrentDraft()
             } else if !composeState.empty  {
@@ -1165,7 +1197,14 @@ struct ComposeView: View {
                 composeState: $composeState,
                 selectedRange: $selectedRange,
                 sendMessage: { ttl in
-                    sendMessage(ttl: ttl)
+                    let send = {
+                        sendMessage(ttl: ttl)
+                    }
+                    if showAddressSigningNoticeDefault.get() && composeState.signedForChainAddress(chat) {
+                        getTopViewController()?.present(addressSigningNotice(send: send, cancel: {}), animated: true)
+                    } else {
+                        send()
+                    }
                 },
                 sendSignedMessage: {
                     sendMessage(ttl: nil, sign: true)
@@ -1383,6 +1422,7 @@ struct ComposeView: View {
         let lm = composeState.liveMessage
         if (composeState.sendEnabled || composeState.quoting)
             && (lm == nil || lm?.sentMsg == nil),
+           await liveAddressConfirmed(),
            let ci = await sendMessageAsync(typedMsg, live: true, ttl: nil) {
             await MainActor.run {
                 composeState = composeState.copy(liveMessage: LiveMessage(chatItem: ci, typedMsg: typedMsg, sentMsg: typedMsg))
@@ -1400,6 +1440,7 @@ struct ComposeView: View {
         let typedMsg = composeState.message
         if let liveMessage = composeState.liveMessage {
             if let sentMsg = liveMessageToSend(liveMessage, typedMsg),
+               await liveAddressConfirmed(),
                let ci = await sendMessageAsync(sentMsg, live: true, ttl: nil) {
                 await MainActor.run {
                     composeState = composeState.copy(liveMessage: LiveMessage(chatItem: ci, typedMsg: typedMsg, sentMsg: sentMsg))
@@ -1412,6 +1453,23 @@ struct ComposeView: View {
                 }
             }
         }
+    }
+
+    @MainActor private func liveAddressConfirmed() async -> Bool {
+        guard showAddressSigningNoticeDefault.get() && composeState.signedForChainAddress(chat) else {
+            liveAddressDeclined = false
+            return true
+        }
+        if liveAddressDeclined { return false }
+        let confirmed = await withCheckedContinuation { cont in
+            if let top = getTopViewController() {
+                top.present(addressSigningNotice(send: { cont.resume(returning: true) }, cancel: { cont.resume(returning: false) }), animated: true)
+            } else {
+                cont.resume(returning: false)
+            }
+        }
+        liveAddressDeclined = !confirmed
+        return confirmed
     }
 
     // Spec: spec/client/compose.md#liveMessageToSend
