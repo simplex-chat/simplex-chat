@@ -14,6 +14,7 @@ import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.platform.appFilesDir
 import chat.simplex.common.platform.base64ToBitmap
 import chat.simplex.common.platform.bitmap
+import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.chatResizeImage
 import chat.simplex.common.platform.decodePicture
 import chat.simplex.common.platform.getWallpaperFilePath
@@ -36,8 +37,10 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
+import java.util.Collections
 import java.util.UUID
 import javax.imageio.ImageIO
+import javax.swing.SwingUtilities
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -317,6 +320,20 @@ class ImageDecodeBoundsTest {
       val saved = File(getWallpaperFilePath(fileName))
       assertTrue(ImageFileType.JPEG.matches(saved.readBytes()))
       assertEquals(1952, ImageIO.read(saved).width)
+    } finally {
+      removeWallpaperFile(fileName)
+    }
+  }
+
+  @Test
+  fun testPickedWallpaperIsDecodedFromItsSavedCopyOffTheMainThread() {
+    val openedOnMainThread = Collections.synchronizedList(mutableListOf<Boolean>())
+    val open = chatImageOpen
+    chatImageOpen = { source, maxSize, info -> openedOnMainThread += SwingUtilities.isEventDispatchThread(); open(source, maxSize, info) }
+    val fileName = assertNotNull(runBlocking(Dispatchers.Main) { savePickedWallpaperFile(fixtureFile("test.jpg").toURI()) })
+    try {
+      assertEquals(listOf(false), openedOnMainThread.toList())
+      assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(getWallpaperFilePath(fileName))), PREVIEW_PICTURE_SIZE)), core.opened.toList())
     } finally {
       removeWallpaperFile(fileName)
     }
