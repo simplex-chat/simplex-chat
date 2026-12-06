@@ -236,11 +236,17 @@ fun systemAwoke() {
 fun loadPicture(key: PictureKey): PictureResult<DecodedPicture> =
   decodedPictures[key] ?: refusedOnError {
     try {
-      decodingPictures.computeIfAbsent(key) { lazy { decodedPictures.getOrPut(key) { decodeFirstFrame(key) } } }.value
+      decodingPictures.computeIfAbsent(key) { lazy { decodedPictures.getOrPut(key) { decodeFirstFrameAcrossSleep(key) } } }.value
     } finally {
       decodingPictures.remove(key)
     }
   }
+
+private tailrec fun decodeFirstFrameAcrossSleep(key: PictureKey): PictureResult<DecodedPicture> {
+  val wakes = systemWakes.get()
+  val decoded = decodeFirstFrame(key)
+  return if (decoded is PictureResult.Refused && systemWakes.get() != wakes) decodeFirstFrameAcrossSleep(key) else decoded
+}
 
 suspend fun loadPictureInBackground(key: PictureKey): PictureResult<DecodedPicture> =
   decodedPictures[key] ?: withContext(pictureDecoder) { loadPicture(key) }

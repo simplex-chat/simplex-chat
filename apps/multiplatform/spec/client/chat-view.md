@@ -300,7 +300,9 @@ the size of its bitmap, which differs from the header's for a JPEG that the core
 the source of a chat file with the file's length and modification time, so that a file written under the name of a
 deleted one is decoded again, also holds the pictures of chat items; it holds up to 1000 entries and 64 MB of bitmap memory and data URIs, and keeps
 the core's refusal of a picture that cannot be decoded, but not a failure in the app, such as a bitmap that cannot be
-allocated, after which the picture is decoded again. Android clears the cache when the app's UI is hidden or memory is low
+allocated, after which the picture is decoded again. A picture refused by the core in a decode during which the system
+slept is decoded again at once, as the deadline of the core's decode includes the time of the sleep on macOS
+(`systemAwoke`, called on the desktop app's system wake events where the JDK delivers them, on macOS and Windows). Android clears the cache when the app's UI is hidden or memory is low
 (`onTrimMemory` at `TRIM_MEMORY_UI_HIDDEN` or above).
 
 Notifications of contact requests and incoming calls decode the contact's picture with `base64ToBitmap` where they are
