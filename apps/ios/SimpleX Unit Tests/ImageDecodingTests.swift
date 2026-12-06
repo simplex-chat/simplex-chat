@@ -531,12 +531,12 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
-    func testStillImageIsNotPlayed() async {
+    func testStillImageIsNotPlayed() async throws {
         let still = ImageRequest(.file(fixtureURL("test.jpg"), nil, fileId: 1), maxWidth: 16, maxHeight: 16)
         let shown = ShownImages()
         await playAnimation(still) { shown.record($0) }
         XCTAssertEqual(shown.images.count, 0)
-        XCTAssertEqual(images.closed, 1)
+        try await waitFor { self.images.closed == 1 }
     }
 
     @MainActor
