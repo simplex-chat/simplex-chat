@@ -2635,11 +2635,6 @@ private suspend fun scrollIgnoringErrors(scroll: suspend () -> Unit) {
   try {
     scroll()
   } catch (e: CancellationException) {
-    /**
-     * When you tap and hold a finger on a lazy column with reversedChatItems, and then you receive a message,
-     * this coroutine will be canceled with the message "Current mutation had a higher priority" because of animatedScroll.
-     * Which breaks auto-scrolling to bottom. So just ignoring the exception
-     * */
   } catch (e: IllegalArgumentException) {
     Log.e(TAG, "Failed to scroll: ${e.stackTraceToString()}")
   }
