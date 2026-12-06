@@ -1,3 +1,4 @@
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module ImageTests where
@@ -9,7 +10,7 @@ import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQua
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage, extractLumaPlane, pixelFold, pixelFoldMap)
 import Control.Exception (bracket)
-import Control.Monad (forM_, when)
+import Control.Monad (forM, forM_, when)
 import Control.Monad.Except (runExceptT)
 import Crypto.Hash (Digest, MD5, hashlazy)
 import Data.Bits (complement, shiftR, testBit, xor)
@@ -19,6 +20,7 @@ import qualified Data.ByteString.Builder as BB
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
 import Data.List (sortOn)
+import qualified Data.List.NonEmpty as L
 import qualified Data.Text as T
 import Data.Word (Word32, Word8)
 import Simplex.Chat.Image hiding (decodeResizable)
@@ -104,6 +106,10 @@ imageTests = do
     it "should convert the colours of other profiles to sRGB or Display P3" testProfileConverted
     it "should drop the Display P3 profile above a tenth of the limit" testProfileAboveLimit
     it "should ignore inconsistent JPEG colour profiles" testJpegProfileInconsistent
+    it "should decode JPEG without its colour profile when the profile does not fit in the memory limit" $
+      testProfileBeyondMemoryLimit . withIccProfile (iccChunks largeP3Profile) =<< encodeRGB 90 Nothing gradient
+    it "should decode PNG without its colour profile when the profile does not fit in the memory limit" $
+      testProfileBeyondMemoryLimit $ pngWithIccProfile largeP3Profile $ LB.toStrict $ encodePng gradient
 
 testDataUri :: FilePath -> LB.ByteString -> IO ()
 testDataUri path prefix = do
@@ -436,10 +442,13 @@ crc32 = complement . B.foldl' (\c b -> iterate step (c `xor` fromIntegral b) !! 
     step c = if testBit c 0 then 0xedb88320 `xor` shiftR c 1 else shiftR c 1
 
 zlibStored :: B.ByteString -> B.ByteString
-zlibStored s = "\x78\x01\x01" <> B.reverse (bigEndian 2 n) <> B.reverse (bigEndian 2 $ 65535 - n) <> s <> bigEndian 4 (b * 65536 + a)
+zlibStored s = "\x78\x01" <> storedBlocks s <> bigEndian 4 (b * 65536 + a)
   where
-    n = B.length s
-    (a, b) = B.foldl' (\(x, y) w -> let x' = (x + fromIntegral w) `mod` 65521 in (x', (y + x') `mod` 65521)) (1, 0) s
+    storedBlocks block
+      | B.length block > 65535 = stored 0 (B.take 65535 block) <> storedBlocks (B.drop 65535 block)
+      | otherwise = stored 1 block
+    stored final block = B.singleton final <> littleEndianInt 2 (B.length block) <> littleEndianInt 2 (65535 - B.length block) <> block
+    (a, b) = B.foldl' (\(!x, !y) w -> let x' = (x + fromIntegral w) `mod` 65521 in (x', (y + x') `mod` 65521)) (1, 0) s
 
 withIccProfile :: [B.ByteString] -> B.ByteString -> B.ByteString
 withIccProfile chunks jpeg = B.take 2 jpeg <> B.concat ["\xFF\xE2" <> bigEndian 2 (14 + B.length c) <> "ICC_PROFILE\0" <> c | c <- chunks] <> B.drop 2 jpeg
@@ -858,6 +867,21 @@ testJpegProfileInconsistent = do
     $ \chunks -> do
       Right (_, profile) <- decodeResizable $ withIccProfile chunks jpeg
       profile `shouldBe` CPNone
+
+testProfileBeyondMemoryLimit :: B.ByteString -> IO ()
+testProfileBeyondMemoryLimit picture = do
+  outcomes <- forM [2 .. 48] $ \memory -> either (const Nothing) (Just . snd) <$> Image.decodeResizable receivedImageLimits {memoryLimitMB = memory} picture
+  map L.head (L.group outcomes) `shouldBe` [Nothing, Just CPNone, Just CPDisplayP3]
+
+largeP3Profile :: B.ByteString
+largeP3Profile = bigEndian 4 profileSize <> B.drop 4 p3Profile <> B.replicate (profileSize - B.length p3Profile) 0
+  where
+    profileSize = 4 * 1048576 - 4096
+
+iccChunks :: B.ByteString -> [B.ByteString]
+iccChunks profile = zipWith (\n part -> iccChunk n (length parts) part) [1 ..] parts
+  where
+    parts = takeWhile (not . B.null) [B.take 65519 $ B.drop (i * 65519) profile | i <- [0 ..]]
 
 gradient :: Image PixelRGB8
 gradient = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128) 64 48
