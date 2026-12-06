@@ -101,6 +101,9 @@ private fun CIMetaText(
   if (showEdited && meta.itemEdited) {
     StatusIconText(painterResource(MR.images.ic_edit), color)
   }
+  if (meta.pinnedAt != null) {
+    StatusIconText(painterResource(MR.images.ic_keep_filled), color)
+  }
   if (meta.disappearing) {
     StatusIconText(painterResource(MR.images.ic_timer), color)
     val ttl = meta.itemTimed?.ttl
@@ -113,7 +116,7 @@ private fun CIMetaText(
     Icon(painterResource(MR.images.ic_arrow_forward), null, Modifier.height(17.dp), tint = MaterialTheme.colors.secondary)
   }
   if (showStatus) {
-    val afterBell = meta.highPriority && !(showEdited && meta.itemEdited) && !meta.disappearing && !(showViaProxy && meta.sentViaProxy == true)
+    val afterBell = meta.highPriority && !(showEdited && meta.itemEdited) && meta.pinnedAt == null && !meta.disappearing && !(showViaProxy && meta.sentViaProxy == true)
     if (!afterBell) Spacer(Modifier.width(4.dp))
     val statusIcon = meta.statusIcon(MaterialTheme.colors.primary, color, paleColor)
     if (statusIcon != null) {
@@ -191,6 +194,9 @@ private fun reserveSpaceForMeta(
     bellSpace(iconSpace)
   }
   if (showEdited && meta.itemEdited) {
+    spaces(iconSpace)
+  }
+  if (meta.pinnedAt != null) {
     spaces(iconSpace)
   }
   if (meta.itemTimed != null) {

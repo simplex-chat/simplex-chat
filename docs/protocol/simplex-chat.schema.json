@@ -215,6 +215,16 @@
         }
       }
     },
+    "msgScope": {
+      "discriminator": "type",
+      "mapping": {
+        "member": {
+          "properties": {
+            "memberId": {"ref": "base64url"}
+          }
+        }
+      }
+    },
     "fileInvitation": {
       "properties": {
         "fileName": {"type": "string"},
@@ -532,6 +542,28 @@
           },
           "optionalProperties": {
             "memberId": {"ref": "base64url"}
+          }
+        }
+      }
+    },
+    "x.msg.pin": {
+      "properties": {
+        "msgId": {"ref": "base64url"},
+        "params": {
+          "properties": {
+            "msgId": {"ref": "base64url"},
+            "pin": {"type": "boolean"},
+            "pinTs": {
+              "type": "string",
+              "metadata": {
+                "format": "ISO8601 UTC time of the pin or unpin"
+              }
+            }
+          },
+          "optionalProperties": {
+            "memberId": {"ref": "base64url"},
+            "scope": {"ref": "msgScope"},
+            "asGroup": {"type": "boolean"}
           }
         }
       }

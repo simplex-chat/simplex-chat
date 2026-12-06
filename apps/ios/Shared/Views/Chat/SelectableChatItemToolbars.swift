@@ -34,6 +34,7 @@ struct SelectedItemsBottomToolbar: View {
     var moderateItems: () -> Void
     //var shareItems: () -> Void
     var forwardItems: () -> Void
+    var pinItems: (Bool) -> Void
     @State var deleteEnabled: Bool = false
     @State var deleteForEveryoneEnabled: Bool = false
 
@@ -43,6 +44,8 @@ struct SelectedItemsBottomToolbar: View {
     @State var moderateEnabled: Bool = false
 
     @State var forwardEnabled: Bool = false
+
+    @State var allPinned: Bool = false
 
     @State var deleteCountProhibited = false
     @State var forwardCountProhibited = false
@@ -79,6 +82,20 @@ struct SelectedItemsBottomToolbar: View {
                 }
                 .disabled(!moderateEnabled || deleteCountProhibited || im.secondaryIMFilter != nil)
                 .opacity(canModerate ? 1 : 0)
+
+                if chatInfo.canPin && im.contentTag == nil {
+                    Spacer()
+                    Button {
+                        pinItems(!allPinned)
+                    } label: {
+                        Image(systemName: allPinned ? "pin.slash" : "pin")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 20, height: 20, alignment: .center)
+                            .foregroundColor(!forwardEnabled || deleteCountProhibited ? theme.colors.secondary : theme.colors.primary)
+                    }
+                    .disabled(!forwardEnabled || deleteCountProhibited)
+                }
 
                 Spacer()
                 Button {
@@ -124,17 +141,18 @@ struct SelectedItemsBottomToolbar: View {
         if let selected = selectedItems {
             let me: Bool
             let onlyOwnGroupItems: Bool
-            (deleteEnabled, deleteForEveryoneEnabled, canArchiveReports, me, onlyOwnGroupItems, forwardEnabled, selectedChatItems) = chatItems.reduce((true, true, true, true, true, true, [])) { (r, ci) in
+            (deleteEnabled, deleteForEveryoneEnabled, canArchiveReports, me, onlyOwnGroupItems, forwardEnabled, allPinned, selectedChatItems) = chatItems.reduce((true, true, true, true, true, true, true, [])) { (r, ci) in
                 if selected.contains(ci.id) {
-                    var (de, dee, ar, me, onlyOwnGroupItems, fe, sel) = r
+                    var (de, dee, ar, me, onlyOwnGroupItems, fe, ap, sel) = r
                     de = de && ci.canBeDeletedForSelf
                     dee = dee && ci.meta.deletable && !ci.localNote && !ci.isReport
                     ar = ar && ci.isActiveReport && ci.chatDir != .groupSnd && groupInfo != nil && groupInfo!.membership.memberRole >= .moderator
                     onlyOwnGroupItems = onlyOwnGroupItems && ci.chatDir == .groupSnd && !ci.isReport
                     me = me && ci.content.msgContent != nil && ci.memberToModerate(chatInfo) != nil && !ci.isReport
                     fe = fe && ci.content.msgContent != nil && ci.meta.itemDeleted == nil && !ci.isLiveDummy && !ci.isReport
+                    ap = ap && ci.meta.pinnedAt != nil
                     sel.insert(ci.id) // we are collecting new selected items here to account for any changes in chat items list
-                    return (de, dee, ar, me, onlyOwnGroupItems, fe, sel)
+                    return (de, dee, ar, me, onlyOwnGroupItems, fe, ap, sel)
                 } else {
                     return r
                 }

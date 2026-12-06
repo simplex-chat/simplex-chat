@@ -413,6 +413,38 @@ ALTER TABLE test_chat_schema.chat_item_moderations ALTER COLUMN chat_item_modera
 
 
 
+CREATE TABLE test_chat_schema.chat_item_pins (
+    chat_item_pin_id bigint NOT NULL,
+    contact_id bigint,
+    group_id bigint,
+    note_folder_id bigint,
+    chat_item_id bigint,
+    item_member_id bytea,
+    shared_msg_id bytea,
+    pinned smallint NOT NULL,
+    pin_ts timestamp with time zone NOT NULL,
+    pin_group_member_id bigint,
+    pin_as_group smallint DEFAULT 0 NOT NULL,
+    pin_msg_body bytea,
+    pin_chat_binding text,
+    pin_signatures bytea,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL
+);
+
+
+
+ALTER TABLE test_chat_schema.chat_item_pins ALTER COLUMN chat_item_pin_id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME test_chat_schema.chat_item_pins_chat_item_pin_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+
 CREATE TABLE test_chat_schema.chat_item_reactions (
     chat_item_reaction_id bigint NOT NULL,
     item_member_id bytea,
@@ -1915,6 +1947,11 @@ ALTER TABLE ONLY test_chat_schema.chat_item_moderations
 
 
 
+ALTER TABLE ONLY test_chat_schema.chat_item_pins
+    ADD CONSTRAINT chat_item_pins_pkey PRIMARY KEY (chat_item_pin_id);
+
+
+
 ALTER TABLE ONLY test_chat_schema.chat_item_reactions
     ADD CONSTRAINT chat_item_reactions_pkey PRIMARY KEY (chat_item_reaction_id);
 
@@ -2352,6 +2389,26 @@ CREATE INDEX idx_chat_item_moderations_group_id ON test_chat_schema.chat_item_mo
 
 
 CREATE INDEX idx_chat_item_moderations_moderator_member_id ON test_chat_schema.chat_item_moderations USING btree (moderator_member_id);
+
+
+
+CREATE UNIQUE INDEX idx_chat_item_pins_chat_item_id ON test_chat_schema.chat_item_pins USING btree (chat_item_id) WHERE (chat_item_id IS NOT NULL);
+
+
+
+CREATE INDEX idx_chat_item_pins_contact_id ON test_chat_schema.chat_item_pins USING btree (contact_id);
+
+
+
+CREATE INDEX idx_chat_item_pins_group_id ON test_chat_schema.chat_item_pins USING btree (group_id, item_member_id, shared_msg_id);
+
+
+
+CREATE INDEX idx_chat_item_pins_note_folder_id ON test_chat_schema.chat_item_pins USING btree (note_folder_id);
+
+
+
+CREATE INDEX idx_chat_item_pins_pin_group_member_id ON test_chat_schema.chat_item_pins USING btree (pin_group_member_id);
 
 
 
@@ -3187,6 +3244,31 @@ ALTER TABLE ONLY test_chat_schema.chat_item_moderations
 
 ALTER TABLE ONLY test_chat_schema.chat_item_moderations
     ADD CONSTRAINT chat_item_moderations_moderator_member_id_fkey FOREIGN KEY (moderator_member_id) REFERENCES test_chat_schema.group_members(group_member_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.chat_item_pins
+    ADD CONSTRAINT chat_item_pins_chat_item_id_fkey FOREIGN KEY (chat_item_id) REFERENCES test_chat_schema.chat_items(chat_item_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.chat_item_pins
+    ADD CONSTRAINT chat_item_pins_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES test_chat_schema.contacts(contact_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.chat_item_pins
+    ADD CONSTRAINT chat_item_pins_group_id_fkey FOREIGN KEY (group_id) REFERENCES test_chat_schema.groups(group_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.chat_item_pins
+    ADD CONSTRAINT chat_item_pins_note_folder_id_fkey FOREIGN KEY (note_folder_id) REFERENCES test_chat_schema.note_folders(note_folder_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.chat_item_pins
+    ADD CONSTRAINT chat_item_pins_pin_group_member_id_fkey FOREIGN KEY (pin_group_member_id) REFERENCES test_chat_schema.group_members(group_member_id) ON DELETE SET NULL;
 
 
 

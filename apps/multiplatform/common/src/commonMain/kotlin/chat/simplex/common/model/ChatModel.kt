@@ -444,6 +444,36 @@ object ChatModel {
     val chatItems = mutableStateOf(SnapshotStateList<ChatItem>())
     // set listener here that will be notified on every add/delete of a chat item
     val chatState = ActiveChatState()
+    val pinnedItems = mutableStateOf<List<ChatItem>>(emptyList())
+
+    fun setPinnedItem(cItem: ChatItem) {
+      val items = pinnedItems.value
+      val pinnedAt = cItem.meta.pinnedAt
+      if (pinnedAt == null && items.none { it.id == cItem.id }) return
+      val rest = items.filter { it.id != cItem.id }
+      pinnedItems.value = if (pinnedAt == null) {
+        rest
+      } else {
+        val i = rest.indexOfFirst {
+          val itemPinnedAt = it.meta.pinnedAt ?: Instant.DISTANT_PAST
+          itemPinnedAt < pinnedAt || (itemPinnedAt == pinnedAt && it.id < cItem.id)
+        }
+        rest.toMutableList().apply { add(if (i < 0) rest.size else i, cItem) }
+      }
+    }
+
+    fun removePinnedItem(itemId: Long) {
+      if (pinnedItems.value.any { it.id == itemId }) {
+        pinnedItems.value = pinnedItems.value.filter { it.id != itemId }
+      }
+    }
+
+    suspend fun loadPinnedItems(rhId: Long?, cInfo: ChatInfo) {
+      val items = controller.apiGetPinnedChatItems(rhId, cInfo.chatType, cInfo.apiId, cInfo.groupChatScope()) ?: emptyList()
+      withContext(Dispatchers.Main) {
+        if (chatId.value == cInfo.id) pinnedItems.value = items
+      }
+    }
 
     fun hasChat(rhId: Long?, id: String): Boolean = chats.value.firstOrNull { it.id == id && it.remoteHostId == rhId } != null
     fun getChat(id: String): Chat? = chats.value.firstOrNull { it.id == id }
@@ -641,6 +671,7 @@ object ChatModel {
           if (chatItems.value.none { it.id == cItem.id }) {
             addLastChatItem(cItem)
           }
+          setPinnedItem(cItem)
         }
       }
     }
@@ -710,9 +741,12 @@ object ChatModel {
       }
       // update current scope
       withContext(Dispatchers.Main) {
-        if (chatItemBelongsToScope(cInfo, cItem) && !replaceLoadedChatItem(cItem)) {
-          addToChatItems(cItem)
-          itemAdded = true
+        if (chatItemBelongsToScope(cInfo, cItem)) {
+          if (!replaceLoadedChatItem(cItem)) {
+            addToChatItems(cItem)
+            itemAdded = true
+          }
+          setPinnedItem(cItem)
         }
       }
       return  itemAdded
@@ -765,6 +799,7 @@ object ChatModel {
           } else {
             replaceLoadedChatItem(cItem)
           }
+          setPinnedItem(cItem)
         }
       }
       return itemAdded
@@ -795,6 +830,7 @@ object ChatModel {
           if (itemIndex >= 0) {
             items[itemIndex] = cItem
           }
+          setPinnedItem(cItem)
         }
       }
     }
@@ -818,6 +854,7 @@ object ChatModel {
       }
       // remove from current scope
       if (chatItemBelongsToScope(cInfo, cItem)) {
+        removePinnedItem(cItem.id)
         chatItems.removeAllAndNotify {
           // We delete taking into account meta.createdAt to make sure we will not be in situation when two items with the same id will be deleted
           // (it can happen if already deleted chat item in backend still in the list and new one came with the same (re-used) chat item id)
@@ -837,7 +874,7 @@ object ChatModel {
       fun markedUpdatedItem(item: ChatItem): ChatItem? {
         if (!isRemovedMemberItem(item)) return null
         val updatedItem = item.copy(
-          meta = item.meta.copy(itemDeleted = CIDeleted.Moderated(Clock.System.now(), byGroupMember = byMember))
+          meta = item.meta.copy(itemDeleted = CIDeleted.Moderated(Clock.System.now(), byGroupMember = byMember), pinnedAt = null)
         )
         if (item.isActiveReport) {
           decreaseGroupReportsCounter(rhId, groupInfo.id)
@@ -851,6 +888,7 @@ object ChatModel {
         byMember.memberRole >= (fullDeletePref.role ?: GroupMemberRole.Observer)
       val cInfo = ChatInfo.Group(groupInfo, groupChatScope = null) // TODO [knocking] review
       if (chatId.value == groupInfo.id) {
+        pinnedItems.value = pinnedItems.value.filterNot { isRemovedMemberItem(it) }
         if (fullDelete) {
           for (item in chatItems.value) {
             if (isRemovedMemberItem(item)) {
@@ -908,6 +946,7 @@ object ChatModel {
       // clear current chat
       if (chatId.value == cInfo.id) {
         chatItems.clearAndNotify()
+        pinnedItems.value = emptyList()
       }
     }
 
@@ -1898,6 +1937,16 @@ sealed class ChatInfo: SomeChat, NamedChat {
         is Group ->
           groupInfo.membership.memberActive
               && (groupChatScope != null || (!groupInfo.membership.memberPending && groupInfo.membership.memberRole != GroupMemberRole.Observer))
+        is Local -> true
+        is ContactRequest -> false
+        is ContactConnection -> false
+        is InvalidJSON -> false
+      }
+
+  val canPin: Boolean get() =
+      when(this) {
+        is Direct -> contact.sndReady
+        is Group -> groupInfo.membership.memberActive && groupInfo.membership.memberRole >= GroupMemberRole.Moderator
         is Local -> true
         is ContactRequest -> false
         is ContactConnection -> false
@@ -3901,6 +3950,8 @@ data class ChatItem (
       is CIContent.RcvDirectE2EEInfo -> false
       is CIContent.SndGroupE2EEInfo -> false
       is CIContent.RcvGroupE2EEInfo -> false
+      is CIContent.SndMsgPin -> false
+      is CIContent.RcvMsgPin -> false
       is CIContent.ChatBanner -> false
       is CIContent.InvalidJSON -> false
     }
@@ -4198,7 +4249,8 @@ data class CIMeta (
   val editable: Boolean,
   val showGroupAsSender: Boolean,
   val msgVerified: MsgVerified? = null,
-  val priority: Int? = null
+  val priority: Int? = null,
+  val pinnedAt: Instant? = null
 ) {
   val timestampText: String get() = getTimestampText(itemTs, true)
 
@@ -4584,10 +4636,18 @@ sealed class CIContent: ItemContent {
   @Serializable @SerialName("rcvDirectE2EEInfo") class RcvDirectE2EEInfo(val e2eeInfo: E2EEInfo): CIContent() { override val msgContent: MsgContent? get() = null }
   @Serializable @SerialName("sndGroupE2EEInfo") class SndGroupE2EEInfo(val e2eeInfo: E2EEInfo): CIContent() { override val msgContent: MsgContent? get() = null }
   @Serializable @SerialName("rcvGroupE2EEInfo") class RcvGroupE2EEInfo(val e2eeInfo: E2EEInfo): CIContent() { override val msgContent: MsgContent? get() = null }
+  @Serializable @SerialName("sndMsgPin") class SndMsgPin(val msgPin: CIMsgPin): CIContent() { override val msgContent: MsgContent? get() = null }
+  @Serializable @SerialName("rcvMsgPin") class RcvMsgPin(val msgPin: CIMsgPin): CIContent() { override val msgContent: MsgContent? get() = null }
   @Serializable @SerialName("chatBanner") object ChatBanner: CIContent() { override val msgContent: MsgContent? get() = null }
   @Serializable @SerialName("invalidJSON") data class InvalidJSON(val json: String): CIContent() { override val msgContent: MsgContent? get() = null }
 
   override val text: String get() = text(isChannel = false)
+
+  val pinEvent: CIMsgPin? get() = when (this) {
+    is SndMsgPin -> msgPin
+    is RcvMsgPin -> msgPin
+    else -> null
+  }
 
   fun text(isChannel: Boolean): String = when (this) {
       is SndMsgContent -> msgContent.text
@@ -4621,6 +4681,8 @@ sealed class CIContent: ItemContent {
       is RcvDirectE2EEInfo -> directE2EEInfoStr(e2eeInfo)
       is SndGroupE2EEInfo -> groupE2EEInfoStr(e2eeInfo)
       is RcvGroupE2EEInfo -> groupE2EEInfoStr(e2eeInfo)
+      is SndMsgPin -> msgPin.sndText
+      is RcvMsgPin -> msgPin.rcvText
       is ChatBanner -> ""
       is InvalidJSON -> "invalid data"
     }
@@ -5199,6 +5261,12 @@ enum class CIGroupInvitationStatus {
 
 @Serializable
 class E2EEInfo (val pqEnabled: Boolean?, val public: Boolean? = null) {}
+
+@Serializable
+class CIMsgPin(val pinned: Boolean, val pinnedItemId: Long) {
+  val sndText: String get() = generalGetString(if (pinned) MR.strings.you_pinned_a_message else MR.strings.you_unpinned_a_message)
+  val rcvText: String get() = generalGetString(if (pinned) MR.strings.pinned_a_message else MR.strings.unpinned_a_message)
+}
 
 object MsgContentSerializer : KSerializer<MsgContent> {
   override val descriptor: SerialDescriptor = buildSerialDescriptor("MsgContent", PolymorphicKind.SEALED) {

@@ -40,7 +40,7 @@ import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, mapMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1)
-import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime, getCurrentTime)
+import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime, getCurrentTime, nominalDay)
 import Data.Time.Clock.System (SystemTime (..), systemToUTCTime)
 import Data.Time.Format (defaultTimeLocale, formatTime)
 import qualified Data.UUID as UUID
@@ -598,6 +598,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 XMsgUpdate sharedMsgId mContent _ ttl live _msgScope _ priority_ _ -> messageUpdate ct'' sharedMsgId mContent msg msgMeta ttl live priority_
                 XMsgDel sharedMsgId _ _ _ -> messageDelete ct'' sharedMsgId msg msgMeta
                 XMsgReact sharedMsgId _ _ reaction add -> directMsgReaction ct'' sharedMsgId reaction add msg msgMeta
+                XMsgPin sharedMsgId _ _ _ pin pinTs -> directMsgPin ct'' sharedMsgId pin pinTs msgMeta
                 -- TODO discontinue XFile
                 XFile fInv -> processFileInvitation' ct'' fInv msg msgMeta
                 XFileCancel sharedMsgId -> xFileCancel ct'' sharedMsgId
@@ -1104,6 +1105,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               XMsgDel sharedMsgId memberId_ scope_ onlyHistory ->
                 groupMessageDelete gInfo' (Just m'') sharedMsgId memberId_ scope_ onlyHistory msg brokerTs
               XMsgReact sharedMsgId memberId scope_ reaction add -> groupMsgReaction gInfo' m'' sharedMsgId memberId scope_ reaction add msg brokerTs
+              XMsgPin sharedMsgId memberId scope_ asGroup_ pin pinTs -> groupMsgPin gInfo' m'' sharedMsgId memberId scope_ asGroup_ pin pinTs msg brokerTs
               XFileCancel sharedMsgId -> xFileCancelGroup gInfo' (Just m'') sharedMsgId
               XFileAcptInv sharedMsgId fileConnReq_ fName -> Nothing <$ xFileAcptInvGroup gInfo' m'' sharedMsgId fileConnReq_ fName
               XInfo p mKey -> fmap ctx <$> xInfoMember gInfo' m'' p mKey msg brokerTs
@@ -2261,6 +2263,74 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               pure $ Just $ infoToDeliveryContext g scopeInfo False
             else pure Nothing
 
+    directMsgPin :: Contact -> SharedMsgId -> Bool -> UTCTime -> MsgMeta -> CM ()
+    directMsgPin ct@Contact {contactId} sharedMsgId pin pinTs msgMeta =
+      ifM (futurePinTs pinTs brokerTs) (messageError "x.msg.pin: pin time is in the future") (pinItem `catchCINotFound` \_ -> pure ())
+      where
+        brokerTs = metaBrokerTs msgMeta
+        pinItem = do
+          CChatItem _ ci <- withStore $ \db -> getDirectChatItemBySharedMsgId db user contactId sharedMsgId
+          let getPinnedItem = withStore $ \db -> toAChatItem (DirectChat ct) <$> getDirectCIWithReactions db user ct (chatItemId' ci)
+          applyReceivedPin ci (ChatItemPin pin pinTs Nothing Nothing) getPinnedItem (CDDirectRcv ct) brokerTs
+
+    groupMsgPin :: GroupInfo -> GroupMember -> SharedMsgId -> Maybe MemberId -> Maybe MsgScope -> Maybe Bool -> Bool -> UTCTime -> RcvMessage -> UTCTime -> CM (Maybe DeliveryTaskContext)
+    groupMsgPin g m sharedMsgId itemMemberId scope_ asGroup_ pin pinTs RcvMessage {signedMsg_} brokerTs
+      | memberRole' m < GRModerator = messageError "x.msg.pin: member is not allowed to pin messages" $> Nothing
+      | asGroup && memberRole' m < GROwner = messageError "x.msg.pin: member is not allowed to pin as group" $> Nothing
+      | otherwise =
+          ifM (futurePinTs pinTs brokerTs) (messageError "x.msg.pin: pin time is in the future" $> Nothing) (pinItem `catchCINotFound` \_ -> pinPending)
+      where
+        asGroup = asGroup_ == Just True
+        itemPin = ChatItemPin pin pinTs (Just $ groupMemberId' m) signedMsg_
+        pinItem = do
+          (CChatItem _ ci, scopeInfo) <- withStore $ \db -> do
+            cci <- case itemMemberId of
+              Just itemMemberId' -> getGroupMemberCIBySharedMsgId db user g itemMemberId' sharedMsgId
+              Nothing -> getGroupChatItemBySharedMsgId db user g Nothing sharedMsgId
+            (cci,) <$> getGroupChatScopeInfoForItem db cxt user g (cChatItemId cci)
+          let getPinnedItem = withStore $ \db -> toAChatItem (GroupChat g scopeInfo) <$> getGroupCIWithReactions db user g (chatItemId' ci)
+              pinDir = if asGroup then CDChannelRcv g scopeInfo else CDGroupRcv g scopeInfo m
+          applyReceivedPin ci itemPin getPinnedItem pinDir brokerTs
+          pure $ Just $ infoToDeliveryContext g scopeInfo asGroup
+        pinPending = withStore $ \db -> do
+          liftIO $ setPendingGroupPin db g itemMemberId sharedMsgId asGroup itemPin
+          jobScope <- case scope_ of
+            Just (MSMember scopeMemberId) -> DJSMemberSupport <$> getScopeMemberIdViaMemberId db user g m scopeMemberId
+            Nothing -> pure DJSGroup {jobSpec = DJDeliveryJob {includePending = False}}
+          pure $ Just DeliveryTaskContext {jobScope, sentAsGroup = asGroup, updateNotification = False}
+
+    applyReceivedPin :: ChatTypeI c => ChatItem c d -> ChatItemPin -> CM AChatItem -> ChatDirection c 'MDRcv -> UTCTime -> CM ()
+    applyReceivedPin ci@ChatItem {meta = CIMeta {pinnedAt}} itemPin@ChatItemPin {pinned} getPinnedItem pinDir brokerTs
+      | ciPinAllowed ci = do
+          applied <- withStore' $ \db -> setChatItemPin db (chatItemId' ci) itemPin
+          when (applied && (pinned || isJust pinnedAt)) $ do
+            aci <- getPinnedItem
+            toView $ CEvtChatItemsPinned user [aci]
+            when (ciPinChanged pinned ci) $ createPinEvent pinDir pinned (chatItemId' ci) brokerTs
+      | otherwise = pure ()
+
+    createPinEvent :: ChatTypeI c => ChatDirection c 'MDRcv -> Bool -> ChatItemId -> UTCTime -> CM ()
+    createPinEvent pinDir pinned itemId brokerTs = do
+      let showAsGroup = case pinDir of CDChannelRcv {} -> True; _ -> False
+      pinCI <- createChatItem user pinDir showAsGroup (CIRcvMsgPin $ CIMsgPin pinned itemId) Nothing Nothing (Just brokerTs)
+      toView $ CEvtNewChatItems user [pinCI]
+
+    linkedPinEvent :: GroupInfo -> Maybe GroupChatScopeInfo -> ChatItem 'CTGroup 'MDRcv -> UTCTime -> CM ()
+    linkedPinEvent gInfo scopeInfo ci@ChatItem {meta = CIMeta {pinnedAt}} brokerTs =
+      forM_ pinnedAt $ \_ -> do
+        pinner_ <- withStore' $ \db -> getGroupItemPinner db (chatItemId' ci)
+        forM_ pinner_ $ \(pinnerId, asGroup) -> do
+          pinDir <-
+            if asGroup
+              then pure $ CDChannelRcv gInfo scopeInfo
+              else CDGroupRcv gInfo scopeInfo <$> withStore (\db -> getGroupMemberById db cxt user pinnerId)
+          createPinEvent pinDir True (chatItemId' ci) brokerTs
+
+    futurePinTs :: UTCTime -> UTCTime -> CM Bool
+    futurePinTs pinTs brokerTs = do
+      currentTs <- liftIO getCurrentTime
+      pure $ pinTs > addUTCTime nominalDay (min brokerTs currentTs)
+
     reactionAllowed :: Bool -> MsgReaction -> [MsgReaction] -> Bool
     reactionAllowed add reaction rs = (reaction `elem` rs) /= add && not (add && length rs >= maxMsgReactions)
 
@@ -2369,6 +2439,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           let memberId_ = memberId' <$> m'
           reactions <- maybe (pure []) (\sharedMsgId -> withStore' $ \db -> getGroupCIReactions db gInfo' memberId_ sharedMsgId) sharedMsgId_
           groupMsgToView cInfo ci' {reactions}
+          linkedPinEvent gInfo' scopeInfo ci' brokerTs
 
     groupMessageUpdate :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> MsgContent -> Map MemberName MsgMention -> Maybe MsgScope -> RcvMessage -> UTCTime -> Maybe Int -> Maybe Bool -> Maybe Bool -> MsgPriority -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
     groupMessageUpdate gInfo@GroupInfo {groupId} m_ sharedMsgId mc mentions msgScope_ msg@RcvMessage {msgId, msgSigned, signedMsg_, signedByGMId_} brokerTs ttl_ live_ asGroup_ priority_ asNew_
@@ -2409,6 +2480,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       CDGroupRcv gi' _ m' -> blockedMemberCI gi' m' ci'
                       CDChannelRcv {} -> pure ci'
                     groupMsgToView cInfo ci''
+                    linkedPinEvent gInfo' scopeInfo ci'' brokerTs
                     let fwdPriority = allowedPriority (rcvPriorityAllowed blockedByAdmin chatDir) priority_
                         fwdAsNew = asNew_ == Just True && isNothing scopeInfo && not (maybe False blockedByAdmin m_)
                     pure $ Just (infoToDeliveryContext gInfo' scopeInfo showGroupAsSender :: DeliveryTaskContext) {updateNotification = updateHasNotification fwdAsNew fwdPriority Nothing}
@@ -4160,6 +4232,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               void $ memberCanSend author_ msgScope $ groupMessageUpdate gInfo author_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
             XMsgDel sharedMsgId memId scope_ _ -> void $ groupMessageDelete gInfo author_ sharedMsgId memId scope_ False rcvMsg msgTs
             XMsgReact sharedMsgId memId scope_ reaction add -> withAuthor XMsgReact_ $ \author -> void $ groupMsgReaction gInfo author sharedMsgId memId scope_ reaction add rcvMsg msgTs
+            XMsgPin sharedMsgId memId scope_ asGroup_ pin pinTs -> withAuthor XMsgPin_ $ \author -> void $ groupMsgPin gInfo author sharedMsgId memId scope_ asGroup_ pin pinTs rcvMsg msgTs
             XFileCancel sharedMsgId -> void $ xFileCancelGroup gInfo author_ sharedMsgId
             XInfo p mKey -> withAuthor XInfo_ $ \author -> void $ xInfoMember gInfo author p mKey rcvMsg msgTs
             XGrpRelayNew rl -> withAuthor XGrpRelayNew_ $ \author -> void $ xGrpRelayNew gInfo author rl

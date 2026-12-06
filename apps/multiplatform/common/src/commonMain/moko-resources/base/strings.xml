@@ -70,6 +70,10 @@
   <string name="invalid_message_format">invalid message format</string>
   <string name="live">LIVE</string>
   <string name="moderated_description">moderated</string>
+  <string name="pinned_a_message">pinned a message</string>
+  <string name="unpinned_a_message">unpinned a message</string>
+  <string name="you_pinned_a_message">you pinned a message</string>
+  <string name="you_unpinned_a_message">you unpinned a message</string>
   <string name="forwarded_description">forwarded</string>
   <string name="forwarded_from">forwarded from</string>
   <string name="saved_description">saved</string>
@@ -499,6 +503,13 @@
   <string name="revoke_file__message">File will be deleted from servers.</string>
   <string name="revoke_file__confirm">Revoke</string>
   <string name="forward_chat_item">Forward</string>
+  <string name="pin_chat_item">Pin</string>
+  <string name="unpin_chat_item">Unpin</string>
+  <string name="pinned_message">Pinned message</string>
+  <string name="pinned_message_n_of_m">Pinned message %1$d of %2$d</string>
+  <string name="pinned_messages">Pinned messages</string>
+  <string name="error_pinning_message">Error pinning message</string>
+  <string name="error_unpinning_message">Error unpinning message</string>
   <string name="download_file">Download</string>
   <string name="list_menu">List</string>
 

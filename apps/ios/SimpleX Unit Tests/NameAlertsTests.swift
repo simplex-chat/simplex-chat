@@ -469,7 +469,7 @@ func fixtureJSON(_ fixture: String) throws -> Any {
 func singleFieldJSON(_ value: Any) -> Any {
     if let object = value as? [String: Any] {
         var fields = object.mapValues(singleFieldJSON)
-        guard let tag = object["type"] as? String, !msgContentTypes.contains(tag) else { return fields }
+        guard let tag = object["type"] as? String, !msgContentTypes.contains(tag), !msgReactionTypes.contains(tag) else { return fields }
         fields["type"] = nil
         return ["_owsf": true, tag: fields]
     } else if let array = value as? [Any] {
@@ -480,6 +480,8 @@ func singleFieldJSON(_ value: Any) -> Any {
 }
 
 private let msgContentTypes: Set<String> = ["text", "link", "image", "video", "voice", "file", "report", "chat"]
+
+private let msgReactionTypes: Set<String> = ["emoji"]
 
 @MainActor
 func waitFor(_ condition: @escaping () -> Bool) async throws {

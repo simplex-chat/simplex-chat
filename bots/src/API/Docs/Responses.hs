@@ -53,6 +53,7 @@ chatResponsesDocsData =
     ("CRChatItemReaction", "Message reaction"),
     ("CRChatItemUpdated", "Message updated"),
     ("CRChatItemsDeleted", "Messages deleted"),
+    ("CRChatItemsPinned", "Messages pinned or unpinned"),
     ("CRChatMsgContent", "Chat card content that can be sent"),
     ("CRChatRunning", ""),
     ("CRChatStarted", ""),

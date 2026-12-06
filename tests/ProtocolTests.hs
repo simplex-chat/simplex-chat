@@ -356,6 +356,12 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
   it "x.msg.deleted" $
     "{\"v\":\"9\",\"event\":\"x.msg.deleted\",\"params\":{}}"
       #==# XMsgDeleted
+  it "x.msg.pin" $
+    "{\"v\":\"9\",\"event\":\"x.msg.pin\",\"params\":{\"msgId\":\"AQIDBA==\",\"memberId\":\"BQYHCA==\",\"pin\":true,\"pinTs\":\"1970-01-01T00:00:01.000000001Z\"}}"
+      #==# XMsgPin (SharedMsgId "\1\2\3\4") (Just $ MemberId "\5\6\7\8") Nothing Nothing True (systemToUTCTime $ MkSystemTime 1 1)
+  it "x.msg.pin - unpin as group" $
+    "{\"v\":\"9\",\"event\":\"x.msg.pin\",\"params\":{\"msgId\":\"AQIDBA==\",\"asGroup\":true,\"pin\":false,\"pinTs\":\"1970-01-01T00:00:01.000000001Z\"}}"
+      #==# XMsgPin (SharedMsgId "\1\2\3\4") Nothing Nothing (Just True) False (systemToUTCTime $ MkSystemTime 1 1)
   it "x.file" $
     "{\"v\":\"9\",\"event\":\"x.file\",\"params\":{\"file\":{\"fileConnReq\":\"simplex:/invitation#/?v=1&smp=smp%3A%2F%2F1234-w%3D%3D%40smp.simplex.im%3A5223%2F3456-w%3D%3D%23%2F%3Fv%3D1-4%26dh%3DMCowBQYDK2VuAyEAjiswwI3O_NlS8Fk3HJUW870EY2bAwmttMBsvRB9eV3o%253D&e2e=v%3D3%26x3dh%3DMEIwBQYDK2VvAzkAmKuSYeQ_m0SixPDS8Wq8VBaTS1cW-Lp0n0h4Diu-kUpR-qXx4SDJ32YGEFoGFGSbGPry5Ychr6U%3D%2CMEIwBQYDK2VvAzkAmKuSYeQ_m0SixPDS8Wq8VBaTS1cW-Lp0n0h4Diu-kUpR-qXx4SDJ32YGEFoGFGSbGPry5Ychr6U%3D\",\"fileSize\":12345,\"fileName\":\"photo.jpg\"}}}"
       #==# XFile FileInvitation {fileName = "photo.jpg", fileSize = 12345, fileDigest = Nothing, fileConnReq = Just testConnReq, fileInline = Nothing, fileDescr = Nothing, fileBadge = Nothing}

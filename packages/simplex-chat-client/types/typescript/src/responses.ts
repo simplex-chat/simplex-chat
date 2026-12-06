@@ -12,6 +12,7 @@ export type ChatResponse =
   | CR.ChatItemReaction
   | CR.ChatItemUpdated
   | CR.ChatItemsDeleted
+  | CR.ChatItemsPinned
   | CR.ChatMsgContent
   | CR.ChatRunning
   | CR.ChatStarted
@@ -88,6 +89,7 @@ export namespace CR {
     | "chatItemReaction"
     | "chatItemUpdated"
     | "chatItemsDeleted"
+    | "chatItemsPinned"
     | "chatMsgContent"
     | "chatRunning"
     | "chatStarted"
@@ -208,6 +210,12 @@ export namespace CR {
     chatItemDeletions: T.ChatItemDeletion[]
     byUser: boolean
     timed: boolean
+  }
+
+  export interface ChatItemsPinned extends Interface {
+    type: "chatItemsPinned"
+    user: T.User
+    chatItems: T.AChatItem[]
   }
 
   export interface ChatMsgContent extends Interface {

@@ -163,6 +163,20 @@ def APIChatItemReaction_cmd_string(self: APIChatItemReaction) -> str:
 APIChatItemReaction_Response = CR.ChatItemReaction | CR.ChatCmdError
 
 
+# Pin or unpin messages. In groups and channels, requires Moderator role.
+# Network usage: background.
+class APIPinChatItems(TypedDict):
+    chatRef: "T.ChatRef"
+    chatItemIds: list[int]  # int64, non-empty
+    pin: bool
+
+
+def APIPinChatItems_cmd_string(self: APIPinChatItems) -> str:
+    return '/_pin ' + T.ChatRef_cmd_string(self['chatRef']) + ' ' + ','.join(map(str, self['chatItemIds'])) + ' ' + ('on' if self['pin'] else 'off')
+
+APIPinChatItems_Response = CR.ChatItemsPinned | CR.ChatCmdError
+
+
 # Share user address card
 # Network usage: no.
 class APIShareMyAddress(TypedDict):
