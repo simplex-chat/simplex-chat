@@ -9,7 +9,7 @@
   "https://github.com/simplex-chat/zip.git"."2eff156c3aac389e35d38bf10a52733d7061640a" = "052vahd5d4lxnazjrb6l60i261aycn2js7jhzafyb72n15ns4r6p";
   "https://github.com/yesodweb/wai.git"."ec5e017d896a78e787a5acea62b37a4e677dec2e" = "1ckcpmpjfy9jiqrb52q20lj7ln4hmq9v2jk6kpkf3m68c1m9c2bx";
   "https://github.com/simplex-chat/wai.git"."63667cb577d09c967ddcd945e42c324872dfeb7d" = "1nh4j3fnxbpkdhz1sfgpfhb7j0371apbmx1kv7aqa2zrdxc8gmzb";
-  "https://github.com/evgeny-simplex/hs-jpeg-turbo.git"."086514b76af42d303ed0d9ef44dfd8a693ec57a8" = "0g676896wr4rcnjyi6ks0zmbnlw97cxjgiyr7bzaxjj51jvi04ni";
+  "https://github.com/evgeny-simplex/hs-jpeg-turbo.git"."c96a0aacd24e0054f33bc4b97cada39a7ec71a11" = "0isp5cigxb64cmsgjgn29653fyzs8rs45504frqf2d4l1xd7n376";
   "https://github.com/simplex-chat/JuicyPixels-stbir.git"."e0090e14f6348a33b53c11b377cb69df766b02b4" = "0wj8i9wylpas6i7bbyw1vl11vxxy4qz3vx3z9cplzy1nfp914h0g";
   "https://github.com/simplex-chat/wide-word.git"."ea975840f57f44d6bd376ce32aa4de2bd1b2ec31" = "13mjsisznv1daxx0xs91wx2xkkzqhxizxhn23k8k5xwcqkdzybmz";
 }
