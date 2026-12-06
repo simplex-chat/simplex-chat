@@ -1,9 +1,9 @@
 # Android keystore keys without StrongBox: questions
 
-### Q1. The change on stable
-- Open: whether the change is released from stable, before the next release from master.
-- Around it: v7.1.6 is released from stable and creates keys in StrongBox (D1, D2 change that).
+### Q1. The move on stable
+- Open: whether stable also gets this change, beyond #8256.
+- Around it: stable has #8256 (35cf5725e): a key that StrongBox fails to create is created in the normal keystore, so new installs open on the phones of #8462 from the next stable release. Keys already in StrongBox stay there on stable.
 - Options:
-  - In stable, in #8256, for a patch release: new installs open on the phones of #8462 within days.
-  - In master only: those phones wait for the next release.
-- Recommendation: stable, in #8256.
+  - Master only: the move reaches users with the next release from master, after its betas; a stable patch release changes only the fallback.
+  - Stable too: keys leave StrongBox one release earlier, with new code in a patch release that no beta tested.
+- Recommendation: master only.

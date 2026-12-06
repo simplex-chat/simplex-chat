@@ -100,4 +100,4 @@ A secret that the person changes during the move differs from the staged copy, a
 ## 5. Order of work
 
 1. master: this plan and the change.
-2. stable: the change, in [#8256](https://github.com/simplex-chat/simplex-chat/pull/8256), after Q1.
+2. stable: [#8256](https://github.com/simplex-chat/simplex-chat/pull/8256), merged, creates a key in the normal keystore when StrongBox fails to create it; this change on stable follows Q1. When stable is merged to master, `createSecretKey` of master is kept.
