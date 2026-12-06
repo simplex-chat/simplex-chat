@@ -6,12 +6,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.platform.PlaybackSpeed
 import chat.simplex.common.platform.PlaybackSpeed.*
@@ -21,6 +23,7 @@ import java.util.Locale
 import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class PlaybackSpeedTest {
@@ -55,6 +58,31 @@ class PlaybackSpeedTest {
         assertEquals(stopped, placement(terminal, sent, playing = true, speed = X1_4), "terminal $terminal, sent $sent, 1.4×")
       }
     }
+  }
+
+  @Test
+  fun sliderGoesUnderTheControlsWhenTheRowIsNarrow() {
+    assertEquals(false, sliderUnderControls(terminal = false, fontScale = 1.5f))
+    assertEquals(false, sliderUnderControls(terminal = true, fontScale = 1f))
+    assertEquals(true, sliderUnderControls(terminal = true, fontScale = 1.5f))
+  }
+
+  private fun sliderUnderControls(terminal: Boolean, fontScale: Float): Boolean {
+    var under: Boolean? = null
+    runComposeUiTest {
+      setContent {
+        CompositionLocalProvider(LocalDensity provides Density(1f, fontScale), LocalTerminalLayout provides terminal) {
+          Box(Modifier.width(402.dp)) {
+            PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = X1)
+          }
+        }
+      }
+      val play = onNode(hasClickAction() and !SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode().boundsInRoot
+      val slider = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).fetchSemanticsNode().boundsInRoot
+      assertTrue(slider.width >= 88f, "terminal $terminal, font $fontScale: slider width ${slider.width}")
+      under = slider.top >= play.bottom
+    }
+    return under!!
   }
 
   private fun placement(terminal: Boolean, sent: Boolean, playing: Boolean, speed: PlaybackSpeed): Pair<Rect, Float> {
