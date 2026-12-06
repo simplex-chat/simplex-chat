@@ -1,0 +1,96 @@
+# Names: check of a name against the unavailable list
+
+Repository: simplex-chat/simplex-chat, apps/simplex-store-service.
+Branch: `ab/name-check`, from `master`.
+Used by: simplex-chat/simplex-domains-app-v3, branch `ab/unavailable-names`.
+
+## Result
+
+The list of `[names] unavailable_file` (#8349) is applied to names at app.simplex.domains: its pages ask the
+service, by the comparison of an order, before a registration is sent from the wallet. A name paid for at the
+store and not yet registered is refused there too.
+
+The pages offer a registration only for a name that their own chain reads give available, so a name registered
+on chain is refused without the service.
+
+## Request
+
+```
+POST /api/name/check
+content-type text/plain
+
+{"label": "alicebakery"}
+```
+
+| Answer | When |
+|---|---|
+| `200 {"unavailable": true}` | the label matches an entry of the list<br>a paid order of the store holds the label<br>the label is longer than 63 characters |
+| `200 {"unavailable": false}` | any other label |
+| `403 {"type": "forbidden"}` | the request has an `Origin` other than `https://app.simplex.domains`; answered before the method and the limit |
+| `400 {"type": "bad_request"}` | the body is over 8192 bytes, is not a JSON object, or its `label` is not a string |
+| `405 {"type": "method_not_allowed"}` | another method |
+| `429 {"type": "rate_limited", "retryAfter": <seconds>}` | over the limit `check`, 60 a minute per client network |
+| `404 {"type": "not_found"}` | a service without `[names]` |
+
+- A paid order holds its label as for an order's check and the search's `taken` (`labelHolder`): from its payment,
+  by invoice or prepaid code, until it is registered, taken, ended or cancelled on a reversal of its
+  payment, or its month ends.
+  The label's hash is keccak-256 of the lowercased label (`labelHash` of simplexmq).
+- A request without `Origin`, as from a client other than a browser, is answered as one from the pages.
+- The paid orders are read only for a label that the list does not refuse.
+- Each answer above except 404 has the header `Access-Control-Allow-Origin: https://app.simplex.domains`, and
+  only this one. Another origin of the pages is a change of this code.
+- The service with this route is deployed before the pages that ask it, and an earlier build is not deployed
+  while they are in use: without an answer, the pages begin no registration.
+- A `text/plain` request with `POST` is sent by browsers without a preflight.
+- The label and the body are not logged.
+
+```mermaid
+sequenceDiagram
+  participant D as app.simplex.domains
+  participant W as Web API
+  participant L as Unavailable list
+  participant S as Store database
+  D->>W: POST /api/name/check, the label
+  W->>W: Origin, method, limit, body
+  W->>L: the label against the entries, as for an order
+  W->>S: the label's hash against the paid orders, when the list does not refuse it
+  W-->>D: unavailable, true when either holds it
+```
+
+## Threat model
+
+| Who | Can | Limited by |
+|---|---|---|
+| a client | ask about many labels | 60 checks a minute per client network |
+| a client | send large or malformed bodies | 8192 bytes; labels over 63 characters answered without a comparison |
+| a third-party page | ask through its visitors' browsers, using up the checks of their networks | a request with another `Origin`, which browsers set and pages cannot change, refused before the limit; the answer given only to app.simplex.domains |
+| an admin or owner of the managed group | refuse names in the pages by an entry of the list, as for orders | the group's admins and owners are operators; each change of the list is logged |
+
+## Code
+
+```
+StoreService.Web.Http
+  nameCheckLimit Limit, "check", 60 a minute
+
+StoreService.Web.Names
+  NameCheck      ncLabel Text, the request, JSON by defaultJSON
+  NameCheckAnswer
+                 ncaUnavailable Bool, the answer, JSON by defaultJSON
+  nameCheckApp   HttpEnv -> OrdersEnv -> Application, with unavailableName and labelHolder
+
+StoreService.Web.Server
+  siteApp        ["api", "name", "check"], above the names routes, with weOrders
+```
+
+## Tests
+
+| Test | Module |
+|---|---|
+| labels that contain an entry of 5 letters or more, that equal a shorter one, and others; 63 and 64 characters; the empty label | GroupIntegrationTests |
+| the answer after `//available` and after `//unavailable`, without a restart | GroupIntegrationTests |
+| a malformed body, with its text absent from the log | GroupIntegrationTests |
+| the header, exactly once, on 200, 400, 405 and 429, and absent from another route's answer | GroupIntegrationTests |
+| 60 requests with another `Origin` refused 403, the network's next check answered; the pages' `Origin` answered | GroupIntegrationTests |
+| a listed label free while `unavailable_file` is unset; 404 without `[names]`; the route in the table of limits | GroupIntegrationTests |
+| the label of an unpaid order free, of a paid order unavailable, also in capitals, and free again once its month ends | GroupIntegrationTests |

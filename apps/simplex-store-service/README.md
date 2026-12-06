@@ -926,7 +926,9 @@ register.simplex.domains {
 }
 ```
 
-- Both sites call `/api/*` on their own origin, so there is no CORS.
+- Both sites call `/api/*` on their own origin. The pages of app.simplex.domains call
+  `/api/name/check` on badges.simplex.chat, the only route whose answers have a CORS header (see
+  [Unavailable names](#unavailable-names)).
 - `/webhooks/*` is proxied on badges.simplex.chat, where the badges BTCPay store and Stripe account
   send their events. The names BTCPay store and Stripe account send theirs to
   `https://api.simplex.domains/webhooks/names/btcpay` and `/webhooks/names/stripe`, so the
@@ -1316,6 +1318,32 @@ order whose name the list matches is closed too, also after an edit of the file 
 rewrites the file without the entry. Both refuse an entry without letters or digits, and answer that
 nothing changed while `unavailable_file` is not set. Without `[names]`, both answer that names are not
 enabled.
+
+The pages of app.simplex.domains ask the service before they send a registration, at
+`https://badges.simplex.chat`, which their build sets:
+
+```
+POST /api/name/check
+Content-Type: text/plain
+
+{"label": "alicebakery"}
+```
+
+It answers `200 {"unavailable": true}` for a label that an order would refuse by the list, for one that a
+paid order here holds, as an order's check and the search's `taken` find it, and for one over 63 characters,
+else `{"unavailable": false}`. A paid order holds its label from its payment until it is registered, taken,
+ended or cancelled on a reversal of its payment, or its month ends. A name registered on chain is refused by
+the pages' own chain reads.
+A body that is not such an object answers `400 bad_request`. A request with an `Origin` other than
+`https://app.simplex.domains`, which browsers set for another site's page, answers `403 forbidden` and takes
+none of the checks of its network. Its answers have
+`Access-Control-Allow-Origin: https://app.simplex.domains`, and a `text/plain` request is sent by browsers
+without a preflight. A client's network has 60 checks a minute, and the label is not logged. Without
+`[names]`, the route is not found.
+
+The pages of app.simplex.domains begin no registration without its answer, also while the service is stopped
+for the console. A service with this route is deployed before them, and an earlier build is not
+deployed while they are in use.
 
 ### Dispute days
 
