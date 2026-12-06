@@ -18,6 +18,8 @@ import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.chatResizeImage
 import chat.simplex.common.platform.decodePicture
 import chat.simplex.common.platform.getWallpaperFilePath
+import chat.simplex.common.platform.loadPicture
+import chat.simplex.common.platform.systemAwoke
 import chat.simplex.common.ui.theme.ThemeWallpaper
 import chat.simplex.common.views.helpers.WallpaperType
 import chat.simplex.common.views.helpers.getBitmapFromUri
@@ -205,6 +207,28 @@ class ImageDecodeBoundsTest {
     assertEquals(PictureResult.Refused, getLoadedImage(file, PREVIEW_PICTURE_SIZE))
     assertEquals(1024, loadedWidth(file))
     assertEquals(2, core.opened.size)
+  }
+
+  @Test
+  fun testPictureRefusedByADecodeAcrossASystemSleepIsDecodedAgain() = runBlocking {
+    val key = PictureKey(PictureSource.DataUri(pngDataUri(encodePng(3, 2))), PREVIEW_PICTURE_SIZE)
+    core.refuseNextOpen(key)
+    val release = core.hold(key.source)
+    val loading = async(Dispatchers.IO) { loadPicture(key) }
+    awaitOpened(1)
+    systemAwoke()
+    release.countDown()
+    assertEquals(3, loading.await().bitmap?.width)
+    assertEquals(listOf(key, key), core.opened.toList())
+  }
+
+  @Test
+  fun testPictureRefusedWithoutASystemSleepStaysRefused() {
+    val key = PictureKey(PictureSource.DataUri(pngDataUri(encodePng(2, 3))), PREVIEW_PICTURE_SIZE)
+    core.refuseNextOpen(key)
+    assertEquals(PictureResult.Refused, loadPicture(key))
+    assertEquals(PictureResult.Refused, loadPicture(key))
+    assertEquals(listOf(key), core.opened.toList())
   }
 
   @Test

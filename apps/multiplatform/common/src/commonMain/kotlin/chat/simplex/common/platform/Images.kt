@@ -30,6 +30,7 @@ import java.net.URI
 import java.util.Base64
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 internal expect val errorImageBitmap: ImageBitmap
@@ -221,6 +222,12 @@ internal expect val pictureDecoderThreads: Int
 internal val pictureDecoder = Dispatchers.IO.limitedParallelism(pictureDecoderThreads)
 
 private val decodingPictures = ConcurrentHashMap<PictureKey, Lazy<PictureResult<DecodedPicture>>>()
+
+private val systemWakes = AtomicInteger()
+
+fun systemAwoke() {
+  systemWakes.incrementAndGet()
+}
 
 fun loadPicture(key: PictureKey): PictureResult<DecodedPicture> =
   decodedPictures[key] ?: refusedOnError {

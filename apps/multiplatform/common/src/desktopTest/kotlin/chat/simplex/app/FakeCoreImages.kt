@@ -39,6 +39,7 @@ class FakeCoreImages {
   private val animations = ConcurrentHashMap<PictureSource, Pair<List<FakeFrame>, Int>>()
   private val displayP3Sources = ConcurrentHashMap.newKeySet<PictureSource>()
   private val refused = ConcurrentHashMap.newKeySet<PictureKey>()
+  private val refusedOnce = ConcurrentHashMap.newKeySet<PictureKey>()
   private val held = ConcurrentHashMap<PictureSource, CountDownLatch>()
   private val frameErrors = ConcurrentLinkedQueue<Throwable>()
   private val handles = ConcurrentHashMap<Long, Session>()
@@ -87,6 +88,10 @@ class FakeCoreImages {
     refused += key
   }
 
+  fun refuseNextOpen(key: PictureKey) {
+    refusedOnce += key
+  }
+
   fun hold(source: PictureSource): CountDownLatch = CountDownLatch(1).also { held[source] = it }
 
   fun throwOnNextFrame(error: Throwable) {
@@ -99,7 +104,7 @@ class FakeCoreImages {
     val key = PictureKey(source, maxSize)
     opened += key
     held[source]?.await()
-    if (key in refused) return refuse(info, 2)
+    if (key in refused || refusedOnce.remove(key)) return refuse(info, 2)
     val animation = animations[source]
     val recorded = if (animation == null) recordedOpens(source) else null
     val (session, fields) = when {
