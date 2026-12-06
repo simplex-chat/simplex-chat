@@ -196,7 +196,8 @@ reads and 5 checkouts a minute. Where the listener is reached directly it must b
 then the header is whatever the caller wrote. The last entry is the one read, which is the one a
 proxy appends.
 A client is counted by its network: an IPv4 /24 or an IPv6 /48, and an IPv4-mapped address by its
-IPv4 /24.
+IPv4 /24. Networks and addresses are kept only in memory, as SHA-256 hashes with a random salt made at
+each start, so no address is kept and none can be found from the hashes after a restart.
 Checkouts that reach the provider (`POST /api/invoice`, each a provider invoice or card
 PaymentIntent) are also capped at 5 a minute for
 each network, and at 60 card and 30 BTCPay checkouts a minute for all clients together.
