@@ -55,6 +55,7 @@ async function hubWith(chat: FakeChat, mainMembers: T.GroupMember[] = [self, ali
   const hub = new (Hub as unknown as HubConstructor)(chat.api(), user, root, 23, main, "SimpleX MCP")
   hub.machine = () => undefined
   hub.profileMs = 0
+  hub.main.summaryMs = 0
   await hub.main.load()
   await hub.main.start()
   return hub
@@ -601,13 +602,14 @@ describe("session channel", () => {
     return {hub, session, lines}
   }
 
-  it("posts a card for each tool use, passes the members' verdicts to the session, whatever way they joined, and ends the open cards with the turn", async () => {
+  it("posts a card with priority 1 for each tool use, passes the members' verdicts to the session, whatever way they joined, and ends the open cards with the turn, in edits without a priority", async () => {
     const chat = new FakeChat()
     const {session, lines} = await channel(chat)
     for (const requestId of ["abcde", "fghij", "kmnop"]) session.permission({id: id1, requestId, toolName: "Bash", description: "Run shell command", inputPreview: "rm -rf build"})
     await until(() => sentTo(chat, 20).length === 3)
     const card = "I want to use `Bash`: `Run shell command`\n`rm -rf build`"
     expect(sentTo(chat, 20)).toEqual([1, 2, 3].map(n => `${card}\n/'approve ${n}', /'approve ${n} all' or /'reject ${n}'`))
+    expect(priorities(chat)).toEqual([[1], [1], [1]])
     expect(await session.control.ownerCommand(mallory, {keyword: "approve", params: "1"})).toBeUndefined()
     expect(await session.control.ownerCommand(invitedAlice, {keyword: "reject", params: "2"})).toBeUndefined()
     await until(() => chat.updates.length === 2)
@@ -616,6 +618,7 @@ describe("session channel", () => {
     await session.turn({id: id1, answer: ""})
     await until(() => chat.updates.length === 3)
     expect(chat.updates.map(({text}) => text)).toEqual([`${card}\nApproved by Mallory.`, `${card}\nRejected by Alice.`, `${card}\nEnded.`])
+    expect(chat.updatePriorities.map(({priority}) => priority)).toEqual([undefined, undefined, undefined])
     expect(lines).toHaveLength(2)
     expect(session.busy()).toBe(false)
     expect(sentTo(chat, 20)).toHaveLength(3)
@@ -1123,7 +1126,7 @@ describe("session channel", () => {
   })
 
   const received = (...items: T.ChatItem[]): ChatEvent => ({type: "newChatItems", user, chatItems: items.map(ci => event(sessionGroup, ci))}) as unknown as ChatEvent
-  const updated = (ci: T.ChatItem, edited = true): ChatEvent => ({type: "chatItemUpdated", user, chatItem: event(sessionGroup, {...ci, meta: {...ci.meta, itemEdited: edited}})}) as unknown as ChatEvent
+  const updated = (ci: T.ChatItem, edited = true): ChatEvent => ({type: "chatItemUpdated", user, chatItemUpdate: {...event(sessionGroup, {...ci, meta: {...ci.meta, itemEdited: edited}}), prevChatItem: ci}}) as unknown as ChatEvent
 
   it("passes an edit of a passed prompt with the same item and edited, with the quote line of a reply, once per new text, and nothing for an edit to a command, of a message not passed, of User's message or an update with the same text", async () => {
     const chat = new FakeChat()
@@ -1231,13 +1234,14 @@ describe("session channel", () => {
     expect(shown(chat)).toEqual([ended("Thanks.", 57), ended("Thanks again.", undefined)])
   })
 
-  it("replies that the session is not running to a reaction, quoting the reacted message", async () => {
+  it("replies with priority 1 that the session is not running to a reaction, quoting the reacted message", async () => {
     const chat = new FakeChat()
     const {hub, session, lines} = await channel(chat)
     session.onLine = undefined
     await hub["onEvent"](reaction(sessionGroup, item(57, "Tests pass.", {type: "groupSnd"}), bob, emoji("👍")))
     await until(() => answers(chat).length === 1)
     expect(answers(chat)).toEqual([[{text: "Session 1 is not running.", quotedItemId: 57}]])
+    expect(priorities(chat)).toEqual([[1]])
     expect(lines).toEqual([])
   })
 
@@ -1834,7 +1838,7 @@ describe("session channel", () => {
     expect(sentTo(chat, 20)).toHaveLength(1)
   })
 
-  it("keeps a text live after its final batch and finalizes it at the next step without the end line, or at the Stop hook with the end line and priority 1", async () => {
+  it("keeps a text live after its final batch and finalizes it at the next step without the end line, or at the Stop hook with the end line and priority 1, its other edits with priority -1", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
     const opening = chat.nextItemId
@@ -1852,7 +1856,12 @@ describe("session channel", () => {
       {chatId: 20, itemId: opening + 1, text: "📖 Read build.log"},
       {chatId: 20, itemId: opening + 2, text: "All good.\n!- Done in 4 ms!"},
     ])
-    expect(chat.updatePriorities).toEqual([{itemId: opening + 2, priority: 1}])
+    expect(chat.updatePriorities).toEqual([
+      {itemId: opening, priority: -1},
+      {itemId: opening, priority: -1},
+      {itemId: opening + 1, priority: -1},
+      {itemId: opening + 2, priority: 1},
+    ])
     expect(chat.sent.filter(({chat: [, groupId]}) => groupId === 20).map(({messages, live}) => [messages[0].msgContent.text, live])).toEqual([["", true], ["📖 Read build.log", true], ["All good.", true]])
   })
 
@@ -2036,7 +2045,7 @@ describe("session channel", () => {
     ])
   })
 
-  it("ends the turn of a prompt with an empty answer by finalizing its opening message with the end line, so that a later answer without a prompt hook quotes its own prompt", async () => {
+  it("ends the turn of a prompt with an empty answer by finalizing its opening message with the end line and priority 1, so that a later answer without a prompt hook quotes its own prompt", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
     await ownerPrompt(session, 42, "Fix the build")
@@ -2046,6 +2055,7 @@ describe("session channel", () => {
     await session.turn({id: id1, at: 3, answer: "Green."})
     expect(shown(chat)).toEqual([{text: "!- Done in 1 ms!", quotedItemId: 42}, endedIn("Green.", undefined, 43)])
     expect(priorities(chat)).toEqual([[-1], [1]])
+    expect(chat.updatePriorities.map(({priority}) => priority)).toEqual([1])
   })
 
   it("does not post an owner's prompt again as User when the Stop request of its turn is handled before its prompt request", async () => {
@@ -2567,9 +2577,9 @@ describe("session channel", () => {
         if (target[0] === T.ChatType.Group && target[1] === 20 && messages.some(({msgContent}) => msgContent.type === "voice")) throw refusal("Voice messages")
         return send(target, messages, live)
       }
-      chat.apiUpdateChatItem = async (type, chatId, itemId, msgContent, live) => {
+      chat.apiUpdateChatItem = async (type, chatId, itemId, msgContent, ...rest) => {
         if (chatId === 20 && msgContent.text.includes(link)) throw refusal("SimpleX links")
-        return update(type, chatId, itemId, msgContent, live)
+        return update(type, chatId, itemId, msgContent, ...rest)
       }
     }
 
@@ -2632,6 +2642,10 @@ describe("session channel", () => {
         {text: "Here is the group.\n", quotedItemId: undefined},
         {text: `Claude's text was not posted: ${off("SimpleX links")}`, quotedItemId: undefined},
         endedIn(`Claude's answer was not posted: ${off("SimpleX links")}`, "1 ms"),
+      ])
+      expect(chat.updates.flatMap(({text}, i) => (text.includes("was not posted") ? [[text.split(":")[0], chat.updatePriorities[i].priority]] : []))).toEqual([
+        ["Claude's text was not posted", 0],
+        ["Claude's answer was not posted", 1],
       ])
     })
 
@@ -3116,7 +3130,7 @@ describe("Main group", () => {
     expect([chat.deletedItems.map(({itemIds}) => itemIds), chat.customData.at(-1)]).toEqual([[[300]], {chat: "#10", customData: {simplexMcpMain: true, simplexMcpBoard: {sessions: []}}}])
   })
 
-  it("edits once after a restart the messages of the board in the Main group's data", async () => {
+  it("edits once after a restart the messages of the board in the Main group's data, silent, as new", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: Date.now()}, sessions: [{session: 1, item: 301, at: Date.now()}]}})
     const one = await openSession(hub, id1, stored(1, "one"))
@@ -3124,6 +3138,61 @@ describe("Main group", () => {
     await hub.showSessions()
     await hub.showSessions()
     expect(chat.updates).toEqual([{chatId: 10, itemId: 301, text: "▶️ 1 · one: running"}, {chatId: 10, itemId: 300, text: "1 session ▶️"}])
+    expect(chat.updatePriorities).toEqual([{itemId: 301, priority: -1, asNew: true}, {itemId: 300, priority: -1, asNew: true}])
+  })
+
+  it("edits a session's message as new, normal at a change of its state and silent otherwise, and then the summary as new and silent, also with the same text", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    const message = chat.nextItemId
+    await hub.showSessions()
+    one["claude"] = {...one["claude"], recap: "Fixing the build."}
+    await hub.showSessions()
+    one.onLine = undefined
+    await hub.showSessions()
+    expect(chat.updatePriorities).toEqual([
+      {itemId: message, priority: -1, asNew: true},
+      {itemId: message + 1, priority: -1, asNew: true},
+      {itemId: message, priority: 0, asNew: true},
+      {itemId: message + 1, priority: -1, asNew: true},
+    ])
+  })
+
+  it("moves the summary a set time after the sessions' messages that moved, so that its move is in a later second", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    hub.main.summaryMs = 200
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    await hub.showSessions()
+    const times: number[] = []
+    const update = chat.apiUpdateChatItem.bind(chat)
+    chat.apiUpdateChatItem = async (...args) => (times.push(Date.now()), update(...args))
+    one.onLine = undefined
+    await hub.showSessions()
+    expect(times).toHaveLength(2)
+    expect(times[1] - times[0]).toBeGreaterThanOrEqual(200)
+  })
+
+  it("posts a session's message again with priority 0 when the core refuses its edit at a change of its state", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    writeFileSync(one.record, JSON.stringify({pid: 100, status: "busy"}))
+    one.onLine = () => undefined
+    await hub.showSessions()
+    chat.apiUpdateChatItem = async () => {
+      throw new core.ChatAPIError("Chat command error", {type: "error", errorType: {type: "invalidChatItemUpdate"}} as unknown as T.ChatError)
+    }
+    writeFileSync(one.record, JSON.stringify({pid: 100, status: "idle"}))
+    await hub.showSessions()
+    expect(chat.sent.filter(({chat: [, groupId]}) => groupId === 10).slice(-2).map(({messages: [{msgContent, priority}]}) => [msgContent.text, priority])).toEqual([
+      ["🔴 1 · one: idle", 0],
+      ["1 session 🔴", -1],
+    ])
   })
 
   it("posts a message and the summary again and deletes the old ones for everyone when the core refuses their edits", async () => {
@@ -3156,7 +3225,7 @@ describe("Main group", () => {
     expect(sentTo(chat, 21).slice(-2)).toEqual(["▶️ 1 · one: running", "1 session ▶️"])
   })
 
-  it("posts a silent live message of a subagent at its start, ends it with its result at its stop and with the figures of its task, and drops the note of that task", async () => {
+  it("posts a silent live message of a subagent at its start, ends it with its result at its stop and with the figures of its task in silent edits as new, and drops the note of that task", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const session = await openSession(hub, id1, stored(1, "one"))
@@ -3166,6 +3235,7 @@ describe("Main group", () => {
     await session.turn({id: id1, prompt: "<task-notification>…</task-notification>", typed: false, note: "!- ✅ Agent finished!", task: {toolUse: "toolu_1", status: "completed", tokens: 61_500, steps: 22, ms: 160_000}})
     await until(() => chat.updates.length === 2)
     expect([chat.updates, sentTo(chat, 20).filter(text => text.includes("finished"))]).toEqual([[{chatId: 20, itemId: chat.nextItemId - 1, text: "!- 🤖 Explore · find callers · ✅ 0:00 · 0 steps!\n!- Found 6 callers.!"}, {chatId: 20, itemId: chat.nextItemId - 1, text: "!- 🤖 Explore · find callers · ✅ 2:40 · 22 steps · 61.5k tokens!\n!- Found 6 callers.!"}], []])
+    expect(chat.updatePriorities).toEqual([{itemId: chat.nextItemId - 1, priority: -1, asNew: true}, {itemId: chat.nextItemId - 1, priority: -1, asNew: true}])
   })
 
   it("shows the working subagents in the session's board message, and ends their live messages with ⏹️ at the last detach", async () => {

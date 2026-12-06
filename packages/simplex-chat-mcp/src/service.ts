@@ -59,7 +59,7 @@ export interface SessionLike {
   permission(request: PermissionRequest): void
   ask(request: AskRequest, signal: AbortSignal): Promise<Decision | undefined>
   turn(request: TurnRequest): Promise<void>
-  postNote(text: string): Promise<void>
+  postNote(text: string, priority?: number): Promise<void>
   endPermissions(): void
   endLive(): Promise<void>
   endToolApprovals(): void
@@ -419,7 +419,7 @@ export class Service {
         entry.started = undefined
         const folder = this.folder(id)
         writeSessionFile(folder, {...readSessionFile(folder)!, claudeProcess: undefined})
-        return agent.postNote(`⏹️ Claude Code ended (process ${pid}).`)
+        return agent.postNote(`⏹️ Claude Code ended (process ${pid}).`, 1)
       }
       await new Promise(resolve => setTimeout(resolve, exitCheckWait).unref())
     }
