@@ -110,6 +110,8 @@ imageTests = do
       testProfileBeyondMemoryLimit . withIccProfile (iccChunks largeP3Profile) =<< encodeRGB 90 Nothing gradient
     it "should decode PNG without its colour profile when the profile does not fit in the memory limit" $
       testProfileBeyondMemoryLimit $ pngWithIccProfile largeP3Profile $ LB.toStrict $ encodePng gradient
+    it "should decode TIFF without its colour profile when the profile does not fit in the memory limit" $
+      testProfileBeyondMemoryLimit $ greyTiff largeP3Profile 1 [(34675, 7, B.length largeP3Profile, 8)]
 
 testDataUri :: FilePath -> LB.ByteString -> IO ()
 testDataUri path prefix = do
