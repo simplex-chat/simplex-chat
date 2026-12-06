@@ -1,0 +1,66 @@
+# Reproducible Android cores with GHC 9.14
+
+## Problem
+
+F-Droid verifies each Android release by building it again from its tag. With GHC 9.14, the arm64 libsimplex.so of one derivation differs between builds on different runners:
+
+| Run of android-emu in evgeny-simplex/simplex-chat | Runner | libsimplex.so sha256 |
+|---|---|---|
+| 46279026887 | Azure, northcentralus | 121314bf… |
+| 46354721905 | Azure, eastus | 121314bf… |
+| 46321443590 | AWS, us-east-1 | cb6e78c1… |
+
+In all three runs the output path is `nqrrhwk32l3i…-simplex-chat-lib-simplex-chat-aarch64-unknown-linux-android-7.1.5.0`, and the same 193 derivations are built, the cross GHC among them.
+
+## Cause
+
+The two libraries contain the same symbols with the same sizes; their sections have equal sizes, except `.text`, 8 bytes longer in cb6e78c1. The code of the libraries that simplex-chat depends on is placed in another order:
+
+| Library | First libraries after simplex-chat's own code in `.text` |
+|---|---|
+| 121314bf… | uri-bytestring, email-validate, JuicyPixels-spng |
+| cb6e78c1… | uuid, entropy, JuicyPixels-spng |
+
+```mermaid
+flowchart LR
+  D["package.conf.d<br>in the build directory"] -->|"ghc-pkg recache:<br>readdir order"| C["package.cache"]
+  C -->|"units read in this order:<br>FastString uniques"| U["unit ids"]
+  U -->|"preload1 = nonDetKeysUniqMap ..."| P["preload units"]
+  P -->|"-lHS... in this order"| L["lld: archive members<br>extracted in this order"]
+  L --> S["libsimplex.so layout"]
+```
+
+- haskell.nix copies the `.conf` files of the dependencies into a package database in the build directory and runs `ghc-pkg recache` (builder/make-config-files.nix), which writes package.cache in the order that `getDirectoryContents` returns.
+- On ext4, the entries of a large directory are returned in the order of their name hashes, computed with the hash seed of the file system. In the fixup phase of the derivation, its output files were listed in one order on both Azure runners and in another on the AWS runner.
+- GHC 9.14 orders the packages it links by the uniques of their units (`preload1 = nonDetKeysUniqMap (...)` in `mkUnitState`, compiler/GHC/Unit/State.hs), and in this order they are passed to the linker by `linkDynLib`. GHC 9.6.3 kept them in a `Data.Map` ordered by unit id. GHC fixed this in a8aa18688d2a (#26838) by sorting the list; 9.14.1 and 9.14.2 do not have the fix.
+
+## Change
+
+1. simplex-chat/haskell.nix, branch `simplex`: a patch of GHC 9.14 for Android targets, overlays/patches/ghc/ghc-9.14-deterministic-preload-units.patch: the preload units are ordered by unit id, as in a8aa18688d2a. It applies to 9.14.1 and 9.14.2.
+2. flake.nix, flake.lock: haskell.nix with this patch.
+3. android-emu, input `reproduce`, set by build.yml: each core is built again on another runner, with `/nix` and the build directories on an ext4 file system with another hash seed; the job `reproducible` fails when a file of the two core packages differs.
+
+```mermaid
+flowchart LR
+  P["plan"] --> A["core<br>runner's disk"]
+  P --> B["core-again<br>ext4, AGAIN_HASH_SEED"]
+  P --> A7["core-armv7a"]
+  P --> B7["core-armv7a-again"]
+  A --> R["reproducible:<br>sha256 of each file"]
+  B --> R
+  A7 --> R
+  B7 --> R
+```
+
+## Verification
+
+The workflow android-repro-probe of the branch ep/android-repro-probe builds each core of master-914 (GHC 9.14.1), of master-914 with the patch, and of master (GHC 9.6.3) on two runners, each with its store and build directories on ext4 with another hash seed, and then builds the last derivation again with its build directory on a third file system:
+
+| Build | Seed of the store and build directories |
+|---|---|
+| runner 1 | seed 1 |
+| runner 1, last derivation again | seed 2 |
+| runner 2 | seed 2 |
+| runner 2, last derivation again | seed 1 |
+
+The change is verified when the patched cores are equal in all four builds of each ABI, and when android-emu with `reproduce` passes on this branch.
