@@ -194,9 +194,9 @@ picture_plays() {
     xcrun simctl io "$SIM_UDID" screenshot "$frames/$i.png" > /dev/null
   done
   for i in 1 2 3 4 5 6 7 8; do
-    sips --cropOffset $(((y + h / 2) * screen_scale)) $(((x + w / 2) * screen_scale)) -c 1 1 -s format bmp "$frames/$i.png" --out "$frames/$i.bmp" > /dev/null
+    sips --cropOffset $(((y + h / 4) * screen_scale)) $(((x + w / 8) * screen_scale)) -c 1 1 -s format bmp "$frames/$i.png" --out "$frames/$i.bmp" > /dev/null
     colour=$(tail -c 4 "$frames/$i.bmp" | xxd -p)
-    echo "the centre of the picture in shot $i is $colour (blue, green, red, alpha)"
+    echo "the centre of the top left cell of the picture in shot $i is $colour (blue, green, red, alpha)"
     [ "${#colour}" -eq 8 ] || return 1
     if [ $((16#${colour:4:2})) -le 110 ] && [ $((16#${colour:0:2})) -ge 100 ]; then teal=$((teal + 1)); fi
     if [ $((16#${colour:4:2})) -ge 200 ] && [ $((16#${colour:0:2})) -le 90 ]; then orange=$((orange + 1)); fi
