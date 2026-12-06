@@ -599,6 +599,7 @@ describe("files sent by the agent in the agent control chat", () => {
         {
           msgContent: {type: "image", text: `I want to send a message to bot SimpleX Directory:\n\`trail map\`\nattaching image \`${photo}\`, 3.1 MB\n/'approve @4 1', /'approve @4 all' or /'reject @4 1'`, image: preview},
           mentions: {},
+          priority: 1,
         },
       ],
     })

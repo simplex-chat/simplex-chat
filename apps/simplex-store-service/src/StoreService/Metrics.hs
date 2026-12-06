@@ -55,15 +55,15 @@ import StoreService.Names.Contracts (Contracts (..), RegistrarFunds (..), regist
 import StoreService.Names.Store (FailReason, NamePhase (..), NamesCounts (..), namesCounts)
 import StoreService.Poller (expiryGrace)
 import StoreService.Store (BadgeCounts (..), badgeCounts)
-import StoreService.Store.Invoices (openInvoiceCounts)
+import StoreService.Store.Invoices (InvoiceKind, openInvoiceCounts)
 import StoreService.Web.Http (notFound, only)
 import StoreService.Web.Server (webSettings)
 
 data MetricsEnv = MetricsEnv
   { meStore :: DBStore,
-    meProviders :: [PaymentProvider],
-    meListedOk :: TMap PaymentProvider UTCTime,
-    meWebhookAt :: TMap PaymentProvider UTCTime,
+    meProviders :: [(InvoiceKind, PaymentProvider)],
+    meListedOk :: TMap (InvoiceKind, PaymentProvider) UTCTime,
+    meWebhookAt :: TMap (InvoiceKind, PaymentProvider) UTCTime,
     -- | @Nothing@ when the ini has no @[names]@ section.
     meNames :: Maybe Contracts,
     meMonthPassAt :: TVar UTCTime,
@@ -85,7 +85,7 @@ data ChainRead = ChainRead
 noChainRead :: ChainRead
 noChainRead = ChainRead {crFunds = Nothing, crHead = Nothing, crTerms = [], crReadAt = Nothing, crOk = False}
 
-data ProviderTimes = ProviderTimes {ptListedOk :: Map PaymentProvider UTCTime, ptWebhookAt :: Map PaymentProvider UTCTime}
+data ProviderTimes = ProviderTimes {ptListedOk :: Map (InvoiceKind, PaymentProvider) UTCTime, ptWebhookAt :: Map (InvoiceKind, PaymentProvider) UTCTime}
 
 data PassTimes = PassTimes {ptMonthPass :: UTCTime, ptCreditPass :: UTCTime, ptEndedPass :: UTCTime}
 
@@ -149,20 +149,21 @@ runRegisteredNames ct v = forever $ do
   unless done $ atomically $ modifyTVar' v $ \rr -> rr {rrFailures = rrFailures rr + 1}
   threadDelay registeredNamesInterval
 
--- | Open invoices come as (provider, open, overdue).
-serviceText :: [PaymentProvider] -> [(PaymentProvider, Int, Int)] -> BadgeCounts -> ProviderTimes -> Text
+-- | Open invoices come as (product, provider, open, overdue).
+serviceText :: [(InvoiceKind, PaymentProvider)] -> [(InvoiceKind, PaymentProvider, Int, Int)] -> BadgeCounts -> ProviderTimes -> Text
 serviceText providers invoices BadgeCounts {bcPurchases, bcSubscriptions, bcOpenCodes} ProviderTimes {ptListedOk, ptWebhookAt} =
   T.concat
-    [ gauge "simplex_store_invoices_open" "Open invoices by provider" [labelled "provider" (textEncode p) (value n) | (p, (n, _)) <- invoiceCounts],
-      gauge "simplex_store_invoices_overdue" "Open invoices past their expiry and its grace with no money received, which the poller expires once the provider answers" [labelled "provider" (textEncode p) (value n) | (p, (_, n)) <- invoiceCounts],
-      gauge "simplex_store_provider_list_ok_timestamp_seconds" "When the poller last listed the provider's open invoices successfully" [labelled "provider" (textEncode p) (timestamp t) | (p, t) <- M.toList ptListedOk],
-      gauge "simplex_store_provider_webhook_timestamp_seconds" "When the provider last delivered a webhook that verified" [labelled "provider" (textEncode p) (timestamp t) | (p, t) <- M.toList ptWebhookAt],
+    [ gauge "simplex_store_invoices_open" "Open invoices by product and provider" [accountLabels p (value n) | (p, (n, _)) <- invoiceCounts],
+      gauge "simplex_store_invoices_overdue" "Open invoices past their expiry and its grace with no money received, which the poller expires once the provider answers" [accountLabels p (value n) | (p, (_, n)) <- invoiceCounts],
+      gauge "simplex_store_provider_list_ok_timestamp_seconds" "When the poller last listed the provider's open invoices successfully" [accountLabels p (timestamp t) | (p, t) <- M.toList ptListedOk],
+      gauge "simplex_store_provider_webhook_timestamp_seconds" "When the provider last delivered a webhook that verified" [accountLabels p (timestamp t) | (p, t) <- M.toList ptWebhookAt],
       gauge "simplex_store_badges_purchases" "Badge purchases by status" [labelled "status" s (value n) | (s, n) <- withZeros purchaseStatuses bcPurchases],
       gauge "simplex_store_badges_subscriptions" "App store subscriptions paying for badges, by state" [labelled "state" s (value n) | (s, n) <- withZeros subscriptionStates bcSubscriptions],
       gauge "simplex_store_badges_codes_open" "Badge codes paid or free, not revoked or expired, with redemptions left" (Just $ value bcOpenCodes)
     ]
   where
-    invoiceCounts = M.toList $ M.union (M.fromList [(p, (n, overdue)) | (p, n, overdue) <- invoices]) (M.fromList [(p, (0, 0)) | p <- providers])
+    invoiceCounts = M.toList $ M.union (M.fromList [((kind, p), (n, overdue)) | (kind, p, n, overdue) <- invoices]) (M.fromList [(p, (0, 0)) | p <- providers])
+    accountLabels (kind, p) = withLabels [("product", textEncode kind), ("provider", textEncode p)]
 
 withZeros :: [Text] -> [(Text, Int)] -> [(Text, Int)]
 withZeros known counts = M.toList $ M.union (M.fromList counts) (M.fromList [(k, 0) | k <- known])

@@ -354,7 +354,10 @@ async function proxy(req, res, body) {
     headers: { "content-type": req.headers["content-type"] ?? "application/json", ...passed(req) },
     body: req.method === "GET" ? undefined : body,
   })
-  if (req.url === "/api/config") return json(res, answer.status, { ...(await answer.json()), stripePublishableKey: null })
+  if (req.url === "/api/config") {
+    const config = await answer.json()
+    return json(res, answer.status, { ...config, stripePublishableKey: null, names: config.names && { ...config.names, stripePublishableKey: null } })
+  }
   const headers = Object.fromEntries([...answer.headers].filter(([name]) => !NOT_PASSED.has(name)))
   res.writeHead(answer.status, headers).end(Buffer.from(await answer.arrayBuffer()))
 }

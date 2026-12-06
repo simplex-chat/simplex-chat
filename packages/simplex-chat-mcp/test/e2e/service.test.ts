@@ -238,7 +238,7 @@ test("an owner joins the Main group and each session's group, whose profile sets
   expect(await mainProfile()).toMatchObject(edited)
 }, 600_000)
 
-test("the Main group shows a message of each running session with its state from Claude Code's record and the cards, and a summary, edited in place, and /sessions replies with the list of sessions", async () => {
+test("the Main group shows a message of each running session with its state from Claude Code's record and the cards, and a summary, edited as new, and /sessions replies with the list of sessions", async () => {
   const root = join(dir, "list", "root")
   await prepareRoot(smpServer.address, root)
   const alice = await personIn("list", "Alice")
