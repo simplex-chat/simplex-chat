@@ -211,11 +211,11 @@ fun mapPictureFormatsToBytes() {
 
 fun clipboardPictureFile(): File? {
   mapPictureFormatsToBytes()
-  return transferredPictureFile(Toolkit.getDefaultToolkit().systemClipboard.getContents(null))
+  return transferredPictureFile { Toolkit.getDefaultToolkit().systemClipboard.getContents(null) }
 }
 
-fun transferredPictureFile(transferable: Transferable?): File? {
-  if (transferable == null) return null
+fun transferredPictureFile(transferred: () -> Transferable?): File? {
+  val transferable = transferred() ?: return null
   val bytes = transferredPictureTypes.firstNotNullOfOrNull { (mimeType, ext) ->
     transferable.transferDataFlavors.firstOrNull { it.isMimeTypeEqual(mimeType) && InputStream::class.java.isAssignableFrom(it.representationClass) }?.let { it to ext }
   }

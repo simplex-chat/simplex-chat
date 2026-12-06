@@ -32,14 +32,14 @@ actual fun Modifier.desktopOnExternalDrag(
               onFiles(files.map { URI.create(it).toFile() })
             } else {
               try {
-                onImage(transferredPictureFile(event.awtTransferable) ?: return false)
+                onImage(transferredPictureFile { event.awtTransferable } ?: return false)
               } catch (e: Exception) {
                 Log.e(TAG, e.stackTraceToString())
                 return false
               }
             }
           }
-          is DragData.Image -> onImage(transferredPictureFile(event.awtTransferable) ?: return false)
+          is DragData.Image -> onImage(transferredPictureFile { event.awtTransferable } ?: return false)
           is DragData.Text -> onText(data.readText())
         }
         return true

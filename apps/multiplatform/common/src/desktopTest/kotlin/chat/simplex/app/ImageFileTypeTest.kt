@@ -257,17 +257,24 @@ class ImageFileTypeTest {
   }
 
   @Test
+  fun testDroppedTiffIsTakenAsItsBytesWithoutAMappingMadeBefore() {
+    val tiff = fixtureFile("test.tiff").readBytes()
+    (SystemFlavorMap.getDefaultFlavorMap() as SystemFlavorMap).setFlavorsForNative("TIFF", arrayOf())
+    assertTakenAsFile(droppedAs("TIFF", tiff), "tiff", tiff)
+  }
+
+  @Test
   fun testTransferredPictureWithoutItsBytesIsNotTaken() {
-    assertNull(transferredPictureFile(transferable(DataFlavor.imageFlavor to { BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB) })))
+    assertNull(transferredPictureFile { transferable(DataFlavor.imageFlavor to { BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB) }) })
   }
 
   @Test
   fun testTransferredTextIsNotTakenAsAPicture() {
-    assertNull(transferredPictureFile(transferable(DataFlavor.stringFlavor to { "text" })))
+    assertNull(transferredPictureFile { transferable(DataFlavor.stringFlavor to { "text" }) })
   }
 
   private fun assertTakenAsFile(offered: Transferable, ext: String, bytes: ByteArray) =
-    assertPictureFile(transferredPictureFile(offered), ext, bytes)
+    assertPictureFile(transferredPictureFile { offered }, ext, bytes)
 
   private fun assertPictureFile(picture: File?, ext: String, bytes: ByteArray) {
     val file = assertNotNull(picture)
@@ -280,7 +287,7 @@ class ImageFileTypeTest {
   }
 
   private fun assertPastedAsImage(core: FakeCoreImages, offered: Transferable, preview: String) {
-    val file = assertNotNull(transferredPictureFile(offered))
+    val file = assertNotNull(transferredPictureFile { offered })
     try {
       assertSentAsImage(core, file.toURI(), preview)
     } finally {
@@ -305,6 +312,13 @@ class ImageFileTypeTest {
     mapPictureFormatsToBytes()
     val flavors = (SystemFlavorMap.getDefaultFlavorMap() as SystemFlavorMap).getFlavorsForNative(native)
     return transferable(*flavors.map { flavor -> flavor to { if (flavor.isRepresentationClassInputStream) ByteArrayInputStream(bytes) else error("decoded by the platform") } }.toTypedArray())
+  }
+
+  private fun droppedAs(native: String, bytes: ByteArray): Transferable = object : Transferable {
+    private val flavors: List<DataFlavor> get() = (SystemFlavorMap.getDefaultFlavorMap() as SystemFlavorMap).getFlavorsForNative(native)
+    override fun getTransferDataFlavors(): Array<DataFlavor> = flavors.toTypedArray()
+    override fun isDataFlavorSupported(other: DataFlavor): Boolean = other in flavors
+    override fun getTransferData(other: DataFlavor): Any = if (other.isRepresentationClassInputStream) ByteArrayInputStream(bytes) else error("decoded by the platform")
   }
 
   private fun jdkWindowsBitmap(dib: ByteArray, paletteEntries: Int = 0): ByteArray =
