@@ -93,12 +93,20 @@ final class ImageDecodingTests: XCTestCase {
         let file = CIFile(fileId: 1, fileName: "image.jpg", fileSize: 100, fileSource: CryptoFile(filePath: "image.jpg", cryptoArgs: cryptoArgs), fileStatus: .rcvComplete, fileProtocol: .xftp)
         XCTAssertEqual(
             loadedImageRequest(file, maxSize: CGSize(width: 300, height: 900), scale: 3),
-            ImageRequest(.file(getAppFilePath("image.jpg"), cryptoArgs), maxWidth: 900, maxHeight: 2700)
+            ImageRequest(.file(getAppFilePath("image.jpg"), cryptoArgs, fileId: 1), maxWidth: 900, maxHeight: 2700)
         )
-        XCTAssertEqual(fullImageRequest(file), ImageRequest(.file(getAppFilePath("image.jpg"), cryptoArgs), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION))
+        XCTAssertEqual(fullImageRequest(file), ImageRequest(.file(getAppFilePath("image.jpg"), cryptoArgs, fileId: 1), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION))
         XCTAssertEqual(loadedImageRequest(file, maxSize: CGSize(width: CGFloat.infinity, height: 0), scale: 3)?.maxWidth, MAX_IMAGE_DIMENSION)
         XCTAssertEqual(loadedImageRequest(file, maxSize: CGSize(width: CGFloat.infinity, height: 0), scale: 3)?.maxHeight, 1)
         XCTAssertNil(loadedImageRequest(CIFile.getSample(fileStatus: .rcvInvitation), maxSize: CGSize(width: 1, height: 1), scale: 1))
+    }
+
+    func testChatFilesAtOnePathAreDecodedApart() {
+        let deleted = CIFile.getSample(fileId: 1, fileName: "photo.jpg", filePath: "photo.jpg", fileStatus: .rcvComplete)
+        let received = CIFile.getSample(fileId: 2, fileName: "photo.jpg", filePath: "photo.jpg", fileStatus: .rcvComplete)
+        let box = CGSize(width: 100, height: 100)
+        XCTAssertNotEqual(loadedImageRequest(deleted, maxSize: box, scale: 1), loadedImageRequest(received, maxSize: box, scale: 1))
+        XCTAssertNotEqual(fullImageRequest(deleted), fullImageRequest(received))
     }
 
     func testReceivedPictureRequest() async throws {
@@ -111,7 +119,7 @@ final class ImageDecodingTests: XCTestCase {
         let source = try XCTUnwrap(file.fileSource)
         XCTAssertEqual(
             loadedImageRequest(file, maxSize: CGSize(width: 100, height: 300), scale: 2),
-            ImageRequest(.file(getAppFilePath(source.filePath), source.cryptoArgs), maxWidth: 200, maxHeight: 600)
+            ImageRequest(.file(getAppFilePath(source.filePath), source.cryptoArgs, fileId: file.fileId), maxWidth: 200, maxHeight: 600)
         )
     }
 
@@ -137,6 +145,25 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertNil(result)
         for decode in queued { _ = await decode.value }
         XCTAssertFalse(images.requests.contains(cancelled))
+    }
+
+    func testRefusalOfADecodeAcrossAReturnToTheForegroundIsDecodedAgain() async throws {
+        let interrupted = request()
+        images.add(interrupted.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: -1)], decodeMs: 300))
+        let decode = Task { await DecodedImages.shared.decode(interrupted) }
+        try await waitFor { self.images.requests.contains(interrupted) }
+        images.add(interrupted.source, .still(4, 4))
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        guard case .still? = await decode.value else { return XCTFail("decoded again after the return to the foreground") }
+        XCTAssertEqual(images.requests, [interrupted, interrupted])
+    }
+
+    func testRefusalOfADecodeInTheForegroundStaysRefused() async {
+        let refused = request()
+        images.add(refused.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: -1)], decodeMs: 300))
+        guard case .refused? = await DecodedImages.shared.decode(refused) else { return XCTFail("refused") }
+        guard case .refused? = await DecodedImages.shared.decode(refused) else { return XCTFail("refused from the cache") }
+        XCTAssertEqual(images.requests, [refused])
     }
 
     @MainActor
@@ -216,6 +243,51 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testMediaItemsHaveTheirSizeBeforeTheirPreviewsAreDecoded() async throws {
+        let image = jpegHeaderURI(300, 400)
+        let video = jpegHeaderURI(400, 300)
+        let link = LinkPreview(uri: "https://simplex.chat", title: "SimpleX Chat", image: jpegHeaderURI(400, 200))
+        let items: [(content: MsgContent, preview: String, width: Int32, height: Int32)] = [
+            (.image(text: "", image: image), image, 300, 400),
+            (.video(text: "", image: video, duration: 10), video, 400, 300),
+            (.link(text: link.uri, preview: link), link.image, 400, 200)
+        ]
+        for (id, item) in items.enumerated() {
+            images.add(.dataURI(item.preview), FakeImage(status: 0, width: item.width, height: item.height, frames: [FakeFrame(duration: 0)], loopCount: 1, decodeMs: 500))
+            let chatItem = ChatItem(
+                chatDir: .directRcv,
+                meta: CIMeta.getSample(Int64(id + 1), .now, item.content.text, .rcvRead),
+                content: .rcvMsgContent(msgContent: item.content),
+                file: item.content.isImageOrVideo ? CIFile.getSample(fileId: Int64(id + 1), fileName: "media", filePath: nil, fileStatus: .rcvInvitation) : nil
+            )
+            let host = UIHostingController(rootView: ChatItemView(chat: Chat.sampleData, im: ItemsModel.shared, chatItem: chatItem, scrollToItem: { _ in }, maxWidth: 300)
+                .environmentObject(ChatModel.shared)
+                .environmentObject(AppTheme.shared)
+                .environmentObject(Chat.sampleData))
+            _ = try show(host)
+            let fitting = CGSize(width: 360, height: CGFloat.greatestFiniteMagnitude)
+            let undecoded = host.sizeThatFits(in: fitting)
+            try await waitFor { DecodedImages.shared.cached(base64ImageRequest(item.preview)) != nil }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            XCTAssertEqual(host.sizeThatFits(in: fitting), undecoded, "\(item.content.cmdString)")
+            XCTAssertGreaterThan(undecoded.height, 150, "\(item.content.cmdString)")
+        }
+    }
+
+    func testPreviewSizeIsReadFromTheHeaderOfAJpegOrPng() throws {
+        let app0: [UInt8] = [0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]
+        let progressiveFrame: [UInt8] = [0xFF, 0xC2, 0x00, 0x0B, 0x08, 0x00, 0x48, 0x01, 0x40, 0x01, 0x01, 0x11, 0x00]
+        let progressive = "data:image/jpeg;base64,\(Data([0xFF, 0xD8] + app0 + progressiveFrame + [0xFF, 0xD9]).base64EncodedString())"
+        XCTAssertEqual(base64ImageSize(progressive), CGSize(width: 320, height: 72))
+        XCTAssertEqual(base64ImageSize(jpegHeaderURI(300, 400)), CGSize(width: 300, height: 400))
+        XCTAssertEqual(base64ImageSize(try XCTUnwrap(dataURIs("png").first)), CGSize(width: 16, height: 8))
+        XCTAssertNil(base64ImageSize(try truncatedJpegURI()))
+        XCTAssertNil(base64ImageSize(try XCTUnwrap(dataURIs("gif").first)))
+        XCTAssertNil(base64ImageSize(jpegHeaderURI(300, 0)))
+        XCTAssertNil(base64ImageSize(String(jpegHeaderURI(300, 400).dropFirst("data:".count))))
+    }
+
+    @MainActor
     func testChatRowsOutsideAWindowAreNotMeasured() async throws {
         let scrollView = EndlessScrollView<PictureRow>(frame: .zero)
         let window = try showRow(scrollView) { Color.clear.frame(height: 10) }
@@ -235,14 +307,14 @@ final class ImageDecodingTests: XCTestCase {
     func testChatRowPictureIsRequestedAtTheScreenScale() async throws {
         let file = CIFile.getSample(fileName: "row.jpg", filePath: "row.jpg", fileStatus: .rcvComplete)
         let item = ChatItem.getSample(1, .directRcv, .now, "", file: file)
-        images.add(.file(getAppFilePath("row.jpg"), nil), .refused)
+        images.add(.file(getAppFilePath("row.jpg"), nil, fileId: file.fileId), .refused)
         let window = try showRow(EndlessScrollView<PictureRow>(frame: .zero)) {
             CIImageView(chatItem: item, maxWidth: 100, showFullScreenImage: .constant(false))
                 .environmentObject(ChatModel.shared)
         }
         try await waitFor { !self.images.requests.isEmpty }
         let scale = Int(try XCTUnwrap(window.windowScene).screen.scale)
-        XCTAssertEqual(Set(images.requests), [ImageRequest(.file(getAppFilePath("row.jpg"), nil), maxWidth: 100 * scale, maxHeight: 300 * scale)])
+        XCTAssertEqual(Set(images.requests), [ImageRequest(.file(getAppFilePath("row.jpg"), nil, fileId: file.fileId), maxWidth: 100 * scale, maxHeight: 300 * scale)])
     }
 
     @MainActor
@@ -325,11 +397,50 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testAnimationPlaysItsFramesBeforeALaterFrameError() async {
+        let animation = request()
+        images.add(animation.source, .animation(4, 4, [20, 20, -1], loopCount: 2))
+        let shown = ShownImages()
+        await playAnimation(animation) { shown.record($0) }
+        XCTAssertEqual(shown.images.count, 4)
+        XCTAssertEqual(images.requests, [animation, animation])
+        XCTAssertEqual(images.closed, 2)
+    }
+
+    @MainActor
+    func testAnimationStopsWhenItsReopeningIsSlow() async {
+        let animation = request()
+        images.add(animation.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: 20), FakeFrame(duration: 20), FakeFrame(duration: -1)], openMs: 1100))
+        let shown = ShownImages()
+        await playAnimation(animation) { shown.record($0) }
+        XCTAssertEqual(shown.images.count, 2)
+        XCTAssertEqual(images.requests, [animation, animation])
+        XCTAssertEqual(images.closed, 2)
+    }
+
+    @MainActor
     func testAnimationStopsOnSlowFrames() async throws {
         let animation = try gifRequest()
         try images.slow(animation, 120)
         let shown = ShownImages()
         await playAnimation(animation) { shown.record($0) }
+        XCTAssertEqual(shown.images.count, 2)
+        XCTAssertEqual(images.closed, 1)
+    }
+
+    @MainActor
+    func testFramesDecodedAcrossAReturnToTheForegroundAreNotSlow() async {
+        let animation = request()
+        images.add(animation.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: 50), FakeFrame(duration: 50)], loopCount: 1, decodeMs: 1100))
+        let returns = Task {
+            while !Task.isCancelled {
+                NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
+        let shown = ShownImages()
+        await playAnimation(animation) { shown.record($0) }
+        returns.cancel()
         XCTAssertEqual(shown.images.count, 2)
         XCTAssertEqual(images.closed, 1)
     }
@@ -372,7 +483,7 @@ final class ImageDecodingTests: XCTestCase {
 
     @MainActor
     func testStillImageIsNotPlayed() async {
-        let still = ImageRequest(.file(fixtureURL("test.jpg"), nil), maxWidth: 16, maxHeight: 16)
+        let still = ImageRequest(.file(fixtureURL("test.jpg"), nil, fileId: 1), maxWidth: 16, maxHeight: 16)
         let shown = ShownImages()
         await playAnimation(still) { shown.record($0) }
         XCTAssertEqual(shown.images.count, 0)
@@ -414,6 +525,43 @@ final class ImageDecodingTests: XCTestCase {
         guard case let .animatedImage(image, data)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("animated image") }
         XCTAssertEqual(image.size, CGSize(width: 1024, height: 32))
         XCTAssertEqual(data, try Data(contentsOf: url))
+    }
+
+    func testPickedAnimationBeyondTheLimitsOfPicturesFromOthersIsSentAsAFile() throws {
+        let url = fixtureURL("gif/animated-4320x4321.gif")
+        let request = ImageRequest(.pickedFile(url), maxWidth: 16, maxHeight: 16)
+        guard case let .firstFrameBeyondReceivedLimits(first) = decodeImage(request) else { return XCTFail("first frame") }
+        XCTAssertEqual(try pixels(first), images.recorded(request)?.frames.first?.bgra)
+        guard case let .animationFile(image, data)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("animation sent as a file") }
+        XCTAssertEqual(image.size, CGSize(width: 1024, height: 1024))
+        XCTAssertEqual(data, try Data(contentsOf: url))
+    }
+
+    func testPickedAnimationsAreComposedAsPicturesOrAsFileAttachments() throws {
+        let encrypt = privacyEncryptLocalFilesGroupDefault.get()
+        privacyEncryptLocalFilesGroupDefault.set(false)
+        defer { privacyEncryptLocalFilesGroupDefault.set(encrypt) }
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let beyond = try Data(contentsOf: fixtureURL("gif/animated-4320x4321.gif"))
+        let within = try Data(contentsOf: fixtureURL("webp/animated.webp"))
+        let (attachment, attachmentContent) = UploadContent.animationFile(image: UIImage(), data: beyond).composedContent(preview: "preview", text: "caption")
+        let (picture, pictureContent) = UploadContent.animatedImage(image: UIImage(), data: within).composedContent(preview: "preview", text: "caption")
+        defer { [attachment, picture].compactMap { $0 }.forEach { try? FileManager.default.removeItem(at: getAppFilePath($0.filePath)) } }
+        XCTAssertEqual(attachmentContent, .file("caption"))
+        XCTAssertEqual(try Data(contentsOf: getAppFilePath(try XCTUnwrap(attachment).filePath)), beyond)
+        XCTAssertEqual(pictureContent, .image(text: "caption", image: "preview"))
+        XCTAssertEqual(try Data(contentsOf: getAppFilePath(try XCTUnwrap(picture).filePath)), within)
+    }
+
+    func testSharedAnimationBeyondTheLimitsOfPicturesFromOthersIsSavedAsAFile() throws {
+        let encrypt = privacyEncryptLocalFilesGroupDefault.get()
+        privacyEncryptLocalFilesGroupDefault.set(false)
+        defer { privacyEncryptLocalFilesGroupDefault.set(encrypt) }
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let url = fixtureURL("gif/animated-4320x4321.gif")
+        guard case let .file(file)? = saveSharedImage(url, maxSize: 1024) else { return XCTFail("file") }
+        defer { try? FileManager.default.removeItem(at: getAppFilePath(file.filePath)) }
+        XCTAssertEqual(try Data(contentsOf: getAppFilePath(file.filePath)), try Data(contentsOf: url))
     }
 
     @MainActor
@@ -472,6 +620,16 @@ final class ImageDecodingTests: XCTestCase {
         for channel in try colour(image) { XCTAssertEqual(Double(channel), 128, accuracy: 3) }
     }
 
+    @MainActor
+    func testPickedCameraRawFileIsConvertedByThePlatformAtItsFullSize() throws {
+        let url = fixtureURL("raw/blackmagic.dng")
+        guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("converted image") }
+        defer { removeTempFile(copy) }
+        XCTAssertEqual(image.size, CGSize(width: 1920, height: 1080))
+        XCTAssertEqual(try Data(contentsOf: copy), try Data(contentsOf: url))
+        XCTAssertEqual(images.requests, [ImageRequest(.pickedFile(url), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)])
+    }
+
     func testSharedPictureFileIsDownsampled() throws {
         let url = try pickedFile(try imageData(400, 300, "public.png"))
         XCTAssertEqual(downsampleImage(at: url, to: 100)?.size, CGSize(width: 100, height: 75))
@@ -487,19 +645,30 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     func testMarkdownPicturesAreReencodedFromTheCore() throws {
-        let shown = pngDataURI()
+        let opaque = pngDataURI()
+        let transparent = pngDataURI()
         let refused = pngDataURI()
         let wide = pngDataURI()
-        images.add(.dataURI(shown), .still(3, 2))
+        images.add(.dataURI(opaque), .still(3, 2))
+        images.add(.dataURI(transparent), FakeImage(status: 0, width: 2, height: 3, frames: [FakeFrame(duration: 0)], loopCount: 1, hasAlpha: 1))
         images.add(.dataURI(refused), .refused)
         images.add(.dataURI(wide), .still(4321, 1))
-        let html = htmlShowingTagsAsText("![a](\(shown))\n\n![b](\(refused))\n\n![c](\(wide))")
+        let html = htmlShowingTagsAsText("![a](\(opaque))\n\n![b](\(transparent))\n\n![c](\(refused))\n\n![d](\(wide))")
         let sources = imageSources(html)
-        XCTAssertEqual(sources.count, 1)
-        let png = try XCTUnwrap(Data(base64Encoded: String(try XCTUnwrap(sources.first).dropFirst("data:image/png;base64,".count))))
-        XCTAssertEqual(UIImage(data: png)?.size, CGSize(width: 3, height: 2))
-        XCTAssertFalse(html.contains(shown))
-        XCTAssertEqual(images.requests.map(\.maxWidth), [4321, 4321, 4321])
+        XCTAssertEqual(sources.map { $0.prefix { $0 != "," } }, ["data:image/jpeg;base64", "data:image/png;base64"])
+        let pictures = try sources.map { try XCTUnwrap(Data(base64Encoded: String($0.drop { $0 != "," }.dropFirst()))) }
+        XCTAssertEqual(pictures.map { UIImage(data: $0)?.size }, [CGSize(width: 3, height: 2), CGSize(width: 2, height: 3)])
+        XCTAssertFalse(html.contains(opaque))
+        XCTAssertEqual(images.requests.map(\.maxWidth), [4321, 4321, 4321, 4321])
+    }
+
+    func testMarkdownPicturesBeyondAHundredAreNotDecoded() {
+        let pictures = (0 ..< 101).map { _ in pngDataURI() }
+        for picture in pictures {
+            images.add(.dataURI(picture), .still(1, 1))
+        }
+        XCTAssertEqual(imageSources(htmlShowingTagsAsText(pictures.map { "![p](\($0))" }.joined(separator: "\n\n"))).count, 100)
+        XCTAssertEqual(images.requests.count, 100)
     }
 
     func testMarkdownPicturesWithinTheFileBudget() {
@@ -545,11 +714,11 @@ final class ImageDecodingTests: XCTestCase {
         }
         let url = fixtureURL("test.jpg")
         XCTAssertEqual(linkPreviewImage(url), "data:image/jpg;base64,AA==")
-        XCTAssertEqual(images.requests, [ImageRequest(.file(url, nil), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)])
+        XCTAssertEqual(images.requests, [ImageRequest(.linkPreview(url), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)])
         XCTAssertEqual(resized, [14000])
     }
 
-    func testThemeWallpaperIsImportedAndExportedThroughTheCore() throws {
+    func testThemeWallpaperIsImportedWithinTheLimitsOfPicturesFromOthersAndExportedThroughTheCore() throws {
         let png = try imageData(2, 2, "public.png")
         var resized: [(maxSize: Int32, png: Int32)] = []
         chatResizeImage = { _, maxSize, format in
@@ -562,17 +731,22 @@ final class ImageDecodingTests: XCTestCase {
             return "data:image/png;base64,AA=="
         }
         try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
-        let theme = ThemeWallpaper(scale: 1, scaleType: .fill, image: "data:image/png;base64,\(try imageData(3, 3, "public.png").base64EncodedString())").importFromString()
+        let wallpaper = "data:image/png;base64,\(try imageData(3, 3, "public.png").base64EncodedString())"
+        let refused = "data:image/png;base64,\(try imageData(4, 4, "public.png").base64EncodedString())"
+        images.add(.dataURI(wallpaper), .still(3, 3))
+        images.add(.dataURI(refused), .refused)
+        let theme = ThemeWallpaper(scale: 1, scaleType: .fill, image: wallpaper).importFromString()
         let filename = try XCTUnwrap(theme.imageFile)
         defer { removeWallpaperFile(fileName: filename) }
         XCTAssertNil(theme.image)
         XCTAssertEqual(try Data(contentsOf: getWallpaperFilePath(filename)), png)
+        XCTAssertEqual(ThemeWallpaper(scale: 1, scaleType: .fill, image: refused).importFromString(), ThemeWallpaper())
         XCTAssertEqual(resized.map(\.maxSize), [5_000_000])
-        XCTAssertEqual(resized.map(\.png), [-1])
+        XCTAssertEqual(resized.map(\.png), [0])
         XCTAssertEqual(theme.withFilledWallpaperBase64().image, "data:image/png;base64,AA==")
         XCTAssertEqual(exported.map(\.path), [getWallpaperFilePath(filename).path])
         XCTAssertEqual(exported.map(\.maxSize), [5_000_000])
-        XCTAssertEqual(images.requests, [])
+        XCTAssertEqual(images.requests, [wallpaper, refused].map { ImageRequest(.dataURI($0), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION) })
     }
 
     func testSharedPicturesAreSavedFromTheCoreDecode() throws {
@@ -584,10 +758,13 @@ final class ImageDecodingTests: XCTestCase {
         chatResizeImage = { _, _, _ in jpeg.base64EncodedString() }
         let avif = fixtureURL("avif/white_1x1.avif")
         images.add(.pickedFile(avif), .unsupported)
-        let still = try XCTUnwrap(saveSharedImage(fixtureURL("test.jpg"), maxSize: 1024))
-        let animation = try XCTUnwrap(saveSharedImage(fixtureURL("webp/animated.webp"), maxSize: 1024))
-        let outsideTheBounds = try XCTUnwrap(saveSharedImage(fixtureURL("webp/animated-4097x128.webp"), maxSize: 1024))
-        let converted = try XCTUnwrap(saveSharedImage(avif, maxSize: 1024))
+        func picture(_ url: URL) -> (image: UIImage, file: CryptoFile)? {
+            if case let .picture(image, file)? = saveSharedImage(url, maxSize: 1024) { (image, file) } else { nil }
+        }
+        let still = try XCTUnwrap(picture(fixtureURL("test.jpg")))
+        let animation = try XCTUnwrap(picture(fixtureURL("webp/animated.webp")))
+        let outsideTheBounds = try XCTUnwrap(picture(fixtureURL("webp/animated-4097x128.webp")))
+        let converted = try XCTUnwrap(picture(avif))
         defer { [still.file, animation.file, outsideTheBounds.file, converted.file].forEach { try? FileManager.default.removeItem(at: getAppFilePath($0.filePath)) } }
         XCTAssertNil(saveSharedImage(fixtureURL("missing.jpg"), maxSize: 1024))
         XCTAssertEqual(still.image.size, CGSize(width: 1024, height: 576))
@@ -733,6 +910,11 @@ final class ImageDecodingTests: XCTestCase {
         "data:image/png;base64,\((Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) + Data(UUID().uuidString.utf8)).base64EncodedString())"
     }
 
+    private func jpegHeaderURI(_ width: UInt16, _ height: UInt16) -> String {
+        let frame: [UInt8] = [0xFF, 0xC0, 0x00, 0x11, 0x08, UInt8(height >> 8), UInt8(height & 0xFF), UInt8(width >> 8), UInt8(width & 0xFF), 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01]
+        return "data:image/jpg;base64,\(Data([0xFF, 0xD8] + frame + [0xFF, 0xD9]).base64EncodedString())"
+    }
+
     private func imageData(_ width: Int, _ height: Int, _ type: String) throws -> Data {
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1
@@ -850,6 +1032,7 @@ private struct FakeImage {
     var hasAlpha: Int32 = 0
     var colourProfile: Int32 = 0
     var decodeMs: UInt32 = 0
+    var openMs: UInt32 = 0
 
     static func still(_ width: Int32, _ height: Int32) -> FakeImage {
         FakeImage(status: 0, width: width, height: height, frames: [FakeFrame(duration: 0)], loopCount: 1)
@@ -912,7 +1095,7 @@ private final class FakeImages {
 
     func recorded(_ request: ImageRequest) -> FakeImage? {
         let picture: [String: FakeImage]? = switch request.source {
-        case let .file(url, nil): fixturePath(url).flatMap { recording["chat_image_open_file"]?[$0] }
+        case let .file(url, nil, _), let .linkPreview(url): fixturePath(url).flatMap { recording["chat_image_open_file"]?[$0] }
         case .file: nil
         case let .pickedFile(url): fixturePath(url).flatMap { recording["chat_image_open_picked_file"]?[$0] }
         case let .dataURI(uri): recording["chat_image_open_data_uri"]?[uri]
@@ -938,6 +1121,7 @@ private final class FakeImages {
 
     private func open(_ request: ImageRequest, _ info: UnsafeMutablePointer<chat_image_info>) -> UnsafeMutableRawPointer? {
         let image = locked { overrides[request.source] } ?? recorded(request)
+        usleep((image?.openMs ?? 0) * 1000)
         return locked {
             openedRequests.append(request)
             guard let image else {

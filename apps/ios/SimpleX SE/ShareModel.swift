@@ -20,7 +20,6 @@ private let MAX_DOWNSAMPLE_SIZE: Int64 = 2000
 class ShareModel: ObservableObject {
     @Published var sharedContent: SharedContent?
     @Published var chats: [SEChatData] = []
-    @Published var profileImages: [ChatInfo.ID: UIImage] = [:]
     @Published var search = ""
     @Published var comment = ""
     @Published var selected: SEChatData?
@@ -105,16 +104,8 @@ class ShareModel: ObservableObject {
                     Task {
                         switch fetchChats(user) {
                         case let .success(chats):
-                            // Decode base64 images on background thread
-                            let profileImages = chats.reduce(into: Dictionary<ChatInfo.ID, UIImage>()) { dict, chatData in
-                                if let profileImage = chatData.chatInfo.image,
-                                   let uiImage = decodeImage(ImageRequest(.dataURI(profileImage), maxSize: CGSize(width: 30, height: 30), scale: 3)).image {
-                                    dict[chatData.id] = uiImage
-                                }
-                            }
                             await MainActor.run {
                                 self.chats = chats
-                                self.profileImages = profileImages
                                 withAnimation { isLoaded = true }
                             }
                         case let .failure(error):
@@ -428,10 +419,16 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
         switch type {
             // Prepare Image message
         case .image:
-            return if let (image, cryptoFile) = await sharedImage(),
-                      let preview = await resizeImageToStrSize(image, maxDataSize: MAX_DATA_SIZE) {
-                .success(.image(preview: preview, cryptoFile: cryptoFile))
-            } else { .failure(ErrorAlert("Error preparing message")) }
+            switch await sharedImage() {
+            case let .picture(image, cryptoFile)?:
+                if let preview = await resizeImageToStrSize(image, maxDataSize: MAX_DATA_SIZE) {
+                    return .success(.image(preview: preview, cryptoFile: cryptoFile))
+                }
+            case let .file(cryptoFile)?:
+                return .success(.data(cryptoFile: cryptoFile))
+            case nil: ()
+            }
+            return .failure(ErrorAlert("Error preparing message"))
 
         // Prepare Movie message
         case .movie:
@@ -508,7 +505,7 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
         return nil
     }
 
-    func sharedImage() async -> (image: UIImage, file: CryptoFile)? {
+    func sharedImage() async -> SharedImage? {
         if let url = try? await inPlaceUrl(type: .image) {
             return saveSharedImage(url, maxSize: MAX_DOWNSAMPLE_SIZE)
         }

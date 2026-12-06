@@ -15,6 +15,7 @@ The testing approaches of this repository: what is checked, how a test is writte
 | App screen | a preview, rendered by the [desktop](#desktop-snapshots) and [iOS](#simplex-snapshots) snapshot tests |
 | Flow across app screens | a case of an [app workflow](#app-workflows) |
 | Kotlin or Swift code without views | [desktopTest or commonTest](#kotlin-apps)<br>[SimpleX Unit Tests](#simplex-unit-tests) |
+| A call of a platform picture decoder in the iOS app | its site and the reason it is allowed in `ALLOWED` of [check-picture-decoders.py](../../apps/ios/check-picture-decoders.py), which build-ios runs |
 | Package, bot, website or CI script | the tests of its [scope](#packages-and-other-scopes) |
 | Scope lacking CI tests | its CI coverage, in the same pull request ([Adding CI coverage](../../scripts/ci/README.md#adding-ci-coverage)) |
 

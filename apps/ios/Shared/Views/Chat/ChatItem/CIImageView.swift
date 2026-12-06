@@ -31,13 +31,24 @@ struct CIImageView: View {
     private enum Picture {
         case still(UIImage)
         case animated(UIImage, ImageRequest)
-        case failed(UIImage)
+        case failed(UIImage, CGSize)
+        case undecoded(CGSize)
 
-        var image: UIImage {
+        var image: UIImage? {
             switch self {
             case let .still(image): image
             case let .animated(image, _): image
-            case let .failed(image): image
+            case let .failed(image, _): image
+            case .undecoded: nil
+            }
+        }
+
+        var size: CGSize {
+            switch self {
+            case let .still(image): image.size
+            case let .animated(image, _): image.size
+            case let .failed(_, size): size
+            case let .undecoded(size): size
             }
         }
     }
@@ -48,19 +59,19 @@ struct CIImageView: View {
             if let request = loadedImageRequest(file, maxSize: imageSize, scale: displayScale) {
                 DecodedImageView(request) { decoded in
                     switch decoded {
-                    case let .still(uiImage), let .firstFrameOfAnimation(uiImage): loadedImageView(.still(uiImage))
+                    case let .still(uiImage), let .firstFrameOfAnimation(uiImage), let .firstFrameBeyondReceivedLimits(uiImage): loadedImageView(.still(uiImage))
                     case let .animated(uiImage): loadedImageView(.animated(uiImage, request))
                     case .unsupported, .refused:
-                        pictureView(.failed(preview ?? CIImageView.failedPlaceholder))
+                        pictureView(.failed(preview ?? CIImageView.failedPlaceholder, previewPicture?.size ?? CIImageView.failedPlaceholder.size))
                             .simultaneousGesture(TapGesture().onEnded {
                                 AlertManager.shared.showAlertMsg(title: "Image cannot be shown")
                             })
                     case nil:
-                        if let preview { pictureView(.still(preview)) }
+                        if let previewPicture { pictureView(previewPicture) }
                     }
                 }
-            } else if let preview {
-                pictureView(.still(preview))
+            } else if let previewPicture {
+                pictureView(previewPicture)
                     .simultaneousGesture(TapGesture().onEnded {
                         if let file = file {
                             switch file.fileStatus {
@@ -115,6 +126,16 @@ struct CIImageView: View {
         smallView ? CGSize(width: maxWidth * 3, height: maxWidth * 3) : CGSize(width: maxWidth, height: maxWidth * 3)
     }
 
+    private var previewPicture: Picture? {
+        if let preview {
+            .still(preview)
+        } else if case let .image(_, image) = chatItem.content.msgContent, let size = base64ImageSize(image) {
+            .undecoded(size)
+        } else {
+            nil
+        }
+    }
+
     private func loadedImageView(_ picture: Picture) -> some View {
         pictureView(picture)
             .fullScreenCover(isPresented: $showFullScreenImage) {
@@ -137,20 +158,20 @@ struct CIImageView: View {
     }
 
     @ViewBuilder private func resizableImage(_ picture: Picture) -> some View {
-        if case let .animated(img, request) = picture {
-            AnimatedImageView(request: request, first: img)
-        } else {
-            Image(uiImage: picture.image).resizable()
+        switch picture {
+        case let .animated(img, request): AnimatedImageView(request: request, first: img)
+        case let .still(img), let .failed(img, _): Image(uiImage: img).resizable()
+        case .undecoded: Color.clear
         }
     }
 
     private func imageView(_ picture: Picture) -> some View {
-        let img = picture.image
-        let w = img.size.width <= img.size.height ? maxWidth * 0.75 : maxWidth
+        let size = picture.size
+        let w = size.width <= size.height ? maxWidth * 0.75 : maxWidth
         return ZStack(alignment: .topTrailing) {
             resizableImage(picture)
                 .scaledToFill()
-                .frame(width: w, height: w * heightRatio(img.size))
+                .frame(width: w, height: w * heightRatio(size))
                 .clipped()
             if case .failed = picture {
                 fileIcon("xmark", 10, 13)

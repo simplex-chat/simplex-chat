@@ -23,7 +23,8 @@ public let MAX_IMAGE_DIMENSION = 4320
 public let MAX_PREVIEW_DIMENSION = 1024
 
 public enum ImageSource: Hashable, Sendable {
-    case file(URL, CryptoFileArgs?)
+    case file(URL, CryptoFileArgs?, fileId: Int64)
+    case linkPreview(URL)
     case pickedFile(URL)
     case dataURI(String)
 }
@@ -49,9 +50,8 @@ private func imagePixels(_ side: CGFloat) -> Int {
 }
 
 public func loadedImageRequest(_ file: CIFile?, maxSize: CGSize, scale: CGFloat) -> ImageRequest? {
-    getLoadedFileSource(file).map {
-        ImageRequest(.file(getAppFilePath($0.filePath), $0.cryptoArgs), maxSize: maxSize, scale: scale)
-    }
+    guard let file, let source = getLoadedFileSource(file) else { return nil }
+    return ImageRequest(.file(getAppFilePath(source.filePath), source.cryptoArgs, fileId: file.fileId), maxSize: maxSize, scale: scale)
 }
 
 public struct ChatImageAPI {
@@ -74,8 +74,8 @@ public var chatImageAPI = ChatImageAPI(
     open: { request, info in
         let (w, h) = (Int32(request.maxWidth), Int32(request.maxHeight))
         return switch request.source {
-        case let .file(url, cryptoArgs?): chat_image_open_file(url.path, cryptoArgs.fileKey, cryptoArgs.fileNonce, w, h, info)
-        case let .file(url, nil): chat_image_open_file(url.path, nil, nil, w, h, info)
+        case let .file(url, cryptoArgs?, _): chat_image_open_file(url.path, cryptoArgs.fileKey, cryptoArgs.fileNonce, w, h, info)
+        case let .file(url, nil, _), let .linkPreview(url): chat_image_open_file(url.path, nil, nil, w, h, info)
         case let .pickedFile(url): chat_image_open_picked_file(url.path, w, h, info)
         case let .dataURI(uri): chat_image_open_data_uri(uri, w, h, info)
         }
@@ -91,13 +91,19 @@ public struct ImageFrame {
     public let durationMs: Int
 }
 
+enum ShownFrames {
+    case allFrames
+    case firstFrame
+    case firstFrameBeyondReceivedLimits
+}
+
 public final class ImageFrames {
     public let width: Int
     public let height: Int
     public let frameCount: Int
     public let loopCount: Int
     public let hasAlpha: Bool
-    let firstFrameOfAnimation: Bool
+    let shownFrames: ShownFrames
     private let colourSpace: CGColorSpace
     private let api: ChatImageAPI
     private let handle: UnsafeMutableRawPointer
@@ -110,7 +116,11 @@ public final class ImageFrames {
         frameCount = Int(info.frame_count)
         loopCount = Int(info.loop_count)
         hasAlpha = info.has_alpha != 0
-        firstFrameOfAnimation = info.status == 3
+        shownFrames = switch info.status {
+        case 3: .firstFrame
+        case 4: .firstFrameBeyondReceivedLimits
+        default: .allFrames
+        }
         colourSpace = CGColorSpace(name: info.colour_profile == 1 ? CGColorSpace.displayP3 : CGColorSpace.sRGB)!
     }
 
@@ -166,6 +176,7 @@ public enum DecodedImage {
     case still(UIImage)
     case animated(UIImage)
     case firstFrameOfAnimation(UIImage)
+    case firstFrameBeyondReceivedLimits(UIImage)
     case unsupported
     case refused
 
@@ -174,6 +185,7 @@ public enum DecodedImage {
         case let .still(image): image
         case let .animated(image): image
         case let .firstFrameOfAnimation(image): image
+        case let .firstFrameBeyondReceivedLimits(image): image
         case .unsupported, .refused: nil
         }
     }
@@ -184,12 +196,10 @@ public func decodeImage(_ request: ImageRequest) -> DecodedImage {
     case let .opened(frames):
         guard let frame = frames.nextFrame() else { return .refused }
         let image = UIImage(cgImage: frame.image)
-        return if frames.frameCount > 1 {
-            .animated(image)
-        } else if frames.firstFrameOfAnimation {
-            .firstFrameOfAnimation(image)
-        } else {
-            .still(image)
+        return switch frames.shownFrames {
+        case .allFrames: frames.frameCount > 1 ? .animated(image) : .still(image)
+        case .firstFrame: .firstFrameOfAnimation(image)
+        case .firstFrameBeyondReceivedLimits: .firstFrameBeyondReceivedLimits(image)
         }
     case .unsupported: return .unsupported
     case .refused: return .refused
@@ -212,6 +222,25 @@ public final class DecodedImages: @unchecked Sendable {
     }()
     private let lock = NSLock()
     private var waiting: [ImageRequest: [UUID: CheckedContinuation<DecodedImage?, Never>]] = [:]
+    private var foregroundReturnCount = 0
+
+    private init() {
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.returnedToForeground()
+        }
+    }
+
+    public var foregroundReturns: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return foregroundReturnCount
+    }
+
+    private func returnedToForeground() {
+        lock.lock()
+        foregroundReturnCount += 1
+        lock.unlock()
+    }
 
     private final class RequestKey: NSObject {
         let request: ImageRequest
@@ -270,7 +299,12 @@ public final class DecodedImages: @unchecked Sendable {
         let waited = waiting[request] != nil
         lock.unlock()
         guard waited else { return }
-        let image = decodeImage(request)
+        var returns = foregroundReturns
+        var image = decodeImage(request)
+        while case .refused = image, foregroundReturns != returns {
+            returns = foregroundReturns
+            image = decodeImage(request)
+        }
         store(request, image)
         lock.lock()
         let waiters = waiting.removeValue(forKey: request) ?? [:]
@@ -416,11 +450,17 @@ public func saveImageFile(_ url: URL) -> CryptoFile? {
     return saveFile(data, generateNewFileName("IMG", ext), encrypted: privacyEncryptLocalFilesGroupDefault.get())
 }
 
-public func saveSharedImage(_ url: URL, maxSize: Int64) -> (image: UIImage, file: CryptoFile)? {
+public enum SharedImage {
+    case picture(UIImage, CryptoFile)
+    case file(CryptoFile)
+}
+
+public func saveSharedImage(_ url: URL, maxSize: Int64) -> SharedImage? {
     switch decodeImage(ImageRequest(.pickedFile(url), maxWidth: Int(maxSize), maxHeight: Int(maxSize))) {
-    case let .still(image): saveImage(image).map { (image: image, file: $0) }
-    case let .animated(image), let .firstFrameOfAnimation(image): (try? Data(contentsOf: url)).flatMap(saveAnimImage).map { (image: image, file: $0) }
-    case .unsupported: downsampleImage(at: url, to: maxSize).flatMap { image in saveImage(image).map { (image: image, file: $0) } }
+    case let .still(image): saveImage(image).map { SharedImage.picture(image, $0) }
+    case let .animated(image), let .firstFrameOfAnimation(image): (try? Data(contentsOf: url)).flatMap(saveAnimImage).map { SharedImage.picture(image, $0) }
+    case .firstFrameBeyondReceivedLimits: (try? Data(contentsOf: url)).flatMap(saveAnimImage).map(SharedImage.file)
+    case .unsupported: downsampleImage(at: url, to: maxSize).flatMap { image in saveImage(image).map { SharedImage.picture(image, $0) } }
     case .refused: nil
     }
 }
@@ -593,10 +633,6 @@ public func saveWallpaperFile(image: UIImage) -> String? {
     return writeWallpaperFile(dataResized, hasAlpha ? "png" : "jpg")
 }
 
-public func saveWallpaperFile(data: Data) -> String? {
-    data.isEmpty ? nil : saveResizedWallpaperFile(chatResizeImage(data, 5_000_000, -1))
-}
-
 public func saveWallpaperFile(pickedFile url: URL) -> String? {
     saveResizedWallpaperFile(chatResizeImageFile(url.path, 5_000_000, -1))
 }
@@ -670,14 +706,6 @@ private func getTimestamp() -> String {
         tsFormatter = df
     }
     return df.string(from: Date())
-}
-
-public func dropImagePrefix(_ s: String) -> String {
-    dropPrefix(dropPrefix(s, "data:image/png;base64,"), "data:image/jpg;base64,")
-}
-
-private func dropPrefix(_ s: String, _ prefix: String) -> String {
-    s.hasPrefix(prefix) ? String(s.dropFirst(prefix.count)) : s
 }
 
 public func makeVideoQualityLower(_ input: URL, outputUrl: URL) async -> Bool {
@@ -764,6 +792,48 @@ public func base64ImageRequest(_ base64Encoded: String) -> ImageRequest {
     ImageRequest(.dataURI(base64Encoded), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)
 }
 
+public func base64ImageSize(_ base64Encoded: String) -> CGSize? {
+    guard base64Encoded.hasPrefix("data:image/"),
+          let start = base64Encoded.range(of: ";base64,"),
+          let data = Data(base64Encoded: String(base64Encoded[start.upperBound...]))
+    else { return nil }
+    let bytes = [UInt8](data)
+    let size: CGSize? = if ImageFileType.png.matches(data) {
+        pngHeaderSize(bytes)
+    } else if ImageFileType.jpeg.matches(data) {
+        jpegFrameSize(bytes)
+    } else {
+        nil
+    }
+    return size.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
+}
+
+private func pngHeaderSize(_ bytes: [UInt8]) -> CGSize? {
+    bytes.count >= 24 && bytes[12 ..< 16].elementsEqual("IHDR".utf8)
+    ? CGSize(width: uint16(bytes, 16) << 16 | uint16(bytes, 18), height: uint16(bytes, 20) << 16 | uint16(bytes, 22))
+    : nil
+}
+
+private func jpegFrameSize(_ bytes: [UInt8]) -> CGSize? {
+    var pos = 2
+    while pos + 8 < bytes.count {
+        if bytes[pos] != 0xFF { return nil }
+        let marker = bytes[pos + 1]
+        switch marker {
+        case 0xFF: pos += 1
+        case 0xC0 ... 0xCF where marker != 0xC4 && marker != 0xC8 && marker != 0xCC:
+            return CGSize(width: uint16(bytes, pos + 7), height: uint16(bytes, pos + 5))
+        case 0xD0 ... 0xD7, 0x01: pos += 2
+        default: pos += 2 + uint16(bytes, pos + 2)
+        }
+    }
+    return nil
+}
+
+private func uint16(_ bytes: [UInt8], _ pos: Int) -> Int {
+    Int(bytes[pos]) << 8 | Int(bytes[pos + 1])
+}
+
 public func cachedImageFromBase64(_ base64Encoded: String?) -> UIImage? {
     base64Encoded.flatMap { DecodedImages.shared.cached(base64ImageRequest($0))?.image }
 }
@@ -813,7 +883,7 @@ public func getLinkPreview(url: URL, cb: @escaping (LinkPreview?) -> Void) {
 }
 
 func linkPreviewImage(_ url: URL) -> String? {
-    decodeImage(ImageRequest(.file(url, nil), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)).image
+    decodeImage(ImageRequest(.linkPreview(url), maxWidth: MAX_PREVIEW_DIMENSION, maxHeight: MAX_PREVIEW_DIMENSION)).image
         .flatMap { resizeImageToStrSizeSync($0, maxDataSize: 14000) }
 }
 

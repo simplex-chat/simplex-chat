@@ -317,7 +317,7 @@ enum WallpaperType {
 }
 ```
 
-A custom image file is decoded by the core in its sandbox ([`loadImage`](../../SimpleXChat/Theme/ChatWallpaperTypes.swift#L335)) when [`ChatViewBackground`](../../Shared/Views/Helpers/ChatWallpaper.swift#L13) is shown, and kept in `WallpaperType.cachedImages`; `uiImage` returns a preset or a decoded image without a decode, and `hasImage` tells whether a preset or an image file exists. A theme's wallpaper is imported and exported through the core's resize calls.
+A custom image file is decoded by the core in its sandbox ([`loadImage`](../../SimpleXChat/Theme/ChatWallpaperTypes.swift#L335)) when [`ChatViewBackground`](../../Shared/Views/Helpers/ChatWallpaper.swift#L13) is shown, and kept in `WallpaperType.cachedImages`; `uiImage` returns a preset or a decoded image without a decode, and `hasImage` tells whether a preset or an image file exists. A theme's wallpaper is imported from its data URI decoded by the core with the limits of pictures from others, as on Android and desktop, then saved and exported through the core's resize calls.
 
 ### [AppWallpaper](../../SimpleXChat/Theme/ThemeTypes.swift#L142) (Resolved)
 
