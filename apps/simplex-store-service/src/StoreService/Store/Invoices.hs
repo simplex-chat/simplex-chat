@@ -9,6 +9,8 @@ module StoreService.Store.Invoices
   ( InvoiceRow (..),
     InvoiceProduct (..),
     InvoiceKind (..),
+    productKind,
+    byKind,
     InvoicePayment (..),
     paymentHolds,
     note,
@@ -108,7 +110,17 @@ data InvoiceProduct = IPBadge BadgeType Word8 | IPName RegistrationId
   deriving (Eq, Show)
 
 data InvoiceKind = IKBadge | IKName
-  deriving (Eq, Show)
+  deriving (Eq, Ord, Show)
+
+productKind :: InvoiceProduct -> InvoiceKind
+productKind = \case
+  IPBadge {} -> IKBadge
+  IPName _ -> IKName
+
+byKind :: a -> a -> InvoiceKind -> a
+byKind b n = \case
+  IKBadge -> b
+  IKName -> n
 
 instance TextEncoding InvoiceKind where
   textEncode = \case
@@ -249,7 +261,7 @@ qGetInvoiceByProviderRef = mkQuery (invoiceRowSelect <> "WHERE i.provider_ref = 
 qUnpaidRefs :: Query
 qUnpaidRefs =
   mkQuery $
-    "SELECT i.provider, i.provider_ref FROM @invoices i "
+    "SELECT i.product, i.provider, i.provider_ref FROM @invoices i "
       <> "WHERE i.status <> 'paid' AND i.created_at >= ? "
       -- created_at is whole seconds; the id breaks ties the same way on SQLite and Postgres
       <> "ORDER BY i.created_at, i.invoice_id"
@@ -274,7 +286,7 @@ unfundedOnly = unfundedBy "@invoices.invoice_id"
 qOverdueInvoices :: Query
 qOverdueInvoices =
   mkQuery $
-    "SELECT i.invoice_id, i.provider, i.provider_ref, i.created_at FROM @invoices i "
+    "SELECT i.invoice_id, i.product, i.provider, i.provider_ref, i.created_at FROM @invoices i "
       <> "WHERE i.status = 'open' AND i.expires_at < ? "
       <> unfundedBy "i.invoice_id"
       <> "ORDER BY i.created_at"
@@ -282,9 +294,9 @@ qOverdueInvoices =
 qOpenInvoiceCounts :: Query
 qOpenInvoiceCounts =
   mkQuery $
-    "SELECT provider, COUNT(*), COALESCE(SUM(CASE WHEN expires_at < ? "
+    "SELECT product, provider, COUNT(*), COALESCE(SUM(CASE WHEN expires_at < ? "
       <> unfundedOnly
-      <> "THEN 1 ELSE 0 END), 0) FROM @invoices WHERE status = 'open' GROUP BY provider ORDER BY provider"
+      <> "THEN 1 ELSE 0 END), 0) FROM @invoices WHERE status = 'open' GROUP BY product, provider ORDER BY product, provider"
 
 qExpireOverdue :: Query
 qExpireOverdue =
@@ -585,10 +597,10 @@ getInvoice st (InvoiceId invId) = withTransaction st $ \db -> selectInvoiceRow d
 getInvoiceByProviderRef :: DBStore -> Text -> IO (Maybe InvoiceRow)
 getInvoiceByProviderRef st ref = withTransaction st $ \db -> selectInvoiceRow db qGetInvoiceByProviderRef ref
 
-unpaidRefs :: DBStore -> UTCTime -> IO ([(Text, Text)], [(PaymentProvider, Text)])
+unpaidRefs :: DBStore -> UTCTime -> IO ([(Text, Text)], [((InvoiceKind, PaymentProvider), Text)])
 unpaidRefs st since = partitionEithers . map unpaidRef <$> withConnection st (\db -> DB.query db qUnpaidRefs (Only since))
   where
-    unpaidRef (providerTxt, ref) = maybe (Left (providerTxt, ref)) (\provider -> Right (provider, ref)) (textDecode providerTxt)
+    unpaidRef (kind, providerTxt, ref) = maybe (Left (providerTxt, ref)) (\provider -> Right ((kind, provider), ref)) (textDecode providerTxt)
 
 codeHashExists :: DBStore -> ByteString -> IO Bool
 codeHashExists st codeHash = withConnection st $ \db ->
@@ -596,6 +608,7 @@ codeHashExists st codeHash = withConnection st $ \db ->
 
 data OverdueInvoice = OverdueInvoice
   { oiInvoiceId :: InvoiceId,
+    oiKind :: InvoiceKind,
     oiProvider :: PaymentProvider,
     oiProviderRef :: Text,
     oiCreatedAt :: UTCTime
@@ -607,14 +620,14 @@ overdueInvoices st cutoff = do
   rows <- withConnection st $ \db -> DB.query db qOverdueInvoices (Only (truncateToSecond cutoff))
   catMaybes <$> mapM toOverdue rows
   where
-    toOverdue (i, providerTxt, oiProviderRef, oiCreatedAt) = case textDecode providerTxt of
-      Just oiProvider -> pure $ Just OverdueInvoice {oiInvoiceId = InvoiceId i, oiProvider, oiProviderRef, oiCreatedAt}
+    toOverdue (i, oiKind, providerTxt, oiProviderRef, oiCreatedAt) = case textDecode providerTxt of
+      Just oiProvider -> pure $ Just OverdueInvoice {oiInvoiceId = InvoiceId i, oiKind, oiProvider, oiProviderRef, oiCreatedAt}
       Nothing -> do
         logError ("store: overdue invoice " <> oiProviderRef <> " names provider " <> providerTxt <> ", which this build does not know, so it is left open")
         pure Nothing
 
--- | Open invoices by provider, each with how many of them the sweep would expire at this cutoff.
-openInvoiceCounts :: DB.Connection -> UTCTime -> IO [(PaymentProvider, Int, Int)]
+-- | Open invoices by product and provider, each with how many of them the sweep would expire at this cutoff.
+openInvoiceCounts :: DB.Connection -> UTCTime -> IO [(InvoiceKind, PaymentProvider, Int, Int)]
 openInvoiceCounts db cutoff = DB.query db qOpenInvoiceCounts (Only (truncateToSecond cutoff))
 
 -- | Expires the invoice if it is still open, has received no money, and is past the cutoff.

@@ -349,7 +349,7 @@ testNamesBootCodesOnly ps = withFakeEthNode $ \FakeEthNode {fnUrl} -> do
     badgesShell <- parseRequest ("http://127.0.0.1:" <> show port <> "/") >>= (`httpLbs` mgr)
     (statusOf badgesShell, responseBody badgesShell) `shouldBe` (200, LB.fromStrict shell)
     config <- parseRequest ("http://127.0.0.1:" <> show port <> "/api/config") >>= (`httpLbs` mgr)
-    (statusOf config, J.decode $ responseBody config) `shouldBe` (200, siteConfigJson (Just True) Nothing)
+    (statusOf config, J.decode $ responseBody config) `shouldBe` (200, siteConfigJson (Just True) Nothing Nothing)
     poll t >>= (`shouldSatisfy` isNothing)
 
 testNamesBootPriceFloor :: HasCallStack => TestParams -> IO ()

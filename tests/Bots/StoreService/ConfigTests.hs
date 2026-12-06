@@ -7,13 +7,15 @@ module Bots.StoreService.ConfigTests where
 
 import Bots.StoreService.FakeEthNode (address)
 import StoreService.Config
+import StoreService.Store.Invoices (InvoiceKind (..))
+import StoreService.Web.Http (paymentConfigs)
 import Control.Logger.Simple (LogLevel (..))
 import Control.Monad (forM_, void)
 import qualified Data.ByteArray as BA
 import qualified Data.ByteString.Char8 as B
 import Data.Either (isLeft, isRight)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (isNothing)
+import Data.Maybe (isJust, isNothing)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Calendar (fromGregorian)
@@ -44,7 +46,7 @@ badgeConfigTests = describe "store service config" $ do
   it "refuses a Stripe secret key and publishable key of different modes" testStripeKeyModes
   it "bounds stripe session_minutes to 1-1440" testStripeSessionMinutesRange
   it "accepts HighSpeed" (testSpeedPolicyAccepted "HighSpeed" HighSpeed)
-  it "refuses HighSpeed beside [names], which settles with no confirmation" testHighSpeedWithNames
+  it "refuses HighSpeed in [names_btcpay], which settles with no confirmation, and accepts it in [btcpay] beside [names]" testHighSpeedWithNames
   it "accepts LowMediumSpeed" (testSpeedPolicyAccepted "LowMediumSpeed" LowMediumSpeed)
   it "accepts LowSpeed" (testSpeedPolicyAccepted "LowSpeed" LowSpeed)
   it "refuses a numeric speed policy" testSpeedPolicyName
@@ -627,10 +629,11 @@ testUtf8File = do
 
 testHighSpeedWithNames :: IO ()
 testHighSpeedWithNames = do
-  let withPolicy p = parseIni (fullIni <> "speed_policy = " <> p <> "\n" <> T.unlines (namesSection <> chainSection))
+  let withPolicy p = parseIni (namesIni namesSection (chainSection <> namesBTCPay <> ["speed_policy = " <> p]))
   void <$> withPolicy "HighSpeed"
-    `shouldReturn` Left "btcpay.speed_policy = HighSpeed settles an invoice with no confirmation, which a double spend would turn into a free name, so it is refused with [names]"
+    `shouldReturn` Left "names_btcpay.speed_policy = HighSpeed settles an invoice with no confirmation, which a double spend would turn into a free name, so it is refused"
   withPolicy "MediumSpeed" >>= (`shouldSatisfy` isRight) . void
+  parseIni (fullIni <> "speed_policy = HighSpeed\n" <> T.unlines (namesSection <> chainSection)) >>= (`shouldSatisfy` isRight) . void
 
 parseIni :: T.Text -> IO (Either String ServiceConfig)
 parseIni t = withIni t readServiceConfig
@@ -726,6 +729,7 @@ namesConfigTests = describe "StoreService names: config" $ do
   it "accepts [issuer] dev_keys beside Stripe test keys and a BTCPay on loopback" testDevKeysTestPayments
   it "refuses [issuer] dev_keys beside a live Stripe key or a remote BTCPay, naming which and quoting no key" testDevKeysLivePayments
   it "accepts Stripe test keys with [names] only on chain 31337 or 11155111, and live keys on any chain" testStripeTestKeysChain
+  it "reads [names_btcpay] and [names_stripe] into the names config apart from [btcpay] and [stripe], gives names none of the badges' without them, and refuses them without [names]" testNamesPayments
 
 rpcUrl :: T.Text
 rpcUrl = "https://eth.example.org/v2/rpc-token-value"
@@ -757,6 +761,31 @@ chainSection =
 
 namesIni :: [T.Text] -> [T.Text] -> T.Text
 namesIni ns cs = fullIni <> T.unlines (ns <> cs)
+
+namesBTCPay :: [T.Text]
+namesBTCPay = ["[names_btcpay]", "host = https://btcpay.names.example.org", "api_key = names-token", "store_id = names-store", "webhook_secret = names-secret"]
+
+namesStripe :: [T.Text]
+namesStripe = ["[names_stripe]", "secret_key = rk_test_names", "publishable_key = pk_test_names", "webhook_secret = whsec_names"]
+
+inSection :: T.Text -> [T.Text] -> [T.Text]
+inSection s kvs = ("[" <> s <> "]") : drop 1 kvs
+
+testNamesPayments :: IO ()
+testNamesPayments = do
+  Right ServiceConfig {btcpay = Just BTCPayConfig {bStoreId = badgesStore}, stripe = badgesStripe, names = Just NamesConfig {nBTCPay = Just BTCPayConfig {bHost, bStoreId = namesStore}, nStripe = Just StripeConfig {sPublishableKey = namesKey}}} <-
+    parseIni (namesIni namesSection (chainSection <> namesBTCPay <> namesStripe))
+  (badgesStore, isJust badgesStripe, bHost, namesStore, namesKey) `shouldBe` ("store-value", False, "https://btcpay.names.example.org", "names-store", "pk_test_names")
+  NamesConfig {nBTCPay, nStripe} <- parsedNames namesSection chainSection
+  (isJust nBTCPay, isJust nStripe) `shouldBe` (False, False)
+  Right both <- parseIni (namesIni namesSection (chainSection <> namesBTCPay <> namesStripe))
+  Right badgesOnly <- parseIni (namesIni namesSection chainSection)
+  let stores cfg kind = (bStoreId <$> fst (paymentConfigs cfg kind), sPublishableKey <$> snd (paymentConfigs cfg kind))
+  map (stores both) [IKBadge, IKName] `shouldBe` [(Just "store-value", Nothing), (Just "names-store", Just "pk_test_names")]
+  map (stores badgesOnly) [IKBadge, IKName] `shouldBe` [(Just "store-value", Nothing), (Nothing, Nothing)]
+  void <$> parseIni (fullIni <> T.unlines namesBTCPay) `shouldReturn` Left "[names_btcpay] is set but [names] is absent, so nothing would use it"
+  void <$> parseIni (fullIni <> T.unlines namesStripe) `shouldReturn` Left "[names_stripe] is set but [names] is absent, so nothing would use it"
+  void <$> parseIni (namesIni namesSection (chainSection <> take 4 namesBTCPay)) `shouldReturn` Left "names_btcpay.webhook_secret is required"
 
 namesRefusal :: [T.Text] -> [T.Text] -> IO String
 namesRefusal ns cs =
@@ -1085,6 +1114,10 @@ testDevKeysLivePayments = do
   forM_ ["https://btcpay.example.org", "https://127.0.0.2", "https://localhost.example.org", "https://user@btcpay.example.org", "https://[::2]:8443"] $ \host ->
     void <$> devKeysWith (devKeysBTCPay host) `shouldReturn` Left remote
   void <$> devKeysWith (devKeysBTCPay "https://127.0.0.1" <> devKeysStripe "sk_live_secretvalue" "pk_live_x") `shouldReturn` Left live
+  void <$> devKeysWith (inSection "names_stripe" (devKeysStripe "sk_live_secretvalue" "pk_live_x"))
+    `shouldReturn` Left "issuer.dev_keys is refused with live Stripe keys: names_stripe.secret_key and names_stripe.publishable_key must be test keys"
+  void <$> devKeysWith (inSection "names_btcpay" (devKeysBTCPay "https://btcpay.example.org"))
+    `shouldReturn` Left "issuer.dev_keys is refused with a remote BTCPay: names_btcpay.host must be on loopback, 127.0.0.1, ::1 or localhost"
   devKeysWith (devKeysStripe "sk_live_secretvalue" "pk_live_x") >>= either (`shouldNotContain` "secretvalue") (const (expectationFailure "a live key must not boot"))
   parseIni (localNamesIni (chainSection <> devKeysBTCPay "https://btcpay.example.org" <> devKeysStripe "sk_live_x" "pk_live_x")) >>= (`shouldSatisfy` isRight) . void
 
@@ -1096,4 +1129,5 @@ testStripeTestKeysChain = do
     (\r -> (chainId, isRight r)) <$> onChain chainId "rk_test_x" "pk_test_x" `shouldReturn` (chainId, True)
   forM_ ["1", "31338", "11155112"] $ \chainId -> do
     (\r -> (chainId, void r)) <$> onChain chainId "sk_test_x" "pk_test_x" `shouldReturn` (chainId, Left refused)
+    (\r -> (chainId, void r)) <$> parseIni (localNamesIni (withChainId chainId <> inSection "names_stripe" (devKeysStripe "sk_test_x" "pk_test_x"))) `shouldReturn` (chainId, Left refused)
     (\r -> (chainId, isRight r)) <$> onChain chainId "rk_live_x" "pk_live_x" `shouldReturn` (chainId, True)

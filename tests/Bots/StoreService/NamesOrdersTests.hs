@@ -140,7 +140,7 @@ import StoreService.Poller (cleanupInterval, cleanupReadsPerPass, cleanupUnpaid,
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Service (runSaleCmd)
 import StoreService.Providers (Funded (..), OrderDraft (..), PaymentSignal (..), Provider (..), ProviderError (..), ProviderInvoice (..))
-import StoreService.Store.Invoices (CreateError (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), OverdueInvoice (..), createInvoiceRows, getInvoice, getInvoiceByProviderRef, overdueInvoices, unpaidRefs)
+import StoreService.Store.Invoices (CreateError (..), InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), OverdueInvoice (..), createInvoiceRows, getInvoice, getInvoiceByProviderRef, overdueInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, newWaiters)
 import StoreService.Web.Http (HttpEnv (..), Limit (..), codeLimit, invoicesLimit, takeToken)
 import StoreService.Web.Names (Route (..), namesApp)
@@ -227,6 +227,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads at most a pass's share of the provider in a cleanup, carrying the rest to the next pass" testCleanupCapped
     it "runs the day's cleanup again at the next pass when reading its orders fails" testCleanupReadFails
     it "answers 503 for a name invoice while names are off, cancelling nothing" testNamesOff
+    it "makes a name invoice with a names provider and a badge invoice with a badges provider, and refuses a name order without a names provider while badges sell" testOrdersUseTheirProductsProviders
   describe "codes only" $ do
     it "answers a name invoice 403 codes_only after its format and signature checks, reaching no provider and writing nothing" testInvoiceCodesOnly
     it "sells a badge as before" testBadgeCodesOnly
@@ -476,6 +477,8 @@ testNamesConfig node =
       nCommunity = M.empty,
       nUnavailableFile = Nothing,
       nSale = Nothing,
+      nBTCPay = Just testBTCPayConfig,
+      nStripe = Nothing,
       nChain = fakeChainConfig node
     }
 
@@ -513,13 +516,13 @@ withOrdersOn cOpenStore via action = cOpenStore >>= \cStore -> withFakeEthNode $
   withTempDirectory "tests/tmp" "names-orders" $ \root -> do
     staticDir <- prepareStaticDir root
     Right unavailable <- readUnavailable (Just $ root <> "/unavailable.txt")
-    let cfg = (testServiceConfig staticDir True) {btcpay = Just testBTCPayConfig}
+    let cfg = (testServiceConfig staticDir True) {btcpay = Just testBTCPayConfig, names = Just (testNamesConfig cNode)}
         cOrders = OrdersEnv {oeStore = cStore, oeConfig = testNamesConfig cNode, oeContracts = ct, oeTurns = turns, oePhases = phases, oeNow = readIORef cClock, oeReport = \_ -> pure (), oeUnavailable = unavailable, oeSale = sale}
         crypto = via $ freshRefs (stubProvider cStub)
         card = via $ freshRefs (stubProvider cStub) {pProvider = PPStripe}
     waiters <- newWaiters
     hints <- newReadHints
-    built <- newWebEnv cStore cfg waiters hints [crypto, card] Nothing
+    built <- newWebEnv cStore cfg waiters hints [crypto, card] [crypto, card] Nothing
     let cWeb = built {weOrders = Just cOrders}
     mgr <- newManager defaultManagerSettings
     cHandlers <- newTVarIO []
@@ -545,7 +548,7 @@ withSettings change ctx action = do
     action ctx' {cClient = (mgr, "http://127.0.0.1:" <> show port)}
 
 ordersApp :: WebEnv -> OrdersEnv -> Application
-ordersApp web orders req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) (codeRoutes orders (weProviders web) (weWaiters web)) req respond)
+ordersApp web orders req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) (codeRoutes orders (weNameProviders web) (weWaiters web)) req respond)
 
 recordingHandlers :: TVar [ThreadId] -> Application -> Application
 recordingHandlers handlers app req respond = myThreadId >>= \t -> atomically (modifyTVar' handlers (t :)) >> app req respond
@@ -1538,7 +1541,7 @@ testLateBTCPayPayments :: IO ()
 testLateBTCPayPayments = withFakeBTCPay $ \fake -> do
   btcpay <- btcpayProvider (fbConfig fake)
   withOrdersVia (const btcpay) $ \ctx@Ctx {cStore = st, cWeb} -> do
-    poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (poll $ weConfig cWeb)
+    poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (weNameProviders cWeb) (poll $ weConfig cWeb)
     let refOf inv = maybe (error "no invoice") irProviderRef <$> getInvoice st inv
         readAt ref = queueReadHint (weHints cWeb) ref >> drainHints poller
         paidLate ref fields = capturingStderr $ setInvoiceState fake ref fields >> readAt ref
@@ -1570,7 +1573,7 @@ testOneLateAlert = withOrders $ \ctx@Ctx {cStore = st, cWeb} -> do
   (inv, _) <- placed ctx aliceOrder
   Just InvoiceRow {irProviderRef = ref} <- getInvoice st inv
   let paid = rcv 5000 (Just "0.00078")
-      newPoller = newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (poll $ weConfig cWeb)
+      newPoller = newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (weNameProviders cWeb) (poll $ weConfig cWeb)
       readWith poller = capturingStderr $ queueReadHint (weHints cWeb) ref >> drainHints poller
       refunds = length . T.breakOnAll ("invoice " <> ref <> " received money after")
   poller <- newPoller
@@ -1662,7 +1665,7 @@ dynamisOrder :: Order
 dynamisOrder = aliceOrder {oLabel = "dynamis", oPrice = 20000, oSealed = "sealed-dynamis-1"}
 
 queueOnce :: Ctx -> IO [QueueStep]
-queueOnce Ctx {cOrders, cWeb} = queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weProviders cWeb) (fromJust $ nSale $ oeConfig cOrders)
+queueOnce Ctx {cOrders, cWeb} = queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weNameProviders cWeb) (fromJust $ nSale $ oeConfig cOrders)
 
 waited :: Ctx -> Order -> IO RegistrationId
 waited ctx o =
@@ -1889,7 +1892,7 @@ testQueueWithoutSale = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ct
   rid <- waited ctx' aliceOrder
   withTransaction cStore (`setSaleOn` False)
   let Ctx {cOrders, cWeb} = configured (\cfg -> cfg {nSale = Nothing}) ctx'
-  queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weProviders cWeb) openSale `shouldReturn` [QSDone INWritten]
+  queuePass cOrders (weHttp cWeb) (weConfig cWeb) (weNameProviders cWeb) openSale `shouldReturn` [QSDone INWritten]
   void $ invoiceOf ctx' rid
 
 testRechooseMethod :: IO ()
@@ -1958,12 +1961,32 @@ testBadgeCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx@Ct
     [StubCreate method OrderDraft {odReference}] -> (method, Just (J.String odReference)) `shouldBe` (btc, (`fieldOf` "invoiceId") =<< view)
     other -> expectationFailure ("provider calls: " <> show other)
 
+testOrdersUseTheirProductsProviders :: IO ()
+testOrdersUseTheirProductsProviders = withOrders $ \ctx0@Ctx {cStore} -> do
+  seedCheckoutCatalog cStore
+  let refusing p = p {pCreateInvoice = \_ _ -> pure $ Left $ ProviderError "the other product's account"}
+      badgeOrder ctx = fst <$> post ctx "/api/invoice" (createBody supporterPriceId Nothing "btc" (codeHashText sampleCode))
+  withProviders (map refusing) id ctx0 $ \ctx -> do
+    fst <$> placeOrder ctx aliceOrder `shouldReturn` 200
+    badgeOrder ctx `shouldReturn` 503
+  withProviders id (map refusing) ctx0 $ \ctx -> fst <$> placeOrder ctx (bobOrder 1) `shouldReturn` 503
+  withProviders id (const []) ctx0 $ \ctx -> do
+    fst <$> placeOrder ctx (bobOrder 2) `shouldReturn` 503
+    badgeOrder ctx `shouldReturn` 200
+
+-- | Another server of the context with its badge and name providers changed.
+withProviders :: ([Provider] -> [Provider]) -> ([Provider] -> [Provider]) -> Ctx -> (Ctx -> IO a) -> IO a
+withProviders badges names ctx@Ctx {cWeb} action = do
+  let web = cWeb {weProviders = badges (weProviders cWeb), weNameProviders = names (weNameProviders cWeb)}
+  mgr <- newManager defaultManagerSettings
+  Warp.testWithApplication (pure (webApp web)) $ \port -> action ctx {cWeb = web, cClient = (mgr, "http://127.0.0.1:" <> show port)}
+
 -- | The provider's cancel settles the invoice with the signal before it answers.
 withOrdersCancelling :: PaymentSignal -> (Ctx -> IO a) -> IO a
 withOrdersCancelling signal action = withOrders $ \ctx -> do
   let Ctx {cWeb} = ctx
       cancelling p = p {pCancelInvoice = \ref -> settleRef ctx ref >> pCancelInvoice p ref}
-      web = cWeb {weProviders = map cancelling (weProviders cWeb)}
+      web = cWeb {weProviders = map cancelling (weProviders cWeb), weNameProviders = map cancelling (weNameProviders cWeb)}
   mgr <- newManager defaultManagerSettings
   Warp.testWithApplication (pure (webApp web)) $ \port -> action ctx {cWeb = web, cClient = (mgr, "http://127.0.0.1:" <> show port)}
   where
@@ -1991,7 +2014,7 @@ invoiceRef Ctx {cStore} inv = maybe (error "no invoice") irProviderRef <$> getIn
 
 testPaymentHoldsName :: IO ()
 testPaymentHoldsName = withOrders $ \ctx@Ctx {cStore = st, cWeb, cStub} -> do
-  poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (poll $ weConfig cWeb)
+  poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (weNameProviders cWeb) (poll $ weConfig cWeb)
   (aliceInv, _) <- placed ctx aliceOrder
   (bobInv, _) <- placed ctx (bobOrder 2)
   aliceRef <- invoiceRef ctx aliceInv
@@ -2082,7 +2105,7 @@ testPassSweepsAroundFailures = do
     poisonedRef <- refOf poisoned
     refOf unread >>= writeIORef unreadable
     setSignals (cStub ctx) [(poisonedRef, SigClosed (rcv 0 Nothing) PaidInPart)]
-    poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (poll $ weConfig cWeb)
+    poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (weNameProviders cWeb) (poll $ weConfig cWeb)
     void $ capturingStderr $ runOnePass poller
     mapM (fmap (irStatus <$>) . getInvoice st) [poisoned, unread, good] `shouldReturn` map Just [ISOpen, ISOpen, ISExpired]
 
@@ -2100,9 +2123,9 @@ testCleanupIn ctx@Ctx {cStore = st} = do
   setSignals (cStub ctx) [(ref "late", SigClosed (rcv 5000 (Just "0.00078")) PaidInPart)]
   failing <- newIORef False
   let reading p = p {pReadInvoice = \r -> readIORef failing >>= \f -> if f && r == ref "unread" then pure (Left $ ProviderError "down") else pReadInvoice p r}
-      providers = map reading (weProviders $ cWeb ctx)
+      providers = map reading (weNameProviders $ cWeb ctx)
   writeIORef failing True
-  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) providers (poll $ weConfig $ cWeb ctx)
+  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) [] providers (poll $ weConfig $ cWeb ctx)
   logs <- capturingStderr $ cleanupUnpaid poller due
   let present rid = isJust <$> withTransaction st (`getRegistration` RegistrationId rid)
   mapM present ["gone", "funded", "late", "unread", "recent"] `shouldReturn` [False, True, True, True, True]
@@ -2128,7 +2151,7 @@ testCleanupCapped = withOrders $ \ctx@Ctx {cStore = st} -> do
       due = addUTCTime (unpaidRetention + 1) t0
       reads' = (\calls -> length [() | StubRead _ <- calls]) <$> stubCalls (cStub ctx)
   forM_ [1 .. count] $ \n -> placePaid st ("old" <> tshow n) ownerA (order ("oldname" <> tshow n) (fromIntegral n)) t0 `shouldReturn` Right ()
-  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) (weProviders $ cWeb ctx) (poll $ weConfig $ cWeb ctx)
+  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) (weProviders $ cWeb ctx) (weNameProviders $ cWeb ctx) (poll $ weConfig $ cWeb ctx)
   cleanupUnpaid poller due
   reads' `shouldReturn` cleanupReadsPerPass
   cleanupUnpaid poller (addUTCTime 1 due)
@@ -2139,7 +2162,7 @@ testCleanupReadFails :: IO ()
 testCleanupReadFails = withOrders $ \ctx@Ctx {cStore = st} -> do
   let due = addUTCTime (unpaidRetention + 1) t0
   placePaid st "old" ownerA (order "alicebakery" 1) t0 `shouldReturn` Right ()
-  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) (weProviders $ cWeb ctx) (poll $ weConfig $ cWeb ctx)
+  poller <- newPollerEnv st (weWaiters $ cWeb ctx) Nothing (weHints $ cWeb ctx) (weProviders $ cWeb ctx) (weNameProviders $ cWeb ctx) (poll $ weConfig $ cWeb ctx)
   -- the candidates query reads the payments table, so without it the read fails
   renameTable st "sx_badge_service_payments" "sx_badge_service_payments_away"
   logs <- capturingStderr $ void (E.try (cleanupUnpaid poller due) :: IO (Either E.SomeException ()))
@@ -2164,7 +2187,7 @@ testProviderRefs = withServiceStore $ \st -> do
 testPollerQueries :: IO ()
 testPollerQueries = withServiceStore $ \st -> do
   Right () <- placePaid st "r1" ownerA (order "alicebakery" 1) (addUTCTime 3600 t0)
-  unpaidRefs st (addUTCTime (-60) t0) `shouldReturn` ([], [(PPCrypto, "ref-inv-r1")])
+  unpaidRefs st (addUTCTime (-60) t0) `shouldReturn` ([], [((IKName, PPCrypto), "ref-inv-r1")])
   map oiProviderRef <$> overdueInvoices st (addUTCTime 7200 t0) `shouldReturn` ["ref-inv-r1"]
   overdueInvoices st t0 `shouldReturn` []
 

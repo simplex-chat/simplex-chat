@@ -33,7 +33,7 @@ import StoreService.Names.View (NameRefusal (..), lapseMoment, registrationVersi
 import StoreService.Orders (RegistrationChanged (..), cancelOpenInvoice)
 import StoreService.Poller (ReadHints, queueReadHint)
 import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), WebhookError (..), WebhookEvent (..), providerErrorText, providerNamed)
-import StoreService.Store.Invoices (CreateError (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), codeHashExists, createInvoiceRows, currentSecond, getInvoice, getInvoiceByProviderRef, newInvoiceId, paymentHolds, readCatalogRows, truncateToSecond)
+import StoreService.Store.Invoices (CreateError (..), InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), byKind, codeHashExists, createInvoiceRows, currentSecond, getInvoice, getInvoiceByProviderRef, newInvoiceId, paymentHolds, productKind, readCatalogRows, truncateToSecond)
 import StoreService.Waiters (Seen, Waiters, awaitStatus)
 import StoreService.Web.Http
 import StoreService.Web.Names (NameCommand (..), nameRequest, namesApp, namesRoutes, sessionHandler)
@@ -92,7 +92,8 @@ data NamesSite = NamesSite
     sponsor :: Address,
     tld :: Text,
     termStart :: SystemSeconds,
-    sale :: Maybe SaleView
+    sale :: Maybe SaleView,
+    stripePublishableKey :: Maybe Text
   }
 
 data SaleView = SaleView
@@ -113,6 +114,7 @@ data WebEnv = WebEnv
     weConfig :: ServiceConfig,
     weWaiters :: Waiters,
     weProviders :: [Provider],
+    weNameProviders :: [Provider],
     weHoldMicros :: Int,
     weHints :: ReadHints,
     weHttp :: HttpEnv,
@@ -121,19 +123,22 @@ data WebEnv = WebEnv
     -- | The name orders' part of weNames, which tests set without a chat controller.
     weOrders :: Maybe OrdersEnv,
     -- | When each provider last delivered a webhook that verified.
-    weWebhookAt :: TMap PaymentProvider UTCTime
+    weWebhookAt :: TMap (InvoiceKind, PaymentProvider) UTCTime
   }
 
-newWebEnv :: DBStore -> ServiceConfig -> Waiters -> ReadHints -> [Provider] -> Maybe NamesEnv -> IO WebEnv
-newWebEnv weStore weConfig weWaiters weHints weProviders weNames = do
+newWebEnv :: DBStore -> ServiceConfig -> Waiters -> ReadHints -> [Provider] -> [Provider] -> Maybe NamesEnv -> IO WebEnv
+newWebEnv weStore weConfig weWaiters weHints weProviders weNameProviders weNames = do
   weHttp <- newHttpEnv lc
   weWebhookAt <- TM.emptyIO
-  pure WebEnv {weStore, weConfig, weWaiters, weProviders, weHoldMicros = holdMicros, weHints, weHttp, weNames, weOrders = ordersEnv <$> weNames, weWebhookAt}
+  pure WebEnv {weStore, weConfig, weWaiters, weProviders, weNameProviders, weHoldMicros = holdMicros, weHints, weHttp, weNames, weOrders = ordersEnv <$> weNames, weWebhookAt}
   where
     lc = listener weConfig
 
 listenerConfig :: WebEnv -> ListenerConfig
 listenerConfig WebEnv {weConfig} = listener weConfig
+
+kindProviders :: WebEnv -> InvoiceKind -> [Provider]
+kindProviders WebEnv {weProviders, weNameProviders} = byKind weProviders weNameProviders
 
 maxWebhookBytes :: Int
 maxWebhookBytes = 64 * 1024
@@ -166,8 +171,10 @@ siteApp env@WebEnv {weHttp} served req respond = case pathInfo req of
   ["api", "invoice", iid, "cancel"] -> only "POST" req respond $ limited weHttp createLimit req respond $ cancelInvoiceHandler env RUnsigned (InvoiceId iid) respond
   ["api", "session"] | isJust (weOrders env) -> only "POST" req respond $ limited weHttp sessionLimit req respond $ sessionHandler weHttp req respond
   ["api", "names"] | Just orders <- weOrders env -> only "POST" req respond $ limited weHttp namesLimit req respond $ namesHandler env orders req respond
-  ["webhooks", "btcpay"] -> only "POST" req respond $ webhookHandler env PPCrypto "POST /webhooks/btcpay" req respond
-  ["webhooks", "stripe"] -> only "POST" req respond $ webhookHandler env PPStripe "POST /webhooks/stripe" req respond
+  ["webhooks", "btcpay"] -> only "POST" req respond $ webhookHandler env IKBadge PPCrypto "POST /webhooks/btcpay" req respond
+  ["webhooks", "stripe"] -> only "POST" req respond $ webhookHandler env IKBadge PPStripe "POST /webhooks/stripe" req respond
+  ["webhooks", "names", "btcpay"] -> only "POST" req respond $ webhookHandler env IKName PPCrypto "POST /webhooks/names/btcpay" req respond
+  ["webhooks", "names", "stripe"] -> only "POST" req respond $ webhookHandler env IKName PPStripe "POST /webhooks/names/stripe" req respond
   _ -> fromMaybe (respond notFound) names
   where
     names = weNames env >>= \n -> namesApp weHttp (namesRoutes weHttp n) req respond
@@ -200,9 +207,9 @@ siteConfig st orders_ ServiceConfig {names, stripe} = do
   names' <- mapM namesSite names
   pure SiteConfig {stripePublishableKey = sPublishableKey <$> stripe, names = names'}
   where
-    namesSite NamesConfig {nCodesOnly, nTLD, nTermStart, nSale, nChain = ChainConfig {cChainId, cResolver, cSponsor}} = do
+    namesSite NamesConfig {nCodesOnly, nTLD, nTermStart, nSale, nStripe, nChain = ChainConfig {cChainId, cResolver, cSponsor}} = do
       sale <- mapM saleView nSale
-      pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale}
+      pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale, stripePublishableKey = sPublishableKey <$> nStripe}
     saleView sc@SaleConfig {scStart} = do
       now <- maybe getCurrentTime oeNow orders_
       kept <- maybe (pure Nothing) (readTVarIO . ssView . oeSale) orders_
@@ -280,7 +287,7 @@ readNameInvoice env@WebEnv {weConfig, weWaiters, weHoldMicros, weHttp} orders@Or
     Nothing -> respond notFound
     Just (now, row, r) -> case wait of
       Just w | holds w row r -> withHoldSlot weHttp (hold now row r) >>= maybe (respond holdsFull) (const $ respondCurrent env invId respond)
-      _ -> respond . jsonResponse status200 =<< nameInvoiceView orders (confirmationsFor weConfig) row r
+      _ -> respond . jsonResponse status200 =<< nameInvoiceView orders (confirmationsFor weConfig IKName) row r
   where
     holds w row@InvoiceRow {irStatus} NameRegistrationOrder {nrPhase, nrVersion} =
       w == irStatus
@@ -328,13 +335,13 @@ refusalLogLimit = Limit {lmName = "webhook refusal logs", lmPerMinute = 10}
 -- | A badge's view, or a name's with its registration.
 invoiceViewOf :: WebEnv -> InvoiceRow -> IO (Either Response J.Value)
 invoiceViewOf env@WebEnv {weConfig} row@InvoiceRow {irProviderRef, irProduct} = case irProduct of
-  IPBadge badgeType months -> pure $ Right $ badgeInvoiceView (confirmationsFor weConfig) badgeType months row
+  IPBadge badgeType months -> pure $ Right $ badgeInvoiceView (confirmationsFor weConfig IKBadge) badgeType months row
   IPName rid -> case weOrders env of
     Nothing -> Left providerUnavailable <$ namesOff irProviderRef
     Just orders ->
       readName orders RUnsigned row rid >>= \case
         Nothing -> pure $ Left notFound
-        Just (_, row', r) -> Right <$> nameInvoiceView orders (confirmationsFor weConfig) row' r
+        Just (_, row', r) -> Right <$> nameInvoiceView orders (confirmationsFor weConfig IKName) row' r
 
 namesOff :: Text -> IO ()
 namesOff ref = logError ("invoice " <> ref <> " is a name's, and this service sells no names")
@@ -346,14 +353,14 @@ paymentMark InvoiceRow {irPayment} =
 
 -- | The provider is cancelled first, because cancelling our record first would leave an address the buyer can still pay into with nothing watching it.
 cancelInvoiceHandler :: WebEnv -> Requester -> InvoiceId -> Respond -> IO ResponseReceived
-cancelInvoiceHandler env@WebEnv {weStore, weProviders} requester invId respond =
+cancelInvoiceHandler env@WebEnv {weStore} requester invId respond =
   getInvoice weStore invId $>>= ownedRow >>= \case
     Nothing -> respond notFound
     Just InvoiceRow {irStatus} | irStatus /= ISOpen -> respond (jsonError status409 "not_open")
     Just row | funded row -> respond (jsonError status409 "funded")
     -- refused before the provider's cancel, since the answer could not show the order
     Just InvoiceRow {irProduct = IPName _, irProviderRef} | Nothing <- weOrders env -> namesOff irProviderRef >> respond providerUnavailable
-    Just InvoiceRow {irProvider, irProviderRef} -> case providerNamed weProviders irProvider of
+    Just InvoiceRow {irProvider, irProviderRef, irProduct} -> case providerNamed (kindProviders env (productKind irProduct)) irProvider of
       Nothing -> respond providerUnavailable
       Just Provider {pCancelInvoice} ->
         pCancelInvoice irProviderRef >>= \case
@@ -374,20 +381,20 @@ cancelInvoiceHandler env@WebEnv {weStore, weProviders} requester invId respond =
         Right _ -> respondCurrent env invId respond
 
 namesHandler :: WebEnv -> OrdersEnv -> Request -> Respond -> IO ResponseReceived
-namesHandler env@WebEnv {weConfig, weProviders, weWaiters, weHttp, weHoldMicros} orders@OrdersEnv {oeNow} req respond =
+namesHandler env@WebEnv {weConfig, weNameProviders, weWaiters, weHttp, weHoldMicros} orders@OrdersEnv {oeNow} req respond =
   oeNow >>= \now ->
     nameRequest weHttp now req >>= \case
       Left refusal -> respond $ refusalResponse refusal
       Right (owner, command) -> case command of
         NCOrder {order, method, price, reveal, testingToken, testingOpensAt} ->
           let testing = (,roundedToUTCTime <$> testingOpensAt) <$> testingToken
-           in ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weProviders weWaiters owner fields method (fromIntegral price) reveal testing
-        NCCodeOrder {order, code, reveal} -> ordered order $ \fields -> codeOrderHandler orders weProviders weWaiters owner fields code reveal
+           in ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weNameProviders weWaiters owner fields method (fromIntegral price) reveal testing
+        NCCodeOrder {order, code, reveal} -> ordered order $ \fields -> codeOrderHandler orders weNameProviders weWaiters owner fields code reveal
         NCFind -> findHandler orders owner >>= sendAnswer respond
         NCReadRegistration {registrationId, seenVersion} -> registrationHandler orders weHttp weHoldMicros (RBound owner) registrationId seenVersion respond
         NCReadInvoice {invoiceId, wait, seenVersion, seenPaid, seenFull} ->
           readInvoiceHandler env (RBound owner) invoiceId InvoiceSeen {wait, seenVersion, seenPayment = (,fromMaybe False seenFull) <$> seenPaid} respond
-        NCSelectName {registrationId, order, reveal} -> ordered order $ \fields -> selectNameHandler orders weProviders weWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal
+        NCSelectName {registrationId, order, reveal} -> ordered order $ \fields -> selectNameHandler orders weNameProviders weWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal
         NCReveal {registrationId, reveal} -> revealHandler orders (RBound owner) registrationId reveal respond
         NCRetry {registrationId} -> retryHandler orders (RBound owner) registrationId respond
         NCCancel {invoiceId} -> cancelInvoiceHandler env (RBound owner) invoiceId respond
@@ -420,7 +427,7 @@ data CreateRequest = CreateRequest
 
 -- | A name order carries its kind and a sealed name code, so it alone may use the larger body cap.
 createInvoiceHandler :: WebEnv -> Request -> Respond -> IO ResponseReceived
-createInvoiceHandler env@WebEnv {weStore, weConfig, weProviders, weWaiters} req respond =
+createInvoiceHandler env@WebEnv {weStore, weConfig, weProviders, weNameProviders, weWaiters} req respond =
   readBoundedBody nameBodyBytes req >>= \case
     Nothing -> refuse "body over the size limit" badRequest
     Just body -> case J.decode body of
@@ -428,7 +435,7 @@ createInvoiceHandler env@WebEnv {weStore, weConfig, weProviders, weWaiters} req 
         Nothing
           | LB.length body > fromIntegral maxBodyBytes -> refuse "body over the size limit" badRequest
           | otherwise -> maybe (refuse "malformed body" badRequest) badgeInvoice (parseCreateRequest o)
-        Just (J.String "name") | Just orders <- weOrders env -> legacyNameInvoiceHandler orders (weHttp env) client weConfig weProviders weWaiters o respond
+        Just (J.String "name") | Just orders <- weOrders env -> legacyNameInvoiceHandler orders (weHttp env) client weConfig weNameProviders weWaiters o respond
         Just kind -> refuse ("no order of kind " <> tshow kind) badRequest
       _ -> refuse "malformed body" badRequest
   where
@@ -453,7 +460,7 @@ createAtProvider WebEnv {weStore, weConfig, weHttp} client provider CreateReques
       invId@(InvoiceId orderId) <- newInvoiceId
       -- truncate once, so the response, the row and the provider get the same value
       now <- truncateToSecond <$> getCurrentTime
-      let expiresAt = addUTCTime (invoiceWindow weConfig crMethod) now
+      let expiresAt = addUTCTime (invoiceWindow weConfig IKBadge crMethod) now
           draft = OrderDraft {odAmount = poAmount priced, odCurrency = poCurrency priced, odReference = orderId}
       pCreateInvoice provider crMethod draft >>= \case
         Left e -> failed ("at the provider: " <> providerErrorText e) providerUnavailable
@@ -514,14 +521,14 @@ parseCreateRequest o = do
       _ -> Nothing
 
 -- | A provider retries a delivery it sees fail, so anything thrown below is caught and answered 200 anyway.
-webhookHandler :: WebEnv -> PaymentProvider -> Text -> Request -> Respond -> IO ResponseReceived
-webhookHandler env@WebEnv {weStore, weHints} provider route req respond =
+webhookHandler :: WebEnv -> InvoiceKind -> PaymentProvider -> Text -> Request -> Respond -> IO ResponseReceived
+webhookHandler env@WebEnv {weStore, weHints} kind provider route req respond =
   deliver `catchOwn'` \e -> do
     logError (route <> ": the delivery could not be handled, so no read was queued: " <> tshow e)
     respond webhookOk
   where
     deliver :: IO ResponseReceived
-    deliver = case providerNamed (weProviders env) provider of
+    deliver = case providerNamed (kindProviders env kind) provider of
       Nothing -> do
         logWarn (route <> ": no " <> tshow provider <> " adapter is configured, so every delivery is refused")
         respond webhookRefused
@@ -535,7 +542,7 @@ webhookHandler env@WebEnv {weStore, weHints} provider route req respond =
               Left (WebhookError e) -> refuse e
               Left (WebhookStale e) -> logRefusal logWarn (route <> " refused: " <> e) >> respond webhookRefused
               Right event_ -> do
-                atomically $ TM.insert provider now (weWebhookAt env)
+                atomically $ TM.insert (kind, provider) now (weWebhookAt env)
                 case event_ of
                   Nothing -> ignore body "nothing this service acts on"
                   Just (WEPayment ref) -> resolve body ref
@@ -557,9 +564,10 @@ webhookHandler env@WebEnv {weStore, weHints} provider route req respond =
     resolve body ref =
       getInvoiceByProviderRef weStore ref >>= \case
         Nothing -> ignore body ("no invoice holds provider_ref " <> ref)
-        Just InvoiceRow {irProvider}
+        Just InvoiceRow {irProvider, irProduct}
           -- provider_ref is unique table-wide, not per provider, so without this a collision could credit the wrong order
           | irProvider /= provider -> ignore body ("provider_ref " <> ref <> " belongs to " <> tshow irProvider)
+          | productKind irProduct /= kind -> ignore body ("provider_ref " <> ref <> " is a " <> textEncode (productKind irProduct) <> " invoice")
           | otherwise -> queue body ref
     onNameOrder :: LB.ByteString -> Text -> (OrdersEnv -> InvoiceRow -> RegistrationId -> IO ()) -> IO ResponseReceived
     onNameOrder body ref act =
@@ -573,7 +581,7 @@ webhookHandler env@WebEnv {weStore, weHints} provider route req respond =
         handled =
           getInvoiceByProviderRef weStore ref >>= \case
             Just row@InvoiceRow {irProvider, irProduct = IPName rid}
-              | irProvider == provider, Just oe <- weOrders env -> Just <$> act oe row rid
+              | irProvider == provider, kind == IKName, Just oe <- weOrders env -> Just <$> act oe row rid
             _ -> pure Nothing
     queue :: LB.ByteString -> Text -> IO ResponseReceived
     queue body ref = do
