@@ -167,16 +167,24 @@ private struct VoiceControlsLayout: Layout {
     var hasSlider: Bool
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        frames(proposal.width, subviews).size
+        placement(proposal.width, subviews).size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (subview, frame) in zip(subviews, frames(bounds.width, subviews).frames) {
+        for (subview, frame) in zip(subviews, placement(bounds.width, subviews).frames) {
             subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
         }
     }
 
-    private func frames(_ width: CGFloat?, _ subviews: Subviews) -> (size: CGSize, frames: [CGRect]) {
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
+        let p = placement(bounds.width, subviews)
+        let values = zip(subviews, p.frames.prefix(p.lineCount)).compactMap { subview, frame in
+            subview.dimensions(in: ProposedViewSize(frame.size))[explicit: guide].map { bounds.minY + frame.minY + $0 }
+        }
+        return guide == .firstTextBaseline ? values.min() : values.max()
+    }
+
+    private func placement(_ width: CGFloat?, _ subviews: Subviews) -> (size: CGSize, frames: [CGRect], lineCount: Int) {
         var line: [CGRect] = []
         var below: CGRect? = nil
         for (i, subview) in subviews.enumerated() {
@@ -193,11 +201,12 @@ private struct VoiceControlsLayout: Layout {
         let lineHeight = line.map(\.height).max() ?? 0
         let centered = line.map { $0.offsetBy(dx: 0, dy: (lineHeight - $0.height) / 2) }
         guard let below else {
-            return (CGSize(width: lineWidth, height: lineHeight), centered)
+            return (CGSize(width: lineWidth, height: lineHeight), centered, centered.count)
         }
         return (
             CGSize(width: max(lineWidth, below.width), height: lineHeight + Self.sliderLineHeight),
-            centered + [below.offsetBy(dx: 0, dy: lineHeight + (Self.sliderLineHeight - below.height) / 2)]
+            centered + [below.offsetBy(dx: 0, dy: lineHeight + (Self.sliderLineHeight - below.height) / 2)],
+            centered.count
         )
     }
 }
