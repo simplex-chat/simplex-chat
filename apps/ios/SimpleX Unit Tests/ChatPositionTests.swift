@@ -175,9 +175,10 @@ final class ChatPositionTests: XCTestCase {
         try await addNewerFillers()
         let live = try XCTUnwrap(newItem(events[0]))
         let next = try rowId(at: try index(of: live.id) - 1)
-        let liveTop = try -height(next) - 20
-        try await place(live.id, at: liveTop)
+        try await place(live.id, at: scrollView.insetTop)
+        try await place(live.id, at: scrollView.bounds.height / 2 - height(live.id))
         XCTAssertEqual(try topRow(), live.id)
+        XCTAssertGreaterThan(try -y(live.id), try height(next))
         ChatModel.shared.removeChatItem(try chatInfo(events[0]), live)
         try await update()
         XCTAssertEqual(try y(next), 0, accuracy: 0.5)
