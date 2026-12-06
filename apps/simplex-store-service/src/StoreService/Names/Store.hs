@@ -405,7 +405,8 @@ data NewRegistration = NewRegistration
     nrgOrder :: OrderFields,
     nrgReveal :: NameReveal,
     nrgYears :: Int,
-    nrgOrderHash :: OrderHash
+    nrgOrderHash :: OrderHash,
+    nrgListsAt :: Maybe UTCTime
   }
 
 -- | The invoice row is inserted by the caller, in the same transaction and before the registration.
@@ -828,7 +829,7 @@ createCodeRegistration db new@NewRegistration {nrgId = regId} PrepaidCode {pcId}
 
 -- | False when the registration would be a second live one for its commitment, or for its owner and label hash.
 insertRegistration :: DB.Connection -> NewRegistration -> NamePhase -> USDCents -> Maybe ServicePaymentMethod -> Maybe CodeId -> DisputeDays -> Maybe UTCTime -> UTCTime -> IO Bool
-insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal, nrgYears, nrgOrderHash} phase price method codeId days testerOpens now =
+insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal, nrgYears, nrgOrderHash, nrgListsAt} phase price method codeId days testerOpens now =
   (> 0)
     <$> executeChanging
       db
@@ -836,15 +837,15 @@ insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrg
           [sql|
         INSERT INTO @name_registrations
           (registration_id, version, label_hash, length, duration, owner, commitment, sealed, phase, years,
-           price, method, name_prepaid_code_id, dispute_days, live, order_hash, created_at, updated_at, agreed_terms, settled_at, selected_at, read_at, tester_opens_at,
+           price, method, name_prepaid_code_id, dispute_days, live, order_hash, created_at, updated_at, agreed_terms, settled_at, selected_at, read_at, tester_opens_at, sanctions_read_at,
            label, secret, contact_link, channel_link, intent_nonce, intent_deadline, intent_signature, accept_terms, accept_nonce, accept_signature)
-        VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?)
+        VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT DO NOTHING
       |]
       )
       ( (rid, initialVersion, ofLabelHash, nameLengthInt ofLength, int64 ofDuration, nrgOwner, ofCommitment, ofSealed, phase, nrgYears)
           :. (price, method, codeId, unDisputeDays days, BI True, nrgOrderHash, now, now)
-          :. (ofAgreedTerms, placedAt, placedAt, now, testerOpens)
+          :. (ofAgreedTerms, placedAt, placedAt, now, testerOpens, nrgListsAt)
           :. revealRow (Just nrgReveal)
       )
   where

@@ -317,7 +317,7 @@ testFind = withOwner $ \ctx@Ctx {cStore} -> do
   forM_ [1 .. 50 :: Int] $ \i -> do
     (_, code) <- issueCode ctx 8 2 id
     let o = order ("alicebakery" <> tshow i) (fromIntegral i)
-        new = NewRegistration {nrgId = oldOrder i, nrgOwner = ownerA, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerA o (OTCode $ pcCodeHash code)}
+        new = NewRegistration {nrgId = oldOrder i, nrgOwner = ownerA, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerA o (OTCode $ pcCodeHash code), nrgListsAt = Nothing}
     withTransaction cStore (\db -> createCodeRegistration db new code (addUTCTime (fromIntegral i) t0)) `shouldReturn` Right ()
   answerFree ctx "alicebakers"
   answerFree ctx "alicebakeri"
@@ -362,7 +362,7 @@ testFind = withOwner $ \ctx@Ctx {cStore} -> do
   forM_ [1, 2] $ \i -> do
     (_, code) <- issueCode ctx 8 2 id
     let o = order ("bobbakery" <> tshow i) (fromIntegral $ 100 + i)
-        new = NewRegistration {nrgId = listedOrder i, nrgOwner = ownerB, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB o (OTCode $ pcCodeHash code)}
+        new = NewRegistration {nrgId = listedOrder i, nrgOwner = ownerB, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB o (OTCode $ pcCodeHash code), nrgListsAt = Nothing}
     withTransaction cStore (\db -> createCodeRegistration db new code (addUTCTime (fromIntegral i) t0)) `shouldReturn` Right ()
   void $ registrationById ctx (listedOrder 1) >>= \r -> rewrite ctx r failedPhase
   listed <- findBody ctx keyB ownerBText (seconds orderTime) >>= postFind ctx

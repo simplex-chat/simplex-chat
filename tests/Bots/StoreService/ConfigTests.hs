@@ -88,6 +88,7 @@ badgeConfigTests = describe "store service config" $ do
   it "refuses an App Store Server API key missing a setting, or an http host" testAppleServerApiIncomplete
   it "refuses the App Store Sandbox or any other host but production with credit_test_purchases off" testAppleHostWithoutCredit
   it "refuses accept_unverified_store_receipts beside a real store verifier, also with credit_test_purchases = on" testDevUnverifiedBesideVerifier
+  it "reads [sanctions] addresses_file, absent by default, and refuses a key nothing reads" testSanctionsFile
   groupConfigTests
 
 fullIni :: T.Text
@@ -638,6 +639,15 @@ testHighSpeedWithNames = do
 parseIni :: T.Text -> IO (Either String ServiceConfig)
 parseIni t = withIni t readServiceConfig
 
+testSanctionsFile :: IO ()
+testSanctionsFile = do
+  Right ServiceConfig {sanctionsFile = absent} <- parseIni fullIni
+  absent `shouldBe` Nothing
+  Right ServiceConfig {sanctionsFile} <- parseIni (fullIni <> "[sanctions]\naddresses_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt\n")
+  sanctionsFile `shouldBe` Just "/var/lib/sanctioned-addresses/sanctioned-addresses.txt"
+  Left e <- parseIni (fullIni <> "[sanctions]\naddress_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt\n")
+  e `shouldBe` "nothing reads sanctions.address_file, and a mistyped [names], [chain] or [sanctions] setting would change what is sold: correct or remove it"
+
 groupConfigTests :: Spec
 groupConfigTests = describe "group config" $ do
   it "parses display_name and description" testGroupNameAndDescription
@@ -980,9 +990,9 @@ testNamesUnknownKeys = do
   unknownIn (namesIni (namesSection <> ["yeers = 3", "terms_version = 2026-10-23"]) (chainSection <> ["rpc = x"]))
     `shouldMatchList` ["names.yeers", "names.terms_version", "chain.rpc"]
   namesRefusal (namesSection <> ["yeers = 3", "terms_version = 2026-10-23"]) (chainSection <> ["rpc = x"])
-    `shouldReturn` "nothing reads names.yeers, names.terms_version, chain.rpc, and a mistyped [names] or [chain] setting would change what is sold: correct or remove it"
+    `shouldReturn` "nothing reads names.yeers, names.terms_version, chain.rpc, and a mistyped [names], [chain] or [sanctions] setting would change what is sold: correct or remove it"
   namesRefusal (namesSection <> ["code_only = on"]) chainSection
-    `shouldReturn` "nothing reads names.code_only, and a mistyped [names] or [chain] setting would change what is sold: correct or remove it"
+    `shouldReturn` "nothing reads names.code_only, and a mistyped [names], [chain] or [sanctions] setting would change what is sold: correct or remove it"
 
 testNamesCodesOnly :: IO ()
 testNamesCodesOnly = do

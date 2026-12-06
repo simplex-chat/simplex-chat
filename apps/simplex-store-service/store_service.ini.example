@@ -192,6 +192,12 @@ idle_seconds = 60
 ; transaction that needs more waits
 ;max_fee_per_gas = 5000000000
 
+; the hashes of the wallet addresses on the SECO, OFAC and UK sanctions lists, which a timer on the
+; server writes; read at startup and within 5 minutes of each change. A name order whose owner is
+; listed is answered 403 address_refused before any invoice. Unset, no address is screened
+;[sanctions]
+;addresses_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt
+
 ; the lowest level of the lines printed: trace, debug, info, note, warn or error. The service's
 ; routine lines are note, so warn and error hide them, the group's join link included. The level
 ; applies to the whole process, so below note the SMP agent's lines print too.

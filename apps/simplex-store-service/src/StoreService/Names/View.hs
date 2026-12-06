@@ -145,6 +145,7 @@ data NameRefusal
   | NRProviderUnavailable
   | NRTermsUnavailable {wait :: Maybe Int}
   | NREditPending
+  | NRAddressRefused
   deriving (Eq, Show)
 
 $(JQ.deriveToJSON (taggedObjectJSON $ J.camelTo2 '_' . dropPrefix "NR") {J.omitNothingFields = False} ''NameRefusal)

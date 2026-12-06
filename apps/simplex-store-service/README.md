@@ -1317,6 +1317,25 @@ rewrites the file without the entry. Both refuse an entry without letters or dig
 nothing changed while `unavailable_file` is not set. Without `[names]`, both answer that names are not
 enabled.
 
+### Sanctioned addresses
+
+`[sanctions] addresses_file` (none by default) holds the hashes of the wallet addresses on the SECO,
+OFAC and UK sanctions lists, which a timer on the server writes every 6 hours. Its first lines give
+each source and the time it was read, `# <source> <time> <count>`; each other line is
+`<hash> TAB <address> TAB <entries>`, the hash being `evm:` with the 20-byte key hash of an EVM or
+TRON address, or `btc:` with the key or script hash of a Bitcoin-family address. The service reads
+the file at startup and within 5 minutes of each change.
+
+The owner address of a name order, paid or with a code, is matched by its key hash when the order is
+made: a listed owner is answered `403 address_refused` before any invoice or code reservation, and
+the group is told the owner and the list entries. Each order records the oldest read time of the
+list's sources it was screened against, `sanctions_read_at`.
+
+A file that is missing, unreadable or malformed leaves the last list read in use. Such a file, a
+source read more than 2 days ago, and a list with no source are told to the group once while they
+last; sales continue. Without the setting no address is screened, and the service logs a warning at
+startup.
+
 ### Dispute days
 
 Each name the sponsor registers has a dispute period, within which the guardian or the controller's
