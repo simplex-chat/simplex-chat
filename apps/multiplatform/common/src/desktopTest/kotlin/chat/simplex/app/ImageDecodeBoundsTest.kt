@@ -326,7 +326,7 @@ class ImageDecodeBoundsTest {
   fun testWallpaperPickedInAnotherFormatIsSavedAsAJpegOfItsPixels() = withTempDir { dir ->
     chatResizeImage = { buffer, _, _ -> Base64.getEncoder().encodeToString(ByteArray(buffer.remaining()).also { buffer.get(it) }) }
     val picked = dir.resolve("picked.wbmp").toFile().apply { writeBytes(binaryImage(7, 5, "wbmp")) }
-    val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
+    val fileName = assertNotNull(runBlocking { savePickedWallpaperFile(picked.toURI()) })
     try {
       assertTrue(ImageFileType.JPEG.matches(File(getWallpaperFilePath(fileName)).readBytes()))
       assertEquals(7, assertNotNull(loadedWallpaper(fileName)).width)
@@ -339,7 +339,7 @@ class ImageDecodeBoundsTest {
   fun testWallpaperPickedAsCameraRawIsSavedAsAJpegOfThePlatformsConversion() {
     chatResizeImage = { buffer, _, _ -> Base64.getEncoder().encodeToString(ByteArray(buffer.remaining()).also { buffer.get(it) }) }
     pickedImageConversion = { _, _ -> ImageBitmap(1952, 1104) }
-    val fileName = assertNotNull(savePickedWallpaperFile(fixtureFile("raw/blackmagic.dng").toURI()))
+    val fileName = assertNotNull(runBlocking { savePickedWallpaperFile(fixtureFile("raw/blackmagic.dng").toURI()) })
     try {
       val saved = File(getWallpaperFilePath(fileName))
       assertTrue(ImageFileType.JPEG.matches(saved.readBytes()))
@@ -382,10 +382,10 @@ class ImageDecodeBoundsTest {
   }
 
   private fun assertPickedWallpaperIsSavedAsItsBytes(picked: File) {
-    val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
+    val fileName = assertNotNull(runBlocking { savePickedWallpaperFile(picked.toURI()) })
     try {
       assertContentEquals(picked.readBytes(), File(getWallpaperFilePath(fileName)).readBytes())
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(picked.toURI())), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+      assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(getWallpaperFilePath(fileName))), PREVIEW_PICTURE_SIZE)), core.opened.toList())
     } finally {
       removeWallpaperFile(fileName)
     }

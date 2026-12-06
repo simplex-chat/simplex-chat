@@ -375,9 +375,17 @@ fun copyInputStreamToFile(inputStream: InputStream, destFile: File, maxBytes: Lo
   }
 }
 
-fun savePickedWallpaperFile(uri: URI): String? =
-  if (readPickedPictureInfo(uri) is PictureResult.Unsupported) getBitmapFromUri(uri)?.let { saveWallpaperFile(it) }
-  else saveWallpaperFile(uri)
+suspend fun savePickedWallpaperFile(uri: URI): String? = withContext(Dispatchers.IO) {
+  val fileName = saveWallpaperFile(uri) ?: return@withContext null
+  val file = File(getWallpaperFilePath(fileName))
+  if (readPictureInfo(PictureKey(PictureSource.PickedFile(file), PREVIEW_PICTURE_SIZE)) is PictureResult.Unsupported) {
+    try {
+      pickedImageConversion(file, true)?.let { saveWallpaperFile(it) }
+    } finally {
+      file.delete()
+    }
+  } else fileName
+}
 
 fun saveWallpaperFile(uri: URI): String? {
   val destFileName = generateNewFileName("wallpaper", "jpg", File(getWallpaperFilePath("")))
