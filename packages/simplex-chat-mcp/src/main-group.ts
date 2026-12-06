@@ -16,6 +16,8 @@ const listKey = "simplexMcpList"
 const boardKey = "simplexMcpBoard"
 // spec: spec/api.md#session-board
 const boardAge = 23 * 3_600_000
+// spec: spec/api.md#session-board
+const summaryWaitMs = 1_000
 // spec: spec/architecture.md#main-group-maincommands
 const greeting = "I'm Claude. Each Claude Code session has its own group, and you get its invitation here. /sessions lists the sessions; /join N joins the group of session N."
 // spec: spec/api.md#main-group
@@ -63,6 +65,7 @@ interface Board {
 
 export class MainGroup {
   lost = false
+  summaryMs = summaryWaitMs
   private members: T.GroupMember[] = []
   private events: Promise<unknown> = Promise.resolve()
   private commands: Promise<unknown> = Promise.resolve()
@@ -180,7 +183,9 @@ export class MainGroup {
       }
       for (const entry of this.board.sessions) if (!sessions.some(({session}) => session === entry.session)) await this.deleteEntry(entry)
       const shown = sessions.filter(({session}) => entries.some(entry => entry.session === session))
-      const summary = await this.renderSummary(summaryText(shown), owned && entries.length > 0, posted, posted.length + moved.length > 0)
+      const followed = posted.length + moved.length > 0
+      if (followed) await new Promise(resolve => setTimeout(resolve, this.summaryMs))
+      const summary = await this.renderSummary(summaryText(shown), owned && entries.length > 0, posted, followed)
       await this.saveBoard({...(summary === undefined ? {} : {summary}), sessions: entries}, posted)
     })
   }

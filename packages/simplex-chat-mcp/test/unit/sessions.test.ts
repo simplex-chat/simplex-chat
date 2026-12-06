@@ -55,6 +55,7 @@ async function hubWith(chat: FakeChat, mainMembers: T.GroupMember[] = [self, ali
   const hub = new (Hub as unknown as HubConstructor)(chat.api(), user, root, 23, main, "SimpleX MCP")
   hub.machine = () => undefined
   hub.profileMs = 0
+  hub.main.summaryMs = 0
   await hub.main.load()
   await hub.main.start()
   return hub
@@ -3157,6 +3158,22 @@ describe("Main group", () => {
       {itemId: message, priority: 0, asNew: true},
       {itemId: message + 1, priority: -1, asNew: true},
     ])
+  })
+
+  it("moves the summary a set time after the sessions' messages that moved, so that its move is in a later second", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    hub.main.summaryMs = 200
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    await hub.showSessions()
+    const times: number[] = []
+    const update = chat.apiUpdateChatItem.bind(chat)
+    chat.apiUpdateChatItem = async (...args) => (times.push(Date.now()), update(...args))
+    one.onLine = undefined
+    await hub.showSessions()
+    expect(times).toHaveLength(2)
+    expect(times[1] - times[0]).toBeGreaterThanOrEqual(200)
   })
 
   it("posts a session's message again with priority 0 when the core refuses its edit at a change of its state", async () => {

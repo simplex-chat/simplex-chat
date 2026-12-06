@@ -1712,7 +1712,7 @@ sequenceDiagram
   S->>D: POST /permission
   D->>M: showBoard: 🟠 N · NAME: waiting for you, 1 approval
   M->>C: apiUpdateChatItem #35;M the message of N, priority 0 at a new emoji, as new
-  M->>C: apiUpdateChatItem #35;M the summary, priority -1, as new
+  M->>C: 1 s later: apiUpdateChatItem #35;M the summary, priority -1, as new
   C->>O: both moved to the end, unread; a notification for the message of N
   Note over D,M: an edit refused, as 30 hours after the post or the last move
   M->>C: apiDeleteChatItems #35;M the old item, broadcast
@@ -1724,7 +1724,7 @@ sequenceDiagram
 Notes:
 
 - The session process sends the absolute paths of Claude Code's record of its parent process, `CLAUDE_CONFIG_DIR` or `~/.claude`, then `sessions/PID.json`, and of Claude Code's global config, `CLAUDE_CONFIG_DIR` or `~`, then `.claude.json`. The SessionStart hook sends the transcript's path. The service keeps them in the session ([`startSession`](../src/session.ts), [`sessionStart`](../src/hook.ts), [`Service.onSession`, `applyTitle`](../src/service.ts)).
-- The summary is edited as new in each render that posts or edits a session's message, so it stays the last message of the board; an invitation or a reply follows it until the next such render ([`MainGroup.showBoard`, `renderSummary`](../src/main-group.ts)).
+- The summary is edited as new in each render that posts or edits a session's message, 1 s after them, so it stays the last message of the board: the core gives moves within one second the same time and orders them by item ID; an invitation or a reply follows it until the next such render ([`MainGroup.showBoard`, `renderSummary`](../src/main-group.ts)).
 - Claude Code writes `status` in its record at each change of its state: `busy` while a query runs or delegated work is active, `waiting` while a dialog or another request waits for the person, `idle` otherwise, and `shell` in place of `idle` while a background Bash task runs. It writes the file in place, so a read can find it half written; the hub then keeps the last status. The hub opens the record without blocking and reads only a regular file, and a render waits at most 1 s for a read; a slower read keeps the last status ([`Session.readRecord`, `recordStatus`](../src/hub.ts)).
 - Every pending card counts, whatever the status: a subagent's tool-use card has no dialog in the terminal, so the status stays `busy` while it waits. A card answered in the terminal stays, and counts, until the turn ends ([`Session.state`](../src/hub.ts)).
 - When the session process detaches, the session's permissions end and its message shows `⚪ N · NAME: stopped`. At the service's stop, the hub renders the board once more, with every session stopped, before it waits for the cancelled cards ([`Hub.stop`](../src/hub.ts)).
