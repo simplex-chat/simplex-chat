@@ -15,6 +15,11 @@ The user's decisions, each with the words it follows. All were made in the Simpl
 - Date: 2026-12-04
 - Words: "I just meant not to bundle team members as it requires some additional thinking."
 
+### D10. The release of the core
+- Decision: a library release from master as core 7.2.0.0, with simplexmq 7.2.0.0; 7.1.x stays the stable stream.
+- Date: 2026-12-05
+- Words: "yes, open, but it will be 7.2.0.0 in master, 7.1.x is stable stream, and it should update simplexmq too to 7.2.0.0 just tagged"
+
 ## Alerts
 
 ### D1 (Q1). Everything that stops Claude is important
