@@ -70,6 +70,7 @@ Claude Code plugin ([participants](#claude-code-plugin-flows)):
 41. [A tool prompt of the PermissionRequest hook](#41-a-tool-prompt-of-the-permissionrequest-hook)
 42. [Claude's question, a plan and an MCP server's link](#42-claudes-question-a-plan-and-an-mcp-servers-link)
 43. [A failed turn and a waiting Claude Code](#43-a-failed-turn-and-a-waiting-claude-code)
+44. [A goal in the session group](#44-a-goal-in-the-session-group)
 
 ---
 
@@ -1665,6 +1666,7 @@ sequenceDiagram
   CC->>SS: SessionStart {source: compact, model}
   SS->>D: POST /title without model
   CC->>HK: PostCompact {trigger, compact_summary}, agent_id for a subagent since 2.1.323
+  HK->>D: POST /turn {compacted: true}, without agent_id: the session's goal is added to its next reminder
   CC->>T: compact_boundary {timestamp, compactMetadata}, at once, or with the next request's records during a turn
   HK->>T: the tail of 4 MiB, every second, up to 120 times
   HK->>D: POST /turn {note}
@@ -1675,7 +1677,7 @@ Notes:
 
 - Claude Code runs the PostCompact hooks after each compaction of the session's conversation and of its subagents' conversations, with `trigger` `auto` or `manual`. Since Claude Code 2.1.323 a subagent's input has `agent_id`, and the hook sends nothing for it ([`eventFields`, `compactionNote`](../src/hook.ts)).
 - The boundary is the last entry of type `system` and subtype `compact_boundary` without `isSidechain`, whose `timestamp` is no earlier than 60 s before the hook started and no later than 5 s after it. Claude Code creates it before it runs the PostCompact hooks. It writes the boundary of a compaction during a turn to the transcript with the records of the next request, a few seconds later, and the boundary of `/compact` and of an idle session at once. A subagent's boundary is written to the subagent's own transcript, so before 2.1.323 the hook reads for 2 minutes and sends nothing for a subagent's compaction. The upper bound keeps such a hook from taking the boundary of a compaction of the session's conversation that ends during its reads. A tail is decoded only when its bytes contain `"compact_boundary"` ([`recentBoundary`, `boundaryMarker`, `compactionAge`, `compactionSkew`](../src/hook.ts)).
-- The note is `⚙️ Context summarised `, then `on request` for `trigger` `manual` and `automatically` otherwise, then `: PRE → POST tokens` from `preTokens` and `postTokens` of the boundary's `compactMetadata`, in the compact notation of `Intl.NumberFormat`. Claude posts it silent and without a quote, as the notes of [flow 31](#31-a-prompt-of-claude-code). Without a note the hook sends no request ([`compactionNote`, `tokenCount`](../src/hook.ts), [`Session.turn`](../src/hub.ts)).
+- The note is `⚙️ Context summarised `, then `on request` for `trigger` `manual` and `automatically` otherwise, then `: PRE → POST tokens` from `preTokens` and `postTokens` of the boundary's `compactMetadata`, in the compact notation of `Intl.NumberFormat`. Claude posts it silent and without a quote, as the notes of [flow 31](#31-a-prompt-of-claude-code). Without a note the hook sends no request after `compacted` ([`compactionNote`, `tokenCount`](../src/hook.ts), [`Session.turn`](../src/hub.ts), [flow 44](#44-a-goal-in-the-session-group)).
 - After a compaction Claude Code runs the SessionStart hooks with `source: compact` and the model of the compacted conversation, which is a subagent's model for a subagent's compaction. The SessionStart hook sends `/title` without the model then, so the group's description keeps the session's model ([`sessionStart`](../src/hook.ts)).
 
 Source: [`sessionStart`, `turn`, `eventFields`, `compactionNote`, `recentBoundary`, `findInTranscript`, `readTail`](../src/hook.ts), the `PostCompact` entry of [`hooks`](../hooks/hooks.json).
@@ -2056,3 +2058,74 @@ sequenceDiagram
 ```
 
 Source: [`eventFields`, `failureOf`, `continued`, `menuOpen`](../src/hook.ts), [`Session.turn`, `fail`, `waits`, `failureLine`](../src/hub.ts).
+
+## 44. A goal in the session group
+
+`/goal TEXT`, an answer and its reminder:
+
+```mermaid
+sequenceDiagram
+  participant O as Owner
+  participant N as Session N
+  participant S as Session server
+  participant CC as Claude Code
+  participant HK as Stop hook
+  participant R as Claude Code's record
+  O->>N: /goal TEXT
+  N->>N: delivery chain: parseGoal, goalCommand, setGoal
+  N->>S: prompt line /goal TEXT, from the owner
+  N->>N: goal active, TEXT, 0 turns, in the group's custom data
+  N->>O: ✅ reaction, or !- ✅ Goal set! while reactions are refused
+  S->>CC: notifications/claude/channel
+  CC->>HK: Stop {last_assistant_message, prompt_id}
+  HK->>HK: the transcript: model, usage, toolUses
+  HK->>N: POST /turn {answer, usage, toolUses}
+  N->>O: the answer, its last part with priority 1
+  N->>N: afterAnswer: turns + 1, count, reminder due
+  N->>R: readStatus, every 2 s
+  R-->>N: idle
+  N->>O: !- ↻ goal reminder!, priority -1, quoting /goal TEXT
+  N->>S: prompt line from Claude: > /goal TEXT, the reminder text, replyTo the goal's message
+  S->>CC: notifications/claude/channel
+```
+
+A report, the pause and the resumption:
+
+```mermaid
+sequenceDiagram
+  participant O as Owner
+  participant N as Session N
+  participant S as Session server
+  participant CC as Claude Code
+  CC->>S: tools/call goal {status: blocked, reason}
+  S->>N: POST /call goal
+  N->>N: report: kept in the goal, or dropped for a goal set after the turn's start
+  N-->>CC: {}
+  CC->>N: Stop: the answer
+  N->>O: the answer, then !- goal blocked: REASON!, priority 1, quoting the goal's message
+  O->>N: a message, reply, reaction or edit
+  N->>S: the prompt, as for any member
+  N->>O: !- ▶️ Goal resumed!, priority -1, quoting the goal's message
+  Note over N: the third answer in a row to reminders without a tool use
+  N->>O: !- ⏸️ Goal paused: 3 turns without a tool use. Send a message here to continue.!, priority 1
+```
+
+A background command, a summary of the context and a new context:
+
+```mermaid
+sequenceDiagram
+  participant N as Session N
+  participant R as Claude Code's record
+  participant HK as Hooks
+  participant O as Owner
+  N->>R: readStatus after an answer
+  R-->>N: shell
+  N->>N: reminder held until 30 minutes later, then 1 hour, then 2 hours after each check-in
+  N->>O: at that time, while still shell: !- ↻ goal reminder!, and the check-in to Claude
+  HK->>N: PostCompact: POST /turn {compacted}, before the search for the note
+  HK->>N: SessionStart after /clear or /resume: POST /title {newContext}
+  N->>N: resendGoal: the next reminder ends with The goal: and TEXT
+  Note over N: an attachment, the last detach, a failed turn and a failed post drop the reminder
+```
+
+Source: [`turn`, `postTurn`, `sessionStart`, `answerRecord`, `usageOf`](../src/hook.ts), [`goalTool`, `AgentTools.report`](../src/tools.ts), [`parseGoal`](../src/control.ts), [`Session.goalCommand`, `setGoal`, `editGoal`, `dropGoal`, `report`, `afterAnswer`, `resumeGoal`, `followReminder`, `sendReminder`, `dropReminder`, `resendGoal`](../src/hub.ts), [`Service.applyTitle`](../src/service.ts).
