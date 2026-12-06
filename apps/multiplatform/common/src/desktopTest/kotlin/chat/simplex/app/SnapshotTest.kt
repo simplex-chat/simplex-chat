@@ -83,6 +83,7 @@ private val previewScenes = listOf(
   SnapshotScene("ChatView.PreviewGroupChatLayoutTerminalSession") { PreviewGroupChatLayoutTerminalSession() },
   SnapshotScene("ChatView.PreviewUnreadScrollButtons") { PreviewUnreadScrollButtons() },
   SnapshotScene("ChatView.PreviewPinnedItemsBar") { PreviewPinnedItemsBar() },
+  SnapshotScene("ChatView.PreviewGroupChatLayoutPinned") { PreviewGroupChatLayoutPinned() },
   SnapshotScene("ComposeFileView.PreviewComposeFileView") { PreviewComposeFileView() },
   SnapshotScene("ComposeVoiceView.PreviewComposeAudioView") { PreviewComposeAudioView() },
   SnapshotScene("ContextItemView.PreviewContextItemView") { PreviewContextItemView() },

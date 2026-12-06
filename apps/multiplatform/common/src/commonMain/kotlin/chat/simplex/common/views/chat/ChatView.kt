@@ -4096,12 +4096,17 @@ fun PreviewGroupChatLayout() = GroupChatLayoutPreview(
 )
 
 @Composable
-private fun GroupChatLayoutPreview(chatItems: List<ChatItem>) = BubblePreview {
+private fun GroupChatLayoutPreview(chatItems: List<ChatItem>, pinnedItems: List<ChatItem> = emptyList()) = BubblePreview {
   SimpleXTheme {
     val unreadCount = remember { mutableStateOf(chatItems.count { it.isRcvNew }) }
     val searchValue = remember { mutableStateOf("") }
     ChatLayout(
-      chatsCtx = remember { ChatModel.ChatsContext(secondaryContextFilter = null).also { it.chatItems.replaceAll(chatItems) } },
+      chatsCtx = remember {
+        ChatModel.ChatsContext(secondaryContextFilter = null).also {
+          it.chatItems.replaceAll(chatItems)
+          it.pinnedItems.value = pinnedItems
+        }
+      },
       remoteHostId = remember { mutableStateOf(null) },
       chat = remember { mutableStateOf(Chat.sampleData.copy(chatInfo = ChatInfo.Group.sampleData)) },
       unreadCount = unreadCount,
@@ -4326,6 +4331,25 @@ fun PreviewUnreadScrollButtons() {
       }
     }
   }
+}
+
+@Preview
+@Composable
+fun PreviewGroupChatLayoutPinned() {
+  val items = pinnedChatPreview()
+  GroupChatLayoutPreview(items, pinnedItems = items.filter { it.meta.pinnedAt != null }.sortedByDescending { it.meta.pinnedAt })
+}
+
+private fun pinnedChatPreview(): List<ChatItem> {
+  val bob = previewMember(2, "bob")
+  fun pinnedAt(item: ChatItem, seconds: Int) = item.copy(meta = item.meta.copy(pinnedAt = previewDate.plus(seconds, DateTimeUnit.SECOND)))
+  return listOf(
+    pinnedAt(previewSnd(1, 0, "Welcome! Please read the rules first."), 130),
+    pinnedAt(previewRcv(2, bob, 60, previewText("Meeting on Friday at 10:00")), 120),
+    previewRcv(3, bob, 120, CIContent.RcvMsgPin(CIMsgPin(pinned = true, pinnedItemId = 2))),
+    previewSnd(4, 130, "").copy(content = CIContent.SndMsgPin(CIMsgPin(pinned = true, pinnedItemId = 1))),
+    previewRcv(5, bob, 180, previewText("Thanks, see you on Friday"))
+  )
 }
 
 @Preview
