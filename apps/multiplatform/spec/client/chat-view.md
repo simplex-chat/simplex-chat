@@ -285,15 +285,17 @@ The pictures that messages contain as base64 are drawn by `rememberBase64ImagePa
 previews of images, videos and links, quoted pictures, profile pictures and the pictures of chat links. A picture in
 the cache of decoded pictures is drawn at once. Any other picture is decoded by the core in its sandbox
 (`chat_image_open_data_uri`), in every format that the sandbox decodes, on background threads (`pictureDecoder`); until
-it is decoded, the picture's area is blank and has the size of the decoded picture read from its header for a PNG or JPEG
-within 4320 × 4320 (`base64BitmapSize`, read in Kotlin from the PNG or JPEG header of the data URI), and 1024 × 1024
-otherwise; the other parts of the item, such as file status icons, are drawn meanwhile. The pictures of chat
+it is decoded, the picture's area is blank and has the size of the decoded picture read from its header for a PNG,
+JPEG, GIF, WebP, BMP or TIFF within 4320 × 4320 (`base64BitmapSize`, read in Kotlin from the header of the data URI: the
+PNG IHDR chunk, the JPEG frame header, the GIF logical screen, the canvas of a WebP's VP8, VP8L or VP8X chunk, the BMP
+DIB header, and the image width and length of the first TIFF directory), and 1024 × 1024 otherwise; the other parts of
+the item, such as file status icons, are drawn meanwhile. The pictures of chat
 items are decoded on the same threads, at most 2 at once in a 32-bit Android process and 4 elsewhere
 (`pictureDecoderThreads`); a picture that several views load at once is decoded once (`loadPicture`). A picture whose view
 leaves the composition before its decoding starts is not decoded. A picture whose header is readable keeps the header's
 size until it is decoded: when its decoding fails, the error picture is drawn at that size, and a decoded picture takes
 the size of its bitmap, which differs from the header's for a JPEG that the core rotates by its EXIF orientation
-(`Base64ImagePainter.intrinsicSize`). Pictures are decoded within 1024 × 1024
+(`Base64ImagePainter.intrinsicSize`); the error picture of a picture without a readable header is drawn at its own size. Pictures are decoded within 1024 × 1024
 (`PREVIEW_PICTURE_SIZE`). The cache of decoded pictures (`decodedPictures`), keyed by the picture's source and size,
 the source of a chat file with the file's length and modification time, so that a file written under the name of a
 deleted one is decoded again, also holds the pictures of chat items; it holds up to 1000 entries and 64 MB of bitmap memory and data URIs, and keeps

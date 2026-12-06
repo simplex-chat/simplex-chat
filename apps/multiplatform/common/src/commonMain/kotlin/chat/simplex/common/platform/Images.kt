@@ -27,10 +27,14 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.File
 import java.net.URI
+import java.nio.ByteOrder
+import java.nio.ByteOrder.BIG_ENDIAN
+import java.nio.ByteOrder.LITTLE_ENDIAN
 import java.util.Base64
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal expect val errorImageBitmap: ImageBitmap
@@ -272,8 +276,53 @@ private fun dataUriBytes(uri: String): ByteArray? =
 internal fun pictureHeaderSize(data: ByteArray): IntSize? = when {
   ImageFileType.PNG.matches(data) && data.size >= 24 && String(data, 12, 4, Charsets.US_ASCII) == "IHDR" -> IntSize(data.int32At(16), data.int32At(20))
   ImageFileType.JPEG.matches(data) -> jpegFrameSize(data)
+  ImageFileType.GIF.matches(data) -> sizeOf(data.uintAt(6, 2, LITTLE_ENDIAN), data.uintAt(8, 2, LITTLE_ENDIAN))
+  ImageFileType.WEBP.matches(data) -> webpCanvasSize(data)
+  ImageFileType.BMP.matches(data) -> bmpSize(data)
+  ImageFileType.TIFF.matches(data) -> tiffSize(data)
   else -> null
 }
+
+private fun webpCanvasSize(data: ByteArray): IntSize? = when (data.asciiAt(12, 4)) {
+  "VP8 " -> sizeOf(data.uintAt(26, 2, LITTLE_ENDIAN)?.and(0x3FFF), data.uintAt(28, 2, LITTLE_ENDIAN)?.and(0x3FFF))
+  "VP8L" -> data.uintAt(21, 4, LITTLE_ENDIAN)?.let { IntSize((it and 0x3FFF) + 1, (it ushr 14 and 0x3FFF) + 1) }
+  "VP8X" -> sizeOf(data.uintAt(24, 3, LITTLE_ENDIAN)?.plus(1), data.uintAt(27, 3, LITTLE_ENDIAN)?.plus(1))
+  else -> null
+}
+
+private fun bmpSize(data: ByteArray): IntSize? =
+  if (data.uintAt(14, 4, LITTLE_ENDIAN) == BMP_CORE_HEADER_SIZE) sizeOf(data.uintAt(18, 2, LITTLE_ENDIAN), data.uintAt(20, 2, LITTLE_ENDIAN))
+  else sizeOf(data.uintAt(18, 4, LITTLE_ENDIAN), data.uintAt(22, 4, LITTLE_ENDIAN)?.let { abs(it) })
+
+private fun tiffSize(data: ByteArray): IntSize? {
+  val byteOrder = if (data[0] == 'I'.code.toByte()) LITTLE_ENDIAN else BIG_ENDIAN
+  val directory = data.uintAt(4, 4, byteOrder) ?: return null
+  val entries = data.uintAt(directory, 2, byteOrder) ?: return null
+  val values = (0 until entries).associate { i ->
+    val entry = directory + 2 + 12 * i
+    data.uintAt(entry, 2, byteOrder) to when (data.uintAt(entry + 2, 2, byteOrder)) {
+      TIFF_SHORT -> data.uintAt(entry + 8, 2, byteOrder)
+      TIFF_LONG -> data.uintAt(entry + 8, 4, byteOrder)
+      else -> null
+    }
+  }
+  return sizeOf(values[TIFF_IMAGE_WIDTH], values[TIFF_IMAGE_LENGTH])
+}
+
+private fun sizeOf(width: Int?, height: Int?): IntSize? = if (width != null && height != null) IntSize(width, height) else null
+
+private fun ByteArray.uintAt(pos: Int, bytes: Int, byteOrder: ByteOrder): Int? =
+  if (pos < 0 || pos > size - bytes) null
+  else (0 until bytes).fold(0) { value, i -> value shl 8 or uint8At(pos + if (byteOrder == LITTLE_ENDIAN) bytes - 1 - i else i) }
+
+private fun ByteArray.asciiAt(pos: Int, length: Int): String? =
+  if (pos < 0 || pos > size - length) null else String(this, pos, length, Charsets.US_ASCII)
+
+private const val BMP_CORE_HEADER_SIZE = 12
+private const val TIFF_SHORT = 3
+private const val TIFF_LONG = 4
+private const val TIFF_IMAGE_WIDTH = 256
+private const val TIFF_IMAGE_LENGTH = 257
 
 private fun jpegFrameSize(data: ByteArray): IntSize? {
   var pos = 2
@@ -302,14 +351,14 @@ internal fun fitWithin(box: IntSize, size: IntSize): IntSize {
 }
 
 @Stable
-class Base64ImagePainter internal constructor(private val pictureSize: IntSize, bitmap: ImageBitmap?) : Painter() {
+class Base64ImagePainter internal constructor(private val pictureSize: IntSize?, bitmap: ImageBitmap?) : Painter() {
   internal constructor(bitmap: ImageBitmap) : this(IntSize(bitmap.width, bitmap.height), bitmap)
 
   var bitmap: ImageBitmap? by mutableStateOf(bitmap)
     internal set
 
   override val intrinsicSize: Size
-    get() = (bitmap?.takeIf { it !== errorImageBitmap }?.let { IntSize(it.width, it.height) } ?: pictureSize).toSize()
+    get() = (bitmap?.takeIf { it !== errorImageBitmap || pictureSize == null }?.let { IntSize(it.width, it.height) } ?: pictureSize ?: PREVIEW_PICTURE_SIZE).toSize()
 
   override fun DrawScope.onDraw() {
     bitmap?.let { drawImage(it, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())) }
@@ -323,7 +372,7 @@ fun rememberBase64ImagePainter(base64ImageString: String): Base64ImagePainter {
     if (decoded != null && decoded !== errorImageBitmap) {
       Base64ImagePainter(decoded)
     } else {
-      Base64ImagePainter(base64BitmapSize(base64ImageString) ?: PREVIEW_PICTURE_SIZE, decoded)
+      Base64ImagePainter(base64BitmapSize(base64ImageString), decoded)
     }
   }
   LaunchedEffect(painter) {
