@@ -32,6 +32,7 @@ interface FakeSession extends SessionLike {
   calls: string[]
   turns: unknown[]
   notes: string[]
+  alerts: string[]
 }
 
 function deferred<T = void>() {
@@ -75,6 +76,7 @@ function deps(root: string) {
         calls: [],
         turns: [],
         notes: [],
+        alerts: [],
         busy: () => busy.has(number),
         rename: async (newName: string) => {
           agent.displayName = `${number} · ${newName}`
@@ -90,8 +92,9 @@ function deps(root: string) {
         turn: async request => {
           agent.turns.push(request)
         },
-        postNote: async text => {
+        postNote: async (text, priority) => {
           agent.notes.push(text)
+          if (priority === 1) agent.alerts.push(text)
         },
         endPermissions: () => {
           agent.turns.push("ended")
@@ -977,9 +980,10 @@ describe("service", () => {
     restarted.starts.set(300, undefined)
     await registerFrom(301)
     expect([agents[0].notes, restarted.agents[0].notes]).toEqual([["▶️ Claude Code started (process 300)."], ["⏹️ Claude Code ended (process 300).", "▶️ Claude Code started (process 301)."]])
+    expect(restarted.agents[0].alerts).toEqual([])
   })
 
-  it("posts a line once when the Claude Code process of a session has ended after its attachment closed, and none when the process attaches again", async () => {
+  it("posts a line once with priority 1 when the Claude Code process of a session has ended after its attachment closed, and none when the process attaches again", async () => {
     storeSession(id1, 1, "app")
     const {d, agents, starts} = deps(root)
     service = await Service.start(d, readDefaultConfig)
@@ -998,6 +1002,7 @@ describe("service", () => {
     await until(() => agents[0].notes.length === 2)
     await registerFrom(301)
     expect(agents[0].notes).toEqual(["▶️ Claude Code started (process 300).", "⏹️ Claude Code ended (process 300).", "▶️ Claude Code started (process 301)."])
+    expect(agents[0].alerts).toEqual(["⏹️ Claude Code ended (process 300)."])
   })
 
   it("posts no ended line while the start time of the process of a session can't be read after its attachment closed, and posts it once the process is gone", async () => {

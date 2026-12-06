@@ -23,7 +23,8 @@ schemaMigrations =
     ("20260925_badge_store_receipts", m20260925_badge_store_receipts, Just down_m20260925_badge_store_receipts),
     ("20261012_badge_subscriptions", m20261012_badge_subscriptions, Just down_m20261012_badge_subscriptions),
     ("20261013_names", m20261013_names, Just down_m20261013_names),
-    ("20261201_listed_reports", m20261201_listed_reports, Just down_m20261201_listed_reports)
+    ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale),
+    ("20261206_listed_reports", m20261206_listed_reports, Just down_m20261206_listed_reports)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -558,8 +559,43 @@ DROP TABLE @name_registrations;
 DROP TABLE @name_prepaid_codes;
 |]
 
-m20261201_listed_reports :: Query
-m20261201_listed_reports =
+m20261202_names_sale :: Query
+m20261202_names_sale =
+  withPrefix
+    servicePrefix
+    [sql|
+CREATE TABLE @name_sale(
+  sale_on INTEGER NOT NULL
+) STRICT;
+
+INSERT INTO @name_sale (sale_on) VALUES (1);
+
+ALTER TABLE @name_registrations ADD COLUMN tester_opens_at TEXT;
+
+DROP INDEX @idx_name_registrations_held_label;
+
+CREATE UNIQUE INDEX @idx_name_registrations_held_label ON @name_registrations(label_hash) WHERE live = 1 AND phase NOT IN ('unpaid', 'waiting');
+|]
+
+down_m20261202_names_sale :: Query
+down_m20261202_names_sale =
+  withPrefix
+    servicePrefix
+    [sql|
+DELETE FROM @name_registrations
+WHERE method IS NOT NULL AND NOT EXISTS (SELECT 1 FROM @name_invoices ni WHERE ni.registration_id = @name_registrations.registration_id);
+
+DROP INDEX @idx_name_registrations_held_label;
+
+CREATE UNIQUE INDEX @idx_name_registrations_held_label ON @name_registrations(label_hash) WHERE live = 1 AND phase <> 'unpaid';
+
+ALTER TABLE @name_registrations DROP COLUMN tester_opens_at;
+
+DROP TABLE @name_sale;
+|]
+
+m20261206_listed_reports :: Query
+m20261206_listed_reports =
   withPrefix
     servicePrefix
     [sql|
@@ -569,8 +605,8 @@ CREATE TABLE @name_listed_reports(
 ) STRICT;
 |]
 
-down_m20261201_listed_reports :: Query
-down_m20261201_listed_reports =
+down_m20261206_listed_reports :: Query
+down_m20261206_listed_reports =
   withPrefix
     servicePrefix
     [sql|

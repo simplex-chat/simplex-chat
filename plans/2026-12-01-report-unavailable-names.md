@@ -49,7 +49,7 @@ stateDiagram-v2
 
 ## Schema
 
-Migration `20261201_listed_reports`, SQLite and Postgres:
+Migration `20261206_listed_reports`, SQLite and Postgres:
 
 ```
 name_listed_reports
@@ -101,13 +101,13 @@ StoreService.Names.Worker
 
 ## Order
 
-A migration dated before 20261201, such as `20261125_invoice_address_proof` of #8344, is deployed first or
+A migration dated before 20261206, such as `20261125_invoice_address_proof` of #8344, is deployed first or
 renamed to a later date: a service does not start on a database where a later migration ran before it.
 
 ## Rollback
 
 An earlier build does not start on the migrated database with `--yes-migrate`. Run once without it, it asks
-to roll back `20261201_listed_reports`, and starts after `y`.
+to roll back `20261206_listed_reports`, and starts after `y`.
 
 ## Tests
 

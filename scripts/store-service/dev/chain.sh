@@ -140,6 +140,18 @@ accept_unverified_store_receipts = off
 ;api_key = replace-me
 ;store_id = replace-me
 ;webhook_secret = replace-me
+
+; the same for name orders, whose webhooks are /webhooks/names/stripe and /webhooks/names/btcpay
+;[names_stripe]
+;secret_key = rk_test_replace-me
+;publishable_key = pk_test_replace-me
+;webhook_secret = whsec_replace-me
+
+;[names_btcpay]
+;host = https://127.0.0.1
+;api_key = replace-me
+;store_id = replace-me
+;webhook_secret = replace-me
 INI
   chown "$USER_UID:$USER_GID" "$CONFIG_DIR" "$tmp"
   chmod 700 "$CONFIG_DIR"
