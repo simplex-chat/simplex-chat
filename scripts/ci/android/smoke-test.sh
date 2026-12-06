@@ -429,9 +429,11 @@ console_command() {
   local x y
   open_settings
   for _ in 1 2 3 4; do
-    "$ui" click-text "Developer tools" 5 && break
+    read -r x y < <("$ui" text | sed -n -E 's/^([0-9]+),([0-9]+) [0-9]+\.[0-9]+\.[0-9]+.* \([0-9]+\)$/\1 \2/p') && break
     "$ui" scroll 540 1600 down
   done
+  "$ui" click "$x" "$y"
+  "$ui" click-text "Developer tools" 10
   "$ui" click-text "Chat console" 10
   read -r x y < <("$ui" tree | sed -n -E 's/^EditText .* at ([0-9]+),([0-9]+) size ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/p' | awk '{ print $1 + int($3 / 2), $2 + int($4 / 2) }' | tail -n 1)
   "$ui" click "$x" "$y"
