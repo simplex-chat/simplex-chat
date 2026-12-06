@@ -24,6 +24,7 @@ struct FramedCIVoiceView: View {
     @State var audioPlayer: AudioPlayer? = nil
     @State var playbackState: VoiceMessagePlaybackState = .noPlayback
     @State var playbackTime: TimeInterval? = nil
+    @State var playbackSpeed: PlaybackSpeed = .x1
 
     @Binding var allowMenu: Bool
 
@@ -41,6 +42,7 @@ struct FramedCIVoiceView: View {
                 audioPlayer: $audioPlayer,
                 playbackState: $playbackState,
                 playbackTime: $playbackTime,
+                playbackSpeed: $playbackSpeed,
                 allowMenu: $allowMenu,
                 sizeMultiplier: 1
             )
@@ -50,7 +52,11 @@ struct FramedCIVoiceView: View {
                 playbackTime: $playbackTime
             )
             .foregroundColor(theme.colors.secondary)
-            .frame(width: 50, alignment: .leading)
+            .fixedSize()
+            .frame(minWidth: 50, alignment: .leading)
+            if .playing == playbackState || (playbackTime ?? 0) > 0 {
+                PlaybackSpeedButton(speed: $playbackSpeed, fill: chatItemFrameContextColor(chatItem, theme))
+            }
             if .playing == playbackState || (playbackTime ?? 0) > 0 || !allowMenu {
                 playbackSlider()
             }

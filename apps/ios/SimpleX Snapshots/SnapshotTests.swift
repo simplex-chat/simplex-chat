@@ -227,6 +227,25 @@ final class SnapshotTests: XCTestCase {
         XCTAssertEqual(voiceMessageTime_(TimeInterval(Int.max)), "00:00")
     }
 
+    @MainActor
+    func testVoicePlaybackKeepsPlayButtonAndTimeInPlace() throws {
+        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let theme = snapshotTheme(false)
+        CurrentColors = theme
+        let appTheme = theme.toAppTheme()
+        for terminal in [false, true] {
+            for dir in [CIDirection.directRcv, .directSnd] {
+                let states: [(VoiceMessagePlaybackState, PlaybackSpeed)] = [(.noPlayback, .x1), (.playing, .x1), (.playing, .x1_4)]
+                let edges = try states.map { state, speed in
+                    try voiceEdges(renderView(voicePlayback(111, dir, state, speed, terminal: terminal), appTheme, in: windowScene), endAligned: dir.sent && !terminal)
+                }
+                XCTAssertEqual(edges[1], edges[0], "terminal \(terminal), sent \(dir.sent), 1×")
+                XCTAssertEqual(edges[2], edges[0], "terminal \(terminal), sent \(dir.sent), 1.4×")
+            }
+        }
+    }
+
     func testIceCandidateIndexValidation() async {
         let responses = CallResponses()
         let client = WebRTCClient({ await responses.add($0) }, .constant(nil))
@@ -653,6 +672,70 @@ private func windowImage(_ window: UIWindow) -> UIImage {
     }
 }
 
+@MainActor
+private func renderView(_ view: some View, _ theme: AppTheme, in windowScene: UIWindowScene) -> UIImage {
+    let width = windowScene.screen.bounds.width
+    let window = UIWindow(windowScene: windowScene)
+    window.overrideUserInterfaceStyle = .light
+    window.rootViewController = UIHostingController(rootView: view.environmentObject(ChatModel.shared).environmentObject(theme).frame(width: width))
+    window.frame = CGRect(x: 0, y: 0, width: width, height: 120)
+    window.isHidden = false
+    settle()
+    removeAnimations(window.layer)
+    let image = windowImage(window)
+    window.isHidden = true
+    window.rootViewController = nil
+    return image
+}
+
+private func voiceEdges(_ image: UIImage, endAligned: Bool) throws -> [Int] {
+    let pixels = try VoicePixels(image)
+    let drawn = (0..<pixels.width).filter { x in (0..<pixels.height).contains { pixels.drawn(x, $0) } }
+    let circleStart = try XCTUnwrap(endAligned ? drawn.last.map { $0 - 55 } : drawn.first)
+    let circleRows = (0..<pixels.height).filter { pixels.drawn(circleStart + 3, $0) }
+    let text = (0..<pixels.width).filter { x in circleRows.contains { pixels.text(x, $0) } }
+    if endAligned {
+        var timeStart = try XCTUnwrap(text.last { $0 < circleStart })
+        while let next = text.last(where: { $0 < timeStart && timeStart - $0 <= 4 }) {
+            timeStart = next
+        }
+        return [circleStart, timeStart]
+    }
+    return [circleStart, try XCTUnwrap(text.first { $0 > circleStart + 55 })]
+}
+
+private struct VoicePixels {
+    let width: Int
+    let height: Int
+    private let rgba: [UInt8]
+
+    init(_ image: UIImage) throws {
+        let cgImage = try XCTUnwrap(image.cgImage)
+        width = cgImage.width
+        height = cgImage.height
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        rgba.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: cgImage.width, height: cgImage.height, bitsPerComponent: 8, bytesPerRow: cgImage.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
+        }
+        self.rgba = rgba
+    }
+
+    func drawn(_ x: Int, _ y: Int) -> Bool {
+        channels(x, y).contains { $0 < 247 }
+    }
+
+    func text(_ x: Int, _ y: Int) -> Bool {
+        let c = channels(x, y)
+        return c.allSatisfy { $0 < 200 } && c.max()! - c.min()! < 40
+    }
+
+    private func channels(_ x: Int, _ y: Int) -> [Int] {
+        let i = (y * width + x) * 4
+        return [Int(rgba[i]), Int(rgba[i + 1]), Int(rgba[i + 2])]
+    }
+}
+
 private struct SnapshotScene {
     var name: String
     var height: CGFloat? = nil
@@ -854,6 +937,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(UserPickerUnread_Previews.self, fitting: true),
         SnapshotScene(VerifyCodeView_Previews.self, device: true),
         SnapshotScene(VersionView_Previews.self),
+        SnapshotScene(VoicePlayback_Previews.self, allSizes: true),
         SnapshotScene(WhySimpleX_Previews.self),
         SnapshotScene(YourServersView_Previews.self)
     ]
@@ -1133,6 +1217,75 @@ struct ClassicChainAddresses_Previews: PreviewProvider {
 struct TerminalChainAddresses_Previews: PreviewProvider {
     static var previews: some View {
         SnapshotFixtures().chainAddresses(terminal: true)
+    }
+}
+
+struct VoicePlayback_Previews: PreviewProvider {
+    static var previews: some View {
+        VStack(spacing: 8) {
+            voicePlayback(101, .directRcv, .noPlayback, .x1)
+            voicePlayback(102, .directRcv, .playing, .x1)
+            voicePlayback(103, .directRcv, .playing, .x1_4)
+            voicePlayback(104, .directRcv, .paused, .x0_7)
+            voicePlayback(105, .directSnd, .noPlayback, .x1)
+            voicePlayback(106, .directSnd, .playing, .x1_4)
+            FramedVoicePlayback(chatItem: voiceItem(107, .directRcv))
+            voicePlayback(108, .directRcv, .playing, .x1_4, smallViewSize: 36)
+            voicePlayback(109, .directRcv, .playing, .x1, terminal: true)
+            voicePlayback(110, .directSnd, .playing, .x1_4, terminal: true)
+        }
+    }
+}
+
+private func voiceItem(_ id: Int64, _ dir: CIDirection) -> ChatItem {
+    ChatItem(
+        chatDir: dir,
+        meta: CIMeta.getSample(id, previewDate, "", dir.sent ? .sndSent(sndProgress: .complete) : .rcvRead),
+        content: dir.sent ? .sndMsgContent(msgContent: .voice(text: "", duration: 21)) : .rcvMsgContent(msgContent: .voice(text: "", duration: 21)),
+        quotedItem: nil,
+        file: CIFile.getSample(fileId: id, fileName: "voice.m4a", fileSize: 20_480, filePath: nil, fileStatus: dir.sent ? .sndComplete : .rcvComplete)
+    )
+}
+
+private func voicePlayback(_ id: Int64, _ dir: CIDirection, _ state: VoiceMessagePlaybackState, _ speed: PlaybackSpeed, terminal: Bool = false, smallViewSize: CGFloat? = nil) -> some View {
+    let ci = voiceItem(id, dir)
+    return CIVoiceView(
+        chat: Chat.sampleData,
+        chatItem: ci,
+        recordingFile: ci.file,
+        duration: 21,
+        audioPlayer: state == .noPlayback ? nil : AudioPlayer(onTimer: { _ in }, onFinishPlayback: {}),
+        playbackState: state,
+        playbackTime: state == .noPlayback ? nil : 8,
+        playbackSpeed: speed,
+        allowMenu: .constant(true),
+        smallViewSize: smallViewSize
+    )
+    .environment(\.terminalLayout, terminal)
+    .frame(maxWidth: .infinity, alignment: dir.sent && !terminal ? .trailing : .leading)
+    .padding(.horizontal, terminal ? 0 : 16)
+}
+
+private struct FramedVoicePlayback: View {
+    @EnvironmentObject var theme: AppTheme
+    var chatItem: ChatItem
+
+    var body: some View {
+        FramedCIVoiceView(
+            chat: Chat.sampleData,
+            chatItem: chatItem,
+            recordingFile: chatItem.file,
+            duration: 21,
+            audioPlayer: AudioPlayer(onTimer: { _ in }, onFinishPlayback: {}),
+            playbackState: .playing,
+            playbackTime: 8,
+            playbackSpeed: .x1_4,
+            allowMenu: .constant(true)
+        )
+        .background(chatItemFrameColor(chatItem, theme))
+        .modifier(ChatItemClipped(chatItem, tailVisible: false))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
     }
 }
 
