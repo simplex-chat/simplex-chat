@@ -5,7 +5,6 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
-import android.security.keystore.StrongBoxUnavailableException
 import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.generalGetString
 import chat.simplex.res.*
@@ -35,10 +34,7 @@ internal class Cryptor: CryptorInterface {
     }
 
     try {
-      val cipher: Cipher = Cipher.getInstance(TRANSFORMATION)
-      val spec = GCMParameterSpec(128, iv)
-      cipher.init(Cipher.DECRYPT_MODE, secretKey, spec)
-      return String(cipher.doFinal(data))
+      return decrypt(data, iv, secretKey)
     } catch (e: Throwable) {
       Log.e(TAG, "cipher.init: ${e.stackTraceToString()}")
       val randomPassphrase = appPreferences.initialRandomDBPassphrase.get()
@@ -60,6 +56,17 @@ internal class Cryptor: CryptorInterface {
     }
   }
 
+  override fun decryptText(data: ByteArray, iv: ByteArray, alias: String): String? {
+    val secretKey = getSecretKey(alias) ?: return null
+    return runCatching { decrypt(data, iv, secretKey) }.getOrNull()
+  }
+
+  private fun decrypt(data: ByteArray, iv: ByteArray, secretKey: SecretKey): String {
+    val cipher: Cipher = Cipher.getInstance(TRANSFORMATION)
+    cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+    return String(cipher.doFinal(data))
+  }
+
   override fun encryptText(text: String, alias: String): Pair<ByteArray, ByteArray> {
     val cipher: Cipher = Cipher.getInstance(TRANSFORMATION)
     cipher.init(Cipher.ENCRYPT_MODE, createSecretKey(alias))
@@ -71,9 +78,15 @@ internal class Cryptor: CryptorInterface {
     keyStore.deleteEntry(alias)
   }
 
+  override fun isStrongBoxKey(alias: String): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+    val secretKey = getSecretKey(alias) ?: return false
+    return keyInfo(secretKey).securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX
+  }
+
   override fun keyStorage(alias: String): String? {
     val secretKey = getSecretKey(alias) ?: return null
-    val keyInfo = SecretKeyFactory.getInstance(secretKey.algorithm, "AndroidKeyStore").getKeySpec(secretKey, KeyInfo::class.java) as KeyInfo
+    val keyInfo = keyInfo(secretKey)
     val storage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       when (keyInfo.securityLevel) {
         KeyProperties.SECURITY_LEVEL_STRONGBOX -> MR.strings.keystore_key_storage_strongbox
@@ -82,22 +95,17 @@ internal class Cryptor: CryptorInterface {
         else -> return null
       }
     } else {
-      // isInsideSecureHardware does not distinguish StrongBox, which createSecretKey only requests on API 31+
       @Suppress("DEPRECATION")
       if (keyInfo.isInsideSecureHardware) MR.strings.keystore_key_storage_tee else MR.strings.keystore_key_storage_software
     }
     return generalGetString(storage)
   }
 
+  private fun keyInfo(secretKey: SecretKey): KeyInfo =
+    SecretKeyFactory.getInstance(secretKey.algorithm, "AndroidKeyStore").getKeySpec(secretKey, KeyInfo::class.java) as KeyInfo
+
   private fun createSecretKey(alias: String): SecretKey? {
     if (keyStore.containsAlias(alias)) return getSecretKey(alias)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      try {
-        return generateKey(keySpec(alias).setIsStrongBoxBacked(true))
-      } catch (e: StrongBoxUnavailableException) {
-        Log.i(TAG, "StrongBox is unavailable, using default keystore: ${e.message}")
-      }
-    }
     return generateKey(keySpec(alias))
   }
 

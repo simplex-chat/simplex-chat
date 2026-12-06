@@ -14,11 +14,25 @@ object DatabaseUtils {
   private const val APP_PASSWORD_ALIAS: String = "appPassword"
   private const val SELF_DESTRUCT_PASSWORD_ALIAS: String = "selfDestructPassword"
 
-  val ksDatabasePassword = KeyStoreItem(DATABASE_PASSWORD_ALIAS, appPreferences.encryptedDBPassphrase, appPreferences.initializationVectorDBPassphrase)
-  val ksAppPassword = KeyStoreItem(APP_PASSWORD_ALIAS, appPreferences.encryptedAppPassphrase, appPreferences.initializationVectorAppPassphrase)
-  val ksSelfDestructPassword = KeyStoreItem(SELF_DESTRUCT_PASSWORD_ALIAS, appPreferences.encryptedSelfDestructPassphrase, appPreferences.initializationVectorSelfDestructPassphrase)
+  val ksDatabasePassword = KeyStoreItem(DATABASE_PASSWORD_ALIAS, appPreferences.encryptedDBPassphrase, appPreferences.initializationVectorDBPassphrase, appPreferences.stagedDBPassphrase)
+  val ksAppPassword = KeyStoreItem(APP_PASSWORD_ALIAS, appPreferences.encryptedAppPassphrase, appPreferences.initializationVectorAppPassphrase, appPreferences.stagedAppPassphrase)
+  val ksSelfDestructPassword = KeyStoreItem(SELF_DESTRUCT_PASSWORD_ALIAS, appPreferences.encryptedSelfDestructPassphrase, appPreferences.initializationVectorSelfDestructPassphrase, appPreferences.stagedSelfDestructPassphrase)
 
-  class KeyStoreItem(private val alias: String, val passphrase: SharedPreference<String?>, val initVector: SharedPreference<String?>) {
+  fun moveKeysFromStrongBox() {
+    listOf(ksDatabasePassword, ksAppPassword, ksSelfDestructPassword).forEach { item ->
+      runCatching { item.moveFromStrongBox() }.onFailure { Log.e(TAG, "moveFromStrongBox: ${it.stackTraceToString()}") }
+    }
+  }
+
+  class KeyStoreItem(
+    private val alias: String,
+    val passphrase: SharedPreference<String?>,
+    val initVector: SharedPreference<String?>,
+    private val staged: SharedPreference<String?>,
+    private val cryptor: CryptorInterface = chat.simplex.common.platform.cryptor,
+  ) {
+    private val stagingAlias = "${alias}Staged"
+
     fun get(): String? {
       return cryptor.decryptData(
         passphrase.get()?.toByteArrayFromBase64ForPassphrase() ?: return null,
@@ -40,6 +54,44 @@ object DatabaseUtils {
     }
 
     fun storage(): String? = cryptor.keyStorage(alias)
+
+    fun moveFromStrongBox() {
+      val copy = staged.get()
+      if (copy == null) {
+        if (cryptor.isStrongBoxKey(alias)) stage() else cryptor.deleteKey(stagingAlias)
+        return
+      }
+      val (data, iv) = copy.split(":").map { it.toByteArrayFromBase64ForPassphrase() }
+      val secret = cryptor.decryptText(data, iv, stagingAlias) ?: return
+      val current = stored()
+      val inStrongBox = cryptor.isStrongBoxKey(alias)
+      if (passphrase.get() == null || current != null && (current != secret || !inStrongBox)) {
+        staged.set(null)
+      } else if (current == secret || !inStrongBox) {
+        cryptor.deleteKey(alias)
+        set(secret)
+      }
+    }
+
+    private fun stage() {
+      val secret = stored()
+      if (secret != null) {
+        val (data, iv) = cryptor.encryptText(secret, stagingAlias)
+        if (cryptor.decryptText(data, iv, stagingAlias) == secret) {
+          staged.set("${data.toBase64StringForPassphrase()}:${iv.toBase64StringForPassphrase()}")
+        }
+      } else if (passphrase.get() == null) {
+        cryptor.deleteKey(alias)
+      }
+    }
+
+    private fun stored(): String? {
+      return cryptor.decryptText(
+        passphrase.get()?.toByteArrayFromBase64ForPassphrase() ?: return null,
+        initVector.get()?.toByteArrayFromBase64ForPassphrase() ?: return null,
+        alias,
+      )
+    }
   }
 
   fun hasAtLeastOneDatabase(rootDir: String): Boolean =

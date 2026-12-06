@@ -14,4 +14,8 @@ actual val cryptor: CryptorInterface = object : CryptorInterface {
   }
 
   override fun keyStorage(alias: String): String? = null
+
+  override fun decryptText(data: ByteArray, iv: ByteArray, alias: String): String? = String(data)
+
+  override fun isStrongBoxKey(alias: String): Boolean = false
 }

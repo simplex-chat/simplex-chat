@@ -77,6 +77,7 @@ class SimplexApp: Application(), LifecycleEventObserver {
     initMultiplatform()
     reconfigureBroadcastReceivers()
     runMigrations()
+    DatabaseUtils.moveKeysFromStrongBox()
     tmpDir.deleteRecursively()
     tmpDir.mkdir()
     deleteOldChatArchive()

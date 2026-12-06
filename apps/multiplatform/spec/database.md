@@ -225,6 +225,9 @@ interface CryptorInterface {
   fun decryptData(data: ByteArray, iv: ByteArray, alias: String): String?
   fun encryptText(text: String, alias: String): Pair<ByteArray, ByteArray>
   fun deleteKey(alias: String)
+  fun keyStorage(alias: String): String?
+  fun decryptText(data: ByteArray, iv: ByteArray, alias: String): String?
+  fun isStrongBoxKey(alias: String): Boolean
 }
 
 expect val cryptor: CryptorInterface
@@ -236,9 +239,9 @@ expect val cryptor: CryptorInterface
 
 - Uses **Android KeyStore** (`"AndroidKeyStore"` provider)
 - Algorithm: **AES/GCM/NoPadding** (128-bit authentication tag)
-- Keys are hardware-backed when available
+- Keys are hardware-backed when available, without StrongBox
 - On decryption failure with a random initial passphrase, throws to prevent overwriting
-- Shows user alerts for keychain errors
+- Shows user alerts for keychain errors; `decryptText` returns null without an alert
 
 ```kotlin
 internal class Cryptor: CryptorInterface {
@@ -261,6 +264,9 @@ actual val cryptor: CryptorInterface = object : CryptorInterface {
   override fun decryptData(data: ByteArray, iv: ByteArray, alias: String): String? = String(data)
   override fun encryptText(text: String, alias: String) = text.toByteArray() to text.toByteArray()
   override fun deleteKey(alias: String) {}
+  override fun keyStorage(alias: String): String? = null
+  override fun decryptText(data: ByteArray, iv: ByteArray, alias: String): String? = String(data)
+  override fun isStrongBoxKey(alias: String): Boolean = false
 }
 ```
 
@@ -278,6 +284,8 @@ The flow:
 3. The encrypted (data, IV) pair is saved to preferences via `ksDatabasePassword`.
 4. On subsequent launches, `ksDatabasePassword.get()` retrieves the encrypted pair, and `CryptorInterface.decryptData()` recovers the plaintext key.
 5. The key is passed to `chatMigrateInit` to open the encrypted SQLite databases.
+
+Earlier versions, from v7.1.0, created the keys in StrongBox on Android 12 and later. At each start, before the first read of a secret, `SimplexApp.onCreate` calls `DatabaseUtils.moveKeysFromStrongBox()`: for the database passphrase, the app passcode and the self-destruct passcode, `KeyStoreItem.moveFromStrongBox()` takes one step of moving a StrongBox key to a key without StrongBox, through a staged copy under the alias `<alias>Staged` in the preference `Staged<...>Passphrase`. A key or a copy is deleted only after its replacement is read back at a later start ([plan](../../../plans/2026-12-06-keystore-without-strongbox/3-spec.md)).
 
 ---
 

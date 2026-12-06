@@ -228,6 +228,9 @@ class AppPreferences {
   val initializationVectorAppPassphrase = mkStrPreference(SHARED_PREFS_INITIALIZATION_VECTOR_APP_PASSPHRASE, null)
   val encryptedSelfDestructPassphrase = mkStrPreference(SHARED_PREFS_ENCRYPTED_SELF_DESTRUCT_PASSPHRASE, null)
   val initializationVectorSelfDestructPassphrase = mkStrPreference(SHARED_PREFS_INITIALIZATION_VECTOR_SELF_DESTRUCT_PASSPHRASE, null)
+  val stagedDBPassphrase = mkStrPreference(SHARED_PREFS_STAGED_DB_PASSPHRASE, null)
+  val stagedAppPassphrase = mkStrPreference(SHARED_PREFS_STAGED_APP_PASSPHRASE, null)
+  val stagedSelfDestructPassphrase = mkStrPreference(SHARED_PREFS_STAGED_SELF_DESTRUCT_PASSPHRASE, null)
   val encryptionStartedAt = mkDatePreference(SHARED_PREFS_ENCRYPTION_STARTED_AT, null)
   val shouldDeleteDatabaseBackups = mkBoolPreference(SHARED_PREFS_SHOULD_DELETE_DATABASE_BACKUPS, false)
   val confirmDBUpgrades = mkBoolPreference(SHARED_PREFS_CONFIRM_DB_UPGRADES, false)
@@ -509,6 +512,9 @@ class AppPreferences {
     private const val SHARED_PREFS_INITIALIZATION_VECTOR_APP_PASSPHRASE = "InitializationVectorAppPassphrase"
     private const val SHARED_PREFS_ENCRYPTED_SELF_DESTRUCT_PASSPHRASE = "EncryptedSelfDestructPassphrase"
     private const val SHARED_PREFS_INITIALIZATION_VECTOR_SELF_DESTRUCT_PASSPHRASE = "InitializationVectorSelfDestructPassphrase"
+    private const val SHARED_PREFS_STAGED_DB_PASSPHRASE = "StagedDBPassphrase"
+    private const val SHARED_PREFS_STAGED_APP_PASSPHRASE = "StagedAppPassphrase"
+    private const val SHARED_PREFS_STAGED_SELF_DESTRUCT_PASSPHRASE = "StagedSelfDestructPassphrase"
     private const val SHARED_PREFS_ENCRYPTION_STARTED_AT = "EncryptionStartedAt"
     private const val SHARED_PREFS_SHOULD_DELETE_DATABASE_BACKUPS = "ShouldDeleteDatabaseBackups"
     private const val SHARED_PREFS_NEW_DATABASE_INITIALIZED = "NewDatabaseInitialized"
