@@ -127,11 +127,11 @@ The owner's decisions, each with the owner's words, made on 2026-12-06. A place 
 - Words: "4 - yes", to the lead's proposal, condensed: no reminder while the session's subagents or workflows work.
 - Shapes: R8
 
-### D21 (Q7). Reminders are sent while background commands run; teammates later
-- Decision: while background commands and monitors run, reminders are still sent, as check-ins, unlike while subagents or workflows work, when none is sent (D9); Claude gets them and checks on the commands itself. How often: D22 and D27. Reminders are held while teammates of an agent team work once the plugin follows teammates, in the change of named agents; until then, reminders are sent while teammates work.
+### D21 (Q7). Reminders are sent while background commands run
+- Decision: while background commands and monitors run, reminders are still sent, as check-ins, unlike while subagents or workflows work, when none is sent (D9); Claude gets them and checks on the commands itself. How often: D22 and D27.
 - Date: 2026-12-06
 - Place: the plan's page (draft 1), Q7; the session's SimpleX group, item 37641
-- Words: A, "Subagents and workflows now; teammates with named agents."; to the lead's explanation of it, "those jobs do not pause the reminders. Claude keeps getting reminders and checks on the job itself", the owner's "yes, but maybe less frequently? won't it drive it crazy if plugin keeps polling?"
+- Words: A; to the lead's explanation of it, "those jobs do not pause the reminders. Claude keeps getting reminders and checks on the job itself", the owner's "yes, but maybe less frequently? won't it drive it crazy if plugin keeps polling?"
 - Shapes: R8
 
 ### D22 (Q16). The reminder is held while a background job runs

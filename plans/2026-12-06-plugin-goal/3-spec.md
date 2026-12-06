@@ -2,7 +2,9 @@
 
 Part 3 of the plan, for the agents who implement the change and the reviewers of its code. Rules: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
 
-The open questions are specified with their recommended answers: Q23 A, Q24 B, Q25 B, Q26 A. A line that depends on one of them names it. Q24 B is the second pull request (section 8).
+The open questions are specified with their recommended answers: Q23 A, Q24 B, Q25 B, Q26 A. A line that depends on one of them names it. Q24 B is the second pull request (section 8); until then the reminder is sent as in Q24 A.
+
+The details of section 0 marked "branch" were decided by the lead after the check of this part, and each is one separate piece of the code: the confirmation of an accepted edit, `/goal clear` without a goal, the refusal of every `/goal` while Claude Code's own goal is set, the goal's text after `/resume`, and no turn after a restart. Teammates hold no reminder, as the owner's words of D21 name none.
 
 Code is in `packages/simplex-chat-mcp`. Claude Code 2.1.311 is the version read for this part.
 
@@ -14,18 +16,24 @@ Code is in `packages/simplex-chat-mcp`. Claude Code 2.1.311 is the version read 
 | clear words | `clear`, `stop`, `off`, `reset`, `none`, `cancel`, in any letter case, as Claude Code 2.1.311 matches them (`y.has(t.toLowerCase())`) | D24 |
 | length of TEXT | `String.length`, as Claude Code 2.1.311 counts it (`e.length>X2t`, `X2t=4000`) | D24 |
 | order of the refusals of `/goal TEXT` | too long, then Claude Code's own goal, then `Session N is not running.` | D24 |
+| `/goal` alone and `/goal clear` while Claude Code's own goal is set | refused with `Claude Code's own goal is set; clear it in its terminal with /goal clear.`, as `/goal TEXT`; the group's goal is unchanged | branch, D15, U10 |
 | menu entry | keyword `goal`, label `Set a goal for Claude`, params `""`, after the entries of today; a tap puts `/goal ` in the message field (iOS `CommandsMenuView.swift`, Android and desktop `CommandsMenuView.kt`) | D24 |
-| `/goal clear` without a goal | the ✅ reaction, as with a goal | D23 |
+| `/goal clear` without a goal | the small reply `No goal set`, quoting the command, as Claude Code replies | branch, D13 |
 | turns | each end-of-turn answer while the goal is set, the answer that ends it included | D23 |
 | result of the `goal` tool | `{}`; the refusal without a set goal is `No goal is set.` | D12 |
-| reason | at most 1000 characters by the tool's schema; posted on one line (`oneLine`), with `!` shown as `ǃ` | D12, D16 |
-| an answer whose tool uses the hook can't read | the count towards the pause is unchanged | D26 |
-| an accepted edit of the goal's message | the goal is set anew: the edited TEXT, the time of the edit, 0 turns, `active` | D24 |
-| the first reminder after a summary or `/clear` | a check-in contains the goal's text too, as a reminder does | D11, D20, D28 |
+| reason | at most 1000 characters by the tool's schema; posted on one line (`oneLine`), trimmed, with `!` shown as `ǃ` | D12, D16 |
+| tool uses of an answer | the distinct `tool_use` IDs after the turn's first prompt entry, also for a blank answer; an answer whose turn's first entry the hook can't find leaves the count towards the pause unchanged | D26 |
+| an accepted edit of the goal's message | the goal is set anew: the edited TEXT, the time of the edit, 0 turns, `active`; confirmed by the small reply `✅ Goal set` to the edited message, as the ✅ reaction is already on it | branch, D24, R12 |
+| an edit of the goal's message into `/goal` or `/goal clear` | the goal is cleared, as by another text (Q25 B); no prompt, as for any edit into a one-line command | Q25 |
+| the first reminder after a summary, `/clear` or `/resume` | a check-in contains the goal's text too, as a reminder does; `/resume` of another conversation counts as `/clear` | D11, D20, D28, branch |
 | a report in a turn that ends without an answer | kept, and applied at the next answer | D12 |
+| a report made in a turn that started before the goal was set | accepted and dropped: it was made for the goal that this one replaced | D24 |
 | the quote line of the reminder's prompt | the quote line of `/goal ` and the goal's text, by `quoteLine` | D4, D28 |
 | `🟢 working` between an answer and its reminder | from the answer until a read of the record returns `busy` after the reminder's send; it replaces Claude Code's `idle` only, so `⛔️ waiting for you in Claude Code` and `⚙️ working in the background` stay | D18, D25 |
 | the reminder while the record says `busy` after an answer | due until the next read without `busy`; the answer of a turn that started meanwhile replaces it | D3, D6 |
+| the reminder at an attachment, at the last detach, at a failed turn and at a failed post of its line | dropped, so a new Claude Code process starts no turn, and the board shows Claude Code's own state | D17, D20 |
+| a restart of the service | the goal is read without its reminder: no turn starts, and the next answer makes the next reminder | branch, D20, D22 |
+| teammates | hold no reminder | D21 |
 | rollout | package version unchanged; the box's service and Claude Code sessions are started again after the sync (section 8) | task |
 
 ## 1. Types
@@ -43,7 +51,7 @@ export interface TurnRequest {
 
 export interface TitleRequest {
   // master
-  cleared?: boolean
+  newContext?: boolean
 }
 
 // tools.ts: the session's tool `goal`, beside `reply`
@@ -57,7 +65,7 @@ export interface GoalReport {
 
 export interface Agent {
   // master
-  report?: (report: GoalReport) => void
+  report?: (report: GoalReport) => "accepted" | "refused"
 }
 
 export const goalTool: ToolDefinition
@@ -67,13 +75,9 @@ export const goalTool: ToolDefinition
 export const sessionCommands: T.ChatBotCommand[]
 export const maxGoal = 4_000
 
-export type GoalCommand =
-  | {kind: "show"}
-  | {kind: "clear"}
-  | {kind: "set"; text: string}
-  | {kind: "tooLong"; length: number}
+export type GoalCommand = {kind: "show"} | {kind: "clear"} | {kind: "set"; text: string} | {kind: "tooLong"; length: number}
 
-// hub.ts: one goal per session, in the custom data of its group
+// hub.ts: one goal per session, in the custom data of its group; the reminder only in an active goal
 
 interface SessionGroupData {
   session: number
@@ -82,24 +86,23 @@ interface SessionGroupData {
   goal?: Goal
 }
 
-export type Goal = {text: string; item: number; from: string; at: number; turns: number} & (
-  | {state: "active"; resend: boolean; report?: GoalReport; answersWithoutTools: 0 | 1 | 2}
+type Goal = {text: string; item: number; from: string; at: number; turns: number} & (
+  | {state: "active"; resend: boolean; answersWithoutTools: number; report?: GoalReport; reminder?: Reminder}
   | {state: "blocked" | "paused"; resend: boolean; report?: GoalReport}
   | {state: "completed" | "failed"; endedAt: number}
 )
 
-// hub.ts: the reminder after an answer, in memory only
-
 type Reminder =
   | {state: "due"; checkIns: number}
-  | {state: "held"; checkIns: number; timer: NodeJS.Timeout}
-  | {state: "sent"; checkIns: number; item: Promise<number | undefined>; started: boolean}
+  | {state: "held"; checkIns: number; until: number}
+  | {state: "sending"; checkIns: number}
+  | {state: "sent"; checkIns: number; item: number; started: boolean}
 
 // hook.ts
 
 interface TurnFigures {
-  usage: string
   toolUses: number
+  usage?: string
 }
 ```
 
@@ -107,9 +110,11 @@ The added and changed functions:
 
 ```ts
 // hook.ts
-function usageOf(tail: string, promptId: string, answer: AnswerUsage): TurnFigures | undefined
-async function turnUsage(path: string, promptId: string, answer: AnswerUsage, tail: string): Promise<TurnFigures | undefined>
-async function answerRecord(input: TurnInput, readMs: number): Promise<{model?: string} & Partial<TurnFigures>>
+async function postTurn(client: HookDeps["client"], request: TurnRequest, retryMs: number): Promise<void>
+function usageOf(tail: string, promptId: string, answer: AnswerUsage | undefined): TurnFigures | undefined
+async function turnUsage(path: string, promptId: string, answer: AnswerUsage | undefined, tail: string): Promise<TurnFigures | undefined>
+async function answerRecord(input: TurnInput, readMs: number): Promise<{model?: string; figures?: TurnFigures}>
+function toolUseIds(content: unknown): unknown[]
 
 // tools.ts
 class AgentTools {
@@ -121,28 +126,32 @@ export function parseGoal(text: string): GoalCommand | undefined
 
 // hub.ts
 class Session {
-  private reminder?: Reminder
   resendGoal(): void
   onDeleted(ci: T.AChatItem): void
-  private report(report: GoalReport): void
-  private goalCommand(ci: T.AChatItem, member: T.GroupMember, text: string, command: GoalCommand): Promise<void>
+  private report(report: GoalReport): "accepted" | "refused"
+  private goalCommand(ci: T.AChatItem, member: T.GroupMember, text: string, command: GoalCommand, kind?: "message" | "edit"): Promise<void>
   private setGoal(ci: T.AChatItem, member: T.GroupMember, text: string, goal: string, kind: "message" | "edit"): Promise<void>
   private editGoal(ci: T.AChatItem, member: T.GroupMember, text: string): Promise<void>
-  private clearGoal(): void
+  private dropGoal(itemId?: number): Promise<void>
   private confirmGoal(ci: T.AChatItem, line: string): Promise<void>
   private afterAnswer(quoted: T.ChatItem | undefined, toolUses: number | undefined, at: number): Promise<void>
   private resumeGoal(goal: Goal & {state: "blocked" | "paused"}): Promise<void>
   private followReminder(): void
-  private checkIn(checkIns: number): void
-  private sendReminder(prompt: string, checkIns: number): void
-  private setReminder(reminder: Reminder | undefined): void
+  private sendReminder(goal: Goal & {state: "active"}, prompt: string, checkIns: number): void
+  private dropReminder(): void
   private saveGoal(goal: Goal | undefined): void
-  private goalLine(text: string, priority: number): Promise<void>
+  private goalLine(goal: Goal, text: string, priority: number): Promise<void>
+  private waitingGoal(): (Goal & {state: "blocked" | "paused"}) | undefined
+  private reminding(): boolean
   private goalParts(): {board?: string; profile?: string}
   private details(goal: string | undefined): string
   private deliver(ci: T.AChatItem, text: string, member: T.GroupMember, ciFile: T.CIFile | undefined, replyTo: ReplyTo | undefined, kind: PromptKind): Promise<boolean>
 }
-function waits(goal: Goal | undefined): goal is Goal & {state: "blocked" | "paused"}
+function sessionDataOf(customData: object | undefined): SessionGroupData | undefined
+function goalOf(value: unknown): Goal | undefined
+function isReport(value: unknown): value is GoalReport
+function resumable(goal: Goal | undefined): goal is Goal & {state: "blocked" | "paused"}
+function ended(goal: Goal): goal is Goal & {state: "completed" | "failed"}
 function goalStatus(goal: Goal, now: number): string
 function reportLine(report: GoalReport): string
 function reminderPrompt(goal: Goal & {state: "active"}, prompt: string): string
@@ -155,21 +164,23 @@ export interface SessionLike {
 }
 ```
 
-`details`, `deliver` and `small` are of master: `details` takes the goal part, `deliver` returns whether the prompt line was written, `small` replaces `!`.
+`details`, `deliver`, `sessionDataOf` and `small` are of master: `details` takes the goal part, `deliver` returns whether the prompt line was written, `sessionDataOf` parses the goal by `goalOf`, `small` replaces `!`.
 
 | Type, field | Values |
 |---|---|
-| `TurnRequest.toolUses` | Stop hook: the distinct `tool_use` IDs in the assistant entries of the main conversation after the turn's first prompt entry; absent when the usage is absent |
-| `TurnRequest.compacted` | PostCompact hook without `agent_id`: `true` |
-| `TitleRequest.cleared` | SessionStart hook with `source: "clear"`: `true` |
+| `TurnRequest.toolUses` | Stop hook: the distinct `tool_use` IDs in the assistant entries of the main conversation after the turn's first prompt entry, also for a blank answer; absent without `prompt_id` or when that entry is not found |
+| `TurnRequest.compacted` | PostCompact hook without `agent_id`: `true`, in a request of its own, sent before the boundary is searched |
+| `TitleRequest.newContext` | SessionStart hook with `source` `clear` or `resume`: `true` |
 | `GoalCommand` | the result of `parseGoal`, the only producer: `show` for `/goal` alone, `clear` for a clear word, `tooLong` with `String.length` over `maxGoal`, `set` otherwise |
 | `Goal.item`, `from` | the item of the goal's message and its sender's display name |
-| `Goal.at` | the time of the `/goal` message or of its accepted edit, ms |
+| `Goal.at` | the time of the `/goal` message or of its accepted edit, ms; a report made in a turn that started before it is dropped |
 | `Goal.report` | the last call of `goal` in the turn under way |
-| `Goal.answersWithoutTools` | the answers in a row to reminders and check-ins with `toolUses === 0` |
+| `Goal.answersWithoutTools` | the answers in a row to reminders and check-ins with `toolUses === 0`, 0 to 2: `goalOf` drops another value, and `afterAnswer` pauses the goal at 3 |
+| `Goal.reminder` | the reminder of an active goal; saved with the goal and dropped by `goalOf`, so a restart sends none |
 | `Reminder.checkIns` | the check-ins sent since the last plain reminder: the wait before the next check-in is `checkInWaits[min(checkIns, 2)]` |
-| `Reminder.held.timer` | the timer of the next check-in |
-| `Reminder.sent.item` | the item of the `↻ goal reminder` line, `undefined` when its post failed |
+| `Reminder.held.until` | the time of the next check-in, compared with the clock at each read of the record, every 2 s |
+| `Reminder.sending` | the line `↻ goal reminder` is being posted |
+| `Reminder.sent.item` | the item of the `↻ goal reminder` line |
 | `Reminder.sent.started` | a read of Claude Code's record returned `busy` after the send |
 
 The types of other concepts are unchanged: Claude Code's own goal stays `GoalState` of `claude-code.ts`, read from the transcript; the parsed one-line command stays `Command`, handled by `Control.ownerCommand`.
@@ -209,81 +220,92 @@ stateDiagram-v2
 | From | Event | To | Posted | To Claude |
 |---|---|---|---|---|
 | any or none | `/goal TEXT` of an approver, accepted | `active`, `turns` 0, `resend` false | ✅ on the command, or `✅ Goal set` | the message, as a prompt |
-| any | accepted edit of the goal's message into `/goal TEXT'`, TEXT' differs | `active`, anew | `✅ Goal set` when the ✅ reaction is missing and refused | the edit, as a prompt marked edited |
+| any | accepted edit of the goal's message into `/goal TEXT'`, TEXT' differs | `active`, anew | `✅ Goal set`, quoting the edited message (branch) | the edit, as a prompt marked edited |
 | any | `/goal clear` | none | ✅ on the command, or `✅ Goal cleared` | nothing |
-| any | Q25 B: an edit of the goal's message into another text, or its deletion | none | `✅ Goal cleared`, quoting the edited message; without a quote after a deletion | the edit as today |
+| none | `/goal clear` | none | `No goal set`, quoting the command (branch) | nothing |
+| any | Q25 B: an edit of the goal's message into another text, `/goal` or `/goal clear`, or its deletion | none | `✅ Goal cleared`, quoting the edited message; without a quote after a deletion | the edit into another text as today; nothing for a one-line command |
 | any or none | `/goal` | unchanged | the state, or `No goal set` | nothing |
-| `active`, `blocked`, `paused` | call of `goal` | unchanged, `report` set | nothing | `{}` |
+| any or none | `/goal TEXT`, `/goal`, `/goal clear` while Claude Code's own goal is set | unchanged | the refusal (branch) | nothing |
+| `active`, `blocked`, `paused` | call of `goal` in a turn that started at or after `at`, or without a turn record | unchanged, `report` set | nothing | `{}` |
+| `active`, `blocked`, `paused` | call of `goal` in a turn that started before `at` | unchanged | nothing | `{}` |
 | none, `completed`, `failed` | call of `goal` | unchanged | nothing | error `No goal is set.` |
 | `active`, `blocked`, `paused` | answer, `report` set | `blocked`, or `completed` or `failed` with `endedAt`; `turns` + 1; `report` removed | `goal STATUS[: REASON]`, priority 1 | nothing |
 | `blocked`, `paused` | answer without a report | unchanged, `turns` + 1 | nothing | nothing |
 | `active` | answer without a report, the third to a reminder without a tool use | `paused`, `turns` + 1 | the pause line, priority 1 | nothing |
 | `active` | answer without a report, otherwise | `active`, `turns` + 1, count updated | nothing; the reminder of 2.2 | the reminder of 2.2 |
 | `blocked`, `paused` | a person's prompt delivered: message, reply, reaction, edit, typed terminal prompt | `active`, count 0 | `▶️ Goal resumed`, priority -1 | the prompt, as today |
-| `active`, `blocked`, `paused` | `compacted` or `cleared` | `resend` true | nothing | nothing |
-| any | a failed turn, a turn without Stop | unchanged | nothing | nothing |
+| `active`, `blocked`, `paused` | `compacted` or `newContext` | `resend` true | nothing | nothing |
+| any | a failed turn, a turn without Stop | unchanged; the reminder dropped | nothing | nothing |
 
 The count of an answer of an `active` goal without a report:
 
 ```
 answersWithoutTools =
-  toolUses === undefined                      → unchanged
-  toolUses > 0                                → 0
-  the answer's turn is the last reminder's    → + 1
-  otherwise                                   → unchanged
+  toolUses === undefined                                   → unchanged
+  toolUses > 0                                             → 0
+  the answer's turn quotes the item of the sent reminder  → + 1
+  otherwise                                                → unchanged
 ```
 
 Pseudocode of `Session.afterAnswer(quoted, toolUses, at)`, called by `Session.turn` after `answer`:
 
 ```
-sentItem ← reminder is sent ? await reminder.item : undefined
 goal ← data.goal
 if goal is none, completed or failed: return
-reminded ← sentItem !== undefined and sentItem === quoted?.meta.itemId
-turns ← goal.turns + 1
+fields ← text, item, from, at of the goal, turns + 1
 if goal.report:
-  setReminder(none)
-  saveGoal(report.status === blocked ? goal as blocked, turns, no report : common fields, turns, report.status, endedAt at)
-  goalLine(reportLine(report), 1)
+  saveGoal(report.status === blocked ? fields, blocked, resend : fields, report.status, endedAt at)
+  goalLine(goal, reportLine(report), 1)
   return
 if goal is blocked or paused: saveGoal(goal with turns); return
+reminded ← goal.reminder is sent and its item === quoted?.meta.itemId
 count ← the count above
-if count === 3: setReminder(none); saveGoal(common fields, turns, paused, resend); goalLine(pausedLine, 1); return
-saveGoal(goal with turns, count)
-if agents.live() is not empty or claude.goal === "set": setReminder(none); return
-setReminder(due, checkIns of the current reminder, or 0)
+if count === 3: saveGoal(fields, paused, resend); goalLine(goal, pausedLine, 1); return
+held ← agents.live() is not empty or claude.goal === "set"
+saveGoal(goal with turns, count, reminder: held ? none : due with the checkIns of the reminder before, or 0)
 ```
+
+A goal built from `fields` has no reminder, so blocked, paused and ended goals have none by their type.
 
 Pseudocode of the command, on the delivery chain (`Session.queue`), in arrival order:
 
 ```
-goalCommand(ci, member, text, command):
-  show    → post small goalStatus(goal) quoting goal.item, or small "No goal set" quoting the command
-  clear   → clearGoal(); confirmGoal(ci, "✅ Goal cleared")
-  tooLong → post "A goal is limited to 4000 characters (got N)." quoting the command
-  set     → setGoal(ci, member, text, command.text, "message")
+goalCommand(ci, member, text, command, kind = message):
+  tooLong                 → post "A goal is limited to 4000 characters (got N)." quoting the command
+  claude.goal === "set"   → post ownGoalRefusal quoting the command                       (branch)
+  set                     → setGoal(ci, member, text, command.text, kind)
+  no goal                 → post small "No goal set" quoting the command                   (branch for clear)
+  show                    → post small goalStatus(goal) quoting goal.item
+  clear                   → saveGoal(none); confirmGoal(ci, "✅ Goal cleared")
 
 setGoal(ci, member, text, goalText, kind):
-  if claude.goal === "set": post ownGoalRefusal quoting the command; return
   if not await deliver(ci, text, member, kind === message ? file : none, replyTo(ci), kind): return
-  setReminder(none)
   saveGoal(active, goalText, item, from, at now, turns 0, resend false, count 0)
-  confirmGoal(ci, "✅ Goal set")
+  kind === edit ? post small "✅ Goal set" quoting ci (branch) : confirmGoal(ci, "✅ Goal set")
 
 editGoal(ci, member, text):                       goal's own message only
-  if not approves(member): post commandsApproversOnly quoting it; return
   command ← parseGoal(text)
-  set, same text  → nothing
-  set             → setGoal(ci, member, text, command.text, "edit")
-  tooLong         → goalCommand(ci, member, text, command)
-  other (Q25 B)   → clearGoal(); post small "✅ Goal cleared" quoting it; prompt the edit as today
+  none                    → dropGoal(ci)                                                    (Q25 B)
+  not approves(member)    → post commandsApproversOnly quoting it
+  show, clear             → dropGoal(ci)                                                    (Q25 B)
+  set with another text, tooLong → goalCommand(ci, member, text, command, edit)
+  set with the same text  → nothing
+
+dropGoal(item?):                                  Q25 B
+  saveGoal(none); post small "✅ Goal cleared" quoting item, or without a quote
+
+onUpdate tail, queued:
+  ci is the goal's message → editGoal
+  one-line command or goal command → nothing
+  else the edit as today, also after dropGoal
 
 confirmGoal(ci, line):
-  if ci's reactions have Claude's ✅: return
   apiChatItemReaction ✅; on refusedFeature → post small line quoting ci, priority none
 ```
 
-### 2.2 The reminder, in memory
+### 2.2 The reminder, part of an active goal
+
+The reminder is the field `reminder` of an active goal, so a reminder of a blocked, paused, ended or absent goal can't be represented; every change of the goal to another state drops it. It is saved with the goal, and `goalOf` drops it when the goal is read after a restart (D20, D22).
 
 ```mermaid
 stateDiagram-v2
@@ -291,55 +313,57 @@ stateDiagram-v2
   none --> due: answer of an active goal that 2.1 leaves active, while agents and Claude Code's own goal are absent
   due --> due: read of the record, busy
   due --> held: read, shell
-  due --> sent: read, other status or none, plain reminder
-  held --> sent: timer, shell, check-in
-  held --> sent: timer, other status, plain reminder
-  held --> none: timer, busy or not attached
+  due --> sending: read, other status or none, plain reminder
+  held --> sending: read at until, shell, check-in
+  held --> sending: read at until, other status, plain reminder
+  held --> none: read at until, busy
+  sending --> sent: line posted, prompt written
+  sending --> none: post failed
   sent --> sent: read, busy, started
   due --> due: next answer
   held --> due: next answer
+  sending --> due: next answer
   sent --> due: next answer
-  due --> none: a change of the goal
-  held --> none: a change of the goal
-  sent --> none: a change of the goal
+  due --> none: attach, detach, failed turn
+  held --> none: attach, detach, failed turn
+  sending --> none: attach, detach, failed turn
+  sent --> none: attach, detach, failed turn
 ```
 
 | From | Event | Condition | To | Action |
 |---|---|---|---|---|
-| any | `setReminder(x)` | from `held` | x | `clearTimeout` of the old timer |
 | `due` | `followReminder` after a read | `busy` | `due` | none |
-| `due` | `followReminder` | `shell` | `held` | timer of `checkInWaits[min(checkIns, 2)]` |
-| `due` | `followReminder` | other, none | `sent`, `checkIns` 0 | `sendReminder(goalReminder, 0)` |
-| `held` | timer, `checkIn` | not attached, `busy` | none | none |
-| `held` | timer | `shell` | `sent`, `checkIns` + 1 | `sendReminder(goalCheckIn, checkIns + 1)` |
-| `held` | timer | other, none | `sent`, `checkIns` 0 | `sendReminder(goalReminder, 0)` |
+| `due` | `followReminder` | `shell` | `held`, `until` now + `checkInWaits[min(checkIns, 2)]` | none |
+| `due` | `followReminder` | other, none | `sending`, `checkIns` 0 | `sendReminder(goal, goalReminder, 0)` |
+| `held` | `followReminder` | before `until` | `held` | none |
+| `held` | `followReminder` at `until` | `busy` | none | none |
+| `held` | `followReminder` at `until` | `shell` | `sending`, `checkIns` + 1 | `sendReminder(goal, goalCheckIn, checkIns + 1)` |
+| `held` | `followReminder` at `until` | other, none | `sending`, `checkIns` 0 | `sendReminder(goal, goalReminder, 0)` |
+| `sending` | the post resolves | the goal still has this reminder, which a detach drops | `sent` with the line's item | push, prompt line, `resend` false |
+| `sending` | the post fails | the goal still has this reminder | none | the refusal of a note, or a log line |
 | `sent` | `followReminder` | `busy` | `sent`, `started` | none |
+| any | `onLine` set, `fail` | | none | `dropReminder` |
 
-`checkInWaits = [30 min, 1 h, 2 h]`. After a service restart, the reminder is none (D20, D22).
+`checkInWaits = [30 min, 1 h, 2 h]`. `followReminder` runs after each read of the record, every 2 s while the session is attached, so the time of a check-in is checked at reads, without a timer.
 
 Pseudocode:
 
 ```
-followReminder():                                 end of readStatus, after claudeStatus is set
-  if reminder is sent and claudeStatus === busy: reminder.started ← true
-  if reminder is not due or claudeStatus === busy: return
-  if claudeStatus === shell: setReminder(held, checkIns, timer → checkIn(checkIns)); return
-  sendReminder(goalReminder, 0)
+followReminder():                                 after the reads of readRecord
+  due:     busy → nothing; shell → held(checkIns, now + checkInWaits[min(checkIns, 2)]); else sendReminder(goal, goalReminder, 0)
+  held:    before until → nothing; busy → none; shell → sendReminder(goal, goalCheckIn, checkIns + 1); else sendReminder(goal, goalReminder, 0)
+  sending: nothing
+  sent:    busy and not started → started
 
-checkIn(checkIns):
-  if not attached or claudeStatus === busy: setReminder(none); return
-  if claudeStatus === shell: sendReminder(goalCheckIn, checkIns + 1)
-  else sendReminder(goalReminder, 0)
-
-sendReminder(prompt, checkIns):
-  goal ← data.goal
-  if goal is not active or onLine is none or claude.goal === "set": setReminder(none); return
-  text ← reminderPrompt(goal, prompt)
-  item ← post small "↻ goal reminder", priority -1, quoting goal.item
-         then push {text, item: sent} to pushed, and onLine prompt {text, from: profile name,
-              item: sent id, replyTo: {item: sent.quotedItem?.itemId, from: goal.from}}
-  if goal.resend: saveGoal(goal with resend false)
-  setReminder(sent, checkIns, item, started false)
+sendReminder(goal, prompt, checkIns):
+  if claude.goal === "set": reminder none; return
+  reminder ← sending(checkIns)
+  post small "↻ goal reminder", priority -1, quoting goal.item, then:
+    if the goal still has this reminder:
+      text ← reminderPrompt(goal now, prompt)
+      push {text, item: sent} to pushed; onLine prompt {text, from: profile name, item: sent id, replyTo: {item: goal.item, from: goal.from}}
+      saveGoal(goal now with resend false, reminder sent(checkIns, sent id, started false))
+  on a failed post: if the goal still has this reminder: reminder none; postRefusal as a note, or log
 ```
 
 `reminderPrompt(goal, prompt)`:
@@ -351,12 +375,20 @@ quoteLine({text: "/goal " + goal.text}) + "\n" + prompt + (goal.resend ? "\nThe 
 Pseudocode of the resumption, at a delivered prompt of a person:
 
 ```
-Session.prompt: if await deliver(...) and waits(data.goal): resumeGoal(data.goal)
-Session.turn:   for a typed prompt, after await userPost, if waits(data.goal): resumeGoal(data.goal)
+Session.prompt: if await deliver(...) and resumable(data.goal): resumeGoal(data.goal)
+Session.turn:   for a typed prompt, after await userPost, if resumable(data.goal): resumeGoal(data.goal)
 
 resumeGoal(goal):
   saveGoal(goal as active, answersWithoutTools 0, resend and report kept)
-  goalLine("▶️ Goal resumed", -1)
+  goalLine(goal, "▶️ Goal resumed", -1)
+```
+
+Pseudocode of a report of the tool `goal`, `Session.report`:
+
+```
+goal none, completed or failed → refused
+turnStart(Infinity), the start of the newest turn record not added, before goal.at → accepted, dropped
+otherwise → saveGoal(goal with report); accepted
 ```
 
 ### 2.3 The board and the short description
@@ -368,7 +400,7 @@ First line, `Session.state()`, the first row that applies:
 | goal `blocked` or `paused`, attached (Q26 A) | `🟠 N · NAME: goal STATE`, and `, K approval` or `, K approvals` while K > 0 |
 | K > 0 pending cards | `🟠 N · NAME: waiting for you, K approvals`, as today |
 | not attached | none: `⚪ N · NAME: stopped`, as today |
-| goal `active`, reminder `due`, or `sent` and not `started`, Claude Code's state `idle` | `🟢 N · NAME: working` |
+| goal `active`, reminder `due`, `sending`, or `sent` and not `started`, Claude Code's state `idle` | `🟢 N · NAME: working` |
 | otherwise | Claude Code's state, as today |
 
 Goal part, `Session.goalParts()`, of the line of details and of the short description:
@@ -456,9 +488,10 @@ sequenceDiagram
   Note over S: reminder due after an answer
   S->>R: readStatus
   R-->>S: shell
-  S->>S: reminder held, timer 30 min
-  Note over S: 30 min later
-  S->>S: checkIn, claudeStatus shell
+  S->>S: reminder held until 30 min later
+  Note over S: the first read at or after that time
+  S->>R: readStatus
+  R-->>S: shell
   S->>K: small ↻ goal reminder, quoting the goal's message
   S->>P: attach line, prompt with the check-in text
   Note over S: each answer to a check-in: due, then held for 1 h, then 2 h
@@ -486,7 +519,7 @@ sequenceDiagram
   S->>K: small ▶️ Goal resumed
 ```
 
-A summary of the context, and `/clear`:
+A summary of the context, `/clear` and `/resume`:
 
 ```mermaid
 sequenceDiagram
@@ -495,10 +528,12 @@ sequenceDiagram
   participant V as service routes
   participant S as Session
   C->>H: PostCompact without agent_id
-  H->>V: POST /turn, compacted, note
+  H->>V: POST /turn, compacted
   V->>S: turn: resendGoal
-  C->>H: SessionStart, source clear
-  H->>V: POST /title, cleared
+  H->>H: the boundary searched in the transcript
+  H->>V: POST /turn, note
+  C->>H: SessionStart, source clear or resume
+  H->>V: POST /title, newContext
   V->>S: applyTitle: resendGoal
   Note over S: the next reminder or check-in ends with The goal: and the text, then resend is false
 ```
@@ -550,9 +585,9 @@ The last two lines only while `resend` is true. Its channel meta: `from: "Claude
 
 | Route | Field | Sender |
 |---|---|---|
-| `POST /turn` | `toolUses` | `hook turn`, Stop |
-| `POST /turn` | `compacted` | `hook turn`, PostCompact without `agent_id` |
-| `POST /title` | `cleared` | `hook session-start`, `source: "clear"` |
+| `POST /turn` | `toolUses` | `hook turn`, Stop, also for a blank answer |
+| `POST /turn` | `compacted` | `hook turn`, PostCompact without `agent_id`, in a request of its own before the search for the note |
+| `POST /title` | `newContext` | `hook session-start`, `source` `clear` or `resume` |
 | `POST /call` | `tool: "goal"` | session process |
 
 ### 4.4 Calls to the core
@@ -570,9 +605,11 @@ The last two lines only while `resend` is true. Its channel meta: `from: "Claude
 |---|---|---|---|---|
 | confirmation | ✅ reaction | | | on the command |
 | confirmation while reactions are off | `✅ Goal set`, `✅ Goal cleared` | yes | none | the command |
+| confirmation of an accepted edit (branch) | `✅ Goal set` | yes | none | the edited message |
 | state | `goal STATE · DURATION · N turns`, `1 turn`; DURATION by `duration` from `at` to now, or to `endedAt` | yes | none | the goal's message |
-| no goal | `No goal set` | yes | none | the command |
-| refusals | `A goal is limited to 4000 characters (got N).`, `Claude Code's own goal is set; clear it in its terminal with /goal clear.` | no | none | the command |
+| no goal, at `/goal` and `/goal clear` (branch) | `No goal set` | yes | none | the command |
+| Q25 B | `✅ Goal cleared` | yes | none | the edited message, or none after a deletion |
+| refusals | `A goal is limited to 4000 characters (got N).`; `Claude Code's own goal is set; clear it in its terminal with /goal clear.`, for `/goal TEXT`, `/goal` and `/goal clear` (branch) | no | none | the command |
 | not running | `Session N is not running.`, by `deliver` | no | 1 | the command |
 | reminder, check-in | `↻ goal reminder` | yes | -1 | the goal's message |
 | report | `goal completed`, `goal blocked`, `goal failed`, with `: REASON` | yes | 1 | the goal's message (Q23) |
@@ -602,28 +639,32 @@ An ended goal is stored with the common fields, `state` and `endedAt` only.
 | File | Declaration | Change |
 |---|---|---|
 | `src/protocol.ts` | `TurnRequest`, `TitleRequest` | the fields of section 1 |
-| `src/hook.ts` | `sessionStart` | `cleared: input.source === "clear" \|\| undefined` in the `/title` request |
-| `src/hook.ts` | `eventFields` | Stop: `{model, usage, toolUses}`; PostCompact: `undefined` with `agent_id`, else `{compacted: true}` and the note when `compactionNote` finds one |
-| `src/hook.ts` | `TurnFigures`, `answerRecord`, `turnUsage`, `usageOf` | `usageOf` returns `TurnFigures`: `toolUses` is the count of distinct `tool_use` IDs in the entries read for the output tokens; `answerRecord` returns `{model, usage, toolUses}` |
+| `src/hook.ts` | `sessionStart` | `newContext: input.source === "clear" \|\| input.source === "resume" \|\| undefined` in the `/title` request; `resume` is the branch |
+| `src/hook.ts` | `turn`, `postTurn` | the request of each event is sent by `postTurn`; PostCompact without `agent_id` first sends `{compacted: true}`, then `eventFields` searches for the note |
+| `src/hook.ts` | `eventFields` | Stop: `{model, usage, toolUses}` of `answerRecord`'s figures; PostCompact: the note when `compactionNote` finds one, as on master |
+| `src/hook.ts` | `TurnFigures`, `answerRecord`, `turnUsage`, `usageOf`, `toolUseIds` | `usageOf` returns `TurnFigures`: `toolUses` is the count of distinct `tool_use` IDs of the assistant entries of the main conversation after the turn's first entry, and `usage` needs the answer's entry; `answerRecord` returns `{model, figures}`, the figures also for a blank answer |
 | `src/tools.ts` | `ToolName`, `GoalReport`, `Agent.report`, `goalTool` | section 1 and 4.1 |
-| `src/tools.ts` | `AgentTools.run`, `AgentTools.report` | `case "goal"`: `agent.report(input)` and `{}`; without `agent.report`, `ToolError("goal: this server has no session group.")` |
+| `src/tools.ts` | `AgentTools.run`, `AgentTools.report`, `noGoal` | `case "goal"`: `agent.report(input)`, `{}` when accepted, `ToolError("No goal is set.")` when refused; without `agent.report`, `ToolError("goal: this server has no session group.")` |
 | `src/session.ts` | `channelInstructions`, `startSession` | the D28 paragraph; `[replyTool, goalTool]` |
 | `src/control.ts` | `sessionCommands`, `maxGoal`, `clearWords`, `GoalCommand`, `parseGoal` | section 1; the pattern of `parseGoal` is `/^ *\/goal(?:\s+([\s\S]*))?$/` |
 | `src/control.ts` | `Control.load` | `sessionCommands` for a session group, `controlCommands` otherwise, in the comparison and the update |
-| `src/hub.ts` | `SessionGroupData`, `Goal`, `Reminder` | section 1 |
-| `src/hub.ts` | constants | `goalReminderLine`, `goalReminder`, `goalCheckIn`, `goalPausedLine`, `goalResumedLine`, `goalSetLine`, `goalClearedLine`, `noGoalLine`, `ownGoalRefusal`, `noGoal`, `confirmEmoji`, `checkInWaits`, `maxAnswersWithoutTools` |
+| `src/hub.ts` | `SessionGroupData`, `Goal`, `Reminder`, `sessionDataOf`, `goalOf`, `isReport` | section 1; the goal parsed where it is read from custom data |
+| `src/hub.ts` | constants | `goalReminderLine`, `goalReminder`, `goalCheckIn`, `maxAnswersWithoutTools`, `goalPausedLine`, `goalResumedLine`, `goalSetLine`, `goalClearedLine`, `noGoalLine`, `ownGoalRefusal`, `confirmEmoji`, `checkInWaits` |
 | `src/hub.ts` | `Session` constructor | `report: report => this.report(report)` in the agent |
-| `src/hub.ts` | `Session.turn` | `compacted` → `resendGoal()` before the posts; after `answer`, `afterAnswer(quoted, toolUses, at)`; after `User`'s post of a typed prompt, `resumeGoal` when `waits(goal)` |
+| `src/hub.ts` | `Session.onLine` | `dropReminder()` at each change of the writer |
+| `src/hub.ts` | `Session.turn` | `compacted` → `resendGoal()` before the posts; after `answer`, `afterAnswer(quoted, toolUses, at)`; after `User`'s post of a typed prompt, `resumeGoal` when `resumable(goal)` |
+| `src/hub.ts` | `Session.fail` | `dropReminder()` first |
 | `src/hub.ts` | `Session.pass`, `refusesCommand` | a goal command is a command: the refusal for a member; `User`'s is ignored; an approver's goes to `goalCommand` on the delivery chain, before `parseCommand` |
-| `src/hub.ts` | `Session.onUpdate` | the tail becomes one queued task: the goal's message → `editGoal`; another message into a command or a goal command → nothing; else the edit, as today |
-| `src/hub.ts` | `Session.onDeleted`, `Hub.onEvent` | Q25 B: each item of `chatItemsDeleted` in a session group is passed to its `onDeleted`; for the goal's message, `clearGoal` and `✅ Goal cleared` without a quote, on the delivery chain |
-| `src/hub.ts` | `Session.prompt`, `deliver` | `deliver` returns `true` once the prompt line is written, `false` after `Session N is not running.`; after `true`, `prompt` calls `resumeGoal` when `waits(goal)` |
-| `src/hub.ts` | `Session.readStatus` | ends with `followReminder()` in each path |
-| `src/hub.ts` | `Session.state`, `details`, `boardSession`, `describe`, `goalParts` | section 2.3; `details(goal)` takes the goal part |
-| `src/hub.ts` | `Session.resendGoal`, `report`, `goalCommand`, `setGoal`, `editGoal`, `clearGoal`, `confirmGoal`, `afterAnswer`, `resumeGoal`, `followReminder`, `checkIn`, `sendReminder`, `setReminder`, `saveGoal`, `goalLine` | section 2; `saveGoal` sets the goal by `saveData`, then calls `describe()` |
-| `src/hub.ts` | `waits`, `goalStatus`, `reportLine`, `reminderPrompt`, `small` | module functions of section 2 and 4.5 |
+| `src/hub.ts` | `Session.onUpdate` | the tail becomes one queued task: the goal's message → `editGoal`; then an edit into a command or a goal command → nothing; else the edit, as today |
+| `src/hub.ts` | `Session.onDeleted`, `Hub.onEvent` | Q25 B: each item of `chatItemsDeleted` in a session group is passed to its `onDeleted`; for the goal's message, `dropGoal` without a quote, on the delivery chain |
+| `src/hub.ts` | `Session.prompt`, `deliver` | `deliver` returns `true` once the prompt line is written, `false` after `Session N is not running.`; after `true`, `prompt` calls `resumeGoal` when `resumable(goal)` |
+| `src/hub.ts` | `Session.readRecord` | `followReminder()` after the reads |
+| `src/hub.ts` | `Session.state`, `details`, `boardSession`, `describe`, `goalParts`, `waitingGoal`, `reminding` | section 2.3; `details(goal)` takes the goal part; `waitingGoal` is the Q26 A piece |
+| `src/hub.ts` | `Session.resendGoal`, `report`, `goalCommand`, `setGoal`, `editGoal`, `dropGoal`, `confirmGoal`, `afterAnswer`, `resumeGoal`, `followReminder`, `sendReminder`, `dropReminder`, `saveGoal`, `goalLine` | section 2; `saveGoal` sets the goal by `saveData`, then calls `describe()`; `goalLine` is the Q23 A piece, `dropGoal` the Q25 B piece |
+| `src/hub.ts` | `resumable`, `ended`, `goalStatus`, `reportLine`, `reminderPrompt`, `small` | module functions of section 2 and 4.5 |
 | `src/hub.ts` | `Hub.createSessionGroup` | `commands: sessionCommands` |
-| `src/service.ts` | `SessionLike.resendGoal`, `Service.applyTitle` | `cleared === true` → `agent.resendGoal()` |
+| `src/service.ts` | `SessionLike.resendGoal`, `Service.applyTitle` | `newContext === true` → `agent.resendGoal()` |
+| `test/unit/fixtures.ts` | `FakeChat` | `apiChatItemReaction`, recorded in `reactions`; the refusal of 4.4 is thrown while `reactionsOff` is set |
 | `spec/api.md` | 4.1, 4.3, 4.5, 4.6, new anchor `goals` | the tool, the command rows, the posts of 4.5, the channel paragraph, the socket fields |
 | `spec/architecture.md` | 8.2 rows, 8.3 | anchors `hub-goal`, `hub-session-goal`, `hub-session-reminder`, `control-parsegoal`, `tools-goaltool`; the rows of the changed declarations; the stored goal and the reminder in 8.3 |
 | `spec/flows.md` | `## 44. A goal in the session group` | the flows of section 3 |
@@ -635,37 +676,40 @@ Each new declaration gets its `// spec: spec/FILE.md#ANCHOR` line, which `test/u
 
 ## 7. Tests
 
-`npm test` in the package runs the unit tests; CI runs them and `npm run test:e2e` for `packages/simplex-chat-mcp/**` (scripts/ci/README.md, scope `mcp`). `FakeChat` of `test/unit/fixtures.ts` has `apiChatItemReaction`: each call is recorded in `reactions`, and the refusal of 4.4 is thrown while `reactionsOff` is set.
+`npm test` in the package runs the unit tests; CI runs them and `npm run test:e2e` for `packages/simplex-chat-mcp/**` (scripts/ci/README.md, scope `mcp`). `FakeChat` of `test/unit/fixtures.ts` gains `apiChatItemReaction`: each call is recorded in `reactions`, and the refusal of 4.4 is thrown while `reactionsOff` is set. Time is moved by a mock of `Date.now`, as the reminder compares `until` with the clock at each read of the record.
 
 | Rule | File | `it` | Checks |
 |---|---|---|---|
-| R1 | `sessions.test.ts`, `describe("goals")` | sets a goal at /goal TEXT of an admin or owner, on one line or more, and keeps it in the group's custom data; refuses a member's /goal with the one refusal; ignores User's | custom data `goal` active with text, item, from; the refusal quoting the member's message; nothing for `User` |
-| R2, R3 | `sessions.test.ts` | applies the report of the goal tool at the answer of its turn, in place of the reminder, and sends a reminder after an answer without a report | `session.call("goal", ...)` returns `{}`; after the answer, `goal blocked: tests need the API key` small, priority 1, quoting the goal; no `↻`; `goal completed` without a reason |
-| R4 | `sessions.test.ts` | posts ↻ goal reminder small and silent, quoting the goal's message, at the read of Claude Code's state after an answer, and passes the reminder to the session as a prompt from Claude in reply to the goal's message | the line, priority -1, `quotedItemId`; the attach line `{text: "> /goal …\nContinue…", from: "Claude", item, replyTo: {item, from}}` |
-| R5 | `sessions.test.ts` | resumes a blocked or paused goal at a person's message, reply, reaction, edit or typed terminal prompt, with ▶️ Goal resumed, and a reminder follows the next answer; Claude Code's own prompt and a command resume nothing | one case per prompt kind; the line small, priority -1; state `active` |
-| R6 | `sessions.test.ts`, in the R3 test | the answer's last part keeps priority 1 in a goal's turn | `chat.sent` priorities |
-| R7 | `sessions.test.ts` | pauses the goal at the third answer in a row to reminders without a tool use, with the pause line; a turn with a tool use sets the count to 0, an answer without `toolUses` leaves it | pause line small, priority 1; counts 1, 0, 1, 2, then paused |
-| R8 | `sessions.test.ts` | sends no reminder after an answer while a subagent or a workflow works, and one after the next answer once they ended | `agent.start` without stop: no `↻`; after `task`: `↻` |
-| R8 | `sessions.test.ts` | holds the reminder while the record says shell, sends check-ins after 30 minutes, 1 hour, then every 2 hours, and the plain reminder after the answer of the job's end | fake timers; record file `{"status": "shell"}`; check-in text; waits 30, 60, 120, 120 min |
-| R9 | `sessions.test.ts` | adds The goal: and the text to the first reminder after a summary and after /clear only, keeps the goal across a new hub, and starts no turn | `turn({compacted: true})`, `resendGoal()`; a second hub from the same custom data: the goal kept, and the hub posts and sends nothing |
-| R10 | `commands.test.ts`, `describe("parseGoal")` | parses /goal alone, the clear words in any case, TEXT on more lines, and a TEXT over 4000 characters | `show`, `clear`, `set`, `tooLong`; `/goals` and `x /goal` are none |
-| R10 | `commands.test.ts`, `describe("command menu")` | gives a session group /goal, Set a goal for Claude, with empty params, and the agent control chat of serve none | `chat.profiles` commands |
-| R10 | `sessions.test.ts` | replies to /goal alone with the goal's state quoting the goal's message, and No goal set quoting /goal without a goal | `goal active · 2 h 4 min · 9 turns` with fake time; small, no priority |
-| R10 | `sessions.test.ts` | clears the goal at /goal clear and at stop, off, reset, none and cancel, with ✅, also while Claude Code is not running | `chat.reactions`; custom data without `goal` |
-| R10, R12 | `sessions.test.ts` | confirms /goal TEXT and /goal clear with the small replies ✅ Goal set and ✅ Goal cleared while reactions are off | the refusal flag; replies quoting the commands |
-| R10 | `sessions.test.ts` | refuses /goal TEXT over 4000 characters, while Claude Code's own goal is set, and while the session is not running, and keeps the goal | the three replies, the last priority 1 |
-| R10 | `sessions.test.ts` | replaces the goal at a new /goal TEXT in every state and at an edit of the goal's message into another /goal TEXT, passed as an edit; an edit to the same text and an edit of another message into /goal TEXT change nothing; an edit into another text clears it (Q25 B) | states; `edited: true`; `✅ Goal cleared` |
-| R11 | `sessions.test.ts` | ends the goal at completed and failed: no reminder after later answers, and the goal tool refused with No goal is set. | no `↻`; `isError` |
+| R1 | `sessions.test.ts`, `describe("goals")` | sets a goal at /goal TEXT of an admin or owner, on one line or more, passes the message to Claude, confirms it with ✅ and keeps it in the group's custom data; refuses a member's /goal with the one refusal and ignores User's | custom data `goal` active with text, item, from; the refusal quoting the member's message; nothing for `User` |
+| R2, R3, R6 | `sessions.test.ts` | posts the line of the goal tool's report after the answer of its turn, in place of the reminder, quoting the goal's message, also for a blocked goal | `session.call("goal", ...)` returns `{}`; the answer's last part priority 1, then `!- goal blocked: tests need the API keyǃ!` priority 1 quoting the goal; no `↻`; `goal completed` without a reason |
+| R4, R15 | `sessions.test.ts` | posts ↻ goal reminder small and silent, quoting the goal's message, at the first read of Claude Code's state without busy after an answer, passes the reminder as a prompt from Claude in reply to the goal's message, and shows working until Claude Code is busy | the line, priority -1, `quotedItemId`; the attach line `{text: "> /goal …\nContinue…", from, item, replyTo: {item, from}}`; `🟢 working`, then `🔴 idle` after `busy` |
+| R5 | `sessions.test.ts` | resumes a blocked or paused goal with ▶️ Goal resumed at a person's message, reply, reaction, edit or typed terminal prompt, and not at Claude Code's own prompt or a command | one case per prompt kind; the line small, priority -1; state `active` |
+| R7 | `sessions.test.ts` | pauses the goal at the third answer in a row to reminders without a tool use, with the pause line; a turn with a tool use sets the count to 0, an answer without its tool uses leaves it, and a message resumes the goal | counts 0, 1, 0, 0, 1, 2, then paused; pause line small, priority 1 |
+| R8 | `sessions.test.ts` | sends no reminder after an answer while a subagent or a workflow works, and one after the next answer once they ended | `agent.start` and `workflow` without end: no `↻`; after both `task`s: `↻` |
+| R7, R8 | `sessions.test.ts` | holds the reminder while Claude Code works in the background, sends check-ins after 30 minutes, 1 hour, then every 2 hours, counts the answers to them, and sends the reminder after the answer of the job's end | record `{"status": "shell"}`; check-in text; waits 30, 60, 120, 120 min; counts 1, 0, 0 |
+| R9 | `sessions.test.ts` | adds The goal: and the goal's text to the first reminder after a summary of the context and after a new context, and keeps the goal across a restart of the service without a reminder or a post | `turn({compacted: true})`, `resendGoal()`; a second hub from the same custom data: the goal kept without its reminder, and the hub posts and sends nothing |
+| R9 | `sessions.test.ts` | drops a due or held reminder when Claude Code detaches or attaches, so that no turn starts in a new Claude Code process | no `↻` after a re-attach with a due and with a held reminder |
+| R10 | `commands.test.ts`, `describe("parseGoal")` | reads /goal alone, the clear words in any case, a goal on one line or more, and a goal over 4000 characters, and no other text | `show`, `clear`, `set`, `tooLong`; `/goals` and `x /goal` are none |
+| R10 | `commands.test.ts`, `describe("command menu")` | has /goal, labelled Set a goal for Claude, with empty params, after these entries in the group of a plugin session only | `chat.profiles` commands |
+| R10 | `sessions.test.ts` | replies to /goal alone with the goal's state, quoting the goal's message, and with No goal set, quoting /goal, without a goal | `goal active · 2 h 4 min · 9 turns` with a mocked clock; small, no priority |
+| R10 | `sessions.test.ts` | clears the goal at /goal clear and at stop, off, reset, none and cancel with ✅, also while Claude Code is not running, and replies No goal set without a goal | `chat.reactions`; no goal |
+| R10, R12 | `sessions.test.ts` | confirms /goal TEXT and /goal clear with the small replies ✅ Goal set and ✅ Goal cleared while the group's reactions are off | the refusal flag; replies quoting the commands |
+| R10, R14 | `sessions.test.ts` | refuses /goal TEXT over 4000 characters, every /goal while Claude Code's own goal is set, and /goal TEXT while Claude Code is not running, and keeps the goal | the five replies, the last priority 1 |
+| R10, R12, Q25 | `sessions.test.ts` | replaces the goal at a new /goal TEXT in every state and at an edit of the goal's message into another /goal TEXT, which Claude gets as an edit; an edit to the same text and an edit of another message into /goal TEXT change nothing, and an edit into another text or the deletion of the goal's message clears the goal | states; `edited: true`; `✅ Goal set` quoting the edit; `✅ Goal cleared` quoting the edit, and without a quote after the deletion |
+| R11 | `sessions.test.ts` | ends the goal at completed and at failed: no reminder after later answers, and the goal tool refused with No goal is set. | no `↻`; `isError` |
 | R12 | each test above | every line of the goal is `!- …!` | text |
-| R13 | `sessions.test.ts` | sends no reminder after a failed turn and after a turn without an answer | `turn({failure})`, then `turn({prompt})` alone: `↻` is absent after both |
-| R14 | `sessions.test.ts` | sends no reminder while Claude Code's own goal is set, and one again after it is met | transcript `goal_status` entries |
-| R15 | `sessions.test.ts` | shows the goal on the board and in the short description | `boardSession().text` per row of 2.3; `chat.profiles` shortDescr |
-| hooks | `hook.test.ts` | pass the tool uses of a Stop hook's turn, without earlier turns and sidechains | `toolUses` 3 for three `tool_use` parts, one of them in a second entry of the same message ID |
-| hooks | `hook.test.ts` | pass compacted for the main conversation's PostCompact, also without its boundary, and nothing for a subagent's | requests |
-| hooks | `hook.test.ts` | pass cleared at a SessionStart after /clear only | `/title` bodies |
-| session | `session.test.ts` | lists goal after reply, with the description of D28, forwards its call to /call, and puts the paragraph of D28 in the instructions | `tools/list`; `/call` body; `instructions` |
-| service | `service.test.ts` | passes cleared of a title to the session, and nothing without it | the fake session's `resendGoal` calls |
+| R13 | `sessions.test.ts` | sends no reminder after a failed turn, after a failed post of its line, and after a turn without an answer, and then shows Claude Code's own state | `turn({failure})`, `turn({prompt})` alone, a rejected send: no `↻`; `🔴 idle` |
+| R14 | `sessions.test.ts` | sends no reminder while Claude Code's own goal is set, and one again once it is met | transcript `goal_status` entries |
+| D24 | `sessions.test.ts` | applies no report made in a turn that started before the goal was replaced | no report line; the next turn's report ends the new goal |
+| R15 | `sessions.test.ts` | shows the goal on the board and in the short description: 🟠 while blocked or paused and attached, the goal in the details otherwise, and Claude Code's goal while it is set | `boardSession().text` per row of 2.3; `chat.profiles` shortDescr |
+| hooks | `hook.test.ts` | pass the distinct tool uses of a Stop hook's turn after its first prompt entry, also for a blank answer, without those of earlier turns and subagents | `toolUses` 3 for three `tool_use` IDs, one of them in a second entry of the same message ID and one repeated |
+| hooks | `hook.test.ts` | the PostCompact test of master: compacted is sent before the search, also without a boundary, and nothing for a subagent's | requests, and `compacted` posted before the boundary is written |
+| hooks | `hook.test.ts` | starts the session with newContext after /clear and /resume only | `/title` bodies |
+| session | `session.test.ts` | lists goal after reply with the description of the plan, forwards its call to /call, and tells Claude in the channel instructions how goals work | `tools/list`; `/call`; `instructions` |
+| service | `service.test.ts` | has the session resend its goal at a title with newContext, and not at one without it | the fake session's `resendGoal` calls |
 | core | `test/e2e/service.test.ts` | an owner's /goal gets Claude's ✅ and reaches the stream, the answer of its turn is followed by ↻ goal reminder quoting it and the reminder on the stream, and /goal clear while reactions are off gets ✅ Goal cleared | real cores: alice's `chatItemReaction` event, quotes, stream lines |
+
+Q24 B has no unit test in this pull request, as its code is the second pull request; until then a monitor of an MCP server or of a WebSocket leaves Claude Code's state `idle`, and the reminder is sent as after any answer, which the R4 test covers.
 
 The end-to-end harness runs the hooks and the session server without Claude Code, and a `claude -p` run has no session group (REFERENCE.md, "Sessions and their groups"). The call of the tool by a real Claude Code is a new last check of `TESTING.md`, "Checks in a real session", run by the implementing agent in a session started as in step 2 there, with a member core of `test/e2e/helpers.ts` (`person`, `joinByLink`) or the SimpleX app:
 

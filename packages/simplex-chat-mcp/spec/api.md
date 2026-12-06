@@ -768,7 +768,7 @@ Posts:
 | a running session without a message on the board, while the group has an owner, so after the greeting; a message whose edit the core refuses with `invalidChatItemUpdate` or `chatItemNotFound` | the session's message of the board, below, with `priority: -1` | [`MainGroup.showBoard`, `renderEntry`, `postEntry`](../src/main-group.ts) |
 | the first render with a session message while the group has an owner; a summary whose edit the core refuses | the summary of the board, below, with `priority: -1` | [`MainGroup.showBoard`, `renderSummary`](../src/main-group.ts) |
 
-<a id="session-board"></a>The board of sessions ([`Hub.showSessions`, `Session.boardSession`, `stoppedState`](../src/hub.ts), [`MainGroup.showBoard`, `BoardSession`, `summaryText`, `boardAge`](../src/main-group.ts)):
+<a id="session-board"></a>The board of sessions ([`Hub.showSessions`, `Session.boardSession`, `waitingGoal`, `reminding`, `stoppedState`](../src/hub.ts), [`MainGroup.showBoard`, `BoardSession`, `summaryText`, `boardAge`](../src/main-group.ts)):
 
 - Each running session has one message, and each session that stopped keeps its message until the message is 23 hours old, when it is deleted for everyone. A session is running while it has a line in the list of sessions below.
 - The message of a session has these lines, the unknown ones left out:
@@ -991,6 +991,53 @@ Parts ([`textParts`](../src/hub.ts), [`fitsMessage`](../src/tools.ts)): the hub 
 
 Claude can quote a message in its answer and its replies. When the core refuses such a post with `errorStore` `invalidQuote` or `chatItemNotFound`, as for a deleted prompt, or with `largeMsg`, as for a reply that quotes a message near the size limit, the post is sent again without the quote ([`Session.post`, `isRefusedQuote`](../src/hub.ts)).
 
+<a id="goals"></a>Goals ([`Session.goalCommand`, `setGoal`, `editGoal`, `dropGoal`, `confirmGoal`, `goalLine`, `goalStatus`, `reportLine`, `reminderPrompt`, constants from `goalReminderLine` to `checkInWaits`](../src/hub.ts), [`parseGoal`, `maxGoal`](../src/control.ts), [`goalTool`, `AgentTools.report`](../src/tools.ts)). A session group has one goal at most, kept in its custom data ([architecture 8.3](architecture.md#83-state)). `/goal` is a command of the group's admins and owners, on one line or more, handled on the `delivery` chain in arrival order; a moderator, member or author gets the one refusal of the commands, and `User`'s is ignored. Replies quote the command and have no priority unless a row names another:
+
+| Message | Condition | Reply | The goal |
+|---|---|---|---|
+| `/goal TEXT` | TEXT over 4,000 characters | `A goal is limited to 4000 characters (got N).` | unchanged |
+| `/goal TEXT`, `/goal`, `/goal clear` | Claude Code's own goal is set | `Claude Code's own goal is set; clear it in its terminal with /goal clear.` | unchanged |
+| `/goal TEXT` | Claude Code does not run | `Session N is not running.`, with priority 1 | unchanged |
+| `/goal TEXT` | otherwise, with or without a goal in any state | a ✅ reaction on the command, or `!- ✅ Goal set!` while the group's preference refuses reactions; Claude gets the message as a prompt from its sender | `active`, TEXT, 0 turns |
+| `/goal` | a goal | `!- goal STATE · DURATION · N turns!`, `1 turn` for one, quoting the goal's message; DURATION by `duration` from the time the goal was set to now, or to its end | unchanged |
+| `/goal`, `/goal clear` | no goal | `!- No goal set!` | none |
+| `/goal clear`, or `stop`, `off`, `reset`, `none` or `cancel`, in any letter case | a goal, also while Claude Code does not run | a ✅ reaction on the command, or `!- ✅ Goal cleared!` while reactions are refused | none |
+
+| Event of the goal's message | Condition | Post | The goal |
+|---|---|---|---|
+| an edit into `/goal TEXT` | from an admin or owner, TEXT differs, Claude Code runs | `!- ✅ Goal set!`, quoting it; Claude gets the edit marked edited | `active`, TEXT, set anew at the edit's time with 0 turns |
+| an edit into `/goal TEXT` | the same TEXT | none | unchanged |
+| an edit into `/goal TEXT` | over 4,000 characters, Claude Code's own goal set, or Claude Code not running | the reply of the table above | unchanged |
+| an edit into `/goal` or `/goal clear` | from an admin or owner | `!- ✅ Goal cleared!`, quoting it | none |
+| an edit into another text | | `!- ✅ Goal cleared!`, quoting it; Claude gets the edit as any edited prompt | none |
+| a deletion | | `!- ✅ Goal cleared!`, without a quote | none |
+
+An edit of another message into `/goal ...` passes nothing, as an edit into a command. Claude reports with the tool `goal` ([4.1](#41-tools-in-the-plugin)), and the report is applied at the answer of its turn:
+
+```
+after an answer, also a blank one, while the goal has not ended:          turns + 1
+  with a report:                    blocked, keeping resend; or completed or failed at the answer's time
+                                    post "!- goal STATUS!" or "!- goal STATUS: REASON!", priority 1, quoting the goal's message
+  blocked or paused:                unchanged
+  active:                           toolUses 0, the answer's turn quoting the last reminder or check-in: count + 1
+                                    toolUses above 0: count 0; toolUses absent: count unchanged
+    count 3:                        paused; post "!- ⏸️ Goal paused: 3 turns without a tool use. Send a message here to continue.!",
+                                    priority 1, quoting the goal's message
+    subagents or workflows working, or Claude Code's own goal set:          no reminder
+    otherwise:                      the reminder is due
+at each read of Claude Code's record, every 2 s while the session is attached:
+  due, state busy:                  waits
+  due, state shell:                 held until 30 minutes from now, 1 hour after one check-in, 2 hours after more
+  due, another state or none:       the reminder: post "!- ↻ goal reminder!", priority -1, quoting the goal's message,
+                                    then the prompt line from Claude, item the line's, replyTo the goal's message and sender
+  held, at its time:                state busy: no reminder; shell: the check-in, as the reminder with its text; otherwise: the reminder
+a prompt of a person delivered, or typed in the terminal, while the goal is blocked or paused:
+                                    active, count 0; post "!- ▶️ Goal resumed!", priority -1, quoting the goal's message
+at the end of a turn with a failure, at an attachment and at the last detach:     no reminder
+```
+
+The prompt of a reminder is the quote line of `/goal TEXT`, then ``Continue working on the goal in the quoted message. If it is done, if you cannot continue until a member answers, or if it cannot be done, call the `goal` tool.``, or for a check-in ``A background command is still running. Check its output now. If it is stuck, fix it or stop it. Then continue working on the goal in the quoted message, or call the `goal` tool.``. After a summary of the context, a `/clear` or a `/resume`, until the next reminder is sent, `The goal:` and TEXT follow on two more lines. Each line of a goal is one small-print span, with each `!` replaced with `ǃ`; a REASON is on one line, trimmed. A refused reminder, report, pause or resumed line is replaced as a note is. After a restart of the service the goal is read again without its reminder, so no reminder is sent and no turn starts until the next answer.
+
 Turn records, added at a `/turn` with `prompt`, are read and changed before the first await of each `/turn` ([`Session.turns`, `turn`, `turnQuote`](../src/hub.ts)):
 
 ```
@@ -1010,7 +1057,7 @@ on /turn {at, answer}, also an empty answer:
 at = performance.timeOrigin of the hook process; absent: Infinity for an answer's quote, now otherwise
 ```
 
-<a id="session-group-profile"></a>Group profile ([`Hub.createSessionGroup`](../src/hub.ts), [`Control.load`, `describe`, `updateProfile`](../src/control.ts)):
+<a id="session-group-profile"></a>Group profile ([`Hub.createSessionGroup`, `Session.details`, `goalParts`](../src/hub.ts), [`sessionCommands`, `Control.load`, `describe`, `updateProfile`](../src/control.ts)):
 
 | Field | Value |
 |---|---|

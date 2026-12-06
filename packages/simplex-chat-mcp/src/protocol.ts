@@ -44,6 +44,7 @@ export interface TitleRequest {
   transcript?: string
   config: Config
   unattended?: boolean
+  newContext?: boolean
 }
 
 // spec: spec/architecture.md#protocol-permissionrequest
@@ -96,6 +97,8 @@ export interface TurnRequest {
   step?: Step
   text?: TextBatch
   usage?: string
+  toolUses?: number
+  compacted?: boolean
   switched?: boolean
   limits?: Limits
   statusLine?: boolean

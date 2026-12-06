@@ -7,7 +7,7 @@ import {linkText, resetOwners, resetOwnersText, showLink} from "../../src/owner"
 import {qrCodeText} from "../../src/qr"
 import {SocketError} from "../../src/socket"
 import {version} from "../../src/version"
-import {recordedRun} from "./fixtures"
+import {recordedRun, until} from "./fixtures"
 
 function captureStderr(): string[] {
   const errors: string[] = []
@@ -48,6 +48,12 @@ describe("SessionStart hook", () => {
       {method: "POST", route: "/title", body: {id: "11111111-1111-4111-8111-111111111111", at: performance.timeOrigin, name: "auth", project: "/p/app", model: "claude-opus-5", config: {mainGroup: "Claude Control", approve: "requests", expireHours: 23}}},
       {method: "POST", route: "/title", body: {id: "11111111-1111-4111-8111-111111111111", pid: 4321, at: 6, name: "auth", project: "/p/app", config: {mainGroup: "Claude Control", approve: "requests", expireHours: 23}}},
     ])
+  })
+
+  it("starts the session with newContext after /clear and /resume only, as Claude's context then holds no goal of the session's group", async () => {
+    const {client, requests} = fakeClient({owners: ["Alice"]})
+    for (const source of ["startup", "clear", "resume", "compact"]) await sessionStart(JSON.stringify({...JSON.parse(input), source}), {}, {client, nodeVersion: "22.1.0"})
+    expect(requests.map(request => (request as {body: {newContext?: boolean}}).body.newContext)).toEqual([undefined, true, true, undefined])
   })
 
   it("starts the session with the path of its transcript", async () => {
@@ -321,12 +327,41 @@ describe("turn hooks", () => {
       await stop(synthetic)
       const usage = "2 min 13 s · 1.6K output tokens · 535K tokens in context"
       expect(requests.map(request => (request as {body: object}).body)).toEqual([
-        {id, at: 1, answer: "Fixed.", model: "claude-opus-5", usage},
-        {id, at: 1, answer: "Fixed.", model: "claude-opus-5", usage},
+        {id, at: 1, answer: "Fixed.", model: "claude-opus-5", usage, toolUses: 1},
+        {id, at: 1, answer: "Fixed.", model: "claude-opus-5", usage, toolUses: 1},
         {id, at: 1, answer: "Fixed.", model: "claude-opus-5"},
         {id, at: 1, answer: "Fixed.", model: "claude-opus-5"},
-        {id, at: 1, answer: "Fixed."},
+        {id, at: 1, answer: "Fixed.", toolUses: 1},
       ])
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
+  })
+
+  it("pass the distinct tool uses of a Stop hook's turn after its first prompt entry, also for a blank answer, without those of earlier turns and subagents", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-transcript-"))
+    try {
+      const line = (entry: object) => `${JSON.stringify(entry)}\n`
+      const prompt = (promptId: string) => line({type: "user", promptId, timestamp: "2026-12-06T10:00:00.000Z", message: {role: "user", content: "Fix the build"}})
+      const response = (messageId: string, content: object[], extra: object = {}) => line({type: "assistant", timestamp: "2026-12-06T10:00:02.000Z", ...extra, message: {id: messageId, model: "claude-opus-5", content, usage: {output_tokens: 10}}})
+      const toolUse = (toolId: string) => ({type: "tool_use", id: toolId, name: "Bash", input: {}})
+      const transcript = join(folder, "session.jsonl")
+      writeFileSync(transcript, [
+        prompt("p0"),
+        response("msg_0", [toolUse("t0")]),
+        prompt("p1"),
+        response("msg_1", [toolUse("t1")]),
+        response("msg_1", [toolUse("t2")]),
+        response("msg_2", [toolUse("t2")]),
+        response("msg_3", [toolUse("t3")], {isSidechain: true}),
+        response("msg_4", [toolUse("t4")]),
+        response("msg_5", [{type: "text", text: "Fixed."}]),
+      ].join(""))
+      const {client, requests} = turnClient()
+      const stop = (answer: string) => turn(JSON.stringify({session_id: id, hook_event_name: "Stop", transcript_path: transcript, prompt_id: "p1", last_assistant_message: answer}), {}, client, 0, 1, 1)
+      await stop("Fixed.")
+      await stop("")
+      expect(requests.map(request => (request as {body: {toolUses?: number}}).body.toolUses)).toEqual([3, 3])
     } finally {
       rmSync(folder, {recursive: true, force: true})
     }
@@ -641,7 +676,7 @@ describe("turn hooks", () => {
     }
   })
 
-  it("post one line for a compaction of the session's conversation, from its boundary in the transcript after the boundary is written, with its trigger and token counts, and nothing for a subagent's compaction, a boundary of a subagent, a boundary older than 60 s or one stamped after the hook started", async () => {
+  it("post one line for a compaction of the session's conversation, from its boundary in the transcript after the boundary is written, with its trigger and token counts, after compacted, which is sent before the search, also without a boundary, and nothing for a subagent's compaction, a boundary of a subagent, a boundary older than 60 s or one stamped after the hook started", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-transcript-"))
     try {
       const transcript = join(folder, "session.jsonl")
@@ -650,20 +685,24 @@ describe("turn hooks", () => {
       writeFileSync(transcript, `${boundary(61_000, {trigger: "auto", preTokens: 967_931, postTokens: 22_484})}${boundary(1_000, {trigger: "auto", preTokens: 972_401, postTokens: 9_145}, {isSidechain: true})}${boundary(-6_000, {trigger: "auto", preTokens: 968_000, postTokens: 30_000})}`)
       const {client, requests} = turnClient()
       const compact = (extra: object = {}) => turn(JSON.stringify({session_id: id, hook_event_name: "PostCompact", transcript_path: transcript, trigger: "auto", compact_summary: "Summary.", ...extra}), {}, client, 0, at, 1)
+      const compacted = {method: "POST", route: "/turn", body: {id, at, compacted: true}}
       expect(await compact()).toEqual({})
       expect(await compact({agent_id: "a1"})).toEqual({})
-      expect(requests).toEqual([])
+      expect(requests).toEqual([compacted])
       const automatic = compact()
-      const written = new Promise<void>(resolve => setTimeout(() => resolve(appendFileSync(transcript, boundary(500, {trigger: "auto", preTokens: 967_558, postTokens: 34_754}))), 300))
+      await until(() => requests.length === 2)
+      appendFileSync(transcript, boundary(500, {trigger: "auto", preTokens: 967_558, postTokens: 34_754}))
       await automatic
-      await written
       appendFileSync(transcript, boundary(200, {trigger: "manual", preTokens: 398_983, postTokens: 25_399}))
       await compact({trigger: "manual"})
       appendFileSync(transcript, boundary(100, {trigger: "auto"}))
       await compact()
-      expect(requests).toEqual([
+      expect(requests.slice(1)).toEqual([
+        compacted,
         {method: "POST", route: "/turn", body: {id, at, note: "⚙️ Context summarised automatically: 968K → 35K tokens"}},
+        compacted,
         {method: "POST", route: "/turn", body: {id, at, note: "⚙️ Context summarised on request: 399K → 25K tokens"}},
+        compacted,
         {method: "POST", route: "/turn", body: {id, at, note: "⚙️ Context summarised automatically"}},
       ])
     } finally {

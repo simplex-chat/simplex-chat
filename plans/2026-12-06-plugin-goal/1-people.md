@@ -248,7 +248,7 @@ Only rules that follow from part 2; in the parts marked Q23 or Q24, the recommen
 | R5 (U3) | After `blocked`, no reminder is sent until a person's next prompt: a message, a reply, a reaction or an edit in the group, or a prompt typed in the terminal; at it, `▶️ Goal resumed` is posted, and reminders are sent again (D5, D12, D16, D19). |
 | R6 (U3, U4) | Every answer is posted with an alert, also in the turns of a goal (D7). |
 | R7 (U5) | After three answers in a row to reminders and check-ins without a tool use, reminders are paused with the pause line, in small print and with an alert; the count is set to zero by any turn with a tool use; reminders are resumed as in R5 (D5, D8, D16, D26). |
-| R8 (U6) | No reminder is sent after an answer while the session's subagents or workflows work (D9); reminders are not held for teammates until the plugin follows them, in the change of named agents (D21). While a background job runs, the goal is not stopped, and Claude checks on the job (D21): the reminder after an answer is held, and sent as a check-in, with the text of D28, after 30 minutes of waiting, then after 1 hour, then every 2 hours, without a limit; at the job's end, Claude Code starts a turn with its result, and the reminder is sent after that answer (D22, D27, D28). The reminder is held for a monitor of an MCP server or of a WebSocket too (Q24). |
+| R8 (U6) | No reminder is sent after an answer while the session's subagents or workflows work (D9). While a background job runs, the goal is not stopped, and Claude checks on the job (D21): the reminder after an answer is held, and sent as a check-in, with the text of D28, after 30 minutes of waiting, then after 1 hour, then every 2 hours, without a limit; at the job's end, Claude Code starts a turn with its result, and the reminder is sent after that answer (D22, D27, D28). The reminder is held for a monitor of an MCP server or of a WebSocket too (Q24). |
 | R9 (U7) | Every reminder is a reply to the goal's message; the first one after a summary of the context also contains the whole goal (D11, D28). The goal is kept across restarts and across `/clear` in the terminal; after a restart, no turn is started, and the first reminder after `/clear` also contains the whole goal (D20). |
 | R10 (U1, U9) | The goal is set with `/goal TEXT`, with TEXT on one line or more: Claude confirms it with a ✅ reaction, gets the goal at once and starts. Claude replies to `/goal` alone with the goal's state, as a reply to the goal's message, or with `No goal set` without a goal. At `/goal clear` the goal is cleared, and Claude confirms it with a ✅ reaction. Where the group's reactions are off, the confirmations are the small replies `✅ Goal set` and `✅ Goal cleared`. `/goal` is in the command menu. As in Claude Code, the goal is replaced by a new `/goal TEXT`, TEXT has up to 4,000 characters, and `stop`, `off`, `reset`, `none` and `cancel` work as `clear`; the goal is changed by an edit of the goal's message into another `/goal TEXT` (D13, D23, D24). |
 | R11 (U4) | The goal is ended when Claude reports `completed` or `failed`: no reminders until a new `/goal`, and Claude answers later questions without a reminder (D5, D12). |
@@ -337,7 +337,7 @@ export interface TurnRequest {
 
 export interface TitleRequest {
   // master's fields
-  cleared?: boolean // new
+  newContext?: boolean // new
 }
 
 // tools.ts: session → service, the input of the session's tool goal, beside reply
@@ -366,18 +366,24 @@ interface SessionGroupData {
   goal?: Goal // new
 }
 
-export type Goal = {text: string; item: number; from: string; at: number; turns: number} & ( // new
-  | {state: "active"; resend: boolean; report?: GoalReport; answersWithoutTools: 0 | 1 | 2}
+type Goal = {text: string; item: number; from: string; at: number; turns: number} & ( // new
+  | {state: "active"; resend: boolean; answersWithoutTools: number; report?: GoalReport; reminder?: Reminder}
   | {state: "blocked" | "paused"; resend: boolean; report?: GoalReport}
   | {state: "completed" | "failed"; endedAt: number}
 )
+
+type Reminder = // new
+  | {state: "due"; checkIns: number}
+  | {state: "held"; checkIns: number; until: number}
+  | {state: "sending"; checkIns: number}
+  | {state: "sent"; checkIns: number; item: number; started: boolean}
 ```
 
 | Field | Meaning |
 |---|---|
 | `TurnRequest.toolUses` | at the Stop hook: the tool uses of the turn, read from the transcript (D26) |
 | `TurnRequest.compacted` | at the PostCompact hook of the main conversation: the context was summarised (D11) |
-| `TitleRequest.cleared` | at the SessionStart hook: the session starts after `/clear` (D20) |
+| `TitleRequest.newContext` | at the SessionStart hook: the session starts after `/clear` (D20) or `/resume` |
 | `ToolName` `"goal"`, `GoalReport` | the session's tool `goal` and its input: the status and the optional reason (D12, D28) |
 | `text` | the goal: the text of the `/goal` message after `/goal`, also after an edit (D24); added to a reminder after a summary of the context or `/clear` (D11, D20, D28) |
 | `item`, `from` | the goal's `/goal` message and its sender: each reminder is a reply to it (D4), as is the reply to `/goal` alone (D23) |
@@ -385,5 +391,6 @@ export type Goal = {text: string; item: number; from: string; at: number; turns:
 | `state` | `blocked`, `completed` or `failed` at the answer of a turn with that report (D12); `paused` at the third answer in a row to a reminder without a tool use (D8, D26) |
 | `report` | Claude's report in the turn under way, applied when the turn ends (D12) |
 | `resend` | the next reminder contains the whole goal: after a summary of the context (D11), and after `/clear` (D20) |
-| `answersWithoutTools` | the answers in a row to reminders and check-ins without a tool use; at the third, the state is `paused` (D8, D26) |
+| `answersWithoutTools` | the answers in a row to reminders and check-ins without a tool use, 0 to 2; at the third, the state is `paused` (D8, D26) |
+| `reminder` | the reminder after an answer of an active goal: due, held while a background job runs, being posted, or sent; dropped after a restart (D20, D22) |
 | `endedAt` | the time of the answer that ended the goal, for the reply to `/goal` alone (D23) |
