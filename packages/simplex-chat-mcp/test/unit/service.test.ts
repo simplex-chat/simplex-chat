@@ -980,6 +980,7 @@ describe("service", () => {
     restarted.starts.set(300, undefined)
     await registerFrom(301)
     expect([agents[0].notes, restarted.agents[0].notes]).toEqual([["▶️ Claude Code started (process 300)."], ["⏹️ Claude Code ended (process 300).", "▶️ Claude Code started (process 301)."]])
+    expect(restarted.agents[0].alerts).toEqual([])
   })
 
   it("posts a line once with priority 1 when the Claude Code process of a session has ended after its attachment closed, and none when the process attaches again", async () => {

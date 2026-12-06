@@ -2576,9 +2576,9 @@ describe("session channel", () => {
         if (target[0] === T.ChatType.Group && target[1] === 20 && messages.some(({msgContent}) => msgContent.type === "voice")) throw refusal("Voice messages")
         return send(target, messages, live)
       }
-      chat.apiUpdateChatItem = async (type, chatId, itemId, msgContent, live) => {
+      chat.apiUpdateChatItem = async (type, chatId, itemId, msgContent, ...rest) => {
         if (chatId === 20 && msgContent.text.includes(link)) throw refusal("SimpleX links")
-        return update(type, chatId, itemId, msgContent, live)
+        return update(type, chatId, itemId, msgContent, ...rest)
       }
     }
 
@@ -2641,6 +2641,10 @@ describe("session channel", () => {
         {text: "Here is the group.\n", quotedItemId: undefined},
         {text: `Claude's text was not posted: ${off("SimpleX links")}`, quotedItemId: undefined},
         endedIn(`Claude's answer was not posted: ${off("SimpleX links")}`, "1 ms"),
+      ])
+      expect(chat.updates.flatMap(({text}, i) => (text.includes("was not posted") ? [[text.split(":")[0], chat.updatePriorities[i].priority]] : []))).toEqual([
+        ["Claude's text was not posted", 0],
+        ["Claude's answer was not posted", 1],
       ])
     })
 
@@ -3152,6 +3156,25 @@ describe("Main group", () => {
       {itemId: message + 1, priority: -1, asNew: true},
       {itemId: message, priority: 0, asNew: true},
       {itemId: message + 1, priority: -1, asNew: true},
+    ])
+  })
+
+  it("posts a session's message again with priority 0 when the core refuses its edit at a change of its state", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    writeFileSync(one.record, JSON.stringify({pid: 100, status: "busy"}))
+    one.onLine = () => undefined
+    await hub.showSessions()
+    chat.apiUpdateChatItem = async () => {
+      throw new core.ChatAPIError("Chat command error", {type: "error", errorType: {type: "invalidChatItemUpdate"}} as unknown as T.ChatError)
+    }
+    writeFileSync(one.record, JSON.stringify({pid: 100, status: "idle"}))
+    await hub.showSessions()
+    expect(chat.sent.filter(({chat: [, groupId]}) => groupId === 10).slice(-2).map(({messages: [{msgContent, priority}]}) => [msgContent.text, priority])).toEqual([
+      ["🔴 1 · one: idle", 0],
+      ["1 session 🔴", -1],
     ])
   })
 

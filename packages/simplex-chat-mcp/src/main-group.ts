@@ -190,18 +190,19 @@ export class MainGroup {
     if (!session.running && entry.at <= Date.now() - boardAge) return this.deleteEntry(entry)
     const shown = this.shown.get(entry.session)
     if (session.text === shown?.text) return entry
-    if (await this.edited(entry.item, session.text, shown !== undefined && shown.emoji !== session.emoji ? 0 : -1)) {
+    const priority = shown !== undefined && shown.emoji !== session.emoji ? 0 : -1
+    if (await this.edited(entry.item, session.text, priority)) {
       this.shown.set(entry.session, session)
       moved.push(entry.item)
       return entry
     }
     await this.deleteEntry(entry)
-    return session.running ? this.postEntry(session, posted) : undefined
+    return session.running ? this.postEntry(session, posted, priority) : undefined
   }
 
   // spec: spec/architecture.md#main-group-maingroup-showboard
-  private async postEntry(session: BoardSession, posted: number[]): Promise<BoardEntry> {
-    const item = await this.postItem(session.text, posted)
+  private async postEntry(session: BoardSession, posted: number[], priority = -1): Promise<BoardEntry> {
+    const item = await this.postItem(session.text, posted, priority)
     this.shown.set(session.session, session)
     return {session: session.session, ...item}
   }
@@ -238,8 +239,8 @@ export class MainGroup {
   }
 
   // spec: spec/architecture.md#main-group-maingroup-showboard
-  private async postItem(text: string, posted: number[]): Promise<BoardItem> {
-    const item = await this.post(text, -1)
+  private async postItem(text: string, posted: number[], priority = -1): Promise<BoardItem> {
+    const item = await this.post(text, priority)
     posted.push(item)
     return {item, at: Date.now()}
   }
@@ -322,7 +323,7 @@ export class MainGroup {
   }
 
   private async post(text: string, priority?: number): Promise<number> {
-    const message: T.ComposedMessage & {priority?: number} = {msgContent: {type: "text", text}, mentions: {}, priority}
+    const message: T.ComposedMessage = {msgContent: {type: "text", text}, mentions: {}, priority}
     const [sent] = await this.chat.apiSendMessages([T.ChatType.Group, this.groupId], [message])
     return sent.chatItem.meta.itemId
   }

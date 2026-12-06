@@ -918,12 +918,12 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-step
-  private async startLine(text: string, at: number, kind: LineKind, live = true, onRefused?: () => void): Promise<number | undefined> {
+  private async startLine(text: string, at: number, kind: LineKind, live = true, onRefused?: () => void, priority = -1): Promise<number | undefined> {
     const opened = await this.takeOpening(at)?.item
-    const filled = opened === undefined ? undefined : await this.fill(opened, text, live, kind, onRefused)
+    const filled = opened === undefined ? undefined : await this.fill(opened, text, live, kind, onRefused, undefined, priority)
     if (filled === "filled") return opened
     if (filled === "refused") return undefined
-    return this.sendLine(text, kind, live, undefined, onRefused)
+    return this.sendLine(text, kind, live, undefined, onRefused, priority)
   }
 
   // spec: spec/architecture.md#hub-session-step
@@ -943,9 +943,9 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-step
-  private async sendLine(text: string, kind: LineKind, live: boolean, quotedItemId?: number, onRefused?: () => void): Promise<number | undefined> {
+  private async sendLine(text: string, kind: LineKind, live: boolean, quotedItemId?: number, onRefused?: () => void, priority = -1): Promise<number | undefined> {
     try {
-      const [sent] = await this.post([{text, priority: -1}], quotedItemId, live)
+      const [sent] = await this.post([{text, priority}], quotedItemId, live)
       return sent?.chatItem.meta.itemId
     } catch (error) {
       if (await this.refused(error, kind)) onRefused?.()
@@ -1100,7 +1100,8 @@ export class Session {
   // spec: spec/architecture.md#hub-session-text
   private async endPart(text: LiveText, [first, ...rest]: string[], alert = false): Promise<void> {
     clearTimeout(text.timer)
-    const shown = text.item === undefined ? await this.postPart(text, first) : await this.updateText(text, first, false, alert && rest.length === 0 ? 1 : undefined)
+    const priority = alert && rest.length === 0 ? 1 : -1
+    const shown = text.item === undefined ? await this.postPart(text, first, priority) : await this.updateText(text, first, false, priority)
     if (shown && rest.length > 0) {
       await this.post(rest.map((part, i) => ({text: part, priority: alert && i === rest.length - 1 ? 1 : -1}))).catch(async error => {
         if (await this.refused(error, textLines)) this.refuseText(text)
@@ -1109,9 +1110,9 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-text
-  private async postPart(text: LiveText, value: string): Promise<boolean> {
+  private async postPart(text: LiveText, value: string, priority: number): Promise<boolean> {
     if (value.trim() === "") return false
-    text.item = this.startLine(value, text.at, textLines, false, () => this.refuseText(text))
+    text.item = this.startLine(value, text.at, textLines, false, () => this.refuseText(text), priority)
     return (await text.item) !== undefined
   }
 
@@ -1604,7 +1605,7 @@ function textParts(text: string, quote?: Parameters<typeof fitsMessage>[2]): str
   return parts
 }
 
-function message({text, priority}: Part, quotedItemId?: number): T.ComposedMessage & {priority?: number} {
+function message({text, priority}: Part, quotedItemId?: number): T.ComposedMessage {
   return {msgContent: {type: "text", text}, quotedItemId, mentions: {}, priority}
 }
 
