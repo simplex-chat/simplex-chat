@@ -22,9 +22,9 @@ struct FramedCIVoiceView: View {
     let duration: Int
 
     @State var audioPlayer: AudioPlayer? = nil
-    @State var playbackState: VoiceMessagePlaybackState = .noPlayback
-    @State var playbackTime: TimeInterval? = nil
-    @State var playbackSpeed: PlaybackSpeed = .x1
+    @Binding var playbackState: VoiceMessagePlaybackState
+    @Binding var playbackTime: TimeInterval?
+    @Binding var playbackSpeed: PlaybackSpeed
 
     @Binding var allowMenu: Bool
 

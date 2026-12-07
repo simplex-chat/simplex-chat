@@ -462,12 +462,14 @@ emoji                 EmojiItemView: 0 above, terminalCardBottomGap below; Messa
                       FramedItemView: terminalCardTopGap above, terminalCardBottomGap below; MessageLastLine
 voice                 CIVoiceView: received layout for both directions, 0 above, terminalCardBottomGap below
                       slider 8pt after the time on the line of the controls, under them when less than 44pt remains beside
-                      them; then the stopped row keeps the slider's 44pt line too (VoiceControlsLayout, iOS 16 and later)
+                      them; then the stopped row keeps the slider's 44pt line too (VoiceControlsLayout keepsSliderLine,
+                      iOS 16 and later); bubbles keep none
                       while playing or paused mid-way: PlaybackSpeedButton in the meta in place of the time, on its line,
                       after the status, edited mark and timer (CIMetaView timestampReplaced) and one caption space,
                       at the start of the time's box, as wide as the time (PlaybackSpeedButton reserve);
                       a wider speed extends past the box into the padding after the meta, never truncated
-                      FramedCIVoiceView: terminalCardTopGap above, 0 below, player background, no speed
+                      FramedCIVoiceView: terminalCardTopGap above, 0 below, player background, no speed (bubbles: the speed
+                      7pt before the meta of a framed voice message without text)
                       VoiceMessagePlayer circle in the quote colour (chatItemFrameContextColor); classic: the bubble colour
 files                 CIFileView: 0 above, icon without top padding; FramedItemView: terminalCardTopGap above
 events                terminalEventPadding: chatItemTextPadding at the sides, 0 above and below; line box, line limit removed

@@ -1,6 +1,7 @@
 package chat.simplex.app
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,16 +28,20 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.CIDirection
 import chat.simplex.common.model.CIStatus
 import chat.simplex.common.model.ChatItem
 import chat.simplex.common.model.getTimestampText
 import chat.simplex.common.platform.PlaybackSpeed
 import chat.simplex.common.platform.PlaybackSpeed.*
+import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.chat.item.LocalTerminalLayout
+import chat.simplex.common.views.chat.item.PreviewFramedVoice
 import chat.simplex.common.views.chat.item.PreviewVoiceMessage
 import chat.simplex.common.views.chat.item.previewDate
 import kotlinx.datetime.Instant
@@ -100,14 +105,20 @@ class PlaybackSpeedTest {
     assertTrue(flatRowHeight(340, playing = false) > flatRowHeight(1000, playing = false), "340: the stopped row keeps the slider's line")
   }
 
-  private fun flatRowHeight(width: Int, playing: Boolean): Float {
+  @Test
+  fun stoppedBubbleKeepsMastersHeight() {
+    assertEquals(flatRowHeight(1000, playing = false, terminal = false), flatRowHeight(240, playing = false, terminal = false), "bubble at 240")
+    assertEquals(flatRowHeight(1000, playing = false, terminal = false, hasText = true), flatRowHeight(null, playing = false, terminal = false, hasText = true), "framed voice hugging its controls")
+  }
+
+  private fun flatRowHeight(width: Int?, playing: Boolean, terminal: Boolean = true, hasText: Boolean = false): Float {
     var height: Float? = null
     runComposeUiTest {
       setContent {
-        CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f), LocalTerminalLayout provides true) {
+        CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f), LocalTerminalLayout provides terminal) {
           SimpleXTheme {
-            Box(Modifier.width(width.dp).testTag("row")) {
-              PreviewVoiceMessage(sent = false, playing = playing, progressMs = if (playing) 8_000 else 0, speed = X1)
+            Box(Modifier.then(if (width != null) Modifier.width(width.dp) else Modifier.width(IntrinsicSize.Max)).testTag("row")) {
+              PreviewVoiceMessage(sent = false, playing = playing, progressMs = if (playing) 8_000 else 0, speed = X1, hasText = hasText)
             }
           }
         }
@@ -146,6 +157,38 @@ class PlaybackSpeedTest {
         }
       }
     }
+  }
+
+  @Test
+  fun framedSpeedSitsBeforeTheTime() {
+    for (sent in listOf(false, true)) {
+      val (stoppedTime, stoppedSpeeds) = framedVoice(sent, playing = false) {
+        onNodeWithText(previewTime(), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot to
+          onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNodes().size
+      }
+      assertEquals(0, stoppedSpeeds, "sent $sent: no speed while stopped")
+      framedVoice(sent, playing = true) {
+        val time = onNodeWithText(previewTime(), useUnmergedTree = true).fetchSemanticsNode()
+        val speed = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode()
+        assertEquals(stoppedTime, time.boundsInRoot, "sent $sent: the time keeps its place")
+        assertEquals(textBaseline(time), baseline(speed), 1f, "sent $sent: the speed is on the time's line")
+        assertTrue(speed.boundsInRoot.right <= time.boundsInRoot.left, "sent $sent: the speed precedes the time")
+      }
+    }
+  }
+
+  private fun <T : Any> framedVoice(sent: Boolean, playing: Boolean, read: ComposeUiTest.() -> T): T {
+    var result: T? = null
+    simplexWindowState.windowState = WindowState(size = DpSize(402.dp, 800.dp))
+    runComposeUiTest {
+      setContent {
+        Box(Modifier.width(402.dp), contentAlignment = if (sent) Alignment.CenterEnd else Alignment.CenterStart) {
+          PreviewFramedVoice(sent, playing, quote = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor")
+        }
+      }
+      result = read()
+    }
+    return result!!
   }
 
   @Test

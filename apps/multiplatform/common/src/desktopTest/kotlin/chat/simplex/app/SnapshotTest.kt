@@ -136,6 +136,7 @@ private val previewScenes = listOf(
   SnapshotScene("CIMetaView.PreviewCIMetaViewDeletedContent", chatItemFontScales) { SimpleXTheme { PreviewCIMetaViewDeletedContent() } },
   SnapshotScene("CIVoiceView.PreviewVoiceMessages", chatItemFontScales) { PreviewVoiceMessages() },
   SnapshotScene("CIVoiceView.PreviewVoiceMessagesFramedAndSmall", chatItemFontScales) { PreviewVoiceMessagesFramedAndSmall() },
+  SnapshotScene("CIVoiceView.PreviewFramedVoiceSpeed", chatItemFontScales) { PreviewFramedVoiceSpeed() },
   SnapshotScene("CIVoiceView.PreviewVoiceMessagesTerminal", chatItemFontScales) { PreviewVoiceMessagesTerminal() },
   SnapshotScene("CIVoiceView.PreviewVoiceMessagesTerminalShortTime", chatItemFontScales, locale = Locale("es", "ES")) { PreviewVoiceMessagesTerminalShortTime() },
   SnapshotScene("ChatItemView.PreviewChatItemView", chatItemFontScales) { SimpleXTheme { PreviewChatItemView() } },

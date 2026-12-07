@@ -33,6 +33,9 @@ struct FramedItemView: View {
     @Binding var allowMenu: Bool
     var endButton: AnyView? = nil
     @State private var showFullscreenGallery: Bool = false
+    @State private var voicePlaybackState: VoiceMessagePlaybackState = .noPlayback
+    @State private var voicePlaybackTime: TimeInterval? = nil
+    @State private var voicePlaybackSpeed: PlaybackSpeed = .x1
 
     var body: some View {
         let v = ItemWithMeta(
@@ -42,12 +45,17 @@ struct FramedItemView: View {
             endButton: endButton,
             lastBlockGap: terminalCardBottomGap(chatItem)
         ) {
-            CIMetaView(
-                chat: chat,
-                chatItem: chatItem,
-                metaColor: theme.colors.secondary,
-                invertedMaterial: useWhiteMetaColor && !terminal
-            )
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                if voiceSpeedShown {
+                    PlaybackSpeedButton(speed: $voicePlaybackSpeed, alignment: .trailing, reserve: AllPlaybackSpeeds())
+                }
+                CIMetaView(
+                    chat: chat,
+                    chatItem: chatItem,
+                    metaColor: theme.colors.secondary,
+                    invertedMaterial: useWhiteMetaColor && !terminal
+                )
+            }
         } content: { inlineMeta in
             ZStack(alignment: metaPlacement.reserved ? Alignment(horizontal: .trailing, vertical: .lastTextBaseline) : .bottomTrailing) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -214,7 +222,7 @@ struct FramedItemView: View {
                     ciMsgContentView(chatItem)
                 }
             case let .voice(text, duration):
-                FramedCIVoiceView(chat: chat, chatItem: chatItem, recordingFile: chatItem.file, duration: duration, allowMenu: $allowMenu)
+                FramedCIVoiceView(chat: chat, chatItem: chatItem, recordingFile: chatItem.file, duration: duration, playbackState: $voicePlaybackState, playbackTime: $voicePlaybackTime, playbackSpeed: $voicePlaybackSpeed, allowMenu: $allowMenu)
                     .overlay(DetermineWidth())
                 if text != "" {
                     ciMsgContentView(chatItem)
@@ -494,6 +502,11 @@ struct FramedItemView: View {
         case let .image(text, _), let .video(text, _, _): !chatItem.meta.isLive && text.isEmpty
         default: false
         }
+    }
+
+    private var voiceSpeedShown: Bool {
+        guard !terminal, case let .voice(text, _) = chatItem.content.msgContent, text.isEmpty else { return false }
+        return voicePlaybackState == .playing || (voicePlaybackTime ?? 0) > 0
     }
 
     private var metaPlacement: (reserved: Bool, gapBelowBlock: Bool) {

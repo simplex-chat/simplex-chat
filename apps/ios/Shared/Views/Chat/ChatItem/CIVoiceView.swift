@@ -50,7 +50,7 @@ struct CIVoiceView: View {
                     .frame(alignment: .trailing)
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         if playbackInProgress {
-                            speedButton(.trailing, reserve: allSpeeds)
+                            speedButton(.trailing, reserve: AllPlaybackSpeeds())
                         }
                         metaView()
                     }
@@ -70,7 +70,7 @@ struct CIVoiceView: View {
                 } content: { inlineMeta in
                     VStack (alignment: .leading, spacing: 6) {
                         if #available(iOS 16, *) {
-                            VoiceControlsLayout(hasSlider: showsSlider) {
+                            VoiceControlsLayout(hasSlider: showsSlider, keepsSliderLine: terminal) {
                                 controls()
                             }
                         } else {
@@ -83,7 +83,7 @@ struct CIVoiceView: View {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 inlineMeta
                                 if playbackInProgress {
-                                    speedButton(.leading, reserve: allSpeeds)
+                                    speedButton(.leading, reserve: AllPlaybackSpeeds())
                                 }
                             }
                             .padding(.leading, -6)
@@ -115,12 +115,6 @@ struct CIVoiceView: View {
 
     private func speedButton(_ alignment: Alignment, reserve: some View) -> some View {
         PlaybackSpeedButton(speed: $playbackSpeed, alignment: alignment, reserve: reserve)
-    }
-
-    private var allSpeeds: some View {
-        ZStack {
-            ForEach(PlaybackSpeed.allCases, id: \.self) { Text($0.text) }
-        }
     }
 
     private func player() -> some View {
@@ -183,6 +177,7 @@ private struct VoiceControlsLayout: Layout {
     private static let sliderGap: CGFloat = 8
     private static let sliderLineHeight: CGFloat = 44
     var hasSlider: Bool
+    var keepsSliderLine: Bool
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         placement(proposal.width, subviews).size
@@ -216,7 +211,7 @@ private struct VoiceControlsLayout: Layout {
         let lineWidth = line.last?.maxX ?? 0
         let lineHeight = line.map(\.height).max() ?? 0
         let centered = line.map { $0.offsetBy(dx: 0, dy: (lineHeight - $0.height) / 2) }
-        if sliderBeside {
+        if sliderBeside || !(hasSlider || keepsSliderLine) {
             return (CGSize(width: lineWidth, height: lineHeight), centered, centered.count)
         }
         let below = hasSlider ? subviews.last.map { CGRect(origin: .zero, size: $0.sizeThatFits(ProposedViewSize(width: width, height: nil))) } : nil
@@ -248,7 +243,15 @@ struct VoiceMessagePlayerTime: View {
     }
 }
 
-private struct PlaybackSpeedButton<Reserve: View>: View {
+struct AllPlaybackSpeeds: View {
+    var body: some View {
+        ZStack {
+            ForEach(PlaybackSpeed.allCases, id: \.self) { Text($0.text) }
+        }
+    }
+}
+
+struct PlaybackSpeedButton<Reserve: View>: View {
     @EnvironmentObject var theme: AppTheme
     @Binding var speed: PlaybackSpeed
     var alignment: Alignment

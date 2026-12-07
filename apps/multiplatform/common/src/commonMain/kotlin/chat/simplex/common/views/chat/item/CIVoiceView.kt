@@ -46,6 +46,7 @@ fun CIVoiceView(
   showViaProxy: Boolean,
   showTimestamp: Boolean,
   smallView: Boolean = false,
+  playback: VoicePlayback? = null,
   longClick: () -> Unit,
   receiveFile: (Long) -> Unit,
 ) {
@@ -54,10 +55,11 @@ fun CIVoiceView(
       val f = file.fileSource?.filePath
       val fileSource = remember(f, file.fileStatus, CIFile.cachedRemoteFileRequests.toList()) { mutableStateOf(getLoadedFileSource(file)) }
       var brokenAudio by rememberSaveable(f) { mutableStateOf(false) }
-      val audioPlaying = rememberSaveable(f) { mutableStateOf(false) }
-      val progress = rememberSaveable(f) { mutableStateOf(0) }
-      val duration = rememberSaveable(f) { mutableStateOf(providedDurationSec * 1000) }
-      val speed = rememberSaveable(f) { mutableStateOf(PlaybackSpeed.X1) }
+      val voicePlayback = playback ?: rememberVoicePlayback(file, providedDurationSec)
+      val audioPlaying = voicePlayback.audioPlaying
+      val progress = voicePlayback.progress
+      val duration = voicePlayback.duration
+      val speed = voicePlayback.speed
       val play: () -> Unit = {
         val playIfExists = {
           if (fileSource.value != null) {
@@ -105,6 +107,26 @@ fun CIVoiceView(
       Text(metaReserve)
     }
   }
+}
+
+class VoicePlayback(
+  val audioPlaying: MutableState<Boolean>,
+  val progress: MutableState<Int>,
+  val duration: MutableState<Int>,
+  val speed: MutableState<PlaybackSpeed>,
+) {
+  val inProgress: Boolean get() = audioPlaying.value || progress.value > 0
+}
+
+@Composable
+fun rememberVoicePlayback(file: CIFile?, durationSec: Int): VoicePlayback {
+  val f = file?.fileSource?.filePath
+  return VoicePlayback(
+    rememberSaveable(f) { mutableStateOf(false) },
+    rememberSaveable(f) { mutableStateOf(0) },
+    rememberSaveable(f) { mutableStateOf(durationSec * 1000) },
+    rememberSaveable(f) { mutableStateOf(PlaybackSpeed.X1) },
+  )
 }
 
 @Composable
@@ -206,7 +228,7 @@ private fun VoiceLayout(
       val sentColor = MaterialTheme.appColors.sentMessage
       val receivedColor = MaterialTheme.appColors.receivedMessage
       val sliderPadding = PaddingValues(horizontal = DEFAULT_PADDING_HALF)
-      VoiceControlsLayout(sliderPadding) {
+      VoiceControlsLayout(sliderPadding, keepsSliderLine = false) {
         Spacer(Modifier.width(6.sp.toDp() * sizeMultiplier))
         VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
         DurationText(text, PaddingValues(start = 12.sp.toDp() * sizeMultiplier))
@@ -236,7 +258,7 @@ private fun VoiceLayout(
       fun VoiceRow(inlineMeta: (@Composable () -> Unit)?) {
         Column(Modifier.messageCard(), horizontalAlignment = Alignment.Start) {
           val sliderPadding = PaddingValues(start = DEFAULT_PADDING_HALF + 3.dp)
-          VoiceControlsLayout(sliderPadding) {
+          VoiceControlsLayout(sliderPadding, keepsSliderLine = LocalTerminalLayout.current && !hasText) {
             VoiceMsgIndicator(file, audioPlaying.value, sent, false, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
             DurationText(text, PaddingValues(start = 12.sp.toDp() * sizeMultiplier))
             Row { Slider(MaterialTheme.colors.background, sliderPadding) }
@@ -273,7 +295,7 @@ private val VOICE_SLIDER_MIN_WIDTH = 44.dp
 private val VOICE_SLIDER_LINE_HEIGHT = 48.sp
 
 @Composable
-private fun VoiceControlsLayout(sliderPadding: PaddingValues, content: @Composable () -> Unit) {
+private fun VoiceControlsLayout(sliderPadding: PaddingValues, keepsSliderLine: Boolean, content: @Composable () -> Unit) {
   Layout(content) { measurables, constraints ->
     val loose = constraints.copy(minWidth = 0, minHeight = 0)
     var controlsWidth = 0
@@ -286,7 +308,7 @@ private fun VoiceControlsLayout(sliderPadding: PaddingValues, content: @Composab
     val slider = measurables.last().measure(if (beside) besideControls else loose)
     val lineHeight = maxOf(controls.maxOf { it.height }, if (beside) slider.height else 0)
     val width = if (beside) controlsWidth + slider.width else max(controlsWidth, slider.width)
-    val sliderLineHeight = max(slider.height, VOICE_SLIDER_LINE_HEIGHT.toDp().roundToPx())
+    val sliderLineHeight = if (keepsSliderLine) max(slider.height, VOICE_SLIDER_LINE_HEIGHT.toDp().roundToPx()) else slider.height
     layout(constraints.constrainWidth(width), constraints.constrainHeight(if (beside) lineHeight else lineHeight + sliderLineHeight)) {
       var x = 0
       controls.forEach {
@@ -317,7 +339,7 @@ private fun DurationText(text: State<String>, padding: PaddingValues, smallView:
 }
 
 @Composable
-private fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpeedChanged: (PlaybackSpeed) -> Unit, reserve: @Composable () -> Unit) {
+fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpeedChanged: (PlaybackSpeed) -> Unit, reserve: @Composable () -> Unit) {
   val current = speed.value
   val showMenu = remember { mutableStateOf(false) }
   val showAllSpeeds = remember { mutableStateOf(false) }
@@ -357,7 +379,7 @@ private fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignmen
 }
 
 @Composable
-private fun AllSpeeds() {
+fun AllSpeeds() {
   Box {
     PlaybackSpeed.entries.forEach { SpeedText(it, Color.Transparent) }
   }
@@ -655,6 +677,47 @@ internal fun PreviewVoiceMessage(sent: Boolean, playing: Boolean, progressMs: In
       onSpeedChanged = {},
       onProgressChanged = {}
     )
+  }
+}
+
+@Composable
+internal fun PreviewFramedVoice(sent: Boolean, playing: Boolean, quote: String = "Hi") {
+  val durationMs = 21_000
+  val ci = ChatItem.getSampleData(
+    1, if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv(), previewDate, "", if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead(),
+    quotedItem = CIQuote.getSample(1, previewDate, quote, chatDir = if (sent) CIDirection.DirectRcv() else CIDirection.DirectSnd()),
+    file = CIFile.getSample(fileName = "voice.m4a", filePath = null, fileStatus = if (sent) CIFileStatus.SndComplete else CIFileStatus.RcvComplete)
+  ).copy(content = if (sent) CIContent.SndMsgContent(MsgContent.MCVoice("", durationMs / 1000)) else CIContent.RcvMsgContent(MsgContent.MCVoice("", durationMs / 1000)))
+  val playback = VoicePlayback(
+    remember { mutableStateOf(playing) },
+    remember { mutableStateOf(if (playing) 8_000 else 0) },
+    remember { mutableStateOf(durationMs) },
+    remember { mutableStateOf(PlaybackSpeed.X1_4) },
+  )
+  Box(Modifier.widthIn(max = 300.dp)) {
+    FramedItemView(
+      remember { ChatModel.ChatsContext(secondaryContextFilter = null) }, Chat.sampleData, ci,
+      linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = remember { mutableStateOf(false) }, showTimestamp = true,
+      receiveFile = {}, scrollToItemId = remember { mutableStateOf(null) }, voicePlayback = playback
+    )
+  }
+}
+
+@Preview
+@Composable
+fun PreviewFramedVoiceSpeed() {
+  SimpleXTheme {
+    BubblePreview {
+      Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (sent in listOf(false, true)) {
+          for (playing in listOf(false, true)) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = if (sent) Alignment.CenterEnd else Alignment.CenterStart) {
+              PreviewFramedVoice(sent, playing)
+            }
+          }
+        }
+      }
+    }
   }
 }
 
