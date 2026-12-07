@@ -2,7 +2,7 @@
 
 ## Problem
 
-F-Droid verifies each Android release by building it again from its tag. With GHC 9.14, the arm64 libsimplex.so of one derivation differs between builds on different runners:
+scripts/simplex-chat-reproduce-builds-android.sh (docs/REPRODUCE.md) verifies an Android release by building it again from its tag, and F-Droid builds each release from its tag. With GHC 9.14, the arm64 libsimplex.so of one derivation differs between builds on different runners:
 
 | Run of android-emu in evgeny-simplex/simplex-chat | Runner | libsimplex.so sha256 |
 |---|---|---|
@@ -12,7 +12,7 @@ F-Droid verifies each Android release by building it again from its tag. With GH
 
 In all three runs the output path is `nqrrhwk32l3i…-simplex-chat-lib-simplex-chat-aarch64-unknown-linux-android-7.1.5.0`, and the same 193 derivations are built, the cross GHC among them.
 
-scripts/android/build-android.sh builds the release APK: in the container of Dockerfile.build for docs/REPRODUCE.md, and outside a container in F-Droid's recipe (fdroiddata, metadata/chat.simplex.app.yml). With the same cores, an APK built outside the container in another time zone and locale differs from the others (run 47855861142 of the workflow apk-repro-probe):
+scripts/android/build-android.sh builds the APKs that are compared with a release: in the container of Dockerfile.build for docs/REPRODUCE.md, and outside a container in F-Droid's recipe (fdroiddata, metadata/chat.simplex.app.yml). The APKs of the GitHub releases have the names that Gradle's task `compressApk` gives them, after scripts/android/compress-and-sign-apk.sh packs and signs them. With the same cores, an APK built outside the container in another time zone and locale differs from the others (run 47855861142 of the workflow apk-repro-probe):
 
 | Build | Environment | arm64-v8a APK | armeabi-v7a APK |
 |---|---|---|---|
@@ -104,14 +104,20 @@ flowchart LR
 | first | `core`, `core-armv7a` | container of Dockerfile.build | UTC, C | 4 | runner's disk |
 | again | `core-again`, `core-armv7a-again` | runner, outside a container | Pacific/Auckland, en_US.UTF-8 | 2 | ext4, `AGAIN_HASH_SEED` |
 
+7. scripts/android/compress-and-sign-apk.sh runs with `LC_ALL=C`. Gradle's task `compressApk` runs it with `JAVA_HOME` and `PATH` alone, so its `sort` already orders as in the C locale; called directly in another locale, it ordered the entries differently.
+8. `release-apk` again, with both ABIs: after build-android.sh, `:android:assembleFossRelease` with `compression.level=5` and a test key passed as `android.injected.signing.*`, so that `compressApk` packs and signs `simplex.apk` and `simplex-armv7a.apk`. `reproducible` copies the signature of each to the APK of `first`, as scripts/simplex-chat-reproduce-builds-android.sh does (`repro-apk zipalign`, `apksigcopier copy`), and fails when the result differs from the signed APK.
+
 ```mermaid
 flowchart LR
-  A["core, core-armv7a"] --> F["release-apk first:<br>container"]
-  B["core-again, core-armv7a-again"] --> S["release-apk again:<br>runner, another time zone and locale"]
+  A["core, core-armv7a"] --> F["release-apk first:<br>container, build-android.sh"]
+  B["core-again, core-armv7a-again"] --> S["release-apk again:<br>runner, another time zone and locale,<br>build-android.sh"]
+  S -->|"both ABIs"| C["compressApk:<br>simplex.apk, simplex-armv7a.apk,<br>test key"]
   A --> R["reproducible:<br>sha256 of each file"]
   B --> R
   F --> R
   S --> R
+  F --> V["reproducible:<br>signature of compressApk copied<br>to the APK of first"]
+  C --> V
 ```
 
 ## Verification
@@ -134,4 +140,4 @@ The triggers are verified by two probe branches:
 | ep/android-repro-push-probe | the push branch of build.yml's step "Check changes", then android-emu with `reproduce`, arm64 only, on each push to that branch | a second push while the first run is in progress runs to the end beside it, and reuses the cores of the first run |
 | ep/android-repro-core-probe | the reduced build of a commit that changes one line of src alone (run 47823834310) | android-emu runs with `reproduce` and without `armv7a`, and compares the two arm64 builds |
 
-The workflow apk-repro-probe of the branch ep/android-repro-apk-probe builds the APKs a, b, c and d of each ABI with the cores of android-emu run 47770356805. The APKs are verified when d equals a with build-android.sh of this branch (run 47862134899), and when `release-apk` and `reproducible` pass on this branch (run 47865164760).
+The workflow apk-repro-probe of the branch ep/android-repro-apk-probe builds the APKs a, b, c and d of each ABI with the cores of android-emu run 47770356805. The APKs are verified when d equals a with build-android.sh of this branch (run 47862134899), when each APK of `compressApk` before its signature equals the APK of build-android.sh (run 47909492083), and when `release-apk` and `reproducible` pass in the build of this pull request.

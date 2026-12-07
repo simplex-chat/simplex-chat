@@ -277,7 +277,7 @@ build.yml runs each app workflow for a pull request that changes its CI files, i
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
 | `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), uploaded without a test |
-| `reproduce` | — | — | also each core library built again on another runner, in another order of directory entries, and the release APK built twice, in the container of the release and on the runner; the run fails when the two builds differ ([reproducible cores and APKs](android/README.md#reproducible-cores-and-apks)) |
+| `reproduce` | — | — | also each core library built again on another runner, in another order of directory entries, and the release APKs built twice, in the container of Dockerfile.build and on the runner, and with `armv7a` also by Gradle's `compressApk`; the run fails when the builds differ apart from the signature ([reproducible cores and APKs](android/README.md#reproducible-cores-and-apks)) |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 

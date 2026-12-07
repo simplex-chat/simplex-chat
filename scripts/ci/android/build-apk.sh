@@ -105,6 +105,19 @@ apk_on_runner() {
   )
 }
 
+release_on_runner() {
+  (
+    export TZ=Pacific/Auckland LC_ALL=en_US.UTF-8
+    cd "$src/apps/multiplatform"
+    taskset -c 0,1 ./gradlew -Psimplex.assets.dir=../../assets \
+      -Pandroid.injected.signing.store.file="$work/release.jks" \
+      -Pandroid.injected.signing.store.password=release \
+      -Pandroid.injected.signing.key.alias=key0 \
+      -Pandroid.injected.signing.key.password=release \
+      :android:assembleFossRelease
+  )
+}
+
 if [ -n "$hash_seed" ]; then
   start_runner
   where=on_runner
@@ -120,4 +133,16 @@ for entry in "${abis[@]}"; do
   git -C "$src" reset -q --hard
   git -C "$src" clean -q -dfx
 done
+if [ -n "$hash_seed" ] && [ ${#abis[@]} = 2 ]; then
+  for entry in "${abis[@]}"; do
+    abi_libs=$src/apps/multiplatform/common/src/commonMain/cpp/android/libs/${entry%%:*}
+    mkdir -p "$abi_libs"
+    unzip -q "$work/nix/core-${entry##*:}.zip" -d "$abi_libs"
+  done
+  printf 'compression.level=5\n' > "$src/apps/multiplatform/local.properties"
+  "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$work/release.jks" -storepass release -keypass release -alias key0 \
+    -keyalg RSA -keysize 4096 -validity 10000 -dname CN=release
+  retry release_on_runner
+  cp "$src"/apps/multiplatform/android/build/outputs/apk/foss/release/simplex*.apk "$out/"
+fi
 sha256sum "$out"/*.apk

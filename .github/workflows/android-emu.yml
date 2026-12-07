@@ -442,6 +442,38 @@ jobs:
           done
           exit $status
 
+      - name: Compare the signed release APKs
+        if: ${{ !cancelled() && needs.plan.outputs.run-armv7a == 'true' }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          python3 -m venv venv
+          printf '%s\n' \
+            'apksigcopier==1.1.1 --hash=sha256:0834bb7d6f3607bb0994cf8cd2e26b8f0c9d481e13b75872e0fa9cec052e519b' \
+            'repro-apk==0.3.0 --hash=sha256:09091a5e6d725d73ad418aa98ec72d0737452d3ce3803b56dd5c270b887fceb9' \
+            'click==8.5.0 --hash=sha256:255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360' \
+            > requirements.txt
+          venv/bin/pip install -q --require-hashes --only-binary=:all: -r requirements.txt
+          export PATH="$PWD/venv/bin:$PATH"
+          status=0
+          for apk in arm64-v8a:simplex armeabi-v7a:simplex-armv7a; do
+            abi=${apk%%:*}
+            signed=apk/android-release-apk-again/${apk##*:}.apk
+            pad=
+            repro-apk zipalignment "$signed" > "$abi-zipalignment.txt"
+            if grep -q 'files with apksigner padding *: [1-9]' "$abi-zipalignment.txt"; then
+              pad=--pad-like-apksigner
+            fi
+            repro-apk zipalign --page-size 16 $pad --replace "apk/android-release-apk-first/simplex-chat-$abi.apk" "$abi-aligned.apk"
+            apksigcopier copy "$signed" "$abi-aligned.apk" "$abi-copied.apk"
+            if cmp -s "$abi-copied.apk" "$signed"; then
+              echo "$abi: the first build with the signature of $signed copied is equal to it"
+            else
+              echo "::error::$abi: the first build with the signature of $signed copied differs from it"
+              status=1
+            fi
+          done
+          exit $status
+
   app-armv7a:
     name: Android app for armv7a
     needs: [plan, core-armv7a]
