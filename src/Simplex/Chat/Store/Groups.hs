@@ -1369,7 +1369,7 @@ getGroupMembersForExpiration db cxt user@User {userId, userContactId} GroupInfo 
           <> " "
           <> [sql|
                 WHERE m.group_id = ? AND m.user_id = ? AND (m.contact_id IS NULL OR m.contact_id != ?)
-                  AND m.member_status IN (?, ?, ?, ?)
+                  AND m.member_status IN (?, ?, ?)
                   AND m.removed_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.group_member_id = m.group_member_id)
                   AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.item_deleted_by_group_member_id = m.group_member_id)
@@ -1390,7 +1390,7 @@ getGroupMembersForExpiration db cxt user@User {userId, userContactId} GroupInfo 
                 LIMIT ?
               |]
       )
-      ((groupId, userId, userContactId, GSMemRemoved, GSMemLeft, GSMemGroupDeleted, GSMemUnknown) :. (DTSNew, DWSGroup, DWSMemberSupport, DJSPending, count))
+      ((groupId, userId, userContactId, GSMemRemoved, GSMemLeft, GSMemGroupDeleted) :. (DTSNew, DWSGroup, DWSMemberSupport, DJSPending, count))
 
 getRemovedMembersToCleanup :: DB.Connection -> StoreCxt -> User -> UTCTime -> IO [GroupMember]
 getRemovedMembersToCleanup db cxt user@User {userId} cutoffTs = do

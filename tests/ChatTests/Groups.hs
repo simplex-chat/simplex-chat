@@ -137,6 +137,7 @@ chatGroupTests = do
     it "remove member - delete messages of left/removed members" testDeleteMemberMessagesLeftRemoved
     it "clear chat - delete left members without messages" testClearChatDeleteLeftMember
     it "clear chat - delete left members in batches" testClearChatDeleteLeftMembersInBatches
+    it "clear chat - keep unknown members" testClearChatKeepUnknownMember
     it "expire chat - keep left members until their messages are forwarded" testExpireChatKeepLeftMemberUntilForwarded
     it "expire chat - keep left members who moderated kept messages" $ testExpireChatKeepLeftMember bobModeratesCath
     it "expire chat - keep left members who reacted to kept messages" $ testExpireChatKeepLeftMember bobReactsToCath
@@ -2456,6 +2457,22 @@ testClearChatDeleteLeftMembersInBatches =
       groupMembers alice `shouldReturn` [["alice"], ["bob"]]
   where
     cfg = testCfg {memberCleanupBatchSize = 1}
+
+testClearChatKeepUnknownMember :: HasCallStack => TestParams -> IO ()
+testClearChatKeepUnknownMember ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath ->
+        withNewTestChat ps "dan" danProfile $ \dan -> do
+          (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+          memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+          memberJoinChannel "team" [bob] [alice] shortLink fullLink dan
+          threadDelay 1000000
+          promoteChannelMember "team" alice bob dan [cath]
+          danId <- getMemberIdByName alice "dan"
+          (_, danKey) <- getMemberRoleKey alice danId
+          cath #$> ("/clear #team", id, "#team: all messages are removed locally ONLY")
+          getMemberRoleKey cath danId `shouldReturn` ("member", danKey)
 
 testExpireChatKeepLeftMemberUntilForwarded :: HasCallStack => TestParams -> IO ()
 testExpireChatKeepLeftMemberUntilForwarded =
