@@ -111,7 +111,7 @@ imageTests = do
     it "should decode PNG without its colour profile when the profile does not fit in the memory limit" $
       testProfileBeyondMemoryLimit $ pngWithIccProfile largeP3Profile $ LB.toStrict $ encodePng gradient
     it "should decode TIFF without its colour profile when the profile does not fit in the memory limit" $
-      testProfileBeyondMemoryLimit $ greyTiff largeP3Profile 1 [(34675, 7, B.length largeP3Profile, 8)]
+      testProfileBeyondMemoryLimit $ squareGreyTiff 1024 largeP3Profile 1 [(34675, 7, B.length largeP3Profile, 8)]
 
 testDataUri :: FilePath -> LB.ByteString -> IO ()
 testDataUri path prefix = do
@@ -712,10 +712,14 @@ cameraRawTiffs =
   ]
 
 greyTiff :: B.ByteString -> Int -> [(Int, Int, Int, Int)] -> B.ByteString
-greyTiff afterHeader photometric extra = "II*\0" <> word 4 (pixels + 2) <> afterHeader <> "\255\0" <> word 2 (length entries) <> B.concat (map entry entries) <> word 4 0
+greyTiff = squareGreyTiff 1
+
+squareGreyTiff :: Int -> B.ByteString -> Int -> [(Int, Int, Int, Int)] -> B.ByteString
+squareGreyTiff side afterHeader photometric extra = "II*\0" <> word 4 (pixels + B.length samples) <> afterHeader <> samples <> word 2 (length entries) <> B.concat (map entry entries) <> word 4 0
   where
     pixels = 8 + B.length afterHeader
-    entries = sortOn (\(tag, _, _, _) -> tag) $ [(256, 4, 1, 1), (257, 4, 1, 1), (258, 3, 1, 8), (262, 3, 1, photometric), (273, 4, 1, pixels), (277, 3, 1, 1), (279, 4, 1, 1)] <> extra
+    samples = B.replicate (side * side) 255 <> B.replicate (side * side `mod` 2) 0
+    entries = sortOn (\(tag, _, _, _) -> tag) $ [(256, 4, 1, side), (257, 4, 1, side), (258, 3, 1, 8), (262, 3, 1, photometric), (273, 4, 1, pixels), (277, 3, 1, 1), (279, 4, 1, side * side)] <> extra
     entry (tag, kind, count, value) = word 2 tag <> word 2 kind <> word 4 count <> word 4 value
     word = littleEndianInt
 
