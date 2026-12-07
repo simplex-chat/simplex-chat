@@ -155,12 +155,12 @@ class AnimatedImageBoundsTest {
     val hidden = mutableStateOf(false)
     val shown = playingAnimation(6)
     runBlocking(frameClock) {
-      val playing = (1..5).map(::playingAnimation).map { key -> launch(Dispatchers.Default) { playAnimation(key, { hidden.value }) {} } }
+      val playing = (1..5).map { playingAnimation(it, frameMs = 10_000) }.map { key -> launch(Dispatchers.Default) { playAnimation(key, { hidden.value }) {} } }
       awaitOpened(5)
       hidden.value = true
       Snapshot.sendApplyNotifications()
       val playingShown = launch(Dispatchers.Default) { playAnimation(shown, { false }) {} }
-      withTimeout(10_000) { while (shown !in core.opened) delay(10) }
+      withTimeout(2_000) { while (shown !in core.opened) delay(10) }
       delay(300)
       assertEquals(1, core.openHandles())
       (playing + playingShown).forEach { it.cancel() }
@@ -175,9 +175,9 @@ class AnimatedImageBoundsTest {
     assertTrue((System.nanoTime() - started) / 1_000_000 < 20 * 30)
   }
 
-  private fun playingAnimation(index: Int): PictureKey =
+  private fun playingAnimation(index: Int, frameMs: Int = 20): PictureKey =
     PictureKey(PictureSource.DataUri("data:image/gif;base64,R0lGODlh$index"), IntSize(4, 4)).also {
-      core.animate(it.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20)))
+      core.animate(it.source, listOf(FakeFrame(Color.RED, frameMs), FakeFrame(Color.GREEN, frameMs)))
     }
 
   private suspend fun awaitOpened(count: Int) = withTimeout(10_000) {

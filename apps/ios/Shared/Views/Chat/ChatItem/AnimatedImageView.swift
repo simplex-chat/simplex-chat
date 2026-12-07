@@ -6,6 +6,7 @@
 
 import UIKit
 import SwiftUI
+import Combine
 import SimpleXChat
 
 let MAX_SLOW_FRAME_DEBT = 4
@@ -21,14 +22,14 @@ private let MAX_PLAYING_ANIMATIONS = 5
 struct AnimatedImageView: View {
     let request: ImageRequest
     let first: UIImage
-    var inFullScreen = false
+    var coverage = fullScreenMediaCoverage
     @State private var frame: (request: ImageRequest, image: UIImage)?
 
     var body: some View {
         Image(uiImage: shownFrame)
             .resizable()
             .task(id: request) {
-                await playAnimation(request, inFullScreen: inFullScreen) { frame = (request, $0) }
+                await playAnimation(request, coverage: coverage) { frame = (request, $0) }
             }
     }
 
@@ -91,7 +92,9 @@ private func timedDecode<T>(_ decode: @escaping () -> T) async -> (result: T, de
     }
 }
 
-func playAnimation(_ request: ImageRequest, inFullScreen: Bool = false, show: @MainActor (UIImage) -> Void) async {
+let fullScreenMediaCoverage = AppSheetState.shared.$fullScreenMediaShown.eraseToAnyPublisher()
+
+func playAnimation(_ request: ImageRequest, coverage: AnyPublisher<Bool, Never> = fullScreenMediaCoverage, show: @MainActor (UIImage) -> Void) async {
     var debt = 0
     var plays = 0
     func slowDecodeStops(_ decodedMs: Int) -> Bool {
@@ -99,44 +102,49 @@ func playAnimation(_ request: ImageRequest, inFullScreen: Bool = false, show: @M
         return debt >= MAX_SLOW_FRAME_DEBT || decodedMs > MAX_WAITED_FRAME_DECODE_MS
     }
     var reopened = false
-    func playUntilCovered(_ show: @MainActor (UIImage) -> Void) async -> Bool {
+    func playUntilCovered(_ show: @MainActor (UIImage) -> Void) async -> PlaybackEnd {
         while true {
-            if await coveredByFullScreenMedia(inFullScreen) { return true }
+            if await covered(coverage) { return .covered }
             guard let (opened, openedMs) = await timedDecode({ openImage(request) }),
                   case let .opened(frames) = opened,
                   frames.frameCount > 1
-            else { return false }
-            if reopened, let openedMs, slowDecodeStops(openedMs) { return false }
+            else { return .ended }
+            if reopened, let openedMs, slowDecodeStops(openedMs) { return .ended }
             reopened = true
             var sessionEnded = false
             while !sessionEnded {
                 for shown in 0 ..< frames.frameCount {
-                    if await coveredByFullScreenMedia(inFullScreen) { return true }
+                    if await covered(coverage) { return .covered }
                     await appActive()
-                    if Task.isCancelled { return false }
-                    guard let (frame, decodedMs) = await timedDecode({ frames.nextFrame() }) else { return false }
+                    if Task.isCancelled { return .ended }
+                    guard let (frame, decodedMs) = await timedDecode({ frames.nextFrame() }) else { return .ended }
                     if let frame {
                         await show(UIImage(cgImage: frame.image))
-                        if let decodedMs, slowDecodeStops(decodedMs) { return false }
-                        try? await Task.sleep(nanoseconds: UInt64(frameWait(frame.durationMs, decodedMs: decodedMs ?? 0)) * 1_000_000)
+                        if let decodedMs, slowDecodeStops(decodedMs) { return .ended }
+                        if await covered(coverage, within: frameWait(frame.durationMs, decodedMs: decodedMs ?? 0)) { return .covered }
                     } else {
-                        if let decodedMs, slowDecodeStops(decodedMs) || shown < 2 { return false }
+                        if let decodedMs, slowDecodeStops(decodedMs) || shown < 2 { return .ended }
                         sessionEnded = true
                         break
                     }
                 }
                 plays += 1
-                if frames.loopCount > 0 && plays >= frames.loopCount { return false }
+                if frames.loopCount > 0 && plays >= frames.loopCount { return .ended }
             }
         }
     }
     while true {
-        await uncoveredByFullScreenMedia(inFullScreen)
+        await uncovered(coverage)
         guard await playingAnimations.acquire() else { return }
-        let covered = await playUntilCovered(show)
+        let end = await playUntilCovered(show)
         playingAnimations.release()
-        if !covered { return }
+        if end == .ended { return }
     }
+}
+
+private enum PlaybackEnd {
+    case covered
+    case ended
 }
 
 private let playingAnimations = AnimationSlots(MAX_PLAYING_ANIMATIONS)
@@ -194,12 +202,32 @@ private func appActive() async {
 }
 
 @MainActor
-private func coveredByFullScreenMedia(_ inFullScreen: Bool) -> Bool {
-    !inFullScreen && AppSheetState.shared.fullScreenMediaShown
+private func covered(_ coverage: AnyPublisher<Bool, Never>) async -> Bool {
+    for await covered in coverage.values { return covered }
+    return false
 }
 
 @MainActor
-private func uncoveredByFullScreenMedia(_ inFullScreen: Bool) async {
-    if inFullScreen { return }
-    for await shown in AppSheetState.shared.$fullScreenMediaShown.values where !shown { return }
+private func uncovered(_ coverage: AnyPublisher<Bool, Never>) async {
+    for await covered in coverage.values where !covered { return }
+}
+
+private func covered(_ coverage: AnyPublisher<Bool, Never>, within ms: Int) async -> Bool {
+    await withTaskGroup(of: Bool?.self) { group in
+        group.addTask {
+            try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
+            return false
+        }
+        group.addTask {
+            for await covered in coverage.values where covered { return true }
+            return nil
+        }
+        for await end in group {
+            if let end {
+                group.cancelAll()
+                return end
+            }
+        }
+        return false
+    }
 }

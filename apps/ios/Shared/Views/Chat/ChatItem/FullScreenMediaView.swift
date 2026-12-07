@@ -8,6 +8,7 @@
 // Spec: spec/client/chat-view.md
 
 import SwiftUI
+import Combine
 import SimpleXChat
 import AVKit
 
@@ -136,7 +137,7 @@ struct FullScreenMediaView: View {
             DecodedImageView(img.request) { decoded in
                 switch decoded {
                 case let .animated(first):
-                    AnimatedImageView(request: img.request, first: first, inFullScreen: true)
+                    AnimatedImageView(request: img.request, first: first, coverage: Just(false).eraseToAnyPublisher())
                         .scaledToFit()
                 case .unsupported, .refused:
                     Text("Image cannot be shown")

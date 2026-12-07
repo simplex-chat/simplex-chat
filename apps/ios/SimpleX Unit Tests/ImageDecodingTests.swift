@@ -525,15 +525,17 @@ final class ImageDecodingTests: XCTestCase {
 
     @MainActor
     func testAnimationsCoveredByTheFullScreenViewCloseTheirSessions() async throws {
-        let playing = (0 ..< 5).map { _ in playingAnimation() }.map { animation in Task { await playAnimation(animation) { _ in } } }
-        try await waitFor { self.images.openSessions == 5 }
+        let playing = (0 ..< 5).map { _ in playingAnimation(frameMs: 10_000) }.map { animation in Task { await playAnimation(animation) { _ in } } }
+        try await waitFor { self.images.openSessions == 5 && self.images.frames == 5 }
         let filename = "full-screen-\(UUID().uuidString).gif"
         let item = ChatItem.getSample(1, .directRcv, .now, "", file: CIFile.getSample(fileName: filename, filePath: filename, fileStatus: .rcvComplete))
         let fullScreen = try XCTUnwrap(fullImageRequest(item.file))
         images.add(fullScreen.source, .animation(4, 4, [20, 20]))
         defer { AppSheetState.shared.fullScreenMediaShown = false }
+        let shownAt = Date.now
         _ = try show(UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: fullScreenImage(item, nil), showView: .constant(true)).environmentObject(ChatModel.shared)))
         try await waitFor { self.images.requests.filter { $0 == fullScreen }.count == 2 }
+        XCTAssertLessThan(Date.now.timeIntervalSince(shownAt), 2, "the covered animations kept their slots for their frames")
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(images.openSessions, 1)
         playing.forEach { $0.cancel() }
@@ -966,9 +968,9 @@ final class ImageDecodingTests: XCTestCase {
         ImageRequest(.dataURI("data:image/png;base64,\(Data(UUID().uuidString.utf8).base64EncodedString())"), maxWidth: 100, maxHeight: 100)
     }
 
-    private func playingAnimation() -> ImageRequest {
+    private func playingAnimation(frameMs: Int32 = 20) -> ImageRequest {
         let animation = request()
-        images.add(animation.source, .animation(4, 4, [20, 20]))
+        images.add(animation.source, .animation(4, 4, [frameMs, frameMs]))
         return animation
     }
 

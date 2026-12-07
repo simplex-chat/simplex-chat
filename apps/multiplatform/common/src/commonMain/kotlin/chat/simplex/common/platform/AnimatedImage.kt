@@ -93,7 +93,7 @@ private suspend fun playFrames(picture: OpenedPicture, playback: Playback, hidde
         Log.d(TAG, "Animation too expensive to decode, stopping on this frame")
         return PlaybackEnd.Stopped
       }
-      delay(frameWait(frameDuration(duration), decodedIn) - (startedDecoding - awaitingFrame) / 1_000_000)
+      if (framesHiddenWithin(frameWait(frameDuration(duration), decodedIn) - (startedDecoding - awaitingFrame) / 1_000_000, hidden)) return PlaybackEnd.Hidden
     }
     if (playback.playsLeft == 1) return PlaybackEnd.Finished
     if (playback.playsLeft > 1) playback.playsLeft--
@@ -108,6 +108,9 @@ internal expect fun ImageBitmap.rewrapped(): ImageBitmap
 private suspend fun awaitFramesAreSeen(hidden: () -> Boolean) {
   if (!framesAreSeen(hidden)) snapshotFlow { framesAreSeen(hidden) }.first { it }
 }
+
+private suspend fun framesHiddenWithin(waitMs: Long, hidden: () -> Boolean): Boolean =
+  withTimeoutOrNull(waitMs) { snapshotFlow { framesAreSeen(hidden) }.first { !it } } != null
 
 private fun framesAreSeen(hidden: () -> Boolean): Boolean = windowShowsPictures() && !hidden()
 
