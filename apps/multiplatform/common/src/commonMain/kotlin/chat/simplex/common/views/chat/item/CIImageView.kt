@@ -294,7 +294,7 @@ fun isTallMedia(width: Number, height: Number): Boolean =
 
 @Composable
 fun fixedMediaWidth(tall: Boolean, fullWidth: Dp? = null): Dp? =
-  if (LocalTerminalLayout.current) null else if (tall) (fullWidth ?: imageViewFullWidth()) * 0.75f else DEFAULT_MAX_IMAGE_WIDTH
+  if (LocalChatLayout.current == ChatLayoutMode.Terminal) null else if (tall) (fullWidth ?: imageViewFullWidth()) * 0.75f else DEFAULT_MAX_IMAGE_WIDTH
 
 fun Modifier.mediaWidth(fixed: Dp?, tall: Boolean): Modifier =
   if (fixed == null) then(FlatMediaWidth(tall)) else width(fixed)

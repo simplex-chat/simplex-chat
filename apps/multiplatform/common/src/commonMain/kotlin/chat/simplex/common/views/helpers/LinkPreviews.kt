@@ -167,7 +167,7 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
         )
       }
     } else {
-      val imageBitmap = base64ToBitmap(linkPreview.image)
+      val imageBitmap = remember(linkPreview.image) { base64ToBitmap(linkPreview.image) }
       Image(
         imageBitmap,
         stringResource(MR.strings.image_descr_link_preview),
