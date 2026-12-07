@@ -349,9 +349,10 @@ chatMigrateInitKey chatDbOpts keepKey confirm backgroundMode queueSize = runExce
   confirmMigrations <- liftEitherWith (const DBMInvalidConfirmation) $ strDecode $ B.pack confirm
   let migrationConfig = MigrationConfig confirmMigrations (Just "")
   chatStore <- migrate createChatStore (toDBOpts chatDbOpts chatSuffix keepKey chatDBFunctions) migrationConfig
-  agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey []) migrationConfig
-  ExceptT $ initialize chatStore ChatDatabase {chatStore, agentStore}
+  agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey []) migrationConfig `closeOnError` [chatStore]
+  ExceptT (initialize chatStore ChatDatabase {chatStore, agentStore}) `closeOnError` [chatStore, agentStore]
   where
+    a `closeOnError` stores = a `catchError` \e -> liftIO (mapM_ closeDBStore stores) >> throwError e
     opts = mobileChatOpts (removeDbKey chatDbOpts) (fromIntegral queueSize)
     initialize st db = do
       user_ <- liftIO $ getActiveUser_ st
