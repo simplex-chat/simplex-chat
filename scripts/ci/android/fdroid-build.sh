@@ -83,13 +83,14 @@ server.serve_forever()
   cd "$home_vagrant"
   for code in "$VERSION_CODE" "$code_arm64"; do
     apt-get install -y sudo
-    $fdroid build --verbose --test --refresh-scanner --on-server --no-tarball "$appid:$code" 2>&1 | tee "/work/out/build-$code.log"
+    $fdroid build --verbose --test --refresh-scanner --on-server --no-tarball "$appid:$code" 2>&1 | tee "/work/out/build-$code.log" || status=1
     apt-get install -y sudo
     cp "tmp/${appid}_$code.apk" /work/out/ || status=1
     grep -q 'compared built binary to supplied reference binary successfully' "/work/out/build-$code.log" || status=1
     grep -q 'supplied reference binary has allowed signer' "/work/out/build-$code.log" || status=1
   done
   sha256sum /work/out/*.apk /work/binaries/*.apk
+  [ $status = 0 ] || return $status
 
   mkdir -p unsigned/binaries
   cp tmp/"$appid"_*.apk unsigned/
