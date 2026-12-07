@@ -929,10 +929,10 @@ testOwnerListed = withOrders $ \ctx@Ctx {cNode = node, cRandom, cStore, cOrders 
   Just sanctions@Sanctions {sFile} <- pure oeSanctions
   ownerC <- addressFromPrivateKey cRandom keyC
   let listedOrder = aliceOrder {oOwner = addressText ownerC, oKey = keyC}
-      LabelHash bakers = labelHash "alicebakers"
+      LabelHash bakersHash = labelHash "alicebakers"
       screenedAt = Just $ posixSecondsToUTCTime 1796464800
-  answerCall node (registrarOf node) (selector "nameExpires(uint256)" <> bakers) $ Returns $ uint256 (0 :: Int)
-  answerCall node fakeNamePolicy (selector "reservedNames(bytes32)" <> bakers) $ Returns $ uint256 (0 :: Int)
+  answerCall node (registrarOf node) (selector "nameExpires(uint256)" <> bakersHash) $ Returns $ uint256 (0 :: Int)
+  answerCall node fakeNamePolicy (selector "reservedNames(bytes32)" <> bakersHash) $ Returns $ uint256 (0 :: Int)
   void $ placed ctx aliceOrder {oLabel = "dynamis", oPrice = 20000, oSecret = secretOf 2}
   TIO.writeFile sFile $ T.unlines ["# ofac 2026-12-06T10:00:00Z 1", "# seco 2026-12-05T10:00:00Z 1", "evm:" <> evmHash ownerC <> "\t" <> addressText ownerC <> "\tofac:1 seco:2"]
   sanctionsPass sanctions (\_ -> pure ())
