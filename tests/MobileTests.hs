@@ -16,6 +16,7 @@ import Codec.Picture (PixelRGB8 (..), generateImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
 import Control.Concurrent.STM
+import Control.Monad (when)
 import Control.Monad.Except
 import Data.Aeson (FromJSON)
 import qualified Data.Aeson as J
@@ -57,6 +58,7 @@ import Simplex.Chat.Types (AgentUserId (..), Profile (..))
 import Simplex.Messaging.Agent.Client (AgentClient (..))
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..), Env (..))
 import Simplex.Messaging.Agent.Store.Interface (DBOpts (..), closeDBStore, createDBStore)
+import Simplex.Messaging.Agent.Store.Migrations.App (appMigrations)
 import Simplex.Messaging.Agent.Store.Shared (Migration (..), MigrationConfig (..), MigrationConfirmation (..))
 import qualified Simplex.Messaging.Agent.Store.SQLite.DB as DB
 import qualified Simplex.Messaging.Crypto as C
@@ -64,10 +66,11 @@ import Simplex.Messaging.Crypto.File (CryptoFile(..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (dropPrefix, sumTypeJSON)
-import System.Directory (copyFile, doesFileExist)
+import System.Directory (canonicalizePath, copyFile, doesFileExist, listDirectory, readSymbolicLink)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, hSetFileSize, utf8, withBinaryFile)
 import System.IO.Error (tryIOError)
+import System.Info (os)
 import System.Posix.Internals (c_open, fdStat, o_RDONLY, withFilePath)
 import System.Process (createPipeFd)
 import Test.Hspec hiding (it)
@@ -83,6 +86,7 @@ mobileTests = do
     it "start new chat with existing user" testChatApi
     it "should set queue size via C API" testChatMigrateInitQueueCApi
     it "should refuse pending migrations without applying them via C API" testChatMigrateInitRefuseCApi
+    it "should close the chat database when agent migrations are refused via C API" testChatMigrateInitRefuseAgentCApi
     it "should encrypt/decrypt WebRTC frames" testMediaApi
     it "should encrypt/decrypt WebRTC frames via C API" testMediaCApi
     describe "should read/write encrypted files via C API" $ do
@@ -227,6 +231,28 @@ testChatMigrateInitRefuseCApi ps = do
       writeFixture ("api/migrations/" <> fixture) $ stableJSON json
       SQL.withConnection chatDb (`SQL.query_` "SELECT count(1) FROM migrations") `shouldReturn` [Only applied]
       doesFileExist (dbPrefix <> agentSuffix) `shouldReturn` False
+
+testChatMigrateInitRefuseAgentCApi :: TestParams -> IO ()
+testChatMigrateInitRefuseAgentCApi ps = do
+  let dbPrefix = tmpPath ps </> "1"
+      chatDb = dbPrefix <> chatSuffix
+      agentDb = dbPrefix <> agentSuffix
+  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) migrations (MigrationConfig MCError Nothing)
+  closeDBStore chatSt
+  Right agentSt <- createDBStore (DBOpts agentDb [] "" False True DB.TQOff) (init appMigrations) (MigrationConfig MCError Nothing)
+  closeDBStore agentSt
+  cPath <- newCString dbPrefix
+  cKey <- newCString ""
+  cConfirm <- newCString "error"
+  r <- alloca $ \ctrlPtr -> peekCAString =<< cChatMigrateInitKey cPath cKey 1 cConfirm 1 ctrlPtr
+  r `shouldContain` "\"errorMigration\""
+  r `shouldContain` agentDb
+  when (os == "linux") $ openedFiles chatDb `shouldReturn` 0
+  where
+    openedFiles f = do
+      path <- canonicalizePath f
+      fds <- listDirectory "/proc/self/fd"
+      length . filter (== Right path) <$> mapM (tryIOError . readSymbolicLink . ("/proc/self/fd" </>)) fds
 
 testMediaApi :: HasCallStack => TestParams -> IO ()
 testMediaApi ps = do
