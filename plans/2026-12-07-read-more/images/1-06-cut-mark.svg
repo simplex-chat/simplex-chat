@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="868" height="556" viewBox="0 0 868 556">
 <rect width="868" height="556" fill="#ffffff"/>
 <text x="20" y="60" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Android and desktop app</text>
-<text x="20" y="34" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">A. "…" when the cut falls inside a line (recommended)</text>
+<text x="20" y="34" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">A. "…" when the cut falls inside a line (decided, D5)</text>
 <clipPath id="cut-0-A"><rect x="20" y="70" width="402" height="190" rx="8"/></clipPath>
 <rect x="20" y="70" width="402" height="190" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
 <g clip-path="url(#cut-0-A)">

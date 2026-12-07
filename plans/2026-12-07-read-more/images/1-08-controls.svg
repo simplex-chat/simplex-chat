@@ -1,0 +1,487 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1720" height="1572" viewBox="0 0 1720 1572">
+<rect width="1720" height="1572" fill="#ffffff"/>
+<text x="20" y="62" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Android and desktop: folded</text>
+<text x="438" y="62" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">after a tap on the first control</text>
+<text x="880" y="62" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">iOS: folded</text>
+<text x="1298" y="62" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">after a tap on the first control</text>
+<text x="20" y="30" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">The top of each message and its end, the lines between them left out; the time at the end; light theme, 1 px = 1 dp or 1 pt; iOS with a substitute for SF Pro.</text>
+<text x="20" y="82" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">A. "▼ More" and "↕ View" on the fold line (the owner's sketch; recommended)</text>
+<rect x="20" y="92" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s00-t"><rect x="20" y="92" width="402" height="66"/></clipPath>
+<g clip-path="url(#s00-t)">
+<rect x="32" y="104" width="246.22" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="127" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="46" y="149" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="264.22" y="479" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="21" y1="169" x2="421" y2="169" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="185.34" y="162" width="71.32" height="14" fill="#ffffff"/><text x="221" y="173" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 13</text>
+<clipPath id="s00-b"><rect x="20" y="180" width="402" height="116"/></clipPath>
+<g clip-path="url(#s00-b)">
+<rect x="32" y="-105" width="246.22" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="204" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="46" y="226" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="46" y="248" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<path d="M 46 261 L 56 261 L 51 267 Z" fill="#0088FF"/><text x="61" y="270" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">More</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 124.77 257 L 124.77 271"/><path d="M 121.27 260.5 L 124.77 257 L 128.27 260.5"/><path d="M 121.27 267.5 L 124.77 271 L 128.27 267.5"/></g><text x="134.77" y="270" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
+<text x="264.22" y="270" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="438" y="92" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s01-t"><rect x="438" y="92" width="402" height="66"/></clipPath>
+<g clip-path="url(#s01-t)">
+<rect x="450" y="104" width="312.93" height="980" rx="13.5" fill="#F5F5F6"/>
+<text x="464" y="127" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="464" y="149" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="748.93" y="1073" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="439" y1="169" x2="839" y2="169" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="603.34" y="162" width="71.32" height="14" fill="#ffffff"/><text x="639" y="173" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 40</text>
+<clipPath id="s01-b"><rect x="438" y="180" width="402" height="116"/></clipPath>
+<g clip-path="url(#s01-b)">
+<rect x="450" y="-699" width="312.93" height="980" rx="13.5" fill="#F5F5F6"/>
+<text x="464" y="204" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/index.html  0.46 kB</text>
+<text x="464" y="226" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/assets/index.js  187.31 kB</text>
+<text x="464" y="248" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">built in 6.40 s</text>
+<path d="M 464 267 L 474 267 L 469 261 Z" fill="#0088FF"/><text x="479" y="270" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Less</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 539.05 257 L 539.05 271"/><path d="M 535.55 260.5 L 539.05 257 L 542.55 260.5"/><path d="M 535.55 267.5 L 539.05 271 L 542.55 267.5"/></g><text x="549.05" y="270" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
+<text x="748.93" y="270" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="880" y="92" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s02-t"><rect x="880" y="92" width="402" height="66"/></clipPath>
+<g clip-path="url(#s02-t)">
+<rect x="896" y="104" width="238.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="908" y="126" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="908" y="148" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="1122.33" y="478" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="881" y1="169" x2="1281" y2="169" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="1045.34" y="162" width="71.32" height="14" fill="#ffffff"/><text x="1081" y="173" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 13</text>
+<clipPath id="s02-b"><rect x="880" y="180" width="402" height="116"/></clipPath>
+<g clip-path="url(#s02-b)">
+<rect x="896" y="-104" width="238.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="908" y="204" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="908" y="226" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="908" y="248" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<path d="M 908 260.44 L 918.63 260.44 L 913.31 266.81 Z" fill="#0088FF"/><text x="923.63" y="270" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">More</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 987.67 256.19 L 987.67 271.06"/><path d="M 983.95 259.91 L 987.67 256.19 L 991.39 259.91"/><path d="M 983.95 267.34 L 987.67 271.06 L 991.39 267.34"/></g><text x="997.98" y="270" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
+<text x="1122.33" y="270" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="1298" y="92" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s03-t"><rect x="1298" y="92" width="402" height="66"/></clipPath>
+<g clip-path="url(#s03-t)">
+<rect x="1314" y="104" width="307.51" height="977.5" rx="13.5" fill="#F5F5F6"/>
+<text x="1326" y="126" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="1326" y="148" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="1609.51" y="1072" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="1299" y1="169" x2="1699" y2="169" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="1463.34" y="162" width="71.32" height="14" fill="#ffffff"/><text x="1499" y="173" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 40</text>
+<clipPath id="s03-b"><rect x="1298" y="180" width="402" height="116"/></clipPath>
+<g clip-path="url(#s03-b)">
+<rect x="1314" y="-698" width="307.51" height="977.5" rx="13.5" fill="#F5F5F6"/>
+<text x="1326" y="204" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/index.html  0.46 kB</text>
+<text x="1326" y="226" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/assets/index.js  187.31 kB</text>
+<text x="1326" y="248" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">built in 6.40 s</text>
+<path d="M 1326 266.81 L 1336.63 266.81 L 1331.31 260.44 Z" fill="#0088FF"/><text x="1341.63" y="270" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Less</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 1402.84 256.19 L 1402.84 271.06"/><path d="M 1399.12 259.91 L 1402.84 256.19 L 1406.56 259.91"/><path d="M 1399.12 267.34 L 1402.84 271.06 L 1406.56 267.34"/></g><text x="1413.16" y="270" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
+<text x="1609.51" y="270" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<text x="20" y="326" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">A′. "↕ View" and "▼ More" (the owner's second order)</text>
+<rect x="20" y="336" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s10-t"><rect x="20" y="336" width="402" height="66"/></clipPath>
+<g clip-path="url(#s10-t)">
+<rect x="32" y="348" width="246.22" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="371" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="46" y="393" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="264.22" y="723" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="21" y1="413" x2="421" y2="413" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="185.34" y="406" width="71.32" height="14" fill="#ffffff"/><text x="221" y="417" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 13</text>
+<clipPath id="s10-b"><rect x="20" y="424" width="402" height="116"/></clipPath>
+<g clip-path="url(#s10-b)">
+<rect x="32" y="139" width="246.22" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="448" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="46" y="470" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="46" y="492" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 51 501 L 51 515"/><path d="M 47.5 504.5 L 51 501 L 54.5 504.5"/><path d="M 47.5 511.5 L 51 515 L 54.5 511.5"/></g><text x="61" y="514" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text><path d="M 117.93 505 L 127.93 505 L 122.93 511 Z" fill="#0088FF"/><text x="132.93" y="514" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">More</text>
+<text x="264.22" y="514" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="438" y="336" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s11-t"><rect x="438" y="336" width="402" height="66"/></clipPath>
+<g clip-path="url(#s11-t)">
+<rect x="450" y="348" width="312.93" height="980" rx="13.5" fill="#F5F5F6"/>
+<text x="464" y="371" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="464" y="393" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="748.93" y="1317" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="439" y1="413" x2="839" y2="413" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="603.34" y="406" width="71.32" height="14" fill="#ffffff"/><text x="639" y="417" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 40</text>
+<clipPath id="s11-b"><rect x="438" y="424" width="402" height="116"/></clipPath>
+<g clip-path="url(#s11-b)">
+<rect x="450" y="-455" width="312.93" height="980" rx="13.5" fill="#F5F5F6"/>
+<text x="464" y="448" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/index.html  0.46 kB</text>
+<text x="464" y="470" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/assets/index.js  187.31 kB</text>
+<text x="464" y="492" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">built in 6.40 s</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 469 501 L 469 515"/><path d="M 465.5 504.5 L 469 501 L 472.5 504.5"/><path d="M 465.5 511.5 L 469 515 L 472.5 511.5"/></g><text x="479" y="514" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text><path d="M 535.93 511 L 545.93 511 L 540.93 505 Z" fill="#0088FF"/><text x="550.93" y="514" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Less</text>
+<text x="748.93" y="514" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="880" y="336" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s12-t"><rect x="880" y="336" width="402" height="66"/></clipPath>
+<g clip-path="url(#s12-t)">
+<rect x="896" y="348" width="238.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="908" y="370" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="908" y="392" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="1122.33" y="722" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="881" y1="413" x2="1281" y2="413" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="1045.34" y="406" width="71.32" height="14" fill="#ffffff"/><text x="1081" y="417" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 13</text>
+<clipPath id="s12-b"><rect x="880" y="424" width="402" height="116"/></clipPath>
+<g clip-path="url(#s12-b)">
+<rect x="896" y="140" width="238.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="908" y="448" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="908" y="470" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="908" y="492" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 913.31 500.19 L 913.31 515.06"/><path d="M 909.59 503.91 L 913.31 500.19 L 917.03 503.91"/><path d="M 909.59 511.34 L 913.31 515.06 L 917.03 511.34"/></g><text x="923.63" y="514" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text><path d="M 980.17 504.44 L 990.8 504.44 L 985.48 510.81 Z" fill="#0088FF"/><text x="995.79" y="514" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">More</text>
+<text x="1122.33" y="514" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="1298" y="336" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s13-t"><rect x="1298" y="336" width="402" height="66"/></clipPath>
+<g clip-path="url(#s13-t)">
+<rect x="1314" y="348" width="307.51" height="977.5" rx="13.5" fill="#F5F5F6"/>
+<text x="1326" y="370" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="1326" y="392" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="1609.51" y="1316" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="1299" y1="413" x2="1699" y2="413" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="1463.34" y="406" width="71.32" height="14" fill="#ffffff"/><text x="1499" y="417" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 40</text>
+<clipPath id="s13-b"><rect x="1298" y="424" width="402" height="116"/></clipPath>
+<g clip-path="url(#s13-b)">
+<rect x="1314" y="-454" width="307.51" height="977.5" rx="13.5" fill="#F5F5F6"/>
+<text x="1326" y="448" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/index.html  0.46 kB</text>
+<text x="1326" y="470" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/assets/index.js  187.31 kB</text>
+<text x="1326" y="492" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">built in 6.40 s</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 1331.31 500.19 L 1331.31 515.06"/><path d="M 1327.59 503.91 L 1331.31 500.19 L 1335.03 503.91"/><path d="M 1327.59 511.34 L 1331.31 515.06 L 1335.03 511.34"/></g><text x="1341.63" y="514" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text><path d="M 1398.17 510.81 L 1408.8 510.81 L 1403.48 504.44 Z" fill="#0088FF"/><text x="1413.79" y="514" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Less</text>
+<text x="1609.51" y="514" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<text x="20" y="570" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">B. "Read more", and a "↕" icon beside the time</text>
+<rect x="20" y="580" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s20-t"><rect x="20" y="580" width="402" height="66"/></clipPath>
+<g clip-path="url(#s20-t)">
+<rect x="32" y="592" width="246.22" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="615" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="46" y="637" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="264.22" y="967" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 197.72 954 L 197.72 968"/><path d="M 194.22 957.5 L 197.72 954 L 201.22 957.5"/><path d="M 194.22 964.5 L 197.72 968 L 201.22 964.5"/></g>
+</g>
+<line x1="21" y1="657" x2="421" y2="657" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="185.34" y="650" width="71.32" height="14" fill="#ffffff"/><text x="221" y="661" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 13</text>
+<clipPath id="s20-b"><rect x="20" y="668" width="402" height="116"/></clipPath>
+<g clip-path="url(#s20-b)">
+<rect x="32" y="383" width="246.22" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="692" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="46" y="714" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="46" y="736" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<text x="46" y="758" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
+<text x="264.22" y="758" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 197.72 745 L 197.72 759"/><path d="M 194.22 748.5 L 197.72 745 L 201.22 748.5"/><path d="M 194.22 755.5 L 197.72 759 L 201.22 755.5"/></g>
+</g>
+<rect x="438" y="580" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s21-t"><rect x="438" y="580" width="402" height="66"/></clipPath>
+<g clip-path="url(#s21-t)">
+<rect x="450" y="592" width="312.93" height="958" rx="13.5" fill="#F5F5F6"/>
+<text x="464" y="615" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="464" y="637" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="748.93" y="1539" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 682.42 1526 L 682.42 1540"/><path d="M 678.92 1529.5 L 682.42 1526 L 685.92 1529.5"/><path d="M 678.92 1536.5 L 682.42 1540 L 685.92 1536.5"/></g>
+</g>
+<line x1="439" y1="657" x2="839" y2="657" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="603.34" y="650" width="71.32" height="14" fill="#ffffff"/><text x="639" y="661" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 40</text>
+<clipPath id="s21-b"><rect x="438" y="668" width="402" height="116"/></clipPath>
+<g clip-path="url(#s21-b)">
+<rect x="450" y="-211" width="312.93" height="958" rx="13.5" fill="#F5F5F6"/>
+<text x="464" y="692" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/index.html  0.46 kB</text>
+<text x="464" y="714" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/assets/index.js  187.31 kB</text>
+<text x="464" y="736" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">built in 6.40 s</text>
+<text x="748.93" y="736" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 682.42 723 L 682.42 737"/><path d="M 678.92 726.5 L 682.42 723 L 685.92 726.5"/><path d="M 678.92 733.5 L 682.42 737 L 685.92 733.5"/></g>
+</g>
+<rect x="880" y="580" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s22-t"><rect x="880" y="580" width="402" height="66"/></clipPath>
+<g clip-path="url(#s22-t)">
+<rect x="896" y="592" width="238.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="908" y="614" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="908" y="636" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="1122.33" y="966" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 1057.66 952.19 L 1057.66 967.06"/><path d="M 1053.94 955.91 L 1057.66 952.19 L 1061.38 955.91"/><path d="M 1053.94 963.34 L 1057.66 967.06 L 1061.38 963.34"/></g>
+</g>
+<line x1="881" y1="657" x2="1281" y2="657" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="1045.34" y="650" width="71.32" height="14" fill="#ffffff"/><text x="1081" y="661" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 13</text>
+<clipPath id="s22-b"><rect x="880" y="668" width="402" height="116"/></clipPath>
+<g clip-path="url(#s22-b)">
+<rect x="896" y="384" width="238.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="908" y="692" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="908" y="714" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="908" y="736" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<text x="908" y="758" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
+<text x="1122.33" y="758" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 1057.66 744.19 L 1057.66 759.06"/><path d="M 1053.94 747.91 L 1057.66 744.19 L 1061.38 747.91"/><path d="M 1053.94 755.34 L 1057.66 759.06 L 1061.38 755.34"/></g>
+</g>
+<rect x="1298" y="580" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s23-t"><rect x="1298" y="580" width="402" height="66"/></clipPath>
+<g clip-path="url(#s23-t)">
+<rect x="1314" y="592" width="307.51" height="955.5" rx="13.5" fill="#F5F5F6"/>
+<text x="1326" y="614" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="1326" y="636" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="1609.51" y="1538" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 1544.83 1524.19 L 1544.83 1539.06"/><path d="M 1541.11 1527.91 L 1544.83 1524.19 L 1548.55 1527.91"/><path d="M 1541.11 1535.34 L 1544.83 1539.06 L 1548.55 1535.34"/></g>
+</g>
+<line x1="1299" y1="657" x2="1699" y2="657" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="1463.34" y="650" width="71.32" height="14" fill="#ffffff"/><text x="1499" y="661" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 40</text>
+<clipPath id="s23-b"><rect x="1298" y="668" width="402" height="116"/></clipPath>
+<g clip-path="url(#s23-b)">
+<rect x="1314" y="-210" width="307.51" height="955.5" rx="13.5" fill="#F5F5F6"/>
+<text x="1326" y="692" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/index.html  0.46 kB</text>
+<text x="1326" y="714" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/assets/index.js  187.31 kB</text>
+<text x="1326" y="736" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">built in 6.40 s</text>
+<text x="1609.51" y="736" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 1544.83 722.19 L 1544.83 737.06"/><path d="M 1541.11 725.91 L 1544.83 722.19 L 1548.55 725.91"/><path d="M 1541.11 733.34 L 1544.83 737.06 L 1548.55 733.34"/></g>
+</g>
+<text x="20" y="814" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">C. 16 more lines per tap: "▼ 16 more lines" and "↕ View"</text>
+<rect x="20" y="824" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s30-t"><rect x="20" y="824" width="402" height="66"/></clipPath>
+<g clip-path="url(#s30-t)">
+<rect x="32" y="836" width="305.93" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="859" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="46" y="881" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="323.93" y="1211" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="21" y1="901" x2="421" y2="901" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="185.34" y="894" width="71.32" height="14" fill="#ffffff"/><text x="221" y="905" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 13</text>
+<clipPath id="s30-b"><rect x="20" y="912" width="402" height="116"/></clipPath>
+<g clip-path="url(#s30-b)">
+<rect x="32" y="627" width="305.93" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="936" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="46" y="958" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="46" y="980" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<path d="M 46 993 L 56 993 L 51 999 Z" fill="#0088FF"/><text x="61" y="1002" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">16 more lines</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 185.5 989 L 185.5 1003"/><path d="M 182 992.5 L 185.5 989 L 189 992.5"/><path d="M 182 999.5 L 185.5 1003 L 189 999.5"/></g><text x="195.5" y="1002" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
+<text x="323.93" y="1002" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="438" y="824" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s31-t"><rect x="438" y="824" width="402" height="66"/></clipPath>
+<g clip-path="url(#s31-t)">
+<rect x="450" y="836" width="312.93" height="738" rx="13.5" fill="#F5F5F6"/>
+<text x="464" y="859" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="464" y="881" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="748.93" y="1563" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="439" y1="901" x2="839" y2="901" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="603.34" y="894" width="71.32" height="14" fill="#ffffff"/><text x="639" y="905" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 29</text>
+<clipPath id="s31-b"><rect x="438" y="912" width="402" height="116"/></clipPath>
+<g clip-path="url(#s31-b)">
+<rect x="450" y="275" width="312.93" height="738" rx="13.5" fill="#F5F5F6"/>
+<text x="464" y="936" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm run lint</text>
+<text x="464" y="958" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">src/chat/relay.ts</text>
+<text x="464" y="980" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">  58:3  warning  Missing return type</text>
+<path d="M 464 993 L 474 993 L 469 999 Z" fill="#0088FF"/><text x="479" y="1002" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">16 more lines</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 603.5 989 L 603.5 1003"/><path d="M 600 992.5 L 603.5 989 L 607 992.5"/><path d="M 600 999.5 L 603.5 1003 L 607 999.5"/></g><text x="613.5" y="1002" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
+<text x="748.93" y="1002" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="880" y="824" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s32-t"><rect x="880" y="824" width="402" height="66"/></clipPath>
+<g clip-path="url(#s32-t)">
+<rect x="896" y="836" width="293.2" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="908" y="858" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="908" y="880" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="1177.2" y="1210" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="881" y1="901" x2="1281" y2="901" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="1045.34" y="894" width="71.32" height="14" fill="#ffffff"/><text x="1081" y="905" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 13</text>
+<clipPath id="s32-b"><rect x="880" y="912" width="402" height="116"/></clipPath>
+<g clip-path="url(#s32-b)">
+<rect x="896" y="628" width="293.2" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="908" y="936" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="908" y="958" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="908" y="980" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<path d="M 908 992.44 L 918.63 992.44 L 913.31 998.81 Z" fill="#0088FF"/><text x="923.63" y="1002" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">16 more lines</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 1050.98 988.19 L 1050.98 1003.06"/><path d="M 1047.26 991.91 L 1050.98 988.19 L 1054.7 991.91"/><path d="M 1047.26 999.34 L 1050.98 1003.06 L 1054.7 999.34"/></g><text x="1061.3" y="1002" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
+<text x="1177.2" y="1002" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="1298" y="824" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s33-t"><rect x="1298" y="824" width="402" height="66"/></clipPath>
+<g clip-path="url(#s33-t)">
+<rect x="1314" y="836" width="307.51" height="735.5" rx="13.5" fill="#F5F5F6"/>
+<text x="1326" y="858" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="1326" y="880" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="1609.51" y="1562" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="1299" y1="901" x2="1699" y2="901" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="1463.34" y="894" width="71.32" height="14" fill="#ffffff"/><text x="1499" y="905" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 29</text>
+<clipPath id="s33-b"><rect x="1298" y="912" width="402" height="116"/></clipPath>
+<g clip-path="url(#s33-b)">
+<rect x="1314" y="276" width="307.51" height="735.5" rx="13.5" fill="#F5F5F6"/>
+<text x="1326" y="936" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm run lint</text>
+<text x="1326" y="958" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">src/chat/relay.ts</text>
+<text x="1326" y="980" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">  58:3  warning  Missing return type</text>
+<path d="M 1326 992.44 L 1336.63 992.44 L 1331.31 998.81 Z" fill="#0088FF"/><text x="1341.63" y="1002" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">16 more lines</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 1468.98 988.19 L 1468.98 1003.06"/><path d="M 1465.26 991.91 L 1468.98 988.19 L 1472.7 991.91"/><path d="M 1465.26 999.34 L 1468.98 1003.06 L 1472.7 999.34"/></g><text x="1479.3" y="1002" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
+<text x="1609.51" y="1002" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<text x="20" y="1058" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">D. "Read more", and a "↕" icon at the top right of the bubble</text>
+<rect x="20" y="1068" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s40-t"><rect x="20" y="1068" width="402" height="66"/></clipPath>
+<g clip-path="url(#s40-t)">
+<rect x="32" y="1080" width="246.22" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="1103" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="46" y="1125" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="264.22" y="1455" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 259.22 1088 L 259.22 1102"/><path d="M 255.72 1091.5 L 259.22 1088 L 262.72 1091.5"/><path d="M 255.72 1098.5 L 259.22 1102 L 262.72 1098.5"/></g>
+</g>
+<line x1="21" y1="1145" x2="421" y2="1145" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="185.34" y="1138" width="71.32" height="14" fill="#ffffff"/><text x="221" y="1149" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 13</text>
+<clipPath id="s40-b"><rect x="20" y="1156" width="402" height="116"/></clipPath>
+<g clip-path="url(#s40-b)">
+<rect x="32" y="871" width="246.22" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="1180" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="46" y="1202" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="46" y="1224" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<text x="46" y="1246" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
+<text x="264.22" y="1246" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="438" y="1068" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s41-t"><rect x="438" y="1068" width="402" height="66"/></clipPath>
+<g clip-path="url(#s41-t)">
+<rect x="450" y="1080" width="312.93" height="980" rx="13.5" fill="#F5F5F6"/>
+<text x="464" y="1103" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="464" y="1125" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="748.93" y="2049" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 743.93 1088 L 743.93 1102"/><path d="M 740.43 1091.5 L 743.93 1088 L 747.43 1091.5"/><path d="M 740.43 1098.5 L 743.93 1102 L 747.43 1098.5"/></g>
+</g>
+<line x1="439" y1="1145" x2="839" y2="1145" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="603.34" y="1138" width="71.32" height="14" fill="#ffffff"/><text x="639" y="1149" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 40</text>
+<clipPath id="s41-b"><rect x="438" y="1156" width="402" height="116"/></clipPath>
+<g clip-path="url(#s41-b)">
+<rect x="450" y="277" width="312.93" height="980" rx="13.5" fill="#F5F5F6"/>
+<text x="464" y="1180" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/index.html  0.46 kB</text>
+<text x="464" y="1202" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/assets/index.js  187.31 kB</text>
+<text x="464" y="1224" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">built in 6.40 s</text>
+<text x="464" y="1246" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Show less</tspan></text>
+<text x="748.93" y="1246" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="880" y="1068" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s42-t"><rect x="880" y="1068" width="402" height="66"/></clipPath>
+<g clip-path="url(#s42-t)">
+<rect x="896" y="1080" width="238.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="908" y="1102" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="908" y="1124" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="1122.33" y="1454" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 1117.02 1087.19 L 1117.02 1102.06"/><path d="M 1113.3 1090.91 L 1117.02 1087.19 L 1120.74 1090.91"/><path d="M 1113.3 1098.34 L 1117.02 1102.06 L 1120.74 1098.34"/></g>
+</g>
+<line x1="881" y1="1145" x2="1281" y2="1145" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="1045.34" y="1138" width="71.32" height="14" fill="#ffffff"/><text x="1081" y="1149" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 13</text>
+<clipPath id="s42-b"><rect x="880" y="1156" width="402" height="116"/></clipPath>
+<g clip-path="url(#s42-b)">
+<rect x="896" y="872" width="238.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="908" y="1180" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="908" y="1202" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="908" y="1224" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<text x="908" y="1246" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
+<text x="1122.33" y="1246" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="1298" y="1068" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s43-t"><rect x="1298" y="1068" width="402" height="66"/></clipPath>
+<g clip-path="url(#s43-t)">
+<rect x="1314" y="1080" width="307.51" height="977.5" rx="13.5" fill="#F5F5F6"/>
+<text x="1326" y="1102" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="1326" y="1124" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="1609.51" y="2048" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 1604.2 1087.19 L 1604.2 1102.06"/><path d="M 1600.48 1090.91 L 1604.2 1087.19 L 1607.92 1090.91"/><path d="M 1600.48 1098.34 L 1604.2 1102.06 L 1607.92 1098.34"/></g>
+</g>
+<line x1="1299" y1="1145" x2="1699" y2="1145" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="1463.34" y="1138" width="71.32" height="14" fill="#ffffff"/><text x="1499" y="1149" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 40</text>
+<clipPath id="s43-b"><rect x="1298" y="1156" width="402" height="116"/></clipPath>
+<g clip-path="url(#s43-b)">
+<rect x="1314" y="278" width="307.51" height="977.5" rx="13.5" fill="#F5F5F6"/>
+<text x="1326" y="1180" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/index.html  0.46 kB</text>
+<text x="1326" y="1202" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">dist/assets/index.js  187.31 kB</text>
+<text x="1326" y="1224" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">built in 6.40 s</text>
+<text x="1326" y="1246" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Show less</tspan></text>
+<text x="1609.51" y="1246" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<text x="20" y="1302" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">E. "▼ More" opens a box one screen tall, scrolled inside the bubble</text>
+<rect x="20" y="1312" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s50-t"><rect x="20" y="1312" width="402" height="66"/></clipPath>
+<g clip-path="url(#s50-t)">
+<rect x="32" y="1324" width="246.22" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="1347" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="46" y="1369" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="264.22" y="1699" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="21" y1="1389" x2="421" y2="1389" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="185.34" y="1382" width="71.32" height="14" fill="#ffffff"/><text x="221" y="1393" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 13</text>
+<clipPath id="s50-b"><rect x="20" y="1400" width="402" height="116"/></clipPath>
+<g clip-path="url(#s50-b)">
+<rect x="32" y="1115" width="246.22" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="1424" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="46" y="1446" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="46" y="1468" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<path d="M 46 1481 L 56 1481 L 51 1487 Z" fill="#0088FF"/><text x="61" y="1490" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">More</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 124.77 1477 L 124.77 1491"/><path d="M 121.27 1480.5 L 124.77 1477 L 128.27 1480.5"/><path d="M 121.27 1487.5 L 124.77 1491 L 128.27 1487.5"/></g><text x="134.77" y="1490" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
+<text x="264.22" y="1490" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="438" y="1312" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s51-t"><rect x="438" y="1312" width="402" height="66"/></clipPath>
+<g clip-path="url(#s51-t)">
+<rect x="450" y="1324" width="312.93" height="650" rx="13.5" fill="#F5F5F6"/>
+<text x="464" y="1347" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="464" y="1369" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<line x1="450" y1="1950" x2="762.93" y2="1950" stroke="#D9D9DE"/>
+<text x="748.93" y="1963" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<rect x="756.93" y="1330" width="3" height="403.72" rx="1.5" fill="#C4C4CA"/>
+</g>
+<line x1="439" y1="1389" x2="839" y2="1389" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="555.64" y="1382" width="166.71" height="14" fill="#ffffff"/><text x="639" y="1393" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 25 of the box, 43 in all</text>
+<clipPath id="s51-b"><rect x="438" y="1400" width="402" height="116"/></clipPath>
+<g clip-path="url(#s51-b)">
+<rect x="450" y="851" width="312.93" height="650" rx="13.5" fill="#F5F5F6"/>
+<text x="464" y="1424" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Tests: 2 failed, 394 passed, 396 total</text>
+<text x="464" y="1446" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Snapshots: 0 total</text>
+<text x="464" y="1468" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 48.213 s</text>
+<path d="M 464 1487 L 474 1487 L 469 1481 Z" fill="#0088FF"/><text x="479" y="1490" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Less</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 539.05 1477 L 539.05 1491"/><path d="M 535.55 1480.5 L 539.05 1477 L 542.55 1480.5"/><path d="M 535.55 1487.5 L 539.05 1491 L 542.55 1487.5"/></g><text x="549.05" y="1490" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
+<line x1="450" y1="1477" x2="762.93" y2="1477" stroke="#D9D9DE"/>
+<text x="748.93" y="1490" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="880" y="1312" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s52-t"><rect x="880" y="1312" width="402" height="66"/></clipPath>
+<g clip-path="url(#s52-t)">
+<rect x="896" y="1324" width="238.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="908" y="1346" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="908" y="1368" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="1122.33" y="1698" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<line x1="881" y1="1389" x2="1281" y2="1389" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="1045.34" y="1382" width="71.32" height="14" fill="#ffffff"/><text x="1081" y="1393" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 13</text>
+<clipPath id="s52-b"><rect x="880" y="1400" width="402" height="116"/></clipPath>
+<g clip-path="url(#s52-b)">
+<rect x="896" y="1116" width="238.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="908" y="1424" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="908" y="1446" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="908" y="1468" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<path d="M 908 1480.44 L 918.63 1480.44 L 913.31 1486.81 Z" fill="#0088FF"/><text x="923.63" y="1490" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">More</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 987.67 1476.19 L 987.67 1491.06"/><path d="M 983.95 1479.91 L 987.67 1476.19 L 991.39 1479.91"/><path d="M 983.95 1487.34 L 987.67 1491.06 L 991.39 1487.34"/></g><text x="997.98" y="1490" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
+<text x="1122.33" y="1490" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="1298" y="1312" width="402" height="204" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<clipPath id="s53-t"><rect x="1298" y="1312" width="402" height="66"/></clipPath>
+<g clip-path="url(#s53-t)">
+<rect x="1314" y="1324" width="307.51" height="647.5" rx="13.5" fill="#F5F5F6"/>
+<text x="1326" y="1346" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="1326" y="1368" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<line x1="1314" y1="1949" x2="1621.51" y2="1949" stroke="#D9D9DE"/>
+<text x="1609.51" y="1962" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<rect x="1615.51" y="1330" width="3" height="403.07" rx="1.5" fill="#C4C4CA"/>
+</g>
+<line x1="1299" y1="1389" x2="1699" y2="1389" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="1415.64" y="1382" width="166.71" height="14" fill="#ffffff"/><text x="1499" y="1393" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 25 of the box, 43 in all</text>
+<clipPath id="s53-b"><rect x="1298" y="1400" width="402" height="116"/></clipPath>
+<g clip-path="url(#s53-b)">
+<rect x="1314" y="852" width="307.51" height="647.5" rx="13.5" fill="#F5F5F6"/>
+<text x="1326" y="1424" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Tests: 2 failed, 394 passed, 396 total</text>
+<text x="1326" y="1446" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Snapshots: 0 total</text>
+<text x="1326" y="1468" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 48.213 s</text>
+<path d="M 1326 1486.81 L 1336.63 1486.81 L 1331.31 1480.44 Z" fill="#0088FF"/><text x="1341.63" y="1490" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Less</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 1402.84 1476.19 L 1402.84 1491.06"/><path d="M 1399.12 1479.91 L 1402.84 1476.19 L 1406.56 1479.91"/><path d="M 1399.12 1487.34 L 1402.84 1491.06 L 1406.56 1487.34"/></g><text x="1413.16" y="1490" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
+<line x1="1314" y1="1477" x2="1621.51" y2="1477" stroke="#D9D9DE"/>
+<text x="1609.51" y="1490" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<text x="20" y="1540" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A, A′, E: "▲ Less" at the end folds the message again. D: "Show less". B: folded again when the chat is opened again. C, after one tap: 32 lines; "▲ Less" when all are shown.</text><text x="20" y="1558" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">"↕ View" and the "↕" icon open the full-screen view with Copy (1-04). E, before a tap, is drawn as A.</text>
+</svg>
