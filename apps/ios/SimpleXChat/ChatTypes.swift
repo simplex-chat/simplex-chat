@@ -4293,29 +4293,8 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
         }
     }
 
-    public var hasHeaderAboveQuote: Bool {
-        isReport || meta.itemDeleted != nil
-    }
-
-    public var hasQuoteOrHeader: Bool {
-        quotedItem != nil || meta.itemForwarded != nil || hasHeaderAboveQuote
-    }
-
-    public var textAtItemTop: Bool {
-        let textContent = switch content.msgContent {
-        case .text: true
-        case .unknown: file == nil
-        default: false
-        }
-        return textContent && !hasQuoteOrHeader
-    }
-
     public var startsWithHeading: Bool {
         if case .heading = markdownBlocks?.first { true } else { false }
-    }
-
-    public var isOneLine: Bool {
-        textAtItemTop && markdownBlocks == nil && !content.text.contains(where: \.isNewline)
     }
 
     public static func getSample (_ id: Int64, _ dir: CIDirection, _ ts: Date, _ text: String, _ status: CIStatus = .sndNew, quotedItem: CIQuote? = nil, file: CIFile? = nil, itemDeleted: CIDeleted? = nil, itemEdited: Bool = false, itemLive: Bool = false, deletable: Bool = true, editable: Bool = true, priority: Int? = nil) -> ChatItem {

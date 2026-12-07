@@ -181,7 +181,7 @@ final class SnapshotTests: XCTestCase {
             let largeGap = !item.chatDir.sameDirection(older.chatDir) || item.meta.itemTs.timeIntervalSince(older.meta.itemTs) > 60
             return (sender: sender, gap: terminalRowGap(item, older, separated: false, largeGap: largeGap, hasSenderRow: sender), card: terminalItemStartsWithCard(item, revealed: true))
         }
-        XCTAssertEqual(items.map(\.isOneLine), [false, true, true, true, true, true, true, false, true, true, false, true, false, false])
+        XCTAssertEqual(items.map(terminalOneLine), [false, true, true, true, true, true, true, false, true, true, false, true, false, false])
         XCTAssertEqual(rows.map { $0.sender }, [true, true, false, false, true, false, true, false, true, true, true, false, true])
         XCTAssertEqual(rows.map { $0.gap }, [p, p, 0, 0, p, 0, p, p, p, p, p, p, p])
         XCTAssertEqual(rows.map { $0.card }, [false, false, false, false, false, false, false, false, false, true, true, true, false])
@@ -194,7 +194,7 @@ final class SnapshotTests: XCTestCase {
         XCTAssertEqual(live.map(terminalTextTopGap), items.map(terminalTextTopGap))
         XCTAssertEqual(live.map(terminalCardTopGap), items.map(terminalCardTopGap))
         XCTAssertEqual(live.map { terminalItemStartsWithCard($0, revealed: true) }, items.map { terminalItemStartsWithCard($0, revealed: true) })
-        XCTAssertEqual(live.map(\.isOneLine), items.map(\.isOneLine))
+        XCTAssertEqual(live.map(terminalOneLine), items.map(terminalOneLine))
         let edges = SnapshotFixtures().spacingEdgeItems()
         XCTAssertEqual(edges.map { terminalItemStartsWithCard($0, revealed: true) }, [true, false, true, true])
         XCTAssertEqual(edges.suffix(3).map(terminalTextTopGap), [0, 0, 0])
