@@ -914,7 +914,7 @@ class ChangesTest(ScriptTest):
             "Changes since 7.2-178:\n"
             "- docs: a guide\n"
             "- Merge branch feature\n"
-            f"- core: a change ({REPOSITORY}#8401)\n"
+            f"- core: a change (https://github.com/{REPOSITORY}/pull/8401)\n"
             f"All changes: https://github.com/{REPOSITORY}/compare/{self.since}...{head}",
         )
         tag = f'first(.[] | select(.body // "" | contains("/commit/{self.since}")) | .tag_name) // ""'
@@ -1498,7 +1498,7 @@ class PublishTest(ScriptTest):
             GITHUB_STEP_SUMMARY=str(self.tmp / "summary.md"),
             ANDROID_HOME=str(self.tmp / "android-sdk"),
             NUMBERS=json.dumps(self.numbers),
-            **secrets,
+            **{"TESTFLIGHT": "true", **secrets},
         )
 
     def released(self) -> list[str]:
@@ -1576,13 +1576,19 @@ class PublishTest(ScriptTest):
         self.assertEqual(self.calls("apksigner-35.0.0"), [])
 
     def test_release_notes_list_the_changes_after_the_versions(self):
-        changes = f"Changes since 7.1.5-175:\n- core: a change ({REPOSITORY}#8401)\nAll changes: https://github.com/{REPOSITORY}/compare/a...b"
+        changes = f"Changes since 7.1.5-175:\n- core: a change (https://github.com/{REPOSITORY}/pull/8401)\nAll changes: https://github.com/{REPOSITORY}/compare/a...b"
         self.respond("gh", RELEASE_URL)
         self.publish(**self.secrets, CHANGES=changes, MISSING="Windows").check_returncode()
         [create] = [call.argv for call in self.calls("gh")]
         notes = create[create.index("--notes") + 1]
         self.assertEqual(notes, f"{self.notes}\n\n{changes}\n\nMissing from this release: Windows")
         self.assertNotIn("Commits:", notes.split("\n"))
+
+    def test_release_notes_name_the_ios_build_only_for_a_testflight_upload(self):
+        self.respond("gh", RELEASE_URL)
+        self.publish(**self.secrets, TESTFLIGHT="false").check_returncode()
+        [create] = [call.argv for call in self.calls("gh")]
+        self.assertEqual(create[create.index("--notes") + 1], self.notes.replace("iOS 7.1.5 (373)", "iOS: not in TestFlight"))
 
     def test_release_without_desktop_builds_has_the_apks(self):
         shutil.rmtree(self.desktop)

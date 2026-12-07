@@ -1010,7 +1010,7 @@ jobs:
 
   publish:
     name: simplex-chat-test release
-    needs: [start, report, desktop-linux, desktop-macos, desktop-windows, android-build]
+    needs: [start, report, desktop-linux, desktop-macos, desktop-windows, android-build, ios-build]
     if: ${{ !cancelled() && needs.report.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1087,6 +1087,7 @@ jobs:
           NUMBERS: ${{ needs.start.outputs.numbers }}
           MISSING: ${{ needs.report.outputs.missing }}
           CHANGES: ${{ needs.start.outputs.changes }}
+          TESTFLIGHT: ${{ needs.start.outputs.testflight == 'true' && needs.ios-build.outputs.archive != '' }}
           PLAY_SHARING_URL: ${{ steps.play.outputs.url }}
           DESKTOP_UI_UPDATE_KEY: ${{ secrets.DESKTOP_UI_UPDATE_KEY }}
           ANDROID_TEST_KEYSTORE: ${{ secrets.ANDROID_TEST_KEYSTORE }}
