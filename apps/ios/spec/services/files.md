@@ -185,7 +185,7 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 - Shows waveform visualization and play/pause control
 - `ChatModel.stopPreviousRecPlay` ensures only one audio source plays at a time
 - Playback position and progress tracked
-- While a message plays or is paused mid-way, `PlaybackSpeedButton` is shown between the time and the slider: a tap sets 1× → 1.4× → 0.7× → 1×; a long press opens 0.5×, 0.7×, 1×, 1.4×, 2× and "More…" with the nine speeds of `PlaybackSpeed`, 2^(k/4) for k = -4...4. The speed holds for one playback and is set back to 1× when playback stops
+- While a message plays or is paused mid-way, `CIVoiceView` shows `PlaybackSpeedButton` on the line of the message time: 8 pt after the time in received bubbles, 7 pt before the status and time in sent bubbles, so that both visible gaps are equal; in the flat layout in the time's place, after the status, edited mark and timer of `CIMetaView(timestampReplaced: true)`, in a meta as wide as with the widest speed, so that the slider keeps its end. The chat list, `FramedCIVoiceView` and the recording preview show none. A tap sets 1× → 1.4× → 0.7× → 1×; a long press opens 0.5×, 0.7×, 1×, 1.4×, 2× and "More…" with the nine speeds of `PlaybackSpeed`, 2^(k/4) for k = -4...4. The speed holds for one playback and is set back to 1× when playback stops
 - `AudioPlayer` sets `enableRate` before `prepareToPlay()` and plays at `PlaybackSpeed.rate`, which keeps the pitch
 
 ---

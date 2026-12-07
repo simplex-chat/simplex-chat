@@ -22,6 +22,7 @@ struct CIMetaView: View {
     var showStatus = true
     var showEdited = true
     var invertedMaterial = false
+    var timestampReplaced = false
 
     @AppStorage(DEFAULT_SHOW_SENT_VIA_RPOXY) private var showSentViaProxy = false
     @AppStorage(DEFAULT_PRIVACY_SHOW_SIGNATURE) private var showSignature = true
@@ -44,7 +45,7 @@ struct CIMetaView: View {
                     showStatus: statusShown,
                     showEdited: showEdited,
                     showViaProxy: showSentViaProxy,
-                    showTimesamp: showTimestamp,
+                    showTimesamp: showTimestamp && !timestampReplaced,
                     signedFileVerified: chatItem.file?.loaded,
                     showSignature: showSignature,
                     showFileEncryption: showFileEncryption
@@ -59,7 +60,7 @@ struct CIMetaView: View {
                         showStatus: statusShown,
                         showEdited: showEdited,
                         showViaProxy: showSentViaProxy,
-                        showTimesamp: showTimestamp,
+                        showTimesamp: showTimestamp && !timestampReplaced,
                         signedFileVerified: chatItem.file?.loaded,
                         showSignature: showSignature,
                         showFileEncryption: showFileEncryption

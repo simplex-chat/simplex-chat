@@ -246,6 +246,40 @@ final class SnapshotTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testVoiceSpeedSitsOnTheTimeLine() throws {
+        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let theme = snapshotTheme(false)
+        CurrentColors = theme
+        let appTheme = theme.toAppTheme()
+        for terminal in [false, true] {
+            for dir in [CIDirection.directRcv, .directSnd] {
+                let image = renderView(voicePlayback(111, dir, .playing, .x1_4, terminal: terminal), appTheme, in: windowScene)
+                let bottoms = try speedAndTimeBottoms(image, endAligned: dir.sent && !terminal)
+                XCTAssertEqual(bottoms.speed, bottoms.time, accuracy: 1, "terminal \(terminal), sent \(dir.sent)")
+            }
+        }
+    }
+
+    @MainActor
+    func testFlatVoiceRowKeepsTheStatusInPlaceOfTheTime() throws {
+        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let theme = snapshotTheme(false)
+        CurrentColors = theme
+        let appTheme = theme.toAppTheme()
+        for dir in [CIDirection.directRcv, .directSnd] {
+            let pixels = try VoicePixels(renderView(voicePlayback(111, dir, .playing, .x1, terminal: true), appTheme, in: windowScene))
+            let metaColumns = (250..<pixels.width).filter { x in (0..<pixels.height).contains { pixels.text(x, $0) } }.count
+            if dir.sent {
+                XCTAssert((1..<20).contains(metaColumns), "sent: the status stays and the time is replaced, \(metaColumns) columns of text")
+            } else {
+                XCTAssertEqual(metaColumns, 0, "received: the speed alone")
+            }
+        }
+    }
+
     func testIceCandidateIndexValidation() async {
         let responses = CallResponses()
         let client = WebRTCClient({ await responses.add($0) }, .constant(nil))
@@ -704,6 +738,20 @@ private func voiceEdges(_ image: UIImage, endAligned: Bool) throws -> [Int] {
     return [circleStart, try XCTUnwrap(text.first { $0 > circleStart + 55 })]
 }
 
+private func speedAndTimeBottoms(_ image: UIImage, endAligned: Bool) throws -> (speed: Int, time: Int) {
+    let pixels = try VoicePixels(image)
+    let drawn = (0..<pixels.width).filter { x in (0..<pixels.height).contains { pixels.drawn(x, $0) } }
+    let circleX = try XCTUnwrap(endAligned ? drawn.last.map { $0 - 55 } : drawn.first)
+    let circleY = try XCTUnwrap((0..<pixels.height).first { pixels.drawn(circleX + 28, $0) })
+    let circle = CGRect(x: circleX, y: circleY, width: 56, height: 56)
+    func bottom(_ ink: (Int, Int) -> Bool) throws -> Int {
+        try XCTUnwrap((0..<pixels.height).last { y in
+            (0..<pixels.width).contains { x in ink(x, y) && !circle.contains(CGPoint(x: x, y: y)) }
+        })
+    }
+    return (try bottom(pixels.primary), try bottom(pixels.text))
+}
+
 private struct VoicePixels {
     let width: Int
     let height: Int
@@ -728,6 +776,11 @@ private struct VoicePixels {
     func text(_ x: Int, _ y: Int) -> Bool {
         let c = channels(x, y)
         return c.allSatisfy { $0 < 200 } && c.max()! - c.min()! < 40
+    }
+
+    func primary(_ x: Int, _ y: Int) -> Bool {
+        let c = channels(x, y)
+        return c[2] - c[0] > 60 && c[2] > 150
     }
 
     private func channels(_ x: Int, _ y: Int) -> [Int] {

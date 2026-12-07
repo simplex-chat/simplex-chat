@@ -22,7 +22,6 @@ import chat.simplex.common.model.durationText
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.platform.AudioPlayer
-import chat.simplex.common.platform.PlaybackSpeed
 import chat.simplex.res.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -36,7 +35,6 @@ fun ComposeVoiceView(
 ) {
   val progress = rememberSaveable { mutableStateOf(0) }
   val duration = rememberSaveable(recordedDurationMs) { mutableStateOf(recordedDurationMs) }
-  val speed = rememberSaveable { mutableStateOf(PlaybackSpeed.X1) }
   val sentColor = MaterialTheme.appColors.sentMessage
   Box {
     Box(
@@ -55,7 +53,7 @@ fun ComposeVoiceView(
         IconButton(
           onClick = {
             if (!audioPlaying.value) {
-              AudioPlayer.play(CryptoFile.plain(filePath), audioPlaying, progress, duration, speed, resetOnEnd = false, smallView = false)
+              AudioPlayer.play(CryptoFile.plain(filePath), audioPlaying, progress, duration, resetOnEnd = false, smallView = false)
             } else {
               AudioPlayer.pause(audioPlaying, progress)
             }

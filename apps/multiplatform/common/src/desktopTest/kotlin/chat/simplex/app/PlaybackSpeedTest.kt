@@ -6,7 +6,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -24,6 +28,7 @@ import chat.simplex.common.platform.PlaybackSpeed.*
 import chat.simplex.common.views.chat.item.LocalTerminalLayout
 import chat.simplex.common.views.chat.item.PreviewVoiceMessage
 import chat.simplex.common.views.chat.item.previewDate
+import org.jetbrains.skia.Bitmap
 import java.util.Locale
 import kotlin.math.pow
 import kotlin.test.Test
@@ -75,27 +80,53 @@ class PlaybackSpeedTest {
   @Test
   fun speedSitsByTheMessageTime() {
     for (terminal in listOf(false, true)) {
-      runComposeUiTest {
-        setContent {
-          CompositionLocalProvider(LocalTerminalLayout provides terminal) {
-            Box(Modifier.width(402.dp)) {
-              PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = X1_4)
+      for (sent in listOf(false, true)) {
+        val case = "terminal $terminal, sent $sent"
+        runComposeUiTest {
+          setContent {
+            CompositionLocalProvider(LocalTerminalLayout provides terminal) {
+              Box(Modifier.width(402.dp), contentAlignment = if (sent && !terminal) Alignment.CenterEnd else Alignment.CenterStart) {
+                PreviewVoiceMessage(sent = sent, playing = true, progressMs = 8_000, speed = X1_4)
+              }
             }
           }
-        }
-        val play = onNode(hasClickAction() and !SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode().boundsInRoot
-        val speed = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode().boundsInRoot
-        if (terminal) {
-          assertTrue(speed.center.y in play.top..play.bottom, "flat: the speed is on the player's line")
-          assertTrue(onAllNodesWithText(previewTime()).fetchSemanticsNodes().isEmpty(), "flat: the speed takes the time's place")
-        } else {
-          assertTrue(speed.top >= play.bottom, "bubbles: the speed is on the time's line under the player")
-          val time = onNodeWithText(previewTime()).fetchSemanticsNode().boundsInRoot
-          assertTrue(speed.left > time.right, "bubbles: the speed follows the time")
+          val speed = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode()
+          if (terminal) {
+            assertEquals(baseline(onNodeWithText("00:08").fetchSemanticsNode()), baseline(speed), 1f, "$case: the speed is on the time's line")
+            assertTrue(onAllNodesWithText(previewTime()).fetchSemanticsNodes().isEmpty(), "$case: the speed takes the time's place")
+          } else {
+            val time = onNodeWithText(previewTime()).fetchSemanticsNode()
+            assertEquals(baseline(time), baseline(speed), 1f, "$case: the speed is on the time's line")
+            if (sent) {
+              assertTrue(speed.boundsInRoot.right < time.boundsInRoot.left, "$case: the speed precedes the time")
+            } else {
+              assertTrue(speed.boundsInRoot.left > time.boundsInRoot.right, "$case: the speed follows the time")
+            }
+          }
         }
       }
     }
   }
+
+  @Test
+  fun flatRowKeepsTheStatusInPlaceOfTheTime() {
+    for (sent in listOf(false, true)) {
+      val bitmap = Bitmap.makeFromImage(renderScene(width = 402, height = 100) {
+        CompositionLocalProvider(LocalTerminalLayout provides true) {
+          PreviewVoiceMessage(sent = sent, playing = true, progressMs = 8_000, speed = X1)
+        }
+      })
+      val metaColumns = (250 until 402).count { x -> (0 until 100).any { y -> Color(bitmap.getColor(x, y)).let { it.alpha > 0.5f && it.green - it.red > 0.3f } } }
+      if (sent) {
+        assertTrue(metaColumns in 1 until 20, "sent: the status stays and the time is replaced, $metaColumns columns in the meta colour")
+      } else {
+        assertEquals(0, metaColumns, "received: the speed alone")
+      }
+    }
+  }
+
+  private fun baseline(node: SemanticsNode): Float =
+    node.layoutInfo.coordinates.let { it.positionInRoot().y + it[FirstBaseline] }
 
   private fun previewTime(): String =
     ChatItem.getSampleData(1, CIDirection.DirectRcv(), previewDate, "", CIStatus.RcvRead()).timestampText

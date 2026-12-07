@@ -1,6 +1,7 @@
 package chat.simplex.common.platform
 
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import chat.simplex.common.model.*
 import kotlinx.coroutines.CoroutineScope
 import java.text.NumberFormat
@@ -54,7 +55,7 @@ interface AudioPlayerInterface {
     audioPlaying: MutableState<Boolean>,
     progress: MutableState<Int>,
     duration: MutableState<Int>,
-    speed: MutableState<PlaybackSpeed>,
+    speed: MutableState<PlaybackSpeed> = mutableStateOf(PlaybackSpeed.X1),
     resetOnEnd: Boolean,
     smallView: Boolean,
   )

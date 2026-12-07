@@ -1,7 +1,6 @@
 package chat.simplex.common.views.chat.item
 
 import androidx.compose.desktop.ui.tooling.preview.Preview
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CornerSize
@@ -19,7 +18,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.*
@@ -223,7 +221,7 @@ private fun VoiceLayout(
           }
           VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
         }
-        Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier, end = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier, end = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically) {
           if (playbackInProgress) {
             PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged)
           }
@@ -251,10 +249,21 @@ private fun VoiceLayout(
           }
         }
       }
+      @Composable
+      fun SpeedLine(modifier: Modifier, speedView: @Composable () -> Unit) {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+          CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, timestampReplaced = true)
+          Spacer(Modifier.width(4.dp))
+          speedView()
+        }
+      }
       val terminal = LocalTerminalLayout.current
       if (hasText) VoiceRow(null) else ItemWithMeta(meta = {
         if (terminal && playbackInProgress) {
-          PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged)
+          Box(contentAlignment = Alignment.CenterEnd) {
+            SpeedLine(Modifier.alpha(0f).clearAndSetSemantics {}) { Box { PlaybackSpeed.entries.forEach { SpeedText(it, Color.Transparent) } } }
+            SpeedLine(Modifier) { PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged, reserved = emptyList()) }
+          }
         } else {
           CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
         }
@@ -309,7 +318,7 @@ private fun DurationText(text: State<String>, padding: PaddingValues, smallView:
 }
 
 @Composable
-fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpeedChanged: (PlaybackSpeed) -> Unit) {
+private fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpeedChanged: (PlaybackSpeed) -> Unit, reserved: List<PlaybackSpeed> = PlaybackSpeed.entries) {
   val current = speed.value
   val showMenu = remember { mutableStateOf(false) }
   val showAllSpeeds = remember { mutableStateOf(false) }
@@ -323,7 +332,7 @@ fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpe
       contentAlignment = alignment
     ) {
       Box(Modifier.clearAndSetSemantics {}, contentAlignment = alignment) {
-        PlaybackSpeed.entries.forEach { SpeedText(it, Color.Transparent) }
+        reserved.forEach { SpeedText(it, Color.Transparent) }
         SpeedText(current, MaterialTheme.colors.primary)
       }
     }
@@ -359,17 +368,6 @@ private fun SpeedItemAction(speed: PlaybackSpeed, current: PlaybackSpeed, showMe
 }
 
 @Composable
-private fun circleColor(sent: Boolean): Color {
-  val terminal = LocalTerminalLayout.current
-  return when {
-    sent && terminal -> MaterialTheme.appColors.sentQuote
-    sent -> MaterialTheme.appColors.sentMessage
-    terminal -> MaterialTheme.appColors.receivedQuote
-    else -> MaterialTheme.appColors.receivedMessage
-  }
-}
-
-@Composable
 private fun PlayPauseButton(
   audioPlaying: Boolean,
   sent: Boolean,
@@ -384,9 +382,12 @@ private fun PlayPauseButton(
   longClick: () -> Unit,
   icon: ImageResource = MR.images.ic_play_arrow_filled,
 ) {
+  val terminal = LocalTerminalLayout.current
+  val sentColor = if (terminal) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.sentMessage
+  val receivedColor = if (terminal) MaterialTheme.appColors.receivedQuote else MaterialTheme.appColors.receivedMessage
   Surface(
     Modifier.drawRingModifier(angle, strokeColor, strokeWidth),
-    color = circleColor(sent),
+    color = if (sent) sentColor else receivedColor,
     shape = MaterialTheme.shapes.small.copy(CornerSize(percent = 50)),
     contentColor = LocalContentColor.current
   ) {
@@ -467,8 +468,11 @@ private fun FileStatusIcon(
   longClick: () -> Unit,
   onClick: () -> Unit,
 ) {
+  val terminal = LocalTerminalLayout.current
+  val sentColor = if (terminal) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.sentMessage
+  val receivedColor = if (terminal) MaterialTheme.appColors.receivedQuote else MaterialTheme.appColors.receivedMessage
   Surface(
-    color = circleColor(sent),
+    color = if (sent) sentColor else receivedColor,
     shape = MaterialTheme.shapes.small.copy(CornerSize(percent = 50)),
     contentColor = LocalContentColor.current
   ) {

@@ -461,7 +461,12 @@ MarkdownBlocksView    all gaps have zero width: the column is as wide as its wid
 emoji                 EmojiItemView: 0 above, terminalCardBottomGap below; MessageLastLine
                       FramedItemView: terminalCardTopGap above, terminalCardBottomGap below; MessageLastLine
 voice                 CIVoiceView: received layout for both directions, 0 above, terminalCardBottomGap below
-                      FramedCIVoiceView: terminalCardTopGap above, 0 below, player background
+                      slider after the time on the line of the controls, under them when less than 88pt remains beside
+                      them (VoiceControlsLayout, iOS 16 and later)
+                      while playing or paused mid-way: PlaybackSpeedButton in the meta in place of the time, on its line,
+                      after the status, edited mark and timer (CIMetaView timestampReplaced) and one caption space;
+                      the line is as wide as with the widest speed, and the visible line ends at the row's end
+                      FramedCIVoiceView: terminalCardTopGap above, 0 below, player background, no speed
                       VoiceMessagePlayer circle in the quote colour (chatItemFrameContextColor); classic: the bubble colour
 files                 CIFileView: 0 above, icon without top padding; FramedItemView: terminalCardTopGap above
 events                terminalEventPadding: chatItemTextPadding at the sides, 0 above and below; line box, line limit removed

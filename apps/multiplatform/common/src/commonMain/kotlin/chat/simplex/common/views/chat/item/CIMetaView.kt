@@ -49,6 +49,7 @@ fun CIMetaView(
   showTimestamp: Boolean,
   showViaProxy: Boolean,
   lineHeightColor: Color = metaColor,
+  timestampReplaced: Boolean = false,
 ) {
   val timeStyle = LocalTextStyle.current.merge(chatTextStyle(12.sp, lineHeightColor))
   Row(Modifier.padding(start = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -71,7 +72,7 @@ fun CIMetaView(
         showStatus = shownStatus(showStatus, chatItem.meta, showTimestamp),
         showEdited = showEdited,
         showViaProxy = showViaProxy,
-        showTimestamp = showTimestamp,
+        showTimestamp = showTimestamp && !timestampReplaced,
         signedFileVerified = chatItem.file?.loaded
       )
     }

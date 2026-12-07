@@ -130,7 +130,7 @@ class AudioPlayer: NSObject, AVAudioPlayerDelegate {
         self.onFinishPlayback = onFinishPlayback
     }
 
-    func start(fileSource: CryptoFile, at: TimeInterval?, speed: PlaybackSpeed) {
+    func start(fileSource: CryptoFile, at: TimeInterval?, speed: PlaybackSpeed = .x1) {
         let url = getAppFilePath(fileSource.filePath)
         if let cfArgs = fileSource.cryptoArgs {
             if let data = try? readCryptoFile(path: url.path, cryptoArgs: cfArgs) {

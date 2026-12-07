@@ -48,7 +48,7 @@ struct CIVoiceView: View {
                         player()
                     }
                     .frame(alignment: .trailing)
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
                         if playbackInProgress {
                             speedButton(.trailing)
                         }
@@ -59,7 +59,11 @@ struct CIVoiceView: View {
             } else {
                 ItemWithMeta {
                     if terminal && playbackInProgress {
-                        speedButton(.trailing)
+                        speedLine(speedButton(.trailing))
+                            .hidden()
+                            .overlay(alignment: .trailing) {
+                                speedLine(speedButton(.trailing, reserved: []))
+                            }
                     } else {
                         metaView()
                     }
@@ -109,8 +113,16 @@ struct CIVoiceView: View {
         }
     }
 
-    private func speedButton(_ alignment: Alignment) -> some View {
-        PlaybackSpeedButton(speed: $playbackSpeed, alignment: alignment)
+    private func speedButton(_ alignment: Alignment, reserved: [PlaybackSpeed] = PlaybackSpeed.allCases) -> some View {
+        PlaybackSpeedButton(speed: $playbackSpeed, alignment: alignment, reserved: reserved)
+    }
+
+    private func speedLine(_ speed: some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            metaView(timestampReplaced: true)
+            textSpace.font(.caption)
+            speed
+        }
     }
 
     private func player() -> some View {
@@ -162,8 +174,8 @@ struct CIVoiceView: View {
             .tint(theme.colors.primary)
     }
 
-    private func metaView() -> some View {
-        CIMetaView(chat: chat, chatItem: chatItem, metaColor: theme.colors.secondary)
+    private func metaView(timestampReplaced: Bool = false) -> some View {
+        CIMetaView(chat: chat, chatItem: chatItem, metaColor: theme.colors.secondary, timestampReplaced: timestampReplaced)
     }
 }
 
@@ -185,13 +197,13 @@ private struct VoiceControlsLayout: Layout {
 
     func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
         let p = placement(bounds.width, subviews)
-        let values = zip(subviews, p.frames.prefix(p.lineCount)).compactMap { subview, frame in
+        let values = zip(subviews.dropLast(hasSlider ? 1 : 0), p.frames).compactMap { subview, frame in
             subview.dimensions(in: ProposedViewSize(frame.size))[explicit: guide].map { bounds.minY + frame.minY + $0 }
         }
         return guide == .firstTextBaseline ? values.min() : values.max()
     }
 
-    private func placement(_ width: CGFloat?, _ subviews: Subviews) -> (size: CGSize, frames: [CGRect], lineCount: Int) {
+    private func placement(_ width: CGFloat?, _ subviews: Subviews) -> (size: CGSize, frames: [CGRect]) {
         var line: [CGRect] = []
         var below: CGRect? = nil
         for (i, subview) in subviews.enumerated() {
@@ -208,12 +220,11 @@ private struct VoiceControlsLayout: Layout {
         let lineHeight = line.map(\.height).max() ?? 0
         let centered = line.map { $0.offsetBy(dx: 0, dy: (lineHeight - $0.height) / 2) }
         guard let below else {
-            return (CGSize(width: lineWidth, height: lineHeight), centered, centered.count)
+            return (CGSize(width: lineWidth, height: lineHeight), centered)
         }
         return (
             CGSize(width: max(lineWidth, below.width), height: lineHeight + Self.sliderLineHeight),
-            centered + [below.offsetBy(dx: 0, dy: lineHeight + (Self.sliderLineHeight - below.height) / 2)],
-            centered.count
+            centered + [below.offsetBy(dx: 0, dy: lineHeight + (Self.sliderLineHeight - below.height) / 2)]
         )
     }
 }
@@ -238,10 +249,11 @@ struct VoiceMessagePlayerTime: View {
     }
 }
 
-struct PlaybackSpeedButton: View {
+private struct PlaybackSpeedButton: View {
     @EnvironmentObject var theme: AppTheme
     @Binding var speed: PlaybackSpeed
     var alignment: Alignment
+    var reserved: [PlaybackSpeed]
 
     var body: some View {
         Menu {
@@ -251,7 +263,7 @@ struct PlaybackSpeedButton: View {
             }
         } label: {
             ZStack(alignment: alignment) {
-                ForEach(PlaybackSpeed.allCases, id: \.self) { Text($0.text).hidden() }
+                ForEach(reserved, id: \.self) { Text($0.text).hidden() }
                 Text(speed.text).foregroundColor(theme.colors.primary)
             }
             .fixedSize()
