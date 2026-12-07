@@ -3112,16 +3112,36 @@ describe("goals", () => {
     expect(session.stateLine()).toBe("🟢 1 · auth: working")
   })
 
-  it("forgets the monitors when Claude Code attaches again, as a new Claude Code process runs none", async () => {
+  it("keeps a monitor whose start came after the start of the Stop hook of an earlier turn, when that hook's list arrives later", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await goalSession(chat)
+    await session.turn({id: id1, at: 2, monitor: {start: "s2"}})
+    await session.turn({id: id1, at: 1, monitor: {running: []}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
+  })
+
+  it("sends the reminder after the answer of a turn whose Stop hook lists the monitor no more, also from a read of Claude Code's record made before that answer", async () => {
+    const chat = new FakeChat()
+    const {hub, session, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await hub.showSessions()
+    await session.turn({id: id1, answer: "The build passed.", toolUses: 1, monitor: {running: []}})
+    session["followReminder"]()
+    expect(goal()).toMatchObject({state: "active", reminder: {state: "sending"}})
+  })
+
+  it("keeps the monitors when the Claude Code process attaches again, and clears them at dropMonitors, which the service calls for another process", async () => {
     const chat = new FakeChat()
     const {hub, session, lines} = await goalSession(chat)
     await session.turn({id: id1, monitor: {start: "s1"}})
-    await hub.showSessions()
-    expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
     session.onLine = undefined
     session.onLine = line => lines.push(line)
     await hub.showSessions()
-    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+    const reattached = session.stateLine()
+    session.dropMonitors()
+    expect([reattached, session.stateLine()]).toEqual(["⚙️ 1 · auth: working in the background", "🔴 1 · auth: idle"])
   })
 
   it("adds The goal: and the goal's text to the first reminder after a summary of the context and after a new context, and keeps the goal across a restart of the service without a reminder or a post", async () => {

@@ -245,7 +245,7 @@ export class Session {
   private readonly accountReader: AccountReader
   private readonly transcriptReader: TranscriptReader
   private readonly agents = new Agents()
-  private readonly monitors = new Set<string>()
+  private readonly monitors = new Map<string, number>()
   private profileShown?: string
   private profileAt = -Infinity
   private profileTimer?: NodeJS.Timeout
@@ -314,7 +314,6 @@ export class Session {
     this.sentTools = "[]"
     this.sendTools()
     this.dropReminder()
-    this.monitors.clear()
     this.attaching.notify()
   }
 
@@ -343,7 +342,7 @@ export class Session {
     }
     await recordStatus(this.record).then(
       status => {
-        this.claudeStatus = status === "idle" && this.monitors.size > 0 ? "shell" : status
+        this.claudeStatus = status
       },
       error => {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") this.claudeStatus = undefined
@@ -351,10 +350,20 @@ export class Session {
     )
   }
 
+  // spec: spec/architecture.md#hub-session-readrecord
+  private get status(): string | undefined {
+    return this.claudeStatus === "idle" && this.monitors.size > 0 ? "shell" : this.claudeStatus
+  }
+
   // spec: spec/architecture.md#hub-session-onmonitor
-  private onMonitor(monitor: MonitorEvent): void {
-    if ("start" in monitor) this.monitors.add(monitor.start)
-    else for (const id of this.monitors) if (!monitor.running.includes(id)) this.monitors.delete(id)
+  private onMonitor(monitor: MonitorEvent, at: number): void {
+    if ("start" in monitor) this.monitors.set(monitor.start, at)
+    else for (const [id, startedAt] of this.monitors) if (startedAt <= at && !monitor.running.includes(id)) this.monitors.delete(id)
+  }
+
+  // spec: spec/architecture.md#hub-session-onmonitor
+  dropMonitors(): void {
+    this.monitors.clear()
   }
 
   // spec: spec/architecture.md#hub-session-readclaudecode
@@ -387,7 +396,7 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-readrecord
   private state(): [string, string] | undefined {
-    const status = this.claudeStatus === "idle" && this.reminding() ? "busy" : this.claudeStatus
+    const status = this.status === "idle" && this.reminding() ? "busy" : this.status
     const state = claudeStates.get(status ?? "")
     const cards = this.actions.pending().filter(({interrupted}) => !interrupted).length
     const approvals = `${cards} approval${cards === 1 ? "" : "s"}`
@@ -737,7 +746,7 @@ export class Session {
   // spec: spec/architecture.md#hub-session-turn
   async turn({at, prompt, typed, note, alert, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, monitor, failure, waiting}: TurnRequest): Promise<void> {
     const owned = this.onAgents(agent, task, workflow)
-    if (monitor !== undefined) this.onMonitor(monitor)
+    if (monitor !== undefined) this.onMonitor(monitor, at ?? Date.now())
     if (compacted === true) this.resendGoal()
     const startsTurn = prompt !== undefined && midTurn !== true
     if (answer !== undefined) this.failedText = undefined
@@ -939,7 +948,7 @@ export class Session {
     const {goal} = this.data
     if (goal?.state !== "active" || goal.reminder === undefined) return
     const {reminder, report} = goal
-    const status = this.claudeStatus
+    const status = this.status
     const replaced = (answeredAt: number): boolean => report !== undefined || this.answeredAt > answeredAt || this.pushed.some(({at}) => at > answeredAt) || this.turns.some(({at, added}) => added !== true && at > answeredAt)
     switch (reminder.state) {
       case "due":

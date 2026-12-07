@@ -2156,11 +2156,11 @@ sequenceDiagram
   participant R as Claude Code's record
   participant O as Owner
   CC->>HK: PostToolUse of Monitor {tool_input: {ws}, tool_response: {taskId}}
-  HK->>N: POST /turn {step: (in background), monitor: {start: taskId}}
-  N->>N: onMonitor: monitors + taskId
+  HK->>N: POST /turn {at, step: (in background), monitor: {start: taskId}}
+  N->>N: onMonitor: monitors + taskId, started at at
   CC->>HK: Stop {last_assistant_message, background_tasks}
-  HK->>N: POST /turn {answer, monitor: {running: the IDs of type monitor}}
-  N->>N: onMonitor: the monitors not in the list dropped, artifact watches never added
+  HK->>N: POST /turn {at, answer, monitor: {running: the IDs of type monitor}}
+  N->>N: onMonitor: the monitors started no later than at and not in the list dropped, artifact watches never added
   N->>R: readStatus
   R-->>N: idle
   N->>N: idle read as shell while a monitor is kept: reminder held, check-ins as for a background command
@@ -2168,8 +2168,9 @@ sequenceDiagram
   Note over CC: the socket's close, the timeout or TaskStop: a task notification without a status
   CC->>HK: Stop of a later turn, the monitor no more in background_tasks
   HK->>N: POST /turn {answer, monitor: {running}}
-  N->>N: the monitor dropped: idle, and the reminder after that answer
-  Note over N: an attachment and the last detach clear the monitors
+  N->>N: the monitor dropped: idle at once, and the reminder after that answer
+  Note over CC: a turn ended with Esc has no Stop hook, and StopFailure no list: the monitor is dropped at the next Stop
+  Note over N: a registration of another Claude Code process clears the monitors, by dropMonitors
 ```
 
-Source: [`turn`, `postTurn`, `sessionStart`, `answerRecord`, `usageOf`, `monitorStart`, `runningMonitors`](../src/hook.ts), [`goalTool`, `AgentTools.report`](../src/tools.ts), [`parseGoal`](../src/control.ts), [`Session.goalCommand`, `setGoal`, `editGoal`, `dropGoal`, `report`, `afterAnswer`, `resumeGoal`, `followReminder`, `sendReminder`, `dropReminder`, `resendGoal`, `saveGoal`, `storedData`, `onMonitor`, `readStatus`](../src/hub.ts), [`Service.applyTitle`](../src/service.ts).
+Source: [`turn`, `postTurn`, `sessionStart`, `answerRecord`, `usageOf`, `monitorStart`, `runningMonitors`](../src/hook.ts), [`goalTool`, `AgentTools.report`](../src/tools.ts), [`parseGoal`](../src/control.ts), [`Session.goalCommand`, `setGoal`, `editGoal`, `dropGoal`, `report`, `afterAnswer`, `resumeGoal`, `followReminder`, `sendReminder`, `dropReminder`, `resendGoal`, `saveGoal`, `storedData`, `onMonitor`, `dropMonitors`, `readStatus`, `status`](../src/hub.ts), [`Service.applyTitle`, `onSession`](../src/service.ts).
