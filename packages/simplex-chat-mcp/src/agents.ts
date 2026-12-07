@@ -1,5 +1,6 @@
 import {join} from "path"
 import {AppendedLines} from "./claude-code"
+import {small} from "./messages"
 import type {AgentStart, Step, TaskEnd, TaskStatus, WorkflowRun} from "./protocol"
 
 // spec: spec/architecture.md#agents-agents
@@ -232,11 +233,6 @@ function last(agent: Agent): string | undefined {
 
 function stepsText(steps: number): string {
   return `${steps} step${steps === 1 ? "" : "s"}`
-}
-
-// spec: spec/architecture.md#agents-agenttext
-function small(text: string): string {
-  return `!- ${text.replaceAll("!", "ǃ")}!`
 }
 
 // spec: spec/architecture.md#agents-agenttext

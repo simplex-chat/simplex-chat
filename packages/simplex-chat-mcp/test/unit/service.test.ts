@@ -105,6 +105,9 @@ function deps(root: string) {
         endToolApprovals: () => {
           agent.turns.push("tool approvals ended")
         },
+        resendGoal: () => {
+          agent.turns.push("goal resent")
+        },
         call: async (tool: string, _input: unknown, call: {signal: AbortSignal; progress: (m: string) => void}) => {
           agent.calls.push(tool)
           calling.resolve()
@@ -248,6 +251,15 @@ describe("service", () => {
     await post("/session", {id: id1, project: "/p/app", config: defaultConfig, globalConfig: "/h/.claude.json"})
     await post("/title", {id: id1, project: "/p/app", transcript: "/c/projects/p/1.jsonl", config: defaultConfig})
     expect(agents[0]).toMatchObject({globalConfig: "/h/.claude.json", transcript: "/c/projects/p/1.jsonl"})
+  })
+
+  it("has the session resend its goal at a title with newContext, and not at one without it", async () => {
+    const {d, agents} = deps(root)
+    service = await Service.start(d, readDefaultConfig)
+    await register(id1)
+    await post("/title", {id: id1, project: "/p/app", config: defaultConfig})
+    await post("/title", {id: id1, project: "/p/app", config: defaultConfig, newContext: true})
+    expect(agents[0].turns.filter(turn => turn === "goal resent")).toHaveLength(1)
   })
 
   it("expires due actions at each request that touches sessions", async () => {

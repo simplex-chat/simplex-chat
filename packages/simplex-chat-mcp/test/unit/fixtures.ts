@@ -185,6 +185,8 @@ export class FakeChat {
   newGroups: {userId: number; groupProfile: T.GroupProfile}[] = []
   invitations: {groupId: number; viaGroupId: number; groupMemberId: number; memberRole: T.GroupMemberRole}[] = []
   removed: {groupId: number; memberIds: number[]}[] = []
+  reactions: {chatId: number; itemId: number; add: boolean; reaction: T.MsgReaction}[] = []
+  reactionsOff = false
   members = new Map<number, T.GroupMember[]>()
   chats = new Map<string, FakeChatData>()
   responses = new Map<string, object>()
@@ -227,6 +229,12 @@ export class FakeChat {
     this.updates.push({chatId, itemId, text: msgContent.text, ...(liveMessage === true ? {live: true} : {})})
     this.updatePriorities.push({itemId, priority, ...(asNew === true ? {asNew: true} : {})})
     return item(itemId, msgContent.text, {type: "groupSnd"})
+  }
+
+  async apiChatItemReaction(_type: T.ChatType, chatId: number, itemId: number, add: boolean, reaction: T.MsgReaction): Promise<T.ACIReaction> {
+    if (this.reactionsOff) throw new core.ChatAPIError("Chat command error", {type: "error", errorType: {type: "commandError", message: "feature not allowed Message reactions"}} as unknown as T.ChatError)
+    this.reactions.push({chatId, itemId, add, reaction})
+    return {} as T.ACIReaction
   }
 
   async apiDeleteChatItems(chatType: T.ChatType, chatId: number, itemIds: number[], deleteMode: T.CIDeleteMode): Promise<T.ChatItemDeletion[]> {
