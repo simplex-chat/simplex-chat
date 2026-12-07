@@ -313,7 +313,8 @@ private fun tiffSize(data: ByteArray): IntSize? {
       else -> null
     }
   }
-  return sizeOf(values[TIFF_IMAGE_WIDTH], values[TIFF_IMAGE_LENGTH])
+  return if (values[TIFF_ORIENTATION] in 5..8) sizeOf(values[TIFF_IMAGE_LENGTH], values[TIFF_IMAGE_WIDTH])
+  else sizeOf(values[TIFF_IMAGE_WIDTH], values[TIFF_IMAGE_LENGTH])
 }
 
 private fun sizeOf(width: Int?, height: Int?): IntSize? = if (width != null && height != null) IntSize(width, height) else null
@@ -330,6 +331,7 @@ private const val TIFF_SHORT = 3
 private const val TIFF_LONG = 4
 private const val TIFF_IMAGE_WIDTH = 256
 private const val TIFF_IMAGE_LENGTH = 257
+private const val TIFF_ORIENTATION = 274
 
 private fun jpegFrameSize(data: ByteArray): IntSize? {
   var pos = 2

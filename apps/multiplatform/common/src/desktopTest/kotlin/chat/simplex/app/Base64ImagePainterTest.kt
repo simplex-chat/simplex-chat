@@ -239,6 +239,14 @@ class Base64ImagePainterTest {
   }
 
   @Test
+  fun testTiffPictureSizeIsReadInItsOrientation() {
+    fun tiff(orientation: Short) = littleEndian(46) { put("II*\u0000".toByteArray()).putInt(8).putShort(3).putShort(256).putShort(3).putInt(1).putShort(301).putShort(0).putShort(257).putShort(4).putInt(1).putInt(199).putShort(274).putShort(3).putInt(1).putShort(orientation).putShort(0) }
+    assertEquals(IntSize(301, 199), base64BitmapSize(dataUri("x", tiff(4))))
+    assertEquals(IntSize(199, 301), base64BitmapSize(dataUri("x", tiff(6))))
+    assertEquals(listOf(), core.opened.toList())
+  }
+
+  @Test
   fun testRefusedPictureWithoutASizeInItsHeaderIsShownAtTheSizeOfTheErrorPicture() {
     val avif = recordedDataUri("avif")
     val errorPictureSize = Size(errorImageBitmap.width.toFloat(), errorImageBitmap.height.toFloat())
