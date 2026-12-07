@@ -2568,79 +2568,56 @@ private class ChatPositionRecord(var items: MergedItems) {
 @Composable
 internal fun KeepChatPosition(listState: State<LazyListState>, mergedItems: State<MergedItems>, topPaddingToContentPx: State<Int>, selectionManager: SelectionManager?) {
   val items = mergedItems.value
+  val selecting = selectionManager?.selectionState == SelectionState.Selecting
   val scrollDistance = with(LocalDensity.current) { -39.dp.toPx() }
   val scope = rememberCoroutineScope()
   val record = remember { ChatPositionRecord(items) }
   SideEffect {
-    val previous = record.items
-    if (previous === items) return@SideEffect
-    record.items = items
     val state = listState.value
     val atBottom = state.firstVisibleItemIndex == 0
-    val selecting = selectionManager?.selectionState == SelectionState.Selecting
-    if (!state.isScrollInProgress && (!atBottom || selecting)) {
-      if (atBottom && record.selectionNewestId == null) {
-        record.selectionNewestId = previous.items.firstOrNull()?.newest()?.item?.id
-      }
-      val top = topItemPosition(state.layoutInfo, topPaddingToContentPx.value, previous, items)
-      if (top != null) state.requestScrollToItem(top.first, top.second)
+    val previous = record.items
+    record.items = items
+    val changed = previous !== items
+    if (changed && !state.isScrollInProgress && (!atBottom || selecting)) {
+      if (atBottom && record.selectionNewestId == null) record.selectionNewestId = previous.items.firstOrNull()?.newest()?.item?.id
+      state.keepTopRowInPlace(topPaddingToContentPx.value, previous, items)
     }
-    val newest = items.items.firstOrNull()?.newest()?.item ?: return@SideEffect
-    val previousNewest = previous.items.firstOrNull()?.newest()?.item ?: return@SideEffect
-    val newestAdded = if (previous.splits.firstOrNull()?.indexRangeInParentItems?.first == 0) {
-      newest.chatDir.sent && items.indexInParentItems[previousNewest.id] == 1
-    } else {
-      newest.id != previousNewest.id && items.indexInParentItems.containsKey(previousNewest.id)
-    }
-    if (!newestAdded) return@SideEffect
-    when {
-      atBottom && (newest.chatDir.sent || !selecting) -> scope.launch {
-        scrollIgnoringErrors { if (appPlatform.isAndroid) state.animateScrollToItem(0) else state.scrollToItem(0) }
-      }
-      !atBottom && newest.chatDir.sent -> scope.launch {
-        scrollIgnoringErrors { if (appPlatform.isAndroid) state.animateScrollBy(scrollDistance) else state.scrollBy(scrollDistance) }
-      }
-    }
-  }
-  if (selectionManager != null) {
-    LaunchedEffect(selectionManager) {
-      snapshotFlow { selectionManager.selectionState == SelectionState.Selecting }
-        .filter { !it }
-        .collect {
-          val newestId = record.selectionNewestId ?: return@collect
-          record.selectionNewestId = null
-          val index = mergedItems.value.indexInParentItems[newestId]
-          if (index != null && listState.value.firstVisibleItemIndex <= index) {
-            scrollIgnoringErrors { listState.value.scrollToItem(0) }
-          }
+    val added = if (changed) addedNewest(previous, items) else null
+    val follow = added != null && (added.chatDir.sent || atBottom && !selecting)
+    val catchUp = !selecting && record.selectionNewestId?.let { state.firstVisibleItemIndex <= (items.indexInParentItems[it] ?: -1) } == true
+    if (!selecting) record.selectionNewestId = null
+    if (follow || catchUp) scope.launch {
+      try {
+        if (atBottom || catchUp) {
+          if (appPlatform.isAndroid) state.animateScrollToItem(0) else state.scrollToItem(0)
+        } else {
+          if (appPlatform.isAndroid) state.animateScrollBy(scrollDistance) else state.scrollBy(scrollDistance)
         }
+      } catch (e: IllegalArgumentException) {
+        Log.e(TAG, "Failed to scroll: ${e.stackTraceToString()}")
+      }
     }
   }
 }
 
-private fun topItemPosition(layoutInfo: LazyListLayoutInfo, topPaddingToContentPx: Int, previous: MergedItems, current: MergedItems): Pair<Int, Int>? {
-  val visible = layoutInfo.visibleItemsInfo
-  val top = visible.indexOfLast { it.offset < layoutInfo.viewportEndOffset - topPaddingToContentPx }
-  if (top < 0) return null
-  val topEdge = visible[top].offset + visible[top].size
-  fun newIndex(id: Long?): Int? = id?.let { current.indexInParentItems[it] }
-  for (i in top downTo 0) {
-    val info = visible[i]
-    val index = newIndex((info.key as? ChatViewItemKey)?.first) ?: continue
-    val newer = newIndex(previous.items.getOrNull(info.index - 1)?.newest()?.item?.id)
-    if (newer != null && newer >= index) continue
-    val edge = if (i == top) topEdge else min(topEdge, layoutInfo.viewportEndOffset)
-    return if (index < current.items.lastIndex) index + 1 to -edge else index to -info.offset
-  }
-  return null
+private fun addedNewest(previous: MergedItems, current: MergedItems): ChatItem? {
+  val newest = current.items.firstOrNull()?.newest()?.item ?: return null
+  val previousNewestId = previous.items.firstOrNull()?.newest()?.item?.id ?: return null
+  val previousNewestIndex = current.indexInParentItems[previousNewestId] ?: return null
+  val belowSplit = previous.splits.firstOrNull()?.indexRangeInParentItems?.first == 0
+  return newest.takeIf { if (belowSplit) it.chatDir.sent && previousNewestIndex == 1 else it.id != previousNewestId }
 }
 
-private suspend fun scrollIgnoringErrors(scroll: suspend () -> Unit) {
-  try {
-    scroll()
-  } catch (e: CancellationException) {
-  } catch (e: IllegalArgumentException) {
-    Log.e(TAG, "Failed to scroll: ${e.stackTraceToString()}")
+private fun LazyListState.keepTopRowInPlace(topPaddingToContentPx: Int, previous: MergedItems, current: MergedItems) {
+  val rows = layoutInfo.visibleItemsInfo.filter { it.offset < layoutInfo.viewportEndOffset - topPaddingToContentPx }
+  val top = rows.lastOrNull() ?: return
+  val topEdge = top.offset + top.size
+  fun index(id: Long?) = id?.let { current.indexInParentItems[it] }
+  for (row in rows.asReversed()) {
+    val i = index((row.key as? ChatViewItemKey)?.first) ?: continue
+    if (i <= (index(previous.items.getOrNull(row.index - 1)?.newest()?.item?.id) ?: -1)) continue
+    val edge = if (row === top) topEdge else min(topEdge, layoutInfo.viewportEndOffset)
+    return if (i < current.items.lastIndex) requestScrollToItem(i + 1, -edge) else requestScrollToItem(i, -row.offset)
   }
 }
 

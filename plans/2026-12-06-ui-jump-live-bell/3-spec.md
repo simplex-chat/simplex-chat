@@ -50,8 +50,11 @@ fun ChatItem.hasQuoteOrHeader(terminal: Boolean): Boolean  // quote, forwarded, 
 
 // K/views/chat/ChatView.kt; internal for ChatPositionTest
 @Composable internal fun KeepChatPosition(listState: State<LazyListState>, mergedItems: State<MergedItems>, topPaddingToContentPx: State<Int>, selectionManager: SelectionManager?)
-internal fun topItemPosition(layoutInfo: LazyListLayoutInfo, topPaddingToContentPx: Int, previous: MergedItems, current: MergedItems): Pair<Int, Int>?
 internal fun keyForItem(item: ChatItem): ChatViewItemKey                          // was private
+
+// K/views/chat/ChatView.kt; new
+private fun LazyListState.keepTopRowInPlace(topPaddingToContentPx: Int, previous: MergedItems, current: MergedItems)
+private fun addedNewest(previous: MergedItems, current: MergedItems): ChatItem?
 ```
 
 `SmallScrollOnNewMessage` (K/views/chat/ChatView.kt:2564-2600) is replaced by `KeepChatPosition`.
@@ -197,8 +200,9 @@ sequenceDiagram
 
 | File | Function | Change |
 |---|---|---|
-| `K/views/chat/ChatView.kt` | `SmallScrollOnNewMessage` (:2564-2600) | replaced by `KeepChatPosition`: `mergedItems.value` is read in composition, the previous `MergedItems` and the selection record are kept in a remembered holder that is not a state, section 2 is applied in a `SideEffect`, the stop of a selection is observed with `snapshotFlow { selectionManager.selectionState == SelectionState.Selecting }` in a `LaunchedEffect` of the selection manager, and the scrolls are launched in a `rememberCoroutineScope`, with the catch of `CancellationException` and `IllegalArgumentException` of :2589-2597 |
-| | `topItemPosition` | new, section 2, "keep the top in place", with the upper edge of C limited to `layoutInfo.viewportEndOffset` when C is not T: rows are matched by the item id of `ChatViewItemKey` (:3715) in `current.indexInParentItems`; the old newer row is `previous.items[info.index - 1]` |
+| `K/views/chat/ChatView.kt` | `SmallScrollOnNewMessage` (:2564-2600) | replaced by `KeepChatPosition`: `mergedItems.value` is read in composition, the previous `MergedItems` and the selection record are kept in a remembered holder that is not a state, `selectionManager.selectionState` is read in composition, so that its change composes `KeepChatPosition` again; section 2, the stop of a selection included, is applied in a `SideEffect`, and the scroll is launched once in a `rememberCoroutineScope`, with the catch of `IllegalArgumentException` of :2596-2597 |
+| | `addedNewest` | new, section 2, "newest added": the newest item, or null |
+| | `LazyListState.keepTopRowInPlace` | new, section 2, "keep the top in place", with the upper edge of C limited to `layoutInfo.viewportEndOffset` when C is not T: rows are matched by the item id of `ChatViewItemKey` (:3715) in `current.indexInParentItems`; the old newer row is `previous.items[row.index - 1]` |
 | | `ChatItemsList` (:1929) | `KeepChatPosition(listState, mergedItems, topPaddingToContentPx, LocalSelectionManager.current)` in place of `SmallScrollOnNewMessage(listState, reversedChatItems)` |
 | | `keyForItem` (:3720) | internal |
 | `K/model/ChatModel.kt` | `CIStatus.statusIcon` (:4356-4380), `CIMeta.statusIcon` (:4213-4218) | parameter `highPriority`; `RcvNew` (:4377) and `RcvRead` (:4378) as section 1; `highPriority` passed by `CIMeta.statusIcon` |
