@@ -189,17 +189,17 @@ class TerminalItemViewTest {
 
   @Test
   fun oneLineMessages() {
-    assertTrue(msg(1, CIDirection.DirectSnd(), 0).isOneLine(terminal = true))
-    assertTrue(msg(1, CIDirection.DirectRcv(), 0, "👍").isOneLine(terminal = true))
-    assertFalse(msg(1, CIDirection.DirectSnd(), 0, "hello\n").isOneLine(terminal = true))
-    assertTrue(msg(1, CIDirection.DirectSnd(), 0).copy(reactions = thumbsUp).isOneLine(terminal = true))
-    assertFalse(quoted(msg(1, CIDirection.DirectSnd(), 0)).isOneLine(terminal = true))
-    assertFalse(forwarded(msg(1, CIDirection.DirectSnd(), 0)).isOneLine(terminal = true))
-    assertFalse(withBlocks(msg(1, CIDirection.DirectSnd(), 0), heading()).isOneLine(terminal = true))
+    assertTrue(msg(1, CIDirection.DirectSnd(), 0).isOneLine(ChatLayoutMode.Terminal))
+    assertTrue(msg(1, CIDirection.DirectRcv(), 0, "👍").isOneLine(ChatLayoutMode.Terminal))
+    assertFalse(msg(1, CIDirection.DirectSnd(), 0, "hello\n").isOneLine(ChatLayoutMode.Terminal))
+    assertTrue(msg(1, CIDirection.DirectSnd(), 0).copy(reactions = thumbsUp).isOneLine(ChatLayoutMode.Terminal))
+    assertFalse(quoted(msg(1, CIDirection.DirectSnd(), 0)).isOneLine(ChatLayoutMode.Terminal))
+    assertFalse(forwarded(msg(1, CIDirection.DirectSnd(), 0)).isOneLine(ChatLayoutMode.Terminal))
+    assertFalse(withBlocks(msg(1, CIDirection.DirectSnd(), 0), heading()).isOneLine(ChatLayoutMode.Terminal))
     val base = msg(1, CIDirection.DirectSnd(), 0)
-    assertFalse(base.copy(content = CIContent.SndMsgContent(MsgContent.MCImage("hello", ""))).isOneLine(terminal = true))
-    assertFalse(base.copy(content = CIContent.SndMsgContent(MsgContent.MCUnknown(text = "hello", json = JsonPrimitive("unknown"))), file = file).isOneLine(terminal = true))
-    assertFalse(featureEvent(1, 0).isOneLine(terminal = true))
+    assertFalse(base.copy(content = CIContent.SndMsgContent(MsgContent.MCImage("hello", ""))).isOneLine(ChatLayoutMode.Terminal))
+    assertFalse(base.copy(content = CIContent.SndMsgContent(MsgContent.MCUnknown(text = "hello", json = JsonPrimitive("unknown"))), file = file).isOneLine(ChatLayoutMode.Terminal))
+    assertFalse(featureEvent(1, 0).isOneLine(ChatLayoutMode.Terminal))
   }
 
   @Test
@@ -334,7 +334,7 @@ class TerminalItemViewTest {
     ).forEach {
       val live = it.copy(meta = it.meta.copy(itemLive = true))
       assertEquals(listOf(terminalTextTop(it), terminalCardTop(it), terminalQuoteTop(it)), listOf(terminalTextTop(live), terminalCardTop(live), terminalQuoteTop(live)))
-      assertEquals(it.isOneLine(terminal = true), live.isOneLine(terminal = true))
+      assertEquals(it.isOneLine(ChatLayoutMode.Terminal), live.isOneLine(ChatLayoutMode.Terminal))
     }
   }
 

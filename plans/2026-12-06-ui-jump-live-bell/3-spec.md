@@ -41,17 +41,20 @@ fun statusIcon(primaryColor: Color, metaColor: Color = ..., paleMetaColor: Color
     // RcvNew:  ic_notifications_filled when highPriority, ic_circle_filled otherwise, in primaryColor
     // RcvRead: ic_notifications_filled in metaColor when highPriority, null otherwise
 
-// K/views/chat/item/CIMetaView.kt; terminal is new, after showTimestamp; LIVE is shown when terminal && meta.isLive
-private fun CIMetaText(..., showTimestamp: Boolean, terminal: Boolean, ...)
-fun reserveSpaceForMeta(..., showTimestamp: Boolean, terminal: Boolean = false, signedFileVerified: Boolean? = null): String
-fun metaReserveCopy(..., showTimestamp: Boolean, terminal: Boolean = false, density: Density, ...): AnnotatedString
+// K/views/chat/item/TerminalItemView.kt; LocalTerminalLayout (Boolean) replaced
+val LocalChatLayout = staticCompositionLocalOf<ChatLayoutMode> { ChatLayoutMode.Classic }
+
+// K/views/chat/item/CIMetaView.kt; layout is new, after showTimestamp; LIVE is shown when layout == ChatLayoutMode.Terminal && meta.isLive
+private fun CIMetaText(..., showTimestamp: Boolean, layout: ChatLayoutMode, ...)
+fun reserveSpaceForMeta(..., showTimestamp: Boolean, layout: ChatLayoutMode = ChatLayoutMode.Classic, signedFileVerified: Boolean? = null): String
+fun metaReserveCopy(..., showTimestamp: Boolean, layout: ChatLayoutMode = ChatLayoutMode.Classic, density: Density, ...): AnnotatedString
 
 // K/views/chat/item/ChatItemView.kt; the property of master made a function of the layout
-fun ChatItem.hasQuoteOrHeader(terminal: Boolean): Boolean  // quote, forwarded, deleted, report, or live in bubbles
+fun ChatItem.hasQuoteOrHeader(layout: ChatLayoutMode): Boolean  // quote, forwarded, deleted, report, or live when layout != Terminal
 
 // K/views/chat/item/TerminalItemView.kt; properties of master made functions of the layout
-fun ChatItem.isOneLine(terminal: Boolean): Boolean
-private fun ChatItem.textAtItemTop(terminal: Boolean): Boolean
+fun ChatItem.isOneLine(layout: ChatLayoutMode): Boolean
+private fun ChatItem.textAtItemTop(layout: ChatLayoutMode): Boolean
 
 // K/views/chat/ChatView.kt; internal for ChatPositionTest
 @Composable internal fun KeepChatPosition(listState: State<LazyListState>, mergedItems: State<MergedItems>, topPaddingToContentPx: State<Int>, selectionManager: SelectionManager?)
@@ -212,16 +215,17 @@ sequenceDiagram
 | | `ChatItemsList` (:1929) | `KeepChatPosition(listState, mergedItems, topPaddingToContentPx, LocalSelectionManager.current)` in place of `SmallScrollOnNewMessage(listState, reversedChatItems)` |
 | | `keyForItem` (:3720) | internal |
 | `K/model/ChatModel.kt` | `CIStatus.statusIcon` (:4356-4380), `CIMeta.statusIcon` (:4213-4218) | parameter `highPriority`; `RcvNew` (:4377) and `RcvRead` (:4378) as section 1; `highPriority` passed by `CIMeta.statusIcon` |
-| `K/views/chat/item/CIMetaView.kt` | `CIMetaView` (:31-79) | `terminal = LocalTerminalLayout.current` passed to `CIMetaText` |
+| `K/views/chat/item/CIMetaView.kt` | `CIMetaView` (:31-79) | `layout = LocalChatLayout.current` passed to `CIMetaText` |
 | | `CIMetaText` (:81-146) | the bell before the icons (:98-100) removed; `afterBell` (:116-117) removed, with the 4dp spacer before the status drawn as before #8314; the bell is the status icon of `meta.statusIcon` (:118), drawn by `StatusIconText` as the circle; with `terminal && meta.isLive`, a 4dp spacer and `stringResource(MR.strings.live)` in the colour, size and `timeStyle` of the time (:142-145), before the time; without the time, the LIVE text alone |
 | | `reserveSpaceForMeta` (:148-232) | `bellSpace` and the bell (:190-192) removed; with `terminal && meta.isLive`, `appendSpace()`, `text(LIVE)` and `space = whiteSpace` before the time |
-| | `metaReserveCopy` (:234-282) | `terminal = LocalTerminalLayout.current` passed by the composable; `bellStyle` (:271) and `bellSpace` (:278) removed |
-| `K/views/chat/item/CIFileView.kt` | `metaReserve` (:226-230) | `terminal` passed |
+| | `metaReserveCopy` (:234-282) | `layout = LocalChatLayout.current` passed by the composable; `bellStyle` (:271) and `bellSpace` (:278) removed |
+| `K/views/chat/item/CIFileView.kt` | `metaReserve` (:226-230) | `layout` passed |
 | `K/views/chat/item/FramedItemView.kt` | `Header` (:320-322) | the LIVE line only when `!terminal` |
-| `K/views/chat/item/TerminalItemView.kt` | `terminalRowGap` (:138-139), `terminalTextTop` (:141-145), `terminalCardTop` (:147-148) | `isOneLine(terminal = true)` and `hasQuoteOrHeader(terminal = true)` |
-| | `isOneLine`, `textAtItemTop` (:163-167) | section 1: `terminal` passed to `hasQuoteOrHeader` |
+| `K/views/chat/item/TerminalItemView.kt` | `terminalRowGap` (:138-139), `terminalTextTop` (:141-145), `terminalCardTop` (:147-148) | `isOneLine(ChatLayoutMode.Terminal)` and `hasQuoteOrHeader(ChatLayoutMode.Terminal)` |
+| | `isOneLine`, `textAtItemTop` (:163-167) | section 1: `layout` passed to `hasQuoteOrHeader` |
+| `K/views/**` | the 69 readers and providers of `LocalTerminalLayout` | `LocalChatLayout`; each view compares `layout == ChatLayoutMode.Terminal` where it uses it; `ChatView` provides `chatInfo.activeChatLayout(user)`; the theme screens provide `profileChatLayout(...)` (`profileLayoutIsTerminal` removed); `editColor` and `PreviewInEitherLayout` take the layout; master functions with their own `terminal: Boolean` (`getItemSeparation`, `rowItemSeparation`) are passed the comparison |
 | | `terminalQuoteTop` (:150-151) | `item.meta.isLive` removed |
-| `K/views/chat/item/ChatItemView.kt` | `hasQuoteOrHeader` (:836-837) | section 1; the choice of `FramedItemView` (:580) is unchanged: `!hasQuoteOrHeader(terminal) && !meta.isLive` |
+| `K/views/chat/item/ChatItemView.kt` | `hasQuoteOrHeader` (:836-837) | section 1; the choice of `FramedItemView` (:580) is unchanged: `!hasQuoteOrHeader(layout) && !meta.isLive` |
 | | `PreviewChatItemView` (:1513-1560) | parameter `showTimestamp`, default true |
 | | `PreviewChatItemViewHighPriority` (:1600-1614) | the items of the iOS `priority` fixture |
 | | `PreviewChatItemViewLive` | new: the items of the iOS `live` fixture in the classic and the terminal layout, as `PreviewChatItemViewHighPriority`; registered in `previewScenes` of SnapshotTest.kt with `chatItemFontScales` |

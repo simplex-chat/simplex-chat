@@ -265,12 +265,12 @@ fun ChatView(
       }
     }
     val clipboard = LocalClipboardManager.current
-    val terminal = chatInfo.activeChatLayout(user) == ChatLayoutMode.Terminal
+    val layout = chatInfo.activeChatLayout(user)
     CompositionLocalProvider(
       LocalAppBarHandler provides rememberAppBarHandler(chatInfo.id, keyboardCoversBar = false),
       LocalSelectionManager provides selectionManager,
-      LocalTerminalLayout provides terminal,
-      LocalBubbleLayout provides !terminal,
+      LocalChatLayout provides layout,
+      LocalBubbleLayout provides (layout != ChatLayoutMode.Terminal),
     ) {
     when (chatInfo) {
       is ChatInfo.Direct, is ChatInfo.Group, is ChatInfo.Local -> {
@@ -1019,7 +1019,7 @@ fun ChatLayout(
       sheetShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
     ) {
       val composeViewHeight = remember { mutableStateOf(0.dp) }
-      Box(Modifier.fillMaxSize().chatViewBackgroundModifier(MaterialTheme.colors, MaterialTheme.wallpaper, LocalAppBarHandler.current?.backgroundGraphicsLayerSize, LocalAppBarHandler.current?.backgroundGraphicsLayer, drawWallpaper = chatsCtx.secondaryContextFilter == null, drawWallpaperImage = !LocalTerminalLayout.current)) {
+      Box(Modifier.fillMaxSize().chatViewBackgroundModifier(MaterialTheme.colors, MaterialTheme.wallpaper, LocalAppBarHandler.current?.backgroundGraphicsLayerSize, LocalAppBarHandler.current?.backgroundGraphicsLayer, drawWallpaper = chatsCtx.secondaryContextFilter == null, drawWallpaperImage = LocalChatLayout.current != ChatLayoutMode.Terminal)) {
         val remoteHostId = remember { remoteHostId }.value
         val chat = remember { chat }.value
         val chatInfo = chat?.chatInfo
@@ -1971,7 +1971,7 @@ fun BoxScope.ChatItemsList(
       @Composable
       fun ChatItemViewShortHand(cItem: ChatItem, itemSeparation: ItemSeparation, range: State<IntRange?>, fillMaxWidth: Boolean = true, swipeOffset: Float = 0f, highlighted: State<Boolean> = remember { derivedStateOf { highlightedItems.value.contains(cItem.id) } }, bubbleInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() }) {
         tryOrShowError("${cItem.id}ChatItem", error = {
-          CIBrokenComposableView(if (cItem.chatDir.sent && !LocalTerminalLayout.current) Alignment.CenterEnd else Alignment.CenterStart)
+          CIBrokenComposableView(if (cItem.chatDir.sent && LocalChatLayout.current != ChatLayoutMode.Terminal) Alignment.CenterEnd else Alignment.CenterStart)
         }) {
           LaunchedEffect(Unit) {
             snapshotFlow { highlighted.value }
@@ -2038,10 +2038,10 @@ fun BoxScope.ChatItemsList(
         Box {
           val voiceWithTransparentBack = cItem.content.msgContent is MsgContent.MCVoice && cItem.content.text.isEmpty() && cItem.quotedItem == null && cItem.meta.itemForwarded == null
           val selectionVisible = selectedChatItems.value != null && cItem.canBeDeletedForSelf
-          val terminal = LocalTerminalLayout.current
-          val selectionOffset by animateDpAsState(if (selectionVisible && (!sent || terminal)) 4.dp + 22.dp * fontSizeMultiplier else 0.dp)
+          val layout = LocalChatLayout.current
+          val selectionOffset by animateDpAsState(if (selectionVisible && (!sent || layout == ChatLayoutMode.Terminal)) 4.dp + 22.dp * fontSizeMultiplier else 0.dp)
           val swipeableOrSelectionModifier = (if (selectionVisible) Modifier else swipeableModifier).graphicsLayer { translationX = selectionOffset.toPx() }
-          if (terminal) {
+          if (layout == ChatLayoutMode.Terminal) {
             val rowInteractionSource = remember { TerminalRowInteractionSource() }
             val highlighted = remember { derivedStateOf { highlightedItems.value.contains(cItem.id) } }
             val rowColor = animateColorAsState(
@@ -2465,17 +2465,17 @@ fun BoxScope.ChatItemsList(
           null
         }
         val older = merged.oldest().nextItem
-        val showAvatar = if (LocalTerminalLayout.current) terminalItemShowsSender(item, older) else shouldShowAvatar(item, older)
-        val terminalGap = if (!LocalTerminalLayout.current) 0.sp else terminalRowGap(
+        val showAvatar = if (LocalChatLayout.current == ChatLayoutMode.Terminal) terminalItemShowsSender(item, older) else shouldShowAvatar(item, older)
+        val terminalGap = if (LocalChatLayout.current != ChatLayoutMode.Terminal) 0.sp else terminalRowGap(
           item, older,
           separated = terminalRowsSeparated(mergedItemsValue.olderShownRow(merged)),
           largeGap = older != null && getItemSeparationLargeGap(older, merged.oldest().item),
           hasSenderRow = showAvatar
         )
         val isRevealed = remember { derivedStateOf { revealedItems.value.contains(item.id) } }
-        val eventGapBelow = if (LocalTerminalLayout.current) null else eventRunLargeGap(item, listItem.prevItem)
-        val itemSeparation = rowItemSeparation(merged, LocalTerminalLayout.current).let { if (eventGapBelow == null) it else it.copy(timestamp = it.timestamp || eventGapBelow, largeGap = eventGapBelow) }
-        val eventGapAbove = if (LocalTerminalLayout.current) null else eventRunLargeGap(merged.oldest().item, older)
+        val eventGapBelow = if (LocalChatLayout.current == ChatLayoutMode.Terminal) null else eventRunLargeGap(item, listItem.prevItem)
+        val itemSeparation = rowItemSeparation(merged, LocalChatLayout.current == ChatLayoutMode.Terminal).let { if (eventGapBelow == null) it else it.copy(timestamp = it.timestamp || eventGapBelow, largeGap = eventGapBelow) }
+        val eventGapAbove = if (LocalChatLayout.current == ChatLayoutMode.Terminal) null else eventRunLargeGap(merged.oldest().item, older)
         val prevItemSeparationLargeGap: Boolean
         if (eventGapAbove != null) {
           prevItemSeparationLargeGap = eventGapAbove
@@ -4075,13 +4075,13 @@ private fun GroupChatLayoutPreview(chatItems: List<ChatItem>) = BubblePreview {
 
 @Preview
 @Composable
-fun PreviewGroupChatLayoutTerminal() = CompositionLocalProvider(LocalTerminalLayout provides true) {
+fun PreviewGroupChatLayoutTerminal() = CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
   PreviewGroupChatLayout()
 }
 
 @Preview
 @Composable
-fun PreviewGroupChatLayoutTerminalMedia() = CompositionLocalProvider(LocalTerminalLayout provides true) {
+fun PreviewGroupChatLayoutTerminalMedia() = CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
   GroupChatLayoutPreview(
     listOf(
       ChatItem.getSampleData(
@@ -4106,13 +4106,13 @@ fun PreviewGroupChatLayoutHiddenItems() = GroupChatLayoutPreview(hiddenItemsPrev
 
 @Preview
 @Composable
-fun PreviewGroupChatLayoutTerminalHiddenItems() = CompositionLocalProvider(LocalTerminalLayout provides true) {
+fun PreviewGroupChatLayoutTerminalHiddenItems() = CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
   GroupChatLayoutPreview(hiddenItemsPreview())
 }
 
 @Preview
 @Composable
-fun PreviewGroupChatLayoutTerminalDefects() = CompositionLocalProvider(LocalTerminalLayout provides true) {
+fun PreviewGroupChatLayoutTerminalDefects() = CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
   GroupChatLayoutPreview(defectsPreview())
 }
 
@@ -4127,7 +4127,7 @@ fun PreviewGroupChatLayoutBanner() = GroupChatLayoutPreview(
 
 @Preview
 @Composable
-fun PreviewGroupChatLayoutTerminalSession() = CompositionLocalProvider(LocalTerminalLayout provides true) {
+fun PreviewGroupChatLayoutTerminalSession() = CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
   GroupChatLayoutPreview(sessionPreview())
 }
 

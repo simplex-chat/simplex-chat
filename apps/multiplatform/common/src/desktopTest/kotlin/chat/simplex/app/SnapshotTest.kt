@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
 import boofcv.alg.fiducial.qrcode.QrCode
 import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.model.ChatModel
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.*
@@ -202,7 +203,7 @@ private val roundnessScenes = listOf(
 
 private val chainAddressScenes = listOf(
   SnapshotScene("ChainAddresses.Messages", chatItemFontScales) { ChainAddressMessages() },
-  SnapshotScene("ChainAddresses.MessagesTerminal", chatItemFontScales) { CompositionLocalProvider(LocalTerminalLayout provides true) { ChainAddressMessages() } },
+  SnapshotScene("ChainAddresses.MessagesTerminal", chatItemFontScales) { CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) { ChainAddressMessages() } },
   SnapshotScene("ChainAddresses.OpenInWalletAlert") { OpenInWalletAlertPreview() },
   SnapshotScene("ChainAddresses.NoWalletAlert") { NoWalletAlertPreview() },
   SnapshotScene("ChainAddresses.AddressSigningNotice") { AddressSigningNoticePreview() },
