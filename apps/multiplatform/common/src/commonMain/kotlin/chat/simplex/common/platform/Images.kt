@@ -231,6 +231,7 @@ private val systemWakes = AtomicInteger()
 
 fun systemAwoke() {
   systemWakes.incrementAndGet()
+  decodedPictures.values.removeIf { it is PictureResult.Refused }
 }
 
 fun loadPicture(key: PictureKey): PictureResult<DecodedPicture> =

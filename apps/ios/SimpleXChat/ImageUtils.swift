@@ -222,23 +222,26 @@ public final class DecodedImages: @unchecked Sendable {
     }()
     private let lock = NSLock()
     private var waiting: [ImageRequest: [UUID: CheckedContinuation<DecodedImage?, Never>]] = [:]
-    private var foregroundReturnCount = 0
+    private var backgroundTransitionCount = 0
 
     private init() {
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.transitionedBackground()
+        }
         _ = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
-            self?.returnedToForeground()
+            self?.transitionedBackground()
         }
     }
 
-    public var foregroundReturns: Int {
+    public var backgroundTransitions: Int {
         lock.lock()
         defer { lock.unlock() }
-        return foregroundReturnCount
+        return backgroundTransitionCount
     }
 
-    private func returnedToForeground() {
+    private func transitionedBackground() {
         lock.lock()
-        foregroundReturnCount += 1
+        backgroundTransitionCount += 1
         lock.unlock()
     }
 
@@ -299,10 +302,10 @@ public final class DecodedImages: @unchecked Sendable {
         let waited = waiting[request] != nil
         lock.unlock()
         guard waited else { return }
-        var returns = foregroundReturns
+        var transitions = backgroundTransitions
         var image = decodeImage(request)
-        while case .refused = image, foregroundReturns != returns {
-            returns = foregroundReturns
+        while case .refused = image, backgroundTransitions != transitions {
+            transitions = backgroundTransitions
             image = decodeImage(request)
         }
         store(request, image)

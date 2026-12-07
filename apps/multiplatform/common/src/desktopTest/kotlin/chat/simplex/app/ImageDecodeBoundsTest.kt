@@ -223,6 +223,16 @@ class ImageDecodeBoundsTest {
   }
 
   @Test
+  fun testPictureRefusedBeforeTheWakeEventIsDecodedAgainAfterIt() {
+    val key = PictureKey(PictureSource.DataUri(pngDataUri(encodePng(3, 4))), PREVIEW_PICTURE_SIZE)
+    core.refuseNextOpen(key)
+    assertEquals(PictureResult.Refused, loadPicture(key))
+    systemAwoke()
+    assertEquals(3, loadPicture(key).bitmap?.width)
+    assertEquals(listOf(key, key), core.opened.toList())
+  }
+
+  @Test
   fun testPictureRefusedWithoutASystemSleepStaysRefused() {
     val key = PictureKey(PictureSource.DataUri(pngDataUri(encodePng(2, 3))), PREVIEW_PICTURE_SIZE)
     core.refuseNextOpen(key)

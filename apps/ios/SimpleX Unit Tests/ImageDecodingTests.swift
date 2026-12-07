@@ -158,6 +158,17 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(images.requests, [interrupted, interrupted])
     }
 
+    func testRefusalOfADecodeDuringWhichTheAppEnteredTheBackgroundIsDecodedAgain() async throws {
+        let interrupted = request()
+        images.add(interrupted.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: -1)], decodeMs: 300))
+        let decode = Task { await DecodedImages.shared.decode(interrupted) }
+        try await waitFor { self.images.requests.contains(interrupted) }
+        images.add(interrupted.source, .still(4, 4))
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        guard case .still? = await decode.value else { return XCTFail("decoded again after the app entered the background") }
+        XCTAssertEqual(images.requests, [interrupted, interrupted])
+    }
+
     func testRefusalOfADecodeInTheForegroundStaysRefused() async {
         let refused = request()
         images.add(refused.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: -1)], decodeMs: 300))

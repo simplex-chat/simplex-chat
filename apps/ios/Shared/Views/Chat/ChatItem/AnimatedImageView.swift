@@ -82,12 +82,12 @@ func onAnimationDecoder<T>(_ decode: @escaping () -> T) async -> T? {
 }
 
 private func timedDecode<T>(_ decode: @escaping () -> T) async -> (result: T, decodedMs: Int?)? {
-    let returns = DecodedImages.shared.foregroundReturns
+    let transitions = DecodedImages.shared.backgroundTransitions
     return await onAnimationDecoder {
         let started = DispatchTime.now()
         let result = decode()
         let decodedMs = Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)
-        return (result: result, decodedMs: DecodedImages.shared.foregroundReturns == returns ? decodedMs : nil)
+        return (result: result, decodedMs: DecodedImages.shared.backgroundTransitions == transitions ? decodedMs : nil)
     }
 }
 
