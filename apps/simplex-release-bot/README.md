@@ -1,6 +1,6 @@
 # SimpleX Release Bot
 
-The bot announces each release of [simplex-chat-test](https://github.com/simplex-chat/simplex-chat-test/releases), the internal builds that the owner approved, in a public SimpleX channel. Anyone joins the channel by its link; only the bot posts.
+The bot announces each release of [simplex-chat-test](https://github.com/simplex-chat/simplex-chat-test/releases), the internal builds approved for testing, in a public SimpleX channel. Anyone joins the channel by its link; only the bot posts.
 
 A post contains the release tag with its page, the release notes as the release workflow wrote them (versions, the TestFlight build, the changes and the Google Play link), and the download links of each platform.
 
