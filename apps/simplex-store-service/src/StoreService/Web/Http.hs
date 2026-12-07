@@ -16,6 +16,7 @@ module StoreService.Web.Http
     only,
     CheckoutClient (..),
     checkoutClient,
+    saltedKey,
     sockHost,
     maxBuckets,
     readLimit,
@@ -93,6 +94,7 @@ import Network.Socket (SockAddr (..), hostAddressToTuple)
 import Network.Wai
 import Numeric (showHex)
 import Simplex.Chat.PaymentService.Types (CardProvider (..), CurrencyAmount (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
+import Simplex.Messaging.Crypto (sha256Hash)
 import Simplex.Messaging.Encoding.String (strDecode, strEncode, textEncode)
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, stateTVar', tshow)
@@ -103,6 +105,7 @@ import StoreService.Store.Invoices (InvoiceKind, InvoicePayment (..), InvoiceRow
 data HttpEnv = HttpEnv
   { heBuckets :: TVar (Map Text Bucket),
     heTrustForwardedFor :: Bool,
+    heClientSalt :: ByteString,
     -- | the long polls held now, of every client
     heHolds :: TVar Int,
     -- | the name searches reading the chain now, of every client
@@ -113,10 +116,11 @@ data HttpEnv = HttpEnv
 newHttpEnv :: ListenerConfig -> IO HttpEnv
 newHttpEnv ListenerConfig {lTrustForwardedFor} = do
   heBuckets <- newTVarIO Map.empty
+  heClientSalt <- getRandomBytes 32
   heHolds <- newTVarIO 0
   heSearches <- newTVarIO 0
   heSessions <- newTVarIO Map.empty
-  pure HttpEnv {heBuckets, heTrustForwardedFor = lTrustForwardedFor, heHolds, heSearches, heSessions}
+  pure HttpEnv {heBuckets, heTrustForwardedFor = lTrustForwardedFor, heClientSalt, heHolds, heSearches, heSessions}
 
 type Respond = Response -> IO ResponseReceived
 
@@ -300,7 +304,7 @@ checkoutClient env req = CheckoutClient {ccNetwork = clientKey networkPrefix env
 
 -- | Every line is joined first, so a second header line a caller adds cannot leave its own line the one we read.
 clientKey :: KeyPrefix -> HttpEnv -> Request -> Text
-clientKey prefix HttpEnv {heTrustForwardedFor} req = maybe peerKey (hostKey prefix) forwarded
+clientKey prefix env@HttpEnv {heTrustForwardedFor} req = saltedKey env $ maybe peerKey (hostKey prefix) forwarded
   where
     forwarded
       | not heTrustForwardedFor = Nothing
@@ -317,6 +321,9 @@ clientKey prefix HttpEnv {heTrustForwardedFor} req = maybe peerKey (hostKey pref
       where
         s = encodeUtf8 ip
     peerKey = maybe (tshow $ remoteHost req) (hostKey prefix) $ sockHost $ remoteHost req
+
+saltedKey :: HttpEnv -> Text -> Text
+saltedKey HttpEnv {heClientSalt} key = safeDecodeUtf8 $ strEncode $ sha256Hash $ heClientSalt <> encodeUtf8 key
 
 sockHost :: SockAddr -> Maybe TransportHost
 sockHost = \case

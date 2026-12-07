@@ -44,6 +44,7 @@ export interface TitleRequest {
   transcript?: string
   config: Config
   unattended?: boolean
+  newContext?: boolean
 }
 
 // spec: spec/architecture.md#protocol-permissionrequest
@@ -90,12 +91,15 @@ export interface TurnRequest {
   note?: string
   alert?: boolean
   midTurn?: boolean
+  takenAt?: number
   answer?: string
   model?: string
   effort?: string
   step?: Step
   text?: TextBatch
   usage?: string
+  toolUses?: number
+  compacted?: boolean
   switched?: boolean
   limits?: Limits
   statusLine?: boolean
@@ -104,6 +108,7 @@ export interface TurnRequest {
   agent?: AgentEvent
   task?: TaskEnd
   workflow?: WorkflowRun
+  monitor?: MonitorEvent
 }
 
 // spec: spec/architecture.md#protocol-failure
@@ -150,6 +155,9 @@ export interface WorkflowRun {
   name: string
   folder: string
 }
+
+// spec: spec/architecture.md#protocol-monitorevent
+export type MonitorEvent = {start: string} | {running: string[]}
 
 // spec: spec/architecture.md#protocol-limits
 export interface Limits {

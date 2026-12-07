@@ -1,12 +1,12 @@
 import {execFileSync} from "child_process"
-import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "fs"
+import {appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "fs"
 import {tmpdir} from "os"
 import {join} from "path"
 import {CallToolResult} from "@modelcontextprotocol/server"
 import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api, core} from "simplex-chat"
 import {Action} from "../../src/actions"
-import {controlCommands} from "../../src/control"
+import {sessionCommands} from "../../src/control"
 import {SessionFile, createDataFolder, readSessionFile, sessionFolder, writeSessionFile} from "../../src/files"
 import {Hub, Session} from "../../src/hub"
 import {createMainGroup} from "../../src/main-group"
@@ -110,7 +110,7 @@ describe("session groups", () => {
         groupProfile: {
           displayName: "1 · auth",
           fullName: "",
-          groupPreferences: {history: {enable: "on"}, directMessages: {enable: "off"}, commands: controlCommands},
+          groupPreferences: {history: {enable: "on"}, directMessages: {enable: "off"}, commands: sessionCommands},
           chatLayout: "terminal",
         },
       },
@@ -2845,6 +2845,668 @@ describe("session channel", () => {
   })
 })
 
+describe("goals", () => {
+  const sessionGroup = groupChat(group(20, "1 · auth"))
+  const from = (sender: T.GroupMember): T.CIDirection => ({type: "groupRcv", groupMember: sender})
+  const message = (n: number, text: string, sender: T.GroupMember = invitedAlice, extra: object = {}): ChatEvent => ({type: "newChatItems", user, chatItems: [event(sessionGroup, {...item(n, text, from(sender)), ...extra} as T.ChatItem)]}) as unknown as ChatEvent
+  const edited = (n: number, text: string, sender: T.GroupMember = invitedAlice): ChatEvent => {
+    const ci = item(n, text, from(sender))
+    return {type: "chatItemUpdated", user, chatItemUpdate: {...event(sessionGroup, {...ci, meta: {...ci.meta, itemEdited: true}}), prevChatItem: ci}} as unknown as ChatEvent
+  }
+  const deleted = (n: number): ChatEvent => ({type: "chatItemsDeleted", user, chatItemDeletions: [{deletedChatItem: event(sessionGroup, item(n, "", from(invitedAlice)))}], byUser: false, timed: false}) as unknown as ChatEvent
+  const posts = (chat: FakeChat) => chat.sent.filter(({chat: [, id]}) => id === 20).map(({messages: [{msgContent, quotedItemId, priority}]}) => ({text: msgContent.text, quotedItemId, priority}))
+  const reminderText = "Continue working on the goal in the quoted message. If it is done, if you cannot continue until a member answers, or if it cannot be done, call the `goal` tool."
+  const checkInText = "A background command is still running. Check its output now. If it is stuck, fix it or stop it. Then continue working on the goal in the quoted message, or call the `goal` tool."
+  const ownGoal = "Claude Code's own goal is set; clear it in its terminal with /goal clear."
+
+  async function goalSession(chat: FakeChat, status = "idle") {
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "auth"))
+    await withOwner(chat, session)
+    const lines: AttachLine[] = []
+    session.onLine = line => lines.push(line)
+    session.record = join(root, "claude.json")
+    writeFileSync(session.record, JSON.stringify({status}))
+    const setStatus = (value: string): void => writeFileSync(session.record!, JSON.stringify({status: value}))
+    const send = async (...events: ChatEvent[]): Promise<void> => {
+      for (const sent of events) await hub["onEvent"](sent)
+      await session["delivery"]
+    }
+    const remind = async (): Promise<void> => {
+      const known = lines.length
+      await hub.showSessions()
+      await until(() => lines.length === known + 1)
+    }
+    const goal = () => session["data"].goal
+    return {hub, session, lines, setStatus, send, remind, goal}
+  }
+
+  it("sets a goal at /goal TEXT of an admin or owner, on one line or more, passes the message to Claude, confirms it with ✅ and keeps it in the group's custom data; refuses a member's /goal with the one refusal and ignores User's", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send} = await goalSession(chat)
+    hub.userContactId = 6
+    await send(message(40, "/goal Fix the build\nthen run the tests"), message(41, "/goal Fix the build", bob), message(42, "/goal clear", {...member(1006, "User"), memberContactId: 6}))
+    expect(lines).toEqual([{prompt: {text: "/goal Fix the build\nthen run the tests", from: "Alice", item: 40}}])
+    expect(chat.reactions).toEqual([{chatId: 20, itemId: 40, add: true, reaction: {type: "emoji", emoji: "✅"}}])
+    expect(posts(chat)).toEqual([{text: commandsApproversOnly, quotedItemId: 41, priority: undefined}])
+    await session.control["writes"]
+    const {customData} = (chat.chats.get("#20")!.chatInfo as T.ChatInfo.Group).groupInfo
+    expect(customData).toMatchObject({simplexMcpSession: {session: 1, goal: {text: "Fix the build\nthen run the tests", item: 40, from: "Alice", at: expect.any(Number), turns: 0, state: "active", resend: false, answersWithoutTools: 0}}})
+  })
+
+  it("posts the line of the goal tool's report after the answer of its turn, in place of the reminder, quoting the goal's message, also for a blocked goal", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    expect(textOf(await session.call("goal", {status: "blocked", reason: "tests need\nthe API key!"}, signal().call))).toBe("{}")
+    await session.turn({id: id1, answer: "I need the API key.", toolUses: 2})
+    await hub.showSessions()
+    expect(posts(chat).map(({text, priority}) => [text, priority])).toEqual([
+      ["I need the API key.\n!- Done!", 1],
+      ["!- goal blocked: tests need the API keyǃ!", 1],
+    ])
+    expect(posts(chat)[1].quotedItemId).toBe(40)
+    await session.turn({id: id1, answer: "Still waiting.", toolUses: 0})
+    await session.call("goal", {status: "completed"}, signal().call)
+    await session.turn({id: id1, answer: "Done anyway.", toolUses: 1})
+    await hub.showSessions()
+    expect(posts(chat).at(-1)).toEqual({text: "!- goal completed!", quotedItemId: 40, priority: 1})
+    expect(lines).toHaveLength(1)
+  })
+
+  it("applies the goal tool's report and counts the turn also when the post of the answer fails", async () => {
+    const chat = new FakeChat()
+    const {session, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.call("goal", {status: "completed"}, signal().call)
+    const sendMessages = chat.apiSendMessages.bind(chat)
+    chat.apiSendMessages = async (target, messages, live) => (messages[0].msgContent.text.startsWith("Done.") ? Promise.reject(new Error("network")) : sendMessages(target, messages, live))
+    await expect(session.turn({id: id1, answer: "Done.", toolUses: 1})).rejects.toThrow("network")
+    expect(goal()).toMatchObject({state: "completed", turns: 1})
+    expect(posts(chat).at(-1)).toEqual({text: "!- goal completed!", quotedItemId: 40, priority: 1})
+  })
+
+  it("posts ↻ goal reminder small and silent, quoting the goal's message, at the first read of Claude Code's state without busy after an answer, passes the reminder as a prompt from Claude in reply to the goal's message, shows working until Claude Code is busy, and writes the goal without its reminder into the group's custom data once for the answer", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send, remind} = await goalSession(chat, "busy")
+    const stored = () => chat.customData.filter(({chat: ref}) => ref === "#20").map(({customData}) => customData)
+    await send(message(40, "/goal Fix the build"))
+    await session.control["writes"]
+    const written = stored().length
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 3})
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    setStatus("idle")
+    await remind()
+    expect(posts(chat).at(-1)).toEqual({text: "!- ↻ goal reminder!", quotedItemId: 40, priority: -1})
+    expect(lines[1]).toEqual({prompt: {text: `> /goal Fix the build\n${reminderText}`, from: "agent", item: expect.any(Number), replyTo: {item: 40, from: "Alice"}}})
+    expect(session.stateLine()).toBe("🟢 1 · auth: working")
+    setStatus("busy")
+    await hub.showSessions()
+    setStatus("idle")
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+    await session.control["writes"]
+    expect(stored().slice(written)).toEqual([{simplexMcpSession: {session: 1, goal: {text: "Fix the build", item: 40, from: "Alice", at: expect.any(Number), turns: 1, state: "active", resend: false, answersWithoutTools: 0}}}])
+  })
+
+  it("shows Claude Code's own state from the first read after the reminder's send, also when Claude Code is not busy then", async () => {
+    const chat = new FakeChat()
+    const {hub, session, send, remind} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1})
+    await remind()
+    expect(session.stateLine()).toBe("🟢 1 · auth: working")
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+  })
+
+  it("resumes a blocked or paused goal with ▶️ Goal resumed at a person's message, reply, reaction, edit or typed terminal prompt, and not at Claude Code's own prompt or a command", async () => {
+    const chat = new FakeChat()
+    const {session, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    const block = async (): Promise<void> => {
+      await session.call("goal", {status: "blocked"}, signal().call)
+      await session.turn({id: id1, answer: "Blocked."})
+    }
+    const resumed = () => posts(chat).filter(({text}) => text === "!- ▶️ Goal resumed!")
+    const reacted = {type: "chatItemReaction", user, added: true, reaction: {chatInfo: sessionGroup, chatReaction: {chatDir: from(invitedAlice), chatItem: item(57, "Blocked.", {type: "groupSnd"}), sentAt: "", reaction: {type: "emoji", emoji: "👍"}}}} as unknown as ChatEvent
+    const quoted = {quotedItem: {chatDir: {type: "groupSnd"}, itemId: 57, sentAt: "", content: {type: "text", text: "Blocked."}}}
+    await block()
+    await session.turn({id: id1, prompt: "<task-notification>\n<summary>Build done</summary>\n</task-notification>", typed: false})
+    await send(message(44, "/pending"))
+    await session.control["ownerCommands"]
+    expect(resumed()).toEqual([])
+    const prompts = [() => send(message(41, "Here is the key")), () => send(message(42, "Use this one", invitedAlice, quoted)), () => send(reacted), () => send(edited(41, "Here is the new key")), () => session.turn({id: id1, prompt: "Go on", typed: true})]
+    for (const [i, prompt] of prompts.entries()) {
+      expect(goal()?.state).toBe("blocked")
+      await prompt()
+      expect(goal()).toMatchObject({state: "active", answersWithoutTools: 0})
+      expect(resumed()).toHaveLength(i + 1)
+      await block()
+    }
+    expect(resumed()[0]).toEqual({text: "!- ▶️ Goal resumed!", quotedItemId: 40, priority: -1})
+  })
+
+  it("pauses the goal at the third answer in a row to reminders without a tool use, with the pause line; a turn with a tool use sets the count to 0, an answer without its tool uses leaves it, and a message resumes the goal", async () => {
+    const chat = new FakeChat()
+    const {session, send, remind, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    const counts: unknown[] = []
+    for (const toolUses of [0, 0, 2, undefined, 0, 0, 0]) {
+      await session.turn({id: id1, answer: "Working.", toolUses})
+      const current = goal()!
+      counts.push(current.state === "active" ? current.answersWithoutTools : current.state)
+      if (current.state === "active") await remind()
+    }
+    expect(counts).toEqual([0, 1, 0, 0, 1, 2, "paused"])
+    expect(posts(chat).at(-1)).toEqual({text: "!- ⏸️ Goal paused: 3 turns without a tool use. Send a message here to continue.!", quotedItemId: 40, priority: 1})
+    await send(message(45, "Continue"))
+    expect(goal()).toMatchObject({state: "active", answersWithoutTools: 0})
+  })
+
+  it("sends no reminder after an answer while a subagent or a workflow works, and one after the next answer once they ended", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, agent: {id: "a1", start: {type: "Explore", description: "Find the tests", toolUse: "toolu_1", transcript: join(root, "a1.jsonl")}}})
+    await session.turn({id: id1, workflow: {toolUse: "toolu_2", run: "r1", name: "review", folder: root}})
+    await session.turn({id: id1, answer: "Started both.", toolUses: 2})
+    await session.turn({id: id1, task: {toolUse: "toolu_1", status: "completed"}})
+    await session.turn({id: id1, answer: "The subagent ended.", toolUses: 0})
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    await session.turn({id: id1, task: {toolUse: "toolu_2", status: "completed"}})
+    await session.turn({id: id1, answer: "The workflow ended.", toolUses: 0})
+    await remind()
+    expect(lines[1].prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
+  })
+
+  it("holds the reminder while Claude Code works in the background, sends check-ins after 30 minutes, 1 hour, then every 2 hours, counts the answers to them, and sends the reminder after the answer of the job's end", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send, remind, goal} = await goalSession(chat, "shell")
+    let now = Date.now()
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, answer: "Started the build in the background.", toolUses: 1})
+    const held = (): number => {
+      const current = goal()
+      const reminder = current?.state === "active" ? current.reminder : undefined
+      return reminder?.state === "held" ? reminder.until - now : NaN
+    }
+    const waits: number[] = []
+    const counts: unknown[] = []
+    for (const toolUses of [0, 1, 1]) {
+      await hub.showSessions()
+      expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
+      waits.push(held())
+      now += held() - 1
+      await hub.showSessions()
+      expect(lines).toHaveLength(waits.length)
+      now += 1
+      await remind()
+      expect(lines.at(-1)!.prompt?.text).toBe(`> /goal Fix the build\n${checkInText}`)
+      await session.turn({id: id1, answer: "The build still runs.", toolUses})
+      const current = goal()
+      counts.push(current?.state === "active" ? current.answersWithoutTools : current?.state)
+    }
+    await hub.showSessions()
+    waits.push(held())
+    expect(waits).toEqual([30, 60, 120, 120].map(minutes => minutes * 60_000))
+    expect(counts).toEqual([1, 0, 0])
+    setStatus("idle")
+    await session.turn({id: id1, answer: "The build passed.", toolUses: 1})
+    await remind()
+    expect(lines.at(-1)!.prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
+  })
+
+  it("drops a held reminder when another turn starts, when Claude Code is busy at the time of the check-in, and when Claude reports, and sends no check-in", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send, goal} = await goalSession(chat, "shell")
+    let now = Date.now()
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    const reminder = (): string | undefined => {
+      const current = goal()
+      return current?.state === "active" ? current.reminder?.state : current?.state
+    }
+    const drops = [
+      async () => {
+        now += 1
+        await session.turn({id: id1, prompt: "<task-notification>\n<summary>Build done</summary>\n</task-notification>", typed: false, at: now})
+        await hub.showSessions()
+      },
+      async () => setStatus("busy"),
+      async () => {
+        await session.call("goal", {status: "blocked"}, signal().call)
+        await hub.showSessions()
+      },
+    ]
+    for (const drop of drops) {
+      setStatus("shell")
+      now += 1
+      await session.turn({id: id1, answer: "The build runs in the background.", toolUses: 1, at: now})
+      await hub.showSessions()
+      expect(reminder()).toBe("held")
+      await drop()
+      now += 30 * 60_000
+      await hub.showSessions()
+      expect(reminder()).toBeUndefined()
+    }
+    expect(lines).toHaveLength(1)
+  })
+
+  it("holds the reminder while a monitor of a WebSocket that Claude started runs and Claude Code is idle, showing working in the background, and sends it after the answer of a turn whose end lists the monitor no more, counting no monitor that Claude did not start", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await session.turn({id: id1, answer: "Watching the build events.", toolUses: 1, monitor: {running: ["s1", "s2"]}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
+    expect(goal()).toMatchObject({state: "active", reminder: {state: "held"}})
+    expect(lines).toHaveLength(1)
+    await session.turn({id: id1, answer: "The build passed.", toolUses: 1, monitor: {running: ["s2"]}})
+    await remind()
+    expect(lines.at(-1)!.prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
+    expect(session.stateLine()).toBe("🟢 1 · auth: working")
+  })
+
+  it("keeps a monitor whose start came after the start of the Stop hook of an earlier turn, when that hook's list arrives later", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await goalSession(chat)
+    await session.turn({id: id1, at: 2, monitor: {start: "s2"}})
+    await session.turn({id: id1, at: 1, monitor: {running: []}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
+  })
+
+  it("counts no monitor whose start arrives after the list of a later Stop hook without it", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await goalSession(chat)
+    await session.turn({id: id1, at: 2, monitor: {running: []}})
+    await session.turn({id: id1, at: 1, monitor: {start: "s1"}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+  })
+
+  it("sends a check-in after 30 minutes while only a monitor of a WebSocket that Claude started holds the reminder", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind} = await goalSession(chat)
+    let now = Date.now()
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await session.turn({id: id1, answer: "Watching the build events.", toolUses: 1, monitor: {running: ["s1"]}})
+    await hub.showSessions()
+    now += 30 * 60_000
+    await remind()
+    expect(lines.at(-1)!.prompt?.text).toBe(`> /goal Fix the build\n${checkInText}`)
+  })
+
+  it("sends the reminder after the answer of a turn whose Stop hook lists the monitor no more, also from a read of Claude Code's record made before that answer", async () => {
+    const chat = new FakeChat()
+    const {hub, session, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await hub.showSessions()
+    await session.turn({id: id1, answer: "The build passed.", toolUses: 1, monitor: {running: []}})
+    session["followReminder"]()
+    expect(goal()).toMatchObject({state: "active", reminder: {state: "sending"}})
+  })
+
+  it("keeps the monitors when the Claude Code process attaches again, and clears them at dropMonitors, which the service calls for another process", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines} = await goalSession(chat)
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    session.onLine = undefined
+    session.onLine = line => lines.push(line)
+    await hub.showSessions()
+    const reattached = session.stateLine()
+    session.dropMonitors()
+    expect([reattached, session.stateLine()]).toEqual(["⚙️ 1 · auth: working in the background", "🔴 1 · auth: idle"])
+  })
+
+  it("adds The goal: and the goal's text to the first reminder after a summary of the context and after a new context, and keeps the goal across a restart of the service without a reminder or a post", async () => {
+    const chat = new FakeChat()
+    const {session, lines, send, remind} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    const reminded: string[] = []
+    for (const resend of [() => session.turn({id: id1, compacted: true}), async () => undefined, async () => session.resendGoal()]) {
+      await resend()
+      await session.turn({id: id1, answer: "Next step.", toolUses: 1})
+      await remind()
+      reminded.push(lines.at(-1)!.prompt!.text)
+    }
+    expect(reminded).toEqual([`> /goal Fix the build\n${reminderText}\nThe goal:\nFix the build`, `> /goal Fix the build\n${reminderText}`, `> /goal Fix the build\n${reminderText}\nThe goal:\nFix the build`])
+    await session.turn({id: id1, answer: "Next step.", toolUses: 1})
+    await session.control["writes"]
+    const sent = chat.sent.length
+    const restarted = await hubWith(chat)
+    const again = await openSession(restarted, id1, {...stored(1, "auth"), group: 20})
+    const relines: AttachLine[] = []
+    again.onLine = line => relines.push(line)
+    again.record = session.record
+    await restarted.showSessions()
+    expect(again["data"].goal).toMatchObject({text: "Fix the build", item: 40, state: "active", turns: 4})
+    expect(again["data"].goal).not.toHaveProperty("reminder")
+    expect(relines).toEqual([])
+    expect(chat.sent.slice(sent).filter(({chat: [, id]}) => id === 20)).toEqual([])
+  })
+
+  it("drops a due or held reminder when Claude Code detaches or attaches, so that no turn starts in a new Claude Code process", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send} = await goalSession(chat)
+    let now = Date.now()
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1})
+    session.onLine = undefined
+    session.onLine = line => lines.push(line)
+    await hub.showSessions()
+    setStatus("shell")
+    await session.turn({id: id1, answer: "Step 2 started.", toolUses: 1})
+    await hub.showSessions()
+    session.onLine = line => lines.push(line)
+    now += 30 * 60_000
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    expect(posts(chat).filter(({text}) => text === "!- ↻ goal reminder!")).toEqual([])
+  })
+
+  it("replies to /goal alone with the goal's state, quoting the goal's message, and with No goal set, quoting /goal, without a goal", async () => {
+    const chat = new FakeChat()
+    const {session, send} = await goalSession(chat)
+    const start = Date.now()
+    let now = start
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    for (let i = 0; i < 9; i++) await session.turn({id: id1, answer: "Next step.", toolUses: 1})
+    now = start + (2 * 60 + 4) * 60_000
+    await send(message(41, "/goal"))
+    expect(posts(chat).at(-1)).toEqual({text: "!- goal active · 2 h 4 min · 9 turns!", quotedItemId: 40, priority: undefined})
+    await send(message(42, "/goal clear"), message(43, "/goal"))
+    expect(posts(chat).at(-1)).toEqual({text: "!- No goal set!", quotedItemId: 43, priority: undefined})
+  })
+
+  it("clears the goal at /goal clear and at stop, off, reset, none and cancel with ✅, also while Claude Code is not running, and replies No goal set without a goal", async () => {
+    const chat = new FakeChat()
+    const {session, lines, send, goal} = await goalSession(chat)
+    const writer = session.onLine
+    for (const [i, word] of ["clear", "Stop", "off", "reset", "none", "cancel"].entries()) {
+      session.onLine = writer
+      await send(message(40 + 2 * i, "/goal Fix the build"))
+      session.onLine = undefined
+      await send(message(41 + 2 * i, `/goal ${word}`))
+      expect(goal()).toBeUndefined()
+    }
+    expect(chat.reactions.map(({itemId}) => itemId)).toEqual([40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51])
+    expect(lines).toHaveLength(6)
+    await send(message(52, "/goal clear"))
+    expect(posts(chat).at(-1)).toEqual({text: "!- No goal set!", quotedItemId: 52, priority: undefined})
+  })
+
+  it("confirms /goal TEXT and /goal clear with the small replies ✅ Goal set and ✅ Goal cleared while the group's reactions are off", async () => {
+    const chat = new FakeChat()
+    const {send} = await goalSession(chat)
+    chat.reactionsOff = true
+    await send(message(40, "/goal Fix the build"), message(41, "/goal clear"))
+    expect(posts(chat)).toEqual([
+      {text: "!- ✅ Goal set!", quotedItemId: 40, priority: undefined},
+      {text: "!- ✅ Goal cleared!", quotedItemId: 41, priority: undefined},
+    ])
+    expect(chat.reactions).toEqual([])
+  })
+
+  it("refuses /goal TEXT over 4000 characters, every /goal while Claude Code's own goal is set, and /goal TEXT while Claude Code is not running, and keeps the goal", async () => {
+    const chat = new FakeChat()
+    const {hub, session, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"), message(41, `/goal ${"a".repeat(4001)}`))
+    session.transcript = join(root, "t.jsonl")
+    writeFileSync(session.transcript, `${JSON.stringify({type: "attachment", attachment: {type: "goal_status", met: false}})}\n`)
+    await hub.showSessions()
+    await send(message(42, "/goal Run the tests"), message(43, "/goal"), message(44, "/goal clear"))
+    session.transcript = join(root, "t2.jsonl")
+    await hub.showSessions()
+    session.onLine = undefined
+    await send(message(45, "/goal Run the tests"))
+    expect(posts(chat)).toEqual([
+      {text: "A goal is limited to 4000 characters (got 4001).", quotedItemId: 41, priority: undefined},
+      ...[42, 43, 44].map(quotedItemId => ({text: ownGoal, quotedItemId, priority: undefined})),
+      {text: "Session 1 is not running.", quotedItemId: 45, priority: 1},
+    ])
+    expect(goal()).toMatchObject({text: "Fix the build", item: 40, state: "active"})
+  })
+
+  it("replaces the goal at a new /goal TEXT in every state and at an edit of the goal's message into another /goal TEXT, which Claude gets as an edit; an edit to the same text, an edit of another message into /goal TEXT and an edit by an author who is no longer an admin or owner, refused, change nothing, and an edit into another text or into /goal clear, or the deletion of the goal's message, clears the goal", async () => {
+    const chat = new FakeChat()
+    const {session, lines, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.call("goal", {status: "blocked"}, signal().call)
+    await session.turn({id: id1, answer: "Blocked."})
+    await send(message(41, "/goal Fix the tests"))
+    expect(goal()).toMatchObject({text: "Fix the tests", item: 41, state: "active"})
+    await session.call("goal", {status: "completed"}, signal().call)
+    await session.turn({id: id1, answer: "Done."})
+    expect(goal()?.state).toBe("completed")
+    await send(message(42, "/goal Run the tests"))
+    expect(goal()).toMatchObject({text: "Run the tests", item: 42, state: "active", turns: 0})
+    const sent = posts(chat).length
+    await send(edited(42, "/goal Run all tests"), edited(42, "/goal Run all tests"), edited(41, "/goal Lint"))
+    expect(goal()).toMatchObject({text: "Run all tests", item: 42, state: "active"})
+    expect(lines.at(-1)).toEqual({prompt: {text: "/goal Run all tests", from: "Alice", item: 42, edited: true}})
+    expect(posts(chat).slice(sent)).toEqual([{text: "!- ✅ Goal set!", quotedItemId: 42, priority: undefined}])
+    await send(edited(42, "/goal Lint", {...invitedAlice, memberRole: T.GroupMemberRole.Member}))
+    expect(goal()).toMatchObject({text: "Run all tests", item: 42, state: "active"})
+    expect(posts(chat).at(-1)).toEqual({text: commandsApproversOnly, quotedItemId: 42, priority: undefined})
+    await send(edited(42, "Never mind"))
+    expect(goal()).toBeUndefined()
+    expect(lines.at(-1)).toEqual({prompt: {text: "Never mind", from: "Alice", item: 42, edited: true}})
+    expect(posts(chat).at(-1)).toEqual({text: "!- ✅ Goal cleared!", quotedItemId: 42, priority: undefined})
+    await send(message(43, "/goal Ship it"), edited(43, "/goal clear"))
+    expect(goal()).toBeUndefined()
+    expect(posts(chat).at(-1)).toEqual({text: "!- ✅ Goal cleared!", quotedItemId: 43, priority: undefined})
+    await send(message(44, "/goal Ship it"), deleted(44))
+    expect(goal()).toBeUndefined()
+    expect(posts(chat).at(-1)).toEqual({text: "!- ✅ Goal cleared!", quotedItemId: undefined, priority: undefined})
+    expect(lines).toHaveLength(7)
+  })
+
+  it("ends the goal at completed and at failed: no reminder after later answers, and the goal tool refused with No goal is set.", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send} = await goalSession(chat)
+    for (const [n, status] of [[40, "completed"], [41, "failed"]] as const) {
+      await send(message(n, "/goal Fix the build"))
+      await session.call("goal", {status, reason: "the build passes"}, signal().call)
+      await session.turn({id: id1, answer: "Done.", toolUses: 1})
+      await session.turn({id: id1, answer: "What changed: one file.", toolUses: 0})
+      await hub.showSessions()
+      expect(posts(chat).filter(({text}) => text.startsWith("!- goal")).at(-1)).toEqual({text: `!- goal ${status}: the build passes!`, quotedItemId: n, priority: 1})
+      const refused = await session.call("goal", {status: "completed"}, signal().call)
+      expect([textOf(refused), refused?.isError]).toEqual(["No goal is set.", true])
+    }
+    expect(lines).toHaveLength(2)
+  })
+
+  it("sends no reminder after a failed turn, after a failed post of its line, and after a turn without an answer, and then shows Claude Code's own state", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1})
+    await session.turn({id: id1, failure: {error: "rate_limit", text: "You've hit your limit", autoContinue: false, menu: false}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+    await session.turn({id: id1, prompt: "Go on", typed: false})
+    await hub.showSessions()
+    const send20 = chat.apiSendMessages.bind(chat)
+    chat.apiSendMessages = async (target, messages, live) => (messages[0].msgContent.text.includes("goal reminder") ? Promise.reject(new Error("network")) : send20(target, messages, live))
+    await session.turn({id: id1, answer: "Step 2 done.", toolUses: 1})
+    await hub.showSessions()
+    await until(() => session["data"].goal?.state === "active" && session["data"].goal.reminder === undefined)
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+    expect(lines).toHaveLength(1)
+  })
+
+  it("keeps the reminder of an answer while Claude Code waits for a person in its terminal, and sends none once Claude reported in the turn under way", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send, goal} = await goalSession(chat, "waiting")
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1})
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    await session.call("goal", {status: "completed"}, signal().call)
+    setStatus("idle")
+    await hub.showSessions()
+    await session.turn({id: id1, answer: "All done.", toolUses: 1})
+    expect(goal()?.state).toBe("completed")
+    expect(posts(chat).filter(({text}) => text.includes("goal"))).toEqual([{text: "!- goal completed!", quotedItemId: 40, priority: 1}])
+    expect(lines).toHaveLength(1)
+  })
+
+  it("sends no reminder for an answer after which another turn started, also when that turn ends with Esc, and counts the answers to the reminders after it towards the pause", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    const at = Date.now()
+    await session.turn({id: id1, answer: "Started the build.", toolUses: 1, at})
+    await session.turn({id: id1, prompt: "<task-notification>\n<summary>Build done</summary>\n</task-notification>", typed: false, at: at + 1})
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    await session.turn({id: id1, answer: "The build passed.", toolUses: 0, at: at + 2})
+    const counts: unknown[] = []
+    for (const start of [at + 3, at + 5, at + 7]) {
+      await remind()
+      const {item, text} = lines.at(-1)!.prompt!
+      await session.turn({id: id1, prompt: `<channel source="plugin:simplex:simplex" from="Claude" item="${item}">\n${text}\n</channel>`, typed: false, at: start})
+      await hub.showSessions()
+      await session.turn({id: id1, answer: "Waiting.", toolUses: 0, at: start + 1})
+      const current = goal()!
+      counts.push(current.state === "active" ? current.answersWithoutTools : current.state)
+    }
+    expect(counts).toEqual([1, 2, "paused"])
+  })
+
+  it("sends no reminder for an answer after which the hub passed a person's message to Claude, also when its turn ends with Esc before the request of its prompt hook", async () => {
+    const chat = new FakeChat()
+    const {hub, lines, send, session} = await goalSession(chat)
+    let now = Date.now()
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    now += 1
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1})
+    now += 1
+    await send(message(41, "Stop and wait"))
+    await hub.showSessions()
+    expect(lines.map(({prompt}) => prompt?.item)).toEqual([40, 41])
+  })
+
+  it("sends no reminder for an answer after which Claude Code took a prompt typed in its terminal during the answered turn, also when that turn ends with Esc, before or after the answer's request", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send} = await goalSession(chat, "busy")
+    await send(message(40, "/goal Fix the build"))
+    const at = Date.now()
+    await session.turn({id: id1, prompt: "Also lint it.", typed: true, midTurn: true, at: at - 5_000, takenAt: at + 100})
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1, at})
+    setStatus("idle")
+    await hub.showSessions()
+    setStatus("busy")
+    await session.turn({id: id1, prompt: "Go on.", typed: true, at: at + 1_000})
+    await session.turn({id: id1, answer: "Step 2 done.", toolUses: 1, at: at + 2_000})
+    await session.turn({id: id1, prompt: "Then format it.", typed: true, midTurn: true, at: at + 1_500, takenAt: at + 2_100})
+    setStatus("idle")
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+  })
+
+  it("sends no reminder of an earlier answer while a later answer is posted, and one reminder after the later answer", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send, remind} = await goalSession(chat, "busy")
+    await send(message(40, "/goal Fix the build"))
+    const at = Date.now()
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1, at})
+    let post = (): void => undefined
+    const posting = new Promise<void>(resolve => (post = resolve))
+    const sendMessages = chat.apiSendMessages.bind(chat)
+    chat.apiSendMessages = async (target, messages, live) => {
+      if (messages[0].msgContent.text.startsWith("Step 2 done.")) await posting
+      return sendMessages(target, messages, live)
+    }
+    const answered = session.turn({id: id1, answer: "Step 2 done.", toolUses: 1, at: at + 1})
+    setStatus("idle")
+    await hub.showSessions()
+    post()
+    await answered
+    await remind()
+    expect(lines).toHaveLength(2)
+    expect(posts(chat).filter(({text}) => text === "!- ↻ goal reminder!")).toHaveLength(1)
+  })
+
+  it("sends no reminder while Claude Code's own goal is set, showing Claude Code's own state, and the reminder of the last answer once that goal is met", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    session.transcript = join(root, "t.jsonl")
+    const goalStatus = (met: boolean) => appendFileSync(session.transcript!, `${JSON.stringify({type: "attachment", attachment: {type: "goal_status", met}})}\n`)
+    goalStatus(false)
+    await hub.showSessions()
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1})
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+    goalStatus(true)
+    await remind()
+    expect(lines[1].prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
+  })
+
+  it("applies no report made in a turn that started before the goal was replaced", async () => {
+    const chat = new FakeChat()
+    const {session, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, prompt: "Fix it", typed: false, at: Date.now() - 1_000})
+    await send(message(41, "/goal Fix the tests"))
+    expect(textOf(await session.call("goal", {status: "completed"}, signal().call))).toBe("{}")
+    await session.turn({id: id1, answer: "The build is fixed.", toolUses: 1})
+    expect(goal()).toMatchObject({item: 41, state: "active"})
+    expect(posts(chat).filter(({text}) => text.startsWith("!- goal"))).toEqual([])
+    await session.turn({id: id1, prompt: "Fix the tests", typed: false})
+    await session.call("goal", {status: "completed"}, signal().call)
+    await session.turn({id: id1, answer: "The tests are fixed.", toolUses: 1})
+    expect(goal()?.state).toBe("completed")
+  })
+
+  it("shows the goal on the board and in the short description: 🟠 while blocked or paused and attached, the goal in the details otherwise, and Claude Code's goal while it is set", async () => {
+    const chat = new FakeChat()
+    const {hub, session, send} = await goalSession(chat)
+    const board = (): string[] => session.boardSession().text.split("\n")
+    const described = (): string | undefined => chat.profiles.filter(({groupId}) => groupId === 20).at(-1)?.groupProfile.shortDescr
+    await send(message(40, "/goal Fix the build"))
+    await hub.showSessions()
+    await until(() => described() === "goal set")
+    expect(board()).toEqual(["🔴 1 · auth: idle", "goal active"])
+    await session.call("goal", {status: "blocked"}, signal().call)
+    await session.turn({id: id1, answer: "Blocked."})
+    await hub.showSessions()
+    expect([board(), described()]).toEqual([["🟠 1 · auth: goal blocked"], "goal set"])
+    session.permission({id: id1, requestId: "abcde", toolName: "Bash", description: "Run shell command", inputPreview: "ls"})
+    expect(board()).toEqual(["🟠 1 · auth: goal blocked, 1 approval"])
+    session.endPermissions()
+    session.onLine = undefined
+    expect(board()).toEqual(["⚪ 1 · auth: stopped", "goal blocked"])
+    session.onLine = () => undefined
+    await send(message(41, "Go on"))
+    await session.call("goal", {status: "completed"}, signal().call)
+    await session.turn({id: id1, answer: "Done."})
+    await hub.showSessions()
+    await until(() => described() === "goal completed")
+    expect(board()).toEqual(["🔴 1 · auth: idle", "goal completed"])
+    session.transcript = join(root, "t.jsonl")
+    writeFileSync(session.transcript, `${JSON.stringify({type: "attachment", attachment: {type: "goal_status", met: false}})}\n`)
+    await hub.showSessions()
+    expect([board(), described()]).toEqual([["🔴 1 · auth: idle", "goal set"], "goal set"])
+  })
+})
+
 describe("Main group", () => {
   it("makes the first person who joins its owner, and invites the owner to the open sessions", async () => {
     const chat = new FakeChat()
@@ -2976,6 +3638,117 @@ describe("Main group", () => {
     one.onLine = undefined
     expect(await shows("idle")).toEqual(["message: ⚪ 1 · one: stopped", "summary: 1 session ⚪"])
     expect(sentTo(chat, 10).filter(text => text.includes("1 · one"))).toHaveLength(1)
+  })
+
+  it("shows agents working in a session's message and the summary while Claude Code's record is busy since before Claude's latest answer and no turn started after it, and working at a turn start, a later busy state or a record without its time", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const show = async (status: string, statusUpdatedAt?: number): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt}))
+      await hub.showSessions()
+    }
+    await show("busy", now - 6_000)
+    await one.turn({id: id1, at: now - 5_000, answer: "Two agents review the diff."})
+    await show("busy", now - 6_000)
+    await one.turn({id: id1, at: now - 4_000, prompt: "Merge their reviews.", typed: false})
+    await show("busy", now - 6_000)
+    await one.turn({id: id1, at: now - 3_000, answer: "Merged."})
+    await show("busy", now - 6_000)
+    await show("busy")
+    await show("idle", now - 2_000)
+    await show("busy", now - 1_000)
+    expect([...sentTo(chat, 10), ...chat.updates.filter(({chatId}) => chatId === 10).map(({text}) => text)]).toEqual([
+      "🟢 1 · one: working",
+      "1 session 🟢",
+      "🤖 1 · one: agents working",
+      "1 session 🤖",
+      "🟢 1 · one: working",
+      "1 session 🟢",
+      "🤖 1 · one: agents working",
+      "1 session 🤖",
+      "🟢 1 · one: working",
+      "1 session 🟢",
+      "🔴 1 · one: idle",
+      "1 session 🔴",
+      "🟢 1 · one: working",
+      "1 session 🟢",
+    ])
+  })
+
+  it("shows working after Claude's answer at a step of Claude, a prompt added to a turn and a prompt taken as a turn, keeps agents working across a dialog, and shows working for a record whose time is not a number", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const states: (string | undefined)[] = []
+    const show = async (status: string, statusUpdatedAt: unknown = now - 60_000): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt}))
+      await hub.showSessions()
+      states.push(one.stateLine())
+    }
+    const added = "Also check the docs."
+    await one.turn({id: id1, at: now - 50_000, answer: "Two teammates review the diff."})
+    await show("busy")
+    await one.turn({id: id1, at: now - 45_000, step: {id: "t1", text: "💻 Merge the reviews"}})
+    await show("busy")
+    await one.turn({id: id1, at: now - 40_000, answer: "Merged."})
+    await show("busy")
+    one.onMessage(event(groupChat(group(20, "1 · one", self)), item(5, added, {type: "groupRcv", groupMember: invitedAlice})))
+    await one["delivery"]
+    await one.turn({id: id1, at: now - 35_000, prompt: added, typed: false, midTurn: true})
+    await show("busy")
+    await one.turn({id: id1, at: now - 30_000, answer: "Checked."})
+    await show("busy")
+    await one.turn({id: id1, at: now - 31_000, prompt: "Run the tests.", typed: false, midTurn: true, takenAt: now - 25_000})
+    await show("busy")
+    await one.turn({id: id1, at: now - 20_000, answer: "Tests pass."})
+    await show("busy")
+    await show("waiting", now - 15_000)
+    await show("busy", now - 10_000)
+    await show("busy", String(now - 60_000))
+    expect(states).toEqual([
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+      "🤖 1 · one: agents working",
+      "⛔️ 1 · one: waiting for you in Claude Code",
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+    ])
+  })
+
+  it("edits a session's message silently at a change between working and agents working, either way, and normally at another change of its state", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const message = chat.nextItemId
+    const show = async (status: string): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt: now - 6_000}))
+      await hub.showSessions()
+    }
+    await show("busy")
+    await one.turn({id: id1, at: now - 5_000, answer: "Two agents review the diff."})
+    await show("busy")
+    await one.turn({id: id1, at: now - 4_000, prompt: "Merge their reviews.", typed: false})
+    await show("busy")
+    await show("idle")
+    expect(chat.updatePriorities.filter(({itemId}) => itemId === message)).toEqual([
+      {itemId: message, priority: -1, asNew: true},
+      {itemId: message, priority: -1, asNew: true},
+      {itemId: message, priority: 0, asNew: true},
+    ])
   })
 
   it("shows the title, the account, the model, the effort, the goal state and the recap of a session in its message, and the details and the recap in its group's descriptions", async () => {

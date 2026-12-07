@@ -5,8 +5,8 @@ import {ServiceClient} from "./client"
 import {interactive, interactiveEntrypoint, readConfig} from "./config"
 import {dataRoot} from "./files"
 import {errorText, logError, oneLine} from "./log"
-import {duration} from "./messages"
-import {AskLine, Decision, Failure, Prompt, Question, Step, TaskEnd, TaskStatus, TitleReply, TurnRequest} from "./protocol"
+import {duration, small} from "./messages"
+import {AskLine, Decision, Failure, MonitorEvent, Prompt, Question, Step, TaskEnd, TaskStatus, TitleReply, TurnRequest} from "./protocol"
 import {qrCodeText} from "./qr"
 import {claudePid} from "./service-request"
 import {SocketError, isNotRunning} from "./socket"
@@ -107,6 +107,7 @@ interface TurnInput {
   error?: string
   notification_type?: string
   message?: string
+  background_tasks?: unknown
 }
 
 // spec: spec/api.md#plugin-options
@@ -169,11 +170,18 @@ interface AnswerUsage {
   usage: Usage
 }
 
+// spec: spec/architecture.md#hook-turnusage
+interface TurnFigures {
+  toolUses: number
+  usage?: string
+}
+
 interface PromptKind {
   typed: boolean
   alert?: boolean
   note?: string
   midTurn?: boolean
+  takenAt?: number
 }
 
 export interface HookOutput {
@@ -203,7 +211,7 @@ export async function sessionStart(stdin: string, env: NodeJS.ProcessEnv = proce
     const config = readConfig(env)
     const client = deps?.client ?? ServiceClient.forRoot(dataRoot(env))
     await client.ensureService(version)
-    const {mainGroup, owner} = await client.request<TitleReply>("POST", "/title", {id: input.session_id, pid: claudePid(env), at, name: input.session_title, project: input.cwd, model: input.source === "compact" ? undefined : input.model, transcript: input.transcript_path, config})
+    const {mainGroup, owner} = await client.request<TitleReply>("POST", "/title", {id: input.session_id, pid: claudePid(env), at, name: input.session_title, project: input.cwd, model: input.source === "compact" ? undefined : input.model, transcript: input.transcript_path, config, newContext: input.source === "clear" || input.source === "resume" || undefined})
     const {link, owners} = owner
     if (owners.length > 0 || link === undefined) return {}
     return {systemMessage: `SimpleX MCP: scan this QR code with the SimpleX app and tap Join to supervise your agents in "${mainGroup}":\n${qrCodeText(link, "plain")}\n${link}`}
@@ -230,24 +238,29 @@ export async function turn(stdin: string, env: NodeJS.ProcessEnv = process.env, 
   if (!interactive(env)) return {}
   try {
     const input = JSON.parse(stdin) as TurnInput
-    const event = await eventFields(input, at, readMs, env)
-    if (event === undefined) return {}
     const lead = input.agent_id === undefined
-    const request = {id: input.session_id, pid: claudePid(env), at, prompt: cut(input.prompt), answer: lead ? cut(input.last_assistant_message) : undefined, model: input.to_model, switched: input.to_model === undefined ? undefined : true, effort: lead ? input.effort?.level : undefined, ...event}
-    await client.ensureService(version)
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await client.request("POST", "/turn", request)
-        break
-      } catch (error) {
-        if (!(error instanceof SocketError && error.status === unknownSession) || attempt === turnAttempts) throw error
-        await new Promise(resolve => setTimeout(resolve, retryMs))
-      }
-    }
+    const request = {id: input.session_id, pid: claudePid(env), at, prompt: cut(input.prompt), answer: lead ? cut(input.last_assistant_message) : undefined, model: input.to_model, switched: input.to_model === undefined ? undefined : true, effort: lead ? input.effort?.level : undefined}
+    if (input.hook_event_name === "PostCompact" && lead) await postTurn(client, {...request, compacted: true}, retryMs)
+    const event = await eventFields(input, at, readMs, env)
+    if (event !== undefined) await postTurn(client, {...request, ...event}, retryMs)
   } catch (error) {
     logError("SimpleX MCP turn", error)
   }
   return {}
+}
+
+// spec: spec/architecture.md#hook-turn
+async function postTurn(client: HookDeps["client"], request: TurnRequest, retryMs: number): Promise<void> {
+  await client.ensureService(version)
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await client.request("POST", "/turn", request)
+      return
+    } catch (error) {
+      if (!(error instanceof SocketError && error.status === unknownSession) || attempt === turnAttempts) throw error
+      await new Promise(resolve => setTimeout(resolve, retryMs))
+    }
+  }
 }
 
 // spec: spec/architecture.md#hook-ask
@@ -325,8 +338,8 @@ function inputPreview(tool: string, fields: {[field: string]: unknown}): string 
 async function eventFields(input: TurnInput, at: number, readMs: number, env: NodeJS.ProcessEnv): Promise<Partial<TurnRequest> | undefined> {
   switch (input.hook_event_name) {
     case "Stop": {
-      const {model, usage} = await answerRecord(input, readMs)
-      return {model: input.to_model ?? model, usage}
+      const {model, figures} = await answerRecord(input, readMs)
+      return {model: input.to_model ?? model, usage: figures?.usage, toolUses: figures?.toolUses, monitor: input.agent_id === undefined ? runningMonitors(input.background_tasks) : undefined}
     }
     case "StopFailure":
       return {answer: undefined, failure: await failureOf(input, readMs, env)}
@@ -343,7 +356,7 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
       if (input.agent_id !== undefined) return agentStep(input)
       if (input.tool_name === "Agent" || input.tool_name === "Workflow") return leadTask(input)
       const step = stepOf(input)
-      return step === undefined ? undefined : {step}
+      return step === undefined ? undefined : {step, monitor: monitorStart(input)}
     }
     case "SubagentStart":
       return agentStart(input, readMs)
@@ -387,45 +400,51 @@ async function menuOpen(env: NodeJS.ProcessEnv, ms: number): Promise<boolean> {
 }
 
 // spec: spec/architecture.md#hook-answermodel
-async function answerRecord({transcript_path: path, prompt_id: id, last_assistant_message: message}: TurnInput, readMs: number): Promise<{model?: string; usage?: string}> {
+async function answerRecord({transcript_path: path, prompt_id: id, last_assistant_message: message}: TurnInput, readMs: number): Promise<{model?: string; figures?: TurnFigures}> {
   const answer = message?.trim()
-  if (!path || !answer) return {}
-  const last = await findInTranscript(path, answer, answerReads, readMs, tail => {
-    const text = tail.toString()
-    const entry = lastAnswer(text)
-    return entry?.text === answer ? {...entry, tail: text} : undefined
-  })
-  if (last?.model === undefined) return {}
-  const {usage} = last.entry.message ?? {}
-  const answeredAt = timeOf(last.entry)
-  const measured = id !== undefined && usage !== undefined && !Number.isNaN(answeredAt)
-  return {model: last.model, usage: measured ? await turnUsage(path, id, {at: answeredAt, usage}, last.tail) : undefined}
+  if (!path) return {}
+  const last = answer
+    ? await findInTranscript(path, answer, answerReads, readMs, tail => {
+        const text = tail.toString()
+        const entry = lastAnswer(text)
+        return entry?.text === answer ? {...entry, tail: text} : undefined
+      })
+    : undefined
+  const usage = last?.model === undefined ? undefined : last.entry.message?.usage
+  const answeredAt = timeOf(last?.entry)
+  const measured = usage === undefined || Number.isNaN(answeredAt) ? undefined : {at: answeredAt, usage}
+  return {model: last?.model, figures: id === undefined ? undefined : await turnUsage(path, id, measured, last?.tail ?? "")}
 }
 
 // spec: spec/architecture.md#hook-turnusage
-async function turnUsage(path: string, promptId: string, answer: AnswerUsage, tail: string): Promise<string | undefined> {
-  let usage = usageOf(tail, promptId, answer)
+async function turnUsage(path: string, promptId: string, answer: AnswerUsage | undefined, tail: string): Promise<TurnFigures | undefined> {
+  let figures = usageOf(tail, promptId, answer)
   for (const bytes of usageTailBytes) {
-    if (usage !== undefined) return usage
-    usage = usageOf((await readTail(path, bytes).catch(() => Buffer.alloc(0))).toString(), promptId, answer)
+    if (figures !== undefined) return figures
+    figures = usageOf((await readTail(path, bytes).catch(() => Buffer.alloc(0))).toString(), promptId, answer)
   }
-  return usage
+  return figures
 }
 
 // spec: spec/architecture.md#hook-turnusage
-function usageOf(tail: string, promptId: string, {at, usage}: AnswerUsage): string | undefined {
+function usageOf(tail: string, promptId: string, answer: AnswerUsage | undefined): TurnFigures | undefined {
   const lines = tail.split("\n")
   const first = lines.findIndex(line => line.includes(promptId) && startsTurn(transcriptEntry(line), promptId))
-  const ms = first === -1 ? NaN : at - timeOf(transcriptEntry(lines[first]))
-  if (Number.isNaN(ms)) return undefined
+  if (first === -1) return undefined
   const output = new Map<unknown, number>()
+  const toolUses = new Set<unknown>()
   for (const line of lines.slice(first + 1)) {
-    const entry = line.includes('"type":"assistant"') ? transcriptEntry(line) : undefined
+    const result = line.includes('"tool_result"') && line.includes(promptId)
+    const entry = result || line.includes('"type":"assistant"') ? transcriptEntry(line) : undefined
     if (entry?.type === "assistant" && entry.isSidechain !== true && entry.message?.model !== syntheticModel) output.set(entry.message?.id, count(entry.message?.usage?.output_tokens))
+    if (entry?.type === "user" && entry.isSidechain !== true && entry.promptId === promptId) for (const toolUse of toolResultIds(entry.message?.content)) toolUses.add(toolUse)
   }
+  const ms = answer === undefined ? NaN : answer.at - timeOf(transcriptEntry(lines[first]))
+  if (answer === undefined || Number.isNaN(ms)) return {toolUses: toolUses.size}
   const written = [...output.values()].reduce((sum, tokens) => sum + tokens, 0)
+  const {usage} = answer
   const context = count(usage.input_tokens) + count(usage.cache_creation_input_tokens) + count(usage.cache_read_input_tokens)
-  return `${duration(ms)} · ${tokenCount.format(written)} output tokens · ${tokenCount.format(context)} tokens in context`
+  return {toolUses: toolUses.size, usage: `${duration(ms)} · ${tokenCount.format(written)} output tokens · ${tokenCount.format(context)} tokens in context`}
 }
 
 // spec: spec/architecture.md#hook-turnusage
@@ -542,7 +561,8 @@ function recordKind(record: TranscriptEntry, id: string | undefined, text: strin
   const origin = record.type === "attachment" ? (record.attachment?.origin ?? (record.attachment?.commandMode === "task-notification" ? {kind: "task-notification"} : undefined)) : record.origin
   const note = noteOf(origin, record.turnOrigin, text)
   const midTurn = record.type !== "user" || (id !== undefined && record.promptId !== id)
-  return {typed: origin?.kind === "human", ...(note === undefined ? {} : {note: small(shortened(note))}), ...(note?.startsWith(stopMark) ? {alert: true} : {}), ...(midTurn ? {midTurn} : {})}
+  const takenAt = record.type === "user" && midTurn ? timeOf(record) : NaN
+  return {typed: origin?.kind === "human", ...(note === undefined ? {} : {note: small(shortened(note))}), ...(note?.startsWith(stopMark) ? {alert: true} : {}), ...(midTurn ? {midTurn} : {}), ...(Number.isNaN(takenAt) ? {} : {takenAt})}
 }
 
 // spec: spec/architecture.md#hook-noteof
@@ -623,7 +643,7 @@ function stepOf({tool_use_id: id, tool_name: tool, agent_id: agent, hook_event_n
   if (id === undefined || tool === undefined || agent !== undefined || tool.startsWith(pluginTools)) return undefined
   const text = shortened(stepText(tool, fields, cwd))
   if (event === "PreToolUse") return {id, text: small(text)}
-  if (event === "PostToolUse" && fields.run_in_background === true) return {id, text: small(`${text} (in background)`), end: true}
+  if (event === "PostToolUse" && (fields.run_in_background === true || tool === "Monitor")) return {id, text: small(`${text} (in background)`), end: true}
   const outcome = event === "PostToolUse" ? "" : interrupted === true ? " ⏹️" : " ❌"
   return {id, text: small(`${text}${outcome}${ms === undefined ? "" : ` ${duration(ms)}`}`), end: true}
 }
@@ -680,9 +700,16 @@ function figures(tokens: unknown, steps: unknown, ms: unknown): Pick<TaskEnd, "t
   return {tokens: of(tokens), steps: of(steps), ms: of(ms)}
 }
 
-// spec: spec/architecture.md#hook-stepof
-function small(text: string): string {
-  return `!- ${text.replaceAll("!", "ǃ")}!`
+// spec: spec/architecture.md#hook-monitors
+function monitorStart({hook_event_name: event, tool_name: tool, tool_input: fields = {}, tool_response: response = {}}: TurnInput): MonitorEvent | undefined {
+  const {taskId} = response
+  return event === "PostToolUse" && tool === "Monitor" && fields.ws !== undefined && typeof taskId === "string" ? {start: taskId} : undefined
+}
+
+// spec: spec/architecture.md#hook-monitors
+function runningMonitors(tasks: unknown): MonitorEvent | undefined {
+  if (!Array.isArray(tasks)) return undefined
+  return {running: tasks.flatMap((task: {id?: unknown; type?: unknown} | null) => (task?.type === "monitor" && typeof task.id === "string" ? [task.id] : []))}
 }
 
 // spec: spec/architecture.md#hook-stepof
@@ -762,6 +789,11 @@ function textOf(content: unknown): string {
   if (typeof content === "string") return content.trim()
   if (!Array.isArray(content)) return ""
   return content.flatMap((part: {type?: unknown; text?: unknown} | null) => (part?.type === "text" && typeof part.text === "string" ? [part.text] : [])).join("\n").trim()
+}
+
+// spec: spec/architecture.md#hook-turnusage
+function toolResultIds(content: unknown): unknown[] {
+  return Array.isArray(content) ? content.flatMap((part: {type?: unknown; tool_use_id?: unknown} | null) => (part?.type === "tool_result" ? [part.tool_use_id] : [])) : []
 }
 
 // spec: spec/api.md#plugin-commands

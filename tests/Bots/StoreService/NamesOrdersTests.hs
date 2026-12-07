@@ -135,7 +135,7 @@ import StoreService.Names.Signatures (AgreedTerms (..), NameCommandTag (..), Ord
 import StoreService.Names.Store
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.Unavailable (ListRefusal (..), addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable, unavailableName)
-import StoreService.Names.View (PaidWith (PWInvoice), PhaseView (PVClosed, PVCommitted, PVEnded, PVFailed, PVHeld, PVRegistered, PVScreening, PVTaken, PVUnpaid),RegistrationView (..), Signing (SAwaiting, SLapsed, SSigned), ToSign (TSRead, TSUnread), addressText, phaseView, readToSign, registrationView, toRegistrationView)
+import StoreService.Names.View (PaidWith (PWInvoice), PhaseView (PVClosed, PVCommitted, PVEnded, PVFailed, PVHeld, PVRegistered, PVScreening, PVTaken, PVUnpaid), RegistrationView (..), Signing (SAwaiting, SLapsed, SSigned), ToSign (TSRead, TSUnread), addressText, phaseView, readToSign, registrationView, toRegistrationView)
 import StoreService.Orders (Release (..), cancelNameInvoices, cancelOpenInvoice, expireOverdue, finishScreening, settleOrder, settleOrderAs)
 import StoreService.Providers.BitcoinNode (scriptHash)
 import StoreService.Poller (cleanupInterval, cleanupReadsPerPass, cleanupUnpaid, drainHints, newPollerEnv, newReadHints, queueReadHint, runOnePass, unpaidRetention)
@@ -145,7 +145,7 @@ import StoreService.Providers (Funded (..), OrderDraft (..), PaymentSignal (..),
 import StoreService.Sanctions (ListedAddress (..), ListedHash (..), Sanctions (..), SanctionsList (..), Screening (..), newSanctions, parseSanctions, sanctionsPass, screenOwner)
 import StoreService.Store.Invoices (CreateError (..), InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), OverdueInvoice (..), createInvoiceRows, getInvoice, getInvoiceByProviderRef, overdueInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, newWaiters)
-import StoreService.Web.Http (HttpEnv (..), Limit (..), codeLimit, invoicesLimit, takeToken)
+import StoreService.Web.Http (HttpEnv (..), Limit (..), codeLimit, invoicesLimit, saltedKey, takeToken)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Codes (codeCheckHandler)
 import StoreService.Web.Names.Orders (Invoicing (..), legacyCodeOrderHandler)
@@ -1994,26 +1994,27 @@ testCeilingQueues = withOrders $ \ctx -> withSettings (saleIn (-60)) ctx $ \ctx'
   nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
 
 testWaitingPerAddress :: IO ()
-testWaitingPerAddress = waitingCapped waitingPerAddress (const True)
+testWaitingPerAddress = waitingCapped waitingPerAddress "198.0.8.1"
 
 testWaitingPerNetwork :: IO ()
-testWaitingPerNetwork = waitingCapped waitingPerNetwork ((== 2) . T.count ".")
+testWaitingPerNetwork = waitingCapped waitingPerNetwork "198.0.8"
 
 testWaitingStaleAddress :: IO ()
-testWaitingStaleAddress = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cIps, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
+testWaitingStaleAddress = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cIps, cWeb, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
   let stale = [RegistrationId $ "stale-" <> tshow n | n <- [1 .. waitingPerAddress]]
-  atomically $ writeTVar ssWaiting $ M.fromList [("198.0.8.1", stale), ("198.0.8", [])]
+      salted = saltedKey (weHttp cWeb)
+  atomically $ writeTVar ssWaiting $ M.fromList [(salted "198.0.8.1", stale), (salted "198.0.8", [])]
   rid <- writeIORef cIps 7 >> waited ctx' aliceOrder
   nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
 
-waitingCapped :: Int -> (Text -> Bool) -> IO ()
-waitingCapped cap counted = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cIps, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
+waitingCapped :: Int -> Text -> IO ()
+waitingCapped cap counted = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cIps, cWeb, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
   let filler n = RegistrationId $ "filler-" <> tshow n
       fillerOrder n = order ("fillername" <> tshow n) (fromIntegral n)
       fillerReg n = NewRegistration {nrgId = filler n, nrgOwner = ownerB, nrgOrder = fillerOrder n, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB (fillerOrder n) (OTInvoice btc 10000), nrgListsAt = Nothing}
       fillers = [1 .. cap - 1]
   aliceRid <- writeIORef cIps 7 >> waited ctx' aliceOrder
-  keys <- filter counted . M.keys <$> readTVarIO ssWaiting
+  let keys = [saltedKey (weHttp cWeb) counted]
   withTransaction cStore $ \db -> forM_ fillers $ \n -> createWaitingRegistration db (fillerReg n) btc 10000 Nothing orderTime
   atomically $ modifyTVar' ssWaiting $ \m -> foldr (\key -> M.insert key (map filler fillers <> [aliceRid])) m keys
   writeIORef cIps 7
