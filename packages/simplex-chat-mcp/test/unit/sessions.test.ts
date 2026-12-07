@@ -3608,6 +3608,53 @@ describe("Main group", () => {
     ])
   })
 
+  it("shows working after Claude's answer at a step of Claude, a prompt added to a turn and a prompt taken as a turn, keeps agents working across a dialog, and shows working for a record whose time is not a number", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const states: (string | undefined)[] = []
+    const show = async (status: string, statusUpdatedAt: unknown = now - 60_000): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt}))
+      await hub.showSessions()
+      states.push(one.stateLine())
+    }
+    const added = "Also check the docs."
+    await one.turn({id: id1, at: now - 50_000, answer: "Two teammates review the diff."})
+    await show("busy")
+    await one.turn({id: id1, at: now - 45_000, step: {id: "t1", text: "💻 Merge the reviews"}})
+    await show("busy")
+    await one.turn({id: id1, at: now - 40_000, answer: "Merged."})
+    await show("busy")
+    one.onMessage(event(groupChat(group(20, "1 · one", self)), item(5, added, {type: "groupRcv", groupMember: invitedAlice})))
+    await one["delivery"]
+    await one.turn({id: id1, at: now - 35_000, prompt: added, typed: false, midTurn: true})
+    await show("busy")
+    await one.turn({id: id1, at: now - 30_000, answer: "Checked."})
+    await show("busy")
+    await one.turn({id: id1, at: now - 31_000, prompt: "Run the tests.", typed: false, midTurn: true, takenAt: now - 25_000})
+    await show("busy")
+    await one.turn({id: id1, at: now - 20_000, answer: "Tests pass."})
+    await show("busy")
+    await show("waiting", now - 15_000)
+    await show("busy", now - 10_000)
+    await show("busy", String(now - 60_000))
+    expect(states).toEqual([
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+      "🤖 1 · one: agents working",
+      "⛔️ 1 · one: waiting for you in Claude Code",
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+    ])
+  })
+
   it("shows the title, the account, the model, the effort, the goal state and the recap of a session in its message, and the details and the recap in its group's descriptions", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)

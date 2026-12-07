@@ -225,6 +225,7 @@ export class Session {
   private statusLineReports = false
   private turns: {at: number; item: T.ChatItem | null; added?: true}[] = []
   private answeredAt = -Infinity
+  private steppedAt = -Infinity
   private requested?: Mode
   private hostDeclined: boolean
   private writer?: (line: AttachLine) => void
@@ -348,7 +349,7 @@ export class Session {
     }
     await recordStatus(this.record).then(
       status => {
-        this.claudeStatus = status
+        this.claudeStatus = keepSinceAcrossDialog(this.claudeStatus, status)
       },
       error => {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") this.claudeStatus = undefined
@@ -413,7 +414,7 @@ export class Session {
 
   // spec: spec/api.md#session-board
   private answered(): boolean {
-    return this.answeredAt > Math.max(this.claudeStatus?.since ?? Infinity, this.turnStart(Infinity) ?? -Infinity)
+    return this.answeredAt > Math.max(this.claudeStatus?.since ?? Infinity, this.steppedAt, ...this.turns.map(({at}) => at))
   }
 
   // spec: spec/api.md#session-group-profile
@@ -755,6 +756,7 @@ export class Session {
     const streamed = startsTurn || answer !== undefined ? this.endTexts(at ?? Infinity, answer, started, answer?.trim() === "" ? undefined : end) : undefined
     const quoted = answer === undefined ? undefined : this.turnQuote(at ?? Infinity)
     if (answer !== undefined) this.answeredAt = Math.max(this.answeredAt, at ?? Date.now())
+    if (step !== undefined) this.steppedAt = Math.max(this.steppedAt, at ?? Date.now())
     const matched = prompt === undefined ? [] : this.pushedIn(prompt)
     if (prompt !== undefined && (midTurn !== true || matched.length > 0) && (at ?? Date.now()) >= this.answeredAt) this.turns.push({at: at ?? Date.now(), item: matched[0]?.item ?? null, ...(startsTurn ? {} : {added: true as const})})
     if (takenAt !== undefined && takenAt >= this.answeredAt) this.turns.push({at: takenAt, item: null})
@@ -1845,6 +1847,13 @@ async function recordStatus(path: string): Promise<RecordStatus | undefined> {
   } finally {
     await file.close()
   }
+}
+
+// spec: spec/architecture.md#hub-session-readrecord
+function keepSinceAcrossDialog(previous: RecordStatus | undefined, read: RecordStatus | undefined): RecordStatus | undefined {
+  if (previous === undefined || read === undefined) return read
+  const dialog = (previous.status === "busy" && read.status === "waiting") || (previous.status === "waiting" && read.status === "busy")
+  return dialog ? {...read, since: previous.since} : read
 }
 
 // spec: spec/architecture.md#hub-session-readrecord
