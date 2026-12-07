@@ -28,6 +28,8 @@ import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Time.Clock (getCurrentTime)
 import Data.Word (Word8, Word32)
+import Database.SQLite.Simple (Only (..))
+import qualified Database.SQLite.Simple as SQL
 import Foreign.C
 import Foreign.Marshal.Alloc (alloca, mallocBytes)
 import Foreign.Marshal.Utils (copyBytes)
@@ -54,6 +56,7 @@ import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Types (AgentUserId (..), Profile (..))
 import Simplex.Messaging.Agent.Client (AgentClient (..))
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..), Env (..))
+import Simplex.Messaging.Agent.Store.Interface (DBOpts (..), closeDBStore, createDBStore)
 import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConfirmation (..))
 import qualified Simplex.Messaging.Agent.Store.SQLite.DB as DB
 import qualified Simplex.Messaging.Crypto as C
@@ -61,7 +64,7 @@ import Simplex.Messaging.Crypto.File (CryptoFile(..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (dropPrefix, sumTypeJSON)
-import System.Directory (copyFile)
+import System.Directory (copyFile, doesFileExist)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, hSetFileSize, utf8, withBinaryFile)
 import System.IO.Error (tryIOError)
@@ -79,6 +82,7 @@ mobileTests = do
     it "start new chat without user" testChatApiNoUser
     it "start new chat with existing user" testChatApi
     it "should set queue size via C API" testChatMigrateInitQueueCApi
+    it "should refuse pending migrations without applying them via C API" testChatMigrateInitRefuseCApi
     it "should encrypt/decrypt WebRTC frames" testMediaApi
     it "should encrypt/decrypt WebRTC frames via C API" testMediaCApi
     describe "should read/write encrypted files via C API" $ do
@@ -202,6 +206,21 @@ testChatMigrateInitQueueCApi ps = do
     agentQSize `shouldBe` 65536
   where
     jsonStr = LB.unpack . J.encode
+
+testChatMigrateInitRefuseCApi :: TestParams -> IO ()
+testChatMigrateInitRefuseCApi ps = do
+  let dbPrefix = tmpPath ps </> "1"
+      chatDb = dbPrefix <> chatSuffix
+  Right st <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) (init migrations) (MigrationConfig MCError Nothing)
+  closeDBStore st
+  cPath <- newCString dbPrefix
+  cKey <- newCString ""
+  cConfirm <- newCString "error"
+  r <- alloca $ \ctrlPtr -> peekCAString =<< cChatMigrateInitKey cPath cKey 1 cConfirm 1 ctrlPtr
+  json <- either fail pure $ J.eitherDecode (LB.pack r)
+  writeFixture "api/migrations/upgrade" $ stableJSON json
+  SQL.withConnection chatDb (`SQL.query_` "SELECT count(1) FROM migrations") `shouldReturn` [Only (length migrations - 1)]
+  doesFileExist (dbPrefix <> agentSuffix) `shouldReturn` False
 
 testMediaApi :: HasCallStack => TestParams -> IO ()
 testMediaApi ps = do
