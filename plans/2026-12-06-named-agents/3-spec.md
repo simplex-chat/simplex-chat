@@ -2,7 +2,7 @@
 
 Part 3 of the plan, for the agents who implement the change and the reviewers of its code. Rules: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
 
-Parts 1 and 2 decide every item; the owner's answers to Q16 to Q19 are D27 to D30.
+Parts 1 and 2 decide every item; the owner's answers to Q16 to Q19 and Q21 are D27 to D31; Q22 and Q23 are open.
 
 Code is in `packages/simplex-chat-mcp`, read at master `32095e85f`, which has `ep/plugin-goal` (#8479) merged. The API of the hooks module is read from the declarations of Claude Code 2.1.311 (`claude-code.d.ts` of its skill `plugin-authoring`, early access, D17). The hook inputs of named agents are the facts of `plans/2026-11-14-mcp-teammate-profiles.md` on the branch `ep/mcp-teammate-steps`, recorded with Claude Code 2.1.325; fact F3 is read from the code of Claude Code 2.1.311:
 
@@ -20,7 +20,7 @@ What these sources do not state is recorded in a real session before the commit 
 | Detail | Decision | Follows from |
 |---|---|---|
 | role of an agent | read from its record at SubagentStart: `taskKind` `in_process_teammate` → teammate, named by the record's `name`, else `agent_type`; another `taskKind` → no agent, as on master; a non-blank `name` → named agent; else unnamed subagent | R9, R7, facts 3, F1 |
-| names in posts | `@` and `viewName(name)` in every post: progress titles, marks, `→` lines, lines between agents, `⛔` lines, `forwarded to` and the question; `viewName` quotes a name with white space or a final punctuation mark, as the grammars of 4.5 read it | R10, R11 |
+| names in posts | `@` and `viewName(name)` in every post: progress titles, marks, `→` lines, lines between agents, `⛔` lines and `forwarded to`; `viewName` quotes a name with white space or a final punctuation mark, as the grammars of 4.5 read it | R10, R11 |
 | title of a progress message | `🤖 @NAME · DESCRIPTION` for a named agent and a teammate; `🤖 TYPE · DESCRIPTION` for a subagent, as on master | D13, R7 |
 | idle line | `idle since HH:MM UTC · N steps · X tokens`; HH:MM of `Agent.changedAt`, in 24 hours, in UTC | D13, D29, mockup 1-05 |
 | clock of a working named agent | from its start, or from its last resumption | R9 |
@@ -41,17 +41,13 @@ What these sources do not state is recorded in a real session before the commit 
 | notes of agents' prompts | `✉️ Message from NAME` of a teammate's message is no longer posted; the note of a peer prompt, `✉️ Message from NAME` or `📋 Report from subagent NAME`, is not posted when its sender, `origin.name` else `origin.from`, is a known agent (`referencedAgent`), whose message or report is posted in full | D14, R10; F2 |
 | leading names | the grammar of 4.5; names compared in lower case, by `toLowerCase` | D15, D21, R11 |
 | order of the checks of one leading name | a mention, then a known agent, then a member's or Claude's name, else unknown: a typed name of both an agent and a member is the agent's | R11, D18, D21, D30 |
+| an unknown leading name | the message goes to Claude, as on master, also when an agent's name is among the leading names; the plugin posts nothing | R16, D31 |
 | Claude named beside agents | a message whose leading names include an agent's and Claude's, by mention or by name: the agents get it, and Claude gets the copy without a turn, as for a member named beside them | D20, D26, D30 |
 | known agents | the newest named agent or teammate of each name, `KnownAgent` `{id, name, role}`, in the order of the names' first starts, in the group's data (`SessionGroupData.agents`) for the session's life; written at a start whose name is new, or whose name had another agent, and at no other event; a name's entry is replaced by a newer agent of that name and is kept after its agent ends, since a message resumes a stopped agent (F3) | R15, D28 |
-| a session with named agents | the group's data has a known agent | R12, D28 |
 | the agents of a post | read from the first line of the replied item when Claude's core sent it, `quotedItem.chatDir` `groupSnd` with an `itemId`, by `postNames` (4.5), each name looked up among the known agents; the quoted text is the replying member's copy of Claude's item (`QuotedMsg.content`; `getChatItemQuote_` of `Store/Messages.hs` sets `CIQGroupSnd` and finds the item by its shared message ID) | R2, D23, D28 |
 | a post of Claude that starts as a mark | read as the post of the agent it names, as members read it | R2 |
 | a known agent after a restart of the service | its first event other than a start, with no card of its ID, starts its card from the group's data, titled `🤖 @NAME`, as its description is in its record only; then the event applies | R9, D28 |
-| close agents | edit distance of the names in lower case at most 2 and at most a third of the longer name, rounded up; or the typed name, of 3 characters or more, starts the agent's name | D16, D24 |
-| the question | `@NAME is not an agent of this session. Did you mean @A?`; several names `@A, @B or @C`; the close agents, or every known agent, in the order of the names' first starts; a reply to the held message, without a priority | D19, D24, D25 |
-| a confirming reaction | 👍 or ✅ on the newest question of a held message, by any member who can send, with one close agent; every question is read by its text (`isHeldQuestion`), so no reaction on a question reaches Claude, and a reaction on an earlier question, asked before an edit of its message or before a restart of the service, sends nothing | D24, D27 |
-| a held message ends | at its sending on, at its edit to Claude, at its deletion, or behind 100 newer held messages | R12, R13 |
-| edits | an edit of a message routed to Claude, to agents or held is routed by its new text when the text changed | D23 |
+| edits | an edit of a message routed to Claude or to agents is routed by its new text when the text changed | D23 |
 | `forwarded to` | `forwarded to @A, @B`, small, as mockups 1-05 and 1-06 show it; the agents that got it, one reply per delivery, priority -1 | D8, D25 |
 | deliveries | each delivery has an ID, `Delivery.id`, made by `randomUUID()` of `crypto`, so that a report from before a restart of the service names no delivery of the new service; an edit of a message for agents is a new delivery; a report settles its own delivery only | D17, D23, D28 |
 | wait for the results | 30 s; an agent without a result counts as refused | D17 |
@@ -214,13 +210,6 @@ interface SessionGroupData {
 type Addressing =
   | {to: "claude"}
   | {to: "agents"; agents: [AgentRef, ...AgentRef[]]}
-  | {to: "held"; name: string}
-
-interface Held {
-  question: number
-  suggested?: AgentRef
-  message: T.AChatItem
-}
 
 interface Sending {
   id: string
@@ -284,7 +273,6 @@ export function shortened(note: string): string
 // control.ts
 export function leadingNames(text: string): string[]
 export function postNames(text: string): string[]
-export function isHeldQuestion(text: string): boolean
 class Control {
   isMemberName(name: string): boolean
 }
@@ -294,7 +282,6 @@ export function isRefusedEdit(error: unknown): boolean
 
 // hub.ts
 class Session {
-  private readonly held: Map<number, Held>
   private readonly sending: Map<string, Sending>
   private agentOrder: Promise<void>
   private get known(): KnownAgent[]
@@ -308,19 +295,13 @@ class Session {
   private deliverToAgents(ci: T.AChatItem, text: string, member: T.GroupMember, ciFile: T.CIFile | undefined, replyTo: ReplyTo | undefined, kind: "message" | "edit", to: [AgentRef, ...AgentRef[]]): Promise<void>
   private settle(sending: Sending, report: DeliveryReport | undefined): void
   private promptClaude(sending: Sending, sent: AgentRef[], refused: AgentRef[]): Promise<void>
-  private hold(ci: T.AChatItem, text: string, name: string): Promise<void>
   private postAgent(name: string, post: AgentPost): void
   private postStop(name: string, reason: string): void
   private onAgents(agent: AgentEvent | undefined, task: TaskEnd | undefined, workflow: WorkflowRun | undefined, at: number): Card | undefined
   private postCard(card: Card): void
   private showCard(card: Card, now: number): Promise<unknown> | undefined
-  onReaction(event: CEvt.ChatItemReaction): void
   onUpdate(ci: T.AChatItem): void
-  onDeleted(ci: T.AChatItem): void
 }
-function closeAgents(name: string, agents: AgentRef[]): AgentRef[]
-function editDistance(a: string, b: string): number
-function questionText(name: string, agents: AgentRef[]): string
 function sessionDataOf(customData: object | undefined): SessionGroupData | undefined
 function knownAgentsOf(value: unknown): [KnownAgent, ...KnownAgent[]] | undefined
 
@@ -383,11 +364,10 @@ export function deliveryIn(reply: McpReply): Delivery | undefined
 | `AgentPost.to` | the name of the known agent that the message is for |
 | `KnownAgent` | a named agent's or a teammate's `agent_id`, name and role, from its card at its start (`knownAgent`) |
 | `SessionGroupData.agents` | the known agents of section 0, in the group's data under `sessionKey`, beside `goal`; absent while the session has none |
-| `Addressing.held.name` | the first unknown leading name, in its typed letter case, without `@` and quotes |
-| `Held` | by the item of the held message, the newest 100; `question` the item of its newest question; `suggested` the close agent, when `closeAgents(name, known)` has one agent; `message` the held message, its newest edit |
+| `Addressing` | `claude` for a message with an unknown leading name, also beside an agent's name (D31) |
 | `Sending` | by `id`, the delivery's ID; `timer` the wait of 30 s |
 
-`Run` and `Idle` replace `Live.end`, so an idle subagent, an idle named background agent and an idle workflow can't be represented; an idle teammate's time is `changedAt`, held once. `AgentRole` gives `type` to a subagent only, and `toolUse` to no teammate. `NamedAgent` has a name, so `knownAgent` is total and `Spoken` admits a post only for a named agent or a teammate. `KnownAgent` has no subagent role, and `SessionGroupData.agents` is absent or non-empty, so "no known agent" has one value. `Held` holds one question per held message, so a reaction on an earlier question finds no entry. The first variant of `DeliveryReport` has `copyRefused?: undefined`, so a report with a refused result and `copyRefused` can't be represented, and `report.copyRefused` is read on both variants. The types of other concepts are unchanged: a prompt for Claude stays `AttachLine.prompt`, a parsed command stays `Command`.
+`Run` and `Idle` replace `Live.end`, so an idle subagent, an idle named background agent and an idle workflow can't be represented; an idle teammate's time is `changedAt`, held once. `AgentRole` gives `type` to a subagent only, and `toolUse` to no teammate. `NamedAgent` has a name, so `knownAgent` is total and `Spoken` admits a post only for a named agent or a teammate. `KnownAgent` has no subagent role, and `SessionGroupData.agents` is absent or non-empty, so "no known agent" has one value. The first variant of `DeliveryReport` has `copyRefused?: undefined`, so a report with a refused result and `copyRefused` can't be represented, and `report.copyRefused` is read on both variants. The types of other concepts are unchanged: a prompt for Claude stays `AttachLine.prompt`, a parsed command stays `Command`.
 
 ## 2. State machines
 
@@ -556,61 +536,21 @@ postStop(name, reason):                           chained on agentOrder
 
 `cardText` of an agent: the title of section 0; ended: the title with `STATUS M:SS · N steps · X tokens`, then `shortened(firstLine(result))`; idle: the idle line of section 0, with the time of `changedAt`; working: as on master. `agentsLine` counts the working cards of `agents.working()` and the working agents of workflows, and the stalls among working agents only, so an idle teammate is in neither count.
 
-### 2.2 A held message
+### 2.2 Addressing
 
-The state is the entry of `Session.held` by the item of the held message, or no entry.
-
-```mermaid
-stateDiagram-v2
-  [*] --> held: route, an unknown leading name, a session with named agents, question posted
-  held --> held: edit, still an unknown name, the question again
-  held --> [*]: edit to agents, sent on
-  held --> [*]: 👍 or ✅ of a member on its newest question, one close agent, sent on
-  held --> [*]: edit to Claude, a prompt marked edited
-  held --> [*]: deleted, or 100 newer held messages
-```
-
-| From | Event | Condition | To | Action |
-|---|---|---|---|---|
-| none | `route` | `addressing` is `held` | held | `prompted` gets the text; the question, quoting the message; the entry with the question's item and `suggested` |
-| none | `route` | the core refuses the question | none | the refusal, by `postRefusal` |
-| held | edit with another text | `addressing` is `held` | held | a new question; the entry with its item, its `suggested` and the edit |
-| held | edit with another text | `addressing` is `agents` | none | `deliverToAgents`, as a message marked edited, with its file |
-| held | edit with another text | `addressing` is `claude` | none | a prompt marked edited, with its file, by `deliver` |
-| held | 👍 or ✅ on its question | any member who can send, `suggested` set | none | `deliverToAgents` to `suggested`, as a message (D27) |
-| held | 👍 or ✅ on its question | `suggested` unset: several or no close agents | held | none (D27) |
-| held | another reaction on its question | | held | none (D27) |
-| any | a reaction on an earlier question: of a message asked again, sent on, deleted, or held before a restart of the service | Claude's item, `isHeldQuestion` | unchanged | none (D27) |
-| held | a reply to the question | | held | the reply to Claude, as any message |
-| held | `chatItemsDeleted` of the held message | | none | none |
+A message's route has no state of its own: `route` reads the message, the known agents and the members. A message with an unknown leading name goes to Claude, as on master (D31). A reaction and a deletion are handled as on master.
 
 Pseudocode, on the delivery chain (`Session.queue`):
 
 ```
 route(ci, text, member, file, replyTo, kind):
   isUser(member) → return
-  held.delete(item)
   addressing(ci.chatItem):
     claude → if await deliver(ci, text, member, file, replyTo, kind) and resumable(goal): resumeGoal(goal)
     agents → deliverToAgents(ci, text, member, file, replyTo, kind, addressing.agents)
-    held   → hold(ci, text, addressing.name)
 
 onUpdate, in master's queue, route in place of prompt:
-  earlier ← prompted.get(item); earlier and earlier ≠ text →
-    route(ci, text, member, held.has(item) ? ci.chatItem.file : none, replyTo(ci), "edit")       (D22: the file of a held message reached nobody)
-
-hold(ci, text, name):
-  prompted.set(item, text), bounded
-  close ← closeAgents(name, known)
-  question ← post([{text: questionText(name, close.length > 0 ? close : known)}], item)
-  held.set(item, {question, suggested: close.length === 1 ? close[0] : none, message: ci}), bounded
-
-onReaction, after the emoji check of master, which keeps the reactions of members who can send:
-  the reacted item is not Claude's (groupSnd), or not isHeldQuestion(its text) → as on master
-  queue:
-    entry ← the entry of held whose question is the reacted item
-    entry, entry.suggested, emoji 👍 or ✅ → held.delete(the item of entry.message); deliverToAgents(entry.message, its text, its sender, its file, replyTo(entry.message), "message", [entry.suggested])
-  no reaction on the plugin's question reaches Claude (D27)
+  earlier ← prompted.get(item); earlier and earlier ≠ text → route(ci, text, member, none, replyTo(ci), "edit"), as master passes no file for an edit
 ```
 
 `addressing(item)`:
@@ -619,15 +559,14 @@ onReaction, after the emoji check of master, which keeps the reactions of member
 names ← leadingNames(text of item)
 names is empty → agents ← repliedAgents(item.quotedItem); agents ? {to: agents, agents} : {to: claude}
 mentions ← item.mentions, by their keys in lower case
-found ← [], unknown ← none
+found ← []
 for name of names, compared in lower case:
   mentions has name                → next
   agent ← agentNamed(known, name)  → add agent to found once; next          (D30: an agent before a member of its name)
   control.isMemberName(name)       → next
-  unknown ← unknown ?? name, as typed
-unknown and known not empty → {to: held, name: unknown}
-found not empty             → {to: agents, agents: found}
-else                        → {to: claude}
+  else                             → return {to: claude}                    (D31: an unknown name, also beside an agent's)
+found not empty → {to: agents, agents: found}
+else            → {to: claude}
 
 repliedAgents(quote):                                                        (D28)
   quote is none, quote.chatDir is not groupSnd, or quote.itemId is none → none
@@ -640,8 +579,8 @@ flowchart TD
   L -- "none" --> R{"a reply to a post of Claude whose first line names known agents?"}
   R -- "yes" --> A["agents of the post"]
   R -- "no" --> C["Claude, as on master"]
-  L -- "each: mention, known agent, member or Claude, else unknown (D30)" --> U{"an unknown name, and a known agent in the group's data?"}
-  U -- "yes" --> H["held, the question"]
+  L -- "each: mention, known agent, member or Claude, else unknown (D30)" --> U{"an unknown name among them?"}
+  U -- "yes, Claude asks who was meant or passes it on (D31)" --> C
   U -- "no" --> F{"an agent among them?"}
   F -- "yes" --> A
   F -- "no" --> C
@@ -831,26 +770,27 @@ sequenceDiagram
   P->>L: notifications/claude/channel, meta pass_on
 ```
 
-A held message:
+A misspelt name (D31):
 
 ```mermaid
 sequenceDiagram
   participant A as alice
   participant K as core of Claude
   participant S as service, Session
+  participant P as session server
+  participant L as Claude, the lead
   A->>K: @reviwer what about Android?
   K->>S: newChatItems
-  Note over S: addressing: held, close reviewer
-  S->>K: @reviwer is not an agent of this session. Did you mean @reviewer?, quoting it
-  alt alice edits the name
+  Note over S: addressing: an unknown name, claude
+  S->>P: attach line {prompt: {...}}, as on master
+  P->>L: notifications/claude/channel
+  alt the agent is clear to Claude
+    L->>L: SendMessage to reviewer; the step line → @reviewer: SUMMARY
+  else Claude asks who was meant, and alice edits the name
     A->>K: edit: @reviewer what about Android?
     K->>S: chatItemUpdated
     Note over S: onUpdate, route, addressing: agents
-    S->>S: deliverToAgents, edited
-  else alice, or another member who can send, reacts 👍 or ✅ on the question (D27)
-    A->>K: reaction on the question
-    K->>S: chatItemReaction
-    S->>S: deliverToAgents to reviewer
+    S->>P: attach line {delivery: {..., edited: true}}
   end
 ```
 
@@ -981,14 +921,14 @@ The module's fallbacks: a failed or erroring poll is repeated, its report kept; 
 | `notifications/claude/channel` | `meta.pass_on` | `prompt.passOn`, joined with `, `, for a prompt with `passOn` |
 | `notifications/claude/channel` | `meta.delivered_to` | `prompt.delivered`, joined with `, `, for a prompt with `delivered` |
 
-Paragraph appended to `channelInstructions` after the goals, after an empty line:
+Paragraph inserted into `channelInstructions` before the goal paragraph, which starts with ``A member can give you a goal with /goal.``, with an empty line before and after it, as approved (D31):
 
 ```
-Members can write to the named agents of this session: teammates, and agents that you started with a name.
-A message that starts with an agent's name after `@`, or that replies to a message of an agent, is delivered to that agent by the plugin.
-You get a copy of it in your conversation, without a turn. The copy starts with "A copy of a message" and names the agents. You need not pass it on.
-A message with `delivered_to` was delivered by the plugin to those agents. You need not pass it on to them.
-When Claude Code refuses the plugin's delivery, you get the message as a prompt with `pass_on`: the names of the agents that did not get it. Pass it on to each of them with SendMessage, and name its sender in your message.
+Members can write to your named agents and teammates:
+- A message that starts with `@NAME` (one or more names of your agents), or that replies to an agent's message in the group, goes to those agents. The plugin sends it to them itself. You get a copy marked as already delivered: do not pass it on.
+- When the plugin cannot send it, you get the message with the agents' names to pass it on: send it to them.
+- A message that starts with an `@name` of no agent and no member comes to you. It may be a misspelt agent's name: ask who was meant, or pass it on when the agent is clear.
+- Your agents' messages are posted in the group as `@NAME: …`.
 ```
 
 ### 4.5 Leading names and the names of a post
@@ -1042,21 +982,8 @@ word      = one or more characters other than white space, ",", ":", "@", "'", "
 | `!- ⛔ @tester stopped: You've hit your weekly limit!` | `tester` |
 | `!- forwarded to @reviewer, @tester!` | `reviewer`, `tester` |
 | `!- 🤖 general-purpose · Explore the code!` | none |
-| `@reviwer is not an agent of this session. Did you mean @reviewer?` | none |
 
 `Control.isMemberName(name)`: a current member of the group (`memberCurrent`), or Claude's own membership, with that display name in lower case.
-
-`closeAgents(name, agents)`: with `name` and each agent's name `n` in lower case, the agents whose `n` has `editDistance(name, n) <= 2` and `editDistance(name, n) <= ceil(max(length) / 3)`, or starts with `name` when `name` has 3 characters or more. `editDistance` is the Levenshtein distance of characters (insert, delete, substitute).
-
-`questionText(name, agents)`: `@` and `viewName(name)`, then ` is not an agent of this session. Did you mean `, the agents as `@A`, `@A or @B`, `@A, @B or @C`, then `?`.
-
-`isHeldQuestion(text)`: the whole text has the form that `questionText` writes, with the `name` of `leadingNames`; the agents are not parsed, so any agent's name matches:
-
-```
-question = name " is not an agent of this session. Did you mean " one or more characters other than a line break "?"
-```
-
-As a pattern: `/^@(?:'[^'\n]+'|[^\s,:@']+) is not an agent of this session\. Did you mean [^\n]+\?$/`. It is true for `@reviwer is not an agent of this session. Did you mean @reviewer?` and `@'code reviwer' is not an agent of this session. Did you mean @'code reviewer', @tester or @Reviewer?`, and false for every other first line of the table of `postNames`.
 
 ### 4.6 Texts for agents and for Claude
 
@@ -1101,7 +1028,6 @@ The attribute lines `reply_to`, `reply_to_from`, `file` and `edited` only when t
 | an agent's message to another | `@FROM → @TO: SUMMARY` (D29) | yes | -1 | none | TO |
 | stop | `⛔ @NAME stopped: REASON` | yes | 1 | none | the agent, when known |
 | forwarded | `forwarded to @A, @B` | yes, as mockups 1-05 and 1-06 | -1 | the message | A, B |
-| question | `@NAME is not an agent of this session. Did you mean @A?` | no | none | the held message | none |
 | not running | `Session N is not running.` | no | 1 | the message | none |
 
 ### 4.8 Calls to the core
@@ -1116,7 +1042,7 @@ The attribute lines `reply_to`, `reply_to_from`, `file` and `edited` only when t
 
 ## 5. Storage
 
-The known agents are stored in the group's data: the custom data of the session group in Claude's core, under `sessionKey`, as `agents` beside `goal` (`SessionGroupData`). `apiSetGroupCustomData` writes Claude's core only (`Commands.hs`, `APISetGroupCustomData`), so members do not receive them. `saveAgent` writes them at a start of a named agent or a teammate whose name is new, or whose name had another agent; steps, messages, ends and later starts of known agents write nothing, and no write is made per post: `repliedAgents` reads the agents of a post from its text, and `isHeldQuestion` reads a question from its text. The cards, `held` and `sending` are kept in the service's memory only, as the cards of master.
+The known agents are stored in the group's data: the custom data of the session group in Claude's core, under `sessionKey`, as `agents` beside `goal` (`SessionGroupData`). `apiSetGroupCustomData` writes Claude's core only (`Commands.hs`, `APISetGroupCustomData`), so members do not receive them. `saveAgent` writes them at a start of a named agent or a teammate whose name is new, or whose name had another agent; steps, messages, ends and later starts of known agents write nothing, and no write is made per post: `repliedAgents` reads the agents of a post from its text. The cards and `sending` are kept in the service's memory only, as the cards of master.
 
 ```mermaid
 flowchart LR
@@ -1124,11 +1050,11 @@ flowchart LR
   W -- "yes" --> GD[("group's data: agents")]
   W -- "no" --> N["no write"]
   GD -- "sessionDataOf, at the service's start" --> K["known agents"]
-  K --> AD["addressing: @NAME, the replied post's names, held names"]
+  K --> AD["addressing: @NAME, the replied post's names"]
   Q["the replied post's first line, from quotedItem"] --> AD
 ```
 
-A restart of the service: its stop ends every live progress message with ⏹️, as on master (`Hub.stop`, `endLive`); at its start, `sessionDataOf` reads the known agents, so `@NAME` and a reply to an earlier post of an agent reach the same agents, and unknown names are held; the first later event of a known agent starts its card again (section 0). Held messages and deliveries in progress are lost: a 👍 on an earlier question sends nothing and reaches no one, as `isHeldQuestion` reads it, an edit of a message from before the restart reaches neither Claude nor an agent, as on master, and a delivery without its report shows no `forwarded to`.
+A restart of the service: its stop ends every live progress message with ⏹️, as on master (`Hub.stop`, `endLive`); at its start, `sessionDataOf` reads the known agents, so `@NAME` and a reply to an earlier post of an agent reach the same agents, and unknown names go to Claude; the first later event of a known agent starts its card again (section 0). Deliveries in progress are lost: an edit of a message from before the restart reaches neither Claude nor an agent, as on master, and a delivery without its report shows no `forwarded to`.
 
 A new Claude Code process of the session, as after `claude --resume`: the last detach of the earlier process ended the progress messages with ⏹️, as on master (`onAttach` of `service.ts`, `endLive`); the known agents stay; `@NAME` is delivered to the stored ID by `$.session.send`, and Claude Code resumes the agent from its transcript (F3), or refuses, and Claude then gets the message with `pass_on` (D17, D28); a resumed agent continues on its own progress message while the service runs, as its events are newer than its card's `changedAt`.
 
@@ -1147,15 +1073,15 @@ A new Claude Code process of the session, as after `claude --resume`: the last d
 | `src/hook.ts` | `isPrompt` | a user row whose text starts with the first line of Claude's copy (4.6) is no prompt |
 | `src/messages.ts`, `src/hook.ts` | `firstLine`, `shortened`, `maxNote` | moved to `messages.ts`, exported, imported by `hook.ts`, `agents.ts` and `hub.ts` |
 | `src/agents.ts` | `Live`, `Run`, `Idle`, `Agent`, `NamedAgent`, `KnownAgent`, `Workflow`, `AgentPost`, `Spoken`, `Agents`, `isNamed`, `knownAgent`, `agentNamed`, `referencedAgent`, `withAgent`, `knownAgentStart`, `messageSummary`, `cardText`, `agentText`, `workflowText`, `agentsLine`, `stalledFor` | section 2.1; `end` of master read from `run`; events applied by `at` and `changedAt` |
-| `src/control.ts` | `leadingNames`, `postNames`, `isHeldQuestion`, `Control.isMemberName` | 4.5 |
+| `src/control.ts` | `leadingNames`, `postNames`, `Control.isMemberName` | 4.5 |
 | `src/main-group.ts` | `isRefusedEdit` | exported |
-| `src/hub.ts` | constants | `deliveryWaitMs = 30_000`, `heldConfirmations = ["👍", "✅"]` |
+| `src/hub.ts` | constants | `deliveryWaitMs = 30_000` |
 | `src/hub.ts` | `SessionGroupData`, `sessionDataOf`, `knownAgentsOf` | `agents`, parsed at the service's start: entries with a string `id`, a non-blank string `name` and the role `named` or `teammate`; absent when none parses |
-| `src/hub.ts` | `Addressing`, `Held`, `Sending`, `closeAgents`, `editDistance`, `questionText` | section 1, 4.5; `held` bounded by master's `bounded`, 100 |
+| `src/hub.ts` | `Addressing`, `Sending` | section 1 |
 | `src/hub.ts` | `Session.onAgents`, `known`, `saveAgent`, `readAgents`, `showCard`, `postAgent`, `postStop` | 2.1; `postAgent` and `postStop` chain their posts on `agentOrder`, in the order of the requests; `showCard` deletes the old item of a progress message posted anew |
 | `src/hub.ts` | `Session.turn` | 2.1: `onAgents` with the request's `at`, the stop line of `task.limit`, the step of the lead's `message`, the note's condition with `peer` |
 | `src/hub.ts` | `Session.afterAnswer` | the reminder held while `agents.working()` has a card |
-| `src/hub.ts` | `Session.pass`, `onUpdate`, `route`, `addressing`, `repliedAgents`, `hold`, `onReaction`, `onDeleted` | 2.2; `pass` and `onUpdate` call `route` in place of `prompt`, and `onUpdate` passes the file of a held message; `onDeleted` drops a held message |
+| `src/hub.ts` | `Session.pass`, `onUpdate`, `route`, `addressing`, `repliedAgents` | 2.2; `pass` and `onUpdate` call `route` in place of `prompt` |
 | `src/hub.ts` | `Session.groupMessage`, `deliver`, `deliverToAgents`, `delivered`, `settle`, `promptClaude` | 2.3; the delivery's ID by `randomUUID` of `crypto` |
 | `src/service.ts` | `SessionLike.delivered`, `Service.routes`, `onAttach` | `POST /delivery`; `delivery` lines only to the writers of `entry.pid` |
 | `src/session.ts` | `Deliveries`, `deliveriesTool`, `deliveryPollMs`, `deliveryGapMs`, `reportAttempts`, `reportRetryMs`, `noHooksModule`, `deliveryTexts`, `deliveryReportOf`, `ServiceLink.delivered`, `startSession`, `channelNotification`, `channelInstructions` | 4.2, 4.4, 4.6; `reportAttempts = 15`, `reportRetryMs = 1_000` |
@@ -1165,9 +1091,9 @@ A new Claude Code process of the session, as after `claude --resume`: the last d
 | `test/unit/fixtures.ts` | `FakeChat`'s message items | the quoted item's `chatDir` and text, beside its `itemId` |
 | `test/unit/spec.test.ts` | the files of `// spec:` lines | `src/*.ts` and `hooks/*.ts` |
 | `spec/api.md` | 4.1, 4.3, 4.5, 4.6, new anchors `named-agents`, `addressing` | the tool `deliveries`, the posts of 4.7, addressing, `pass_on` and `delivered_to`, the channel paragraph, `/delivery`, the `delivery` line |
-| `spec/architecture.md` | 8.1, 8.2 rows, 8.3, plugin files | anchors `hub-session-addressing`, `hub-session-held`, `hub-session-deliveries`, `hub-session-knownagents`, `agents-knownagents`, `control-leadingnames`, `control-postnames`, `session-deliveries`, `protocol-delivery`, `hooks-delivery`; the rows of the changed declarations; the known agents in the group's data; the hooks module in the system diagram |
+| `spec/architecture.md` | 8.1, 8.2 rows, 8.3, plugin files | anchors `hub-session-addressing`, `hub-session-deliveries`, `hub-session-knownagents`, `agents-knownagents`, `control-leadingnames`, `control-postnames`, `session-deliveries`, `protocol-delivery`, `hooks-delivery`; the rows of the changed declarations; the known agents in the group's data; the hooks module in the system diagram |
 | `spec/flows.md` | `## 45. Named agents in the session group` | the flows of section 3 |
-| `REFERENCE.md` | new `### Named agents` after `### Goals`; `### Sessions and their groups` | what the group shows, how to address an agent, the question, Claude's copy, the prompts with `pass_on` and `delivered_to`, the agents' names kept across restarts; the board's count |
+| `REFERENCE.md` | new `### Named agents` after `### Goals`; `### Sessions and their groups` | what the group shows, how to address an agent, a misspelt name, Claude's copy, the prompts with `pass_on` and `delivered_to`, the agents' names kept across restarts; the board's count |
 | `TESTING.md` | `### Automated tests`, `### Checks in a real session` | the tests of section 7 |
 
 Each new declaration in `src/` and `hooks/` gets its `// spec: spec/FILE.md#ANCHOR` line, which `test/unit/spec.test.ts` checks.
@@ -1179,14 +1105,14 @@ Each new declaration in `src/` and `hooks/` gets its `// spec: spec/FILE.md#ANCH
 | Rule | File | `it` | Checks |
 |---|---|---|---|
 | R1, R11 | `sessions.test.ts` | delivers a member's message that starts with @NAME of a named agent to that agent, and of a teammate in any letter case | the attach line `{delivery: {text, from, item, id, to: [{id, name}]}}`; no `prompt` line |
-| R2 | `sessions.test.ts` | delivers a reply without leading names to the agents that the first line of the replied post of Claude names: its marked message and the second part of a long one, its progress message, the → line to it, another agent's line to it, its ⛔ line, and the forwarded reply, to both agents of one of two | `to` of each delivery line; a `prompt` line for a reply to the question, to Claude's answer, to a member's message that starts with `*@reviewer:*`, and to a post of Claude that names no known agent |
+| R2 | `sessions.test.ts` | delivers a reply without leading names to the agents that the first line of the replied post of Claude names: its marked message and the second part of a long one, its progress message, the → line to it, another agent's line to it, its ⛔ line, and the forwarded reply, to both agents of one of two | `to` of each delivery line; a `prompt` line for a reply to Claude's answer, to a member's message that starts with `*@reviewer:*`, and to a post of Claude that names no known agent |
 | R2 | `commands.test.ts`, `describe("postNames")` | reads the names of the second table of 4.5 | the names |
 | R3 | `sessions.test.ts` | replies forwarded to @NAME, small and silent, quoting the message, once every agent got it | `forwarded to @reviewer, @tester` as `small`, priority -1, `quotedItemId` |
 | R4 | `sessions.test.ts` | passes a message refused for an agent, or without a report in 30 s, to Claude once, with pass_on of those agents and delivered_to of the others, and forwarded to the others | `{prompt: {..., passOn: ["tester"], delivered: ["reviewer"]}}` once; `forwarded to @reviewer`; a mocked clock |
 | R4, D23 | `sessions.test.ts` | settles a message and its edit, made before the first report, each on its own report | two delivery lines with different `id`s; the first sent, the second refused: `forwarded to` for the first, a `prompt` with `passOn` for the second |
 | R4, D9 | `sessions.test.ts` | gives Claude the message with delivered_to when the report has copyRefused (D27) | `{prompt: {..., delivered: ["reviewer"]}}`; `forwarded to @reviewer` |
 | R4 | `sessions.test.ts` | passes a reaction to an agent's post to Claude only | `prompt` line with the emoji; no `delivery` line |
-| R4 | `sessions.test.ts` | receives the file of a message to an agent and puts its path in the delivery, also for a held message sent on by an edit (D22) | `file` of each line |
+| R4 | `sessions.test.ts` | receives the file of a message to an agent and puts its path in the delivery (D22) | `file` of the line |
 | R4 | `sessions.test.ts` | replies Session N is not running to a message for an agent while Claude Code is not attached | the post, priority 1, quoting the message; no `delivery` line |
 | R4 | `delivery.test.ts` | sends the agent's text to each agent, appends Claude's copy once all got it, none when one refused, and reports them at the next poll | `send` calls with `{agentId}`; one `append`; the `report` of the next `call` |
 | R4 | `delivery.test.ts` | reports a refused or rejected append as copyRefused, and logs it | `report.copyRefused`; the `$.ui.log` text |
@@ -1198,7 +1124,7 @@ Each new declaration in `src/` and `hooks/` gets its `// spec: spec/FILE.md#ANCH
 | R4 | `session.test.ts` | returns none to an older call of deliveries when a newer one comes, and to a cancelled call | `{}` for each |
 | R4 | `session.test.ts` | retries POST /delivery on 409, as hook turn retries /turn | two 409 replies, then 200: three requests |
 | R4 | `session.test.ts` | drops a report with empty results, or with copyRefused beside a refused result | no `POST /delivery` |
-| R4 | `session.test.ts` | lists deliveries with its description, sends pass_on and delivered_to for a prompt with passOn and delivered, and tells Claude in the channel instructions how messages to agents reach it | `tools/list`; `meta.pass_on`, `meta.delivered_to`; `instructions` |
+| R4 | `session.test.ts` | lists deliveries with its description, sends pass_on and delivered_to for a prompt with passOn and delivered, and has the paragraph of 4.4 in the channel instructions, before the goal paragraph (D31) | `tools/list`; `meta.pass_on`, `meta.delivered_to`; `instructions` |
 | R4 | `service.test.ts` | passes the report of POST /delivery to the session, writes a delivery line only to the attachment of the session's process, and refuses POST /delivery with 409 for an unknown session and 503 while stopping | the fake session's `delivered`; the lines of two attachments; the statuses |
 | R5 | review | the diff changes no file outside `packages/simplex-chat-mcp` and `plans/` | `git diff --stat` of the pull request |
 | R6, R10 | `sessions.test.ts` | posts an agent's message to Claude and its report in full as *@NAME:* TEXT, silent, every part marked, and the result of its turn unless it repeats its last text | `*@reviewer:* …` priority -1; a long text in two parts, each marked and within the message limit; the repeated result not posted |
@@ -1219,25 +1145,20 @@ Each new declaration in `src/` and `hooks/` gets its `// spec: spec/FILE.md#ANCH
 | R10 | check 4 | the plugin's own delivery gets no → line; the hub gets no step for `$.session.send`, so a unit test of this rule can't fail | the group in a real session |
 | R11 | `commands.test.ts`, `describe("leadingNames")` | reads the names of the table of 4.5 | the names |
 | R11 | `sessions.test.ts` | addresses by leading names: a mention, a member's or Claude's name in any letter case, or no name to Claude; an agent with a member, Claude or a mention to the agent, Claude with the copy only; a typed name of both an agent and a member to the agent; What did @reviewer find? to Claude (D30) | `prompt` or `delivery` lines; no `prompt` line beside a `delivery` line |
-| R11, R13 | `sessions.test.ts` | routes an edit by its new text: @reviewer edited to @tester delivers the new text to tester, marked edited, and an unchanged text passes nothing | `delivery` line `edited` |
-| R12 | `sessions.test.ts` | holds a message with an unknown leading name and asks with the close agent, the close agents or every agent, quoting it, without a priority, and holds nothing in a session without named agents | the question texts; no `prompt` line |
-| R12, R13 | `sessions.test.ts` | asks again when a held message is edited to another unknown name, and sends nothing for a 👍 on the first question | a second question; no `prompt` or `delivery` line |
-| R13 | `commands.test.ts`, `describe("isHeldQuestion")` | reads the two questions of 4.5 as questions, and no other first line of the table of `postNames` | `true`, `false` |
-| R12 | `sessions.test.ts` | drops a held message when it is deleted | a 👍 on its question after the deletion: no `delivery` line |
-| R12 | `sessions.test.ts` | drops the oldest held message behind 100 newer ones | a 👍 on its question: no `delivery` line |
-| R12 | `sessions.test.ts` | counts a mention whose member left the group | `mentions` without `memberRef`: a `prompt` line |
-| R13 | `sessions.test.ts` | sends a held message on after an edit of the name by a member below admin, or after a 👍 or ✅ of any member with one close agent (D27); passes a reply to the question to Claude; and passes no reaction on the question to Claude, with several close agents or after the message was sent on (D27) | the lines in order |
+| R11, R16 | `sessions.test.ts` | routes an edit by its new text: @reviewer edited to @tester delivers the new text to tester, marked edited; @reviwer, which reached Claude, edited to @reviewer delivers it to reviewer; an unchanged text passes nothing | `prompt` line, then `delivery` line `edited` |
+| R11 | `sessions.test.ts` | counts a mention whose member left the group: @alice beside @reviewer reaches reviewer | `mentions` without `memberRef`: a `delivery` line |
+| R16 | `sessions.test.ts` | passes a message with a leading name of no agent, no member and no mention to Claude, also beside an agent's name, and posts nothing | a `prompt` line; no `delivery` line; no post |
 | R14 | `agents.test.ts` | counts no idle teammate as working or stalled | `agentsLine` |
 | R14 | `sessions.test.ts` | shows the working named agents on the board without idle teammates | `boardSession().text` |
 | R15 | `agents.test.ts` | finds a known agent by its name in any letter case, and by its ID only as a reference; keeps the known agents unchanged for a known agent, replaces a name's entry in place for another ID, and appends a new name | `agentNamed`, `referencedAgent`; `withAgent`, none for no change |
 | R15, D28 | `sessions.test.ts` | saves the known agents in the group's data at a start of a new name or of another ID for a known name, and at no step, message, end or later start | the `customData` writes of `FakeChat` |
-| R15, D28 | `sessions.test.ts` | in a session made anew from the group's data, as after a restart of the service, delivers @NAME and a reply to an earlier post to the stored agent, holds an unknown name, passes a 👍 on a question of the earlier session object to no one, and starts a card titled 🤖 @NAME at the agent's first event | `delivery` lines; the question; no line for the 👍; the posted card |
+| R15, D28 | `sessions.test.ts` | in a session made anew from the group's data, as after a restart of the service, delivers @NAME and a reply to an earlier post to the stored agent, and starts a card titled 🤖 @NAME at the agent's first event | `delivery` lines; the posted card |
 | R15, D28 | `sessions.test.ts` | settles nothing for a report of a delivery that the session object did not make, as one from before a restart of the service | no post; no `prompt` line |
 | D20 | `hook.test.ts` | reads a user row that starts with the first line of Claude's copy as no prompt, so the tool uses of a turn and its prompt record are counted past it | `toolUses` with such a row |
 | goal D19 | `sessions.test.ts` | keeps a blocked goal blocked at a delivery to agents and at the prompt after a refused one, and resumes it at a message to Claude (D27) | no `▶️ Goal resumed` after `promptClaude`; `▶️ Goal resumed` after the message |
 | goal D34 | `sessions.test.ts` | holds the reminder while a named agent or a teammate works, and not while a teammate is idle | `↻` posts |
 | hooks | `plugin.test.ts` | the existing test of `hooks.json`, with `modules` of `["delivery.ts"]` and TeammateIdle | the file |
-| core | `test/e2e/service.test.ts` | an owner's @reviewer message after a teammate's start reaches the attach stream as a delivery line, a sent report posts forwarded to @reviewer, and @reviwer gets the question | real cores; the owner's view of the group |
+| core | `test/e2e/service.test.ts` | an owner's @reviewer message after a teammate's start reaches the attach stream as a delivery line, a sent report posts forwarded to @reviewer, and @reviwer reaches the attach stream as a prompt line | real cores; the owner's view of the group |
 
 Tests of master that change with the rules above:
 
@@ -1258,7 +1179,7 @@ The end-to-end harness runs the hooks and the session server without Claude Code
 2. Ask Claude to start a teammate `reviewer` that reads a file and reports to Claude. The group shows `🤖 @reviewer · …`, edited with its steps; its message in full as `@reviewer: …`, the mark bold; then `idle since HH:MM UTC`.
 3. Reply to that message. `forwarded to @reviewer` follows, small, and reviewer answers. While Claude is idle, Claude Code starts no turn: no opening message, no answer, the board stays `🔴 idle` (D20). Then ask Claude what you asked reviewer: Claude answers with the text. The transcript has the appended row, of type `user`, `isMeta` true, its text starting with the copy's first line; record its `origin` field.
 4. The group shows no `→` line for the plugin's own delivery (R10); this check is the test of that rule.
-5. `@reviwer hi`: the question. Edit it to `@reviewer hi`: forwarded. Again with a 👍 of another member on the question: forwarded.
+5. `@reviwer hi`: Claude gets it, and asks who was meant or passes it on to reviewer. Edit it to `@reviewer hi`: forwarded to reviewer.
 6. Before commit 4, with the probe module: press Esc in the terminal while Claude works, then call `$.session.send` to a teammate; record whether Claude Code refuses it, its `reason`, until when, and whether the teammate reads the message. After commit 4: Esc, then `@reviewer hi`: as recorded, Claude gets it with `pass_on="reviewer"`, the group shows `→ @reviewer: …` and no `forwarded to`.
 7. Ask Claude to start a named background agent; at its end, `✅` and its result; `@NAME continue` resumes it on its own progress message. Ask Claude to shut reviewer down: its progress message ends with `✅`; `@reviewer hi` resumes it, and its progress message shows it working again.
 8. Ask Claude to start an unnamed background subagent: its record has no `name`, and its progress message is `🤖 TYPE · DESCRIPTION`, as on master. A record with a `name` that Claude Code set itself is entered in `questions.md`, and the role is taken from the `name` of the lead's `Agent` call instead.
@@ -1276,7 +1197,7 @@ One pull request, `mcp: named agents in session groups, addressed by reply and @
 | 1 | the plan folder, parts 1 to 3 | |
 | 2 | `mcp: progress messages of named agents and teammates`: `protocol.ts` roles and events, `hook.ts` start, end and `isPrompt`, `agents.ts` runs, events by `at`, cards and board, the known agents' functions, the hub's cards, the known agents in the group's data and a known agent's card after a restart of the service, a refused edit's old item deleted, the 23-hour rule and the goal's reminder, `firstLine` and `shortened` moved, `isRefusedEdit` exported | R7, R9, R14, R15, D20, D28, goal D34 |
 | 3 | `mcp: named agents' messages, results and stops in full`: `hook.ts` messages, `peer`, `taskOf`, `agentFailure`, TeammateIdle in `hooks.json`; the hub's `postAgent`, `postStop`, the lead's arrow step; after check 10 | R6, R8, R10 |
-| 4 | `mcp: messages to named agents by reply and @name`: `leadingNames`, `postNames`, `isHeldQuestion`, `isMemberName`, addressing, `repliedAgents`, held messages, `sending`, `/delivery`, the session server's tool and texts, the hooks module, `modules` of `hooks.json`; after checks 6 and 9 | R1 to R4, R11 to R13, goal D19 |
+| 4 | `mcp: messages to named agents by reply and @name`: `leadingNames`, `postNames`, `isMemberName`, addressing, `repliedAgents`, `sending`, `/delivery`, the session server's tool, texts and channel instructions, the hooks module, `modules` of `hooks.json`; after checks 6 and 9 | R1 to R4, R11, R16, goal D19 |
 | 5 | `mcp: document named agents`: `spec/`, `REFERENCE.md`, `TESTING.md`, the end-to-end test | the end-to-end test, `spec.test.ts` |
 
 The owner confirms the types and signatures of section 1 before commit 2. After the merge and the box's sync, the running service is stopped, and each Claude Code session is started again, so that its session server has the tool `deliveries` and Claude Code loads the hooks module.

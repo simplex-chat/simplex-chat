@@ -2,7 +2,7 @@
 
 Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
 
-Status: for the owner's review as committed. Every question is answered, and the decisions in part 2 are approved: option D (D13, D14), its addressing (D9, D15, D16, D18, D19, D21, D23 to D26, D30), Claude's copy of a message to an agent (D20), what the agent gets (D22), a stopped teammate or a finished named agent resumed with a message (D17), what Claude gets when Claude Code cannot send or add a copy (D27), the agents' names across restarts (D28), and the lines between agents and the idle time (D29).
+Status: for the owner's review as committed. Q22 and Q23 are open; the decisions in part 2 are approved: option D (D13, D14), its addressing (D9, D15, D18, D21, D23, D25, D26, D30), a misspelt name sent to Claude (D31), Claude's copy of a message to an agent (D20), what the agent gets (D22), a stopped teammate or a finished named agent resumed with a message (D17), what Claude gets when Claude Code cannot send or add a copy (D27), the agents' names across restarts (D28), and the lines between agents and the idle time (D29).
 
 A named agent is an agent that Claude starts with a name: a teammate of an agent team, or a named background agent. Claude Code records both with a `name`; a teammate's record also has `taskKind` `in_process_teammate`, its team and its color. Unnamed subagents keep their progress messages (D10).
 
@@ -34,7 +34,7 @@ The line of a teammate's message is posted at the UserPromptSubmit hook of Claud
 | U3 | The owner, when Claude gives an agent a task or a message | Sees which agent Claude asked, and about what |
 | U4 | The owner, reading an agent's message | Replies to it, and the reply is delivered to that agent |
 | U5 | The owner, with an instruction for one agent | Writes `@name` and the message, and it is delivered to that agent |
-| U6 | The owner, after addressing an agent | Sees that the message was forwarded to it; for a mistyped name, the plugin asks which agent was meant, and after an edit of the name, or a 👍 or ✅ on the question when one agent is close, it sends the message on; Claude does not get it until then |
+| U6 | The owner, after addressing an agent | Sees that the message was forwarded to it; a message with a mistyped name reaches Claude, which asks which agent was meant or passes it on |
 | U7 | The owner, when an agent stops at an error or a usage limit | Gets an alert that names the agent |
 | U8 | The owner, when an agent ends | Sees that it ended, and its last result |
 | U9 | A member who opens the group later | Reads each agent's messages, attributed to it |
@@ -43,7 +43,7 @@ The line of a teammate's message is posted at the UserPromptSubmit hook of Claud
 
 ## 3. Product surface
 
-Four options. The mockup of each option shows the same minutes of one session: alice starts reviewer, reviewer reports two issues, alice replies to that report, and reviewer answers. D5 chose Claude's marked messages over A; D13 (Q2) and D14 (Q3) chose D over B and C; D29 set its lines between agents; D9, D15 to D28 and D30 set the addressing.
+Four options. The mockup of each option shows the same minutes of one session: alice starts reviewer, reviewer reports two issues, alice replies to that report, and reviewer answers. D5 chose Claude's marked messages over A; D13 (Q2) and D14 (Q3) chose D over B and C; D29 set its lines between agents; D9, D15, D17, D18, D20 to D23, D25 to D28, D30 and D31 set the addressing.
 
 In every option the core is unchanged (D3), and a message addressed to an agent reaches the agent and Claude, which is told that it need not pass the message on (D9). The plugin sends the message to the agent itself (D17) and replies `forwarded to @NAME`, silent (D8, D25); Claude's copy is added to Claude's conversation without a turn, so Claude reads it at its next turn, with no turn or alert of its own (D20).
 
@@ -112,7 +112,9 @@ Costs: with 20 agents at work, the end of the group is their progress messages, 
 
 ![Addressing](images/1-06-addressing.svg)
 
-A message whose leading `@names` include an agent's is addressed to the agents named, also when a member's or Claude's name or a mention is among them, as "@alice @reviewer ..." (D15, D26, D30). Without leading names, a reply to an agent's post is addressed to that agent; its posts are its marked messages, its progress message, Claude's `→ @NAME` line to it, another agent's `@SENDER → @NAME` line to it, its `⛔` stop alert and the plugin's `forwarded to @NAME` reply (D23, D29). An edit is routed by its new text: "@reviewer" edited to "@tester" sends the new text to tester, and reviewer keeps the earlier one (D23). Every other message reaches Claude only, as today, except a held message, so "What did @reviewer find?" stays Claude's.
+Callouts 4 to 8 of this mockup show held messages, which D31 replaced: such a message reaches Claude, as below.
+
+A message whose leading `@names` include an agent's is addressed to the agents named, also when a member's or Claude's name or a mention is among them, as "@alice @reviewer ..." (D15, D26, D30). Without leading names, a reply to an agent's post is addressed to that agent; its posts are its marked messages, its progress message, Claude's `→ @NAME` line to it, another agent's `@SENDER → @NAME` line to it, its `⛔` stop alert and the plugin's `forwarded to @NAME` reply (D23, D29). An edit is routed by its new text: "@reviewer" edited to "@tester" sends the new text to tester, and reviewer keeps the earlier one (D23). Every other message reaches Claude only, as today, so "What did @reviewer find?" stays Claude's.
 
 The plugin sends the message to each addressed agent (D17) and replies `forwarded to @NAME`, silent (D8, D25); a stopped teammate or a finished named agent is resumed with it. The agent gets the sender's name, the quoted line of a reply, the text and the path of the message's file; the sender is named in the text, since the agent reads it as Claude's. A reaction to an agent's post goes to Claude only, as today (D17, D22). Claude's copy is added to its conversation without a turn, also for "@alice @reviewer ...": Claude reads it at its next turn and is told that it need not pass it on (D9, D20, D26). When Claude Code refuses to send the plugin's message to an agent, as after Esc in the terminal until a person's next input, Claude gets the message once, as a prompt to pass it on to that agent, in place of the copy, and the sender sees Claude's turn and its `→ @NAME` line in place of `forwarded to` (D17). A Claude Code that cannot send the plugin's messages at all, as one without the plugin's hooks module, refuses each of them the same way. When Claude Code refuses to add Claude's copy, Claude gets the message as a prompt marked as already delivered, with a turn. A message to agents does not resume Claude's blocked or paused goal, also when Claude gets it as a prompt (D27).
 
@@ -120,7 +122,7 @@ The plugin keeps the agents' names in the group's data for the session's life, s
 
 A message that starts with a mention, or with the exact name of a member or of Claude, typed or picked from the `@` menu, reaches Claude, as "@Claude what next?" (D18, D21). In the mobile and desktop apps, a mention is made by picking a member from the `@` menu, and an `@name` typed without the menu is plain text ([GroupMentions.swift:195-225](../../apps/ios/Shared/Views/Chat/Group/GroupMentions.swift#L195-L225), [types.ts:1911](../../packages/simplex-chat-client/types/typescript/src/types.ts#L1911)); the terminal client makes a mention of a typed member's name ([Commands.hs:2686-2711](../../src/Simplex/Chat/Library/Commands.hs#L2686-L2711), [Internal.hs:359-366](../../src/Simplex/Chat/Library/Internal.hs#L359-L366)). An agent's name is always plain text, since agents are not members. A mention counts also when the core no longer finds its member. Letter case in names is ignored, and a typed name of both an agent and a member addresses the agent (D30).
 
-In a session with named agents, a message whose leading `@names` include one of no agent, no member and no mention is held: Claude does not get it (D16, D21). The plugin replies with a question, with normal priority, with no commands and no instruction (D19, D24, D25): "@reviwer is not an agent of this session. Did you mean @reviewer?", naming the close agents, or every agent of the session when none is close. When the person edits the name, the plugin sends the message on, also for members below admin, whose `/` commands are refused (D19, D23). With one close agent, any member's 👍 or ✅ on the question sends the message on to that agent; with several close agents or none, only an edit does. No reaction on the question reaches Claude; a reply "yes" to the question reaches Claude, as any other message (D23, D24, D27). Detail: in a session without named agents, nothing is held.
+A message whose leading `@names` include one of no agent, no member and no mention reaches Claude, as any message, also when an agent's name is among them; the plugin posts nothing. Such a name may be a misspelt agent's name: Claude asks who was meant, or passes the message on when the agent is clear. An edit of the name sends the new text to the agent, as any edit (D23). Claude's channel instructions describe this addressing (D31).
 
 ### The options side by side
 
@@ -172,11 +174,9 @@ How the plugin routes a person's message:
 ```mermaid
 flowchart TD
   M["a person's message, a reply, or an edit by its new text (D23)"] --> N{"its leading @names (D21)"}
-  N -- "an @word of no agent, no member and no mention among them, in a session with named agents" --> H["held: Claude does not get it, and the plugin asks, normal (D16, D19, D24, D25)"]
-  H -- "the person edits it" --> M
-  H -- "any member's 👍 or ✅ on the question, with one close agent (D24, D27)" --> S
+  N -- "an @word of no agent, no member and no mention among them: Claude asks who was meant, or passes it on (D31)" --> C["to Claude, as today"]
   N -- "at least one agent's name, the others members', Claude's or mentions (D26)" --> S
-  N -- "only members', Claude's or mentions, or any @word in a session without named agents" --> C["to Claude, as today"]
+  N -- "only members', Claude's or mentions" --> C
   N -- "none" --> R{"a reply to an agent's post? (D23)"}
   R -- "no" --> C
   R -- "yes" --> S{"for each agent: does Claude Code send it?"}
@@ -214,7 +214,7 @@ sequenceDiagram
   P->>G: Claude: "@reviewer: ANSWER", silent
 ```
 
-A held message and its edit:
+A misspelt name (D31):
 ```mermaid
 sequenceDiagram
   participant A as alice
@@ -222,22 +222,15 @@ sequenceDiagram
   participant L as Claude, the lead
   participant R as reviewer
   A->>P: "@reviwer what about Android?"
-  Note over P: held, Claude does not get it
-  P->>A: reply, normal: "@reviwer is not an agent of this session. Did you mean @reviewer?"
-  alt alice fixes the name (D19, D23)
+  P->>L: a prompt, as any message
+  alt the agent is clear to Claude
+    L->>R: SendMessage
+    P->>A: Claude: "→ @reviewer: SUMMARY"
+  else
+    L->>A: Claude's answer: who was meant?
     A->>P: edit: "@reviewer what about Android?"
-    P->>R: the message, as any message to an agent
+    P->>R: the new text, marked edited, as any message to an agent (D23)
     P->>A: reply, silent: "forwarded to @reviewer"
-  else one agent is close, and alice or another member confirms (D24, D27)
-    A->>P: 👍 or ✅ on the question
-    P->>R: the message, as any message to an agent
-    P->>A: reply, silent: "forwarded to @reviewer"
-  else the edit starts with a mention, a member's or Claude's name, or no @name (D23)
-    A->>P: edit
-    P->>L: a prompt, marked edited
-  else the edit still starts with an unknown @word (D23)
-    A->>P: edit
-    P->>A: reply: the question again
   end
 ```
 
@@ -272,11 +265,10 @@ Only rules that follow from part 2; a detail that the plan adds under them is ma
 | R8 (U7) | The stop of any agent is shown in the group. (D12) |
 | R9 (U1, U8, U11) | Each named agent has one progress message, as subagents, with `@name` in place of the type, moved to the end at each edit, silent. Between a teammate's turns, it shows `idle since HH:MM UTC`, without a clock and a stall warning, and stays in place; a named background agent ends with its turn. At its end, `✅` and its last result. A stopped teammate or a finished named agent, resumed with a message, shows working again. (D13, D17, D29) |
 | R10 (U2, U3, U7, U9) | An agent's message to Claude, a teammate's message to all teammates, and the result of each of its turns are posted in full, as Claude's message starting `@name:`, silent; a result that repeats the agent's last message is posted once. Claude's message to an agent is one small line with the summary, `→ @tester: SUMMARY`, and one agent's message to another names both, `@reviewer → @tester: SUMMARY`; a message that the plugin itself sends to an agent gets no such line, since the plugin's `forwarded to @NAME` reply stands for it, and a test in part 3 checks it. An agent's stop is `⛔ @name stopped: REASON`, important. Detail: each part of a message too long for one is marked. (D8, D14, D29) |
-| R11 (U4, U5, U11) | A message whose leading `@names` include an agent's is addressed to the agents named, also when a member's or Claude's name or a mention is among them; without leading names, a reply to an agent's post is addressed to that agent (R2). A message that starts with a mention, or with the exact name of a member or of Claude, typed or picked from the `@` menu, reaches Claude. Every other message reaches Claude only, except a held message (R12). An edit is routed by its new text: "@reviewer" edited to "@tester" sends the new text to tester, and reviewer keeps the earlier one. Letter case in names is ignored; a typed name of both an agent and a member addresses the agent. (D15, D18, D21, D23, D26, D30) |
-| R12 (U6) | In a session with named agents, a message whose leading `@names` include one of no agent, no member and no mention is held: Claude does not get it, and the plugin replies with a question, with normal priority, with no commands and no instruction: "@reviwer is not an agent of this session. Did you mean @reviewer?", naming the close agents, or every agent of the session when none is close. In the mobile and desktop apps, a mention is made by picking a member from the `@` menu, and an `@name` typed without the menu is plain text; the terminal client makes a mention of a typed member's name. A mention counts also when the core no longer finds its member. Detail: in a session without named agents, nothing is held. (D16, D18, D19, D21, D24, D25) |
-| R13 (U6) | When a person edits a held message to fix the name, the plugin sends it on to that agent, also for members below admin. With one close agent, any member's 👍 or ✅ on the plugin's question sends the held message on to that agent; with several close agents or none, only an edit does. No reaction on the question reaches Claude; a reply to the question reaches Claude, as any other message. (D19, D23, D24, D27) |
+| R11 (U4, U5, U11) | A message whose leading `@names` include an agent's is addressed to the agents named, also when a member's or Claude's name or a mention is among them; without leading names, a reply to an agent's post is addressed to that agent (R2). A message that starts with a mention, or with the exact name of a member or of Claude, typed or picked from the `@` menu, reaches Claude. In the mobile and desktop apps, a mention is made by picking a member from the `@` menu, and an `@name` typed without the menu is plain text; the terminal client makes a mention of a typed member's name. A mention counts also when the core no longer finds its member. Every other message reaches Claude only (R16). An edit is routed by its new text: "@reviewer" edited to "@tester" sends the new text to tester, and reviewer keeps the earlier one. Letter case in names is ignored; a typed name of both an agent and a member addresses the agent. (D15, D18, D21, D23, D26, D30) |
 | R14 (U1, U10) | On the board of "Claude Control", an idle teammate is counted neither as working nor as stalled, as its progress message shows no clock and no stall warning. (D13) |
 | R15 (U5, U11) | The plugin keeps each agent's name for the session's life, in the group's data, also after the agent ends and across a restart of the plugin's service or of Claude Code, so that a stopped teammate or a finished named agent can be resumed with a message; when Claude Code does not resume it, Claude passes the message on. The group's data is written only when the set of known agents changes. Detail: when two agents share one name, a message for that name goes to the newer one. (D17, D28) |
+| R16 (U6) | A message whose leading `@names` include one of no agent, no member and no mention reaches Claude, as any message, also when an agent's name is among them; the plugin posts nothing. Claude asks who was meant, or passes the message on when the agent is clear. Claude's channel instructions describe the addressing. (D31) |
 
 ## 6. System design
 
@@ -291,7 +283,7 @@ flowchart LR
   end
   subgraph S["plugin service"]
     AG["Agents: a progress message per agent"]
-    SE["Session: marked messages, the agents' names, held messages"]
+    SE["Session: marked messages, the agents' names, addressing"]
   end
   SS["session server"]
   N -- "hooks: start, tool steps, SendMessage, turn end" --> AG
@@ -444,18 +436,10 @@ interface SessionGroupData { // the group's data in Claude's core
 }
 
 type Addressing = // new
-  | {to: "claude"}
+  | {to: "claude"} // also for a leading name of no agent, no member and no mention (D31)
   | {to: "agents"; agents: [AgentRef, ...AgentRef[]]} // Claude gets a copy (D26, D30)
-  | {to: "held"; name: string} // the question names the close agents, or every agent when none is close (D24)
-
-interface Held { // new
-  question: number // the newest question
-  suggested?: AgentRef // the one close agent: any member's 👍 or ✅ on the question sends the message to it (D24, D27)
-  message: T.AChatItem
-}
 
 export class Session {
-  private readonly held: Map<number, Held> // new: by the held message's item
   private addressing(item: T.ChatItem): Addressing // new: a reply's agents are read from the first line of the replied post of Claude (D28)
 }
 ```
