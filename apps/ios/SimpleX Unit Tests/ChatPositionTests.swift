@@ -366,7 +366,7 @@ final class ChatPositionTests: XCTestCase {
     @MainActor
     private func applyItems() {
         let im = ChatModel.shared.im
-        scrollView.updateItemsKeepingPosition(MergedItems.create(im, []).items, itemAdded: im.itemAdded)
+        updateItemsKeepingPosition(scrollView, MergedItems.create(im, []).items, itemAdded: im.itemAdded)
         if im.itemAdded {
             im.itemAdded = false
         }

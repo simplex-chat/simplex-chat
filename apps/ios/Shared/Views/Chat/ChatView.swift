@@ -988,7 +988,7 @@ struct ChatView: View {
             }
             .onChange(of: im.reversedChatItems) { items in
                 mergedItems.boxedValue = MergedItems.create(im, revealedItems)
-                scrollView.updateItemsKeepingPosition(mergedItems.boxedValue.items, itemAdded: im.itemAdded)
+                updateItemsKeepingPosition(scrollView, mergedItems.boxedValue.items, itemAdded: im.itemAdded)
                 if im.itemAdded {
                     im.itemAdded = false
                 }
@@ -3492,20 +3492,19 @@ enum ContentFilter: CaseIterable {
     }
 }
 
-extension EndlessScrollView where ScrollItem == MergedItem {
-    func updateItemsKeepingPosition(_ items: [MergedItem], itemAdded: Bool) {
-        let atBottom = listState.firstVisibleItemIndex == 0
-        let sent = items.first?.id != listState.items.first?.id && items.first?.newest().item.chatDir.sent == true
-        if !atBottom && !listState.isScrolling && !listState.isAnimatedScrolling {
-            anchorOnTopVisibleItem(items)
-        }
-        updateItems(items)
-        if itemAdded {
-            if atBottom {
-                scrollToBottomAnimated()
-            } else if sent {
-                scroll(by: 34)
-            }
+func updateItemsKeepingPosition(_ scrollView: EndlessScrollView<MergedItem>, _ items: [MergedItem], itemAdded: Bool) {
+    let listState = scrollView.listState
+    let atBottom = listState.firstVisibleItemIndex == 0
+    let sent = items.first?.id != listState.items.first?.id && items.first?.newest().item.chatDir.sent == true
+    if !atBottom && !listState.isScrolling && !listState.isAnimatedScrolling {
+        scrollView.anchorOnTopVisibleItem(items)
+    }
+    scrollView.updateItems(items)
+    if itemAdded {
+        if atBottom {
+            scrollView.scrollToBottomAnimated()
+        } else if sent {
+            scrollView.scroll(by: 34)
         }
     }
 }
