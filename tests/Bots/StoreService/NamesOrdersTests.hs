@@ -222,6 +222,9 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "alerts once when a cancel expires an invoice a payment landed on while the provider was told" testCancelAlertsFunded
     it "queues an order settled while open and publishes its version" testSettlementQueues
     it "holds the name from payment: the name's other open invoices are cancelled at the provider and closed, and a new order of it is refused name_taken" testPaymentHoldsName
+    it "holds the name from a payment received in full, before its confirmations: the name's other open invoices are cancelled and closed, and a new order of it is refused name_taken" testReceivedHoldsName
+    it "settles the name to the order whose payment was received first, whichever settles first, the other ending taken" testEarlierPaymentWins
+    it "frees the name of an order whose received payment the provider closes" testClosedPaymentFreesName
     it "ends taken an order paid while another paid order holds its name, the money paid for it added to its balance" testSettledWhileHeld
     it "holds the name for a failed paid order: a new order of it is refused name_taken, and a payment for it ends taken" testFailedHoldsName
     it "holds the name from a code order's placement, cancelling the name's other open invoices" testCodeOrderHoldsName
@@ -2131,6 +2134,46 @@ testPaymentHoldsName = withOrders $ \ctx@Ctx {cStore = st, cWeb, cStub} -> do
   nrPhase <$> invoiceRegistration ctx bobInv `shouldReturn` OClosed ICCancelled
   fmap irStatus <$> getInvoice st bobInv `shouldReturn` Just ISExpired
   placeOrder ctx (bobOrder 3) `shouldReturn` refusedWith 409 "name_taken"
+
+received :: PaymentSignal
+received = SigFunded (rcv 10000 (Just "0.00156")) PaidInFull
+
+testReceivedHoldsName :: IO ()
+testReceivedHoldsName = withOrders $ \ctx@Ctx {cStore = st, cWeb, cStub} -> do
+  poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (weNameProviders cWeb) (poll $ weConfig cWeb)
+  (aliceInv, _) <- placed ctx aliceOrder
+  (bobInv, _) <- placed ctx (bobOrder 2)
+  aliceRef <- invoiceRef ctx aliceInv
+  bobRef <- invoiceRef ctx bobInv
+  atomicModifyIORef' cStub $ \s -> (s {ssInvoices = M.insert aliceRef received (ssInvoices s)}, ())
+  queueReadHint (weHints cWeb) aliceRef >> drainHints poller
+  nrPhase <$> invoiceRegistration ctx aliceInv `shouldReturn` OUnpaid aliceInv
+  fmap irStatus <$> getInvoice st aliceInv `shouldReturn` Just ISOpen
+  calls <- stubCalls cStub
+  [r | StubCancel r <- calls] `shouldBe` [bobRef]
+  nrPhase <$> invoiceRegistration ctx bobInv `shouldReturn` OClosed ICCancelled
+  placeOrder ctx (bobOrder 3) `shouldReturn` refusedWith 409 "name_taken"
+
+testEarlierPaymentWins :: IO ()
+testEarlierPaymentWins = withOrders $ \ctx -> do
+  (aliceInv, _) <- placed ctx aliceOrder
+  (bobInv, _) <- placed ctx (bobOrder 2)
+  settleNow ctx aliceInv received `shouldReturn` ISOpen
+  advance ctx 60
+  settleNow ctx bobInv received `shouldReturn` ISOpen
+  settleNow ctx bobInv settled `shouldReturn` ISPaid
+  nrPhase <$> invoiceRegistration ctx bobInv `shouldReturn` OTaken (addUTCTime 60 orderTime)
+  settleNow ctx aliceInv settled `shouldReturn` ISPaid
+  nrPhase <$> invoiceRegistration ctx aliceInv `shouldReturn` OQueued
+
+testClosedPaymentFreesName :: IO ()
+testClosedPaymentFreesName = withOrders $ \ctx -> do
+  (aliceInv, _) <- placed ctx aliceOrder
+  settleNow ctx aliceInv received `shouldReturn` ISOpen
+  placeOrder ctx (bobOrder 2) `shouldReturn` refusedWith 409 "name_taken"
+  settleNow ctx aliceInv (SigClosed (rcv 0 Nothing) PaidInPart) `shouldReturn` ISExpired
+  nrPhase <$> invoiceRegistration ctx aliceInv `shouldReturn` OClosed ICExpired
+  void $ placed ctx (bobOrder 3)
 
 testSettledWhileHeld :: IO ()
 testSettledWhileHeld = withOrders $ \ctx@Ctx {cStore = st} -> do

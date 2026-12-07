@@ -660,7 +660,7 @@ testSameSecondOrder = withServiceStore $ \st -> do
 testLabelRegistering :: IO ()
 testLabelRegistering = withServiceStore $ \st -> do
   let o = order "alicebakery" 1
-      holder = withTransaction st $ \db -> labelHolder db (ofLabelHash o)
+      holder = withTransaction st $ \db -> labelHolder db (ofLabelHash o) Nothing
   placePaid st "r2" ownerB (order "alicebakery" 2) (at 60) `shouldReturn` Right ()
   holder `shouldReturn` Nothing
   code <- issue st 1 usable

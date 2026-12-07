@@ -39,7 +39,7 @@ import StoreService.Config (PollConfig (..))
 import StoreService.Names.LateCredits (CreditOutcome (..), LateMoney (..), creditLateInvoice)
 import StoreService.Names.Phases (Phases, RegistrationId (..))
 import StoreService.Names.Store (CleanupKept (..), CreditAmount (..), LateAlert (..), LateCredit (..), LateCreditState (..), LateFigures (..), LatePending (..), LateSupport (..), claimLateAlert, creditCents, deleteUnpaidRegistration, lateAlertDue, latePending, uncreditedLateInvoices, unpaidCleanupCandidates)
-import StoreService.Orders (cancelNameInvoices, decide, expireOverdue, publishRegistration, settleOrder, signalReceived)
+import StoreService.Orders (cancelNameInvoices, decide, expireOverdue, paidInFull, publishRegistration, settleOrder, signalReceived)
 import StoreService.Providers (CryptoReceived (..), ListPass (..), PaymentSignal (..), Provider (..), ProviderError (..), Rate (..), Received (..), Uncreditable (..), expiresItself, isTimeout, providerErrorText, providerNamed, settleWindow, unitName)
 import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), byKind, currentSecond, getInvoice, getInvoiceByProviderRef, overdueInvoices, paymentHolds, productKind, unpaidRefs)
 import StoreService.Waiters (Waiters, publishPayment, waitingCount, waitingCountSTM)
@@ -305,13 +305,15 @@ moneyAfterPaid env now InvoiceRow {irProviderRef, irProduct, irPayment} signal
 settleMoved :: PollerEnv -> (InvoiceKind, PaymentProvider) -> UTCTime -> (Text, PaymentSignal) -> IO ()
 settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peNameProviders} account now (ref, signal) =
   getInvoiceByProviderRef peStore ref >>= \case
-    Just row@InvoiceRow {irInvoiceId, irStatus, irProvider, irProduct} | (productKind irProduct, irProvider) == account -> do
+    Just row@InvoiceRow {irInvoiceId, irStatus, irProvider, irProduct, irPayment} | (productKind irProduct, irProvider) == account -> do
       when (irStatus == ISPaid) $ moneyAfterPaid env now row signal
       when (isJust (decide irStatus signal)) $
         settleOrder peStore peWaiters pePhases irInvoiceId signal now >>= \status -> do
           reportSettled irProduct irStatus status
           case irProduct of
-            IPName rid | status == ISPaid && irStatus /= ISPaid -> cancelNameInvoices peStore peWaiters pePhases peNameProviders rid
+            IPName rid
+              | status == ISPaid && irStatus /= ISPaid -> cancelNameInvoices peStore peWaiters pePhases peNameProviders rid
+              | status == ISOpen && paidInFull signal && not (maybe False ipPaidInFull irPayment) -> cancelNameInvoices peStore peWaiters pePhases peNameProviders rid
             _ -> pure ()
           case (irProduct, accountProvider env account) of
             (IPName _, Just p) ->

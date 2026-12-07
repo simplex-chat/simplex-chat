@@ -1192,10 +1192,24 @@ getSaleOn db = maybeFirstRow' True (\(Only (BI saleOn)) -> saleOn) $ DB.query_ d
 setSaleOn :: DB.Connection -> Bool -> IO ()
 setSaleOn db saleOn = DB.execute db (mkQuery "UPDATE @name_sale SET sale_on = ?") (Only $ BI saleOn)
 
-labelHolder :: DB.Connection -> LabelHash -> IO (Maybe RegistrationId)
-labelHolder db lh =
+labelHolder :: DB.Connection -> LabelHash -> Maybe RegistrationId -> IO (Maybe RegistrationId)
+labelHolder db lh asking =
   maybeFirstRow (RegistrationId . fromOnly) $
-    DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE label_hash = ? AND live = 1 AND phase NOT IN (?,?) LIMIT 1") (lh, PWaiting, PUnpaid)
+    DB.query
+      db
+      (mkQuery $ "SELECT r.registration_id FROM @name_registrations r WHERE r.label_hash = ? AND r.live = 1 AND r.registration_id <> ? AND (r.phase NOT IN (?,?) OR (r.phase = ? AND " <> receivedInFull "r" earlier <> ")) LIMIT 1")
+      (lh, askingId, PWaiting, PUnpaid, PUnpaid, askingId, askingId)
+  where
+    askingId = maybe "" (\(RegistrationId rid) -> rid) asking
+    earlier = " AND (? = '' OR fp.created_at < (SELECT MIN(ap.created_at) FROM @name_invoices ani JOIN @payments ap ON ap.invoice_id = ani.invoice_id WHERE ani.registration_id = ? AND ap.paid_in_full = 1))"
+
+receivedInFull :: Text -> Text -> Text
+receivedInFull order condition =
+  "EXISTS (SELECT 1 FROM @name_invoices fni JOIN @invoices fi ON fi.invoice_id = fni.invoice_id JOIN @payments fp ON fp.invoice_id = fni.invoice_id WHERE fni.registration_id = "
+    <> order
+    <> ".registration_id AND fi.status = 'open' AND fp.paid_in_full = 1"
+    <> condition
+    <> ")"
 
 setSettledAt :: DB.Connection -> RegistrationId -> UTCTime -> IO ()
 setSettledAt db (RegistrationId rid) settledAt =
@@ -1242,34 +1256,29 @@ openInvoicesOfHeldName db (RegistrationId rid) =
   map (\(invId, provider, ref) -> (InvoiceId invId, provider, ref))
     <$> DB.query
       db
-      ( prefixQuery
-          [sql|
-        SELECT i.invoice_id, i.provider, i.provider_ref
-        FROM @name_registrations r
-        JOIN @name_registrations o ON o.label_hash = r.label_hash AND o.registration_id <> r.registration_id
-        JOIN @name_invoices ni ON ni.registration_id = o.registration_id
-        JOIN @invoices i ON i.invoice_id = ni.invoice_id
-        WHERE r.registration_id = ? AND r.phase IN (?,?,?,?) AND o.phase = ? AND i.status = ?
-        ORDER BY i.created_at, i.invoice_id
-      |]
+      ( mkQuery $
+          "SELECT i.invoice_id, i.provider, i.provider_ref FROM @name_registrations r "
+            <> "JOIN @name_registrations o ON o.label_hash = r.label_hash AND o.registration_id <> r.registration_id "
+            <> "JOIN @name_invoices ni ON ni.registration_id = o.registration_id "
+            <> "JOIN @invoices i ON i.invoice_id = ni.invoice_id "
+            <> ("WHERE r.registration_id = ? AND (r.phase IN (?,?,?,?) OR (r.phase = ? AND " <> receivedInFull "r" "" <> ")) AND o.phase = ? AND i.status = ? ")
+            <> "AND NOT EXISTS (SELECT 1 FROM @payments op WHERE op.invoice_id = i.invoice_id AND op.paid_in_full = 1) "
+            <> "ORDER BY i.created_at, i.invoice_id"
       )
-      (rid, PQueued, PCommitting, PCommitted, PRegistering, PUnpaid, ISOpen)
+      (rid, PQueued, PCommitting, PCommitted, PRegistering, PUnpaid, PUnpaid, ISOpen)
 
 waitingOfHeldName :: DB.Connection -> RegistrationId -> IO [RegistrationId]
 waitingOfHeldName db (RegistrationId rid) =
   map (RegistrationId . fromOnly)
     <$> DB.query
       db
-      ( prefixQuery
-          [sql|
-        SELECT o.registration_id
-        FROM @name_registrations r
-        JOIN @name_registrations o ON o.label_hash = r.label_hash AND o.registration_id <> r.registration_id
-        WHERE r.registration_id = ? AND r.phase IN (?,?,?,?) AND o.phase = ?
-        ORDER BY o.created_at, o.registration_id
-      |]
+      ( mkQuery $
+          "SELECT o.registration_id FROM @name_registrations r "
+            <> "JOIN @name_registrations o ON o.label_hash = r.label_hash AND o.registration_id <> r.registration_id "
+            <> ("WHERE r.registration_id = ? AND (r.phase IN (?,?,?,?) OR (r.phase = ? AND " <> receivedInFull "r" "" <> ")) AND o.phase = ? ")
+            <> "ORDER BY o.created_at, o.registration_id"
       )
-      (rid, PQueued, PCommitting, PCommitted, PRegistering, PWaiting)
+      (rid, PQueued, PCommitting, PCommitted, PRegistering, PUnpaid, PWaiting)
 
 -- | The registrations a worker moves on, oldest first, by id alone, so a row that does not decode stops only its own worker.
 activeRegistrations :: DB.Connection -> IO [RegistrationId]

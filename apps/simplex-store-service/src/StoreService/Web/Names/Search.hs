@@ -79,7 +79,7 @@ searchHandler cfg@NamesConfig {nYears} http st ct ps clock hashText req respond 
   Right lh -> case queryLength req of
     Nothing -> respond $ refusalResponse NRInvalidName
     Just len -> do
-      held <- isJust <$> withTransaction st (`labelHolder` lh)
+      held <- isJust <$> withTransaction st (\db -> labelHolder db lh Nothing)
       searchSlot http (timeout (ctDeadline ct) (runExceptT $ found lh len held)) >>= \case
         Nothing -> respond $ refusalResponse $ NRRateLimited 1
         Just (Just (Right (f, community))) -> respond =<< searchAnswer cfg st ps clock lh community f

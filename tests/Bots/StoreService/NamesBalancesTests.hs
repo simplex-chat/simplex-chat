@@ -507,7 +507,7 @@ alertsWith alerts parts = do
 testReversalCancels :: IO ()
 testReversalCancels = withReversals $ \Ctx {cStore = st} env alerts -> do
   queued <- queuedOrder st "a"
-  let holderOf = withTransaction st (`labelHolder` nrLabelHash queued)
+  let holderOf = withTransaction st (\db -> labelHolder db (nrLabelHash queued) Nothing)
   holderOf `shouldReturn` Just (RegistrationId "a")
   reverseWith env "a" "evt_1" $ RVDispute "dp_1" $ CurrencyAmount 20000
   cancelled <- reg st "a"
@@ -532,7 +532,7 @@ testReversalBeforePayment = withReversals $ \Ctx {cStore = st, cWeb} env alerts 
   settleOrder st (weWaiters cWeb) (Just $ oePhases env) (InvoiceId "inv-d") (SigSettled (rcv 10000 Nothing) t0) t0 `shouldReturn` ISPaid
   d <- reg st "d"
   (nrPhase d, nrSettledAt d) `shouldBe` (OClosed ICReversed, Just t0)
-  withTransaction st (`labelHolder` nrLabelHash d) `shouldReturn` Nothing
+  withTransaction st (\db -> labelHolder db (nrLabelHash d) Nothing) `shouldReturn` Nothing
   figures st "d" `shouldReturn` Nothing
 
 testReversalKeepsSent :: IO ()

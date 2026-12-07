@@ -311,7 +311,7 @@ checkNameFree ct st lh =
   nameStatus ct lh >>= \case
     Left e -> Left ORNameCheckUnavailable <$ logWarn ("names: an order's name check failed: " <> tshow e)
     Right NSAvailable -> do
-      holder <- withTransaction st (`labelHolder` lh)
+      holder <- withTransaction st $ \db -> labelHolder db lh Nothing
       pure $ if isJust holder then Left ORNameTaken else Right ()
     Right _ -> pure $ Left ORNameTaken
 

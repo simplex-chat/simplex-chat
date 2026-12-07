@@ -12,6 +12,7 @@ module StoreService.Orders
     expireOverdue,
     publishRegistration,
     decide,
+    paidInFull,
     signalReceived,
     codeLifetime,
   )
@@ -213,7 +214,7 @@ nameSettled db ref before after money r@NameRegistrationOrder {nrId, nrLabelHash
                     pure [NOWritten nrId v, NOReversed ref]
                   _ -> E.throwIO (RegistrationChanged nrId)
               False -> do
-                held <- isJust <$> labelHolder db nrLabelHash
+                held <- isJust <$> labelHolder db nrLabelHash (Just nrId)
                 queued <- if held then pure Nothing else queueSettled db r now
                 let taken = isNothing queued
                 maybe (updateRegistration db r {nrPhase = OTaken now} now) pure queued >>= \case

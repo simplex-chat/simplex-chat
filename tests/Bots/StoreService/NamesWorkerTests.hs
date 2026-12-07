@@ -1347,7 +1347,7 @@ testMonthEnds = withWorker $ \W {wCtx = ctx@Ctx {cStore, cOrders}, wSender} -> d
   answerFree ctx "carolbakery"
   (code, prepaid) <- codeIn ctx 8 (byB aliceOrder) {oLabel = "carolbakery", oSecret = secretOf 6} failedPhase
   let ended = [queued, failed, code]
-      holders = withTransaction cStore $ \db -> mapM (labelHolder db . nrLabelHash) ended
+      holders = withTransaction cStore $ \db -> mapM (\r -> labelHolder db (nrLabelHash r) Nothing) ended
   advance ctx $ diffUTCTime (addMonths 1 orderTime) orderTime - 1
   endMonths wWorker
   mapM (stored ctx) (committing : ended) `shouldReturn` committing : ended
@@ -1426,7 +1426,7 @@ testUnreadReported = withWorker $ \W {wCtx = ctx@Ctx {cStore, cOrders}, wSender}
   logs <- capturingStderr $ void $ stepRegistration worker (nrId r)
   now <- nowOf ctx
   nrPhase <$> stored ctx r `shouldReturn` OFailed now FRUnread
-  withTransaction cStore (\db -> labelHolder db (nrLabelHash r)) `shouldReturn` Just (nrId r)
+  withTransaction cStore (\db -> labelHolder db (nrLabelHash r) Nothing) `shouldReturn` Just (nrId r)
   let RegistrationId rid = nrId r
       failed = T.isInfixOf ("registration " <> rid <> " failed: it waited for its owner")
   logs `shouldSatisfy` failed
