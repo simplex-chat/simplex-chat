@@ -3096,6 +3096,77 @@ describe("goals", () => {
     expect(lines).toHaveLength(1)
   })
 
+  it("holds the reminder while a monitor of a WebSocket that Claude started runs and Claude Code is idle, showing working in the background, and sends it after the answer of a turn whose end lists the monitor no more, counting no monitor that Claude did not start", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await session.turn({id: id1, answer: "Watching the build events.", toolUses: 1, monitor: {running: ["s1", "s2"]}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
+    expect(goal()).toMatchObject({state: "active", reminder: {state: "held"}})
+    expect(lines).toHaveLength(1)
+    await session.turn({id: id1, answer: "The build passed.", toolUses: 1, monitor: {running: ["s2"]}})
+    await remind()
+    expect(lines.at(-1)!.prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
+    expect(session.stateLine()).toBe("🟢 1 · auth: working")
+  })
+
+  it("keeps a monitor whose start came after the start of the Stop hook of an earlier turn, when that hook's list arrives later", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await goalSession(chat)
+    await session.turn({id: id1, at: 2, monitor: {start: "s2"}})
+    await session.turn({id: id1, at: 1, monitor: {running: []}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
+  })
+
+  it("counts no monitor whose start arrives after the list of a later Stop hook without it", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await goalSession(chat)
+    await session.turn({id: id1, at: 2, monitor: {running: []}})
+    await session.turn({id: id1, at: 1, monitor: {start: "s1"}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+  })
+
+  it("sends a check-in after 30 minutes while only a monitor of a WebSocket that Claude started holds the reminder", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind} = await goalSession(chat)
+    let now = Date.now()
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await session.turn({id: id1, answer: "Watching the build events.", toolUses: 1, monitor: {running: ["s1"]}})
+    await hub.showSessions()
+    now += 30 * 60_000
+    await remind()
+    expect(lines.at(-1)!.prompt?.text).toBe(`> /goal Fix the build\n${checkInText}`)
+  })
+
+  it("sends the reminder after the answer of a turn whose Stop hook lists the monitor no more, also from a read of Claude Code's record made before that answer", async () => {
+    const chat = new FakeChat()
+    const {hub, session, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await hub.showSessions()
+    await session.turn({id: id1, answer: "The build passed.", toolUses: 1, monitor: {running: []}})
+    session["followReminder"]()
+    expect(goal()).toMatchObject({state: "active", reminder: {state: "sending"}})
+  })
+
+  it("keeps the monitors when the Claude Code process attaches again, and clears them at dropMonitors, which the service calls for another process", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines} = await goalSession(chat)
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    session.onLine = undefined
+    session.onLine = line => lines.push(line)
+    await hub.showSessions()
+    const reattached = session.stateLine()
+    session.dropMonitors()
+    expect([reattached, session.stateLine()]).toEqual(["⚙️ 1 · auth: working in the background", "🔴 1 · auth: idle"])
+  })
+
   it("adds The goal: and the goal's text to the first reminder after a summary of the context and after a new context, and keeps the goal across a restart of the service without a reminder or a post", async () => {
     const chat = new FakeChat()
     const {session, lines, send, remind} = await goalSession(chat)

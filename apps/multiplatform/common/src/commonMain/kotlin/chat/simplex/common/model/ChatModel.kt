@@ -4233,7 +4233,7 @@ data class CIMeta (
     metaColor: Color = CurrentColors.value.colors.secondary,
     paleMetaColor: Color = CurrentColors.value.colors.secondary
   ): Pair<ImageResource, Color>? =
-    itemStatus.statusIcon(primaryColor, metaColor, paleMetaColor)
+    itemStatus.statusIcon(primaryColor, metaColor, paleMetaColor, highPriority = highPriority)
 
   companion object {
     fun getSample(
@@ -4387,7 +4387,8 @@ sealed class CIStatus {
   fun statusIcon(
     primaryColor: Color,
     metaColor: Color = CurrentColors.value.colors.secondary,
-    paleMetaColor: Color = CurrentColors.value.colors.secondary
+    paleMetaColor: Color = CurrentColors.value.colors.secondary,
+    highPriority: Boolean
   ): Pair<ImageResource, Color>? =
     when (this) {
       is SndNew -> null
@@ -4405,8 +4406,8 @@ sealed class CIStatus {
       is SndErrorAuth -> MR.images.ic_close to Color.Red
       is CISSndError -> MR.images.ic_close to Color.Red
       is SndWarning -> MR.images.ic_warning_filled to WarningOrange
-      is RcvNew -> MR.images.ic_circle_filled to primaryColor
-      is RcvRead -> null
+      is RcvNew -> (if (highPriority) MR.images.ic_notifications_filled else MR.images.ic_circle_filled) to primaryColor
+      is RcvRead -> if (highPriority) MR.images.ic_notifications_filled to metaColor else null
       is CIStatus.Invalid -> MR.images.ic_question_mark to metaColor
     }
 
