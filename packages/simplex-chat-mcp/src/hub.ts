@@ -13,7 +13,7 @@ import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
 import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, getChat, isLive, nextChange, quoteLine, small, storedName, toReplyTo, validName} from "./messages"
-import {AgentEvent, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
+import {AgentEvent, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
 import {Machine, limitParts, machineParts, machineState} from "./status-line"
 import {AgentTools, GoalReport, ToolName, featureOff, fitsMessage, maxMessageLength, ownerOf, refusedFeature, sessionKey} from "./tools"
@@ -245,6 +245,8 @@ export class Session {
   private readonly accountReader: AccountReader
   private readonly transcriptReader: TranscriptReader
   private readonly agents = new Agents()
+  private readonly monitors = new Map<string, number>()
+  private listed: {at: number; running: string[]} = {at: -Infinity, running: []}
   private profileShown?: string
   private profileAt = -Infinity
   private profileTimer?: NodeJS.Timeout
@@ -349,6 +351,25 @@ export class Session {
     )
   }
 
+  // spec: spec/architecture.md#hub-session-readrecord
+  private get status(): string | undefined {
+    return this.claudeStatus === "idle" && this.monitors.size > 0 ? "shell" : this.claudeStatus
+  }
+
+  // spec: spec/architecture.md#hub-session-onmonitor
+  private onMonitor(monitor: MonitorEvent, at: number): void {
+    if ("start" in monitor) this.monitors.set(monitor.start, at)
+    else if (at > this.listed.at) this.listed = {at, running: monitor.running}
+    const {at: listedAt, running} = this.listed
+    for (const [id, startedAt] of this.monitors) if (startedAt <= listedAt && !running.includes(id)) this.monitors.delete(id)
+  }
+
+  // spec: spec/architecture.md#hub-session-onmonitor
+  dropMonitors(): void {
+    this.monitors.clear()
+    this.listed = {at: -Infinity, running: []}
+  }
+
   // spec: spec/architecture.md#hub-session-readclaudecode
   private async readClaudeCode(): Promise<void> {
     const account = this.globalConfig === undefined ? this.claude.account : await this.accountReader.read(this.globalConfig)
@@ -379,7 +400,7 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-readrecord
   private state(): [string, string] | undefined {
-    const status = this.claudeStatus === "idle" && this.reminding() ? "busy" : this.claudeStatus
+    const status = this.status === "idle" && this.reminding() ? "busy" : this.status
     const state = claudeStates.get(status ?? "")
     const cards = this.actions.pending().filter(({interrupted}) => !interrupted).length
     const approvals = `${cards} approval${cards === 1 ? "" : "s"}`
@@ -727,8 +748,9 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-turn
-  async turn({at, prompt, typed, note, alert, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, failure, waiting}: TurnRequest): Promise<void> {
+  async turn({at, prompt, typed, note, alert, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, monitor, failure, waiting}: TurnRequest): Promise<void> {
     const owned = this.onAgents(agent, task, workflow)
+    if (monitor !== undefined) this.onMonitor(monitor, at ?? Date.now())
     if (compacted === true) this.resendGoal()
     const startsTurn = prompt !== undefined && midTurn !== true
     if (answer !== undefined) this.failedText = undefined
@@ -930,7 +952,7 @@ export class Session {
     const {goal} = this.data
     if (goal?.state !== "active" || goal.reminder === undefined) return
     const {reminder, report} = goal
-    const status = this.claudeStatus
+    const status = this.status
     const replaced = (answeredAt: number): boolean => report !== undefined || this.answeredAt > answeredAt || this.pushed.some(({at}) => at > answeredAt) || this.turns.some(({at, added}) => added !== true && at > answeredAt)
     switch (reminder.state) {
       case "due":

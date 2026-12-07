@@ -827,6 +827,32 @@ describe("turn hooks", () => {
     expect(ensured()).toBe(10)
   })
 
+  it("send the end of the Monitor tool as a step in background, with the task ID of a monitor of a WebSocket that the lead started, and without it for a monitor of a command, a result without a task ID or a subagent's monitor", async () => {
+    const {client, requests} = turnClient()
+    const started = {tool_response: {taskId: "s1", timeoutMs: 60_000, persistent: false}, duration_ms: 12}
+    const ws = {description: "Build events", timeout_ms: 60_000, ws: {url: "ws://127.0.0.1:8765"}}
+    await turn(toolUse("PostToolUse", "Monitor", ws, started), {}, client, 0, 1)
+    await turn(toolUse("PostToolUse", "Monitor", {description: "Build log", timeout_ms: 60_000, command: "tail -f build.log"}, {...started, tool_response: {taskId: "b2", timeoutMs: 60_000}}), {}, client, 0, 1)
+    await turn(toolUse("PostToolUse", "Monitor", ws, {...started, tool_response: {}}), {}, client, 0, 1)
+    await turn(toolUse("PostToolUse", "Monitor", ws, {...started, agent_id: "a1"}), {}, client, 0, 1)
+    expect(requests.map(request => (request as {body: {step?: unknown; monitor?: unknown; agent?: unknown}}).body).map(({step, monitor, agent}) => ({step, monitor, agent}))).toEqual([
+      {step: {id: "toolu_Monitor", text: "!- 🔧 Monitor: Build events (in background)!", end: true}, monitor: {start: "s1"}},
+      {step: {id: "toolu_Monitor", text: "!- 🔧 Monitor: Build log (in background)!", end: true}},
+      {step: {id: "toolu_Monitor", text: "!- 🔧 Monitor: Build events (in background)!", end: true}},
+      {agent: {id: "a1", step: {id: "toolu_Monitor", text: "🔧 Monitor: Build events", end: true}}},
+    ])
+  })
+
+  it("send the IDs of the monitors among the background tasks at the end of the lead's turn, also none, and nothing without the list or for a teammate", async () => {
+    const {client, requests} = turnClient()
+    const stop = (fields: object) => turn(JSON.stringify({session_id: id, hook_event_name: "Stop", last_assistant_message: "Done.", ...fields}), {}, client, 0, 1, 1)
+    await stop({background_tasks: [{id: "s1", type: "monitor", status: "running", description: "Build events"}, {id: "b2", type: "shell", status: "running", description: "Build", command: "npm run build"}, {id: "s3", type: "monitor", status: "pending", description: "Artifact"}]})
+    await stop({background_tasks: []})
+    await stop({})
+    await stop({agent_id: "t1", background_tasks: [{id: "s1", type: "monitor", status: "running", description: "Build events"}]})
+    expect(requests.map(request => (request as {body: {monitor?: unknown}}).body.monitor)).toEqual([{running: ["s1", "s3"]}, {running: []}, undefined, undefined])
+  })
+
   it("send the start of a subagent with its type, the description and tool use of its record and its transcript, and nothing for a teammate or without a record", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-agents-"))
     try {
