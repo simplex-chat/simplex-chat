@@ -781,7 +781,6 @@ fun ChatView(
               withBGApi {
                 withContext(Dispatchers.Main) {
                   chatModel.chatsContext.markChatItemsRead(chatRh, chatInfo.id, itemsIds)
-                  ntfManager.cancelNotificationsForChat(chatInfo.id)
                   val updatedChatInfo = chatModel.controller.apiChatItemsRead(
                     chatRh,
                     chatInfo.chatType,
@@ -793,6 +792,7 @@ fun ChatView(
                     chatModel.chatsContext.updateChatInfo(chatRh, updatedChatInfo)
                   }
                 }
+                ntfManager.cancelNotificationsForChat(chatInfo.id)
                 withContext(Dispatchers.Main) {
                   chatModel.secondaryChatsContext.value?.markChatItemsRead(chatRh, chatInfo.id, itemsIds)
                 }
