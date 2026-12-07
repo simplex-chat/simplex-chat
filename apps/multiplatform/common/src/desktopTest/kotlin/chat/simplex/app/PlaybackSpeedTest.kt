@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.model.CIDirection
@@ -92,11 +94,11 @@ class PlaybackSpeedTest {
           }
           val speed = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode()
           if (terminal) {
-            assertEquals(baseline(onNodeWithText("00:08").fetchSemanticsNode()), baseline(speed), 1f, "$case: the speed is on the time's line")
+            assertEquals(textBaseline(onNodeWithText("00:08", useUnmergedTree = true).fetchSemanticsNode()), baseline(speed), 1f, "$case: the speed is on the time's line")
             assertTrue(onAllNodesWithText(previewTime()).fetchSemanticsNodes().isEmpty(), "$case: the speed takes the time's place")
           } else {
-            val time = onNodeWithText(previewTime()).fetchSemanticsNode()
-            assertEquals(baseline(time), baseline(speed), 1f, "$case: the speed is on the time's line")
+            val time = onNodeWithText(previewTime(), useUnmergedTree = true).fetchSemanticsNode()
+            assertEquals(textBaseline(time), baseline(speed), 1f, "$case: the speed is on the time's line")
             if (sent) {
               assertTrue(speed.boundsInRoot.right < time.boundsInRoot.left, "$case: the speed precedes the time")
             } else {
@@ -127,6 +129,12 @@ class PlaybackSpeedTest {
 
   private fun baseline(node: SemanticsNode): Float =
     node.layoutInfo.coordinates.let { it.positionInRoot().y + it[FirstBaseline] }
+
+  private fun textBaseline(node: SemanticsNode): Float {
+    val layouts = mutableListOf<TextLayoutResult>()
+    node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+    return node.boundsInRoot.top + layouts.single().firstBaseline
+  }
 
   private fun previewTime(): String =
     ChatItem.getSampleData(1, CIDirection.DirectRcv(), previewDate, "", CIStatus.RcvRead()).timestampText
