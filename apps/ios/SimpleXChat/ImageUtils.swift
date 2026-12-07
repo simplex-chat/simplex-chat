@@ -223,6 +223,7 @@ public final class DecodedImages: @unchecked Sendable {
     private let lock = NSLock()
     private var waiting: [ImageRequest: [UUID: CheckedContinuation<DecodedImage?, Never>]] = [:]
     private var backgroundTransitionCount = 0
+    private var refused: Set<ImageRequest> = []
 
     private init() {
         _ = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
@@ -230,6 +231,7 @@ public final class DecodedImages: @unchecked Sendable {
         }
         _ = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
             self?.transitionedBackground()
+            self?.removeRefused()
         }
     }
 
@@ -243,6 +245,14 @@ public final class DecodedImages: @unchecked Sendable {
         lock.lock()
         backgroundTransitionCount += 1
         lock.unlock()
+    }
+
+    private func removeRefused() {
+        lock.lock()
+        let requests = refused
+        refused = []
+        lock.unlock()
+        requests.forEach(remove)
     }
 
     private final class RequestKey: NSObject {
@@ -322,6 +332,11 @@ public final class DecodedImages: @unchecked Sendable {
     private func store(_ request: ImageRequest, _ image: DecodedImage) {
         let cost = image.image?.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
         images.setObject(CachedImage(image), forKey: RequestKey(request), cost: cost)
+        if case .refused = image {
+            lock.lock()
+            refused.insert(request)
+            lock.unlock()
+        }
     }
 }
 

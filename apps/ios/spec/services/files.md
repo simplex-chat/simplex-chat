@@ -164,7 +164,7 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 ### Animated Images
 
 - Animations are played by `AnimatedImageView` from the frames the core decodes
-- A picked animation is sent as its file, also a GIF or WebP animation outside the bounds of animations, which the core opens as its first frame ([`saveSharedImage`](../../SimpleXChat/ImageUtils.swift#L461), [`UploadContent.loadFromURL`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L388))
+- A picked animation is sent as its file, also a GIF or WebP animation outside the bounds of animations, which the core opens as its first frame ([`saveSharedImage`](../../SimpleXChat/ImageUtils.swift#L476), [`UploadContent.loadFromURL`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L388))
 - A picked animation beyond the limits of pictures from others, which the core opens as its first frame with status 4, is shown as that frame and sent as a file attachment, from the app (`UploadContent.animationFile`, [`composedContent`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L352)) and from the share extension (`SharedImage.file`), as the apps of its recipients would refuse it as a picture
 
 ---
