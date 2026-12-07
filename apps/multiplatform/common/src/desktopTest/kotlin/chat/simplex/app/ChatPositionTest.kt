@@ -93,7 +93,7 @@ class ChatPositionTest {
   @Test
   fun topRowGrowingKeepsItsUpperEdge() = chatList("updates/group-live") { events ->
     receive(events[0])
-    addNewerFillers()
+    addNewerFillers(20)
     val live = newItem(events[0]).id
     place(live, TOP_PADDING - 5)
     assertEquals(live, topRow())
@@ -115,7 +115,7 @@ class ChatPositionTest {
   @Test
   fun rowWithinTheTopContentPaddingGrowingKeepsTheScreen() = chatList("updates/group-live") { events ->
     receive(events[0])
-    addNewerFillers()
+    addNewerFillers(20)
     val live = newItem(events[0]).id
     place(live, 0)
     assertNotEquals(live, topRow())
@@ -172,7 +172,7 @@ class ChatPositionTest {
   @Test
   fun tallTopRowRemovedGivesTheTopOfTheListToTheNextRow() = chatList("updates/group-live") { events ->
     receive(events[0], events[1], events[2])
-    addNewerFillers()
+    addNewerFillers(20)
     val live = newItem(events[0])
     val next = rowId(index(live.id) - 1)
     place(live.id, TOP_PADDING)
@@ -411,8 +411,8 @@ class ChatPositionTest {
       settle()
     }
 
-    fun addNewerFillers() {
-      ChatModel.chatsContext.chatItems.addAll(fillers(10))
+    fun addNewerFillers(count: Int = 10) {
+      ChatModel.chatsContext.chatItems.addAll(fillers(count))
       settle()
     }
 
