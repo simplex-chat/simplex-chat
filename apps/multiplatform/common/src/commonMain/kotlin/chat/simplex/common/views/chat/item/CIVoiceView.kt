@@ -249,20 +249,13 @@ private fun VoiceLayout(
           }
         }
       }
-      @Composable
-      fun SpeedLine(modifier: Modifier, speedView: @Composable () -> Unit) {
-        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-          CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, timestampReplaced = true)
-          Spacer(Modifier.width(4.dp))
-          speedView()
-        }
-      }
       val terminal = LocalTerminalLayout.current
       if (hasText) VoiceRow(null) else ItemWithMeta(meta = {
         if (terminal && playbackInProgress) {
-          Box(contentAlignment = Alignment.CenterEnd) {
-            SpeedLine(Modifier.alpha(0f).clearAndSetSemantics {}) { Box { PlaybackSpeed.entries.forEach { SpeedText(it, Color.Transparent) } } }
-            SpeedLine(Modifier) { PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged, reserved = emptyList()) }
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, timestampReplaced = true)
+            Spacer(Modifier.width(4.dp))
+            PlaybackSpeedButton(speed, Alignment.CenterStart, onSpeedChanged, replaces = ci.meta.timestampText)
           }
         } else {
           CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
@@ -318,7 +311,7 @@ private fun DurationText(text: State<String>, padding: PaddingValues, smallView:
 }
 
 @Composable
-private fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpeedChanged: (PlaybackSpeed) -> Unit, reserved: List<PlaybackSpeed> = PlaybackSpeed.entries) {
+private fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpeedChanged: (PlaybackSpeed) -> Unit, replaces: String? = null) {
   val current = speed.value
   val showMenu = remember { mutableStateOf(false) }
   val showAllSpeeds = remember { mutableStateOf(false) }
@@ -332,7 +325,8 @@ private fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignmen
       contentAlignment = alignment
     ) {
       Box(Modifier.clearAndSetSemantics {}, contentAlignment = alignment) {
-        reserved.forEach { SpeedText(it, Color.Transparent) }
+        replaces?.let { Text(it, color = Color.Transparent, fontSize = 12.sp, maxLines = 1) }
+        PlaybackSpeed.entries.forEach { SpeedText(it, Color.Transparent) }
         SpeedText(current, MaterialTheme.colors.primary)
       }
     }

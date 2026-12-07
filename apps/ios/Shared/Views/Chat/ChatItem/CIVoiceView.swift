@@ -59,11 +59,11 @@ struct CIVoiceView: View {
             } else {
                 ItemWithMeta {
                     if terminal && playbackInProgress {
-                        speedLine(speedButton(.trailing))
-                            .hidden()
-                            .overlay(alignment: .trailing) {
-                                speedLine(speedButton(.trailing, reserved: []))
-                            }
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            metaView(timestampReplaced: true)
+                            textSpace.font(.caption)
+                            speedButton(.leading, replaces: chatItem.meta.timestampText)
+                        }
                     } else {
                         metaView()
                     }
@@ -113,16 +113,8 @@ struct CIVoiceView: View {
         }
     }
 
-    private func speedButton(_ alignment: Alignment, reserved: [PlaybackSpeed] = PlaybackSpeed.allCases) -> some View {
-        PlaybackSpeedButton(speed: $playbackSpeed, alignment: alignment, reserved: reserved)
-    }
-
-    private func speedLine(_ speed: some View) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            metaView(timestampReplaced: true)
-            textSpace.font(.caption)
-            speed
-        }
+    private func speedButton(_ alignment: Alignment, replaces: Text? = nil) -> some View {
+        PlaybackSpeedButton(speed: $playbackSpeed, alignment: alignment, replaces: replaces)
     }
 
     private func player() -> some View {
@@ -254,7 +246,7 @@ private struct PlaybackSpeedButton: View {
     @EnvironmentObject var theme: AppTheme
     @Binding var speed: PlaybackSpeed
     var alignment: Alignment
-    var reserved: [PlaybackSpeed]
+    var replaces: Text?
 
     var body: some View {
         Menu {
@@ -264,7 +256,8 @@ private struct PlaybackSpeedButton: View {
             }
         } label: {
             ZStack(alignment: alignment) {
-                ForEach(reserved, id: \.self) { Text($0.text).hidden() }
+                replaces?.hidden()
+                ForEach(PlaybackSpeed.allCases, id: \.self) { Text($0.text).hidden() }
                 Text(speed.text).foregroundColor(theme.colors.primary)
             }
             .fixedSize()

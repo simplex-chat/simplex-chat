@@ -2,6 +2,7 @@ package chat.simplex.app
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -13,6 +14,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
@@ -113,19 +115,59 @@ class PlaybackSpeedTest {
   @Test
   fun flatRowKeepsTheStatusInPlaceOfTheTime() {
     for (sent in listOf(false, true)) {
-      val bitmap = Bitmap.makeFromImage(renderScene(width = 402, height = 100) {
-        CompositionLocalProvider(LocalTerminalLayout provides true) {
-          PreviewVoiceMessage(sent = sent, playing = true, progressMs = 8_000, speed = X1)
-        }
-      })
-      val metaColumns = (250 until 402).count { x -> (0 until 100).any { y -> Color(bitmap.getColor(x, y)).let { it.alpha > 0.5f && it.green - it.red > 0.3f } } }
+      val (stopped, playing1x, playing14x) = listOf(false to X1, true to X1, true to X1_4).map { (playing, speed) -> metaColumns(sent, playing, speed) }
       if (sent) {
-        assertTrue(metaColumns in 1 until 20, "sent: the status stays and the time is replaced, $metaColumns columns in the meta colour")
+        for (playing in listOf(playing1x, playing14x)) {
+          assertEquals(stopped.first(), playing.first(), "sent: the status keeps its place")
+          assertTrue(playing.size < 20, "sent: the time is replaced, ${playing.size} columns in the meta colour")
+        }
       } else {
-        assertEquals(0, metaColumns, "received: the speed alone")
+        assertEquals(listOf<Int>(), playing1x + playing14x, "received: the speed alone")
       }
     }
   }
+
+  @Test
+  fun flatSpeedTakesTheTimeBox() {
+    for (sent in listOf(false, true)) {
+      val time = flatRow(sent, playing = false, X1) { onNodeWithText(previewTime(), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot }
+      val (speed1x, slider1x) = flatRow(sent, playing = true, X1) { speedAndSlider() }
+      val (speed14x, slider14x) = flatRow(sent, playing = true, X1_4) { speedAndSlider() }
+      assertEquals(time.left, speed1x.left, 1f, "sent $sent: the speed at 1× starts where the time started")
+      assertEquals(time.left, speed14x.left, 1f, "sent $sent: the speed at 1.4× starts where the time started")
+      assertEquals(slider1x.right, slider14x.right, 1f, "sent $sent: the slider keeps its end")
+    }
+  }
+
+  private fun metaColumns(sent: Boolean, playing: Boolean, speed: PlaybackSpeed): List<Int> {
+    var metaColor = Color.Unspecified
+    val bitmap = Bitmap.makeFromImage(renderScene(width = 402, height = 100) {
+      metaColor = MaterialTheme.colors.secondary
+      CompositionLocalProvider(LocalTerminalLayout provides true) {
+        PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed)
+      }
+    })
+    return (250 until 402).filter { x -> (0 until 100).any { y -> Color(bitmap.getColor(x, y)) == metaColor } }
+  }
+
+  private fun <T : Any> flatRow(sent: Boolean, playing: Boolean, speed: PlaybackSpeed, read: ComposeUiTest.() -> T): T {
+    var result: T? = null
+    runComposeUiTest {
+      setContent {
+        CompositionLocalProvider(LocalTerminalLayout provides true) {
+          Box(Modifier.width(402.dp)) {
+            PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed)
+          }
+        }
+      }
+      result = read()
+    }
+    return result!!
+  }
+
+  private fun ComposeUiTest.speedAndSlider(): Pair<Rect, Rect> =
+    onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode().boundsInRoot to
+      onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).fetchSemanticsNode().boundsInRoot
 
   private fun baseline(node: SemanticsNode): Float =
     node.layoutInfo.coordinates.let { it.positionInRoot().y + it[FirstBaseline] }

@@ -270,12 +270,20 @@ final class SnapshotTests: XCTestCase {
         CurrentColors = theme
         let appTheme = theme.toAppTheme()
         for dir in [CIDirection.directRcv, .directSnd] {
-            let pixels = try VoicePixels(renderView(voicePlayback(111, dir, .playing, .x1, terminal: true), appTheme, in: windowScene))
-            let metaColumns = (250..<pixels.width).filter { x in (0..<pixels.height).contains { pixels.text(x, $0) } }.count
-            if dir.sent {
-                XCTAssert((1..<20).contains(metaColumns), "sent: the status stays and the time is replaced, \(metaColumns) columns of text")
-            } else {
-                XCTAssertEqual(metaColumns, 0, "received: the speed alone")
+            let states: [(VoiceMessagePlaybackState, PlaybackSpeed)] = [(.noPlayback, .x1), (.playing, .x1), (.playing, .x1_4)]
+            let rows = try states.map { state, speed in
+                try flatVoiceRow(renderView(voicePlayback(111, dir, state, speed, terminal: true), appTheme, in: windowScene))
+            }
+            let stoppedMetaStart = try XCTUnwrap(rows[0].text.first)
+            XCTAssertEqual(try XCTUnwrap(rows[1].sliderEnd), try XCTUnwrap(rows[2].sliderEnd), accuracy: 1, "sent \(dir.sent): the slider keeps its end")
+            for row in rows.dropFirst() {
+                if dir.sent {
+                    XCTAssertEqual(try XCTUnwrap(row.text.first), stoppedMetaStart, accuracy: 1, "sent: the status keeps its place")
+                    XCTAssert(row.text.count < 20, "sent: the time is replaced, \(row.text.count) columns of text")
+                } else {
+                    XCTAssertEqual(try XCTUnwrap(row.speed.first), stoppedMetaStart, accuracy: 1, "received: the speed starts where the time started")
+                    XCTAssertEqual(row.text, [], "received: the speed alone")
+                }
             }
         }
     }
@@ -750,6 +758,17 @@ private func speedAndTimeBottoms(_ image: UIImage, endAligned: Bool) throws -> (
         })
     }
     return (try bottom(pixels.primary), try bottom(pixels.text))
+}
+
+private func flatVoiceRow(_ image: UIImage) throws -> (text: [Int], speed: [Int], sliderEnd: Int?) {
+    let pixels = try VoicePixels(image)
+    let meta = 250..<pixels.width
+    let text = meta.filter { x in (0..<pixels.height).contains { pixels.text(x, $0) } }
+    let speed = meta.filter { x in (0..<pixels.height).contains { pixels.primary(x, $0) } }
+    let circleX = try XCTUnwrap((0..<pixels.width).first { x in (0..<pixels.height).contains { pixels.drawn(x, $0) } })
+    let centerY = try XCTUnwrap((0..<pixels.height).first { pixels.drawn(circleX + 28, $0) }) + 28
+    let metaStart = (text + speed).min() ?? pixels.width
+    return (text, speed, (circleX + 56..<metaStart - 2).last { pixels.drawn($0, centerY) })
 }
 
 private struct VoicePixels {
