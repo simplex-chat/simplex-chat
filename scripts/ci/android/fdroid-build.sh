@@ -38,6 +38,7 @@ in_container() {
   apt-get install -y openjdk-21-jdk-headless openssl
   update-alternatives --set java /usr/lib/jvm/java-21-openjdk-amd64/bin/java
   sdkmanager "platform-tools" "build-tools;31.0.0"
+  rm -rf "$fdroidserver"
   git clone -q https://gitlab.com/fdroid/fdroidserver.git "$fdroidserver"
   git -C "$fdroidserver" checkout -q "$fdroidserver_commit"
   git -C "$home_vagrant/gradlew-fdroid" pull -q
