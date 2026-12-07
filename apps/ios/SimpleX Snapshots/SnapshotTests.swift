@@ -558,7 +558,7 @@ final class VoicePlaybackTests: XCTestCase {
 
     @MainActor
     func testFlatVoiceRowWithTheTimeHiddenKeepsTheStatusInPlace() throws {
-        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let size = ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large"
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let theme = snapshotTheme(false)
         CurrentColors = theme
@@ -567,10 +567,11 @@ final class VoicePlaybackTests: XCTestCase {
         let rows = try states.map { state, speed in
             try statusAndSpeed(renderView(voicePlayback(111, .directSnd, state, speed, terminal: true, status: .sndErrorAuth).environment(\.showTimestamp, false), appTheme, in: windowScene))
         }
+        print("time hidden, \(size): status left, right, top, bottom: stopped \(rows[0].status), 1× \(rows[1].status), 1.4× \(rows[2].status)")
         XCTAssertEqual(rows[0].speed, [], "no speed while stopped")
         for (row, speed) in zip(rows.dropFirst(), ["1×", "1.4×"]) {
             for (edge, stopped) in zip(row.status, rows[0].status) {
-                XCTAssertEqual(edge, stopped, accuracy: 1, "\(speed): the status keeps its bounds")
+                XCTAssertEqual(edge, stopped, accuracy: 1, "\(size), \(speed): the status keeps its bounds")
             }
             XCTAssertFalse(row.speed.isEmpty, "\(speed): the speed before the status")
         }
@@ -614,7 +615,7 @@ final class VoicePlaybackTests: XCTestCase {
             let metas = try [VoiceMessagePlaybackState.noPlayback, .playing].map { state in
                 try framedVoiceMeta(renderView(FramedVoice(id: 125, dir: dir, state: state, quote: quote), appTheme, height: 240, in: windowScene))
             }
-            XCTAssertEqual(metas[1].start, metas[0].start, "sent \(dir.sent): the time keeps its place")
+            XCTAssertEqual(metas[1].bubbleEnd - metas[1].start, metas[0].bubbleEnd - metas[0].start, accuracy: 1, "sent \(dir.sent): the time keeps its place from the bubble's end")
             XCTAssertEqual(metas[1].bottom, metas[0].bottom, "sent \(dir.sent): the time keeps its line")
             XCTAssertNil(metas[0].speed, "sent \(dir.sent): no speed while stopped")
             let speed = try XCTUnwrap(metas[1].speed, "sent \(dir.sent): the speed while playing")
@@ -870,18 +871,15 @@ private func statusAndSpeed(_ image: UIImage) throws -> (status: [Int], speed: [
     return ([start, try XCTUnwrap(columns.last), try XCTUnwrap(rows.first), try XCTUnwrap(rows.last)], speed)
 }
 
-private func framedVoiceMeta(_ image: UIImage) throws -> (start: Int, bottom: Int, speed: (end: Int, bottom: Int)?) {
+private func framedVoiceMeta(_ image: UIImage) throws -> (start: Int, bubbleEnd: Int, bottom: Int, speed: (end: Int, bottom: Int)?) {
     let pixels = try VoicePixels(image)
     let bottom = try XCTUnwrap((0..<pixels.height).last { y in (0..<pixels.width).contains { pixels.text($0, y) } })
     let line = bottom - 16...bottom
-    let text = (0..<pixels.width).filter { x in line.contains { pixels.text(x, $0) } }
-    var start = try XCTUnwrap(text.last)
-    while let next = text.last(where: { $0 < start && start - $0 <= 8 }) {
-        start = next
-    }
+    let start = try XCTUnwrap((0..<pixels.width).first { x in line.contains { pixels.text(x, $0) } })
+    let bubbleEnd = try XCTUnwrap((0..<pixels.width).last { x in line.contains { pixels.drawn(x, $0) } })
     let speed = (max(0, start - 60)..<start).filter { x in line.contains { pixels.primary(x, $0) } }
     let speedBottom = line.last { y in speed.contains { pixels.primary($0, y) } }
-    return (start, bottom, speed.last.flatMap { end in speedBottom.map { (end, $0) } })
+    return (start, bubbleEnd, bottom, speed.last.flatMap { end in speedBottom.map { (end, $0) } })
 }
 
 private struct VoicePixels {

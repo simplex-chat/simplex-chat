@@ -70,6 +70,7 @@ struct CIVoiceView: View {
                             speedBeforeMeta()
                             metaView()
                         }
+                        .fixedSize()
                     } else {
                         metaView()
                     }
