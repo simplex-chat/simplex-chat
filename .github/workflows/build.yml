@@ -1537,7 +1537,7 @@ jobs:
       actions: read
     uses: ./.github/workflows/android-emu.yml
     with:
-      armv7a: true
+      armv7a: ${{ needs.maybe-release.outputs.android == 'true' }}
       reproduce: true
 
   desktop-linux:

@@ -54,11 +54,13 @@ flowchart LR
 
 4. build.yml runs android-emu with `reproduce` where a released core can change:
 
-| Event | android-emu runs | Builds reused |
-|---|---|---|
-| tag `v*` | always | of the same tag |
-| push to master or stable of simplex-chat/simplex-chat | always | of the same branch |
-| pull request, merge queue | for a change of `CORE_SOURCES`, the Nix files or the android CI files | of the same branch |
+| Event | android-emu runs | Cores built twice | Builds reused |
+|---|---|---|---|
+| tag `v*` | always | arm64, armv7a | of the same tag |
+| push to master or stable of simplex-chat/simplex-chat | always | arm64, armv7a | of the same branch |
+| pull request | for a change of PRIVACY.md, the Nix files, cabal.project or the android CI files | arm64, armv7a | of the same branch |
+| pull request | for a change of `CORE_SOURCES` without these files | arm64 | of the same branch |
+| merge queue | as for a pull request | as for a pull request | none: each queue commit has its own branch |
 
 A build is reused only when the hash of the core's sources in its artifact name is unchanged. Each push has its own concurrency group, `android-emu-<ref>-<commit>`: a newer push neither cancels nor displaces its run.
 
@@ -66,9 +68,11 @@ A build is reused only when the hash of the core's sources in its artifact name 
 flowchart LR
   T["tag v*"] -->|"always"| M["maybe-release:<br>android, core_changed"]
   P["push to master, stable"] -->|"always"| M
-  Q["pull request, merge queue"] -->|"CORE_SOURCES, Nix files,<br>android CI files changed"| M
-  M --> E["android-emu<br>armv7a, reproduce"]
+  Q["pull request, merge queue"] -->|"CORE_SOURCES, PRIVACY.md,<br>Nix files, android CI files changed"| M
+  M -->|"android"| E["android-emu, reproduce:<br>arm64, armv7a"]
+  M -->|"core_changed alone"| E1["android-emu, reproduce:<br>arm64"]
   E --> R["reproducible"]
+  E1 --> R
   R --> A["all-ok"]
 ```
 
@@ -85,4 +89,4 @@ The workflow android-repro-probe of the branch ep/android-repro-probe builds eac
 
 The change is verified when the patched cores are equal in all four builds of each ABI, and when android-emu with `reproduce` passes on this branch and fails with the haskell.nix of master-914.
 
-The triggers are verified by the workflow android-repro-push-probe of the branch ep/android-repro-push-probe, which runs the push branch of build.yml's step "Check changes" and android-emu with `reproduce` on each push to that branch: a second push while the first run is in progress runs to the end beside it, and reuses the cores of the first run.
+The triggers are verified by the workflow android-repro-push-probe of the branch ep/android-repro-push-probe, which runs the push branch of build.yml's step "Check changes" and android-emu with `reproduce` and without `armv7a`, as build.yml runs it for a core change outside the android globs, on each push to that branch: a second push while the first run is in progress runs to the end beside it, and reuses the cores of the first run.
