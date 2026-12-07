@@ -232,6 +232,8 @@
   <string name="simplex_name_no_longer_registered">Name no longer registered</string>
   <string name="simplex_name_available_desc">%1$s is available for registration for %2$s.</string>
   <string name="simplex_name_price_for_years">%1$s for %2$d years</string>
+  <string name="simplex_name_available_registration_desc">%1$s is available for registration.</string>
+  <string name="simplex_name_own_available_registration_desc">Your name %1$s is no longer registered. It is available for registration.</string>
   <string name="simplex_name_reserved_community_desc">%1$s is reserved for community. Please contact SimpleX Chat if you are interested in using it.</string>
   <string name="simplex_name_register">Register</string>
   <string name="simplex_name_re_register">Re-register</string>
