@@ -83,6 +83,8 @@ const claudeStates = new Map<string, [string, string]>([
   ["idle", ["🔴", "idle"]],
   ["shell", ["⚙️", "working in the background"]],
 ])
+// spec: spec/api.md#session-board
+const workingStates = [claudeStates.get("busy"), claudeStates.get("agents")]
 // spec: spec/api.md#list-of-sessions
 const unknownState: [string, string] = ["▶️", "running"]
 // spec: spec/api.md#session-board
@@ -382,7 +384,7 @@ export class Session {
     const {title, recap} = this.claude
     const titled = title === undefined || title === this.name ? undefined : title.includes("*") ? title : `*${title}*`
     const lines = [`${emoji} ${this.displayName}: ${text}`, titled, this.details(this.goalParts().board) || undefined, agentsLine(this.agents.all(), Date.now()), recap]
-    return {session: this.number, running: state !== undefined, emoji, text: lines.filter(line => line !== undefined).join("\n")}
+    return {session: this.number, running: state !== undefined, emoji, working: workingStates.includes(state), text: lines.filter(line => line !== undefined).join("\n")}
   }
 
   // spec: spec/architecture.md#hub-session-readrecord

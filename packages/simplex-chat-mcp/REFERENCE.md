@@ -613,7 +613,7 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
   - `▶️ N · NAME: running`: Claude Code's state can't be read.
   - `⚪ N · NAME: stopped`: Claude Code of this session ended. Claude deletes the message 23 hours after its post.
 - The states are Claude Code's own: the plugin reads them from Claude Code's record of its process, `sessions/PID.json` in `CLAUDE_CONFIG_DIR` or `~/.claude`.
-- Claude edits a message within 2 seconds of a change, and the edit moves it to the end of the group, unread. A change of a session's state notifies; the other edits are silent. SimpleX lets Claude edit a message within 30 hours after it was posted or last moved; when an edit is refused, Claude deletes the message for everyone and posts it again.
+- Claude edits a message within 2 seconds of a change, and the edit moves it to the end of the group, unread. A change of a session's state notifies, except between 🟢 and 🤖, which both mean working; the other edits are silent. SimpleX lets Claude edit a message within 30 hours after it was posted or last moved; when an edit is refused, Claude deletes the message for everyone and posts it again.
 - When the service stops, Claude edits every message once more, with every session stopped.
 - The group of each session shows the same details as its short description, and the latest recap as its description, which stays empty until Claude Code writes a recap.
 

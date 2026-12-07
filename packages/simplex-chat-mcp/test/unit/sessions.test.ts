@@ -3655,6 +3655,31 @@ describe("Main group", () => {
     ])
   })
 
+  it("edits a session's message silently at a change between working and agents working, either way, and normally at another change of its state", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const message = chat.nextItemId
+    const show = async (status: string): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt: now - 6_000}))
+      await hub.showSessions()
+    }
+    await show("busy")
+    await one.turn({id: id1, at: now - 5_000, answer: "Two agents review the diff."})
+    await show("busy")
+    await one.turn({id: id1, at: now - 4_000, prompt: "Merge their reviews.", typed: false})
+    await show("busy")
+    await show("idle")
+    expect(chat.updatePriorities.filter(({itemId}) => itemId === message)).toEqual([
+      {itemId: message, priority: -1, asNew: true},
+      {itemId: message, priority: -1, asNew: true},
+      {itemId: message, priority: 0, asNew: true},
+    ])
+  })
+
   it("shows the title, the account, the model, the effort, the goal state and the recap of a session in its message, and the details and the recap in its group's descriptions", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
