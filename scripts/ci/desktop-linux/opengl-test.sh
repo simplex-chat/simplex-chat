@@ -47,7 +47,7 @@ start() {
   fi
   kill "$pid"
   wait "$pid" || true
-  if ! grep -q 'GraphicsApi: OPENGL' "$out/$run.log"; then
+  if ! grep -B1 -A3 'GraphicsApi: OPENGL' "$out/$run.log"; then
     echo "::error::the app did not render with OpenGL at its $run start"
     grep -A2 -E 'Renderer info|Cannot create Linux GL context' "$out/$run.log" || true
     return 1

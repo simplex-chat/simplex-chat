@@ -19,7 +19,7 @@ Every run builds the core library, and the backend when it's asked for, from the
 | `backend` (opt-in) | `build-backend.sh`: `simplex-chat`, `simplex-directory-service`, and `smp-server` from the simplexmq commit `cabal.project` pins | about 30 min, skipped when reused |
 | `release` (opt-in) | the latest release's .deb for this Ubuntu, onboarding only, to tell a branch's failure from the runner's | 1.5 min |
 
-Queueing for a runner adds from under a minute to 20 minutes. Results are artifacts: `desktop-smoke-test` (numbered screenshots, the text OCR read from each, `steps.log`, `checks.txt`, `app.log`), `desktop-test-report`, `desktop-snapshots` (below), `desktop-claude-test`, and the backend's logs; `desktop-app`, the distributable for manual tests and the Claude job, is kept 14 days. The job summaries list the checks, the desktopTest results and the Claude usage.
+Queueing for a runner adds from under a minute to 20 minutes. Results are artifacts: `desktop-smoke-test` (numbered screenshots, the text OCR read from each, `steps.log`, `checks.txt`, `app.log`), `desktop-test-report`, `desktop-snapshots` (below), `desktop-opengl-test` ([OpenGL](#opengl)), `desktop-claude-test`, and the backend's logs; `desktop-app`, the distributable for manual tests and the Claude job, is kept 14 days. The job summaries list the checks, the desktopTest results and the Claude usage.
 
 ## Scripts
 
@@ -32,7 +32,7 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
 
 ## OpenGL
 
-The app job's step "Start app with OpenGL on Debian 13" runs `opengl-test.sh` in a `debian:trixie` container, with the distributable, Xvfb and Mesa's llvmpipe. The app starts twice with one home directory, for 40 s each: the first start writes Mesa's shader cache, the second reads it. The step fails when the app stops within 40 s, and prints the crashing frame and thread from the JVM's crash report, or when the app's log lacks `GraphicsApi: OPENGL`, which skiko prints with `-Dskiko.hardwareInfo.enabled=true`. The artifact `desktop-opengl-test` holds the app's logs and crash reports.
+The app job's step "Start app with OpenGL on Debian 13" runs `opengl-test.sh` in a `debian:trixie` container, with the distributable, Xvfb and Mesa's llvmpipe. The app starts twice with one home directory, for 40 s each: the first start writes Mesa's shader cache, the second reads it. The step fails when the app stops within 40 s, and prints the crashing frame and thread from the JVM's crash report, or when the app's log lacks `GraphicsApi: OPENGL`, which skiko prints with `-Dskiko.hardwareInfo.enabled=true`. For each start, skiko's renderer info is printed in the job log: the graphics API, the vendor and the renderer's name. The artifact `desktop-opengl-test` holds the app's logs and crash reports.
 
 - skiko renders with software when the OpenGL renderer is named `llvmpipe` (`notSupportedAdapters` in skiko's GraphicsApi.jvm.kt); Mesa's option `force_gl_renderer`, set in the environment, renames it.
 - The distributable loads the system's libcrypto.so.3, as the .deb does; Debian 13's requires libzstd.so.1, which is then loaded with the core's libraries.
