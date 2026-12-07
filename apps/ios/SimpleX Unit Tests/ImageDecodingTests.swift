@@ -553,6 +553,15 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
+    func testAnimationSessionIsClosedBeforeItsSlotIsFree() async {
+        let still = ImageRequest(.file(fixtureURL("test.jpg"), nil, fileId: 1), maxWidth: 16, maxHeight: 16)
+        for played in 1 ... 100 {
+            await playAnimation(still) { _ in }
+            XCTAssertEqual(images.closed, played)
+        }
+    }
+
+    @MainActor
     func testPickedImageFile() throws {
         let url = fixtureURL("test.jpg")
         guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: url) else { return XCTFail("image file") }

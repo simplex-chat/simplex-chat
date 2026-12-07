@@ -58,15 +58,23 @@ private let animationDecoding: OperationQueue = {
 }()
 
 private final class DecoderOperation<T>: Operation {
-    private let decode: () -> T
-    private(set) var result: T?
+    private var decode: (() -> T)?
+    private var result: T?
 
     init(_ decode: @escaping () -> T) {
         self.decode = decode
     }
 
     override func main() {
-        result = decode()
+        result = decode?()
+    }
+
+    func takeResult() -> T? {
+        defer {
+            decode = nil
+            result = nil
+        }
+        return result
     }
 }
 
@@ -74,7 +82,7 @@ func onAnimationDecoder<T>(_ decode: @escaping () -> T) async -> T? {
     let operation = DecoderOperation(decode)
     return await withTaskCancellationHandler {
         await withCheckedContinuation { cont in
-            operation.completionBlock = { cont.resume(returning: operation.result) }
+            operation.completionBlock = { cont.resume(returning: operation.takeResult()) }
             animationDecoding.addOperation(operation)
         }
     } onCancel: {
