@@ -1376,6 +1376,8 @@ getGroupMembersForExpiration db cxt user@User {userId, userContactId} GroupInfo 
                   AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.forwarded_by_group_member_id = m.group_member_id)
                   AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.item_signed_by_group_member_id = m.group_member_id)
                   AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.group_scope_group_member_id = m.group_member_id)
+                  AND NOT EXISTS (SELECT 1 FROM chat_item_reactions r WHERE r.group_member_id = m.group_member_id)
+                  AND NOT EXISTS (SELECT 1 FROM group_snd_item_statuses s WHERE s.group_member_id = m.group_member_id)
                   AND NOT EXISTS (
                     SELECT 1 FROM delivery_tasks t
                     WHERE t.sender_group_member_id = m.group_member_id AND t.failed = 0 AND t.task_status = ?
