@@ -57,6 +57,11 @@
 **Enforced by:** `Controller.hs` (background task scheduling); `Store/Messages.hs` (TTL-based cleanup).
 **Spec:** [spec/api.md](../spec/api.md)
 
+### RULE-26: Pins are shared by who may pin
+**Rule:** Either contact pins and unpins in a chat with a contact; moderators, admins and owners pin in groups, channels, business chats and member support chats; private notes pins stay local. All participants see the pins, and the later pin time wins.
+**Enforced by:** `Commands.hs` (`APIPinChatItems` requires moderator in groups); `Subscriber.hs` (`groupMsgPin` rejects pins of members below moderator, as group from non-owners and from more than a day ahead); `ChatTypes.swift` (`ChatInfo.canPin`).
+**Spec:** [spec/api.md](../spec/api.md) | [spec/client/chat-view.md](../spec/client/chat-view.md)
+
 ---
 
 ## Group Integrity

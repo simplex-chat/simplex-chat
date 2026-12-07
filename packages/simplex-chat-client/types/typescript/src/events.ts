@@ -13,6 +13,7 @@ export type ChatEvent =
   | CEvt.NewChatItems
   | CEvt.ChatItemReaction
   | CEvt.ChatItemsDeleted
+  | CEvt.ChatItemsPinned
   | CEvt.ChatItemUpdated
   | CEvt.GroupChatItemsDeleted
   | CEvt.ChatItemsStatusesUpdated
@@ -70,6 +71,7 @@ export namespace CEvt {
     | "newChatItems"
     | "chatItemReaction"
     | "chatItemsDeleted"
+    | "chatItemsPinned"
     | "chatItemUpdated"
     | "groupChatItemsDeleted"
     | "chatItemsStatusesUpdated"
@@ -180,6 +182,12 @@ export namespace CEvt {
     chatItemDeletions: T.ChatItemDeletion[]
     byUser: boolean
     timed: boolean
+  }
+
+  export interface ChatItemsPinned extends Interface {
+    type: "chatItemsPinned"
+    user: T.User
+    chatItems: T.AChatItem[]
   }
 
   export interface ChatItemUpdated extends Interface {

@@ -488,6 +488,7 @@ data ChatMsgEvent (e :: MsgEncoding) where
   XMsgDel :: {msgId :: SharedMsgId, memberId :: Maybe MemberId, scope :: Maybe MsgScope, onlyHistory :: Bool} -> ChatMsgEvent 'Json
   XMsgDeleted :: ChatMsgEvent 'Json
   XMsgReact :: {msgId :: SharedMsgId, memberId :: Maybe MemberId, scope :: Maybe MsgScope, reaction :: MsgReaction, add :: Bool} -> ChatMsgEvent 'Json
+  XMsgPin :: {msgId :: SharedMsgId, memberId :: Maybe MemberId, scope :: Maybe MsgScope, asGroup :: Maybe Bool, pin :: Bool, pinTs :: UTCTime} -> ChatMsgEvent 'Json
   XFile :: FileInvitation -> ChatMsgEvent 'Json -- TODO discontinue
   XFileAcpt :: String -> ChatMsgEvent 'Json -- direct file protocol
   XFileAcptInv :: SharedMsgId -> Maybe ConnReqInvitation -> String -> ChatMsgEvent 'Json
@@ -558,6 +559,7 @@ isForwardedGroupMsg ev = case ev of
   XMsgUpdate {} -> True
   XMsgDel {} -> True
   XMsgReact {} -> True
+  XMsgPin {} -> True
   XFileCancel _ -> True
   XInfo {} -> True
   XGrpRelayNew _ -> True
@@ -1151,6 +1153,7 @@ data CMEventTag (e :: MsgEncoding) where
   XMsgDel_ :: CMEventTag 'Json
   XMsgDeleted_ :: CMEventTag 'Json
   XMsgReact_ :: CMEventTag 'Json
+  XMsgPin_ :: CMEventTag 'Json
   XFile_ :: CMEventTag 'Json
   XFileAcpt_ :: CMEventTag 'Json
   XFileAcptInv_ :: CMEventTag 'Json
@@ -1214,6 +1217,7 @@ instance MsgEncodingI e => StrEncoding (CMEventTag e) where
     XMsgDel_ -> "x.msg.del"
     XMsgDeleted_ -> "x.msg.deleted"
     XMsgReact_ -> "x.msg.react"
+    XMsgPin_ -> "x.msg.pin"
     XFile_ -> "x.file"
     XFileAcpt_ -> "x.file.acpt"
     XFileAcptInv_ -> "x.file.acpt.inv"
@@ -1278,6 +1282,7 @@ instance StrEncoding ACMEventTag where
         "x.msg.del" -> XMsgDel_
         "x.msg.deleted" -> XMsgDeleted_
         "x.msg.react" -> XMsgReact_
+        "x.msg.pin" -> XMsgPin_
         "x.file" -> XFile_
         "x.file.acpt" -> XFileAcpt_
         "x.file.acpt.inv" -> XFileAcptInv_
@@ -1338,6 +1343,7 @@ toCMEventTag msg = case msg of
   XMsgDel {} -> XMsgDel_
   XMsgDeleted -> XMsgDeleted_
   XMsgReact {} -> XMsgReact_
+  XMsgPin {} -> XMsgPin_
   XFile _ -> XFile_
   XFileAcpt _ -> XFileAcpt_
   XFileAcptInv {} -> XFileAcptInv_
@@ -1453,6 +1459,7 @@ requiresSignature = \case
   XInfo_ -> True
   XGrpLinkMem_ -> True
   XGrpRelayInv_ -> True
+  XMsgPin_ -> True
   _ -> False
 
 -- | Content events a member may sign (XMsgNew opt-in; XMsgUpdate/XMsgDel when the target was signed).
@@ -1517,6 +1524,7 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
       XMsgDel_ -> XMsgDel <$> p "msgId" <*> opt "memberId" <*> opt "scope" <*> (fromMaybe False <$> opt "onlyHistory")
       XMsgDeleted_ -> pure XMsgDeleted
       XMsgReact_ -> XMsgReact <$> p "msgId" <*> opt "memberId" <*> opt "scope" <*> p "reaction" <*> p "add"
+      XMsgPin_ -> XMsgPin <$> p "msgId" <*> opt "memberId" <*> opt "scope" <*> opt "asGroup" <*> p "pin" <*> p "pinTs"
       XFile_ -> XFile <$> p "file"
       XFileAcpt_ -> XFileAcpt <$> p "fileName"
       XFileAcptInv_ -> XFileAcptInv <$> p "msgId" <*> opt "fileConnReq" <*> p "fileName"
@@ -1602,6 +1610,7 @@ chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case en
       XMsgDel msgId' memberId scope onlyHistory -> o $ ("memberId" .=? memberId) $ ("scope" .=? scope) $ ("onlyHistory" .=? justTrue onlyHistory) ["msgId" .= msgId']
       XMsgDeleted -> JM.empty
       XMsgReact msgId' memberId scope reaction add -> o $ ("memberId" .=? memberId) $ ("scope" .=? scope) ["msgId" .= msgId', "reaction" .= reaction, "add" .= add]
+      XMsgPin msgId' memberId scope asGroup pin pinTs -> o $ ("memberId" .=? memberId) $ ("scope" .=? scope) $ ("asGroup" .=? asGroup) ["msgId" .= msgId', "pin" .= pin, "pinTs" .= pinTs]
       XFile fileInv -> o ["file" .= fileInv]
       XFileAcpt fileName -> o ["fileName" .= fileName]
       XFileAcptInv sharedMsgId fileConnReq fileName -> o $ ("fileConnReq" .=? fileConnReq) ["msgId" .= sharedMsgId, "fileName" .= fileName]

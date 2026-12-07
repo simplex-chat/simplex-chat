@@ -117,6 +117,33 @@ Messages are kept in the chat until they are sent, even if you leave the chat.
 
 For privacy and simplicity, we decided to allow only one message draft and keep it only until the app is stopped.
 
+## Pinning messages
+
+To pin a message, tap and hold it (right-click on desktop) and choose "Pin". To
+pin or unpin several messages, choose "Select", select them and tap the pin
+button at the bottom.
+
+Pinned messages are shown in the bar at the top of the chat. Tap the bar to go
+to a pinned message; each tap moves to the next older one. When several
+messages are pinned, tap the list button on the bar to see all of them. A
+pinned message has a pin mark next to its time.
+
+Who can pin messages:
+
+- in a chat with a contact: both of you, and both of you see the pins;
+- in a group or channel: moderators, admins and owners, and all members see the
+  pins;
+- in private notes: you.
+
+When a message is pinned or unpinned, the chat shows "pinned a message" or
+"unpinned a message", without a notification. Tap it to go to the message.
+
+When "Recent history" is enabled in a group, new members receive the 100 latest
+pins of its current moderators, admins and owners, with the pinned messages,
+also when these are older than the last 100 messages. A member who joined after
+a message became older than the last 100 messages, and before it was pinned,
+does not see this pin.
+
 ## Deleting messages
 
 To delete a message, tap and hold the message (right-click on desktop) and

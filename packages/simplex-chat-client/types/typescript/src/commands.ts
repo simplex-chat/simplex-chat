@@ -184,6 +184,22 @@ export namespace APIChatItemReaction {
   }
 }
 
+// Pin or unpin messages. In groups and channels, requires Moderator role.
+// Network usage: background.
+export interface APIPinChatItems {
+  chatRef: T.ChatRef
+  chatItemIds: number[] // int64, non-empty
+  pin: boolean
+}
+
+export namespace APIPinChatItems {
+  export type Response = CR.ChatItemsPinned | CR.ChatCmdError
+
+  export function cmdString(self: APIPinChatItems): string {
+    return '/_pin ' + T.ChatRef.cmdString(self.chatRef) + ' ' + self.chatItemIds.join(',') + ' ' + (self.pin ? 'on' : 'off')
+  }
+}
+
 // Share user address card
 // Network usage: no.
 export interface APIShareMyAddress {

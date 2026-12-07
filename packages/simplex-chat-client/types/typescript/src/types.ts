@@ -563,6 +563,8 @@ export type CIContent =
   | CIContent.SndGroupE2EEInfo
   | CIContent.RcvGroupE2EEInfo
   | CIContent.ChatBanner
+  | CIContent.SndMsgPin
+  | CIContent.RcvMsgPin
 
 export namespace CIContent {
   export type Tag = 
@@ -598,6 +600,8 @@ export namespace CIContent {
     | "sndGroupE2EEInfo"
     | "rcvGroupE2EEInfo"
     | "chatBanner"
+    | "sndMsgPin"
+    | "rcvMsgPin"
 
   interface Interface {
     type: Tag
@@ -776,6 +780,16 @@ export namespace CIContent {
 
   export interface ChatBanner extends Interface {
     type: "chatBanner"
+  }
+
+  export interface SndMsgPin extends Interface {
+    type: "sndMsgPin"
+    msgPin: CIMsgPin
+  }
+
+  export interface RcvMsgPin extends Interface {
+    type: "rcvMsgPin"
+    msgPin: CIMsgPin
   }
 }
 
@@ -1086,8 +1100,14 @@ export interface CIMeta {
   forwardedByMember?: number // int64
   showGroupAsSender: boolean
   msgVerified?: MsgVerified
+  pinnedAt?: string // ISO-8601 timestamp
   createdAt: string // ISO-8601 timestamp
   updatedAt: string // ISO-8601 timestamp
+}
+
+export interface CIMsgPin {
+  pinned: boolean
+  pinnedItemId: number // int64
 }
 
 export interface CIQuote {

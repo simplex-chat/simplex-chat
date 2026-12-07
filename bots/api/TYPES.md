@@ -37,6 +37,7 @@ This file is generated automatically.
 - [CIMention](#cimention)
 - [CIMentionMember](#cimentionmember)
 - [CIMeta](#cimeta)
+- [CIMsgPin](#cimsgpin)
 - [CIQuote](#ciquote)
 - [CIReaction](#cireaction)
 - [CIReactionCount](#cireactioncount)
@@ -840,6 +841,14 @@ RcvGroupE2EEInfo:
 ChatBanner:
 - type: "chatBanner"
 
+SndMsgPin:
+- type: "sndMsgPin"
+- msgPin: [CIMsgPin](#cimsgpin)
+
+RcvMsgPin:
+- type: "rcvMsgPin"
+- msgPin: [CIMsgPin](#cimsgpin)
+
 
 ---
 
@@ -1086,8 +1095,18 @@ GroupLink:
 - forwardedByMember: int64?
 - showGroupAsSender: bool
 - msgVerified: [MsgVerified](#msgverified)?
+- pinnedAt: UTCTime?
 - createdAt: UTCTime
 - updatedAt: UTCTime
+
+
+---
+
+## CIMsgPin
+
+**Record type**:
+- pinned: bool
+- pinnedItemId: int64
 
 
 ---

@@ -82,6 +82,9 @@ struct ChatItemView: View {
                 EmojiItemView(chat: chat, chatItem: ci)
             } else if ci.content.text.isEmpty, case let .voice(_, duration) = ci.content.msgContent {
                 CIVoiceView(chat: chat, chatItem: ci, recordingFile: ci.file, duration: duration, allowMenu: $allowMenu)
+            } else if let msgPin = ci.content.pinEvent {
+                ChatItemContentView(chat: chat, im: im, chatItem: chatItem, msgContentView: { Text(ci.text) })
+                    .onTapGesture { scrollToItem(msgPin.pinnedItemId) }
             } else if ci.content.msgContent == nil {
                 ChatItemContentView(chat: chat, im: im, chatItem: chatItem, msgContentView: { Text(ci.text) }) // msgContent is unreachable branch in this case
             } else {
@@ -174,6 +177,8 @@ struct ChatItemContentView<Content: View>: View {
         case let .sndGroupE2EEInfo(e2eeInfo): CIEventView(eventText: groupE2EEInfoText(e2eeInfo))
         case let .rcvGroupE2EEInfo(e2eeInfo): CIEventView(eventText: groupE2EEInfoText(e2eeInfo))
         case .chatBanner: EmptyView()
+        case .sndMsgPin: eventItemView()
+        case .rcvMsgPin: eventItemView()
         case let .invalidJSON(json): CIInvalidJSONView(json: json)
         }
     }

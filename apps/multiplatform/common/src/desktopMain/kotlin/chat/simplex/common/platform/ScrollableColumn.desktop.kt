@@ -36,7 +36,7 @@ actual fun LazyColumnWithScrollBar(
   flingBehavior: FlingBehavior,
   userScrollEnabled: Boolean,
   additionalBarOffset: State<Dp>?,
-  additionalTopBar: State<Boolean>,
+  additionalTopBars: State<Int>,
   chatBottomBar: State<Boolean>,
   fillMaxSize: Boolean,
   content: LazyListScope.() -> Unit
@@ -97,7 +97,7 @@ actual fun LazyColumnWithScrollBar(
   val modifier = if (fillMaxSize) Modifier.fillMaxSize().then(modifier) else modifier
   Box(Modifier.copyViewToAppBar(remember { appPrefs.appearanceBarsBlurRadius.state }.value, LocalAppBarHandler.current?.graphicsLayer).nestedScroll(connection)) {
     LazyColumn(modifier.then(scrollModifier), state, contentPadding, reverseLayout, verticalArrangement, horizontalAlignment, flingBehavior, userScrollEnabled, content = content)
-    ScrollBar(reverseLayout, state, scrollBarAlpha, scrollJob, scrollBarDraggingState, additionalBarOffset, additionalTopBar, chatBottomBar)
+    ScrollBar(reverseLayout, state, scrollBarAlpha, scrollJob, scrollBarDraggingState, additionalBarOffset, additionalTopBars, chatBottomBar)
   }
 }
 
@@ -112,7 +112,7 @@ actual fun LazyColumnWithScrollBarNoAppBar(
   flingBehavior: FlingBehavior,
   userScrollEnabled: Boolean,
   additionalBarOffset: State<Dp>?,
-  additionalTopBar: State<Boolean>,
+  additionalTopBars: State<Int>,
   chatBottomBar: State<Boolean>,
   maxHeight: State<Dp>?,
   containerAlignment: Alignment,
@@ -156,11 +156,11 @@ private fun ScrollBar(
   scrollJob: MutableState<Job>,
   scrollBarDraggingState: MutableState<Boolean>,
   additionalBarHeight: State<Dp>?,
-  additionalTopBar: State<Boolean>,
+  additionalTopBars: State<Int>,
   chatBottomBar: State<Boolean>,
 ) {
   val oneHandUI = remember { appPrefs.oneHandUI.state }
-  val topBarPadding = if (additionalTopBar.value) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
+  val topBarPadding = AppBarHeight * fontSizeSqrtMultiplier * additionalTopBars.value
   val padding = if (additionalBarHeight != null) {
     PaddingValues(top = topBarPadding + if (oneHandUI.value && chatBottomBar.value) 0.dp else AppBarHeight * fontSizeSqrtMultiplier, bottom = additionalBarHeight.value)
   } else if (reverseLayout) {

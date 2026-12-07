@@ -1421,19 +1421,25 @@ buildGroupRoster mods = take maxGroupRosterSize $ mapMaybe rosterMember mods
 sendHistory :: User -> GroupInfo -> GroupMember -> CM ()
 sendHistory _ _ GroupMember {activeConn = Nothing} = throwChatError $ CEInternalError "member connection not active"
 sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just conn} = do
-  (errs, items) <- partitionEithers <$> withStore' (\db -> getGroupHistoryItems db user gInfo m 100)
-  (errs', fwdMsgsByItem) <- partitionEithers <$> mapM (tryAllErrors . itemForwardMsgs) items
-  let errors = map ChatErrorStore errs <> errs'
+  (pins, (errs, items)) <- withStore' $ \db -> do
+    pins <- getGroupHistoryPins db gInfo historyCount
+    (pins,) . partitionEithers <$> getGroupHistoryItems db user gInfo m historyCount (map fst pins)
+  itemResults <- mapM (\item -> (cChatItemId $ fst item,) <$> tryAllErrors (itemForwardMsgs item)) items
+  let (errs', fwdMsgsByItem) = partitionEithers $ map snd itemResults
+      errors = map ChatErrorStore errs <> errs'
   unless (null errors) $ toView $ CEvtChatErrors errors
+  let sentItemIds = [itemId | (itemId, Right (_ : _)) <- itemResults]
+  pinFwdMsgs <- catMaybes <$> mapM pinForwardMsg (filter ((`elem` sentItemIds) . fst) pins)
   -- signed items keep the author's original bytes/signature, unsigned are re-encoded; the welcome message
   -- (regular groups only; never channels) is an authored element -- all batch together in order.
-  let fwdEls = map (uncurry encodeFwdElement) (concat fwdMsgsByItem)
+  let fwdEls = map (uncurry encodeFwdElement) (concat fwdMsgsByItem <> pinFwdMsgs)
   welcomeEl <- welcomeElement
   let (batches, dropped) = batchElements maxForwardBatchLength (fwdEls <> maybe [] (: []) welcomeEl)
   when (dropped > 0) $ toView $ CEvtChatErrors [ChatError $ CEInternalError ("sendHistory: dropped " <> show dropped <> " oversized history messages")]
   forM_ batches $ \body ->
     void $ withAgent $ \a -> sendMessages a [(aConnId conn, PQEncOff, MsgFlags False, VRValue Nothing body)]
   where
+    historyCount = 100
     welcomeElement :: CM (Maybe ByteString)
     welcomeElement = case descrEvent_ of
       Just descr ->
@@ -1454,6 +1460,18 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
       | otherwise = do
           let GroupInfo {groupProfile = GroupProfile {description}} = gInfo
           fmap (\descr -> XMsgNew $ mcSimple (MCText descr)) description
+    resolveAuthor :: Maybe GroupMemberId -> CM (Maybe GroupMember)
+    resolveAuthor Nothing = pure Nothing
+    resolveAuthor (Just gmId) = do
+      cxt <- chatStoreCxt
+      eitherToMaybe <$> withStore' (\db -> runExceptT $ getGroupMemberById db cxt user gmId)
+    pinForwardMsg :: (ChatItemId, ChatItemPin) -> CM (Maybe (GrpMsgForward, VerifiedMsg 'Json))
+    pinForwardMsg (_, ChatItemPin {pinTs, pinMember, pinMsg}) = case pinMsg of
+      Just sm@SignedMsg {signedBody}
+        | Right chatMsg <- J.eitherDecodeStrict' signedBody ->
+            (\pinner -> (GrpMsgForward {fwdSender = FwdMember (memberId' pinner) (memberShortenedName pinner), fwdBrokerTs = pinTs}, VMSigned MSSVerified sm chatMsg))
+              <$$> resolveAuthor pinMember
+      _ -> pure Nothing
     itemForwardMsgs :: (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId)) -> CM [(GrpMsgForward, VerifiedMsg 'Json)]
     itemForwardMsgs (cci, (signedMsg_, signedByGMId_)) = case cci of
       (CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent mc, file})
@@ -1469,11 +1487,6 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
         processContentItem member_ ci mc fInvDescr_
       _ -> pure []
       where
-        resolveAuthor :: Maybe GroupMemberId -> CM (Maybe GroupMember)
-        resolveAuthor Nothing = pure Nothing
-        resolveAuthor (Just gmId) = do
-          cxt <- chatStoreCxt
-          eitherToMaybe <$> withStore' (\db -> runExceptT $ getGroupMemberById db cxt user gmId)
         getRcvFileInvDescr :: CIFile 'MDRcv -> CM (Maybe HistoryFile)
         getRcvFileInvDescr ciFile@CIFile {fileId, fileProtocol, fileStatus, fileExpires} = do
           expired <- fileExpired fileExpires
@@ -3087,7 +3100,7 @@ saveSndChatItems user cd showGroupAsSender itemsData itemTimed live = do
           itemTs = roundDownToSecond createdAt
       ciId <- createNewSndChatItem db user cd showGroupAsSender msg content quotedItem itemForwarded itemTimed live priority hasLink_ itemTs createdAt
       forM_ ciFile $ \CIFile {fileId} -> updateFileTransferChatItemId db fileId ciId createdAt
-      let ci = mkChatItem_ cd showGroupAsSender ciId content itemTexts ciFile quotedItem (Just sharedMsgId) itemForwarded itemTimed live False priority hasLink_ itemTs Nothing (toMsgVerified (signMessagesRequired cd) (MSSVerified <$ signedMsg_)) createdAt
+      let ci = mkChatItem_ cd showGroupAsSender ciId content itemTexts ciFile quotedItem (Just sharedMsgId) itemForwarded itemTimed live False priority hasLink_ itemTs Nothing (toMsgVerified (signMessagesRequired cd) (MSSVerified <$ signedMsg_)) Nothing createdAt
       Right <$> case cd of
         CDGroupSnd g _scope | not (null itemMentions) -> createGroupCIMentions db g ci itemMentions
         _ -> pure ci
@@ -3131,7 +3144,11 @@ saveRcvChatItem' user cd msg@RcvMessage {chatMsgEvent, msgSigned, forwardedByMem
     itemForwarded <- rcvForwardedFrom db user cd msg
     (ciId, quotedItem) <- createNewRcvChatItem db user cd msg sharedMsgId_ content itemForwarded itemTimed live userMention priority hasLink_ brokerTs createdAt
     forM_ ciFile $ \CIFile {fileId} -> updateFileTransferChatItemId db fileId ciId createdAt
-    let ci = mkChatItem_ cd showAsGroup ciId content ts ciFile quotedItem sharedMsgId_ itemForwarded itemTimed live userMention priority hasLink_ brokerTs forwardedByMember (toMsgVerified (signMessagesRequired cd) msgSigned) createdAt
+    pinnedAt <- case (cd, sharedMsgId_) of
+      (CDGroupRcv g _ m, Just sharedMsgId) | ciContentPinAllowed content -> linkPendingGroupPin db g (Just $ memberId' m) sharedMsgId ciId
+      (CDChannelRcv g _, Just sharedMsgId) | ciContentPinAllowed content -> linkPendingGroupPin db g Nothing sharedMsgId ciId
+      _ -> pure Nothing
+    let ci = mkChatItem_ cd showAsGroup ciId content ts ciFile quotedItem sharedMsgId_ itemForwarded itemTimed live userMention priority hasLink_ brokerTs forwardedByMember (toMsgVerified (signMessagesRequired cd) msgSigned) pinnedAt createdAt
     ci' <- case toChatInfo cd of
       GroupChat g _ | not (null mentions') -> createGroupCIMentions db g ci mentions'
       _ -> pure ci
@@ -3168,13 +3185,13 @@ mkChatItem :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAs
 mkChatItem cd showGroupAsSender ciId content file quotedItem sharedMsgId itemForwarded itemTimed live userMention itemTs forwardedByMember msgVerified currentTs =
   let ts@(_, ParsedMarkdown ft_ _) = ciContentTexts content
       hasLink_ = ciContentHasLink content ft_
-   in mkChatItem_ cd showGroupAsSender ciId content ts file quotedItem sharedMsgId itemForwarded itemTimed live userMention MPNormal hasLink_ itemTs forwardedByMember msgVerified currentTs
+   in mkChatItem_ cd showGroupAsSender ciId content ts file quotedItem sharedMsgId itemForwarded itemTimed live userMention MPNormal hasLink_ itemTs forwardedByMember msgVerified Nothing currentTs
 
-mkChatItem_ :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAsSender -> ChatItemId -> CIContent d -> (Text, ParsedMarkdown) -> Maybe (CIFile d) -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> MsgPriority -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> UTCTime -> ChatItem c d
-mkChatItem_ cd showGroupAsSender ciId content (itemText, ParsedMarkdown formattedText markdownBlocks) file quotedItem sharedMsgId itemForwarded itemTimed live userMention priority hasLink_ itemTs forwardedByMember msgVerified currentTs =
+mkChatItem_ :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAsSender -> ChatItemId -> CIContent d -> (Text, ParsedMarkdown) -> Maybe (CIFile d) -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> MsgPriority -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> Maybe UTCTime -> UTCTime -> ChatItem c d
+mkChatItem_ cd showGroupAsSender ciId content (itemText, ParsedMarkdown formattedText markdownBlocks) file quotedItem sharedMsgId itemForwarded itemTimed live userMention priority hasLink_ itemTs forwardedByMember msgVerified pinnedAt currentTs =
   let itemStatus = ciCreateStatus content
       editTimeLimit = userEditTimeLimit $ toChatInfo cd
-      meta = mkCIMeta ciId content itemText itemStatus Nothing sharedMsgId itemForwarded Nothing False itemTimed (justTrue live) userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgVerified currentTs currentTs
+      meta = mkCIMeta ciId content itemText itemStatus Nothing sharedMsgId itemForwarded Nothing False itemTimed (justTrue live) userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgVerified pinnedAt currentTs currentTs
    in ChatItem {chatDir = toCIDirection cd, meta, content, mentions = M.empty, formattedText, markdownBlocks, quotedItem, reactions = [], file}
 
 ciContentHasLink :: CIContent d -> Maybe MarkdownList -> Bool
@@ -3504,7 +3521,7 @@ createLocalChatItems user cd itemsData createdAt = do
           itemTs = roundDownToSecond createdAt
       ciId <- createNewChatItem_ db user cd False Nothing Nothing content (Nothing, Nothing, Nothing, Nothing, Nothing) itemForwarded Nothing False False MPNormal hasLink_ itemTs Nothing Nothing Nothing Nothing createdAt
       forM_ ciFile $ \CIFile {fileId} -> updateFileTransferChatItemId db fileId ciId createdAt
-      pure $ mkChatItem_ cd False ciId content ts ciFile Nothing Nothing itemForwarded Nothing False False MPNormal hasLink_ itemTs Nothing Nothing createdAt
+      pure $ mkChatItem_ cd False ciId content ts ciFile Nothing Nothing itemForwarded Nothing False False MPNormal hasLink_ itemTs Nothing Nothing Nothing createdAt
 
 withUser' :: (User -> CM ChatResponse) -> CM ChatResponse
 withUser' action =

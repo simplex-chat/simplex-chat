@@ -258,6 +258,7 @@ chatTypesDocsData =
     (sti @CIGroupInvitationStatus, STEnum, "CIGIS", [], "", ""),
     (sti @CIMention, STRecord, "", [], "", ""),
     (sti @CIMentionMember, STRecord, "", [], "", ""),
+    (sti @CIMsgPin, STRecord, "", [], "", ""),
     (sti @CIReactionCount, STRecord, "", [], "", ""),
     (sti @CITimed, STRecord, "", [], "", ""),
     (sti @ClientNotice, STRecord, "", [], "", ""),
@@ -523,6 +524,7 @@ deriving instance Generic CIGroupInvitation
 deriving instance Generic CIGroupInvitationStatus
 deriving instance Generic CIMention
 deriving instance Generic CIMentionMember
+deriving instance Generic CIMsgPin
 deriving instance Generic CIReactionCount
 deriving instance Generic CITimed
 deriving instance Generic ClientNotice

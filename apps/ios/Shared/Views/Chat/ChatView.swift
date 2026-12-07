@@ -95,6 +95,8 @@ struct ChatView: View {
     @State private var showUserSupportChatSheet = false
     @State private var showCommandsMenu = false
     @State private var supportChatMemberInfoLinkActive = false
+    @State private var pinnedItemIndex = 0
+    @State private var showPinnedItems = false
     @State private var scrollView: EndlessScrollView<MergedItem> = EndlessScrollView(frame: .zero)
 
     @AppStorage(DEFAULT_TOOLBAR_MATERIAL) private var toolbarMaterial = ToolbarMaterial.defaultMaterial
@@ -196,7 +198,12 @@ struct ChatView: View {
                                 showModerateSelectedMessagesAlert(groupInfo)
                             }
                         },
-                        forwardItems: forwardSelectedMessages
+                        forwardItems: forwardSelectedMessages,
+                        pinItems: { pin in
+                            if let selected = selectedChatItems {
+                                pinMessages(chat, selected.sorted(), pin: pin) { selectedChatItems = nil }
+                            }
+                        }
                     )
                 }
             }
@@ -229,9 +236,19 @@ struct ChatView: View {
         .safeAreaInset(edge: .top) {
             VStack(spacing: .zero) {
                 if showSearch { searchToolbar() }
+                if !showSearch && !im.pinnedItems.isEmpty {
+                    PinnedItemsBar(im: im, shownIndex: $pinnedItemIndex, scrollToItem: scrollToItem) {
+                        showPinnedItems = true
+                    }
+                }
                 Divider()
             }
             .background(ToolbarMaterial.material(toolbarMaterial))
+        }
+        .appSheet(isPresented: $showPinnedItems) {
+            PinnedItemsList(chat: chat, im: im, scrollToItem: scrollToItem) {
+                showPinnedItems = false
+            }
         }
         .navigationTitle(
             memberSupportChat == nil
@@ -745,8 +762,11 @@ struct ChatView: View {
     // Spec: spec/client/chat-view.md#initChatView
     private func initChatView() {
         let cInfo = chat.chatInfo
+        im.pinnedItems = []
+        pinnedItemIndex = 0
         // This check prevents the call to apiContactInfo after the app is suspended, and the database is closed.
         if case .active = scenePhase {
+            im.loadPinnedItems(cInfo)
             if case let .direct(contact) = cInfo {
                 Task {
                     do {
@@ -2510,6 +2530,9 @@ struct ChatView: View {
                     && !ci.isLiveDummy && !live {
                     forwardButton
                 }
+                if ci.meta.itemDeleted == nil && !ci.isLiveDummy && !live && chat.chatInfo.canPin {
+                    pinButton(ci)
+                }
                 if !ci.isLiveDummy {
                     viewInfoButton(ci)
                 }
@@ -2586,6 +2609,18 @@ struct ChatView: View {
                 Label(
                     NSLocalizedString("Forward", comment: "chat item action"),
                     systemImage: "arrowshape.turn.up.forward"
+                )
+            }
+        }
+
+        private func pinButton(_ ci: ChatItem) -> Button<some View> {
+            let pinned = ci.meta.pinnedAt != nil
+            return Button {
+                pinMessages(chat, [ci.id], pin: !pinned)
+            } label: {
+                Label(
+                    pinned ? NSLocalizedString("Unpin", comment: "chat item action") : NSLocalizedString("Pin", comment: "chat item action"),
+                    systemImage: pinned ? "pin.slash" : "pin"
                 )
             }
         }
@@ -3230,6 +3265,109 @@ private func deleteMessages(_ chat: Chat, _ deletingItems: [Int64], _ mode: CIDe
     }
 }
 
+struct PinnedItemsBar: View {
+    @EnvironmentObject var theme: AppTheme
+    @ObservedObject var im: ItemsModel
+    @Binding var shownIndex: Int
+    var scrollToItem: (ChatItem.ID) -> Void
+    var showList: () -> Void
+
+    var body: some View {
+        let items = im.pinnedItems
+        let i = max(0, min(shownIndex, items.count - 1))
+        if i < items.count {
+            let item = items[i]
+            HStack(spacing: 10) {
+                Image(systemName: "pin.fill")
+                    .foregroundColor(theme.colors.primary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(
+                        items.count == 1
+                        ? NSLocalizedString("Pinned message", comment: "pinned bar")
+                        : String.localizedStringWithFormat(NSLocalizedString("Pinned message %d of %d", comment: "pinned bar"), i + 1, items.count)
+                    )
+                    .font(.caption)
+                    .foregroundColor(theme.colors.primary)
+                    Text(item.text)
+                        .font(.callout)
+                        .lineLimit(1)
+                }
+                Spacer()
+                if items.count > 1 {
+                    Button(action: showList) {
+                        Image(systemName: "list.bullet")
+                    }
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .accessibilityAddTraits(.isButton)
+            .onTapGesture {
+                scrollToItem(item.id)
+                shownIndex = (i + 1) % items.count
+            }
+        }
+    }
+}
+
+struct PinnedItemsList: View {
+    @ObservedObject var chat: Chat
+    @ObservedObject var im: ItemsModel
+    var scrollToItem: (ChatItem.ID) -> Void
+    var dismiss: () -> Void
+
+    var body: some View {
+        NavigationView {
+            List {
+                ForEach(im.pinnedItems) { item in
+                    Button {
+                        dismiss()
+                        scrollToItem(item.id)
+                    } label: {
+                        Text(item.text)
+                            .lineLimit(2)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if chat.chatInfo.canPin {
+                            Button {
+                                pinMessages(chat, [item.id], pin: false)
+                            } label: {
+                                Label(NSLocalizedString("Unpin", comment: "chat item action"), systemImage: "pin.slash")
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(NSLocalizedString("Pinned messages", comment: "navigation title"))
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+func pinMessages(_ chat: Chat, _ itemIds: [Int64], pin: Bool, _ onSuccess: @escaping () -> Void = {}) {
+    let chatInfo = chat.chatInfo
+    Task {
+        do {
+            let items = try await apiPinChatItems(type: chatInfo.chatType, id: chatInfo.apiId, scope: chatInfo.groupChatScope(), itemIds: itemIds, pin: pin)
+            await MainActor.run {
+                for aci in items {
+                    ChatModel.shared.updateChatItem(aci.chatInfo, aci.chatItem)
+                }
+                onSuccess()
+            }
+        } catch {
+            logger.error("ChatView.pinMessages error: \(error.localizedDescription)")
+            await MainActor.run {
+                showAlert(
+                    pin ? NSLocalizedString("Error pinning message", comment: "alert title") : NSLocalizedString("Error unpinning message", comment: "alert title"),
+                    message: responseError(error)
+                )
+            }
+        }
+    }
+}
+
 func archiveReports(_ chat: Chat, _ itemIds: [Int64], _ forAll: Bool, _ onSuccess: @escaping () async -> Void = {}) {
     if itemIds.count > 0 {
         let chatInfo = chat.chatInfo
@@ -3531,5 +3669,27 @@ struct ChatViewFloatingButtons_Previews: PreviewProvider {
             ChatView.FloatingButtonsPreview(label: "Normal unread", chatStats: ChatStats(unreadCount: 5))
             ChatView.FloatingButtonsPreview(label: "Silent only", chatStats: ChatStats(unreadCount: 5, unreadSilent: 5))
         }
+    }
+}
+
+struct PinnedItemsBar_Previews: PreviewProvider {
+    static var previews: some View {
+        let im = ItemsModel()
+        im.pinnedItems = [
+            ChatItem.getSample(2, .groupRcv(groupMember: GroupMember.sampleData), previewDate, "Meeting on Friday at 10:00"),
+            ChatItem.getSample(1, .groupSnd, previewDate, "Welcome! Please read the rules first.")
+        ]
+        return PinnedItemsBar(im: im, shownIndex: .constant(0), scrollToItem: { _ in }, showList: {})
+    }
+}
+
+struct PinnedItemsList_Previews: PreviewProvider {
+    static var previews: some View {
+        let im = ItemsModel()
+        im.pinnedItems = [
+            ChatItem.getSample(2, .groupRcv(groupMember: GroupMember.sampleData), previewDate, "Meeting on Friday at 10:00"),
+            ChatItem.getSample(1, .groupSnd, previewDate, "Welcome! Please read the rules first.")
+        ]
+        return PinnedItemsList(chat: Chat.sampleData, im: im, scrollToItem: { _ in }, dismiss: {})
     }
 }

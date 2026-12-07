@@ -121,6 +121,7 @@ Messages that alter the channel's roster, profile, or administrative state are c
 | `x.grp.relay.new` | Announce new relay to subscribers | Required |
 | `x.grp.leave` | Leave channel | Required (unverified allowed between subscribers) |
 | `x.info` | Update member profile | Required (unverified allowed between subscribers) |
+| `x.msg.pin` | Pin or unpin message | Required |
 | `x.msg.new` | Content message | Not signed |
 | `x.msg.update` | Edit message | Not signed |
 | `x.msg.del` | Delete message | Not signed |

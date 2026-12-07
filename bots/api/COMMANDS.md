@@ -16,6 +16,7 @@ This file is generated automatically.
 - [APIDeleteChatItem](#apideletechatitem)
 - [APIDeleteMemberChatItem](#apideletememberchatitem)
 - [APIChatItemReaction](#apichatitemreaction)
+- [APIPinChatItems](#apipinchatitems)
 - [APIShareMyAddress](#apisharemyaddress)
 - [APIShareChatMsgContent](#apisharechatmsgcontent)
 
@@ -557,6 +558,45 @@ ChatItemReaction: Message reaction.
 - user: [User](./TYPES.md#user)
 - added: bool
 - reaction: [ACIReaction](./TYPES.md#acireaction)
+
+ChatCmdError: Command error (only used in WebSockets API).
+- type: "chatCmdError"
+- chatError: [ChatError](./TYPES.md#chaterror)
+
+---
+
+
+### APIPinChatItems
+
+Pin or unpin messages. In groups and channels, requires Moderator role.
+
+*Network usage*: background.
+
+**Parameters**:
+- chatRef: [ChatRef](./TYPES.md#chatref)
+- chatItemIds: [int64]
+- pin: bool
+
+**Syntax**:
+
+```
+/_pin <str(chatRef)> <chatItemIds[0]>[,<chatItemIds[1]>...] on|off
+```
+
+```javascript
+'/_pin ' + ChatRef.cmdString(chatRef) + ' ' + chatItemIds.join(',') + ' ' + (pin ? 'on' : 'off') // JavaScript
+```
+
+```python
+'/_pin ' + ChatRef_cmd_string(chatRef) + ' ' + ','.join(map(str, chatItemIds)) + ' ' + ('on' if pin else 'off') # Python
+```
+
+**Responses**:
+
+ChatItemsPinned: Messages pinned or unpinned.
+- type: "chatItemsPinned"
+- user: [User](./TYPES.md#user)
+- chatItems: [[AChatItem](./TYPES.md#achatitem)]
 
 ChatCmdError: Command error (only used in WebSockets API).
 - type: "chatCmdError"

@@ -58,6 +58,7 @@ Each type has a dedicated view in `Shared/Views/Chat/ChatItem/`:
 | Emoji-only | `EmojiItemView` | Large emoji rendering without message bubble |
 | Call event | `CICallItemView` | Call status (missed, ended, duration) |
 | Group event | `CIEventView` | Member joined/left, role changes, group updates |
+| Pin event | `CIEventView` | "pinned a message" / "unpinned a message"; a tap scrolls to the message |
 | E2EE info | `CIChatFeatureView` | Encryption status and feature change notifications |
 | Group invitation | `CIGroupInvitationView` | Inline group join invitation card |
 | Deleted | `DeletedItemView` / `MarkedDeletedItemView` | Placeholder for deleted messages |
@@ -77,10 +78,19 @@ Long-press context menu on any message:
 | Edit | Enters edit mode in compose bar (own messages, within edit window) |
 | Delete | Delete for self or delete for everyone (with confirmation) |
 | React | Opens emoji reaction picker |
-| Select multiple | Enters multi-select mode (`selectedChatItems`) with bulk delete/forward |
+| Pin / Unpin | Pins or unpins the message for everyone in the chat (when the user may pin) |
+| Select multiple | Enters multi-select mode (`selectedChatItems`) with bulk delete/pin/forward |
 | Info | Shows delivery status and timestamps |
 
 Emoji reactions bar displayed below messages with reaction counts.
+
+### Pinned Messages
+
+| Element | Description |
+|---|---|
+| Pinned bar | Below the navigation bar while the chat has pins: "Pinned message n of N" and the text or file name of one pin; a tap scrolls to it and shows the next older pin |
+| List button | On the bar with several pins: opens a sheet with all pins, newest pin first; a tap scrolls to the message, a swipe unpins it |
+| Pin mark | Pin icon in the message metadata of a pinned message |
 
 ### Compose Bar (`ComposeView`)
 

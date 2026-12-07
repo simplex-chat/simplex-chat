@@ -18,6 +18,7 @@ This file is generated automatically.
 - Other events
   - [ChatItemReaction](#chatitemreaction)
   - [ChatItemsDeleted](#chatitemsdeleted)
+  - [ChatItemsPinned](#chatitemspinned)
   - [ChatItemUpdated](#chatitemupdated)
   - [GroupChatItemsDeleted](#groupchatitemsdeleted)
   - [ChatItemsStatusesUpdated](#chatitemsstatusesupdated)
@@ -222,6 +223,18 @@ Message was deleted by another user.
 - chatItemDeletions: [[ChatItemDeletion](./TYPES.md#chatitemdeletion)]
 - byUser: bool
 - timed: bool
+
+---
+
+
+### ChatItemsPinned
+
+Messages were pinned or unpinned by another user.
+
+**Record type**:
+- type: "chatItemsPinned"
+- user: [User](./TYPES.md#user)
+- chatItems: [[AChatItem](./TYPES.md#achatitem)]
 
 ---
 
