@@ -52,6 +52,26 @@ flowchart LR
   B7 --> R
 ```
 
+4. build.yml runs android-emu with `reproduce` where a released core can change:
+
+| Event | android-emu runs | Builds reused |
+|---|---|---|
+| tag `v*` | always | of the same tag |
+| push to master or stable of simplex-chat/simplex-chat | always | of the same branch |
+| pull request, merge queue | for a change of `CORE_SOURCES`, the Nix files or the android CI files | of the same branch |
+
+A build is reused only when the hash of the core's sources in its artifact name is unchanged. Each push has its own concurrency group, `android-emu-<ref>-<commit>`: a newer push neither cancels nor displaces its run.
+
+```mermaid
+flowchart LR
+  T["tag v*"] -->|"always"| M["maybe-release:<br>android, core_changed"]
+  P["push to master, stable"] -->|"always"| M
+  Q["pull request, merge queue"] -->|"CORE_SOURCES, Nix files,<br>android CI files changed"| M
+  M --> E["android-emu<br>armv7a, reproduce"]
+  E --> R["reproducible"]
+  R --> A["all-ok"]
+```
+
 ## Verification
 
 The workflow android-repro-probe of the branch ep/android-repro-probe builds each core of master-914 (GHC 9.14.1), of master-914 with the patch, and of master (GHC 9.6.3) on two runners, each with its store and build directories on ext4 with another hash seed, and then builds the last derivation again with its build directory on the file system of the other seed:
@@ -64,3 +84,5 @@ The workflow android-repro-probe of the branch ep/android-repro-probe builds eac
 | runner 2, last derivation again | seed 1 |
 
 The change is verified when the patched cores are equal in all four builds of each ABI, and when android-emu with `reproduce` passes on this branch and fails with the haskell.nix of master-914.
+
+The triggers are verified by the workflow android-repro-push-probe of the branch ep/android-repro-push-probe, which runs the push branch of build.yml's step "Check changes" and android-emu with `reproduce` on each push to that branch: a second push while the first run is in progress runs to the end beside it, and reuses the cores of the first run.

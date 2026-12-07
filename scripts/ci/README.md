@@ -1,6 +1,6 @@
 # CI on GitHub's runners
 
-Three workflows build the apps from a branch's own code and test them, when asked, for a pull request that changes their CI files and, `ios-sim` only, for one in the ios scope or with a core change ([app workflows](#app-workflows)): `ios-sim` (the iOS app in a simulator on a macOS runner), `desktop-linux` (the desktop app on a Linux runner) and `android-emu` (the Android app in an emulator on a Linux runner). Each runs a scripted smoke test and, on request, a Claude session that follows a test plan, and a test backend (relay, directory, names server, peers). Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android](android/README.md).
+Three workflows build the apps from a branch's own code and test them, when asked, for a pull request that changes their CI files, `ios-sim` and `android-emu` also for one with a core change, `ios-sim` also for one in the ios scope, and `android-emu` also for each push to master and stable of simplex-chat/simplex-chat and each release tag ([app workflows](#app-workflows)): `ios-sim` (the iOS app in a simulator on a macOS runner), `desktop-linux` (the desktop app on a Linux runner) and `android-emu` (the Android app in an emulator on a Linux runner). Each runs a scripted smoke test and, on request, a Claude session that follows a test plan, and a test backend (relay, directory, names server, peers). Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android](android/README.md).
 
 ## Reduced build
 
@@ -40,7 +40,7 @@ Results:
 
 ### Scopes
 
-The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
+The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios. The reduced build and the full matrix run an app workflow for its scope: android-emu for android or a core change, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
 
 #### core
 
@@ -105,7 +105,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 #### app workflows
 
 - Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core.
-- CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds the 32-bit core and app (`armv7a`) and builds each core a second time to compare the two builds (`reproduce`), and ios-sim also runs for the ios scope or a core change, with `previews` unless its own CI files changed ([ios](#ios)). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
+- CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds the 32-bit core and app (`armv7a`) and builds each core a second time to compare the two builds (`reproduce`), and ios-sim also runs for the ios scope or a core change, with `previews` unless its own CI files changed ([ios](#ios)). android-emu also runs for a core change (`CORE_SOURCES` of packages_release.py), for each push to master and stable of simplex-chat/simplex-chat and for each release tag; each push has its own run, which a newer push does not cancel. Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork; a push reuses those of earlier runs of its branch or tag, so a new release tag builds them anew.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
 
 #### packages
@@ -268,7 +268,7 @@ The scope commands run in build-linux after the core tests, with Node 22 and Pyt
 
 ## Starting a run
 
-Pushes start none of the app workflows. build.yml runs each for a pull request that changes its CI files, and ios-sim also for one in the [ios](#ios) scope or with a core change ([app workflows](#app-workflows)); otherwise a run is started by hand, on any branch, with inputs that are off by default and combine.
+build.yml runs each app workflow for a pull request that changes its CI files, ios-sim also for one in the [ios](#ios) scope or with a core change, and android-emu also for one with a core change, for each push to master and stable of simplex-chat/simplex-chat and for each release tag ([app workflows](#app-workflows)); other pushes start none. Otherwise a run is started by hand, on any branch, with inputs that are off by default and combine.
 
 | Input | iOS | Desktop | Android |
 |---|---|---|---|

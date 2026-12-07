@@ -37,7 +37,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: android-emu-${{ github.ref }}
+  group: android-emu-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: true
 
 env:
