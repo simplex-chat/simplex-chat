@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1064.5" height="1216" viewBox="0 0 1064.5 1216">
 <rect width="1064.5" height="1216" fill="#ffffff"/>
-<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">A. Over the chat, as a Markdown file (recommended)</text>
+<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Q4 option C on desktop: over the chat, as a Markdown file</text>
 <g transform="translate(20 44) scale(0.75)">
 <rect x="0" y="0" width="1366" height="700" fill="#ffffff"/>
 <rect x="0" y="0" width="388" height="700" fill="#ffffff"/>
@@ -41,7 +41,7 @@
 <g fill="none" stroke="#0088FF" stroke-width="1.8" stroke-linejoin="round"><rect x="1336" y="665" width="10" height="13" rx="1.5"/><path d="M 1333 668 L 1333 680 Q 1333 681 1334 681 L 1343 681"/></g>
 </g>
 <rect x="20" y="44" width="1024.5" height="525" fill="none" stroke="#D6D9E0"/>
-<text x="20" y="619" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">B. In the right panel, as the profile description and item info</text>
+<text x="20" y="619" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Q4 option C on desktop: or in the right panel, as the profile description and item info</text>
 <g transform="translate(20 633) scale(0.75)">
 <rect x="0" y="0" width="1366" height="700" fill="#ffffff"/>
 <rect x="0" y="0" width="388" height="700" fill="#ffffff"/>
@@ -105,5 +105,5 @@
 <g fill="none" stroke="#0088FF" stroke-width="1.8" stroke-linejoin="round"><rect x="1336" y="665" width="10" height="13" rx="1.5"/><path d="M 1333 668 L 1333 680 Q 1333 681 1334 681 L 1343 681"/></g>
 </g>
 <rect x="20" y="633" width="1024.5" height="525" fill="none" stroke="#D6D9E0"/>
-<text x="20" y="1184" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">The desktop app at 1366 dp wide, drawn at 3/4 size, light theme, bars at the bottom as by default. The list of chats is 388 dp wide, the right panel 388 dp; the chat at least 590 dp.</text><text x="20" y="1202" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">In A the chat is hidden until the viewer is closed or another chat is opened; in B the chat is shown beside the viewer, and the text is wrapped in 388 dp.</text>
+<text x="20" y="1184" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">The desktop app at 1366 dp wide, drawn at 3/4 size, light theme, bars at the bottom as by default. The list of chats is 388 dp wide, the right panel 388 dp; the chat at least 590 dp.</text><text x="20" y="1202" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Over the chat, the chat is hidden until the viewer is closed or another chat is opened; in the right panel, the chat is shown beside the viewer, and the text is wrapped in 388 dp.</text>
 </svg>

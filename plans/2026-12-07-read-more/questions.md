@@ -1,32 +1,32 @@
 # Read more for long messages: open questions
 
-Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first.
+Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Q1 is answered in [2-decisions.md](2-decisions.md) (D3); Q2 is replaced by Q4.
 
-## Q1. The end of the fold
+## Q3. The mark of the cut
 
-Today: "Read more" is drawn only after a profile description: its first line, up to 100 characters, then "…" and "Read more" on the same line, in the style of links: link colour, underlined (Kotlin `views/chat/ChatInfoView.kt:795-812`, `model/ChatModel.kt:5531, 5540`; iOS `Shared/Views/Chat/ChatItem/MsgContentView.swift:528-548, 797-819`). In a message, the time is drawn at the end of its last line.
+Today: the teaser of a profile description ends with "…" both when its first line is cut and when the first line is whole and more lines follow (Kotlin `views/chat/ChatInfoView.kt:805`; iOS `Shared/Views/Chat/ChatItem/MsgContentView.swift:534`).
 
-Decided: a long message is shown as its first 16 lines and "Read more" (D2). In the wireframe of that decision, "Read more" is drawn on a line of its own below the text.
+The owner, on Q1: "the problem is that you can avoid ... if the line is complete. But you can have a very very long line that would wrap 100 lines, rigth? what do you propose then?"
+
+Decided: a line is 32 characters on phones and 80 on desktop (D2), so a long line wrapped over many lines counts as many lines, and a message of one such line is folded after its first 16 lines. "Read more" is on a line of its own below them (D3).
 
 | Option | What people get |
 |---|---|
-| A. "Read more" on a line of its own below the 16th line, in the style of links, as after a profile description; the time on that line. Mockup [1-02](images/1-02-fold-options.svg), column A. | The same "Read more" as in profiles. The 16th line is cut without a mark. |
-| B. As A, without the underline, as in the wireframe. Mockup [1-02](images/1-02-fold-options.svg), column B. | The look of the wireframe, unlike every other link in messages. |
-| C. "…" and "Read more" at the end of the 16th line, as after a profile description. Mockup [1-02](images/1-02-fold-options.svg), column C. | The cut is marked with "…". One line less only when the 16th line is short; otherwise the time, or "Read more" with it, is drawn on the line below, as in the mockup. |
+| A. "…" at the end of the 16th line only when the cut falls inside a line; "Read more" on its own line below, as decided. Mockup [1-06](images/1-06-cut-mark.svg), column A. | A cut inside a line is marked. A message cut after a whole line ends as it is, as in [1-02](images/1-02-fold-options.svg), column A. |
+| B. No mark. Mockup [1-06](images/1-06-cut-mark.svg), column B. | The 16th line can be cut in the middle of a sentence; the rest of the text is signalled only by "Read more" below it. |
 
 Recommendation: A.
 
-## Q2. Where the viewer is shown on desktop
+## Q4. What a tap on "Read more" does
 
-Today: a whole text is shown on two screens. The profile description is shown on a screen of its own, titled "Description", without Copy; on desktop in the right panel, 388 dp wide (Kotlin `views/chat/item/TextItemView.kt:75-96`, `App.kt:448-453`, `ui/theme/Theme.kt:667`; iOS a sheet, `Shared/Views/Chat/ChatItem/MsgContentView.swift:457-482`). A Markdown file is shown on a screen titled with the file name, with a copy button in its bar; on desktop over the chat (Kotlin `views/chat/item/MarkdownFileView.kt:85-111, 163-194`, `App.kt:445-447`; iOS a sheet, `Shared/Views/Chat/ChatItem/MarkdownFileView.swift:199-249`). On Android both are full screen (`views/helpers/ModalView.kt:266-269`). In item info, the text is shown only for an edited message, as its versions (Kotlin `views/chat/ChatItemInfoView.kt:325-343`; iOS `Shared/Views/Chat/ChatItemInfoView.swift:255-266`; core `src/Simplex/Chat/Store/Messages.hs:2641-2646`), so item info is not used as the viewer.
+Today: messages are never folded. A tap on "Read more" after a profile description shows the whole description on a screen of its own (Kotlin `views/chat/item/TextItemView.kt:75-96`; iOS `Shared/Views/Chat/ChatItem/MsgContentView.swift:441-443, 457-482`). Copy of a message is in its menu (Kotlin `views/chat/item/ChatItemView.kt:450-455`; iOS `Shared/Views/Chat/ChatView.swift:2671-2684`).
 
-Decided: a viewer with the whole message and Copy (D2). In the wireframe of that decision, the viewer is titled "Received message", with Copy at the right of its bar.
-
-In both options: a screen titled "Received message", "Sent message" or "Saved message", the titles of item info (Kotlin `views/chat/ChatItemInfoView.kt:258`); the message drawn as in the chat, with its links and formatting; in the bar, the copy icon of the Markdown file viewer, where the wireframe shows the word "Copy". On Android it is full screen, on iOS a sheet. Mockup [1-04](images/1-04-viewer.svg).
+Decided: "A tap opens a viewer with the whole message and Copy" (D2). The owner, on the viewer: "sorry, what's the viewer? I assumed message would extend right in the chat."
 
 | Option | What people get |
 |---|---|
-| A. On desktop over the chat, as a Markdown file. Mockup [1-05](images/1-05-viewer-desktop.svg), top. | The text is as wide as the chat, at least 590 dp (`ui/theme/Theme.kt:666`). The chat is hidden until the viewer is closed. |
-| B. On desktop in the right panel, as the profile description and item info. Mockup [1-05](images/1-05-viewer-desktop.svg), bottom. | The chat is shown beside the text. The text is 388 dp wide, so a long message is wrapped into more lines than over the chat. |
+| A. The whole message is shown in place in the chat until the chat is closed. Mockup [1-07](images/1-07-in-place.svg), column A. | The message is read where it is, without another screen; Copy is in the message menu, as now. Until the chat is closed, the message is drawn at its whole length: about 15 screens of a phone at today's limit. |
+| B. As A, with "Show less" at its end, which folds the message again. Mockup [1-07](images/1-07-in-place.svg), column B. | The message can also be folded again, from its end. |
+| C. The viewer of the Q9 wireframe: a screen with the whole message and Copy, titled "Received message", "Sent message" or "Saved message"; on desktop over the chat or in the right panel. Mockups [1-04](images/1-04-viewer.svg) and [1-05](images/1-05-viewer-desktop.svg). | Another screen; the chat is unchanged when the viewer is closed. On desktop, where it is shown is asked again. |
 
 Recommendation: A.
