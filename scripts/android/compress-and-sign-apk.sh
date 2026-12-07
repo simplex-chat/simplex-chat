@@ -77,7 +77,7 @@ for ORIG_NAME in "${ORIG_NAMES[@]}"; do
 
     mv "$ORIG_NAME"{-2,}
 
-    "$BIN_DIR"/apksigner sign \
+    "$BIN_DIR"/apksigner sign --alignment-preserved \
       --ks "$store_file" --ks-key-alias "$key_alias" --ks-pass "pass:$store_password" \
       --key-pass "pass:$key_password" "$ORIG_NAME"
 
