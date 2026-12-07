@@ -1,0 +1,12 @@
+services:
+  release-bot:
+    image: simplex-release-bot:latest
+    build: .
+    restart: on-failure:5
+    volumes:
+      - release-bot-data:/data
+      - ./config.toml:/etc/release-bot/config.toml:ro
+    stop_grace_period: 30s
+
+volumes:
+  release-bot-data:

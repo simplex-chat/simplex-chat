@@ -572,6 +572,10 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("apps/simplex-support-bot-light/src/support_bot_light/handlers.py"), set())
         self.assertEqual(self.values["scopes"], "support-bot-light")
 
+    def test_release_bot_change_tests_its_scope(self):
+        self.assertEqual(self.builds("apps/simplex-release-bot/src/channel.ts"), set())
+        self.assertEqual(self.values["scopes"], "release-bot")
+
     def test_python_library_change_builds_packages_and_tests_the_support_bot_light_scope(self):
         self.assertEqual(self.builds("packages/simplex-chat-python/src/simplex_chat/client.py"), {"packages"})
         self.assertEqual(self.values["scopes"], "support-bot-light")
