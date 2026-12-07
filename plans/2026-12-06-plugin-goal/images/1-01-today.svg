@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="802" viewBox="0 0 720 802" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<defs>
+<symbol id="person" viewBox="0 0 34 34"><circle cx="17" cy="17" r="17" fill="#cdd3da"/><circle cx="17" cy="13" r="5.6" fill="#fff"/><path d="M6.4 28.4 C8.4 23.4 12.3 20.8 17 20.8 C21.7 20.8 25.6 23.4 27.6 28.4 C24.8 31.1 21.1 32.6 17 32.6 C12.9 32.6 9.2 31.1 6.4 28.4 Z" fill="#fff"/></symbol>
+<symbol id="agent" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#fff"/><circle cx="17" cy="10.3" r="3.6" fill="#cdd3da"/><circle cx="9.4" cy="21.6" r="3.6" fill="#cdd3da"/><circle cx="24.6" cy="21.6" r="3.6" fill="#cdd3da"/></symbol>
+</defs>
+<rect width="720" height="802" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">Today: /goal in the session group</text>
+<rect x="0" y="40" width="390" height="762" fill="#e8f5ff"/>
+<rect x="0" y="40" width="390" height="52" fill="#e6eff5"/>
+<line x1="0" y1="92" x2="390" y2="92" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<path d="M22 57 L14 66 L22 75" fill="none" stroke="#0088ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="138" cy="66" r="15" fill="#cdd3da"/>
+<circle cx="134" cy="63" r="3.6" fill="#fff"/><path d="M127.5 74 C127.5 70 130.3 68 134 68 C137.7 68 140.5 70 140.5 74 Z" fill="#fff"/>
+<circle cx="142.5" cy="62.4" r="3" fill="#fff" fill-opacity="0.85"/>
+<text x="160" y="72" font-size="17" font-weight="600" fill="#000">1 · my-project</text>
+<use href="#person" x="10" y="102.5" width="30" height="30"/>
+<text x="50.0" y="122.8" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="122.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="146.2" font-size="17" fill="#000" xml:space="preserve">/goal Finish item 1 of program.md</text>
+<text x="378.0" y="164.6" font-size="12" fill="#8b8786" text-anchor="end">10:01</text>
+<use href="#agent" x="10" y="173.1" width="30" height="30"/>
+<text x="50.0" y="193.4" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="193.4" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<rect x="50" y="207.6" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="222.6" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="242.6" font-size="15" fill="rgba(0,0,0,0.7)">/goal Finish item 1 of program.md</text>
+<text x="50.0" y="272.4" font-size="17" fill="#000" xml:space="preserve">Unknown command.</text>
+<text x="378.0" y="272.4" font-size="12" fill="#8b8786" text-anchor="end">10:01</text>
+<use href="#person" x="10" y="283.3" width="30" height="30"/>
+<text x="50.0" y="303.6" font-size="17" fill="#8b8786" font-weight="600">bob</text>
+<text x="93.4" y="303.6" font-size="17" fill="#8b8786" font-weight="500">member</text>
+<text x="50.0" y="327.0" font-size="17" fill="#000" xml:space="preserve">/goal Finish item 1 of program.md</text>
+<text x="378.0" y="345.4" font-size="12" fill="#8b8786" text-anchor="end">10:02</text>
+<use href="#agent" x="10" y="353.9" width="30" height="30"/>
+<text x="50.0" y="374.2" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="374.2" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<rect x="50" y="388.4" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="403.4" font-size="14.3" fill="#0088ff">bob</text>
+<text x="64.0" y="423.4" font-size="15" fill="rgba(0,0,0,0.7)">/goal Finish item 1 of program.md</text>
+<text x="50.0" y="453.2" font-size="17" fill="#000" xml:space="preserve">Only admins and owners of this group</text>
+<text x="50.0" y="476.6" font-size="17" fill="#000" xml:space="preserve">can send / commands.</text>
+<text x="378.0" y="476.6" font-size="12" fill="#8b8786" text-anchor="end">10:02</text>
+<use href="#person" x="10" y="487.5" width="30" height="30"/>
+<text x="50.0" y="507.8" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="507.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="531.2" font-size="17" fill="#000" xml:space="preserve">/goal Finish item 1 of program.md:</text>
+<text x="50.0" y="554.6" font-size="17" fill="#000" xml:space="preserve">- every step done and tested</text>
+<text x="50.0" y="578.0" font-size="17" fill="#000" xml:space="preserve">- each step marked ✅</text>
+<text x="378.0" y="578.0" font-size="12" fill="#8b8786" text-anchor="end">10:03</text>
+<use href="#agent" x="10" y="588.9" width="30" height="30"/>
+<text x="50.0" y="609.2" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="609.2" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="629.6" font-size="13" fill="#868b92" xml:space="preserve">📖 Read program.md 3 ms</text>
+<text x="50.0" y="648.6" font-size="13" fill="#868b92" xml:space="preserve">💻 Run the tests 41 s</text>
+<text x="50.0" y="670.6" font-size="17" fill="#000" xml:space="preserve">Step 1 of 7 is done: the tests pass.</text>
+<text x="50.0" y="691.0" font-size="13" fill="#868b92" xml:space="preserve">Done in 3 min 2 s · 14K output tokens · 210K</text>
+<text x="50.0" y="710.0" font-size="13" fill="#868b92" xml:space="preserve">tokens in context · RAM 12 GB free · disk 210</text>
+<text x="50.0" y="729.0" font-size="13" fill="#868b92" xml:space="preserve">GB free</text>
+<text x="378.0" y="729.0" font-size="12" fill="#8b8786" text-anchor="end">10:06</text>
+<rect x="0" y="748.0" width="390" height="54.0" fill="#e6eff5"/>
+<line x1="0" y1="748.0" x2="390" y2="748.0" stroke="rgba(0,0,0,0.12)" stroke-width="0.5"/>
+<rect x="50" y="756.0" width="328" height="38" rx="19" fill="#fff" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<text x="14" y="782.0" font-size="21" fill="#0088ff">//</text>
+<path d="M392 188.4 L404 188.4 L408 188.4" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="188.4" r="9" fill="#d9730d"/>
+<text x="418" y="192.4" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="434" y="192.9" font-size="13" fill="#3a3a3a">An owner's or admin's one-line /goal:</text>
+<text x="434" y="209.9" font-size="13" fill="#3a3a3a">a command the group does not have.</text>
+<path d="M392 369.2 L404 369.2 L408 369.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="369.2" r="9" fill="#d9730d"/>
+<text x="418" y="373.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="434" y="373.7" font-size="13" fill="#3a3a3a">A member's one-line /goal: refused;</text>
+<text x="434" y="390.7" font-size="13" fill="#3a3a3a">nothing is passed to Claude.</text>
+<path d="M392 502.8 L404 502.8 L408 502.8" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="502.8" r="9" fill="#d9730d"/>
+<text x="418" y="506.8" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="434" y="507.3" font-size="13" fill="#3a3a3a">/goal of several lines: an ordinary</text>
+<text x="434" y="524.3" font-size="13" fill="#3a3a3a">prompt; Claude Code runs no command</text>
+<text x="434" y="541.3" font-size="13" fill="#3a3a3a">from it.</text>
+<path d="M392 604.2 L404 604.2 L408 604.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="604.2" r="9" fill="#d9730d"/>
+<text x="418" y="608.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text x="434" y="608.7" font-size="13" fill="#3a3a3a">Claude stops after each answer until</text>
+<text x="434" y="625.7" font-size="13" fill="#3a3a3a">a person writes. Claude Code's own</text>
+<text x="434" y="642.7" font-size="13" fill="#3a3a3a">/goal is set only in Claude Code.</text>
+</svg>

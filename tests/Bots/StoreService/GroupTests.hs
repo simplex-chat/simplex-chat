@@ -107,38 +107,38 @@ badgeGroupTests = describe "badge group" $ do
           "/revoke not-a-badge-code"
         ]
         `shouldBe` replicate 5 issueUsage <> [bulkUsage, revokeUsage, revokeUsage]
-    it "answers a mistyped command only to a sender who may run it" $ do
+    it "answers a mistyped command with its usage to a sender who may run it, and tells others who may" $ do
       map (`groupCmdAction` "/issue supporter uses 0") [GRMember, GRModerator, GRAdmin]
-        `shouldBe` [IgnoreMsg, issueUsage, issueUsage]
+        `shouldBe` [ReplyText "Only moderators can generate codes.", issueUsage, issueUsage]
       map (`groupCmdAction` "/bulk supporter") [GRMember, GRModerator, GRAdmin]
-        `shouldBe` [IgnoreMsg, bulkUsage, bulkUsage]
+        `shouldBe` [ReplyText "Only moderators can generate codes.", bulkUsage, bulkUsage]
       map (`groupCmdAction` "/revoke not-a-badge-code") [GRMember, GRModerator, GRAdmin]
-        `shouldBe` [IgnoreMsg, IgnoreMsg, revokeUsage]
-    it "runs a name code command for a moderator and above, saying nothing to a member" $ do
+        `shouldBe` replicate 2 (ReplyText "Only admins can revoke codes.") <> [revokeUsage]
+    it "runs a name code command for a moderator and above, telling a member it is for moderators" $ do
       Just six <- pure $ nameLength 6
       map (`groupCmdAction` "/issue name 6") [GRMember, GRModerator, GRAdmin, GROwner]
-        `shouldBe` [IgnoreMsg, RunCmd (GCIssueName six 2 CPSFree Nothing), RunCmd (GCIssueName six 2 CPSFree Nothing), RunCmd (GCIssueName six 2 CPSFree Nothing)]
-    it "runs /unavailable and /available with the rest of the message as the name for an admin and an owner, saying nothing to others, and answers either without a name with its usage" $ do
+        `shouldBe` [ReplyText "Only moderators can generate codes.", RunCmd (GCIssueName six 2 CPSFree Nothing), RunCmd (GCIssueName six 2 CPSFree Nothing), RunCmd (GCIssueName six 2 CPSFree Nothing)]
+    it "runs /unavailable and /available with the rest of the message as the name for an admin and an owner, telling others it is for admins, and answers either without a name with its usage" $ do
       let roles = [GRMember, GRModerator, GRAdmin, GROwner]
-          adminUp cmd = replicate 2 IgnoreMsg <> replicate 2 (RunCmd (GCNameList cmd))
-      map (`groupCmdAction` "/unavailable Boko Haram") roles `shouldBe` adminUp (NLUnavailable "Boko Haram")
-      map (`groupCmdAction` "/available hamas") roles `shouldBe` adminUp (NLAvailable "hamas")
+          adminUp refusal cmd = replicate 2 (ReplyText refusal) <> replicate 2 (RunCmd (GCNameList cmd))
+      map (`groupCmdAction` "/unavailable Boko Haram") roles `shouldBe` adminUp "Only admins can make a name unavailable." (NLUnavailable "Boko Haram")
+      map (`groupCmdAction` "/available hamas") roles `shouldBe` adminUp "Only admins can make a name available again." (NLAvailable "hamas")
       map p ["/unavailable", "/available"] `shouldBe` [ReplyText "Usage: /unavailable <name>", ReplyText "Usage: /available <name>"]
-    it "runs /balance, /record_refund and /close only for an owner, saying nothing to others" $ do
+    it "runs /balance, /record_refund and /close only for an owner, telling others it is for owners" $ do
       let roles = [GRMember, GRModerator, GRAdmin, GROwner]
-          ownerOnly cmd = replicate 3 IgnoreMsg <> [RunCmd (GCMoney cmd)]
-      map (`groupCmdAction` "/balance s") roles `shouldBe` ownerOnly (MCBalance "s")
-      map (`groupCmdAction` "/record_refund inv-s 10000") roles `shouldBe` ownerOnly (MCRecordRefund "inv-s" 10000)
-      map (`groupCmdAction` "/close inv-f") roles `shouldBe` ownerOnly (MCClose "inv-f")
-      groupCmdAction GRAdmin "/record_refund s" `shouldBe` IgnoreMsg
+          ownerOnly refusal cmd = replicate 3 (ReplyText refusal) <> [RunCmd (GCMoney cmd)]
+      map (`groupCmdAction` "/balance s") roles `shouldBe` ownerOnly "Only owners can show an order's balance." (MCBalance "s")
+      map (`groupCmdAction` "/record_refund inv-s 10000") roles `shouldBe` ownerOnly "Only owners can record a balance refund." (MCRecordRefund "inv-s" 10000)
+      map (`groupCmdAction` "/close inv-f") roles `shouldBe` ownerOnly "Only owners can close a failed order." (MCClose "inv-f")
+      groupCmdAction GRAdmin "/record_refund s" `shouldBe` ReplyText "Only owners can record a balance refund."
       p "/refund s 10000" `shouldBe` IgnoreMsg
-    it "runs /sale, /sale on and /sale off only for an owner, saying nothing to others, and answers another word with its usage to an owner" $ do
+    it "runs /sale, /sale on and /sale off only for an owner, telling others it is for owners, and answers another word with its usage to an owner" $ do
       let roles = [GRMember, GRModerator, GRAdmin, GROwner]
-          ownerOnly cmd = replicate 3 IgnoreMsg <> [RunCmd (GCSale cmd)]
+          ownerOnly cmd = replicate 3 (ReplyText "Only owners can show or switch the sale.") <> [RunCmd (GCSale cmd)]
       map (`groupCmdAction` "/sale") roles `shouldBe` ownerOnly SCStatus
       map (`groupCmdAction` "/sale on") roles `shouldBe` ownerOnly (SCSale True)
       map (`groupCmdAction` "/sale off") roles `shouldBe` ownerOnly (SCSale False)
-      map (`groupCmdAction` "/sale x") roles `shouldBe` replicate 3 IgnoreMsg <> [ReplyText "Usage: /sale [on|off]"]
+      map (`groupCmdAction` "/sale x") roles `shouldBe` replicate 3 (ReplyText "Only owners can show or switch the sale.") <> [ReplyText "Usage: /sale [on|off]"]
     it "answers a malformed /balance, /record_refund or /close with its usage" $
       map p ["/balance", "/balance s junk", "/record_refund s", "/record_refund s 0", "/record_refund s -5", "/record_refund s 100.00", "/record_refund s 99999999999999999999", "/close", "/close s junk"]
         `shouldBe` replicate 2 (ReplyText "Usage: /balance <reference>")
@@ -150,9 +150,9 @@ badgeGroupTests = describe "badge group" $ do
     it "says nothing to anything that is not an advertised command" $
       map p ["", "hello", "issue supporter", "/issued supporter", "/help", "see /issue above"]
         `shouldBe` replicate 6 IgnoreMsg
-    it "says nothing to a command the sender may not run" $ do
-      map (`groupCmdAction` "/issue supporter") [GRMember, GRAuthor] `shouldBe` [IgnoreMsg, IgnoreMsg]
-      groupCmdAction GRMember "/bulk supporter count 1" `shouldBe` IgnoreMsg
+    it "tells a sender a command they may not run is for moderators" $ do
+      map (`groupCmdAction` "/issue supporter") [GRMember, GRAuthor] `shouldBe` replicate 2 (ReplyText "Only moderators can generate codes.")
+      groupCmdAction GRMember "/bulk supporter count 1" `shouldBe` ReplyText "Only moderators can generate codes."
     it "tells a sender below admin that their revoke did not happen" $ do
       code <- newCode
       map (`groupCmdAction` ("/revoke " <> badgeCodeText code)) [GRMember, GRModerator]

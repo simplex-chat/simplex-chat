@@ -17,6 +17,12 @@ export const controlCommands: T.ChatBotCommand[] = [
   {type: "command", keyword: "list", label: "Chats and approvals"},
   {type: "command", keyword: "leave", label: "Leave a chat", params: "<chat ID>"},
 ]
+// spec: spec/api.md#session-group-profile
+export const sessionCommands: T.ChatBotCommand[] = [...controlCommands, {type: "command", keyword: "goal", label: "Set a goal for Claude", params: ""}]
+// spec: spec/architecture.md#control-parsegoal
+export const maxGoal = 4_000
+// spec: spec/architecture.md#control-parsegoal
+const clearWords = ["clear", "stop", "off", "reset", "none", "cancel"]
 
 // spec: spec/api.md#control-commands
 const commandsReply = "Commands: /approve, /reject, /receive, /forward, /revoke, /leave, /delete, /pending, /list. Each card shows its commands."
@@ -84,6 +90,9 @@ export interface Command {
   params: string
 }
 
+// spec: spec/architecture.md#control-parsegoal
+export type GoalCommand = {kind: "show"} | {kind: "clear"} | {kind: "set"; text: string} | {kind: "tooLong"; length: number}
+
 // spec: spec/architecture.md#control-chatapproval
 interface ChatApproval {
   approvedBy: string
@@ -141,8 +150,9 @@ export class Control implements Pick<ActionHooks, "refusal" | "saveCounter" | "p
   async load(): Promise<void> {
     if (isLost(this.group)) return this.lose()
     const {displayName} = this.options
+    const commands = this.options.session === undefined ? controlCommands : sessionCommands
     await this.updateProfile(profile =>
-      profile.displayName !== displayName || JSON.stringify(profile.groupPreferences?.commands) !== JSON.stringify(controlCommands) ? {...profile, displayName, groupPreferences: {...profile.groupPreferences, commands: controlCommands}} : undefined,
+      profile.displayName !== displayName || JSON.stringify(profile.groupPreferences?.commands) !== JSON.stringify(commands) ? {...profile, displayName, groupPreferences: {...profile.groupPreferences, commands}} : undefined,
     )
     await this.refreshMembers()
   }
@@ -225,7 +235,7 @@ export class Control implements Pick<ActionHooks, "refusal" | "saveCounter" | "p
 
   // spec: spec/architecture.md#control-control-postcard
   async postCard(action: Action): Promise<number> {
-    return this.postCardContent(action, await this.cardContent(action))
+    return this.postCardContent(action, await this.cardContent(action), 1)
   }
 
   // spec: spec/api.md#cards
@@ -642,15 +652,15 @@ export class Control implements Pick<ActionHooks, "refusal" | "saveCounter" | "p
   }
 
   // spec: spec/api.md#cards
-  private async postCardContent(action: Action, msgContent: T.MsgContent): Promise<number> {
+  private async postCardContent(action: Action, msgContent: T.MsgContent, priority?: number): Promise<number> {
     try {
-      return await this.postMessage({msgContent, mentions: {}, quotedItemId: action.tool === "plan" ? action.quote : undefined})
+      return await this.postMessage({msgContent, mentions: {}, quotedItemId: action.tool === "plan" ? action.quote : undefined, priority})
     } catch (error) {
       const feature = this.sessionRefusal(error)
       if (feature === undefined) throw error
       if (feature === filesAndMedia && msgContent.type !== "text") {
         action.cardImage = ""
-        return this.postCardContent(action, {type: "text", text: msgContent.text})
+        return this.postCardContent(action, {type: "text", text: msgContent.text}, priority)
       }
       await this.post(`${refusedCardSubject(action, "posted")}: ${featureOff(feature)}`)
       throw new ToolError(featureOff(feature))
@@ -816,6 +826,16 @@ export function parseCommand(text: string): Command | undefined {
   if (lines.at(-1) === "") lines.pop()
   const match = lines.length === 1 ? /^ *\/(\S+)([\s\S]*)$/.exec(lines[0]) : null
   return match ? {keyword: match[1], params: match[2].trim()} : undefined
+}
+
+// spec: spec/architecture.md#control-parsegoal
+export function parseGoal(text: string): GoalCommand | undefined {
+  const match = /^ *\/goal(?:\s+([\s\S]*))?$/.exec(text)
+  if (match === null) return undefined
+  const goal = (match[1] ?? "").trim()
+  if (goal === "") return {kind: "show"}
+  if (clearWords.includes(goal.toLowerCase())) return {kind: "clear"}
+  return goal.length > maxGoal ? {kind: "tooLong", length: goal.length} : {kind: "set", text: goal}
 }
 
 // spec: spec/api.md#cards

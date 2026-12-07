@@ -446,6 +446,11 @@ export function duration(exact: number): string {
   return `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`
 }
 
+// spec: spec/architecture.md#messages-small
+export function small(text: string): string {
+  return `!- ${text.replaceAll("!", "ǃ")}!`
+}
+
 // spec: spec/architecture.md#messages-validname
 export function validName(name: string): string {
   const chars: string[] = []

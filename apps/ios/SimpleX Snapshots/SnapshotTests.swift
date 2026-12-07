@@ -438,6 +438,20 @@ final class SnapshotTests: XCTestCase {
         XCTAssertFalse(suspended)
     }
 
+    @MainActor
+    func testReceiveLoopEndsWhenCancelled() async {
+        let chatActive = await waitUntilChatActive()
+        guard chatActive else { return XCTFail("chat is not active") }
+        let loop = Task { await ChatReceiver.shared.receiveMsgLoop() }
+        loop.cancel()
+        let loopEnded = expectation(description: "the cancelled receive loop ended")
+        Task {
+            await loop.value
+            loopEnded.fulfill()
+        }
+        await fulfillment(of: [loopEnded], timeout: 20)
+    }
+
     func testSanitizeMessageKeepsMarkdown() {
         let sanitize = { (uri: String) -> String? in uri.contains("?utm_source=a") ? uri.replacingOccurrences(of: "?utm_source=a", with: "") : nil }
         let r1 = sanitizeMessage(

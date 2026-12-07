@@ -1,22 +1,22 @@
 import {constants, mkdirSync, rmSync} from "fs"
 import {open} from "fs/promises"
 import {dirname, join} from "path"
-import {CC, CEvt, ChatEvent, T} from "@simplex-chat/types"
+import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Action, Actions, HostTexts, Mode, NewAction, PlanAction, QuestionAction, ToolError, isDecided, maxPending} from "./actions"
 import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardText, journalPath, workflowAgentTranscript} from "./agents"
 import {AccountReader, TranscriptReader, TranscriptState, lastUsage} from "./claude-code"
 import {Config} from "./config"
-import {Control, canSend, controlCommands, controlDataOf, createGroup, isControlEvent, isGroupMessage, parseCommand, rightsText, safeName, sessionApproverRoles} from "./control"
+import {Control, GoalCommand, canSend, controlDataOf, createGroup, isControlEvent, isGroupMessage, maxGoal, parseCommand, parseGoal, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
 import {openCore} from "./core"
 import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile} from "./files"
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
-import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, getChat, isLive, nextChange, quoteLine, storedName, toReplyTo, validName} from "./messages"
+import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, getChat, isLive, nextChange, quoteLine, small, storedName, toReplyTo, validName} from "./messages"
 import {AgentEvent, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
 import {Machine, limitParts, machineParts, machineState} from "./status-line"
-import {AgentTools, ToolName, featureOff, fitsMessage, maxMessageLength, ownerOf, refusedFeature, sessionKey} from "./tools"
+import {AgentTools, GoalReport, ToolName, featureOff, fitsMessage, maxMessageLength, ownerOf, refusedFeature, sessionKey} from "./tools"
 import {User, userContact} from "./user"
 
 // spec: spec/architecture.md#hub-constants
@@ -90,6 +90,30 @@ const stoppedState: [string, string] = ["⚪", "stopped"]
 const profileEveryMs = 60_000
 // spec: spec/api.md#agent-messages
 const cardEditMs = 5_000
+// spec: spec/api.md#goals
+const goalReminderLine = "↻ goal reminder"
+// spec: spec/api.md#goals
+const goalReminder = "Continue working on the goal in the quoted message. If it is done, if you cannot continue until a member answers, or if it cannot be done, call the `goal` tool."
+// spec: spec/api.md#goals
+const goalCheckIn = "A background command is still running. Check its output now. If it is stuck, fix it or stop it. Then continue working on the goal in the quoted message, or call the `goal` tool."
+// spec: spec/api.md#goals
+const maxAnswersWithoutTools = 3
+// spec: spec/api.md#goals
+const goalPausedLine = `⏸️ Goal paused: ${maxAnswersWithoutTools} turns without a tool use. Send a message here to continue.`
+// spec: spec/api.md#goals
+const goalResumedLine = "▶️ Goal resumed"
+// spec: spec/api.md#goals
+const goalSetLine = "✅ Goal set"
+// spec: spec/api.md#goals
+const goalClearedLine = "✅ Goal cleared"
+// spec: spec/api.md#goals
+const noGoalLine = "No goal set"
+// spec: spec/api.md#goals
+const ownGoalRefusal = "Claude Code's own goal is set; clear it in its terminal with /goal clear."
+// spec: spec/api.md#goals
+const confirmEmoji = "✅"
+// spec: spec/api.md#goals
+const checkInWaits = [30 * 60_000, 60 * 60_000, 2 * 60 * 60_000]
 
 // spec: spec/architecture.md#hub-hubtexts
 export const hubTexts: HostTexts = {lost: "The group of this session is lost. Start a new Claude Code session.", stopping: "The SimpleX service is stopping.", pending: `${maxPending} actions are pending; wait for the approvers' decisions.`}
@@ -104,7 +128,22 @@ interface SessionGroupData {
   session: number
   pending?: {connId: number; at: number}[]
   mode?: Mode
+  goal?: Goal
 }
+
+// spec: spec/architecture.md#hub-goal
+type Goal = {text: string; item: number; from: string; at: number; turns: number} & (
+  | {state: "active"; resend: boolean; answersWithoutTools: number; report?: GoalReport; reminder?: Reminder}
+  | {state: "blocked" | "paused"; resend: boolean; report?: GoalReport}
+  | {state: "completed" | "failed"; endedAt: number}
+)
+
+// spec: spec/architecture.md#hub-goal
+type Reminder =
+  | {state: "due"; checkIns: number; answeredAt: number}
+  | {state: "held"; checkIns: number; answeredAt: number; until: number}
+  | {state: "sending"; checkIns: number}
+  | {state: "sent"; checkIns: number; item: number; started: boolean}
 
 // spec: spec/architecture.md#hub-session-readclaudecode
 interface ClaudeState extends TranscriptState {
@@ -248,6 +287,7 @@ export class Session {
       replyChat: `#${group.groupId}`,
       setMode: (next: Mode) => this.setMode(next),
       pending: (connId: number) => this.savePending(connId),
+      report: (report: GoalReport) => this.report(report),
     }
     this.tools = new AgentTools(agent, () => this.actions.mode, number)
     const session = {
@@ -272,6 +312,7 @@ export class Session {
     this.writer = writer
     this.sentTools = "[]"
     this.sendTools()
+    this.dropReminder()
     this.attaching.notify()
   }
 
@@ -287,7 +328,7 @@ export class Session {
       return
     }
     this.recordRead ??= Promise.all([this.readStatus(), this.readClaudeCode(), this.readAgents()])
-      .then(() => undefined)
+      .then(() => this.followReminder())
       .finally(() => (this.recordRead = undefined))
     await withinTime(this.recordRead, recordReadMs)
   }
@@ -332,29 +373,65 @@ export class Session {
     const [emoji, text] = state ?? stoppedState
     const {title, recap} = this.claude
     const titled = title === undefined || title === this.name ? undefined : title.includes("*") ? title : `*${title}*`
-    const lines = [`${emoji} ${this.displayName}: ${text}`, titled, this.details() || undefined, agentsLine(this.agents.all(), Date.now()), recap]
+    const lines = [`${emoji} ${this.displayName}: ${text}`, titled, this.details(this.goalParts().board) || undefined, agentsLine(this.agents.all(), Date.now()), recap]
     return {session: this.number, running: state !== undefined, emoji, text: lines.filter(line => line !== undefined).join("\n")}
   }
 
   // spec: spec/architecture.md#hub-session-readrecord
   private state(): [string, string] | undefined {
-    const state = claudeStates.get(this.claudeStatus ?? "")
+    const status = this.claudeStatus === "idle" && this.reminding() ? "busy" : this.claudeStatus
+    const state = claudeStates.get(status ?? "")
     const cards = this.actions.pending().filter(({interrupted}) => !interrupted).length
-    if (cards > 0) return ["🟠", `waiting for you, ${cards} approval${cards === 1 ? "" : "s"}`]
+    const approvals = `${cards} approval${cards === 1 ? "" : "s"}`
+    const waiting = this.waitingGoal()
+    if (waiting !== undefined) return ["🟠", `goal ${waiting.state}${cards > 0 ? `, ${approvals}` : ""}`]
+    if (cards > 0) return ["🟠", `waiting for you, ${approvals}`]
     if (!this.attached) return undefined
     return state ?? unknownState
   }
 
+  // spec: spec/api.md#session-board
+  private waitingGoal(): (Goal & {state: "blocked" | "paused"}) | undefined {
+    const {goal} = this.data
+    return resumable(goal) && this.attached ? goal : undefined
+  }
+
+  // spec: spec/api.md#session-board
+  private reminding(): boolean {
+    const {goal} = this.data
+    const reminder = goal?.state === "active" && this.claude.goal !== "set" ? goal.reminder : undefined
+    return reminder?.state === "due" || reminder?.state === "sending" || (reminder?.state === "sent" && !reminder.started)
+  }
+
   // spec: spec/api.md#session-group-profile
-  private details(): string {
+  private goalParts(): {board?: string; profile?: string} {
+    const {goal} = this.data
+    if (goal === undefined || this.claude.goal === "set") {
+      const own = this.claude.goal === undefined ? undefined : `goal ${this.claude.goal}`
+      return {board: own, profile: own}
+    }
+    switch (goal.state) {
+      case "active":
+        return {board: "goal active", profile: "goal set"}
+      case "blocked":
+      case "paused":
+        return {board: this.waitingGoal() === undefined ? `goal ${goal.state}` : undefined, profile: "goal set"}
+      case "completed":
+      case "failed":
+        return {board: `goal ${goal.state}`, profile: `goal ${goal.state}`}
+    }
+  }
+
+  // spec: spec/api.md#session-group-profile
+  private details(goal: string | undefined): string {
     const {model, effort} = this.description
-    const {account, goal} = this.claude
-    return [account, model, effort === undefined ? undefined : `effort ${effort}`, goal === undefined ? undefined : `goal ${goal}`].filter(part => part !== undefined).join(" · ")
+    const {account} = this.claude
+    return [account, model, effort === undefined ? undefined : `effort ${effort}`, goal].filter(part => part !== undefined).join(" · ")
   }
 
   // spec: spec/api.md#session-group-profile
   private describe(): Promise<void> {
-    const shortDescr = this.details()
+    const shortDescr = this.details(this.goalParts().profile)
     const {recap} = this.claude
     const shown = JSON.stringify([shortDescr, recap])
     if (shown === this.profileShown) return Promise.resolve()
@@ -447,7 +524,7 @@ export class Session {
     card.sent = text
     card.sentAt = now
     card.item = card.item.then(async itemId => {
-      if (itemId !== undefined) await this.updateItem(itemId, text, live).catch(error => logError(`agents of session ${this.number}`, error))
+      if (itemId !== undefined) await this.updateItem(itemId, text, live, -1, true).catch(error => logError(`agents of session ${this.number}`, error))
       return itemId
     })
     return card.item
@@ -506,8 +583,9 @@ export class Session {
     const {text} = content.msgContent
     if (isLive(ci.chatItem)) return this.keepLive(ci)
     if (this.liveItems.delete(meta.itemId)) return this.pass(ci, chatDir.groupMember, text)
-    if (parseCommand(text) !== undefined) return
     this.queue(async () => {
+      if (meta.itemId === this.data.goal?.item) await this.editGoal(ci, chatDir.groupMember, text)
+      if (parseCommand(text) !== undefined || parseGoal(text) !== undefined) return
       const earlier = this.prompted.get(meta.itemId)
       if (earlier !== undefined && earlier !== text) await this.prompt(ci, text, chatDir.groupMember, undefined, this.replyTo(ci), "edit")
     })
@@ -516,6 +594,9 @@ export class Session {
   // spec: spec/architecture.md#hub-session-onmessage
   private pass(ci: T.AChatItem, member: T.GroupMember, text: string): void {
     if (this.refusesCommand(text, member)) return this.queue(() => this.post([{text: commandsApproversOnly}], ci.chatItem.meta.itemId))
+    const goal = parseGoal(text)
+    if (goal !== undefined && this.isUser(member)) return
+    if (goal !== undefined) return this.queue(() => this.goalCommand(ci, member, text, goal))
     if (parseCommand(text) !== undefined) return this.control.onMessage(ci)
     const card = this.repliedCard(ci.chatItem.quotedItem?.itemId)
     if (card !== undefined && this.approves(member)) return this.control.reply(member, card, text)
@@ -646,8 +727,9 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-turn
-  async turn({at, prompt, typed, note, alert, midTurn, answer, model, switched, effort, step, text, usage, limits, statusLine, agent, task, workflow, failure, waiting}: TurnRequest): Promise<void> {
+  async turn({at, prompt, typed, note, alert, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, failure, waiting}: TurnRequest): Promise<void> {
     const owned = this.onAgents(agent, task, workflow)
+    if (compacted === true) this.resendGoal()
     const startsTurn = prompt !== undefined && midTurn !== true
     if (answer !== undefined) this.failedText = undefined
     if (startsTurn || answer !== undefined || failure !== undefined) {
@@ -662,6 +744,7 @@ export class Session {
     if (answer !== undefined) this.answeredAt = Math.max(this.answeredAt, at ?? Date.now())
     const matched = prompt === undefined ? [] : this.pushedIn(prompt)
     if (prompt !== undefined && (midTurn !== true || matched.length > 0) && (at ?? Date.now()) >= this.answeredAt) this.turns.push({at: at ?? Date.now(), item: matched[0]?.item ?? null, ...(startsTurn ? {} : {added: true as const})})
+    if (takenAt !== undefined && takenAt >= this.answeredAt) this.turns.push({at: takenAt, item: null})
     this.pushed.splice(0, this.pushed.length, ...this.pushed.filter(entry => !matched.includes(entry)))
     const previous = this.description
     const newModel = this.newer("model", answer !== undefined && previous.model?.replace(/\[1m\]$/i, "") === model ? previous.model : model, at ?? Date.now())
@@ -689,7 +772,8 @@ export class Session {
         this.openTurn(at ?? Date.now(), matched[0]?.item, userPost)
       }
       await userPost
-      if (answer !== undefined && end !== undefined) await this.answer(answer, quoted, at ?? Date.now(), (await streamed) === true, end)
+      if (typedPrompt && resumable(this.data.goal)) await this.resumeGoal(this.data.goal)
+      if (answer !== undefined && end !== undefined) await this.answer(answer, quoted, at ?? Date.now(), (await streamed) === true, end).finally(() => this.afterAnswer(quoted, toolUses, at ?? Date.now()))
       if (failure !== undefined) await this.fail(failure, at ?? Date.now())
       if (waiting !== undefined) await this.waits(waiting, at ?? Date.now())
     } finally {
@@ -699,6 +783,7 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-fail
   private async fail(failure: Failure, at: number): Promise<void> {
+    this.dropReminder()
     await this.endTexts(at)
     this.closeOpenings(({at: start, until}) => (until ?? start) <= at)
     const posted = this.failureItem.then(item => this.postFailure(failure, item))
@@ -734,8 +819,182 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-postnote
-  async postNote(text: string): Promise<void> {
-    await this.post([{text: small(text), priority: -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
+  async postNote(text: string, priority = -1): Promise<void> {
+    await this.post([{text: small(text), priority}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
+  }
+
+  // spec: spec/architecture.md#hub-session-goal
+  resendGoal(): void {
+    const {goal} = this.data
+    if (goal === undefined || ended(goal) || goal.resend) return
+    this.saveGoal({...goal, resend: true})
+  }
+
+  // spec: spec/architecture.md#hub-session-goal
+  onDeleted({chatItem: {meta}}: T.AChatItem): void {
+    this.queue(async () => {
+      if (meta.itemId === this.data.goal?.item) await this.dropGoal()
+    })
+  }
+
+  // spec: spec/architecture.md#hub-session-goal
+  private report(report: GoalReport): "accepted" | "refused" {
+    const {goal} = this.data
+    if (goal === undefined || ended(goal)) return "refused"
+    const ofThisGoal = (this.turnStart(Infinity) ?? goal.at) >= goal.at
+    if (ofThisGoal) this.saveGoal({...goal, report})
+    return "accepted"
+  }
+
+  // spec: spec/api.md#goals
+  private async goalCommand(ci: T.AChatItem, member: T.GroupMember, text: string, command: GoalCommand, kind: "message" | "edit" = "message"): Promise<void> {
+    const {itemId} = ci.chatItem.meta
+    const {goal} = this.data
+    if (command.kind === "tooLong") await this.post([{text: `A goal is limited to ${maxGoal} characters (got ${command.length}).`}], itemId)
+    else if (this.claude.goal === "set") await this.post([{text: ownGoalRefusal}], itemId)
+    else if (command.kind === "set") await this.setGoal(ci, member, text, command.text, kind)
+    else if (goal === undefined) await this.post([{text: small(noGoalLine)}], itemId)
+    else if (command.kind === "show") await this.post([{text: small(goalStatus(goal, Date.now()))}], goal.item)
+    else {
+      this.saveGoal(undefined)
+      await this.confirmGoal(ci, goalClearedLine)
+    }
+  }
+
+  // spec: spec/api.md#goals
+  private async setGoal(ci: T.AChatItem, member: T.GroupMember, text: string, goal: string, kind: "message" | "edit"): Promise<void> {
+    const {chatItem} = ci
+    if (!(await this.deliver(ci, text, member, kind === "message" ? chatItem.file : undefined, this.replyTo(ci), kind))) return
+    this.saveGoal({text: goal, item: chatItem.meta.itemId, from: member.memberProfile.displayName, at: Date.now(), turns: 0, state: "active", resend: false, answersWithoutTools: 0})
+    if (kind === "edit") await this.post([{text: small(goalSetLine)}], chatItem.meta.itemId)
+    else await this.confirmGoal(ci, goalSetLine)
+  }
+
+  // spec: spec/api.md#goals
+  private async editGoal(ci: T.AChatItem, member: T.GroupMember, text: string): Promise<void> {
+    const {itemId} = ci.chatItem.meta
+    const command = parseGoal(text)
+    if (command === undefined) await this.dropGoal(itemId)
+    else if (!this.approves(member)) await this.post([{text: commandsApproversOnly}], itemId)
+    else if (command.kind === "show" || command.kind === "clear") await this.dropGoal(itemId)
+    else if (command.kind === "tooLong" || command.text !== this.data.goal?.text) await this.goalCommand(ci, member, text, command, "edit")
+  }
+
+  // spec: spec/api.md#goals
+  private async dropGoal(itemId?: number): Promise<void> {
+    this.saveGoal(undefined)
+    await this.post([{text: small(goalClearedLine)}], itemId)
+  }
+
+  // spec: spec/api.md#goals
+  private async confirmGoal(ci: T.AChatItem, line: string): Promise<void> {
+    const {itemId} = ci.chatItem.meta
+    try {
+      await this.hub.chat.apiChatItemReaction(T.ChatType.Group, this.control.groupId, itemId, true, {type: "emoji", emoji: confirmEmoji})
+    } catch (error) {
+      if (refusedFeature(error) === undefined) throw error
+      await this.post([{text: small(line)}], itemId)
+    }
+  }
+
+  // spec: spec/architecture.md#hub-session-goal
+  private async afterAnswer(quoted: T.ChatItem | undefined, toolUses: number | undefined, at: number): Promise<void> {
+    const {goal} = this.data
+    if (goal === undefined || ended(goal)) return
+    const fields = {text: goal.text, item: goal.item, from: goal.from, at: goal.at, turns: goal.turns + 1}
+    const {report} = goal
+    if (report !== undefined) {
+      this.saveGoal(report.status === "blocked" ? {...fields, state: "blocked", resend: goal.resend} : {...fields, state: report.status, endedAt: at})
+      return this.goalLine(goal, reportLine(report), 1)
+    }
+    if (goal.state !== "active") return this.saveGoal({...goal, turns: fields.turns})
+    const {reminder} = goal
+    const reminded = reminder?.state === "sent" && reminder.item === quoted?.meta.itemId
+    const answersWithoutTools = toolUses === undefined ? goal.answersWithoutTools : toolUses > 0 ? 0 : reminded ? goal.answersWithoutTools + 1 : goal.answersWithoutTools
+    if (answersWithoutTools === maxAnswersWithoutTools) {
+      this.saveGoal({...fields, state: "paused", resend: goal.resend})
+      return this.goalLine(goal, goalPausedLine, 1)
+    }
+    const held = this.agents.live().length > 0
+    this.saveGoal({...goal, turns: fields.turns, answersWithoutTools, reminder: held ? undefined : {state: "due", checkIns: reminder?.checkIns ?? 0, answeredAt: this.answeredAt}})
+  }
+
+  // spec: spec/architecture.md#hub-session-goal
+  private async resumeGoal(goal: Goal & {state: "blocked" | "paused"}): Promise<void> {
+    this.saveGoal({...goal, state: "active", answersWithoutTools: 0})
+    await this.goalLine(goal, goalResumedLine, -1)
+  }
+
+  // spec: spec/architecture.md#hub-session-reminder
+  private followReminder(): void {
+    const {goal} = this.data
+    if (goal?.state !== "active" || goal.reminder === undefined) return
+    const {reminder, report} = goal
+    const status = this.claudeStatus
+    const replaced = (answeredAt: number): boolean => report !== undefined || this.answeredAt > answeredAt || this.pushed.some(({at}) => at > answeredAt) || this.turns.some(({at, added}) => added !== true && at > answeredAt)
+    switch (reminder.state) {
+      case "due":
+        if (replaced(reminder.answeredAt)) return this.saveGoal({...goal, reminder: undefined})
+        if (status === "busy" || status === "waiting" || this.claude.goal === "set") return
+        if (status === "shell") return this.saveGoal({...goal, reminder: {...reminder, state: "held", until: Date.now() + checkInWaits[Math.min(reminder.checkIns, checkInWaits.length - 1)]}})
+        return this.sendReminder(goal, goalReminder, 0)
+      case "held":
+        if (replaced(reminder.answeredAt)) return this.saveGoal({...goal, reminder: undefined})
+        if (Date.now() < reminder.until || status === "waiting" || this.claude.goal === "set") return
+        if (status === "busy") return this.saveGoal({...goal, reminder: undefined})
+        return status === "shell" ? this.sendReminder(goal, goalCheckIn, reminder.checkIns + 1) : this.sendReminder(goal, goalReminder, 0)
+      case "sending":
+        return
+      case "sent":
+        if (!reminder.started) this.saveGoal({...goal, reminder: {...reminder, started: true}})
+        return
+    }
+  }
+
+  // spec: spec/architecture.md#hub-session-reminder
+  private sendReminder(goal: Goal & {state: "active"}, prompt: string, checkIns: number): void {
+    const sending: Reminder = {state: "sending", checkIns}
+    this.saveGoal({...goal, reminder: sending})
+    const current = (): (Goal & {state: "active"}) | undefined => {
+      const latest = this.data.goal
+      return latest?.state === "active" && latest.reminder === sending ? latest : undefined
+    }
+    this.post([{text: small(goalReminderLine), priority: -1}], goal.item).then(
+      ([sent]) => {
+        const reminded = current()
+        if (reminded === undefined) return
+        const text = reminderPrompt(reminded, prompt)
+        const item = sent.chatItem.meta.itemId
+        if (this.pushed.push({text, item: sent.chatItem, at: Date.now()}) > maxPushed) this.pushed.shift()
+        this.onLine?.({prompt: {text, from: this.hub.profile.profile.displayName, item, replyTo: {item: reminded.item, from: reminded.from}}})
+        this.saveGoal({...reminded, resend: false, reminder: {state: "sent", checkIns, item, started: false}})
+      },
+      error => {
+        const reminded = current()
+        if (reminded !== undefined) this.saveGoal({...reminded, reminder: undefined})
+        return this.postRefusal(error, noteRefused, featureOff)
+      },
+    ).catch(error => logError(`goal of session ${this.number}`, error))
+  }
+
+  // spec: spec/architecture.md#hub-session-reminder
+  private dropReminder(): void {
+    const {goal} = this.data
+    if (goal?.state === "active" && goal.reminder !== undefined) this.saveGoal({...goal, reminder: undefined})
+  }
+
+  // spec: spec/architecture.md#hub-session-goal
+  private saveGoal(goal: Goal | undefined): void {
+    const {goal: _, ...data} = this.data
+    const next = goal === undefined ? data : {...data, goal}
+    if (JSON.stringify(storedData(next)) === JSON.stringify(storedData(this.data))) this.data = next
+    else this.saveData(next).catch(error => logError(`session ${this.number}`, error))
+    this.describe().catch(error => logError(`description of session ${this.number}`, error))
+  }
+
+  // spec: spec/api.md#goals
+  private async goalLine(goal: Goal, text: string, priority: number): Promise<void> {
+    await this.post([{text: small(text), priority}], goal.item).catch(error => this.postRefusal(error, noteRefused, featureOff))
   }
 
   // spec: spec/architecture.md#hub-session-endpermissions
@@ -807,7 +1066,7 @@ export class Session {
   // spec: spec/architecture.md#hub-session-prompt
   private async prompt(ci: T.AChatItem, text: string, member: T.GroupMember, ciFile: T.CIFile | undefined, replyTo?: ReplyTo, kind: PromptKind = "message"): Promise<void> {
     if (this.isUser(member)) return
-    await this.deliver(ci, text, member, ciFile, replyTo, kind)
+    if ((await this.deliver(ci, text, member, ciFile, replyTo, kind)) && resumable(this.data.goal)) await this.resumeGoal(this.data.goal)
   }
 
   // spec: spec/architecture.md#hub-session-refusereaction
@@ -819,7 +1078,7 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-deliver
-  private async deliver(ci: T.AChatItem, text: string, member: T.GroupMember, ciFile: T.CIFile | undefined, replyTo: ReplyTo | undefined, kind: PromptKind): Promise<void> {
+  private async deliver(ci: T.AChatItem, text: string, member: T.GroupMember, ciFile: T.CIFile | undefined, replyTo: ReplyTo | undefined, kind: PromptKind): Promise<boolean> {
     const left = this.hub.promptsHeldUntil - Date.now()
     if (this.onLine === undefined && left > 0) await nextChange(this.attaching, new AbortController().signal, left)
     const {chatItem} = ci
@@ -828,15 +1087,16 @@ export class Session {
       return undefined
     })
     if (this.onLine === undefined) {
-      await this.post([{text: `Session ${this.number} is not running.`}], chatItem.meta.itemId)
-      return
+      await this.post([{text: `Session ${this.number} is not running.`, priority: 1}], chatItem.meta.itemId)
+      return false
     }
     const promptText = replyTo === undefined ? text : `${quoteLine(replyTo)}\n${text}`
     if (this.pushed.push({text: promptText, item: chatItem, at: Date.now()}) > maxPushed) this.pushed.shift()
     this.onLine({prompt: {text: promptText, from: member.memberProfile.displayName, item: chatItem.meta.itemId, ...(file === undefined ? {} : {file}), ...(replyTo === undefined ? {} : {replyTo: {item: replyTo.item, from: replyTo.from}}), ...(kind === "edit" ? {edited: true} : {})}})
-    if (kind === "reaction") return
+    if (kind === "reaction") return true
     this.prompted.delete(chatItem.meta.itemId)
     bounded(this.prompted.set(chatItem.meta.itemId, text))
+    return true
   }
 
   // spec: spec/architecture.md#hub-session-deliver
@@ -879,7 +1139,7 @@ export class Session {
   private async answer(text: string, quoted: T.ChatItem | undefined, at: number, streamed: boolean, end: string): Promise<void> {
     if (text.trim() === "") {
       const opening = this.takeOpening(at)
-      if (opening !== undefined) await this.finalize(opening.item, end, textLines)
+      if (opening !== undefined) await this.finalize(opening.item, end, textLines, 1)
     } else if (!streamed) await this.postAnswer(text, quoted, at, end)
     this.closeOpenings(({at: start, until}) => (until ?? start) <= at)
   }
@@ -918,12 +1178,12 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-step
-  private async startLine(text: string, at: number, kind: LineKind, live = true, onRefused?: () => void): Promise<number | undefined> {
+  private async startLine(text: string, at: number, kind: LineKind, live = true, onRefused?: () => void, priority = -1): Promise<number | undefined> {
     const opened = await this.takeOpening(at)?.item
-    const filled = opened === undefined ? undefined : await this.fill(opened, text, live, kind, onRefused)
+    const filled = opened === undefined ? undefined : await this.fill(opened, text, live, kind, onRefused, undefined, priority)
     if (filled === "filled") return opened
     if (filled === "refused") return undefined
-    return this.sendLine(text, kind, live, undefined, onRefused)
+    return this.sendLine(text, kind, live, undefined, onRefused, priority)
   }
 
   // spec: spec/architecture.md#hub-session-step
@@ -943,9 +1203,9 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-step
-  private async sendLine(text: string, kind: LineKind, live: boolean, quotedItemId?: number, onRefused?: () => void): Promise<number | undefined> {
+  private async sendLine(text: string, kind: LineKind, live: boolean, quotedItemId?: number, onRefused?: () => void, priority = -1): Promise<number | undefined> {
     try {
-      const [sent] = await this.post([{text, priority: -1}], quotedItemId, live)
+      const [sent] = await this.post([{text, priority}], quotedItemId, live)
       return sent?.chatItem.meta.itemId
     } catch (error) {
       if (await this.refused(error, kind)) onRefused?.()
@@ -1100,7 +1360,8 @@ export class Session {
   // spec: spec/architecture.md#hub-session-text
   private async endPart(text: LiveText, [first, ...rest]: string[], alert = false): Promise<void> {
     clearTimeout(text.timer)
-    const shown = text.item === undefined ? await this.postPart(text, first) : await this.updateText(text, first, false, alert && rest.length === 0 ? 1 : undefined)
+    const priority = alert && rest.length === 0 ? 1 : -1
+    const shown = text.item === undefined ? await this.postPart(text, first, priority) : await this.updateText(text, first, false, priority)
     if (shown && rest.length > 0) {
       await this.post(rest.map((part, i) => ({text: part, priority: alert && i === rest.length - 1 ? 1 : -1}))).catch(async error => {
         if (await this.refused(error, textLines)) this.refuseText(text)
@@ -1109,9 +1370,9 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-text
-  private async postPart(text: LiveText, value: string): Promise<boolean> {
+  private async postPart(text: LiveText, value: string, priority: number): Promise<boolean> {
     if (value.trim() === "") return false
-    text.item = this.startLine(value, text.at, textLines, false, () => this.refuseText(text))
+    text.item = this.startLine(value, text.at, textLines, false, () => this.refuseText(text), priority)
     return (await text.item) !== undefined
   }
 
@@ -1166,12 +1427,8 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-text
-  private async updateItem(itemId: number, text: string, live: boolean, priority?: number): Promise<T.ChatItem> {
-    if (priority === undefined) return this.hub.chat.apiUpdateChatItem(T.ChatType.Group, this.control.groupId, itemId, {type: "text", text}, live)
-    const updatedMessage: T.UpdatedMessage & {priority: number} = {msgContent: {type: "text", text}, mentions: {}, priority}
-    const r = await this.hub.chat.sendChatCmd(CC.APIUpdateChatItem.cmdString({chatRef: {chatType: T.ChatType.Group, chatId: this.control.groupId}, chatItemId: itemId, liveMessage: live, updatedMessage}))
-    if (r.type === "chatItemUpdated" || r.type === "chatItemNotChanged") return r.chatItem.chatItem
-    throw new api.ChatCommandError("error updating chat item", r)
+  private updateItem(itemId: number, text: string, live: boolean, priority = -1, asNew = false): Promise<T.ChatItem> {
+    return this.hub.chat.apiUpdateChatItem(T.ChatType.Group, this.control.groupId, itemId, {type: "text", text}, live, priority, asNew)
   }
 
   // spec: spec/architecture.md#hub-session-step
@@ -1182,9 +1439,9 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-step
-  private finalize(item: Promise<number | undefined>, text: string, {log}: LineKind): Promise<void> {
+  private finalize(item: Promise<number | undefined>, text: string, {log}: LineKind, priority?: number): Promise<void> {
     const updated = item
-      .then(itemId => (itemId === undefined ? undefined : this.updateItem(itemId, text, false)))
+      .then(itemId => (itemId === undefined ? undefined : this.updateItem(itemId, text, false, priority)))
       .then(() => undefined, error => logError(`${log} of session ${this.number}`, error))
     this.finalizing = Promise.all([this.finalizing, updated]).then(() => undefined)
     return updated
@@ -1223,7 +1480,7 @@ export class Session {
     const feature = refusedFeature(error)
     if (feature === undefined) throw error
     const text = `${subject}: ${refusal(feature)}${line === undefined ? "" : `\n${line}`}`
-    await (itemId === undefined ? this.post([{text, ...(line === undefined ? {} : {priority: 1})}], quotedItemId) : this.updateItem(itemId, text, false, line === undefined ? undefined : 1))
+    await (itemId === undefined ? this.post([{text, ...(line === undefined ? {} : {priority: 1})}], quotedItemId) : this.updateItem(itemId, text, false, line === undefined ? 0 : 1))
   }
 
   // spec: spec/architecture.md#hub-session-deliver
@@ -1254,7 +1511,7 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-queue
   private refusesCommand(text: string, member: T.GroupMember): boolean {
-    return parseCommand(text) !== undefined && !this.approves(member) && !this.isUser(member)
+    return (parseCommand(text) !== undefined || parseGoal(text) !== undefined) && !this.approves(member) && !this.isUser(member)
   }
 
   // spec: spec/architecture.md#hub-session-approves
@@ -1295,7 +1552,7 @@ export class Session {
 
   private saveData(data: SessionGroupData): Promise<void> {
     this.data = data
-    return this.control.saveData({[sessionKey]: data})
+    return this.control.saveData({[sessionKey]: storedData(data)})
   }
 }
 
@@ -1478,7 +1735,7 @@ export class Hub implements SessionGroups {
     const group = await createGroup(this.chat, this.profile.userId, {
       displayName,
       fullName: "",
-      groupPreferences: {history: {enable: T.GroupFeatureEnabled.On}, directMessages: {enable: T.GroupFeatureEnabled.Off}, commands: controlCommands},
+      groupPreferences: {history: {enable: T.GroupFeatureEnabled.On}, directMessages: {enable: T.GroupFeatureEnabled.Off}, commands: sessionCommands},
       chatLayout: T.ChatLayout.Terminal,
     }, {[sessionKey]: {session: number}})
     const user = await userContact(this.chat, this.profile.userId)
@@ -1499,7 +1756,10 @@ export class Hub implements SessionGroups {
       }
     }
     if (event.type === "chatItemReaction") sessions.find(({control}) => isGroupMessage(event.reaction, control.groupId))?.onReaction(event)
-    if (event.type === "chatItemUpdated") sessions.find(({control}) => isGroupMessage(event.chatItem, control.groupId))?.onUpdate(event.chatItem)
+    if (event.type === "chatItemUpdated") sessions.find(({control}) => isGroupMessage(event.chatItemUpdate, control.groupId))?.onUpdate(event.chatItemUpdate)
+    if (event.type === "chatItemsDeleted") {
+      for (const {deletedChatItem} of event.chatItemDeletions) sessions.find(({control}) => isGroupMessage(deletedChatItem, control.groupId))?.onDeleted(deletedChatItem)
+    }
     const {file} = event.type === "rcvFileComplete" ? event.chatItem.chatItem : {}
     if (file !== undefined) sessions.forEach(session => session.fileDone(file.fileId))
     if (event.type === "rcvFileError") sessions.forEach(session => session.fileDone(event.rcvFileTransfer.fileId, errorText(event.agentError)))
@@ -1608,7 +1868,7 @@ function textParts(text: string, quote?: Parameters<typeof fitsMessage>[2]): str
   return parts
 }
 
-function message({text, priority}: Part, quotedItemId?: number): T.ComposedMessage & {priority?: number} {
+function message({text, priority}: Part, quotedItemId?: number): T.ComposedMessage {
   return {msgContent: {type: "text", text}, quotedItemId, mentions: {}, priority}
 }
 
@@ -1642,11 +1902,6 @@ function withLine(parts: string[], line: string | undefined, quote?: Parameters<
 }
 
 // spec: spec/architecture.md#hub-quoteof
-function small(text: string): string {
-  return text.includes("!") ? text : `!- ${text}!`
-}
-
-// spec: spec/architecture.md#hub-quoteof
 function keepLast(ids: Set<string>, id: string): void {
   ids.add(id)
   const [oldest] = ids
@@ -1659,6 +1914,62 @@ function isRefusedQuote(error: unknown): boolean {
   return chatError?.type === "errorStore" && (chatError.storeError.type === "invalidQuote" || chatError.storeError.type === "chatItemNotFound" || chatError.storeError.type === "largeMsg")
 }
 
+// spec: spec/architecture.md#hub-goal
 function sessionDataOf(customData: object | undefined): SessionGroupData | undefined {
-  return (customData as {[sessionKey]?: SessionGroupData} | undefined)?.[sessionKey]
+  const data = (customData as {[sessionKey]?: Omit<SessionGroupData, "goal"> & {goal?: unknown}} | undefined)?.[sessionKey]
+  if (data === undefined) return undefined
+  const {goal, ...rest} = data
+  const parsed = goalOf(goal)
+  return parsed === undefined ? rest : {...rest, goal: parsed}
+}
+
+// spec: spec/architecture.md#hub-goal
+function storedData({goal, ...data}: SessionGroupData): SessionGroupData {
+  if (goal?.state !== "active") return goal === undefined ? data : {...data, goal}
+  const {reminder: _, ...stored} = goal
+  return {...data, goal: stored}
+}
+
+// spec: spec/architecture.md#hub-goal
+function goalOf(value: unknown): Goal | undefined {
+  const {text, item, from, at, turns, state, resend, answersWithoutTools, report, endedAt} = (value ?? {}) as {[field: string]: unknown}
+  if (typeof text !== "string" || typeof item !== "number" || typeof from !== "string" || typeof at !== "number" || typeof turns !== "number") return undefined
+  const fields = {text, item, from, at, turns, ...(isReport(report) ? {report} : {})}
+  if (state === "active" && typeof resend === "boolean" && typeof answersWithoutTools === "number" && answersWithoutTools >= 0 && answersWithoutTools < maxAnswersWithoutTools) return {...fields, state, resend, answersWithoutTools}
+  if ((state === "blocked" || state === "paused") && typeof resend === "boolean") return {...fields, state, resend}
+  if ((state === "completed" || state === "failed") && typeof endedAt === "number") return {text, item, from, at, turns, state, endedAt}
+  return undefined
+}
+
+// spec: spec/architecture.md#hub-goal
+function isReport(value: unknown): value is GoalReport {
+  const {status, reason} = (value ?? {}) as {status?: unknown; reason?: unknown}
+  return (status === "completed" || status === "blocked" || status === "failed") && (reason === undefined || typeof reason === "string")
+}
+
+// spec: spec/architecture.md#hub-session-goal
+function resumable(goal: Goal | undefined): goal is Goal & {state: "blocked" | "paused"} {
+  return goal?.state === "blocked" || goal?.state === "paused"
+}
+
+// spec: spec/architecture.md#hub-session-goal
+function ended(goal: Goal): goal is Goal & {state: "completed" | "failed"} {
+  return goal.state === "completed" || goal.state === "failed"
+}
+
+// spec: spec/api.md#goals
+function goalStatus(goal: Goal, now: number): string {
+  const end = ended(goal) ? goal.endedAt : now
+  return `goal ${goal.state} · ${duration(end - goal.at)} · ${goal.turns} turn${goal.turns === 1 ? "" : "s"}`
+}
+
+// spec: spec/api.md#goals
+function reportLine({status, reason = ""}: GoalReport): string {
+  const why = oneLine(reason).trim()
+  return why === "" ? `goal ${status}` : `goal ${status}: ${why}`
+}
+
+// spec: spec/api.md#goals
+function reminderPrompt(goal: Goal & {state: "active"}, prompt: string): string {
+  return [quoteLine({text: `/goal ${goal.text}`}), prompt, ...(goal.resend ? ["The goal:", goal.text] : [])].join("\n")
 }

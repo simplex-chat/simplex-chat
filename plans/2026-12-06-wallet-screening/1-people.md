@@ -1,0 +1,135 @@
+# Wallet screening of paid names
+
+Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md).
+
+## 1. Problem
+
+Names are paid for in Bitcoin and Monero at the store, by card, and from the buyer's own wallet in the dApp; badges in Bitcoin and Monero, by card, and in the App Store and Google Play. A name or a badge is not registered for, nor paid for by, a wallet whose key or script hash is on the SECO, OFAC or UK sanctions lists, whichever chain the list names for it.
+
+## 2. User stories
+
+| | Who, when | Outcome |
+|---|---|---|
+| U1 | A buyer paying in Bitcoin at the store | The order registers as before when none of the paying hashes is listed |
+| U2 | A buyer whose paying hash is listed | The order page says "We are reviewing this order. Please contact support."; the name is not registered and nothing is returned |
+| U3 | A buyer registering from a wallet in the dApp | The dApp asks the service once the name is chosen, and before each transaction; a listed wallet sees "We cannot register a name to this address. Please contact support." |
+| U4 | The operators | Are told in their group of each held order, and of each name registered from a listed wallet in the last 14 days, with the list entries |
+| U5 | The operators | Are told when a list has not been read for more than 2 days; sales continue |
+| U6 | Support | Refunds crypto only to the paying address, after a new match against the lists |
+| U7 | A buyer ordering at the store with a listed owner key | The order is refused when it is made, before any payment, with "Please contact support." |
+| U8 | A buyer paying for a badge in Bitcoin | The badge code is shown as before when none of the paying hashes is listed; on a match, no code is shown, and the order is held as a name order is |
+
+## 3. Product surface
+
+- The order page: a new state, "We are reviewing this order. Please contact support."
+- The badge checkout: a held invoice shows no code (its text is Q6).
+- The store's order: a refusal, "Please contact support.", when the owner address is listed.
+- The dApp: the name check sends the wallet; a listed wallet sees "We cannot register a name to this address. Please contact support."
+- The operators' group: messages about held orders, names registered from listed wallets, and old lists.
+- The server: a timer refreshes the lists' hashes in a file that the service reads.
+
+## 4. Flows
+
+A Bitcoin payment at the store:
+
+```mermaid
+sequenceDiagram
+  participant B as Buyer
+  participant P as Order page
+  participant S as Store service
+  participant N as BTCPay
+  participant O as Operators
+  B->>N: pays the invoice in Bitcoin
+  N-->>S: the payment settles
+  S->>N: the paying transaction's inputs, from BTCPay's Bitcoin node
+  S->>S: input hashes matched against the lists
+  alt nothing listed
+    S->>S: the order is queued and registered
+    P-->>B: the name is registered
+  else a hash is listed
+    S->>O: held order, with the list entries
+    P-->>B: We are reviewing this order. Please contact support.
+  end
+```
+
+A registration in the dApp, and the daily check:
+
+```mermaid
+sequenceDiagram
+  participant B as Buyer's wallet
+  participant D as dApp
+  participant S as Store service
+  participant C as Contracts
+  participant O as Operators
+  D->>S: check: label, wallet
+  S-->>D: unavailable, or a refused wallet
+  B->>C: commit and register, only after an answer that it is available
+  loop daily
+    S->>C: registrations from wallets in the last 14 days
+    S->>O: a listed wallet, with the list entries
+  end
+```
+
+## 5. Principles and rules
+
+| | Rule |
+|---|---|
+| R1 (U1, U2, U8) | A Bitcoin payment is screened before its name is registered or its badge code is shown: every input of the paying transaction, read from the Bitcoin node of the BTCPay that took it. |
+| R2 (U2, U4, U8) | A match holds the order: it is not registered, refunded or credited, no badge code is shown, and its money stays; the operators are told. A held order stays held in the service; the operators act outside it. |
+| R3 (U3) | The dApp's name check includes the wallet, which is also the owner; a listed wallet is refused before any transaction. Searches are not screened. |
+| R4 (U4) | Once a day, the names registered from wallets in the last 14 days are checked; a listed wallet is told to the operators, who can end the registration within its dispute period. |
+| R5 (U5) | The lists are refreshed every 6 hours outside the service; a list that cannot be read keeps its last hashes; the service tells the operators when one is more than 2 days old, and sales continue. |
+| R6 (U1–U4, U7) | Each listed address is reduced to the hash it encodes: the 20-byte key hash of EVM and TRON addresses, the key or script hash of Bitcoin-family addresses. A payer or owner matches when its hash equals a listed one, whichever chain the list names. |
+| R7 (U6) | A crypto refund goes only to the paying address, after a new match against the lists. |
+| R8 (U1–U3, U7) | Each sale records the time of the lists it was screened against. |
+| R9 (U7) | A store order's owner address is checked once, when the order is made; a listed one is refused before any invoice. A Monero payer's address cannot be seen, and card and app store purchases have no wallet. |
+| R10 | The service keeps no client IP address, only salted hashes in memory. |
+
+## 6. System design
+
+```mermaid
+flowchart LR
+  L["SECO, OFAC and UK lists"] --> T["Timer on the server: update-sanctioned-addresses"]
+  T --> F["sanctioned-addresses.txt"]
+  F --> A["Store service: listed hashes"]
+  A --> OC["Order made: owner address"]
+  A --> SB["Bitcoin payment settled: name or badge"]
+  A --> DC["dApp name check"]
+  A --> RC["Daily check of wallet registrations"]
+  SB --> H["Held order"]
+  H --> G["Operators' group"]
+  RC --> G
+  A --> G
+```
+
+The order's states, with the new one:
+
+```mermaid
+stateDiagram-v2
+  [*] --> Waiting
+  Waiting --> Unpaid
+  Unpaid --> Queued: settled, nothing listed
+  Unpaid --> Held: settled, a hash listed
+  Queued --> Committing
+  Committing --> Registering
+  Registering --> Registered
+  Unpaid --> Closed
+```
+
+## 7. Core types
+
+```
+sanctioned-addresses.txt
+  # <source> <time read, UTC> <count>          one line per source: ofac, seco, uk
+  <hash> TAB <listed address> TAB <entries>
+    hash     evm:<20 bytes, hex>                EVM and TRON addresses
+             btc:<hex>                          Bitcoin-family key or script hash
+    entries  ofac:<uid> uk:<UniqueID> seco:<ssid>
+
+POST /api/name/check
+  request   {"label": text, "wallet": address}
+  answer    {"unavailable": bool, "walletRefused": bool}
+
+order phase
+  Held [listed hash and its entries]
+```

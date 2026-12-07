@@ -59,10 +59,11 @@ export interface SessionLike {
   permission(request: PermissionRequest): void
   ask(request: AskRequest, signal: AbortSignal): Promise<Decision | undefined>
   turn(request: TurnRequest): Promise<void>
-  postNote(text: string): Promise<void>
+  postNote(text: string, priority?: number): Promise<void>
   endPermissions(): void
   endLive(): Promise<void>
   endToolApprovals(): void
+  resendGoal(): void
 }
 
 // spec: spec/architecture.md#service-hublike
@@ -319,7 +320,7 @@ export class Service {
   }
 
   // spec: spec/api.md#socket-protocol
-  private async applyTitle({id: given, pid, at, name, project, model, transcript, config}: TitleRequest): Promise<void> {
+  private async applyTitle({id: given, pid, at, name, project, model, transcript, config, newContext}: TitleRequest): Promise<void> {
     const id = await this.resolve(given, pid)
     const title = name?.trim() || undefined
     const entry = this.entry(id, {id, project, name: title, config})
@@ -330,6 +331,7 @@ export class Service {
     await this.refuseOtherProcess(id, pid)
     const agent = await entry.opening
     if (transcript !== undefined) agent.transcript = transcript
+    if (newContext === true) agent.resendGoal()
     await this.hub.configure(config)
     if (title !== undefined) await this.rename(this.folder(id), agent, title)
     if (model !== undefined) await agent.turn({id, at, model})
@@ -419,7 +421,7 @@ export class Service {
         entry.started = undefined
         const folder = this.folder(id)
         writeSessionFile(folder, {...readSessionFile(folder)!, claudeProcess: undefined})
-        return agent.postNote(`⏹️ Claude Code ended (process ${pid}).`)
+        return agent.postNote(`⏹️ Claude Code ended (process ${pid}).`, 1)
       }
       await new Promise(resolve => setTimeout(resolve, exitCheckWait).unref())
     }

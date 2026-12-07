@@ -10,7 +10,7 @@ import {ExitError, errorText, logError} from "./log"
 import {ToolCall} from "./messages"
 import {AttachLine, CallLine, PermissionRequest, SessionRequest, unattendedStatus} from "./protocol"
 import {SocketError, isNotRunning} from "./socket"
-import {ToolName, instructions, registerTools, replyTool} from "./tools"
+import {ToolName, goalTool, instructions, registerTools, replyTool} from "./tools"
 import {version} from "./version"
 
 const serviceStopped = "The SimpleX service stopped; repeat the call."
@@ -47,7 +47,13 @@ An edited message has \`edited="true"\` and the same \`item\` as before. Its tex
 A reaction is delivered as a reply to the reacted message: the quote line, then the emoji on the next line. \`item\` and \`reply_to\` are both the ID of the reacted message.
 
 The text of your turn is posted to the group as you write it.
-\`reply\` sends them a file, or a message that quotes a message of the group.`
+\`reply\` sends them a file, or a message that quotes a message of the group.
+
+A member can give you a goal with /goal. You receive the goal as a message.
+Work on the goal step by step. Do not wait for more messages.
+After each of your answers, you receive a reminder to continue. The reminder is a reply to the goal message.
+When the goal is done, when you cannot continue until a member answers, or when the goal cannot be done, call the \`goal\` tool. Then the reminders stop.
+If you reported \`blocked\`, the reminders start again when a member writes.`
 // spec: spec/api.md#channel
 const permissionFields = ["request_id", "tool_name", "description", "input_preview"] as const
 // spec: spec/architecture.md#session-unattendedrun
@@ -94,7 +100,7 @@ export async function startSession(env: NodeJS.ProcessEnv = process.env, io: Ses
     const notification = channelNotification(line as AttachLine)
     if (notification !== undefined) server.server.notification(notification).catch(error => logError("SimpleX channel", error))
   })
-  registerTools(server, config.approve, async (name, input, call) => (configError === undefined ? link.call(name, input, call) : toolError(configError)), [replyTool])
+  registerTools(server, config.approve, async (name, input, call) => (configError === undefined ? link.call(name, input, call) : toolError(configError)), [replyTool, goalTool])
   server.registerTool("pre_tool_use", hookTool, async input => ({content: [{type: "text", text: hookOutput(link.approvedBy((input as {tool: string}).tool))}]}))
   server.server.setNotificationHandler("notifications/claude/channel/permission_request", {params: permissionRequest}, params => {
     if (configError !== undefined) return

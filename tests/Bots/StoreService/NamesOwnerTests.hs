@@ -130,15 +130,15 @@ withOwnerAs change action = withOrders $ \ctx -> do
 -- | The owner routes over the context's settings.
 serveOwner :: Ctx -> (Ctx -> IO a) -> IO a
 serveOwner ctx@Ctx {cOrders = orders, cWeb = web, cHandlers} action = do
-  let routes path = ownerRoutes orders web path <|> codeRoutes orders (weProviders web) (weWaiters web) path
+  let routes path = ownerRoutes orders web path <|> codeRoutes orders (weNameProviders web) (weWaiters web) path
       app req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) routes req respond)
   withApp (recordingHandlers cHandlers app) $ \client -> action ctx {cClient = client}
 
 ownerRoutes :: OrdersEnv -> WebEnv -> [Text] -> Maybe Route
-ownerRoutes orders WebEnv {weHttp, weProviders, weWaiters} = \case
+ownerRoutes orders WebEnv {weHttp, weNameProviders, weWaiters} = \case
   ["api", "registration", "find"] -> Just Route {rMethod = "POST", rLimit = findLimit, rHandler = legacyFindHandler orders}
   ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = legacyRegistrationHandler orders weHttp holdMicros (RegistrationId rid)}
-  ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler orders weProviders weWaiters (RegistrationId rid)}
+  ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler orders weNameProviders weWaiters (RegistrationId rid)}
   _ -> Nothing
 
 signWith :: Ctx -> Secp256k1PrivateKey -> ByteString -> IO Text
@@ -317,7 +317,7 @@ testFind = withOwner $ \ctx@Ctx {cStore} -> do
   forM_ [1 .. 50 :: Int] $ \i -> do
     (_, code) <- issueCode ctx 8 2 id
     let o = order ("alicebakery" <> tshow i) (fromIntegral i)
-        new = NewRegistration {nrgId = oldOrder i, nrgOwner = ownerA, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerA o (OTCode $ pcCodeHash code)}
+        new = NewRegistration {nrgId = oldOrder i, nrgOwner = ownerA, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerA o (OTCode $ pcCodeHash code), nrgListsAt = Nothing}
     withTransaction cStore (\db -> createCodeRegistration db new code (addUTCTime (fromIntegral i) t0)) `shouldReturn` Right ()
   answerFree ctx "alicebakers"
   answerFree ctx "alicebakeri"
@@ -362,7 +362,7 @@ testFind = withOwner $ \ctx@Ctx {cStore} -> do
   forM_ [1, 2] $ \i -> do
     (_, code) <- issueCode ctx 8 2 id
     let o = order ("bobbakery" <> tshow i) (fromIntegral $ 100 + i)
-        new = NewRegistration {nrgId = listedOrder i, nrgOwner = ownerB, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB o (OTCode $ pcCodeHash code)}
+        new = NewRegistration {nrgId = listedOrder i, nrgOwner = ownerB, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB o (OTCode $ pcCodeHash code), nrgListsAt = Nothing}
     withTransaction cStore (\db -> createCodeRegistration db new code (addUTCTime (fromIntegral i) t0)) `shouldReturn` Right ()
   void $ registrationById ctx (listedOrder 1) >>= \r -> rewrite ctx r failedPhase
   listed <- findBody ctx keyB ownerBText (seconds orderTime) >>= postFind ctx

@@ -67,15 +67,16 @@ import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk), newPollerEnv
 import StoreService.Providers (Provider (pProvider))
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Providers.Stripe (stripeProvider)
+import StoreService.Sanctions (Sanctions, newSanctions, runSanctionsReads)
 import StoreService.Store
-import StoreService.Store.Invoices (currentSecond, seedCatalog, truncateToSecond)
+import StoreService.Store.Invoices (InvoiceKind (..), currentSecond, seedCatalog, truncateToSecond)
 import StoreService.Store.Migrate (runStoreServiceMigrations)
 import StoreService.StoreReceipts
 import StoreService.StoreReceipts.Apple (appleSubscriptionChecker, readAppleRoot, verifyAppleTransaction)
 import StoreService.StoreReceipts.Google (PlayVerifier (..), playStoreVerifier)
 import StoreService.StoreReceipts.Mock (newMockStoreVerifier)
 import StoreService.Waiters (Waiters, newWaiters)
-import StoreService.Web.Http (Bucket, takeFrom)
+import StoreService.Web.Http (Bucket, paymentConfigs, takeFrom)
 import StoreService.Web.Names.Queue (runInvoiceQueue)
 import StoreService.Web.Server (WebEnv (weHttp, weWebhookAt), checkSiteDirs, newWebEnv, runWebListeners)
 import Control.Concurrent.STM
@@ -91,7 +92,7 @@ import Data.Functor (($>), (<&>))
 import Data.Int (Int64)
 import Data.List (findIndex, isPrefixOf, tails)
 import qualified Data.Map.Strict as M
-import Data.Maybe (fromMaybe, isJust, isNothing, maybeToList)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, maybeToList)
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime, getCurrentTime)
 import Data.Word (Word32)
@@ -289,6 +290,8 @@ storeService opts serviceCfg baseCfg env = do
   startedCC <- newEmptyTMVarIO
   consoleChain <- mapM newConsoleChain (serviceCfg >>= names)
   unavailable <- readUnavailable (nUnavailableFile =<< names =<< serviceCfg) >>= orExit
+  sanctions <- newSanctions (sanctionsFile =<< serviceCfg)
+  forM_ serviceCfg $ \ServiceConfig {sanctionsFile} -> when (isNothing sanctionsFile) $ logWarn "sanctions: [sanctions] addresses_file is not set, so no wallet is screened"
   requestEnv <- configureStoreVerifier serviceCfg env
   let groupCfg = serviceCfg >>= \ServiceConfig {group} -> group
       trackerQ_ = groupEventQ env <$ groupCfg
@@ -301,7 +304,7 @@ storeService opts serviceCfg baseCfg env = do
               | isJust groupCfg -> forM_ (groupEvent ev) $ atomically . writeTQueue (groupEventQ env)
             _ -> pure ()
       startLanes cc@ChatController {chatStore} = do
-        lanes <- maybe (pure []) (serviceLanes waiters turns phases (reportToGroup trackerQ_) unavailable cc) serviceCfg
+        lanes <- maybe (pure []) (serviceLanes waiters turns phases (reportToGroup trackerQ_) unavailable sanctions cc) serviceCfg
         -- The group is resolved before the other lanes start, so a failed lookup exits at once rather than waiting for them to end.
         groupLane_ <- forM groupCfg $ \gc -> runGroupLane cc turns (gNameCodesPerDay gc <$ consoleChain) (runMoneyCmd FromGroup turns consoleChain cc) (runNameListCmd consoleChain unavailable turns phases cc) (runSaleCmd (serviceCfg >>= names) chatStore) (groupEventQ env) <$> ensureManagedGroup cc gc
         raceAny_ $ processQueuedRequests key trackerQ_ requestEnv : maybeToList groupLane_ <> lanes
@@ -315,33 +318,34 @@ storeService opts serviceCfg baseCfg env = do
   -- The reader runs from the start and must not block, since outputQ carries every chat event and a full queue stalls the core.
   simplexChatCore cfg {chatHooks} (mkChatOpts opts) $ \_ cc -> raceAny_ [readEvents cc, startLanes cc]
   where
-    serviceLanes :: Waiters -> Turns -> Phases -> (T.Text -> IO ()) -> Unavailable -> ChatController -> ServiceConfig -> IO [IO ()]
-    serviceLanes ws turns phases report unavailable cc@ChatController {chatStore} sc = do
+    serviceLanes :: Waiters -> Turns -> Phases -> (T.Text -> IO ()) -> Unavailable -> Maybe Sanctions -> ChatController -> ServiceConfig -> IO [IO ()]
+    serviceLanes ws turns phases report unavailable sanctions cc@ChatController {chatStore} sc = do
       -- Seed before the listener accepts anything, since every checkout is priced from these.
       seedServiceCatalog chatStore
-      btc <- maybe (pure []) (fmap (: []) . btcpayProvider) (btcpay sc)
-      str <- maybe (pure []) (fmap (: []) . stripeProvider) (stripe sc)
-      let providers = btc <> str
+      let providersOf kind = let (btc, str) = paymentConfigs sc kind in catMaybes <$> sequence [mapM btcpayProvider btc, mapM stripeProvider str]
+      badgeProviders <- providersOf IKBadge
+      nameProviders <- providersOf IKName
       hints <- newReadHints
-      namesEnv <- forM (names sc) (startNames cc turns phases ws providers report unavailable)
+      namesEnv <- forM (names sc) (startNames cc turns phases ws nameProviders report unavailable sanctions)
       waitingAtStart <- maybe (pure 0) (\_ -> withTransaction chatStore (`phaseCount` PWaiting)) namesEnv
-      webEnv <- newWebEnv chatStore sc ws hints providers namesEnv
-      pollerEnv <- newPollerEnv chatStore ws (nePhases <$> namesEnv) hints providers (poll sc)
+      webEnv <- newWebEnv chatStore sc ws hints badgeProviders nameProviders namesEnv
+      pollerEnv <- newPollerEnv chatStore ws (nePhases <$> namesEnv) hints badgeProviders nameProviders (poll sc)
       monthPassAt <- newTVarIO =<< getCurrentTime
       endedPassAt <- newTVarIO =<< getCurrentTime
       nameLanes <- maybe (pure []) (namesLanes monthPassAt endedPassAt) namesEnv
-      let metricsEnv = MetricsEnv {meStore = chatStore, meProviders = map pProvider providers, meListedOk = peListedOk pollerEnv, meWebhookAt = weWebhookAt webEnv, meNames = neContracts <$> namesEnv, meMonthPassAt = monthPassAt, meCreditPassAt = peCreditPassAt pollerEnv, meEndedPassAt = endedPassAt, meReport = report}
+      let metricsEnv = MetricsEnv {meStore = chatStore, meProviders = [(IKBadge, pProvider p) | p <- badgeProviders] <> [(IKName, pProvider p) | p <- nameProviders], meListedOk = peListedOk pollerEnv, meWebhookAt = weWebhookAt webEnv, meNames = neContracts <$> namesEnv, meMonthPassAt = monthPassAt, meCreditPassAt = peCreditPassAt pollerEnv, meEndedPassAt = endedPassAt, meReport = report}
           metricsLane = [runMetrics (listener sc) port metricsEnv | Just port <- [lMetricsPort $ listener sc]]
-          queueLane = [runInvoiceQueue (ordersEnv ne) (weHttp webEnv) sc providers sale | Just ne@NamesEnv {neConfig = NamesConfig {nCodesOnly = False, nSale}} <- [namesEnv], Just sale <- [maybe (openSale <$ guard (waitingAtStart > 0)) Just nSale]]
-      pure $ [runWebListeners webEnv, runPoller pollerEnv] <> nameLanes <> metricsLane <> queueLane
+          queueLane = [runInvoiceQueue (ordersEnv ne) (weHttp webEnv) sc nameProviders sale | Just ne@NamesEnv {neConfig = NamesConfig {nCodesOnly = False, nSale}} <- [namesEnv], Just sale <- [maybe (openSale <$ guard (waitingAtStart > 0)) Just nSale]]
+          sanctionsLane = [runSanctionsReads s report | Just s <- [sanctions]]
+      pure $ [runWebListeners webEnv, runPoller pollerEnv] <> nameLanes <> metricsLane <> queueLane <> sanctionsLane
 
-startNames :: ChatController -> Turns -> Phases -> Waiters -> [Provider] -> (T.Text -> IO ()) -> Unavailable -> NamesConfig -> IO NamesEnv
-startNames cc@ChatController {chatStore} turns phases waiters providers report unavailable nc@NamesConfig {nTLD, nCodesOnly, nMinPriceCentsPerYear, nChain = ChainConfig {cChainId}} =
+startNames :: ChatController -> Turns -> Phases -> Waiters -> [Provider] -> (T.Text -> IO ()) -> Unavailable -> Maybe Sanctions -> NamesConfig -> IO NamesEnv
+startNames cc@ChatController {chatStore} turns phases waiters providers report unavailable sanctions nc@NamesConfig {nTLD, nCodesOnly, nMinPriceCentsPerYear, nChain = ChainConfig {cChainId}} =
   readTVarIO (currentUser cc) >>= \case
     Nothing -> putStrLn "No current user" >> exitFailure
     Just user -> do
       logNote $ "names: on, TLD " <> safeDecodeUtf8 (strEncode nTLD) <> ", chain " <> tshow cChainId <> ", price floor " <> tshow nMinPriceCentsPerYear <> " cents a year" <> codesOnlyNote
-      ne@NamesEnv {neContracts} <- newNamesEnv cc user nc chatStore turns phases waiters providers report unavailable
+      ne@NamesEnv {neContracts} <- newNamesEnv cc user nc chatStore turns phases waiters providers report unavailable sanctions
       logNamePolicy nc neContracts
       pure ne
   where

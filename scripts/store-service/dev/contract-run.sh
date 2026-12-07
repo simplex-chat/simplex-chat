@@ -73,7 +73,6 @@ EXCLUDED=(
   "a closed invoice's page holding changed terms ticked again stays as the service takes codes only, until the reader leaves it" "$MODE"
   "Edit links saves both links with the last edit left, then keeps Save off until the edits return" "$EDITS"
   "a Save of both links from a tab opened before the name's edits ran out says when they return, and changes neither link" "$EDITS"
-  "a code on Check your order that is not valid, used, too short for the name or a name code says why, and the order is paid once it is removed" "$CODE_STATE"
   "Save pressed in Edit links while a link is still checked waits for its check, then saves it" "$SEARCH"
   "a failed code order opened again after its code was used elsewhere offers no other name, and from the first frame the time after" "$FAIL"
   "a failed code order is drawn before its code is checked, and says the code is kept only once the check answers" "$FAIL"
@@ -355,7 +354,10 @@ async function proxy(req, res, body) {
     headers: { "content-type": req.headers["content-type"] ?? "application/json", ...passed(req) },
     body: req.method === "GET" ? undefined : body,
   })
-  if (req.url === "/api/config") return json(res, answer.status, { ...(await answer.json()), stripePublishableKey: null })
+  if (req.url === "/api/config") {
+    const config = await answer.json()
+    return json(res, answer.status, { ...config, stripePublishableKey: null, names: config.names && { ...config.names, stripePublishableKey: null } })
+  }
   const headers = Object.fromEntries([...answer.headers].filter(([name]) => !NOT_PASSED.has(name)))
   res.writeHead(answer.status, headers).end(Buffer.from(await answer.arrayBuffer()))
 }
