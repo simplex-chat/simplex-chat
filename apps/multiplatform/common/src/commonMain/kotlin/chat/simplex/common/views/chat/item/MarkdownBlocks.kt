@@ -74,7 +74,7 @@ fun MarkdownBlocks(
   val fontSize = style.fontSize.takeOrElse { 16.sp }
   val lineHeight = style.lineHeight.takeOrElse { 22.sp }
   val chatTypography = usesChatTypography()
-  val terminal = LocalTerminalLayout.current
+  val layout = LocalChatLayout.current
   val starts = remember(blocks) { blocks.runningFold(0) { n, b -> n + b.textRanges.size } }
   val lastIsText = when (blocks.lastOrNull()) {
     is MarkdownBlock.Paragraph, is MarkdownBlock.Heading, is MarkdownBlock.Quote, is MarkdownBlock.ItemList -> trailingEmptyLines == 0
@@ -84,13 +84,13 @@ fun MarkdownBlocks(
   fun BlockText(index: Int, range: SegmentRange, style: TextStyle, modifier: Modifier = Modifier, softWrap: Boolean = true) {
     blockText(index, range, style, modifier, softWrap, lastIsText && index == starts.last() - 1)
   }
-  val emptyLineHeight = if (terminal) TERMINAL_PARAGRAPH_GAP.toDp() else with(LocalDensity.current) { (fontSize.toPx() * lineHeight.value / fontSize.value).toDp() }
+  val emptyLineHeight = if (layout == ChatLayoutMode.Terminal) TERMINAL_PARAGRAPH_GAP.toDp() else with(LocalDensity.current) { (fontSize.toPx() * lineHeight.value / fontSize.value).toDp() }
   fun emptyLinesHeight(from: Int, to: Int, between: Boolean): Dp = emptyLineHeight * emptyLines(formattedText, from, to, between)
   Column(modifier) {
     Spacer(Modifier.height(emptyLineHeight * leadingEmptyLines(formattedText, blocks)))
     blocks.forEachIndexed { k, block ->
       val emptyHeight = if (k > 0) emptyLinesHeight(blocks[k - 1].end, block.start, between = true) else 0.dp
-      if (k > 0 && terminal && (block.isCard || blocks[k - 1].isCard)) {
+      if (k > 0 && layout == ChatLayoutMode.Terminal && (block.isCard || blocks[k - 1].isCard)) {
         Spacer(Modifier.height(maxOf(TERMINAL_PARAGRAPH_GAP.toDp(), emptyHeight)))
       } else if (k > 0 && chatTypography && blocks[k - 1] is MarkdownBlock.Heading && block !is MarkdownBlock.Heading) {
         Spacer(Modifier.height(TERMINAL_HEADING_BOTTOM_GAP.toDp() + emptyHeight))
@@ -101,7 +101,7 @@ fun MarkdownBlocks(
       }
       val start = starts[k]
       val marksLastBlock = k == blocks.lastIndex && metaLine == null
-      val cardMargins = if (!chatTypography) Modifier else if (terminal) Modifier.messageCard().then(if (marksLastBlock) Modifier.messageLastLine() else Modifier) else Modifier.padding(top = TERMINAL_BLOCK_TOP_GAP.toDp(), bottom = TERMINAL_BLOCK_BOTTOM_GAP.toDp())
+      val cardMargins = if (!chatTypography) Modifier else if (layout == ChatLayoutMode.Terminal) Modifier.messageCard().then(if (marksLastBlock) Modifier.messageLastLine() else Modifier) else Modifier.padding(top = TERMINAL_BLOCK_TOP_GAP.toDp(), bottom = TERMINAL_BLOCK_BOTTOM_GAP.toDp())
       when (block) {
         is MarkdownBlock.Paragraph -> BlockText(start, block.content, style)
         is MarkdownBlock.Heading -> {
@@ -157,7 +157,7 @@ fun MarkdownBlocks(
         is MarkdownBlock.Rule -> Box((if (chatTypography) cardMargins.widthIn(min = ruleMinWidth) else Modifier.padding(vertical = 6.dp)).fillMaxWidth().height(1.dp).background(lineColor))
       }
     }
-    Spacer(Modifier.height(emptyLineHeight * if (terminal && !lastIsText && metaLine != null) maxOf(trailingEmptyLines, 1) else trailingEmptyLines))
+    Spacer(Modifier.height(emptyLineHeight * if (layout == ChatLayoutMode.Terminal && !lastIsText && metaLine != null) maxOf(trailingEmptyLines, 1) else trailingEmptyLines))
     if (!lastIsText) metaLine?.invoke()
   }
 }

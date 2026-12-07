@@ -222,9 +222,9 @@ fun MarkdownText (
   } else null
   if (blockLayout && formattedText != null && markdownBlocks != null && range == null && (prefix == null || blockTextRanges(markdownBlocks).isNotEmpty())) {
     val direction = LocalLayoutDirection.current
-    val terminal = LocalTerminalLayout.current
-    val trailingEmptyLines = if (terminal) 0 else trailingEmptyLines(text, formattedText, markdownBlocks)
-    val ruleMinWidth = if (terminal && meta != null && markdownBlocks.isNotEmpty() && markdownBlocks.all { it is MarkdownBlock.Rule }) {
+    val layout = LocalChatLayout.current
+    val trailingEmptyLines = if (layout == ChatLayoutMode.Terminal) 0 else trailingEmptyLines(text, formattedText, markdownBlocks)
+    val ruleMinWidth = if (layout == ChatLayoutMode.Terminal && meta != null && markdownBlocks.isNotEmpty() && markdownBlocks.all { it is MarkdownBlock.Rule }) {
       val copy = metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
       with(LocalDensity.current) { rememberTextMeasurer().measure(copy, style).size.width.toDp() }
     } else 0.dp
@@ -241,11 +241,11 @@ fun MarkdownText (
             selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction
           )
         },
-        metaLine = if (terminal && meta?.isLive != true && trailingEmptyLines == 0) null else {
+        metaLine = if (layout == ChatLayoutMode.Terminal && meta?.isLive != true && trailingEmptyLines == 0) null else {
           {
             MarkdownText(
               text, formattedText, markdownBlocks, meta = meta, chatTTL = chatTTL, encrypted = encrypted, signedFileVerified = signedFileVerified, toggleSecrets = toggleSecrets, style = style,
-              linkMode = linkMode, showViaProxy = showViaProxy, showTimestamp = showTimestamp, range = IntRange.EMPTY, parentDirection = if (terminal) direction else null
+              linkMode = linkMode, showViaProxy = showViaProxy, showTimestamp = showTimestamp, range = IntRange.EMPTY, parentDirection = if (layout == ChatLayoutMode.Terminal) direction else null
             )
           }
         },

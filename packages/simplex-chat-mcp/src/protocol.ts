@@ -108,6 +108,7 @@ export interface TurnRequest {
   agent?: AgentEvent
   task?: TaskEnd
   workflow?: WorkflowRun
+  monitor?: MonitorEvent
 }
 
 // spec: spec/architecture.md#protocol-failure
@@ -154,6 +155,9 @@ export interface WorkflowRun {
   name: string
   folder: string
 }
+
+// spec: spec/architecture.md#protocol-monitorevent
+export type MonitorEvent = {start: string} | {running: string[]}
 
 // spec: spec/architecture.md#protocol-limits
 export interface Limits {
