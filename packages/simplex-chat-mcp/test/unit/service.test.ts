@@ -744,7 +744,7 @@ describe("service", () => {
     expect(approvalsEnded()).toBe(3)
   })
 
-  it("drops the monitors of a session when another process registers it, and keeps them when its process registers again", async () => {
+  it("drops the monitors of a session when another process registers it, also one with the PID of an ended process and another start time, and keeps them when its process registers again", async () => {
     storeSession(id1, 1, "app")
     const {d, agents, starts} = deps(root)
     service = await Service.start(d, readDefaultConfig)
@@ -752,9 +752,12 @@ describe("service", () => {
     await registerFrom(300)
     await registerFrom(300)
     const kept = agents[0].monitorDrops
+    starts.set(300, "200")
+    await registerFrom(300)
+    const restarted = agents[0].monitorDrops
     starts.set(300, undefined)
     await registerFrom(301)
-    expect([kept, agents[0].monitorDrops]).toEqual([1, 2])
+    expect([kept, restarted, agents[0].monitorDrops]).toEqual([1, 2, 3])
   })
 
   it("sends the approved tools only to the attachments of the process that registered the session last, and an empty list to the others", async () => {

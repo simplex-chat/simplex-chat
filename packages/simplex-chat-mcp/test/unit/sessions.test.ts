@@ -3121,6 +3121,29 @@ describe("goals", () => {
     expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
   })
 
+  it("counts no monitor whose start arrives after the list of a later Stop hook without it", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await goalSession(chat)
+    await session.turn({id: id1, at: 2, monitor: {running: []}})
+    await session.turn({id: id1, at: 1, monitor: {start: "s1"}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+  })
+
+  it("sends a check-in after 30 minutes while only a monitor of a WebSocket that Claude started holds the reminder", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind} = await goalSession(chat)
+    let now = Date.now()
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await session.turn({id: id1, answer: "Watching the build events.", toolUses: 1, monitor: {running: ["s1"]}})
+    await hub.showSessions()
+    now += 30 * 60_000
+    await remind()
+    expect(lines.at(-1)!.prompt?.text).toBe(`> /goal Fix the build\n${checkInText}`)
+  })
+
   it("sends the reminder after the answer of a turn whose Stop hook lists the monitor no more, also from a read of Claude Code's record made before that answer", async () => {
     const chat = new FakeChat()
     const {hub, session, send, goal} = await goalSession(chat)

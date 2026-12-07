@@ -246,6 +246,7 @@ export class Session {
   private readonly transcriptReader: TranscriptReader
   private readonly agents = new Agents()
   private readonly monitors = new Map<string, number>()
+  private listed: {at: number; running: string[]} = {at: -Infinity, running: []}
   private profileShown?: string
   private profileAt = -Infinity
   private profileTimer?: NodeJS.Timeout
@@ -358,12 +359,15 @@ export class Session {
   // spec: spec/architecture.md#hub-session-onmonitor
   private onMonitor(monitor: MonitorEvent, at: number): void {
     if ("start" in monitor) this.monitors.set(monitor.start, at)
-    else for (const [id, startedAt] of this.monitors) if (startedAt <= at && !monitor.running.includes(id)) this.monitors.delete(id)
+    else if (at > this.listed.at) this.listed = {at, running: monitor.running}
+    const {at: listedAt, running} = this.listed
+    for (const [id, startedAt] of this.monitors) if (startedAt <= listedAt && !running.includes(id)) this.monitors.delete(id)
   }
 
   // spec: spec/architecture.md#hub-session-onmonitor
   dropMonitors(): void {
     this.monitors.clear()
+    this.listed = {at: -Infinity, running: []}
   }
 
   // spec: spec/architecture.md#hub-session-readclaudecode

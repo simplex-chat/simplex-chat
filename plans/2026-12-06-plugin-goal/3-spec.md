@@ -765,6 +765,7 @@ Pull request 2, Q24 B (D30), `mcp: WebSocket monitors shown as background work, 
 |---|---|---|
 | 1 | the code below, with its `spec/` rows and anchors, `REFERENCE.md`, this section, and the lines of this part that the answers to Q23 to Q27 changed | the unit tests below, `spec.test.ts` |
 | 2 | the review's fixes: the start time of each monitor, the state derived at each use, the monitors dropped only for another process, a turn without a Stop hook in the docs, `TESTING.md` | the unit tests below |
+| 3 | the second review's fixes: the list of the latest Stop hook kept, so a start that arrives after that list without it is not counted; the 🟢 and 🔴 rows of the list of sessions without a monitor; tests of a check-in, of a process with the PID of an ended one and of a result without a task ID | the unit tests below |
 
 Claude Code 2.1.311, as read from its code:
 - its record says `shell` in place of `idle` while a background shell task runs, a monitor of a command included, and `idle` while only a monitor of a WebSocket runs;
@@ -794,6 +795,7 @@ function runningMonitors(tasks: unknown): MonitorEvent | undefined
 // hub.ts
 class Session {
   private readonly monitors: Map<string, number>
+  private listed: {at: number; running: string[]}
   private get status(): string | undefined
   private onMonitor(monitor: MonitorEvent, at: number): void
   dropMonitors(): void
@@ -809,7 +811,8 @@ interface SessionLike {
 |---|---|
 | `monitor.start` | PostToolUse of `Monitor` without `agent_id`, with `tool_input.ws` and a string `tool_response.taskId`: that task ID |
 | `monitor.running` | Stop without `agent_id`, with a `background_tasks` array: the string `id` of each entry whose `type` is `monitor`, an empty list included |
-| `Session.monitors` | the started monitors, by task ID, with the `at` of the start's `/turn`, in memory; a Stop drops those it does not list and that started no later than its `at`; cleared when another Claude Code process registers the session |
+| `Session.monitors` | the started monitors, by task ID, with the `at` of the start's `/turn`, in memory; after each `monitor`, those that `Session.listed` does not list and that started no later than its `at` are dropped; cleared when another Claude Code process registers the session |
+| `Session.listed` | `monitor.running` of the Stop hook that started last, with its `at`; `{at: -Infinity, running: []}` before the first and after another Claude Code process registers the session |
 | `Session.status` | `claudeStatus`, the status last read, with `idle` as `shell` while a monitor is kept, derived at each use |
 
 Pseudocode:
@@ -820,8 +823,9 @@ hook, lead's PostToolUse of Monitor:   step "TEXT (in background)", as for run_i
 hook, lead's Stop:                     monitor = runningMonitors(background_tasks)
 Session.turn, before any await:        monitor, at → onMonitor
 onMonitor({start}, at):                monitors + (start, at)
-onMonitor({running}, at):              monitors − each ID started at or before at and not in running
-Service.onSession, another process:    dropMonitors: monitors cleared
+onMonitor({running}, at):              listed = (at, running) when at is later than listed's at
+onMonitor, after either:               monitors − each ID started at or before listed's at and not in its running
+Service.onSession, another process:    dropMonitors: monitors and listed cleared
 readStatus:                            claudeStatus = status
 status:                                claudeStatus idle and monitors not empty ? shell : claudeStatus
 Session.state, followReminder:         read status: shell shows ⚙️ working in the background, and holds the reminder
@@ -834,7 +838,7 @@ A task ID in `Session.monitors`:
 stateDiagram-v2
   [*] --> kept: lead's PostToolUse of Monitor with ws, monitor.start
   kept --> kept: lead's Stop, the ID in monitor.running or started after the Stop's hook
-  kept --> [*]: lead's Stop, the ID not in monitor.running and started no later than the Stop's hook
+  kept --> [*]: the list of the lead's latest Stop, also one received before the start, without the ID, and the ID started no later than that Stop's hook
   kept --> [*]: another Claude Code process registers the session
 ```
 
@@ -864,13 +868,15 @@ Claude Code skips the Stop hook of a turn ended with Esc, and StopFailure, at an
 
 | Rule | File | `it` | Checks |
 |---|---|---|---|
-| D30 | `hook.test.ts` | send the end of the Monitor tool as a step in background, with the task ID of a monitor of a WebSocket that the lead started, and without it for a monitor of a command or a subagent's monitor | `(in background)`; `monitor: {start: "s1"}` for `ws` only |
+| D30 | `hook.test.ts` | send the end of the Monitor tool as a step in background, with the task ID of a monitor of a WebSocket that the lead started, and without it for a monitor of a command, a result without a task ID or a subagent's monitor | `(in background)`; `monitor: {start: "s1"}` for `ws` with a task ID only |
 | D30 | `hook.test.ts` | send the IDs of the monitors among the background tasks at the end of the lead's turn, also none, and nothing without the list or for a teammate | `{running: ["s1", "s3"]}`, `{running: []}`, none, none |
 | D30, D22 | `sessions.test.ts` | holds the reminder while a monitor of a WebSocket that Claude started runs and Claude Code is idle, showing working in the background, and sends it after the answer of a turn whose end lists the monitor no more, counting no monitor that Claude did not start | `⚙️ 1 · auth: working in the background`; reminder `held`; the reminder after a Stop without the monitor |
 | D30 | `sessions.test.ts` | keeps a monitor whose start came after the start of the Stop hook of an earlier turn, when that hook's list arrives later | `⚙️ 1 · auth: working in the background` |
+| D30 | `sessions.test.ts` | counts no monitor whose start arrives after the list of a later Stop hook without it | `🔴 1 · auth: idle` |
+| D30, D22 | `sessions.test.ts` | sends a check-in after 30 minutes while only a monitor of a WebSocket that Claude started holds the reminder | the check-in's text |
 | D30, D22 | `sessions.test.ts` | sends the reminder after the answer of a turn whose Stop hook lists the monitor no more, also from a read of Claude Code's record made before that answer | reminder `sending` |
 | D30 | `sessions.test.ts` | keeps the monitors when the Claude Code process attaches again, and clears them at dropMonitors, which the service calls for another process | `⚙️`, then `🔴 1 · auth: idle` |
-| D30 | `service.test.ts` | drops the monitors of a session when another process registers it, and keeps them when its process registers again | `dropMonitors` at the first registration and at another process only |
+| D30 | `service.test.ts` | drops the monitors of a session when another process registers it, also one with the PID of an ended process and another start time, and keeps them when its process registers again | `dropMonitors` at the first registration and at another process only, by PID or by start time |
 
 The checks in Claude Code of D30, in a session with a WebSocket server on `127.0.0.1` that sends one frame and then closes, before the pull request is marked ready:
 
