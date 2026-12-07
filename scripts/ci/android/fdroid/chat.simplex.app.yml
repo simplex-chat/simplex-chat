@@ -53,8 +53,8 @@ Builds:
     build:
       - gradle -v
       - export USER=vagrant
-      - ARCHES="aarch64" ./scripts/android/build-android.sh -gs "$(($$VERCODE$$ - 1))" || ARCHES="aarch64"
-        ./scripts/android/build-android.sh -gs "$(($$VERCODE$$ - 1))"
+      - ARCHES="aarch64" ./scripts/android/build-android.sh -gs "$$VERCODE$$" || ARCHES="aarch64"
+        ./scripts/android/build-android.sh -gs "$$VERCODE$$"
     binary: @BINARIES@/simplex.apk
 
 AllowedAPKSigningKeys: @SIGNER@

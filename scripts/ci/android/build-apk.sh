@@ -38,6 +38,13 @@ retry() {
   "$@" || { sleep 300 && "$@"; } || { sleep 600 && "$@"; }
 }
 
+vercode_of() {
+  case $1 in
+    aarch64) echo $((vercode + 1)) ;;
+    armv7a) echo "$vercode" ;;
+  esac
+}
+
 build_image() {
   docker build \
     -f Dockerfile.build \
@@ -71,7 +78,7 @@ apk_in_container() {
   docker exec -i "$container" sh << EOF
 GRADLE_BIN=\$(find \$HOME/.gradle/wrapper/dists -name "gradle" -type f -executable 2>/dev/null | head -1)
 export PATH="\$HOME/.nix-profile/bin:\$(dirname "\$GRADLE_BIN"):\$PATH"
-ARCHES="$1" ./scripts/android/build-android.sh -gs "$vercode"
+ARCHES="$1" ./scripts/android/build-android.sh -gs "$(vercode_of "$1")"
 EOF
 }
 
@@ -101,7 +108,7 @@ apk_on_runner() {
     export PATH="$HOME/.nix-profile/bin:$(dirname "$gradle_bin"):$JAVA_HOME/bin:$PATH"
     export TZ=Pacific/Auckland LC_ALL=en_US.UTF-8
     cd "$src"
-    ARCHES="$1" taskset -c 0,1 ./scripts/android/build-android.sh -gs "$vercode"
+    ARCHES="$1" taskset -c 0,1 ./scripts/android/build-android.sh -gs "$(vercode_of "$1")"
   )
 }
 
@@ -109,12 +116,12 @@ release_on_runner() {
   (
     export TZ=Pacific/Auckland LC_ALL=en_US.UTF-8
     cd "$src/apps/multiplatform"
-    taskset -c 0,1 ./gradlew -Psimplex.assets.dir=../../assets \
+    taskset -c 0,1 ./gradlew -Psimplex.assets.dir=../../assets -Pandroid.version_code="$1" \
       -Pandroid.injected.signing.store.file="$work/release.jks" \
       -Pandroid.injected.signing.store.password=release \
       -Pandroid.injected.signing.key.alias=key0 \
       -Pandroid.injected.signing.key.password=release \
-      :android:assembleFossRelease
+      clean :android:assembleFossRelease
   )
 }
 
@@ -142,7 +149,9 @@ if [ -n "$hash_seed" ] && [ ${#abis[@]} = 2 ]; then
   printf 'compression.level=5\n' > "$src/apps/multiplatform/local.properties"
   "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$work/release.jks" -storepass release -keypass release -alias key0 \
     -keyalg RSA -keysize 4096 -validity 10000 -dname CN=release
-  retry release_on_runner
-  cp "$src"/apps/multiplatform/android/build/outputs/apk/foss/release/simplex*.apk "$out/"
+  retry release_on_runner "$(vercode_of armv7a)"
+  cp "$src"/apps/multiplatform/android/build/outputs/apk/foss/release/simplex-armv7a.apk "$out/"
+  retry release_on_runner "$(vercode_of aarch64)"
+  cp "$src"/apps/multiplatform/android/build/outputs/apk/foss/release/simplex.apk "$out/"
 fi
 sha256sum "$out"/*.apk
