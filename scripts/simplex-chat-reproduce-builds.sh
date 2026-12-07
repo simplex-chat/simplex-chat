@@ -82,7 +82,7 @@ for os_pair in ${oses}; do
 
     docker exec \
         -t -u root "${container_name}" \
-        sh -c '[ ! -f scripts/sort-dir-listings.sh ] || scripts/sort-dir-listings.sh'
+        sh -c '[ ! -f scripts/ci/sort-dir-listings.sh ] || scripts/ci/sort-dir-listings.sh'
 
     # CLI
     docker exec \

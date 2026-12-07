@@ -341,7 +341,7 @@ jobs:
             -v /home/runner/work/_temp:/home/runner/work/_temp \
             -v ${{ github.workspace }}:/project \
             build/${{ matrix.os }}:latest
-          docker exec -u root builder scripts/sort-dir-listings.sh
+          docker exec -u root builder scripts/ci/sort-dir-listings.sh
 
       - name: Compute cache key prefixes
         id: keys
