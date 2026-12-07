@@ -153,7 +153,7 @@ final class ImageDecodingTests: XCTestCase {
         let decode = Task { await DecodedImages.shared.decode(interrupted) }
         try await waitFor { self.images.requests.contains(interrupted) }
         images.add(interrupted.source, .still(4, 4))
-        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        await MainActor.run { NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil) }
         guard case .still? = await decode.value else { return XCTFail("decoded again after the return to the foreground") }
         XCTAssertEqual(images.requests, [interrupted, interrupted])
     }
@@ -164,9 +164,19 @@ final class ImageDecodingTests: XCTestCase {
         let decode = Task { await DecodedImages.shared.decode(interrupted) }
         try await waitFor { self.images.requests.contains(interrupted) }
         images.add(interrupted.source, .still(4, 4))
-        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        await MainActor.run { NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil) }
         guard case .still? = await decode.value else { return XCTFail("decoded again after the app entered the background") }
         XCTAssertEqual(images.requests, [interrupted, interrupted])
+    }
+
+    func testRefusalBeforeAReturnToTheForegroundIsDecodedAgainAfterIt() async {
+        let refused = request()
+        images.add(refused.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: -1)]))
+        guard case .refused? = await DecodedImages.shared.decode(refused) else { return XCTFail("refused") }
+        images.add(refused.source, .still(4, 4))
+        await MainActor.run { NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil) }
+        guard case .still? = await DecodedImages.shared.decode(refused) else { return XCTFail("decoded again after the return to the foreground") }
+        XCTAssertEqual(images.requests, [refused, refused])
     }
 
     func testRefusalOfADecodeInTheForegroundStaysRefused() async {
