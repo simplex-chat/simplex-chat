@@ -141,6 +141,9 @@ chatGroupTests = do
     it "expire chat - keep left members who moderated kept messages" $ testExpireChatKeepLeftMember bobModeratesCath
     it "expire chat - keep left members who reacted to kept messages" $ testExpireChatKeepLeftMember bobReactsToCath
     it "expire chat - keep left members with delivery statuses of kept messages" $ testExpireChatKeepLeftMember aliceSendsToBob
+    it "expire chat - keep left members who forwarded kept messages" $ testExpireChatKeepLeftMember $ cathItemsReferToBob "forwarded_by_group_member_id"
+    it "expire chat - keep left members who signed kept messages" $ testExpireChatKeepLeftMember $ cathItemsReferToBob "item_signed_by_group_member_id"
+    it "expire chat - keep left members with kept messages in their support chat" $ testExpireChatKeepLeftMember $ cathItemsReferToBob "group_scope_group_member_id"
     it "file chunks from a member who did not send the file are ignored" testGroupFileChunkOtherMember
 #if defined(dbPostgres)
     it "should stop a message error update at its time limit" testGroupMsgErrorsTimeLimit
@@ -2542,6 +2545,17 @@ aliceSendsToBob alice bob cath = do
   concurrently_
     (bob <# "#team alice> hi")
     (cath <# "#team alice> hi")
+
+cathItemsReferToBob :: HasCallStack => Query -> TestCC -> TestCC -> TestCC -> IO ()
+cathItemsReferToBob column alice bob cath = do
+  cath #> "#team hi"
+  concurrently_
+    (alice <# "#team cath> hi")
+    (bob <# "#team cath> hi")
+  GroupMember {groupMemberId = bobId} <- getTestMember alice "team" "bob"
+  GroupMember {groupMemberId = cathId} <- getTestMember alice "team" "cath"
+  withCCTransaction alice $ \db ->
+    DB.execute db ("UPDATE chat_items SET " <> column <> " = ? WHERE group_member_id = ?") (bobId, cathId)
 
 groupMembers :: TestCC -> IO [[T.Text]]
 groupMembers cc = withCCTransaction cc (\db -> DB.query_ db "SELECT local_display_name FROM group_members ORDER BY group_member_id")
