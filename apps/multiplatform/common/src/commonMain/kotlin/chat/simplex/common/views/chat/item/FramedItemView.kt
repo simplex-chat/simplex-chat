@@ -278,7 +278,7 @@ fun FramedItemView(
             if (voiceSpeed.inProgress) {
               PlaybackSpeedButton(voiceSpeed.speed, Alignment.CenterEnd, { AudioPlayer.setSpeed(it, voiceSpeed.speed, ci.file?.fileSource?.filePath) }) { AllSpeeds() }
             }
-            CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+            CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp, statusSpacer = !voiceSpeed.inProgress)
           }
         } else {
           CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp)

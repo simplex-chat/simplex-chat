@@ -227,109 +227,6 @@ final class SnapshotTests: XCTestCase {
         XCTAssertEqual(voiceMessageTime_(TimeInterval(Int.max)), "00:00")
     }
 
-    @MainActor
-    func testVoicePlaybackKeepsPlayButtonAndTimeInPlace() throws {
-        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
-        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let theme = snapshotTheme(false)
-        CurrentColors = theme
-        let appTheme = theme.toAppTheme()
-        for terminal in [false, true] {
-            for dir in [CIDirection.directRcv, .directSnd] {
-                let states: [(VoiceMessagePlaybackState, PlaybackSpeed)] = [(.noPlayback, .x1), (.playing, .x1), (.playing, .x1_4)]
-                let edges = try states.map { state, speed in
-                    try voiceEdges(renderView(voicePlayback(111, dir, state, speed, terminal: terminal), appTheme, in: windowScene), endAligned: dir.sent && !terminal)
-                }
-                XCTAssertEqual(edges[1], edges[0], "terminal \(terminal), sent \(dir.sent), 1×")
-                XCTAssertEqual(edges[2], edges[0], "terminal \(terminal), sent \(dir.sent), 1.4×")
-            }
-        }
-    }
-
-    @MainActor
-    func testVoiceSpeedSitsOnTheTimeLine() throws {
-        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
-        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let theme = snapshotTheme(false)
-        CurrentColors = theme
-        let appTheme = theme.toAppTheme()
-        for terminal in [false, true] {
-            for dir in [CIDirection.directRcv, .directSnd] {
-                let image = renderView(voicePlayback(111, dir, .playing, .x1_4, terminal: terminal), appTheme, in: windowScene)
-                let bottoms = try speedAndTimeBottoms(image, endAligned: dir.sent && !terminal)
-                XCTAssertEqual(bottoms.speed, bottoms.time, accuracy: 1, "terminal \(terminal), sent \(dir.sent)")
-            }
-        }
-    }
-
-    @MainActor
-    func testFlatVoiceRowKeepsTheStatusInPlaceOfTheTime() throws {
-        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
-        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let theme = snapshotTheme(false)
-        CurrentColors = theme
-        let appTheme = theme.toAppTheme()
-        for dir in [CIDirection.directRcv, .directSnd] {
-            let states: [(VoiceMessagePlaybackState, PlaybackSpeed)] = [(.noPlayback, .x1), (.playing, .x1), (.playing, .x1_4)]
-            let rows = try states.map { state, speed in
-                try flatVoiceRow(renderView(voicePlayback(111, dir, state, speed, terminal: true), appTheme, in: windowScene))
-            }
-            let stoppedMetaStart = try XCTUnwrap(rows[0].text.first)
-            XCTAssertEqual(try XCTUnwrap(rows[1].sliderEnd), try XCTUnwrap(rows[2].sliderEnd), accuracy: 1, "sent \(dir.sent): the slider keeps its end")
-            for row in rows.dropFirst() {
-                if dir.sent {
-                    XCTAssertEqual(try XCTUnwrap(row.text.first), stoppedMetaStart, accuracy: 1, "sent: the status keeps its place")
-                    XCTAssert(row.text.count < 20, "sent: the time is replaced, \(row.text.count) columns of text")
-                } else {
-                    XCTAssertEqual(try XCTUnwrap(row.speed.first), stoppedMetaStart, accuracy: 1, "received: the speed starts where the time started")
-                    XCTAssertEqual(row.text, [], "received: the speed alone")
-                }
-            }
-        }
-    }
-
-    @MainActor
-    func testFlatVoiceRowKeepsItsHeightWhenPlaybackStarts() throws {
-        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
-        let theme = snapshotTheme(false)
-        CurrentColors = theme
-        let appTheme = theme.toAppTheme()
-        func voice(_ state: VoiceMessagePlaybackState, terminal: Bool) -> some View {
-            voicePlayback(111, .directRcv, state, .x1, terminal: terminal).environmentObject(ChatModel.shared).environmentObject(appTheme)
-        }
-        func height(_ state: VoiceMessagePlaybackState, _ width: CGFloat, terminal: Bool = true) -> CGFloat {
-            UIHostingController(rootView: voice(state, terminal: terminal)).sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        }
-        for width: CGFloat in [200, 240, 280, 320, 360, 402] {
-            XCTAssertEqual(height(.noPlayback, width), height(.playing, width), accuracy: 0.5, "width \(width)")
-        }
-        XCTAssertEqual(height(.noPlayback, 402), height(.noPlayback, 2000), accuracy: 0.5, "402: the stopped row as on master, the slider fits beside")
-        XCTAssertGreaterThan(height(.noPlayback, 200), height(.noPlayback, 2000) + 1, "200: the stopped row keeps the slider's line")
-        let ideal = UIHostingController(rootView: voice(.noPlayback, terminal: false).fixedSize()).sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
-        XCTAssertEqual(height(.noPlayback, ideal.width, terminal: false), ideal.height, accuracy: 0.5, "bubble hugging the stopped message: its ideal height")
-    }
-
-    @MainActor
-    func testFramedVoiceSpeedSitsBesideTheTime() throws {
-        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
-        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let theme = snapshotTheme(false)
-        CurrentColors = theme
-        let appTheme = theme.toAppTheme()
-        let quote = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor"
-        for dir in [CIDirection.directRcv, .directSnd] {
-            let metas = try [VoiceMessagePlaybackState.noPlayback, .playing].map { state in
-                try framedVoiceMeta(renderView(FramedVoice(id: 125, dir: dir, state: state, quote: quote), appTheme, height: 240, in: windowScene))
-            }
-            XCTAssertEqual(metas[1].start, metas[0].start, "sent \(dir.sent): the time keeps its place")
-            XCTAssertEqual(metas[1].bottom, metas[0].bottom, "sent \(dir.sent): the time keeps its line")
-            XCTAssertNil(metas[0].speed, "sent \(dir.sent): no speed while stopped")
-            let speed = try XCTUnwrap(metas[1].speed, "sent \(dir.sent): the speed while playing")
-            XCTAssertEqual(speed.bottom, metas[1].bottom, accuracy: 1, "sent \(dir.sent): the speed on the time's line")
-            XCTAssertLessThan(speed.end, metas[1].start, "sent \(dir.sent): the speed before the time")
-        }
-    }
-
     func testIceCandidateIndexValidation() async {
         let responses = CallResponses()
         let client = WebRTCClient({ await responses.add($0) }, .constant(nil))
@@ -597,6 +494,157 @@ final class SnapshotTests: XCTestCase {
     }
 }
 
+final class VoicePlaybackTests: XCTestCase {
+    @MainActor
+    func testVoicePlaybackKeepsPlayButtonAndTimeInPlace() throws {
+        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let theme = snapshotTheme(false)
+        CurrentColors = theme
+        let appTheme = theme.toAppTheme()
+        for terminal in [false, true] {
+            for dir in [CIDirection.directRcv, .directSnd] {
+                let states: [(VoiceMessagePlaybackState, PlaybackSpeed)] = [(.noPlayback, .x1), (.playing, .x1), (.playing, .x1_4)]
+                let edges = try states.map { state, speed in
+                    try voiceEdges(renderView(voicePlayback(111, dir, state, speed, terminal: terminal), appTheme, in: windowScene), endAligned: dir.sent && !terminal)
+                }
+                XCTAssertEqual(edges[1], edges[0], "terminal \(terminal), sent \(dir.sent), 1×")
+                XCTAssertEqual(edges[2], edges[0], "terminal \(terminal), sent \(dir.sent), 1.4×")
+            }
+        }
+    }
+
+    @MainActor
+    func testVoiceSpeedSitsOnTheTimeLine() throws {
+        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let theme = snapshotTheme(false)
+        CurrentColors = theme
+        let appTheme = theme.toAppTheme()
+        for terminal in [false, true] {
+            for dir in [CIDirection.directRcv, .directSnd] {
+                let image = renderView(voicePlayback(111, dir, .playing, .x1_4, terminal: terminal), appTheme, in: windowScene)
+                let bottoms = try speedAndTimeBottoms(image, endAligned: dir.sent && !terminal)
+                XCTAssertEqual(bottoms.speed, bottoms.time, accuracy: 1, "terminal \(terminal), sent \(dir.sent)")
+            }
+        }
+    }
+
+    @MainActor
+    func testFlatVoiceRowKeepsTheStatusInPlaceOfTheTime() throws {
+        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let theme = snapshotTheme(false)
+        CurrentColors = theme
+        let appTheme = theme.toAppTheme()
+        for dir in [CIDirection.directRcv, .directSnd] {
+            let states: [(VoiceMessagePlaybackState, PlaybackSpeed)] = [(.noPlayback, .x1), (.playing, .x1), (.playing, .x1_4)]
+            let rows = try states.map { state, speed in
+                try flatVoiceRow(renderView(voicePlayback(111, dir, state, speed, terminal: true), appTheme, in: windowScene))
+            }
+            let stoppedMetaStart = try XCTUnwrap(rows[0].text.first)
+            XCTAssertEqual(try XCTUnwrap(rows[1].sliderEnd), try XCTUnwrap(rows[2].sliderEnd), accuracy: 1, "sent \(dir.sent): the slider keeps its end")
+            for row in rows.dropFirst() {
+                if dir.sent {
+                    XCTAssertEqual(try XCTUnwrap(row.text.first), stoppedMetaStart, accuracy: 1, "sent: the status keeps its place")
+                    XCTAssert(row.text.count < 20, "sent: the time is replaced, \(row.text.count) columns of text")
+                } else {
+                    XCTAssertEqual(try XCTUnwrap(row.speed.first), stoppedMetaStart, accuracy: 1, "received: the speed starts where the time started")
+                    XCTAssertEqual(row.text, [], "received: the speed alone")
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testFlatVoiceRowWithTheTimeHiddenKeepsTheStatusInPlace() throws {
+        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let theme = snapshotTheme(false)
+        CurrentColors = theme
+        let appTheme = theme.toAppTheme()
+        let states: [(VoiceMessagePlaybackState, PlaybackSpeed)] = [(.noPlayback, .x1), (.playing, .x1), (.playing, .x1_4)]
+        let rows = try states.map { state, speed in
+            try statusAndSpeed(renderView(voicePlayback(111, .directSnd, state, speed, terminal: true, status: .sndErrorAuth).environment(\.showTimestamp, false), appTheme, in: windowScene))
+        }
+        XCTAssertEqual(rows[0].speed, [], "no speed while stopped")
+        for (row, speed) in zip(rows.dropFirst(), ["1×", "1.4×"]) {
+            for (edge, stopped) in zip(row.status, rows[0].status) {
+                XCTAssertEqual(edge, stopped, accuracy: 1, "\(speed): the status keeps its bounds")
+            }
+            XCTAssertFalse(row.speed.isEmpty, "\(speed): the speed before the status")
+        }
+        XCTAssertEqual(try XCTUnwrap(rows[1].speed.last), try XCTUnwrap(rows[2].speed.last), accuracy: 1, "the speed ends at the same place at 1× and 1.4×")
+    }
+
+    @MainActor
+    func testFlatVoiceRowKeepsItsHeightWhenPlaybackStarts() throws {
+        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let theme = snapshotTheme(false)
+        CurrentColors = theme
+        let appTheme = theme.toAppTheme()
+        func voice(_ state: VoiceMessagePlaybackState, terminal: Bool, showTimestamp: Bool = true) -> some View {
+            voicePlayback(111, .directRcv, state, .x1, terminal: terminal).environment(\.showTimestamp, showTimestamp).environmentObject(ChatModel.shared).environmentObject(appTheme)
+        }
+        func height(_ state: VoiceMessagePlaybackState, _ width: CGFloat, terminal: Bool = true, showTimestamp: Bool = true) -> CGFloat {
+            UIHostingController(rootView: voice(state, terminal: terminal, showTimestamp: showTimestamp)).sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        }
+        for width: CGFloat in [200, 240, 280, 320, 360, 402] {
+            XCTAssertEqual(height(.noPlayback, width), height(.playing, width), accuracy: 0.5, "width \(width)")
+        }
+        for width in stride(from: CGFloat(160), through: 402, by: 20) {
+            XCTAssertEqual(height(.noPlayback, width, showTimestamp: false), height(.playing, width, showTimestamp: false), accuracy: 0.5, "width \(width), time hidden")
+        }
+        XCTAssertEqual(height(.noPlayback, 402, showTimestamp: false), height(.noPlayback, 2000, showTimestamp: false), accuracy: 0.5, "402, time hidden: the stopped row as on master")
+        XCTAssertEqual(height(.noPlayback, 402), height(.noPlayback, 2000), accuracy: 0.5, "402: the stopped row as on master, the slider fits beside")
+        XCTAssertGreaterThan(height(.noPlayback, 200), height(.noPlayback, 2000) + 1, "200: the stopped row keeps the slider's line")
+        let ideal = UIHostingController(rootView: voice(.noPlayback, terminal: false).fixedSize()).sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+        XCTAssertEqual(height(.noPlayback, ideal.width, terminal: false), ideal.height, accuracy: 0.5, "bubble hugging the stopped message: its ideal height")
+    }
+
+    @MainActor
+    func testFramedVoiceSpeedSitsBesideTheTime() throws {
+        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let theme = snapshotTheme(false)
+        CurrentColors = theme
+        let appTheme = theme.toAppTheme()
+        let quote = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor"
+        let gaps = try [CIDirection.directRcv, .directSnd].map { dir -> Int in
+            let metas = try [VoiceMessagePlaybackState.noPlayback, .playing].map { state in
+                try framedVoiceMeta(renderView(FramedVoice(id: 125, dir: dir, state: state, quote: quote), appTheme, height: 240, in: windowScene))
+            }
+            XCTAssertEqual(metas[1].start, metas[0].start, "sent \(dir.sent): the time keeps its place")
+            XCTAssertEqual(metas[1].bottom, metas[0].bottom, "sent \(dir.sent): the time keeps its line")
+            XCTAssertNil(metas[0].speed, "sent \(dir.sent): no speed while stopped")
+            let speed = try XCTUnwrap(metas[1].speed, "sent \(dir.sent): the speed while playing")
+            XCTAssertEqual(speed.bottom, metas[1].bottom, accuracy: 1, "sent \(dir.sent): the speed on the time's line")
+            XCTAssertLessThan(speed.end, metas[1].start, "sent \(dir.sent): the speed before the time")
+            return metas[1].start - speed.end
+        }
+        XCTAssertEqual(gaps[0], gaps[1], accuracy: 2, "the same visible gap before the meta: received \(gaps[0]) px, sent \(gaps[1]) px")
+    }
+
+    @MainActor
+    func testFlatSpeedDrawsWhollyFromTheTimeBox() throws {
+        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let theme = snapshotTheme(false)
+        CurrentColors = theme
+        let appTheme = theme.toAppTheme()
+        func primaryColumns(_ view: some View) throws -> [Int] {
+            let pixels = try VoicePixels(renderView(HStack(spacing: 0) { view; Spacer() }.padding(.leading, 100), appTheme, in: windowScene))
+            return (0..<pixels.width).filter { x in (0..<pixels.height).contains { pixels.primary(x, $0) } }
+        }
+        let label = try primaryColumns(Text(PlaybackSpeed.x0_85.text).font(.caption).foregroundColor(appTheme.colors.primary))
+        let time = try primaryColumns(Text(verbatim: "9:05").font(.caption).foregroundColor(appTheme.colors.primary))
+        let speed = try primaryColumns(PlaybackSpeedButton(speed: .constant(.x0_85), alignment: .leading, reserve: Text(verbatim: "9:05")))
+        XCTAssertGreaterThan(try XCTUnwrap(label.last), try XCTUnwrap(time.last), "the label is wider than the time")
+        XCTAssertEqual(speed.first, label.first, "the speed starts at the box start")
+        XCTAssertEqual(speed.last, label.last, "the speed is drawn at full width past the box")
+    }
+}
+
 private actor CallResponses {
     private var messages: [WVAPIMessage] = []
 
@@ -813,6 +861,15 @@ private func flatVoiceRow(_ image: UIImage) throws -> (text: [Int], speed: [Int]
     return (text, speed, (circleX + 56..<metaStart - 2).last { pixels.drawn($0, centerY) })
 }
 
+private func statusAndSpeed(_ image: UIImage) throws -> (status: [Int], speed: [Int]) {
+    let pixels = try VoicePixels(image)
+    let columns = (0..<pixels.width).filter { x in (0..<pixels.height).contains { pixels.red(x, $0) } }
+    let rows = (0..<pixels.height).filter { y in (0..<pixels.width).contains { pixels.red($0, y) } }
+    let start = try XCTUnwrap(columns.first, "the status")
+    let speed = (250..<start).filter { x in (0..<pixels.height).contains { pixels.primary(x, $0) } }
+    return ([start, try XCTUnwrap(columns.last), try XCTUnwrap(rows.first), try XCTUnwrap(rows.last)], speed)
+}
+
 private func framedVoiceMeta(_ image: UIImage) throws -> (start: Int, bottom: Int, speed: (end: Int, bottom: Int)?) {
     let pixels = try VoicePixels(image)
     let bottom = try XCTUnwrap((0..<pixels.height).last { y in (0..<pixels.width).contains { pixels.text($0, y) } })
@@ -856,6 +913,11 @@ private struct VoicePixels {
     func primary(_ x: Int, _ y: Int) -> Bool {
         let c = channels(x, y)
         return c[2] - c[0] > 60 && c[2] > 150
+    }
+
+    func red(_ x: Int, _ y: Int) -> Bool {
+        let c = channels(x, y)
+        return c[0] - c[2] > 60 && c[0] > 150
     }
 
     private func channels(_ x: Int, _ y: Int) -> [Int] {
@@ -1370,18 +1432,18 @@ struct VoicePlayback_Previews: PreviewProvider {
     }
 }
 
-private func voiceItem(_ id: Int64, _ dir: CIDirection, quotedItem: CIQuote? = nil) -> ChatItem {
+private func voiceItem(_ id: Int64, _ dir: CIDirection, quotedItem: CIQuote? = nil, status: CIStatus? = nil) -> ChatItem {
     ChatItem(
         chatDir: dir,
-        meta: CIMeta.getSample(id, previewDate, "", dir.sent ? .sndSent(sndProgress: .complete) : .rcvRead),
+        meta: CIMeta.getSample(id, previewDate, "", status ?? (dir.sent ? .sndSent(sndProgress: .complete) : .rcvRead)),
         content: dir.sent ? .sndMsgContent(msgContent: .voice(text: "", duration: 21)) : .rcvMsgContent(msgContent: .voice(text: "", duration: 21)),
         quotedItem: quotedItem,
         file: CIFile.getSample(fileId: id, fileName: "voice.m4a", fileSize: 20_480, filePath: nil, fileStatus: dir.sent ? .sndComplete : .rcvComplete)
     )
 }
 
-private func voicePlayback(_ id: Int64, _ dir: CIDirection, _ state: VoiceMessagePlaybackState, _ speed: PlaybackSpeed, terminal: Bool = false, smallViewSize: CGFloat? = nil) -> some View {
-    let ci = voiceItem(id, dir)
+private func voicePlayback(_ id: Int64, _ dir: CIDirection, _ state: VoiceMessagePlaybackState, _ speed: PlaybackSpeed, terminal: Bool = false, smallViewSize: CGFloat? = nil, status: CIStatus? = nil) -> some View {
+    let ci = voiceItem(id, dir, status: status)
     return CIVoiceView(
         chat: Chat.sampleData,
         chatItem: ci,

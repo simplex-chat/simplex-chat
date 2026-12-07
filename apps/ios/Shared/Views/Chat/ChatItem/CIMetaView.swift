@@ -23,6 +23,7 @@ struct CIMetaView: View {
     var showEdited = true
     var invertedMaterial = false
     var timestampReplaced = false
+    var statusSpacer = true
 
     @AppStorage(DEFAULT_SHOW_SENT_VIA_RPOXY) private var showSentViaProxy = false
     @AppStorage(DEFAULT_PRIVACY_SHOW_SIGNATURE) private var showSignature = true
@@ -43,6 +44,7 @@ struct CIMetaView: View {
                         ? .invertedMaterial
                         : .normal,
                     showStatus: statusShown,
+                    statusSpacer: statusSpacer,
                     showEdited: showEdited,
                     showViaProxy: showSentViaProxy,
                     showTimesamp: showTimestamp && !timestampReplaced,
@@ -58,6 +60,7 @@ struct CIMetaView: View {
                         colorMode: .normal,
                         onlyOverrides: true,
                         showStatus: statusShown,
+                        statusSpacer: statusSpacer,
                         showEdited: showEdited,
                         showViaProxy: showSentViaProxy,
                         showTimesamp: showTimestamp && !timestampReplaced,
@@ -114,6 +117,7 @@ func ciMetaText(
     colorMode: MetaColorMode = .normal,
     onlyOverrides: Bool = false, // only render colors that differ from base
     showStatus: Bool = true,
+    statusSpacer: Bool = true,
     showEdited: Bool = true,
     showViaProxy: Bool,
     showTimesamp: Bool,
@@ -151,7 +155,7 @@ func ciMetaText(
         appendSpace()
         r = r + statusIconText("arrow.forward", resolved?.opacity(0.67)).font(.caption2) + joiner
     }
-    if showStatus {
+    if showStatus && (statusSpacer || meta.itemStatus.statusIcon(color, paleColor ?? color, primaryColor) != nil) {
         appendSpace()
         if let (image, statusColor) = meta.itemStatus.statusIcon(color, paleColor ?? color, primaryColor) {
             let metaColor = if onlyOverrides && statusColor == color {

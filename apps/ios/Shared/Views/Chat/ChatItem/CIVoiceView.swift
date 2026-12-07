@@ -15,6 +15,7 @@ struct CIVoiceView: View {
     @ObservedObject var chat: Chat
     @EnvironmentObject var theme: AppTheme
     @Environment(\.terminalLayout) private var terminal
+    @Environment(\.showTimestamp) private var showTimestamp
     var chatItem: ChatItem
     let recordingFile: CIFile?
     let duration: Int
@@ -58,11 +59,16 @@ struct CIVoiceView: View {
                 }
             } else {
                 ItemWithMeta {
-                    if terminal && playbackInProgress {
+                    if terminal && playbackInProgress && showTimestamp {
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
                             metaView(timestampReplaced: true)
                             textSpace.font(.caption)
                             speedButton(.leading, reserve: chatItem.meta.timestampText)
+                        }
+                    } else if terminal && playbackInProgress {
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            speedBeforeMeta()
+                            metaView()
                         }
                     } else {
                         metaView()
@@ -70,8 +76,11 @@ struct CIVoiceView: View {
                 } content: { inlineMeta in
                     VStack (alignment: .leading, spacing: 6) {
                         if #available(iOS 16, *) {
-                            VoiceControlsLayout(hasSlider: showsSlider, keepsSliderLine: terminal) {
+                            VoiceControlsLayout(hasSlider: showsSlider, keepsSliderLine: terminal, hasMetaGrowth: metaGrows) {
                                 controls()
+                                if metaGrows {
+                                    speedBeforeMeta().hidden()
+                                }
                             }
                         } else {
                             HStack {
@@ -105,6 +114,10 @@ struct CIVoiceView: View {
         .playing == playbackState || (playbackTime ?? 0) > 0 || !allowMenu
     }
 
+    private var metaGrows: Bool {
+        terminal && !showTimestamp && !playbackInProgress
+    }
+
     @ViewBuilder private func controls() -> some View {
         player()
         playerTime()
@@ -115,6 +128,13 @@ struct CIVoiceView: View {
 
     private func speedButton(_ alignment: Alignment, reserve: some View) -> some View {
         PlaybackSpeedButton(speed: $playbackSpeed, alignment: alignment, reserve: reserve)
+    }
+
+    private func speedBeforeMeta() -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            speedButton(.trailing, reserve: AllPlaybackSpeeds())
+            textSpace.font(.caption)
+        }
     }
 
     private func player() -> some View {
@@ -178,6 +198,7 @@ private struct VoiceControlsLayout: Layout {
     private static let sliderLineHeight: CGFloat = 44
     var hasSlider: Bool
     var keepsSliderLine: Bool
+    var hasMetaGrowth: Bool
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         placement(proposal.width, subviews).size
@@ -198,26 +219,29 @@ private struct VoiceControlsLayout: Layout {
     }
 
     private func placement(_ width: CGFloat?, _ subviews: Subviews) -> (size: CGSize, frames: [CGRect], lineCount: Int) {
+        let views = hasMetaGrowth ? subviews.dropLast() : subviews
+        let metaGrowth = hasMetaGrowth ? subviews.last?.sizeThatFits(.unspecified).width ?? 0 : 0
+        let growthFrame: [CGRect] = hasMetaGrowth ? [.zero] : []
         var line: [CGRect] = []
-        for (i, subview) in subviews.enumerated().prefix(hasSlider ? subviews.count - 1 : subviews.count) {
-            let x = line.last.map { $0.maxX + subviews[i - 1].spacing.distance(to: subview.spacing, along: .horizontal) } ?? 0
+        for (i, subview) in views.enumerated().prefix(hasSlider ? views.count - 1 : views.count) {
+            let x = line.last.map { $0.maxX + views[i - 1].spacing.distance(to: subview.spacing, along: .horizontal) } ?? 0
             line.append(CGRect(origin: CGPoint(x: x, y: 0), size: subview.sizeThatFits(.unspecified)))
         }
         let sliderX = (line.last?.maxX ?? 0) + Self.sliderGap
-        let sliderBeside = width.map { $0 - sliderX >= Self.sliderMinWidth } ?? true
-        if hasSlider, sliderBeside, let slider = subviews.last {
+        let sliderBeside = width.map { $0 - metaGrowth - sliderX >= Self.sliderMinWidth } ?? true
+        if hasSlider, sliderBeside, let slider = views.last {
             line.append(CGRect(origin: CGPoint(x: sliderX, y: 0), size: slider.sizeThatFits(ProposedViewSize(width: width.map { $0 - sliderX }, height: nil))))
         }
         let lineWidth = line.last?.maxX ?? 0
         let lineHeight = line.map(\.height).max() ?? 0
         let centered = line.map { $0.offsetBy(dx: 0, dy: (lineHeight - $0.height) / 2) }
         if sliderBeside || !(hasSlider || keepsSliderLine) {
-            return (CGSize(width: lineWidth, height: lineHeight), centered, centered.count)
+            return (CGSize(width: lineWidth, height: lineHeight), centered + growthFrame, centered.count)
         }
-        let below = hasSlider ? subviews.last.map { CGRect(origin: .zero, size: $0.sizeThatFits(ProposedViewSize(width: width, height: nil))) } : nil
+        let below = hasSlider ? views.last.map { CGRect(origin: .zero, size: $0.sizeThatFits(ProposedViewSize(width: width, height: nil))) } : nil
         return (
             CGSize(width: max(lineWidth, below?.width ?? 0), height: lineHeight + Self.sliderLineHeight),
-            centered + (below.map { [$0.offsetBy(dx: 0, dy: lineHeight + (Self.sliderLineHeight - $0.height) / 2)] } ?? []),
+            centered + (below.map { [$0.offsetBy(dx: 0, dy: lineHeight + (Self.sliderLineHeight - $0.height) / 2)] } ?? []) + growthFrame,
             centered.count
         )
     }

@@ -258,7 +258,10 @@ private fun VoiceLayout(
       fun VoiceRow(inlineMeta: (@Composable () -> Unit)?) {
         Column(Modifier.messageCard(), horizontalAlignment = Alignment.Start) {
           val sliderPadding = PaddingValues(start = DEFAULT_PADDING_HALF + 3.dp)
-          VoiceControlsLayout(sliderPadding, keepsSliderLine = LocalTerminalLayout.current && !hasText) {
+          val metaGrowth: (@Composable () -> Unit)? = if (LocalTerminalLayout.current && !hasText && !showTimestamp && !playbackInProgress) {
+            { AllSpeeds() }
+          } else null
+          VoiceControlsLayout(sliderPadding, keepsSliderLine = LocalTerminalLayout.current && !hasText, metaGrowth) {
             VoiceMsgIndicator(file, audioPlaying.value, sent, false, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
             DurationText(text, PaddingValues(start = 12.sp.toDp() * sizeMultiplier))
             Row { Slider(MaterialTheme.colors.background, sliderPadding) }
@@ -275,13 +278,18 @@ private fun VoiceLayout(
       }
       val terminal = LocalTerminalLayout.current
       if (hasText) VoiceRow(null) else ItemWithMeta(meta = {
-        if (terminal && playbackInProgress) {
+        if (terminal && playbackInProgress && showTimestamp) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, timestampReplaced = true)
             Spacer(Modifier.width(4.dp))
             PlaybackSpeedButton(speed, Alignment.CenterStart, onSpeedChanged) {
               Text(ci.meta.timestampText, color = Color.Transparent, fontSize = 12.sp, maxLines = 1)
             }
+          }
+        } else if (terminal && playbackInProgress) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged) { AllSpeeds() }
+            CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
           }
         } else {
           CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
@@ -295,16 +303,18 @@ private val VOICE_SLIDER_MIN_WIDTH = 44.dp
 private val VOICE_SLIDER_LINE_HEIGHT = 48.sp
 
 @Composable
-private fun VoiceControlsLayout(sliderPadding: PaddingValues, keepsSliderLine: Boolean, content: @Composable () -> Unit) {
-  Layout(content) { measurables, constraints ->
+private fun VoiceControlsLayout(sliderPadding: PaddingValues, keepsSliderLine: Boolean, metaGrowth: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+  Layout({ content(); metaGrowth?.invoke() }) { allMeasurables, constraints ->
     val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    val measurables = if (metaGrowth != null) allMeasurables.dropLast(1) else allMeasurables
+    val growth = if (metaGrowth != null) allMeasurables.last().measure(loose).width else 0
     var controlsWidth = 0
     val controls = measurables.dropLast(1).map { measurable ->
       measurable.measure(loose.offset(horizontal = -controlsWidth)).also { controlsWidth += it.width }
     }
     val besideControls = loose.offset(horizontal = -controlsWidth)
     val sliderMinWidth = VOICE_SLIDER_MIN_WIDTH + sliderPadding.calculateLeftPadding(layoutDirection) + sliderPadding.calculateRightPadding(layoutDirection)
-    val beside = besideControls.maxWidth >= sliderMinWidth.roundToPx()
+    val beside = besideControls.maxWidth - growth >= sliderMinWidth.roundToPx()
     val slider = measurables.last().measure(if (beside) besideControls else loose)
     val lineHeight = maxOf(controls.maxOf { it.height }, if (beside) slider.height else 0)
     val width = if (beside) controlsWidth + slider.width else max(controlsWidth, slider.width)
@@ -648,9 +658,9 @@ private fun ProgressIndicator(sizeMultiplier: Float) {
 }
 
 @Composable
-internal fun PreviewVoiceMessage(sent: Boolean, playing: Boolean, progressMs: Int, speed: PlaybackSpeed, hasText: Boolean = false, small: Boolean = false, itemTs: Instant = previewDate) {
+internal fun PreviewVoiceMessage(sent: Boolean, playing: Boolean, progressMs: Int, speed: PlaybackSpeed, hasText: Boolean = false, small: Boolean = false, itemTs: Instant = previewDate, showTimestamp: Boolean = true, status: CIStatus = if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead()) {
   val durationMs = 21_000
-  val ci = ChatItem.getSampleData(1, if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv(), itemTs, "", if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead())
+  val ci = ChatItem.getSampleData(1, if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv(), itemTs, "", status)
     .copy(content = if (sent) CIContent.SndMsgContent(MsgContent.MCVoice("", durationMs / 1000)) else CIContent.RcvMsgContent(MsgContent.MCVoice("", durationMs / 1000)))
   val file = CIFile.getSample(fileName = "voice.m4a", filePath = null, fileStatus = if (sent) CIFileStatus.SndComplete else CIFileStatus.RcvComplete)
   VoiceItemRow(ci, hasText, small) { sizeMultiplier, classicWithText ->
@@ -668,7 +678,7 @@ internal fun PreviewVoiceMessage(sent: Boolean, playing: Boolean, progressMs: In
       classicWithText = classicWithText,
       timedMessagesTTL = null,
       showViaProxy = false,
-      showTimestamp = true,
+      showTimestamp = showTimestamp,
       sizeMultiplier = sizeMultiplier,
       play = {},
       pause = {},
@@ -680,18 +690,20 @@ internal fun PreviewVoiceMessage(sent: Boolean, playing: Boolean, progressMs: In
   }
 }
 
-@Composable
-internal fun PreviewFramedVoice(sent: Boolean, playing: Boolean, quote: String = "Hi") {
-  val durationMs = 21_000
-  val ci = ChatItem.getSampleData(
+internal fun previewFramedVoiceItem(sent: Boolean, quote: String = "Hi"): ChatItem =
+  ChatItem.getSampleData(
     1, if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv(), previewDate, "", if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead(),
     quotedItem = CIQuote.getSample(1, previewDate, quote, chatDir = if (sent) CIDirection.DirectRcv() else CIDirection.DirectSnd()),
     file = CIFile.getSample(fileName = "voice.m4a", filePath = null, fileStatus = if (sent) CIFileStatus.SndComplete else CIFileStatus.RcvComplete)
-  ).copy(content = if (sent) CIContent.SndMsgContent(MsgContent.MCVoice("", durationMs / 1000)) else CIContent.RcvMsgContent(MsgContent.MCVoice("", durationMs / 1000)))
+  ).copy(content = if (sent) CIContent.SndMsgContent(MsgContent.MCVoice("", 21)) else CIContent.RcvMsgContent(MsgContent.MCVoice("", 21)))
+
+@Composable
+internal fun PreviewFramedVoice(sent: Boolean, playing: Boolean, quote: String = "Hi") {
+  val ci = previewFramedVoiceItem(sent, quote)
   val playback = VoicePlayback(
     remember { mutableStateOf(playing) },
     remember { mutableStateOf(if (playing) 8_000 else 0) },
-    remember { mutableStateOf(durationMs) },
+    remember { mutableStateOf(21_000) },
     remember { mutableStateOf(PlaybackSpeed.X1_4) },
   )
   Box(Modifier.widthIn(max = 300.dp)) {

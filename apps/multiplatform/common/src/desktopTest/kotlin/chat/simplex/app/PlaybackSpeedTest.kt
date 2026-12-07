@@ -5,10 +5,14 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -19,10 +23,19 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -35,14 +48,17 @@ import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.CIDirection
 import chat.simplex.common.model.CIStatus
 import chat.simplex.common.model.ChatItem
+import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.getTimestampText
 import chat.simplex.common.platform.PlaybackSpeed
 import chat.simplex.common.platform.PlaybackSpeed.*
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.chat.item.LocalTerminalLayout
+import chat.simplex.common.views.chat.item.PreviewChatItemView
 import chat.simplex.common.views.chat.item.PreviewFramedVoice
 import chat.simplex.common.views.chat.item.PreviewVoiceMessage
+import chat.simplex.common.views.chat.item.previewFramedVoiceItem
 import chat.simplex.common.views.chat.item.previewDate
 import kotlinx.datetime.Instant
 import org.jetbrains.skia.Bitmap
@@ -103,6 +119,10 @@ class PlaybackSpeedTest {
     }
     assertEquals(flatRowHeight(1000, playing = false), flatRowHeight(380, playing = false), "380: the stopped row as on master, the slider fits beside")
     assertTrue(flatRowHeight(340, playing = false) > flatRowHeight(1000, playing = false), "340: the stopped row keeps the slider's line")
+    for (width in 300..440 step 20) {
+      assertEquals(flatRowHeight(width, playing = false, showTimestamp = false), flatRowHeight(width, playing = true, showTimestamp = false), "width $width, time hidden")
+    }
+    assertEquals(flatRowHeight(1000, playing = false, showTimestamp = false), flatRowHeight(460, playing = false, showTimestamp = false), "460, time hidden: the stopped row as on master")
   }
 
   @Test
@@ -111,14 +131,14 @@ class PlaybackSpeedTest {
     assertEquals(flatRowHeight(1000, playing = false, terminal = false, hasText = true), flatRowHeight(null, playing = false, terminal = false, hasText = true), "framed voice hugging its controls")
   }
 
-  private fun flatRowHeight(width: Int?, playing: Boolean, terminal: Boolean = true, hasText: Boolean = false): Float {
+  private fun flatRowHeight(width: Int?, playing: Boolean, terminal: Boolean = true, hasText: Boolean = false, showTimestamp: Boolean = true): Float {
     var height: Float? = null
     runComposeUiTest {
       setContent {
         CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f), LocalTerminalLayout provides terminal) {
           SimpleXTheme {
             Box(Modifier.then(if (width != null) Modifier.width(width.dp) else Modifier.width(IntrinsicSize.Max)).testTag("row")) {
-              PreviewVoiceMessage(sent = false, playing = playing, progressMs = if (playing) 8_000 else 0, speed = X1, hasText = hasText)
+              PreviewVoiceMessage(sent = false, playing = playing, progressMs = if (playing) 8_000 else 0, speed = X1, hasText = hasText, showTimestamp = showTimestamp)
             }
           }
         }
@@ -161,7 +181,7 @@ class PlaybackSpeedTest {
 
   @Test
   fun framedSpeedSitsBeforeTheTime() {
-    for (sent in listOf(false, true)) {
+    val gaps = listOf(false, true).map { sent ->
       val (stoppedTime, stoppedSpeeds) = framedVoice(sent, playing = false) {
         onNodeWithText(previewTime(), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot to
           onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNodes().size
@@ -173,9 +193,85 @@ class PlaybackSpeedTest {
         assertEquals(stoppedTime, time.boundsInRoot, "sent $sent: the time keeps its place")
         assertEquals(textBaseline(time), baseline(speed), 1f, "sent $sent: the speed is on the time's line")
         assertTrue(speed.boundsInRoot.right <= time.boundsInRoot.left, "sent $sent: the speed precedes the time")
+        inkGapAfter(speed.boundsInRoot)
       }
     }
+    assertEquals(gaps[1], gaps[0], 2f, "the same visible gap before the meta: received ${gaps[0]} px, sent ${gaps[1]} px")
   }
+
+  @Test
+  fun chatItemViewHandsItsPlaybackToTheFramedMeta() {
+    val registry = SaveableStateRegistry(null) { true }
+    simplexWindowState.windowState = WindowState(size = DpSize(402.dp, 800.dp))
+    runComposeUiTest {
+      setContent {
+        CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
+          PreviewChatItemView(previewFramedVoiceItem(sent = false))
+        }
+      }
+      assertTrue(onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNodes().isEmpty(), "no speed while stopped")
+      pauseMidWay(registry)
+      val speed = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode()
+      val time = onNodeWithText(previewTime(), useUnmergedTree = true).fetchSemanticsNode()
+      assertEquals(textBaseline(time), baseline(speed), 1f, "paused mid-way: the speed is on the time's line")
+      assertTrue(speed.boundsInRoot.right <= time.boundsInRoot.left, "paused mid-way: the speed precedes the time")
+    }
+  }
+
+  @Test
+  fun speedGesturesKeepTheMessageMenuClosed() {
+    val registry = SaveableStateRegistry(null) { true }
+    simplexWindowState.windowState = WindowState(size = DpSize(402.dp, 800.dp))
+    val item = previewFramedVoiceItem(sent = false).let { it.copy(file = it.file?.copy(fileSource = CryptoFile.plain("voice.m4a"))) }
+    val speedMenu = PlaybackSpeed.main.map { it.text } + "More…"
+    val messageMenu = "Info"
+    runComposeUiTest {
+      setContent {
+        CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
+          PreviewChatItemView(item)
+        }
+      }
+      pauseMidWay(registry)
+      val speed = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription))
+      speed.performTouchInput { click() }
+      speed.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, X1_4.text))
+      speed.performTouchInput { longClick() }
+      speedMenu.forEach { onNodeWithText(it).assertExists("long press: $it") }
+      onNodeWithText(messageMenu).assertDoesNotExist()
+      onNodeWithText(X0_7.text).performClick()
+      speed.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, X0_7.text))
+      speed.performMouseInput { rightClick() }
+      speedMenu.forEach { onNodeWithText(it).assertExists("right click: $it") }
+      onNodeWithText(messageMenu).assertDoesNotExist()
+      onNodeWithText(X2.text).performClick()
+      speed.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, X2.text))
+      onNodeWithText(previewTime(), useUnmergedTree = true).performTouchInput { longClick() }
+      onNodeWithText(messageMenu).assertExists("a long press beside the speed opens the message menu")
+    }
+  }
+
+  private fun ComposeUiTest.pauseMidWay(registry: SaveableStateRegistry) {
+    @Suppress("UNCHECKED_CAST")
+    val zeros = registry.performSave().values.flatten().filterIsInstance<MutableState<*>>().filter { it.value == 0 }.map { it as MutableState<Int> }
+    val progress = zeros.filter { state ->
+      runOnIdle { state.value = 8_000 }
+      onAllNodesWithText("00:08", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty().also { runOnIdle { state.value = 0 } }
+    }
+    assertEquals(1, progress.size, "the saved progress that the voice time shows, which the player writes")
+    runOnIdle { progress.single().value = 8_000 }
+  }
+
+  private fun ComposeUiTest.inkGapAfter(bounds: Rect): Float {
+    val pixels = onRoot().captureToImage().toPixelMap()
+    val rows = bounds.top.toInt() until bounds.bottom.toInt()
+    val start = bounds.right.toInt() + 1
+    val ground = pixels[start, bounds.center.y.toInt()]
+    val ink = (start until pixels.width).first { x -> rows.any { y -> differs(pixels[x, y], ground) } }
+    return ink - bounds.right
+  }
+
+  private fun differs(a: Color, b: Color): Boolean =
+    abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue) > 0.3f
 
   private fun <T : Any> framedVoice(sent: Boolean, playing: Boolean, read: ComposeUiTest.() -> T): T {
     var result: T? = null
@@ -204,6 +300,34 @@ class PlaybackSpeedTest {
         assertEquals(listOf<Int>(), playing1x + playing14x, "received: the speed alone")
       }
     }
+  }
+
+  @Test
+  fun flatRowWithTheTimeHiddenKeepsTheStatusInPlace() {
+    val (stopped, playing1x, playing14x) = listOf(false to X1, true to X1, true to X1_4).map { (playing, speed) -> statusAndSpeed(playing, speed) }
+    assertEquals(listOf<Int>(), stopped.second, "no speed while stopped")
+    for ((row, speed) in listOf(playing1x to X1, playing14x to X1_4)) {
+      assertEquals(stopped.first, row.first, "${speed.text}: the status keeps its bounds")
+      assertTrue(row.second.isNotEmpty(), "${speed.text}: the speed before the status")
+    }
+    assertEquals(playing1x.second.last(), playing14x.second.last(), "the speed ends at the same place at 1× and 1.4×")
+  }
+
+  private fun statusAndSpeed(playing: Boolean, speed: PlaybackSpeed): Pair<List<Int>, List<Int>> {
+    var primary = Color.Unspecified
+    val bitmap = Bitmap.makeFromImage(renderScene(width = 402, height = 100) {
+      CompositionLocalProvider(LocalTerminalLayout provides true) {
+        SimpleXTheme {
+          primary = MaterialTheme.colors.primary
+          PreviewVoiceMessage(sent = true, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed, showTimestamp = false, status = CIStatus.SndErrorAuth())
+        }
+      }
+    })
+    fun inked(x: Int, y: Int, ink: Color) = inks(Color(bitmap.getColor(x, y)), ink)
+    val columns = (0 until 402).filter { x -> (0 until 100).any { y -> inked(x, y, Color.Red) } }
+    val rows = (0 until 100).filter { y -> (0 until 402).any { x -> inked(x, y, Color.Red) } }
+    val speedColumns = (250 until columns.first()).filter { x -> (0 until 100).any { y -> inked(x, y, primary) } }
+    return listOf(columns.first(), columns.last(), rows.first(), rows.last()) to speedColumns
   }
 
   @Test

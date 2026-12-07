@@ -50,6 +50,7 @@ fun CIMetaView(
   showViaProxy: Boolean,
   lineHeightColor: Color = metaColor,
   timestampReplaced: Boolean = false,
+  statusSpacer: Boolean = true,
 ) {
   val timeStyle = LocalTextStyle.current.merge(chatTextStyle(12.sp, lineHeightColor))
   Row(Modifier.padding(start = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -70,6 +71,7 @@ fun CIMetaView(
         paleMetaColor,
         timeStyle,
         showStatus = shownStatus(showStatus, chatItem.meta, showTimestamp),
+        statusSpacer = statusSpacer,
         showEdited = showEdited,
         showViaProxy = showViaProxy,
         showTimestamp = showTimestamp && !timestampReplaced,
@@ -89,6 +91,7 @@ private fun CIMetaText(
   paleColor: Color,
   timeStyle: TextStyle,
   showStatus: Boolean = true,
+  statusSpacer: Boolean = true,
   showEdited: Boolean = true,
   showTimestamp: Boolean,
   showViaProxy: Boolean,
@@ -113,8 +116,8 @@ private fun CIMetaText(
     Spacer(Modifier.width(4.dp))
     Icon(painterResource(MR.images.ic_arrow_forward), null, Modifier.height(17.dp), tint = MaterialTheme.colors.secondary)
   }
-  if (showStatus) {
-    val afterBell = meta.highPriority && !(showEdited && meta.itemEdited) && !meta.disappearing && !(showViaProxy && meta.sentViaProxy == true)
+  if (showStatus && (statusSpacer || meta.statusIcon(MaterialTheme.colors.primary, color, paleColor) != null)) {
+    val afterBell =meta.highPriority && !(showEdited && meta.itemEdited) && !meta.disappearing && !(showViaProxy && meta.sentViaProxy == true)
     if (!afterBell) Spacer(Modifier.width(4.dp))
     val statusIcon = meta.statusIcon(MaterialTheme.colors.primary, color, paleColor)
     if (statusIcon != null) {
