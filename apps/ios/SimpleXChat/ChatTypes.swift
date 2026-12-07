@@ -4293,29 +4293,29 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
         }
     }
 
-    public func hasHeaderAboveQuote(terminal: Bool) -> Bool {
-        isReport || meta.itemDeleted != nil || (!terminal && meta.isLive)
+    public func hasHeaderAboveQuote(layout: ChatLayout) -> Bool {
+        isReport || meta.itemDeleted != nil || (layout != .terminal && meta.isLive)
     }
 
-    public func hasQuoteOrHeader(terminal: Bool) -> Bool {
-        quotedItem != nil || meta.itemForwarded != nil || hasHeaderAboveQuote(terminal: terminal)
+    public func hasQuoteOrHeader(layout: ChatLayout) -> Bool {
+        quotedItem != nil || meta.itemForwarded != nil || hasHeaderAboveQuote(layout: layout)
     }
 
-    public func textAtItemTop(terminal: Bool) -> Bool {
+    public func textAtItemTop(layout: ChatLayout) -> Bool {
         let textContent = switch content.msgContent {
         case .text: true
         case .unknown: file == nil
         default: false
         }
-        return textContent && !hasQuoteOrHeader(terminal: terminal)
+        return textContent && !hasQuoteOrHeader(layout: layout)
     }
 
     public var startsWithHeading: Bool {
         if case .heading = markdownBlocks?.first { true } else { false }
     }
 
-    public func isOneLine(terminal: Bool) -> Bool {
-        textAtItemTop(terminal: terminal) && markdownBlocks == nil && !content.text.contains(where: \.isNewline)
+    public func isOneLine(layout: ChatLayout) -> Bool {
+        textAtItemTop(layout: layout) && markdownBlocks == nil && !content.text.contains(where: \.isNewline)
     }
 
     public static func getSample (_ id: Int64, _ dir: CIDirection, _ ts: Date, _ text: String, _ status: CIStatus = .sndNew, quotedItem: CIQuote? = nil, file: CIFile? = nil, itemDeleted: CIDeleted? = nil, itemEdited: Bool = false, itemLive: Bool = false, deletable: Bool = true, editable: Bool = true, priority: Int? = nil) -> ChatItem {

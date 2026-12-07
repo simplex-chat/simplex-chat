@@ -15,7 +15,7 @@ struct CIMetaView: View {
     @ObservedObject var chat: Chat
     @EnvironmentObject var theme: AppTheme
     @Environment(\.showTimestamp) var showTimestamp: Bool
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var chatItem: ChatItem
     var metaColor: Color
     var paleMetaColor = Color(uiColor: .tertiaryLabel)
@@ -45,7 +45,7 @@ struct CIMetaView: View {
                     showEdited: showEdited,
                     showViaProxy: showSentViaProxy,
                     showTimesamp: showTimestamp,
-                    terminal: terminal,
+                    layout: chatLayout,
                     signedFileVerified: chatItem.file?.loaded,
                     showSignature: showSignature,
                     showFileEncryption: showFileEncryption
@@ -61,7 +61,7 @@ struct CIMetaView: View {
                         showEdited: showEdited,
                         showViaProxy: showSentViaProxy,
                         showTimesamp: showTimestamp,
-                        terminal: terminal,
+                        layout: chatLayout,
                         signedFileVerified: chatItem.file?.loaded,
                         showSignature: showSignature,
                         showFileEncryption: showFileEncryption
@@ -72,7 +72,7 @@ struct CIMetaView: View {
     }
 
     private var statusShown: Bool {
-        showStatus && (!terminal || terminalShowsStatus(chatItem.meta.itemStatus, showTimestamp: showTimestamp))
+        showStatus && (chatLayout != .terminal || terminalShowsStatus(chatItem.meta.itemStatus, showTimestamp: showTimestamp))
     }
 }
 
@@ -118,7 +118,7 @@ func ciMetaText(
     showEdited: Bool = true,
     showViaProxy: Bool,
     showTimesamp: Bool,
-    terminal: Bool = false,
+    layout: ChatLayout = .classic,
     signedFileVerified: Bool? = nil,
     showSignature: Bool = true,
     showFileEncryption: Bool = true,
@@ -178,7 +178,7 @@ func ciMetaText(
         r = r + colored(Text(Image(systemName: "xmark.seal")), colorMode.resolve(.red))
         space = separator
     }
-    if terminal && meta.isLive {
+    if layout == .terminal && meta.isLive {
         appendSpace()
         r = r + colored(Text("LIVE"), resolved)
         space = separator

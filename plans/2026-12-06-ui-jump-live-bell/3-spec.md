@@ -14,14 +14,17 @@ public func statusIcon(_ metaColor: Color, _ paleMetaColor: Color, _ primaryColo
     // .rcvNew:  bell.fill when highPriority, circlebadge.fill otherwise, in primaryColor
     // .rcvRead: bell.fill in metaColor when highPriority, nil otherwise
 
-// I/Shared/Views/Chat/ChatItem/CIMetaView.swift; terminal is new, after showTimesamp; LIVE is shown when terminal && meta.isLive
-func ciMetaText(_ meta: CIMeta, ..., showTimesamp: Bool, terminal: Bool = false, ...) -> Text
+// I/Shared/Views/Chat/ChatItem/TerminalItemView.swift; EnvironmentValues.terminalLayout: Bool replaced
+var chatLayout: ChatLayout                                // EnvironmentValues; ChatLayoutKey.defaultValue = .classic
+
+// I/Shared/Views/Chat/ChatItem/CIMetaView.swift; layout is new, after showTimesamp; LIVE is shown when layout == .terminal && meta.isLive
+func ciMetaText(_ meta: CIMeta, ..., showTimesamp: Bool, layout: ChatLayout = .classic, ...) -> Text
 
 // I/SimpleXChat/ChatTypes.swift, struct ChatItem; properties of master made functions of the layout
-public func hasHeaderAboveQuote(terminal: Bool) -> Bool  // report, deleted, or live in bubbles
-public func hasQuoteOrHeader(terminal: Bool) -> Bool
-public func textAtItemTop(terminal: Bool) -> Bool
-public func isOneLine(terminal: Bool) -> Bool
+public func hasHeaderAboveQuote(layout: ChatLayout) -> Bool  // report, deleted, or live when layout != .terminal
+public func hasQuoteOrHeader(layout: ChatLayout) -> Bool
+public func textAtItemTop(layout: ChatLayout) -> Bool
+public func isOneLine(layout: ChatLayout) -> Bool
 
 // I/Shared/Views/Chat/EndlessScrollView.swift, class EndlessScrollView; new
 func anchorOnTopVisibleItem(_ items: [ScrollItem])
@@ -186,12 +189,13 @@ sequenceDiagram
 | `I/Shared/Views/Chat/ChatView.swift` | `updateItemsKeepingPosition(_:_:itemAdded:)` | new, file scope, section 2: `atBottom = listState.firstVisibleItemIndex == 0` and `sent = items.first?.id != listState.items.first?.id && items.first?.newest().item.chatDir.sent == true`, both before `updateItems`; `anchorOnTopVisibleItem(items)` unless `atBottom` or a scroll is in progress; `updateItems(items)`; when `itemAdded`: `scrollToBottomAnimated()` when `atBottom`, `scroll(by: 34)` when `sent` and not `atBottom`. The reading of `firstVisibleItemIndex < 2` after the update (:994) and the `scroll(by: 34)` of every added item (:997) are replaced by these |
 | | `chatItemsList`, `.onChange(of: im.reversedChatItems)` (:989-1000) | after `MergedItems.create`, `updateItemsKeepingPosition(scrollView, mergedItems.boxedValue.items, itemAdded: im.itemAdded)`; `im.itemAdded` is reset when it is set, as today. `.onChange(of: revealedItems)` (:1001-1004) is unchanged: a grouped row revealed or collapsed keeps the lowest row on the screen, and the rows above it move, as on master; on Android and desktop it is a change of the `MergedItems`, and the top row is kept when not at bottom (D1) |
 | `I/SimpleXChat/ChatTypes.swift` | `CIStatus.statusIcon` (:4706-4723) | parameter `highPriority`; `.rcvNew` (:4719) and `.rcvRead` (:4720) as section 1 |
-| | `ChatItem.hasHeaderAboveQuote`, `hasQuoteOrHeader`, `textAtItemTop`, `isOneLine` (:4296-4319) | functions of the layout, section 1: `meta.isLive` is a header only when `!terminal`. The flat-row callers pass `true`: TerminalItemView.swift:132, :139-140, :151, :159, and the row hash, ChatItemsMerger.swift:296 (`nextItem?.isOneLine(terminal: true)`); FramedItemView.swift:404 passes `terminal` |
-| `I/Shared/Views/Chat/ChatItem/FramedItemView.swift` | `body` (:75-77) | the LIVE line only when `!terminal` |
-| `I/Shared/Views/Chat/ChatItem/CIMetaView.swift` | `CIMetaView.body` (:30-70) | `terminal: terminal` in both `ciMetaText` calls |
-| | `ciMetaText` (:106-186) | the bell before the icons (:135-137) removed; `highPriority: meta.highPriority` passed to `statusIcon` in the status slot (:155); with `terminal && meta.isLive`, `Text("LIVE")` in the colour of the time (`resolved`) before the time, with the separator between them; without the time, `Text("LIVE")` alone; the font of both is `.caption` (:185) |
-| `I/Shared/Views/Chat/ChatItem/MsgContentView.swift` | `reserveSpaceForMeta` (:225-231) | flat branch (:228): `terminal: terminal` |
-| `I/Shared/Views/Chat/ChatItem/CIFileView.swift` | `metaReserve` (:34) | `terminal: terminal` |
+| | `ChatItem.hasHeaderAboveQuote`, `hasQuoteOrHeader`, `textAtItemTop`, `isOneLine` (:4296-4319) | functions of the layout, section 1: `meta.isLive` is a header only when `layout != .terminal`. The flat-row callers pass `.terminal`: TerminalItemView.swift:132, :139-140, :151, :159, and the row hash, ChatItemsMerger.swift:296 (`nextItem?.isOneLine(layout: .terminal)`); FramedItemView.swift:404 passes `chatLayout` |
+| `I/Shared/Views/Chat/ChatItem/FramedItemView.swift` | `body` (:75-77) | the LIVE line only when `chatLayout != .terminal` |
+| `I/Shared/Views/Chat/ChatItem/CIMetaView.swift` | `CIMetaView.body` (:30-70) | `layout: chatLayout` in both `ciMetaText` calls |
+| | `ciMetaText` (:106-186) | the bell before the icons (:135-137) removed; `highPriority: meta.highPriority` passed to `statusIcon` in the status slot (:155); with `layout == .terminal && meta.isLive`, `Text("LIVE")` in the colour of the time (`resolved`) before the time, with the separator between them; without the time, `Text("LIVE")` alone; the font of both is `.caption` (:185) |
+| `I/Shared/Views/Chat/ChatItem/MsgContentView.swift` | `reserveSpaceForMeta` (:225-231) | flat branch (:228): `layout: chatLayout` |
+| `I/Shared/Views/Chat/ChatItem/CIFileView.swift` | `metaReserve` (:34) | `layout: chatLayout` |
+| `I/Shared/Views/**` | the 21 readers and 8 writers of `terminalLayout` | `chatLayout`; each view compares `chatLayout == .terminal` where it uses it; `ChatView.terminal` is `ChatView.chatLayout`; master functions with their own `terminal: Bool` (`BlocksLayout`) are passed the comparison |
 | `I/SimpleX Snapshots/SnapshotTests.swift` | `SnapshotFixtures.msg` (:1644), `priority(terminal:)` (:1745-1750) | an optional status for `msg`; the items of `priority`: a received unread important item, a received read important item, a received unread item, a sent important item, and a received unread important item followed by an item of the same sender in the same minute |
 | | `SnapshotFixtures.live()`, `TerminalLive_Previews` | new, flat rows: a live item with the time, a live item followed by an item of the same sender in the same minute, the ended item; registered with `allSizes: true` |
 | `I/SimpleX.xcodeproj/project.pbxproj` | target SimpleX Unit Tests | `ChatPositionTests.swift`: a PBXBuildFile, a PBXFileReference, the target's group and its Sources phase |

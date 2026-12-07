@@ -14,7 +14,7 @@ import SimpleXChat
 struct CIVoiceView: View {
     @ObservedObject var chat: Chat
     @EnvironmentObject var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var chatItem: ChatItem
     let recordingFile: CIFile?
     let duration: Int
@@ -37,7 +37,7 @@ struct CIVoiceView: View {
                         playbackSlider()
                     }
                 }
-            } else if chatItem.chatDir.sent && !terminal {
+            } else if chatItem.chatDir.sent && chatLayout != .terminal {
                 VStack (alignment: .trailing, spacing: 6) {
                     HStack {
                         if .playing == playbackState || (playbackTime ?? 0) > 0 || !allowMenu {
@@ -69,9 +69,9 @@ struct CIVoiceView: View {
                 }
             }
         }
-        .padding(.top, terminal ? 0 : 4)
-        .padding(.bottom, terminal ? terminalCardBottomGap(chatItem) : 8)
-        .padding(.leading, terminal ? chatItemTextPadding : 0)
+        .padding(.top, chatLayout == .terminal ? 0 : 4)
+        .padding(.bottom, chatLayout == .terminal ? terminalCardBottomGap(chatItem) : 8)
+        .padding(.leading, chatLayout == .terminal ? chatItemTextPadding : 0)
     }
 
     private func player() -> some View {
@@ -150,7 +150,7 @@ struct VoiceMessagePlayer: View {
     @ObservedObject var chat: Chat
     @EnvironmentObject var chatModel: ChatModel
     @EnvironmentObject var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var chatItem: ChatItem
     var recordingFile: CIFile?
     var recordingTime: TimeInterval
@@ -351,7 +351,7 @@ struct VoiceMessagePlayer: View {
     }
 
     private var backgroundColor: Color {
-        terminal ? chatItemFrameContextColor(chatItem, theme) : chatItemFrameColor(chatItem, theme)
+        chatLayout == .terminal ? chatItemFrameContextColor(chatItem, theme) : chatItemFrameColor(chatItem, theme)
     }
 
     private func fileStatusIcon(_ image: String, _ size: CGFloat) -> some View {
