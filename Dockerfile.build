@@ -54,6 +54,7 @@ RUN apt-get update --error-on=any && \
                        zip \
                        wget \
                        fuse3 \
+                       disorderfs \
                        file \
                        fontconfig \
                        appstream \
