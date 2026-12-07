@@ -363,7 +363,7 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-readrecord
   private get status(): string | undefined {
-    return this.claudeStatus === "idle" && this.monitors.size > 0 ? "shell" : this.claudeStatus
+    return this.claudeStatus?.status === "idle" && this.monitors.size > 0 ? "shell" : this.claudeStatus?.status
   }
 
   // spec: spec/architecture.md#hub-session-onmonitor
