@@ -414,6 +414,7 @@ CI of the reduced build:
 30. `docs: member cleanup references and batch in the chat list plan`
 31. `core: member cleanup moved to a separate pull request`: its code, tests and plan sections removed; `chat_query_plans.txt` as on master
 32. `core: update the SQLite query plans`, from the CI artifact of the generated files of commit 31
+33. `docs: decisions D1 and D3 in the chat list plan`
 
 Tests of the reduced build:
 
@@ -431,15 +432,15 @@ Tests of the reduced build:
 
 | ID | state | decision |
 |---|---|---|
-| D1 | open, for the maintainer | SQLite: `idx_chat_items_groups_item_viewed` rebuilt at the end of the up text (03c80b347) |
+| D1 | decided: approved, with the comment of defb22739 | SQLite: `idx_chat_items_groups_item_viewed` rebuilt at the end of the up text (03c80b347) |
 | D2 | decided | SQLite: `getFirstUnreadItemId_` with `GROUP BY user_id` of #7969 (152c25a2f) |
-| D3 | open, for the maintainer | up-migration and VACUUM in the iOS notification service extension |
+| D3 | decided: c, a separate pull request | up-migration and VACUUM in the iOS notification service extension |
 
 D1:
 - Reads by `user_id` only (`/search`, `/tail` and `/last_item_id` without a chat name, `/_get items`): `idx_chat_items_groups_item_viewed (user_id=?)`, as on `ep/omnibus`; without the rebuild, `idx_chat_items_groups_msg_content_tag_deleted (user_id=?)`, the index created last by the up text (section 5.1).
 - Last 100 messages (section 7, review fixes): 3,385 ms, cold 8,957 with the rebuild; 3,884 ms, cold 49,437 without it; 3,363 ms, cold 9,031 on `ep/omnibus`.
 - Cost of the rebuild at 1,000,000 items: 2.4 s of the up text (drop 0.38 s, create 1.99 s).
-- Code comment proposed above the rebuild in the SQLite up text, awaiting approval:
+- Code comment above the rebuild in the SQLite up text, approved:
   ```sql
   -- rebuilt last: for reads by user_id, SQLite uses the last created of equal-cost indexes
   ```
@@ -473,3 +474,5 @@ Options:
 - b. recommended: VACUUM skipped in background mode, a separate core change, measured on a device: 14.5-15.3 s on the desktop; VACUUM is then not run for these migrations.
 - c. the extension refuses migrations, with a new notification text, a UX decision: 0 s in the extension; the migration runs at the next app start.
 - d. one migration per index, each committed: `idx_chat_items_contacts` with the drop of `idx_chat_items_user_id_item_status` 5.5 s, `idx_chat_items_group_scope_stats_all` 3.1 s, `idx_chat_items_groups_msg_content_tag_deleted` 2.4 s, `idx_chat_items_groups_item_viewed` 2.4 s; VACUUM still runs after all of them.
+
+Decided by the maintainer: c. The extension refuses migrations and the app applies them at its next start, in a separate pull request.
