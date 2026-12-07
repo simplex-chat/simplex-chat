@@ -90,7 +90,7 @@ final class ChatPositionTests: XCTestCase {
         let events = try recordedEvents("updates/group-live")
         try await openChat(events[0])
         try await receive(events[0])
-        try await addNewerFillers()
+        try await addNewerFillers(20)
         let live = try newItemId(events[0])
         try await place(live, at: scrollView.insetTop - 10)
         XCTAssertEqual(try topRow(), live)
@@ -313,8 +313,8 @@ final class ChatPositionTests: XCTestCase {
     }
 
     @MainActor
-    private func addNewerFillers() async throws {
-        ChatModel.shared.im.reversedChatItems.insert(contentsOf: fillers(10), at: 0)
+    private func addNewerFillers(_ count: Int = 10) async throws {
+        ChatModel.shared.im.reversedChatItems.insert(contentsOf: fillers(count), at: 0)
         try await update()
     }
 
