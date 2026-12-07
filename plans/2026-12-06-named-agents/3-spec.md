@@ -48,8 +48,8 @@ What these sources do not state is recorded in a real session before the code th
 | the hooks module | handles `prompt.submit` of origin `channel` whose text starts with the plugin's channel tag with `to`: sends the agent's text to each name, in order, by `$.session.send`; once every agent got it, appends Claude's copy by `$.session.append` and drops the prompt; else passes the prompt on with a context line (4.5) | D17, D20, D27 |
 | the drop's reason | `forwarded to @A, @B`, which Claude Code shows in the terminal | D8 |
 | Claude's copy in the transcript | a user row whose text starts with the copy's first line (4.5) is no prompt in the hook's reading of the transcript | D20 |
-| goal reminders | held while a card is working; an idle teammate holds none | goal D9, D34 |
-| the board | `agentsLine` counts working cards and the working agents of workflows, and the stalls among working agents | R14 |
+| goal reminders | held while a card is working; an idle teammate holds none | D9 and D34 of `plans/2026-12-06-plugin-goal` |
+| the board | `agentsLine`: `🤖`, then the names of the working named agents and teammates, `viewName` of each, in the order of their cards, then `N agents working` of the working subagents and the working agents of workflows, then the stalls among all working agents and the workflows' phases, as on master; all joined by ` · `, as `🤖 topics-plan · a2a-plan · 2 agents working · 1 stalled 2:10 · ⚙️ review-changes Verify 3/8` | R14, D34 |
 
 ## 1. Types
 
@@ -332,7 +332,17 @@ postBetween(from, to, message):
   post(small("@" + viewName(from) + " → @" + viewName(to) + ": " + summary of message), priority -1), a refusal as a note
 ```
 
-`cardText` of an agent: the title of section 0; ended: the title with `STATUS M:SS · N steps · X tokens`, then `shortened(firstLine(result))`; idle: the title, then the idle line; working: as on master. `agentsLine` counts the working cards and the working agents of workflows, and the stalls among working agents.
+`cardText` of an agent: the title of section 0; ended: the title with `STATUS M:SS · N steps · X tokens`, then `shortened(firstLine(result))`; idle: the title, then the idle line; working: as on master.
+
+`agentsLine(cards, now)`:
+
+```
+working ← the working cards; none, and no working agent of a workflow → none
+names ← viewName(name) of each working named agent and teammate, in card order
+counted ← the working subagents + the working agents of workflows
+parts ← [...names, counted > 0 ? "N agent(s) working" : none, stalls among working agents as on master, the workflows' phases as on master]
+"🤖 " + parts joined by " · "; with no names and nothing counted, the parts without 🤖, as on master
+```
 
 ### 2.2 Addressing
 
@@ -682,7 +692,7 @@ Nothing new is stored (D32). The cards are kept in the service's memory, as on m
 | `spec/api.md` | new anchors `named-agents`, `addressing` | the posts of 4.6, addressing, `to`, the channel paragraph, the hooks module |
 | `spec/architecture.md` | the rows of the changed declarations; plugin files | anchors `agents-agents`, `control-leadingnames`, `control-postnames`, `hub-session-addressing`, `hooks-delivery`; the hooks module in the system diagram |
 | `spec/flows.md` | `## 45. Named agents in the session group` | the flows of section 3 |
-| `REFERENCE.md` | new `### Named agents` after `### Goals`; `### Sessions and their groups` | what the group shows, how to address an agent, a misspelt name, Claude's copy, a refused send; the board's count |
+| `REFERENCE.md` | new `### Named agents` after `### Goals`; `### Sessions and their groups` | what the group shows, how to address an agent, a misspelt name, Claude's copy, a refused send; the board's names of working agents |
 | `TESTING.md` | `### Automated tests`, `### Checks in a real session` | the tests and checks of section 7 |
 
 Each new declaration in `src/` and `hooks/` gets its `// spec: spec/FILE.md#ANCHOR` line, which `test/unit/spec.test.ts` checks.
@@ -723,10 +733,11 @@ Each new declaration in `src/` and `hooks/` gets its `// spec: spec/FILE.md#ANCH
 | R11, R16 | `sessions.test.ts` | routes an edit by its new text: @reviewer edited to @tester passes the new text to tester, marked edited; @reviwer, which reached Claude, edited to @reviewer passes it to reviewer; an unchanged text passes nothing | the lines |
 | R11 | `sessions.test.ts` | counts a mention whose member left the group: @alice beside @reviewer reaches reviewer | a line with `to` |
 | R16 | `sessions.test.ts` | passes a message with a leading name of no agent, no member and no mention to Claude, also beside an agent's name, and posts nothing | a line without `to`; no post |
-| R14 | `agents.test.ts` | counts no idle teammate as working or stalled | `agentsLine` |
+| R14, D34 | `agents.test.ts` | names the working named agents and teammates, then counts the working subagents and the agents of workflows, and names or counts no idle teammate, also not as stalled | `agentsLine`: `🤖 topics-plan · a2a-plan · 2 agents working · 1 stalled 2:10`, and `🤖 topics-plan` with an idle teammate beside it |
+| R14, D34 | `sessions.test.ts` | shows the working named agents by name in the session's board message | `boardSession().text` |
 | R15 | `agents.test.ts` | finds a named agent or a teammate by its name in any letter case and by its ID, the newest of a name, also after it ended, and no subagent | `named` |
 | D20 | `hook.test.ts` | reads a row of Claude's copy, made by the hooks module, as no prompt, so the usage of a turn whose prompt is more than 1 MiB back is read from the turn's prompt | `usage` and `toolUses` |
-| goal D34 | `sessions.test.ts` | holds the reminder while a named agent or a teammate works, and not while a teammate is idle | `↻` posts |
+| goal plan D9 | `sessions.test.ts` | holds the reminder while a named agent or a teammate works, and not while a teammate is idle | `↻` posts |
 | hooks | `plugin.test.ts` | the existing test of `hooks.json`, with `modules` of `["delivery.ts"]` | the file |
 | core | `test/e2e/service.test.ts` | an owner's @reviewer message after a teammate's start reaches the attach stream as a prompt line with to, with forwarded to @reviewer posted, and @reviwer as a prompt line without to | real cores; the owner's view of the group |
 
@@ -762,7 +773,7 @@ One pull request, `mcp: named agents in session groups, addressed by reply and @
 | Commit | Content | Tests |
 |---|---|---|
 | 1 | the plan folder, parts 1 to 3 | |
-| 2 | `mcp: progress messages of named agents and teammates`: `protocol.ts` roles and events, `hook.ts` records at each event, `agents.ts` runs, resumption, idle state, cards, names and board, the hub's cards, the 23-hour rule and the goal's reminder, `firstLine`, `shortened` and `liveLineMs` moved | R7, R9, R14, R15, D32, goal D34 |
+| 2 | `mcp: progress messages of named agents and teammates`: `protocol.ts` roles and events, `hook.ts` records at each event, `agents.ts` runs, resumption, idle state, cards, names and the board's names of working agents, the hub's cards, the 23-hour rule and the goal's reminder, `firstLine`, `shortened` and `liveLineMs` moved | R7, R9, R14, R15, D32, D34, goal plan D9 |
 | 3 | `mcp: named agents' messages and results in full`: `hook.ts` messages, shutdown, texts in full, `peer`, notes, the lead's `SendMessage` step; the hub's marked messages and lines between agents | R6, R8, R10 |
 | 4 | `mcp: messages to named agents by reply and @name`: `leadingNames`, `postNames`, `isMemberName`, addressing, `route`, `deliver` with `to`, `forwarded to`, the channel's `to` and instructions, the hooks module, `modules` of `hooks.json`, `isPrompt`, the end-to-end test; after the checks of section 9 | R1 to R4, R11, R16, D20, D27 |
 | 5 | `mcp: document named agents`: `spec/`, `REFERENCE.md`, `TESTING.md` | `spec.test.ts` |

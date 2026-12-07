@@ -194,3 +194,9 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
 - Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, option A of Q23
 - It replaces the alert `⛔ @NAME stopped: REASON` of D14, and two additions of the earlier part 3: the alert of a teammate's API error and the new post of a progress message that the core no longer edits.
 - Shapes: R8, R9, R10
+
+### D34. The board names the working background agents
+- Decision: the session's message on the board of "Claude Control" lists the session's working background agents by name, teammates included, as `🤖 topics-plan · a2a-plan`.
+- Date: 2026-12-07
+- Place: the session's SimpleX group: the owner's request, item 42268, 17:10 UTC, and the owner's agreement to the form proposed in item 42279
+- Shapes: R14
