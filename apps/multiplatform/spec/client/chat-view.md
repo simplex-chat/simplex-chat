@@ -270,9 +270,10 @@ again once its frames can be seen and returns the frame to draw. The core writes
 frames of the same opened picture. Frames are decoded off the UI thread on two threads of the shared pool, at the
 frame clock. At most 5 animations play at once in the app (`MAX_PLAYING_ANIMATIONS`): another one shows its first frame
 until a playing one leaves the screen, in the order they wait; an animation opened again after a frame that fails keeps
-playing. An animation that cannot be seen, while the window is
+playing. An animation that cannot be seen, while the desktop window is
 minimized or hidden, while the image is behind the privacy blur, or while a full screen modal covers the chat, closes its
-opened picture and stops counting as playing, and plays again from its first frame once it can be seen. A frame declared at 10 ms or less is shown for 100 ms and others for at least
+opened picture and stops counting as playing, also within the wait after a frame, and plays again from its first frame once it can be seen;
+on Android, an animation keeps its opened picture while the app is in the background (`windowShowsPictures`). A frame declared at 10 ms or less is shown for 100 ms and others for at least
 20 ms; the wait after a frame is the longer of its duration and its decode time, less the time it waited for the frame
 clock. An animation stops on the frame it
 reached when a frame is decoded in more than a second or when its frames cost too much to decode (a debt of 2 for a
@@ -291,7 +292,7 @@ the cache of decoded pictures is drawn at once. Any other picture is decoded by 
 it is decoded, the picture's area is blank and has the size of the decoded picture read from its header for a PNG,
 JPEG, GIF, WebP, BMP or TIFF within 4320 × 4320 (`base64BitmapSize`, read in Kotlin from the header of the data URI: the
 PNG IHDR chunk, the JPEG frame header, the GIF logical screen, the canvas of a WebP's VP8, VP8L or VP8X chunk, the BMP
-DIB header, and the image width and length of the first TIFF directory), and the size of the error picture otherwise; the other parts of
+DIB header, and the image width and length of the first TIFF directory, swapped for an orientation of 5 to 8, as the core rotates a TIFF), and the size of the error picture otherwise; the other parts of
 the item, such as file status icons, are drawn meanwhile. The pictures of chat
 items are decoded on the same threads, at most 2 at once in a 32-bit Android process and 4 elsewhere
 (`pictureDecoderThreads`); a picture that several views load at once is decoded once (`loadPicture`). A picture whose view
@@ -304,7 +305,8 @@ the source of a chat file with the file's length and modification time, so that 
 deleted one is decoded again, also holds the pictures of chat items; it holds up to 1000 entries and 64 MB of bitmap memory and data URIs, and keeps
 the core's refusal of a picture that cannot be decoded, but not a failure in the app, such as a bitmap that cannot be
 allocated, after which the picture is decoded again. A picture refused by the core in a decode during which the system
-slept is decoded again at once, as the deadline of the core's decode includes the time of the sleep on macOS
+slept is decoded again, as the deadline of the core's decode includes the time of the sleep on macOS: at once when the
+wake event comes before the refusal, and when the picture is shown again otherwise, as the wake event drops every cached refusal
 (`systemAwoke`, called on the desktop app's system wake events where the JDK delivers them, on macOS and Windows). Android clears the cache when the app's UI is hidden or memory is low
 (`onTrimMemory` at `TRIM_MEMORY_UI_HIDDEN` or above).
 

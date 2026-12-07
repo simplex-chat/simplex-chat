@@ -79,7 +79,7 @@ extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h,
 // chat_image_open_data_uri is chat_image_open_file for the picture of a data:image/...;base64, uri
 extern void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image_info *info);
 
-// chat_image_next_frame writes the next frame, of the width and height in info, into pixels of at least (height - 1) * row_bytes + width * 4 bytes as premultiplied RGBA (format 0) or BGRA (format 1) rows of row_bytes, and returns its duration in milliseconds, 0 for a still picture, or -1 for an error
+// chat_image_next_frame writes the next frame, of the width and height in info, into pixels of at least (height - 1) * row_bytes + width * 4 bytes as premultiplied RGBA (format 0) or BGRA (format 1) rows of row_bytes, and returns its duration in milliseconds, 0 for a still picture, or -1 for an error; a frame after the first that fails to decode, and each frame after it, is written as the last frame decoded, with duration 0
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
 
 // chat_image_close frees the picture, which may be NULL, once, after the last chat_image_next_frame of the picture has returned
