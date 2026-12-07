@@ -8,7 +8,7 @@ Paths: Kotlin `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/comm
 
 ## 1. Problem
 
-The apps draw every message whole. A message is limited to about 15,000 characters (`src/Simplex/Chat/Protocol.hs:999-1000`); on a phone, that is about 470 lines, or 15 screens to scroll past. With the plan of long messages, the limit becomes about 120 KB; the owner: "120k text is a recipe for abuse" (D1).
+The apps draw every message whole. A message is limited to about 15,000 characters (`src/Simplex/Chat/Protocol.hs:999-1000`); on a phone, that is about 470 lines, or 15 screens to scroll past. With the plan of long messages, the limit becomes about 120 KB, and texts of that length can be used to flood a chat (D1).
 
 ## 2. User stories
 
