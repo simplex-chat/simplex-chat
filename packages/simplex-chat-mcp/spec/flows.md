@@ -1713,7 +1713,7 @@ sequenceDiagram
   CC->>S: permission_request
   S->>D: POST /permission
   D->>M: showBoard: 🟠 N · NAME: waiting for you, 1 approval
-  M->>C: apiUpdateChatItem #35;M the message of N, priority 0 at a new emoji, as new
+  M->>C: apiUpdateChatItem #35;M the message of N, priority 0 at a new emoji other than between 🟢 and 🤖, as new
   M->>C: 1 s later: apiUpdateChatItem #35;M the summary, priority -1, as new
   C->>O: both moved to the end, unread; a notification for the message of N
   Note over D,M: an edit refused, as 30 hours after the post or the last move
@@ -1732,7 +1732,7 @@ Notes:
 - When the session process detaches, the session's permissions end and its message shows `⚪ N · NAME: stopped`. At the service's stop, the hub renders the board once more, with every session stopped, before it waits for the cancelled cards ([`Hub.stop`](../src/hub.ts)).
 - The first messages wait for an owner, so they follow the greeting. The items and their times are kept in the Main group's custom data, so a new service edits the same messages. A reset of the owners creates a new Main group, which gets its own board once an owner joins ([`MainGroup.showBoard`, `saveBoard`, `replace`](../src/main-group.ts)).
 - SimpleX allows its sender to edit a message and to delete it for everyone for 30 hours after its time, in a group without edits allowed (`memberEditTimeLimit`, `senderEditTimeLimit` in [`Messages.hs`](../../../src/Simplex/Chat/Messages.hs)), and an edit as new sets that time again. A message whose edit is refused is deleted for everyone and posted again, and a stopped session's message is deleted 23 hours after its post, by the wall clock; a refused deletion is logged ([`MainGroup.renderEntry`](../src/main-group.ts)).
-- The core sends an edit as new with an SMP notification unless its priority is -1 (`updateHasNotification` in [`Protocol.hs`](../../../src/Simplex/Chat/Protocol.hs)), so of the board's edits only that of a session's message at a new emoji notifies. The board's posts carry `priority: -1`; an app without silent messages alerts for them.
+- The core sends an edit as new with an SMP notification unless its priority is -1 (`updateHasNotification` in [`Protocol.hs`](../../../src/Simplex/Chat/Protocol.hs)), so of the board's edits only that of a session's message at a new emoji notifies, and not one between 🟢 and 🤖. The board's posts carry `priority: -1`; an app without silent messages alerts for them.
 
 Source: [`Hub.showSessions`, `Hub.sessionsText`, `Session.readRecord`, `Session.stateLine`](../src/hub.ts), [`MainGroup.showList`](../src/main-group.ts).
 

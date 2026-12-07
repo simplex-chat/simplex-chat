@@ -3640,6 +3640,117 @@ describe("Main group", () => {
     expect(sentTo(chat, 10).filter(text => text.includes("1 · one"))).toHaveLength(1)
   })
 
+  it("shows agents working in a session's message and the summary while Claude Code's record is busy since before Claude's latest answer and no turn started after it, and working at a turn start, a later busy state or a record without its time", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const show = async (status: string, statusUpdatedAt?: number): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt}))
+      await hub.showSessions()
+    }
+    await show("busy", now - 6_000)
+    await one.turn({id: id1, at: now - 5_000, answer: "Two agents review the diff."})
+    await show("busy", now - 6_000)
+    await one.turn({id: id1, at: now - 4_000, prompt: "Merge their reviews.", typed: false})
+    await show("busy", now - 6_000)
+    await one.turn({id: id1, at: now - 3_000, answer: "Merged."})
+    await show("busy", now - 6_000)
+    await show("busy")
+    await show("idle", now - 2_000)
+    await show("busy", now - 1_000)
+    expect([...sentTo(chat, 10), ...chat.updates.filter(({chatId}) => chatId === 10).map(({text}) => text)]).toEqual([
+      "🟢 1 · one: working",
+      "1 session 🟢",
+      "🤖 1 · one: agents working",
+      "1 session 🤖",
+      "🟢 1 · one: working",
+      "1 session 🟢",
+      "🤖 1 · one: agents working",
+      "1 session 🤖",
+      "🟢 1 · one: working",
+      "1 session 🟢",
+      "🔴 1 · one: idle",
+      "1 session 🔴",
+      "🟢 1 · one: working",
+      "1 session 🟢",
+    ])
+  })
+
+  it("shows working after Claude's answer at a step of Claude, a prompt added to a turn and a prompt taken as a turn, keeps agents working across a dialog, and shows working for a record whose time is not a number", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const states: (string | undefined)[] = []
+    const show = async (status: string, statusUpdatedAt: unknown = now - 60_000): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt}))
+      await hub.showSessions()
+      states.push(one.stateLine())
+    }
+    const added = "Also check the docs."
+    await one.turn({id: id1, at: now - 50_000, answer: "Two teammates review the diff."})
+    await show("busy")
+    await one.turn({id: id1, at: now - 45_000, step: {id: "t1", text: "💻 Merge the reviews"}})
+    await show("busy")
+    await one.turn({id: id1, at: now - 40_000, answer: "Merged."})
+    await show("busy")
+    one.onMessage(event(groupChat(group(20, "1 · one", self)), item(5, added, {type: "groupRcv", groupMember: invitedAlice})))
+    await one["delivery"]
+    await one.turn({id: id1, at: now - 35_000, prompt: added, typed: false, midTurn: true})
+    await show("busy")
+    await one.turn({id: id1, at: now - 30_000, answer: "Checked."})
+    await show("busy")
+    await one.turn({id: id1, at: now - 31_000, prompt: "Run the tests.", typed: false, midTurn: true, takenAt: now - 25_000})
+    await show("busy")
+    await one.turn({id: id1, at: now - 20_000, answer: "Tests pass."})
+    await show("busy")
+    await show("waiting", now - 15_000)
+    await show("busy", now - 10_000)
+    await show("busy", String(now - 60_000))
+    expect(states).toEqual([
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+      "🤖 1 · one: agents working",
+      "⛔️ 1 · one: waiting for you in Claude Code",
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+    ])
+  })
+
+  it("edits a session's message silently at a change between working and agents working, either way, and normally at another change of its state", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const message = chat.nextItemId
+    const show = async (status: string): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt: now - 6_000}))
+      await hub.showSessions()
+    }
+    await show("busy")
+    await one.turn({id: id1, at: now - 5_000, answer: "Two agents review the diff."})
+    await show("busy")
+    await one.turn({id: id1, at: now - 4_000, prompt: "Merge their reviews.", typed: false})
+    await show("busy")
+    await show("idle")
+    expect(chat.updatePriorities.filter(({itemId}) => itemId === message)).toEqual([
+      {itemId: message, priority: -1, asNew: true},
+      {itemId: message, priority: -1, asNew: true},
+      {itemId: message, priority: 0, asNew: true},
+    ])
+  })
+
   it("shows the title, the account, the model, the effort, the goal state and the recap of a session in its message, and the details and the recap in its group's descriptions", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)

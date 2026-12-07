@@ -79,9 +79,12 @@ const recordReadMs = 1_000
 const claudeStates = new Map<string, [string, string]>([
   ["waiting", ["⛔️", "waiting for you in Claude Code"]],
   ["busy", ["🟢", "working"]],
+  ["agents", ["🤖", "agents working"]],
   ["idle", ["🔴", "idle"]],
   ["shell", ["⚙️", "working in the background"]],
 ])
+// spec: spec/api.md#session-board
+const workingStates = [claudeStates.get("busy"), claudeStates.get("agents")]
 // spec: spec/api.md#list-of-sessions
 const unknownState: [string, string] = ["▶️", "running"]
 // spec: spec/api.md#session-board
@@ -148,6 +151,12 @@ type Reminder =
 // spec: spec/architecture.md#hub-session-readclaudecode
 interface ClaudeState extends TranscriptState {
   account?: string
+}
+
+// spec: spec/architecture.md#hub-session-readrecord
+interface RecordStatus {
+  status: string
+  since?: number
 }
 
 interface Part {
@@ -218,6 +227,7 @@ export class Session {
   private statusLineReports = false
   private turns: {at: number; item: T.ChatItem | null; added?: true}[] = []
   private answeredAt = -Infinity
+  private steppedAt = -Infinity
   private requested?: Mode
   private hostDeclined: boolean
   private writer?: (line: AttachLine) => void
@@ -234,7 +244,7 @@ export class Session {
   private readonly endedTexts = new Set<string>()
   private readonly recentTexts: LiveText[] = []
   private liveOrder: Promise<void> = Promise.resolve()
-  private claudeStatus?: string
+  private claudeStatus?: RecordStatus
   private recordRead?: Promise<void>
   private readonly relays = new Changes()
   private readonly linked = new WeakSet<Action>()
@@ -343,7 +353,7 @@ export class Session {
     }
     await recordStatus(this.record).then(
       status => {
-        this.claudeStatus = status
+        this.claudeStatus = keepSinceAcrossDialog(this.claudeStatus, status)
       },
       error => {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") this.claudeStatus = undefined
@@ -353,7 +363,7 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-readrecord
   private get status(): string | undefined {
-    return this.claudeStatus === "idle" && this.monitors.size > 0 ? "shell" : this.claudeStatus
+    return this.claudeStatus?.status === "idle" && this.monitors.size > 0 ? "shell" : this.claudeStatus?.status
   }
 
   // spec: spec/architecture.md#hub-session-onmonitor
@@ -395,12 +405,13 @@ export class Session {
     const {title, recap} = this.claude
     const titled = title === undefined || title === this.name ? undefined : title.includes("*") ? title : `*${title}*`
     const lines = [`${emoji} ${this.displayName}: ${text}`, titled, this.details(this.goalParts().board) || undefined, agentsLine(this.agents.all(), Date.now()), recap]
-    return {session: this.number, running: state !== undefined, emoji, text: lines.filter(line => line !== undefined).join("\n")}
+    return {session: this.number, running: state !== undefined, emoji, working: workingStates.includes(state), text: lines.filter(line => line !== undefined).join("\n")}
   }
 
   // spec: spec/architecture.md#hub-session-readrecord
   private state(): [string, string] | undefined {
-    const status = this.status === "idle" && this.reminding() ? "busy" : this.status
+    const recorded = this.status
+    const status = recorded === "idle" && this.reminding() ? "busy" : recorded === "busy" && this.answered() ? "agents" : recorded
     const state = claudeStates.get(status ?? "")
     const cards = this.actions.pending().filter(({interrupted}) => !interrupted).length
     const approvals = `${cards} approval${cards === 1 ? "" : "s"}`
@@ -422,6 +433,11 @@ export class Session {
     const {goal} = this.data
     const reminder = goal?.state === "active" && this.claude.goal !== "set" ? goal.reminder : undefined
     return reminder?.state === "due" || reminder?.state === "sending" || (reminder?.state === "sent" && !reminder.started)
+  }
+
+  // spec: spec/api.md#session-board
+  private answered(): boolean {
+    return this.answeredAt > Math.max(this.claudeStatus?.since ?? Infinity, this.steppedAt, ...this.turns.map(({at}) => at))
   }
 
   // spec: spec/api.md#session-group-profile
@@ -764,6 +780,7 @@ export class Session {
     const streamed = startsTurn || answer !== undefined ? this.endTexts(at ?? Infinity, answer, started, answer?.trim() === "" ? undefined : end) : undefined
     const quoted = answer === undefined ? undefined : this.turnQuote(at ?? Infinity)
     if (answer !== undefined) this.answeredAt = Math.max(this.answeredAt, at ?? Date.now())
+    if (step !== undefined) this.steppedAt = Math.max(this.steppedAt, at ?? Date.now())
     const matched = prompt === undefined ? [] : this.pushedIn(prompt)
     if (prompt !== undefined && (midTurn !== true || matched.length > 0) && (at ?? Date.now()) >= this.answeredAt) this.turns.push({at: at ?? Date.now(), item: matched[0]?.item ?? null, ...(startsTurn ? {} : {added: true as const})})
     if (takenAt !== undefined && takenAt >= this.answeredAt) this.turns.push({at: takenAt, item: null})
@@ -1845,15 +1862,22 @@ function groupName(number: number, name: string): string {
 }
 
 // spec: spec/architecture.md#hub-session-readrecord
-async function recordStatus(path: string): Promise<string | undefined> {
+async function recordStatus(path: string): Promise<RecordStatus | undefined> {
   const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
   try {
     if (!(await file.stat()).isFile()) return undefined
-    const {status} = JSON.parse(await file.readFile("utf8")) as {status?: unknown}
-    return typeof status === "string" ? status : undefined
+    const {status, statusUpdatedAt} = JSON.parse(await file.readFile("utf8")) as {status?: unknown; statusUpdatedAt?: unknown}
+    return typeof status === "string" ? {status, ...(typeof statusUpdatedAt === "number" ? {since: statusUpdatedAt} : {})} : undefined
   } finally {
     await file.close()
   }
+}
+
+// spec: spec/architecture.md#hub-session-readrecord
+function keepSinceAcrossDialog(previous: RecordStatus | undefined, read: RecordStatus | undefined): RecordStatus | undefined {
+  if (previous === undefined || read === undefined) return read
+  const dialog = (previous.status === "busy" && read.status === "waiting") || (previous.status === "waiting" && read.status === "busy")
+  return dialog ? {...read, since: previous.since} : read
 }
 
 // spec: spec/architecture.md#hub-session-readrecord
