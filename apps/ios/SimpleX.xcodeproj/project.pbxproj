@@ -279,6 +279,13 @@
 		4E57A1E7000000008188A002 /* ImageDecodingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E7000000008188A001 /* ImageDecodingTests.swift */; };
 		7A3C5E9B1D2F000000000002 /* ConnectionLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A3C5E9B1D2F000000000001 /* ConnectionLinkTests.swift */; };
 		8B4D6F0A2C3E000000000002 /* ChainAddressesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4D6F0A2C3E000000000001 /* ChainAddressesTests.swift */; };
+		5E5E7E570000000000000002 /* ShareSheetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E5E7E570000000000000001 /* ShareSheetTests.swift */; };
+		5E5E7E570000000000000004 /* AppFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E5E7E570000000000000003 /* AppFixtures.swift */; };
+		5E5E7E570000000000000005 /* AppFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E5E7E570000000000000003 /* AppFixtures.swift */; };
+		5E5E7E570000000000000006 /* ShareModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEE723F12C3D25ED0009AE93 /* ShareModel.swift */; };
+		5E5E7E570000000000000007 /* ShareAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE1EB0E32C459A660099D896 /* ShareAPI.swift */; };
+		5E5E7E570000000000000008 /* SEChatState.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEDE70212C48FD9500233B1F /* SEChatState.swift */; };
+		5E5E7E570000000000000009 /* ShareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEE723EF2C3D25C70009AE93 /* ShareView.swift */; };
 		E5AEC0AF2F91A73500270665 /* ComposeChatLinkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5AEC0AE2F91A73500270665 /* ComposeChatLinkView.swift */; };
 		E5C0BBE82F82B45500EA7527 /* SimpleXAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E5C0BBE72F82B45500EA7527 /* SimpleXAssets.xcassets */; };
 		E5C0BBEB2F82B45500EA7527 /* SharedAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E5C0BBEA2F82B45500EA7527 /* SharedAssets.xcassets */; };
@@ -303,6 +310,13 @@
 			remoteInfo = "SimpleX (iOS)";
 		};
 		4E57A1E7000000000000000D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5CA059BE279559F40002BEB4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5CA059C9279559F40002BEB4;
+			remoteInfo = "SimpleX (iOS)";
+		};
+		5E5E7E570000000000000010 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 5CA059BE279559F40002BEB4 /* Project object */;
 			proxyType = 1;
@@ -699,6 +713,9 @@
 		7A3C5E9B1D2F000000000001 /* ConnectionLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionLinkTests.swift; sourceTree = "<group>"; };
 		8B4D6F0A2C3E000000000001 /* ChainAddressesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChainAddressesTests.swift; sourceTree = "<group>"; };
 		4E57A1E70000000000000007 /* SimpleX Unit Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "SimpleX Unit Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		5E5E7E570000000000000001 /* ShareSheetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheetTests.swift; sourceTree = "<group>"; };
+		5E5E7E570000000000000003 /* AppFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppFixtures.swift; sourceTree = "<group>"; };
+		5E5E7E57000000000000000A /* SimpleX SE Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "SimpleX SE Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E5AEC0AE2F91A73500270665 /* ComposeChatLinkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeChatLinkView.swift; sourceTree = "<group>"; };
 		E5C0BBE72F82B45500EA7527 /* SimpleXAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = SimpleXAssets.xcassets; sourceTree = "<group>"; };
 		E5C0BBEA2F82B45500EA7527 /* SharedAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = SharedAssets.xcassets; sourceTree = "<group>"; };
@@ -796,6 +813,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		4E57A1E7000000000000000C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E5E7E57000000000000000D /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -990,6 +1014,7 @@
 				5CA059DA279559F40002BEB4 /* Tests iOS */,
 				E5AEC0C42F9C000100270665 /* SimpleX Snapshots */,
 				4E57A1E70000000000000009 /* SimpleX Unit Tests */,
+				5E5E7E57000000000000000B /* SimpleX SE Tests */,
 				5CE2BA692845308900EC33A6 /* SimpleXChat */,
 				5CA059CB279559F40002BEB4 /* Products */,
 				5C764E7A279C71D4000C6508 /* Frameworks */,
@@ -1021,6 +1046,7 @@
 				5CA059D7279559F40002BEB4 /* Tests iOS.xctest */,
 				E5AEC0C32F9C000100270665 /* SimpleX Snapshots.xctest */,
 				4E57A1E70000000000000007 /* SimpleX Unit Tests.xctest */,
+				5E5E7E57000000000000000A /* SimpleX SE Tests.xctest */,
 				5CDCAD452818589900503DA2 /* SimpleX NSE.appex */,
 				5CE2BA682845308900EC33A6 /* SimpleXChat.framework */,
 				CEE723A72C3BD3D70009AE93 /* SimpleX SE.appex */,
@@ -1057,8 +1083,17 @@
 				4E57A1E7000000008188A001 /* ImageDecodingTests.swift */,
 				7A3C5E9B1D2F000000000001 /* ConnectionLinkTests.swift */,
 				8B4D6F0A2C3E000000000001 /* ChainAddressesTests.swift */,
+				5E5E7E570000000000000003 /* AppFixtures.swift */,
 			);
 			path = "SimpleX Unit Tests";
+			sourceTree = "<group>";
+		};
+		5E5E7E57000000000000000B /* SimpleX SE Tests */ = {
+			isa = PBXGroup;
+			children = (
+				5E5E7E570000000000000001 /* ShareSheetTests.swift */,
+			);
+			path = "SimpleX SE Tests";
 			sourceTree = "<group>";
 		};
 		5CA8D01B2AD9B076001FD661 /* RemoteAccess */ = {
@@ -1477,6 +1512,24 @@
 			productReference = 4E57A1E70000000000000007 /* SimpleX Unit Tests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		5E5E7E57000000000000000F /* SimpleX SE Tests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5E5E7E570000000000000012 /* Build configuration list for PBXNativeTarget "SimpleX SE Tests" */;
+			buildPhases = (
+				5E5E7E57000000000000000C /* Sources */,
+				5E5E7E57000000000000000D /* Frameworks */,
+				5E5E7E57000000000000000E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5E5E7E570000000000000011 /* PBXTargetDependency */,
+			);
+			name = "SimpleX SE Tests";
+			productName = "SimpleX SE Tests";
+			productReference = 5E5E7E57000000000000000A /* SimpleX SE Tests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		5CDCAD442818589900503DA2 /* SimpleX NSE */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 5CDCAD502818589900503DA2 /* Build configuration list for PBXNativeTarget "SimpleX NSE" */;
@@ -1571,6 +1624,10 @@
 						CreatedOnToolsVersion = 26.0;
 						TestTargetID = 5CA059C9279559F40002BEB4;
 					};
+					5E5E7E57000000000000000F = {
+						CreatedOnToolsVersion = 26.0;
+						TestTargetID = 5CA059C9279559F40002BEB4;
+					};
 				};
 			};
 			buildConfigurationList = 5CA059C1279559F40002BEB4 /* Build configuration list for PBXProject "SimpleX" */;
@@ -1614,6 +1671,7 @@
 				5CA059D6279559F40002BEB4 /* Tests iOS */,
 				E5AEC0C82F9C000100270665 /* SimpleX Snapshots */,
 				4E57A1E7000000000000000A /* SimpleX Unit Tests */,
+				5E5E7E57000000000000000F /* SimpleX SE Tests */,
 				5CDCAD442818589900503DA2 /* SimpleX NSE */,
 				CEE723A62C3BD3D70009AE93 /* SimpleX SE */,
 				5CE2BA672845308900EC33A6 /* SimpleXChat */,
@@ -1650,6 +1708,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		4E57A1E70000000000000012 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E5E7E57000000000000000E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -1951,6 +2016,20 @@
 				4E57A1E7000000000000001B /* NSEAPITypes.swift in Sources */,
 				7A3C5E9B1D2F000000000002 /* ConnectionLinkTests.swift in Sources */,
 				8B4D6F0A2C3E000000000002 /* ChainAddressesTests.swift in Sources */,
+				5E5E7E570000000000000004 /* AppFixtures.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E5E7E57000000000000000C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5E5E7E570000000000000002 /* ShareSheetTests.swift in Sources */,
+				5E5E7E570000000000000005 /* AppFixtures.swift in Sources */,
+				5E5E7E570000000000000006 /* ShareModel.swift in Sources */,
+				5E5E7E570000000000000007 /* ShareAPI.swift in Sources */,
+				5E5E7E570000000000000008 /* SEChatState.swift in Sources */,
+				5E5E7E570000000000000009 /* ShareView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2016,6 +2095,11 @@
 			isa = PBXTargetDependency;
 			target = 5CA059C9279559F40002BEB4 /* SimpleX (iOS) */;
 			targetProxy = 4E57A1E7000000000000000D /* PBXContainerItemProxy */;
+		};
+		5E5E7E570000000000000011 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5CA059C9279559F40002BEB4 /* SimpleX (iOS) */;
+			targetProxy = 5E5E7E570000000000000010 /* PBXContainerItemProxy */;
 		};
 		5CA059D9279559F40002BEB4 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -2530,6 +2614,43 @@
 			};
 			name = Release;
 		};
+		5E5E7E570000000000000013 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 5NN7GUYB6T;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "chat.simplex.app.se-tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SimpleX.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SimpleX";
+			};
+			name = Debug;
+		};
+		5E5E7E570000000000000014 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 5NN7GUYB6T;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "chat.simplex.app.se-tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SimpleX.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SimpleX";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 		5CDCAD4E2818589900503DA2 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -2823,6 +2944,15 @@
 			buildConfigurations = (
 				4E57A1E70000000000000010 /* Debug */,
 				4E57A1E70000000000000011 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5E5E7E570000000000000012 /* Build configuration list for PBXNativeTarget "SimpleX SE Tests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5E5E7E570000000000000013 /* Debug */,
+				5E5E7E570000000000000014 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

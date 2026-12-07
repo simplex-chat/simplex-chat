@@ -32,7 +32,7 @@ ALLOWED = {
     ("apps/ios/SimpleXChat/ImageUtils.swift", "LPMetadataProvider("): "the metadata of a link preview, whose picture the core decodes",
     ("apps/ios/Shared/Views/UserSettings/NetworkAndServers/ConditionsWebView.swift", "WKWebView("): "the usage conditions of the core, and Markdown files whose pictures the app encodes from the core's pixels",
 }
-TESTS = {"SimpleX Unit Tests", "SimpleX Snapshots", "Tests iOS"}
+TESTS = {"SimpleX Unit Tests", "SimpleX SE Tests", "SimpleX Snapshots", "Tests iOS"}
 
 ios = Path(__file__).parent
 root = ios.parents[1]

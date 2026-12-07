@@ -101,17 +101,7 @@ class ShareModel: ObservableObject {
                     await MainActor.run { errorAlert = error }
                 case let .success(user):
                     // Load Chats
-                    Task {
-                        switch fetchChats(user) {
-                        case let .success(chats):
-                            await MainActor.run {
-                                self.chats = chats
-                                withAnimation { isLoaded = true }
-                            }
-                        case let .failure(error):
-                            await MainActor.run { errorAlert = error }
-                        }
-                    }
+                    Task { await loadChats(user) }
                     // Process Attachment
                     Task {
                         switch await getSharedContent(self.itemProvider!, user.profile) {
@@ -127,6 +117,18 @@ class ShareModel: ObservableObject {
                     }
                 }
             }
+        }
+    }
+
+    func loadChats(_ user: User) async {
+        switch fetchChats(user) {
+        case let .success(chats):
+            await MainActor.run {
+                self.chats = chats
+                withAnimation { isLoaded = true }
+            }
+        case let .failure(error):
+            await MainActor.run { errorAlert = error }
         }
     }
 

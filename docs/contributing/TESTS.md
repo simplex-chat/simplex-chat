@@ -14,7 +14,7 @@ The testing approaches of this repository: what is checked, how a test is writte
 | App processing of a core response or event | [app fixture](#app-fixtures), replayed in Kotlin and iOS tests |
 | App screen | a preview, rendered by the [desktop](#desktop-snapshots) and [iOS](#simplex-snapshots) snapshot tests |
 | Flow across app screens | a case of an [app workflow](#app-workflows) |
-| Kotlin or Swift code without views | [desktopTest or commonTest](#kotlin-apps)<br>[SimpleX Unit Tests](#simplex-unit-tests) |
+| Kotlin or Swift code without views | [desktopTest or commonTest](#kotlin-apps)<br>[SimpleX Unit Tests](#simplex-unit-tests)<br>[SimpleX SE Tests](#simplex-se-tests), for the share extension |
 | A call of a platform picture decoder in the iOS app | its site and the reason it is allowed in `ALLOWED` of [check-picture-decoders.py](../../apps/ios/check-picture-decoders.py), which build-ios runs |
 | Package, bot, website or CI script | the tests of its [scope](#packages-and-other-scopes) |
 | Scope lacking CI tests | its CI coverage, in the same pull request ([Adding CI coverage](../../scripts/ci/README.md#adding-ci-coverage)) |
@@ -189,10 +189,10 @@ Stable recordings:
 | Events | `ChatController.processReceivedMsg`, model/SimpleXAPI.kt | `processReceivedMsg`, Shared/Model/SimpleXAPI.swift |
 | Notifications | `ntfManager`, platform/NtfManager.kt | `NtfManager.shared`, Shared/Model/NtfManager.swift |
 | Recording read by | `fixtureText` | `fixtureJSON`, then `singleFieldJSON` to the Swift JSON form |
-| Tests | [NameAlertsTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/NameAlertsTest.kt), [ChatItemUpdateTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/ChatItemUpdateTest.kt), [MigrationLinkTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/MigrationLinkTest.kt), [ImageFileTypeTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/ImageFileTypeTest.kt) | [NameAlertsTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/NameAlertsTests.swift), [ChatItemUpdateTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/ChatItemUpdateTests.swift), [FileUploadTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/FileUploadTests.swift), [ImageDecodingTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/ImageDecodingTests.swift) |
+| Tests | [NameAlertsTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/NameAlertsTest.kt), [ChatItemUpdateTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/ChatItemUpdateTest.kt), [MigrationLinkTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/MigrationLinkTest.kt), [ImageFileTypeTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/ImageFileTypeTest.kt) | [NameAlertsTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/NameAlertsTests.swift), [ChatItemUpdateTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/ChatItemUpdateTests.swift), [FileUploadTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/FileUploadTests.swift), [ImageDecodingTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/ImageDecodingTests.swift), [ShareSheetTests.swift](../../apps/ios/SimpleX%20SE%20Tests/ShareSheetTests.swift) |
 
 - Pattern: `recorded(fixture)` in the NameAlerts tests sets the first three seams to lookups in the recording; the test fails at tear-down on a request without a recorded response, unless the request is checked with `assertRequested`. The ChatItemUpdate tests decode the recorded events, pass each to `processReceivedMsg` and compare `ChatModel`. The ImageFileType tests set the image seams and pass picked files to `processPickedMedia`: an animated WebP image gets the recorded data URI as its preview. In the picture tests, [FakeCoreImages.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/FakeCoreImages.kt) sets the picture seams: a picture of api/images/open-frames.json, a fixture file found by its bytes or a data URI, opens with its recorded info and frames, and the test fails at tear-down when such a picture is opened within a box without a recording; other pictures are decoded by ImageIO, for the sizes, colours, failures and timing that the recording does not contain, except pictures whose bytes begin with none of the signatures of JPEG, PNG, GIF, WebP, BMP and TIFF, which get status 1. The ImageDecoding tests set `chatImageAPI` to a replay of images/open-frames, found by the C function, the picture (its path in tests/fixtures, a file with the same bytes, or its data URI) and the box; a test sets a picture of its own only where a recording cannot hold the behaviour, such as a frame error, a Display P3 profile or a slow decode, and fails at tear-down on an open of neither. Tear-down restores the seams and clears the model.
-- Run and CI: [Kotlin apps](#kotlin-apps), [SimpleX Unit Tests](#simplex-unit-tests). CI runs the kotlin and ios scopes for a change in tests/fixtures/api (`BUILD_CHANGES` in scripts/ci/packages_release.py). The recording tests are core tests, selected in the `ci-tests` block by the patterns of the [CI guide, core](../../scripts/ci/README.md#core).
+- Run and CI: [Kotlin apps](#kotlin-apps), [SimpleX Unit Tests](#simplex-unit-tests), [SimpleX SE Tests](#simplex-se-tests). CI runs the kotlin and ios scopes for a change in tests/fixtures/api (`BUILD_CHANGES` in scripts/ci/packages_release.py). The recording tests are core tests, selected in the `ci-tests` block by the patterns of the [CI guide, core](../../scripts/ci/README.md#core).
 - Pitfalls:
   - `singleFieldJSON` converts each object with a `type` field, except `MsgContent`, recognized by its tags. The core encodes other types with `type` in both JSON forms: the types of `taggedObjectJSON` in src, such as `MsgChatLink`, `LinkContent`, `MsgScope` and `ChatBotCommand`, and `MsgReaction`, by its own instance. A recording with them requires another conversion rule.
   - The tests use the app's singletons, such as `ChatModel` and `AlertManager`: each test restores what it changes.
@@ -238,6 +238,7 @@ In apps/ios, SimpleX.xcodeproj:
 | Target | Kind | Scheme | CI |
 |---|---|---|---|
 | SimpleX Unit Tests | unit tests hosted by the app | SimpleX Unit Tests | build.yml, build-ios, step "Run iOS unit tests" (ios scope) |
+| SimpleX SE Tests | unit tests hosted by the app: the share extension's code | SimpleX Unit Tests | build.yml, build-ios, step "Run iOS unit tests" (ios scope) |
 | SimpleX Snapshots | unit tests hosted by the app: preview renders and tests of a running chat | SimpleX (iOS) | ios-sim, after the smoke test; in build.yml, `testPreviews` only (ios scope or a core change) |
 | Tests iOS | UI tests of Xcode's template | SimpleX (iOS) | local runs only |
 
@@ -246,12 +247,19 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
 ### SimpleX Unit Tests
 
 - Checked: app code on [app fixtures](#app-fixtures) and other logic of the app; the notification service flow on the same recordings, as NotificationService.swift and NSEAPITypes.swift of SimpleX NSE are also compiled into this target.
-- Write: an `XCTestCase` in [apps/ios/SimpleX Unit Tests](../../apps/ios/SimpleX%20Unit%20Tests); `fixtureJSON`, `singleFieldJSON` and `waitFor` are at file scope of NameAlertsTests.swift.
+- Write: an `XCTestCase` in [apps/ios/SimpleX Unit Tests](../../apps/ios/SimpleX%20Unit%20Tests); `fixtureJSON`, `singleFieldJSON` and `waitFor` are at file scope of [AppFixtures.swift](../../apps/ios/SimpleX%20Unit%20Tests/AppFixtures.swift), which is also compiled into SimpleX SE Tests.
 - Run, on macOS: `scripts/ci/ios-stub-libs.sh`, then the `xcodebuild test` command of the step "Run iOS unit tests" of build-ios in build.yml; or Product > Test with the scheme SimpleX Unit Tests.
 - Pitfalls:
   - The stubs replace the libraries in apps/ios/Libraries/sim, where scripts/ios/prepare.sh puts the core built for the simulator.
   - With the stubs, the app opens its database error screen and calls the core no more.
   - The tests run with `-testLanguage en -testRegion US`; a test of dates sets `NSTimeZone.default` to UTC.
+
+### SimpleX SE Tests
+
+- Checked: the share extension's code on [app fixtures](#app-fixtures), as ShareModel.swift, ShareAPI.swift, SEChatState.swift and ShareView.swift of SimpleX SE are compiled into this target; they cannot be compiled into SimpleX Unit Tests beside NotificationService.swift, which declares the same names.
+- Write: an `XCTestCase` in [apps/ios/SimpleX SE Tests](../../apps/ios/SimpleX%20SE%20Tests).
+- Run: as SimpleX Unit Tests; both targets are in the test action of the scheme SimpleX Unit Tests.
+- Pitfall: the deployment target is iOS 16: outside an extension, the Swift compiler ignores `iOSApplicationExtension 16.0` in the `#available` of ShareView.swift, so the iOS 16 API in its branch requires that target.
 
 ### SimpleX Snapshots
 

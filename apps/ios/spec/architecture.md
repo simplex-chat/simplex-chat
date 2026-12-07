@@ -269,6 +269,8 @@ The NSE ([`SimpleX NSE/NotificationService.swift`](../SimpleX%20NSE/Notification
 
 The Share Extension (`SimpleX SE/`) allows sharing content (text, images, files) from other apps into SimpleX conversations.
 
+The share sheet lists the chats once they are loaded ([`ShareModel.loadChats`](../SimpleX%20SE/ShareModel.swift#L123-L133)); each row decodes the picture of its chat in the core's sandbox when it is shown ([`ShareView.profileImage`](../SimpleX%20SE/ShareView.swift#L215-L228)). The extension's code is tested in the target SimpleX SE Tests.
+
 ---
 
 ## [7. Remote Desktop Control](../Shared/Views/RemoteAccess/ConnectDesktopView.swift#L1-L545)
