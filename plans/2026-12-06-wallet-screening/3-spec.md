@@ -150,6 +150,90 @@ ALTER TABLE @name_registrations DROP COLUMN sanctions_read_at;
 
 1. This pull request: the list, the owner check, the record, the alerts.
 2. simplex.domains: `address_refused` shown as "Please contact support."
-3. Bitcoin payers of name and badge invoices, held orders and invoices: needs each BTCPay's node.
+3. Bitcoin payers of name and badge invoices, held orders and invoices: needs each BTCPay's node (section 9).
 4. The dApp check with the wallet (#8405).
 5. The daily check of wallet registrations within the dispute period.
+
+## 9. Bitcoin payers
+
+### Types
+
+```haskell
+-- StoreService.Providers.BitcoinNode
+data NodeConfig = NodeConfig {ncUrl :: Text, ncUser :: Text, ncPassword :: Text}
+payerHashes :: NodeClient -> UTCTime -> [TxId] -> IO (Either ProviderError [ListedHash])
+scriptHash :: ByteString -> Maybe ListedHash -- a spent output's script: P2PK, P2PKH, P2SH, a witness program
+
+data BTCPayConfig = BTCPayConfig {..., bNode :: Maybe NodeConfig}
+data CryptoReceived = CryptoReceived {..., crTxIds :: [Text]} -- the Bitcoin transactions of the invoice's payments
+data Provider = Provider {..., pPayers :: Maybe (UTCTime -> [Text] -> IO (Either ProviderError [ListedHash]))}
+
+data InvoiceStatus = ISOpen | ISPaid | ISExpired | ISHeld -- "held"
+data OrderPhase = ... | OHeld -- "held"
+data PhaseView = ... | PVHeld
+screenHashes :: Maybe Sanctions -> [ListedHash] -> IO Screening
+```
+
+```ini
+[btcpay]  ; and [names_btcpay]
+node_rpc_url = https://btcpay.example.org/node
+node_rpc_user = screening
+node_rpc_password = <password>
+```
+
+### State machines
+
+Invoice:
+
+| State | Event | Next | Action |
+|---|---|---|---|
+| open | settled, a Bitcoin payment, the node read, no input listed | paid | as before; `sanctions_read_at` written |
+| open | settled, a Bitcoin payment, an input listed | held | payment written; no code, no queue, no balance credit; the order `held`; `held_for` written; the group told |
+| open | settled, a Bitcoin payment, the node not read | open | the pass leaves it; the group told once after 30 minutes |
+| held | any | held | nothing; money arriving later is logged |
+
+Pass, for a signal that settles a Bitcoin invoice:
+
+```
+if no list or no node: settle as before
+txids <- crTxIds
+hashes <- pPayers receivedAt txids          -- Left e: leave the invoice, alert after 30 min
+case screenHashes sanctions hashes of
+  Listed entries -> holdInvoice; report
+  Screened at    -> settleOrder; sanctions_read_at = at
+```
+
+Node reads, per transaction:
+
+```
+tip <- getbestblockhash
+walk back with getblockheader while a block's time >= receivedAt - 2 hours, at most 50 blocks
+block <- the first whose getblock (verbosity 1) lists the txid
+tx <- getrawtransaction txid 2 block           -- each vin's prevout.scriptPubKey.hex
+hashes = mapMaybe scriptHash prevout scripts   -- a script of no known kind is an error
+```
+
+### Protocol and API
+
+- The node: Bitcoin Core JSON-RPC 1.0 over https, HTTP basic auth.
+- `GET /api/invoice/:id`, `status: "held"` for badges and names. The name registration view: `phase: {"type": "held"}`.
+- The badge checkout page and the names page show "We are reviewing this order. Please contact support." for `held`.
+
+### Database
+
+```sql
+ALTER TABLE @invoices ADD COLUMN sanctions_read_at TEXT;   -- PostgreSQL: TIMESTAMPTZ
+ALTER TABLE @invoices ADD COLUMN held_for TEXT;            -- the listed hash, its address and entries
+```
+
+`held` is a value of `invoices.status` and of `name_registrations.phase`.
+
+### Tests
+
+| Rule | Test |
+|---|---|
+| R6 | the script of each kind reduced to its hash; an unknown script refused |
+| R1, R2 | a settled Bitcoin invoice with a listed input held, for a name and a badge: no code, no queue, no credit, the group told |
+| R1 | an unlisted payment settled as before, with `sanctions_read_at` |
+| R1 | the node unreachable: the invoice stays open, alerted once after 30 minutes, settled when the node answers |
+| R8 | `sanctions_read_at` of a settled invoice |
