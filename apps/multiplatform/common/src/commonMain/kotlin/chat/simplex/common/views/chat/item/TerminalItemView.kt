@@ -136,7 +136,7 @@ private val ChatItem.channelIsSender: Boolean get() =
   chatDir is CIDirection.ChannelRcv || (chatDir is CIDirection.GroupSnd && meta.showGroupAsSender)
 
 fun terminalRowGap(item: ChatItem, older: ChatItem?, separated: Boolean, largeGap: Boolean, hasSenderRow: Boolean): TextUnit =
-  if (older != null && !separated && (largeGap || hasSenderRow || !item.isOneLine || !older.isOneLine)) TERMINAL_PARAGRAPH_GAP else 0.sp
+  if (older != null && !separated && (largeGap || hasSenderRow || !item.isOneLine(terminal = true) || !older.isOneLine(terminal = true))) TERMINAL_PARAGRAPH_GAP else 0.sp
 
 fun terminalTextTop(item: ChatItem): TextUnit = when {
   item.cardAboveText || item.hasQuoteOrHeader(terminal = true) && item.startsWithCard -> if (item.startsWithEmptyLines) 0.sp else TERMINAL_PARAGRAPH_GAP
@@ -160,11 +160,11 @@ fun terminalShowsStatus(status: CIStatus, showTimestamp: Boolean): Boolean = whe
   else -> true
 }
 
-val ChatItem.isOneLine: Boolean get() =
-  textAtItemTop && markdownBlocks == null && '\n' !in content.text
+fun ChatItem.isOneLine(terminal: Boolean): Boolean =
+  textAtItemTop(terminal) && markdownBlocks == null && '\n' !in content.text
 
-private val ChatItem.textAtItemTop: Boolean get() =
-  textOnly && !hasQuoteOrHeader(terminal = true)
+private fun ChatItem.textAtItemTop(terminal: Boolean): Boolean =
+  textOnly && !hasQuoteOrHeader(terminal)
 
 private val ChatItem.cardAboveText: Boolean get() =
   quotedItem != null || !textOnly

@@ -46,6 +46,10 @@ fun metaReserveCopy(..., showTimestamp: Boolean, terminal: Boolean = false, dens
 // K/views/chat/item/ChatItemView.kt; the property of master made a function of the layout
 fun ChatItem.hasQuoteOrHeader(terminal: Boolean): Boolean  // quote, forwarded, deleted, report, or live in bubbles
 
+// K/views/chat/item/TerminalItemView.kt; properties of master made functions of the layout
+fun ChatItem.isOneLine(terminal: Boolean): Boolean
+private fun ChatItem.textAtItemTop(terminal: Boolean): Boolean
+
 // K/views/chat/ChatView.kt; internal for ChatPositionTest
 @Composable internal fun KeepChatPosition(listState: State<LazyListState>, mergedItems: State<MergedItems>, topPaddingToContentPx: State<Int>, selectionManager: SelectionManager?)
 internal fun keyForItem(item: ChatItem): ChatViewItemKey                          // was private
@@ -210,7 +214,8 @@ sequenceDiagram
 | | `metaReserveCopy` (:234-282) | `terminal = LocalTerminalLayout.current` passed by the composable; `bellStyle` (:271) and `bellSpace` (:278) removed |
 | `K/views/chat/item/CIFileView.kt` | `metaReserve` (:226-230) | `terminal` passed |
 | `K/views/chat/item/FramedItemView.kt` | `Header` (:320-322) | the LIVE line only when `!terminal` |
-| `K/views/chat/item/TerminalItemView.kt` | `terminalTextTop` (:141-145), `terminalCardTop` (:147-148), `textAtItemTop` (:166-167) | `hasQuoteOrHeader(terminal = true)` |
+| `K/views/chat/item/TerminalItemView.kt` | `terminalRowGap` (:138-139), `terminalTextTop` (:141-145), `terminalCardTop` (:147-148) | `isOneLine(terminal = true)` and `hasQuoteOrHeader(terminal = true)` |
+| | `isOneLine`, `textAtItemTop` (:163-167) | section 1: `terminal` passed to `hasQuoteOrHeader` |
 | | `terminalQuoteTop` (:150-151) | `item.meta.isLive` removed |
 | `K/views/chat/item/ChatItemView.kt` | `hasQuoteOrHeader` (:836-837) | section 1; the choice of `FramedItemView` (:580) is unchanged: `!hasQuoteOrHeader(terminal) && !meta.isLive` |
 | | `PreviewChatItemView` (:1513-1560) | parameter `showTimestamp`, default true |
