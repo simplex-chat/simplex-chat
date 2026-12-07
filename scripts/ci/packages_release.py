@@ -101,6 +101,18 @@ BUILD_CHANGES = {
         ".github/actions/vlc-test/**",
         "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt",
     ],
+    "store-service": [
+        "apps/simplex-store-service/**",
+        "tests/Bots/StoreService/**",
+        "tests/Test.hs",
+        "src/Simplex/Chat/Badges.hs",
+        "src/Simplex/Chat/Badges/**",
+        "src/Simplex/Chat/PaymentService.hs",
+        "src/Simplex/Chat/PaymentService/**",
+        "cabal.project",
+        "simplex-chat.cabal",
+        ".github/workflows/build.yml",
+    ],
 }
 SCOPE_CHANGES = {
     "badge-web": ["apps/simplex-store-service/web/**", "tests/fixtures/store-service/rest-api/**"],

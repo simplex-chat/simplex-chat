@@ -205,8 +205,8 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core
-          dpkg-query -W xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core
+          sudo apt-get install -y xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
+          dpkg-query -W xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
 
       - name: Download core library
         uses: actions/download-artifact@v8

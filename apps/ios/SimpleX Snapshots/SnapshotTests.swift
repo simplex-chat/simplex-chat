@@ -26,6 +26,10 @@ final class SnapshotTests: XCTestCase {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         ChatModel.shared.currentUser = User.sampleData
         BadgeModel.shared.set(userId: User.sampleData.userId, badgeState: nil)
+        let commands = CoreCommands()
+        let sendCmd = sendSimpleXCmdStr
+        sendSimpleXCmdStr = { cmd, ctrl, retryNum in commands.track(cmd) { sendCmd(cmd, ctrl, retryNum) } }
+        defer { sendSimpleXCmdStr = sendCmd }
         var index: [[String: Any]] = []
         for dark in [false, true] {
             let theme = snapshotTheme(dark)
@@ -33,7 +37,7 @@ final class SnapshotTests: XCTestCase {
             for scene in previewScenes() where scene.allSizes || size == "large" {
                 let themeName = dark ? "dark" : "light"
                 let file = "\(scene.name)-\(themeName)-\(size).png"
-                let image = try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, in: windowScene)
+                let image = try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, commands: commands, in: windowScene)
                 try XCTUnwrap(image.pngData()).write(to: dir.appendingPathComponent(file))
                 index.append([
                     "scene": scene.name,
@@ -680,6 +684,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(ChatInfoView_DeleteAndBan_Previews.self),
         SnapshotScene(ChatInfoView_Previews.self, device: true),
         SnapshotScene(ChatItemForwardingView_Previews.self),
+        SnapshotScene(ChatItemInfoView_HighPriority_Previews.self),
         SnapshotScene(ChatItemInfoView_Previews.self),
         SnapshotScene(ChatItemView_NonMsgContentDeleted_Previews.self, allSizes: true),
         SnapshotScene(ChatItemView_Previews.self, allSizes: true),
@@ -689,7 +694,9 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(ChatListNavLink_Previews.self),
         SnapshotScene(ChatListView_Previews.self),
         SnapshotScene(ChatPreviewView_Previews.self),
+        SnapshotScene(ChatPreviewView_Priority_Previews.self),
         SnapshotScene(ChatView_Previews.self, device: true),
+        SnapshotScene(ChatViewFloatingButtons_Previews.self),
         SnapshotScene(CIChatFeatureView_Previews.self, allSizes: true),
         SnapshotScene(CIEventView_Previews.self, allSizes: true),
         SnapshotScene(CIFeaturePreferenceView_Previews.self, allSizes: true),
@@ -706,6 +713,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(ClassicOverviewDirect_Previews.self),
         SnapshotScene(ClassicOverviewGroup_Previews.self),
         SnapshotScene(ClassicParagraphs_Previews.self, allSizes: true),
+        SnapshotScene(ClassicPriority_Previews.self, allSizes: true),
         SnapshotScene(ComposeVoiceView_Previews.self),
         SnapshotScene(ConnectDesktopView_Previews.self, device: true),
         SnapshotScene(ContactArchivedAlert_Previews.self, alert: true),
@@ -810,6 +818,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(SmallLinkPreview_Previews.self),
         SnapshotScene(SupportSimpleXBanner_Previews.self),
         SnapshotScene(TagListView_Previews.self),
+        SnapshotScene(TagsView_Previews.self),
         SnapshotScene(TerminalAvatars_Previews.self, allSizes: true),
         SnapshotScene(TerminalChainAddresses_Previews.self, allSizes: true),
         SnapshotScene(TerminalDeleted_Previews.self),
@@ -819,6 +828,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(TerminalOverviewChannel_Previews.self),
         SnapshotScene(TerminalOverviewDirect_Previews.self),
         SnapshotScene(TerminalOverviewGroup_Previews.self),
+        SnapshotScene(TerminalPriority_Previews.self, allSizes: true),
         SnapshotScene(TerminalQuoteThumbnail_Previews.self, allSizes: true),
         SnapshotScene(TerminalRightToLeft_Previews.self),
         SnapshotScene(TerminalRuleOnly_Previews.self, allSizes: true),
@@ -849,7 +859,7 @@ private func snapshotTheme(_ dark: Bool) -> ThemeManager.ActiveTheme {
 private let previewQRLink = "https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw"
 
 @MainActor
-private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, fixedQRCode: UIImage?, in windowScene: UIWindowScene) throws -> UIImage {
+private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, fixedQRCode: UIImage?, commands: CoreCommands, in windowScene: UIWindowScene) throws -> UIImage {
     let screen = windowScene.screen
     let width = screen.bounds.width
     let root = VStack(spacing: 0) { scene.view }
@@ -867,6 +877,7 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
     window.frame = CGRect(x: 0, y: 0, width: width, height: scene.height ?? screen.bounds.height)
     window.isHidden = false
     settle()
+    awaitCoreCommands(commands, scene: scene.name)
     if scene.height == nil && !scene.device {
         for _ in 0..<2 {
             let fit = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
@@ -918,6 +929,56 @@ private func removeAnimations(_ layer: CALayer) {
 
 private func settle() {
     RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+}
+
+@MainActor
+private func awaitCoreCommands(_ commands: CoreCommands, scene: String) {
+    let start = Date()
+    while true {
+        let (pending, changed) = commands.state()
+        let now = Date()
+        if pending.isEmpty && now.timeIntervalSince(max(start, changed)) >= 0.3 { return }
+        if now.timeIntervalSince(start) >= 10 {
+            XCTFail("\(scene): the core was not idle for 0.3 s within 10 s, pending: \(pending)")
+            return
+        }
+        RunLoop.main.run(until: now.addingTimeInterval(0.1))
+    }
+}
+
+private final class CoreCommands: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: [Int: String] = [:]
+    private var count = 0
+    private var changed = Date.distantPast
+
+    func track(_ cmd: String, _ send: () -> Data?) -> Data? {
+        let id = started(String(cmd.prefix { $0 != " " }))
+        defer { finished(id) }
+        return send()
+    }
+
+    func state() -> (pending: [String], changed: Date) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (Array(pending.values), changed)
+    }
+
+    private func started(_ name: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        count += 1
+        pending[count] = name
+        changed = Date()
+        return count
+    }
+
+    private func finished(_ id: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        pending[id] = nil
+        changed = Date()
+    }
 }
 
 struct TerminalNames_Previews: PreviewProvider {
@@ -1034,6 +1095,18 @@ struct ClassicOverviewChannel_Previews: PreviewProvider {
 struct ClassicParagraphs_Previews: PreviewProvider {
     static var previews: some View {
         SnapshotFixtures().paragraphs()
+    }
+}
+
+struct ClassicPriority_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().priority(terminal: false)
+    }
+}
+
+struct TerminalPriority_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().priority(terminal: true)
     }
 }
 
@@ -1554,12 +1627,12 @@ private final class SnapshotFixtures {
         previewDate.addingTimeInterval(minutes * 60)
     }
 
-    private func msg(_ dir: CIDirection, _ text: String, _ minutes: Double, quote: CIQuote? = nil, reactions: [CIReactionCount] = [], content: MsgContent? = nil, file: CIFile? = nil) -> ChatItem {
+    private func msg(_ dir: CIDirection, _ text: String, _ minutes: Double, quote: CIQuote? = nil, reactions: [CIReactionCount] = [], content: MsgContent? = nil, file: CIFile? = nil, priority: Int? = nil) -> ChatItem {
         let parsed = markdown[text]
         let mc = content ?? .text(text)
         return ChatItem(
             chatDir: dir,
-            meta: CIMeta.getSample(id(), ts(minutes), text, dir.sent ? .sndSent(sndProgress: .complete) : .rcvRead),
+            meta: CIMeta.getSample(id(), ts(minutes), text, dir.sent ? .sndSent(sndProgress: .complete) : .rcvRead, priority: priority),
             content: dir.sent ? .sndMsgContent(msgContent: mc) : .rcvMsgContent(msgContent: mc),
             formattedText: parsed?.formattedText,
             markdownBlocks: parsed?.markdownBlocks,
@@ -1652,6 +1725,13 @@ private final class SnapshotFixtures {
             msg(.groupRcv(groupMember: carol), "Let's start", -14 + 40.0 / 60),
             ChatItem(chatDir: .groupRcv(groupMember: carol), meta: CIMeta.getSample(id(), ts(-13), "1 skipped message", .rcvRead), content: .rcvIntegrityError(msgError: .msgSkipped(fromMsgId: 1, toMsgId: 1))),
             msg(.groupSnd, "ok", -12)
+        ], terminal: terminal)
+    }
+
+    func priority(terminal: Bool) -> some View {
+        chatRows(direct, [
+            msg(.directRcv, "Tests passed: 211", -10, priority: 1),
+            msg(.directSnd, "Deployed to staging", -9, priority: 1)
         ], terminal: terminal)
     }
 

@@ -45,8 +45,8 @@ cabal build exe:simplex-store-service
 ### Tests on PostgreSQL
 
 The tests are built with `+client_postgres` and run against a PostgreSQL server with
-`max_connections=1500`, with `PGHOST` set to its host and `LANG=C.UTF-8`, as CI's job
-`test-store-postgres` (`.github/workflows/build.yml`) runs them. They connect as `test_chat_user`
+`max_connections=3000`, with `PGHOST` set to its host and `LANG=C.UTF-8`, as CI's job
+`test-postgres` (`.github/workflows/build.yml`) runs them. They connect as `test_chat_user`
 to `test_chat_db`, which they create and drop. With the default 100 connections, examples fail with
 "remaining connection slots are reserved"; without a UTF-8 locale, reading the label vectors fails.
 
@@ -190,20 +190,20 @@ cabal run simplex-store-service -- \
 `simplex-chat badge keygen` pair: startup refuses a key no client could verify against.
 
 `trust_forwarded_for` decides what the rate limiter counts. Behind a reverse proxy it must be
-`on`, or every request keys on the proxy's address and the whole service shares one bucket of 60
+`on`, or every request keys on the proxy's address and the whole service shares one bucket of 120
 reads and 5 checkouts a minute. Where the listener is reached directly it must be `off`, because
 then the header is whatever the caller wrote. The last entry is the one read, which is the one a
 proxy appends.
-An IPv6 client is counted by its /64, since one host gets a whole /64, and an IPv4-mapped address
-by its IPv4 address.
+A client is counted by its network: an IPv4 /24 or an IPv6 /48, and an IPv4-mapped address by its
+IPv4 /24.
 Checkouts that reach the provider (`POST /api/invoice`, each a provider invoice or card
 PaymentIntent) are also capped at 5 a minute for
-each IPv4 /24 or IPv6 /48, and at 60 card and 30 BTCPay checkouts a minute for all clients together.
+each network, and at 60 card and 30 BTCPay checkouts a minute for all clients together.
 A call to BTCPay or Stripe, its body read included, fails as a provider error after 10 seconds, and
 after 30 seconds when it creates a checkout's invoice or card payment, which a buyer waits on; the
 lookup of the provider's host name is outside that bound. After a timed-out read, cancel or rate
 call, the poller asks that provider nothing more in the same pass; a timed-out list stops nothing.
-Searches read the chain at most 16 at a time and long polls hold at most 500 at a time, for all clients
+Searches read the chain at most 16 at a time and long polls hold at most 1000 at a time, for all clients
 together; past that they answer `429 rate_limited` with a short `Retry-After` at once.
 Registration views of committed orders read the chain at most 16 at a time as well, each with its
 wait for a slot and all its reads within 10 seconds; past that it names its chain fields in `unread`.
@@ -787,7 +787,7 @@ from `GET /api/config`.
 
 With `serve_webapp = on` (all in one), the service listens on both ports, and each serves only its
 own site: every path outside `/api/` and `/webhooks/` is a file of that site, `/` and `/index.html`
-its shell. Both ports answer `/api/` and `/webhooks/`, whatever the `Host`. A reverse proxy sends
+its shell, and a path of one segment without a file, as `/register`, its `.html` file. Both ports answer `/api/` and `/webhooks/`, whatever the `Host`. A reverse proxy sends
 each domain to its own port, as the all-in-one example in [Caddy](#caddy) does. With
 `serve_webapp = off`, the service listens on `badges_port` alone, for the API and the webhooks. With
 `metrics_port`, it also listens on `127.0.0.1` on that port, for `/metrics` alone.
@@ -889,10 +889,10 @@ badges.simplex.chat {
 	}
 }
 
-simplex.domains {
+register.simplex.domains {
 	encode zstd gzip
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-i5ar+ITNdQiucbmin4/AN6DAY5LbAWeq3at+RiFoUoY=' 'sha256-lxURZtAGLIPkeIfIfFjl4UIJp4ElJWSbFqE1ktKB8hk=' 'sha256-djvAKNENifE9sLU9+NrLdzdGftMgCwpvCvH/MAbkElY=' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; connect-src 'self' https://api.stripe.com; img-src 'self' data: https://*.stripe.com; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-i5ar+ITNdQiucbmin4/AN6DAY5LbAWeq3at+RiFoUoY=' 'sha256-lxURZtAGLIPkeIfIfFjl4UIJp4ElJWSbFqE1ktKB8hk=' 'sha256-m/ILVqob3z47QfaZaFRDszpsELWxaqu2wVrO18P25+Y=' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; connect-src 'self' https://api.stripe.com; img-src 'self' data: https://*.stripe.com; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action https://chat.us2.list-manage.com"
 		Strict-Transport-Security "max-age=63072000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
@@ -915,6 +915,7 @@ simplex.domains {
 		header /manifest.webmanifest Content-Type "application/manifest+json"
 
 		root * /path/to/webapps/names
+		try_files {path} {path}.html
 		file_server
 	}
 }
@@ -927,9 +928,10 @@ simplex.domains {
   missing asset is a 404 that is not cached. Everything else, the shells and `/sw.js` among them, is
   `no-cache`, since the shells name the build's hashed files and Caddy's `file_server` sends no
   `Cache-Control` of its own.
-- There is no `try_files` fallback to `index.html`: neither page routes by path (badges uses `?order=`
-  and `#…`, names `#/…`), and the fallback would answer a missing `/assets/*` file with the shell,
-  status 200, kept a year under that asset's URL.
+- The names block tries `{path}.html` after `{path}`: `/register`, `/code` and `/names` are
+  `register.html`, `code.html` and `names.html`, as the service serves them with `serve_webapp = on`.
+  Neither block falls back to `index.html`, which would answer a missing `/assets/*` file with the
+  shell, status 200, kept a year under that asset's URL.
 - `file_server` sends no type for `.webmanifest`, which the names site's manifest needs.
 - The badges policy is `web/README.md`'s. The names policy is the names webapp's (its README,
   "Hosting"), with `https://*.stripe.com` added to `img-src` beside `data:`, which the link
@@ -1079,7 +1081,7 @@ hours later`. An order whose name is not selected is not alerted, and the 3 hour
 error and posts in the group once: `names worker: registration <id> was taken: its name is no longer
 available on chain`. An order taken at settlement, as someone has taken its name, is logged
 as a note. When its register is confirmed, the service posts in the group once: `names worker: registration <id>
-completed: <label>.<tld>, with a code` for a code order, or `…, $100.00 paid by <method>` with the order's price. The alert rule fires for any phase. Below 0.01 ETH the node refuses a register with links (see [Fund the key](#fund-the-key)),
+completed: @<label>.<tld>, with a code` for a code order, or `…, $100.00 paid by <method>` with the order's price; the name is `#<label>.<tld>` when the order has a channel link. The alert rule fires for any phase. Below 0.01 ETH the node refuses a register with links (see [Fund the key](#fund-the-key)),
 and while the base fee is above the cap no transaction is signed; size a warning on the balance and the
 allowance to the orders expected before a top-up, with the figures there.
 
@@ -1212,8 +1214,9 @@ who hold them before anyone can pay. It is `off` by default. While it is on:
   only codes. The badges site ignores it;
 - `POST /api/invoice` for a name answers
   `403 {"type": "codes_only"}` after its format, signature and timestamp checks,
+  and so does the `order` command of `POST /api/names` after its request's checks and its order's format,
   so no order takes money for a name;
-- search, the signing read, link previews, code checks, code orders (`POST /api/name/register`),
+- search, the signing read, link previews, code checks, code orders (`POST /api/name/register` and the `codeOrder` command),
   the registration view, `find`, the reveal, `/retry`, the selection of a name and record edits work as before. Webhooks and the
   poller still settle the invoices already open, and badges sell as before.
 
@@ -1221,6 +1224,44 @@ The setting is read at startup, so switching it is an edit of the ini and a rest
 build. Codes for investors come from the group (needs `[group]`, see
 [From the group](#from-the-group)) or from `//issue name` in `--run-cli` (see
 [From the command line](#from-the-command-line)).
+
+### Presale
+
+`[names] sale_start` (none by default) is the sale's start, an ISO 8601 UTC time. Read at startup with it:
+
+- `presale_hours` (24 by default, 0 to 144): from that long before the start, a paid order waits without an invoice;
+- `testing_tokens` (none by default): testers' tokens, `<name>:<token>` separated by commas;
+- `invoices_at_once` (4 by default): how many waiting orders get invoices at once.
+
+With `sale_start` set and `codes_only = off`:
+
+- before the presale, a paid order answers `403 codes_only`, unless it has a tester's token;
+- in the presale, a paid order waits without an invoice, and its page shows its place in the queue. At
+  most 7 orders from one address (an IPv4 address or an IPv6 /64) and 100 from one network (an IPv4 /24
+  or an IPv6 /48) wait at once, counted in memory;
+- once the sale is open, the waiting orders get invoices in the order they were placed, and a new order
+  gets its invoice at once while nothing waits.
+
+The group's owners show and switch the sale:
+
+```
+/sale
+/sale on
+/sale off
+```
+
+`/sale` answers the sale's state, its presale and sale times, the count of testers, `codes_only` and the
+counts of waiting and unpaid orders. `/sale off` is the stop: no invoice is made for a waiting order, the
+waiting orders keep their places, and invoices already made stay payable. The switch is kept in the
+database, on at the start. Keep `sale_start` set after the sale.
+
+A tester opens `https://simplex.domains/register#token=<token>&opens=<ISO 8601 UTC time>`. The tab shows the
+presale as started and counts down to that time, and the tester's orders get their invoices from it, or at
+once without `opens`; 20 testers' orders are taken until the service restarts. A token removed from the
+settings counts as none.
+
+Do not roll back the `20261202_names_sale` migration while orders wait: its down migration deletes every
+waiting order and every waiting order closed without an invoice.
 
 ### Price floor
 
@@ -1261,8 +1302,10 @@ two slashes:
 /available <name>
 ```
 
-`/unavailable` appends the entry to the file and answers the sold names that match it: each name, its
-order, its phase and its `disputeUntil`, for an unregister within the dispute period. `/available`
+`/unavailable` appends the entry to the file, closes at once the waiting orders of the names it matches,
+and answers the sold names that match it: each name, its order, its phase and its `disputeUntil`, for an
+unregister within the dispute period, then the count of waiting orders it closed. At its turn, a waiting
+order whose name the list matches is closed too, also after an edit of the file and a restart. `/available`
 rewrites the file without the entry. Both refuse an entry without letters or digits, and answer that
 nothing changed while `unavailable_file` is not set. Without `[names]`, both answer that names are not
 enabled.

@@ -717,6 +717,7 @@ namesConfigTests = describe "StoreService names: config" $ do
   it "takes an http rpc_url only to a node on loopback, any other only as https, in any case of the scheme, and refuses one the HTTP client cannot parse" testNamesRpcUrlHttps
   it "refuses a [names] or [chain] setting nothing reads, terms_version among them, naming each" testNamesUnknownKeys
   it "reads codes_only on and off as a known setting, off when absent, and refuses any other value" testNamesCodesOnly
+  it "reads the sale settings with their defaults, none without sale_start, and refuses one without sale_start, a bad time, a short token and a tester named twice" testNamesSale
   it "reads record_edits_per_year as a known setting, 3 when absent, and refuses a value outside 1-100" testNamesRecordEdits
   it "reads min_price_cents_per_year as a known setting, 5000 when absent, and refuses a value below 1" testNamesPriceFloor
   it "reads unavailable_file as a known setting, none when absent" testNamesUnavailable
@@ -964,6 +965,21 @@ testNamesCodesOnly = do
     NamesConfig {nCodesOnly} <- parsedNames ns chainSection
     (value, nCodesOnly) `shouldBe` (value, expected)
   namesRefusal (namesSection <> ["codes_only = yes"]) chainSection `shouldReturn` "codes_only must be on or off, not yes"
+
+testNamesSale :: IO ()
+testNamesSale = do
+  NamesConfig {nSale = absent} <- parsedNames namesSection chainSection
+  (absent == Nothing) `shouldBe` True
+  let start = "sale_start = 2026-12-12T18:00:00Z"
+      sale = namesSection <> [start, "testing_tokens = alice:aaaaaaaaaaaaaaaaaaaaaa, bob:bbbbbbbbbbbbbbbbbbbbbb"]
+  unknownIn (namesIni sale chainSection) `shouldBe` []
+  NamesConfig {nSale = Just SaleConfig {scStart, scPresaleHours, scTestingTokens, scInvoicesAtOnce}} <- parsedNames sale chainSection
+  (scStart, scPresaleHours, scTestingTokens, scInvoicesAtOnce) `shouldBe` (UTCTime (fromGregorian 2026 12 12) (18 * 3600), 24, [("alice", "aaaaaaaaaaaaaaaaaaaaaa"), ("bob", "bbbbbbbbbbbbbbbbbbbbbb")], 4)
+  namesRefusal (namesSection <> ["presale_hours = 12"]) chainSection `shouldReturn` "names.presale_hours is set but names.sale_start is absent, so nothing would use it"
+  namesRefusal (namesSection <> [start, "presale_hours = 145"]) chainSection `shouldReturn` "names.presale_hours must be a whole number from 0 to 144"
+  namesRefusal (namesSection <> ["sale_start = tomorrow"]) chainSection `shouldReturn` "names.sale_start must be an ISO 8601 UTC time such as 2026-12-12T18:00:00Z"
+  namesRefusal (namesSection <> [start, "testing_tokens = alice:short"]) chainSection >>= (`shouldStartWith` "names.testing_tokens must be <name>:<token> entries")
+  namesRefusal (namesSection <> [start, "testing_tokens = alice:aaaaaaaaaaaaaaaaaaaaaa, alice:bbbbbbbbbbbbbbbbbbbbbb"]) chainSection `shouldReturn` "names.testing_tokens names a tester twice"
 
 testNamesRecordEdits :: IO ()
 testNamesRecordEdits = do

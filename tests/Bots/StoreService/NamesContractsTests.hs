@@ -598,7 +598,7 @@ testStatusDeadline g = withContracts g $ \node ct -> do
   elapsed <- timed $ nameStatus ct {ctDeadline = testDeadline} alice `shouldReturn` Left (ChainUnavailable "name status: timed out")
   elapsed `shouldSatisfy` (< 2)
   clearFault node "eth_getBlockByNumber"
-  nameStatus ct {ctDeadline = testDeadline} alice `shouldReturn` Right NSAvailable
+  nameStatus ct alice `shouldReturn` Right NSAvailable
 
 testRecordsDeadline :: TVar ChaChaDRG -> IO ()
 testRecordsDeadline g = withContracts g $ \node ct -> do
@@ -609,7 +609,6 @@ testRecordsDeadline g = withContracts g $ \node ct -> do
 testConcurrentReads :: TVar ChaChaDRG -> IO ()
 testConcurrentReads g = withContracts g $ \node ct -> do
   let resolver = resolverOf node
-      ct' = ct {ctDeadline = concurrentDeadline}
       registered = registeredAlice resolver (now + year)
   answerRegistrar node
   answerRegistered node resolver
@@ -618,16 +617,12 @@ testConcurrentReads g = withContracts g $ \node ct -> do
   answerCall node resolver contactTextCall $ Returns contactTextAnswer
   answerCall node resolver channelTextCall $ Returns $ abiTuple [Dynamic $ abiBytes ""]
   answerCall node resolver noncesCall $ Returns $ uint256 (3 :: Int)
-  -- the registrar's constants are read once, so this read takes them out of the timed ones
+  answerTogether node [(registry, registryOwnerCall), (registry, registryResolverCall)]
   nameStatus ct alice `shouldReturn` Right (NSRegistered registered)
-  forM_ ["eth_call", "eth_getBlockByNumber"] $ \m -> setFault node m $ Slow $ concurrentDeadline * 27 `div` 100
-  nameStatus ct' alice `shouldReturn` Right (NSRegistered registered)
-  nameRecords ct' alice registered `shouldReturn` Right (Just NameRecords {rdContact = "https://smp8.simplex.im/a#Y8m3", rdChannel = "", rdNonce = 3})
+  answerTogether node [(resolver, contactTextCall), (resolver, channelTextCall), (resolver, noncesCall)]
+  nameRecords ct alice registered `shouldReturn` Right (Just NameRecords {rdContact = "https://smp8.simplex.im/a#Y8m3", rdChannel = "", rdNonce = 3})
 
 -- fixtures
-
-concurrentDeadline :: Int
-concurrentDeadline = 4000000
 
 -- | Far below a call's 10-second timeout, so only the deadline can end a hung read in time.
 testDeadline :: Int

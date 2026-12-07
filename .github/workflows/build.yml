@@ -95,6 +95,7 @@ jobs:
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
       vlc: ${{ steps.changes.outputs.vlc }}
+      store-service: ${{ steps.changes.outputs.store-service }}
       addon_tag: ${{ steps.addon.outputs.tag }}
       addon_draft: ${{ steps.addon.outputs.draft }}
       libs_latest: ${{ steps.latest_libs.outputs.tag }}
@@ -632,7 +633,7 @@ jobs:
           npm ci
           npm run build
 
-      - name: Install PostgreSQL 15 client tools
+      - name: Install PostgreSQL 17 client tools
         if: matrix.postgres == true
         shell: bash
         run: |
@@ -640,13 +641,13 @@ jobs:
           sudo curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc
           sudo sh -c 'echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
           sudo apt update
-          sudo apt -y install postgresql-client-15
+          sudo apt -y install postgresql-client-17
 
       - name: Start PostgreSQL
         if: matrix.postgres == true
         shell: bash
         run: |
-          docker run -d --name postgres -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:15 -c max_connections=3000 -c fsync=off
+          docker run -d --name postgres -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17 -c max_connections=3000 -c fsync=off
           timeout 60 sh -c 'until pg_isready -h localhost; do sleep 1; done'
 
       - name: Mount RAM disk for tests
@@ -668,6 +669,12 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.draft == true && github.event.pull_request.body || '' }}
           ATTEMPTS: ${{ (github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v')) && 3 || 1 }}
         run: scripts/ci/run-tests.sh timeout ${{ env.test_timeout || '35m' }} ./simplex-chat-test
+
+      - name: Run store tests
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' && matrix.postgres == true && needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.store-service == 'true' }}
+        timeout-minutes: 60
+        shell: bash
+        run: ./simplex-chat-test --fail-on=empty -m "Supporter badges" -m "SimpleX store service" -m "StoreService names"
 
       - name: Check generated files
         id: generated
@@ -692,11 +699,26 @@ jobs:
         shell: docker exec -t builder sh -eu {0}
         run: |
           cd apps/multiplatform
-          ./gradlew --no-daemon --max-workers=1 \
+          ./gradlew --no-daemon --max-workers=1 -Psimplex.assets.dir=../../assets \
             :common:desktopTest \
             :desktop:compileKotlinJvm -x :desktop:cmakeBuildAndCopy \
             :android:compileGoogleDebugKotlin \
             :android:testFossDebugUnitTest
+
+      - name: Compare desktop snapshots
+        id: snapshots
+        if: ${{ !cancelled() && hashFiles('apps/multiplatform/common/build/snapshots/index-desktop.json') != '' }}
+        shell: bash
+        run: python3 scripts/ci/snapshots-compare.py apps/multiplatform/common/src/desktopTest/snapshots apps/multiplatform/common/build/snapshots apps/multiplatform/common/build/snapshots-diff
+
+      - name: Upload desktop snapshots
+        if: ${{ !cancelled() && steps.snapshots.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-snapshots-ubuntu-${{ matrix.os }}
+          path: |
+            apps/multiplatform/common/build/snapshots
+            apps/multiplatform/common/build/snapshots-diff
 
       - name: Setup Node.js
         id: setup-node
@@ -987,175 +1009,6 @@ jobs:
           GH_TOKEN: ${{ secrets.NODEJS_REPO_TOKEN }}
           TAG: ${{ needs.maybe-release.outputs.libs_tag }}
         run: gh release upload "$TAG" postgres-libs/*.zip --clobber --repo "${{ github.repository }}-libs"
-
-# =============================
-#   Store service on Postgres
-# =============================
-
-# Production runs the store service on PostgreSQL only, so its tests run on Postgres when a pull request changes it, and on every manual run.
-  test-store-postgres:
-    name: "ubuntu-22.04-x86_64 (store service, Postgres), GHC: ${{ needs.variables.outputs.GHC_VER }}"
-    needs: [maybe-release, variables]
-    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.maybe-release.outputs.haskell == 'true'
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: read
-      packages: read
-    env:
-      image_cache: ghcr.io/${{ github.repository_owner }}/simplex-chat-build-cache:22.04-x86_64-ghc${{ needs.variables.outputs.GHC_VER }}
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-store-postgres
-      cancel-in-progress: true
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v3
-        with:
-          fetch-depth: 2
-
-      # a pull request's checkout is the merge commit, whose first parent is the base; a manual run's is not, so it always tests
-      - name: Check store changes
-        id: store
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git diff --quiet HEAD^1 HEAD -- \
-            apps/simplex-store-service tests/Bots/StoreService tests/Test.hs src/Simplex/Chat/PaymentService src/Simplex/Chat/Badges \
-            cabal.project simplex-chat.cabal .github/workflows/build.yml; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Get UID and GID
-        if: steps.store.outputs.changed
-        id: ids
-        run: |
-          echo "uid=$(id -u)" >> $GITHUB_OUTPUT
-          echo "gid=$(id -g)" >> $GITHUB_OUTPUT
-
-      - name: Free disk space
-        if: steps.store.outputs.changed
-        shell: bash
-        run: ./scripts/ci/linux_util_free_space.sh
-
-      - name: Set up Docker Buildx
-        if: steps.store.outputs.changed
-        uses: simplex-chat/docker-setup-buildx-action@v3
-
-      - name: Log in to GitHub Container Registry
-        if: steps.store.outputs.changed
-        shell: bash
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-      - name: Compute image cache week
-        if: steps.store.outputs.changed
-        id: week
-        run: |
-          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
-          echo "previous=$(date -u -d '7 days ago' +%G-W%V)" >> "$GITHUB_OUTPUT"
-
-      # reads the image layers that build-linux writes on master
-      - name: Build and cache Docker image
-        if: steps.store.outputs.changed
-        uses: simplex-chat/docker-build-push-action@v6
-        with:
-          context: .
-          load: true
-          file: Dockerfile.build
-          tags: build/22.04:latest
-          build-args: |
-            TAG=22.04
-            HASH=sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5
-            GHC=${{ needs.variables.outputs.GHC_VER }}
-            USER_UID=${{ steps.ids.outputs.uid }}
-            USER_GID=${{ steps.ids.outputs.gid }}
-          cache-from: |
-            type=registry,ref=${{ env.image_cache }}-${{ steps.week.outputs.week }}
-            type=registry,ref=${{ env.image_cache }}-${{ steps.week.outputs.previous }}
-
-      # the parallel test suites open more connections than the default 100
-      - name: Start PostgreSQL
-        if: steps.store.outputs.changed
-        shell: bash
-        run: |
-          docker run -d --name postgres --network host -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17 \
-            -c listen_addresses=127.0.0.1 -c max_connections=1500
-          for _ in $(seq 60); do
-            docker exec postgres pg_isready -q -h 127.0.0.1 && exit 0
-            sleep 1
-          done
-          docker logs postgres
-          exit 1
-
-      # the tests' connection string names no host, so PGHOST points it at the server
-      - name: Start container
-        if: steps.store.outputs.changed
-        shell: bash
-        run: |
-          mkdir -p ~/.cabal
-          docker run -t -d \
-            --name builder \
-            --network host \
-            -e CABAL_DIR=/home/builder/.cabal \
-            -e PGHOST=127.0.0.1 \
-            -e LANG=C.UTF-8 \
-            -v ~/.cabal:/home/builder/.cabal \
-            -v /home/runner/work/_temp:/home/runner/work/_temp \
-            -v ${{ github.workspace }}:/project \
-            build/22.04:latest
-
-      - name: Compute cache key prefix
-        if: steps.store.outputs.changed
-        id: keys
-        run: |
-          toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
-          echo "deps=deps-ubuntu-22.04-x86_64-postgres-tests-ghc${{ needs.variables.outputs.GHC_VER }}-$toolchain" >> "$GITHUB_OUTPUT"
-
-      - name: Restore dependencies from cache
-        if: steps.store.outputs.changed
-        id: restore-deps
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.cabal/store
-          key: ${{ steps.keys.outputs.deps }}-${{ env.branch }}-${{ github.sha }}
-          restore-keys: |
-            ${{ steps.keys.outputs.deps }}-${{ env.branch }}-
-            ${{ steps.keys.outputs.deps }}-
-
-      - name: Prepare cabal.project.local
-        if: steps.store.outputs.changed
-        shell: bash
-        run: |
-          echo "ignore-project: False"    >> cabal.project.local
-          echo "package direct-sqlcipher" >> cabal.project.local
-          echo "    flags: +openssl"      >> cabal.project.local
-
-      - name: Build tests
-        if: steps.store.outputs.changed
-        shell: docker exec -t builder sh -eu {0}
-        run: |
-          cabal update
-          cabal build -j --enable-tests ${{ env.ghc_options }} --constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres' simplex-chat-test
-
-      - name: Compute dependency cache key
-        if: steps.store.outputs.changed
-        id: hash-deps
-        shell: bash
-        run: echo "hash=$(ls ~/.cabal/store/ghc-*/ | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-
-      - name: Save dependencies to cache
-        if: steps.store.outputs.changed && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.keys.outputs.deps, env.branch, steps.hash-deps.outputs.hash)
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.cabal/store
-          key: ${{ steps.keys.outputs.deps }}-${{ env.branch }}-${{ steps.hash-deps.outputs.hash }}
-
-      - name: Run store tests
-        if: steps.store.outputs.changed
-        timeout-minutes: 60
-        shell: docker exec -t builder sh -eu {0}
-        run: |
-          test=$(cabal list-bin --constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres' simplex-chat-test | tail -n 1)
-          "$test" --fail-on=empty -m "Supporter badges" -m "SimpleX store service" -m "StoreService names"
 
 # =================================
 #      Linux PostgreSQL Tests
@@ -1693,11 +1546,13 @@ jobs:
 
   ios-sim:
     needs: maybe-release
-    if: needs.maybe-release.outputs.ios-sim == 'true'
+    if: needs.maybe-release.outputs.ios-sim == 'true' || ((needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.core_changed == 'true') && github.event_name != 'push')
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/ios-sim.yml
+    with:
+      previews: ${{ needs.maybe-release.outputs.ios-sim != 'true' }}
 
 # =========================
 #      Windows Build
@@ -2218,7 +2073,7 @@ jobs:
             --types "$TYPES" --nodejs "$NODEJS" --mcp "$MCP" --python "$PYTHON"
 
   all-ok:
-    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-postgres, test-store-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
+    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
     if: always()
     runs-on: ubuntu-latest
     steps:

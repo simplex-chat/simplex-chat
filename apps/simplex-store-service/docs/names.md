@@ -25,6 +25,8 @@
    10. [A registered name's links edited](#310-a-registered-names-links-edited)
    11. [Service start](#311-service-start)
    12. [A card dispute or a refund](#312-a-card-dispute-or-a-refund)
+   13. [A request of the new form](#313-a-request-of-the-new-form)
+   14. [A paid order waiting for its invoice](#314-a-paid-order-waiting-for-its-invoice)
 4. [The life of an order](#4-the-life-of-an-order)
 
 ---
@@ -94,9 +96,11 @@ How a request flows:
 | Part | Role | Source |
 |---|---|---|
 | Startup | `store_service.ini` is parsed, the database lock taken, and the node's chain id and the issuer key checked; then the chat core is started. In its callback the providers, the names environment and the web environment are built, the managed group resolved, and all lanes started together. Without `--service-config` only the chat side and the badge request lanes run. | [`Main.hs:16-29`](../Main.hs#L16-L29), [`Service.hs:259-347`](../src/StoreService/Service.hs#L259-L347) |
-| Web API | Warp listeners on `[listener] host`: `badges_port` (8080) always, `names_port` (8081) with `[names]` and `serve_webapp = on`; with `metrics_port`, a listener on `127.0.0.1` for `/metrics` alone. `/api/*` and both webhooks are answered on every port but the metrics one. Per-client limits a minute: read 60, search 30, preview 20, code 10, records 10, create 5, find 5. Checkouts that reach a provider: 5 a minute per IPv4 /24 or IPv6 /48, and 60 card and 30 BTCPay a minute for all clients together. At most 500 long polls are held at once, each up to 30 s. | [`Web/Server.hs:121-151`](../src/StoreService/Web/Server.hs#L121-L151), [`Web/Server.hs:563-586`](../src/StoreService/Web/Server.hs#L563-L586), [`Config.hs:511-520`](../src/StoreService/Config.hs#L511-L520), [`Web/Names.hs:28-51`](../src/StoreService/Web/Names.hs#L28-L51), [`Web/Http.hs:111-161`](../src/StoreService/Web/Http.hs#L111-L161), [`Web/Http.hs:227-230`](../src/StoreService/Web/Http.hs#L227-L230) |
-| Order handlers | An order is placed in one of two ways: a paid invoice or a prepaid code. The owner's signature and the timestamp are checked before its handler is called; then the duration, the terms and an available name are checked, then the chain price for a paid order, then the owner's signed registration and terms acceptance. The order is written with them in one transaction, in which the same wallet's overdue orders for that name are closed. | [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs) `legacyNameInvoiceHandler`, `nameInvoiceHandler`, `legacyCodeOrderHandler`, `codeOrderHandler`, [`Names/Orders.hs`](../src/StoreService/Names/Orders.hs) `placeOrder` |
+| Web API | Warp listeners on `[listener] host`: `badges_port` (8080) always, `names_port` (8081) with `[names]` and `serve_webapp = on`; with `metrics_port`, a listener on `127.0.0.1` for `/metrics` alone. `/api/*` and both webhooks are answered on every port but the metrics one. Per-client limits a minute, each counting one IPv4 /24 or IPv6 /48 network: names 240, read 120, config 120, search 60, session 50, preview 40, code 20, create 20, records 20, find 10. Checkouts that reach a provider: 5 a minute per network, and 60 card and 30 BTCPay a minute for all clients together. At most 1000 long polls are held at once, each up to 30 s. | [`Web/Server.hs:121-151`](../src/StoreService/Web/Server.hs#L121-L151), [`Web/Server.hs:563-586`](../src/StoreService/Web/Server.hs#L563-L586), [`Config.hs:511-520`](../src/StoreService/Config.hs#L511-L520), [`Web/Names.hs:28-51`](../src/StoreService/Web/Names.hs#L28-L51), [`Web/Http.hs:111-161`](../src/StoreService/Web/Http.hs#L111-L161), [`Web/Http.hs:227-230`](../src/StoreService/Web/Http.hs#L227-L230) |
+| Order handlers | An order is placed in one of two ways: a paid invoice or a prepaid code. The owner's signature and the timestamp are checked before its handler is called; then the duration, the terms and an available name are checked, then the chain price for a paid order, then the owner's signed registration and terms acceptance. The order is written with them in one transaction, in which the same wallet's overdue orders for that name are closed. With `[names] sale_start`, a paid order waits without an invoice while it may not have one yet (3.14). | [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs) `legacyNameInvoiceHandler`, `nameInvoiceHandler`, `legacyCodeOrderHandler`, `codeOrderHandler`, [`Names/Orders.hs`](../src/StoreService/Names/Orders.hs) `placeOrder` |
+| Invoice queue | With `codes_only` off, and `[names] sale_start` or waiting orders at start: one loop. Each pass takes the earliest waiting orders that may have invoices, `invoices_at_once` of them, past the ones whose invoice was not made in the last minute, and makes their invoices together, within the 60 card and 30 BTCPay invoices a minute for all clients. A pass follows at once after progress, after 1 s when no order may have an invoice yet, after 5 s when nothing moved, and after the ceiling's wait when an invoice meets it. | [`Web/Names/Queue.hs`](../src/StoreService/Web/Names/Queue.hs) `runInvoiceQueue`, [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs) `invoiceWaiting` |
 | Registration and owner handlers | The registration view, held on its version; the reveal; `/retry`; find by the owner's signature; the selection of a name after a reset. | [`Web/Names/Registration.hs:45-140`](../src/StoreService/Web/Names/Registration.hs#L45-L140), [`Web/Names/Owner.hs:44-152`](../src/StoreService/Web/Names/Owner.hs#L44-L152), [`Names/Reveal.hs:103-145`](../src/StoreService/Names/Reveal.hs#L103-L145), [`Names/View.hs:81-176`](../src/StoreService/Names/View.hs#L81-L176) |
+| New form | One `POST /api/names` per command, over a session from `POST /api/session`, signed by a request key the name key binds; checked before the handlers of the old requests, which it calls with the binding's owner (3.13). | [`Web/Names.hs`](../src/StoreService/Web/Names.hs) `nameRequest`, [`Web/Server.hs`](../src/StoreService/Web/Server.hs) `namesHandler`, [`Names/Signatures.hs`](../src/StoreService/Names/Signatures.hs) `checkBinding` |
 | Search handlers | Name status, price, terms, and records with link profiles; the terms text; the link preview; what an owner signs with an order. These handlers only read, except that a terms text fetched for the first time is stored. | [`Web/Names/Search.hs:53-154`](../src/StoreService/Web/Names/Search.hs#L53-L154), [`Names/Profiles.hs:221-271`](../src/StoreService/Names/Profiles.hs#L221-L271) |
 | Poller | One loop. A pass is run every `waiting_seconds` (3) while a page holds an invoice poll, else every `idle_seconds` (60), and webhook read hints are served between passes. Invoices are settled, overdue ones expired 10 minutes past their window, late money credited, and unpaid orders deleted daily, 30 days after their invoice expired. | [`Poller.hs:62-76`](../src/StoreService/Poller.hs#L62-L76), [`Poller.hs:148-168`](../src/StoreService/Poller.hs#L148-L168), [`Poller.hs:559-598`](../src/StoreService/Poller.hs#L559-L598), [`Orders.hs:95-275`](../src/StoreService/Orders.hs#L95-L275), [`Names/LateCredits.hs:50-72`](../src/StoreService/Names/LateCredits.hs#L50-L72) |
 | Names worker | A thread is started by a scan every 5 s for each order in `queued`, `committing`, `committed` or `registering`: commit, terms acceptance relay, register with the stored reveal or wait for a new one, and the outcome judged from chain state. A month pass every 5 minutes fails each order unregistered a calendar month after the selection of its name. An hourly sweep sets `ended` each registered order whose registration was ended in its dispute period (`sweepEndedRegistrations`). | [`Names/Worker.hs:115-401`](../src/StoreService/Names/Worker.hs#L115-L401), [`Names/Worker.hs:503-522`](../src/StoreService/Names/Worker.hs#L503-L522) |
@@ -106,7 +110,7 @@ How a request flows:
 | In-memory coordination | Waiters: invoice status and payments. Phases: registration versions. Locks: one writer at a time per label hash, prepaid code and balance. Read hints: up to 256 webhook reads queued for the poller. | [`Waiters.hs:14-91`](../src/StoreService/Waiters.hs#L14-L91), [`Names/Phases.hs:15-65`](../src/StoreService/Names/Phases.hs#L15-L65), [`Names/Turns.hs:3-69`](../src/StoreService/Names/Turns.hs#L3-L69), [`Poller.hs:88-108`](../src/StoreService/Poller.hs#L88-L108) |
 | Chat core | The SimpleX chat controller with the bot user: the bot address for badge requests, the managed group's messages, and the link data of link profiles. Every chat event is read from `outputQ` by one reader. | [`Service.hs:293-313`](../src/StoreService/Service.hs#L293-L313), [`Service.hs:636-645`](../src/StoreService/Service.hs#L636-L645), [`Names/Profiles.hs:276-282`](../src/StoreService/Names/Profiles.hs#L276-L282) |
 | Badge request lanes | Badge requests on the bot address, present before this PR: three lanes, each answer sent as `APISendServiceResponse`. | [`Service.hs:572-657`](../src/StoreService/Service.hs#L572-L657) |
-| Group lane | With `[group]`: one managed group. `/issue`, `/issue name` included, and `/bulk` are taken from moderators, `/revoke` from admins, `/balance`, `/record_refund` and `/close` from owners; `/bulk` issues badge codes only. A name code command is refused once the name codes the group issued in the last 24 hours would pass 10. `/balance`, `/record_refund` and `/close` run the console's handlers in the service's locks, with the console's chain client. Once the first promotion was attempted, every joiner waits for a moderator's review, decided when the join request arrives. | [`Group.hs:91-346`](../src/StoreService/Group.hs#L91-L346), [`Group/Command.hs:65-90`](../src/StoreService/Group/Command.hs#L65-L90), [`Group/Command.hs:275-282`](../src/StoreService/Group/Command.hs#L275-L282), [`Service.hs:414-418`](../src/StoreService/Service.hs#L414-L418) |
+| Group lane | With `[group]`: one managed group. `/issue`, `/issue name` included, and `/bulk` are taken from moderators, `/revoke` from admins, `/balance`, `/record_refund`, `/close` and `/sale` from owners; `/bulk` issues badge codes only. A name code command is refused once the name codes the group issued in the last 24 hours would pass 10. `/balance`, `/record_refund` and `/close` run the console's handlers in the service's locks, with the console's chain client. Once the first promotion was attempted, every joiner waits for a moderator's review, decided when the join request arrives. | [`Group.hs:91-346`](../src/StoreService/Group.hs#L91-L346), [`Group/Command.hs:65-90`](../src/StoreService/Group/Command.hs#L65-L90), [`Group/Command.hs:275-282`](../src/StoreService/Group/Command.hs#L275-L282), [`Service.hs:414-418`](../src/StoreService/Service.hs#L414-L418) |
 | Console | The same binary under `--run-cli`, or `--execute` for one command, while the service is stopped: the terminal chat and the badge request lanes only, with `//issue`, `//issue name`, `//revoke`, `//balance`, `//record_refund` and `//close`. They are read by the group's grammar, with a payment status in place of `uses`, and run by the group's dispatch, without its tracker and its daily cap; `//issue name` and `//close` are refused without `[names]`. `//close` reads the chain through a client of its own, made at start with `[names]`. | [`Main.hs:23-29`](../Main.hs#L23-L29), [`Service.hs:365-418`](../src/StoreService/Service.hs#L365-L418), [`Group/Command.hs:72-118`](../src/StoreService/Group/Command.hs#L72-L118), [`Group.hs:324-346`](../src/StoreService/Group.hs#L324-L346) |
 | PostgreSQL | One database (`BADGE_DB_CONN`) with the chat core's schema and the `sx_badge_service_` tables. Names tables: prepaid codes, registrations, balances, name invoices, late credits, record edits and their changes, transactions, terms texts; the one names migration also adds the product and the provider reference to the generic invoices. A registration's primary key is an integer, `name_registration_id`, by which orders of one second are told apart, newest first; its public id `registration_id` is unique, and the other tables reference it. Partial unique indexes admit one active order (`live = 1`) per commitment and per owner and label hash. | [`Store/Postgres/Migrations.hs:276-506`](../src/StoreService/Store/Postgres/Migrations.hs#L276-L506), [`compose.yml:16`](../../../scripts/store-service/compose.yml#L16) |
 | Names page | simplex.domains, in the submodule `apps/simplex-domains`, outside this checkout. `/api/*` is called on its own origin, and the owner's EIP-191 and EIP-712 signatures are sent from it. | [`.gitmodules:4-7`](../../../.gitmodules#L4-L7), [`Web/Names.hs:28-44`](../src/StoreService/Web/Names.hs#L28-L44) |
@@ -344,7 +348,7 @@ sequenceDiagram
 
 Notes:
 
-- Only the label's hash and length are sent ([`Web/Names/Search.hs:53-57`](../src/StoreService/Web/Names/Search.hs#L53-L57)). 30 a minute per client are allowed for searches and terms reads together; chain reads are run for at most 16 searches at once, for all clients together, and a 17th is answered `429` ([`Web/Names.hs:34-36`](../src/StoreService/Web/Names.hs#L34-L36), [`Web/Http.hs:128-149`](../src/StoreService/Web/Http.hs#L128-L149)).
+- Only the label's hash and length are sent ([`Web/Names/Search.hs:53-57`](../src/StoreService/Web/Names/Search.hs#L53-L57)). 60 a minute per client network are allowed for searches and terms reads together; chain reads are run for at most 16 searches at once, for all clients together, and a 17th is answered `429` ([`Web/Names.hs:34-36`](../src/StoreService/Web/Names.hs#L34-L36), [`Web/Http.hs:128-149`](../src/StoreService/Web/Http.hs#L128-L149)).
 - The owner and resolver are read from the registry for a name registered or in its grace period (`nameExpires` plus `GRACE_PERIOD` not before the latest block's time); for any other name `reservedNames` is read ([`Names/Contracts.hs:149-162`](../src/StoreService/Names/Contracts.hs#L149-L162)).
 - An available name's price is `rentPriceUSD` for its paid years; a price under `min_price_cents_per_year` times those years fails the search with `503 provider_unavailable` ([`Names/Contracts.hs:190-202`](../src/StoreService/Names/Contracts.hs#L190-L202)).
 - A name shown available on chain while an order here holds it, its register in flight included, is answered `taken`, without a price, owner or records; a reserved name is answered `reserved` ([`Web/Names/Search.hs:66-72`](../src/StoreService/Web/Names/Search.hs#L66-L72), [`Web/Names/Search.hs:97-98`](../src/StoreService/Web/Names/Search.hs#L97-L98)).
@@ -462,7 +466,7 @@ sequenceDiagram
 
 Notes:
 
-- The signature and a timestamp within 600 s are checked; an owner without orders is answered an empty list. 5 finds a minute are allowed per client ([`Web/Names.hs:38`](../src/StoreService/Web/Names.hs#L38), [`Web/Names/Owner.hs:51-99`](../src/StoreService/Web/Names/Owner.hs#L51-L99), [`Names/Registration.hs:386-387`](../src/StoreService/Names/Registration.hs#L386-L387), [`Names/Store.hs:1038-1062`](../src/StoreService/Names/Store.hs#L1038-L1062)).
+- The signature and a timestamp within 600 s are checked; an owner without orders is answered an empty list. 10 finds a minute are allowed per client network ([`Web/Names.hs:38`](../src/StoreService/Web/Names.hs#L38), [`Web/Names/Owner.hs:51-99`](../src/StoreService/Web/Names/Owner.hs#L51-L99), [`Names/Registration.hs:386-387`](../src/StoreService/Names/Registration.hs#L386-L387), [`Names/Store.hs:1038-1062`](../src/StoreService/Names/Store.hs#L1038-L1062)).
 - Each order's `phase` is its stored phase, `closed` for an unpaid order whose invoice closed.
 
 ---
@@ -584,7 +588,7 @@ sequenceDiagram
 Notes:
 
 - `SetText` is signed in the EIP-712 domain `SimplexResolver`; the signer must be the registry's owner of a name on the default resolver, and the first nonce the owner's current resolver nonce, which the search answers as `found.records.nonce`; another first nonce is answered `409 stale_nonce`, and any other refusal `400 bad_request` ([`Names/Registration.hs:83-84`](../src/StoreService/Names/Registration.hs#L83-L84), [`Names/Records.hs:185-199`](../src/StoreService/Names/Records.hs#L185-L199), [`Web/Names/Search.hs:105`](../src/StoreService/Web/Names/Search.hs#L105)).
-- Edits relayed per name are bounded by `record_edits_per_year` (default 3, from 1 to 100) in any 365 days, and every stored edit is counted, a reverted one too; at most 10 are relayed per name an hour, and 10 requests are accepted a minute per client ([`Names/Records.hs:112-151`](../src/StoreService/Names/Records.hs#L112-L151), [`Config.hs:286-289`](../src/StoreService/Config.hs#L286-L289), [`Web/Http.hs:149`](../src/StoreService/Web/Http.hs#L149)).
+- Edits relayed per name are bounded by `record_edits_per_year` (default 3, from 1 to 100) in any 365 days, and every stored edit is counted, a reverted one too; at most 10 are relayed per name an hour, and 20 requests are accepted a minute per client network ([`Names/Records.hs:112-151`](../src/StoreService/Names/Records.hs#L112-L151), [`Config.hs:286-289`](../src/StoreService/Config.hs#L286-L289), [`Web/Http.hs:149`](../src/StoreService/Web/Http.hs#L149)).
 - The earliest deadline must be more than 600 s past the latest block's time ([`Names/Records.hs:126-129`](../src/StoreService/Names/Records.hs#L126-L129), [`Names/Records.hs:185-199`](../src/StoreService/Names/Records.hs#L185-L199)).
 - Two changes are sent in one `multicall`, and both or neither are applied ([`Names/Registration.hs:205-207`](../src/StoreService/Names/Registration.hs#L205-L207), [`Names/Records.hs:399-408`](../src/StoreService/Names/Records.hs#L399-L408)).
 - An edit whose transactions were all dropped is judged from receipts, the owner's resolver nonce and the records, then resent before its deadline or settled ([`Names/Records.hs:293-356`](../src/StoreService/Names/Records.hs#L293-L356)). The records are read from the chain at the next search ([`Names/Contracts.hs:165-177`](../src/StoreService/Names/Contracts.hs#L165-L177)).
@@ -673,6 +677,65 @@ Notes:
 - The register's save locks the order's row at the version the worker read, in the transaction that saves the transaction, and the reversal locks the row before it reads the order's transactions, so a register is saved and sent only for an order not cancelled ([`Names/Sender.hs`](../src/StoreService/Names/Sender.hs) `submitTransactionIf`, [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs) `sendRegister`).
 - A cancelled order's view reads `{"type": "closed", "closedBy": "reversed"}` ([`Names/Balances.hs`](../src/StoreService/Names/Balances.hs) `reverseOrder`).
 
+### 3.13 A request of the new form
+
+The page asks for a session once a load and sends each command as one `POST /api/names`, signed by a request key that the owner's name key binds. The old requests keep their paths, payloads and answers.
+
+```mermaid
+sequenceDiagram
+  participant P as Names page
+  participant W as Web API
+  participant H as Handlers
+  P->>W: POST /api/session
+  W-->>P: 200: session
+  P->>P: name key signs "SimpleX names binding" and the binding (EIP-191)
+  P->>W: POST /api/names: binding, command#59; headers SimpleX-Session, SimpleX-Signature
+  W->>W: the route's limit, session, body, the command's limit, binding, signature
+  W->>H: the command, from the binding's owner
+  H-->>P: the answer of the command's old request
+```
+
+Notes:
+
+- A session is 32 random bytes held in memory and ended 3600 s after its last request; with 32768 held, the less recently used half is ended first. 50 sessions a minute are allowed per client network. A missing, unknown or ended session is answered `401 session_expired` ([`Web/Http.hs`](../src/StoreService/Web/Http.hs) `newSession`, `liveSession`).
+- The binding is `smpEncode (owner, key, EncList keyScope, expires, signature)`, sent as its `StrEncoding`, `key` an Ed25519 public key. The name key signs `"SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, expires)` as an EIP-191 message. A malformed binding, or one expired, expiring more than 86400 s ahead, not signed by its owner, or whose scope excludes the command, is answered `400 bad_request`; the request's command is answered for the binding's owner. The scope's tags are `order`, `codeOrder`, `find`, `read` (both reads), `selectName`, `reveal`, `retry` and `cancel`; an empty scope allows every command, and a tag this service does not know allows none ([`Names/Signatures.hs`](../src/StoreService/Names/Signatures.hs) `checkBinding`).
+- The request key signs `"SimpleX names request" <> smpEncode (session, "POST", path, Large body)`, the body's exact bytes, with Ed25519; the signature is sent in `SimpleX-Signature` as its `StrEncoding` (`requestMessage`).
+- Every request takes one token of the route's limit, 240 a minute per client network, before its body is read; for a malformed request, the parser's message is logged, cut to 120 characters and escaped ([`Web/Http.hs`](../src/StoreService/Web/Http.hs) `namesLimit`).
+- `command` is tagged by `type`: `order`, `codeOrder`, `find`, `readRegistration`, `readInvoice`, `selectName`, `reveal`, `retry`, `cancel`. Each takes the rate limit and the handler of its old request; a read's `wait` is an invoice status, and another value is answered `400 bad_request`; a command about an order of another owner is answered `404 not_found`, as an unknown id ([`Web/Names.hs`](../src/StoreService/Web/Names.hs) `nameRequest`, [`Web/Server.hs`](../src/StoreService/Web/Server.hs) `namesHandler`, [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs) `ownedBy`).
+
+### 3.14 A paid order waiting for its invoice
+
+With `[names] sale_start` set, paid orders are taken from `presale_hours` before the start and wait without an invoice. Once the sale is open, the invoice queue makes their invoices in the order they were placed. A tester's order, sent with a token from `testing_tokens`, is taken at any time, and gets its invoice from its own opening time, `testingOpensAt`, or at once without it. Code orders never wait.
+
+```mermaid
+sequenceDiagram
+  participant P as Names page
+  participant W as Web API
+  participant Q as Invoice queue
+  participant B as BTCPay or Stripe
+  participant O as Owners, in the group
+  P->>W: order, optional testingToken and testingOpensAt
+  W-->>P: 200: registrationId, the order waiting
+  P->>W: readRegistration, seenVersion
+  O->>W: /sale on
+  Q->>Q: each pass: the sale open, or testers' orders past their opening time
+  Q->>B: create invoice, invoices_at_once at a time
+  Q->>Q: the order unpaid, with its invoice, version published
+  W-->>P: the view: unpaid
+```
+
+Notes:
+
+- An order is refused `403 codes_only` under `codes_only = on`, and before the presale without a tester's token; a token that is not in `testing_tokens`, or any token past 20 testers' orders since the service started, counts as none. It gets its invoice at once when the sale is open, or a tester's order is past its opening time, and no order waits; an order that then meets the invoice ceiling waits instead of `429`. Else it waits, after the per-network checkout limit, 5 a minute, while fewer than 7 orders from its address (an IPv4 address or an IPv6 /64) and fewer than 100 from its network (an IPv4 /24 or an IPv6 /48) wait, counted in memory, else `429 rate_limited`. An order for a method no provider serves is refused `503 provider_unavailable` (`orderGate` in [`Names/Sale.hs`](../src/StoreService/Names/Sale.hs), `nameInvoiceHandler` in [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs)).
+- A new invoice order of the same owner and name while its order waits changes that order in place, its method included, and keeps its place in the queue; the answer is the waiting order's `{"registrationId"}` (`rechooseWaiting` in [`Names/Store.hs`](../src/StoreService/Names/Store.hs)).
+- The sale is open past `sale_start` while `/sale` is on. `/sale on` and `/sale off` are taken at any time; `/sale` alone answers the sale's state, the presale and sale times, the count of testers, `codes_only`, and the counts of waiting and unpaid orders. The switch is kept in `sx_badge_service_name_sale`, on at the start. Invoices already made stay payable whatever the switch (`runSaleCmd` in [`Service.hs`](../src/StoreService/Service.hs)).
+- A tester's order keeps the tester's name and its opening time, `tester` and `tester_opens_at`. While the sale is not open, the queue takes testers' orders past their opening time whose tester is still in `testing_tokens` (`queuePass` in [`Web/Names/Queue.hs`](../src/StoreService/Web/Names/Queue.hs)).
+- The queue runs with `codes_only = off`, while `sale_start` is set or waiting orders exist at start; without `sale_start` it invoices them as in an open sale, whatever `/sale`. A pass waits 1 s when no order may have an invoice yet, 0 after progress, 5 s when nothing moved, and the ceiling's wait when an invoice meets it. An order whose invoice is not made is tried again a minute later, and the queue invoices the next orders meanwhile; a failure of one order is logged and kept to the same minute (`runInvoiceQueue`, `queuePass`).
+- A waiting order is live and holds no name: other buyers' orders of the name wait or are invoiced too, and the first payment holds it. When an order holds the name, by its payment, by a code or as the name selected for it, the name's waiting orders are closed as cancelled, with the open invoices of its other orders (`cancelNameInvoices` in [`Orders.hs`](../src/StoreService/Orders.hs)). At its turn, an order whose name is in `unavailable_file` is closed as unavailable, and one whose name is held here or not available on chain as cancelled (`invoiceWaiting`). The invoice ceiling's token is taken after these checks.
+- `/unavailable <name>` closes at once the waiting orders of the names it matches, `closedBy` `unavailable`, and publishes their versions; its reply lists the sold names apart from the waiting orders it closed (`closeUnavailableWaiting` in [`Names/Orders.hs`](../src/StoreService/Names/Orders.hs)).
+- The answer to a waiting order is `{"registrationId": ...}`, as to a code order, and an exact resend answers it again. Its view's phase is `{"type": "waiting", "place": n, "waiting": m}`, its place counted among all waiting orders in the order they were placed (`phaseView` in [`Names/View.hs`](../src/StoreService/Names/View.hs)). A view's `payment` gives `invoiceId` once the order has an invoice (`paidWith`).
+- `GET /api/config` answers `names.sale`: `presaleAt`, `opensAt`, `open`, and the count of waiting orders `waiting`, read from the queue's last pass with the orders placed since, under its own limit, 120 a minute per network (`siteConfig` in [`Web/Server.hs`](../src/StoreService/Web/Server.hs)).
+
 ---
 
 ## 4. The life of an order
@@ -681,6 +744,7 @@ Every state of a name order and every transition between them. An order is held 
 
 ```mermaid
 stateDiagram-v2
+  state "waiting: no invoice" as waiting
   state "unpaid" as unpaid
   state "closed: expired, cancelled or reversed" as closed
   state "queued" as queued
@@ -730,11 +794,15 @@ stateDiagram-v2
   registering --> ended: T28
   failed --> ended: T29
   registered --> ended: T30
+  [*] --> waiting: T31
+  waiting --> unpaid: T32
+  waiting --> closed: T33, T34
+  waiting --> waiting: T35
 ```
 
 | | From → to | Trigger | Effect |
 |---|---|---|---|
-| T1 | start → unpaid | An invoice order by card, BTC or XMR. | An invoice is opened at the provider. It holds only its price. A held name is refused `name_taken` (`placeOrder`). |
+| T1 | start → unpaid | An invoice order by card, BTC or XMR, without `[names] sale_start`, or while it may have its invoice and no order waits (3.14). | An invoice is opened at the provider. It holds only its price. A held name is refused `name_taken` (`placeOrder`). |
 | T2 | start → queued | A code order. | The name is held and the month starts. The code is reserved. Other buyers' open invoices of the name are cancelled at their providers, then here (`announceHeld`). |
 | T3 | unpaid → queued | The invoice is paid in full, and no other order holds the name. | The name is held; `settled_at` and `selected_at` are the settlement's time. Other buyers' open invoices of the name are cancelled (`settleOrder`, `cancelNameInvoices`). |
 | T4 | unpaid → taken | The invoice is paid in full while another order holds the name. | The order is reset; its price is credited to its balance (`takenAtSettlement`). |
@@ -764,6 +832,11 @@ stateDiagram-v2
 | T28 | committed or registering → ended | As T16 for a mined register, but the registrar's `disputeUntil(id)` at the confirmed block is not the end the register set: its block's time plus the order's dispute days. | No expiry, dispute end or registration time is stored; a code is spent; logged at note (`checkLanded`), and reported in the managed group by the worker (`judge`). |
 | T29 | failed → ended | At support's close of a paid order, as T28. | No expiry, dispute end or registration time is stored; logged at note (`checkLanded`), and answered to support as ended (`closeOrderCmd` in [`Service.hs`](../src/StoreService/Service.hs)). |
 | T30 | registered → ended | The hourly sweep reads the registrar's `disputeUntil(id)` at the confirmed block other than the stored dispute end, for an order registered before that block whose dispute period has not ended or ended less than 7 days ago. | Logged at note and reported in the managed group (`sweepEndedRegistrations`). |
+| T31 | start → waiting | An invoice order with `[names] sale_start`, in the presale, while the sale is closed, while other orders wait, or when its invoice meets the ceiling; a tester's order before its opening time, from any time. | No invoice; the order holds only its price (`nameInvoiceHandler`). |
+| T32 | waiting → unpaid | The sale is open, or a tester's order is past its opening time, and the order is among the earliest `invoices_at_once` such waiting orders. | An invoice is opened at the provider, as in T1, and the version published (`runInvoiceQueue`, `invoiceWaiting`). |
+| T33 | waiting → closed, cancelled | Another order holds its name, by its payment, by a code or as the name selected for it; or at its turn, its name is held here or not available on chain. | As T6 (`cancelNameInvoices`, `invoiceWaiting`). |
+| T34 | waiting → closed, unavailable | `/unavailable` matches its name; or at its turn, its name is in `unavailable_file`. | The reveal removed, the version published (`closeUnavailableWaiting`, `invoiceWaiting`). |
+| T35 | waiting → waiting | A new invoice order of the same owner and name. | Its fields, method and order hash are the new order's; its place stays (`rechooseWaiting`). |
 
 The functions named are in [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs), [`Names/Orders.hs`](../src/StoreService/Names/Orders.hs), [`Orders.hs`](../src/StoreService/Orders.hs), [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs), [`Names/Store.hs`](../src/StoreService/Names/Store.hs), [`Names/Balances.hs`](../src/StoreService/Names/Balances.hs) and [`Names/LateCredits.hs`](../src/StoreService/Names/LateCredits.hs).
 

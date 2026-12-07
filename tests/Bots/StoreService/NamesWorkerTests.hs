@@ -11,8 +11,9 @@ import Bots.StoreService.NamesContractsTests (availableCall, maxCommitmentAgeCal
 import Bots.StoreService.NamesOrdersTests
 import Bots.StoreService.NamesOwnerTests (answerDisputeUntil, answerExpiry, answerFree, answerOwner, answerUnowned, byB, codeIn, committedPhase, dynamisOrder, failedPhase, labelBytes, ownerOfSelector, paidIn, rewrite, select, selectionOf, sentRegister, stored)
 import Bots.StoreService.NamesPhasesTests (held, prompt, registrationPath, woken)
-import Bots.StoreService.NamesStoreTests (hashFixture, reveal)
-import Bots.StoreService.WebTests (answerOf, blockedInSTM, capturingStderr, fieldOf, jsonObject, lengthOf, phaseOf, phaseValue, refusedWith, renameTable, statusOf, storeFixture, stubCalls, webGet, withApp)
+import Bots.StoreService.NamesRevealTests (channelLink)
+import Bots.StoreService.NamesStoreTests (hashFixture, ownerA, reveal)
+import Bots.StoreService.WebTests (answerOf, blockedInSTM, capturingStderr, fieldOf, jsonObject, lengthOf, phaseOf, phaseValue, refusedWith, renameTable, stableRegistration, statusOf, storeFixture, stubCalls, webGet, withApp)
 import Control.Applicative ((<|>))
 import Control.Arrow ((&&&))
 import Control.Concurrent (threadDelay)
@@ -24,7 +25,6 @@ import Control.Concurrent.STM (atomically, check, modifyTVar', newTVarIO, readTV
 import Control.Monad (forM_, replicateM_, void, when)
 import Data.ByteString (ByteString)
 import qualified Data.Aeson as J
-import qualified Data.Aeson.KeyMap as KM
 import Data.IORef (readIORef, writeIORef)
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing)
 import Data.Text (Text)
@@ -62,8 +62,9 @@ import StoreService.Providers (PaymentSignal (..), Received (..), Reversal (..))
 import StoreService.Store.Invoices (InvoiceRow (..), getInvoice)
 import StoreService.Web.Http (createLimit, holdMicros, readLimit)
 import StoreService.Web.Names (Route (..), namesApp)
+import StoreService.Web.Names.Orders (Requester (..))
 import StoreService.Web.Names.Owner (legacySelectNameHandler)
-import StoreService.Web.Names.Registration (registrationHandler, retryHandler)
+import StoreService.Web.Names.Registration (legacyRegistrationHandler, retryHandler)
 import StoreService.Web.Server (WebEnv (..), webApp)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -99,7 +100,7 @@ workerTests = describe "StoreService names: worker" $ do
   describe "register" $ do
     it "ends taken on a revert that names no error of the contracts while the name is not available, keeping a code reserved and no balance" testRevertTaken
     it "logs and reports an order taken on chain once, and none taken at settlement, alerting neither 3 hours after payment" testTakeReported
-    it "reports a registered name once, with its code or its payment" testRegisteredReported
+    it "reports a registered name once, as #name with a channel link and @name otherwise, with its code or its payment" testRegisteredReported
     it "waits while the name reads taken only above the confirmation depth, and ends taken once it reads so at the depth" testTakenAtDepth
     it "keeps the phase on NameNotAvailable while the name still reads available, as for a pending competitor" testPendingCompetitor
     it "stores each failed dry run, fails an order at the fifth for a permanent reason, keeping a code, and retries one without data past the lapse, storing it once" testRevertFailed
@@ -163,6 +164,7 @@ workerTests = describe "StoreService names: worker" $ do
   describe "retry" $ do
     it "refuses /retry of any order but a lapsed unsigned one with bad_request, a failed or signed one included, changing nothing, and answers an unknown order 404" testRetryNotFailed
     it "requeues a lapsed committed order, whose view says it lapsed, answering an old version at once after it and keeping its code" testRetryLapsed
+    it "requeues a lapsed committed order its owner retries in the new form" testRetryLapsedNewForm
     it "runs in the name's turn, answering registration_changed for an order whose name was selected meanwhile" testRetryInNameTurn
   describe "close" $ do
     it "closes a failed paid order taken, not live, its price credited and refunded, its reveal cleared, then refuses /retry, a selection of a name and a second refund, and accepts a new order for the name" testCloseFailed
@@ -198,8 +200,8 @@ withWorkerAs settings action = withOrders $ \open -> do
   let web = cWeb {weOrders = Just cOrders}
       routes path = registrationRoute path <|> codeRoutes cOrders (weProviders web) (weWaiters web) path
       registrationRoute = \case
-        ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler cOrders (weHttp web) holdMicros (RegistrationId rid)}
-        ["api", "registration", rid, "retry"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = retryHandler cOrders (RegistrationId rid)}
+        ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = legacyRegistrationHandler cOrders (weHttp web) holdMicros (RegistrationId rid)}
+        ["api", "registration", rid, "retry"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = const $ retryHandler cOrders RUnsigned (RegistrationId rid)}
         ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler cOrders (weProviders web) (weWaiters web) (RegistrationId rid)}
         _ -> Nothing
       app req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) routes req respond)
@@ -743,19 +745,23 @@ testRegisteredReported = do
   withWorker $ \w@W {wCtx = ctx} -> do
     (text, _) <- issueCode ctx 8 2 id
     r <- registrationById ctx =<< registered ctx text aliceOrder
-    reportsOf w r `shouldReturn` [registeredReport r "with a code"]
+    reportsOf w r `shouldReturn` [registeredReport r "@" "with a code"]
   withWorker $ \w@W {wCtx = ctx} -> do
     (invId, _) <- placed ctx aliceOrder
     settleNow ctx invId settled `shouldReturn` ISPaid
     r <- invoiceRegistration ctx invId
-    reportsOf w r `shouldReturn` [registeredReport r "$100.00 paid by btc"]
+    reportsOf w r `shouldReturn` [registeredReport r "@" "$100.00 paid by btc"]
+  withWorker $ \w@W {wCtx = ctx} -> do
+    (text, _) <- issueCode ctx 8 2 id
+    r <- registrationById ctx =<< registered ctx text aliceOrder {oChannel = Just channelLink}
+    reportsOf w r `shouldReturn` [registeredReport r "#" "with a code"]
   where
     reportsOf w@W {wCtx = Ctx {cOrders}, wSender} r = do
       reports <- newTVarIO []
       worker <- newWorker cOrders {oeReport = \t -> atomically $ modifyTVar' reports (t :)} wSender
       commitWaitRegister w {wWorker = worker} r
       readTVarIO reports
-    registeredReport NameRegistrationOrder {nrId = RegistrationId rid} how = "names worker: registration " <> rid <> " completed: alicebakery.simplex, " <> how
+    registeredReport NameRegistrationOrder {nrId = RegistrationId rid} sigil how = "names worker: registration " <> rid <> " completed: " <> sigil <> "alicebakery.simplex, " <> how
 
 testTakenAtDepth :: IO ()
 testTakenAtDepth = withWorker $ \w@W {wCtx = ctx@Ctx {cNode}} -> do
@@ -1664,7 +1670,7 @@ viewOf :: Ctx -> NameRegistrationOrder -> IO J.Object
 viewOf Ctx {cClient} NameRegistrationOrder {nrId} = webGet cClient (registrationPath nrId) >>= jsonObject
 
 viewFixture :: String -> Maybe J.Object -> IO ()
-viewFixture name view = storeFixture name 200 (J.Object . KM.insert "id" "registration" <$> view) Nothing
+viewFixture name view = storeFixture name 200 (J.Object . stableRegistration <$> view) Nothing
 
 testRetryNotFailed :: IO ()
 testRetryNotFailed = withWorker $ \W {wCtx = ctx} -> do
@@ -1681,6 +1687,16 @@ testRetryNotFailed = withWorker $ \W {wCtx = ctx} -> do
     (nrPhase r,) <$> retryOf ctx r `shouldReturn` (nrPhase r, refusedWith 400 "bad_request")
     stored ctx r `shouldReturn` r
   retryOf ctx queued {nrId = RegistrationId "t2Jk8RmQ4vXw9NcP3yLb6g"} `shouldReturn` refusedWith 404 "not_found"
+
+testRetryLapsedNewForm :: IO ()
+testRetryLapsedNewForm = withWorker $ \W {wCtx = ctx} -> do
+  (r, _) <- codeIn ctx 8 aliceOrder committedPhase
+  advance ctx $ day + 1
+  byA <- namesAs ctx keyA ownerA
+  let RegistrationId rid = nrId r
+  (status, v) <- byA ["type" J..= ("retry" :: Text), "registrationId" J..= rid]
+  (status, (`fieldOf` "phase") =<< v) `shouldBe` (200, Just $ phaseValue "queued" [])
+  nrPhase <$> stored ctx r `shouldReturn` OQueued
 
 testRetryLapsed :: IO ()
 testRetryLapsed = withWorker $ \w@W {wCtx = ctx@Ctx {cClient}} -> do

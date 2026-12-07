@@ -8,6 +8,7 @@ module StoreService.Orders
     settleOrder,
     cancelOpenInvoice,
     cancelNameInvoices,
+    closeWaiting,
     expireOverdue,
     publishRegistration,
     decide,
@@ -18,7 +19,7 @@ where
 
 import StoreService.Names.Phases (Phases, RegistrationId (..))
 import qualified StoreService.Names.Phases as Phases
-import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), LateSupport (..), NamePhase (..), NameRegistrationOrder (..), OrderPhase (..), VersionWrite (..), creditBalance, getRegistration, labelHolder, namePhase, openInvoicesOfHeldName, queueSettled, reversalRecorded, setLateSupport, setSettledAt, updateRegistration)
+import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), LateSupport (..), NamePhase (..), NameRegistrationOrder (..), OrderPhase (..), VersionWrite (..), creditBalance, getRegistration, labelHolder, namePhase, openInvoicesOfHeldName, queueSettled, reversalRecorded, setLateSupport, setSettledAt, updateRegistration, waitingOfHeldName)
 import StoreService.Providers (Confirmation (..), Confirmed (..), CryptoReceived (..), Funded (..), PaymentSignal (..), Provider (..), Received (..), providerErrorText, providerNamed, receivedAmount, receivedConfirmed)
 import StoreService.Store.Invoices (InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), currentSecond, expireOverdueInvoice, lockInvoice, markCodePaid, paymentHolds, paymentStatusText, settlementCodeHash, settlementInvoice, truncateToSecond, updateInvoiceStatus, upsertPayment)
 import StoreService.Waiters (Waiters, publish, publishPayment)
@@ -28,6 +29,7 @@ import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (forM_, when)
 import Data.ByteString (ByteString)
+import Data.Functor ((<&>))
 import Data.Int (Int64)
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
 import Data.Text (Text)
@@ -284,9 +286,16 @@ cancelOpenInvoice st waiters phases invId now = do
       _ -> Nothing
 
 cancelNameInvoices :: DBStore -> Waiters -> Maybe Phases -> [Provider] -> RegistrationId -> IO ()
-cancelNameInvoices st waiters phases providers rid =
+cancelNameInvoices st waiters phases providers rid = do
+  now <- currentSecond
+  closed <- withTransaction st $ \db -> waitingOfHeldName db rid >>= fmap catMaybes . mapM (closeHeld db now)
+  atomically $ mapM_ (publishRegistration phases) closed
   withTransaction st (`openInvoicesOfHeldName` rid) >>= mapM_ cancel
   where
+    closeHeld db now wid =
+      getRegistration db wid >>= \case
+        Just r@NameRegistrationOrder {nrPhase = OWaiting} -> fmap (wid,) <$> closeWaiting db ICCancelled now r
+        _ -> pure Nothing
     cancel (invId, provider, ref) = case providerNamed providers provider of
       Nothing -> uncancelled ref "no provider is configured for it"
       Just Provider {pCancelInvoice} ->
@@ -309,6 +318,12 @@ expireOverdue st waiters phases now cutoff = fmap catMaybes . mapM expire
         if moved then Just <$> closeInvoiceOrder db ICExpired invId now else pure Nothing
       forM_ expired $ \order -> atomically $ publish waiters invId ISExpired >> mapM_ (publishRegistration phases) order
       pure (invId <$ expired)
+
+closeWaiting :: DB.Connection -> InvoiceClose -> UTCTime -> NameRegistrationOrder -> IO (Maybe Int64)
+closeWaiting db reason now r =
+  updateRegistration db r {nrPhase = OClosed reason, nrReveal = Nothing} now <&> \case
+    Written v -> Just v
+    _ -> Nothing
 
 publishRegistration :: Maybe Phases -> (RegistrationId, Int64) -> STM ()
 publishRegistration phases (rid, v) = mapM_ (\p -> Phases.publish p rid v) phases

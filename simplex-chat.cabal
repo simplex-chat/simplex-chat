@@ -179,6 +179,7 @@ library
           Simplex.Chat.Store.Postgres.Migrations.M20261019_chat_layout
           Simplex.Chat.Store.Postgres.Migrations.M20261021_badge_subscriptions
           Simplex.Chat.Store.Postgres.Migrations.M20261107_link_notices
+          Simplex.Chat.Store.Postgres.Migrations.M20261113_item_priority
   else
       exposed-modules:
           Simplex.Chat.Archive
@@ -364,6 +365,7 @@ library
           Simplex.Chat.Store.SQLite.Migrations.M20261019_chat_layout
           Simplex.Chat.Store.SQLite.Migrations.M20261021_badge_subscriptions
           Simplex.Chat.Store.SQLite.Migrations.M20261107_link_notices
+          Simplex.Chat.Store.SQLite.Migrations.M20261113_item_priority
   other-modules:
       Paths_simplex_chat
   hs-source-dirs:
@@ -469,6 +471,7 @@ executable simplex-store-service
       StoreService.Names.Registration
       StoreService.Names.Reveal
       StoreService.Names.Revert
+      StoreService.Names.Sale
       StoreService.Names.Sender
       StoreService.Names.Signatures
       StoreService.Names.Store
@@ -496,6 +499,7 @@ executable simplex-store-service
       StoreService.Web.Names.Codes
       StoreService.Web.Names.Orders
       StoreService.Web.Names.Owner
+      StoreService.Web.Names.Queue
       StoreService.Web.Names.Records
       StoreService.Web.Names.Registration
       StoreService.Web.Names.Search
@@ -826,6 +830,7 @@ test-suite simplex-chat-test
       StoreService.Names.Registration
       StoreService.Names.Reveal
       StoreService.Names.Revert
+      StoreService.Names.Sale
       StoreService.Names.Sender
       StoreService.Names.Signatures
       StoreService.Names.Store
@@ -853,6 +858,7 @@ test-suite simplex-chat-test
       StoreService.Web.Names.Codes
       StoreService.Web.Names.Orders
       StoreService.Web.Names.Owner
+      StoreService.Web.Names.Queue
       StoreService.Web.Names.Records
       StoreService.Web.Names.Registration
       StoreService.Web.Names.Search

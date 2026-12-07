@@ -1,23 +1,46 @@
+{-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TemplateHaskell #-}
 
-module StoreService.Web.Names (Route (..), namesRoutes, namesApp) where
+module StoreService.Web.Names (Route (..), namesRoutes, namesApp, NameRequest (..), NameCommand (..), sessionHandler, nameRequest) where
 
+import Control.Logger.Simple (logNote)
+import Control.Monad (unless)
+import Control.Monad.Except (ExceptT, runExceptT, throwError)
+import Control.Monad.IO.Class (liftIO)
+import Data.Aeson ((.=))
+import qualified Data.Aeson as J
+import qualified Data.Aeson.TH as JQ
+import qualified Data.ByteString.Lazy as LB
+import Data.Int (Int64)
 import Data.Text (Text)
-import Network.HTTP.Types (Method)
-import Network.Wai (Request, ResponseReceived, pathInfo)
+import Data.Text.Encoding (decodeLatin1)
+import Data.Time.Clock (UTCTime)
+import Data.Word (Word32)
+import Network.HTTP.Types (Method, status200)
+import Network.Wai (Request, ResponseReceived, pathInfo, rawPathInfo, requestHeaders)
+import Simplex.Chat.PaymentService.Types (InvoiceId, InvoiceStatus, ServicePaymentMethod)
+import qualified Simplex.Messaging.Crypto as C
+import Simplex.Messaging.Encoding.String (StrEncoding (..))
+import Simplex.Messaging.Eth.Address (Address)
+import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, taggedObjectJSON)
+import Simplex.Messaging.SystemTime (SystemSeconds)
+import Simplex.Messaging.Util (eitherToMaybe, tshow)
 import StoreService.Names.Env (NamesEnv (..))
-import StoreService.Names.Orders (ordersEnv)
+import StoreService.Names.Orders (SentFields, ordersEnv)
 import StoreService.Names.Phases (RegistrationId (..))
+import StoreService.Names.Reveal (RevealRequest)
+import StoreService.Names.Signatures (NameCommandTag (..), RequestKeyBinding (..), checkBinding, requestMessage)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Names.View (NameRefusal (..))
-import StoreService.Web.Http (HttpEnv, Limit, Respond, codeLimit, createLimit, findLimit, holdMicros, limitedWith, only, previewLimit, readLimit, recordsLimit, searchLimit)
+import StoreService.Web.Http (HttpEnv, Limit, Respond, codeLimit, createLimit, findLimit, holdMicros, jsonResponse, limitedWith, liveSession, nameBodyBytes, newSession, only, previewLimit, readBoundedBody, readLimit, recordsLimit, requestToken, searchLimit)
 import StoreService.Web.Names.Codes (codeCheckHandler)
-import StoreService.Web.Names.Orders (legacyCodeOrderHandler, refusalResponse)
+import StoreService.Web.Names.Orders (Requester (..), legacyCodeOrderHandler, refusalResponse)
 import StoreService.Web.Names.Owner (legacyFindHandler, legacySelectNameHandler)
 import StoreService.Web.Names.Records (recordsHandler)
-import StoreService.Web.Names.Registration (registrationHandler, retryHandler, revealHandler)
+import StoreService.Web.Names.Registration (legacyRegistrationHandler, legacyRevealHandler, retryHandler)
 import StoreService.Web.Names.Search (previewHandler, searchHandler, signHandler, termsHandler)
 
 data Route = Route
@@ -38,10 +61,10 @@ namesRoutes http env@NamesEnv {neConfig, neStore, neContracts, neProfiles, neRec
   ["api", "name", hash, "sign"] -> Just Route {rMethod = "GET", rLimit = searchLimit, rHandler = signHandler neContracts hash}
   -- above /api/registration/:id, which it would otherwise match
   ["api", "registration", "find"] -> Just Route {rMethod = "POST", rLimit = findLimit, rHandler = legacyFindHandler (ordersEnv env)}
-  ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler (ordersEnv env) http holdMicros (RegistrationId rid)}
+  ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = legacyRegistrationHandler (ordersEnv env) http holdMicros (RegistrationId rid)}
   ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler (ordersEnv env) neProviders neWaiters (RegistrationId rid)}
-  ["api", "registration", rid, "reveal"] -> Just Route {rMethod = "POST", rLimit = readLimit, rHandler = revealHandler (ordersEnv env) (RegistrationId rid)}
-  ["api", "registration", rid, "retry"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = retryHandler (ordersEnv env) (RegistrationId rid)}
+  ["api", "registration", rid, "reveal"] -> Just Route {rMethod = "POST", rLimit = readLimit, rHandler = legacyRevealHandler (ordersEnv env) (RegistrationId rid)}
+  ["api", "registration", rid, "retry"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = const $ retryHandler (ordersEnv env) RUnsigned (RegistrationId rid)}
   _ -> Nothing
 
 -- | Nothing for a path no route knows. The limit is taken only once the route and the method match.
@@ -50,3 +73,55 @@ namesApp http routes req respond = serve <$> routes (pathInfo req)
   where
     serve Route {rMethod, rLimit, rHandler} =
       only rMethod req respond $ limitedWith (refusalResponse . NRRateLimited) http rLimit req respond $ rHandler req respond
+
+sessionHandler :: HttpEnv -> Request -> Respond -> IO ResponseReceived
+sessionHandler http _ respond = newSession http >>= \session -> respond $ jsonResponse status200 $ J.object ["session" .= decodeLatin1 (strEncode session)]
+
+data NameRequest = NameRequest
+  { binding :: RequestKeyBinding,
+    command :: NameCommand
+  }
+
+data NameCommand
+  = NCOrder {order :: SentFields, method :: ServicePaymentMethod, price :: Word32, reveal :: RevealRequest, testingToken :: Maybe Text, testingOpensAt :: Maybe SystemSeconds}
+  | NCCodeOrder {order :: SentFields, code :: Text, reveal :: RevealRequest}
+  | NCFind
+  | NCReadRegistration {registrationId :: RegistrationId, seenVersion :: Maybe Int64}
+  | NCReadInvoice {invoiceId :: InvoiceId, wait :: Maybe InvoiceStatus, seenVersion :: Maybe Int64, seenPaid :: Maybe Text, seenFull :: Maybe Bool}
+  | NCSelectName {registrationId :: RegistrationId, order :: SentFields, reveal :: RevealRequest}
+  | NCReveal {registrationId :: RegistrationId, reveal :: RevealRequest}
+  | NCRetry {registrationId :: RegistrationId}
+  | NCCancel {invoiceId :: InvoiceId}
+
+$(JQ.deriveFromJSON (taggedObjectJSON $ dropPrefix "NC") ''NameCommand)
+
+$(JQ.deriveFromJSON defaultJSON ''NameRequest)
+
+commandScope :: NameCommand -> (NameCommandTag, Limit)
+commandScope = \case
+  NCOrder {} -> (NCTOrder, createLimit)
+  NCCodeOrder {} -> (NCTCodeOrder, codeLimit)
+  NCFind -> (NCTFind, findLimit)
+  NCReadRegistration {} -> (NCTRead, readLimit)
+  NCReadInvoice {} -> (NCTRead, readLimit)
+  NCSelectName {} -> (NCTSelectName, createLimit)
+  NCReveal {} -> (NCTReveal, readLimit)
+  NCRetry {} -> (NCTRetry, createLimit)
+  NCCancel {} -> (NCTCancel, createLimit)
+
+nameRequest :: HttpEnv -> UTCTime -> Request -> IO (Either NameRefusal (Address, NameCommand))
+nameRequest http now req = runExceptT $ do
+  session <- maybe (throwError NRSessionExpired) pure $ header "simplex-session" >>= eitherToMaybe . strDecode
+  liftIO (liveSession http session) >>= (`unless` throwError NRSessionExpired)
+  body <- liftIO (readBoundedBody nameBodyBytes req) >>= maybe (refuse "a body over its size limit") (pure . LB.toStrict)
+  NameRequest {binding = binding@RequestKeyBinding {key}, command} <- either (refuse . ("a malformed request: " <>) . tshow . take 120) pure $ J.eitherDecodeStrict body
+  let (tag, limit) = commandScope command
+  liftIO (requestToken http limit req) >>= mapM_ (throwError . NRRateLimited)
+  owner <- liftIO (checkBinding now tag binding) >>= either refuse pure
+  signature <- maybe (refuse "an unreadable signature") pure $ header "simplex-signature" >>= eitherToMaybe . parseAll strP
+  unless (C.verify' key signature $ requestMessage session (rawPathInfo req) body) $ refuse "the signature is not the request key's"
+  pure (owner, command)
+  where
+    header name = lookup name (requestHeaders req)
+    refuse :: Text -> ExceptT NameRefusal IO a
+    refuse why = liftIO (logNote $ "POST /api/names refused: " <> why) >> throwError NRBadRequest

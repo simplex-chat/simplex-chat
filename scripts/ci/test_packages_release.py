@@ -503,7 +503,7 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("flake.lock", "scripts/nix/sha256map.nix"), {"android"})
 
     def test_dependency_change_builds_the_core_and_runs_the_android_workflow(self):
-        self.assertEqual(self.builds("cabal.project"), {"haskell", "android"})
+        self.assertEqual(self.builds("cabal.project"), {"haskell", "android", "store-service"})
 
     def test_app_test_docs_and_shared_ci_files_build_nothing(self):
         self.assertEqual(self.builds("scripts/ci/android/README.md", "scripts/ci/desktop-linux/README.md", "scripts/ci/ios-sim/README.md", "scripts/ci/snapshots-compare.py", "scripts/ci/README.md"), set())
@@ -530,7 +530,7 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("Dockerfile.build"), {"haskell", "kotlin"})
 
     def test_workflow_change_builds_the_core_and_kotlin(self):
-        self.assertEqual(self.builds(".github/workflows/build.yml"), {"haskell", "kotlin"})
+        self.assertEqual(self.builds(".github/workflows/build.yml"), {"haskell", "kotlin", "store-service"})
 
     def test_build_action_change_builds_the_core_and_kotlin(self):
         self.assertEqual(self.builds(".github/actions/prepare-build/action.yml"), {"haskell", "kotlin"})
@@ -545,7 +545,7 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("packages/simplex-chat-python/src/simplex_chat/client.py"), {"packages"})
 
     def test_badge_web_change_builds_the_core_and_tests_its_scope(self):
-        self.assertEqual(self.builds("apps/simplex-store-service/web/src/catalog.ts"), {"haskell"})
+        self.assertEqual(self.builds("apps/simplex-store-service/web/src/catalog.ts"), {"haskell", "store-service"})
         self.assertEqual(self.values["scopes"], "badge-web names-e2e")
 
     def test_release_script_change_tests_the_ci_scripts(self):
@@ -585,12 +585,15 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.values["scopes"], "badge-web names-page names-e2e")
 
     def test_store_service_change_builds_the_core_and_tests_the_names_page_against_it(self):
-        self.assertEqual(self.builds("apps/simplex-store-service/src/StoreService/Service.hs"), {"haskell"})
+        self.assertEqual(self.builds("apps/simplex-store-service/src/StoreService/Service.hs"), {"haskell", "store-service"})
         self.assertEqual(self.values["scopes"], "names-e2e")
 
     def test_store_service_test_or_script_change_builds_the_core_and_tests_the_names_page_against_the_service(self):
-        self.assertEqual(self.builds("tests/Bots/StoreService/FakeStripe.hs", "scripts/store-service/dev/contract-run.sh"), {"haskell"})
+        self.assertEqual(self.builds("tests/Bots/StoreService/FakeStripe.hs", "scripts/store-service/dev/contract-run.sh"), {"haskell", "store-service"})
         self.assertEqual(self.values["scopes"], "names-e2e")
+
+    def test_core_badge_or_payment_change_builds_the_core_and_tests_the_store_service(self):
+        self.assertEqual(self.builds("src/Simplex/Chat/Badges.hs", "src/Simplex/Chat/PaymentService/Types.hs"), {"haskell", "store-service"})
 
 
 class PackageStateTest(GitRepoTest):
