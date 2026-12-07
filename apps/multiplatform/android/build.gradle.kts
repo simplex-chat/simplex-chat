@@ -1,5 +1,7 @@
 @file:Suppress("UnstableApiUsage")
 
+import com.android.build.api.variant.FilterConfiguration.FilterType.ABI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.compose")
@@ -140,6 +142,14 @@ android {
                 }
             }
         }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.outputs
+            .filter { output -> output.filters.any { it.filterType == ABI && it.identifier == "arm64-v8a" } }
+            .forEach { output -> output.versionCode.set(output.versionCode.get()?.plus(1)) }
     }
 }
 
