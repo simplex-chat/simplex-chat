@@ -1,4 +1,4 @@
-# Reproducible Android cores with GHC 9.14
+# Reproducible Android cores and APKs with GHC 9.14
 
 ## Problem
 
@@ -11,6 +11,15 @@ F-Droid verifies each Android release by building it again from its tag. With GH
 | 46321443590 | AWS, us-east-1 | cb6e78c1… |
 
 In all three runs the output path is `nqrrhwk32l3i…-simplex-chat-lib-simplex-chat-aarch64-unknown-linux-android-7.1.5.0`, and the same 193 derivations are built, the cross GHC among them.
+
+scripts/android/build-android.sh builds the release APK: in the container of Dockerfile.build for docs/REPRODUCE.md, and outside a container in F-Droid's recipe (fdroiddata, metadata/chat.simplex.app.yml). With the same cores, an APK built outside the container in another time zone and locale differs from the others (run 47855861142 of the workflow apk-repro-probe):
+
+| Build | Environment | arm64-v8a APK | armeabi-v7a APK |
+|---|---|---|---|
+| a | container of Dockerfile.build, 4 CPUs | 7224d574… | 41118ee4… |
+| b | container on another runner, Docker's storage and the sources on ext4 with another hash seed, 2 CPUs | 7224d574… | 41118ee4… |
+| c | runner, outside a container: its JDK and Android SDK, another directory | 7224d574… | 41118ee4… |
+| d | as c, time zone Pacific/Auckland, locale en_US.UTF-8 | 52701290… | 2947f8a5… |
 
 ## Cause
 
@@ -33,6 +42,17 @@ flowchart LR
 - haskell.nix copies the `.conf` files of the dependencies into a package database in the build directory and runs `ghc-pkg recache` (builder/make-config-files.nix), which writes package.cache in the order that `getDirectoryContents` returns.
 - On ext4, the entries of a large directory are returned in the order of their name hashes, computed with the hash seed of the file system. In the fixup phase of the derivation, its output files were listed in one order on both Azure runners and in another on the AWS runner.
 - GHC 9.14 orders the packages it links by the uniques of their units (`preload1 = nonDetKeysUniqMap (...)` in `mkUnitState`, compiler/GHC/Unit/State.hs), and in this order they are passed to the linker by `linkDynLib`. GHC 9.6.3 kept them in a `Data.Map` ordered by unit id. GHC fixed this in a8aa18688d2a (#26838) by sorting the list; 9.14.1 and 9.14.2 do not have the fix.
+
+In build d, the APK of Gradle equals that of build a (7788ddb4…, 9b53c067…). build-android.sh unzips it and packs its 1885 entries again; in build d they have the same contents, in another order and with the time 13:00 in place of 00:00:
+
+```mermaid
+flowchart LR
+  G["APK of Gradle"] -->|"unzip, chmod,<br>touch @1764547200"| F["files"]
+  F -->|"sort -z:<br>collation of the locale"| O["order of entries"]
+  F -->|"zip: timestamp<br>in the local time zone"| T["entry times"]
+  O --> A["release APK"]
+  T --> A
+```
 
 ## Change
 
@@ -76,6 +96,24 @@ flowchart LR
   R --> A["all-ok"]
 ```
 
+5. scripts/android/build-android.sh packs the APK with `LC_ALL=C` and `TZ=UTC`, as in the container.
+6. android-emu, job `release-apk`, with `reproduce`: for each ABI of the run, the release APK by build-android.sh twice, with the core of the run in place of its `nix build`; `reproducible` also compares the two APKs.
+
+| Build | Core | Where | Time zone, locale | CPUs | Sources and Gradle's files |
+|---|---|---|---|---|---|
+| first | `core`, `core-armv7a` | container of Dockerfile.build | UTC, C | 4 | runner's disk |
+| again | `core-again`, `core-armv7a-again` | runner, outside a container | Pacific/Auckland, en_US.UTF-8 | 2 | ext4, `AGAIN_HASH_SEED` |
+
+```mermaid
+flowchart LR
+  A["core, core-armv7a"] --> F["release-apk first:<br>container"]
+  B["core-again, core-armv7a-again"] --> S["release-apk again:<br>runner, another time zone and locale"]
+  A --> R["reproducible:<br>sha256 of each file"]
+  B --> R
+  F --> R
+  S --> R
+```
+
 ## Verification
 
 The workflow android-repro-probe of the branch ep/android-repro-probe builds each core of master-914 (GHC 9.14.1), of master-914 with the patch, and of master (GHC 9.6.3) on two runners, each with its store and build directories on ext4 with another hash seed, and then builds the last derivation again with its build directory on the file system of the other seed:
@@ -95,3 +133,5 @@ The triggers are verified by two probe branches:
 |---|---|---|
 | ep/android-repro-push-probe | the push branch of build.yml's step "Check changes", then android-emu with `reproduce`, arm64 only, on each push to that branch | a second push while the first run is in progress runs to the end beside it, and reuses the cores of the first run |
 | ep/android-repro-core-probe | the reduced build of a commit that changes one line of src alone (run 47823834310) | android-emu runs with `reproduce` and without `armv7a`, and compares the two arm64 builds |
+
+The workflow apk-repro-probe of the branch ep/android-repro-apk-probe builds the APKs a, b, c and d of each ABI with the cores of android-emu run 47770356805. The APKs are verified when d equals a with build-android.sh of this branch (run 47862134899), and when `release-apk` and `reproducible` pass on this branch.

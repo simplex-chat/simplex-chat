@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       reproduce:
-        description: Also build each core library again, in another order of directory entries, and fail when the two builds differ
+        description: Also build each core library again, in another order of directory entries, and each release APK twice, and fail when the two builds differ
         type: boolean
         default: false
   workflow_call:
@@ -321,9 +321,74 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-  reproducible:
-    name: core libraries built twice are equal
+  release-apk:
+    name: release APK ${{ matrix.abi }}, ${{ matrix.build }} build
     needs: [plan, core, core-armv7a, core-again, core-armv7a-again]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.run-reproduce == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: ${{ fromJSON(needs.plan.outputs.run-armv7a == 'true' && '["arm64-v8a", "armeabi-v7a"]' || '["arm64-v8a"]') }}
+        build: [first, again]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+
+      - name: Choose core library
+        id: core
+        env:
+          ABI: ${{ matrix.abi }}
+          BUILD: ${{ matrix.build }}
+          CORE: ${{ needs.plan.outputs.core }}
+          CORE_RUN: ${{ needs.plan.outputs.core-run }}
+          CORE_AGAIN_RUN: ${{ needs.plan.outputs.core-again-run }}
+          CORE32: ${{ needs.plan.outputs.core32 }}
+          CORE32_RUN: ${{ needs.plan.outputs.core32-run }}
+          CORE32_AGAIN_RUN: ${{ needs.plan.outputs.core32-again-run }}
+        run: |
+          case "$ABI-$BUILD" in
+            arm64-v8a-first) name=$CORE run=$CORE_RUN ;;
+            arm64-v8a-again) name=$CORE-again run=$CORE_AGAIN_RUN ;;
+            armeabi-v7a-first) name=$CORE32 run=$CORE32_RUN ;;
+            armeabi-v7a-again) name=$CORE32-again run=$CORE32_AGAIN_RUN ;;
+          esac
+          echo "name=$name" | tee -a "$GITHUB_OUTPUT"
+          echo "run-id=${run:-$GITHUB_RUN_ID}" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: ~/core
+          run-id: ${{ steps.core.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Build release APK
+        run: scripts/ci/android/build-apk.sh ~/core/*.tar.gz ${{ matrix.abi }} ~/apk ${{ matrix.build == 'again' && env.AGAIN_HASH_SEED || '' }}
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-release-apk-${{ matrix.abi }}-${{ matrix.build }}
+          path: ~/apk
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  reproducible:
+    name: core libraries and release APKs built twice are equal
+    needs: [plan, core, core-armv7a, core-again, core-armv7a-again, release-apk]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.run-reproduce == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -362,6 +427,12 @@ jobs:
           run-id: ${{ needs.plan.outputs.core32-again-run || github.run_id }}
           github-token: ${{ github.token }}
 
+      - name: Download release APKs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: android-release-apk-*
+          path: ${{ runner.temp }}/apk
+
       - name: Compare
         working-directory: ${{ runner.temp }}
         run: |
@@ -371,6 +442,7 @@ jobs:
             for build in first again; do
               mkdir "$build/$abi/files"
               tar -C "$build/$abi/files" -xzf "$build/$abi"/*.tar.gz
+              cp "apk/android-release-apk-$abi-$build"/*.apk "$build/$abi/files/"
               (cd "$build/$abi/files" && sha256sum *) > "$build-$abi.sha256"
             done
             if diff "first-$abi.sha256" "again-$abi.sha256"; then
