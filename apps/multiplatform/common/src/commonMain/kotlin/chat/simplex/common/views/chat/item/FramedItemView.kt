@@ -270,15 +270,20 @@ fun FramedItemView(
       }
     )) {
     var metaColor = MaterialTheme.colors.secondary
-    val voiceSpeed = voicePlayback?.takeIf { layout != ChatLayoutMode.Terminal && (ci.content.msgContent as? MsgContent.MCVoice)?.text == "" }
+    val voiceSpeed = voicePlayback?.takeIf { (ci.content.msgContent as? MsgContent.MCVoice)?.text == "" }
     ItemWithMeta(
       meta = {
         if (voiceSpeed != null) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            if (voiceSpeed.inProgress) {
-              PlaybackSpeedButton(voiceSpeed.speed, Alignment.CenterEnd, { AudioPlayer.setSpeed(it, voiceSpeed.speed, ci.file?.fileSource?.filePath) }) { AllSpeeds() }
+          val onSpeedChanged: (PlaybackSpeed) -> Unit = { AudioPlayer.setSpeed(it, voiceSpeed.speed, ci.file?.fileSource?.filePath) }
+          if (layout == ChatLayoutMode.Terminal) {
+            TerminalVoiceMeta(ci, chatTTL, showViaProxy, showTimestamp, voiceSpeed, onSpeedChanged, keepsWidth = true)
+          } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              if (voiceSpeed.inProgress) {
+                PlaybackSpeedButton(voiceSpeed.speed, Alignment.CenterEnd, onSpeedChanged) { AllSpeeds() }
+              }
+              CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp, statusSpacer = !voiceSpeed.inProgress)
             }
-            CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp, statusSpacer = !voiceSpeed.inProgress)
           }
         } else {
           CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp)

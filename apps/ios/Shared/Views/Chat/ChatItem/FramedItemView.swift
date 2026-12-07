@@ -45,17 +45,21 @@ struct FramedItemView: View {
             endButton: endButton,
             lastBlockGap: terminalCardBottomGap(chatItem)
         ) {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                if voiceSpeedShown {
-                    PlaybackSpeedButton(speed: $voicePlaybackSpeed, alignment: .trailing, reserve: AllPlaybackSpeeds())
+            if chatLayout == .terminal && voiceWithoutText {
+                TerminalVoiceMeta(chat: chat, chatItem: chatItem, speed: $voicePlaybackSpeed, inProgress: voiceSpeedShown, keepsWidth: true)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    if voiceSpeedShown {
+                        PlaybackSpeedButton(speed: $voicePlaybackSpeed, alignment: .trailing, reserve: AllPlaybackSpeeds())
+                    }
+                    CIMetaView(
+                        chat: chat,
+                        chatItem: chatItem,
+                        metaColor: theme.colors.secondary,
+                        invertedMaterial: useWhiteMetaColor && chatLayout != .terminal,
+                        statusSpacer: !voiceSpeedShown
+                    )
                 }
-                CIMetaView(
-                    chat: chat,
-                    chatItem: chatItem,
-                    metaColor: theme.colors.secondary,
-                    invertedMaterial: useWhiteMetaColor && chatLayout != .terminal,
-                    statusSpacer: !voiceSpeedShown
-                )
             }
         } content: { inlineMeta in
             ZStack(alignment: metaPlacement.reserved ? Alignment(horizontal: .trailing, vertical: .lastTextBaseline) : .bottomTrailing) {
@@ -505,9 +509,15 @@ struct FramedItemView: View {
         }
     }
 
+    private var voiceWithoutText: Bool {
+        switch chatItem.content.msgContent {
+        case let .voice(text, _): text.isEmpty
+        default: false
+        }
+    }
+
     private var voiceSpeedShown: Bool {
-        guard chatLayout != .terminal, case let .voice(text, _) = chatItem.content.msgContent, text.isEmpty else { return false }
-        return voicePlaybackState == .playing || (voicePlaybackTime ?? 0) > 0
+        voiceWithoutText && voicePlaybackState.inProgress(at: voicePlaybackTime)
     }
 
     private var metaPlacement: (reserved: Bool, gapBelowBlock: Bool) {

@@ -13,6 +13,10 @@ enum VoiceMessagePlaybackState {
     case noPlayback
     case playing
     case paused
+
+    func inProgress(at time: TimeInterval?) -> Bool {
+        self == .playing || (time ?? 0) > 0
+    }
 }
 
 func wholeSeconds(_ time: TimeInterval) -> Int {

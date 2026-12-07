@@ -87,7 +87,7 @@ fun CIVoiceView(
           durationText(time / 1000)
         }
       }
-      VoiceLayout(file, ci, text, audioPlaying, progress, duration, speed, brokenAudio, sent, hasText, classicWithText, timedMessagesTTL, showViaProxy, showTimestamp, sizeMultiplier, play, pause, longClick, { chatModel.openWhenReceived(file, smallView); receiveFile(it) }, onSpeedChanged = { AudioPlayer.setSpeed(it, speed, fileSource.value?.filePath) }) {
+      VoiceLayout(file, ci, text, voicePlayback, brokenAudio, sent, hasText, classicWithText, timedMessagesTTL, showViaProxy, showTimestamp, sizeMultiplier, play, pause, longClick, { chatModel.openWhenReceived(file, smallView); receiveFile(it) }, onSpeedChanged = { AudioPlayer.setSpeed(it, speed, fileSource.value?.filePath) }) {
         AudioPlayer.seekTo(it, progress, fileSource.value?.filePath)
       }
       if (smallView) {
@@ -152,10 +152,7 @@ private fun VoiceLayout(
   file: CIFile,
   ci: ChatItem,
   text: State<String>,
-  audioPlaying: State<Boolean>,
-  progress: State<Int>,
-  duration: State<Int>,
-  speed: State<PlaybackSpeed>,
+  playback: VoicePlayback,
   brokenAudio: Boolean,
   sent: Boolean,
   hasText: Boolean,
@@ -171,7 +168,9 @@ private fun VoiceLayout(
   onSpeedChanged: (PlaybackSpeed) -> Unit,
   onProgressChanged: (Int) -> Unit,
 ) {
-  val playbackInProgress = audioPlaying.value || progress.value > 0
+  val audioPlaying = playback.audioPlaying
+  val progress = playback.progress
+  val duration = playback.duration
   @Composable
   fun RowScope.Slider(backgroundColor: Color, padding: PaddingValues = PaddingValues(horizontal = DEFAULT_PADDING_HALF)) {
     var movedManuallyTo by rememberSaveable(file.fileId) { mutableStateOf(-1) }
@@ -246,8 +245,8 @@ private fun VoiceLayout(
           VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
         }
         Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier, end = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically) {
-          if (playbackInProgress) {
-            PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged) { AllSpeeds() }
+          if (playback.inProgress) {
+            PlaybackSpeedButton(playback.speed, Alignment.CenterEnd, onSpeedChanged) { AllSpeeds() }
           }
           CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
         }
@@ -258,7 +257,7 @@ private fun VoiceLayout(
       fun VoiceRow(inlineMeta: (@Composable () -> Unit)?) {
         Column(Modifier.messageCard(), horizontalAlignment = Alignment.Start) {
           val sliderPadding = PaddingValues(start = DEFAULT_PADDING_HALF + 3.dp)
-          val metaGrowth: (@Composable () -> Unit)? = if (LocalChatLayout.current == ChatLayoutMode.Terminal && !hasText && !showTimestamp && !playbackInProgress) {
+          val metaGrowth: (@Composable () -> Unit)? = if (LocalChatLayout.current == ChatLayoutMode.Terminal && !hasText && !showTimestamp && !playback.inProgress) {
             { AllSpeeds() }
           } else null
           VoiceControlsLayout(sliderPadding, keepsSliderLine = LocalChatLayout.current == ChatLayoutMode.Terminal && !hasText, metaGrowth) {
@@ -269,8 +268,8 @@ private fun VoiceLayout(
           if (inlineMeta != null) {
             Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               inlineMeta()
-              if (playbackInProgress) {
-                PlaybackSpeedButton(speed, Alignment.CenterStart, onSpeedChanged) { AllSpeeds() }
+              if (playback.inProgress) {
+                PlaybackSpeedButton(playback.speed, Alignment.CenterStart, onSpeedChanged) { AllSpeeds() }
               }
             }
           }
@@ -278,19 +277,8 @@ private fun VoiceLayout(
       }
       val layout = LocalChatLayout.current
       if (hasText) VoiceRow(null) else ItemWithMeta(meta = {
-        if (layout == ChatLayoutMode.Terminal && playbackInProgress && showTimestamp) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, timestampReplaced = true)
-            Spacer(Modifier.width(4.dp))
-            PlaybackSpeedButton(speed, Alignment.CenterStart, onSpeedChanged) {
-              Text(ci.meta.timestampText, color = Color.Transparent, fontSize = 12.sp, maxLines = 1)
-            }
-          }
-        } else if (layout == ChatLayoutMode.Terminal && playbackInProgress) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged) { AllSpeeds() }
-            CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
-          }
+        if (layout == ChatLayoutMode.Terminal) {
+          TerminalVoiceMeta(ci, timedMessagesTTL, showViaProxy, showTimestamp, playback, onSpeedChanged)
         } else {
           CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
         }
@@ -392,6 +380,28 @@ fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpe
 fun AllSpeeds() {
   Box {
     PlaybackSpeed.entries.forEach { SpeedText(it, Color.Transparent) }
+  }
+}
+
+@Composable
+fun TerminalVoiceMeta(ci: ChatItem, timedMessagesTTL: Int?, showViaProxy: Boolean, showTimestamp: Boolean, playback: VoicePlayback, onSpeedChanged: (PlaybackSpeed) -> Unit, keepsWidth: Boolean = false) {
+  when {
+    playback.inProgress && showTimestamp -> Row(verticalAlignment = Alignment.CenterVertically) {
+      CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, timestampReplaced = true)
+      Spacer(Modifier.width(4.dp))
+      PlaybackSpeedButton(playback.speed, Alignment.CenterStart, onSpeedChanged) {
+        Text(ci.meta.timestampText, color = Color.Transparent, fontSize = 12.sp, maxLines = 1)
+      }
+    }
+    !showTimestamp && (playback.inProgress || keepsWidth) -> Row(verticalAlignment = Alignment.CenterVertically) {
+      if (playback.inProgress) {
+        PlaybackSpeedButton(playback.speed, Alignment.CenterEnd, onSpeedChanged) { AllSpeeds() }
+      } else {
+        Box(Modifier.clearAndSetSemantics {}) { AllSpeeds() }
+      }
+      CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+    }
+    else -> CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
   }
 }
 
@@ -668,10 +678,12 @@ internal fun PreviewVoiceMessage(sent: Boolean, playing: Boolean, progressMs: In
       file,
       ci,
       text = remember { mutableStateOf(durationText((if (playing || progressMs != 0) progressMs else durationMs) / 1000)) },
-      audioPlaying = remember { mutableStateOf(playing) },
-      progress = remember { mutableStateOf(progressMs) },
-      duration = remember { mutableStateOf(durationMs) },
-      speed = remember { mutableStateOf(speed) },
+      playback = VoicePlayback(
+        remember { mutableStateOf(playing) },
+        remember { mutableStateOf(progressMs) },
+        remember { mutableStateOf(durationMs) },
+        remember { mutableStateOf(speed) },
+      ),
       brokenAudio = false,
       sent = sent,
       hasText = hasText,
@@ -690,26 +702,26 @@ internal fun PreviewVoiceMessage(sent: Boolean, playing: Boolean, progressMs: In
   }
 }
 
-internal fun previewFramedVoiceItem(sent: Boolean, quote: String = "Hi"): ChatItem =
+internal fun previewFramedVoiceItem(sent: Boolean, quote: String = "Hi", status: CIStatus = if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead()): ChatItem =
   ChatItem.getSampleData(
-    1, if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv(), previewDate, "", if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead(),
+    1, if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv(), previewDate, "", status,
     quotedItem = CIQuote.getSample(1, previewDate, quote, chatDir = if (sent) CIDirection.DirectRcv() else CIDirection.DirectSnd()),
     file = CIFile.getSample(fileName = "voice.m4a", filePath = null, fileStatus = if (sent) CIFileStatus.SndComplete else CIFileStatus.RcvComplete)
   ).copy(content = if (sent) CIContent.SndMsgContent(MsgContent.MCVoice("", 21)) else CIContent.RcvMsgContent(MsgContent.MCVoice("", 21)))
 
 @Composable
-internal fun PreviewFramedVoice(sent: Boolean, playing: Boolean, quote: String = "Hi") {
-  val ci = previewFramedVoiceItem(sent, quote)
+internal fun PreviewFramedVoice(sent: Boolean, playing: Boolean, quote: String = "Hi", showTimestamp: Boolean = true, status: CIStatus = if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead()) {
+  val ci = previewFramedVoiceItem(sent, quote, status)
   val playback = VoicePlayback(
     remember { mutableStateOf(playing) },
     remember { mutableStateOf(if (playing) 8_000 else 0) },
     remember { mutableStateOf(21_000) },
     remember { mutableStateOf(PlaybackSpeed.X1_4) },
   )
-  Box(Modifier.widthIn(max = 300.dp)) {
+  Box(Modifier.widthIn(max = if (LocalChatLayout.current == ChatLayoutMode.Terminal) Dp.Unspecified else 300.dp)) {
     FramedItemView(
       remember { ChatModel.ChatsContext(secondaryContextFilter = null) }, Chat.sampleData, ci,
-      linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = remember { mutableStateOf(false) }, showTimestamp = true,
+      linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = remember { mutableStateOf(false) }, showTimestamp = showTimestamp,
       receiveFile = {}, scrollToItemId = remember { mutableStateOf(null) }, voicePlayback = playback
     )
   }
@@ -795,6 +807,8 @@ fun PreviewVoiceMessagesTerminal() {
         PreviewVoiceMessage(sent = true, playing = false, progressMs = 0, speed = PlaybackSpeed.X1)
         PreviewVoiceMessage(sent = true, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X1)
         PreviewVoiceMessage(sent = true, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X1_4)
+        PreviewVoiceMessage(sent = true, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X1_4, showTimestamp = false, status = CIStatus.SndSent(SndCIStatusProgress.Partial))
+        PreviewFramedVoice(sent = false, playing = true)
       }
     }
   }

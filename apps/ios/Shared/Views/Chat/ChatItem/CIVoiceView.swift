@@ -59,18 +59,8 @@ struct CIVoiceView: View {
                 }
             } else {
                 ItemWithMeta {
-                    if chatLayout == .terminal && playbackInProgress && showTimestamp {
-                        HStack(alignment: .firstTextBaseline, spacing: 0) {
-                            metaView(timestampReplaced: true)
-                            textSpace.font(.caption)
-                            speedButton(.leading, reserve: chatItem.meta.timestampText)
-                        }
-                    } else if chatLayout == .terminal && playbackInProgress {
-                        HStack(alignment: .firstTextBaseline, spacing: 0) {
-                            speedBeforeMeta()
-                            metaView()
-                        }
-                        .fixedSize()
+                    if chatLayout == .terminal {
+                        TerminalVoiceMeta(chat: chat, chatItem: chatItem, speed: $playbackSpeed, inProgress: playbackInProgress)
                     } else {
                         metaView()
                     }
@@ -80,7 +70,7 @@ struct CIVoiceView: View {
                             VoiceControlsLayout(hasSlider: showsSlider, keepsSliderLine: chatLayout == .terminal, hasMetaGrowth: metaGrows) {
                                 controls()
                                 if metaGrows {
-                                    speedBeforeMeta().hidden()
+                                    SpeedBeforeMeta(speed: $playbackSpeed).hidden()
                                 }
                             }
                         } else {
@@ -108,11 +98,11 @@ struct CIVoiceView: View {
     }
 
     private var playbackInProgress: Bool {
-        .playing == playbackState || (playbackTime ?? 0) > 0
+        playbackState.inProgress(at: playbackTime)
     }
 
     private var showsSlider: Bool {
-        .playing == playbackState || (playbackTime ?? 0) > 0 || !allowMenu
+        playbackInProgress || !allowMenu
     }
 
     private var metaGrows: Bool {
@@ -129,13 +119,6 @@ struct CIVoiceView: View {
 
     private func speedButton(_ alignment: Alignment, reserve: some View) -> some View {
         PlaybackSpeedButton(speed: $playbackSpeed, alignment: alignment, reserve: reserve)
-    }
-
-    private func speedBeforeMeta() -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            speedButton(.trailing, reserve: AllPlaybackSpeeds())
-            textSpace.font(.caption)
-        }
     }
 
     private func player() -> some View {
@@ -187,8 +170,8 @@ struct CIVoiceView: View {
             .tint(theme.colors.primary)
     }
 
-    private func metaView(timestampReplaced: Bool = false) -> some View {
-        CIMetaView(chat: chat, chatItem: chatItem, metaColor: theme.colors.secondary, timestampReplaced: timestampReplaced)
+    private func metaView() -> some View {
+        CIMetaView(chat: chat, chatItem: chatItem, metaColor: theme.colors.secondary)
     }
 }
 
@@ -320,6 +303,53 @@ private struct SpeedTapArea: ViewModifier {
             .padding(.vertical, 14)
             .contentShape(Rectangle())
             .padding(.vertical, -14)
+    }
+}
+
+struct SpeedBeforeMeta: View {
+    @Binding var speed: PlaybackSpeed
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            PlaybackSpeedButton(speed: $speed, alignment: .trailing, reserve: AllPlaybackSpeeds())
+            textSpace.font(.caption)
+        }
+    }
+}
+
+struct TerminalVoiceMeta: View {
+    @EnvironmentObject var theme: AppTheme
+    @Environment(\.showTimestamp) private var showTimestamp
+    @ObservedObject var chat: Chat
+    var chatItem: ChatItem
+    @Binding var speed: PlaybackSpeed
+    var inProgress: Bool
+    var keepsWidth = false
+
+    var body: some View {
+        if inProgress && showTimestamp {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                metaView(timestampReplaced: true)
+                textSpace.font(.caption)
+                PlaybackSpeedButton(speed: $speed, alignment: .leading, reserve: chatItem.meta.timestampText)
+            }
+        } else if !showTimestamp && (inProgress || keepsWidth) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                if inProgress {
+                    SpeedBeforeMeta(speed: $speed)
+                } else {
+                    SpeedBeforeMeta(speed: $speed).hidden()
+                }
+                metaView()
+            }
+            .fixedSize()
+        } else {
+            metaView()
+        }
+    }
+
+    private func metaView(timestampReplaced: Bool = false) -> some View {
+        CIMetaView(chat: chat, chatItem: chatItem, metaColor: theme.colors.secondary, timestampReplaced: timestampReplaced)
     }
 }
 

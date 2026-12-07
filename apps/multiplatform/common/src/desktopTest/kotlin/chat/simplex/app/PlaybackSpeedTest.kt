@@ -128,7 +128,7 @@ class PlaybackSpeedTest {
 
   @Test
   fun stoppedBubbleKeepsMastersHeight() {
-    assertEquals(flatRowHeight(1000, playing = false, terminal = false), flatRowHeight(240, playing = false, terminal = false), "bubble at 240")
+    assertEquals(flatRowHeight(1000, playing = false, terminal = false), flatRowHeight(null, playing = false, terminal = false), "bubble hugging its controls")
     assertEquals(flatRowHeight(1000, playing = false, terminal = false, hasText = true), flatRowHeight(null, playing = false, terminal = false, hasText = true), "framed voice hugging its controls")
   }
 
@@ -286,6 +286,60 @@ class PlaybackSpeedTest {
       result = read()
     }
     return result!!
+  }
+
+  @Test
+  fun framedFlatRowShowsTheSpeedInTheTimesPlace() {
+    val quote = "Loremipsumdolorsitamet".repeat(6)
+    for (sent in listOf(false, true)) {
+      for (showTimestamp in listOf(true, false)) {
+        val case = "sent $sent, time ${if (showTimestamp) "shown" else "hidden"}"
+        val (stopped, timeLeft) = framedFlatRow(sent, playing = false, showTimestamp, quote) {
+          assertTrue(onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNodes().isEmpty(), "$case: no speed while stopped")
+          framedFlatPlaces("00:21", quote) to onAllNodesWithText(previewTime(), useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()?.boundsInRoot?.left
+        }
+        framedFlatRow<Unit>(sent, playing = true, showTimestamp, quote) {
+          assertEquals(stopped, framedFlatPlaces("00:08", quote), "$case: the row, the quote, the voice time and the status keep their places")
+          val speed = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode()
+          assertEquals(textBaseline(onNodeWithText("00:08", useUnmergedTree = true).fetchSemanticsNode()), baseline(speed), 1f, "$case: the speed is on the time's line")
+          if (showTimestamp) {
+            assertEquals(timeLeft!!, speed.boundsInRoot.left, 1f, "$case: the speed starts where the time started")
+            assertTrue(onAllNodesWithText(previewTime()).fetchSemanticsNodes().isEmpty(), "$case: the speed takes the time's place")
+          } else if (sent) {
+            assertTrue(speed.boundsInRoot.right <= statusBounds().first(), "$case: the speed precedes the status")
+          }
+        }
+      }
+    }
+  }
+
+  private fun <T : Any> framedFlatRow(sent: Boolean, playing: Boolean, showTimestamp: Boolean, quote: String, read: ComposeUiTest.() -> T): T {
+    var result: T? = null
+    simplexWindowState.windowState = WindowState(size = DpSize(402.dp, 800.dp))
+    runComposeUiTest {
+      setContent {
+        CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
+          Box(Modifier.width(402.dp).testTag("row")) {
+            PreviewFramedVoice(sent, playing, quote, showTimestamp, status = if (sent) CIStatus.SndErrorAuth() else CIStatus.RcvRead())
+          }
+        }
+      }
+      result = read()
+    }
+    return result!!
+  }
+
+  private fun ComposeUiTest.framedFlatPlaces(time: String, quote: String): List<Any> = listOf(
+    onNodeWithTag("row").fetchSemanticsNode().boundsInRoot,
+    onNodeWithText(quote, substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot,
+    onNodeWithText(time, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.topLeft,
+    statusBounds()
+  )
+
+  private fun ComposeUiTest.statusBounds(): List<Int> {
+    val pixels = onRoot().captureToImage().toPixelMap()
+    val red = (0 until pixels.width).flatMap { x -> (0 until pixels.height).filter { y -> inks(pixels[x, y], Color.Red) }.map { y -> x to y } }
+    return if (red.isEmpty()) listOf() else listOf(red.minOf { it.first }, red.maxOf { it.first }, red.minOf { it.second }, red.maxOf { it.second })
   }
 
   @Test
