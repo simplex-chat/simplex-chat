@@ -11,7 +11,7 @@
 module Simplex.Chat.Mobile where
 
 import Control.Concurrent.STM
-import Control.Exception (SomeException, catch)
+import Control.Exception (SomeException, catch, onException)
 import Control.Monad
 import Control.Monad.Except
 import Control.Monad.Reader
@@ -352,7 +352,9 @@ chatMigrateInitKey chatDbOpts keepKey confirm backgroundMode queueSize = runExce
   agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey []) migrationConfig `closeOnError` [chatStore]
   ExceptT (initialize chatStore ChatDatabase {chatStore, agentStore}) `closeOnError` [chatStore, agentStore]
   where
-    a `closeOnError` stores = a `catchError` \e -> liftIO (mapM_ closeDBStore stores) >> throwError e
+    a `closeOnError` stores = ExceptT (runExceptT a `onException` closeStores) `catchError` \e -> liftIO closeStores >> throwError e
+      where
+        closeStores = mapM_ closeDBStore stores
     opts = mobileChatOpts (removeDbKey chatDbOpts) (fromIntegral queueSize)
     initialize st db = do
       user_ <- liftIO $ getActiveUser_ st

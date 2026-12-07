@@ -87,6 +87,7 @@ mobileTests = do
     it "should set queue size via C API" testChatMigrateInitQueueCApi
     it "should refuse pending migrations without applying them via C API" testChatMigrateInitRefuseCApi
     it "should close the chat database when agent migrations are refused via C API" testChatMigrateInitRefuseAgentCApi
+    it "should close the databases when chat initialization throws" testChatMigrateInitException
     it "should encrypt/decrypt WebRTC frames" testMediaApi
     it "should encrypt/decrypt WebRTC frames via C API" testMediaCApi
     describe "should read/write encrypted files via C API" $ do
@@ -249,11 +250,22 @@ testChatMigrateInitRefuseAgentCApi ps = do
   r `shouldContain` "\"errorMigration\""
   r `shouldContain` agentDb
   when (os == "linux") $ openedFiles chatDb `shouldReturn` 0
-  where
-    openedFiles f = do
-      path <- canonicalizePath f
-      fds <- listDirectory "/proc/self/fd"
-      length . filter (== Right path) <$> mapM (tryIOError . getSymbolicLinkTarget . ("/proc/self/fd" </>)) fds
+
+testChatMigrateInitException :: TestParams -> IO ()
+testChatMigrateInitException ps = do
+  let dbPrefix = tmpPath ps </> "1"
+      chatDb = dbPrefix <> chatSuffix
+  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) migrations (MigrationConfig MCError Nothing)
+  withTransaction chatSt (`DB.execute_` "DROP TABLE users")
+  closeDBStore chatSt
+  chatMigrateInitKey (ChatDbOpts dbPrefix "" DB.TQOff True) False "error" True mobileQueueSize `shouldThrow` (\(_ :: SQL.SQLError) -> True)
+  when (os == "linux") $ mapM openedFiles [chatDb, dbPrefix <> agentSuffix] `shouldReturn` [0, 0]
+
+openedFiles :: FilePath -> IO Int
+openedFiles f = do
+  path <- canonicalizePath f
+  fds <- listDirectory "/proc/self/fd"
+  length . filter (== Right path) <$> mapM (tryIOError . getSymbolicLinkTarget . ("/proc/self/fd" </>)) fds
 
 testMediaApi :: HasCallStack => TestParams -> IO ()
 testMediaApi ps = do
