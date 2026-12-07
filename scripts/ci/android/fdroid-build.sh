@@ -85,6 +85,7 @@ server.serve_forever()
     apt-get install -y sudo
     $fdroid build --verbose --test --refresh-scanner --on-server --no-tarball "$appid:$code" 2>&1 | tee "/work/out/build-$code.log" || status=1
     apt-get install -y sudo
+    rm -rf "$home_vagrant/build" "$ANDROID_HOME/ndk" /nix
     cp "tmp/${appid}_$code.apk" /work/out/ || status=1
     grep -q 'compared built binary to supplied reference binary successfully' "/work/out/build-$code.log" || status=1
     grep -q 'supplied reference binary has allowed signer' "/work/out/build-$code.log" || status=1
