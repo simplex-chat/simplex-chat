@@ -129,6 +129,7 @@ defaultChatConfig =
       cleanupManagerStepDelay = 3 * 1000000, -- 3 seconds
       linkNoticeEndTimeRounding = 60 * 60, -- 1 hour
       ciExpirationInterval = 30 * 60 * 1000000, -- 30 minutes
+      memberCleanupBatchSize = 20,
       callInvitationTTL = 180, -- 3 minutes, the apps stop ringing for older invitations
       highlyAvailable = False,
       deliveryWorkerDelay = 0,
