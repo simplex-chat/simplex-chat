@@ -79,6 +79,7 @@ const recordReadMs = 1_000
 const claudeStates = new Map<string, [string, string]>([
   ["waiting", ["⛔️", "waiting for you in Claude Code"]],
   ["busy", ["🟢", "working"]],
+  ["agents", ["🤖", "agents working"]],
   ["idle", ["🔴", "idle"]],
   ["shell", ["⚙️", "working in the background"]],
 ])
@@ -148,6 +149,12 @@ type Reminder =
 // spec: spec/architecture.md#hub-session-readclaudecode
 interface ClaudeState extends TranscriptState {
   account?: string
+}
+
+// spec: spec/architecture.md#hub-session-readrecord
+interface RecordStatus {
+  status: string
+  since?: number
 }
 
 interface Part {
@@ -234,7 +241,7 @@ export class Session {
   private readonly endedTexts = new Set<string>()
   private readonly recentTexts: LiveText[] = []
   private liveOrder: Promise<void> = Promise.resolve()
-  private claudeStatus?: string
+  private claudeStatus?: RecordStatus
   private recordRead?: Promise<void>
   private readonly relays = new Changes()
   private readonly linked = new WeakSet<Action>()
@@ -379,7 +386,8 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-readrecord
   private state(): [string, string] | undefined {
-    const status = this.claudeStatus === "idle" && this.reminding() ? "busy" : this.claudeStatus
+    const recorded = this.claudeStatus?.status
+    const status = recorded === "idle" && this.reminding() ? "busy" : recorded === "busy" && this.answered() ? "agents" : recorded
     const state = claudeStates.get(status ?? "")
     const cards = this.actions.pending().filter(({interrupted}) => !interrupted).length
     const approvals = `${cards} approval${cards === 1 ? "" : "s"}`
@@ -401,6 +409,11 @@ export class Session {
     const {goal} = this.data
     const reminder = goal?.state === "active" && this.claude.goal !== "set" ? goal.reminder : undefined
     return reminder?.state === "due" || reminder?.state === "sending" || (reminder?.state === "sent" && !reminder.started)
+  }
+
+  // spec: spec/api.md#session-board
+  private answered(): boolean {
+    return this.answeredAt > Math.max(this.claudeStatus?.since ?? Infinity, this.turnStart(Infinity) ?? -Infinity)
   }
 
   // spec: spec/api.md#session-group-profile
@@ -930,7 +943,7 @@ export class Session {
     const {goal} = this.data
     if (goal?.state !== "active" || goal.reminder === undefined) return
     const {reminder, report} = goal
-    const status = this.claudeStatus
+    const status = this.claudeStatus?.status
     const replaced = (answeredAt: number): boolean => report !== undefined || this.answeredAt > answeredAt || this.pushed.some(({at}) => at > answeredAt) || this.turns.some(({at, added}) => added !== true && at > answeredAt)
     switch (reminder.state) {
       case "due":
@@ -1823,12 +1836,12 @@ function groupName(number: number, name: string): string {
 }
 
 // spec: spec/architecture.md#hub-session-readrecord
-async function recordStatus(path: string): Promise<string | undefined> {
+async function recordStatus(path: string): Promise<RecordStatus | undefined> {
   const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
   try {
     if (!(await file.stat()).isFile()) return undefined
-    const {status} = JSON.parse(await file.readFile("utf8")) as {status?: unknown}
-    return typeof status === "string" ? status : undefined
+    const {status, statusUpdatedAt} = JSON.parse(await file.readFile("utf8")) as {status?: unknown; statusUpdatedAt?: unknown}
+    return typeof status === "string" ? {status, ...(typeof statusUpdatedAt === "number" ? {since: statusUpdatedAt} : {})} : undefined
   } finally {
     await file.close()
   }

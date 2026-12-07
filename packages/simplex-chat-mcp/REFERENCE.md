@@ -603,11 +603,12 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
 - A session's message shows its state, Claude Code's title of the conversation when it differs from the session's name, the Claude account, the model, the effort level, the state of the group's goal, or whether the goal of Claude Code's own `/goal` is set, met or failed, a line such as `🤖 2 agents working · 1 stalled 2:10 · ⚙️ review-changes Verify 3/8` while subagents or workflows work, and Claude Code's latest recap. The account is the email of the login in Claude Code's global config, `CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`; the goal, the recap and the title come from the session's transcript.
 - The summary has the state of each session on the board, by number. Claude edits it after the sessions' messages and moves it to the end with them, so it stays the last message of the board; an invitation or a reply posted later follows it until the next change.
 - A session is running while its Claude Code runs, or while cards wait for a decision in its group. Green is the state to keep:
-  - `🟢 N · NAME: working`: Claude Code works on a turn, or a subagent works for it, or the reminder of a goal follows an answer.
+  - `🟢 N · NAME: working`: Claude Code works on a turn, or the reminder of a goal follows an answer.
   - `🟠 N · NAME: goal blocked` or `goal paused`, with `, K approvals` while cards wait: the session's goal waits for your message, see [Goals](#goals).
   - `🟠 N · NAME: waiting for you, K approvals`: K cards wait in the session's group, for a decision in the chat, whatever Claude Code's state. A tool-use card answered in the terminal stays until the turn ends.
   - `⛔️ N · NAME: waiting for you in Claude Code`: Claude Code waits for an answer in its own window, such as a dialog, which the chat can't give.
   - `⚙️ N · NAME: working in the background`: Claude Code waits for the next prompt while a background command runs. The command's end starts a turn without a prompt.
+  - `🤖 N · NAME: agents working`: Claude Code's turn has ended, and its agents still work. After Esc, which ends a turn without an answer, the session shows 🟢 until the next answer.
   - `🔴 N · NAME: idle`: Claude Code waits for the next prompt, and nothing runs.
   - `▶️ N · NAME: running`: Claude Code's state can't be read.
   - `⚪ N · NAME: stopped`: Claude Code of this session ended. Claude deletes the message 23 hours after its post.

@@ -3569,6 +3569,45 @@ describe("Main group", () => {
     expect(sentTo(chat, 10).filter(text => text.includes("1 · one"))).toHaveLength(1)
   })
 
+  it("shows agents working in a session's message and the summary while Claude Code's record is busy since before Claude's latest answer and no turn started after it, and working at a turn start, a later busy state or a record without its time", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const show = async (status: string, statusUpdatedAt?: number): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt}))
+      await hub.showSessions()
+    }
+    await show("busy", now - 6_000)
+    await one.turn({id: id1, at: now - 5_000, answer: "Two agents review the diff."})
+    await show("busy", now - 6_000)
+    await one.turn({id: id1, at: now - 4_000, prompt: "Merge their reviews.", typed: false})
+    await show("busy", now - 6_000)
+    await one.turn({id: id1, at: now - 3_000, answer: "Merged."})
+    await show("busy", now - 6_000)
+    await show("busy")
+    await show("idle", now - 2_000)
+    await show("busy", now - 1_000)
+    expect([...sentTo(chat, 10), ...chat.updates.filter(({chatId}) => chatId === 10).map(({text}) => text)]).toEqual([
+      "🟢 1 · one: working",
+      "1 session 🟢",
+      "🤖 1 · one: agents working",
+      "1 session 🤖",
+      "🟢 1 · one: working",
+      "1 session 🟢",
+      "🤖 1 · one: agents working",
+      "1 session 🤖",
+      "🟢 1 · one: working",
+      "1 session 🟢",
+      "🔴 1 · one: idle",
+      "1 session 🔴",
+      "🟢 1 · one: working",
+      "1 session 🟢",
+    ])
+  })
+
   it("shows the title, the account, the model, the effort, the goal state and the recap of a session in its message, and the details and the recap in its group's descriptions", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
