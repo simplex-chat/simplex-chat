@@ -63,7 +63,7 @@ import StoreService.Names.Unavailable (ListRefusal (..), Unavailable, addUnavail
 import StoreService.Names.View (addressText)
 import StoreService.Names.Worker (CloseRefusal (..), Closed (..), closeRegistration, newWorker, runEndedSweep, runMonthEnds, runUnregisteredAlerts, runWorkers)
 import StoreService.Options
-import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk), newPollerEnv, newReadHints, runPoller)
+import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk, peReport, peSanctions), newPollerEnv, newReadHints, runPoller)
 import StoreService.Providers (Provider (pProvider))
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Providers.Stripe (stripeProvider)
@@ -329,7 +329,7 @@ storeService opts serviceCfg baseCfg env = do
       namesEnv <- forM (names sc) (startNames cc turns phases ws nameProviders report unavailable sanctions)
       waitingAtStart <- maybe (pure 0) (\_ -> withTransaction chatStore (`phaseCount` PWaiting)) namesEnv
       webEnv <- newWebEnv chatStore sc ws hints badgeProviders nameProviders namesEnv
-      pollerEnv <- newPollerEnv chatStore ws (nePhases <$> namesEnv) hints badgeProviders nameProviders (poll sc)
+      pollerEnv <- (\e -> e {peSanctions = sanctions, peReport = report}) <$> newPollerEnv chatStore ws (nePhases <$> namesEnv) hints badgeProviders nameProviders (poll sc)
       monthPassAt <- newTVarIO =<< getCurrentTime
       endedPassAt <- newTVarIO =<< getCurrentTime
       nameLanes <- maybe (pure []) (namesLanes monthPassAt endedPassAt) namesEnv

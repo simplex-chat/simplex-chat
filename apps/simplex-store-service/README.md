@@ -1331,6 +1331,19 @@ made: a listed owner is answered `403 address_refused` before any invoice or cod
 the group is told the owner and the list entries. Each order records the oldest read time of the
 list's sources it was screened against, `sanctions_read_at`.
 
+The payers of a name or badge invoice paid in Bitcoin are screened once the payment settles, when
+the BTCPay section sets `node_rpc_url`, `node_rpc_user` and `node_rpc_password` (a Bitcoin Core
+JSON-RPC endpoint with basic auth, https or http on loopback) and `[sanctions] addresses_file` is
+set. The service reads the invoice's payments from BTCPay, finds each transaction in the last 50
+blocks with `getblock`, reads its inputs' spent output scripts with `getrawtransaction` verbosity 2,
+and matches their key or script hashes. Until then the invoice is paid and `screening_since` is set;
+a name order is in phase `screening`, holding its name, and a badge code is not paid. Unlisted payers
+release the product: the name order is queued and the badge code is paid. A listed payer holds it:
+the name order is in phase `held`, not live, and its name is free; the badge code stays unpaid; the
+invoice records `held_for` and the group is told. The pages show both as payment received. Each
+screened invoice records `screened_at` and the list's read time, `sanctions_read_at`. Payers that
+cannot be read are retried each pass and told to the group once while they last.
+
 A file that is missing, unreadable, not UTF-8, without a source line or with a malformed line leaves
 the last list read in use. Such a file, a source read more than 2 days ago, one of ofac, seco and uk
 absent from the file, and no list read are each told to the group once while they last; sales

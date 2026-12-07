@@ -135,8 +135,9 @@ import StoreService.Names.Signatures (AgreedTerms (..), NameCommandTag (..), Ord
 import StoreService.Names.Store
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.Unavailable (ListRefusal (..), addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable, unavailableName)
-import StoreService.Names.View (PaidWith (PWInvoice), PhaseView (PVClosed, PVCommitted, PVEnded, PVFailed, PVRegistered, PVTaken, PVUnpaid), RegistrationView (..), Signing (SAwaiting, SLapsed, SSigned), ToSign (TSRead, TSUnread), addressText, phaseView, readToSign, registrationView, toRegistrationView)
-import StoreService.Orders (cancelNameInvoices, cancelOpenInvoice, expireOverdue, settleOrder)
+import StoreService.Names.View (PaidWith (PWInvoice), PhaseView (PVClosed, PVCommitted, PVEnded, PVFailed, PVHeld, PVRegistered, PVScreening, PVTaken, PVUnpaid),RegistrationView (..), Signing (SAwaiting, SLapsed, SSigned), ToSign (TSRead, TSUnread), addressText, phaseView, readToSign, registrationView, toRegistrationView)
+import StoreService.Orders (Release (..), cancelNameInvoices, cancelOpenInvoice, expireOverdue, finishScreening, settleOrder, settleOrderAs)
+import StoreService.Providers.BitcoinNode (scriptHash)
 import StoreService.Poller (cleanupInterval, cleanupReadsPerPass, cleanupUnpaid, drainHints, newPollerEnv, newReadHints, queueReadHint, runOnePass, unpaidRetention)
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Service (runSaleCmd)
@@ -179,6 +180,8 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "answers address_refused for an owner on the sanctions list, at a paid and a code order, before any provider call or code reservation, and records the list's oldest read time with another owner's order" testOwnerListed
     it "reads the sanctions file: source lines, evm and btc hashes, several addresses of one hash, and refuses a malformed line, naming its line" testSanctionsFile
     it "re-reads a changed sanctions file, alerting once for a missing or malformed file, which keeps the last list, and for a source read more than 2 days ago" testSanctionsPass
+    it "maps the output scripts that paid an invoice to the hashes of the sanctions file" testScriptHash
+    it "keeps a name paid in bitcoin held while its payers are screened, then queues it, or holds the payment and frees the name for a listed payer" testPayerScreening
     it "answers name_check_unavailable when a status or price read fails, or the price is under the floor, reaching no provider" testNameCheckUnavailable
     it "refuses a body over 16384 bytes, accepting the longest order in the old and the new form" testSizes
     it "refuses a malformed owner, an unknown method, price or kind, and an order outside 6-63 letters" testFormats
@@ -971,6 +974,55 @@ testSanctionsFile = do
   parseSanctions "# ofac 2026-12-06T10:00:00Z 1\nxmr:abab\t44d\tofac:1\n" `shouldBe` Left "line 2: a hash other than evm: or btc:"
   parseSanctions "" `shouldBe` Left "no source line"
   parseSanctions (evmKey <> "\t0xabab\tofac:1\n") `shouldBe` Left "no source line"
+
+testScriptHash :: IO ()
+testScriptHash = do
+  let keyHash = "751e76e8199196d454941c45d1b3a323f1433bd6"
+      program = BC.concat (replicate 32 "1f")
+      hashOf = Just . LHBtc . unhex
+  scriptHash (unhex $ "76a914" <> keyHash <> "88ac") `shouldBe` hashOf keyHash
+  scriptHash (unhex $ "a914" <> keyHash <> "87") `shouldBe` hashOf keyHash
+  scriptHash (unhex $ "0014" <> keyHash) `shouldBe` hashOf keyHash
+  scriptHash (unhex $ "0020" <> program) `shouldBe` hashOf program
+  scriptHash (unhex $ "5120" <> program) `shouldBe` hashOf program
+  scriptHash (unhex "210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ac") `shouldBe` hashOf keyHash
+  scriptHash (unhex "410479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8ac")
+    `shouldBe` hashOf "91b24bf9f5288532960ac687abb035127b1d28a5"
+  scriptHash (unhex $ "0015" <> keyHash) `shouldBe` Nothing
+  scriptHash (unhex "6a0401020304") `shouldBe` Nothing
+
+testPayerScreening :: IO ()
+testPayerScreening = do
+  withOrders $ \ctx@Ctx {cStore, cOrders = OrdersEnv {oePhases}} -> do
+    (invId, _) <- placed ctx aliceOrder
+    settleScreened ctx invId `shouldReturn` ISPaid
+    r <- invoiceRegistration ctx invId
+    (nrPhase r, orderLive r) `shouldBe` (OScreening, True)
+    withTransaction cStore (`labelHolder` nrLabelHash r) `shouldReturn` Just (nrId r)
+    viewOf ctx invId `shouldReturn` (Just "screening", Just (J.Bool True))
+    now <- readIORef (cClock ctx)
+    finishScreening cStore (Just oePhases) invId (Screened $ Just t0) now `shouldReturn` True
+    finishScreening cStore (Just oePhases) invId (Screened $ Just t0) now `shouldReturn` False
+    nrPhase <$> invoiceRegistration ctx invId `shouldReturn` OQueued
+    viewOf ctx invId `shouldReturn` (Just "queued", Nothing)
+    screeningOf cStore `shouldReturn` [(Just t0, Nothing)]
+  withOrders $ \ctx@Ctx {cStore, cOrders = OrdersEnv {oePhases}} -> do
+    (invId, _) <- placed ctx aliceOrder
+    settleScreened ctx invId `shouldReturn` ISPaid
+    now <- readIORef (cClock ctx)
+    finishScreening cStore (Just oePhases) invId (Listed [ListedAddress "1BgG" "seco:4", ListedAddress "bc1q" "ofac:1"]) now `shouldReturn` True
+    r <- invoiceRegistration ctx invId
+    (nrPhase r, orderLive r) `shouldBe` (OHeld, False)
+    withTransaction cStore (`labelHolder` nrLabelHash r) `shouldReturn` Nothing
+    viewOf ctx invId `shouldReturn` (Just "held", Just (J.Bool True))
+    screeningOf cStore `shouldReturn` [(Nothing, Just "1BgG: seco:4; bc1q: ofac:1")]
+  where
+    settleScreened Ctx {cStore, cWeb, cOrders, cClock} invId = readIORef cClock >>= settleOrderAs Screen cStore (weWaiters cWeb) (Just $ oePhases cOrders) invId settled
+    viewOf ctx invId = do
+      (_, view) <- answerOf <$> webGet (cClient ctx) ("/api/invoice/" <> T.unpack (invoiceText invId))
+      pure (phaseOf . registrationOf =<< view, (`fieldOf` "screening") =<< view)
+    screeningOf st = withConnection st (\db -> DB.query_ db "SELECT sanctions_read_at, held_for FROM sx_badge_service_invoices WHERE screened_at IS NOT NULL" :: IO [(Maybe UTCTime, Maybe Text)])
+    invoiceText (InvoiceId t) = t
 
 testSanctionsPass :: IO ()
 testSanctionsPass = do
@@ -2374,6 +2426,8 @@ testViewFields = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   map J.toJSON [PUnpaid, PClosed, PRegistered, PEnded] `shouldBe` ["unpaid", "closed", "registered", "ended"]
   forM_
     [ ("unpaid", PVUnpaid),
+      ("screening", PVScreening),
+      ("held", PVHeld),
       ("committed-awaiting", awaiting $ acceptance False fakeGeneralTerms),
       ("committed-awaiting-community", awaiting $ acceptance True fakeCommunityTerms),
       ("committed-unread", committed $ SAwaiting TSUnread),

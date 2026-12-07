@@ -44,6 +44,9 @@ module StoreService.Store.Invoices
     paymentStatusText,
     updateInvoiceStatus,
     markCodePaid,
+    setScreeningSince,
+    screeningInvoices,
+    recordScreening,
   )
 where
 
@@ -101,7 +104,8 @@ data InvoiceRow = InvoiceRow
     irExpiresAt :: UTCTime,
     irStatus :: InvoiceStatus,
     irCreatedAt :: UTCTime,
-    irPayment :: Maybe InvoicePayment
+    irPayment :: Maybe InvoicePayment,
+    irScreening :: Bool
   }
   deriving (Eq, Show)
 
@@ -238,7 +242,8 @@ invoiceRowSelect =
   "SELECT i.invoice_id, i.provider, i.product, i.provider_ref, "
     <> "i.price, i.amount, i.currency, i.payment_url, i.payment_address, i.payment_crypto_currency, "
     <> "i.payment_crypto_amount, i.expires_at, i.status, i.created_at, "
-    <> "p.amount, p.crypto_paid, p.crypto_due, p.paid_in_full, p.status, p.updated_at, p.confirmed_amount, p.confirmed_units, p.received_units "
+    <> "p.amount, p.crypto_paid, p.crypto_due, p.paid_in_full, p.status, p.updated_at, p.confirmed_amount, p.confirmed_units, p.received_units, "
+    <> "CASE WHEN i.screening_since IS NOT NULL AND (i.screened_at IS NULL OR i.held_for IS NOT NULL) THEN 1 ELSE 0 END "
     <> "FROM @invoices i "
     <> "LEFT JOIN @payments p ON p.invoice_id = i.invoice_id "
 
@@ -440,7 +445,7 @@ type InvoiceCols =
     :. (Word32, Word32, Text, Maybe Text, Maybe Text, Maybe CryptoCurrency)
     :. (Maybe Text, UTCTime, InvoiceStatus, UTCTime)
     :. (Maybe Word32, Maybe Text, Maybe Text, Maybe Int, Maybe Text, Maybe UTCTime, Maybe Word32, Maybe Int64)
-    :. Only (Maybe Int64)
+    :. (Maybe Int64, Int)
 
 mkInvoiceRow :: Maybe InvoiceProduct -> InvoiceCols -> Either Text InvoiceRow
 mkInvoiceRow
@@ -449,7 +454,7 @@ mkInvoiceRow
       :. (price, amount, currency, url, addr, cryptoCur)
       :. (cryptoAmt, expiresAt, status, createdAt)
       :. (pAmount, pCryptoPaid, pCryptoDue, pPaidInFull, pStatus, pUpdatedAt, pConfirmedAmount, pConfirmedUnits)
-      :. Only pUnits
+      :. (pUnits, screening)
     ) = do
     provider <- note "invoices.provider" (textDecode providerTxt)
     invoiceProduct <- note ("invoice product: " <> invId) product_
@@ -467,7 +472,8 @@ mkInvoiceRow
           irExpiresAt = expiresAt,
           irStatus = status,
           irCreatedAt = createdAt,
-          irPayment = mkPayment pAmount pCryptoPaid pCryptoDue pPaidInFull pStatus pUpdatedAt pConfirmedAmount pConfirmedUnits pUnits
+          irPayment = mkPayment pAmount pCryptoPaid pCryptoDue pPaidInFull pStatus pUpdatedAt pConfirmedAmount pConfirmedUnits pUnits,
+          irScreening = screening == 1
         }
 
 mkPayment :: Maybe Word32 -> Maybe Text -> Maybe Text -> Maybe Int -> Maybe Text -> Maybe UTCTime -> Maybe Word32 -> Maybe Int64 -> Maybe Int64 -> Maybe InvoicePayment
@@ -708,6 +714,27 @@ lockInvoice db (InvoiceId invId) at = DB.execute db qLockInvoice (truncateToSeco
 updateInvoiceStatus :: DB.Connection -> InvoiceId -> InvoiceStatus -> InvoiceStatus -> UTCTime -> IO Bool
 updateInvoiceStatus db (InvoiceId invId) observed new at =
   (> 0) <$> executeChanging db qUpdateInvoiceStatus (new, truncateToSecond at, invId, observed)
+
+setScreeningSince :: DB.Connection -> InvoiceId -> UTCTime -> IO ()
+setScreeningSince db (InvoiceId invId) now =
+  DB.execute db (mkQuery "UPDATE @invoices SET screening_since = ? WHERE invoice_id = ? AND screening_since IS NULL") (truncateToSecond now, invId)
+
+screeningInvoices :: DBStore -> IO [(InvoiceId, InvoiceKind, PaymentProvider, Text)]
+screeningInvoices st = do
+  rows <- withConnection st $ \db -> DB.query_ db qScreeningInvoices
+  pure [(InvoiceId i, kind, p, ref) | (i, kind, providerTxt, ref) <- rows, Just p <- [textDecode providerTxt]]
+
+qScreeningInvoices :: Query
+qScreeningInvoices =
+  mkQuery "SELECT invoice_id, product, provider, provider_ref FROM @invoices WHERE screening_since IS NOT NULL AND screened_at IS NULL ORDER BY screening_since, invoice_id"
+
+recordScreening :: DB.Connection -> InvoiceId -> Maybe UTCTime -> Maybe Text -> UTCTime -> IO Bool
+recordScreening db (InvoiceId invId) listsAt heldFor now =
+  (> 0)
+    <$> executeChanging
+      db
+      (mkQuery "UPDATE @invoices SET screened_at = ?, sanctions_read_at = ?, held_for = ? WHERE invoice_id = ? AND screening_since IS NOT NULL AND screened_at IS NULL")
+      (truncateToSecond now, listsAt, heldFor, invId)
 
 markCodePaid :: DB.Connection -> ByteString -> UTCTime -> IO ()
 markCodePaid db codeHash expiresAt =

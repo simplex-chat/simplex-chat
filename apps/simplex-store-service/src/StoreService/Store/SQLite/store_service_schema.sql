@@ -21,7 +21,11 @@ CREATE TABLE sx_badge_service_invoices(
   updated_at TEXT NOT NULL
   ,
   product TEXT NOT NULL DEFAULT 'badge',
-  provider_ref TEXT NOT NULL DEFAULT ''
+  provider_ref TEXT NOT NULL DEFAULT '',
+  screening_since TEXT,
+  screened_at TEXT,
+  sanctions_read_at TEXT,
+  held_for TEXT
 ) STRICT;
 CREATE TABLE sx_badge_service_payments(
   payment_id TEXT NOT NULL PRIMARY KEY,

@@ -191,7 +191,11 @@ CREATE TABLE test_store_service_schema.sx_badge_service_invoices (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     product text DEFAULT 'badge'::text NOT NULL,
-    provider_ref text NOT NULL
+    provider_ref text NOT NULL,
+    screening_since timestamp with time zone,
+    screened_at timestamp with time zone,
+    sanctions_read_at timestamp with time zone,
+    held_for text
 );
 
 

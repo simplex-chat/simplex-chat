@@ -491,6 +491,7 @@ executable simplex-store-service
       StoreService.Orders
       StoreService.Poller
       StoreService.Providers
+      StoreService.Providers.BitcoinNode
       StoreService.Providers.BTCPay
       StoreService.Providers.Stripe
       StoreService.Sanctions
@@ -878,6 +879,7 @@ test-suite simplex-chat-test
       StoreService.Orders
       StoreService.Poller
       StoreService.Providers
+      StoreService.Providers.BitcoinNode
       StoreService.Providers.BTCPay
       StoreService.Providers.Stripe
       StoreService.Sanctions

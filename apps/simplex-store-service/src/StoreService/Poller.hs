@@ -39,9 +39,10 @@ import StoreService.Config (PollConfig (..))
 import StoreService.Names.LateCredits (CreditOutcome (..), LateMoney (..), creditLateInvoice)
 import StoreService.Names.Phases (Phases, RegistrationId (..))
 import StoreService.Names.Store (CleanupKept (..), CreditAmount (..), LateAlert (..), LateCredit (..), LateCreditState (..), LateFigures (..), LatePending (..), LateSupport (..), claimLateAlert, creditCents, deleteUnpaidRegistration, lateAlertDue, latePending, uncreditedLateInvoices, unpaidCleanupCandidates)
-import StoreService.Orders (cancelNameInvoices, decide, expireOverdue, publishRegistration, settleOrder, signalReceived)
+import StoreService.Orders (Release (..), cancelNameInvoices, decide, expireOverdue, finishScreening, publishRegistration, settleOrderAs, signalReceived)
 import StoreService.Providers (CryptoReceived (..), ListPass (..), PaymentSignal (..), Provider (..), ProviderError (..), Rate (..), Received (..), Uncreditable (..), expiresItself, isTimeout, providerErrorText, providerNamed, settleWindow, unitName)
-import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), byKind, currentSecond, getInvoice, getInvoiceByProviderRef, overdueInvoices, paymentHolds, productKind, unpaidRefs)
+import StoreService.Sanctions (ListedAddress (..), Sanctions, Screening (..), screenHashes)
+import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), byKind, currentSecond, getInvoice, getInvoiceByProviderRef, overdueInvoices, paymentHolds, productKind, screeningInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, publishPayment, waitingCount, waitingCountSTM)
 import Control.Applicative ((<|>))
 import Control.Concurrent.STM
@@ -54,9 +55,10 @@ import Data.Maybe (catMaybes, fromMaybe, isJust)
 import Data.Set (Set)
 import qualified Data.Set as S
 import Data.Text (Text)
+import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Numeric.Natural (Natural)
-import Simplex.Chat.PaymentService.Types (CryptoCurrency, InvoiceId (..), InvoiceStatus (..), PaymentProvider (..))
+import Simplex.Chat.PaymentService.Types (CryptoCurrency (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (textEncode)
 import Simplex.Messaging.TMap (TMap)
@@ -140,7 +142,10 @@ data PollerEnv = PollerEnv
     peCreditedAt :: TVar (Maybe UTCTime),
     peCreditPassAt :: TVar UTCTime,
     -- | The rates read in this pass or hinted read, by provider and coin.
-    peRates :: TMap (PaymentProvider, CryptoCurrency) (Either ProviderError Rate)
+    peRates :: TMap (PaymentProvider, CryptoCurrency) (Either ProviderError Rate),
+    peSanctions :: Maybe Sanctions,
+    peReport :: Text -> IO (),
+    peScreenAlerted :: TVar Bool
   }
 
 newPollerEnv :: DBStore -> Waiters -> Maybe Phases -> ReadHints -> [Provider] -> [Provider] -> PollConfig -> IO PollerEnv
@@ -155,7 +160,8 @@ newPollerEnv peStore peWaiters pePhases peHints peProviders peNameProviders pePo
   peCreditedAt <- newTVarIO Nothing
   peCreditPassAt <- newTVarIO =<< currentSecond
   peRates <- TM.emptyIO
-  pure PollerEnv {peStore, peWaiters, pePhases, peHints, peProviders, peNameProviders, pePoll, peSkipped, peListedAt, peListedOk, peStrayEvery = strayListInterval, peCancelFailed, peReadFailed, peCleanedAt, peCleanupLeft, peCreditedAt, peCreditPassAt, peRates}
+  peScreenAlerted <- newTVarIO False
+  pure PollerEnv {peStore, peWaiters, pePhases, peHints, peProviders, peNameProviders, pePoll, peSkipped, peListedAt, peListedOk, peStrayEvery = strayListInterval, peCancelFailed, peReadFailed, peCleanedAt, peCleanupLeft, peCreditedAt, peCreditPassAt, peRates, peSanctions = Nothing, peReport = \_ -> pure (), peScreenAlerted}
 
 -- | Read providers before the sweep, and leave out of the sweep every invoice whose read or settlement failed,
 -- so an invoice with money in it is never expired. After a list that cannot account for every invoice, only overdue
@@ -204,6 +210,7 @@ runPass env@PollerEnv {peStore} = do
     )
       `catchOwn'` \e -> logError ("badge poller: the sweep failed; the next pass will run: " <> tshow e)
   creditPass env now `catchOwn'` \e -> logError ("names: the late credit pass failed; the next pass will run: " <> tshow e)
+  screenPass env now `catchOwn'` \e -> logError ("payments: the payer screening pass failed; the next pass will run: " <> tshow e)
   cleanupUnpaid env now
 
 passProvider :: Provider -> IO Provider
@@ -303,12 +310,15 @@ moneyAfterPaid env now InvoiceRow {irProviderRef, irProduct, irPayment} signal
 -- | provider_ref is unique table-wide, not per provider, so check the product and the provider too.
 -- A name invoice's late money is credited after the settlement that recorded it commits.
 settleMoved :: PollerEnv -> (InvoiceKind, PaymentProvider) -> UTCTime -> (Text, PaymentSignal) -> IO ()
-settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peNameProviders} account now (ref, signal) =
+settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peNameProviders, peSanctions} account now (ref, signal) =
   getInvoiceByProviderRef peStore ref >>= \case
-    Just row@InvoiceRow {irInvoiceId, irStatus, irProvider, irProduct} | (productKind irProduct, irProvider) == account -> do
+    Just row@InvoiceRow {irInvoiceId, irStatus, irProvider, irProduct, irDestination} | (productKind irProduct, irProvider) == account -> do
       when (irStatus == ISPaid) $ moneyAfterPaid env now row signal
+      let screens = case irDestination of
+            SPDCrypto CCBtc _ _ -> isJust peSanctions && isJust (pPayers =<< accountProvider env account)
+            _ -> False
       when (isJust (decide irStatus signal)) $
-        settleOrder peStore peWaiters pePhases irInvoiceId signal now >>= \status -> do
+        settleOrderAs (if screens then Screen else Release) peStore peWaiters pePhases irInvoiceId signal now >>= \status -> do
           reportSettled irProduct irStatus status
           case irProduct of
             IPName rid | status == ISPaid && irStatus /= ISPaid -> cancelNameInvoices peStore peWaiters pePhases peNameProviders rid
@@ -330,6 +340,38 @@ settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peNameProviders} accoun
           when due $ logError alert
       | before == after = pure ()
       | otherwise = logNote ("badge poller: order " <> ref <> " " <> tshow before <> " -> " <> tshow after)
+
+screenPass :: PollerEnv -> UTCTime -> IO ()
+screenPass env@PollerEnv {peStore, pePhases, peSanctions, peReport, peScreenAlerted} now = do
+  waiting <- screeningInvoices peStore
+  unread <- catMaybes <$> mapM screenOne waiting
+  alert <- atomically $ do
+    alerted <- readTVar peScreenAlerted
+    writeTVar peScreenAlerted (not (null unread))
+    pure $ not alerted && not (null unread)
+  forM_ (take 1 unread) $ \e -> when alert $ do
+    let msg = "payments: " <> tshow (length unread) <> " paid invoice(s) wait for payer screening, as their payers cannot be read: " <> e
+    logError msg
+    peReport msg
+  where
+    screenOne (invId, kind, provider, ref) = case pPayers =<< accountProvider env (kind, provider) of
+      Nothing -> pure $ Just $ "invoice " <> ref <> ": its provider reads no payers"
+      Just payers ->
+        payers ref >>= \case
+          Left e -> pure $ Just $ "invoice " <> ref <> ": " <> providerErrorText e
+          Right hashes -> do
+            screening <- screenHashes peSanctions hashes
+            finished <- finishScreening peStore pePhases invId screening now
+            when finished $ case screening of
+              Listed listed -> do
+                let msg = "payments: invoice " <> ref <> " was paid from a listed address, so its " <> held kind <> ": " <> T.intercalate "; " [laAddress <> ": " <> laEntries | ListedAddress {laAddress, laEntries} <- listed]
+                logError msg
+                peReport msg
+              Screened _ -> logNote ("payments: the payers of invoice " <> ref <> " are not listed, so its product is released")
+            pure Nothing
+    held = \case
+      IKName -> "name order is held and the name is free"
+      IKBadge -> "badge code is not issued"
 
 serveHint :: PollerEnv -> Text -> IO ()
 serveHint env ref = do

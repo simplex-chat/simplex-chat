@@ -186,8 +186,8 @@ A name order:
 | State | Event | Next | Action |
 |---|---|---|---|
 | unpaid | settled, screening applies | screening | invoice paid, payment settled, `screening_since` written; the name held by the held-name index |
-| screening | screened, nothing listed | queued | `sanctions_read_at` written |
-| screening | an input listed | held | not live, so the name is free; `held_for` and `sanctions_read_at` written; the group told |
+| screening | screened, nothing listed | queued | `screened_at` and `sanctions_read_at` written |
+| screening | an input listed | held | not live, so the name is free; `screened_at` and `held_for` written; the group told |
 | screening | the node not read | screening | the group told at once, once while it lasts; retried each pass |
 
 A badge invoice:
@@ -195,19 +195,19 @@ A badge invoice:
 | State | Event | Next | Action |
 |---|---|---|---|
 | open | settled, screening applies | paid, screening | payment settled, `screening_since` written; the code not marked paid |
-| paid, screening | screened, nothing listed | paid | the code marked paid; `sanctions_read_at` written |
-| paid, screening | an input listed | paid, held | the code never marked paid; `held_for` and `sanctions_read_at` written; the group told |
+| paid, screening | screened, nothing listed | paid | the code marked paid; `screened_at` and `sanctions_read_at` written |
+| paid, screening | an input listed | paid, held | the code never marked paid; `screened_at` and `held_for` written; the group told |
 | paid, screening | the node not read | paid, screening | as for a name order |
 
 Pass:
 
 ```
 settle each moved invoice as before, with screening: names to screening in place of queued, badges without the code
-for each invoice with screening_since and neither sanctions_read_at nor held_for:
+for each invoice with screening_since and without screened_at:
   hashes <- pPayers ref                        -- Left e: alert once while it lasts; next pass
   case screenHashes sanctions hashes of
-    Screened at   -> release: order queued or code marked paid; sanctions_read_at = at
-    Listed listed -> order held; held_for = listed; sanctions_read_at; report
+    Screened at   -> release: order queued or code marked paid; screened_at = now; sanctions_read_at = at
+    Listed listed -> order held; screened_at = now; held_for = listed; report
 ```
 
 Node reads, for each Bitcoin payment of the invoice (BTCPay's payment id is `<txid>-<vout>`):
@@ -228,6 +228,7 @@ hashes = mapMaybe scriptHash prevout scripts   -- a script of another kind is of
 
 ```sql
 ALTER TABLE @invoices ADD COLUMN screening_since TEXT;     -- PostgreSQL: TIMESTAMPTZ
+ALTER TABLE @invoices ADD COLUMN screened_at TEXT;         -- PostgreSQL: TIMESTAMPTZ
 ALTER TABLE @invoices ADD COLUMN sanctions_read_at TEXT;   -- PostgreSQL: TIMESTAMPTZ
 ALTER TABLE @invoices ADD COLUMN held_for TEXT;            -- the listed hashes, their addresses and entries
 ```
