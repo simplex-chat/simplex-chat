@@ -360,7 +360,7 @@ unknown values                              skipped
 
 ### Rows
 
-[`ChatItemWithMenu.terminalItemRow`](../../Shared/Views/Chat/ChatView.swift#L2155) wraps `chatItemWithMenu` in [`TerminalChatItemRow`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L426). Gaps follow the paragraph unit `terminalParagraphGap` (user, terminal spacing mockup):
+[`ChatItemWithMenu.terminalItemRow`](../../Shared/Views/Chat/ChatView.swift#L2155) wraps `chatItemWithMenu` in [`TerminalChatItemRow`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L405). Gaps follow the paragraph unit `terminalParagraphGap` (user, terminal spacing mockup):
 
 ```
 row padding        top: topGap, as on master (user: "no changes in text layout")
@@ -396,9 +396,9 @@ bottom padding     newest row: 8pt; above a date separator: terminalLevelStep; o
 |----------|------|
 | [`terminalItemShowsSender(item, older)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L118) | Item with a sender (`hasTerminalSender`), and the older item is absent, has no sender, has another sender, or is `terminalNameRepeatInterval` (7.5 minutes) or more older. Same sender: channel as sender on both items, or `CIDirection.sameDirection` when neither item has it |
 | [`terminalRowGap(item, older, separated, largeGap, hasSenderRow)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L130) | `terminalParagraphGap` when the older item exists, the rows are not separated, and one holds: large gap (`getItemSeparation`: another sender, or more than 60 seconds apart), sender row, either item not one-line. Otherwise 0, also below a reactions row |
-| [`terminalOneLine(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L170) | Text at the item top (`terminalTextAtItemTop`: text content without a quote or header, `terminalQuoteOrHeader`), no block markdown, no line break in the text; a large emoji is one-line; reactions do not count. Items without a sender (events) are not one-line |
-| [`terminalItemStartsWithCard(item, revealed)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L137) | The first element of the item is a card: a marked deleted item drawn as a card; a quote without a report or deleted header above it (`terminalHeaderAboveQuote`). Without a quote or header: content other than a message, except calls (deleted, error and group invitation cards, invalid data); media (`terminalMediaCard`: image, video, voice, file, link preview, chat link); text starting with a code block, table or rule (`MarkdownBlock.isCard`); a large emoji (text content, or `FramedItemView.showsEmoji`) |
-| [`terminalCardTopGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L150) | `terminalParagraphGap` above media, voice, file and emoji when a quote or header is above them (`terminalQuoteOrHeader`), otherwise 0 |
+| `ChatItem.isOneLine(terminal: true)` | Text at the item top (`textAtItemTop(terminal:)`: text content without a quote or header, `hasQuoteOrHeader(terminal:)`), no block markdown, no line break in the text; a large emoji is one-line; reactions do not count. Items without a sender (events) are not one-line |
+| [`terminalItemStartsWithCard(item, revealed)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L137) | The first element of the item is a card: a marked deleted item drawn as a card; a quote without a report or deleted header above it (`hasHeaderAboveQuote(terminal:)`). Without a quote or header: content other than a message, except calls (deleted, error and group invitation cards, invalid data); media (`terminalMediaCard`: image, video, voice, file, link preview, chat link); text starting with a code block, table or rule (`MarkdownBlock.isCard`); a large emoji (text content, or `FramedItemView.showsEmoji`) |
+| [`terminalCardTopGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L150) | `terminalParagraphGap` above media, voice, file and emoji when a quote or header is above them (`hasQuoteOrHeader(terminal:)`), otherwise 0 |
 | [`terminalCardBottomGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L154) | `terminalParagraphGap` below a card that ends the item when reactions follow, otherwise 0 |
 | [`terminalTextTopGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L158) | Above the text of `FramedItemView`: 0 at the item top; `terminalParagraphGap` below a quote or media, or when the text starts with a code block, table or rule (0 when the text starts with empty lines, which are at least as high: `startsWithEmptyLine`; block markdown: `leadingEmptyLines`; other text: a line break at its start, except in reports, whose reason is drawn first); `terminalLevelStep` below a header when the text starts with a heading; otherwise 0 |
 | [`terminalRowsSeparated(olderRow)`](../../Shared/Views/Chat/ChatView.swift#L2186) | The newest item of the older row is the chat banner, or its `getItemSeparation` has a date (against its newer item only for single and revealed rows) |
@@ -429,7 +429,7 @@ Item views start at the text edge `chatItemTextPadding` (12pt):
 FramedItemView        background, quote background and header backgrounds omitted
                       headers: terminalHeaderTopGap above, terminalHeaderBottomGap below; no LIVE header
                       quote: quoteBar(), text onSurface 70%; above: terminalParagraphGap below a report or deleted
-                      header (terminalHeaderAboveQuote), otherwise 0; below: none, the content below it has the gap
+                      header (hasHeaderAboveQuote(terminal:)), otherwise 0; below: none, the content below it has the gap
                       quote sender: terminalNameSize (13.5 × 17/16 pt, Dynamic Type), no spacing above the text
                       quote thumbnail: 12pt after the quote text; a quote without text and sender: 12pt after the bar (quotedMsgOrGap)
                       quote thumbnail end padding: chatItemTextPadding, as the time's
@@ -484,7 +484,7 @@ cards                 DeletedItemView, MarkedDeletedItemView, CIMsgError, CIRcvD
 
 ### Time and Status
 
-[`ItemWithMeta(showMeta, metaReserved, overlayMeta, endButton, lastBlockGap, meta, content)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L244):
+[`ItemWithMeta(showMeta, metaReserved, overlayMeta, endButton, lastBlockGap, meta, content)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L223):
 
 ```
 classic            content(meta()): the meta drawn inside the item, as before
@@ -493,7 +493,7 @@ iOS 16             TerminalMetaLayout
 iOS 15             HStack(alignment: .lastTextBaseline): content, end button, meta; lastBlockGap not applied
 ```
 
-[`TerminalMetaLayout`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L301):
+[`TerminalMetaLayout`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L280):
 
 ```
 content width      row width less the wider of: the end button; the meta, without metaReserved and overlayMeta
@@ -510,11 +510,11 @@ row height         at least the meta height
 
 `metaReserved`: content with its own reserve for the time: text with the copy, files, emoji, events.
 
-Status: [`terminalShowsStatus(status, showTimestamp)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L237) draws the status without the time only for a partial delivery (`.partial`) and errors (`sndRcvd(.badMsgHash)`, `sndErrorAuth`, `sndError`, `sndWarning`, `invalid`); a new, completely sent or delivered, unread or read item draws it only with the time, so the copy of an invisible meta takes no line and marking an item read does not move its text. `CIMetaView` and the copies in `MsgContentView` and `CIFileView` apply it in Flat rows; bubbles draw the status in each bubble. The status of a received important item is the bell ([`CIStatus.statusIcon`](../../SimpleXChat/ChatTypes.swift#L4685)): blue while unread, in the place of the unread circle, gray once read.
+Status: [`terminalShowsStatus(status, showTimestamp)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L216) draws the status without the time only for a partial delivery (`.partial`) and errors (`sndRcvd(.badMsgHash)`, `sndErrorAuth`, `sndError`, `sndWarning`, `invalid`); a new, completely sent or delivered, unread or read item draws it only with the time, so the copy of an invisible meta takes no line and marking an item read does not move its text. `CIMetaView` and the copies in `MsgContentView` and `CIFileView` apply it in Flat rows; bubbles draw the status in each bubble. The status of a received important item is the bell ([`CIStatus.statusIcon`](../../SimpleXChat/ChatTypes.swift#L4706)): blue while unread, in the place of the unread circle, gray once read.
 
 LIVE: in Flat rows, a live item draws LIVE before the time, in the size and colour of the time, and alone when the time is hidden; the copies in `MsgContentView` and `CIFileView` include it. Bubbles draw the LIVE header.
 
-[`ChatEventWithMeta(chatItem) { ts in }`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L379) passes the end of the event text, placed after the classic separator: classic `chatItem.timestampText`; terminal `metaCopyJoiner`, two no-break spaces and the transparent unbreakable time in regular weight.
+[`ChatEventWithMeta(chatItem) { ts in }`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L358) passes the end of the event text, placed after the classic separator: classic `chatItem.timestampText`; terminal `metaCopyJoiner`, two no-break spaces and the transparent unbreakable time in regular weight.
 
 Meta copy, `ciMetaText(unbreakable: true)`:
 

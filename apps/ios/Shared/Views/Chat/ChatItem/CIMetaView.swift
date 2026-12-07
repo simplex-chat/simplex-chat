@@ -45,7 +45,7 @@ struct CIMetaView: View {
                     showEdited: showEdited,
                     showViaProxy: showSentViaProxy,
                     showTimesamp: showTimestamp,
-                    showLive: terminal && chatItem.meta.isLive,
+                    terminal: terminal,
                     signedFileVerified: chatItem.file?.loaded,
                     showSignature: showSignature,
                     showFileEncryption: showFileEncryption
@@ -61,7 +61,7 @@ struct CIMetaView: View {
                         showEdited: showEdited,
                         showViaProxy: showSentViaProxy,
                         showTimesamp: showTimestamp,
-                        showLive: terminal && chatItem.meta.isLive,
+                        terminal: terminal,
                         signedFileVerified: chatItem.file?.loaded,
                         showSignature: showSignature,
                         showFileEncryption: showFileEncryption
@@ -118,7 +118,7 @@ func ciMetaText(
     showEdited: Bool = true,
     showViaProxy: Bool,
     showTimesamp: Bool,
-    showLive: Bool = false,
+    terminal: Bool = false,
     signedFileVerified: Bool? = nil,
     showSignature: Bool = true,
     showFileEncryption: Bool = true,
@@ -178,7 +178,7 @@ func ciMetaText(
         r = r + colored(Text(Image(systemName: "xmark.seal")), colorMode.resolve(.red))
         space = separator
     }
-    if showLive {
+    if terminal && meta.isLive {
         appendSpace()
         r = r + colored(Text("LIVE"), resolved)
         space = separator

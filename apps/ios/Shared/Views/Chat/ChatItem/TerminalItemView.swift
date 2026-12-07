@@ -129,15 +129,15 @@ private func sameSender(_ item: ChatItem, _ older: ChatItem) -> Bool {
 
 func terminalRowGap(_ item: ChatItem, _ older: ChatItem?, separated: Bool, largeGap: Bool, hasSenderRow: Bool) -> CGFloat {
     guard let older, !separated else { return 0 }
-    return largeGap || hasSenderRow || !terminalOneLine(item) || !terminalOneLine(older)
+    return largeGap || hasSenderRow || !item.isOneLine(terminal: true) || !older.isOneLine(terminal: true)
     ? terminalParagraphGap
     : 0
 }
 
 func terminalItemStartsWithCard(_ item: ChatItem, revealed: Bool) -> Bool {
     if item.meta.itemDeleted != nil && (!revealed || item.isDeletedContent) { return true }
-    if item.quotedItem != nil { return !terminalHeaderAboveQuote(item) }
-    if terminalQuoteOrHeader(item) { return false }
+    if item.quotedItem != nil { return !item.hasHeaderAboveQuote(terminal: true) }
+    if item.hasQuoteOrHeader(terminal: true) { return false }
     guard let mc = item.content.msgContent else {
         switch item.content {
         case .sndCall, .rcvCall: return false
@@ -148,7 +148,7 @@ func terminalItemStartsWithCard(_ item: ChatItem, revealed: Bool) -> Bool {
 }
 
 func terminalCardTopGap(_ item: ChatItem) -> CGFloat {
-    terminalQuoteOrHeader(item) ? terminalParagraphGap : 0
+    item.hasQuoteOrHeader(terminal: true) ? terminalParagraphGap : 0
 }
 
 func terminalCardBottomGap(_ item: ChatItem) -> CGFloat {
@@ -156,7 +156,7 @@ func terminalCardBottomGap(_ item: ChatItem) -> CGFloat {
 }
 
 func terminalTextTopGap(_ item: ChatItem) -> CGFloat {
-    if terminalTextAtItemTop(item) {
+    if item.textAtItemTop(terminal: true) {
         0
     } else if item.quotedItem != nil || terminalMediaCard(item) || item.markdownBlocks?.first?.isCard == true {
         startsWithEmptyLine(item) ? 0 : terminalParagraphGap
@@ -165,27 +165,6 @@ func terminalTextTopGap(_ item: ChatItem) -> CGFloat {
     } else {
         0
     }
-}
-
-func terminalOneLine(_ item: ChatItem) -> Bool {
-    terminalTextAtItemTop(item) && item.markdownBlocks == nil && !item.content.text.contains(where: \.isNewline)
-}
-
-private func terminalTextAtItemTop(_ item: ChatItem) -> Bool {
-    let textContent = switch item.content.msgContent {
-    case .text: true
-    case .unknown: item.file == nil
-    default: false
-    }
-    return textContent && !terminalQuoteOrHeader(item)
-}
-
-private func terminalQuoteOrHeader(_ item: ChatItem) -> Bool {
-    item.quotedItem != nil || item.meta.itemForwarded != nil || terminalHeaderAboveQuote(item)
-}
-
-func terminalHeaderAboveQuote(_ item: ChatItem) -> Bool {
-    item.isReport || item.meta.itemDeleted != nil
 }
 
 private func startsWithEmptyLine(_ item: ChatItem) -> Bool {

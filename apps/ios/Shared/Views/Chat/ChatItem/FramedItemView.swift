@@ -401,7 +401,7 @@ struct FramedItemView: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.leading, chatItemTextPadding)
         .overlay { if case .voice = chatItem.content.msgContent {} else { DetermineWidth() } }
-        .padding(.top, terminalHeaderAboveQuote(chatItem) ? terminalParagraphGap : 0)
+        .padding(.top, chatItem.hasHeaderAboveQuote(terminal: terminal) ? terminalParagraphGap : 0)
     }
 
     private func terminalBlock(_ block: some View, _ background: Color = .clear) -> some View {
