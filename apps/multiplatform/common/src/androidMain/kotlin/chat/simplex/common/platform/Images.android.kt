@@ -47,7 +47,7 @@ actual fun base64ToBitmap(base64ImageString: String): ImageBitmap {
       return errorBitmap.asImageBitmap()
     }
     BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size).asImageBitmap().also {
-      base64BitmapCache.put(base64ImageString, it)
+      if (it.asAndroidBitmap().allocationByteCount <= base64BitmapCache.maxSize() / 8) base64BitmapCache.put(base64ImageString, it)
     }
   } catch (e: Exception) {
     Log.e(TAG, "base64ToBitmap error: $e")
