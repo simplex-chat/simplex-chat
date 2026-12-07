@@ -136,7 +136,9 @@ chatGroupTests = do
     it "remove member with messages mark deleted" testDeleteMemberMarkMessagesDeleted
     it "remove member - delete messages of left/removed members" testDeleteMemberMessagesLeftRemoved
     it "clear chat - delete left members without messages" testClearChatDeleteLeftMember
+    it "clear chat - delete left members in batches" testClearChatDeleteLeftMembersInBatches
     it "expire chat - keep left members until their messages are forwarded" testExpireChatKeepLeftMemberUntilForwarded
+    it "expire chat - keep left members who moderated kept messages" testExpireChatKeepLeftModerator
     it "file chunks from a member who did not send the file are ignored" testGroupFileChunkOtherMember
 #if defined(dbPostgres)
     it "should stop a message error update at its time limit" testGroupMsgErrorsTimeLimit
@@ -2418,8 +2420,37 @@ testClearChatDeleteLeftMember =
       groupMembers alice `shouldReturn` [["alice"], ["bob"]]
   where
     cfg = testCfg {deliveryWorkerDelay = 3000000}
-    groupMembers cc = withCCTransaction cc (\db -> DB.query_ db "SELECT local_display_name FROM group_members ORDER BY group_member_id" :: IO [[T.Text]])
-    pendingJobs cc = withCCTransaction cc (\db -> DB.query_ db "SELECT COUNT(1) FROM delivery_jobs WHERE job_status = 'pending'" :: IO [[Int]])
+
+testClearChatDeleteLeftMembersInBatches :: HasCallStack => TestParams -> IO ()
+testClearChatDeleteLeftMembersInBatches =
+  testChatCfg4 cfg aliceProfile bobProfile cathProfile danProfile $
+    \alice bob cath dan -> do
+      createGroup4 "team" alice (bob, GRMember) (cath, GRMember) (dan, GRMember)
+      cath ##> "/l team"
+      concurrentlyN_
+        [ do
+            cath <## "#team: you left the group"
+            cath <## "use /d #team to delete the group",
+          alice <## "#team: cath left the group (signed)",
+          bob <## "#team: cath left the group (signed)",
+          dan <## "#team: cath left the group (signed)"
+        ]
+      dan ##> "/l team"
+      concurrentlyN_
+        [ do
+            dan <## "#team: you left the group"
+            dan <## "use /d #team to delete the group",
+          alice <## "#team: dan left the group (signed)",
+          bob <## "#team: dan left the group (signed)"
+        ]
+      newTasks alice `shouldEventuallyReturn` [[0]]
+      pendingJobs alice `shouldEventuallyReturn` [[0]]
+      alice #$> ("/clear #team", id, "#team: all messages are removed locally ONLY")
+      length <$> groupMembers alice `shouldReturn` 3
+      alice #$> ("/clear #team", id, "#team: all messages are removed locally ONLY")
+      groupMembers alice `shouldReturn` [["alice"], ["bob"]]
+  where
+    cfg = testCfg {memberCleanupBatchSize = 1}
 
 testExpireChatKeepLeftMemberUntilForwarded :: HasCallStack => TestParams -> IO ()
 testExpireChatKeepLeftMemberUntilForwarded =
@@ -2441,10 +2472,60 @@ testExpireChatKeepLeftMemberUntilForwarded =
         DB.execute db "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE group_member_id = ?" (ts, ts, cathId)
       alice #$> ("/ttl #team day", id, "ok")
       groupMembers alice `shouldReturn` [["alice"], ["bob"], ["cath"]]
+      newTasks alice `shouldEventuallyReturn` [[0]]
+      pendingJobs alice `shouldEventuallyReturn` [[0]]
+      alice #$> ("/ttl #team default", id, "ok")
+      alice #$> ("/ttl #team day", id, "ok")
+      groupMembers alice `shouldReturn` [["alice"], ["bob"]]
   where
     cfg = testCfg {deliveryWorkerDelay = 3000000}
-    groupMembers cc = withCCTransaction cc (\db -> DB.query_ db "SELECT local_display_name FROM group_members ORDER BY group_member_id" :: IO [[T.Text]])
-    newTasks cc = withCCTransaction cc (\db -> DB.query_ db "SELECT COUNT(1) FROM delivery_tasks WHERE task_status = 'new'" :: IO [[Int]])
+
+testExpireChatKeepLeftModerator :: HasCallStack => TestParams -> IO ()
+testExpireChatKeepLeftModerator =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3 "team" alice bob cath
+      alice ##> "/mr team cath member"
+      concurrentlyN_
+        [ alice <## "#team: you changed the role of cath to member (signed)",
+          bob <## "#team: alice changed the role of cath from admin to member (signed)",
+          cath <## "#team: alice changed your role from admin to member (signed)"
+        ]
+      cath #> "#team hi"
+      concurrently_
+        (alice <# "#team cath> hi")
+        (bob <# "#team cath> hi")
+      bob ##> "\\\\ #team @cath hi"
+      bob <## "message marked deleted by you"
+      concurrently_
+        (alice <# "#team cath> [marked deleted by bob] hi")
+        (cath <# "#team cath> [marked deleted by bob] hi")
+      bob ##> "/l team"
+      concurrentlyN_
+        [ do
+            bob <## "#team: you left the group"
+            bob <## "use /d #team to delete the group",
+          alice <## "#team: bob left the group (signed)",
+          cath <## "#team: bob left the group (signed)"
+        ]
+      newTasks alice `shouldEventuallyReturn` [[0]]
+      pendingJobs alice `shouldEventuallyReturn` [[0]]
+      GroupMember {groupMemberId = bobId} <- getTestMember alice "team" "bob"
+      ts <- addUTCTime (-2 * 86400) <$> getCurrentTime
+      withCCTransaction alice $ \db ->
+        DB.execute db "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE group_member_id = ?" (ts, ts, bobId)
+      alice #$> ("/ttl #team day", id, "ok")
+      groupMembers alice `shouldReturn` [["alice"], ["bob"], ["cath"]]
+      alice #$> ("/_get chat #1 count=1", chat, [(0, "hi [marked deleted by bob]")])
+
+groupMembers :: TestCC -> IO [[T.Text]]
+groupMembers cc = withCCTransaction cc (\db -> DB.query_ db "SELECT local_display_name FROM group_members ORDER BY group_member_id")
+
+newTasks :: TestCC -> IO [[Int]]
+newTasks cc = withCCTransaction cc (\db -> DB.query_ db "SELECT COUNT(1) FROM delivery_tasks WHERE task_status = 'new'")
+
+pendingJobs :: TestCC -> IO [[Int]]
+pendingJobs cc = withCCTransaction cc (\db -> DB.query_ db "SELECT COUNT(1) FROM delivery_jobs WHERE job_status = 'pending'")
 
 testGroupFileChunkOtherMember :: HasCallStack => TestParams -> IO ()
 testGroupFileChunkOtherMember =
