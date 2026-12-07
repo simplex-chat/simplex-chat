@@ -338,32 +338,62 @@ describe("turn hooks", () => {
     }
   })
 
-  it("pass the distinct tool uses of a Stop hook's turn after its first prompt entry, also for a blank answer, without those of earlier and later turns and subagents", async () => {
+  it("pass the distinct tool uses of a Stop hook's turn, from the tool results with its prompt ID after its first prompt entry, also for a blank answer, without those of earlier and later turns and subagents", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-transcript-"))
     try {
       const line = (entry: object) => `${JSON.stringify(entry)}\n`
       const prompt = (promptId: string) => line({type: "user", promptId, timestamp: "2026-12-06T10:00:00.000Z", message: {role: "user", content: "Fix the build"}})
       const response = (messageId: string, content: object[], extra: object = {}) => line({type: "assistant", timestamp: "2026-12-06T10:00:02.000Z", ...extra, message: {id: messageId, model: "claude-opus-5", content, usage: {output_tokens: 10}}})
       const toolUse = (toolId: string) => ({type: "tool_use", id: toolId, name: "Bash", input: {}})
+      const results = (promptId: string, toolIds: string[], extra: object = {}) => line({type: "user", promptId, ...extra, message: {role: "user", content: toolIds.map(toolId => ({type: "tool_result", tool_use_id: toolId, content: "ok"}))}})
       const transcript = join(folder, "session.jsonl")
       writeFileSync(transcript, [
         prompt("p0"),
         response("msg_0", [toolUse("t0")]),
+        results("p0", ["t0"]),
         prompt("p1"),
         response("msg_1", [toolUse("t1")]),
         response("msg_1", [toolUse("t2")]),
-        response("msg_2", [toolUse("t2")]),
+        results("p1", ["t1", "t2"]),
+        results("p1", ["t2"]),
         response("msg_3", [toolUse("t3")], {isSidechain: true}),
+        results("p1", ["t3"], {isSidechain: true}),
         response("msg_4", [toolUse("t4")]),
+        results("p1", ["t4"]),
         response("msg_5", [{type: "text", text: "Fixed."}]),
         prompt("p2"),
         response("msg_6", [toolUse("t6")]),
+        results("p2", ["t6"]),
       ].join(""))
       const {client, requests} = turnClient()
       const stop = (answer: string) => turn(JSON.stringify({session_id: id, hook_event_name: "Stop", transcript_path: transcript, prompt_id: "p1", last_assistant_message: answer}), {}, client, 0, 1, 1)
       await stop("Fixed.")
       await stop("")
       expect(requests.map(request => (request as {body: {toolUses?: number}}).body.toolUses)).toEqual([3, 3])
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
+  })
+
+  it("count the tool uses and the output tokens of a Stop hook's turn also after a prompt added to it with its own prompt ID", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-transcript-"))
+    try {
+      const line = (entry: object) => `${JSON.stringify(entry)}\n`
+      const response = (messageId: string, content: object[]) => line({type: "assistant", timestamp: "2026-12-06T10:00:02.000Z", message: {id: messageId, model: "claude-opus-5", content, usage: {output_tokens: 10}}})
+      const result = (toolId: string) => line({type: "user", promptId: "p1", message: {role: "user", content: [{type: "tool_result", tool_use_id: toolId, content: "ok"}]}})
+      const transcript = join(folder, "session.jsonl")
+      writeFileSync(transcript, [
+        line({type: "user", promptId: "p1", timestamp: "2026-12-06T10:00:00.000Z", message: {role: "user", content: "Fix the build"}}),
+        response("msg_1", [{type: "tool_use", id: "t1", name: "Bash", input: {}}]),
+        result("t1"),
+        line({type: "user", promptId: "p9", isMeta: true, origin: {kind: "channel"}, message: {role: "user", content: '<channel source="plugin:simplex:simplex" from="Alice" item="7">\nAlso lint\n</channel>'}}),
+        response("msg_2", [{type: "tool_use", id: "t2", name: "Bash", input: {}}]),
+        result("t2"),
+        response("msg_3", [{type: "text", text: "Fixed."}]),
+      ].join(""))
+      const {client, requests} = turnClient()
+      await turn(JSON.stringify({session_id: id, hook_event_name: "Stop", transcript_path: transcript, prompt_id: "p1", last_assistant_message: "Fixed."}), {}, client, 0, 1, 1)
+      expect(requests.map(request => (request as {body: object}).body)).toMatchObject([{toolUses: 2, usage: "2.0 s · 30 output tokens · 0 tokens in context"}])
     } finally {
       rmSync(folder, {recursive: true, force: true})
     }
@@ -430,7 +460,7 @@ describe("turn hooks", () => {
   const userEntry = (promptId: string, content: unknown, extra: object = {}) => `${JSON.stringify({type: "user", promptId, ...extra, message: {role: "user", content}})}\n`
   const queuedEntry = (prompt: string, origin: object) => `${JSON.stringify({type: "attachment", attachment: {type: "queued_command", prompt, origin, commandMode: "prompt"}})}\n`
   const enqueueEntry = (content: string) => `${JSON.stringify({type: "queue-operation", operation: "enqueue", content})}\n`
-  const notes = (requests: unknown[]) => requests.map(request => (request as {body: {note?: string; typed: boolean; midTurn?: boolean}}).body)
+  const notes = (requests: unknown[]) => requests.map(request => (request as {body: {note?: string; typed: boolean; midTurn?: boolean; takenAt?: number}}).body)
   const kinds = (requests: unknown[]) => notes(requests).map(({note, typed, midTurn}) => [note?.replace(/^!- ([\s\S]*)!$/, "$1"), typed, midTurn])
 
   it("send a one-line note of each kind of Claude Code's own prompt, from the origin of its transcript entry, and none for a typed or a channel prompt", async () => {
@@ -483,7 +513,7 @@ describe("turn hooks", () => {
     }
   })
 
-  it("find a prompt that reaches a running turn by its queued command or its own later entry after the entry of the turn's prompt ID, and mark it mid-turn", async () => {
+  it("find a prompt that reaches a running turn by its queued command or its own later entry after the entry of the turn's prompt ID, mark it mid-turn, and send the time of its own later entry", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-transcript-"))
     try {
       const transcript = join(folder, "session.jsonl")
@@ -506,7 +536,7 @@ describe("turn hooks", () => {
         userEntry("t2", gamma, {origin: {kind: "task-notification"}}),
         enqueueEntry("Say the word charlie."),
         queuedEntry("Say the word charlie.", {kind: "human"}),
-        userEntry("t3", "Then lint it.", {origin: {kind: "human"}}),
+        userEntry("t3", "Then lint it.", {origin: {kind: "human"}, timestamp: "2026-12-06T10:00:05.000Z"}),
       ].join(""))
       await submit("t2", gamma)
       await submit("t2", "Say the word charlie.")
@@ -518,6 +548,7 @@ describe("turn hooks", () => {
         [undefined, true, true],
         [undefined, true, true],
       ])
+      expect(notes(requests).map(({takenAt}) => takenAt)).toEqual([undefined, undefined, undefined, undefined, Date.parse("2026-12-06T10:00:05.000Z")])
     } finally {
       rmSync(folder, {recursive: true, force: true})
     }

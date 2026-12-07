@@ -355,6 +355,7 @@ The plugin's types. Added lines of [protocol.ts](../../packages/simplex-chat-mcp
 
 export interface TurnRequest {
   // master's fields
+  takenAt?: number // new
   toolUses?: number // new
   compacted?: boolean // new
 }
@@ -405,6 +406,7 @@ type Reminder = // new
 
 | Field | Meaning |
 |---|---|
+| `TurnRequest.takenAt` | at the UserPromptSubmit hook of a prompt typed during a turn: the time Claude Code took it as a turn of its own, read from the transcript, so that the reminder of the answer before it is not sent (D6) |
 | `TurnRequest.toolUses` | at the Stop hook: the tool uses of the turn, read from the transcript (D26) |
 | `TurnRequest.compacted` | at the PostCompact hook of the main conversation: the context was summarised (D11) |
 | `TitleRequest.newContext` | at the SessionStart hook: the session starts after `/clear` (D20) or `/resume` (D34) |

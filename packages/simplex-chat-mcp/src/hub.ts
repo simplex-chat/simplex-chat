@@ -727,7 +727,7 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-turn
-  async turn({at, prompt, typed, note, alert, midTurn, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, failure, waiting}: TurnRequest): Promise<void> {
+  async turn({at, prompt, typed, note, alert, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, failure, waiting}: TurnRequest): Promise<void> {
     const owned = this.onAgents(agent, task, workflow)
     if (compacted === true) this.resendGoal()
     const startsTurn = prompt !== undefined && midTurn !== true
@@ -744,6 +744,7 @@ export class Session {
     if (answer !== undefined) this.answeredAt = Math.max(this.answeredAt, at ?? Date.now())
     const matched = prompt === undefined ? [] : this.pushedIn(prompt)
     if (prompt !== undefined && (midTurn !== true || matched.length > 0) && (at ?? Date.now()) >= this.answeredAt) this.turns.push({at: at ?? Date.now(), item: matched[0]?.item ?? null, ...(startsTurn ? {} : {added: true as const})})
+    if (takenAt !== undefined && takenAt >= this.answeredAt) this.turns.push({at: takenAt, item: null})
     this.pushed.splice(0, this.pushed.length, ...this.pushed.filter(entry => !matched.includes(entry)))
     const previous = this.description
     const newModel = this.newer("model", answer !== undefined && previous.model?.replace(/\[1m\]$/i, "") === model ? previous.model : model, at ?? Date.now())
@@ -772,10 +773,7 @@ export class Session {
       }
       await userPost
       if (typedPrompt && resumable(this.data.goal)) await this.resumeGoal(this.data.goal)
-      if (answer !== undefined && end !== undefined) {
-        await this.answer(answer, quoted, at ?? Date.now(), (await streamed) === true, end)
-        await this.afterAnswer(quoted, toolUses, at ?? Date.now())
-      }
+      if (answer !== undefined && end !== undefined) await this.answer(answer, quoted, at ?? Date.now(), (await streamed) === true, end).finally(() => this.afterAnswer(quoted, toolUses, at ?? Date.now()))
       if (failure !== undefined) await this.fail(failure, at ?? Date.now())
       if (waiting !== undefined) await this.waits(waiting, at ?? Date.now())
     } finally {
@@ -948,7 +946,7 @@ export class Session {
       case "sending":
         return
       case "sent":
-        if (status === "busy" && !reminder.started) this.saveGoal({...goal, reminder: {...reminder, started: true}})
+        if (!reminder.started) this.saveGoal({...goal, reminder: {...reminder, started: true}})
         return
     }
   }

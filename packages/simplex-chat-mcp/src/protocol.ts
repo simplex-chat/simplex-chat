@@ -91,6 +91,7 @@ export interface TurnRequest {
   note?: string
   alert?: boolean
   midTurn?: boolean
+  takenAt?: number
   answer?: string
   model?: string
   effort?: string

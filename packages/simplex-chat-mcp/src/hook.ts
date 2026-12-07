@@ -180,6 +180,7 @@ interface PromptKind {
   alert?: boolean
   note?: string
   midTurn?: boolean
+  takenAt?: number
 }
 
 export interface HookOutput {
@@ -432,12 +433,10 @@ function usageOf(tail: string, promptId: string, answer: AnswerUsage | undefined
   const output = new Map<unknown, number>()
   const toolUses = new Set<unknown>()
   for (const line of lines.slice(first + 1)) {
-    const otherTurn = line.includes('"type":"user"') && !line.includes(promptId)
-    const entry = otherTurn || line.includes('"type":"assistant"') ? transcriptEntry(line) : undefined
-    if (entry !== undefined && isPrompt(entry)) break
-    if (entry?.type !== "assistant" || entry.isSidechain === true) continue
-    if (entry.message?.model !== syntheticModel) output.set(entry.message?.id, count(entry.message?.usage?.output_tokens))
-    for (const toolUse of toolUseIds(entry.message?.content)) toolUses.add(toolUse)
+    const result = line.includes('"tool_result"') && line.includes(promptId)
+    const entry = result || line.includes('"type":"assistant"') ? transcriptEntry(line) : undefined
+    if (entry?.type === "assistant" && entry.isSidechain !== true && entry.message?.model !== syntheticModel) output.set(entry.message?.id, count(entry.message?.usage?.output_tokens))
+    if (entry?.type === "user" && entry.isSidechain !== true && entry.promptId === promptId) for (const toolUse of toolResultIds(entry.message?.content)) toolUses.add(toolUse)
   }
   const ms = answer === undefined ? NaN : answer.at - timeOf(transcriptEntry(lines[first]))
   if (answer === undefined || Number.isNaN(ms)) return {toolUses: toolUses.size}
@@ -561,7 +560,8 @@ function recordKind(record: TranscriptEntry, id: string | undefined, text: strin
   const origin = record.type === "attachment" ? (record.attachment?.origin ?? (record.attachment?.commandMode === "task-notification" ? {kind: "task-notification"} : undefined)) : record.origin
   const note = noteOf(origin, record.turnOrigin, text)
   const midTurn = record.type !== "user" || (id !== undefined && record.promptId !== id)
-  return {typed: origin?.kind === "human", ...(note === undefined ? {} : {note: small(shortened(note))}), ...(note?.startsWith(stopMark) ? {alert: true} : {}), ...(midTurn ? {midTurn} : {})}
+  const takenAt = record.type === "user" && midTurn ? timeOf(record) : NaN
+  return {typed: origin?.kind === "human", ...(note === undefined ? {} : {note: small(shortened(note))}), ...(note?.startsWith(stopMark) ? {alert: true} : {}), ...(midTurn ? {midTurn} : {}), ...(Number.isNaN(takenAt) ? {} : {takenAt})}
 }
 
 // spec: spec/architecture.md#hook-noteof
@@ -779,8 +779,8 @@ function textOf(content: unknown): string {
 }
 
 // spec: spec/architecture.md#hook-turnusage
-function toolUseIds(content: unknown): unknown[] {
-  return Array.isArray(content) ? content.flatMap((part: {type?: unknown; id?: unknown} | null) => (part?.type === "tool_use" ? [part.id] : [])) : []
+function toolResultIds(content: unknown): unknown[] {
+  return Array.isArray(content) ? content.flatMap((part: {type?: unknown; tool_use_id?: unknown} | null) => (part?.type === "tool_result" ? [part.tool_use_id] : [])) : []
 }
 
 // spec: spec/api.md#plugin-commands
