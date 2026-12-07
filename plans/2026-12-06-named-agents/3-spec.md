@@ -31,7 +31,7 @@ What these sources do not state is recorded in a real session before the commit 
 | a teammate's turn end | the hook sends every SubagentStop as `stop`, and the service reads the role from the card; each `stop` of a teammate that has not ended, newer than `changedAt`, makes it idle and sets `changedAt` to its `at`, also when the teammate was idle: a message of the plugin wakes it without a step | D13, R9 |
 | the result in a progress message | the first line of the agent's last text, cut at 200 characters | R9 |
 | texts of the hook | a report, a message, a turn's result and an answer in full, cut at 250,000 characters (`cut`) | D14 |
-| marked message | `*@NAME:* TEXT`, the mark bold, as D5's words and mockup 1-05 show it; every part of a long text marked, each cut to fit with its mark, so that each part is attributed and a reply to any part reaches the agent; every part with priority -1 | D5, D14, R2, R10, U9 |
+| marked message | `*@NAME:* TEXT`, the mark bold, as D5 and mockup 1-05 show it; every part of a long text marked, each cut to fit with its mark, so that each part is attributed and a reply to any part reaches the agent; every part with priority -1 | D5, D14, R2, R10, U9 |
 | a repeated result | a turn's result equal, trimmed, to the agent's last posted text is not posted; nor is a message older than `changedAt` equal to the posted result | D14 |
 | an agent's message | to the name or ID of another known agent: `@FROM → @TO: SUMMARY`; to any other recipient, the lead's `team-lead` and `*` included: a marked message | D14, D29, R10 |
 | SUMMARY | the message's `summary`, else its first line, cut at 200 characters | D14 |

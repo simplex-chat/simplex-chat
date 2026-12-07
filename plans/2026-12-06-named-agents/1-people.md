@@ -69,7 +69,7 @@ What it takes without a core change, with the profiles as users of Claude's core
 | Switch | `/_user ID` ([Commands.hs:531-538](../../src/Simplex/Chat/Library/Commands.hs#L531-L538)) | |
 
 Costs:
-- Every command of Claude and of each agent is run in one queue, with a switch of the active user before it; the service sorts each event by its user. The owner, 2026-11-22: "It's messy though, right, as we'd have to know which profiles are 'owned' by each session".
+- Every command of Claude and of each agent is run in one queue, with a switch of the active user before it; the service sorts each event by its user and tracks which profiles each session owns (D4).
 - Each agent is connected with Claude and with every other member; every message of the group is also sent to each agent.
 - With more than 20 current members, delivery receipts are off in the group ([Subscriber.hs:1155-1162](../../src/Simplex/Chat/Library/Subscriber.hs#L1155-L1162)); 20 agents with Claude, User and the people exceed that number.
 - Its posts are held until it has joined; each agent adds one member and its join and leave events to the group.
