@@ -135,6 +135,8 @@ chatGroupTests = do
     it "remove member with messages (full deletion is enabled)" testDeleteMemberWithMessages
     it "remove member with messages mark deleted" testDeleteMemberMarkMessagesDeleted
     it "remove member - delete messages of left/removed members" testDeleteMemberMessagesLeftRemoved
+    it "clear chat - delete left members without messages" testClearChatDeleteLeftMember
+    it "expire chat - keep left members until their messages are forwarded" testExpireChatKeepLeftMemberUntilForwarded
     it "file chunks from a member who did not send the file are ignored" testGroupFileChunkOtherMember
 #if defined(dbPostgres)
     it "should stop a message error update at its time limit" testGroupMsgErrorsTimeLimit
@@ -2390,6 +2392,59 @@ testDeleteMemberMessagesLeftRemoved =
       bob #$> ("/_get chat #1 count=4", chat, [(0, "1 [marked deleted by alice]"), (0, "2 [marked deleted by alice]"), (0, "left (signed) [marked deleted by alice]"), (0, "removed dan (signed)")])
       cath #$> ("/_get chat #1 count=3", chat, [(1, "1"), (0, "2"), (1, "left (signed)")])
       dan #$> ("/_get chat #1 count=4", chat, [(0, "1"), (1, "2"), (0, "left (signed)"), (0, "removed you (signed)")])
+
+testClearChatDeleteLeftMember :: HasCallStack => TestParams -> IO ()
+testClearChatDeleteLeftMember =
+  testChatCfg3 cfg aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
+      alice #> "@bob hi"
+      bob <# "alice> hi"
+      cath ##> "/l team"
+      concurrentlyN_
+        [ do
+            cath <## "#team: you left the group"
+            cath <## "use /d #team to delete the group",
+          alice <## "#team: cath left the group (signed)",
+          bob <## "#team: cath left the group (signed)"
+        ]
+      pendingJobs alice `shouldEventuallyReturn` [[1]]
+      alice #$> ("/clear #team", id, "#team: all messages are removed locally ONLY")
+      groupMembers alice `shouldReturn` [["alice"], ["bob"], ["cath"]]
+      bob #$> ("/clear #team", id, "#team: all messages are removed locally ONLY")
+      groupMembers bob `shouldReturn` [["alice"], ["bob"]]
+      pendingJobs alice `shouldEventuallyReturn` [[0]]
+      alice #$> ("/clear #team", id, "#team: all messages are removed locally ONLY")
+      groupMembers alice `shouldReturn` [["alice"], ["bob"]]
+  where
+    cfg = testCfg {deliveryWorkerDelay = 3000000}
+    groupMembers cc = withCCTransaction cc (\db -> DB.query_ db "SELECT local_display_name FROM group_members ORDER BY group_member_id" :: IO [[T.Text]])
+    pendingJobs cc = withCCTransaction cc (\db -> DB.query_ db "SELECT COUNT(1) FROM delivery_jobs WHERE job_status = 'pending'" :: IO [[Int]])
+
+testExpireChatKeepLeftMemberUntilForwarded :: HasCallStack => TestParams -> IO ()
+testExpireChatKeepLeftMemberUntilForwarded =
+  testChatCfg3 cfg aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
+      cath ##> "/l team"
+      concurrentlyN_
+        [ do
+            cath <## "#team: you left the group"
+            cath <## "use /d #team to delete the group",
+          alice <## "#team: cath left the group (signed)",
+          bob <## "#team: cath left the group (signed)"
+        ]
+      newTasks alice `shouldEventuallyReturn` [[1]]
+      GroupMember {groupMemberId = cathId} <- getTestMember alice "team" "cath"
+      ts <- addUTCTime (-2 * 86400) <$> getCurrentTime
+      withCCTransaction alice $ \db ->
+        DB.execute db "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE group_member_id = ?" (ts, ts, cathId)
+      alice #$> ("/ttl #team day", id, "ok")
+      groupMembers alice `shouldReturn` [["alice"], ["bob"], ["cath"]]
+  where
+    cfg = testCfg {deliveryWorkerDelay = 3000000}
+    groupMembers cc = withCCTransaction cc (\db -> DB.query_ db "SELECT local_display_name FROM group_members ORDER BY group_member_id" :: IO [[T.Text]])
+    newTasks cc = withCCTransaction cc (\db -> DB.query_ db "SELECT COUNT(1) FROM delivery_tasks WHERE task_status = 'new'" :: IO [[Int]])
 
 testGroupFileChunkOtherMember :: HasCallStack => TestParams -> IO ()
 testGroupFileChunkOtherMember =
