@@ -20,7 +20,7 @@ The owner's decisions, each with the owner's words it is based on. All were made
 - Shapes: R1
 
 ### D4 (Q1). At the bottom, the chat follows new messages
-- Decision: at the bottom, the chat follows new messages, messages moved down included, and their growth. At the bottom is today's rule: the newest or the second newest message is the lowest one visible. While text is being selected, the chat does not move. When the selection stops, the chat scrolls to the newest message once, as at the bottom, if it was at the bottom when the selection started and was not scrolled up during it.
+- Decision: at the bottom, the chat follows new messages. At the bottom is today's rule: the newest or the second newest message is the lowest one visible. While text is being selected, the chat does not move. When the selection stops, the chat can move again if it is at the bottom.
 - Date: 2026-12-06
 - Place: the answer to Q1; item 38455
 - Words: Q1, option B, note: "only not move while selecting. When selection stopped, it can move again if in the bottom. I was only talking about scrolling when bottom item is not in view (or not close - propose the rule)." Item 38455, to "Is today's rule right for "at the bottom"? Under it, the newest or second-newest message is the lowest one visible, and only then does the chat follow new messages.": "yes"
