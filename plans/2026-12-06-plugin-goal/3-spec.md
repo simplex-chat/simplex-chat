@@ -766,6 +766,7 @@ Pull request 2, Q24 B (D30), `mcp: WebSocket monitors shown as background work, 
 | 1 | the code below, with its `spec/` rows and anchors, `REFERENCE.md`, this section, and the lines of this part that the answers to Q23 to Q27 changed | the unit tests below, `spec.test.ts` |
 | 2 | the review's fixes: the start time of each monitor, the state derived at each use, the monitors dropped only for another process, a turn without a Stop hook in the docs, `TESTING.md` | the unit tests below |
 | 3 | the second review's fixes: the list of the latest Stop hook kept, so a start that arrives after that list without it is not counted; the 🟢 and 🔴 rows of the list of sessions without a monitor; tests of a check-in, of a process with the PID of an ended one and of a result without a task ID | the unit tests below |
+| 4 | the checks in Claude Code, recorded at the end of this section | |
 
 Claude Code 2.1.311, as read from its code:
 - its record says `shell` in place of `idle` while a background shell task runs, a monitor of a command included, and `idle` while only a monitor of a WebSocket runs;
@@ -878,7 +879,25 @@ Claude Code skips the Stop hook of a turn ended with Esc, and StopFailure, at an
 | D30 | `sessions.test.ts` | keeps the monitors when the Claude Code process attaches again, and clears them at dropMonitors, which the service calls for another process | `⚙️`, then `🔴 1 · auth: idle` |
 | D30 | `service.test.ts` | drops the monitors of a session when another process registers it, also one with the PID of an ended process and another start time, and keeps them when its process registers again | `dropMonitors` at the first registration and at another process only, by PID or by start time |
 
-The checks in Claude Code of D30, in a session with a WebSocket server on `127.0.0.1` that sends one frame and then closes, before the pull request is marked ready:
+The checks in Claude Code of D30, made before the pull request is marked ready, as recorded with Claude Code 2.1.311 on 2026-12-07.
 
-1. The PostToolUse of `Monitor` with `ws`: `tool_input.ws` and `tool_response` `{taskId, timeoutMs, persistent}`.
-2. The Stop input lists the monitor with the type `monitor` while it runs, and no more after the socket's close, the timeout and `TaskStop`; the record says `idle` meanwhile.
+Method: a session `claude -p --input-format stream-json --output-format stream-json`, with Agent SDK hook callbacks for PostToolUse of `Monitor` and `TaskStop`, UserPromptSubmit and Stop, and a WebSocket server on `127.0.0.1`. Claude Code passes the hook input to a callback as the object whose JSON a command hook reads from stdin. On the machine of the checks, Claude Code runs no hooks of user or project settings, because its managed settings set `strictPluginOnlyCustomization` to `["hooks"]`. The record was read in an interactive session.
+
+1. The PostToolUse of `Monitor` with `ws`, without `agent_id`:
+
+   ```json
+   "tool_input": {"description": "close", "timeout_ms": 600000, "ws": {"url": "ws://127.0.0.1:18765/close"}},
+   "tool_response": {"taskId": "s7jud1dzx", "timeoutMs": 600000, "persistent": false}
+   ```
+
+2. The Stop input, without `agent_id`, at the monitor's start and at its end:
+
+   | End | `background_tasks` at the Stop of the start's turn | `background_tasks` at the Stop of the end's turn |
+   |---|---|---|
+   | the socket's close | `[{"id": "s7jud1dzx", "type": "monitor", "status": "running", "description": "close"}]`, also at the Stop of the turn of a frame's notification | `[]`, in the turn of the notification `[WebSocket closed: 1000]` |
+   | the timeout of 30 s | the entry of `sf9v1d1cq`, type `monitor` | `[]`, in the turn of the notification `[Monitor expired after 30s …]` |
+   | `TaskStop` | the entry of `s2w76nuif`, type `monitor` | `[]`, in the turn of `TaskStop`, into which the notification `[Monitor stopped]` is queued as a prompt |
+
+   The record's status in the interactive session is `idle` while only the monitor runs, `busy` in the turn of the notification of the socket's close, and `idle` after it. In a `-p` session, the status is `busy` while the monitor runs, as it is written from the state of the SDK session.
+
+Both match the code: `monitorStart` returns `{start: taskId}` for a string `tool_response.taskId` when `tool_input.ws` is present, `runningMonitors` returns the string `id` of each entry of type `monitor`, the ID is removed by `Session.onMonitor` at the list `[]` of a later Stop, and `Session.status` returns `shell` for `idle` while a monitor is kept.
