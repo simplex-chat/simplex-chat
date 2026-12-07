@@ -61,16 +61,16 @@ The position of the chat at a change of its items (D1, D4, D5). The state before
 scrolling        a scroll in progress
                    iOS     listState.isScrolling || listState.isAnimatedScrolling
                    Kotlin  listState.isScrollInProgress
-at bottom        D4: before the change, the newest row is the lowest row on the screen; after one new row, this is
+at bottom        D4, D6: before the change, the newest row is the lowest row on the screen; after one new row, this is
                  "the newest or the second newest message is the lowest one visible"
                    iOS     listState.firstVisibleItemIndex == 0; the scroll view is 100 pt taller than the list at the
                            bottom, under the compose bar (ChatView.swift:1018), and the rows within its bounds are laid
                            out (EndlessScrollView.swift:705-710)
                    Kotlin  listState.firstVisibleItemIndex == 0
-selecting        desktop: selectionManager.selectionState == SelectionState.Selecting, the drag of a selection (D4);
+selecting        desktop: selectionManager.selectionState == SelectionState.Selecting, the drag of a selection (D4, D9);
                  after the drag, Selected (TextSelection.kt:115-119) is not selecting
 selection record desktop: the item id of the newest row before the first change applied at bottom while selecting;
-                 cleared when the selection stops
+                 cleared when the selection stops (D8)
 newest added     a new or moved item is the newest row, after any count of new rows
                    iOS     itemAdded, set for new and moved items and for the live dummy
                            (ChatModel.swift:880-882, :1046-1048)
@@ -105,7 +105,7 @@ the selection stops (desktop: selectionState changes from Selecting to Selected 
 then the selection record is cleared
 ```
 
-D4 applied, with two rules that the lead proposes and the owner has not decided, open in [questions.md](questions.md): at the bottom, the chat is scrolled to the newest row whenever newest added holds, any count of new rows and rows moved as new included (Q10); when the selection stops, the chat is scrolled to the newest row only with a selection record whose row or a newer row is the lowest visible row (Q11). The definitions of at bottom for a newest row taller than the list (Q9) and of selecting after the drag (Q12) are also open. On master, the Android and desktop apps scroll to one new row, scroll 39 dp after two and do not scroll after more or after a moved row (ChatView.kt:2572-2588); the iOS app scrolls 34 pt after three or more new rows in one update when the second newest of them is not laid out within the 100 pt under the list (ChatView.swift:994-997, EndlessScrollView.swift:429-454).
+D4 applied with D6 to D9: at bottom is master's rule only, also for a newest row taller than the list (D6); at the bottom, the chat is scrolled to the newest row whenever newest added holds, any count of new rows and rows moved as new included (D7); when the selection stops, the chat is scrolled to the newest row only with a selection record whose row or a newer row is the lowest visible row (D8); selecting is the drag only, and after it the chat moves with the text still selected (D9). On master, the Android and desktop apps scroll to one new row, scroll 39 dp after two and do not scroll after more or after a moved row (ChatView.kt:2572-2588); the iOS app scrolls 34 pt after three or more new rows in one update when the second newest of them is not laid out within the 100 pt under the list (ChatView.swift:994-997, EndlessScrollView.swift:429-454).
 
 ```
 keep the top in place:

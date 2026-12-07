@@ -58,11 +58,11 @@ The position of the chat at each change of its messages:
 flowchart TD
   C["a message arrives, grows, shrinks,<br>is edited or moves down"] --> O{"is it a new message<br>the member sends?"}
   O -- yes --> T0["as today (D5)"]
-  O -- no --> B{"at the bottom? the newest or the second newest<br>message is the lowest one visible (D4)"}
-  B -- yes --> S{"is text being selected?<br>desktop"}
-  S -- no --> T1["the chat follows<br>the newest message (D4)"]
+  O -- no --> B{"at the bottom? the newest or the second newest<br>message is the lowest one visible (D4, D6)"}
+  B -- yes --> S{"is the mouse dragged<br>to select text? desktop (D9)"}
+  S -- no --> T1["the chat follows<br>the newest message (D4, D7)"]
   S -- yes --> K
-  S -- "yes, when the selection stops" --> T2["the chat scrolls<br>to the newest message (D4)"]
+  S -- "yes, when the drag ends" --> T2["the chat scrolls<br>to the newest message (D8)"]
   B -- no --> K["the top message on the screen stays in place;<br>only the messages below a changed one move (D1)"]
 ```
 
@@ -71,7 +71,7 @@ flowchart TD
 | | Rule |
 |---|---|
 | R1 (U1) | When the chat is not at the bottom, every message on the screen stays in place after a change below the screen; after a change of a message on the screen, only the messages below it move (D1, D4). |
-| R2 (U2, U3) | At the bottom (the newest or the second newest message is the lowest one visible), the chat follows the newest message: each new message (D4), also several at once and each message moved down (Q10), and its growth, as today. While text is being selected on desktop, R1 applies; when the selection stops, the chat scrolls to the newest message once if it was at the bottom when the selection started and was not scrolled up during it, and follows it again (D4, Q11). |
+| R2 (U2, U3) | At the bottom (the newest or the second newest message is the lowest one visible), the chat follows the newest message: each new message (D4), also several at once and each message moved down (D7), and its growth, as today, also of a newest message taller than the screen (D6). While the mouse is dragged to select text on desktop, R1 applies; when the drag ends, the chat scrolls to the newest message once if it was at the bottom as the first message arrived during the drag and was not scrolled up meanwhile, and follows it again; text that stays selected moves with the chat (D4, D8, D9). |
 | R4 (U4) | In the flat layout, LIVE is drawn left of the time, in the size and colour of the time, and the LIVE line above the text is removed; bubbles are unchanged (D2). |
 | R5 (U5) | The bell is drawn in the place of the unread circle of a received important message: blue while unread, gray once read. The circle of a received normal message is drawn while it is unread, and nothing once it is read, as today. The delivery ticks of a sent message are drawn there, without the bell. The bell beside the time is removed (D3). |
 | R6 (U5) | In flat rows without the time, the bell is hidden with the time, as the circle (D3). |

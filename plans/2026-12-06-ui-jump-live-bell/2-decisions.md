@@ -1,6 +1,6 @@
 # The chat stays in place, LIVE beside the time, the bell for unread: decisions
 
-The owner's decisions, each with the owner's words it is based on. All were made on 2026-12-06: in the SimpleX group of the Claude Code session "cc" (items), and as answers to the questions of the plan's review page (Q1 to Q7). The request, item 37863:
+The owner's decisions, each with the owner's words it is based on. They were made in the SimpleX group of the Claude Code session "cc" (items), and as answers to the questions of the plan's review pages: Q1 to Q7 on 2026-12-06, Q9 to Q12 on 2026-12-07. The request, item 37863:
 
 > "ok. we need to send a subagent to stop screen jumping when new messages arrive. Users complained about it for ages, and it was like a feature, but everybody thinks it's a bug. Now, with jumping live messages it is horrible, and prevents text selection in messages on top.
 >
@@ -25,6 +25,34 @@ The owner's decisions, each with the owner's words it is based on. All were made
 - Place: the answer to Q1; item 38455
 - Words: Q1, option B, note: "only not move while selecting. When selection stopped, it can move again if in the bottom. I was only talking about scrolling when bottom item is not in view (or not close - propose the rule)." Item 38455, to "Is today's rule right for "at the bottom"? Under it, the newest or second-newest message is the lowest one visible, and only then does the chat follow new messages.": "yes"
 - Shapes: R1, R2
+
+### D6 (Q9). At the bottom is today's rule only
+- Decision: at the bottom is today's rule only (D4), also when the newest message is taller than the screen: the text of a long answer moves up as the answer is written.
+- Date: 2026-12-07
+- Place: the answer to Q9
+- Words: Q9, option B: "Today's rule only." Note: "edge case, can stay as it is (which I assume today rule is)"
+- Shapes: R2
+
+### D7 (Q10). At the bottom, several new messages and moved messages are followed
+- Decision: at the bottom, the chat follows several new messages at once and a message moved down, as one new message.
+- Date: 2026-12-07
+- Place: the answer to Q10
+- Words: Q10, option A: "Follow them as one new message." Note: "yes, today's situation is a bug - you mean if several messages are added they can not shift the screen up while "at bottom"?"
+- Shapes: R2
+
+### D8 (Q11). When the selection stops, the chat scrolls to the newest message once
+- Decision: when the selection stops, the chat scrolls to the newest message once, if it was at the bottom as the first message arrived during the selection and was not scrolled up meanwhile.
+- Date: 2026-12-07
+- Place: the answer to Q11
+- Words: Q11, option A: "Scroll to the newest message once at the stop, when you were at the bottom as the first message arrived and didn't scroll up meanwhile." Note: "yes, while dragging, the scrolling is delayed, but it catches up when you release the mouse (so selection can scroll up). My interpretation of "selecting" is "dragging mouse", not "something is selected" - is it what you mean too?"
+- Shapes: R2
+
+### D9 (Q12). Selecting is the drag of the mouse
+- Decision: on desktop, text is being selected while the mouse is dragged. The chat moves again when the drag ends; text that stays selected after the drag moves with the chat.
+- Date: 2026-12-07
+- Place: the answers to Q11 and Q12
+- Words: Q12, option B: "Move again when the drag ends." Note: "aha, no, you had different recommendation. Selected text obv sshould move while at bottom, it was only disruptive while dragging." Q11, note: "My interpretation of "selecting" is "dragging mouse", not "something is selected""
+- Shapes: R2
 
 ### D5 (Q6). Sending is unchanged
 - Decision: when the member sends a message, the chat scrolls as today.
