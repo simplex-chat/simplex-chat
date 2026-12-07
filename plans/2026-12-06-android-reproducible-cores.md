@@ -89,4 +89,9 @@ The workflow android-repro-probe of the branch ep/android-repro-probe builds eac
 
 The change is verified when the patched cores are equal in all four builds of each ABI, and when android-emu with `reproduce` passes on this branch and fails with the haskell.nix of master-914.
 
-The triggers are verified by the workflow android-repro-push-probe of the branch ep/android-repro-push-probe, which runs the push branch of build.yml's step "Check changes" and android-emu with `reproduce` and without `armv7a`, as build.yml runs it for a core change outside the android globs, on each push to that branch: a second push while the first run is in progress runs to the end beside it, and reuses the cores of the first run.
+The triggers are verified by two probe branches:
+
+| Branch | Run of android-emu | Verified |
+|---|---|---|
+| ep/android-repro-push-probe | the push branch of build.yml's step "Check changes", then android-emu with `reproduce`, arm64 only, on each push to that branch | a second push while the first run is in progress runs to the end beside it, and reuses the cores of the first run |
+| ep/android-repro-core-probe | the reduced build of a commit that changes one line of src alone (run 47823834310) | android-emu runs with `reproduce` and without `armv7a`, and compares the two arm64 builds |
