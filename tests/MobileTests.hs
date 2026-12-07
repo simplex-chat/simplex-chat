@@ -66,7 +66,7 @@ import Simplex.Messaging.Crypto.File (CryptoFile(..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (dropPrefix, sumTypeJSON)
-import System.Directory (canonicalizePath, copyFile, doesFileExist, listDirectory, readSymbolicLink)
+import System.Directory (canonicalizePath, copyFile, doesFileExist, getSymbolicLinkTarget, listDirectory)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, hSetFileSize, utf8, withBinaryFile)
 import System.IO.Error (tryIOError)
@@ -238,6 +238,7 @@ testChatMigrateInitRefuseAgentCApi ps = do
       chatDb = dbPrefix <> chatSuffix
       agentDb = dbPrefix <> agentSuffix
   Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) migrations (MigrationConfig MCError Nothing)
+  when (os == "linux") $ openedFiles chatDb >>= (`shouldSatisfy` (> 0))
   closeDBStore chatSt
   Right agentSt <- createDBStore (DBOpts agentDb [] "" False True DB.TQOff) (init appMigrations) (MigrationConfig MCError Nothing)
   closeDBStore agentSt
@@ -252,7 +253,7 @@ testChatMigrateInitRefuseAgentCApi ps = do
     openedFiles f = do
       path <- canonicalizePath f
       fds <- listDirectory "/proc/self/fd"
-      length . filter (== Right path) <$> mapM (tryIOError . readSymbolicLink . ("/proc/self/fd" </>)) fds
+      length . filter (== Right path) <$> mapM (tryIOError . getSymbolicLinkTarget . ("/proc/self/fd" </>)) fds
 
 testMediaApi :: HasCallStack => TestParams -> IO ()
 testMediaApi ps = do
