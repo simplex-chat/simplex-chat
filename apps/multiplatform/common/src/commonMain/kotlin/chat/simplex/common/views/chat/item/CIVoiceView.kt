@@ -132,11 +132,11 @@ fun rememberVoicePlayback(file: CIFile?, durationSec: Int): VoicePlayback {
 @Composable
 private fun VoiceItemRow(ci: ChatItem, hasText: Boolean, smallView: Boolean, content: @Composable RowScope.(sizeMultiplier: Float, classicWithText: Boolean) -> Unit) {
   val sizeMultiplier = if (smallView) voiceMessageSizeBasedOnSquareSize(36f) / 56f else 1f
-  val classicWithText = hasText && !LocalTerminalLayout.current
+  val classicWithText = hasText && LocalChatLayout.current != ChatLayoutMode.Terminal
   val padding = when {
     smallView -> PaddingValues()
     classicWithText -> PaddingValues(top = 14.sp.toDp() * sizeMultiplier, bottom = 14.sp.toDp() * sizeMultiplier, start = 6.sp.toDp() * sizeMultiplier, end = 6.sp.toDp() * sizeMultiplier)
-    LocalTerminalLayout.current -> PaddingValues(start = CHAT_ITEM_TEXT_PADDING, top = terminalCardTop(ci).toDp())
+    LocalChatLayout.current == ChatLayoutMode.Terminal -> PaddingValues(start = CHAT_ITEM_TEXT_PADDING, top = terminalCardTop(ci).toDp())
     else -> PaddingValues(top = 4.sp.toDp() * sizeMultiplier, bottom = 6.sp.toDp() * sizeMultiplier)
   }
   Row(
@@ -235,7 +235,7 @@ private fun VoiceLayout(
         Row { Slider(if (ci.chatDir.sent) sentColor else receivedColor, sliderPadding) }
       }
     }
-    sent && !LocalTerminalLayout.current -> {
+    sent && LocalChatLayout.current != ChatLayoutMode.Terminal -> {
       Column(horizontalAlignment = Alignment.End) {
         Row {
           Row(Modifier.weight(1f, false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
@@ -258,10 +258,10 @@ private fun VoiceLayout(
       fun VoiceRow(inlineMeta: (@Composable () -> Unit)?) {
         Column(Modifier.messageCard(), horizontalAlignment = Alignment.Start) {
           val sliderPadding = PaddingValues(start = DEFAULT_PADDING_HALF + 3.dp)
-          val metaGrowth: (@Composable () -> Unit)? = if (LocalTerminalLayout.current && !hasText && !showTimestamp && !playbackInProgress) {
+          val metaGrowth: (@Composable () -> Unit)? = if (LocalChatLayout.current == ChatLayoutMode.Terminal && !hasText && !showTimestamp && !playbackInProgress) {
             { AllSpeeds() }
           } else null
-          VoiceControlsLayout(sliderPadding, keepsSliderLine = LocalTerminalLayout.current && !hasText, metaGrowth) {
+          VoiceControlsLayout(sliderPadding, keepsSliderLine = LocalChatLayout.current == ChatLayoutMode.Terminal && !hasText, metaGrowth) {
             VoiceMsgIndicator(file, audioPlaying.value, sent, false, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
             DurationText(text, PaddingValues(start = 12.sp.toDp() * sizeMultiplier))
             Row { Slider(MaterialTheme.colors.background, sliderPadding) }
@@ -276,9 +276,9 @@ private fun VoiceLayout(
           }
         }
       }
-      val terminal = LocalTerminalLayout.current
+      val layout = LocalChatLayout.current
       if (hasText) VoiceRow(null) else ItemWithMeta(meta = {
-        if (terminal && playbackInProgress && showTimestamp) {
+        if (layout == ChatLayoutMode.Terminal && playbackInProgress && showTimestamp) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, timestampReplaced = true)
             Spacer(Modifier.width(4.dp))
@@ -286,7 +286,7 @@ private fun VoiceLayout(
               Text(ci.meta.timestampText, color = Color.Transparent, fontSize = 12.sp, maxLines = 1)
             }
           }
-        } else if (terminal && playbackInProgress) {
+        } else if (layout == ChatLayoutMode.Terminal && playbackInProgress) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged) { AllSpeeds() }
             CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
@@ -428,9 +428,9 @@ private fun PlayPauseButton(
   longClick: () -> Unit,
   icon: ImageResource = MR.images.ic_play_arrow_filled,
 ) {
-  val terminal = LocalTerminalLayout.current
-  val sentColor = if (terminal) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.sentMessage
-  val receivedColor = if (terminal) MaterialTheme.appColors.receivedQuote else MaterialTheme.appColors.receivedMessage
+  val layout = LocalChatLayout.current
+  val sentColor = if (layout == ChatLayoutMode.Terminal) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.sentMessage
+  val receivedColor = if (layout == ChatLayoutMode.Terminal) MaterialTheme.appColors.receivedQuote else MaterialTheme.appColors.receivedMessage
   Surface(
     Modifier.drawRingModifier(angle, strokeColor, strokeWidth),
     color = if (sent) sentColor else receivedColor,
@@ -514,9 +514,9 @@ private fun FileStatusIcon(
   longClick: () -> Unit,
   onClick: () -> Unit,
 ) {
-  val terminal = LocalTerminalLayout.current
-  val sentColor = if (terminal) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.sentMessage
-  val receivedColor = if (terminal) MaterialTheme.appColors.receivedQuote else MaterialTheme.appColors.receivedMessage
+  val layout = LocalChatLayout.current
+  val sentColor = if (layout == ChatLayoutMode.Terminal) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.sentMessage
+  val receivedColor = if (layout == ChatLayoutMode.Terminal) MaterialTheme.appColors.receivedQuote else MaterialTheme.appColors.receivedMessage
   Surface(
     color = if (sent) sentColor else receivedColor,
     shape = MaterialTheme.shapes.small.copy(CornerSize(percent = 50)),
@@ -772,7 +772,7 @@ fun PreviewVoiceMessagesFramedAndSmall() {
 fun PreviewVoiceMessagesTerminalShortTime() {
   val itemTs = previewDate - 70.minutes
   SimpleXTheme {
-    CompositionLocalProvider(LocalTerminalLayout provides true) {
+    CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PreviewVoiceMessage(sent = false, playing = false, progressMs = 0, speed = PlaybackSpeed.X1, itemTs = itemTs)
         PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X0_85, itemTs = itemTs)
@@ -787,7 +787,7 @@ fun PreviewVoiceMessagesTerminalShortTime() {
 @Composable
 fun PreviewVoiceMessagesTerminal() {
   SimpleXTheme {
-    CompositionLocalProvider(LocalTerminalLayout provides true) {
+    CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PreviewVoiceMessage(sent = false, playing = false, progressMs = 0, speed = PlaybackSpeed.X1)
         PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X1)

@@ -5,7 +5,7 @@ import {CallToolResult} from "@modelcontextprotocol/server"
 import {ChatEvent, T} from "@simplex-chat/types"
 import {core} from "simplex-chat"
 import {Action, Actions, Mode, NewAction, ToolError} from "../../src/actions"
-import {Control, cardText, parseCommand} from "../../src/control"
+import {Control, cardText, parseCommand, parseGoal} from "../../src/control"
 import {ChatItemsWatch, Collected, utcMinutes} from "../../src/messages"
 import {OwnerEntry, waitForCancelledCards} from "../../src/serve"
 import {AgentTools} from "../../src/tools"
@@ -80,6 +80,17 @@ describe("parseCommand", () => {
     expect(parseCommand("/approve 5\nnow")).toBeUndefined()
     expect(parseCommand("approve 5")).toBeUndefined()
     expect(parseCommand("ok /approve 5")).toBeUndefined()
+  })
+})
+
+describe("parseGoal", () => {
+  it("reads /goal alone, the clear words in any case, a goal on one line or more, and a goal over 4000 characters, and no other text", () => {
+    expect([parseGoal("/goal"), parseGoal(" /goal \n")]).toEqual([{kind: "show"}, {kind: "show"}])
+    expect(["clear", "STOP", "Off", "reset", "none", "cancel"].map(word => parseGoal(`/goal ${word}`))).toEqual(Array(6).fill({kind: "clear"}))
+    expect(parseGoal("/goal Finish step 4\nthen step 5 ")).toEqual({kind: "set", text: "Finish step 4\nthen step 5"})
+    expect(parseGoal("/goal clear the cache")).toEqual({kind: "set", text: "clear the cache"})
+    expect([parseGoal(`/goal ${"a".repeat(4000)}`), parseGoal(`/goal ${"a".repeat(4001)}`)]).toEqual([{kind: "set", text: "a".repeat(4000)}, {kind: "tooLong", length: 4001}])
+    expect([parseGoal("/goals"), parseGoal("x /goal"), parseGoal("goal")]).toEqual([undefined, undefined, undefined])
   })
 })
 
@@ -599,6 +610,7 @@ describe("files sent by the agent in the agent control chat", () => {
         {
           msgContent: {type: "image", text: `I want to send a message to bot SimpleX Directory:\n\`trail map\`\nattaching image \`${photo}\`, 3.1 MB\n/'approve @4 1', /'approve @4 all' or /'reject @4 1'`, image: preview},
           mentions: {},
+          priority: 1,
         },
       ],
     })
@@ -777,6 +789,15 @@ describe("command menu", () => {
     const current = group(10, "agent", self, {groupProfile: {displayName: "agent", fullName: "", groupPreferences: {history: {enable: "on"}, commands: menu}}})
     await new Control(chat.api(), current, {displayName: "agent", registerHint: "hint", qrCode: "small"}, actions, tools).load()
     expect(chat.profiles).toHaveLength(1)
+  })
+
+  it("has /goal, labelled Set a goal for Claude, with empty params, after these entries in the group of a plugin session only", async () => {
+    const chat = agentChats()
+    const actions = actionsWith("requests", fakeHooks())
+    const tools = new AgentTools({chat: chat.api(), user, actions, watch: new ChatItemsWatch(), controlChat: () => undefined, standingApprover: () => undefined, refusedFile: () => undefined, data}, "requests")
+    const session = {approves: () => true, ownerOf: () => undefined, isUser: () => false, toolsChanged: () => undefined}
+    await new Control(chat.api(), group(10, "1 · auth"), {displayName: "1 · auth", session, registerHint: "", qrCode: "small"}, actions, tools).load()
+    expect(chat.profiles.map(({groupProfile}) => groupProfile.groupPreferences?.commands)).toEqual([[...menu, {type: "command", keyword: "goal", label: "Set a goal for Claude", params: ""}]])
   })
 
   it("answers the /leave template sent unedited with the list of commands", async () => {

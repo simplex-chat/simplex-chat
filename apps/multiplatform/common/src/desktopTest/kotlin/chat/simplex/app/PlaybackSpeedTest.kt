@@ -48,13 +48,14 @@ import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.CIDirection
 import chat.simplex.common.model.CIStatus
 import chat.simplex.common.model.ChatItem
+import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.getTimestampText
 import chat.simplex.common.platform.PlaybackSpeed
 import chat.simplex.common.platform.PlaybackSpeed.*
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.SimpleXTheme
-import chat.simplex.common.views.chat.item.LocalTerminalLayout
+import chat.simplex.common.views.chat.item.LocalChatLayout
 import chat.simplex.common.views.chat.item.PreviewChatItemView
 import chat.simplex.common.views.chat.item.PreviewFramedVoice
 import chat.simplex.common.views.chat.item.PreviewVoiceMessage
@@ -135,7 +136,7 @@ class PlaybackSpeedTest {
     var height: Float? = null
     runComposeUiTest {
       setContent {
-        CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f), LocalTerminalLayout provides terminal) {
+        CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f), LocalChatLayout provides if (terminal) ChatLayoutMode.Terminal else ChatLayoutMode.Classic) {
           SimpleXTheme {
             Box(Modifier.then(if (width != null) Modifier.width(width.dp) else Modifier.width(IntrinsicSize.Max)).testTag("row")) {
               PreviewVoiceMessage(sent = false, playing = playing, progressMs = if (playing) 8_000 else 0, speed = X1, hasText = hasText, showTimestamp = showTimestamp)
@@ -155,7 +156,7 @@ class PlaybackSpeedTest {
         val case = "terminal $terminal, sent $sent"
         runComposeUiTest {
           setContent {
-            CompositionLocalProvider(LocalTerminalLayout provides terminal) {
+            CompositionLocalProvider(LocalChatLayout provides if (terminal) ChatLayoutMode.Terminal else ChatLayoutMode.Classic) {
               Box(Modifier.width(402.dp), contentAlignment = if (sent && !terminal) Alignment.CenterEnd else Alignment.CenterStart) {
                 PreviewVoiceMessage(sent = sent, playing = true, progressMs = 8_000, speed = X1_4)
               }
@@ -316,7 +317,7 @@ class PlaybackSpeedTest {
   private fun statusAndSpeed(playing: Boolean, speed: PlaybackSpeed): Pair<List<Int>, List<Int>> {
     var primary = Color.Unspecified
     val bitmap = Bitmap.makeFromImage(renderScene(width = 402, height = 100) {
-      CompositionLocalProvider(LocalTerminalLayout provides true) {
+      CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
         SimpleXTheme {
           primary = MaterialTheme.colors.primary
           PreviewVoiceMessage(sent = true, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed, showTimestamp = false, status = CIStatus.SndErrorAuth())
@@ -375,7 +376,7 @@ class PlaybackSpeedTest {
     var metaColor = Color.Unspecified
     val bitmap = Bitmap.makeFromImage(renderScene(width = 402, height = 100) {
       metaColor = MaterialTheme.colors.secondary
-      CompositionLocalProvider(LocalTerminalLayout provides true) {
+      CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
         PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed, itemTs = itemTs)
       }
     })
@@ -389,7 +390,7 @@ class PlaybackSpeedTest {
     var result: T? = null
     runComposeUiTest {
       setContent {
-        CompositionLocalProvider(LocalTerminalLayout provides true) {
+        CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
           Box(Modifier.width(402.dp)) {
             PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed, itemTs = itemTs)
           }
@@ -420,7 +421,7 @@ class PlaybackSpeedTest {
     var under: Boolean? = null
     runComposeUiTest {
       setContent {
-        CompositionLocalProvider(LocalDensity provides Density(1f, fontScale), LocalTerminalLayout provides terminal) {
+        CompositionLocalProvider(LocalDensity provides Density(1f, fontScale), LocalChatLayout provides if (terminal) ChatLayoutMode.Terminal else ChatLayoutMode.Classic) {
           SimpleXTheme {
             Box(Modifier.width(width.dp)) {
               PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = X1)
@@ -441,7 +442,7 @@ class PlaybackSpeedTest {
     val endAligned = sent && !terminal
     runComposeUiTest {
       setContent {
-        CompositionLocalProvider(LocalTerminalLayout provides terminal) {
+        CompositionLocalProvider(LocalChatLayout provides if (terminal) ChatLayoutMode.Terminal else ChatLayoutMode.Classic) {
           Box(Modifier.width(402.dp), contentAlignment = if (endAligned) Alignment.CenterEnd else Alignment.CenterStart) {
             PreviewVoiceMessage(sent, playing, progressMs = if (playing) 8_000 else 0, speed = speed)
           }

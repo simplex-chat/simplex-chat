@@ -14,7 +14,7 @@ import SimpleXChat
 struct CIVoiceView: View {
     @ObservedObject var chat: Chat
     @EnvironmentObject var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     @Environment(\.showTimestamp) private var showTimestamp
     var chatItem: ChatItem
     let recordingFile: CIFile?
@@ -39,7 +39,7 @@ struct CIVoiceView: View {
                         playbackSlider()
                     }
                 }
-            } else if chatItem.chatDir.sent && !terminal {
+            } else if chatItem.chatDir.sent && chatLayout != .terminal {
                 VStack (alignment: .trailing, spacing: 6) {
                     HStack {
                         if showsSlider {
@@ -59,13 +59,13 @@ struct CIVoiceView: View {
                 }
             } else {
                 ItemWithMeta {
-                    if terminal && playbackInProgress && showTimestamp {
+                    if chatLayout == .terminal && playbackInProgress && showTimestamp {
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
                             metaView(timestampReplaced: true)
                             textSpace.font(.caption)
                             speedButton(.leading, reserve: chatItem.meta.timestampText)
                         }
-                    } else if terminal && playbackInProgress {
+                    } else if chatLayout == .terminal && playbackInProgress {
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
                             speedBeforeMeta()
                             metaView()
@@ -77,7 +77,7 @@ struct CIVoiceView: View {
                 } content: { inlineMeta in
                     VStack (alignment: .leading, spacing: 6) {
                         if #available(iOS 16, *) {
-                            VoiceControlsLayout(hasSlider: showsSlider, keepsSliderLine: terminal, hasMetaGrowth: metaGrows) {
+                            VoiceControlsLayout(hasSlider: showsSlider, keepsSliderLine: chatLayout == .terminal, hasMetaGrowth: metaGrows) {
                                 controls()
                                 if metaGrows {
                                     speedBeforeMeta().hidden()
@@ -102,9 +102,9 @@ struct CIVoiceView: View {
                 }
             }
         }
-        .padding(.top, terminal ? 0 : 4)
-        .padding(.bottom, terminal ? terminalCardBottomGap(chatItem) : 8)
-        .padding(.leading, terminal ? chatItemTextPadding : 0)
+        .padding(.top, chatLayout == .terminal ? 0 : 4)
+        .padding(.bottom, chatLayout == .terminal ? terminalCardBottomGap(chatItem) : 8)
+        .padding(.leading, chatLayout == .terminal ? chatItemTextPadding : 0)
     }
 
     private var playbackInProgress: Bool {
@@ -116,7 +116,7 @@ struct CIVoiceView: View {
     }
 
     private var metaGrows: Bool {
-        terminal && !showTimestamp && !playbackInProgress
+        chatLayout == .terminal && !showTimestamp && !playbackInProgress
     }
 
     @ViewBuilder private func controls() -> some View {
@@ -327,7 +327,7 @@ struct VoiceMessagePlayer: View {
     @ObservedObject var chat: Chat
     @EnvironmentObject var chatModel: ChatModel
     @EnvironmentObject var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var chatItem: ChatItem
     var recordingFile: CIFile?
     var recordingTime: TimeInterval
@@ -535,7 +535,7 @@ struct VoiceMessagePlayer: View {
     }
 
     private var backgroundColor: Color {
-        terminal ? chatItemFrameContextColor(chatItem, theme) : chatItemFrameColor(chatItem, theme)
+        chatLayout == .terminal ? chatItemFrameContextColor(chatItem, theme) : chatItemFrameColor(chatItem, theme)
     }
 
     private func fileStatusIcon(_ image: String, _ size: CGFloat) -> some View {

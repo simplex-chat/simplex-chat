@@ -22,7 +22,7 @@ trust_forwarded_for = on
 ; Prometheus metrics of the store, on 127.0.0.1 whatever host is
 ; metrics_port = 9300
 
-; omit this whole section to disable Bitcoin and Monero (the browser shows the provider-unavailable screen)
+; badge orders' BTCPay store; omit this whole section to disable Bitcoin and Monero for badges (the browser shows the provider-unavailable screen)
 [btcpay]
 host = https://btcpay.example.org
 api_key = replace-me
@@ -32,7 +32,7 @@ expiry_minutes = 60
 speed_policy = MediumSpeed
 payment_tolerance = 0.5
 
-; omit this whole section to disable card payments (the browser shows the provider-unavailable screen)
+; badge orders' Stripe account; omit this whole section to disable card payments for badges (the browser shows the provider-unavailable screen)
 [stripe]
 ; restricted key (rk_): Payment Intents write + Charges read — never a full secret key (sk_)
 secret_key = rk_test_replace-me
@@ -144,6 +144,25 @@ idle_seconds = 60
 ;testing_token = <token>
 ;invoices_at_once = 4
 ;
+; the BTCPay store and the Stripe account of name orders, with [names] only, with the keys of
+; [btcpay] and [stripe]; badge orders use those. Without [names_btcpay] names take no Bitcoin or
+; Monero, without [names_stripe] no cards. Their webhooks are /webhooks/names/btcpay and
+; /webhooks/names/stripe. speed_policy = HighSpeed is refused here
+;[names_btcpay]
+;host = https://btcpay.example.org
+;api_key = replace-me
+;store_id = replace-me
+;webhook_secret = replace-me
+;expiry_minutes = 60
+;speed_policy = MediumSpeed
+;payment_tolerance = 0.5
+;
+;[names_stripe]
+;secret_key = rk_test_replace-me
+;publishable_key = pk_test_REPLACEME
+;webhook_secret = whsec_replace-me
+;session_minutes = 60
+;
 ; what each community name is for, with [names] only (the name policy on chain lists the names):
 ; one line per name, `<label> = <what it is for>`, the label in
 ; lower case and listed once, the text 1 to 200 characters without a full stop at the end, which
@@ -172,6 +191,12 @@ idle_seconds = 60
 ; the most wei per gas any transaction may pay (5 gwei), and never more than 0.01 ETH in all; a
 ; transaction that needs more waits
 ;max_fee_per_gas = 5000000000
+
+; the hashes of the wallet addresses on the SECO, OFAC and UK sanctions lists, which a timer on the
+; server writes; read at startup and within 5 minutes of each change. A name order whose owner is
+; listed is answered 403 address_refused before any invoice. Unset, no address is screened
+;[sanctions]
+;addresses_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt
 
 ; the lowest level of the lines printed: trace, debug, info, note, warn or error. The service's
 ; routine lines are note, so warn and error hide them, the group's join link included. The level

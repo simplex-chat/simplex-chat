@@ -115,7 +115,7 @@ fun ProfileImage(
           modifier = Modifier.fillMaxSize().profileIconShape(size, blurred)
         )
       } else {
-        val imageBitmap = base64ToBitmap(image)
+        val imageBitmap = remember(image) { base64ToBitmap(image) }
         Image(
           bitmap = imageBitmap,
           contentDescription = stringResource(MR.strings.image_descr_profile_image),

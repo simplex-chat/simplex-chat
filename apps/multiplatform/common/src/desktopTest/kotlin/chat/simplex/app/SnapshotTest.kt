@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
 import boofcv.alg.fiducial.qrcode.QrCode
 import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.model.ChatModel
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.*
@@ -143,6 +144,7 @@ private val previewScenes = listOf(
   SnapshotScene("ChatItemView.PreviewChatItemViewEmptyLines", chatItemFontScales) { SimpleXTheme { PreviewChatItemViewEmptyLines() } },
   SnapshotScene("ChatItemView.PreviewChatItemViewEmptyLinesTerminal", chatItemFontScales) { SimpleXTheme { PreviewChatItemViewEmptyLinesTerminal() } },
   SnapshotScene("ChatItemView.PreviewChatItemViewHighPriority", chatItemFontScales) { SimpleXTheme { PreviewChatItemViewHighPriority() } },
+  SnapshotScene("ChatItemView.PreviewChatItemViewLive", chatItemFontScales) { SimpleXTheme { PreviewChatItemViewLive() } },
   SnapshotScene("ChatItemView.PreviewChatItemViewDeletedContent", chatItemFontScales) { PreviewChatItemViewDeletedContent() },
   SnapshotScene("DeletedItemView.PreviewDeletedItemView", chatItemFontScales) { PreviewDeletedItemView() },
   SnapshotScene("IntegrityErrorItemView.IntegrityErrorItemViewPreview", chatItemFontScales) { IntegrityErrorItemViewPreview() },
@@ -184,6 +186,8 @@ private val previewScenes = listOf(
   SnapshotScene("PrivacySettings.PreviewPrivacySettingsView") { PreviewPrivacySettingsView() },
   SnapshotScene("UserAddressView.PreviewUserAddressLayoutNoAddress") { PreviewUserAddressLayoutNoAddress() },
   SnapshotScene("UserAddressView.PreviewUserAddressLayoutAddressCreated") { PreviewUserAddressLayoutAddressCreated() },
+  SnapshotScene("SetSimplexNameView.PreviewSetSimplexDomainView") { PreviewSetSimplexDomainView() },
+  SnapshotScene("SetSimplexNameView.PreviewSetSimplexDomainViewNoName") { PreviewSetSimplexDomainViewNoName() },
   SnapshotScene("AdvancedNetworkSettings.PreviewAdvancedNetworkSettingsLayout") { PreviewAdvancedNetworkSettingsLayout() },
   SnapshotScene("NetworkAndServers.PreviewNetworkAndServersLayout") { PreviewNetworkAndServersLayout() },
 )
@@ -204,7 +208,7 @@ private val roundnessScenes = listOf(
 
 private val chainAddressScenes = listOf(
   SnapshotScene("ChainAddresses.Messages", chatItemFontScales) { ChainAddressMessages() },
-  SnapshotScene("ChainAddresses.MessagesTerminal", chatItemFontScales) { CompositionLocalProvider(LocalTerminalLayout provides true) { ChainAddressMessages() } },
+  SnapshotScene("ChainAddresses.MessagesTerminal", chatItemFontScales) { CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) { ChainAddressMessages() } },
   SnapshotScene("ChainAddresses.OpenInWalletAlert") { OpenInWalletAlertPreview() },
   SnapshotScene("ChainAddresses.NoWalletAlert") { NoWalletAlertPreview() },
   SnapshotScene("ChainAddresses.AddressSigningNotice") { AddressSigningNoticePreview() },

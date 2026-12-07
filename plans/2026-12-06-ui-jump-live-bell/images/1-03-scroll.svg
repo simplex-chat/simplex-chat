@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="692" viewBox="0 0 390 692" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#E8590C"/>
+    </marker>
+    <g id="bars">
+      <rect x="0" y="0" width="120" height="8" rx="4" fill="#D1D1D6"/>
+      <rect x="0" y="14" width="140" height="8" rx="4" fill="#D1D1D6"/>
+      <rect x="-4" y="32" width="146" height="34" rx="6" fill="#0066FF" fill-opacity="0.18"/>
+      <rect x="0" y="36" width="130" height="8" rx="4" fill="#8E8E93"/>
+      <rect x="0" y="50" width="100" height="8" rx="4" fill="#8E8E93"/>
+      <rect x="0" y="76" width="110" height="8" rx="4" fill="#D1D1D6"/>
+      <rect x="0" y="90" width="135" height="8" rx="4" fill="#D1D1D6"/>
+      <rect x="0" y="116" width="125" height="8" rx="4" fill="#D1D1D6"/>
+      <rect x="0" y="130" width="90" height="8" rx="4" fill="#D1D1D6"/>
+      <rect x="0" y="156" width="140" height="8" rx="4" fill="#D1D1D6"/>
+      <rect x="0" y="170" width="128" height="8" rx="4" fill="#D1D1D6"/>
+    </g>
+  </defs>
+  <rect width="390" height="692" fill="#F2F2F7"/>
+  <text x="16" y="26" font-size="15" font-weight="600" fill="#000000">The position of the chat</text>
+  <text x="99" y="52" font-size="11" font-weight="600" letter-spacing="0.6" fill="#8B8786" text-anchor="middle">TODAY</text>
+  <text x="290" y="52" font-size="11" font-weight="600" letter-spacing="0.6" fill="#8B8786" text-anchor="middle">PROPOSED</text>
+
+  <!-- ROW A: scrolled up -->
+  <text x="16" y="76" font-size="12" font-weight="600" fill="#3C3C43">Scrolled up: messages arrive or grow below</text>
+  <clipPath id="a1"><rect x="12" y="86" width="175" height="190" rx="12"/></clipPath>
+  <rect x="12" y="86" width="175" height="190" rx="12" fill="#FFFFFF" stroke="#C7C7CC"/>
+  <g clip-path="url(#a1)">
+    <use href="#bars" x="28" y="70"/>
+    <rect x="28" y="256" width="140" height="8" rx="4" fill="#D1D1D6"/>
+    <rect x="28" y="270" width="96" height="8" rx="4" fill="#D1D1D6"/>
+  </g>
+  <rect x="24" y="126" width="146" height="34" rx="6" fill="none" stroke="#E8590C" stroke-dasharray="4 3"/>
+  <path d="M178 150 v-26" stroke="#E8590C" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="28" y="286" width="140" height="8" rx="4" fill="none" stroke="#AEAEB2" stroke-dasharray="3 3"/>
+  <rect x="28" y="300" width="96" height="8" rx="4" fill="none" stroke="#AEAEB2" stroke-dasharray="3 3"/>
+  <text x="16" y="328" font-size="11" fill="#3C3C43">The text being read moves up:</text>
+  <text x="16" y="342" font-size="11" fill="#3C3C43">34 pt on iOS, 39 dp on Android</text>
+  <text x="16" y="356" font-size="11" fill="#3C3C43">and desktop for new messages;</text>
+  <text x="16" y="370" font-size="11" fill="#3C3C43">or by the bottom row's growth.</text>
+
+  <clipPath id="a2"><rect x="203" y="86" width="175" height="190" rx="12"/></clipPath>
+  <rect x="203" y="86" width="175" height="190" rx="12" fill="#FFFFFF" stroke="#C7C7CC"/>
+  <g clip-path="url(#a2)"><use href="#bars" x="219" y="94"/></g>
+  <rect x="219" y="286" width="140" height="8" rx="4" fill="none" stroke="#AEAEB2" stroke-dasharray="3 3"/>
+  <rect x="219" y="300" width="96" height="8" rx="4" fill="none" stroke="#AEAEB2" stroke-dasharray="3 3"/>
+  <circle cx="352" cy="250" r="13" fill="#F2F2F7" stroke="#C7C7CC"/>
+  <text x="352" y="254" font-size="12" font-weight="600" fill="#0088FF" text-anchor="middle">2</text>
+  <text x="207" y="328" font-size="11" fill="#3C3C43">The screen stays (R1, Q2 A).</text>
+  <text x="207" y="342" font-size="11" fill="#3C3C43">New lines extend below it;</text>
+  <text x="207" y="356" font-size="11" fill="#3C3C43">the ↓ button counts new</text>
+  <text x="207" y="370" font-size="11" fill="#3C3C43">messages, as today.</text>
+
+  <!-- ROW B: at the bottom -->
+  <text x="16" y="408" font-size="12" font-weight="600" fill="#3C3C43">At the bottom: a live answer grows</text>
+  <clipPath id="b1"><rect x="12" y="418" width="175" height="190" rx="12"/></clipPath>
+  <rect x="12" y="418" width="175" height="190" rx="12" fill="#FFFFFF" stroke="#C7C7CC"/>
+  <g clip-path="url(#b1)"><use href="#bars" x="28" y="412"/></g>
+  <text x="152" y="600" font-size="12" font-weight="700" fill="#8B8786">•••</text>
+  <path d="M178 480 v-26" stroke="#E8590C" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="16" y="636" font-size="11" fill="#3C3C43">The newest line stays in view;</text>
+  <text x="16" y="650" font-size="11" fill="#3C3C43">the text above moves up at</text>
+  <text x="16" y="664" font-size="11" fill="#3C3C43">each update, selected or not.</text>
+
+  <clipPath id="b2"><rect x="203" y="418" width="175" height="190" rx="12"/></clipPath>
+  <rect x="203" y="418" width="175" height="190" rx="12" fill="#FFFFFF" stroke="#C7C7CC"/>
+  <g clip-path="url(#b2)"><use href="#bars" x="219" y="412"/></g>
+  <text x="343" y="600" font-size="12" font-weight="700" fill="#8B8786">•••</text>
+  <text x="207" y="636" font-size="11" fill="#3C3C43">As today (Q1 B); while text</text>
+  <text x="207" y="650" font-size="11" fill="#3C3C43">is being selected on desktop,</text>
+  <text x="207" y="664" font-size="11" fill="#3C3C43">the screen stays still; when</text>
+  <text x="207" y="678" font-size="11" fill="#3C3C43">selection stops, it scrolls down.</text>
+</svg>
