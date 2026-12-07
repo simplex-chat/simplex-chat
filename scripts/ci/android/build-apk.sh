@@ -1,39 +1,54 @@
 #!/bin/bash
 set -euo pipefail
 
-core=$1
-abi=$2
-out=$3
-hash_seed=${4:-}
+cores=$1
+out=$2
+hash_seed=${3:-}
 image=sx-local-android
 container=sx-builder-android
 src=$PWD
 work=$RUNNER_TEMP/apk-build
-
-case $abi in
-  arm64-v8a) arch=aarch64 ;;
-  armeabi-v7a) arch=armv7a ;;
-esac
 vercode=$(awk -F'=' '/android.version_code=/ {print $2}' apps/multiplatform/gradle.properties)
 
-mkdir -p "$out" "$work/core" "$work/context" "$work/nix/bin" "$work/nix/etc/profile.d"
-tar -C "$work/core" -xzf "$core"
-(cd "$work/core" && zip -X "$work/nix/core.zip" libsimplex.so)
+mkdir -p "$out" "$work/context" "$work/nix/bin" "$work/nix/etc/profile.d"
 : > "$work/nix/etc/profile.d/nix.sh"
-cat > "$work/nix/bin/nix" << EOF
+cat > "$work/nix/bin/nix" << 'EOF'
 #!/bin/sh
+arch=${2##*x86_64-linux.}
+arch=${arch%%-android:*}
 mkdir -p result
-cp "\$HOME/.nix-profile/core.zip" result/pkg-$arch-android-libsimplex.zip
+cp "$HOME/.nix-profile/core-$arch.zip" "result/pkg-$arch-android-libsimplex.zip"
 EOF
 chmod +x "$work/nix/bin/nix"
 
-build_in_container() {
+abis=()
+for dir in "$cores"/*; do
+  abi=$(basename "$dir")
+  case $abi in
+    arm64-v8a) arch=aarch64 ;;
+    armeabi-v7a) arch=armv7a ;;
+  esac
+  mkdir "$work/$abi"
+  tar -C "$work/$abi" -xzf "$dir"/*.tar.gz
+  (cd "$work/$abi" && zip -X "$work/nix/core-$arch.zip" libsimplex.so)
+  abis+=("$abi:$arch")
+done
+
+retry() {
+  "$@" || { sleep 300 && "$@"; } || { sleep 600 && "$@"; }
+}
+
+build_image() {
   docker build \
     -f Dockerfile.build \
     -t "$image" \
     --build-arg=USER_UID="$(id -u)" \
     --build-arg=USER_GID="$(id -g)" \
     "$work/context"
+}
+
+start_container() {
+  retry build_image
   docker run -t -d \
     --name "$container" \
     --device /dev/fuse \
@@ -43,18 +58,24 @@ build_in_container() {
     -v "$src:/project" \
     -v "$work/nix:/home/builder/.nix-profile" \
     "$image"
+}
+
+gradle_in_container() {
   docker exec -i "$container" sh << EOF
 cd /project/apps/multiplatform
-./gradlew || ./gradlew
-EOF
-  docker exec -i "$container" sh << EOF
-GRADLE_BIN=\$(find \$HOME/.gradle/wrapper/dists -name "gradle" -type f -executable 2>/dev/null | head -1)
-export PATH="\$HOME/.nix-profile/bin:\$(dirname "\$GRADLE_BIN"):\$PATH"
-ARCHES="$arch" ./scripts/android/build-android.sh -gs "$vercode" || ARCHES="$arch" ./scripts/android/build-android.sh -gs "$vercode"
+./gradlew
 EOF
 }
 
-build_on_runner() {
+apk_in_container() {
+  docker exec -i "$container" sh << EOF
+GRADLE_BIN=\$(find \$HOME/.gradle/wrapper/dists -name "gradle" -type f -executable 2>/dev/null | head -1)
+export PATH="\$HOME/.nix-profile/bin:\$(dirname "\$GRADLE_BIN"):\$PATH"
+ARCHES="$1" ./scripts/android/build-android.sh -gs "$vercode"
+EOF
+}
+
+start_runner() {
   sudo truncate -s 60G /apk.img
   sudo mkfs.ext4 -q -F -E hash_seed="$hash_seed" /apk.img
   sudo mkdir /apk
@@ -67,18 +88,36 @@ build_on_runner() {
   sudo locale-gen en_US.UTF-8
   ln -s "$work/nix" "$HOME/.nix-profile"
   export GRADLE_USER_HOME=/apk/gradle JAVA_HOME=$JAVA_HOME_17_X64
-  (cd "$src/apps/multiplatform" && { ./gradlew || ./gradlew; })
+}
+
+gradle_on_runner() {
+  (cd "$src/apps/multiplatform" && ./gradlew)
+}
+
+apk_on_runner() {
+  local gradle_bin
   gradle_bin=$(find "$GRADLE_USER_HOME/wrapper/dists" -name gradle -type f -executable)
-  export PATH="$HOME/.nix-profile/bin:$(dirname "$gradle_bin"):$JAVA_HOME/bin:$PATH"
-  export TZ=Pacific/Auckland LC_ALL=en_US.UTF-8
-  cd "$src"
-  ARCHES="$arch" taskset -c 0,1 ./scripts/android/build-android.sh -gs "$vercode" || ARCHES="$arch" taskset -c 0,1 ./scripts/android/build-android.sh -gs "$vercode"
+  (
+    export PATH="$HOME/.nix-profile/bin:$(dirname "$gradle_bin"):$JAVA_HOME/bin:$PATH"
+    export TZ=Pacific/Auckland LC_ALL=en_US.UTF-8
+    cd "$src"
+    ARCHES="$1" taskset -c 0,1 ./scripts/android/build-android.sh -gs "$vercode"
+  )
 }
 
 if [ -n "$hash_seed" ]; then
-  build_on_runner
+  start_runner
+  where=on_runner
 else
-  build_in_container
+  start_container
+  where=in_container
 fi
-cp "$src/simplex-chat-$abi.apk" "$out/"
-sha256sum "$out/simplex-chat-$abi.apk"
+retry "gradle_$where"
+for entry in "${abis[@]}"; do
+  abi=${entry%%:*}
+  retry "apk_$where" "${entry##*:}"
+  cp "$src/simplex-chat-$abi.apk" "$out/"
+  git -C "$src" reset -q --hard
+  git -C "$src" clean -q -dfx
+done
+sha256sum "$out"/*.apk

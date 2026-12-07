@@ -97,7 +97,7 @@ flowchart LR
 ```
 
 5. scripts/android/build-android.sh packs the APK with `LC_ALL=C` and `TZ=UTC`, as in the container.
-6. android-emu, job `release-apk`, with `reproduce`: for each ABI of the run, the release APK by build-android.sh twice, with the core of the run in place of its `nix build`; `reproducible` also compares the two APKs.
+6. android-emu, job `release-apk`, with `reproduce`: two builds, each in its own job, of the release APK of each ABI of the run in turn, by build-android.sh with the cores of the run in place of its `nix build`; a failed image build or Gradle step runs again after 5 and then 10 min; `reproducible` also compares the two APKs.
 
 | Build | Core | Where | Time zone, locale | CPUs | Sources and Gradle's files |
 |---|---|---|---|---|---|

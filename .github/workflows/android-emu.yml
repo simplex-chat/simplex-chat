@@ -322,15 +322,14 @@ jobs:
           if-no-files-found: error
 
   release-apk:
-    name: release APK ${{ matrix.abi }}, ${{ matrix.build }} build
+    name: release APKs, ${{ matrix.build }} build
     needs: [plan, core, core-armv7a, core-again, core-armv7a-again]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.run-reproduce == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        abi: ${{ fromJSON(needs.plan.outputs.run-armv7a == 'true' && '["arm64-v8a", "armeabi-v7a"]' || '["arm64-v8a"]') }}
         build: [first, again]
     steps:
       - name: Checkout code
@@ -345,42 +344,30 @@ jobs:
           free -h
           df -h /
 
-      - name: Choose core library
-        id: core
-        env:
-          ABI: ${{ matrix.abi }}
-          BUILD: ${{ matrix.build }}
-          CORE: ${{ needs.plan.outputs.core }}
-          CORE_RUN: ${{ needs.plan.outputs.core-run }}
-          CORE_AGAIN_RUN: ${{ needs.plan.outputs.core-again-run }}
-          CORE32: ${{ needs.plan.outputs.core32 }}
-          CORE32_RUN: ${{ needs.plan.outputs.core32-run }}
-          CORE32_AGAIN_RUN: ${{ needs.plan.outputs.core32-again-run }}
-        run: |
-          case "$ABI-$BUILD" in
-            arm64-v8a-first) name=$CORE run=$CORE_RUN ;;
-            arm64-v8a-again) name=$CORE-again run=$CORE_AGAIN_RUN ;;
-            armeabi-v7a-first) name=$CORE32 run=$CORE32_RUN ;;
-            armeabi-v7a-again) name=$CORE32-again run=$CORE32_AGAIN_RUN ;;
-          esac
-          echo "name=$name" | tee -a "$GITHUB_OUTPUT"
-          echo "run-id=${run:-$GITHUB_RUN_ID}" | tee -a "$GITHUB_OUTPUT"
-
       - name: Download core library
         uses: actions/download-artifact@v8
         with:
-          name: ${{ steps.core.outputs.name }}
-          path: ~/core
-          run-id: ${{ steps.core.outputs.run-id }}
+          name: ${{ needs.plan.outputs.core }}${{ matrix.build == 'again' && '-again' || '' }}
+          path: ~/core/arm64-v8a
+          run-id: ${{ matrix.build == 'first' && (needs.plan.outputs.core-run || github.run_id) || (needs.plan.outputs.core-again-run || github.run_id) }}
           github-token: ${{ github.token }}
 
-      - name: Build release APK
-        run: scripts/ci/android/build-apk.sh ~/core/*.tar.gz ${{ matrix.abi }} ~/apk ${{ matrix.build == 'again' && env.AGAIN_HASH_SEED || '' }}
+      - name: Download core library for armv7a
+        if: needs.plan.outputs.run-armv7a == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core32 }}${{ matrix.build == 'again' && '-again' || '' }}
+          path: ~/core/armeabi-v7a
+          run-id: ${{ matrix.build == 'first' && (needs.plan.outputs.core32-run || github.run_id) || (needs.plan.outputs.core32-again-run || github.run_id) }}
+          github-token: ${{ github.token }}
 
-      - name: Upload release APK
+      - name: Build release APKs
+        run: scripts/ci/android/build-apk.sh ~/core ~/apk ${{ matrix.build == 'again' && env.AGAIN_HASH_SEED || '' }}
+
+      - name: Upload release APKs
         uses: actions/upload-artifact@v7
         with:
-          name: android-release-apk-${{ matrix.abi }}-${{ matrix.build }}
+          name: android-release-apk-${{ matrix.build }}
           path: ~/apk
           compression-level: 0
           retention-days: 7
@@ -442,7 +429,7 @@ jobs:
             for build in first again; do
               mkdir "$build/$abi/files"
               tar -C "$build/$abi/files" -xzf "$build/$abi"/*.tar.gz
-              cp "apk/android-release-apk-$abi-$build"/*.apk "$build/$abi/files/"
+              cp "apk/android-release-apk-$build/simplex-chat-$abi.apk" "$build/$abi/files/"
               (cd "$build/$abi/files" && sha256sum *) > "$build-$abi.sha256"
             done
             if diff "first-$abi.sha256" "again-$abi.sha256"; then
