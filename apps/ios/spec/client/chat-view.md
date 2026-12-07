@@ -79,9 +79,10 @@ The main conversation view. Key responsibilities:
 ### Scroll Behavior
 [`updateItemsKeepingPosition`](../../Shared/Views/Chat/ChatView.swift#L3496) applies each change of the items:
 - At the bottom (the newest message is laid out, `firstVisibleItemIndex == 0` before the change), the list follows new messages, messages moved down and the growth of the newest message
-- Otherwise the top message on the screen stays in place ([`anchorOnTopVisibleItem`](../../Shared/Views/Chat/EndlessScrollView.swift#L302)): a change of a message moves only the messages below it; a removed or moved top message gives its upper edge to the next message
+- Otherwise the top message on the screen stays in place ([`anchorOnTopVisibleItem`](../../Shared/Views/Chat/EndlessScrollView.swift#L302)): a change of a message moves only the messages below it; a removed or moved top message gives its upper edge to the next message, and a top message that shrinks above the screen gives the top of the screen to the next message ([`adaptItems`](../../Shared/Views/Chat/EndlessScrollView.swift#L322))
 - A new sent message scrolls the list by 34 pt when it is not at the bottom
 - During a scroll to an item, changes are applied without keeping the top message
+- A grouped message revealed or collapsed is applied with `updateItems`, and the lowest message on the screen stays in place; Android and desktop keep the top message
 - "Scroll to bottom" floating button when scrolled up
 - `openAroundItemId` support: scrolls to a specific message (e.g., from search or notification)
 

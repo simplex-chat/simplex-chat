@@ -377,7 +377,9 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
             if shouldBeFirstVisible == i {
                 if let vis = visible {
 
-                    if // there is auto scroll in progress and the first item has a higher offset than bottom part
+                    if !listState.isScrolling && !listState.isAnimatedScrolling && offsetsDiff == 0 && vis.view.frame.maxY <= contentOffsetY {
+                        vis.view.frame.origin.y = contentOffsetY - vis.view.frame.height
+                    } else if // there is auto scroll in progress and the first item has a higher offset than bottom part
                         // of the screen. In order to make scrolling down & up equal in time, we treat this as a sign to
                         // re-make the first visible item
                         (listState.isAnimatedScrolling && vis.view.frame.origin.y + vis.view.bounds.height < contentOffsetY + bounds.height) ||

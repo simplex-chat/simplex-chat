@@ -112,6 +112,20 @@ final class ChatPositionTests: XCTestCase {
     }
 
     @MainActor
+    func testRowWithinTheTopInsetGrowingKeepsTheScreen() async throws {
+        let events = try recordedEvents("updates/group-live")
+        try await openChat(events[0])
+        try await receive(events[0])
+        try await addNewerFillers(20)
+        let live = try newItemId(events[0])
+        try await place(live, at: 0)
+        XCTAssertNotEqual(try topRow(), live)
+        let top = try topRow(), y0 = try y(top)
+        try await receive(events[1])
+        XCTAssertEqual(try y(top), y0, accuracy: 0.5)
+    }
+
+    @MainActor
     func testRowBelowMovedAsNewKeepsTheScreen() async throws {
         let events = try recordedEvents("updates/group-as-new")
         try await openChat(events[0])
@@ -180,6 +194,23 @@ final class ChatPositionTests: XCTestCase {
         XCTAssertEqual(try topRow(), live.id)
         XCTAssertGreaterThan(try -y(live.id), try height(next))
         ChatModel.shared.removeChatItem(try chatInfo(events[0]), live)
+        try await update()
+        XCTAssertEqual(try y(next), 0, accuracy: 0.5)
+    }
+
+    @MainActor
+    func testTallTopRowShrinkingAboveTheBoundsGivesTheTopOfTheBoundsToTheNextRow() async throws {
+        let events = try recordedEvents("updates/group-live")
+        try await openChat(events[0])
+        try await receive(events[0], events[1], events[2])
+        try await addNewerFillers()
+        let live = try XCTUnwrap(newItem(events[0]))
+        let next = try rowId(at: try index(of: live.id) - 1)
+        try await place(live.id, at: scrollView.insetTop)
+        try await place(live.id, at: scrollView.bounds.height / 2 - height(live.id))
+        XCTAssertEqual(try topRow(), live.id)
+        XCTAssertGreaterThan(try -y(live.id), try height(next))
+        ChatModel.shared.updateChatItem(try chatInfo(events[0]), live)
         try await update()
         XCTAssertEqual(try y(next), 0, accuracy: 0.5)
     }
