@@ -608,7 +608,7 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
   - `🟠 N · NAME: waiting for you, K approvals`: K cards wait in the session's group, for a decision in the chat, whatever Claude Code's state. A tool-use card answered in the terminal stays until the turn ends.
   - `⛔️ N · NAME: waiting for you in Claude Code`: Claude Code waits for an answer in its own window, such as a dialog, which the chat can't give.
   - `⚙️ N · NAME: working in the background`: Claude Code waits for the next prompt while a background command runs. The command's end starts a turn without a prompt.
-  - `🤖 N · NAME: agents working`: Claude Code's turn has ended, and its agents still work. After Esc, which ends a turn without an answer, the session shows 🟢 until the next answer.
+  - `🤖 N · NAME: agents working`: Claude Code's turn has ended, and its agents still work. After Esc, which ends a turn without an answer, the session shows 🟢 while its agents work, until the next answer.
   - `🔴 N · NAME: idle`: Claude Code waits for the next prompt, and nothing runs.
   - `▶️ N · NAME: running`: Claude Code's state can't be read.
   - `⚪ N · NAME: stopped`: Claude Code of this session ended. Claude deletes the message 23 hours after its post.

@@ -799,7 +799,7 @@ Posts:
 | | `🟠 N · NAME: waiting for you, K approvals`, `1 approval` for one | K pending cards of the session, without those cancelled by a stop, whatever Claude Code's state: a subagent's tool-use card has no dialog in the terminal, so Claude Code's state stays `busy` while it waits |
 | | `⛔️ N · NAME: waiting for you in Claude Code` | no card; attached; state `waiting` |
 | | `🟢 N · NAME: working` | no card; attached; state `busy` without the condition of the next row, or state `idle` while the reminder of an active goal is due, is being posted, or was sent and the record has not been read since, and Claude Code's own goal is not set |
-| | `🤖 N · NAME: agents working` | no card; attached; state `busy` with a `statusUpdatedAt` before the latest answer's hook, and no turn record after that hook whose prompt started a turn: Claude Code's turn has ended, and its agents still work. A record without `statusUpdatedAt` gives `working` |
+| | `🤖 N · NAME: agents working` | no card; attached; state `busy` with a `statusUpdatedAt` before the latest answer's hook, and no turn record at or after that hook whose prompt started a turn: Claude Code's turn has ended, and its agents still work. A record without `statusUpdatedAt` gives `working` |
 | | `🔴 N · NAME: idle` | no card; attached; state `idle` |
 | | `⚙️ N · NAME: working in the background` | no card; attached; state `shell` |
 | | `▶️ N · NAME: running` | no card; attached; no record path, no record file, or another state |
