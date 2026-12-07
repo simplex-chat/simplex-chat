@@ -577,7 +577,7 @@ fun ChatItemView(
             @Composable
             fun ContentItem() {
               val mc = cItem.content.msgContent
-              if (!cItem.hasQuoteOrHeader) {
+              if (!cItem.hasQuoteOrHeader(terminal) && !cItem.meta.isLive) {
                 if (mc is MsgContent.MCText && isShortEmoji(cItem.content.text)) {
                   EmojiItemView(cItem, cInfo.timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
                 } else if (mc is MsgContent.MCVoice && cItem.content.text.isEmpty()) {
@@ -833,7 +833,8 @@ fun ChatItemView(
   }
 }
 
-val ChatItem.hasQuoteOrHeader: Boolean get() = hasTerminalQuoteOrHeader || meta.isLive
+fun ChatItem.hasQuoteOrHeader(terminal: Boolean): Boolean =
+  quotedItem != null || meta.itemForwarded != null || meta.itemDeleted != null || isReport || (!terminal && meta.isLive)
 
 @Composable
 expect fun ReactionIcon(text: String, fontSize: TextUnit = TextUnit.Unspecified)

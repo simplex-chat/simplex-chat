@@ -139,13 +139,13 @@ fun terminalRowGap(item: ChatItem, older: ChatItem?, separated: Boolean, largeGa
   if (older != null && !separated && (largeGap || hasSenderRow || !item.isOneLine || !older.isOneLine)) TERMINAL_PARAGRAPH_GAP else 0.sp
 
 fun terminalTextTop(item: ChatItem): TextUnit = when {
-  item.cardAboveText || item.hasTerminalQuoteOrHeader && item.startsWithCard -> if (item.startsWithEmptyLines) 0.sp else TERMINAL_PARAGRAPH_GAP
-  item.hasTerminalQuoteOrHeader && item.startsWithHeading -> TERMINAL_LEVEL_STEP
+  item.cardAboveText || item.hasQuoteOrHeader(terminal = true) && item.startsWithCard -> if (item.startsWithEmptyLines) 0.sp else TERMINAL_PARAGRAPH_GAP
+  item.hasQuoteOrHeader(terminal = true) && item.startsWithHeading -> TERMINAL_LEVEL_STEP
   else -> 0.sp
 }
 
 fun terminalCardTop(item: ChatItem): TextUnit =
-  if (item.hasTerminalQuoteOrHeader) TERMINAL_PARAGRAPH_GAP else 0.sp
+  if (item.hasQuoteOrHeader(terminal = true)) TERMINAL_PARAGRAPH_GAP else 0.sp
 
 fun terminalQuoteTop(item: ChatItem): TextUnit =
   if (item.isReport || item.meta.itemDeleted != null) TERMINAL_PARAGRAPH_GAP else 0.sp
@@ -164,10 +164,7 @@ val ChatItem.isOneLine: Boolean get() =
   textAtItemTop && markdownBlocks == null && '\n' !in content.text
 
 private val ChatItem.textAtItemTop: Boolean get() =
-  textOnly && !hasTerminalQuoteOrHeader
-
-val ChatItem.hasTerminalQuoteOrHeader: Boolean get() =
-  quotedItem != null || meta.itemForwarded != null || meta.itemDeleted != null || isReport
+  textOnly && !hasQuoteOrHeader(terminal = true)
 
 private val ChatItem.cardAboveText: Boolean get() =
   quotedItem != null || !textOnly

@@ -45,11 +45,8 @@ private fun CIMetaText(..., showTimestamp: Boolean, terminal: Boolean, ...)
 fun reserveSpaceForMeta(..., showTimestamp: Boolean, terminal: Boolean = false, signedFileVerified: Boolean? = null): String
 fun metaReserveCopy(..., showTimestamp: Boolean, terminal: Boolean = false, density: Density, ...): AnnotatedString
 
-// K/views/chat/item/TerminalItemView.kt; new
-val ChatItem.hasTerminalQuoteOrHeader: Boolean        // quote, forwarded, deleted or report
-
-// K/views/chat/item/ChatItemView.kt; changed body
-val ChatItem.hasQuoteOrHeader: Boolean get() = hasTerminalQuoteOrHeader || meta.isLive
+// K/views/chat/item/ChatItemView.kt; the property of master made a function of the layout
+fun ChatItem.hasQuoteOrHeader(terminal: Boolean): Boolean  // quote, forwarded, deleted, report, or live in bubbles
 
 // K/views/chat/ChatView.kt; internal for ChatPositionTest
 @Composable internal fun KeepChatPosition(listState: State<LazyListState>, mergedItems: State<MergedItems>, topPaddingToContentPx: State<Int>, selectionManager: SelectionManager?)
@@ -211,10 +208,9 @@ sequenceDiagram
 | | `metaReserveCopy` (:234-282) | `terminal = LocalTerminalLayout.current` passed by the composable; `bellStyle` (:271) and `bellSpace` (:278) removed |
 | `K/views/chat/item/CIFileView.kt` | `metaReserve` (:226-230) | `terminal` passed |
 | `K/views/chat/item/FramedItemView.kt` | `Header` (:320-322) | the LIVE line only when `!terminal` |
-| `K/views/chat/item/TerminalItemView.kt` | `terminalTextTop` (:141-145), `terminalCardTop` (:147-148), `textAtItemTop` (:166-167) | `hasTerminalQuoteOrHeader` in place of `hasQuoteOrHeader` |
+| `K/views/chat/item/TerminalItemView.kt` | `terminalTextTop` (:141-145), `terminalCardTop` (:147-148), `textAtItemTop` (:166-167) | `hasQuoteOrHeader(terminal = true)` |
 | | `terminalQuoteTop` (:150-151) | `item.meta.isLive` removed |
-| | `hasTerminalQuoteOrHeader` | new, section 1 |
-| `K/views/chat/item/ChatItemView.kt` | `hasQuoteOrHeader` (:836-837) | section 1; the choice of `FramedItemView` (:580) is unchanged |
+| `K/views/chat/item/ChatItemView.kt` | `hasQuoteOrHeader` (:836-837) | section 1; the choice of `FramedItemView` (:580) is unchanged: `!hasQuoteOrHeader(terminal) && !meta.isLive` |
 | | `PreviewChatItemView` (:1513-1560) | parameter `showTimestamp`, default true |
 | | `PreviewChatItemViewHighPriority` (:1600-1614) | the items of the iOS `priority` fixture |
 | | `PreviewChatItemViewLive` | new: the items of the iOS `live` fixture in the classic and the terminal layout, as `PreviewChatItemViewHighPriority`; registered in `previewScenes` of SnapshotTest.kt with `chatItemFontScales` |
