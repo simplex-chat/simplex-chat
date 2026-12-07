@@ -311,9 +311,10 @@ settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peNameProviders} accoun
         settleOrder peStore peWaiters pePhases irInvoiceId signal now >>= \status -> do
           reportSettled irProduct irStatus status
           case irProduct of
-            IPName rid
-              | status == ISPaid && irStatus /= ISPaid -> cancelNameInvoices peStore peWaiters pePhases peNameProviders rid
-              | status == ISOpen && paidInFull signal && not (maybe False ipPaidInFull irPayment) -> cancelNameInvoices peStore peWaiters pePhases peNameProviders rid
+            IPName rid | settledNow || receivedNow -> cancelNameInvoices peStore peWaiters pePhases peNameProviders rid
+              where
+                settledNow = status == ISPaid && irStatus /= ISPaid
+                receivedNow = status == ISOpen && paidInFull signal && not (maybe False ipPaidInFull irPayment)
             _ -> pure ()
           case (irProduct, accountProvider env account) of
             (IPName _, Just p) ->
