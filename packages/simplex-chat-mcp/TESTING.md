@@ -214,7 +214,7 @@ In step 1, a packed build is laid out in the same way.
    npm ci
    npm pack --pack-destination /tmp
    mkdir /tmp/simplex-plugin
-   tar -xzf /tmp/simplex-chat-mcp-0.3.0.tgz -C /tmp/simplex-plugin --strip-components 1
+   tar -xzf /tmp/simplex-chat-mcp-$(node -p "require('./package.json').version").tgz -C /tmp/simplex-plugin --strip-components 1
    ```
 
 2. Start Claude Code in any project folder, with the plugin and its channel, and with its own data folder:
@@ -307,12 +307,19 @@ In step 1, a packed build is laid out in the same way.
   - The hub posts question cards with one tap per option for one question of one choice, takes `/answer N K` and an approver's reply as the answers, refuses `/approve N` of a question and an option that is not one, and declines at `/reject N`; it posts a plan and its card as a reply to it, keeps Claude planning at a reply and allows at `/approve N`; it posts a link card that `/approve N` accepts and the turn's end ends.
     It posts each stop line of section "When Claude Code waits" of REFERENCE.md once per text until an answer or a member's prompt, again once another message follows it, and logs each stop and notification, posts the stop lines of agents and teammates with priority 1, also when the agent's message shows the end, completes the turn's opening message with `⏹️ Stopped`, and posts the notification lines, the ⏸️ line only without a card in the 30 s before.
     The hub posts a subagent's prompt as a card naming the subagent, returns `allow` or `deny` with the approver's name, and keeps the card at the turn's end; it links a prompt of the main conversation to the channel's card of its tool without a second card, and posts an artifact's prompt that the channel did not relay, after 3 s, as a card that offers only `/reject N` and ends at the turn's end.
-  - The list of sessions is posted silent in the Main group after the greeting, only while the group has an owner, and edited only when its text changes: a running session's line follows Claude Code's record, `busy`, `waiting`, `idle` or `shell`, and its cards; a record being written keeps the last state; a missing record or another status shows `running`; a tool-use card counts only while the record says `waiting` or is unknown, also with an unknown status, and a card cancelled by a stop never; the stop's edit comes before the wait for the cancelled cards.
+  - The board of sessions is posted silent in the Main group after the greeting, only while the group has an owner: a message of each running session, then the summary.
+    A session's message follows Claude Code's record, `busy`, `waiting`, `idle` or `shell`, and its cards: working, waiting for you, waiting for you in Claude Code, idle, working in the background, and stopped after an exit.
+    A record being written keeps the last state; a missing record or another status shows `running`.
+    Every pending card counts, a tool-use card also while the record says `busy`, as for a subagent's card without a dialog, and a card cancelled by a stop never; the stop's edit comes before the wait for the cancelled cards.
     A FIFO as the record shows `running`, and a read that stalls keeps the last state, ends the render within a second and is not repeated while it stalls.
-    A new list whose item can't be saved is deleted and posted again at the next render, and a text refused as too large is not sent again until it changes.
-    The other sessions share the last line, newest first; with 400 sessions of 50 four-byte characters, it keeps the names that fit one message and counts the rest, also with the quote of `/sessions`, and at least 62 lines of running sessions fit.
-    A list 23 hours old, or whose edit is refused, is replaced and the old one deleted for everyone; a refused deletion is logged.
-    A new service edits the list kept in the Main group's data, and the new Main group of a reset gets a new list once an owner joins.
+    A session's message is edited only when its text changes, as new: normal at a change of its state, and silent otherwise.
+    After such an edit, the summary is edited as new and silent, also with the same text, a set time later, so that its move is in a later second.
+    A message or the summary whose edit the core refuses is deleted for everyone and posted again, a session's message with priority 0 at a change of its state.
+    The message of a stopped session is deleted 23 hours after its post, and so is the message of a session the hub does not have.
+    Messages of the board that can't be saved in the Main group's data are deleted and posted again at the next render.
+    A new service edits the messages kept in the Main group's data once, silent, as new, and the new Main group of a reset gets a new board once an owner joins.
+    The list of the earlier version is deleted for everyone, and its key is removed with the save of the board.
+    In the reply to `/sessions`, the other sessions share the last line, newest first; with 400 sessions of 50 four-byte characters, it keeps the names that fit one message and counts the rest, also with the quote of `/sessions`, and at least 62 lines of running sessions fit.
   - The goal tests check `/goal` in a session group: an admin's or owner's goal, on one line or more, reaches the session and gets ✅, or `✅ Goal set` while reactions are off, and is kept in the group's custom data; a member's gets the one refusal and `User`'s nothing.
     The report of the tool `goal` is posted after the answer of its turn, quoting the goal, in place of the reminder, also when the post of the answer fails, and a report made in a turn that started before the goal was replaced is dropped.
   - After an answer, `↻ goal reminder` is posted, silent, quoting the goal, at the first read of Claude Code's record without `busy`, and the reminder reaches the session as a prompt from Claude; the board shows working until the first read of the record after the send, also when Claude Code is not busy then, and the goal is written into the group's custom data without its reminder, once for the answer.
@@ -481,10 +488,10 @@ In a session started as in step 2 above:
    Claude doesn't know it.
    If Claude Code refuses `plugin:simplex@inline` with the development flag, checks 3, 5, 6, 7, 8, 21 and 22 wait for the published plugin and `plugin:simplex@simplex-chat`.
 2. Scan the QR code in the SimpleX app and tap Join.
-   In "Claude Control", tap the invitation to "1 · <folder>" and join it.
+   In "Claude Control", tap the invitation to "1 · `<folder>`" and join it.
    The group opens in the Flat layout, and Group info › `Chat theme` › `Chat layout` shows `Flat (chat)`.
    "Claude Control" is shown in your own layout.
-3. Send `Reply with the word ready.` in "1 · <folder>".
+3. Send `Reply with the word ready.` in "1 · `<folder>`".
    The answer comes from Claude, as a reply to your message.
    In an app that shows peer types in groups, Claude has the agent placeholder, three dots, and `User` the person placeholder.
 4. Type a prompt in the terminal.
@@ -549,7 +556,7 @@ In a session started as in step 2 above:
    - Start Claude Code with `--agents '{"small": {"description": "A small agent", "prompt": "Read the files you are given.", "model": "haiku", "autoCompactWindow": WINDOW}}'`, WINDOW the smallest that Claude Code accepts, and ask Claude to have `small` read large files until its context is summarised.
      Claude posts no line for that compaction, and the description keeps the session's model.
 10. Run `/clear`, and then send `Reply with the word cleared.` in the group.
-    The answer comes in the same group, and no group "2 · <folder>" appears.
+    The answer comes in the same group, and no group "2 · `<folder>`" appears.
 11. Stop the service: `kill $(cat /tmp/simplex-mcp-test/service.lock)`.
     After 30 seconds, without a tool call, send `Reply with the word back.` in the group.
     The answer comes in the group.
@@ -557,15 +564,15 @@ In a session started as in step 2 above:
     Within 10 minutes, while the service runs, send a message in the group.
     Claude replies `Session 1 is not running.`
 13. Start Claude Code again as in step 2, with `--continue`.
-    No new group is opened at the session start, and a prompt from "1 · <folder>" reaches the session.
+    No new group is opened at the session start, and a prompt from "1 · `<folder>`" reaches the session.
     - In a second terminal, start Claude Code as in step 2 with `--continue` in the same folder: its session start shows `SimpleX MCP: Claude Code process PID already uses the SimpleX group of this conversation.` with the PID of the first, a prompt from the group reaches only the first, and `/clear` in the second opens no group.
     - Exit the first: the group shows `⏹️ Claude Code ended (process PID).` within 10 seconds, and within 30 seconds `▶️ Claude Code started (process PID).` with the PID of the second, and a prompt from the group reaches the second.
 14. In a second terminal, start Claude Code as in step 2 in another folder, and exit it.
-    The group "2 · <other folder>" appears.
-    - In the first session, `/resume` that session, and send `Reply with the word resumed.` in "1 · <folder>".
+    The group "2 · `<other folder>`" appears.
+    - In the first session, `/resume` that session, and send `Reply with the word resumed.` in "1 · `<folder>`".
       The answer comes there.
     - Exit, and start Claude Code with `--resume` of that session.
-      A prompt from "2 · <other folder>" reaches it.
+      A prompt from "2 · `<other folder>`" reaches it.
 15. In another folder, run `SIMPLEX_MCP_HOME=/tmp/simplex-mcp-test claude -p "Call the list tool of the simplex server." --plugin-dir /tmp/simplex-plugin`.
     No new group appears, and the answer contains `This Claude Code run is not interactive, so it has no SimpleX group`.
     This was checked with Claude Code 2.1.322 on 2026-11-11, with a folder that held only the unpacked package.
