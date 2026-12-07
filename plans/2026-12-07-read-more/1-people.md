@@ -27,7 +27,7 @@ The apps draw every message whole. A message is limited to about 15,000 characte
 | Chat, classic layout | Every message drawn whole (Kotlin `views/chat/item/FramedItemView.kt:488-532`, iOS `Shared/Views/Chat/ChatItem/FramedItemView.swift:422-458`) | Over 24 lines: the first 16 lines, "…" when the cut falls inside a line, and "Read more" on a line of its own (D2, D3; mark: Q3) |
 | Chat, terminal layout | As above; Claude Code session groups are created with this layout (`packages/simplex-chat-mcp/src/hub.ts:1739`) | Over 500 lines: the first 400 lines, with the mark and "Read more" as above (D2, D3; mark: Q3) |
 | Live message | Drawn whole while it is updated | Folded while it is updated (D2) |
-| A tap on "Read more" | Messages are never folded. "Read more" is drawn only after a profile description; a tap on it shows the whole description on a screen of its own, without Copy (Kotlin `views/chat/ChatInfoView.kt:780-815`, `views/chat/item/TextItemView.kt:75-96`; iOS `Shared/Views/Chat/ChatItem/MsgContentView.swift:428-482, 513-549`) | The whole message in place in the chat, until the chat is closed (D2; tap: Q4) |
+| A tap on "Read more" | Messages are never folded. "Read more" is drawn only after a profile description; a tap on it shows the whole description on a screen of its own, without Copy (Kotlin `views/chat/ChatInfoView.kt:780-815`, `views/chat/item/TextItemView.kt:75-96`; iOS `Shared/Views/Chat/ChatItem/MsgContentView.swift:428-482, 513-549`) | The whole message in place in the chat (D4), until the chat is closed (Q4) |
 | Chat list, quotes, compose context, notifications | The whole text, drawn in 1 to 3 lines; a notification contains the whole text (Kotlin `views/chatlist/ChatPreviewView.kt:280-308`, `views/chat/item/FramedItemView.kt:68-113`, `views/chat/ContextItemView.kt:58-73`, `platform/NtfManager.kt:134-155`; iOS `Shared/Views/ChatList/ChatPreviewView.swift:205-225, 305-321`, `Shared/Views/Chat/ChatItem/FramedItemView.swift:359-384`, `Shared/Views/Chat/ComposeMessage/ContextItemView.swift:67-77`, `SimpleXChat/Notifications.swift:200-223`) | The first 1,000 characters, drawn in the same lines (D2) |
 
 A received message of a CI log, folded, at the real size of a phone (D3):
@@ -46,15 +46,9 @@ The fold in the terminal layout, in a Claude Code session:
 
 ![The fold in the terminal layout](images/1-03-terminal.svg)
 
-After a tap on "Read more", by the options A and B of Q4:
+After a tap on "Read more" (D4), by the options of Q4:
 
 ![The whole message in place](images/1-07-in-place.svg)
-
-The viewer of option C of Q4, on phones and on desktop:
-
-![The viewer on phones](images/1-04-viewer.svg)
-
-![The viewer on desktop](images/1-05-viewer-desktop.svg)
 
 Unchanged: Copy, Share, Edit and Forward in the message menu are applied to the whole message (Kotlin `views/chat/item/ChatItemView.kt:432-484`; iOS `Shared/Views/Chat/ChatView.swift:2671-2684`), and on desktop each message inside a drag selection is copied whole (Kotlin `views/chat/TextSelection.kt:215-258`).
 
@@ -73,14 +67,14 @@ flowchart LR
 
 | | Principle | Source |
 |---|---|---|
-| P1 | Long messages are folded in the chat, against abuse; the whole message is one tap away. | D1, D2 |
+| P1 | Long messages are folded in the chat, against abuse; the whole message is one tap away. | D1, D2, D4 |
 | P2 | The numbers are tuned in use. | D2 |
 
 | | Rule | Source |
 |---|---|---|
 | R1 (U1) | In the classic layout, a message over 24 lines is shown as its first 16 lines and "Read more"; a line is 32 characters on phones and 80 on desktop. "Read more" is drawn on a line of its own, in the style of links, with the time on that line. When the cut falls inside a line, the 16th line ends with "…". | D1, D2, D3; mark: Q3 |
 | R2 (U3) | In the terminal layout, a message over 500 lines is shown as its first 400 lines, with the mark and "Read more" as in R1. | D1, D2, D3; mark: Q3 |
-| R3 (U2) | After a tap on "Read more", the whole message is shown in place in the chat until the chat is closed. | D2; tap: Q4 |
+| R3 (U2) | After a tap on "Read more", the whole message is shown in place in the chat, until the chat is closed. With Copy in the message menu, the whole text is copied, as now. | D4; until closed: Q4 |
 | R4 (U4) | A live message is folded while it is updated. | D2 |
 | R5 (U5) | In chat previews, quotes, the compose context and notifications, the first 1,000 characters of a message are used. | D2 |
 

@@ -1,6 +1,6 @@
 # Read more for long messages: open questions
 
-Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Q1 is answered in [2-decisions.md](2-decisions.md) (D3); Q2 is replaced by Q4.
+Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Q1 is answered in [2-decisions.md](2-decisions.md) (D3). Q2, on where a viewer is shown, is withdrawn: there is no viewer (D4).
 
 ## Q3. The mark of the cut
 
@@ -17,16 +17,15 @@ Decided: a line is 32 characters on phones and 80 on desktop (D2), so a long lin
 
 Recommendation: A.
 
-## Q4. What a tap on "Read more" does
+## Q4. Folding the message again
 
-Today: messages are never folded. A tap on "Read more" after a profile description shows the whole description on a screen of its own (Kotlin `views/chat/item/TextItemView.kt:75-96`; iOS `Shared/Views/Chat/ChatItem/MsgContentView.swift:441-443, 457-482`). Copy of a message is in its menu (Kotlin `views/chat/item/ChatItemView.kt:450-455`; iOS `Shared/Views/Chat/ChatView.swift:2671-2684`).
+Today: messages are never folded. Copy of a message is in its menu; with it, the whole text is copied (Kotlin `views/chat/item/ChatItemView.kt:450-455`; iOS `Shared/Views/Chat/ChatView.swift:2671-2684`).
 
-Decided: "A tap opens a viewer with the whole message and Copy" (D2). The owner, on the viewer: "sorry, what's the viewer? I assumed message would extend right in the chat."
+Decided: there is no viewer; after a tap on "Read more", the whole message is shown in place in the chat (D4).
 
 | Option | What people get |
 |---|---|
-| A. The whole message is shown in place in the chat until the chat is closed. Mockup [1-07](images/1-07-in-place.svg), column A. | The message is read where it is, without another screen; Copy is in the message menu, as now. Until the chat is closed, the message is drawn at its whole length: about 15 screens of a phone at today's limit. |
+| A. The whole message is shown in place until the chat is closed. Mockup [1-07](images/1-07-in-place.svg), column A. | The message is read where it is. Until the chat is closed, the message is drawn at its whole length: about 15 screens of a phone at today's limit. |
 | B. As A, with "Show less" at its end, which folds the message again. Mockup [1-07](images/1-07-in-place.svg), column B. | The message can also be folded again, from its end. |
-| C. The viewer of the Q9 wireframe: a screen with the whole message and Copy, titled "Received message", "Sent message" or "Saved message"; on desktop over the chat or in the right panel. Mockups [1-04](images/1-04-viewer.svg) and [1-05](images/1-05-viewer-desktop.svg). | Another screen; the chat is unchanged when the viewer is closed. On desktop, where it is shown is asked again. |
 
 Recommendation: A.
