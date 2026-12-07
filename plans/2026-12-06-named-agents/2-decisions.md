@@ -42,7 +42,15 @@ The owner's decisions, each with the words it follows. An entry without a place 
 - Date: 2026-12-06
 - Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, saved at 17:15:40 UTC
 - Words: option A of Q3, chosen on the page: "Agents' messages and turn results in full, as Claude's message starting @reviewer:, silent; a result that repeats the last message is posted once. Claude's message to an agent, and one agent's to another, as one small line with its summary, `→ @tester: SUMMARY`. A stop: `⛔ @tester stopped: REASON`, alert. A long report is a long message until “Read more”."
+- The line of one agent's message to another, and a teammate's message to all: D29.
 - Shapes: R10, the choice of option D over C
+
+### D29 (Q18). The sender in a line between agents, a message to all in full, the idle time in UTC
+- Decision: one agent's message to another is one small line that names both, `@reviewer → @tester: SUMMARY`; Claude's message to an agent stays `→ @tester: SUMMARY` (D14). A teammate's message to all teammates is posted in full, as Claude's message starting **@reviewer:**. A teammate's progress message shows the idle time in UTC: `idle since 13:52 UTC`.
+- Date: 2026-12-07
+- Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, saved between 09:37 and 09:41 UTC
+- Words: option A of Q18, chosen on the page: "@reviewer → @tester: SUMMARY between agents, → @tester: SUMMARY for Claude's; a message to all as **@reviewer:** TEXT; idle since 13:52 UTC."
+- Shapes: R9, R10
 
 ## Addressing
 
@@ -95,6 +103,7 @@ The owner's decisions, each with the words it follows. An entry without a place 
 - Place: the session's SimpleX group, item 37608, 17:47 UTC; the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, option A of Q5, saved at 17:47:06 UTC
 - Words: option A of Q5, chosen on the page: "The plugin delivers it to the agent itself, Claude only reads it. An idle teammate reads it within about half a second, a busy one at the end of its turn; a stopped teammate or a finished named agent is resumed with it. The agent reads it as the lead's, so the text names you. Early-access API that changes between releases; after Esc in the terminal, plugin sends are refused until your next input, and then Claude forwards that message (B)." Item 37608: "> The obstacle: today the plugin can only send to Claude, the lead. It has no way to reach reviewer, so the only route would be Claude forwarding the message, which you said should not be needed. | didn't know that, I thought plugin decides who to forward to. Then why plugin should parse it at all?"; "> What I found: Claude Code has a new plugin feature that lets a plugin send a message to an agent itself. So the plugin sends "explain xyz" straight to reviewer. It also tells Claude "alice wrote to @reviewer: explain xyz (already delivered)", and Claude only reads it. | erm. So it can be done... so it's not an obstacle then."; "> One exception: after you press Esc in the terminal, Claude Code blocks such plugin sends until you type something. For a message sent in that window, the plugin asks Claude to pass it on instead. | edge case".
 - It replaces the page text of Q4 that D15 records as superseded.
+- A Claude Code that cannot send the plugin's messages, a refused copy and Claude's goal: D27. An earlier agent after a restart: D28.
 - Shapes: R4, R9, R15
 
 ### D18 (Q6). A leading mention of a member reaches Claude
@@ -124,6 +133,7 @@ The owner's decisions, each with the words it follows. An entry without a place 
 - Date: 2026-12-06
 - Place: the session's SimpleX group, item 37654, 18:32 UTC; the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, its list "Decided", shown beside Q13 to Q15, which the owner answered from 23:07 to 23:09 UTC
 - Words: item 37654: "> I will put this to you as a question, recommending that an exact member's or Claude's name counts like a mention. | the problem is that there can be several members with the same name. Mentions clarifies which. But ok, it will then be just sent to claude if some member name matches."; shown as decided on the page: "Leading names: a mention, or the exact name of a member or of Claude, goes to Claude; an agent's name goes to the agent; anything else is held."; item 38809, 23:09 UTC: "answered. All good questions."
+- Letter case, a name of both an agent and a member, and Claude named beside agents: D30.
 - Shapes: R11, R12
 
 ### D22 (Q13). The agent gets what Claude gets
@@ -146,6 +156,7 @@ The owner's decisions, each with the words it follows. An entry without a place 
 - Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, saved at 23:09:24 UTC
 - Words: option B of Q15, chosen on the page: "Without the instruction: “… Did you mean @reviewer?”"; its consequence on the page: "Shorter; a “yes” in reply reaches Claude, which never got the held message."; the note: "Shorter is better, and thumbs up or check reaction should also be treated as a confirmation." Option A, which B shortens: "One question that says what to do: “@reviwer is not an agent of this session. Did you mean @reviewer? Edit your message to send it.”; with several close agents, it names them; with none close, it names every agent of the session."
 - Read from the note: a reaction confirms the one close agent that the question suggests; it cannot choose one of several agents that the question names.
+- Whose reaction confirms, and where other reactions on the question go: D27.
 - Shapes: R12, R13
 
 ### D25. "forwarded to @NAME" is silent, the question is normal
@@ -156,10 +167,25 @@ The owner's decisions, each with the words it follows. An entry without a place 
 - Shapes: R3, R12
 
 ### D26. A member named beside an agent: Claude gets a copy
-- Decision: a message that starts with a member's and an agent's names, as "@alice @reviewer ...", goes to reviewer, and Claude gets a copy without a turn (D20), not a prompt.
+- Decision: a message that starts with a member's and an agent's names, as "@alice @reviewer ...", goes to reviewer, and Claude gets a copy without a turn (D20), not a prompt. D30 applies it also when Claude is named beside agents.
 - Date: 2026-12-06
 - Place: as D25
 - Words: as D25
+- Shapes: R4, R11
+
+### D27 (Q16). What Claude gets of messages for agents
+- Decision: when Claude Code cannot send the plugin's messages to agents, as a Claude Code without the plugin's hooks module (an older version, or plugins' hooks turned off), Claude gets each message to pass it on, as when Claude Code refuses a send (D17). When Claude Code refuses to add Claude's copy, Claude gets the message as a prompt marked as already delivered, with a turn. A message to agents does not resume Claude's blocked or paused goal: the goal stays blocked or paused until someone writes to Claude (goal D19). Any member's 👍 or ✅ on the plugin's question sends the held message on when one agent is close (D24); no reaction on the question reaches Claude.
+- Date: 2026-12-07
+- Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, saved between 09:37 and 09:41 UTC
+- Words: option A of Q16, chosen on the page: "(1) Claude gets the message to pass it on, as when a send is refused; (2) Claude gets it as a prompt marked as already delivered; (3) the goal stays blocked until someone writes to Claude; (4) any member's 👍 or ✅ confirms when one agent is close, and no reaction on the question reaches Claude."; its consequence, as Q16 stated it: "messages to agents work with every Claude Code version; a refused copy costs a turn; "@reviewer …" never restarts Claude's work on a goal; anyone in the group can confirm."
+- Shapes: R4, R12, R13
+
+### D30 (Q19). Names at the start of a message, as part 1 states
+- Decision: the names at the start of a message are read as part 1 states them. A message that names Claude beside agents, as "@Claude @reviewer check the tests", goes to the agents, and Claude gets only the copy without a turn (D20, D26). Letter case is ignored in every name. A typed name of both an agent and a member addresses the agent; that member is reached by a mention from the app's `@` menu.
+- Date: 2026-12-07
+- Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, saved between 09:37 and 09:41 UTC
+- Words: option C of Q19, chosen on the page: "Part 1 as written: Claude named beside agents gets only the copy; letter case ignored; the agent's name wins."; the note: "is it about an edge case when both claude and team member is named? I think it's fine as is."
+- It replaces, for these three details, the reading of the owner's words for D21 ("exact" name; "it will then be just sent to claude if some member name matches") that Q19 offered as options A and B.
 - Shapes: R4, R11
 
 ## Agents
@@ -186,4 +212,13 @@ The owner's decisions, each with the words it follows. An entry without a place 
 - Date: 2026-12-06
 - Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, saved at 17:14:32 UTC
 - Words: option A of Q2, chosen on the page: "One progress message per agent, as subagents, `🤖 @reviewer · TASK`, moved to the end at each edit, silent. Between turns “idle since HH:MM”, without a clock and a stall warning, and it stays in place; at the end ✅ and its last result. A reply to it reaches the agent. With 20 working agents the end of the group is their 20 messages."
+- The idle time is in UTC: D29.
 - Shapes: R9, R14, the choice of option D over B
+
+### D28 (Q17). The agents' names are kept in the group's data
+- Decision: the plugin keeps the names of the session's named agents and teammates in the group's data, for the session's life, also across a restart of the plugin's service and a new Claude Code process of the session. "@reviewer" then goes to the earlier agent: Claude Code resumes it, or refuses, and then Claude passes the message on (D17). The group's data is written when the set of known agents changes, not per post.
+- Date: 2026-12-07
+- Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, saved between 09:37 and 09:41 UTC
+- Words: option B of Q17, chosen on the page: "Names kept in the group's data: "@reviewer" goes to the earlier agent; Claude Code resumes it or refuses, and then Claude passes it on."; the note: "it's not per post, it's only per post that adds known agent or removes agent, right? how team members are removed btw?"
+- Read from the note: the group's data is written only when the set of known agents changes, as at the first post of an agent with a new name, not at every post of an agent; so the agent of a post is not stored per post. Option B's text on the page, "one more write of the group's data per post of an agent", is replaced by it.
+- Shapes: R2, R12, R15
