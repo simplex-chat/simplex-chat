@@ -120,6 +120,7 @@ chatGroupTests = do
     it "group message delete multiple" testGroupMessageDeleteMultiple
     it "group message delete multiple (many chat batches)" testGroupMessageDeleteMultipleManyBatches
     it "group live message" testGroupLiveMessage
+    it "live message recorded for the apps" testGroupLiveRecording
     it "update group profile" testUpdateGroupProfile
     it "update member role" testUpdateMemberRole
     it "check owner role change" testOwnerRoleChange
@@ -1786,6 +1787,35 @@ testGroupLiveMessage =
     bob <## "message history:"
     bob .<## ": hello 2"
     bob .<## ":"
+
+testGroupLiveRecording :: HasCallStack => TestParams -> IO ()
+testGroupLiveRecording ps = do
+  events <- newTVarIO []
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordItemEvent events evt}} testOpts {markRead = False} "bob" bobProfile $ \bob -> do
+      createGroup2 "team" alice bob
+      threadDelay 1000000
+      eventsFixture "updates/group-live" events $ do
+        alice ##> "/_send #1 live=on json [{\"msgContent\": {\"type\": \"text\", \"text\": \"Seawater\"}}]"
+        bob <#. "#team alice> [LIVE started]"
+        liveId <- lastItemId alice
+        updateLive alice liveId " live=on" seawater1 ""
+        (length <$> readTVarIO events) `shouldEventuallyReturn` 2
+        updateLive alice liveId " live=on" seawater2 ""
+        (length <$> readTVarIO events) `shouldEventuallyReturn` 3
+        alice #> "#team Found 3 warnings"
+        bob <# "#team alice> Found 3 warnings"
+        updateLive alice liveId "" seawater3 ", \"priority\": 1"
+        alice <# ("#team !! [LIVE] " <> seawater3)
+        bob <# ("#team alice!!> [LIVE ended] " <> seawater3)
+      apiFixture "updates/group-live-sent" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_send #1 text Ship it"]}
+      alice <# "#team bob> Ship it"
+  where
+    updateLive cc ciId liveOpt t extra = cc ##> ("/_update item #1 " <> ciId <> liveOpt <> " json {\"msgContent\": {\"type\": \"text\", \"text\": \"" <> t <> "\"}, \"mentions\": {}" <> extra <> "}")
+    seawater1, seawater2, seawater3 :: String
+    seawater1 = "Seawater covers about 71 percent of the surface of the Earth and holds about 97 percent of all its water. Its average salinity is about 3.5 percent, so every kilogram of seawater contains about 35 grams of dissolved salts, mostly sodium chloride, with smaller amounts of magnesium, sulfate, calcium and potassium."
+    seawater2 = seawater1 <> " The salts were carried into the oceans by rivers over hundreds of millions of years, as rain slowly dissolved minerals from rocks on land, and volcanic vents on the sea floor added more. Evaporation removes fresh water and leaves the salts behind, so seawater is saltier in warm and dry regions such as the Red Sea, and less salty near the poles and the mouths of large rivers."
+    seawater3 = seawater2 <> " Seawater freezes at about minus 1.9 degrees Celsius rather than at zero, and it is densest just above its freezing point, so cold and salty water sinks near the poles and drives a slow circulation that carries heat around the whole planet over about a thousand years."
 
 testUpdateGroupProfile :: HasCallStack => TestParams -> IO ()
 testUpdateGroupProfile =
