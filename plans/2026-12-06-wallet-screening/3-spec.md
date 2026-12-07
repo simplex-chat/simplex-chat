@@ -161,13 +161,12 @@ ALTER TABLE @name_registrations DROP COLUMN sanctions_read_at;
 ```haskell
 -- StoreService.Providers.BitcoinNode
 data NodeConfig = NodeConfig {ncUrl :: Text, ncUser :: Text, ncPassword :: Text}
-payerHashes :: NodeClient -> UTCTime -> [Text] -> IO (Either ProviderError [ListedHash]) -- txids, the time the payment arrived
 scriptHash :: ByteString -> Maybe ListedHash -- a spent output's script: P2PK, P2PKH, P2SH, a witness program
 
 data BTCPayConfig = BTCPayConfig {..., bNode :: Maybe NodeConfig}
-data CryptoReceived = CryptoReceived {..., crTxIds :: [Text]} -- the Bitcoin transactions of the invoice's payments
-data Provider = Provider {..., pPayers :: Maybe (UTCTime -> [Text] -> IO (Either ProviderError [ListedHash]))}
-data InvoiceRow = InvoiceRow {..., irHeldFor :: Maybe Text}
+data Provider = Provider {..., pPayers :: Maybe (Text -> IO (Either ProviderError [ListedHash]))} -- an invoice's provider ref
+data OrderPhase = ... | OScreening | OHeld -- "screening", "held"
+data PhaseView = ... | PVScreening | PVHeld
 screenHashes :: Maybe Sanctions -> [ListedHash] -> IO Screening
 ```
 
@@ -180,55 +179,69 @@ node_rpc_password = <password>
 
 ### State machines
 
-A Bitcoin invoice, as stored; the buyer's pages read it as before:
+The settlement is recorded when the provider settles; the product is released after screening. Screening applies to an invoice of a provider with `pPayers` while a list is configured; otherwise everything is released at settlement, as before.
+
+A name order:
 
 | State | Event | Next | Action |
 |---|---|---|---|
-| open | settled, the node read, no input listed | paid | as before; `sanctions_read_at` written |
-| open | settled, an input listed | open, held | the payment written as received and not settled, as a funded signal writes it; `held_for` and `sanctions_read_at` written; the group told |
-| open | settled, the node not read | open | the pass leaves it; the group told once after 30 minutes |
-| open, held | any signal | open, held | nothing |
+| unpaid | settled, screening applies | screening | invoice paid, payment settled, `screening_since` written; the name held by the held-name index |
+| screening | screened, nothing listed | queued | `sanctions_read_at` written |
+| screening | an input listed | held | not live, so the name is free; `held_for` and `sanctions_read_at` written; the group told |
+| screening | the node not read | screening | the group told at once, once while it lasts; retried each pass |
 
-Pass, for a signal that settles a Bitcoin invoice:
+A badge invoice:
 
-```
-if irHeldFor: skip
-if no list or no pPayers: settle as before
-hashes <- pPayers receivedAt crTxIds        -- Left e: skip; alert once when unread for 30 min
-case screenHashes sanctions hashes of
-  Listed listed -> settleOrder with SigFunded received PaidInFull; write held_for, sanctions_read_at; report
-  Screened at   -> settleOrder; write sanctions_read_at
-```
+| State | Event | Next | Action |
+|---|---|---|---|
+| open | settled, screening applies | paid, screening | payment settled, `screening_since` written; the code not marked paid |
+| paid, screening | screened, nothing listed | paid | the code marked paid; `sanctions_read_at` written |
+| paid, screening | an input listed | paid, held | the code never marked paid; `held_for` and `sanctions_read_at` written; the group told |
+| paid, screening | the node not read | paid, screening | as for a name order |
 
-Node reads, per transaction:
+Pass:
 
 ```
-tip <- getbestblockhash
-walk back with getblockheader while a block's time >= receivedAt - 2 hours, at most 50 blocks
-block <- the first whose getblock (verbosity 1) lists the txid
+settle each moved invoice as before, with screening: names to screening in place of queued, badges without the code
+for each invoice with screening_since and neither sanctions_read_at nor held_for:
+  hashes <- pPayers ref                        -- Left e: alert once while it lasts; next pass
+  case screenHashes sanctions hashes of
+    Screened at   -> release: order queued or code marked paid; sanctions_read_at = at
+    Listed listed -> order held; held_for = listed; sanctions_read_at; report
+```
+
+Node reads, for each Bitcoin payment of the invoice (BTCPay's payment id is `<txid>-<vout>`):
+
+```
+block <- walk back from getbestblockhash with getblock (verbosity 1), at most 50 blocks, to the one that lists the txid
 tx <- getrawtransaction txid 2 block           -- each vin's prevout.scriptPubKey.hex
-hashes = map scriptHash prevout scripts        -- a script of no known kind is an error
+hashes = mapMaybe scriptHash prevout scripts   -- a script of another kind is of no address, so of no list
 ```
 
 ### Protocol and API
 
 - The node: Bitcoin Core JSON-RPC 1.0 over https, HTTP basic auth.
-- The invoice views, the registration views and both pages are unchanged.
+- The registration view: `phase: {"type": "screening"}` and `{"type": "held"}`; the names page shows both as "payment received".
+- The badge invoice view: `screening: true` while screening or held; the badge page shows "payment received" in place of the code.
 
 ### Database
 
 ```sql
+ALTER TABLE @invoices ADD COLUMN screening_since TEXT;     -- PostgreSQL: TIMESTAMPTZ
 ALTER TABLE @invoices ADD COLUMN sanctions_read_at TEXT;   -- PostgreSQL: TIMESTAMPTZ
-ALTER TABLE @invoices ADD COLUMN held_for TEXT;            -- the listed hash, its address and entries
+ALTER TABLE @invoices ADD COLUMN held_for TEXT;            -- the listed hashes, their addresses and entries
 ```
+
+`screening` and `held` are values of `name_registrations.phase`; the held-name index covers `screening`.
 
 ### Tests
 
 | Rule | Test |
 |---|---|
-| R6 | the script of each kind reduced to its hash; an unknown script refused |
-| R1, R2 | a settled Bitcoin invoice with a listed input held, for a name and a badge: the views as before the settlement, no code, no queue, no credit, `held_for` written, the group told; later passes leave it |
-| R1, R8 | an unlisted payment settled as before, with `sanctions_read_at` |
-| R1 | the node unreachable: the invoice stays open, alerted once after 30 minutes, settled when the node answers |
+| R6 | the script of each kind reduced to its hash; another script ignored |
+| R1, R2 | a settled Bitcoin invoice with a listed input: a name order held, its name free, not queued; a badge code not marked paid; `held_for` written; the group told |
+| R1, R8 | an unlisted payment released: the order queued, the code marked paid, `sanctions_read_at` written |
+| R1 | the node unreachable: the order stays screening, its name held, the group told at once; released when the node answers |
+| R1 | a second order's settlement for a name being screened ends taken |
 | R1 | the node client against a fake node: the block walk, the prevouts, basic auth |
 
