@@ -474,6 +474,54 @@ jobs:
           done
           exit $status
 
+  fdroid:
+    name: release APKs built by F-Droid's recipe and verified
+    needs: [plan, core, core-armv7a, release-apk]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.run-reproduce == 'true' && needs.plan.outputs.run-armv7a == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core }}
+          path: ~/core/arm64-v8a
+          run-id: ${{ needs.plan.outputs.core-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download core library for armv7a
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core32 }}
+          path: ~/core/armeabi-v7a
+          run-id: ${{ needs.plan.outputs.core32-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download signed release APKs
+        uses: actions/download-artifact@v8
+        with:
+          name: android-release-apk-again
+          path: ~/signed
+
+      - name: Build with F-Droid's recipe and verify
+        run: scripts/ci/android/fdroid-build.sh on_runner ~/core ~/signed ~/fdroid
+
+      - name: Upload F-Droid's builds
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-fdroid
+          path: ~/fdroid
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: warn
+
   app-armv7a:
     name: Android app for armv7a
     needs: [plan, core-armv7a]
