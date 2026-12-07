@@ -326,18 +326,18 @@ The core is unchanged (D3); these are the plugin's types. `// new` and `// chang
 // protocol.ts: hook → service
 
 export type AgentRole = // new
-  | {role: "subagent"; toolUse?: string}
+  | {role: "subagent"; type: string; toolUse?: string}
   | {role: "named"; name: string; toolUse?: string}
   | {role: "teammate"; name: string}
 
-export type AgentStart = {type: string; description: string; transcript: string} & AgentRole // changed: toolUse moves into AgentRole
+export type AgentStart = {description: string; transcript: string} & AgentRole // changed: type and toolUse move into AgentRole
 
 export type AgentEvent = {id: string} & ( // changed
   | {start: AgentStart}
   | {step: Step}
   | {report: string} // changed: the full text
-  | {stop: string} // changed: the full text
-  | {idle: string} // new: a teammate's turn end, with its full result
+  | {stop: string} // changed: the full text; a teammate's turn end, as its card's role states
+  | {shutdown: true} // new: a teammate's approved shutdown
   | {message: AgentMessage} // new
   | {failed: AgentFailure} // new: a teammate's turn that ended at an API error
 )
@@ -355,7 +355,7 @@ export interface AgentFailure { // new
 
 export interface TaskEnd {
   // master's fields
-  stopped?: string // new: the reason of a usage limit
+  limit?: string // new: the reason of a usage limit
 }
 
 export interface TurnRequest {
@@ -381,8 +381,8 @@ export interface GroupMessage { // new: master's AttachLine.prompt, named
 }
 
 export interface AttachLine {
-  prompt?: GroupMessage & {passOn?: [AgentRef, ...AgentRef[]]; delivered?: [AgentRef, ...AgentRef[]]} // changed: passOn, the agents that Claude Code did not send it to (D17, D27); delivered, those it did, when Claude's copy was refused (D27)
-  delivery?: GroupMessage & {id: number; to: [AgentRef, ...AgentRef[]]} // new: with the quote line and the file (D22), marked edited (D23); Claude's copy appended when every agent got it (D20, D26, D30)
+  prompt?: GroupMessage & {passOn?: [string, ...string[]]; delivered?: [string, ...string[]]} // changed: passOn, the names of the agents that Claude Code did not send it to (D17, D27); delivered, of those it did, when Claude's copy was refused (D27)
+  delivery?: GroupMessage & {id: string; to: [AgentRef, ...AgentRef[]]} // new: with the quote line and the file (D22), marked edited (D23); Claude's copy appended when every agent got it (D20, D26, D30)
   permission?: {requestId: string; behavior: "allow" | "deny"}
   tools?: ApprovedTool[]
 }
@@ -390,9 +390,9 @@ export interface AttachLine {
 // protocol.ts and hooks/delivery.ts: session server → hooks module, and back
 
 export interface Delivery { // new: the agent's text and Claude's copy
-  id: number
+  id: string
   item: number
-  to: [AgentRef, ...AgentRef[]]
+  to: [string, ...string[]] // the agents' IDs
   text: string
   copy: string
 }
@@ -402,8 +402,8 @@ export type Sent = {agent: string; sent: true} // new
 export type DeliveryResult = Sent | {agent: string; refused: string} // new
 
 export type DeliveryReport = // new
-  | {delivery: number; results: [DeliveryResult, ...DeliveryResult[]]}
-  | {delivery: number; results: [Sent, ...Sent[]]; copyRefused: string} // every agent got it, and Claude Code refused Claude's copy (D27)
+  | {delivery: string; results: [DeliveryResult, ...DeliveryResult[]]; copyRefused?: undefined}
+  | {delivery: string; results: [Sent, ...Sent[]]; copyRefused: string} // every agent got it, and Claude Code refused Claude's copy (D27)
 
 // agents.ts: service
 
@@ -412,7 +412,7 @@ export interface Live { // changed: end moves into Agent.run and Workflow.run
 }
 
 type Run = {state: "working"} | {state: "ended"; end: End} // new
-type Idle = {state: "idle"; since: number} // new
+type Idle = {state: "idle"} // new: since its changedAt
 
 export type Agent = Live & AgentStart & { // changed
   kind: "agent"
@@ -446,11 +446,11 @@ interface SessionGroupData { // the group's data in Claude's core
 type Addressing = // new
   | {to: "claude"}
   | {to: "agents"; agents: [AgentRef, ...AgentRef[]]} // Claude gets a copy (D26, D30)
-  | {to: "held"; name: string; close: AgentRef[]} // the question names close, or every agent when close is empty (D24)
+  | {to: "held"; name: string} // the question names the close agents, or every agent when none is close (D24)
 
 interface Held { // new
-  question: number
-  close: AgentRef[] // with one agent, any member's 👍 or ✅ on the question sends the message to it (D24, D27)
+  question: number // the newest question
+  suggested?: AgentRef // the one close agent: any member's 👍 or ✅ on the question sends the message to it (D24, D27)
   message: T.AChatItem
 }
 
