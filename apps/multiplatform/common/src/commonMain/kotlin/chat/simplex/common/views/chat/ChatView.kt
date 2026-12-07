@@ -2587,7 +2587,11 @@ internal fun KeepChatPosition(listState: State<LazyListState>, mergedItems: Stat
     }
     val newest = items.items.firstOrNull()?.newest()?.item ?: return@SideEffect
     val previousNewest = previous.items.firstOrNull()?.newest()?.item ?: return@SideEffect
-    val newestAdded = newest.id != previousNewest.id && items.indexInParentItems.containsKey(previousNewest.id) && previous.splits.firstOrNull()?.indexRangeInParentItems?.first != 0
+    val newestAdded = if (previous.splits.firstOrNull()?.indexRangeInParentItems?.first == 0) {
+      newest.chatDir.sent && items.indexInParentItems[previousNewest.id] == 1
+    } else {
+      newest.id != previousNewest.id && items.indexInParentItems.containsKey(previousNewest.id)
+    }
     if (!newestAdded) return@SideEffect
     when {
       atBottom && (newest.chatDir.sent || !selecting) -> scope.launch {

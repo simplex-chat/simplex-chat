@@ -185,6 +185,24 @@ class ChatPositionTest {
   }
 
   @Test
+  fun tallTopRowShrinkingAboveTheListKeepsItsUpperEdge() = chatList("updates/group-live") { events ->
+    receive(events[0], events[1], events[2])
+    addNewerFillers(30)
+    val live = newItem(events[0])
+    val next = rowId(index(live.id) - 1)
+    place(live.id, TOP_PADDING)
+    place(live.id, LIST_HEIGHT / 2 - height(live.id))
+    assertEquals(live.id, topRow())
+    val top = y(live.id)
+    val rowHeight = height(next)
+    assertTrue(-top > rowHeight)
+    ChatModel.chatsContext.updateChatItem(chatInfo(events[0]), live)
+    settle()
+    val shown = topRow()
+    assertEquals(top + (index(live.id) - index(shown)) * rowHeight, y(shown))
+  }
+
+  @Test
   fun updateDuringAnimatedScrollToQuotedRowEndsWithTheRowAtTheTop() = chatList("updates/group-live") { events ->
     receive(events[0])
     addNewerFillers()
@@ -318,6 +336,18 @@ class ChatPositionTest {
   fun sentRowWhileSelectingAtTheBottomIsFollowed() = chatList("updates/group-live") { events ->
     receive(events[0])
     startSelection()
+    val (cInfo, sent) = sentItem()
+    ChatModel.chatsContext.addChatItem(null, cInfo, sent)
+    settle()
+    assertEquals(LIST_HEIGHT, bottom(sent.id))
+  }
+
+  @Test
+  fun sentRowBelowASplitIsFollowed() = chatList("updates/group-live") { _ ->
+    val newest = ChatModel.chatsContext.chatItems.value.last()
+    ChatModel.chatsContext.chatState.splits.value = listOf(newest.id)
+    ChatModel.chatsContext.chatItems.replaceAll(ChatModel.chatsContext.chatItems.value.toList())
+    settle()
     val (cInfo, sent) = sentItem()
     ChatModel.chatsContext.addChatItem(null, cInfo, sent)
     settle()
