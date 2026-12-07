@@ -33,10 +33,10 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
 - Shapes: R6, the choice against option A
 
 ### D14 (Q3). Agents' messages in full, Claude's as summary lines
-- Decision: an agent's message to Claude, and the result of each of its turns, are posted in full, as Claude's message starting **@reviewer:**, silent; a result that repeats the agent's last message is posted once. Claude's message to an agent, and one agent's message to another, are one small line with the summary, `→ @tester: SUMMARY`. An agent's stop is `⛔ @tester stopped: REASON`, an alert. A long report is a long message until "Read more".
+- Decision: an agent's message to Claude, and the result of each of its turns, are posted in full, as Claude's message starting **@reviewer:**, silent; a result that repeats the agent's last message is posted once. Claude's message to an agent, and one agent's message to another, are one small line with the summary, `→ @tester: SUMMARY`. A long report is a long message until "Read more".
 - Date: 2026-12-06
 - Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, option A of Q3, saved at 17:15:40 UTC
-- The line of one agent's message to another, and a teammate's message to all: D29.
+- The line of one agent's message to another, and a teammate's message to all: D29. An agent's stop: D33, which replaces the alert `⛔ @tester stopped: REASON` of this decision.
 - Shapes: R10, the choice of option D over C
 
 ### D29 (Q18). The sender in a line between agents, a message to all in full, the idle time in UTC
@@ -82,7 +82,7 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
 - Date: 2026-12-06
 - Place: the session's SimpleX group, item 37608, 17:47 UTC; the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, option A of Q5, saved at 17:47:06 UTC
 - It replaces the page text of Q4 that D15 records as superseded.
-- A Claude Code that cannot send the plugin's messages, a refused copy and Claude's goal: D27. An earlier agent after a restart: D28.
+- A Claude Code that cannot send the plugin's messages, a refused copy and Claude's goal: D27. An earlier agent after a restart: D32.
 - Shapes: R4, R9, R15
 
 ### D18 (Q6). A leading mention of a member reaches Claude
@@ -171,6 +171,7 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
 ### D12. Every agent's stop is shown
 - Decision: the group shows when any agent stops, a subagent included, in small print, so that the owner knows when an agent is stuck.
 - Date: 2026-11-28
+- The lines of a stop: D33.
 - Shapes: R8
 
 ### D13 (Q2). One progress message per agent
@@ -180,9 +181,16 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
 - The idle time is in UTC: D29.
 - Shapes: R9, R14, the choice of option D over B
 
-### D28 (Q17). The agents' names are kept in the group's data
-- Decision: the plugin keeps the names of the session's named agents and teammates in the group's data, for the session's life, also across a restart of the plugin's service and a new Claude Code process of the session. "@reviewer" then goes to the earlier agent: Claude Code resumes it, or refuses, and then Claude passes the message on (D17). The group's data is written only when the set of known agents changes, as at the first post of an agent with a new name, not at every post of an agent; so the agent of a post is not stored per post.
+### D32 (Q22). Agents are known from their events, and nothing is stored
+- Decision: the plugin stores no names of agents in the group's data. It knows the session's named agents and teammates from their hook events, in memory. A message goes to an agent by its name, and Claude Code finds the agent, also after `claude --resume`. A reply to an agent's post goes to the agent that the post names, also after a restart of the plugin's service. After such a restart, an agent's progress message is posted again at the agent's next event, from its record; `@NAME` for an agent with no event since the restart goes to Claude, which passes it on.
 - Date: 2026-12-07
-- Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, option B of Q17, with the owner's note, saved between 09:37 and 09:41 UTC
-- It replaces the statement of option B on the page that each post of an agent costs one more write of the group's data.
+- Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, option A of Q22
+- It replaces D28 (Q17), which kept the names in the group's data.
 - Shapes: R2, R15
+
+### D33 (Q23). Rare stops and old progress messages as today
+- Decision: the plugin keeps today's behaviour for rare stops and for progress messages older than a day. A teammate that ends at an API error shows it in its own progress message, in small print. A stop at a usage limit keeps today's alert. A progress message ends after 23 hours, and the agent's next event posts a new one.
+- Date: 2026-12-07
+- Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/named-agents, option A of Q23
+- It replaces the alert `⛔ @NAME stopped: REASON` of D14, and two additions of the earlier part 3: the alert of a teammate's API error and the new post of a progress message that the core no longer edits.
+- Shapes: R8, R9, R10

@@ -2,7 +2,7 @@
 
 Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
 
-Status: for the owner's review as committed. Q22 and Q23 are open; the decisions in part 2 are approved: option D (D13, D14), its addressing (D9, D15, D18, D21, D23, D25, D26, D30), a misspelt name sent to Claude (D31), Claude's copy of a message to an agent (D20), what the agent gets (D22), a stopped teammate or a finished named agent resumed with a message (D17), what Claude gets when Claude Code cannot send or add a copy (D27), the agents' names across restarts (D28), and the lines between agents and the idle time (D29).
+Status: for the owner's review as committed. The decisions in part 2 are approved: option D (D13, D14), its addressing (D9, D15, D18, D21, D23, D25, D26, D30), a misspelt name sent to Claude (D31), Claude's copy of a message to an agent (D20), what the agent gets (D22), a stopped teammate or a finished named agent resumed with a message (D17), what Claude gets when Claude Code cannot send or add a copy (D27), agents known from their events (D32), the lines between agents and the idle time (D29), and stops and old progress messages as today (D33). This version follows the simpler design of the plan's page: the plugin's hooks module takes the plugin's message for agents as Claude Code receives it.
 
 A named agent is an agent that Claude starts with a name: a teammate of an agent team, or a named background agent. Claude Code records both with a `name`; a teammate's record also has `taskKind` `in_process_teammate`, its team and its color. Unnamed subagents keep their progress messages (D10).
 
@@ -35,7 +35,7 @@ The line of a teammate's message is posted at the UserPromptSubmit hook of Claud
 | U4 | The owner, reading an agent's message | Replies to it, and the reply is delivered to that agent |
 | U5 | The owner, with an instruction for one agent | Writes `@name` and the message, and it is delivered to that agent |
 | U6 | The owner, after addressing an agent | Sees that the message was forwarded to it; a message with a mistyped name reaches Claude, which asks which agent was meant or passes it on |
-| U7 | The owner, when an agent stops at an error or a usage limit | Gets an alert that names the agent |
+| U7 | The owner, when an agent stops at an error or a usage limit | Sees that it stopped, and which agent |
 | U8 | The owner, when an agent ends | Sees that it ended, and its last result |
 | U9 | A member who opens the group later | Reads each agent's messages, attributed to it |
 | U10 | A member of "Claude Control" | Sees how many agents of each session work, named agents included |
@@ -43,7 +43,7 @@ The line of a teammate's message is posted at the UserPromptSubmit hook of Claud
 
 ## 3. Product surface
 
-Four options. The mockup of each option shows the same minutes of one session: alice starts reviewer, reviewer reports two issues, alice replies to that report, and reviewer answers. D5 chose Claude's marked messages over A; D13 (Q2) and D14 (Q3) chose D over B and C; D29 set its lines between agents; D9, D15, D17, D18, D20 to D23, D25 to D28, D30 and D31 set the addressing.
+Four options. The mockup of each option shows the same minutes of one session: alice starts reviewer, reviewer reports two issues, alice replies to that report, and reviewer answers. D5 chose Claude's marked messages over A; D13 (Q2) and D14 (Q3) chose D over B and C; D29 set its lines between agents; D33 kept today's stop lines; D9, D15, D17, D18, D20 to D23, D25 to D27 and D30 to D32 set the addressing.
 
 In every option the core is unchanged (D3), and a message addressed to an agent reaches the agent and Claude, which is told that it need not pass the message on (D9). The plugin sends the message to the agent itself (D17) and replies `forwarded to @NAME`, silent (D8, D25); Claude's copy is added to Claude's conversation without a turn, so Claude reads it at its next turn, with no turn or alert of its own (D20).
 
@@ -103,8 +103,8 @@ Chosen by D13 and D14.
 
 - What an agent says to Claude, a teammate's message to all teammates, and the result of each of its turns: in full, as Claude's message starting **@reviewer:**, silent; a result that repeats the agent's last message is posted once.
 - Claude's message to an agent: one small line with the message's summary, `→ @tester: SUMMARY`; one agent's message to another names both, `@reviewer → @tester: SUMMARY` (D29). A message that the plugin itself sends to an agent gets no such line; the plugin's `forwarded to @NAME` reply stands for it.
-- Its work: one progress message per agent, as subagents, with `@name` in place of the type, moved to the end at each edit, silent. Between a teammate's turns, it shows `idle since HH:MM UTC` (D29), without a clock and a stall warning, and stays in place; a named background agent ends with its turn. At its end, `✅` and its last result. A stopped teammate or a finished named agent, resumed with a message, shows working again. A reply to it reaches the agent.
-- Its stop: `⛔ @tester stopped: REASON`, important.
+- Its work: one progress message per agent, as subagents, with `@name` in place of the type, moved to the end at each edit, silent. Between a teammate's turns, it shows `idle since HH:MM UTC` (D29), without a clock and a stall warning, and stays in place; a named background agent ends with its turn. At its end, `✅` and its last result. A stopped teammate or a finished named agent, resumed with a message, shows working again. A reply to it reaches the agent. A progress message ends after 23 hours, as a subagent's today, and the agent's next event posts a new one (D33).
+- Its stop: today's lines (D33). A stop at a usage limit is today's alert, as `⛔ Agent "Review the diff" stopped: REASON` or `⛔ Teammate "tester" stopped: REASON`; a teammate that ends at an API error shows it in its progress message, in small print.
 
 Costs: with 20 agents at work, the end of the group is their progress messages, as in C. A long report is a long message; "Read more" is on the roadmap ([ROADMAP.md:10](../../packages/simplex-chat-mcp/ROADMAP.md#L10)). Claude Code's plugin API for sending to an agent is early access and changes between releases (D17).
 
@@ -112,13 +112,13 @@ Costs: with 20 agents at work, the end of the group is their progress messages, 
 
 ![Addressing](images/1-06-addressing.svg)
 
-Callouts 4 to 8 of this mockup show held messages, which D31 replaced: such a message reaches Claude, as below.
+Callouts 4 to 8 of this mockup show held messages, which D31 replaced: such a message reaches Claude, as below. Callout 11 shows a stop alert that D33 replaced: the alert keeps today's form, `⛔ Teammate "tester" stopped: …`.
 
-A message whose leading `@names` include an agent's is addressed to the agents named, also when a member's or Claude's name or a mention is among them, as "@alice @reviewer ..." (D15, D26, D30). Without leading names, a reply to an agent's post is addressed to that agent; its posts are its marked messages, its progress message, Claude's `→ @NAME` line to it, another agent's `@SENDER → @NAME` line to it, its `⛔` stop alert and the plugin's `forwarded to @NAME` reply (D23, D29). An edit is routed by its new text: "@reviewer" edited to "@tester" sends the new text to tester, and reviewer keeps the earlier one (D23). Every other message reaches Claude only, as today, so "What did @reviewer find?" stays Claude's.
+A message whose leading `@names` include an agent's is addressed to the agents named, also when a member's or Claude's name or a mention is among them, as "@alice @reviewer ..." (D15, D26, D30). Without leading names, a reply to an agent's post is addressed to that agent; its posts are its marked messages, its progress message, Claude's `→ @NAME` line to it, another agent's `@SENDER → @NAME` line to it and the plugin's `forwarded to @NAME` reply (D23, D29). A stop alert keeps today's form, and a reply to it reaches Claude, as today (D33). An edit is routed by its new text: "@reviewer" edited to "@tester" sends the new text to tester, and reviewer keeps the earlier one (D23). Every other message reaches Claude only, as today, so "What did @reviewer find?" stays Claude's.
 
-The plugin sends the message to each addressed agent (D17) and replies `forwarded to @NAME`, silent (D8, D25); a stopped teammate or a finished named agent is resumed with it. The agent gets the sender's name, the quoted line of a reply, the text and the path of the message's file; the sender is named in the text, since the agent reads it as Claude's. A reaction to an agent's post goes to Claude only, as today (D17, D22). Claude's copy is added to its conversation without a turn, also for "@alice @reviewer ...": Claude reads it at its next turn and is told that it need not pass it on (D9, D20, D26). When Claude Code refuses to send the plugin's message to an agent, as after Esc in the terminal until a person's next input, Claude gets the message once, as a prompt to pass it on to that agent, in place of the copy, and the sender sees Claude's turn and its `→ @NAME` line in place of `forwarded to` (D17). A Claude Code that cannot send the plugin's messages at all, as one without the plugin's hooks module, refuses each of them the same way. When Claude Code refuses to add Claude's copy, Claude gets the message as a prompt marked as already delivered, with a turn. A message to agents does not resume Claude's blocked or paused goal, also when Claude gets it as a prompt (D27).
+The plugin hands the message for the addressed agents to Claude Code and replies `forwarded to @NAME`, silent (D8, D25). The plugin's hooks module in Claude Code sends it to each agent (D17); a stopped teammate or a finished named agent is resumed with it. The agent gets the sender's name, the quoted line of a reply, the text and the path of the message's file; the sender is named in the text, since the agent reads it as Claude's. A reaction to an agent's post goes to Claude only, as today (D17, D22). Claude's copy is added to its conversation without a turn, also for "@alice @reviewer ...": Claude reads it at its next turn and is told that it need not pass it on (D9, D20, D26). When Claude Code refuses to send the plugin's message to an agent, as after Esc in the terminal until a person's next input, Claude gets the message once, as a prompt to pass it on to that agent, in place of the copy, and the sender sees Claude's turn and its `→ @NAME` line after `forwarded to` (D17). A Claude Code without the plugin's hooks module, as an older version, gives Claude each message to pass on the same way. When Claude Code refuses to add Claude's copy, Claude gets the message as a prompt marked as already delivered, with a turn. A message to agents does not resume Claude's blocked or paused goal, also when Claude gets it as a prompt (D27).
 
-The plugin keeps the agents' names in the group's data for the session's life, so that `@NAME` and a reply to an agent's post reach the same agent after a restart of the plugin's service or of Claude Code. Claude Code resumes such an earlier agent with the message, or refuses it, and then Claude passes the message on (D17, D28).
+The plugin knows the session's named agents and teammates from their hook events, in memory, and stores nothing (D32). A message goes to an agent by its name, so Claude Code finds the agent also after `claude --resume`, and resumes it or refuses, and then Claude passes the message on (D17). A reply to an agent's post reaches the agent that the post names, also after a restart of the plugin's service, as after a plugin update. After such a restart, an agent's progress message is posted again at its next event, and `@NAME` for an agent with no event since the restart reaches Claude, which passes it on.
 
 A message that starts with a mention, or with the exact name of a member or of Claude, typed or picked from the `@` menu, reaches Claude, as "@Claude what next?" (D18, D21). In the mobile and desktop apps, a mention is made by picking a member from the `@` menu, and an `@name` typed without the menu is plain text ([GroupMentions.swift:195-225](../../apps/ios/Shared/Views/Chat/Group/GroupMentions.swift#L195-L225), [types.ts:1911](../../packages/simplex-chat-client/types/typescript/src/types.ts#L1911)); the terminal client makes a mention of a typed member's name ([Commands.hs:2686-2711](../../src/Simplex/Chat/Library/Commands.hs#L2686-L2711), [Internal.hs:359-366](../../src/Simplex/Chat/Library/Internal.hs#L359-L366)). An agent's name is always plain text, since agents are not members. A mention counts also when the core no longer finds its member. Letter case in names is ignored, and a typed name of both an agent and a member addresses the agent (D30).
 
@@ -179,9 +179,10 @@ flowchart TD
   N -- "only members', Claude's or mentions" --> C
   N -- "none" --> R{"a reply to an agent's post? (D23)"}
   R -- "no" --> C
-  R -- "yes" --> S{"for each agent: does Claude Code send it?"}
-  S -- "yes" --> F["sent to the agent, a stopped teammate or a finished named agent resumed, forwarded to @NAME, silent. Claude's copy without a turn when every agent got it (D8, D17, D20, D25)"]
-  S -- "refused, as after Esc or without the hooks module" --> P["to Claude as a prompt to pass it on, in place of the copy, with no forwarded reply (D17, D27)"]
+  R -- "yes" --> F["forwarded to @NAME, silent; the message handed to Claude Code for the agents (D8, D25)"]
+  F --> S{"does Claude Code send it to every agent and add Claude's copy?"}
+  S -- "yes" --> D["sent to each agent, a stopped teammate or a finished named agent resumed; Claude's copy without a turn (D17, D20)"]
+  S -- "a refusal, as after Esc, or no hooks module" --> P["to Claude as a prompt, to pass on to the agents that did not get it (D17, D27)"]
 ```
 
 A person's reply to an agent:
@@ -190,21 +191,18 @@ sequenceDiagram
   participant A as alice
   participant G as session group
   participant P as plugin service
-  participant M as hooks module
+  participant M as hooks module in Claude Code
   participant L as Claude, the lead
   participant R as reviewer
   A->>G: reply to "@reviewer: TEXT"
   G->>P: message, quoting an item posted for reviewer
-  P->>M: the message for reviewer
+  P->>G: reply to alice, silent: "forwarded to @reviewer"
+  P->>M: the message, with the agents' names
   alt Claude Code sends it
     M->>R: the message, naming alice, $.session.send, reviewer resumed if it stopped or finished
     M->>L: Claude's copy, $.session.append, without a turn
-    M-->>P: sent
-    P->>G: reply to alice, silent: "forwarded to @reviewer"
   else Claude Code refuses it, as after Esc in the terminal
-    M-->>P: refused
-    P->>L: channel prompt in place of the copy: the message, to pass on to reviewer
-    P->>G: Claude's turn, as for any prompt
+    M->>L: the message as a prompt, to pass on to reviewer
     L->>R: SendMessage
     L-->>P: hook: SendMessage to reviewer
     P->>G: Claude: "→ @reviewer: SUMMARY"
@@ -229,24 +227,25 @@ sequenceDiagram
   else
     L->>A: Claude's answer: who was meant?
     A->>P: edit: "@reviewer what about Android?"
-    P->>R: the new text, marked edited, as any message to an agent (D23)
     P->>A: reply, silent: "forwarded to @reviewer"
+    P->>R: the new text, marked edited, as any message to an agent (D23)
   end
 ```
 
 States of a named agent's progress message:
 ```mermaid
 stateDiagram-v2
-  [*] --> working: start
+  [*] --> working: its first event, also after a restart of the plugin's service (D32)
   working --> idle: a teammate's turn end
   idle --> working: a message, or a tool step
   working --> stalled: no step for 2 min, 10 min during a tool call
   stalled --> working: a tool step
   stalled --> idle: a teammate's turn end
-  working --> ended: it finishes, stops or shuts down, or Claude Code ends
-  idle --> ended: it finishes, stops or shuts down, or Claude Code ends
-  stalled --> ended: it finishes, stops or shuts down, or Claude Code ends
+  working --> ended: it finishes, stops or shuts down, Claude Code ends, or 23 hours after its post
+  idle --> ended: it finishes, stops or shuts down, Claude Code ends, or 23 hours after its post
+  stalled --> ended: it finishes, stops or shuts down, Claude Code ends, or 23 hours after its post
   ended --> working: a stopped teammate or a finished named agent, resumed with a message (D17)
+  ended --> [*]: 23 hours after its post: the agent's next event posts a new progress message (D33)
 ```
 
 ## 5. Principles and rules
@@ -256,18 +255,18 @@ Only rules that follow from part 2; a detail that the plan adds under them is ma
 | | Rule |
 |---|---|
 | R1 (U4, U5, U6) | People address a named agent from the session group. (D6) |
-| R2 (U4) | A reply without leading `@names` to an agent's post is delivered to that agent, found by the replied message. An agent's posts are its marked messages, its progress message, Claude's `→ @NAME` line to it, another agent's `@SENDER → @NAME` line to it, its `⛔` stop alert and the plugin's `forwarded to @NAME` reply; a reply to a post of several agents is delivered to each. (D7, D15, D23, D29) |
-| R3 (U6) | When a message is passed to an agent, the plugin replies `forwarded to @NAME`, silent. (D8, D25) |
-| R4 (U4, U5, U11) | A message addressed to an agent reaches the agent and Claude; Claude is told that it need not pass the message on, and the plugin's tool documentation explains this. The plugin sends it to the agent itself, with the sender's name, the quoted line of a reply, the text and the path of the message's file; the sender is named in the text. A reaction to an agent's post goes to Claude only. A stopped teammate or a finished named agent is resumed with the message. Claude's copy is added to its conversation without a turn, also when a member or Claude is named beside the agents, and Claude reads it at its next turn, with no turn or alert of its own. When Claude Code refuses to send it to an agent, also when it cannot send the plugin's messages at all, Claude gets the message once, as a prompt to pass it on to that agent, in place of the copy, and the sender sees Claude's turn and its `→ @NAME` line in place of `forwarded to`. When Claude Code refuses to add Claude's copy, Claude gets the message as a prompt marked as already delivered. A message to agents does not resume Claude's blocked or paused goal. (D9, D17, D20, D22, D26, D27, D30) |
+| R2 (U4) | A reply without leading `@names` to an agent's post is delivered to that agent, found by the names in the first line of the replied post. An agent's posts are its marked messages, its progress message, Claude's `→ @NAME` line to it, another agent's `@SENDER → @NAME` line to it and the plugin's `forwarded to @NAME` reply; a reply to a post of several agents is delivered to each. A stop alert keeps today's form, and a reply to it reaches Claude. (D7, D15, D23, D29, D32, D33) |
+| R3 (U6) | When the plugin hands a message to Claude Code for agents, it replies `forwarded to @NAME`, silent. (D8, D25) |
+| R4 (U4, U5, U11) | A message addressed to an agent reaches the agent and Claude; Claude is told that it need not pass the message on, and the plugin's tool documentation explains this. The plugin sends it to the agent itself, with the sender's name, the quoted line of a reply, the text and the path of the message's file; the sender is named in the text. A reaction to an agent's post goes to Claude only. A stopped teammate or a finished named agent is resumed with the message. Claude's copy is added to its conversation without a turn, also when a member or Claude is named beside the agents, and Claude reads it at its next turn, with no turn or alert of its own. When Claude Code refuses to send it to an agent, also when it cannot send the plugin's messages at all, Claude gets the message once, as a prompt to pass it on to that agent, in place of the copy, and the sender sees Claude's turn and its `→ @NAME` line after `forwarded to`. When Claude Code refuses to add Claude's copy, Claude gets the message as a prompt marked as already delivered. A message to agents does not resume Claude's blocked or paused goal. (D9, D17, D20, D22, D26, D27, D30) |
 | R5 | The core is unchanged. (D3) |
 | R6 (U2, U9) | An agent's messages are Claude's messages, marked with the agent's name by the plugin, not by Claude the model. (D5) |
 | R7 (U1) | Unnamed subagents keep their small-print progress messages. (D10) |
-| R8 (U7) | The stop of any agent is shown in the group. (D12) |
-| R9 (U1, U8, U11) | Each named agent has one progress message, as subagents, with `@name` in place of the type, moved to the end at each edit, silent. Between a teammate's turns, it shows `idle since HH:MM UTC`, without a clock and a stall warning, and stays in place; a named background agent ends with its turn. At its end, `✅` and its last result. A stopped teammate or a finished named agent, resumed with a message, shows working again. (D13, D17, D29) |
-| R10 (U2, U3, U7, U9) | An agent's message to Claude, a teammate's message to all teammates, and the result of each of its turns are posted in full, as Claude's message starting `@name:`, silent; a result that repeats the agent's last message is posted once. Claude's message to an agent is one small line with the summary, `→ @tester: SUMMARY`, and one agent's message to another names both, `@reviewer → @tester: SUMMARY`; a message that the plugin itself sends to an agent gets no such line, since the plugin's `forwarded to @NAME` reply stands for it, and a test in part 3 checks it. An agent's stop is `⛔ @name stopped: REASON`, important. Detail: each part of a message too long for one is marked. (D8, D14, D29) |
+| R8 (U7) | The stop of any agent is shown in the group, with today's lines: a stop at a usage limit is today's alert, and a teammate that ends at an API error shows it in its progress message, in small print. (D12, D33) |
+| R9 (U1, U8, U11) | Each named agent has one progress message, as subagents, with `@name` in place of the type, moved to the end at each edit, silent. Between a teammate's turns, it shows `idle since HH:MM UTC`, without a clock and a stall warning, and stays in place; a named background agent ends with its turn. At its end, `✅` and its last result. A stopped teammate or a finished named agent, resumed with a message, shows working again. A progress message ends after 23 hours, and the agent's next event posts a new one. (D13, D17, D29, D33) |
+| R10 (U2, U3, U9) | An agent's message to Claude, a teammate's message to all teammates, and the result of each of its turns are posted in full, as Claude's message starting `@name:`, silent; a result that repeats the agent's last message is posted once. Claude's message to an agent is one small line with the summary, `→ @tester: SUMMARY`, and one agent's message to another names both, `@reviewer → @tester: SUMMARY`; a message that the plugin itself sends to an agent gets no such line, since the plugin's `forwarded to @NAME` reply stands for it, and a check in a real session tests it. Detail: each part of a message too long for one is marked. (D8, D14, D29) |
 | R11 (U4, U5, U11) | A message whose leading `@names` include an agent's is addressed to the agents named, also when a member's or Claude's name or a mention is among them; without leading names, a reply to an agent's post is addressed to that agent (R2). A message that starts with a mention, or with the exact name of a member or of Claude, typed or picked from the `@` menu, reaches Claude. In the mobile and desktop apps, a mention is made by picking a member from the `@` menu, and an `@name` typed without the menu is plain text; the terminal client makes a mention of a typed member's name. A mention counts also when the core no longer finds its member. Every other message reaches Claude only (R16). An edit is routed by its new text: "@reviewer" edited to "@tester" sends the new text to tester, and reviewer keeps the earlier one. Letter case in names is ignored; a typed name of both an agent and a member addresses the agent. (D15, D18, D21, D23, D26, D30) |
 | R14 (U1, U10) | On the board of "Claude Control", an idle teammate is counted neither as working nor as stalled, as its progress message shows no clock and no stall warning. (D13) |
-| R15 (U5, U11) | The plugin keeps each agent's name for the session's life, in the group's data, also after the agent ends and across a restart of the plugin's service or of Claude Code, so that a stopped teammate or a finished named agent can be resumed with a message; when Claude Code does not resume it, Claude passes the message on. The group's data is written only when the set of known agents changes. Detail: when two agents share one name, a message for that name goes to the newer one. (D17, D28) |
+| R15 (U5, U11) | The plugin knows each named agent and teammate from its hook events, in memory, also after the agent ends, so that a stopped teammate or a finished named agent can be resumed with a message; it stores nothing. A message goes to an agent by its name: Claude Code resumes the agent, or refuses, and then Claude passes the message on. After a restart of the plugin's service, a reply to an agent's post still reaches the agent that the post names; the agent's progress message is posted again at its next event; `@NAME` for an agent with no event since the restart reaches Claude, which passes it on. Detail: when two agents share one name, `@NAME` goes to the newer one. (D17, D32) |
 | R16 (U6) | A message whose leading `@names` include one of no agent, no member and no mention reaches Claude, as any message, also when an agent's name is among them; the plugin posts nothing. Claude asks who was meant, or passes the message on when the agent is clear. Claude's channel instructions describe the addressing. (D31) |
 
 ## 6. System design
@@ -282,33 +281,30 @@ flowchart LR
     M["the plugin's hooks module"]
   end
   subgraph S["plugin service"]
-    AG["Agents: a progress message per agent"]
-    SE["Session: marked messages, the agents' names, addressing"]
+    AG["Agents: a progress message per agent, the agents' names in memory"]
+    SE["Session: marked messages, addressing"]
   end
   SS["session server"]
-  N -- "hooks: start, tool steps, SendMessage, turn end" --> AG
+  N -- "hooks: each event with the agent's record" --> AG
   N -- "hooks: SendMessage, turn result" --> SE
-  L -- "hooks: SendMessage to an agent" --> SE
+  L -- "hooks: the step of SendMessage to an agent" --> SE
   S -- "send and update as Claude" --> CORE["Claude's core"]
-  SE -- "the agents' names, when they change" --> GD[("the group's data in Claude's core")]
-  GD -- "at the service's start" --> SE
   CORE --> G["session group"]
   G -- "message, reply or edit, with the replied post's text" --> SE
-  SE -- "prompts for Claude, messages for agents" --> SS
-  SS -- "channel prompt" --> L
-  SS -- "messages for agents" --> M
-  M -- "$.session.send" --> N
-  M -- "$.session.append: Claude's copy, when every agent got it" --> L
-  M -- "sent or refused" --> SS
-  SS -- "sent or refused" --> SE
+  SE -- "prompts, the agents' names on those for agents" --> SS
+  SS -- "channel prompt" --> M
+  M -- "a prompt for Claude, passed on unchanged" --> L
+  M -- "$.session.send to each agent by name" --> N
+  M -- "$.session.append: Claude's copy; the prompt dropped" --> L
+  M -- "a refusal: the prompt, with the agents to pass it on to" --> L
 ```
 
 | Option | Core commands |
 |---|---|
 | A | the commands of the table in option A, with a switch of the active user before each |
-| B, C, D | `APISendMessages` and `APIUpdateChatItem` as Claude, as today ([hub.ts:1430-1432](../../packages/simplex-chat-mcp/src/hub.ts#L1430-L1432), [hub.ts:1487-1493](../../packages/simplex-chat-mcp/src/hub.ts#L1487-L1493)); for D also `APISetGroupCustomData`, for the agents' names, as for the goal today ([control.ts:226-234](../../packages/simplex-chat-mcp/src/control.ts#L226-L234)) |
+| B, C, D | `APISendMessages` and `APIUpdateChatItem` as Claude, as today ([hub.ts:1430-1432](../../packages/simplex-chat-mcp/src/hub.ts#L1430-L1432), [hub.ts:1487-1493](../../packages/simplex-chat-mcp/src/hub.ts#L1487-L1493)) |
 
-The hooks module and its links are new. Today [hooks.json](../../packages/simplex-chat-mcp/hooks/hooks.json) lists command hooks and the MCP tool hook `pre_tool_use`, and the session server passes the service's prompts to Claude as channel notifications ([session.ts:269-273](../../packages/simplex-chat-mcp/src/session.ts#L269-L273)). The group's data already holds the session's goal ([hub.ts:127-132](../../packages/simplex-chat-mcp/src/hub.ts#L127-L132)); the agents' names are stored beside it, written only when they change, and the agent of a replied post is read from the post's own text (D28).
+The hooks module and its links are new. Today [hooks.json](../../packages/simplex-chat-mcp/hooks/hooks.json) lists command hooks and the MCP tool hook `pre_tool_use`, and the session server passes the service's prompts to Claude as channel notifications ([session.ts:269-273](../../packages/simplex-chat-mcp/src/session.ts#L269-L273)). The hooks module handles `prompt.submit`, which Claude Code raises for a channel notification: a prompt that names agents is sent to them and dropped, and every other prompt is passed on. The service stores nothing new: it knows the agents from their events, and the agents of a replied post from the post's own first line (D32).
 
 ## 7. Core types
 
@@ -324,78 +320,35 @@ export type AgentRole = // new
 
 export type AgentStart = {description: string; transcript: string} & AgentRole // changed: type and toolUse move into AgentRole
 
-export type AgentEvent = {id: string} & ( // changed
-  | {start: AgentStart}
+export type AgentEvent = {id: string; agent: AgentStart} & ( // changed: each event has the agent's record, so a progress message is posted at the agent's first event, also after a restart of the service (D32)
+  | {start: true} // changed: the record moves to agent
   | {step: Step}
   | {report: string} // changed: the full text
-  | {stop: string} // changed: the full text; a teammate's turn end, as its card's role states
-  | {shutdown: true} // new: a teammate's approved shutdown
+  | {stop: string} // changed: the full text; a teammate's turn end
   | {message: AgentMessage} // new
-  | {failed: AgentFailure} // new: a teammate's turn that ended at an API error
+  | {shutdown: true} // new: a teammate's approved shutdown
 )
 
-export interface AgentMessage { // new: a SendMessage, in full
+export interface AgentMessage { // new: an agent's SendMessage, in full
   to: string
   text: string
   summary?: string
 }
 
-export interface AgentFailure { // new
-  name: string
-  reason: string
-}
-
-export interface TaskEnd {
-  // master's fields
-  limit?: string // new: the reason of a usage limit
-}
-
 export interface TurnRequest {
   // master's fields
-  message?: AgentMessage // new: Claude's SendMessage to an agent
-  peer?: string // new: the sender of a peer prompt
+  peer?: string // new: the sender of a peer prompt; its note is not posted for a known agent, whose text is posted in full
 }
 
 // protocol.ts: service → session server
 
-export interface AgentRef { // new
-  id: string
-  name: string
-}
-
-export interface GroupMessage { // new: master's AttachLine.prompt, named
-  text: string
-  from: string
-  item: number
-  file?: string
-  replyTo?: {item?: number; from?: string}
-  edited?: boolean
-}
-
 export interface AttachLine {
-  prompt?: GroupMessage & {passOn?: [string, ...string[]]; delivered?: [string, ...string[]]} // changed: passOn, the names of the agents that Claude Code did not send it to (D17, D27); delivered, of those it did, when Claude's copy was refused (D27)
-  delivery?: GroupMessage & {id: string; to: [AgentRef, ...AgentRef[]]} // new: with the quote line and the file (D22), marked edited (D23); Claude's copy appended when every agent got it (D20, D26, D30)
-  permission?: {requestId: string; behavior: "allow" | "deny"}
-  tools?: ApprovedTool[]
+  prompt?: {
+    // master's fields
+    to?: [string, ...string[]] // new: the names of the agents that the message is for (D17, D26, D30); Claude Code's channel tag has them as `to`
+  }
+  // master's fields
 }
-
-// protocol.ts and hooks/delivery.ts: session server → hooks module, and back
-
-export interface Delivery { // new: the agent's text and Claude's copy
-  id: string
-  item: number
-  to: [string, ...string[]] // the agents' IDs
-  text: string
-  copy: string
-}
-
-export type Sent = {agent: string; sent: true} // new
-
-export type DeliveryResult = Sent | {agent: string; refused: string} // new
-
-export type DeliveryReport = // new
-  | {delivery: string; results: [DeliveryResult, ...DeliveryResult[]]; copyRefused?: undefined}
-  | {delivery: string; results: [Sent, ...Sent[]]; copyRefused: string} // every agent got it, and Claude Code refused Claude's copy (D27)
 
 // agents.ts: service
 
@@ -404,42 +357,32 @@ export interface Live { // changed: end moves into Agent.run and Workflow.run
 }
 
 type Run = {state: "working"} | {state: "ended"; end: End} // new
-type Idle = {state: "idle"} // new: since its changedAt
+type Idle = {state: "idle"; since: number} // new: a teammate between its turns (D13, D29)
 
 export type Agent = Live & AgentStart & { // changed
   kind: "agent"
   id: string
   startedAt: number
   lastEventAt: number
-  changedAt: number // new: events are applied by their time
   steps: number
   open: Map<string, string>
   last?: string
   tokens?: number
-  result?: string
+  result?: string // changed: a named agent's last posted text
 } & ({role: "subagent" | "named"; run: Run} | {role: "teammate"; run: Run | Idle}) // new: idle only for a teammate
+
+export type NamedAgent = Agent & {role: "named" | "teammate"} // new
 
 export interface Workflow extends Live {
   // master's fields
   run: Run // new
 }
 
-export interface KnownAgent extends AgentRef { // new: the newest agent of a name (R15, D28)
-  role: "named" | "teammate"
-}
-
 // hub.ts: service, one per session
-
-interface SessionGroupData { // the group's data in Claude's core
-  // master's fields
-  agents?: [KnownAgent, ...KnownAgent[]] // new: written only when the known agents change (D28)
-}
 
 type Addressing = // new
   | {to: "claude"} // also for a leading name of no agent, no member and no mention (D31)
-  | {to: "agents"; agents: [AgentRef, ...AgentRef[]]} // Claude gets a copy (D26, D30)
-
-export class Session {
-  private addressing(item: T.ChatItem): Addressing // new: a reply's agents are read from the first line of the replied post of Claude (D28)
-}
+  | {to: "agents"; names: [string, ...string[]]} // Claude gets a copy (D26, D30)
 ```
+
+The hooks module, `hooks/delivery.ts`, reads Claude Code's channel tag of a prompt, `<channel source="plugin:simplex:simplex" from="alice" item="36921" to="reviewer, tester">`, and needs no type of the service.
