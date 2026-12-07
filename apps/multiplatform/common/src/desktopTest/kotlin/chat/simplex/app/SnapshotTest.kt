@@ -50,7 +50,7 @@ private const val PREVIEW_QR_LINK = "https://smp6.simplex.im/a#lrdvu2d8A1GumSmoK
 
 private val chatItemFontScales = listOf(1f, 1.4f, 1.5f)
 
-private class SnapshotScene(val name: String, val fontScales: List<Float> = listOf(1f), val roundness: Float = 0.75f, val content: @Composable () -> Unit)
+private class SnapshotScene(val name: String, val fontScales: List<Float> = listOf(1f), val roundness: Float = 0.75f, val locale: Locale = Locale.US, val content: @Composable () -> Unit)
 
 @Serializable
 private class Snapshot(val scene: String, val theme: String, val fontScale: Float, val file: String, val width: Int, val height: Int)
@@ -137,6 +137,7 @@ private val previewScenes = listOf(
   SnapshotScene("CIVoiceView.PreviewVoiceMessages", chatItemFontScales) { PreviewVoiceMessages() },
   SnapshotScene("CIVoiceView.PreviewVoiceMessagesFramedAndSmall", chatItemFontScales) { PreviewVoiceMessagesFramedAndSmall() },
   SnapshotScene("CIVoiceView.PreviewVoiceMessagesTerminal", chatItemFontScales) { PreviewVoiceMessagesTerminal() },
+  SnapshotScene("CIVoiceView.PreviewVoiceMessagesTerminalShortTime", chatItemFontScales, locale = Locale("es", "ES")) { PreviewVoiceMessagesTerminalShortTime() },
   SnapshotScene("ChatItemView.PreviewChatItemView", chatItemFontScales) { SimpleXTheme { PreviewChatItemView() } },
   SnapshotScene("ChatItemView.PreviewChatItemViewEmptyLines", chatItemFontScales) { SimpleXTheme { PreviewChatItemViewEmptyLines() } },
   SnapshotScene("ChatItemView.PreviewChatItemViewEmptyLinesTerminal", chatItemFontScales) { SimpleXTheme { PreviewChatItemViewEmptyLinesTerminal() } },
@@ -260,6 +261,7 @@ class SnapshotTest {
         val themeName = base.name.lowercase()
         for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes) {
           appPrefs.chatItemRoundness.set(scene.roundness)
+          Locale.setDefault(scene.locale)
           for (scale in scene.fontScales) {
             appPrefs.fontScale.set(scale)
             ChatModel.terminalItems.value = listOf()

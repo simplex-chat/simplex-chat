@@ -50,7 +50,7 @@ struct CIVoiceView: View {
                     .frame(alignment: .trailing)
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         if playbackInProgress {
-                            speedButton(.trailing)
+                            speedButton(.trailing, reserve: allSpeeds)
                         }
                         metaView()
                     }
@@ -62,7 +62,7 @@ struct CIVoiceView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
                             metaView(timestampReplaced: true)
                             textSpace.font(.caption)
-                            speedButton(.leading, replaces: chatItem.meta.timestampText)
+                            speedButton(.leading, reserve: chatItem.meta.timestampText)
                         }
                     } else {
                         metaView()
@@ -83,7 +83,7 @@ struct CIVoiceView: View {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 inlineMeta
                                 if playbackInProgress {
-                                    speedButton(.leading)
+                                    speedButton(.leading, reserve: allSpeeds)
                                 }
                             }
                             .padding(.leading, -6)
@@ -113,8 +113,14 @@ struct CIVoiceView: View {
         }
     }
 
-    private func speedButton(_ alignment: Alignment, replaces: Text? = nil) -> some View {
-        PlaybackSpeedButton(speed: $playbackSpeed, alignment: alignment, replaces: replaces)
+    private func speedButton(_ alignment: Alignment, reserve: some View) -> some View {
+        PlaybackSpeedButton(speed: $playbackSpeed, alignment: alignment, reserve: reserve)
+    }
+
+    private var allSpeeds: some View {
+        ZStack {
+            ForEach(PlaybackSpeed.allCases, id: \.self) { Text($0.text) }
+        }
     }
 
     private func player() -> some View {
@@ -173,7 +179,8 @@ struct CIVoiceView: View {
 
 @available(iOS 16, *)
 private struct VoiceControlsLayout: Layout {
-    private static let sliderMinWidth: CGFloat = 88
+    private static let sliderMinWidth: CGFloat = 44
+    private static let sliderGap: CGFloat = 8
     private static let sliderLineHeight: CGFloat = 44
     var hasSlider: Bool
 
@@ -197,26 +204,25 @@ private struct VoiceControlsLayout: Layout {
 
     private func placement(_ width: CGFloat?, _ subviews: Subviews) -> (size: CGSize, frames: [CGRect], lineCount: Int) {
         var line: [CGRect] = []
-        var below: CGRect? = nil
-        for (i, subview) in subviews.enumerated() {
+        for (i, subview) in subviews.enumerated().prefix(hasSlider ? subviews.count - 1 : subviews.count) {
             let x = line.last.map { $0.maxX + subviews[i - 1].spacing.distance(to: subview.spacing, along: .horizontal) } ?? 0
-            if !hasSlider || i < subviews.count - 1 {
-                line.append(CGRect(origin: CGPoint(x: x, y: 0), size: subview.sizeThatFits(.unspecified)))
-            } else if let width, width - x < Self.sliderMinWidth {
-                below = CGRect(origin: .zero, size: subview.sizeThatFits(ProposedViewSize(width: width, height: nil)))
-            } else {
-                line.append(CGRect(origin: CGPoint(x: x, y: 0), size: subview.sizeThatFits(ProposedViewSize(width: width.map { $0 - x }, height: nil))))
-            }
+            line.append(CGRect(origin: CGPoint(x: x, y: 0), size: subview.sizeThatFits(.unspecified)))
+        }
+        let sliderX = (line.last?.maxX ?? 0) + Self.sliderGap
+        let sliderBeside = width.map { $0 - sliderX >= Self.sliderMinWidth } ?? true
+        if hasSlider, sliderBeside, let slider = subviews.last {
+            line.append(CGRect(origin: CGPoint(x: sliderX, y: 0), size: slider.sizeThatFits(ProposedViewSize(width: width.map { $0 - sliderX }, height: nil))))
         }
         let lineWidth = line.last?.maxX ?? 0
         let lineHeight = line.map(\.height).max() ?? 0
         let centered = line.map { $0.offsetBy(dx: 0, dy: (lineHeight - $0.height) / 2) }
-        guard let below else {
+        if sliderBeside {
             return (CGSize(width: lineWidth, height: lineHeight), centered, centered.count)
         }
+        let below = hasSlider ? subviews.last.map { CGRect(origin: .zero, size: $0.sizeThatFits(ProposedViewSize(width: width, height: nil))) } : nil
         return (
-            CGSize(width: max(lineWidth, below.width), height: lineHeight + Self.sliderLineHeight),
-            centered + [below.offsetBy(dx: 0, dy: lineHeight + (Self.sliderLineHeight - below.height) / 2)],
+            CGSize(width: max(lineWidth, below?.width ?? 0), height: lineHeight + Self.sliderLineHeight),
+            centered + (below.map { [$0.offsetBy(dx: 0, dy: lineHeight + (Self.sliderLineHeight - $0.height) / 2)] } ?? []),
             centered.count
         )
     }
@@ -242,11 +248,11 @@ struct VoiceMessagePlayerTime: View {
     }
 }
 
-private struct PlaybackSpeedButton: View {
+private struct PlaybackSpeedButton<Reserve: View>: View {
     @EnvironmentObject var theme: AppTheme
     @Binding var speed: PlaybackSpeed
     var alignment: Alignment
-    var replaces: Text?
+    var reserve: Reserve
 
     var body: some View {
         Menu {
@@ -255,16 +261,17 @@ private struct PlaybackSpeedButton: View {
                 speedPicker(PlaybackSpeed.allCases)
             }
         } label: {
-            ZStack(alignment: alignment) {
-                replaces?.hidden()
-                ForEach(PlaybackSpeed.allCases, id: \.self) { Text($0.text).hidden() }
-                Text(speed.text).foregroundColor(theme.colors.primary)
-            }
-            .fixedSize()
-            .font(.caption)
-            .padding(.vertical, 14)
-            .contentShape(Rectangle())
-            .padding(.vertical, -14)
+            reserve
+                .hidden()
+                .fixedSize()
+                .modifier(SpeedTapArea())
+                .overlay(alignment: alignment) {
+                    Text(speed.text)
+                        .foregroundColor(theme.colors.primary)
+                        .fixedSize()
+                        .modifier(SpeedTapArea())
+                }
+                .font(.caption)
         } primaryAction: {
             speed = speed.next
         }
@@ -276,6 +283,15 @@ private struct PlaybackSpeedButton: View {
         Picker(String(), selection: $speed) {
             ForEach(speeds, id: \.self) { Text($0.text).tag($0) }
         }
+    }
+}
+
+private struct SpeedTapArea: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+            .padding(.vertical, -14)
     }
 }
 

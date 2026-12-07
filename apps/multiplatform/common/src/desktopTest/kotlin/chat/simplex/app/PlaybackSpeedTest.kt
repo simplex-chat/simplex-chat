@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,22 +20,31 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.CIDirection
 import chat.simplex.common.model.CIStatus
 import chat.simplex.common.model.ChatItem
+import chat.simplex.common.model.getTimestampText
 import chat.simplex.common.platform.PlaybackSpeed
 import chat.simplex.common.platform.PlaybackSpeed.*
+import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.chat.item.LocalTerminalLayout
 import chat.simplex.common.views.chat.item.PreviewVoiceMessage
 import chat.simplex.common.views.chat.item.previewDate
+import kotlinx.datetime.Instant
 import org.jetbrains.skia.Bitmap
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.time.Duration.Companion.minutes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -82,6 +92,32 @@ class PlaybackSpeedTest {
   }
 
   @Test
+  fun flatRowKeepsItsHeightWhenPlaybackStarts() {
+    for (width in listOf(340, 380)) {
+      assertEquals(flatRowHeight(width, playing = false), flatRowHeight(width, playing = true), "width $width")
+    }
+    assertEquals(flatRowHeight(1000, playing = false), flatRowHeight(380, playing = false), "380: the stopped row as on master, the slider fits beside")
+    assertTrue(flatRowHeight(340, playing = false) > flatRowHeight(1000, playing = false), "340: the stopped row keeps the slider's line")
+  }
+
+  private fun flatRowHeight(width: Int, playing: Boolean): Float {
+    var height: Float? = null
+    runComposeUiTest {
+      setContent {
+        CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f), LocalTerminalLayout provides true) {
+          SimpleXTheme {
+            Box(Modifier.width(width.dp).testTag("row")) {
+              PreviewVoiceMessage(sent = false, playing = playing, progressMs = if (playing) 8_000 else 0, speed = X1)
+            }
+          }
+        }
+      }
+      height = onNodeWithTag("row").fetchSemanticsNode().boundsInRoot.height
+    }
+    return height!!
+  }
+
+  @Test
   fun speedSitsByTheMessageTime() {
     for (terminal in listOf(false, true)) {
       for (sent in listOf(false, true)) {
@@ -118,7 +154,7 @@ class PlaybackSpeedTest {
       val (stopped, playing1x, playing14x) = listOf(false to X1, true to X1, true to X1_4).map { (playing, speed) -> metaColumns(sent, playing, speed) }
       if (sent) {
         for (playing in listOf(playing1x, playing14x)) {
-          assertEquals(stopped.first(), playing.first(), "sent: the status keeps its place")
+          assertEquals(stopped.first(), playing.firstOrNull(), "sent: the status keeps its place")
           assertTrue(playing.size < 20, "sent: the time is replaced, ${playing.size} columns in the meta colour")
         }
       } else {
@@ -139,24 +175,56 @@ class PlaybackSpeedTest {
     }
   }
 
-  private fun metaColumns(sent: Boolean, playing: Boolean, speed: PlaybackSpeed): List<Int> {
+  @Test
+  fun flatSpeedFitsAShortTime() = withLocale(Locale("es", "ES")) {
+    val itemTs = previewDate - 70.minutes
+    val shortTime = getTimestampText(itemTs, true)
+    assertEquals("9:05", shortTime)
+    val label = textWidth(X0_85.text)
+    for (sent in listOf(false, true)) {
+      val stopped = metaColumns(sent, playing = false, X1, itemTs)
+      val playing = metaColumns(sent, playing = true, X0_85, itemTs)
+      val time = flatRow(sent, playing = false, X1, itemTs) { onNodeWithText(shortTime, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot }
+      val (speed, _) = flatRow(sent, playing = true, X0_85, itemTs) { speedAndSlider() }
+      assertTrue(time.width < label, "sent $sent: \"$shortTime\" ${time.width} px is narrower than \"${X0_85.text}\" $label px")
+      if (sent) {
+        assertEquals(stopped.first(), playing.firstOrNull(), "sent: the status keeps its place")
+      }
+      assertEquals(time.left, speed.left, 1f, "sent $sent: the speed starts where the time started")
+      assertTrue(speed.width >= label, "sent $sent: the speed is complete, ${speed.width} px for $label px")
+      assertTrue(speed.right <= 400f, "sent $sent: the speed ends inside the row at ${speed.right}")
+    }
+  }
+
+  private fun textWidth(text: String): Int {
+    var width = 0
+    renderScene(width = 200, height = 50) {
+      width = rememberTextMeasurer().measure(text, TextStyle(fontSize = 12.sp)).size.width
+    }
+    return width
+  }
+
+  private fun metaColumns(sent: Boolean, playing: Boolean, speed: PlaybackSpeed, itemTs: Instant = previewDate): List<Int> {
     var metaColor = Color.Unspecified
     val bitmap = Bitmap.makeFromImage(renderScene(width = 402, height = 100) {
       metaColor = MaterialTheme.colors.secondary
       CompositionLocalProvider(LocalTerminalLayout provides true) {
-        PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed)
+        PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed, itemTs = itemTs)
       }
     })
-    return (250 until 402).filter { x -> (0 until 100).any { y -> Color(bitmap.getColor(x, y)) == metaColor } }
+    return (250 until 402).filter { x -> (0 until 100).any { y -> inks(Color(bitmap.getColor(x, y)), metaColor) } }
   }
 
-  private fun <T : Any> flatRow(sent: Boolean, playing: Boolean, speed: PlaybackSpeed, read: ComposeUiTest.() -> T): T {
+  private fun inks(pixel: Color, ink: Color): Boolean =
+    pixel.alpha > 0.5f && abs(pixel.red - ink.red) < 0.1f && abs(pixel.green - ink.green) < 0.1f && abs(pixel.blue - ink.blue) < 0.1f
+
+  private fun <T : Any> flatRow(sent: Boolean, playing: Boolean, speed: PlaybackSpeed, itemTs: Instant = previewDate, read: ComposeUiTest.() -> T): T {
     var result: T? = null
     runComposeUiTest {
       setContent {
         CompositionLocalProvider(LocalTerminalLayout provides true) {
           Box(Modifier.width(402.dp)) {
-            PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed)
+            PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed, itemTs = itemTs)
           }
         }
       }
@@ -186,14 +254,16 @@ class PlaybackSpeedTest {
     runComposeUiTest {
       setContent {
         CompositionLocalProvider(LocalDensity provides Density(1f, fontScale), LocalTerminalLayout provides terminal) {
-          Box(Modifier.width(width.dp)) {
-            PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = X1)
+          SimpleXTheme {
+            Box(Modifier.width(width.dp)) {
+              PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = X1)
+            }
           }
         }
       }
       val play = onNode(hasClickAction() and !SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNode().boundsInRoot
       val slider = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).fetchSemanticsNode().boundsInRoot
-      assertTrue(slider.width >= 88f, "terminal $terminal, font $fontScale: slider width ${slider.width}")
+      assertTrue(slider.width >= 44f, "terminal $terminal, font $fontScale: slider width ${slider.width}")
       under = slider.top >= play.bottom
     }
     return under!!
