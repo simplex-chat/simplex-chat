@@ -275,6 +275,7 @@ jobs:
 
       - name: Start app with OpenGL on Debian 13
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
         run: |
           mkdir -p "$RUNNER_TEMP/opengl-test"
           docker run --rm \

@@ -28,7 +28,7 @@ for _ in $(seq 30); do
 done
 
 start() {
-  local run=$1 pid crash
+  local run=$1 pid crash api
   HOME=$home force_gl_renderer="CI llvmpipe" \
     JAVA_TOOL_OPTIONS="-Dskiko.hardwareInfo.enabled=true -XX:ErrorFile=$out/$run-hs_err.log" \
     "$app_dir/bin/simplex" > "$out/$run.log" 2>&1 &
@@ -47,9 +47,11 @@ start() {
   fi
   kill "$pid"
   wait "$pid" || true
-  if ! grep -B1 -A3 'GraphicsApi: OPENGL' "$out/$run.log"; then
+  grep -B1 -A3 'GraphicsApi:' "$out/$run.log" || true
+  api=$(grep -o 'GraphicsApi: [A-Z_]*' "$out/$run.log" | tail -n 1 || true)
+  if [ "$api" != 'GraphicsApi: OPENGL' ]; then
     echo "::error::the app did not render with OpenGL at its $run start"
-    grep -A2 -E 'Renderer info|Cannot create Linux GL context' "$out/$run.log" || true
+    grep -A2 -E 'Cannot create Linux GL context|Exception in draw scope|Fallback to next API' "$out/$run.log" || true
     return 1
   fi
   echo "$run start: running after 40 s, rendering with OpenGL"
