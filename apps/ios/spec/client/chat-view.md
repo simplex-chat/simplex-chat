@@ -77,7 +77,12 @@ The main conversation view. Key responsibilities:
 - Search button: toggles in-chat message search
 
 ### Scroll Behavior
-- Auto-scrolls to bottom on new sent/received messages (if already near bottom)
+[`updateItemsKeepingPosition`](../../Shared/Views/Chat/ChatView.swift#L3495) applies each change of the items:
+- At the bottom (the newest message is laid out, `firstVisibleItemIndex == 0` before the change), the list follows new messages, messages moved down and the growth of the newest message
+- Otherwise the top message on the screen stays in place ([`anchorOnTopVisibleItem`](../../Shared/Views/Chat/EndlessScrollView.swift#L302)): a change of a message moves only the messages below it; a removed or moved top message gives its upper edge to the next message, and a top message that shrinks above the screen gives the top of the screen to the next message ([`adaptItems`](../../Shared/Views/Chat/EndlessScrollView.swift#L322))
+- A new sent message scrolls the list by 34 pt when it is not at the bottom
+- During a scroll to an item, changes are applied without keeping the top message
+- A grouped message revealed or collapsed is applied with `updateItems`, and the lowest message on the screen stays in place; Android and desktop keep the top message when the list is not at the bottom
 - "Scroll to bottom" floating button when scrolled up
 - `openAroundItemId` support: scrolls to a specific message (e.g., from search or notification)
 
@@ -336,13 +341,13 @@ Rendering of a chat whose `ChatInfo.activeChatLayout(profileChatLayout(currentUs
 ### Activation
 
 ```
-ChatView.terminal            chat.chatInfo.activeChatLayout(profileChatLayout(currentUser)) == .terminal
-cells                        .environment(\.terminalLayout, terminal)
+ChatView.chatLayout          chat.chatInfo.activeChatLayout(profileChatLayout(currentUser))
+cells                        .environment(\.chatLayout, chatLayout); views compare chatLayout == .terminal where they use it
 layout change                scrollView.updateItems(items, true): visible cells rebuilt
 background                   wallpaper background colour; image omitted
 ```
 
-`EnvironmentValues.terminalLayout` is false outside the chat cells and the theme screens: chat item info and the chat list are drawn classic.
+`EnvironmentValues.chatLayout` is `.classic` outside the chat cells and the theme screens: chat item info and the chat list are drawn classic.
 
 Layout resolution, in [`ChatTypes.swift`](../../SimpleXChat/ChatTypes.swift) and [`ChatModel.swift`](../../Shared/Model/ChatModel.swift):
 
@@ -391,9 +396,9 @@ bottom padding     newest row: 8pt; above a date separator: terminalLevelStep; o
 |----------|------|
 | [`terminalItemShowsSender(item, older)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L118) | Item with a sender (`hasTerminalSender`), and the older item is absent, has no sender, has another sender, or is `terminalNameRepeatInterval` (7.5 minutes) or more older. Same sender: channel as sender on both items, or `CIDirection.sameDirection` when neither item has it |
 | [`terminalRowGap(item, older, separated, largeGap, hasSenderRow)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L130) | `terminalParagraphGap` when the older item exists, the rows are not separated, and one holds: large gap (`getItemSeparation`: another sender, or more than 60 seconds apart), sender row, either item not one-line. Otherwise 0, also below a reactions row |
-| `ChatItem.isOneLine` | Text at the item top (`textAtItemTop`: text content without a quote or header, `hasQuoteOrHeader`), no block markdown, no line break in the text; a large emoji is one-line; reactions do not count. Items without a sender (events) are not one-line |
-| [`terminalItemStartsWithCard(item, revealed)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L137) | The first element of the item is a card: a marked deleted item drawn as a card; a quote without a report, deleted or live header above it (`hasHeaderAboveQuote`). Without a quote or header: content other than a message, except calls (deleted, error and group invitation cards, invalid data); media (`terminalMediaCard`: image, video, voice, file, link preview, chat link); text starting with a code block, table or rule (`MarkdownBlock.isCard`); a large emoji (text content, or `FramedItemView.showsEmoji`) |
-| [`terminalCardTopGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L150) | `terminalParagraphGap` above media, voice, file and emoji when a quote or header is above them (`hasQuoteOrHeader`), otherwise 0 |
+| `ChatItem.isOneLine(layout: .terminal)` | Text at the item top (`textAtItemTop(layout:)`: text content without a quote or header, `hasQuoteOrHeader(layout:)`), no block markdown, no line break in the text; a large emoji is one-line; reactions do not count. Items without a sender (events) are not one-line |
+| [`terminalItemStartsWithCard(item, revealed)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L137) | The first element of the item is a card: a marked deleted item drawn as a card; a quote without a report or deleted header above it (`hasHeaderAboveQuote(layout:)`). Without a quote or header: content other than a message, except calls (deleted, error and group invitation cards, invalid data); media (`terminalMediaCard`: image, video, voice, file, link preview, chat link); text starting with a code block, table or rule (`MarkdownBlock.isCard`); a large emoji (text content, or `FramedItemView.showsEmoji`) |
+| [`terminalCardTopGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L150) | `terminalParagraphGap` above media, voice, file and emoji when a quote or header is above them (`hasQuoteOrHeader(layout:)`), otherwise 0 |
 | [`terminalCardBottomGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L154) | `terminalParagraphGap` below a card that ends the item when reactions follow, otherwise 0 |
 | [`terminalTextTopGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L158) | Above the text of `FramedItemView`: 0 at the item top; `terminalParagraphGap` below a quote or media, or when the text starts with a code block, table or rule (0 when the text starts with empty lines, which are at least as high: `startsWithEmptyLine`; block markdown: `leadingEmptyLines`; other text: a line break at its start, except in reports, whose reason is drawn first); `terminalLevelStep` below a header when the text starts with a heading; otherwise 0 |
 | [`terminalRowsSeparated(olderRow)`](../../Shared/Views/Chat/ChatView.swift#L2186) | The newest item of the older row is the chat banner, or its `getItemSeparation` has a date (against its newer item only for single and revealed rows) |
@@ -422,9 +427,9 @@ Item views start at the text edge `chatItemTextPadding` (12pt):
 
 ```
 FramedItemView        background, quote background and header backgrounds omitted
-                      headers: terminalHeaderTopGap above, terminalHeaderBottomGap below
-                      quote: quoteBar(), text onSurface 70%; above: terminalParagraphGap below a report, deleted or live
-                      header (hasHeaderAboveQuote), otherwise 0; below: none, the content below it has the gap
+                      headers: terminalHeaderTopGap above, terminalHeaderBottomGap below; no LIVE header
+                      quote: quoteBar(), text onSurface 70%; above: terminalParagraphGap below a report or deleted
+                      header (hasHeaderAboveQuote(layout:)), otherwise 0; below: none, the content below it has the gap
                       quote sender: terminalNameSize (13.5 × 17/16 pt, Dynamic Type), no spacing above the text
                       quote thumbnail: 12pt after the quote text; a quote without text and sender: 12pt after the bar (quotedMsgOrGap)
                       quote thumbnail end padding: chatItemTextPadding, as the time's
@@ -505,7 +510,9 @@ row height         at least the meta height
 
 `metaReserved`: content with its own reserve for the time: text with the copy, files, emoji, events.
 
-Status: [`terminalShowsStatus(status, showTimestamp)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L216) draws the status without the time only for a partial delivery (`.partial`) and errors (`sndRcvd(.badMsgHash)`, `sndErrorAuth`, `sndError`, `sndWarning`, `invalid`); a new, completely sent or delivered, unread or read item draws it only with the time, so the copy of an invisible meta takes no line and marking an item read does not move its text. `CIMetaView` and the copies in `MsgContentView` and `CIFileView` apply it in Flat rows; bubbles draw the status in each bubble.
+Status: [`terminalShowsStatus(status, showTimestamp)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L216) draws the status without the time only for a partial delivery (`.partial`) and errors (`sndRcvd(.badMsgHash)`, `sndErrorAuth`, `sndError`, `sndWarning`, `invalid`); a new, completely sent or delivered, unread or read item draws it only with the time, so the copy of an invisible meta takes no line and marking an item read does not move its text. `CIMetaView` and the copies in `MsgContentView` and `CIFileView` apply it in Flat rows; bubbles draw the status in each bubble. The status of a received important item is the bell ([`CIStatus.statusIcon`](../../SimpleXChat/ChatTypes.swift#L4706)): blue while unread, in the place of the unread circle, gray once read.
+
+LIVE: in Flat rows, a live item draws LIVE before the time, in the size and colour of the time, and alone when the time is hidden; the copies in `MsgContentView` and `CIFileView` include it. Bubbles draw the LIVE header.
 
 [`ChatEventWithMeta(chatItem) { ts in }`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L358) passes the end of the event text, placed after the classic separator: classic `chatItem.timestampText`; terminal `metaCopyJoiner`, two no-break spaces and the transparent unbreakable time in regular weight.
 
@@ -549,8 +556,8 @@ taps               handleTextTaps lays the text out with the same lineSpacing (w
 
 ### Theme Screens
 
-| Screen | `terminalLayout` |
-|--------|------------------|
+| Screen | `chatLayout` |
+|--------|--------------|
 | Appearance: wallpaper presets | `profileChatLayout` of the theme destination: app or current profile |
 | Customize theme | `profileChatLayout(nil)` |
 | Profile theme | `profileChatLayout(currentUser)` |
