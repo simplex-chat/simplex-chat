@@ -281,7 +281,7 @@ private fun dataUriBytes(uri: String): ByteArray? =
   }
 
 internal fun pictureHeaderSize(data: ByteArray): IntSize? = when {
-  ImageFileType.PNG.matches(data) && data.size >= 24 && String(data, 12, 4, Charsets.US_ASCII) == "IHDR" -> IntSize(data.int32At(16), data.int32At(20))
+  ImageFileType.PNG.matches(data) && data.asciiAt(12, 4) == "IHDR" -> sizeOf(data.uintAt(16, 4, BIG_ENDIAN), data.uintAt(20, 4, BIG_ENDIAN))
   ImageFileType.JPEG.matches(data) -> jpegFrameSize(data)
   ImageFileType.GIF.matches(data) -> sizeOf(data.uintAt(6, 2, LITTLE_ENDIAN), data.uintAt(8, 2, LITTLE_ENDIAN))
   ImageFileType.WEBP.matches(data) -> webpCanvasSize(data)
@@ -340,19 +340,15 @@ private fun jpegFrameSize(data: ByteArray): IntSize? {
     val marker = data.uint8At(pos + 1)
     when {
       marker == 0xFF -> pos++
-      marker in 0xC0..0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC -> return IntSize(data.uint16At(pos + 7), data.uint16At(pos + 5))
+      marker in 0xC0..0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC -> return sizeOf(data.uintAt(pos + 7, 2, BIG_ENDIAN), data.uintAt(pos + 5, 2, BIG_ENDIAN))
       marker in 0xD0..0xD7 || marker == 0x01 -> pos += 2
-      else -> pos += 2 + data.uint16At(pos + 2)
+      else -> pos += 2 + (data.uintAt(pos + 2, 2, BIG_ENDIAN) ?: return null)
     }
   }
   return null
 }
 
 private fun ByteArray.uint8At(pos: Int): Int = this[pos].toInt() and 0xFF
-
-private fun ByteArray.uint16At(pos: Int): Int = uint8At(pos) shl 8 or uint8At(pos + 1)
-
-private fun ByteArray.int32At(pos: Int): Int = uint16At(pos) shl 16 or uint16At(pos + 2)
 
 internal fun fitWithin(box: IntSize, size: IntSize): IntSize {
   val scale = minOf(1.0, box.width.toDouble() / size.width, box.height.toDouble() / size.height)
