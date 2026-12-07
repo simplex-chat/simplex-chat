@@ -57,7 +57,7 @@ import Simplex.Chat.Types (AgentUserId (..), Profile (..))
 import Simplex.Messaging.Agent.Client (AgentClient (..))
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..), Env (..))
 import Simplex.Messaging.Agent.Store.Interface (DBOpts (..), closeDBStore, createDBStore)
-import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConfirmation (..))
+import Simplex.Messaging.Agent.Store.Shared (Migration (..), MigrationConfig (..), MigrationConfirmation (..))
 import qualified Simplex.Messaging.Agent.Store.SQLite.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile(..), CryptoFileArgs (..))
@@ -209,18 +209,24 @@ testChatMigrateInitQueueCApi ps = do
 
 testChatMigrateInitRefuseCApi :: TestParams -> IO ()
 testChatMigrateInitRefuseCApi ps = do
-  let dbPrefix = tmpPath ps </> "1"
-      chatDb = dbPrefix <> chatSuffix
-  Right st <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) (init migrations) (MigrationConfig MCError Nothing)
-  closeDBStore st
-  cPath <- newCString dbPrefix
-  cKey <- newCString ""
-  cConfirm <- newCString "error"
-  r <- alloca $ \ctrlPtr -> peekCAString =<< cChatMigrateInitKey cPath cKey 1 cConfirm 1 ctrlPtr
-  json <- either fail pure $ J.eitherDecode (LB.pack r)
-  writeFixture "api/migrations/upgrade" $ stableJSON json
-  SQL.withConnection chatDb (`SQL.query_` "SELECT count(1) FROM migrations") `shouldReturn` [Only (length migrations - 1)]
-  doesFileExist (dbPrefix <> agentSuffix) `shouldReturn` False
+  recordRefusal "upgrade" (init migrations) (length migrations - 1)
+  recordRefusal "downgrade" (migrations <> [newer $ Just "DROP TABLE newer;"]) (length migrations + 1)
+  recordRefusal "incompatible" (migrations <> [newer Nothing]) (length migrations + 1)
+  where
+    newer = Migration "99991231_newer" "CREATE TABLE newer (newer_id INTEGER PRIMARY KEY) STRICT;"
+    recordRefusal fixture dbMigrations applied = do
+      let dbPrefix = tmpPath ps </> fixture
+          chatDb = dbPrefix <> chatSuffix
+      Right st <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) dbMigrations (MigrationConfig MCError Nothing)
+      closeDBStore st
+      cPath <- newCString dbPrefix
+      cKey <- newCString ""
+      cConfirm <- newCString "error"
+      r <- alloca $ \ctrlPtr -> peekCAString =<< cChatMigrateInitKey cPath cKey 1 cConfirm 1 ctrlPtr
+      json <- either fail pure $ J.eitherDecode (LB.pack r)
+      writeFixture ("api/migrations/" <> fixture) $ stableJSON json
+      SQL.withConnection chatDb (`SQL.query_` "SELECT count(1) FROM migrations") `shouldReturn` [Only applied]
+      doesFileExist (dbPrefix <> agentSuffix) `shouldReturn` False
 
 testMediaApi :: HasCallStack => TestParams -> IO ()
 testMediaApi ps = do

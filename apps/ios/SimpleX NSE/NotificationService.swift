@@ -492,7 +492,7 @@ class NotificationService: UNNotificationServiceExtension {
                     }
                 }
             } else if let dbStatus = dbStatus {
-                setServiceBestAttemptNtf(createErrorNtf(dbStatus, badgeCount))
+                setServiceBestAttemptNtf(createDBStatusNtf(dbStatus))
             }
         }
         // try to deliver the best attempt before exiting
@@ -764,6 +764,27 @@ class NotificationService: UNNotificationServiceExtension {
                 body: String.localizedStringWithFormat(NSLocalizedString("%d new events", comment: "notification body"), ntfs.count),
                 badgeCount: badgeCount
             )
+        }
+    }
+
+    func createDBStatusNtf(_ dbStatus: DBMigrationResult) -> UNMutableNotificationContent {
+        switch dbStatus {
+        case .errorMigration(_, .upgrade):
+            createNotification(
+                categoryIdentifier: ntfCategoryConnectionEvent,
+                title: NSLocalizedString("Database upgrade required", comment: "notification"),
+                body: NSLocalizedString("Open the app to upgrade the database.", comment: "notification body"),
+                badgeCount: badgeCount
+            )
+        case .errorMigration(_, .downgrade):
+            createNotification(
+                categoryIdentifier: ntfCategoryConnectionEvent,
+                title: NSLocalizedString("Database downgrade required", comment: "notification"),
+                body: NSLocalizedString("Open the app to downgrade the database.", comment: "notification body"),
+                badgeCount: badgeCount
+            )
+        default:
+            createErrorNtf(dbStatus, badgeCount)
         }
     }
 

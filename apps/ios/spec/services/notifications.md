@@ -185,6 +185,7 @@ The NSE uses a subset of the chat API:
 | [`itemNtfEntityId(_:_:)`](../../SimpleX NSE/NotificationService.swift#L1092) | Entity ID of a received item, that of the connection it was received on: in a group, the member that forwarded it (`forwardedByMember`), else its author; otherwise the chat | [1092](../../SimpleX NSE/NotificationService.swift#L1092) |
 | [`receiveNtfMessages(_:)`](../../SimpleX NSE/NotificationService.swift#L403) | Orchestrates notification message fetch and delivery | [403](../../SimpleX NSE/NotificationService.swift#L403) |
 | [`deliverBestAttemptNtf()`](../../SimpleX NSE/NotificationService.swift#L604) | Delivers the best available notification content | [604](../../SimpleX NSE/NotificationService.swift#L604) |
+| [`createDBStatusNtf(_:)`](../../SimpleX NSE/NotificationService.swift#L770) | Notification when the database is not opened: a pending upgrade or downgrade asks to open the app, which migrates it; other statuses use `createErrorNtf` | [770](../../SimpleX NSE/NotificationService.swift#L770) |
 | [`didReceive(_:withContentHandler:)`](../../SimpleX%20NSE/NotificationService.swift#L300) | Main NSE entry point -- processes incoming notification | [300](../../SimpleX%20NSE/NotificationService.swift#L300) |
 
 ---
