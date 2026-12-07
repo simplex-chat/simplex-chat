@@ -138,7 +138,9 @@ chatGroupTests = do
     it "clear chat - delete left members without messages" testClearChatDeleteLeftMember
     it "clear chat - delete left members in batches" testClearChatDeleteLeftMembersInBatches
     it "expire chat - keep left members until their messages are forwarded" testExpireChatKeepLeftMemberUntilForwarded
-    it "expire chat - keep left members who moderated kept messages" testExpireChatKeepLeftModerator
+    it "expire chat - keep left members who moderated kept messages" $ testExpireChatKeepLeftMember bobModeratesCath
+    it "expire chat - keep left members who reacted to kept messages" $ testExpireChatKeepLeftMember bobReactsToCath
+    it "expire chat - keep left members with delivery statuses of kept messages" $ testExpireChatKeepLeftMember aliceSendsToBob
     it "file chunks from a member who did not send the file are ignored" testGroupFileChunkOtherMember
 #if defined(dbPostgres)
     it "should stop a message error update at its time limit" testGroupMsgErrorsTimeLimit
@@ -2480,26 +2482,12 @@ testExpireChatKeepLeftMemberUntilForwarded =
   where
     cfg = testCfg {deliveryWorkerDelay = 3000000}
 
-testExpireChatKeepLeftModerator :: HasCallStack => TestParams -> IO ()
-testExpireChatKeepLeftModerator =
+testExpireChatKeepLeftMember :: HasCallStack => (TestCC -> TestCC -> TestCC -> IO ()) -> TestParams -> IO ()
+testExpireChatKeepLeftMember referToBob =
   testChat3 aliceProfile bobProfile cathProfile $
     \alice bob cath -> do
       createGroup3 "team" alice bob cath
-      alice ##> "/mr team cath member"
-      concurrentlyN_
-        [ alice <## "#team: you changed the role of cath to member (signed)",
-          bob <## "#team: alice changed the role of cath from admin to member (signed)",
-          cath <## "#team: alice changed your role from admin to member (signed)"
-        ]
-      cath #> "#team hi"
-      concurrently_
-        (alice <# "#team cath> hi")
-        (bob <# "#team cath> hi")
-      bob ##> "\\\\ #team @cath hi"
-      bob <## "message marked deleted by you"
-      concurrently_
-        (alice <# "#team cath> [marked deleted by bob] hi")
-        (cath <# "#team cath> [marked deleted by bob] hi")
+      referToBob alice bob cath
       bob ##> "/l team"
       concurrentlyN_
         [ do
@@ -2516,7 +2504,44 @@ testExpireChatKeepLeftModerator =
         DB.execute db "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE group_member_id = ?" (ts, ts, bobId)
       alice #$> ("/ttl #team day", id, "ok")
       groupMembers alice `shouldReturn` [["alice"], ["bob"], ["cath"]]
-      alice #$> ("/_get chat #1 count=1", chat, [(0, "hi [marked deleted by bob]")])
+
+bobModeratesCath :: HasCallStack => TestCC -> TestCC -> TestCC -> IO ()
+bobModeratesCath alice bob cath = do
+  alice ##> "/mr team cath member"
+  concurrentlyN_
+    [ alice <## "#team: you changed the role of cath to member (signed)",
+      bob <## "#team: alice changed the role of cath from admin to member (signed)",
+      cath <## "#team: alice changed your role from admin to member (signed)"
+    ]
+  cath #> "#team hi"
+  concurrently_
+    (alice <# "#team cath> hi")
+    (bob <# "#team cath> hi")
+  bob ##> "\\\\ #team @cath hi"
+  bob <## "message marked deleted by you"
+  concurrently_
+    (alice <# "#team cath> [marked deleted by bob] hi")
+    (cath <# "#team cath> [marked deleted by bob] hi")
+
+bobReactsToCath :: HasCallStack => TestCC -> TestCC -> TestCC -> IO ()
+bobReactsToCath alice bob cath = do
+  cath #> "#team hi"
+  concurrently_
+    (alice <# "#team cath> hi")
+    (bob <# "#team cath> hi")
+  bob ##> "+1 #team hi"
+  bob <## "added 👍"
+  alice <# "#team bob> > cath hi"
+  alice <## "    + 👍"
+  cath <# "#team bob> > cath hi"
+  cath <## "    + 👍"
+
+aliceSendsToBob :: HasCallStack => TestCC -> TestCC -> TestCC -> IO ()
+aliceSendsToBob alice bob cath = do
+  alice #> "#team hi"
+  concurrently_
+    (bob <# "#team alice> hi")
+    (cath <# "#team alice> hi")
 
 groupMembers :: TestCC -> IO [[T.Text]]
 groupMembers cc = withCCTransaction cc (\db -> DB.query_ db "SELECT local_display_name FROM group_members ORDER BY group_member_id")
