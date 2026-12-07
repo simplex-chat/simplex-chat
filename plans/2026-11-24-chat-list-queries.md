@@ -232,13 +232,19 @@ Adopted parts of #7969:
 
 ### 5.2 Member cleanup
 
-`getGroupMembersForExpiration` (Groups.hs:1377-1390):
+`getGroupMembersForExpiration` (Groups.hs:1362-1393):
 
 ```sql
 WHERE m.group_id = ? AND m.user_id = ? AND (m.contact_id IS NULL OR m.contact_id != ?)
   AND m.member_status IN (?, ?, ?, ?)
   AND m.removed_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.group_member_id = m.group_member_id)
+  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.item_deleted_by_group_member_id = m.group_member_id)
+  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.forwarded_by_group_member_id = m.group_member_id)
+  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.item_signed_by_group_member_id = m.group_member_id)
+  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.group_scope_group_member_id = m.group_member_id)
+  AND NOT EXISTS (SELECT 1 FROM chat_item_reactions r WHERE r.group_member_id = m.group_member_id)
+  AND NOT EXISTS (SELECT 1 FROM group_snd_item_statuses s WHERE s.group_member_id = m.group_member_id)
   AND NOT EXISTS (
     SELECT 1 FROM delivery_tasks t
     WHERE t.sender_group_member_id = m.group_member_id AND t.failed = 0 AND t.task_status = ?
@@ -248,16 +254,29 @@ WHERE m.group_id = ? AND m.user_id = ? AND (m.contact_id IS NULL OR m.contact_id
     WHERE j.group_id = m.group_id AND j.worker_scope IN (?, ?) AND j.failed = 0 AND j.job_status = ?
       AND ',' || j.sender_group_member_ids || ',' LIKE '%,' || m.group_member_id || ',%'
   )
+LIMIT ?
 ```
 
-Parameters of the delivery conditions: `DTSNew`, `DWSGroup`, `DWSMemberSupport`, `DJSPending`.
+Parameters of the delivery conditions: `DTSNew`, `DWSGroup`, `DWSMemberSupport`, `DJSPending`; of `LIMIT`: `memberCleanupBatchSize`.
 
 - `NOT EXISTS` of `chat_items` is the condition of `checkGroupMemberHasItems` (Groups.hs:2624), by which deletion is decided at removal (Internal.hs:2281).
 - With `m.removed_at IS NULL`, the members of relay groups marked by `updateGroupMemberRemovedAt` (Groups.hs:2430, called at Internal.hs:2284) are deleted by `cleanupRemovedMembers` (Commands.hs:6687) one day after removal, as today, so that forwarded messages of a removed member are ignored in that day (Subscriber.hs:4093, #7010).
 - A member is kept while its messages are pending forwarding by the user: a task with the member as sender, selected by the task worker (`failed = 0 AND task_status = ?`, Store/Delivery.hs:129), or a job of the group whose `sender_group_member_ids` (comma-separated, Store/Delivery.hs:267-271) contains the member, selected by the job worker (`failed = 0 AND job_status = ?`, Store/Delivery.hs:300). Tasks are created by admins of groups without relays and by relays (Subscriber.hs:1033); a task is deleted with its sender and with its message (`ON DELETE CASCADE`, chat_schema.sql:791-792), and the job worker of a group without relays reads its sender with `getGroupMemberById` (Subscriber.hs:4556). On `/clear`, the messages of the group are deleted before the cleanup (`deleteGroupChatItemsMessages`, Messages.hs:240), and with them its tasks, so a member is kept by its pending jobs, whose bodies are stored in `delivery_jobs`; on expiration, the messages newer than the earlier of the TTL cut-off and the 12-hour cut-off are kept (`deleteGroupExpiredCIs`, Messages.hs:3701), and a member is also kept by its new tasks.
 - `j.worker_scope IN (?, ?)` lists both worker scopes, so that only the pending jobs of the group are read: SQLite `SEARCH j USING INDEX idx_delivery_jobs_next (group_id=? AND worker_scope=? AND failed=? AND job_status=?)`; without it, `idx_delivery_jobs_group_id (group_id=?)` and every job of the group, kept 7 days after completion (`cleanupDeliveryJobs`, Commands.hs:6702).
-- Plans: SQLite `CORRELATED SCALAR SUBQUERY` of each condition: `SEARCH i USING COVERING INDEX idx_chat_items_group_member_id (group_member_id=?)`, `SEARCH t USING INDEX idx_delivery_tasks_sender_group_member_id (sender_group_member_id=?)` and the jobs search above; PostgreSQL: measured by the probe of section 7.
-- Each selected member is deleted by `deleteGroupMember` (Groups.hs:2628). By the `ON DELETE` rules of `chat_schema.sql`, the member's id is set to NULL in `chat_items`, `messages`, `chat_item_reactions`, `contacts` and `group_members`, and the rows with the member's id in tables with `ON DELETE CASCADE` are deleted, among them `chat_item_moderations`, `group_member_intros`, `group_snd_item_statuses` and `delivery_tasks`; the items of the member's support chat are deleted earlier, at leave and at removal (`deleteSupportChatIfExists`).
+- A member is also kept while a row that users see refers to it. Deleting the member would change each of these rows by the `ON DELETE` rules of `chat_schema.sql`:
+
+  | kept while | column | on deletion of the member |
+  |---|---|---|
+  | an item it moderated | `chat_items.item_deleted_by_group_member_id` | NULL: the item shows as deleted by its author |
+  | an item it forwarded | `chat_items.forwarded_by_group_member_id` | NULL |
+  | an item it signed, such as a channel post | `chat_items.item_signed_by_group_member_id` | NULL: the post loses its signer |
+  | an item of its support chat | `chat_items.group_scope_group_member_id` | the item is deleted |
+  | its reaction to an item | `chat_item_reactions.group_member_id` | NULL: the reaction loses its member |
+  | a delivery status of the user's message to it | `group_snd_item_statuses.group_member_id` | the status is deleted |
+
+  Each column has a single-column index on both backends. Other rows that refer to the member do not keep it: its rows in `chat_item_moderations` and `group_member_intros` are deleted, and its id in `messages`, `contacts` and `group_members` is set to NULL.
+- Plans: SQLite `CORRELATED SCALAR SUBQUERY` of each condition: `SEARCH i USING COVERING INDEX` of `idx_chat_items_group_member_id`, `idx_chat_items_item_deleted_by_group_member_id`, `idx_chat_items_forwarded_by_group_member_id`, `idx_chat_items_item_signed_by_group_member_id` and `idx_chat_items_group_scope_group_member_id`; `SEARCH r USING COVERING INDEX idx_chat_item_reactions_group_member_id`; `SEARCH s USING COVERING INDEX idx_group_snd_item_statuses_group_member_id`; `SEARCH t USING INDEX idx_delivery_tasks_sender_group_member_id (sender_group_member_id=?)`; and the jobs search above. PostgreSQL: measured by the probe of section 7, on the text before the six reference conditions and `LIMIT`.
+- The selected members are deleted by `deleteGroupMember` (Groups.hs:2617) in the store transaction of the selection, at most `memberCleanupBatchSize` members per run: a `ChatConfig` field, 20 by default (Chat.hs:132), read at Commands.hs:1506 and 6856. A group with more departed members is cleaned over several runs.
 - Cleanup is run on `/clear` of a group and on expiration of a group whose TTL is positive (`withExpirationDate`, Commands.hs:6813).
 
 ```mermaid
@@ -266,13 +285,25 @@ flowchart TD
   B --> C{"member removed, left, group deleted or unknown,<br>other than the user"}
   C -->|"removed_at set, relay group"| K["kept for cleanupRemovedMembers, one day"]
   C -->|"an item with its group_member_id"| L["kept"]
+  C -->|"an item it moderated, forwarded or signed,<br>an item of its support chat,<br>its reaction, a delivery status to it"| R["kept"]
   C -->|"a new delivery task or a pending delivery job of its messages"| P["kept until forwarded,<br>deleted at a later cleanup"]
-  C -->|"otherwise"| D["deleteGroupMember"]
+  C -->|"otherwise"| B{"fewer than memberCleanupBatchSize<br>selected in this run"}
+  B -->|"yes"| D["deleteGroupMember,<br>in the transaction of the selection"]
+  B -->|"no"| N["deleted at a later run"]
 ```
 
 Test, in `tests/ChatTests/Groups.hs`, run on both backends, with `deliveryWorkerDelay` of 3 s, so that the job that forwards the leave is pending for 3 s after its task is processed: alice is the owner of #team, bob and cath are members (`createGroup3'`); alice sends bob a direct message, so items with NULL `group_member_id` exist; cath leaves #team; when alice has one pending job, alice clears #team, and the member row of cath in alice's database is kept; bob, who forwards nothing, clears #team, and the row of cath in bob's database is deleted; when the job of alice is complete, alice clears #team again, and the row of cath is deleted. On `ep/omnibus` the rows are kept; before the delivery conditions, the row of cath in alice's database was deleted at the first clearing, and the forward of the leave was dropped (run https://github.com/evgeny-simplex/simplex-chat/actions/runs/45299780513: "chat db error: SEGroupMemberNotFound").
 
-Test of expiration, in `tests/ChatTests/Groups.hs` (`testExpireChatKeepLeftMemberUntilForwarded`, line 2386), run on both backends, with `deliveryWorkerDelay` of 3 s, so that the task of the forward of the leave is new for 3 s: alice is the owner of #team, bob and cath are members; cath leaves #team; when alice has one new task, the items of cath in alice's database are set 2 days old; alice sets the TTL of #team to a day, and the member row of cath in alice's database is kept. The message of the task is newer than the cut-off of messages, the earlier of the TTL cut-off and the 12-hour cut-off (one day before the expiration in the test), and is kept with its task (`deleteGroupExpiredCIs`, Messages.hs:3705); the items of cath are deleted. Without the condition of `delivery_tasks`, the row of cath is deleted at this expiration (section 7).
+Test of expiration, in `tests/ChatTests/Groups.hs` (`testExpireChatKeepLeftMemberUntilForwarded`, line 2457), run on both backends, with `deliveryWorkerDelay` of 3 s, so that the task of the forward of the leave is new for 3 s: alice is the owner of #team, bob and cath are members; cath leaves #team; when alice has one new task, the items of cath in alice's database are set 2 days old; alice sets the TTL of #team to a day, and the member row of cath in alice's database is kept. The message of the task is newer than the cut-off of messages, the earlier of the TTL cut-off and the 12-hour cut-off (one day before the expiration in the test), and is kept with its task (`deleteGroupExpiredCIs`, Messages.hs:3705); the items of cath are deleted. Without the condition of `delivery_tasks`, the row of cath is deleted at this expiration (section 7). When alice has no new task and no pending job, alice expires #team again (`/ttl #team default`, then `/ttl #team day`), and the row of cath is deleted; on master, whose `NOT IN` text selects no member (section 4.3), the row is kept.
+
+Test of the batch (`testClearChatDeleteLeftMembersInBatches`), both backends, with `memberCleanupBatchSize` of 1: alice is the owner of #team, bob, cath and dan are members; cath and dan leave; when alice has no new task and no pending job, alice clears #team, and 3 member rows remain; alice clears #team again, and the rows of alice and bob remain.
+
+Tests of the references (`testExpireChatKeepLeftMember`), both backends: alice is the owner of #team, bob and cath are members; an action makes a row of alice's database refer to bob; bob leaves; when alice has no new task and no pending job, the items of bob in alice's database are set 2 days old, alice sets the TTL of #team to a day, and the member row of bob is kept. The actions, one test each:
+- bob moderates a message of cath (`item_deleted_by_group_member_id`);
+- bob reacts to a message of cath (`chat_item_reactions`);
+- alice sends a message that bob receives (`group_snd_item_statuses`).
+
+The forwarded, signed and support-chat conditions have no test of their own.
 
 ### 5.3 Chat pages
 
@@ -344,7 +375,8 @@ Acceptance:
 - other statements are at most 20% or 2 ms slower than on `ep/omnibus`, on either backend; the migration time is reported;
 - the page rows equal those of the OR text at every pivot;
 - the cleanup test fails on the commit of the test and passes on the head, on SQLite and PostgreSQL;
-- the expiration test fails without the condition of `delivery_tasks` and passes on the head, on SQLite and PostgreSQL.
+- the expiration test fails without the condition of `delivery_tasks` and passes on the head, on SQLite and PostgreSQL;
+- the batch test and the three reference tests fail without the batch and without the reference conditions, and pass on the head, on SQLite and PostgreSQL.
 
 Results at 8f64fbc6c, the code of eeae6a446: `ep/omnibus` against the head, 111 statements on each backend. SQLite 3.45.1: two copies of the #8314 database, one with the `ep/omnibus` schema and one migrated by the up text of the head, both vacuumed; warm medians of 20 runs, 5 for reads with a cold run over 1 s; cold: one run, and the median of 3 cold runs for the first unread lookup and the message search. PostgreSQL 15.20: probe run https://github.com/evgeny-simplex/simplex-chat/actions/runs/45341717900, two databases, data digests equal, medians of 10 runs of planning and execution. In ms.
 
@@ -364,8 +396,8 @@ Results at 8f64fbc6c, the code of eeae6a446: `ep/omnibus` against the head, 111 
 | message search, 100 after the middle item | 2,055, cold 5,342 | 2,002, cold 5,303 | 353.4 | 350.9 |
 | message search, 100 before the middle item | 1,954, cold 4,054 | 2,043, cold 4,025 | 355.5 | 353.6 |
 | last item, empty search (`/last_item_id`) | 3,830, cold 8,898 | 3,750, cold 8,789 | 460.8 | 458.5 |
-| member cleanup of group 17 | 57.8, 0 rows | 0.65, 0 rows | 84.02, 0 rows | 1.82, 5 rows |
-| member cleanup of group 89 on SQLite, 64 on PostgreSQL | 53.8, 0 rows | 0.60, 1 row | 83.83, 0 rows | 1.80, 2 rows |
+| member cleanup of group 17, the text of eeae6a446 | 57.8, 0 rows | 0.65, 0 rows | 84.02, 0 rows | 1.82, 5 rows |
+| member cleanup of group 89 on SQLite, 64 on PostgreSQL, the text of eeae6a446 | 53.8, 0 rows | 0.60, 1 row | 83.83, 0 rows | 1.80, 2 rows |
 | page before the newest item of group 17 | 19.1 | 0.29 | 0.33 | 0.31 |
 | page after the oldest item of group 17 | 9.4 | 0.25 | 0.33 | 0.28 |
 | page before the middle item of group 17 | 5.75 | 0.20 | 4.14 | 0.31 |
@@ -404,8 +436,8 @@ Old and new text on the new database:
 | page before the middle item of group 17, 19,782 items | 3.69 | 0.22 |
 | page after the middle item of group 17 | 3.34 | 0.22 |
 | page before the middle item of contact 42, 20,000 items | 3.16 | 0.21 |
-| member cleanup of group 17 | 51.34, 0 rows | 0.67, 5 rows |
-| member cleanup of group 61 | 50.88, 0 rows | 0.56, 0 rows |
+| member cleanup of group 17, the new text of d27b96924 | 51.34, 0 rows | 0.67, 5 rows |
+| member cleanup of group 61, the new text of d27b96924 | 50.88, 0 rows | 0.56, 0 rows |
 
 - New page text: Index Scan Backward of `idx_chat_items_groups_item_ts` with `item_ts <= ts` in Index Cond and the row comparison as Filter, then Incremental Sort and Limit; with the old text, the same index is read from the newest item of the group, and 9,986 rows are removed by Filter (8,913 buffers against 44).
 - New cleanup text: Nested Loop Anti Join over `idx_chat_items_group_member_id`.
@@ -458,7 +490,10 @@ CI of the reduced build:
 - on commit 21, the tests of section 8 pass on PostgreSQL, 486 examples, and on SQLite except "verify and overwrite query plans", 498 examples (https://github.com/evgeny-simplex/simplex-chat/actions/runs/45349740040); its patch, the plans of the 8 queries of group expiration and of the test, is commit 22;
 - the tests of section 8 pass on commit 22, 498 examples on SQLite and 486 on PostgreSQL (https://github.com/evgeny-simplex/simplex-chat/actions/runs/45353654557); on PostgreSQL, the first attempt failed at "delete user", as "completed deleting user" (`DEL_USER` of the agent) was not shown within 20 s, and the re-run of the job passed; the test passed on commit 21;
 - in the build of the pull request at commit 24 (https://github.com/simplex-chat/simplex-chat/actions/runs/45377163757), the tests of section 8 pass on SQLite, 498 examples, and 1 of 486 examples fails on PostgreSQL: "channels/relay delivery/single relay/should deliver high priority messages of the owner" (`testChannels1RelayDeliverHighPriority`, tests/ChatTests/Groups.hs:11029 at commit 24), a test of #8314 unchanged on this branch, in which `lastSndMsgFlags` returned ["F"] in place of ["T"]; the test fails with the same values on the head of #8314, 37ce00a7f, in the job "ubuntu-24.04-x86_64 (CLI,Desktop), GHC: 9.6.3" on SQLite (https://github.com/simplex-chat/simplex-chat/actions/runs/45331685287);
-- the tests of section 8 pass on commit 24, 498 examples on SQLite and 486 on PostgreSQL (https://github.com/evgeny-simplex/simplex-chat/actions/runs/45384142650, dispatched on the fork).
+- the tests of section 8 pass on commit 24, 498 examples on SQLite and 486 on PostgreSQL (https://github.com/evgeny-simplex/simplex-chat/actions/runs/45384142650, dispatched on the fork);
+- the batch test fails when the selection ignores the batch, on SQLite and PostgreSQL: 2 member rows remain after the first clearing in place of 3 (https://github.com/evgeny-simplex/simplex-chat/actions/runs/47723156827, a temporary branch of commit 27 without the reference conditions and with `LIMIT` of `maxBound`);
+- the three reference tests fail without the six reference conditions, on SQLite and PostgreSQL: the row of bob is deleted (https://github.com/evgeny-simplex/simplex-chat/actions/runs/47741866485, a temporary branch of commit 28 without them and with `LIMIT` of `maxBound`);
+- the tests of section 8 pass on commit 29, 521 examples on SQLite and 509 on PostgreSQL (https://github.com/evgeny-simplex/simplex-chat/actions/runs/47742012096).
 
 ## 8. Commits
 
@@ -487,6 +522,11 @@ CI of the reduced build:
 23. `docs: decisions in the chat list plan`
 24. `docs: cut-off of expired messages in the chat list plan`
 25. `docs: CI of the head in the chat list plan`
+26. `core: note why one index is rebuilt last`
+27. `core: keep members that kept messages refer to, clean up in batches`
+28. `core: keep members with reactions and statuses of kept messages`
+29. `core: update the SQLite schema dump and query plans`, from the CI artifact of the generated files of commit 28
+30. `docs: member cleanup references and batch in the chat list plan`
 
 Tests of the reduced build:
 
