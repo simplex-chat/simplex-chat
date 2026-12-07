@@ -167,6 +167,7 @@ class MockChat implements ChatApi {
   commands: string[] = []
   customData: [number, object | undefined][] = []
   profiles: [number, T.GroupProfile][] = []
+  relays: T.RelayStatus[] = [T.RelayStatus.Active]
   sendFails = false
 
   constructor(public groups: T.GroupInfo[] = [], public servers: T.UserOperatorServers[] = []) {}
@@ -176,6 +177,9 @@ class MockChat implements ChatApi {
     if (cmd.startsWith("/_public group ")) {
       const groupProfile = JSON.parse(cmd.slice(cmd.indexOf("{")))
       return {type: "publicGroupCreated", groupInfo: group(10, {groupProfile})} as ChatResponse
+    }
+    if (cmd.startsWith("/_get relays #")) {
+      return {type: "groupRelays", groupRelays: this.relays.map(relayStatus => ({relayStatus}))} as unknown as ChatResponse
     }
     if (cmd.startsWith("/_send ")) {
       if (this.sendFails) throw new Error("send failed")
@@ -278,6 +282,7 @@ describe("channel", () => {
     const chat = new MockChat()
     const channel = new Channel(chat, group(7), "all", undefined)
     await channel.announce(internal)
+    expect(chat.commands[0]).toBe("/_get relays #7")
     expect(chat.posts()).toEqual([{groupId: 7, text: releasePost(internal, "all")}])
     expect(chat.customData).toEqual([[7, {releaseBot: {lastReleaseId: v716.id}}]])
     expect(channel.lastReleaseId).toBe(v716.id)
@@ -308,6 +313,20 @@ describe("poll", () => {
     chat.sendFails = false
     await poll(channel, async () => [v717, v716], INTERVAL)
     expect(chat.posts().map(({text}) => text.split("\n")[0])).toEqual(["*v7.1.6*", "*v7.1.6*", "*v7.1.7*"])
+    expect(channel.lastReleaseId).toBe(v717.id)
+  })
+
+  test("releases wait while no relay of the channel is active, and are posted once one is", async () => {
+    const chat = new MockChat()
+    chat.relays = [T.RelayStatus.Accepted, T.RelayStatus.Inactive]
+    const channel = new Channel(chat, group(7), "all", v716.id - 1)
+    expect(await poll(channel, async () => [v717, v716], INTERVAL)).toBe(INTERVAL)
+    expect(chat.commands).toEqual(["/_get relays #7"])
+    expect(chat.customData).toEqual([])
+    expect(channel.lastReleaseId).toBe(v716.id - 1)
+    chat.relays = [T.RelayStatus.Inactive, T.RelayStatus.Active]
+    expect(await poll(channel, async () => [v717, v716], INTERVAL)).toBe(INTERVAL)
+    expect(chat.posts().map(({text}) => text.split("\n")[0])).toEqual(["*v7.1.6*", "*v7.1.7*"])
     expect(channel.lastReleaseId).toBe(v717.id)
   })
 

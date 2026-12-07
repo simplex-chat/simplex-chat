@@ -18,6 +18,12 @@ async function main(): Promise<void> {
   process.once("SIGINT", stop)
   process.once("SIGTERM", stop)
   const channel = await openChannel(chat, user.userId, config.channel)
+  let relayActive = await channel.hasActiveRelay()
+  if (!relayActive) log("Waiting for a relay of the channel to become active")
+  while (!relayActive) {
+    await sleep(10_000)
+    relayActive = await channel.hasActiveRelay()
+  }
   log(`Channel link: ${channel.groupInfo.groupProfile.publicGroup?.groupLink}`)
   const intervalMs = config.pollMinutes * 60_000
   for (;;) await sleep(await poll(channel, () => fetchReleases(config.repository, fetch), intervalMs))

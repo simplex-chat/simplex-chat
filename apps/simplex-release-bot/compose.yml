@@ -2,7 +2,7 @@ services:
   release-bot:
     image: simplex-release-bot:latest
     build: .
-    restart: on-failure:5
+    restart: unless-stopped
     volumes:
       - release-bot-data:/data
       - ./config.toml:/etc/release-bot/config.toml:ro

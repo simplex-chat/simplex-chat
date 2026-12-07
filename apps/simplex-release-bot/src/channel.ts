@@ -16,8 +16,15 @@ export class Channel {
     public lastReleaseId: number | undefined,
   ) {}
 
+  async hasActiveRelay(): Promise<boolean> {
+    const r = await this.chat.sendChatCmd(CC.APIGetGroupRelays.cmdString({groupId: this.groupInfo.groupId}))
+    if (r.type !== "groupRelays") throw new api.ChatCommandError("error reading the channel relays", r)
+    return r.groupRelays.some(({relayStatus}) => relayStatus === T.RelayStatus.Active)
+  }
+
   async announce(release: Release): Promise<void> {
     const {groupId} = this.groupInfo
+    if (!(await this.hasActiveRelay())) throw new Error(`no active relay in the channel to post ${release.tag}`)
     const messages: T.ComposedMessage[] = [{msgContent: {type: "text", text: releasePost(release, this.downloads)}, mentions: {}}]
     const r = await this.chat.sendChatCmd(`/_send #${groupId}(as_group=on) json ${JSON.stringify(messages)}`)
     if (r.type !== "newChatItems") throw new api.ChatCommandError(`error posting ${release.tag}`, r)

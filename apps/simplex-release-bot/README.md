@@ -6,9 +6,9 @@ A post contains the release tag with its page, the release notes as the release 
 
 ## How it works
 
-- At the first start the bot creates the channel on up to 3 enabled chat relays of its servers (the preset SimpleX Chat relays), with the profile from the config, and logs its link. Each later start applies the config to the channel profile and logs the link again.
+- At the first start the bot creates the channel on up to 3 enabled chat relays of its servers (the preset SimpleX Chat relays), with the profile from the config. Each later start applies the config to the channel profile. At each start the bot logs the channel's link once a relay of the channel is active.
 - Every `poll_minutes` the bot reads the newest 10 releases from GitHub's public API, without a token: 12 of the 60 requests per hour that GitHub allows each IP address without a token. On a rate limit, it waits until the limit resets.
-- The bot posts the releases newer than the last posted one, oldest first, as the channel. At the first start it posts only the newest release.
+- The bot posts the releases newer than the last posted one, oldest first, as the channel. At the first start it posts only the newest release. It posts only while a relay of the channel is active, as a post reaches the subscribers only through an active relay; otherwise the releases wait for the next poll.
 - After each post, the id of the posted release is stored in the channel's custom data in the bot's database, so that a restart continues after it. A stop between a post and this write repeats that post once. A release whose post failed is posted at the next poll.
 
 The bot reads only public data, so the release workflow holds no SimpleX keys.
