@@ -76,14 +76,6 @@ for os_pair in ${oses}; do
         -t "${container_name}" \
         sh -c 'find /project -type d -exec chmod 755 {} \; ; find /project -type f -perm /111 -exec chmod 755 {} \; ; find /project -type f ! -perm /111 -exec chmod 644 {} \;'
 
-    docker exec \
-        -t "${container_name}" \
-        sh -c 'mkdir -p "$CABAL_DIR"'
-
-    docker exec \
-        -t -u root "${container_name}" \
-        sh -c '[ ! -f scripts/ci/sort-dir-listings.sh ] || scripts/ci/sort-dir-listings.sh'
-
     # CLI
     docker exec \
         -t "${container_name}" \
