@@ -34,10 +34,10 @@ fun statusIcon(primaryColor: Color, metaColor: Color = ..., paleMetaColor: Color
     // RcvNew:  ic_notifications_filled when highPriority, ic_circle_filled otherwise, in primaryColor
     // RcvRead: ic_notifications_filled in metaColor when highPriority, null otherwise
 
-// K/views/chat/item/CIMetaView.kt; showLive is new, after showTimestamp
-private fun CIMetaText(..., showTimestamp: Boolean, showLive: Boolean, ...)
-fun reserveSpaceForMeta(..., showTimestamp: Boolean, showLive: Boolean = false, signedFileVerified: Boolean? = null): String
-fun metaReserveCopy(..., showTimestamp: Boolean, showLive: Boolean = false, density: Density, ...): AnnotatedString
+// K/views/chat/item/CIMetaView.kt; terminal is new, after showTimestamp; LIVE is shown when terminal && meta.isLive
+private fun CIMetaText(..., showTimestamp: Boolean, terminal: Boolean, ...)
+fun reserveSpaceForMeta(..., showTimestamp: Boolean, terminal: Boolean = false, signedFileVerified: Boolean? = null): String
+fun metaReserveCopy(..., showTimestamp: Boolean, terminal: Boolean = false, density: Density, ...): AnnotatedString
 
 // K/views/chat/item/TerminalItemView.kt; new
 val ChatItem.hasTerminalQuoteOrHeader: Boolean        // quote, forwarded, deleted or report
@@ -199,11 +199,11 @@ sequenceDiagram
 | | `ChatItemsList` (:1929) | `KeepChatPosition(listState, mergedItems, topPaddingToContentPx, LocalSelectionManager.current)` in place of `SmallScrollOnNewMessage(listState, reversedChatItems)` |
 | | `keyForItem` (:3720) | internal |
 | `K/model/ChatModel.kt` | `CIStatus.statusIcon` (:4356-4380), `CIMeta.statusIcon` (:4213-4218) | parameter `highPriority`; `RcvNew` (:4377) and `RcvRead` (:4378) as section 1; `highPriority` passed by `CIMeta.statusIcon` |
-| `K/views/chat/item/CIMetaView.kt` | `CIMetaView` (:31-79) | `showLive = LocalTerminalLayout.current && chatItem.meta.isLive` passed to `CIMetaText` |
-| | `CIMetaText` (:81-146) | the bell before the icons (:98-100) removed; `afterBell` (:116-117) removed, with the 4dp spacer before the status drawn as before #8314; the bell is the status icon of `meta.statusIcon` (:118), drawn by `StatusIconText` as the circle; with `showLive`, a 4dp spacer and `stringResource(MR.strings.live)` in the colour, size and `timeStyle` of the time (:142-145), before the time; without the time, the LIVE text alone |
-| | `reserveSpaceForMeta` (:148-232) | `bellSpace` and the bell (:190-192) removed; with `showLive`, `appendSpace()`, `text(LIVE)` and `space = whiteSpace` before the time |
-| | `metaReserveCopy` (:234-282) | `showLive = LocalTerminalLayout.current && meta.isLive` passed by the composable; `bellStyle` (:271) and `bellSpace` (:278) removed |
-| `K/views/chat/item/CIFileView.kt` | `metaReserve` (:226-230) | `showLive = terminal && meta.isLive` |
+| `K/views/chat/item/CIMetaView.kt` | `CIMetaView` (:31-79) | `terminal = LocalTerminalLayout.current` passed to `CIMetaText` |
+| | `CIMetaText` (:81-146) | the bell before the icons (:98-100) removed; `afterBell` (:116-117) removed, with the 4dp spacer before the status drawn as before #8314; the bell is the status icon of `meta.statusIcon` (:118), drawn by `StatusIconText` as the circle; with `terminal && meta.isLive`, a 4dp spacer and `stringResource(MR.strings.live)` in the colour, size and `timeStyle` of the time (:142-145), before the time; without the time, the LIVE text alone |
+| | `reserveSpaceForMeta` (:148-232) | `bellSpace` and the bell (:190-192) removed; with `terminal && meta.isLive`, `appendSpace()`, `text(LIVE)` and `space = whiteSpace` before the time |
+| | `metaReserveCopy` (:234-282) | `terminal = LocalTerminalLayout.current` passed by the composable; `bellStyle` (:271) and `bellSpace` (:278) removed |
+| `K/views/chat/item/CIFileView.kt` | `metaReserve` (:226-230) | `terminal` passed |
 | `K/views/chat/item/FramedItemView.kt` | `Header` (:320-322) | the LIVE line only when `!terminal` |
 | `K/views/chat/item/TerminalItemView.kt` | `terminalTextTop` (:141-145), `terminalCardTop` (:147-148), `textAtItemTop` (:166-167) | `hasTerminalQuoteOrHeader` in place of `hasQuoteOrHeader` |
 | | `terminalQuoteTop` (:150-151) | `item.meta.isLive` removed |

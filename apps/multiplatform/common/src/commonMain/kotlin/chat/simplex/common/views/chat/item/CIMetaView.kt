@@ -74,7 +74,7 @@ fun CIMetaView(
         showEdited = showEdited,
         showViaProxy = showViaProxy,
         showTimestamp = showTimestamp,
-        showLive = LocalTerminalLayout.current && chatItem.meta.isLive,
+        terminal = LocalTerminalLayout.current,
         signedFileVerified = chatItem.file?.loaded
       )
     }
@@ -93,7 +93,7 @@ private fun CIMetaText(
   showStatus: Boolean = true,
   showEdited: Boolean = true,
   showTimestamp: Boolean,
-  showLive: Boolean,
+  terminal: Boolean,
   showViaProxy: Boolean,
   signedFileVerified: Boolean?,
 ) {
@@ -139,7 +139,7 @@ private fun CIMetaText(
     StatusIconText(painterResource(MR.images.ic_verified_missing), Color.Red)
   }
 
-  if (showLive) {
+  if (terminal && meta.isLive) {
     Spacer(Modifier.width(4.dp))
     Text(stringResource(MR.strings.live), color = color, fontSize = 12.sp, maxLines = 1, style = timeStyle)
   }
@@ -158,10 +158,10 @@ fun reserveSpaceForMeta(
   showEdited: Boolean = true,
   showViaProxy: Boolean = false,
   showTimestamp: Boolean,
-  showLive: Boolean = false,
+  terminal: Boolean = false,
   signedFileVerified: Boolean? = null
 ): String = buildString {
-  reserveSpaceForMeta(meta, chatTTL, encrypted, secondaryColor, showStatus, showEdited, showViaProxy, showTimestamp, showLive, signedFileVerified, tallIconSpace = "", spaces = { append(it) }, text = { append(it) })
+  reserveSpaceForMeta(meta, chatTTL, encrypted, secondaryColor, showStatus, showEdited, showViaProxy, showTimestamp, terminal, signedFileVerified, tallIconSpace = "", spaces = { append(it) }, text = { append(it) })
 }
 
 // the conditions in this function should match CIMetaText
@@ -174,7 +174,7 @@ private fun reserveSpaceForMeta(
   showEdited: Boolean,
   showViaProxy: Boolean,
   showTimestamp: Boolean,
-  showLive: Boolean,
+  terminal: Boolean,
   signedFileVerified: Boolean?,
   tallIconSpace: String,
   spaces: (String) -> Unit,
@@ -227,7 +227,7 @@ private fun reserveSpaceForMeta(
     spaces(iconSpace)
     space = whiteSpace
   }
-  if (showLive) {
+  if (terminal && meta.isLive) {
     appendSpace()
     text(generalGetString(MR.strings.live))
     space = whiteSpace
@@ -253,7 +253,7 @@ fun metaReserveCopy(
 ): AnnotatedString =
   metaReserveCopy(
     meta, chatTTL, encrypted, signedFileVerified, secondaryColor, shownStatus(showStatus, meta, showTimestamp), showEdited, showViaProxy, showTimestamp,
-    showLive = LocalTerminalLayout.current && meta.isLive,
+    terminal = LocalTerminalLayout.current,
     density = LocalDensity.current,
     bodyFontSize = MaterialTheme.typography.body1.fontSize,
     direction = LocalLayoutDirection.current,
@@ -270,7 +270,7 @@ fun metaReserveCopy(
   showEdited: Boolean,
   showViaProxy: Boolean,
   showTimestamp: Boolean,
-  showLive: Boolean = false,
+  terminal: Boolean = false,
   density: Density,
   bodyFontSize: TextUnit,
   direction: LayoutDirection,
@@ -281,7 +281,7 @@ fun metaReserveCopy(
   return buildAnnotatedString {
     append((if (breakBefore) " " else "\u2060") + if (direction == LayoutDirection.Ltr) "\u200E" else "\u200F")
     reserveSpaceForMeta(
-      meta, chatTTL, encrypted, secondaryColor, showStatus, showEdited, showViaProxy, showTimestamp, showLive, signedFileVerified, tallIconSpace = "\u00A0",
+      meta, chatTTL, encrypted, secondaryColor, showStatus, showEdited, showViaProxy, showTimestamp, terminal, signedFileVerified, tallIconSpace = "\u00A0",
       spaces = { withStyle(spaceStyle) { append(it.replace(' ', '\u00A0')) } },
       text = { withStyle(textStyle) { append(it.replace(' ', '\u00A0')) } }
     )
