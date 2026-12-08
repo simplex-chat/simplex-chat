@@ -595,34 +595,6 @@ test("an owner's /goal gets Claude's ✅ reaction and reaches the attached sessi
   expect((await cleared).chatItem.quotedItem?.itemId).toBe(clear.chatItem.meta.itemId)
 }, 600_000)
 
-test("an owner's message that starts with @NAME of a teammate reaches the attached session with the teammate's name in to, and the plugin replies forwarded to @NAME, quoting it; a misspelt name reaches the session without to", async () => {
-  const root = join(dir, "agents", "root")
-  await prepareRoot(smpServer.address, root)
-  const alice = await personIn("agents", "Alice")
-  await startService(root)
-  const client = ServiceClient.forRoot(root)
-  await openSession(client, one, "one")
-  const attached: AttachLine[] = []
-  const controller = new AbortController()
-  closing.push(async () => controller.abort())
-  client.stream("/attach", {id: one}, line => attached.push(line as AttachLine), controller.signal).catch(() => undefined)
-  await until(() => attached.length === 1)
-  const owner = await client.request<OwnerState>("GET", "/link")
-  const invitations = joinSessionGroups(alice, ["1 · one"])
-  await joinByLink(alice, owner.link!)
-  const groupId = (await invitations).get("1 · one")!
-  await client.request("POST", "/turn", {id: one, agent: {id: "t1", agent: {role: "teammate", name: "reviewer", description: "Review the diff", transcript: join(root, "agent-t1.jsonl")}, start: true}})
-  const forwarded = received(alice.chat, inGroup(groupId, ({chatItem}) => chatItem.meta.itemText === "!- forwarded to @reviewer!"))
-  const [addressed] = await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "@reviewer explain xyz")
-  expect((await forwarded).chatItem.quotedItem?.itemId).toBe(addressed.chatItem.meta.itemId)
-  const prompted = (text: string) => attached.find(({prompt}) => prompt?.text === text)?.prompt
-  await until(() => prompted("@reviewer explain xyz") !== undefined)
-  expect(prompted("@reviewer explain xyz")?.to).toEqual(["reviewer"])
-  await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "@reviwer what about Android?")
-  await until(() => prompted("@reviwer what about Android?") !== undefined)
-  expect(prompted("@reviwer what about Android?")).toEqual({text: "@reviwer what about Android?", from: "Alice", item: expect.any(Number)})
-}, 600_000)
-
 test("a session keeps its group for hooks with a new ID from its process, relays tool use to its owners, who approve Bash for the rest of the session, owns a contact and a group that accept after connect returned, asks for mode host, and gets a prompt sent before it attached again after a service start", async () => {
   const root = join(dir, "channel", "root")
   await prepareRoot(smpServer.address, root)

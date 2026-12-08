@@ -7,7 +7,7 @@ import {Action, Actions, HostTexts, Mode, NewAction, PlanAction, QuestionAction,
 import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardText, journalPath, workflowAgentTranscript} from "./agents"
 import {AccountReader, TranscriptReader, TranscriptState, lastApiError, lastUsage} from "./claude-code"
 import {Config} from "./config"
-import {Control, GoalCommand, canSend, controlDataOf, createGroup, isControlEvent, isGroupMessage, leadingNames, maxGoal, parseCommand, parseGoal, postNames, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
+import {Control, GoalCommand, canSend, controlDataOf, createGroup, isControlEvent, isGroupMessage, maxGoal, parseCommand, parseGoal, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
 import {openCore} from "./core"
 import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile} from "./files"
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
@@ -199,9 +199,6 @@ interface LineKind {
 }
 
 type PromptKind = "message" | "edit" | "reaction"
-
-// spec: spec/architecture.md#hub-session-route
-type Addressing = {to: "claude"} | {to: "agents"; names: [string, ...string[]]}
 
 const stepLines: LineKind = {refused: noteRefused, log: "steps"}
 const textLines: LineKind = {refused: "Claude's text was not posted", log: "texts"}
@@ -695,7 +692,7 @@ export class Session {
       if (meta.itemId === this.data.goal?.item) await this.editGoal(ci, chatDir.groupMember, text)
       if (parseCommand(text) !== undefined || parseGoal(text) !== undefined) return
       const earlier = this.prompted.get(meta.itemId)
-      if (earlier !== undefined && earlier !== text) await this.route(ci, text, chatDir.groupMember, undefined, this.replyTo(ci), "edit")
+      if (earlier !== undefined && earlier !== text) await this.prompt(ci, text, chatDir.groupMember, undefined, this.replyTo(ci), "edit")
     })
   }
 
@@ -708,32 +705,7 @@ export class Session {
     if (parseCommand(text) !== undefined) return this.control.onMessage(ci)
     const card = this.repliedCard(ci.chatItem.quotedItem?.itemId)
     if (card !== undefined && this.approves(member)) return this.control.reply(member, card, text)
-    this.queue(() => this.route(ci, text, member, ci.chatItem.file, this.replyTo(ci), "message"))
-  }
-
-  // spec: spec/architecture.md#hub-session-route
-  private async route(ci: T.AChatItem, text: string, member: T.GroupMember, ciFile: T.CIFile | undefined, replyTo: ReplyTo | undefined, kind: "message" | "edit"): Promise<void> {
-    const addressing = this.addressing(ci.chatItem, text)
-    if (addressing.to === "claude") return this.prompt(ci, text, member, ciFile, replyTo, kind)
-    if (this.isUser(member) || !(await this.deliver(ci, text, member, ciFile, replyTo, kind, addressing.names))) return
-    const forwarded = small(`forwarded to ${addressing.names.map(name => `@${viewName(name)}`).join(", ")}`)
-    await this.post([{text: forwarded, priority: -1}], ci.chatItem.meta.itemId).catch(error => this.postRefusal(error, noteRefused, featureOff))
-  }
-
-  // spec: spec/architecture.md#hub-session-route
-  private addressing({mentions, quotedItem}: T.ChatItem, text: string): Addressing {
-    const names = leadingNames(text)
-    const posted = names.length === 0 && quotedItem?.chatDir?.type === "groupSnd" && quotedItem.itemId !== undefined ? postNames(quotedItem.content.text) : []
-    const mentioned = Object.keys(mentions).map(name => name.toLowerCase())
-    const found = new Set(posted)
-    for (const name of names) {
-      if (mentioned.includes(name.toLowerCase())) continue
-      const agent = this.agents.named(name)
-      if (agent !== undefined) found.add(agent.name)
-      else if (!this.control.isMemberName(name)) return {to: "claude"}
-    }
-    const [first, ...rest] = found
-    return first === undefined ? {to: "claude"} : {to: "agents", names: [first, ...rest]}
+    this.queue(() => this.prompt(ci, text, member, ci.chatItem.file, this.replyTo(ci)))
   }
 
   // spec: spec/architecture.md#hub-session-onmessage
@@ -1214,7 +1186,7 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-deliver
-  private async deliver(ci: T.AChatItem, text: string, member: T.GroupMember, ciFile: T.CIFile | undefined, replyTo: ReplyTo | undefined, kind: PromptKind, to?: [string, ...string[]]): Promise<boolean> {
+  private async deliver(ci: T.AChatItem, text: string, member: T.GroupMember, ciFile: T.CIFile | undefined, replyTo: ReplyTo | undefined, kind: PromptKind): Promise<boolean> {
     const left = this.hub.promptsHeldUntil - Date.now()
     if (this.onLine === undefined && left > 0) await nextChange(this.attaching, new AbortController().signal, left)
     const {chatItem} = ci
@@ -1227,8 +1199,8 @@ export class Session {
       return false
     }
     const promptText = replyTo === undefined ? text : `${quoteLine(replyTo)}\n${text}`
-    if (to === undefined && this.pushed.push({text: promptText, item: chatItem, at: Date.now()}) > maxPushed) this.pushed.shift()
-    this.onLine({prompt: {text: promptText, from: member.memberProfile.displayName, item: chatItem.meta.itemId, ...(file === undefined ? {} : {file}), ...(replyTo === undefined ? {} : {replyTo: {item: replyTo.item, from: replyTo.from}}), ...(kind === "edit" ? {edited: true} : {}), ...(to === undefined ? {} : {to})}})
+    if (this.pushed.push({text: promptText, item: chatItem, at: Date.now()}) > maxPushed) this.pushed.shift()
+    this.onLine({prompt: {text: promptText, from: member.memberProfile.displayName, item: chatItem.meta.itemId, ...(file === undefined ? {} : {file}), ...(replyTo === undefined ? {} : {replyTo: {item: replyTo.item, from: replyTo.from}}), ...(kind === "edit" ? {edited: true} : {})}})
     if (kind === "reaction") return true
     this.prompted.delete(chatItem.meta.itemId)
     bounded(this.prompted.set(chatItem.meta.itemId, text))

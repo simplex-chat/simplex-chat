@@ -23,18 +23,6 @@ export const sessionCommands: T.ChatBotCommand[] = [...controlCommands, {type: "
 export const maxGoal = 4_000
 // spec: spec/architecture.md#control-parsegoal
 const clearWords = ["clear", "stop", "off", "reset", "none", "cancel"]
-// spec: spec/architecture.md#control-leadingnames
-const leadingNamesPattern = /^\s*(?:@(?:'[^'\n]+'\p{P}*|[^\s,:@']+)(?:[,:]?\s+|[,:](?=@)|[,:]?$))+/u
-// spec: spec/architecture.md#control-leadingnames
-const leadingName = /@(?:'([^'\n]+)'|([^\s,:@']+))/g
-// spec: spec/architecture.md#control-leadingnames
-const trailingPunctuation = /\p{P}+$/u
-// spec: spec/architecture.md#control-leadingnames
-const postName = String.raw`@(?:'[^'\n]+'|[^\s,:@'!*]+)`
-// spec: spec/architecture.md#control-leadingnames
-const postForms = new RegExp(`^(?:\\*(${postName}):\\*|!- 🤖 (${postName})(?: · |!)|!- → (${postName}): |!- ${postName} → (${postName}): |!- forwarded to (${postName}(?:, ${postName})*)!)`)
-// spec: spec/architecture.md#control-leadingnames
-const postNameParts = /@(?:'([^'\n]+)'|([^\s,:@'!*]+))/g
 
 // spec: spec/api.md#control-commands
 const commandsReply = "Commands: /approve, /reject, /receive, /forward, /revoke, /leave, /delete, /pending, /list. Each card shows its commands."
@@ -221,12 +209,6 @@ export class Control implements Pick<ActionHooks, "refusal" | "saveCounter" | "p
   // spec: spec/architecture.md#control-control-hasapprover
   hasApprover(): boolean {
     return this.approvers().length > 0
-  }
-
-  // spec: spec/architecture.md#control-leadingnames
-  isMemberName(name: string): boolean {
-    const lower = name.toLowerCase()
-    return [this.group.membership, ...this.members.filter(memberCurrent)].some(({memberProfile}) => memberProfile.displayName.toLowerCase() === lower)
   }
 
   // spec: spec/architecture.md#control-control-standingapprover
@@ -854,18 +836,6 @@ export function parseGoal(text: string): GoalCommand | undefined {
   if (goal === "") return {kind: "show"}
   if (clearWords.includes(goal.toLowerCase())) return {kind: "clear"}
   return goal.length > maxGoal ? {kind: "tooLong", length: goal.length} : {kind: "set", text: goal}
-}
-
-// spec: spec/architecture.md#control-leadingnames
-export function leadingNames(text: string): string[] {
-  const names = leadingNamesPattern.exec(text)?.[0] ?? ""
-  return [...names.matchAll(leadingName)].map(([, quoted, word]) => quoted ?? word.replace(trailingPunctuation, ""))
-}
-
-// spec: spec/architecture.md#control-leadingnames
-export function postNames(text: string): string[] {
-  const names = postForms.exec(text.split("\n")[0])?.slice(1).find(group => group !== undefined) ?? ""
-  return [...names.matchAll(postNameParts)].map(([, quoted, word]) => quoted ?? word)
 }
 
 // spec: spec/api.md#cards

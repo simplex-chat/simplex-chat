@@ -39,8 +39,6 @@ const usageTailBytes = [4, 16, 64].map(mebibytes => mebibytes * 1_048_576)
 const compactionTailBytes = 4 * transcriptTailBytes
 // spec: spec/api.md#plugin-options
 const boundaryMarker = '"compact_boundary"'
-// spec: spec/architecture.md#hook-answermodel
-const deliveredCopy = "The SimpleX plugin sent this message to the agents in its to attribute. Do not pass it on."
 // spec: spec/api.md#plugin-options
 const tokenCount = new Intl.NumberFormat("en", {notation: "compact"})
 const syntheticModel = "<synthetic>"
@@ -49,10 +47,6 @@ const teammatePrompt = /^Another Claude session sent a message[^:\n]*:\n<teammat
 const teammateMessage = /<teammate-message teammate_id="([^"]*)"([^>]*)>\n([\s\S]*?)\n<\/teammate-message>/g
 const pluginTools = "mcp__plugin_simplex_simplex__"
 const stepFields = ["description", "query", "url", "file_path", "path", "pattern", "command"]
-// spec: spec/architecture.md#hook-stepof
-const pluginToolUse = "toolu_plugin_"
-// spec: spec/architecture.md#hook-stepof
-const forwardedLine = "A member of the SimpleX group of this session wrote to you:"
 // spec: spec/architecture.md#hook-ask
 const maxPreview = 15_000
 // spec: spec/architecture.md#hook-ask
@@ -367,8 +361,7 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
     case "PostToolUseFailure": {
       if (input.agent_id !== undefined) return agentEvent(input, readMs)
       if (input.tool_name === "Agent" || input.tool_name === "Workflow") return leadTask(input)
-      const sends = input.tool_name === "SendMessage" && !forwarded(input.tool_name, input.tool_use_id ?? "", input.tool_input ?? {})
-      const step = stepOf(input, sends ? await recipientOf(input.tool_input?.to, input.transcript_path) : undefined)
+      const step = stepOf(input, input.tool_name === "SendMessage" ? await recipientOf(input.tool_input?.to, input.transcript_path) : undefined)
       return step === undefined ? undefined : {step, monitor: monitorStart(input)}
     }
     case "SubagentStart":
@@ -558,7 +551,7 @@ function promptRecord(tail: string, id: string | undefined, text: string, last: 
 function isPrompt(entry: TranscriptEntry): boolean {
   const content = entry.message?.content
   const toolResult = Array.isArray(content) && content.some((part: {type?: unknown} | null) => part?.type === "tool_result")
-  return entry.type === "user" && entry.isSidechain !== true && !toolResult && !textOf(content).startsWith(deliveredCopy)
+  return entry.type === "user" && entry.isSidechain !== true && !toolResult
 }
 
 // spec: spec/architecture.md#hook-answermodel
@@ -636,17 +629,12 @@ function peerName(origin: Origin): string {
 
 // spec: spec/architecture.md#hook-stepof
 function stepOf({tool_use_id: id, tool_name: tool, agent_id: agent, hook_event_name: event, tool_input: fields = {}, cwd, is_interrupt: interrupted, duration_ms: ms}: TurnInput, recipient?: string): Step | undefined {
-  if (id === undefined || tool === undefined || agent !== undefined || tool.startsWith(pluginTools) || forwarded(tool, id, fields)) return undefined
+  if (id === undefined || tool === undefined || agent !== undefined || tool.startsWith(pluginTools)) return undefined
   const text = shortened(stepText(tool, fields, cwd, recipient))
   if (event === "PreToolUse") return {id, text: small(text)}
   if (event === "PostToolUse" && (fields.run_in_background === true || tool === "Monitor")) return {id, text: small(`${text} (in background)`), end: true}
   const outcome = event === "PostToolUse" ? "" : interrupted === true ? " ⏹️" : " ❌"
   return {id, text: small(`${text}${outcome}${ms === undefined ? "" : ` ${duration(ms)}`}`), end: true}
-}
-
-// spec: spec/architecture.md#hook-stepof
-function forwarded(tool: string, id: string, {message}: {[field: string]: unknown}): boolean {
-  return tool === "SendMessage" && id.startsWith(pluginToolUse) && stringOf(message)?.startsWith(forwardedLine) === true
 }
 
 // spec: spec/architecture.md#hook-agentstart
