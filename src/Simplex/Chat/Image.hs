@@ -17,6 +17,8 @@ module Simplex.Chat.Image
     pickedImageLimits,
     receivedImageLimits,
     sandboxDecodable,
+    tiffSignature,
+    tiffCameraRaw,
     openDisplayImage,
     openPickedImage,
     writeDisplayFrame,
@@ -146,12 +148,17 @@ dctScaled scale side = (side + scale - 1) `div` scale
 
 sandboxDecodable :: ByteString -> Bool
 sandboxDecodable s
-  | any (`B.isPrefixOf` s) ["II*\0", "MM\0*"] = not cameraRaw
+  | tiffSignature s = not $ tiffCameraRaw s s
   | otherwise =
       any (`B.isPrefixOf` s) ["\xFF\xD8", "\x89PNG\r\n\x1a\n", "GIF87a", "GIF89a", "BM"]
         || ("RIFF" `B.isPrefixOf` s && "WEBP" `B.isPrefixOf` B.drop 8 s)
+
+tiffSignature :: ByteString -> Bool
+tiffSignature s = any (`B.isPrefixOf` s) ["II*\0", "MM\0*"]
+
+tiffCameraRaw :: ByteString -> ByteString -> Bool
+tiffCameraRaw start tiff = "CR\2" `B.isPrefixOf` B.drop 8 start || any rawEntry (tiffEntries tiff)
   where
-    cameraRaw = "CR\2" `B.isPrefixOf` B.drop 8 s || any rawEntry (tiffEntries s)
     rawEntry (tag, _, value) = tag == 330 || tag == 50706 || (tag == 254 && maybe False odd value) || (tag == 262 && value `elem` [Just 32803, Just 34892])
 
 openDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)

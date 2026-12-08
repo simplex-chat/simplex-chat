@@ -61,7 +61,7 @@ import Foreign.StablePtr
 import Foreign.Storable (Storable (..))
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), PrepareBox (..), PreparedOutput (..), ShownFrames (..), closeDisplayImage, maxDecodeMemoryMB, openDisplayImage, openPickedImage, pickedImageLimits, prepareImage, prepareImageFrom, preparedOne, receivedImageLimits, sandboxDecodable, writeDisplayFrame)
+import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), PrepareBox (..), PreparedOutput (..), ShownFrames (..), closeDisplayImage, maxDecodeMemoryMB, openDisplayImage, openPickedImage, pickedImageLimits, prepareImage, prepareImageFrom, preparedOne, receivedImageLimits, sandboxDecodable, tiffCameraRaw, tiffSignature, writeDisplayFrame)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
@@ -69,6 +69,7 @@ import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (base64P, dropPrefix, parseAll, sumTypeJSON)
 import Simplex.Messaging.Util (catchAll)
+import System.IO (SeekMode (..), hSeek)
 import System.Posix.Internals (c_close)
 import UnliftIO (Handle, IOMode (..), atomically, bracket, hClose, hFileSize, onException, tryIO, withBinaryFile, withFile)
 
@@ -213,10 +214,31 @@ prepareFromHandle limits box outputs h =
       | otherwise -> do
           start <- B.hGet h 12
           if
-            | any (`B.isPrefixOf` start) ["II*\0", "MM\0*"] -> prepareImage limits box False outputs . (start <>) =<< B.hGet h (fromIntegral size - B.length start)
-            | sandboxDecodable start -> prepareImageFrom limits box False outputs =<< Sandbox.handleInput h
-            | otherwise -> pure $ Left "unsupported image format"
+            | tiffSignature start -> do
+                directory <- tiffFirstDirectory h start size
+                if
+                  | tiffCameraRaw start directory -> pure unsupported
+                  | size > fromIntegral (memoryLimitMB limits) * 1048576 -> pure $ Left "image file is too large"
+                  | otherwise -> prepareFrom
+            | sandboxDecodable start -> prepareFrom
+            | otherwise -> pure unsupported
     Left _ -> prepareImage limits box False outputs =<< hGetImage maxDecodeMemoryMB h
+  where
+    unsupported = Left "unsupported image format"
+    prepareFrom = prepareImageFrom limits box False outputs =<< Sandbox.handleInput h
+
+tiffFirstDirectory :: Handle -> ByteString -> Integer -> IO ByteString
+tiffFirstDirectory h start size
+  | offset < 8 || offset + 2 > size = pure header
+  | otherwise = do
+      hSeek h AbsoluteSeek offset
+      count <- B.hGet h 2
+      (header <> count <>) <$> B.hGet h (12 * fromInteger (number count))
+  where
+    littleEndian = "II" `B.isPrefixOf` start
+    number = B.foldl' (\n b -> n * 256 + toInteger b) 0 . (if littleEndian then B.reverse else id)
+    offset = number $ B.take 4 $ B.drop 4 start
+    header = B.take 4 start <> (if littleEndian then "\8\0\0\0" else "\0\0\0\8")
 
 hGetImage :: Int -> Handle -> IO ByteString
 hGetImage limitMB h =

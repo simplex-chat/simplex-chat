@@ -486,6 +486,15 @@ testImagePrepareCApi ps = do
   fmap (\img -> (JP.dynamicMap JP.imageWidth img, JP.dynamicMap JP.imageHeight img)) (JP.decodeImage bytes) `shouldBe` Right (2000, 1500)
   refused <- peekCAString =<< withCString photo (\p -> cChatImagePrepare p 1 261120 14000 4)
   Just (PIError _) <- jDecode refused
+  let tiffPath = "./tests/fixtures/tiff/deflate.tiff"
+  tiff <- B.readFile tiffPath
+  fromBytes <- B.useAsCStringLen tiff $ \(p, n) -> peekCAString =<< cChatResizeImage (castPtr p) (fromIntegral n) 261120 (-1)
+  fromBytes `shouldNotBe` ""
+  (peekCAString =<< withCString tiffPath (\p -> cChatResizeImageFile p 261120 (-1))) `shouldReturn` fromBytes
+  let largeTiff = tmpPath ps </> "large.tiff"
+  LB.writeFile largeTiff $ encodeTiff $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 1024 1024
+  tooLarge <- peekCAString =<< withCString largeTiff (\p -> cChatImagePrepare p 1 261120 14000 2)
+  jDecode tooLarge `shouldReturn` Just (PIError "image file is too large")
   missing <- peekCAString =<< withCString "./tests/fixtures/missing.jpg" (\p -> cChatImagePrepare p 0 261120 14000 0)
   Just (PIError _) <- jDecode missing
   pure ()
@@ -704,9 +713,12 @@ testImageCameraRawCApi ps = do
     raw <- B.readFile path
     forM_ [openImageFile path 64 64, openPickedFile path 64 64, openDataUri ("data:image/tiff;base64," <> B64.encode raw) 64 64] $ \open ->
       openedImage open `shouldReturn` OIUnsupported
+    (jDecode =<< peekCAString =<< withCString path (\p -> cChatImagePrepare p 1 261120 14000 0)) `shouldReturn` Just (PIError "unsupported image format")
   let path = tmpPath ps </> "grey.tiff"
   B.writeFile path $ greyTiff "" 1 []
   openedImage (openPickedFile path 64 64) `shouldReturn` OIOpened ImageInfo {frameWidth = 1, frameHeight = 1, frameCount = 1, loopCount = 1, hasAlpha = True, frameProfile = CPNone, shownFrames = AllFrames}
+  Just (PIResult _ _) <- jDecode =<< peekCAString =<< withCString path (\p -> cChatImagePrepare p 1 261120 14000 0)
+  pure ()
 
 testImageBmpHeaderCApi :: TestParams -> IO ()
 testImageBmpHeaderCApi _ =
