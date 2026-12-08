@@ -456,7 +456,7 @@ A drag selection copies a folded item as it is drawn, up to "…":
 - Item info is unchanged: it draws every version whole.
 - Search results are loaded into the chat's items and drawn in the same list (`views/chat/ChatView.kt:2438`, `Shared/Views/Chat/ChatView.swift:1205-1211`), so they are folded as other messages; a match below the fold is shown after "Read more".
 - The full-screen view of an image, a video, a file or a link preview with a caption shows the caption's text only.
-- A new message while the newest message is read after "Read more": open, Q9; until it is answered, the chat follows new messages as now (Kotlin `views/chat/ChatView.kt:2577, 2586`, iOS `Shared/Views/Chat/ChatView.swift:3497, 3503-3505`).
+- A new message is followed as today, by D4 and D6 of `plans/2026-12-06-ui-jump-live-bell/2-decisions.md`: the chat is at the bottom while the newest message is the lowest one visible, also when it is taller than the screen (Kotlin `views/chat/ChatView.kt:2577, 2586`, iOS `Shared/Views/Chat/ChatView.swift:3497, 3503-3505`). So a reader inside an extended newest message is moved to the new message.
 
 ## 7. Tests
 
