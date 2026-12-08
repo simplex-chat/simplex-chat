@@ -262,12 +262,14 @@ ALTER TABLE @invoices ADD COLUMN held_for TEXT;            -- the listed hashes,
 
 ```haskell
 -- StoreService.Web.Names
-data NameCheck = NameCheck {ncLabel :: Text, ncWallet :: Address, ncDeclaration :: Int} -- {"label", "wallet", "declaration"}
+data NameCheck = NameCheck {ncLabel :: Text, ncWallet :: Address, ncDeclaration :: Int32} -- {"label", "wallet", "declaration"}
 data NameCheckAnswer = NameCheckAnswer {ncaUnavailable :: Bool, ncaWalletRefused :: Bool} -- {"unavailable", "walletRefused"}
 
--- StoreService.Names.Store
-recordNameCheck :: DB.Connection -> Address -> Text -> Int -> Maybe UTCTime -> IO ()
+-- StoreService.Names.Store: the owner, the label, the declaration, the lists' read time, the check's time
+recordNameCheck :: DB.Connection -> Address -> Text -> Int32 -> Maybe UTCTime -> UTCTime -> IO ()
 ```
+
+`Int32` becomes `DeclarationVersion` of #8498 once it is on master.
 
 ```ts
 // simplex-domains-app-v3, src/hooks/useNameCheck.ts
@@ -277,19 +279,22 @@ type NameCheckStatus = 'unasked' | 'loading' | 'error' | 'walletRefused' | 'unav
 
 ### State machines
 
-The service, for a body with an address and a declaration of 1 or more; any other body is `400 bad_request`:
+The service, for a body with an address and a declaration from 1 to 2^31 - 1; any other body is `400 bad_request`:
 
 ```
 unavailable   <- label over 63 characters, or listed, or held by a paid order    -- as #8405
+recorded      <- not unavailable, and validLabel tld label
 screening     <- screenOwner sanctions wallet
 Listed _      -> walletRefused = true
-Screened at   -> walletRefused = false; upsert name_checks (wallet, label, declaration) with sanctions_read_at = at
+Screened at   -> walletRefused = false; when recorded: upsert name_checks (wallet, label, declaration_version),
+                 sanctions_read_at = at, checked_at = now on insert only
 ```
 
-The dApp, by step; the owner is the registration's owner (`credit.owner`, else the connected account):
+The dApp, by step; the owner is the registration's owner (`credit.owner`, else the connected account). Every check needs the declaration box of the register page ticked; a registration without it, begun before the box, shows the box on its transactions step, and its commit and register wait for it:
 
 | Step | Answer | Shown |
 |---|---|---|
+| register page, box not ticked | not asked | Next disabled |
 | register page | walletRefused | the refusal in place of Next |
 | register page | unavailable | "<name> is not available", as #46 |
 | register page | none | "The name could not be checked." with Try Again, as #46 |
@@ -309,12 +314,14 @@ An answer with both false is kept 5 minutes per label and owner; the declaration
 ### Database
 
 ```sql
+-- 20261209_name_checks, after #8498's 20261208_declaration
 CREATE TABLE @name_checks(
   wallet BLOB NOT NULL,                   -- PostgreSQL: BYTEA
   label TEXT NOT NULL,
-  declaration INTEGER NOT NULL,
+  declaration_version INTEGER NOT NULL,
   sanctions_read_at TEXT,                 -- PostgreSQL: TIMESTAMPTZ
-  PRIMARY KEY (wallet, label, declaration)
+  checked_at TEXT NOT NULL,               -- PostgreSQL: TIMESTAMPTZ
+  PRIMARY KEY (wallet, label, declaration_version)
 ) STRICT;                                 -- SQLite only
 -- down
 DROP TABLE @name_checks;
@@ -325,7 +332,7 @@ DROP TABLE @name_checks;
 | Rule | Test |
 |---|---|
 | R3, R6 | a listed owner refused with a free and an unavailable label, in checksum and lower case, and listed for another chain under the same hash |
-| R3 | a body without an owner or a declaration, a malformed owner, a wrong checksum and declaration 0 answered 400; the owner absent from the log; a listed owner not refused without `[sanctions]` |
-| R8 | an unlisted owner's checks recorded once per label and declaration with the lists' read time; a listed owner's not recorded |
-| R3 | the dApp: the request's body; the answers kept per label and owner; each row of the table above, in unit tests and the screens of the three refusals |
+| R3 | a body without an owner or a declaration, a malformed owner, a wrong checksum, declaration 0 and 2^31 answered 400; the owner absent from the log; a listed owner not refused without `[sanctions]` |
+| R8 | an unlisted owner's checks of an available, valid label recorded once per label and declaration with the lists' read time, keeping the first check's time; an unavailable or invalid label and a listed owner not recorded |
+| R3 | the dApp: the request's body; the answers kept per label and owner; the box required on every path; each row of the table above, in unit tests and the screens of the three refusals and the box |
 

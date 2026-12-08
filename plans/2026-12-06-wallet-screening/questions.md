@@ -32,7 +32,7 @@ Principles first, then details. Answered questions are entered in [2-decisions.m
 - Open: what the service records of a registration in the dApp.
 - Around it: each sale records the time of the lists (R8); the service sees a dApp registration only as its checks; the daily check comes after the launch (D19).
 - Options:
-  - ★ each check of an owner that is not listed, once per owner, label and declaration version, with the lists' time of its last check: the record exists before the registration, also for names never registered;
+  - ★ each check of an available, valid label for an owner that is not listed, once per owner, label and declaration version, with the lists' time of its last check and the time of its first check: the record exists before the registration, also for names never registered;
   - no record until the daily check.
 
 ## Q11. A contract address listed for another chain
@@ -50,3 +50,26 @@ Principles first, then details. Answered questions are entered in [2-decisions.m
 - Options:
   - ★ after the launch;
   - checked at the launch: a further change of the dApp's renewal and subname flows.
+
+## Q13. Claiming an offered name
+
+- Open: whether the dApp checks the wallet that claims a name offered to it.
+- Around it: the check covers registrations (R3); a claim moves a registered name to the connected wallet.
+- Options:
+  - ★ after the launch, with renewals (Q12);
+  - checked at the launch: a further change of the dApp's claim flow.
+
+## Q14. A build of the dApp without the service's address
+
+- Open: what a build of the dApp without `NEXT_PUBLIC_NAMES_SERVICE_URL` checks.
+- Around it: the deployed build and the visual tests set the address.
+- Options:
+  - ★ nothing, as now, until after the launch: local and test builds register without the service;
+  - such a build refuses every registration.
+
+## Q15. The pull requests of the dApp check
+
+- Open: how #8405 and simplex-domains-app-v3#46, both on another contributor's fork, are amended (D20).
+- Options:
+  - ★ new branches from the contributor's heads, keeping every commit of theirs, with new pull requests that supersede #8405 and #46;
+  - the changes posted on #8405 and #46 for the contributor to apply.
