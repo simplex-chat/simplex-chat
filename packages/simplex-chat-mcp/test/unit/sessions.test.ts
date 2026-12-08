@@ -4230,6 +4230,14 @@ describe("named agents", () => {
     expect(lines).toEqual([{prompt: {text: "> *@reviewer:* Two issues.\n👍", from: "Alice", item: 30, replyTo: {item: 30, from: "agent"}}}, {prompt: {text: "@reviewer check this screenshot", from: "Alice", item: 43, file: path, to: ["reviewer"]}}])
   })
 
+  it("passes nothing to agents for User's post of a terminal prompt that starts with an agent's name", async () => {
+    const chat = new FakeChat()
+    const {hub, lines, send} = await agentSession(chat)
+    hub.userContactId = 6
+    await send(item(60, "@reviewer run it", from({...member(1006, "User"), memberContactId: 6})))
+    expect([lines, forwarded(chat)]).toEqual([[], []])
+  })
+
   it("replies Session N is not running to a message for an agent while Claude Code is not attached, and posts no forwarded reply", async () => {
     const chat = new FakeChat()
     const {session, lines, send} = await agentSession(chat)
