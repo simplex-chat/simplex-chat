@@ -36,6 +36,17 @@ Its order is sent without a version.
 
 Recommendation: A.
 
+## Q4. The record of a sale made in the dApp
+
+A wallet registers a name in the dApp on chain, so no order of the store service holds it. The dApp asks the service's name check before the registration, unsigned, within 60 checks a minute per network.
+
+| Option | Consequence |
+|---|---|
+| A. The box on the dApp's Pricing step, and its version in the name check; the service requires the version and records the wallet, the name, the version and the time of the sanctions lists | Each sale made in the dApp has a record of the version its buyer confirmed. The check is unsigned, so anyone can add records of wallets and names within 60 a minute per network |
+| B. The box on the dApp's Pricing step alone | Nothing is recorded for a sale made in the dApp |
+
+Recommendation: A.
+
 ## Q5. A name selected after a take
 
 The order's first name was taken, and the owner selects another for the same payment or code.
