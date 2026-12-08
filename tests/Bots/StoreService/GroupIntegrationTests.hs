@@ -482,18 +482,18 @@ testNameCheck ps@TestParams {tmpPath} = do
     write st failed {nrPhase = OFailed t0 FRMonthEnded} `shouldReturn` Written 3
     check 26 "heldname" `shouldReturn` answered False
     checkOwner 29 "alicebakers" listedWallet 1 `shouldReturn` answeredFor False True
-    checkOwner 29 "bakery" listedWallet 1 `shouldReturn` answeredFor True True
+    checkOwner 29 "alicebakery" listedWallet 1 `shouldReturn` answeredFor True True
     checkOwner 29 "alicebakers" (T.toLower listedWallet) 1 `shouldReturn` answeredFor False True
     checkOwner 29 "alicebakers" tronListedWallet 1 `shouldReturn` answeredFor False True
     checkOwner 30 "alicebakers" recordedWallet 1 `shouldReturn` answered False
     checkOwner 30 "alicebakers" recordedWallet 1 `shouldReturn` answered False
     checkOwner 30 "alicebakers" recordedWallet 2 `shouldReturn` answered False
-    checkOwner 30 "bakery" recordedWallet 1 `shouldReturn` answered True
+    checkOwner 30 "alicebakery" recordedWallet 1 `shouldReturn` answered True
     let recorded wallet =
           withTransaction st $ \db ->
             DB.query db "SELECT label, declaration, sanctions_read_at FROM sx_badge_service_name_checks WHERE wallet = ? ORDER BY label, declaration" (Only $ addressOf wallet) :: IO [(Text, Int, Maybe UTCTime)]
         addressOf = either error id . strDecode . encodeUtf8 :: Text -> Address
-    recorded recordedWallet `shouldReturn` [("alicebakers", 1, Just listsAt), ("alicebakers", 2, Just listsAt), ("bakery", 1, Just listsAt)]
+    recorded recordedWallet `shouldReturn` [("alicebakers", 1, Just listsAt), ("alicebakers", 2, Just listsAt), ("alicebakery", 1, Just listsAt)]
     mapM recorded [listedWallet, tronListedWallet] `shouldReturn` [[], []]
   service (namesSection <> sepoliaChain) $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (checkBody "bakery" listedWallet 1) `shouldReturn` answered False
   service [] $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` refusedWith 404 "not_found"

@@ -299,7 +299,7 @@ The dApp, by step; the owner is the registration's owner (`credit.owner`, else t
 | register request | none | "could not be checked", asked again at the next block |
 | register request | unavailable | sent, as #46 |
 
-An answer with both false is kept 5 minutes per label, owner and declaration.
+An answer with both false is kept 5 minutes per label and owner; the declaration version is one constant of the page's build, `SANCTIONS_DECLARATION_VERSION`.
 
 ### Protocol and API
 
@@ -327,5 +327,5 @@ DROP TABLE @name_checks;
 | R3, R6 | a listed owner refused with a free and an unavailable label, in checksum and lower case, and listed for another chain under the same hash |
 | R3 | a body without an owner or a declaration, a malformed owner, a wrong checksum and declaration 0 answered 400; the owner absent from the log; a listed owner not refused without `[sanctions]` |
 | R8 | an unlisted owner's checks recorded once per label and declaration with the lists' read time; a listed owner's not recorded |
-| R3 | the dApp: the request's body; the answers kept per label, owner and declaration; each row of the table above, in unit tests and the screens of the three refusals |
+| R3 | the dApp: the request's body; the answers kept per label and owner; each row of the table above, in unit tests and the screens of the three refusals |
 
