@@ -33,7 +33,7 @@ actual fun SimpleAndAnimatedImageView(
   val context = LocalContext.current
   val size = remember(data) { boundedImageSize(data) }
   val imagePainter = rememberAsyncImagePainter(
-    ImageRequest.Builder(context).data(data = data).size(size).memoryCacheKey(file?.fileId?.toString()).build(),
+    ImageRequest.Builder(context).data(data = data).size(size).memoryCacheKey(file?.let { "${it.fileId} ${it.fileSource?.filePath}" }).build(),
     placeholder = BitmapPainter(imageBitmap), // show original image while it's still loading by coil
     imageLoader = imageLoader
   )
