@@ -76,6 +76,13 @@ data WriteFileResult
 
 $(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "WF") ''WriteFileResult)
 
+data PreparedImageResult
+  = PIResult {preparedImage :: String, preparedPreview :: String}
+  | PIError {prepareError :: String}
+  deriving (Eq, Show)
+
+$(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "PI") ''PreparedImageResult)
+
 cChatWriteFile :: StablePtr ChatController -> CString -> Ptr Word8 -> CInt -> IO CJSONString
 cChatWriteFile cc cPath ptr len = do
   c <- deRefStablePtr cc
@@ -214,13 +221,6 @@ cResizeImageData input maxSize png = cResizeImage LB64.encode (PreparedBytes for
       LT -> Nothing
       EQ -> Just IFJpeg
       GT -> Just IFPng
-
-data PreparedImageResult
-  = PIResult {preparedImage :: String, preparedPreview :: String}
-  | PIError {prepareError :: String}
-  deriving (Eq, Show)
-
-$(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "PI") ''PreparedImageResult)
 
 cChatImagePrepare :: CString -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
 cChatImagePrepare cPath share maxSize previewMaxSize memoryMB = do
