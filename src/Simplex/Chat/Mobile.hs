@@ -67,9 +67,13 @@ import System.Timeout (timeout)
 import qualified URI.ByteString as U
 #if !defined(dbPostgres)
 import Data.ByteArray (ScrubbedBytes)
+import Data.Maybe (isNothing)
 import Database.SQLite.Simple (SQLError (..))
 import qualified Database.SQLite.Simple as DB
 import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Util (whenM)
+import System.Environment (lookupEnv, setEnv)
+import System.FilePath (takeDirectory)
 #endif
 
 data DBMigrationResult
@@ -336,6 +340,11 @@ getActiveUser_ :: DBStore -> IO (Maybe User)
 getActiveUser_ st = find activeUser <$> withTransaction st getUsers
 
 #if !defined(dbPostgres)
+setSQLiteTempDir :: ChatDbOpts -> IO ()
+setSQLiteTempDir ChatDbOpts {dbFilePrefix} =
+  whenM (all isNothing <$> mapM lookupEnv ["SQLITE_TMPDIR", "TMPDIR"]) $
+    setEnv "SQLITE_TMPDIR" $ takeDirectory dbFilePrefix
+
 -- only used in tests
 chatMigrateInit :: String -> ScrubbedBytes -> String -> IO (Either DBMigrationResult ChatController)
 chatMigrateInit dbFilePrefix dbKey confirm = do
@@ -348,6 +357,9 @@ chatMigrateInitKey chatDbOpts keepKey confirm backgroundMode queueSize = runExce
   unless (queueSize > 0) $ throwError DBMInvalidQueueSize
   confirmMigrations <- liftEitherWith (const DBMInvalidConfirmation) $ strDecode $ B.pack confirm
   let migrationConfig = MigrationConfig confirmMigrations (Just "")
+#if !defined(dbPostgres)
+  liftIO $ setSQLiteTempDir chatDbOpts
+#endif
   chatStore <- migrate createChatStore (toDBOpts chatDbOpts chatSuffix keepKey chatDBFunctions) migrationConfig
   agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey []) migrationConfig
   ExceptT $ initialize chatStore ChatDatabase {chatStore, agentStore}
