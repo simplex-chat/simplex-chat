@@ -210,7 +210,6 @@ Claude Code uses these files of the plugin, described in [API 4.8](api.md#48-plu
 - [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json)
 - [`.mcp.json`](../.mcp.json)
 - [`hooks/hooks.json`](../hooks/hooks.json)
-- [`hooks/delivery.ts`](../hooks/delivery.ts), the hooks module, loaded from source
 - [`plugin/allow.js`](../plugin/allow.js)
 - the production packages bundled in the package's `node_modules` ([`bundleDependencies`](../package.json))
 - the marketplace [`/.claude-plugin/marketplace.json`](../../../.claude-plugin/marketplace.json)

@@ -2220,36 +2220,23 @@ A member's message to an agent:
 sequenceDiagram
   participant A as Alice
   participant N as Session N
-  participant S as Session server
-  participant M as hooks module
-  participant R as reviewer
   participant L as Claude
+  participant K as hook turn
+  participant R as reviewer
   A->>N: @reviewer explain xyz, or a reply to *@reviewer:* TEXT
-  N->>N: route, addressing: agents, by the leading names or by the first line of the replied post
-  N->>S: prompt line {text, from, item, file?, replyTo?, to: [reviewer]}, not pushed
-  N->>A: !- forwarded to @reviewer!, priority -1, quoting the message
-  S->>M: notifications/claude/channel, meta to "reviewer"
-  Note over M: prompt.submit, origin channel, a channel tag with to
-  M->>M: $.tool.check of SendMessage to reviewer: allow
-  M->>R: $.session.send to reviewer: the member's message; its hook steps not posted
-  M->>L: $.session.append: Claude's copy, a user row that starts no turn
-  M-->>M: drop: forwarded to @reviewer
-  alt a check other than allow, or a send refused or rejected
-    M->>L: next: the prompt with the context line, Send it to them.
-    L->>R: SendMessage; the step line !- → @reviewer: SUMMARY!
-  else the copy denied or rejected
-    M->>L: next: the prompt with the context line, Do not pass it on.
-  end
+  N->>L: prompt line, as every message
+  Note over L: the channel instructions: a message for your agents, send it to them; ask about a misspelt name
+  L->>K: PreToolUse SendMessage
+  K->>N: POST /turn step → @reviewer: SUMMARY
+  N->>A: !- → @reviewer: SUMMARY!, priority -1
+  L->>R: SendMessage to reviewer
 ```
-
-A name of no agent, no member and no mention, such as `@reviwer what about Android?`, sends the message to Claude without `to`, as before. Claude asks who was meant or passes it on; an edit to `@reviewer` is routed by its new text and reaches reviewer, marked edited.
 
 Notes:
 
-- The cards of named agents and teammates stay in memory for the service's life. After a service restart, the first event of an agent posts a new card from its record, and a reply to an earlier post reaches the agent by the names of the post's first line ([`Session.onAgent`, `addressing`](../src/hub.ts)).
+- The cards of named agents and teammates stay in memory for the service's life. After a service restart, the first event of an agent posts a new card from its record ([`Session.onAgent`](../src/hub.ts)).
 - A teammate goes idle at each stop and works again at a newer event; a shutdown ends it. The board names working named agents and teammates, and counts working subagents ([`Agents`, `agentsLine`](../src/agents.ts)).
 - The lead's prompt with the teammate's failed idle notification follows its StopFailure, or comes first; its note is posted only when the StopFailure did not alert or end the card ([`Session.stopAtError`, `failTeammate`](../src/hub.ts)).
 - A teammate killed in its turn runs SubagentStop without `last_assistant_message` at its next streamed event, as one interrupted by Esc does, and goes idle; one killed while idle runs no hook, and its card stays idle.
-- A Claude Code without the hooks module passes the channel prompt with `to` to Claude, whose instructions tell it to pass the message on ([`channelInstructions`](../src/session.ts)).
 
-Source: [`agentEvent`, `agentRole`, `agentChange`, `messageOf`, `stepText`, `isPrompt`](../src/hook.ts), [`Agents`, `agentText`, `agentsLine`](../src/agents.ts), [`Session.onAgent`, `postMarked`, `postBetween`, `route`, `addressing`, `deliver`](../src/hub.ts), [`leadingNames`, `postNames`, `Control.isMemberName`](../src/control.ts), [`channelNotification`, `channelInstructions`](../src/session.ts), [`register`](../hooks/delivery.ts).
+Source: [`agentEvent`, `agentRole`, `agentChange`, `messageOf`, `stepText`, `recipientOf`](../src/hook.ts), [`Agents`, `agentText`, `agentsLine`](../src/agents.ts), [`Session.onAgent`, `postMarked`, `postBetween`](../src/hub.ts), [`channelInstructions`](../src/session.ts).

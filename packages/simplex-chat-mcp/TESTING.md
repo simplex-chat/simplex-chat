@@ -240,7 +240,7 @@ In step 1, a packed build is laid out in the same way.
   The session server must answer `server/discover` with `Method not found` and negotiate the revision 2025-11-25.
   Claude Code 2.1.319 registers no channel for a server in the modern MCP era, 2026-07-28, so this test fails after an SDK upgrade that turns that era on.
   The tool `goal` of the session server is checked too.
-  The session server sends the agents' names of a prompt line as the channel's meta `to`, and its instructions tell Claude about messages to named agents.
+  The session server's instructions tell Claude to send a message for its agents to them.
 - `test/unit/service.test.ts`: the service.
   - The service keeps the tool approvals when the session's process registers and attaches again, and ends them when another process registers the session and when the session closes.
     It drops the session's monitors when another process registers the session, also a process with the PID of an ended process and another start time, and not when its process registers again.
@@ -341,10 +341,7 @@ In step 1, a packed build is laid out in the same way.
     A teammate's API error, in its StopFailure or in its failed idle notification, ends its message with ❌ and the error, without an alert and without a marked post of the error; a usage limit leaves it idle with one alert, in either order of the two; a teammate without a message keeps the alert.
     The board names the working named agents and teammates before the count of the other agents, without idle teammates.
     Messages and results are posted as `*@NAME:* TEXT`, each part of a long one marked, and a result that repeats the last text is not posted; a message between agents is posted as `@FROM → @TO: SUMMARY`, also when the recipient has no message, and a named agent's peer prompt gets no note.
-    A message whose leading names include an agent, in any letter case, beside mentions and the names of members or Claude, and a reply to an agent's post, also without its card, are passed as a prompt line with `to`, followed by `forwarded to @NAME` quoting the message.
-    A name of no agent, member or mention, a reaction and a reply to another post are passed to Claude without `to`; an edit is routed by its new text; a message to agents is not pushed and resumes no goal.
 - `test/unit/agents.test.ts`: the cards of agents and workflows, the runs of named agents and teammates, `named`, and `agentsLine` with the names of working agents.
-- `test/unit/delivery.test.ts`: the hooks module sends a message with `to` to each agent whose send Claude Code's permission check allows, appends Claude's copy and drops the prompt; it passes on the prompt with the context line of a send that the check asks about, denies or fails, of a refused send or of a refused copy, also in a Claude Code without `$.tool.check` or `$.session.append`, and other prompts unchanged.
 - `test/unit/hook.test.ts`: the hooks.
   - In these tests, the Stop hook reads the model of its answer from the end of a sparse 3 GiB transcript.
     It finds the model even when the answer's entry is written after the hook started.
@@ -371,14 +368,13 @@ In step 1, a packed build is laid out in the same way.
     The PostModelSwitch hook marks its model as a switch.
   - The hook tests check `toolUses` of a Stop hook, counted by the tool results with its prompt ID, also for a blank answer and after a prompt added to the turn with its own prompt ID, and without the tool uses of a later turn, `compacted` before the search for the note of PostCompact, `newContext` after `/clear` and `/resume`, the task ID of a monitor of a WebSocket at the lead's PostToolUse of `Monitor`, and none for a monitor of a command, a result without a task ID or a subagent's monitor, and the IDs of the monitors among the background tasks of the lead's Stop, also none, and nothing without the list or for a teammate.
   - The hooks send the events of a named agent and a teammate with its record at each event: its messages, report and stop in full, a teammate's StopFailure as its stop with the error type, and another agent's as the session's failure, its approved shutdown, and nothing for another structured message or without a record.
-    The lead's `SendMessage` step is `→ @TO: SUMMARY` for a named agent or a teammate of the session's records, by name in any letter case or ID, and `🔧 SendMessage` for another recipient; an agent's message to another agent of the records carries that agent's name; the hooks module's own `SendMessage` sends no step.
-    A row of Claude's copy, made by the hooks module, is no prompt.
+    The lead's `SendMessage` step is `→ @TO: SUMMARY` for a named agent or a teammate of the session's records, by name in any letter case or ID, and `🔧 SendMessage` for another recipient; an agent's message to another agent of the records carries that agent's name.
 - `test/unit/display.test.ts`: the display hook posts each batch with the session, the process and the batch, returns at once when no service runs and starts none, gives up after 1 s when the service does not answer, and loads only Node modules, `paths.ts` and `service-request.ts`.
 - `test/unit/plugin.test.ts`: the plugin files.
 - `test/unit/status-line.test.ts`: the status line command prints the model, the effort level, the context, the plan's usage and the free memory and disk, `RAM 12 GB free · disk 7.3 GB free`, in TB, GB with one decimal below 10, or MB, rounded down, with ❗️ after a part below 5% of the memory or 5 GB of disk, and after a usage of 95% or more, also in the end line.
   It reads the disk of the data folder, or of its nearest existing parent when the folder is missing, and sends neither to the service.
   It sends the effort level and the limits with the session, the process and the mark of the status line, prints its line without a service, sends nothing without either, and loads only Node modules, `paths.ts` and `service-request.ts`.
-- `test/unit/commands.test.ts`: `parseGoal`, the command menu of a session group, the leading names of a message and the names of a post's first line.
+- `test/unit/commands.test.ts`: `parseGoal` and the command menu of a session group.
 - The hooks, the session server and the service are tested with the environments of two `claude -p` runs, recorded with Claude Code 2.1.319 in `test/unit/claude-p-runs.jsonl`.
   One run has the entrypoint `claude-vscode` of a VS Code session, and the other is a plain `claude -p` run.
 
@@ -442,8 +438,6 @@ In step 1, a packed build is laid out in the same way.
   - Claude reacts with ✅ to an owner's `/goal Fix the build`, and the service passes it to the session's stream.
     After the hooks of its turn, Claude posts `↻ goal reminder` in small print as a reply to the `/goal` message, and the service passes the reminder from Claude to the stream, in reply to that message.
     After the owner turns off the group's reactions, the core refuses Claude's reaction with `feature not allowed Message reactions`, and Claude replies to `/goal clear` with `✅ Goal cleared` in small print.
-  - After a teammate's start, an owner's `@reviewer explain xyz` reaches the session's stream with `to` `reviewer`, and Claude replies `forwarded to @reviewer`, quoting it.
-    `@reviwer what about Android?` reaches the stream without `to`.
   - Hooks with a new session ID, from the process of an attached session, post in that session's group.
     After the owner approves a tool-use card, the service sends `allow` on the session's stream.
     After the owner's `/approve N all` of the next card, Claude replies `` Approved `Bash` for the rest of this session by Alice. /revoke Bash ``, and the stream gets the approved tools and `allow`.
@@ -681,35 +675,21 @@ In a session started as in step 2 above:
     - Reply `blue`: `▶️ Goal resumed` appears, `colour.txt` has `blue`, and `goal completed` follows.
     - Record the Claude Code version, the date, and whether Claude loaded the tool with ToolSearch before its first call.
 26. Named agents.
-    Pack the plugin as in step 1, extract the archive into a new folder and run `claude plugin validate` on its `package` folder: it lists the module `./delivery.ts`, its hook `prompt.submit` and its calls `$.session.append`, `$.session.send` and `$.tool.check`, and reports no file it cannot load.
-    Checks 27 to 35 run in the default permission mode.
-27. Ask Claude to start a teammate `reviewer` that reads a file and reports to Claude.
+    Ask Claude to start a teammate `reviewer` that reads a file and reports to Claude.
     The group shows `🤖 @reviewer · …`, edited with its steps, its message in full as `@reviewer: …` with the name in bold, then `idle since HH:MM UTC`.
-28. Reply to that message.
-    `forwarded to @reviewer` follows in small print, and reviewer answers.
-    While Claude is idle, Claude Code starts no turn: no opening message, no answer, and the board stays `🔴 idle`.
-    - Then ask Claude what you asked reviewer: Claude answers with your text.
-29. The group shows no `→` line for the plugin's own delivery.
-    - Ask Claude for a task with several tool calls, and reply to reviewer while Claude works: `forwarded to @reviewer` follows at once, and reviewer gets the message at Claude's next step, not at the end of Claude's turn.
-30. Send `@reviwer hi`: Claude gets it, and asks whom you meant or passes it on to reviewer.
-    - Edit it to `@reviewer hi`: it is forwarded to reviewer.
-31. Press Esc in the terminal while Claude works, then send `@reviewer hi`.
-    When Claude Code refuses the send, Claude gets the message with the context line and passes it on: the group shows `forwarded to @reviewer`, then `→ @reviewer: …`.
-32. Ask Claude to start a named background agent.
-    At its end, its message shows ✅ and its result, and `@NAME continue` resumes it with a new message.
+27. Reply to that message.
+    Claude sends it to reviewer, with the step `→ @reviewer: …`, and reviewer's answer is posted as `@reviewer: …`.
+    - Send `@reviwer hi`: Claude asks whom you meant.
+28. Ask Claude to start a named background agent.
+    At its end, its message shows ✅ and its result; `@NAME continue` reaches it through Claude, and a new message shows it working.
     - Ask Claude to shut reviewer down: its message ends with ✅.
-      `@reviewer hi` resumes it with a new message, working.
-33. Ask Claude to start an unnamed background subagent: its message is `🤖 TYPE · DESCRIPTION`, as before.
-34. With reviewer idle, stop the service: `kill $(cat /tmp/simplex-mcp-test/service.lock)`.
+      `@reviewer hi` resumes it through Claude, with a new message, working.
+29. Ask Claude to start an unnamed background subagent: its message is `🤖 TYPE · DESCRIPTION`, as before.
+30. With reviewer idle, stop the service: `kill $(cat /tmp/simplex-mcp-test/service.lock)`.
     Reviewer's message ends with ⏹️.
-    After the service starts again, a reply to reviewer's earlier message is forwarded to reviewer, and its answer is posted as `@reviewer: …` after a new message `🤖 @reviewer`.
-35. Exit Claude Code, and start it again with `--resume` of the same session.
-    Send `@reviewer hi`: Claude Code resumes reviewer, which answers, or refuses the send, and Claude passes the message on with `→ @reviewer: …`.
-36. Switch Claude Code to auto mode, and send `@reviewer hi`.
-    `forwarded to @reviewer` follows, Claude gets the message with the context line `The plugin could not send this message to reviewer (…classifier review…). Send it to them.`, and the group shows `→ @reviewer: …` in Claude's turn.
-    Record the reason of the context line and whether a dialog opened in the terminal; none is expected.
-37. Make a teammate's turn end at an API error, as with a model it may not use or a local fake API that answers 529: its message ends with ❌ and the error, with no alert, no `@NAME:` post of the error and no `⛔ Claude Code stopped` line.
+    After the service starts again, reviewer's next event posts a new message `🤖 @reviewer`, and its answer is posted as `@reviewer: …`.
+31. Make a teammate's turn end at an API error, as with a model it may not use or a local fake API that answers 529: its message ends with ❌ and the error, with no alert, no `@NAME:` post of the error and no `⛔ Claude Code stopped` line.
     At a usage limit, the alert `⛔ Teammate "NAME" stopped: …` is posted once, and its message shows it idle.
     Record from `service.log` and the hook's input which hooks ran: StopFailure with the teammate's `agent_id` and no SubagentStop, and whether the lead's prompt hook got the failed idle notification.
     - Stop the teammate from the terminal while it works: its message shows it idle; record whether a SubagentStop without `last_assistant_message` ran.
-38. Stop the service: `kill $(cat /tmp/simplex-mcp-test/service.lock)`.
+32. Stop the service: `kill $(cat /tmp/simplex-mcp-test/service.lock)`.
