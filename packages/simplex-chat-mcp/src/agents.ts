@@ -27,6 +27,7 @@ export interface End {
   tokens?: number
   steps?: number
   ms?: number
+  closed?: true
 }
 
 // spec: spec/architecture.md#agents-agents
@@ -96,10 +97,10 @@ export class Agents {
     return this.newest(id) !== undefined
   }
 
-  start(id: string, start: AgentStart, at: number): Agent {
+  start(id: string, start: AgentStart, at: number, ends = false): Agent {
     const known = this.newest(id)
-    if (known !== undefined && isNamed(known) && at - known.postedAt < liveLineMs) {
-      if (known.run.state !== "working" && newer(known, at)) {
+    if (known !== undefined && isNamed(known) && (known.run.state === "ended" ? !newer(known, at) || (ends && known.run.end.closed !== true) : at - known.postedAt < liveLineMs)) {
+      if (known.run.state === "idle" && !ends && newer(known, at)) {
         known.run = {state: "working"}
         known.startedAt = at
         known.lastEventAt = at
@@ -133,7 +134,7 @@ export class Agents {
     if (agent !== undefined && text !== "") agent.result = text
   }
 
-  text(id: string, text: string): NamedAgent | undefined {
+  newText(id: string, text: string): NamedAgent | undefined {
     const agent = this.newest(id)
     if (agent === undefined || !isNamed(agent) || text.trim() === "" || text.trim() === agent.result?.trim()) return undefined
     agent.result = text
@@ -167,7 +168,7 @@ export class Agents {
 
   endAll(now: number): Card[] {
     const ended = this.live()
-    for (const card of ended) card.run = {state: "ended", end: {status: "stopped", at: now}}
+    for (const card of ended) card.run = {state: "ended", end: {status: "stopped", at: now, closed: true}}
     return ended
   }
 

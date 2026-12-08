@@ -514,35 +514,42 @@ export class Session {
   // spec: spec/architecture.md#hub-session-readagents
   private onAgent(event: AgentEvent, at: number, now: number): void {
     const {id, agent} = event
-    if ("start" in event || !this.agents.has(id) || (agent.role !== "subagent" && !("stop" in event || "shutdown" in event))) {
-      const card = this.agents.start(id, agent, at)
-      if (card.item === undefined) this.postCard(card)
-      else void this.showCard(card, now)
-    }
-    if ("step" in event) return this.agents.step(id, event.step, at)
-    if ("report" in event) {
-      const said = this.agents.text(id, event.report)
-      if (said !== undefined) this.postMarked(said.name, event.report)
-      return this.agents.report(id, event.report)
-    }
-    if ("message" in event) {
-      const to = this.agents.named(event.message.to)
-      if (agent.role !== "subagent" && to !== undefined && to.id !== id) return this.postBetween(agent.name, to.name, event.message)
-      const said = this.agents.text(id, event.message.text)
-      if (said !== undefined) this.postMarked(said.name, event.message.text)
-      return
-    }
-    if ("stop" in event) {
-      const said = this.agents.text(id, event.stop)
-      if (said !== undefined) this.postMarked(said.name, event.stop)
-    }
-    const ended = "stop" in event ? this.agents.stop(id, event.stop, at) : "shutdown" in event ? this.agents.shutdown(id, at) : undefined
-    if (ended !== undefined) void this.showCard(ended, now)
+    const ends = "stop" in event || "shutdown" in event
+    const card = agent.role !== "subagent" || "start" in event || !this.agents.has(id) ? this.agents.start(id, agent, at, ends) : undefined
+    if (card !== undefined && card.item === undefined) this.postCard(card)
+    const shown = this.changeAgent(event, at) ?? card
+    if (shown !== undefined) void this.showCard(shown, now)
   }
 
   // spec: spec/architecture.md#hub-session-readagents
-  private postMarked(name: string, text: string): void {
-    const mark = `*@${viewName(name)}:* `
+  private changeAgent(event: AgentEvent, at: number): Agent | undefined {
+    const {id, agent} = event
+    if ("start" in event) return undefined
+    if ("step" in event) {
+      this.agents.step(id, event.step, at)
+      return undefined
+    }
+    if ("report" in event) {
+      this.postMarked(id, event.report)
+      this.agents.report(id, event.report)
+      return undefined
+    }
+    if ("message" in event) {
+      const to = this.agents.named(event.message.to)
+      if (agent.role !== "subagent" && to !== undefined && to.id !== id) this.postBetween(agent.name, to.name, event.message)
+      else this.postMarked(id, event.message.text)
+      return undefined
+    }
+    if ("shutdown" in event) return this.agents.shutdown(id, at)
+    this.postMarked(id, event.stop)
+    return this.agents.stop(id, event.stop, at)
+  }
+
+  // spec: spec/architecture.md#hub-session-readagents
+  private postMarked(id: string, text: string): void {
+    const said = this.agents.newText(id, text)
+    if (said === undefined) return
+    const mark = `*@${viewName(said.name)}:* `
     this.post(textParts(text, undefined, mark).map(part => ({text: `${mark}${part}`, priority: -1}))).catch(error => this.postRefusal(error, textLines.refused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
   }
 
@@ -556,7 +563,7 @@ export class Session {
   private async readAgents(): Promise<void> {
     await Promise.all(this.agents.live().map(card => (card.kind === "agent" ? this.readAgent(card) : this.readWorkflow(card))))
     const now = Date.now()
-    for (const card of this.agents.live()) if (now - card.postedAt >= liveLineMs) card.run = {state: "ended", end: {status: "stopped", at: now}}
+    for (const card of this.agents.live()) if (now - card.postedAt >= liveLineMs) card.run = {state: "ended", end: {status: "stopped", at: now, closed: true}}
     for (const card of this.agents.all()) void this.showCard(card, now)
   }
 

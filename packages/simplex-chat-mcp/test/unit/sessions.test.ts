@@ -4257,6 +4257,24 @@ describe("named agents", () => {
     expect(chat.sent.filter(({live}) => live)).toMatchObject(["!- 🤖 @reviewer · Review the diff!\n!- 0 steps · 0:00!", "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!"].map(text => ({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text}, priority: -1}]})))
   })
 
+  it("posts a new progress message for a finished named agent resumed by a newer event, as for a subagent, and for a teammate's turn end after its message was closed at 23 hours, and none for a turn end after a shutdown", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000)
+    await session.turn({id: id1, at: 1_000, agent: {id: "n1", agent: mapper, start: true}})
+    await session.turn({id: id1, at: 2_000, agent: {id: "n1", agent: mapper, stop: "Planned."}})
+    await session.turn({id: id1, at: 3_000, agent: {id: "n1", agent: mapper, step: {id: "s1", text: "📖 Read plan.md"}}})
+    await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, start: true}})
+    await session.turn({id: id1, at: 4_000, agent: {id: "t1", agent: reviewer, shutdown: true}})
+    await session.turn({id: id1, at: 5_000, agent: {id: "t1", agent: reviewer, stop: "Bye."}})
+    await session.turn({id: id1, at: 1_000, agent: {id: "t2", agent: tester, start: true}})
+    now.mockReturnValue(1_000 + 23 * 3_600_000)
+    await session["readAgents"]()
+    await session.turn({id: id1, at: 2_000 + 23 * 3_600_000, agent: {id: "t2", agent: tester, stop: "Tests pass."}})
+    expect(chat.sent.filter(({live}) => live).map(({messages: [{msgContent}]}) => msgContent.text.split("\n")[0])).toEqual(["!- 🤖 @a2a-plan · Plan the protocol!", "!- 🤖 @a2a-plan · Plan the protocol!", "!- 🤖 @reviewer · Review the diff!", "!- 🤖 @tester · Run the tests!", "!- 🤖 @tester · Run the tests!"])
+  })
+
   it("edits an idle teammate's progress message in place, and a working one as new", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
@@ -4268,7 +4286,7 @@ describe("named agents", () => {
     now.mockReturnValue(13_000)
     await session.turn({id: id1, at: 13_000, agent: {id: "t1", agent: reviewer, step: {id: "s1", text: "📖 Read hub.ts"}}})
     await until(() => chat.updatePriorities.length === 2)
-    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- idle since 00:00 UTC · 0 steps!", "!- 0 steps · 0:00!"])
+    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- idle since 00:00 UTC · 0 steps!", "!- 1 step · 0:00 · now: 📖 Read hub.ts!"])
     expect(chat.updatePriorities.map(({asNew}) => asNew === true)).toEqual([false, true])
   })
 
