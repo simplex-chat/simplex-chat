@@ -143,6 +143,10 @@ badgeBTCPayTests = describe "badge btcpay adapter" $ do
     it "reads the store's rate for the coin against the catalog's currency" testFakeRate
     it "refuses a failed read, a missing pair, a rate with errors, a null rate and a rate at or below 0" testFakeRateRefusals
     it "reads the speed policy an invoice was made under, whatever the configuration says now" testFakeInvoicePolicy
+  describe "the methods it takes now, against the fake Greenfield" $ do
+    it "reports Bitcoin and Monero while the store enables them and the server reports them available, asking with the api key" testFakeMethodsNow
+    it "leaves out a method whose wallet the server reports unavailable" testFakeMethodWalletDown
+    it "fails while either read fails" testFakeMethodsFail
   describe "the list pass against the fake Greenfield" $ do
     it "returns the invoices whose state moved and omits the one that did not" testFakeListMoved
     it "bounds the request at 72 hours plus one invoice window" testFakeListWindow
@@ -1024,6 +1028,25 @@ testFakeRateRefusals = withProvider $ \fake p -> do
   refusedFor [rateEntry "BTC_USD" [] Nothing] "no rate"
   refusedFor [rateEntry "BTC_USD" [] (Just "0")] "not above 0"
   refusedFor [rateEntry "BTC_USD" [] (Just "-108000.12")] "not above 0"
+
+testFakeMethodsNow :: IO ()
+testFakeMethodsNow = withProvider $ \fake p -> do
+  pMethodsNow p `shouldReturn` Right [SPMCrypto CCBtc, SPMCrypto CCXmr]
+  asked <- filter ((== ["api", "v1", "server", "info"]) . frPath) <$> fakeRequests fake
+  map (lookup hAuthorization . frHeaders) asked `shouldBe` [Just ("token " <> TE.encodeUtf8 fakeApiKey)]
+
+testFakeMethodWalletDown :: IO ()
+testFakeMethodWalletDown = withProvider $ \fake p -> do
+  useServerInfoFixture fake "server-info-xmr-wallet-down"
+  pMethodsNow p `shouldReturn` Right [SPMCrypto CCBtc]
+
+testFakeMethodsFail :: IO ()
+testFakeMethodsFail = withProvider $ \fake p -> do
+  failNextCalls fake 1 503
+  pMethodsNow p >>= (`shouldSatisfy` namesInError "read store payment methods failed: HTTP 503")
+  failAfterCalls 1 fake 1 503
+  pMethodsNow p >>= (`shouldSatisfy` namesInError "read server info failed: HTTP 503")
+  pMethodsNow p `shouldReturn` Right [SPMCrypto CCBtc, SPMCrypto CCXmr]
 
 testFakeInvoicePolicy :: IO ()
 testFakeInvoicePolicy = withFakeBTCPay $ \fake -> do

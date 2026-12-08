@@ -1162,7 +1162,8 @@ stubProvider ref =
         record ref (StubRate cc)
         ssRate <$> readIORef ref,
       pVerifyWebhook = \_ hdrs body -> fmap WEPayment <$> verifyRecording ref hdrs body,
-      pPayers = Nothing
+      pPayers = Nothing,
+      pMethodsNow = pure $ Right [SPMCrypto CCBtc, SPMCrypto CCXmr]
     }
 
 -- | 'pVerifyWebhook' is pure by design, so recording its arguments needs 'unsafePerformIO',
@@ -1376,7 +1377,8 @@ siteConfigJson codesOnly key namesKey = Just $ J.object ["stripePublishableKey" 
           "resolver" J..= resolverAddr,
           "sponsor" J..= sponsorAddr,
           "tld" J..= ("testing" :: Text),
-          "termStart" J..= (1798761600 :: Int)
+          "termStart" J..= (1798761600 :: Int),
+          "methods" J..= ([] :: [Text])
         ]
           <> ["stripePublishableKey" J..= k | Just k <- [namesKey]]
 

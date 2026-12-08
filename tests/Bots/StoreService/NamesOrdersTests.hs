@@ -141,7 +141,7 @@ import StoreService.Providers.BitcoinNode (payerHashes, scriptHash)
 import StoreService.Poller (cleanupInterval, cleanupReadsPerPass, cleanupUnpaid, drainHints, newPollerEnv, newReadHints, queueReadHint, runOnePass, unpaidRetention)
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Service (runSaleCmd)
-import StoreService.Providers (Funded (..), OrderDraft (..), PaymentSignal (..), Provider (..), ProviderError (..), ProviderInvoice (..))
+import StoreService.Providers (Funded (..), OrderDraft (..), PaymentSignal (..), Provider (..), ProviderError (..), ProviderInvoice (..), checkMethods)
 import StoreService.Sanctions (ListedAddress (..), ListedHash (..), Sanctions (..), SanctionsList (..), Screening (..), newSanctions, parseSanctions, sanctionsPass, screenOwner)
 import StoreService.Store.Invoices (CreateError (..), InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), OverdueInvoice (..), createInvoiceRows, getInvoice, getInvoiceByProviderRef, overdueInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, newWaiters)
@@ -237,6 +237,9 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "runs the day's cleanup again at the next pass when reading its orders fails" testCleanupReadFails
     it "answers 503 for a name invoice while names are off, cancelling nothing" testNamesOff
     it "makes a name invoice with a names provider and a badge invoice with a badges provider, and refuses a name order without a names provider while badges sell" testOrdersUseTheirProductsProviders
+  describe "payment methods" $ do
+    it "answers names.methods in the config, without a method whose invoice call failed until a check reports it again" testConfigMethods
+    it "makes a provider's methods unavailable when its check fails or leaves them out, and available when it reports them" testMethodChecks
   describe "codes only" $ do
     it "answers a name invoice 403 codes_only after its format and signature checks, reaching no provider and writing nothing" testInvoiceCodesOnly
     it "sells a badge as before" testBadgeCodesOnly
@@ -526,8 +529,9 @@ withOrdersOn cOpenStore via action = cOpenStore >>= \cStore -> withFakeEthNode $
     staticDir <- prepareStaticDir root
     Right unavailable <- readUnavailable (Just $ root <> "/unavailable.txt")
     sanctions <- newSanctions (Just $ root <> "/sanctioned-addresses.txt")
+    methods <- newTVarIO [SPMCrypto CCBtc, SPMCrypto CCXmr, SPMCard CPStripe]
     let cfg = (testServiceConfig staticDir True) {btcpay = Just testBTCPayConfig, names = Just (testNamesConfig cNode)}
-        cOrders = OrdersEnv {oeStore = cStore, oeConfig = testNamesConfig cNode, oeContracts = ct, oeTurns = turns, oePhases = phases, oeNow = readIORef cClock, oeReport = \_ -> pure (), oeUnavailable = unavailable, oeSanctions = sanctions, oeSale = sale}
+        cOrders = OrdersEnv {oeStore = cStore, oeConfig = testNamesConfig cNode, oeContracts = ct, oeTurns = turns, oePhases = phases, oeNow = readIORef cClock, oeReport = \_ -> pure (), oeUnavailable = unavailable, oeSanctions = sanctions, oeSale = sale, oeMethods = methods}
         crypto = via $ freshRefs (stubProvider cStub)
         card = via $ freshRefs (stubProvider cStub) {pProvider = PPStripe}
     waiters <- newWaiters
@@ -2187,6 +2191,32 @@ testBadgeCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx@Ct
   stubCalls (cStub ctx) >>= \case
     [StubCreate method OrderDraft {odReference}] -> (method, Just (J.String odReference)) `shouldBe` (btc, (`fieldOf` "invoiceId") =<< view)
     other -> expectationFailure ("provider calls: " <> show other)
+
+testConfigMethods :: IO ()
+testConfigMethods = withOrdersVia refusingCard $ \ctx@Ctx {cClient, cStub, cOrders = OrdersEnv {oeMethods}} -> do
+  let methodsShown = configMethods . responseBody <$> webGet cClient "/api/config"
+  methodsShown `shouldReturn` Just ["btc", "xmr", "card"]
+  placeOrder ctx aliceOrder {oMethod = "card"} `shouldReturn` refusedWith 503 "provider_unavailable"
+  methodsShown `shouldReturn` Just ["btc", "xmr"]
+  checkMethods [stubProvider cStub, (stubProvider cStub) {pProvider = PPStripe, pMethodsNow = pure $ Right [SPMCard CPStripe]}] oeMethods
+  methodsShown `shouldReturn` Just ["btc", "xmr", "card"]
+  where
+    refusingCard p = case pProvider p of
+      PPStripe -> p {pCreateInvoice = \_ _ -> pure $ Left $ ProviderError "refused"}
+      _ -> p
+    configMethods body = case J.decode body of
+      Just (J.Object o) | Just (J.Object n) <- KM.lookup "names" o, Just (J.Success ms) <- J.fromJSON <$> KM.lookup "methods" n -> Just (ms :: [Text])
+      _ -> Nothing
+
+testMethodChecks :: IO ()
+testMethodChecks = withOrders $ \Ctx {cStub, cOrders = OrdersEnv {oeMethods}} -> do
+  let crypto answer = (stubProvider cStub) {pMethodsNow = pure answer}
+      card answer = (stubProvider cStub) {pProvider = PPStripe, pMethodsNow = pure answer}
+      checked providers = checkMethods providers oeMethods >> readTVarIO oeMethods
+  checked [crypto (Right [btc]), card (Left $ ProviderError "down")] `shouldReturn` [btc]
+  checked [crypto (Left $ ProviderError "down"), card (Right [SPMCard CPStripe])] `shouldReturn` [SPMCard CPStripe]
+  checked [crypto (Right [btc, SPMCrypto CCXmr]), card (Right [SPMCard CPStripe])] `shouldReturn` [btc, SPMCrypto CCXmr, SPMCard CPStripe]
+  checked [] `shouldReturn` []
 
 testOrdersUseTheirProductsProviders :: IO ()
 testOrdersUseTheirProductsProviders = withOrders $ \ctx0@Ctx {cStore} -> do

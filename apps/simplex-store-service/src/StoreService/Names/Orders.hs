@@ -47,7 +47,7 @@ module StoreService.Names.Orders
   )
 where
 
-import Control.Concurrent.STM (atomically)
+import Control.Concurrent.STM (TVar, atomically)
 import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (forM, unless, when)
@@ -65,6 +65,7 @@ import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Data.Word (Word64)
 import Simplex.Chat.Badges.Code (NameLength, nameLength)
+import Simplex.Chat.PaymentService.Types (ServicePaymentMethod)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
@@ -102,12 +103,13 @@ data OrdersEnv = OrdersEnv
     oeReport :: Text -> IO (),
     oeUnavailable :: Unavailable,
     oeSanctions :: Maybe Sanctions,
-    oeSale :: SaleState
+    oeSale :: SaleState,
+    oeMethods :: TVar [ServicePaymentMethod]
   }
 
 ordersEnv :: NamesEnv -> OrdersEnv
-ordersEnv NamesEnv {neStore, neConfig, neContracts, neTurns, nePhases, neReport, neUnavailable, neSanctions, neSale} =
-  OrdersEnv {oeStore = neStore, oeConfig = neConfig, oeContracts = neContracts, oeTurns = neTurns, oePhases = nePhases, oeNow = currentSecond, oeReport = neReport, oeUnavailable = neUnavailable, oeSanctions = neSanctions, oeSale = neSale}
+ordersEnv NamesEnv {neStore, neConfig, neContracts, neTurns, nePhases, neReport, neUnavailable, neSanctions, neSale, neMethods} =
+  OrdersEnv {oeStore = neStore, oeConfig = neConfig, oeContracts = neContracts, oeTurns = neTurns, oePhases = nePhases, oeNow = currentSecond, oeReport = neReport, oeUnavailable = neUnavailable, oeSanctions = neSanctions, oeSale = neSale, oeMethods = neMethods}
 {-# INLINE ordersEnv #-}
 
 -- | The fields both kinds of order carry, with the owner's signature over them.

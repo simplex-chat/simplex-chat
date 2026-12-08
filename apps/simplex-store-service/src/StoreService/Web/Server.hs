@@ -93,7 +93,8 @@ data NamesSite = NamesSite
     tld :: Text,
     termStart :: SystemSeconds,
     sale :: Maybe SaleView,
-    stripePublishableKey :: Maybe Text
+    stripePublishableKey :: Maybe Text,
+    methods :: [ServicePaymentMethod]
   }
 
 data SaleView = SaleView
@@ -209,7 +210,8 @@ siteConfig st orders_ ServiceConfig {names, stripe} = do
   where
     namesSite NamesConfig {nCodesOnly, nTLD, nTermStart, nSale, nStripe, nChain = ChainConfig {cChainId, cResolver, cSponsor}} = do
       sale <- mapM saleView nSale
-      pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale, stripePublishableKey = sPublishableKey <$> nStripe}
+      methods <- maybe (pure []) (readTVarIO . oeMethods) orders_
+      pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale, stripePublishableKey = sPublishableKey <$> nStripe, methods}
     saleView sc@SaleConfig {scStart} = do
       now <- maybe getCurrentTime oeNow orders_
       kept <- maybe (pure Nothing) (readTVarIO . ssView . oeSale) orders_

@@ -212,8 +212,8 @@ wait for a slot and all its reads within 10 seconds; past that it names its chai
 
 The BTCPay API key needs four permissions, each scoped to the one store:
 `cancreateinvoice` and `canviewinvoices` for checkout and the poller,
-`canviewstoresettings` to log the store's live payment methods at startup and to read the store's
-rates for late crypto credits, and
+`canviewstoresettings` to log the store's live payment methods at startup, to check them for the
+names page every 15 seconds, and to read the store's rates for late crypto credits, and
 `canmodifyinvoices` so `POST /api/invoice/:id/cancel` can invalidate an invoice at BTCPay
 rather than only in this store.
 
@@ -318,12 +318,24 @@ cannot be tried on it one after another, and the buyer starts a new checkout. Ad
 Dashboard too, such as blocking a card fingerprint or IP address that has failed several times.
 
 Both pages read `publishable_key` from `GET /api/config`, which every port answers with
-`{"stripePublishableKey": "pk_…" | null, "names": {"codesOnly", "chainId", "resolver", "sponsor", "tld", "termStart", "stripePublishableKey"} | null}`, so the ini is the only place
+`{"stripePublishableKey": "pk_…" | null, "names": {"codesOnly", "chainId", "resolver", "sponsor", "tld", "termStart", "stripePublishableKey", "methods"} | null}`, so the ini is the only place
 the key is set and the built pages are served as they are. The badges site's key is `[stripe]`'s;
 the names page's is `names.stripePublishableKey`, `[names_stripe]`'s, absent without that section. With no `[stripe]` section the key is
 `null` and the page shows its development stand-in card form. The dev mock
 (`web/mock/server.py`) answers the same route from `$STRIPE_PUBLISHABLE_KEY`, since it runs
 without an ini.
+
+`names.methods` lists the payment methods of name orders that can take a payment now, of `card`,
+`btc` and `xmr`, and the names page offers only those. A method without its `[names_btcpay]` or
+`[names_stripe]` section is never listed. Every 15 seconds the service checks each of the two
+providers: BTCPay's store must enable the method (`GET payment-methods`, the `canviewstoresettings`
+permission above) and its server must not report it unavailable (`GET /api/v1/server/info`, which any
+API key reads: a Bitcoin node not synced, or the Monero plugin's wallet not answering), and Stripe must
+list payment intents. A failed check leaves the provider's methods out until a check succeeds, and a
+name invoice the provider fails to create leaves its method out until the next check. Each change is
+logged: `payments: btc cannot take payments: <reason>` as a warning, and `payments: btc takes payments
+again` at note. Listed from the start are the methods of both sections, so a restart offers them until
+its first check, as before.
 
 `POST /webhooks/stripe` verifies `Stripe-Signature` against `webhook_secret` and queues a
 read, the same hint-only role as `POST /webhooks/btcpay`: the poller carries authority, so

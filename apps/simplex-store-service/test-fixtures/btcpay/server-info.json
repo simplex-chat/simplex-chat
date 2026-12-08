@@ -1,0 +1,37 @@
+{
+  "_fixture": "GET /api/v1/server/info -- ServerInfoData, from BTCPay v2.4.5's source (GreenfieldServerInfoController, BTCPayServer.Client/Models/ServerInfoData.cs, NBXSyncSummaryProvider) and the Monero plugin v1.4.0's (MoneroSyncSummaryProvider, MoneroRpcProvider.MoneroLikeSummary). NOT captured from a live instance; replace `response` with a recorded body and rewrite this line.",
+  "response": {
+    "version": "2.4.5",
+    "onion": null,
+    "supportedPaymentMethods": ["BTC-CHAIN", "BTC-LN", "XMR-CHAIN"],
+    "fullySynched": true,
+    "syncStatus": [
+      {
+        "paymentMethodId": "BTC-CHAIN",
+        "chainHeight": 925000,
+        "syncHeight": 925000,
+        "nodeInformation": {
+          "headers": 925000,
+          "blocks": 925000,
+          "verificationProgress": 0.9999987
+        },
+        "available": true
+      },
+      {
+        "paymentMethodId": "XMR-CHAIN",
+        "summary": {
+          "synced": true,
+          "currentHeight": 3540000,
+          "walletHeight": 3540000,
+          "targetHeight": 3540000,
+          "updatedAt": "2026-12-08T22:00:00Z",
+          "daemonAvailable": true,
+          "daemonVersion": "0.18.4.3",
+          "restricted": false,
+          "walletAvailable": true
+        },
+        "available": true
+      }
+    ]
+  }
+}

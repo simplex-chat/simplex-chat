@@ -64,7 +64,7 @@ import StoreService.Names.View (addressText)
 import StoreService.Names.Worker (CloseRefusal (..), Closed (..), closeRegistration, newWorker, runEndedSweep, runMonthEnds, runUnregisteredAlerts, runWorkers)
 import StoreService.Options
 import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk, peReport, peSanctions), newPollerEnv, newReadHints, runPoller, runScreening)
-import StoreService.Providers (Provider (pProvider))
+import StoreService.Providers (Provider (pProvider), runMethodChecks)
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Providers.Stripe (stripeProvider)
 import StoreService.Sanctions (Sanctions, newSanctions, runSanctionsReads)
@@ -379,9 +379,9 @@ logNamePolicy NamesConfig {nCommunity} ct =
 
 -- | The workers resume every registration in their phases, and the ended sweep and the terms fetch run at the start and then hourly.
 namesLanes :: TVar UTCTime -> TVar UTCTime -> NamesEnv -> IO [IO ()]
-namesLanes monthPassAt endedPassAt ne@NamesEnv {neContracts, neSender, neRecords} = do
+namesLanes monthPassAt endedPassAt ne@NamesEnv {neContracts, neSender, neRecords, neProviders, neMethods} = do
   worker <- newWorker (ordersEnv ne) neSender
-  pure [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts]
+  pure [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts, runMethodChecks neProviders neMethods]
 
 seedServiceCatalog :: DBStore -> IO ()
 seedServiceCatalog st = do

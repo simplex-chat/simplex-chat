@@ -138,7 +138,8 @@ stripeProvider cfg = do
         pListOpen = listOpen env,
         pCurrentRate = Nothing,
         pVerifyWebhook = verifyStripeSig (sWebhookSecret cfg),
-        pPayers = Nothing
+        pPayers = Nothing,
+        pMethodsNow = ([SPMCard CPStripe] <$) <$> stripeApi env "check intents" methodGet ["v1", "payment_intents"] [("limit", Just "1")] Nothing
       }
 
 listOpen :: StripeEnv -> IO (Either ProviderError ListPass)

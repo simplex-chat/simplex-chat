@@ -281,6 +281,13 @@ newtype GStoreMethod = GStoreMethod {gsmId :: Text}
 instance J.FromJSON GStoreMethod where
   parseJSON = J.withObject "store payment method" $ \o -> GStoreMethod <$> o J..: "paymentMethodId"
 
+newtype GServerInfo = GServerInfo {gsiSyncStatus :: [(Text, Bool)]}
+
+instance J.FromJSON GServerInfo where
+  parseJSON = J.withObject "server info" $ \o -> GServerInfo <$> (mapM syncStatus . fromMaybe [] =<< o J..:? "syncStatus")
+    where
+      syncStatus = J.withObject "sync status" $ \s -> (,) <$> s J..: "paymentMethodId" <*> s J..: "available"
+
 data GEvent = GEvent {geType :: Text, geInvoiceId :: Text}
   deriving (Show)
 
@@ -303,7 +310,8 @@ btcpayProvider cfg = do
         pListOpen = listOpen env,
         pCurrentRate = Just (currentRate env),
         pVerifyWebhook = \_ hdrs body -> fmap WEPayment <$> verifyBTCPaySig (bWebhookSecret cfg) hdrs body,
-        pPayers = invoicePayers env <$> bNode cfg
+        pPayers = invoicePayers env <$> bNode cfg,
+        pMethodsNow = methodsNow env
       }
 
 invoicePayers :: BTCPayEnv -> NodeConfig -> Text -> UTCTime -> IO (Either ProviderError (Maybe [ListedHash]))
@@ -321,23 +329,35 @@ invoicePayers env@BTCPayEnv {beCfg, beManager} node ref since =
 
 -- enabledOnly returns only enabled methods, so the boot log shows what the store can actually use.
 logStoreMethods :: BTCPayEnv -> IO ()
-logStoreMethods env@BTCPayEnv {beCfg} = do
-  r <- greenfield env what methodGet ["payment-methods"] [("enabledOnly", Just "true")] Nothing
-  case r >>= decodeAnswer what of
+logStoreMethods env@BTCPayEnv {beCfg} =
+  enabledMethods env >>= \case
     Left e -> do
       logWarn ("btcpay: could not read the payment methods of store " <> bStoreId beCfg <> ": " <> providerErrorText e)
       logNote ("btcpay: this build offers " <> T.intercalate ", " knownMethodIds)
-    Right ms -> do
-      let enabled = map gsmId ms
-          missing = filter (`notElem` enabled) knownMethodIds
+    Right enabled -> do
+      let missing = filter (`notElem` enabled) knownMethodIds
       logNote ("btcpay: store " <> bStoreId beCfg <> " has enabled " <> T.intercalate ", " enabled)
       unless (null missing) $
         logError $
           "btcpay: this build offers "
             <> T.intercalate ", " missing
             <> ", which the store has not enabled; every checkout on those will be refused"
+
+enabledMethods :: BTCPayEnv -> IO (Either ProviderError [Text])
+enabledMethods env = (>>= fmap (map gsmId) . decodeAnswer what) <$> greenfield env what methodGet ["payment-methods"] [("enabledOnly", Just "true")] Nothing
   where
     what = "read store payment methods"
+
+methodsNow :: BTCPayEnv -> IO (Either ProviderError [ServicePaymentMethod])
+methodsNow env = do
+  enabled <- enabledMethods env
+  synced <- (>>= decodeAnswer what) <$> greenfieldAt env what methodGet ["server", "info"] [] Nothing
+  pure $ do
+    ids <- enabled
+    GServerInfo {gsiSyncStatus} <- synced
+    pure [SPMCrypto cc | (methodId, cc) <- methodCurrencies, methodId `elem` ids, lookup methodId gsiSyncStatus /= Just False]
+  where
+    what = "read server info"
 
 createInvoice :: BTCPayEnv -> ServicePaymentMethod -> OrderDraft -> IO (Either ProviderError ProviderInvoice)
 createInvoice env@BTCPayEnv {beCfg} spm OrderDraft {odAmount, odCurrency, odReference} =
@@ -614,7 +634,10 @@ verifyBTCPaySig secret hdrs body = do
       if geType `elem` actedOnEventTypes then Just geInvoiceId else Nothing
 
 greenfield :: BTCPayEnv -> Text -> Method -> [Text] -> Query -> Maybe J.Value -> IO (Either ProviderError LB.ByteString)
-greenfield BTCPayEnv {beCfg, beManager} what verb segments query body =
+greenfield env what verb segments = greenfieldAt env what verb ("stores" : bStoreId (beCfg env) : segments)
+
+greenfieldAt :: BTCPayEnv -> Text -> Method -> [Text] -> Query -> Maybe J.Value -> IO (Either ProviderError LB.ByteString)
+greenfieldAt BTCPayEnv {beCfg, beManager} what verb segments query body =
   snd <$> providerCall beManager (bTimeoutMicros beCfg) what url asked
   where
     asked req =
@@ -629,7 +652,7 @@ greenfield BTCPayEnv {beCfg, beManager} what verb segments query body =
         }
     url =
       T.dropWhileEnd (== '/') (bHost beCfg)
-        <> "/api/v1/stores/"
-        <> T.intercalate "/" (map escape (bStoreId beCfg : segments))
+        <> "/api/v1/"
+        <> T.intercalate "/" (map escape segments)
         <> TE.decodeUtf8 (renderQuery True query)
     escape = TE.decodeUtf8 . urlEncode False . TE.encodeUtf8

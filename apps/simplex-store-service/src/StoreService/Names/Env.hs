@@ -2,8 +2,10 @@
 
 module StoreService.Names.Env (NamesEnv (..), newNamesEnv) where
 
+import Control.Concurrent.STM (TVar, newTVarIO)
 import Data.Text (Text)
 import Simplex.Chat.Controller (ChatController (..))
+import Simplex.Chat.PaymentService.Types (ServicePaymentMethod)
 import Simplex.Chat.Types (User)
 import Simplex.Messaging.Agent.Store.Common (DBStore)
 import StoreService.Config (NamesConfig (..))
@@ -16,7 +18,7 @@ import StoreService.Names.Sale (SaleState, newSaleState)
 import StoreService.Names.Sender (Sender, newSender)
 import StoreService.Names.Turns (Turns)
 import StoreService.Names.Unavailable (Unavailable)
-import StoreService.Providers (Provider)
+import StoreService.Providers (Provider (..), providerMethods)
 import StoreService.Sanctions (Sanctions)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Waiters (Waiters)
@@ -34,6 +36,7 @@ data NamesEnv = NamesEnv
     neRecords :: Records,
     neWaiters :: Waiters,
     neProviders :: [Provider],
+    neMethods :: TVar [ServicePaymentMethod],
     neReport :: Text -> IO (),
     neUnavailable :: Unavailable,
     neSanctions :: Maybe Sanctions,
@@ -48,4 +51,5 @@ newNamesEnv neChat@ChatController {random} neUser neConfig@NamesConfig {nTLD, nC
   neSender <- newSender random chain neStore currentSecond
   neRecords <- newRecords neStore neTurns neContracts neSender nTLD nRecordEditsPerYear currentSecond
   neSale <- newSaleState
-  pure NamesEnv {neChat, neUser, neConfig, neStore, nePhases, neTurns, neContracts, neProfiles, neSender, neRecords, neWaiters, neProviders, neReport, neUnavailable, neSanctions, neSale}
+  neMethods <- newTVarIO $ concatMap (providerMethods . pProvider) neProviders
+  pure NamesEnv {neChat, neUser, neConfig, neStore, nePhases, neTurns, neContracts, neProfiles, neSender, neRecords, neWaiters, neProviders, neMethods, neReport, neUnavailable, neSanctions, neSale}

@@ -33,10 +33,19 @@ module StoreService.Providers
     expiresItself,
     Provider (..),
     providerNamed,
+    providerMethods,
+    checkMethods,
+    runMethodChecks,
+    methodFailed,
   )
 where
 
+import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (forConcurrently)
+import Control.Concurrent.STM (TVar, atomically, swapTVar)
 import Control.Exception (try)
+import Control.Logger.Simple (logError, logNote, logWarn)
+import Control.Monad (forM_, forever, when)
 import Control.Monad.Except (ExceptT (..))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
@@ -51,9 +60,10 @@ import Data.Time.Clock (NominalDiffTime, UTCTime)
 import Network.HTTP.Client (HttpException, Manager, Request, Response (..), brReadSome, parseRequest, withResponse)
 import Network.HTTP.Types (Status (..))
 import Network.HTTP.Types.Header (Header)
-import Simplex.Chat.PaymentService.Types (CryptoCurrency (..), CurrencyAmount (..), PaymentProvider (..), ServicePaymentDestination, ServicePaymentMethod)
+import Simplex.Chat.PaymentService.Types (CardProvider (..), CryptoCurrency (..), CurrencyAmount (..), PaymentProvider (..), ServicePaymentDestination, ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Store.DB (FromField (..), ToField (..), fromTextField_)
-import Simplex.Messaging.Util (AnyError (..), safeDecodeUtf8, tryAllOwnErrors', tshow)
+import Simplex.Messaging.Encoding.String (textEncode)
+import Simplex.Messaging.Util (AnyError (..), catchOwn', safeDecodeUtf8, stateTVar', tryAllOwnErrors', tshow)
 import StoreService.Sanctions (ListedHash)
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
@@ -258,8 +268,44 @@ data Provider = Provider
     -- | Nothing for a provider of card payments, which needs no rate.
     pCurrentRate :: Maybe (CryptoCurrency -> IO (Either ProviderError Rate)),
     pVerifyWebhook :: UTCTime -> [Header] -> ByteString -> Either WebhookError (Maybe WebhookEvent),
-    pPayers :: Maybe (Text -> UTCTime -> IO (Either ProviderError (Maybe [ListedHash])))
+    pPayers :: Maybe (Text -> UTCTime -> IO (Either ProviderError (Maybe [ListedHash]))),
+    pMethodsNow :: IO (Either ProviderError [ServicePaymentMethod])
   }
 
 providerNamed :: [Provider] -> PaymentProvider -> Maybe Provider
 providerNamed providers provider = find ((== provider) . pProvider) providers
+
+providerMethods :: PaymentProvider -> [ServicePaymentMethod]
+providerMethods = \case
+  PPStripe -> [SPMCard CPStripe]
+  PPCrypto -> [SPMCrypto CCBtc, SPMCrypto CCXmr]
+  _ -> []
+
+methodCheckMicros :: Int
+methodCheckMicros = 15 * 1000000
+
+runMethodChecks :: [Provider] -> TVar [ServicePaymentMethod] -> IO ()
+runMethodChecks providers available = forever $ do
+  checkMethods providers available `catchOwn'` \e -> logError ("payments: the method check failed; the next check will run: " <> tshow e)
+  threadDelay methodCheckMicros
+
+checkMethods :: [Provider] -> TVar [ServicePaymentMethod] -> IO ()
+checkMethods providers available = do
+  checked <- concat <$> forConcurrently providers (\p -> methodStates (pProvider p) <$> pMethodsNow p)
+  before <- atomically $ swapTVar available [m | (m, Nothing) <- checked]
+  forM_ checked $ \case
+    (m, Just why) | m `elem` before -> logWarn ("payments: " <> textEncode m <> " cannot take payments: " <> why)
+    (m, Nothing) | m `notElem` before -> logNote ("payments: " <> textEncode m <> " takes payments again")
+    _ -> pure ()
+  where
+    methodStates provider answer = [(m, unavailable m answer) | m <- providerMethods provider]
+    unavailable m = \case
+      Left e -> Just (providerErrorText e)
+      Right ms
+        | m `elem` ms -> Nothing
+        | otherwise -> Just "its provider does not offer it now"
+
+methodFailed :: TVar [ServicePaymentMethod] -> ServicePaymentMethod -> IO ()
+methodFailed available m = do
+  was <- atomically $ stateTVar' available $ \ms -> (m `elem` ms, filter (/= m) ms)
+  when was $ logWarn ("payments: " <> textEncode m <> " cannot take payments until the next check, as an invoice call failed")

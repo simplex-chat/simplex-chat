@@ -81,6 +81,8 @@ badgeStripeTests = describe "badge stripe adapter" $ do
     it "walks starting_after across pages, gathering every intent" testFakeListPages
     it "records an anomaly when a page ends with no cursor id" testFakeListCursorGap
     it "aborts the whole pass on a 429" testFakeList429
+  describe "the methods it takes now" $
+    it "reports card while Stripe lists intents, and fails while it answers an error" testFakeMethodsNow
   describe "verifying the webhook signature" $ do
     it "accepts a signed succeeded event and names its intent" testWebhookVerifies
     it "answers a valid but unhandled event with no intent" testWebhookUnhandled
@@ -411,6 +413,13 @@ testFakeList429 :: IO ()
 testFakeList429 = withProvider $ \fake p -> do
   failNextCalls fake 1 429
   pListOpen p >>= (`shouldSatisfy` namesInError "429")
+
+testFakeMethodsNow :: IO ()
+testFakeMethodsNow = withProvider $ \fake p -> do
+  pMethodsNow p `shouldReturn` Right [SPMCard CPStripe]
+  failNextCalls fake 1 500
+  pMethodsNow p >>= (`shouldSatisfy` namesInError "check intents failed: HTTP 500")
+  pMethodsNow p `shouldReturn` Right [SPMCard CPStripe]
 
 testWebhookVerifies :: IO ()
 testWebhookVerifies = withProvider $ \fake p -> do
