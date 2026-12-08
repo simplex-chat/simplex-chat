@@ -15,7 +15,7 @@ import SimpleXChat
 // Spec: spec/client/chat-view.md#FramedCIVoiceView
 struct FramedCIVoiceView: View {
     @EnvironmentObject var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     @ObservedObject var chat: Chat
     var chatItem: ChatItem
     let recordingFile: CIFile?
@@ -36,7 +36,7 @@ struct FramedCIVoiceView: View {
                 chatItem: chatItem,
                 recordingFile: recordingFile,
                 recordingTime: TimeInterval(duration),
-                showBackground: terminal,
+                showBackground: chatLayout == .terminal,
                 seek: $seek,
                 audioPlayer: $audioPlayer,
                 playbackState: $playbackState,
@@ -55,10 +55,10 @@ struct FramedCIVoiceView: View {
                 playbackSlider()
             }
         }
-        .padding(.top, terminal ? terminalCardTopGap(chatItem) : 6)
-        .padding(.leading, terminal ? chatItemTextPadding : 6)
-        .padding(.trailing, terminal ? 0 : 12)
-        .padding(.bottom, terminal ? 0 : chatItem.content.text.isEmpty ? 10 : 0)
+        .padding(.top, chatLayout == .terminal ? terminalCardTopGap(chatItem) : 6)
+        .padding(.leading, chatLayout == .terminal ? chatItemTextPadding : 6)
+        .padding(.trailing, chatLayout == .terminal ? 0 : 12)
+        .padding(.bottom, chatLayout == .terminal ? 0 : chatItem.content.text.isEmpty ? 10 : 0)
     }
     
     private func playbackSlider() -> some View {

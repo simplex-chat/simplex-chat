@@ -57,7 +57,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-val LocalTerminalLayout = staticCompositionLocalOf { false }
+val LocalChatLayout = staticCompositionLocalOf<ChatLayoutMode> { ChatLayoutMode.Classic }
 val LocalBubbleLayout = staticCompositionLocalOf { false }
 
 val TERMINAL_BLOCK_TOP_GAP = 5.75.sp
@@ -77,7 +77,7 @@ const val INTER_LINE_HEIGHT = 3408f / 2816f
 private val CHAT_LINE_HEIGHT_STYLE = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None)
 
 @Composable
-fun usesChatTypography(): Boolean = LocalTerminalLayout.current || LocalBubbleLayout.current
+fun usesChatTypography(): Boolean = LocalChatLayout.current == ChatLayoutMode.Terminal || LocalBubbleLayout.current
 
 @Composable
 fun chatTextStyle(fontSize: TextUnit, color: Color = messageTextColor()): TextStyle =
@@ -136,19 +136,19 @@ private val ChatItem.channelIsSender: Boolean get() =
   chatDir is CIDirection.ChannelRcv || (chatDir is CIDirection.GroupSnd && meta.showGroupAsSender)
 
 fun terminalRowGap(item: ChatItem, older: ChatItem?, separated: Boolean, largeGap: Boolean, hasSenderRow: Boolean): TextUnit =
-  if (older != null && !separated && (largeGap || hasSenderRow || !item.isOneLine || !older.isOneLine)) TERMINAL_PARAGRAPH_GAP else 0.sp
+  if (older != null && !separated && (largeGap || hasSenderRow || !item.isOneLine(ChatLayoutMode.Terminal) || !older.isOneLine(ChatLayoutMode.Terminal))) TERMINAL_PARAGRAPH_GAP else 0.sp
 
 fun terminalTextTop(item: ChatItem): TextUnit = when {
-  item.cardAboveText || item.hasQuoteOrHeader && item.startsWithCard -> if (item.startsWithEmptyLines) 0.sp else TERMINAL_PARAGRAPH_GAP
-  item.hasQuoteOrHeader && item.startsWithHeading -> TERMINAL_LEVEL_STEP
+  item.cardAboveText || item.hasQuoteOrHeader(ChatLayoutMode.Terminal) && item.startsWithCard -> if (item.startsWithEmptyLines) 0.sp else TERMINAL_PARAGRAPH_GAP
+  item.hasQuoteOrHeader(ChatLayoutMode.Terminal) && item.startsWithHeading -> TERMINAL_LEVEL_STEP
   else -> 0.sp
 }
 
 fun terminalCardTop(item: ChatItem): TextUnit =
-  if (item.hasQuoteOrHeader) TERMINAL_PARAGRAPH_GAP else 0.sp
+  if (item.hasQuoteOrHeader(ChatLayoutMode.Terminal)) TERMINAL_PARAGRAPH_GAP else 0.sp
 
 fun terminalQuoteTop(item: ChatItem): TextUnit =
-  if (item.isReport || item.meta.itemDeleted != null || item.meta.isLive) TERMINAL_PARAGRAPH_GAP else 0.sp
+  if (item.isReport || item.meta.itemDeleted != null) TERMINAL_PARAGRAPH_GAP else 0.sp
 
 fun terminalReactionsGap(item: ChatItem): TextUnit =
   if (item.reactions.isNotEmpty()) TERMINAL_PARAGRAPH_GAP else 0.sp
@@ -160,11 +160,11 @@ fun terminalShowsStatus(status: CIStatus, showTimestamp: Boolean): Boolean = whe
   else -> true
 }
 
-val ChatItem.isOneLine: Boolean get() =
-  textAtItemTop && markdownBlocks == null && '\n' !in content.text
+fun ChatItem.isOneLine(layout: ChatLayoutMode): Boolean =
+  textAtItemTop(layout) && markdownBlocks == null && '\n' !in content.text
 
-private val ChatItem.textAtItemTop: Boolean get() =
-  textOnly && !hasQuoteOrHeader
+private fun ChatItem.textAtItemTop(layout: ChatLayoutMode): Boolean =
+  textOnly && !hasQuoteOrHeader(layout)
 
 private val ChatItem.cardAboveText: Boolean get() =
   quotedItem != null || !textOnly
@@ -257,7 +257,7 @@ fun Modifier.inlineIcon(): Modifier =
 
 @Composable
 fun ItemWithMeta(meta: @Composable () -> Unit, overlayMeta: (@Composable () -> Unit)? = null, metaReserved: Boolean = false, endButton: (@Composable () -> Unit)? = null, gapBelowCard: Dp = 0.dp, content: @Composable (inlineMeta: (@Composable () -> Unit)?) -> Unit) {
-  if (LocalTerminalLayout.current) {
+  if (LocalChatLayout.current == ChatLayoutMode.Terminal) {
     TerminalMetaLayout(metaReserved, hasOverlay = overlayMeta != null, gapBelowCard) {
       content(null)
       listOfNotNull(meta, overlayMeta, endButton).forEach { m ->

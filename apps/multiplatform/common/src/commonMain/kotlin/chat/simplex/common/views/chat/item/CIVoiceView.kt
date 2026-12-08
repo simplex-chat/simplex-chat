@@ -44,11 +44,11 @@ fun CIVoiceView(
   receiveFile: (Long) -> Unit,
 ) {
   val sizeMultiplier = if (smallView) voiceMessageSizeBasedOnSquareSize(36f) / 56f else 1f
-  val classicWithText = hasText && !LocalTerminalLayout.current
+  val classicWithText = hasText && LocalChatLayout.current != ChatLayoutMode.Terminal
   val padding = when {
     smallView -> PaddingValues()
     classicWithText -> PaddingValues(top = 14.sp.toDp() * sizeMultiplier, bottom = 14.sp.toDp() * sizeMultiplier, start = 6.sp.toDp() * sizeMultiplier, end = 6.sp.toDp() * sizeMultiplier)
-    LocalTerminalLayout.current -> PaddingValues(start = CHAT_ITEM_TEXT_PADDING, top = terminalCardTop(ci).toDp())
+    LocalChatLayout.current == ChatLayoutMode.Terminal -> PaddingValues(start = CHAT_ITEM_TEXT_PADDING, top = terminalCardTop(ci).toDp())
     else -> PaddingValues(top = 4.sp.toDp() * sizeMultiplier, bottom = 6.sp.toDp() * sizeMultiplier)
   }
   Row(
@@ -195,7 +195,7 @@ private fun VoiceLayout(
         Slider(if (ci.chatDir.sent) sentColor else receivedColor)
       }
     }
-    sent && !LocalTerminalLayout.current -> {
+    sent && LocalChatLayout.current != ChatLayoutMode.Terminal -> {
       Column(horizontalAlignment = Alignment.End) {
         Row {
           Row(Modifier.weight(1f, false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
@@ -263,9 +263,9 @@ private fun PlayPauseButton(
   longClick: () -> Unit,
   icon: ImageResource = MR.images.ic_play_arrow_filled,
 ) {
-  val terminal = LocalTerminalLayout.current
-  val sentColor = if (terminal) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.sentMessage
-  val receivedColor = if (terminal) MaterialTheme.appColors.receivedQuote else MaterialTheme.appColors.receivedMessage
+  val layout = LocalChatLayout.current
+  val sentColor = if (layout == ChatLayoutMode.Terminal) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.sentMessage
+  val receivedColor = if (layout == ChatLayoutMode.Terminal) MaterialTheme.appColors.receivedQuote else MaterialTheme.appColors.receivedMessage
   Surface(
     Modifier.drawRingModifier(angle, strokeColor, strokeWidth),
     color = if (sent) sentColor else receivedColor,
@@ -349,9 +349,9 @@ private fun FileStatusIcon(
   longClick: () -> Unit,
   onClick: () -> Unit,
 ) {
-  val terminal = LocalTerminalLayout.current
-  val sentColor = if (terminal) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.sentMessage
-  val receivedColor = if (terminal) MaterialTheme.appColors.receivedQuote else MaterialTheme.appColors.receivedMessage
+  val layout = LocalChatLayout.current
+  val sentColor = if (layout == ChatLayoutMode.Terminal) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.sentMessage
+  val receivedColor = if (layout == ChatLayoutMode.Terminal) MaterialTheme.appColors.receivedQuote else MaterialTheme.appColors.receivedMessage
   Surface(
     color = if (sent) sentColor else receivedColor,
     shape = MaterialTheme.shapes.small.copy(CornerSize(percent = 50)),

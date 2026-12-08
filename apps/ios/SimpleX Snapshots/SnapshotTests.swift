@@ -181,11 +181,20 @@ final class SnapshotTests: XCTestCase {
             let largeGap = !item.chatDir.sameDirection(older.chatDir) || item.meta.itemTs.timeIntervalSince(older.meta.itemTs) > 60
             return (sender: sender, gap: terminalRowGap(item, older, separated: false, largeGap: largeGap, hasSenderRow: sender), card: terminalItemStartsWithCard(item, revealed: true))
         }
-        XCTAssertEqual(items.map(\.isOneLine), [false, true, true, true, true, true, true, false, true, true, false, true, false, false])
+        XCTAssertEqual(items.map { $0.isOneLine(layout: .terminal) }, [false, true, true, true, true, true, true, false, true, true, false, true, false, false])
         XCTAssertEqual(rows.map { $0.sender }, [true, true, false, false, true, false, true, false, true, true, true, false, true])
         XCTAssertEqual(rows.map { $0.gap }, [p, p, 0, 0, p, 0, p, p, p, p, p, p, p])
         XCTAssertEqual(rows.map { $0.card }, [false, false, false, false, false, false, false, false, false, true, true, true, false])
         XCTAssertEqual(items.suffix(2).map(terminalTextTopGap), [p, 0])
+        let live = items.map { item in
+            var live = item
+            live.meta.itemLive = true
+            return live
+        }
+        XCTAssertEqual(live.map(terminalTextTopGap), items.map(terminalTextTopGap))
+        XCTAssertEqual(live.map(terminalCardTopGap), items.map(terminalCardTopGap))
+        XCTAssertEqual(live.map { terminalItemStartsWithCard($0, revealed: true) }, items.map { terminalItemStartsWithCard($0, revealed: true) })
+        XCTAssertEqual(live.map { $0.isOneLine(layout: .terminal) }, items.map { $0.isOneLine(layout: .terminal) })
         let edges = SnapshotFixtures().spacingEdgeItems()
         XCTAssertEqual(edges.map { terminalItemStartsWithCard($0, revealed: true) }, [true, false, true, true])
         XCTAssertEqual(edges.suffix(3).map(terminalTextTopGap), [0, 0, 0])
@@ -837,6 +846,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(TerminalChainAddresses_Previews.self, allSizes: true),
         SnapshotScene(TerminalDeleted_Previews.self),
         SnapshotScene(TerminalDeletedRoundness_Previews.self),
+        SnapshotScene(TerminalLive_Previews.self, allSizes: true),
         SnapshotScene(TerminalMedia_Previews.self),
         SnapshotScene(TerminalNames_Previews.self, allSizes: true),
         SnapshotScene(TerminalOverviewChannel_Previews.self),
@@ -1124,6 +1134,12 @@ struct TerminalPriority_Previews: PreviewProvider {
     }
 }
 
+struct TerminalLive_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().live()
+    }
+}
+
 struct ClassicChainAddresses_Previews: PreviewProvider {
     static var previews: some View {
         SnapshotFixtures().chainAddresses(terminal: false)
@@ -1322,7 +1338,7 @@ private struct ChatRows: View {
             contentFilter: .constant(nil),
             closeKeyboardAndRun: { $0() }
         )
-        .environment(\.terminalLayout, terminal)
+        .environment(\.chatLayout, terminal ? .terminal : .classic)
     }
 }
 
@@ -1641,12 +1657,12 @@ private final class SnapshotFixtures {
         previewDate.addingTimeInterval(minutes * 60)
     }
 
-    private func msg(_ dir: CIDirection, _ text: String, _ minutes: Double, quote: CIQuote? = nil, reactions: [CIReactionCount] = [], content: MsgContent? = nil, file: CIFile? = nil, priority: Int? = nil) -> ChatItem {
+    private func msg(_ dir: CIDirection, _ text: String, _ minutes: Double, quote: CIQuote? = nil, reactions: [CIReactionCount] = [], content: MsgContent? = nil, file: CIFile? = nil, status: CIStatus? = nil, live: Bool = false, priority: Int? = nil) -> ChatItem {
         let parsed = markdown[text]
         let mc = content ?? .text(text)
         return ChatItem(
             chatDir: dir,
-            meta: CIMeta.getSample(id(), ts(minutes), text, dir.sent ? .sndSent(sndProgress: .complete) : .rcvRead, priority: priority),
+            meta: CIMeta.getSample(id(), ts(minutes), text, status ?? (dir.sent ? .sndSent(sndProgress: .complete) : .rcvRead), itemLive: live, priority: priority),
             content: dir.sent ? .sndMsgContent(msgContent: mc) : .rcvMsgContent(msgContent: mc),
             formattedText: parsed?.formattedText,
             markdownBlocks: parsed?.markdownBlocks,
@@ -1744,9 +1760,22 @@ private final class SnapshotFixtures {
 
     func priority(terminal: Bool) -> some View {
         chatRows(direct, [
-            msg(.directRcv, "Tests passed: 211", -10, priority: 1),
-            msg(.directSnd, "Deployed to staging", -9, priority: 1)
+            msg(.directRcv, "Tests passed: 211", -10, status: .rcvNew, priority: 1),
+            msg(.directRcv, "Build is green", -9, priority: 1),
+            msg(.directRcv, "Starting the release", -8, status: .rcvNew),
+            msg(.directSnd, "Deployed to staging", -7, priority: 1),
+            msg(.directRcv, "Tests failed: 2", -6, status: .rcvNew, priority: 1),
+            msg(.directRcv, "Fixing them now", -6 + 20.0 / 60, status: .rcvNew)
         ], terminal: terminal)
+    }
+
+    func live() -> some View {
+        chatRows(teamChat, [
+            msg(.groupRcv(groupMember: alice), "Checking the build", -10, live: true),
+            msg(.groupRcv(groupMember: bob), "Running the tests", -8, live: true),
+            msg(.groupRcv(groupMember: bob), "Tests started", -8 + 20.0 / 60),
+            msg(.groupRcv(groupMember: alice), "The build is green", -6)
+        ], terminal: true)
     }
 
     func rightToLeft() -> some View {
