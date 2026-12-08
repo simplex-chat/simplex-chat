@@ -258,7 +258,7 @@ data Provider = Provider
     -- | Nothing for a provider of card payments, which needs no rate.
     pCurrentRate :: Maybe (CryptoCurrency -> IO (Either ProviderError Rate)),
     pVerifyWebhook :: UTCTime -> [Header] -> ByteString -> Either WebhookError (Maybe WebhookEvent),
-    pPayers :: Maybe (Text -> IO (Either ProviderError [ListedHash]))
+    pPayers :: Maybe (Text -> UTCTime -> IO (Either ProviderError [ListedHash]))
   }
 
 providerNamed :: [Provider] -> PaymentProvider -> Maybe Provider

@@ -619,6 +619,7 @@ ALTER TABLE @invoices ADD COLUMN screening_since TIMESTAMPTZ;
 ALTER TABLE @invoices ADD COLUMN screened_at TIMESTAMPTZ;
 ALTER TABLE @invoices ADD COLUMN sanctions_read_at TIMESTAMPTZ;
 ALTER TABLE @invoices ADD COLUMN held_for TEXT;
+CREATE INDEX @idx_invoices_screening ON @invoices(screening_since) WHERE screening_since IS NOT NULL AND screened_at IS NULL;
 |]
 
 down_m20261207_payer_screening :: Text
@@ -626,6 +627,7 @@ down_m20261207_payer_screening =
   withPrefix
     servicePrefix
     [r|
+DROP INDEX @idx_invoices_screening;
 ALTER TABLE @invoices DROP COLUMN held_for;
 ALTER TABLE @invoices DROP COLUMN sanctions_read_at;
 ALTER TABLE @invoices DROP COLUMN screened_at;

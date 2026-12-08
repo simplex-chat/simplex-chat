@@ -15,6 +15,8 @@ module StoreService.Poller
     drainHints,
     passDue,
     runPoller,
+    runScreening,
+    screenPass,
     passDelay,
     SkipOwner (..),
     skipOwner,
@@ -45,9 +47,11 @@ import StoreService.Sanctions (ListedAddress (..), Sanctions, Screening (..), sc
 import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), byKind, currentSecond, getInvoice, getInvoiceByProviderRef, overdueInvoices, paymentHolds, productKind, screeningInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, publishPayment, waitingCount, waitingCountSTM)
 import Control.Applicative ((<|>))
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (filterM, foldM, forM_, forever, unless, void, when)
+import Data.Containers.ListUtils (nubOrd)
 import Data.List (partition, sortOn)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
@@ -145,7 +149,7 @@ data PollerEnv = PollerEnv
     peRates :: TMap (PaymentProvider, CryptoCurrency) (Either ProviderError Rate),
     peSanctions :: Maybe Sanctions,
     peReport :: Text -> IO (),
-    peScreenAlerted :: TVar Bool
+    peScreenAlerted :: TVar (Set Text)
   }
 
 newPollerEnv :: DBStore -> Waiters -> Maybe Phases -> ReadHints -> [Provider] -> [Provider] -> PollConfig -> IO PollerEnv
@@ -160,7 +164,7 @@ newPollerEnv peStore peWaiters pePhases peHints peProviders peNameProviders pePo
   peCreditedAt <- newTVarIO Nothing
   peCreditPassAt <- newTVarIO =<< currentSecond
   peRates <- TM.emptyIO
-  peScreenAlerted <- newTVarIO False
+  peScreenAlerted <- newTVarIO S.empty
   pure PollerEnv {peStore, peWaiters, pePhases, peHints, peProviders, peNameProviders, pePoll, peSkipped, peListedAt, peListedOk, peStrayEvery = strayListInterval, peCancelFailed, peReadFailed, peCleanedAt, peCleanupLeft, peCreditedAt, peCreditPassAt, peRates, peSanctions = Nothing, peReport = \_ -> pure (), peScreenAlerted}
 
 -- | Read providers before the sweep, and leave out of the sweep every invoice whose read or settlement failed,
@@ -210,7 +214,6 @@ runPass env@PollerEnv {peStore} = do
     )
       `catchOwn'` \e -> logError ("badge poller: the sweep failed; the next pass will run: " <> tshow e)
   creditPass env now `catchOwn'` \e -> logError ("names: the late credit pass failed; the next pass will run: " <> tshow e)
-  screenPass env now `catchOwn'` \e -> logError ("payments: the payer screening pass failed; the next pass will run: " <> tshow e)
   cleanupUnpaid env now
 
 passProvider :: Provider -> IO Provider
@@ -341,37 +344,40 @@ settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peNameProviders, peSanc
       | before == after = pure ()
       | otherwise = logNote ("badge poller: order " <> ref <> " " <> tshow before <> " -> " <> tshow after)
 
+runScreening :: PollerEnv -> IO ()
+runScreening env = forever $ do
+  (currentSecond >>= screenPass env) `catchOwn'` \e -> logError ("payments: the payer screening pass failed; the next pass will run: " <> tshow e)
+  threadDelay screeningInterval
+
+screeningInterval :: Int
+screeningInterval = 5 * 1000000
+
 screenPass :: PollerEnv -> UTCTime -> IO ()
 screenPass env@PollerEnv {peStore, pePhases, peSanctions, peReport, peScreenAlerted} now = do
   waiting <- screeningInvoices peStore
-  unread <- catMaybes <$> mapM screenOne waiting
-  alert <- atomically $ do
-    alerted <- readTVar peScreenAlerted
-    writeTVar peScreenAlerted (not (null unread))
-    pure $ not alerted && not (null unread)
-  forM_ (take 1 unread) $ \e -> when alert $ do
-    let msg = "payments: " <> tshow (length unread) <> " paid invoice(s) wait for payer screening, as their payers cannot be read: " <> e
-    logError msg
-    peReport msg
+  unread <- catMaybes <$> mapM (\i -> screenOne i `catchOwn'` \e -> pure (Just $ unreadOf i $ tshow e)) waiting
+  new <- atomically $ do
+    seen <- readTVar peScreenAlerted
+    writeTVar peScreenAlerted $ S.fromList unread
+    pure $ filter (`S.notMember` seen) unread
+  forM_ new $ \msg -> logError msg >> peReport msg
   where
-    screenOne (invId, kind, provider, ref) = case pPayers =<< accountProvider env (kind, provider) of
-      Nothing -> pure $ Just $ "invoice " <> ref <> ": its provider reads no payers"
+    unreadOf (_, _, _, ref, _) reason = "payments: invoice " <> ref <> " waits for payer screening, as its payers cannot be read: " <> reason
+    screenOne i@(invId, kind, provider, ref, createdAt) = case pPayers =<< accountProvider env (kind, provider) of
+      Nothing -> pure $ Just $ unreadOf i "its provider reads no payers"
       Just payers ->
-        payers ref >>= \case
-          Left e -> pure $ Just $ "invoice " <> ref <> ": " <> providerErrorText e
+        payers ref createdAt >>= \case
+          Left e -> pure $ Just $ unreadOf i $ providerErrorText e
           Right hashes -> do
-            screening <- screenHashes peSanctions hashes
-            finished <- finishScreening peStore pePhases invId screening now
-            when finished $ case screening of
-              Listed listed -> do
-                let msg = "payments: invoice " <> ref <> " was paid from a listed address, so its " <> held kind <> ": " <> T.intercalate "; " [laAddress <> ": " <> laEntries | ListedAddress {laAddress, laEntries} <- listed]
-                logError msg
-                peReport msg
-              Screened _ -> logNote ("payments: the payers of invoice " <> ref <> " are not listed, so its product is released")
+            (listsAt, screening) <- screenHashes peSanctions hashes
+            finishScreening peStore pePhases invId listsAt screening now >>= mapM_ (reported ref screening)
             pure Nothing
-    held = \case
-      IKName -> "name order is held and the name is free"
-      IKBadge -> "badge code is not issued"
+    reported ref screening outcome = case screening of
+      Listed listed -> do
+        let msg = "payments: invoice " <> ref <> " was paid from a listed address, so " <> outcome <> ": " <> T.intercalate "; " (nubOrd [laAddress <> ": " <> laEntries | ListedAddress {laAddress, laEntries} <- listed])
+        logError msg
+        peReport msg
+      Screened _ -> logNote ("payments: the payers of invoice " <> ref <> " are not listed, so " <> outcome)
 
 serveHint :: PollerEnv -> Text -> IO ()
 serveHint env ref = do

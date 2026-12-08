@@ -395,7 +395,7 @@ the service's operators.
 |---|---|
 | `POST /api/invoice` | `{invoiceId, badgeType, months, amount, currency, expiresAt}` plus a destination: `clientSecret` for a card, or `address`, `cryptoAmount`, `cryptoCurrency`. Refuses with `code_conflict`, `catalog_changed`, `bad_request`, `provider_unavailable` or `rate_limited`. |
 | `GET /api/invoice/:id` | `{status, badgeType, months, amount, currency, expiresAt}` and the same destination — no `invoiceId`, since the caller already has it — plus `amountPaid`, `cryptoAmountPaid`, `cryptoAmountDue`, `paidInFull`, `settledAt` and `requiredConfirmations` once each has a value, and `screening: true` on a paid invoice whose product is not released: its payers are being screened, or one of them is listed (Sanctioned addresses). The page shows such an invoice as confirming and reads it again every 5 seconds. Never the code, which this service has never seen. |
-| `GET /api/invoice/:id?wait=<status>&seenPaid=<figure>&seenFull=<0\|1>` | The same, held for up to 30 seconds while the invoice's status is still `<status>` **and** its payment is the one the caller says it has rendered. `wait=paid` and any value that is not a status answer at once, since neither can change. A status the caller has not seen, or a payment it has not seen, answers at once — the provider's verdict counts as much as the figure, because Monero reports an invoice as confirming while its figures are still zero. A request that omits `seenPaid` holds on the status alone. |
+| `GET /api/invoice/:id?wait=<status>&seenPaid=<figure>&seenFull=<0\|1>` | The same, held for up to 30 seconds while the invoice's status is still `<status>` **and** its payment is the one the caller says it has rendered. `wait=paid` and any value that is not a status answer at once; a paid invoice changes only by losing `screening`, which the page reads again every 5 seconds. A status the caller has not seen, or a payment it has not seen, answers at once — the provider's verdict counts as much as the figure, because Monero reports an invoice as confirming while its figures are still zero. A request that omits `seenPaid` holds on the status alone. |
 | `POST /api/invoice/:id/cancel` | Invalidates an open invoice at the provider and expires it here. Refuses a settled or expired one with `not_open`, and one that already holds a payment with `funded`. The provider is told first, and a payment landing in between does not keep the invoice open: nothing can reach that address any more, so the row is expired either way and the poller settles or reports what arrived. |
 | `POST /webhooks/btcpay` | Verifies `BTCPay-Sig` over the bytes as received and queues a read. A hint only: the poller is what carries authority, so an unverified or unreadable delivery costs nothing but a log line. |
 | `POST /webhooks/stripe` | Verifies `Stripe-Signature` over the bytes as received and queues a read. The card lane's equivalent of the row above, and a hint just the same: the poller carries authority, so an unverified or unreadable delivery costs nothing but a log line. |
@@ -1335,15 +1335,20 @@ list's sources it was screened against, `sanctions_read_at`.
 The payers of a name or badge invoice paid in Bitcoin are screened once the payment settles, when
 the BTCPay section sets `node_rpc_url`, `node_rpc_user` and `node_rpc_password` (a Bitcoin Core
 JSON-RPC endpoint with basic auth, https or http on loopback) and `[sanctions] addresses_file` is
-set. The service reads the invoice's payments from BTCPay, finds each transaction in the last 50
-blocks with `getblock`, reads its inputs' spent output scripts with `getrawtransaction` verbosity 2,
-and matches their key or script hashes. Until then the invoice is paid and `screening_since` is set;
-a name order is in phase `screening`, holding its name, and a badge code is not paid. Unlisted payers
-release the product: the name order is queued and the badge code is paid. A listed payer holds it:
-the name order is in phase `held`, not live, and its name is free; the badge code stays unpaid; the
-invoice records `held_for` and the group is told. The pages show both as payment received. Each
-screened invoice records `screened_at` and the list's read time, `sanctions_read_at`. Payers that
-cannot be read are retried each pass and told to the group once while they last.
+set; with the file set, a BTCPay section without a node is warned about at startup and told to the
+group. Every 5 seconds the service reads the payments of each invoice under screening from BTCPay
+and each transaction from the node: from `getrawtransaction` when the node holds it, unmined with the
+outputs it spends read by `gettxout`, or otherwise in a block found by `getblock` back to two hours
+before the invoice was created, then its inputs' spent output scripts by `getrawtransaction`
+verbosity 2. It matches their key or script hashes. Until then the invoice is paid and
+`screening_since` is set; a name order is in phase `screening`, holding its name, an order taken at
+settlement is credited nothing, and a badge code is not paid. Unlisted payers release the product:
+the name order is queued, the taken order is credited its price, and the badge code is paid. A
+listed payer holds it: the name order is in phase `held`, not live, and its name is free; a taken
+order and a badge code get nothing; the invoice records `held_for` and the group is told. The views
+show a held order as `screening`, and the pages show both as payment received. Each screened
+invoice records `screened_at` and the list's read time, `sanctions_read_at`. Payers that cannot be
+read are retried each pass, and each invoice's reason is told to the group once while it lasts.
 
 A file that is missing, unreadable, not UTF-8, without a source line or with a malformed line leaves
 the last list read in use. Such a file, a source read more than 2 days ago, one of ofac, seco and uk

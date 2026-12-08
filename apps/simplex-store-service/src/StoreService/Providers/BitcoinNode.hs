@@ -1,4 +1,5 @@
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -6,11 +7,11 @@
 module StoreService.Providers.BitcoinNode
   ( scriptHash,
     payerHashes,
-    maxBlocksBack,
   )
 where
 
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
+import Control.Monad.IO.Class (liftIO)
 import Crypto.Hash (Digest, RIPEMD160 (..), SHA256 (..), hashWith)
 import Data.Aeson ((.:), (.:?), (.=))
 import qualified Data.Aeson as J
@@ -20,10 +21,13 @@ import qualified Data.ByteArray.Encoding as BAE
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import Data.Containers.ListUtils (nubOrd)
-import Data.Maybe (catMaybes, mapMaybe)
+import Data.Int (Int64)
+import Data.Maybe (catMaybes, fromMaybe, mapMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
+import Data.Time.Clock (UTCTime)
+import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Network.HTTP.Client (Manager, Request (..), RequestBody (..), applyBasicAuth)
 import Simplex.Messaging.Util (tshow)
 import StoreService.Config (NodeConfig (..))
@@ -44,28 +48,35 @@ scriptHash s
     hash160 :: ByteString -> ByteString
     hash160 = BA.convert . (hashWith RIPEMD160 :: ByteString -> Digest RIPEMD160) . BA.convert . (hashWith SHA256 :: ByteString -> Digest SHA256)
 
-payerHashes :: Manager -> Int -> NodeConfig -> [Text] -> IO (Either ProviderError [ListedHash])
-payerHashes manager micros node txids = runExceptT $ concat <$> mapM inputHashes (nubOrd txids)
+payerHashes :: Manager -> Int -> NodeConfig -> UTCTime -> [Text] -> IO (Either ProviderError [ListedHash])
+payerHashes manager micros node since txids = runExceptT $ concat <$> mapM inputHashes (nubOrd txids)
   where
     call :: Text -> [J.Value] -> ExceptT ProviderError IO J.Value
     call rpcMethod params = ExceptT $ rpc manager micros node rpcMethod params
     parsed :: Text -> (J.Value -> JT.Parser a) -> J.Value -> ExceptT ProviderError IO a
     parsed what p = either (\e -> throwError $ ProviderError $ "bitcoin node " <> what <> ": " <> T.pack e) pure . JT.parseEither p
     inputHashes txid = do
-      tip <- call "getbestblockhash" [] >>= parsed "getbestblockhash" J.parseJSON
-      block <- blockOf txid tip maxBlocksBack
-      tx <- call "getrawtransaction" [J.String txid, J.Number 2, J.String block]
-      scripts <- parsed "getrawtransaction" prevoutScripts tx
+      known <- liftIO $ rpc manager micros node "getrawtransaction" [J.String txid, J.Number 1]
+      scripts <- case known of
+        Right tx | Right (block_, inputs) <- JT.parseEither knownTx tx -> maybe (mapM (spentScript txid) inputs) (blockScripts txid) block_
+        _ -> call "getbestblockhash" [] >>= parsed "getbestblockhash" J.parseJSON >>= blockOf txid >>= blockScripts txid
       mapMaybe scriptHash <$> mapM hexScript scripts
-    blockOf txid hash n
-      | n <= 0 = throwError $ ProviderError $ "bitcoin node: transaction " <> txid <> " is in none of the last " <> tshow maxBlocksBack <> " blocks"
-      | otherwise = do
-          (txs, previous) <- call "getblock" [J.String hash, J.Number 1] >>= parsed "getblock" blockTxs
-          if txid `elem` txs
-            then pure hash
-            else maybe (throwError $ ProviderError $ "bitcoin node: transaction " <> txid <> " is in no block") (\p -> blockOf txid p (n - 1 :: Int)) previous
-    blockTxs :: J.Value -> JT.Parser ([Text], Maybe Text)
-    blockTxs = J.withObject "block" $ \o -> (,) <$> o .: "tx" <*> o .:? "previousblockhash"
+    blockScripts txid block = call "getrawtransaction" [J.String txid, J.Number 2, J.String block] >>= parsed "getrawtransaction" prevoutScripts
+    spentScript txid (spent, n) =
+      call "gettxout" [J.String spent, J.Number (fromIntegral n), J.Bool False] >>= \case
+        J.Null -> throwError $ ProviderError $ "bitcoin node: transaction " <> txid <> " spends an output the chain does not hold yet; it is screened once mined"
+        out -> parsed "gettxout" (J.withObject "output" $ \o -> o .: "scriptPubKey" >>= J.withObject "scriptPubKey" (.: "hex")) out
+    blockOf txid hash = do
+      (txs, time, previous) <- call "getblock" [J.String hash, J.Number 1] >>= parsed "getblock" blockTxs
+      if
+        | txid `elem` txs -> pure hash
+        | time < earliest -> throwError $ ProviderError $ "bitcoin node: transaction " <> txid <> " is in no block since its invoice was created"
+        | otherwise -> maybe (throwError $ ProviderError $ "bitcoin node: transaction " <> txid <> " is in no block") (blockOf txid) previous
+    earliest = floor (utcTimeToPOSIXSeconds since) - blockTimeSlack
+    knownTx :: J.Value -> JT.Parser (Maybe Text, [(Text, Int)])
+    knownTx = J.withObject "transaction" $ \o -> (,) <$> o .:? "blockhash" <*> (o .: "vin" >>= mapM (J.withObject "input" $ \i -> (,) <$> i .: "txid" <*> i .: "vout"))
+    blockTxs :: J.Value -> JT.Parser ([Text], Int64, Maybe Text)
+    blockTxs = J.withObject "block" $ \o -> (,,) <$> o .: "tx" <*> o .: "time" <*> o .:? "previousblockhash"
     prevoutScripts = J.withObject "transaction" $ \o -> o .: "vin" >>= fmap catMaybes . mapM vinScript
     vinScript = J.withObject "input" $ \i ->
       (i .:? "coinbase" :: JT.Parser (Maybe J.Value)) >>= \case
@@ -89,10 +100,10 @@ rpc manager micros NodeConfig {ncUrl, ncUser, ncPassword} rpcMethod params =
             requestBody = RequestBodyLBS $ J.encode $ J.object ["jsonrpc" .= ("1.0" :: Text), "id" .= ("store" :: Text), "method" .= rpcMethod, "params" .= params]
           }
     answer body = decodeAnswer what body >>= \o -> case JT.parseEither reply o of
-      Right (Just result, _) -> Right result
-      Right (Nothing, err) -> Left $ ProviderError $ what <> " failed: " <> maybe "no result" tshow err
+      Right (Just err, _) -> Left $ ProviderError $ what <> " failed: " <> tshow err
+      Right (Nothing, result) -> Right result
       Left e -> Left $ ProviderError $ what <> ": " <> T.pack e
-    reply = J.withObject "reply" $ \o -> (,) <$> o .:? "result" <*> (o .:? "error" :: JT.Parser (Maybe J.Value))
+    reply = J.withObject "reply" $ \o -> (,) <$> (o .:? "error" :: JT.Parser (Maybe J.Value)) <*> (fromMaybe J.Null <$> o .:? "result")
 
-maxBlocksBack :: Int
-maxBlocksBack = 50
+blockTimeSlack :: Int64
+blockTimeSlack = 2 * 3600

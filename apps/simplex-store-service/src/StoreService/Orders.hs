@@ -33,6 +33,7 @@ import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (forM_, unless, when)
 import Data.ByteString (ByteString)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Functor ((<&>))
 import Data.Int (Int64)
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
@@ -97,7 +98,7 @@ data Product = PBadge (Maybe ByteString) | PName NameRegistrationOrder
 
 -- | A name order's change at settlement: its new version; money received after it closed, which stays unpaid and is credited to its balance;
 -- or an order closed because another live order holds its commitment, or its owner and name. The text is the provider's reference of the order's invoice.
-data NameOutcome = NOWritten RegistrationId Int64 | NOLate Text | NOLiveOrderExists Text | NOTaken Text | NOReversed Text
+data NameOutcome = NOWritten RegistrationId Int64 | NOLate Text | NOLiveOrderExists Text | NOTaken Text Bool | NOReversed Text
 
 data SettledMoney = SMNone | SMHeld | SMNewPayment
   deriving (Eq)
@@ -135,7 +136,7 @@ settleOrderAs release st waiters phases invId@(InvoiceId invText) signal now' = 
       NOWritten rid v -> (publishRegistration phases (rid, v), pure ())
       NOLate ref -> (pure (), latePayment ref)
       NOLiveOrderExists ref -> (pure (), liveOrderExists ref)
-      NOTaken ref -> (pure (), takenAtSettlement ref)
+      NOTaken ref credited -> (pure (), takenAtSettlement ref credited)
       NOReversed ref -> (pure (), reversedAtSettlement ref)
     now = truncateToSecond now'
     at = truncateToSecond (settledInstant signal now)
@@ -229,11 +230,12 @@ nameSettled db settledPhase ref before after money r@NameRegistrationOrder {nrId
                 held <- isJust <$> labelHolder db nrLabelHash
                 queued <- if held then pure Nothing else queueSettled db r settledPhase now
                 let taken = isNothing queued
+                    credited = settledPhase /= OScreening
                 maybe (updateRegistration db r {nrPhase = OTaken now} now) pure queued >>= \case
                   Written v -> do
                     setSettledAt db nrId paidAt
-                    when taken $ creditBalance db nrId nrPrice now
-                    pure $ NOWritten nrId v : [NOTaken ref | taken]
+                    when (taken && credited) $ creditBalance db nrId nrPrice now
+                    pure $ NOWritten nrId v : [NOTaken ref credited | taken]
                   NotLive -> pure [NOLate ref]
                   -- an invariant broke; left live, the order would keep its hold for ever, as no sweep closes a paid invoice
                   LiveOrderExists -> (<> [NOLate ref, NOLiveOrderExists ref]) <$> closed
@@ -243,32 +245,36 @@ nameSettled db settledPhase ref before after money r@NameRegistrationOrder {nrId
   where
     closed = maybe [] (\(rid, v) -> [NOWritten rid v]) <$> closeOrder db ICExpired r now
 
-finishScreening :: DBStore -> Maybe Phases -> InvoiceId -> Screening -> UTCTime -> IO Bool
-finishScreening st phases invId screening now' = do
-  written <- withTransaction st $ \db -> do
+finishScreening :: DBStore -> Maybe Phases -> InvoiceId -> Maybe UTCTime -> Screening -> UTCTime -> IO (Maybe Text)
+finishScreening st phases invId listsAt screening now' = do
+  done <- withTransaction st $ \db -> do
     lockInvoice db invId now
     recordScreening db invId listsAt heldFor now >>= \case
       False -> pure Nothing
-      True ->
-        settlementInvoice db invId >>= \case
-          Just InvoiceRow {irProduct = IPName rid} ->
-            getRegistration db rid >>= \case
-              Just r@NameRegistrationOrder {nrPhase = OScreening} ->
-                updateRegistration db r {nrPhase = if isJust heldFor then OHeld else OQueued} now >>= \case
-                  Written v -> pure $ Just [(rid, v)]
-                  _ -> E.throwIO (RegistrationChanged rid)
-              _ -> pure $ Just []
-          Just InvoiceRow {irProduct = IPBadge {}} -> do
-            when (isNothing heldFor) $ settlementCodeHash db invId >>= mapM_ (\h -> markCodePaid db h (addUTCTime codeLifetime now))
-            pure $ Just []
-          Nothing -> pure $ Just []
-  forM_ written $ atomically . mapM_ (publishRegistration phases)
-  pure $ isJust written
+      True -> Just <$> (settlementInvoice db invId >>= release db)
+  forM_ done $ \(written, _) -> atomically $ mapM_ (publishRegistration phases) written
+  pure $ snd <$> done
   where
     now = truncateToSecond now'
-    (listsAt, heldFor) = case screening of
-      Screened at -> (at, Nothing)
-      Listed listed -> (Nothing, Just $ T.intercalate "; " [laAddress <> ": " <> laEntries | ListedAddress {laAddress, laEntries} <- listed])
+    held = isJust heldFor
+    heldFor = case screening of
+      Screened _ -> Nothing
+      Listed listed -> Just $ T.intercalate "; " $ nubOrd [laAddress <> ": " <> laEntries | ListedAddress {laAddress, laEntries} <- listed]
+    release db = \case
+      Just InvoiceRow {irProduct = IPName rid} ->
+        getRegistration db rid >>= \case
+          Just r@NameRegistrationOrder {nrPhase = OScreening} ->
+            updateRegistration db r {nrPhase = if held then OHeld else OQueued} now >>= \case
+              Written v -> pure ([(rid, v)], if held then "its name order is held and its name is free" else "its name order is queued")
+              _ -> E.throwIO (RegistrationChanged rid)
+          Just NameRegistrationOrder {nrPhase = OTaken _, nrPrice}
+            | held -> pure ([], "its taken order is credited nothing")
+            | otherwise -> ([], "its taken order is credited its price") <$ creditBalance db rid nrPrice now
+          _ -> pure ([], "its order is left as it was")
+      Just InvoiceRow {irProduct = IPBadge {}}
+        | held -> pure ([], "its badge code is not issued")
+        | otherwise -> ([], "its badge code is issued") <$ (settlementCodeHash db invId >>= mapM_ (\h -> markCodePaid db h (addUTCTime codeLifetime now)))
+      Nothing -> pure ([], "it pays for nothing")
 
 -- | Closes a live unpaid order, as its invoice closes in the same transaction.
 closeOrder :: DB.Connection -> InvoiceClose -> NameRegistrationOrder -> UTCTime -> IO (Maybe (RegistrationId, Int64))
@@ -290,9 +296,9 @@ latePayment :: Text -> IO ()
 latePayment ref =
   logNote ("names: invoice " <> ref <> " received money after its order closed; it stays unpaid, and its money is credited to the order's balance once confirmed, else alerted")
 
-takenAtSettlement :: Text -> IO ()
-takenAtSettlement ref =
-  logNote $ "names: invoice " <> ref <> " was paid as someone has taken its name, so its order is taken and the money paid for it is added to its balance"
+takenAtSettlement :: Text -> Bool -> IO ()
+takenAtSettlement ref credited =
+  logNote $ "names: invoice " <> ref <> " was paid as someone has taken its name, so its order is taken and the money paid for it is added to its balance" <> if credited then "" else " once its payers are screened"
 
 reversedAtSettlement :: Text -> IO ()
 reversedAtSettlement ref =

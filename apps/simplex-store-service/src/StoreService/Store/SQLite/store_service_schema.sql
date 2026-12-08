@@ -435,3 +435,6 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON sx_bad
   'unpaid',
   'waiting'
 );
+CREATE INDEX sx_badge_service_idx_invoices_screening ON sx_badge_service_invoices(
+  screening_since
+) WHERE screening_since IS NOT NULL AND screened_at IS NULL;

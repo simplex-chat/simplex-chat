@@ -306,13 +306,16 @@ btcpayProvider cfg = do
         pPayers = invoicePayers env <$> bNode cfg
       }
 
-invoicePayers :: BTCPayEnv -> NodeConfig -> Text -> IO (Either ProviderError [ListedHash])
-invoicePayers env@BTCPayEnv {beCfg, beManager} node ref =
+invoicePayers :: BTCPayEnv -> NodeConfig -> Text -> UTCTime -> IO (Either ProviderError [ListedHash])
+invoicePayers env@BTCPayEnv {beCfg, beManager} node ref since =
   greenfield env what methodGet ["invoices", ref, "payment-methods"] [] Nothing >>= \case
     Left e -> pure (Left e)
     Right body -> case findMethod what ref btcMethodId body of
       Left e -> pure (Left e)
-      Right GPaymentMethod {gpmPayments} -> payerHashes beManager (bTimeoutMicros beCfg) node [fst (T.breakOn "-" i) | GPayment {gpId = Just i} <- gpmPayments]
+      Right GPaymentMethod {gpmPayments} -> case mapM gpId gpmPayments of
+        Just ids@(_ : _) -> payerHashes beManager (bTimeoutMicros beCfg) node since [fst (T.breakOn "-" i) | i <- ids]
+        Just [] -> pure $ Left $ ProviderError $ what <> " " <> ref <> ": BTCPay lists no payment"
+        Nothing -> pure $ Left $ ProviderError $ what <> " " <> ref <> ": BTCPay lists a payment without an id"
   where
     what = "read the payers of invoice"
 

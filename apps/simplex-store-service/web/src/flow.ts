@@ -250,6 +250,7 @@ class WatchLoop implements Watch {
           this.show(this.record, offline);
           painted = true;
         } else if (this.record.status !== "open") {
+          this.method = this.method ?? this.record.method;
           this.show(this.record, closedInvoice(this.record));
           painted = true;
         }

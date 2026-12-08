@@ -94,16 +94,17 @@ newSanctions = mapM $ \sFile -> do
   pure s
 
 screenOwner :: Maybe Sanctions -> Address -> IO Screening
-screenOwner sanctions owner = screenHashes sanctions [LHEvm $ unAddress owner]
+screenOwner sanctions owner = snd <$> screenHashes sanctions [LHEvm $ unAddress owner]
 
-screenHashes :: Maybe Sanctions -> [ListedHash] -> IO Screening
+screenHashes :: Maybe Sanctions -> [ListedHash] -> IO (Maybe UTCTime, Screening)
 screenHashes sanctions hashes = case sanctions of
-  Nothing -> pure $ Screened Nothing
+  Nothing -> pure (Nothing, Screened Nothing)
   Just Sanctions {sList} -> do
     SanctionsList {slSources, slHashes} <- readTVarIO sList
-    pure $ case concat (mapMaybe (`M.lookup` slHashes) hashes) of
-      [] -> Screened $ if null slSources then Nothing else Just $ minimum $ map snd slSources
-      listed -> Listed listed
+    let readAt = if null slSources then Nothing else Just $ minimum $ map snd slSources
+    pure (readAt, case concat (mapMaybe (`M.lookup` slHashes) hashes) of
+      [] -> Screened readAt
+      listed -> Listed listed)
 
 sanctionsPass :: Sanctions -> (Text -> IO ()) -> IO ()
 sanctionsPass s@Sanctions {sFile, sList, sAlerted} report = do

@@ -74,7 +74,7 @@ sequenceDiagram
 | | Rule |
 |---|---|
 | R1 (U1, U2, U8) | A Bitcoin payment is screened before its name is registered or its badge code is shown: every input of the paying transaction, read from the Bitcoin node of the BTCPay that took it. |
-| R2 (U2, U4, U8) | A match holds the payment: the invoice stays at "payment received", as while it confirms, and is never settled, so nothing is registered, credited or shown; its money stays; the hold is recorded on the invoice, and the operators are told. The operators act outside the service. |
+| R2 (U2, U4, U8) | The settlement is recorded; screening is a separate stage that releases the product. A match holds the payment: the buyer sees "payment received", as while it confirms; nothing is registered, credited or shown; its money stays; the hold is recorded on the invoice, and the operators are told. The operators act outside the service. |
 | R3 (U3) | The dApp's name check includes the wallet, which is also the owner; a listed wallet is refused before any transaction. Searches are not screened. |
 | R4 (U4) | Once a day, the names registered from wallets in the last 14 days are checked; a listed wallet is told to the operators, who can end the registration within its dispute period. |
 | R5 (U5) | The lists are refreshed every 6 hours outside the service; a list that cannot be read keeps its last hashes; the service tells the operators when one is more than 2 days old, and sales continue. |
@@ -107,8 +107,9 @@ A Bitcoin invoice's states as the buyer sees them; a held payment stays in the s
 stateDiagram-v2
   [*] --> WaitingForPayment
   WaitingForPayment --> PaymentReceived: paid, confirming
-  PaymentReceived --> Settled: confirmed, nothing listed
-  PaymentReceived --> PaymentReceived: confirmed, a hash listed: held, recorded
+  PaymentReceived --> PaymentReceived: settled, screening
+  PaymentReceived --> Released: screened, nothing listed
+  PaymentReceived --> PaymentReceived: screened, a hash listed: held, recorded
 ```
 
 ## 7. Core types
@@ -126,6 +127,8 @@ POST /api/name/check
   answer    {"unavailable": bool, "walletRefused": bool}
 
 invoice
-  held_for     the listed hash, its address and entries; set once, never cleared by the service
+  screening_since     when the settlement started screening
+  screened_at         when screening ended
+  held_for            the listed addresses and entries; set once, never cleared by the service
   sanctions_read_at   the oldest read time of the lists it was screened against
 ```

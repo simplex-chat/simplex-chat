@@ -83,7 +83,7 @@ import Crypto.Random (ChaChaDRG)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
-import Data.Aeson.Types (Pair)
+import Data.Aeson.Types (Pair, parseMaybe)
 import qualified Data.ByteArray as BA
 import Data.ByteString (ByteString)
 import qualified Data.ByteString.Char8 as BC
@@ -101,8 +101,8 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Data.Word (Word64)
 import Network.HTTP.Client (defaultManagerSettings, newManager, responseBody, responseHeaders)
-import Network.HTTP.Types (Header, hContentType, status404)
-import Network.Wai (Application, requestHeaders)
+import Network.HTTP.Types (Header, hContentType, status200, status401, status404, status500)
+import Network.Wai (Application, requestHeaders, responseLBS, strictRequestBody)
 import qualified Network.Wai.Handler.Warp as Warp
 import Simplex.Chat.Badges.Code (formatNameCode, nameLength, nameLengthInt, randomNamePrepaidCode)
 import Simplex.Chat.Badges.Ledger (addMonths)
@@ -119,7 +119,7 @@ import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD (..), labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
-import StoreService.Config (ChainConfig (..), NamesConfig (..), SaleConfig (..), ServiceConfig (..))
+import StoreService.Config (ChainConfig (..), NamesConfig (..), NodeConfig (..), SaleConfig (..), ServiceConfig (..), providerTimeoutMicros)
 import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, hex, selector, uint256)
 import StoreService.Names.Chain (Hex32 (..), TxHash (..))
 import StoreService.Names.Contracts (Contracts (ctDeadline, ctViewSlots), newContracts)
@@ -135,9 +135,9 @@ import StoreService.Names.Signatures (AgreedTerms (..), NameCommandTag (..), Ord
 import StoreService.Names.Store
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.Unavailable (ListRefusal (..), addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable, unavailableName)
-import StoreService.Names.View (PaidWith (PWInvoice), PhaseView (PVClosed, PVCommitted, PVEnded, PVFailed, PVHeld, PVRegistered, PVScreening, PVTaken, PVUnpaid), RegistrationView (..), Signing (SAwaiting, SLapsed, SSigned), ToSign (TSRead, TSUnread), addressText, phaseView, readToSign, registrationView, toRegistrationView)
+import StoreService.Names.View (PaidWith (PWInvoice), PhaseView (PVClosed, PVCommitted, PVEnded, PVFailed, PVRegistered, PVScreening, PVTaken, PVUnpaid), RegistrationView (..), Signing (SAwaiting, SLapsed, SSigned), ToSign (TSRead, TSUnread), addressText, phaseView, readToSign, registrationView, toRegistrationView)
 import StoreService.Orders (Release (..), cancelNameInvoices, cancelOpenInvoice, expireOverdue, finishScreening, settleOrder, settleOrderAs)
-import StoreService.Providers.BitcoinNode (scriptHash)
+import StoreService.Providers.BitcoinNode (payerHashes, scriptHash)
 import StoreService.Poller (cleanupInterval, cleanupReadsPerPass, cleanupUnpaid, drainHints, newPollerEnv, newReadHints, queueReadHint, runOnePass, unpaidRetention)
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Service (runSaleCmd)
@@ -181,7 +181,8 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads the sanctions file: source lines, evm and btc hashes, several addresses of one hash, and refuses a malformed line, naming its line" testSanctionsFile
     it "re-reads a changed sanctions file, alerting once for a missing or malformed file, which keeps the last list, and for a source read more than 2 days ago" testSanctionsPass
     it "maps the output scripts that paid an invoice to the hashes of the sanctions file" testScriptHash
-    it "keeps a name paid in bitcoin held while its payers are screened, then queues it, or holds the payment and frees the name for a listed payer" testPayerScreening
+    it "reads the payers of transactions from a bitcoin node: in a block found by its time, in the mempool by the outputs it spends, and refuses an unconfirmed parent, a transaction older than its invoice and a wrong password" testBitcoinNodeClient
+    it "keeps a name paid in bitcoin held while its payers are screened, then queues it, or holds the payment and frees the name for a listed payer, showing both as screening; credits a taken order only for unlisted payers" testPayerScreening
     it "answers name_check_unavailable when a status or price read fails, or the price is under the floor, reaching no provider" testNameCheckUnavailable
     it "refuses a body over 16384 bytes, accepting the longest order in the old and the new form" testSizes
     it "refuses a malformed owner, an unknown method, price or kind, and an order outside 6-63 letters" testFormats
@@ -991,6 +992,47 @@ testScriptHash = do
   scriptHash (unhex $ "0015" <> keyHash) `shouldBe` Nothing
   scriptHash (unhex "6a0401020304") `shouldBe` Nothing
 
+testBitcoinNodeClient :: IO ()
+testBitcoinNodeClient = do
+  manager <- newManager defaultManagerSettings
+  Warp.testWithApplication (pure fakeNode) $ \port -> do
+    let node = NodeConfig {ncUrl = "http://127.0.0.1:" <> tshow port, ncUser = "store", ncPassword = "secret"}
+        since = posixSecondsToUTCTime 1796499940
+        payers n = payerHashes manager providerTimeoutMicros n since
+        keyHash = LHBtc $ BC.replicate 20 '\x11'
+        program = LHBtc $ BC.replicate 20 '\x22'
+    payers node ["tx-a"] `shouldReturn` Right [keyHash]
+    payers node ["tx-m"] `shouldReturn` Right [program]
+    payers node ["tx-a", "tx-m", "tx-a"] `shouldReturn` Right [keyHash, program]
+    payers node ["tx-u"] `shouldReturn` Left (ProviderError "bitcoin node: transaction tx-u spends an output the chain does not hold yet; it is screened once mined")
+    payers node ["tx-gone"] `shouldReturn` Left (ProviderError "bitcoin node: transaction tx-gone is in no block since its invoice was created")
+    Left (ProviderError refused) <- payers node {ncPassword = "wrong"} ["tx-a"]
+    refused `shouldSatisfy` T.isPrefixOf "bitcoin node getbestblockhash failed: HTTP 401"
+  where
+    fakeNode :: Application
+    fakeNode req respond = do
+      body <- strictRequestBody req
+      let reply status v = respond $ responseLBS status [(hContentType, "application/json")] (J.encode v)
+          ok result = reply status200 $ J.object ["result" .= result, "error" .= J.Null, "id" .= ("store" :: Text)]
+          unknown = reply status500 $ J.object ["result" .= J.Null, "error" .= J.object ["code" .= (-5 :: Int), "message" .= ("No such transaction" :: Text)], "id" .= ("store" :: Text)]
+          spending prev = ok $ J.object ["vin" .= [J.object ["txid" .= (prev :: Text), "vout" .= (0 :: Int)]]]
+          script hex = J.object ["scriptPubKey" .= J.object ["hex" .= (hex :: Text)]]
+      if lookup "Authorization" (requestHeaders req) /= Just "Basic c3RvcmU6c2VjcmV0"
+        then reply status401 J.Null
+        else case J.decode body >>= parseMaybe (J.withObject "call" $ \o -> (,) <$> o J..: "method" <*> o J..: "params") :: Maybe (Text, [J.Value]) of
+          Just ("getbestblockhash", []) -> ok ("b2" :: Text)
+          Just ("getblock", [J.String h, _]) -> maybe unknown ok (lookup h blocks)
+          Just ("getrawtransaction", [J.String "tx-m", _]) -> spending "prev-m"
+          Just ("getrawtransaction", [J.String "tx-u", _]) -> spending "prev-u"
+          Just ("getrawtransaction", [J.String "tx-a", J.Number 2, J.String "b1"]) ->
+            ok $ J.object ["vin" .= [J.object ["prevout" .= script ("76a914" <> T.replicate 20 "11" <> "88ac")], J.object ["coinbase" .= ("03" :: Text)]]]
+          Just ("gettxout", [J.String "prev-m", J.Number 0, J.Bool False]) -> ok $ script ("0014" <> T.replicate 20 "22")
+          Just ("gettxout", _) -> ok J.Null
+          _ -> unknown
+    blocks = [("b2", block 1796500900 [] (Just "b1")), ("b1", block 1796500300 ["tx-a"] (Just "b0")), ("b0", block 1796489000 [] Nothing)]
+    block :: Int -> [Text] -> Maybe Text -> J.Value
+    block time txs previous = J.object $ ["time" .= time, "tx" .= txs] <> maybe [] (\p -> ["previousblockhash" .= p]) previous
+
 testPayerScreening :: IO ()
 testPayerScreening = do
   withOrders $ \ctx@Ctx {cStore, cOrders = OrdersEnv {oePhases}} -> do
@@ -1001,8 +1043,8 @@ testPayerScreening = do
     withTransaction cStore (`labelHolder` nrLabelHash r) `shouldReturn` Just (nrId r)
     viewOf ctx invId `shouldReturn` (Just "screening", Just (J.Bool True))
     now <- readIORef (cClock ctx)
-    finishScreening cStore (Just oePhases) invId (Screened $ Just t0) now `shouldReturn` True
-    finishScreening cStore (Just oePhases) invId (Screened $ Just t0) now `shouldReturn` False
+    finishScreening cStore (Just oePhases) invId (Just t0) (Screened $ Just t0) now `shouldReturn` Just "its name order is queued"
+    finishScreening cStore (Just oePhases) invId (Just t0) (Screened $ Just t0) now `shouldReturn` Nothing
     nrPhase <$> invoiceRegistration ctx invId `shouldReturn` OQueued
     viewOf ctx invId `shouldReturn` (Just "queued", Nothing)
     screeningOf cStore `shouldReturn` [(Just t0, Nothing)]
@@ -1010,12 +1052,25 @@ testPayerScreening = do
     (invId, _) <- placed ctx aliceOrder
     settleScreened ctx invId `shouldReturn` ISPaid
     now <- readIORef (cClock ctx)
-    finishScreening cStore (Just oePhases) invId (Listed [ListedAddress "1BgG" "seco:4", ListedAddress "bc1q" "ofac:1"]) now `shouldReturn` True
+    let listed = [ListedAddress "1BgG" "seco:4", ListedAddress "bc1q" "ofac:1", ListedAddress "1BgG" "seco:4"]
+    finishScreening cStore (Just oePhases) invId (Just t0) (Listed listed) now `shouldReturn` Just "its name order is held and its name is free"
     r <- invoiceRegistration ctx invId
     (nrPhase r, orderLive r) `shouldBe` (OHeld, False)
     withTransaction cStore (`labelHolder` nrLabelHash r) `shouldReturn` Nothing
-    viewOf ctx invId `shouldReturn` (Just "held", Just (J.Bool True))
-    screeningOf cStore `shouldReturn` [(Nothing, Just "1BgG: seco:4; bc1q: ofac:1")]
+    viewOf ctx invId `shouldReturn` (Just "screening", Just (J.Bool True))
+    screeningOf cStore `shouldReturn` [(Just t0, Just "1BgG: seco:4; bc1q: ofac:1")]
+  forM_ [(Screened (Just t0), "its taken order is credited its price", Just alicePrice), (Listed [ListedAddress "1BgG" "seco:4"], "its taken order is credited nothing", Nothing)] $ \(screening, outcome, credited) ->
+    withOrders $ \ctx@Ctx {cStore, cOrders = OrdersEnv {oePhases}} -> do
+      (aliceInv, _) <- placed ctx aliceOrder
+      (bobInv, _) <- placed ctx (bobOrder 2)
+      settleScreened ctx aliceInv `shouldReturn` ISPaid
+      settleScreened ctx bobInv `shouldReturn` ISPaid
+      NameRegistrationOrder {nrId, nrPhase} <- invoiceRegistration ctx bobInv
+      nrPhase `shouldBe` OTaken orderTime
+      fmap blAmount <$> withTransaction cStore (`getBalance` nrId) `shouldReturn` Nothing
+      now <- readIORef (cClock ctx)
+      finishScreening cStore (Just oePhases) bobInv (Just t0) screening now `shouldReturn` Just outcome
+      fmap blAmount <$> withTransaction cStore (`getBalance` nrId) `shouldReturn` credited
   where
     settleScreened Ctx {cStore, cWeb, cOrders, cClock} invId = readIORef cClock >>= settleOrderAs Screen cStore (weWaiters cWeb) (Just $ oePhases cOrders) invId settled
     viewOf ctx invId = do
@@ -2428,7 +2483,6 @@ testViewFields = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   forM_
     [ ("unpaid", PVUnpaid),
       ("screening", PVScreening),
-      ("held", PVHeld),
       ("committed-awaiting", awaiting $ acceptance False fakeGeneralTerms),
       ("committed-awaiting-community", awaiting $ acceptance True fakeCommunityTerms),
       ("committed-unread", committed $ SAwaiting TSUnread),

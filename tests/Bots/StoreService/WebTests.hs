@@ -3070,7 +3070,7 @@ settledSignal = SigSettled (rcv 500 (Just "0.00050000")) settleAt
 testPayerScreeningPass :: IO ()
 testPayerScreeningPass = bounded "payer screening" $ do
   payers <- newIORef (Left (ProviderError "the node is down"))
-  withStubPollerOf (\ref -> (stubProvider ref) {pPayers = Just $ \_ -> readIORef payers}) raceHold $ \ref poller0 env client ->
+  withStubPollerOf (\ref -> (stubProvider ref) {pPayers = Just $ \_ _ -> readIORef payers}) raceHold $ \ref poller0 env client ->
     withTempDirectory "tests/tmp" "payer-sanctions" $ \dir -> do
       let file = dir <> "/sanctioned-addresses.txt"
           st = weStore env
@@ -3080,28 +3080,33 @@ testPayerScreeningPass = bounded "payer screening" $ do
       alerts <- newIORef []
       let poller = poller0 {peSanctions = sanctions, peReport = \a -> modifyIORef' alerts (a :)}
           alerted = reverse <$> atomicModifyIORef' alerts (\as -> ([], as))
+          pass = runOnePass poller >> (currentSecond >>= screenPass poller)
+          unread reason = "payments: invoice p-1 waits for payer screening, as its payers cannot be read: " <> reason
       seedBadgePrice st "price1"
       paid <- seedOpenRef st 1 "p-1" someExpiry
       setSignals ref [("p-1", settledSignal)]
-      runOnePass poller
+      pass
       invoiceStatus st paid `shouldReturn` ISPaid
       bcPaymentStatus <$> settledCode st paid `shouldReturn` CPSUnpaid
       screeningOf paid `shouldReturn` Just (J.Bool True)
-      alerted `shouldReturn` ["payments: 1 paid invoice(s) wait for payer screening, as their payers cannot be read: invoice p-1: the node is down"]
-      runOnePass poller
+      alerted `shouldReturn` [unread "the node is down"]
+      pass
       alerted `shouldReturn` []
+      writeIORef payers (Left (ProviderError "the node refuses the password"))
+      pass
+      alerted `shouldReturn` [unread "the node refuses the password"]
       writeIORef payers (Right [LHBtc $ BC.replicate 20 '\x22'])
-      runOnePass poller
+      pass
       bcPaymentStatus <$> settledCode st paid `shouldReturn` CPSPaid
       screeningOf paid `shouldReturn` Nothing
       held <- seedOpenRef st 2 "p-2" someExpiry
       setSignals ref [("p-2", settledSignal)]
       writeIORef payers (Right [LHBtc $ BC.replicate 20 '\x22', LHBtc $ BC.replicate 20 '\x11'])
-      runOnePass poller
+      pass
       bcPaymentStatus <$> settledCode st held `shouldReturn` CPSUnpaid
       screeningOf held `shouldReturn` Just (J.Bool True)
       alerted `shouldReturn` ["payments: invoice p-2 was paid from a listed address, so its badge code is not issued: bc1qlisted: ofac:7"]
-      runOnePass poller
+      pass
       alerted `shouldReturn` []
 
 testSettlesWithNoWebhookAtAll :: IO ()

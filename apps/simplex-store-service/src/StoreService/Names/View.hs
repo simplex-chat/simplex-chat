@@ -75,7 +75,6 @@ data PhaseView
   | PVFailed {reason :: FailReason, heldUntil :: Maybe UTCTime}
   | PVEnded
   | PVScreening
-  | PVHeld
   deriving (Eq, Show)
 
 data Signing = SAwaiting {toSign :: ToSign} | SSigned | SLapsed
@@ -176,7 +175,7 @@ phaseView st ct now r@NameRegistrationOrder {nrPhase, nrReveal} = case nrPhase o
   OFailed _ why -> pure PVFailed {reason = why, heldUntil = if orderLive r then addMonths 1 <$> nrSelectedAt r else Nothing}
   OEnded {} -> pure PVEnded
   OScreening -> pure PVScreening
-  OHeld -> pure PVHeld
+  OHeld -> pure PVScreening
   where
     signing
       | isJust nrReveal = pure SSigned

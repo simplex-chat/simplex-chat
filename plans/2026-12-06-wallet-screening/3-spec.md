@@ -164,10 +164,10 @@ data NodeConfig = NodeConfig {ncUrl :: Text, ncUser :: Text, ncPassword :: Text}
 scriptHash :: ByteString -> Maybe ListedHash -- a spent output's script: P2PK, P2PKH, P2SH, a witness program
 
 data BTCPayConfig = BTCPayConfig {..., bNode :: Maybe NodeConfig}
-data Provider = Provider {..., pPayers :: Maybe (Text -> IO (Either ProviderError [ListedHash]))} -- an invoice's provider ref
+data Provider = Provider {..., pPayers :: Maybe (Text -> UTCTime -> IO (Either ProviderError [ListedHash]))} -- an invoice's provider ref and creation time
 data OrderPhase = ... | OScreening | OHeld -- "screening", "held"
-data PhaseView = ... | PVScreening | PVHeld
-screenHashes :: Maybe Sanctions -> [ListedHash] -> IO Screening
+data PhaseView = ... | PVScreening -- OScreening and OHeld
+screenHashes :: Maybe Sanctions -> [ListedHash] -> IO (Maybe UTCTime, Screening) -- the list's read time and the result
 ```
 
 ```ini
@@ -186,9 +186,12 @@ A name order:
 | State | Event | Next | Action |
 |---|---|---|---|
 | unpaid | settled, screening applies | screening | invoice paid, payment settled, `screening_since` written; the name held by the held-name index |
+| unpaid | settled, screening applies, the name held by another order | taken | nothing credited until screened |
 | screening | screened, nothing listed | queued | `screened_at` and `sanctions_read_at` written |
-| screening | an input listed | held | not live, so the name is free; `screened_at` and `held_for` written; the group told |
-| screening | the node not read | screening | the group told at once, once while it lasts; retried each pass |
+| screening | an input listed | held | not live, so the name is free; `screened_at`, `sanctions_read_at` and `held_for` written; the group told |
+| taken | screened, nothing listed | taken | the price credited |
+| taken | an input listed | taken | nothing credited; the group told |
+| screening, taken | the node not read | unchanged | each invoice and reason told to the group at once, once while it lasts; retried each pass |
 
 A badge invoice:
 
@@ -196,32 +199,39 @@ A badge invoice:
 |---|---|---|---|
 | open | settled, screening applies | paid, screening | payment settled, `screening_since` written; the code not marked paid |
 | paid, screening | screened, nothing listed | paid | the code marked paid; `screened_at` and `sanctions_read_at` written |
-| paid, screening | an input listed | paid, held | the code never marked paid; `screened_at` and `held_for` written; the group told |
+| paid, screening | an input listed | paid, held | the code never marked paid; `screened_at`, `sanctions_read_at` and `held_for` written; the group told |
 | paid, screening | the node not read | paid, screening | as for a name order |
 
 Pass:
 
 ```
-settle each moved invoice as before, with screening: names to screening in place of queued, badges without the code
+poller: settle each moved invoice as before, with screening: names to screening in place of queued, taken without credit, badges without the code
+screening lane, every 5 seconds:
 for each invoice with screening_since and without screened_at:
-  hashes <- pPayers ref                        -- Left e: alert once while it lasts; next pass
-  case screenHashes sanctions hashes of
-    Screened at   -> release: order queued or code marked paid; screened_at = now; sanctions_read_at = at
-    Listed listed -> order held; screened_at = now; held_for = listed; report
+  hashes <- pPayers ref created_at             -- Left e or an exception: alert once per invoice and reason while it lasts; next pass
+  (at, result) <- screenHashes sanctions hashes
+  case result of
+    Screened _    -> release: order queued, taken order credited, or code marked paid; screened_at = now; sanctions_read_at = at
+    Listed listed -> order held, taken order credited nothing; screened_at = now; sanctions_read_at = at; held_for = listed; report
 ```
 
 Node reads, for each Bitcoin payment of the invoice (BTCPay's payment id is `<txid>-<vout>`):
 
 ```
-block <- walk back from getbestblockhash with getblock (verbosity 1), at most 50 blocks, to the one that lists the txid
-tx <- getrawtransaction txid 2 block           -- each vin's prevout.scriptPubKey.hex
-hashes = mapMaybe scriptHash prevout scripts   -- a script of another kind is of no address, so of no list
+no payments, or a payment without an id      -> Left
+getrawtransaction txid 1                       -- the node holds it: in the mempool or indexed
+  with blockhash    -> getrawtransaction txid 2 blockhash
+  without blockhash -> gettxout spent_txid vout false for each input; an output not in the chain -> Left, screened once mined
+  refused           -> walk back from getbestblockhash with getblock (verbosity 1) to the block that lists the txid,
+                       stopping at a block older than the invoice's created_at less 2 hours -> Left
+                       then getrawtransaction txid 2 block
+hashes = mapMaybe scriptHash spent scripts     -- a script of another kind is of no address, so of no list
 ```
 
 ### Protocol and API
 
 - The node: Bitcoin Core JSON-RPC 1.0 over https, HTTP basic auth.
-- The registration view: `phase: {"type": "screening"}` and `{"type": "held"}`; the names page shows both as "payment received".
+- The registration view: `phase: {"type": "screening"}` for a screening and a held order; the names page shows it as "payment received".
 - The badge invoice view: `screening: true` while screening or held; the badge page shows "payment received" in place of the code.
 
 ### Database

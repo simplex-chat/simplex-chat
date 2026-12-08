@@ -165,7 +165,7 @@ export class Store {
   }
 
   newestOpen(): OrderRecord | undefined {
-    return this.orders().find((o) => o.status === "open");
+    return this.orders().find((o) => o.status === "open" || o.screening === true);
   }
 
   theme(): Theme {

@@ -680,6 +680,10 @@ CREATE UNIQUE INDEX sx_badge_service_idx_invoices_provider_ref ON test_store_ser
 
 
 
+CREATE INDEX sx_badge_service_idx_invoices_screening ON test_store_service_schema.sx_badge_service_invoices USING btree (screening_since) WHERE ((screening_since IS NOT NULL) AND (screened_at IS NULL));
+
+
+
 CREATE INDEX sx_badge_service_idx_invoices_status_expires_at ON test_store_service_schema.sx_badge_service_invoices USING btree (status, expires_at);
 
 
