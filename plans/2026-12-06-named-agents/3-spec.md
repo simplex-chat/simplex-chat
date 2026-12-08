@@ -758,7 +758,7 @@ The end-to-end harness runs the hooks and the session server without Claude Code
 1. Pack the plugin with `npm pack`, extract the archive into a new folder and run `claude plugin validate` on its `package` folder: it lists the module `hooks/delivery.ts`, its hook `prompt.submit` and its calls `$.session.send` and `$.session.append`, and reports no file it cannot load.
 2. Ask Claude to start a teammate `reviewer` that reads a file and reports to Claude. The group shows `🤖 @reviewer · …`, edited with its steps; its message in full as `@reviewer: …`, the mark bold; then `idle since HH:MM UTC`.
 3. Reply to that message. `forwarded to @reviewer` follows, small, and reviewer answers. While Claude is idle, Claude Code starts no turn: no opening message, no answer, the board stays `🔴 idle` (D20). Then ask Claude what you asked reviewer: Claude answers with the text.
-4. The group shows no `→` line for the plugin's own delivery (R10); this check is the test of that rule.
+4. The group shows no `→` line for the plugin's own delivery (R10); this check is the test of that rule. Ask Claude for a task with several tool calls, and reply to reviewer while Claude works: `forwarded to @reviewer` follows at once, and reviewer gets the message at Claude's next step, not at the end of Claude's turn.
 5. `@reviwer hi`: Claude gets it, and asks who was meant or passes it on to reviewer. Edit it to `@reviewer hi`: forwarded to reviewer.
 6. Press Esc in the terminal while Claude works, then `@reviewer hi`: when Claude Code refuses the send, Claude gets the message with the context line and passes it on; the group shows `forwarded to @reviewer`, then `→ @reviewer: …`.
 7. Ask Claude to start a named background agent; at its end, `✅` and its result; `@NAME continue` resumes it on its own progress message. Ask Claude to shut reviewer down: its progress message ends with `✅`; `@reviewer hi` resumes it, and its progress message shows it working again.
@@ -775,21 +775,21 @@ One pull request, `mcp: named agents in session groups, addressed by reply and @
 | 1 | the plan folder, parts 1 to 3 | |
 | 2 | `mcp: progress messages of named agents and teammates`: `protocol.ts` roles and events, `hook.ts` records at each event, `agents.ts` runs, resumption, idle state, cards, names and the board's names of working agents, the hub's cards, the 23-hour rule and the goal's reminder, `firstLine`, `shortened` and `liveLineMs` moved | R7, R9, R14, R15, D32, D34, goal plan D9 |
 | 3 | `mcp: named agents' messages and results in full`: `hook.ts` messages, shutdown, texts in full, `peer`, notes, the lead's `SendMessage` step; the hub's marked messages and lines between agents | R6, R8, R10 |
-| 4 | `mcp: messages to named agents by reply and @name`: `leadingNames`, `postNames`, `isMemberName`, addressing, `route`, `deliver` with `to`, `forwarded to`, the channel's `to` and instructions, the hooks module, `modules` of `hooks.json`, `isPrompt`, the end-to-end test; after the checks of section 9 | R1 to R4, R11, R16, D20, D27 |
+| 4 | `mcp: messages to named agents by reply and @name`: `leadingNames`, `postNames`, `isMemberName`, addressing, `route`, `deliver` with `to`, `forwarded to`, the channel's `to` and instructions, the hooks module, `modules` of `hooks.json`, `isPrompt`, the end-to-end test; on the evidence of section 9 | R1 to R4, R11, R16, D20, D27 |
 | 5 | `mcp: document named agents`: `spec/`, `REFERENCE.md`, `TESTING.md` | `spec.test.ts` |
 
 After the merge and the box's sync, each Claude Code session is started again, so that Claude Code loads the hooks module.
 
 ## 9. Checks
 
-Before any code, a probe hooks module records in a real interactive session what the design depends on:
+What the design depends on in Claude Code. A probe in a real session can't run on the build machine, whose managed settings refuse `--plugin-dir` (`disableSideloadFlags`) and other modules than managed ones (`allowManagedModsOnly`). So the results below are read from the code of Claude Code 2.1.311, `/usr/local/bin/claude`, on 2026-12-07, by byte offset, not recorded in a session; the checks of section 7 record them in a real session after the merge.
 
-| # | Check | Result |
+| # | Check | Result, read from the code |
 |---|---|---|
-| 1 | `prompt.submit` fires for the plugin's channel message when it arrives, also while Claude's turn runs | not recorded yet |
-| 2 | `e.text` holds the channel tag with its attributes, `to` among them | not recorded yet |
-| 3 | `{drop}` starts no turn | not recorded yet |
-| 4 | `$.session.send` by name reaches an idle teammate and resumes a finished named agent | not recorded yet |
-| 5 | the row of `$.session.append` starts no turn | not recorded yet |
+| 1 | `prompt.submit` fires for the plugin's channel message | yes, when the message leaves Claude Code's queue: the channel handler enqueues `{mode: "prompt", value: tHt(server, content, meta), priority: "next", isMeta: true, origin: {kind: "channel", server}}` (offset 276064515); `prompt.submit` runs at once while Claude is idle, and during a turn at the fold, when the turn takes queued items between its steps (`Pa`, offset 257319200); during one long tool call of Claude the message waits for that call's end |
+| 2 | `e.text` holds the channel tag with its attributes | yes: `<channel source="SERVER" KEY="VALUE"…>\nCONTENT\n</channel>`, each meta key matching `^[a-zA-Z_][a-zA-Z0-9_]*$` as an attribute, its value escaped (`tHt`, offset 262798856) |
+| 3 | `{drop}` starts no turn | yes: at the fold the item leaves the queue as dropped; while idle the submission ends with `Prompt dropped by a hook: REASON`, kind `dropped_by_hook`, without a query (`u1n`, offset 257155553) |
+| 4 | `$.session.send` by name reaches an idle teammate and resumes a finished named agent | stated by `claude-code.d.ts` 2.1.311 (`SessionSendAddress`), not traced in the code |
+| 5 | the row of `$.session.append` starts no turn | stated by `reference.md` 2.1.311, line 181, not traced in the code |
 
-When check 1 fails, the fallback is a reduced queue that the hooks module polls, of about 150 lines, which needs the lead's decision.
+Hook modules exist from Claude Code 2.1.287 (its changelog: "Added Claude Mods: plugins may now modify deeper behavior"). A version without `$.session.send` or `$.session.append` rejects the call, and the module passes the message to Claude (2.3).
