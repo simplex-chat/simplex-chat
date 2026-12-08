@@ -10,7 +10,7 @@ A daily internal release goes out only when all its 22 jobs pass, on four kinds 
 - U2. The owner approves a release knowing what passed, what failed and what changed since the last release.
 - U3. The owner can hold a release back to repeat a failed build, when that platform matters that day.
 - U4. Testers have the day's builds at the start of the working day.
-- U5. A release of a change that leaves the core library unchanged builds no Android, macOS or iOS core library.
+- U5. A release of a change that leaves the core library unchanged builds no core library.
 - U6. Release files are not kept downloadable after the owner's decision.
 
 ## Flow
@@ -48,7 +48,7 @@ Today every upload waits for every build and every test, and the Android build w
 - R4 (U1, U2). The release notes name the platforms missing from the release.
 - R5 (U3). To repeat a failed build first, the owner cancels the run at the approval, then re-runs its failed jobs: builds that passed keep their files, and the approval is requested again.
 - R6 (U4). The schedule starts at 02:00 UTC. The iOS test of a release stops after 3 hours 30 minutes. A release does not wait for build.yml: its result and failed jobs are among the results before the approval.
-- R7 (U5). When the core sources and toolchain are unchanged, a release takes the Android, macOS and iOS core libraries of the last release the owner approved. It builds the Linux and Windows core libraries each time, and the others otherwise, with the Haskell caches. Tagged public releases keep building from source without caches.
+- R7 (U5). When the core sources and toolchain are unchanged, a release takes the Android, macOS, Windows and iOS core libraries of the last release the owner approved. It builds the Linux core libraries each time, on their cached build directories, and the others otherwise, with the Haskell caches. Tagged public releases keep building from source without caches.
 - R8 (U6). After a rejection, or after both uploads passed, the release files of the run are deleted. After a failed upload or a cancellation they stay for 30 days, for a re-run.
 - R9 (U1). Each published file is still checked against the digest that its build job gave.
 

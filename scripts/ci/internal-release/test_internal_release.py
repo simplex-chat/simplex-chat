@@ -1,5 +1,4 @@
 import base64
-import fnmatch
 import hashlib
 import io
 import json
@@ -277,10 +276,6 @@ def sha256(file: Path) -> str:
 def workflow_jobs(workflow: str) -> list[str]:
     jobs = (ROOT / workflow).read_text().split("\njobs:\n", 1)[1]
     return re.split(r"^  [A-Za-z0-9_-]+:\n", jobs, flags=re.M)[1:]
-
-
-def glob_matches(patterns: list[str], file: str) -> bool:
-    return any(fnmatch.fnmatch(file, pattern) or fnmatch.fnmatch(file, pattern.replace("**/", "")) for pattern in patterns)
 
 
 def macos_scripts() -> set[str]:
@@ -1400,7 +1395,7 @@ class CleanUpTest(ScriptTest):
             {"id": 5, "name": "android-core-arm64-v8a-0f1e"},
             {"id": 6, "name": "android-app"},
             {"id": 7, "name": "desktop-test-report"},
-            {"id": 8, "name": "desktop-linux-core-ubuntu-22.04-x86_64-5c8b2c0a6c745bc1-ghc9.6.3-0f1e"},
+            {"id": 8, "name": "desktop-macos-core-aarch64-ghc9.6.3-cabal3.10.2.0-5c8b2c0a6c745bc1-0f1e"},
         ]
     }
     APPROVALS = ["api", f"repos/{REPOSITORY}/actions/runs/9/approvals", "--jq", '[.[] | select(.state == "rejected")] | length']
@@ -1890,12 +1885,11 @@ class GradleCacheTest(unittest.TestCase):
     def test_gradle_caches_hash_the_gradle_files_without_the_build_numbers(self):
         jobs = workflow_jobs(".github/workflows/internal-release.yml")
         blocks = [block for job in jobs for block in re.findall(r"^ +cache: gradle\n +cache-dependency-path: \|\n((?: {12}\S+\n)+)", job, re.M)]
-        self.assertEqual(len(blocks), 3)
-        for block in blocks:
-            patterns = block.split()
-            self.assertTrue(glob_matches(patterns, "apps/multiplatform/android/build.gradle.kts"))
-            self.assertTrue(glob_matches(patterns, "apps/multiplatform/gradle/wrapper/gradle-wrapper.properties"))
-            self.assertFalse(glob_matches(patterns, PROPERTIES))
+        self.assertEqual(len(blocks), 1)
+        files = {path.relative_to(ROOT).as_posix() for pattern in blocks[0].split() for path in ROOT.glob(pattern)}
+        self.assertIn("apps/multiplatform/android/build.gradle.kts", files)
+        self.assertIn("apps/multiplatform/gradle/wrapper/gradle-wrapper.properties", files)
+        self.assertNotIn(PROPERTIES, files)
 
 
 class MacosScriptsTest(unittest.TestCase):
