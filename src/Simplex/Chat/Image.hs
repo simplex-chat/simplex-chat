@@ -114,15 +114,15 @@ prepareWith prepare ImageLimits {maxPixels, memoryLimitMB} box square outputs = 
           Sandbox.prepareOutputs = map request outputs
         }
     request = \case
-      PreparedBytes format maxSize -> Sandbox.PrepareOutput (maybe Sandbox.PrepareAuto preparedFormat format) Sandbox.PrepareBytes (fromIntegral maxSize)
-      PreparedDataUri maxSize -> Sandbox.PrepareOutput Sandbox.PrepareAuto Sandbox.PrepareDataUri (fromIntegral maxSize)
+      PreparedBytes format maxSize -> Sandbox.PrepareFile (maybe Sandbox.PrepareAuto preparedFormat format) (fromIntegral maxSize)
+      PreparedDataUri maxSize -> Sandbox.PrepareDataUri (fromIntegral maxSize)
     preparedFormat = \case
       IFJpeg -> Sandbox.PrepareJPEG
       IFPng -> Sandbox.PreparePNG
     encoded output = fmap $ \Sandbox.Prepared {Sandbox.preparedFormat = format, Sandbox.preparedBytes} -> case output of
       PreparedBytes {} -> LB.fromStrict preparedBytes
       -- iOS and Android apps decode only the "jpg" mime type
-      PreparedDataUri _ -> "data:image/" <> (if format == Sandbox.PNG then "png" else "jpg") <> ";base64," <> LB64.encode (LB.fromStrict preparedBytes)
+      PreparedDataUri _ -> "data:image/" <> (if format == Sandbox.PreparedPNG then "png" else "jpg") <> ";base64," <> LB64.encode (LB.fromStrict preparedBytes)
 
 prepareOne :: ImageLimits -> Bool -> PreparedOutput -> ByteString -> IO (Either String LB.ByteString)
 prepareOne limits square output s = preparedOne <$> prepareImage limits DisplayBox square [output] s
