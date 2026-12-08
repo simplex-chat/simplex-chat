@@ -484,6 +484,8 @@ testImagePrepareCApi ps = do
   Just (PIResult image _) <- jDecode shared
   Right bytes <- pure $ B64.decode $ BS.pack image
   fmap (\img -> (JP.dynamicMap JP.imageWidth img, JP.dynamicMap JP.imageHeight img)) (JP.decodeImage bytes) `shouldBe` Right (2000, 1500)
+  refused <- peekCAString =<< withCString photo (\p -> cChatImagePrepare p 1 261120 14000 4)
+  Just (PIError _) <- jDecode refused
   missing <- peekCAString =<< withCString "./tests/fixtures/missing.jpg" (\p -> cChatImagePrepare p 0 261120 14000 0)
   Just (PIError _) <- jDecode missing
   pure ()

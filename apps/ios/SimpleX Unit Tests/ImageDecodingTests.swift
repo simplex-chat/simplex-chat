@@ -879,6 +879,17 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(frames, [CGSize(width: 160, height: 128), CGSize(width: 1024, height: 32), CGSize(width: 1, height: 1)])
     }
 
+    func testSharedPictureRefusedWithinItsMemoryIsNotOpened() {
+        var budgets: [Int32] = []
+        chatImagePrepare = { _, _, _, _, memoryMB in
+            budgets.append(memoryMB)
+            return #"{"error":{"prepareError":"image is too large"}}"#
+        }
+        XCTAssertNil(saveSharedImage(fixtureURL("test.jpg"), maxSize: 1024, previewMaxSize: 14000, memoryMB: 4))
+        XCTAssertEqual(budgets, [4])
+        XCTAssertEqual(images.requests, [])
+    }
+
     @MainActor
     func testPickedImageFileIsPreparedByTheCoreInOneCall() async throws {
         let encrypt = privacyEncryptLocalFilesGroupDefault.get()
