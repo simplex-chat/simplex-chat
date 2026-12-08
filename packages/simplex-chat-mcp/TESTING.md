@@ -309,10 +309,11 @@ In step 1, a packed build is laid out in the same way.
     The hub posts a subagent's prompt as a card naming the subagent, returns `allow` or `deny` with the approver's name, and keeps the card at the turn's end; it links a prompt of the main conversation to the channel's card of its tool without a second card, and posts an artifact's prompt that the channel did not relay, after 3 s, as a card that offers only `/reject N` and ends at the turn's end.
   - The board of sessions is posted silent in the Main group after the greeting, only while the group has an owner: a message of each running session, then the summary.
     A session's message follows Claude Code's record, `busy`, `waiting`, `idle` or `shell`, and its cards: working, waiting for you, waiting for you in Claude Code, idle, working in the background, and stopped after an exit.
+    A record `busy` since before Claude's answer shows agents working in the message and the summary, also across a dialog, until a prompt, a step of Claude, a prompt added to a turn, a prompt taken as a turn, a later `busy` state or a record whose time is not a number.
     A record being written keeps the last state; a missing record or another status shows `running`.
     Every pending card counts, a tool-use card also while the record says `busy`, as for a subagent's card without a dialog, and a card cancelled by a stop never; the stop's edit comes before the wait for the cancelled cards.
     A FIFO as the record shows `running`, and a read that stalls keeps the last state, ends the render within a second and is not repeated while it stalls.
-    A session's message is edited only when its text changes, as new: normal at a change of its state, and silent otherwise.
+    A session's message is edited only when its text changes, as new: normal at a change of its state other than one between working and agents working, and silent otherwise.
     After such an edit, the summary is edited as new and silent, also with the same text, a set time later, so that its move is in a later second.
     A message or the summary whose edit the core refuses is deleted for everyone and posted again, a session's message with priority 0 at a change of its state.
     The message of a stopped session is deleted 23 hours after its post, and so is the message of a session the hub does not have.
@@ -629,6 +630,7 @@ In a session started as in step 2 above:
     - Exit the second Claude Code: its message shows ⚪ stopped.
       `/sessions` replies with the list of sessions, the stopped one in its last line, `⚪ Not running: `.
     - Ask Claude for a background Explore agent and a foreground agent: each gets a live message in small print in the session group, `🤖 TYPE · DESCRIPTION` with its steps, tokens, time and current step, matching the terminal; the board message shows `🤖 2 agents working`.
+      After Claude's turn ends while the background agent works, the board message's first line shows 🤖 agents working, and the summary 🤖.
       Pause one agent on a long `sleep` without a timeout: after 10 minutes it shows `⚠️ no step for`.
       Each message ends with ✅, its time, steps, tokens and result, and the agent's notification posts no line.
     - Run a two-phase workflow: one message shows its phases with done/total, and ends with ✅.
