@@ -1,0 +1,59 @@
+# Checkout declaration: open questions
+
+Principles first, then details. Answered questions are entered in [2-decisions.md](2-decisions.md) under their ids. The work follows each recommendation until it is answered.
+
+## Q1. Where the text is published
+
+The box's words link the text (D1).
+
+| Option | Consequence for buyers |
+|---|---|
+| A. A page of simplex.domains, simplex.domains/#/restrictions, as the Trademark owners page | The text opens on the names site, in a new tab, as the Names Conditions link does; the dApp links the same page; the text and its version change in one commit of the page |
+| B. docs/NAMES-RESTRICTIONS.md in simplex-chat, linked at a commit | The text opens on GitHub; the page's change is merged only after the commit of the merged text |
+| C. A section of the Names Conditions | A new terms hash on chain, so every buyer accepts the terms again, and the declaration becomes a condition of use |
+
+Recommendation: A.
+
+## Q2. "Bought or registered"
+
+A name registered with a code is not bought.
+
+| Option | Consequence |
+|---|---|
+| A. "cannot be bought or registered by", and "buying or registering a name for" | The text applies as written to a registration with a code |
+| B. "cannot buy names", and "buying for" | Shorter; a registration with a code is covered only by the box |
+
+Recommendation: A.
+
+## Q3. A page opened before the change
+
+Its order is sent without a version.
+
+| Option | Consequence for buyers |
+|---|---|
+| A. Refused with 400 | The page shows its existing screen "The order could not be placed"; a reload shows the box |
+| B. Accepted without a version until a date | The order is placed, with no declaration stored for it |
+
+Recommendation: A.
+
+## Q5. A name selected after a take
+
+The order's first name was taken, and the owner selects another for the same payment or code.
+
+| Option | Consequence for buyers |
+|---|---|
+| A. The box on Check your order again, its version stored | One more tick for a new name |
+| B. The order's stored version kept | No box; an order placed before this change has none |
+
+Recommendation: A.
+
+## Q6. Orders placed before this change
+
+Only test orders: paid orders are taken from the presale, which opens after the service is deployed. A new invoice or another method chosen on such an order's page is sent without a version.
+
+| Option | Consequence for testers |
+|---|---|
+| A. Refused as "could not be placed" | The tester orders the name again from the search |
+| B. The order's page shows the box | One more screen state of the order's page |
+
+Recommendation: A.
