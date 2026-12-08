@@ -4,7 +4,7 @@
 
 ## Running it
 
-build.yml runs the workflow for a pull request that changes it or its scripts ([app workflows](../README.md#app-workflows)). Otherwise it runs when started by hand, on any branch, from the Actions tab or with `gh workflow run`: [CI on GitHub's runners](../README.md) says how and lists the inputs.
+build.yml runs the workflow for a pull request that changes it, its scripts or cabal.project ([app workflows](../README.md#app-workflows)). Otherwise it runs when started by hand, on any branch, from the Actions tab or with `gh workflow run`: [CI on GitHub's runners](../README.md) says how and lists the inputs.
 
 Every run builds the core library, and the backend when it's asked for, from the branch's own Haskell code. It reuses an earlier build only when the sources are unchanged, as an artifact of the same branch named after a hash of its sources (30 days): for the core `src/**`, `cabal.project`, `simplex-chat.cabal`, `PRIVACY.md` and the build scripts, for the backend `src/**`, the CLI's and the directory's sources, `cabal.project`, `simplex-chat.cabal` and its build script. So a branch that changes core and app code together tests both. The workflow saves no Actions caches, which this repository evicts within hours and shares with `build.yml`.
 
@@ -14,7 +14,7 @@ Every run builds the core library, and the backend when it's asked for, from the
 |---|---|---|
 | `plan` | chooses the jobs, finds earlier core and backend builds | 10 s |
 | `core` | `scripts/desktop/build-lib-linux.sh` via `build-core.sh` | skipped when reused, about 24 min not |
-| `app` | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, `opengl-test.sh`, desktopTest with the snapshots, `smoke-test.sh` | about 13 min: build 4.5, OpenGL test 1.7, desktopTest 0.7, smoke test 3.5 |
+| `app` | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, `opengl-test.sh`, desktopTest with the snapshots, `smoke-test.sh` | 13–16 min: build 3.5–4.7, OpenGL test 1.7, desktopTest 1.6–2.2, smoke test 3.9–5.2, the other steps 2–3 |
 | `claude` (opt-in) | after `app` passed: its distributable at the first screen, then Claude Code drives it | about 4 min, Claude 3 |
 | `backend` (opt-in) | `build-backend.sh`: `simplex-chat`, `simplex-directory-service`, and `smp-server` from the simplexmq commit `cabal.project` pins | about 30 min, skipped when reused |
 | `release` (opt-in) | the latest release's .deb for this Ubuntu, onboarding only, to tell a branch's failure from the runner's | 1.5 min |
@@ -32,7 +32,7 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
 
 ## OpenGL
 
-The app job's step "Start app with OpenGL on Debian 13" runs `opengl-test.sh` in a `debian:trixie` container, with the distributable, Xvfb and Mesa's llvmpipe. The app starts twice with one home directory, for 40 s each: the first start writes Mesa's shader cache, the second reads it. The step fails when the app stops within 40 s, and prints the crashing frame and thread from the JVM's crash report, or when the last renderer info in the app's log names a graphics API other than `OPENGL`. With `-Dskiko.hardwareInfo.enabled=true`, a renderer info is printed by skiko for each graphics context, also after a fallback to software rendering. For each start, skiko's renderer info is printed in the job log: the graphics API, the vendor and the renderer's name. The step is limited to 5 minutes. The artifact `desktop-opengl-test` holds the app's logs and crash reports.
+The app job's step "Start app with OpenGL on Debian 13" runs `opengl-test.sh` in a `debian:trixie` container, with the distributable, Xvfb and Mesa's llvmpipe. The app starts twice with one home directory, for 40 s each, as the crash without the hidden zstd symbols (`package zstd` in cabal.project) occurs only at the second start, when Mesa's shader cache exists in that directory. The step fails when the app stops within 40 s, and prints the crashing frame and thread from the JVM's crash report, or when the last renderer info in the app's log names a graphics API other than `OPENGL`. With `-Dskiko.hardwareInfo.enabled=true`, a renderer info is printed by skiko for each graphics context, also after a fallback to software rendering. For each start, skiko's renderer info is printed in the job log: the graphics API, the vendor and the renderer's name. The step is limited to 5 minutes. The artifact `desktop-opengl-test` holds the app's logs and crash reports.
 
 - skiko renders with software when the OpenGL renderer is named `llvmpipe` (`notSupportedAdapters` in skiko's GraphicsApi.jvm.kt); Mesa's option `force_gl_renderer`, set in the environment, renames it.
 - The distributable loads the system's libcrypto.so.3, as the .deb does; Debian 13's requires libzstd.so.1, which is then loaded with the core's libraries.
