@@ -127,7 +127,7 @@ POST /api/invoice (name), POST /api/name/register, POST /api/registration/ID/nam
   declaration     as above
 
 registration view
-  declaration     the version stored with the order; absent for an order placed before this change
+  declaration     the version stored with the order; null for an order placed before this change
 
 name_registrations
   declaration_version   the version the order, or the latest selection of its name, confirmed; NULL before this change

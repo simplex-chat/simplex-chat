@@ -33,7 +33,7 @@ data NameCommand
 
 `StoreService.Web.Names.Orders` and `StoreService.Web.Names.Owner`: `InvoiceOrder`, `CodeOrder` and `SelectionRequest` read `declaration`; `nameInvoiceHandler`, `codeOrderHandler` and `selectNameHandler` take the version, and `selectName` passes it to `selectRegistration`.
 
-`StoreService.Names.View`: `RegistrationView {..., declaration :: Maybe DeclarationVersion}`, omitted when Nothing.
+`StoreService.Names.View`: `RegistrationView {..., vwDeclaration :: Maybe DeclarationVersion}`, null when Nothing, as the view's other optional fields.
 
 simplex.domains:
 
@@ -45,7 +45,7 @@ export const DECLARATION_VERSION = 1
 declared?: boolean
 
 // api.ts, RegistrationView
-declaration?: number
+declaration?: number | null
 
 // api.ts, NameCommand
 | { type: "order"; ...; declaration: number }
@@ -71,7 +71,7 @@ As in part 1, section 4. An order placed again from an order's page (`placeAgain
 
 - `declaration`: a JSON integer from 1, in the commands `order`, `codeOrder` and `selectName` of `POST /api/names`, and in the bodies of `POST /api/invoice` (name), `POST /api/name/register` and `POST /api/registration/ID/name`. Missing, not an integer, or below 1: `400 {"type": "bad_request"}`, as the request's parse failure, before every other check of the order.
 - Unknown fields are ignored, so a page that sends the field works with a service built before it.
-- The registration view answers `declaration`, the stored version, and omits it for an order without one.
+- The registration view includes `declaration`, the stored version, null for an order without one; the page reads it as optional and nullable, as a service built before this change omits it.
 - The sanctions clause is in the apps' Conditions of Use, PRIVACY.md ("Changes to the conditions"); docs/NAMES-CONDITIONS.md has none. Neither file changes.
 
 ## 5. Database
