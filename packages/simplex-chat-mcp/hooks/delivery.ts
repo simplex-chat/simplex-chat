@@ -37,15 +37,17 @@ export function register(on: On): void {
     const text = `${agentLine}\n${e.text}`
     const refused: {name: string; reason: string}[] = []
     for (const name of to) {
-      const sent = await $.tool
-        .check({tool: "SendMessage", input: {to: name, message: text}})
+      const sent = await Promise.resolve()
+        .then(() => $.tool.check({tool: "SendMessage", input: {to: name, message: text}}))
         .then(({decision, reason}): Sent | Promise<Sent> => (decision === "allow" ? $.session.send({to: name, text}) : {isDelivered: false, reason: reason ?? decision}))
         .catch((error: unknown): Sent => ({isDelivered: false, reason: reasonOf(error)}))
       if (!sent.isDelivered) refused.push({name, reason: sent.reason})
     }
     const delivered = to.filter(name => !refused.some(failed => failed.name === name))
     if (refused.length > 0) return next({...e, context: [...(e.context ?? []), `The plugin could not send this message to ${refused.map(({name, reason}) => `${name} (${reason})`).join(", ")}. Send it to them.${delivered.length === 0 ? "" : ` It was sent to ${delivered.join(", ")}.`}`]})
-    const copy = await $.session.append({message: {type: "user", content: [{type: "text", text: `${copyLine}\n${e.text}`}]}}).catch((error: unknown) => ({deny: reasonOf(error)}))
+    const copy = await Promise.resolve()
+      .then(() => $.session.append({message: {type: "user", content: [{type: "text", text: `${copyLine}\n${e.text}`}]}}))
+      .catch((error: unknown) => ({deny: reasonOf(error)}))
     if (copy.deny !== undefined) return next({...e, context: [...(e.context ?? []), `The plugin sent this message to ${to.join(", ")}. Do not pass it on.`]})
     return {drop: `forwarded to ${to.map(name => `@${name}`).join(", ")}`}
   })

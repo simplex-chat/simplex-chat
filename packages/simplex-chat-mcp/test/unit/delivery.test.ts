@@ -84,6 +84,20 @@ describe("delivery hooks module", () => {
     expect(passed.map(({context}) => context)).toEqual([["The plugin could not send this message to tester (Message to another agent requires classifier review.), coder (deny), writer (no tool.check). Send it to them. It was sent to reviewer."]])
   })
 
+  it("passes on the prompt with a context line in a Claude Code without $.tool.check, and in one with $.session.send but without $.session.append, so the message is sent once", async () => {
+    let hook: Hook | undefined
+    register((_, registered) => {
+      hook = registered
+    })
+    const contexts: unknown[] = []
+    const submit = ($: unknown) => hook!($ as Engine, {text: tag("reviewer"), origin: {kind: "channel"}}, async next => contexts.push(next.context))
+    const sent: string[] = []
+    await submit({session: {}})
+    await submit({tool: {check: async () => ({decision: "allow"})}, session: {send: async ({to}: {to: string}) => (sent.push(to), {isDelivered: true})}})
+    expect(sent).toEqual(["reviewer"])
+    expect(contexts).toEqual([[expect.stringMatching(/^The plugin could not send this message to reviewer \(.+\)\. Send it to them\.$/)], ["The plugin sent this message to reviewer. Do not pass it on."]])
+  })
+
   it("passes on the prompt with a context line that the agents got the message when Claude Code denies or rejects the copy", async () => {
     for (const append of [{deny: "a policy plugin refused it"}, new Error("no loop")]) {
       const {passed, submit} = hooked({}, append)
