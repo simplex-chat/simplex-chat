@@ -107,6 +107,7 @@ export class Agents {
         known.lastEventAt = at
         delete known.alerted
       }
+      if (known.run.state === "ended" && newer(known, at)) delete known.run.end.awaitsStop
       return known
     }
     if (known?.role === "subagent" && known.run.state === "working") return known
@@ -160,7 +161,6 @@ export class Agents {
 
   stop(id: string, text: string, at: number): Agent | undefined {
     const agent = this.newest(id)
-    if (agent?.run.state === "ended") delete agent.run.end.awaitsStop
     if (agent === undefined || agent.run.state === "ended" || !newer(agent, at)) return undefined
     if (text !== "") agent.result ??= text
     if (agent.role === "teammate") {
