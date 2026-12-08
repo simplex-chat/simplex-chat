@@ -304,7 +304,7 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 
 | Option | Result |
 |---|---|
-| Camera (Android) | Launches camera intent; result prepared as a picked still image (`preparedPicture`) |
+| Camera (Android) | Launches camera intent; result processed via `processPickedMedia` on the IO dispatcher, as the gallery's |
 | Gallery | Launches media picker; results processed via `processPickedMedia` |
 | File | Launches file picker; result processed via `processPickedFile` |
 

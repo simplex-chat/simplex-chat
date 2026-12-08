@@ -22,9 +22,7 @@ actual fun AttachmentSelection(
 ) {
   val cameraLauncher = rememberCameraLauncher { uri: Uri? ->
     if (uri != null) {
-      preparedPicture(uri.toURI()) { getBitmapFromUri(uri.toURI())?.let { resizeImageToStrSize(it, maxDataSize = 14000) } }?.let { (imagePreview, content) ->
-        composeState.value = composeState.value.copy(preview = ComposePreview.MediaPreview(listOf(imagePreview), listOf(content)))
-      }
+      processPickedMedia(listOf(uri.toURI()), null)
     }
   }
   val cameraPermissionLauncher = rememberPermissionLauncher { isGranted: Boolean ->
