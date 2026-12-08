@@ -23,7 +23,7 @@ Names are paid for in Bitcoin and Monero at the store, by card, and from the buy
 
 - The order page and the badge checkout: unchanged; a held payment stays at "payment received".
 - The store's order: a refusal, "Please contact support.", when the owner address is listed.
-- The dApp: on the register page, under the terms, an unticked box, "I confirm that sanctions do not apply to me.", whose word "sanctions" links the restrictions; Next waits until it is ticked. Once it is ticked, the name check sends the name's owner and the version of the declaration; a listed owner sees "We cannot register a name to this address. Please contact support." in place of Next on the register page, and in the commit and register dialogs, whose button is disabled.
+- The dApp: on the register page, under the terms, an unticked box, "I confirm that sanctions don't apply to me.", whose word "sanctions" opens the restrictions with their version in a dialog; Next waits until it is ticked. Once it is ticked, the name check sends the name's owner and the version of the declaration; a listed owner sees "We cannot register a name to this address. Please contact support." in place of Next on the register page, and in the commit and register dialogs, whose button is disabled.
 - The operators' group: messages about held orders, names registered from listed wallets, and old lists.
 - The server: a timer refreshes the lists' hashes in a file that the service reads.
 
