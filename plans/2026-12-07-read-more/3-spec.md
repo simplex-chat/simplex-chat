@@ -289,14 +289,14 @@ An unknown layout is drawn as the classic one in both apps (`layout == Terminal`
 Kotlin, `views/chat/item/FramedItemView.kt`:
 - `itemText(ci)` is the expression at `:503`, which `CIMarkdownText` uses in its place. `itemShownText(ci)` is `ShownText(ci.formattedText ?: FormattedText.plain(itemText(ci)), ci.markdownBlocks)`, with `stripFormattedTextLink(_, link)` (`views/chat/item/TextItemView.kt:844-856`) applied for an `MCChat` item.
 - `FramedItemView`: `val readMore = stringResource(MR.strings.whats_new_read_more)`; `val fold = remember(ci.formattedText, ci.markdownBlocks, itemText(ci), layout, readMore) { foldedText(itemShownText(ci), foldLimits(layout))?.let { withReadMore(it, readMore) } }`, where `layout` is `LocalChatLayout.current` (`:55`).
-- Each of the nine calls of `CIMarkdownText` (`:242, 408, 419, 425, 431, 440, 456, 465, 467`) passes `fold = fold`, and each passes `onLinkLongClick`: the five that do not now (`:242, 408, 419, 425, 456`) add it, so that a long press on "Read more" in a caption opens the message menu; a long press on a link in a caption then opens the menu too, as in a text message.
+- Each of the nine calls of `CIMarkdownText` (`:242, 408, 419, 425, 431, 440, 456, 465, 467`) passes `fold = fold`; their `onLinkLongClick` is unchanged. The five caption calls (`:242, 408, 419, 425, 456`) keep its default `{}`, so a long press on "Read more" in a caption does what a long press on a link in a caption does now: nothing.
 - `CIMarkdownText`: `val ctx = LocalItemContext.current`; the drawn item is `ci.copy(formattedText = fold.formattedText, markdownBlocks = fold.markdownBlocks)` when `fold != null && ctx.readMore != null`, else `ci`; `bases` (`:504`) are computed from the drawn item; `MarkdownText(..., onReadMore = ctx.readMore, expandIcon = fold != null)`.
 - The meta of `ItemWithMeta` (`:273`): `CIMetaView(..., onExpand = if (fold != null) { { showFullMessage(chatsCtx, chat, ci) } } else null)`.
 
 Kotlin, `views/chat/item/TextItemView.kt`:
 - `MarkdownText`: `onReadMore` and `expandIcon` are passed to each `MarkdownText` of the block layout (`:235-249`); `expandIcon` is passed to every `metaReserveCopy` (`:221`, `:228`).
 - The `MODAL` tap (`:541-545`): `if (modal.modalName == Format.Modal.Message) onReadMore?.invoke() else openMarkdownModal(modal)`.
-- The long press (`:502-511`) also calls `onLinkLongClick("")` on a `MODAL` annotation.
+- The long press (`:502-511`) also calls `onLinkLongClick("")` on a `MODAL` annotation: in a text, report, link or unknown message it opens the message menu (`views/chat/item/ChatItemView.kt:129`).
 
 Kotlin, `views/chat/ChatView.kt`:
 - `:1828`: `extendedItems`, as in section 2; `NotifyChatListOnFinishingComposition` is unchanged.
