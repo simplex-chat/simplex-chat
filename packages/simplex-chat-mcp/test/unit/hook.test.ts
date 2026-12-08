@@ -855,19 +855,27 @@ describe("turn hooks", () => {
   })
 
   it("send the end of the Monitor tool as a step in background, with the task ID of a monitor of a WebSocket that the lead started, and without it for a monitor of a command, a result without a task ID or a subagent's monitor", async () => {
-    const {client, requests} = turnClient()
-    const started = {tool_response: {taskId: "s1", timeoutMs: 60_000, persistent: false}, duration_ms: 12}
-    const ws = {description: "Build events", timeout_ms: 60_000, ws: {url: "ws://127.0.0.1:8765"}}
-    await turn(toolUse("PostToolUse", "Monitor", ws, started), {}, client, 0, 1)
-    await turn(toolUse("PostToolUse", "Monitor", {description: "Build log", timeout_ms: 60_000, command: "tail -f build.log"}, {...started, tool_response: {taskId: "b2", timeoutMs: 60_000}}), {}, client, 0, 1)
-    await turn(toolUse("PostToolUse", "Monitor", ws, {...started, tool_response: {}}), {}, client, 0, 1)
-    await turn(toolUse("PostToolUse", "Monitor", ws, {...started, agent_id: "a1"}), {}, client, 0, 1)
-    expect(requests.map(request => (request as {body: {step?: unknown; monitor?: unknown; agent?: unknown}}).body).map(({step, monitor, agent}) => ({step, monitor, agent}))).toEqual([
-      {step: {id: "toolu_Monitor", text: "!- 🔧 Monitor: Build events (in background)!", end: true}, monitor: {start: "s1"}},
-      {step: {id: "toolu_Monitor", text: "!- 🔧 Monitor: Build log (in background)!", end: true}},
-      {step: {id: "toolu_Monitor", text: "!- 🔧 Monitor: Build events (in background)!", end: true}},
-      {agent: {id: "a1", step: {id: "toolu_Monitor", text: "🔧 Monitor: Build events", end: true}}},
-    ])
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-agents-"))
+    try {
+      const subagents = join(folder, "s1", "subagents")
+      mkdirSync(subagents, {recursive: true})
+      writeFileSync(join(subagents, "agent-a1.meta.json"), JSON.stringify({agentType: "Explore", description: "Watch the build"}))
+      const {client, requests} = turnClient()
+      const started = {tool_response: {taskId: "s1", timeoutMs: 60_000, persistent: false}, duration_ms: 12}
+      const ws = {description: "Build events", timeout_ms: 60_000, ws: {url: "ws://127.0.0.1:8765"}}
+      await turn(toolUse("PostToolUse", "Monitor", ws, started), {}, client, 0, 1)
+      await turn(toolUse("PostToolUse", "Monitor", {description: "Build log", timeout_ms: 60_000, command: "tail -f build.log"}, {...started, tool_response: {taskId: "b2", timeoutMs: 60_000}}), {}, client, 0, 1)
+      await turn(toolUse("PostToolUse", "Monitor", ws, {...started, tool_response: {}}), {}, client, 0, 1)
+      await turn(toolUse("PostToolUse", "Monitor", ws, {...started, agent_id: "a1", transcript_path: join(folder, "s1.jsonl")}), {}, client, 0, 1)
+      expect(requests.map(request => (request as {body: {step?: unknown; monitor?: unknown; agent?: unknown}}).body).map(({step, monitor, agent}) => ({step, monitor, agent}))).toEqual([
+        {step: {id: "toolu_Monitor", text: "!- 🔧 Monitor: Build events (in background)!", end: true}, monitor: {start: "s1"}},
+        {step: {id: "toolu_Monitor", text: "!- 🔧 Monitor: Build log (in background)!", end: true}},
+        {step: {id: "toolu_Monitor", text: "!- 🔧 Monitor: Build events (in background)!", end: true}},
+        {agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "Watch the build", transcript: join(subagents, "agent-a1.jsonl")}, step: {id: "toolu_Monitor", text: "🔧 Monitor: Build events", end: true}}},
+      ])
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
   })
 
   it("send the IDs of the monitors among the background tasks at the end of the lead's turn, also none, and nothing without the list or for a teammate", async () => {
