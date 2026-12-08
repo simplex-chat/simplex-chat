@@ -63,6 +63,7 @@ namesRevealTests = describe "StoreService names: reveal" $ do
     it "accepts a reveal with links, setting the label at a new version and waking a held poll" testWithLinks
     it "accepts a reveal without links" testWithoutLinks
     it "accepts the owner's reveal in the new form" testRevealNewForm
+    it "accepts a reveal of the commitment's own form, with or without the cleared records, and refuses the other form's" testClearedForm
     it "accepts the reveal the page signs, as viem signs it" testViemReveal
     it "accepts a reveal with two records at the link bound, within the body cap" testRecordsAtBound
     it "answers an identical repeat in a later phase, and refuses a different one" testRepeats
@@ -136,6 +137,7 @@ alice =
       rDuration = oDuration aliceOrder,
       rSecret = Hex32 $ B.replicate 32 0x5a,
       rResolver = fakeResolver,
+      rClearRecords = False,
       rContactLink = Just contactLink,
       rChannelLink = Just channelLink
     }
@@ -369,6 +371,20 @@ testRevealNewForm = withReveals $ \Fx {fCtx = ctx} -> do
   byA <- namesAs ctx keyA ownerA
   byA ["type" .= ("reveal" :: Text), "registrationId" .= ridText, "reveal" .= body] `shouldReturn` accepted
   fmap rvLabel . nrReveal <$> stored ctx rid `shouldReturn` Just "alicebakery"
+
+testClearedForm :: IO ()
+testClearedForm =
+  forM_ [(cleared, alice), (alice, cleared)] $ \(own, other) -> withReveals $ \Fx {fCtx = ctx} -> do
+    rid <- committedUnchecked ctx own
+    acceptance <- acceptanceOf ctx keyA own False fakeGeneralTerms 0 revealBefore
+    sig <- signIntent ctx keyA own 0 revealBefore
+    otherSig <- signIntent ctx keyA other 0 revealBefore
+    reveal ctx rid (withAcceptance acceptance $ bodyOf otherSig own 0 revealBefore) `shouldReturn` badRequest
+    nrReveal <$> stored ctx rid `shouldReturn` Nothing
+    reveal ctx rid (withAcceptance acceptance $ bodyOf sig own 0 revealBefore) `shouldReturn` accepted
+    fmap rvSignature . nrReveal <$> stored ctx rid `shouldReturn` Just sig
+  where
+    cleared = alice {rClearRecords = True}
 
 -- | The webapp's dynamis order (NamesSignatureTests), revealed with viem 2.57.5's signTypedData by the webapp's wallet, account 0.
 testViemReveal :: IO ()
