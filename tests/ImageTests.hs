@@ -33,7 +33,7 @@ import Data.Word (Word32, Word8)
 import Foreign.C (peekCAString, withCString)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview, loadImageData)
-import Simplex.Chat.Mobile.File (cChatResizeImageFile, cChatResizeImageFileUri)
+import Simplex.Chat.Mobile.File (PreparedImageResult (PIResult), cChatImagePrepare, cChatResizeImageFile, cChatResizeImageFileUri)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
@@ -215,25 +215,47 @@ testPreparedPictures = withTempDirectory "tests/tmp" "prepared" $ \dir -> do
           ("alpha-4400x1200.png", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGBA8 (fromIntegral x) (fromIntegral y) 200 (fromIntegral $ x + y)) 4400 1200),
           ("opaque-900x700.png", LB.toStrict $ encodePng $ generateImage (\x y -> let PixelRGB8 r g b = shades x y in PixelRGBA8 r g b 255) 900 700),
           ("rgb16-300x200.png", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB16 (fromIntegral $ x * 211) (fromIntegral $ y * 307) 40000) 300 200),
-          ("grey-alpha-300x200.png", LB.toStrict $ encodePng $ generateImage (\x y -> PixelYA8 (fromIntegral x) (fromIntegral $ x + y)) 300 200)
+          ("grey-alpha-300x200.png", LB.toStrict $ encodePng $ generateImage (\x y -> PixelYA8 (fromIntegral x) (fromIntegral $ x + y)) 300 200),
+          ("dct4-9001x603.jpg", baselineJpeg $ generateImage shades 9001 603),
+          ("dct8-17300x200.jpg", baselineJpeg $ generateImage shades 17300 200),
+          ("halved4-40000x100.jpg", baselineJpeg $ generateImage shades 40000 100),
+          ("p3-640x480.jpg", withIccProfile [iccChunk 1 1 p3Profile] $ baselineJpeg $ generateImage shades 640 480),
+          ("rotated-le-640x480.jpg", let jpeg = baselineJpeg (generateImage shades 640 480) in B.take 2 jpeg <> orientation6LE <> B.drop 2 jpeg),
+          ("palette-trns-257x129.png", palettePng 257 129)
         ]
   written <- forM generated $ \(name, picture) -> (name, dir </> name) <$ B.writeFile (dir </> name) picture
   let files = [(name, "tests/fixtures" </> name) | name <- ["test.jpg", "logo.jpg", "logo-large-rgba.png", "preview-issue1.png"]] <> written
   recorded <- forM files $ \(name, path) -> do
     input <- B.readFile path
     outputs <- forM (prepared path) $ \(call, prepare) -> (,) call <$> prepare
+    file <- withCString path $ \p -> peekCAString =<< cChatResizeImageFile p 261120 (-1)
+    preview <- withCString path $ \p -> peekCAString =<< cChatResizeImageFileUri p 14000
+    atOnce <- withCString path $ \p -> peekCAString =<< cChatImagePrepare p 0 261120 14000 0
+    atOnce `shouldBe` LB.unpack (J.encode $ PIResult file preview)
     pure (name, M.fromList $ ("input", describedPicture input) : outputs)
   writeFixture "prepared-pictures" $ J.toJSON $ M.fromList recorded
   where
     shades x y = PixelRGB8 (fromIntegral $ x * 7 + y * 13) (fromIntegral $ x * y `mod` 251) (fromIntegral $ x + 3 * y `div` 2)
     orientation6 = B.concat ["\xFF\xE1", bigEndian 2 34, "Exif\0\0MM", bigEndian 2 42, bigEndian 4 8, bigEndian 2 1, bigEndian 2 0x0112, bigEndian 2 3, bigEndian 4 1, bigEndian 2 6, bigEndian 2 0, bigEndian 4 0]
+    orientation6LE = B.concat ["\xFF\xE1", bigEndian 2 34, "Exif\0\0II", le 2 42, le 4 8, le 2 1, le 2 0x0112, le 2 3, le 4 1, le 2 6, le 2 0, le 4 0]
+    le n = B.reverse . bigEndian n
+    palettePng w h =
+      B.concat
+        [ "\x89PNG\r\n\x1a\n",
+          pngChunk "IHDR" $ bigEndian 4 w <> bigEndian 4 h <> B.pack [8, 3, 0, 0, 0],
+          pngChunk "PLTE" $ B.pack $ concat [[fromIntegral i, fromIntegral $ 255 - i, fromIntegral $ i * 7] | i <- [0 .. 255 :: Int]],
+          pngChunk "tRNS" $ B.pack [fromIntegral $ i * 3 | i <- [0 .. 85 :: Int]],
+          pngChunk "IDAT" $ zlibStored $ B.concat [B.pack $ 0 : [fromIntegral $ x + y | x <- [0 .. w - 1]] | y <- [0 .. h - 1]],
+          pngChunk "IEND" ""
+        ]
     prepared :: FilePath -> [(String, IO String)]
     prepared path =
       [ ("file", describedOutput <$> resized (\p -> cChatResizeImageFile p 261120 (-1))),
         ("preview", describedOutput <$> resized (`cChatResizeImageFileUri` 14000)),
         ("profile", either (const "Left") (\(ImageData t) -> describedOutput $ T.unpack t) <$> loadImageData path)
       ]
-        <> [("png", describedOutput <$> resized (\p -> cChatResizeImageFile p 261120 1)) | ".png" `isSuffixOf` path]
+        <> concat [[("png", describedOutput <$> resized (\p -> cChatResizeImageFile p 261120 1)), ("jpeg", describedOutput <$> resized (\p -> cChatResizeImageFile p 261120 0))] | ".png" `isSuffixOf` path]
+        <> [("wallpaper", describedOutput <$> resized (\p -> cChatResizeImageFile p 5000000 (-1))) | any (`isSuffixOf` path) ["shades-4321x3001.jpg", "mozjpeg-1600x1200.jpg"]]
       where
         resized prepare = withCString path $ peekCAString <=< prepare
     describedOutput s = case break (== ',') s of
