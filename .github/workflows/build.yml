@@ -23,6 +23,10 @@ on:
         description: the branch that the changes are compared with
         type: string
         default: master
+      reproduce:
+        description: Also build the release CLI twice, in another order of directory entries, and fail when the two builds differ
+        type: boolean
+        default: false
 
 env:
   opt: ${{ github.event_name == 'push' && 'O2' || 'O0' }}
@@ -96,6 +100,7 @@ jobs:
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
       vlc: ${{ steps.changes.outputs.vlc }}
       store-service: ${{ steps.changes.outputs.store-service }}
+      reproducible: ${{ steps.changes.outputs.reproducible }}
       addon_tag: ${{ steps.addon.outputs.tag }}
       addon_draft: ${{ steps.addon.outputs.draft }}
       libs_latest: ${{ steps.latest_libs.outputs.tag }}
@@ -329,7 +334,7 @@ jobs:
       - name: Start container
         if: matrix.should_run == true || matrix.kotlin == true
         shell: bash
-        run: |
+        run: &start-container |
           mkdir -p ~/.cabal
           docker run -t -d \
             --device /dev/fuse \
@@ -429,7 +434,7 @@ jobs:
       - name: Prepare cabal.project.local
         if: matrix.should_run == true
         shell: bash
-        run: |
+        run: &cabal-project-local |
           echo "ignore-project: False"    >> cabal.project.local
           echo "package direct-sqlcipher" >> cabal.project.local
           echo "    flags: +openssl"      >> cabal.project.local
@@ -438,7 +443,7 @@ jobs:
         id: build-cli
         if: matrix.should_run == true
         shell: docker exec -t builder sh -eu {0}
-        run: |
+        run: &build-cli |
           scripts/ci/prune-old-builds.sh dist-newstyle
           cabal update
           cabal build -j --enable-tests ${{ env.ghc_options }} ${{ env.cabal_targets }}
@@ -894,6 +899,129 @@ jobs:
             kotlin: false
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check audio' || '' }}
     steps: *linux-steps
+
+  release-cli:
+    name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} release CLI, GHC: ${{ needs.variables.outputs.GHC_VER }}, ${{ matrix.build }} build"
+    needs: [maybe-release, variables]
+    if: inputs.reproduce || (needs.maybe-release.outputs.reduced != 'true' && (github.event_name == 'push' || needs.maybe-release.outputs.reproducible == 'true' || (github.event_name == 'merge_group' && needs.maybe-release.outputs.haskell == 'true')))
+    runs-on: ${{ matrix.runner }}
+    env:
+      ghc_options: ""
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-release-cli-${{ matrix.build }}
+      cancel-in-progress: ${{ github.event_name != 'push' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [first, again]
+        include:
+          - os: 22.04
+            arch: x86_64
+            runner: "ubuntu-22.04"
+            hash: 'sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5'
+    steps:
+      - name: Put Docker storage, the cabal directory and the project on ext4 with another directory hash seed
+        if: matrix.build == 'again'
+        shell: bash
+        run: |
+          sudo systemctl stop docker.socket docker containerd
+          sudo truncate -s 80G /again.img
+          sudo mkfs.ext4 -q -F -E hash_seed=5e1f0c2a-7d3b-4f6e-9a81-2c4b6d8e0f13 /again.img
+          sudo mkdir /again
+          sudo mount -o loop /again.img /again
+          sudo tune2fs -l "$(findmnt -n -o SOURCE /again)" | grep 'Directory Hash Seed'
+          for dir in /var/lib/docker /var/lib/containerd ~/.cabal "$GITHUB_WORKSPACE"; do
+            sudo mkdir -p "/again$dir" "$dir"
+            sudo mount --bind "/again$dir" "$dir"
+          done
+          sudo chown "$USER" ~/.cabal "$GITHUB_WORKSPACE"
+          sudo systemctl start containerd docker
+
+      - name: Checkout Code
+        uses: actions/checkout@v3
+        with:
+          submodules: recursive
+
+      - name: Get UID and GID
+        id: ids
+        run: |
+          echo "uid=$(id -u)" >> $GITHUB_OUTPUT
+          echo "gid=$(id -g)" >> $GITHUB_OUTPUT
+
+      - name: Free disk space
+        shell: bash
+        run: ./scripts/ci/linux_util_free_space.sh
+
+      - name: Set up Docker Buildx
+        uses: simplex-chat/docker-setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: simplex-chat/docker-build-push-action@v6
+        with:
+          context: .
+          load: true
+          file: Dockerfile.build
+          tags: build/${{ matrix.os }}:latest
+          build-args: |
+            TAG=${{ matrix.os }}
+            HASH=${{ matrix.hash }}
+            GHC=${{ needs.variables.outputs.GHC_VER }}
+            USER_UID=${{ steps.ids.outputs.uid }}
+            USER_GID=${{ steps.ids.outputs.gid }}
+
+      - name: Start container
+        shell: bash
+        run: *start-container
+
+      - name: Prepare cabal.project.local
+        shell: bash
+        run: *cabal-project-local
+
+      - name: Build CLI
+        shell: docker exec -t builder sh -eu {0}
+        run: *build-cli
+
+      - name: Build CLI deb
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          ./scripts/desktop/build-cli-deb.sh "$(sed -n 's/^version: *//p' simplex-chat.cabal)"
+
+      - name: Copy CLI and CLI deb from container
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          docker cp builder:/out/simplex-chat "$RUNNER_TEMP/release/"
+          docker cp builder:/out/deb-build/simplex-chat.deb "$RUNNER_TEMP/release/"
+
+      - name: Upload CLI and CLI deb
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-cli-${{ matrix.build }}
+          path: ${{ runner.temp }}/release
+          retention-days: 7
+          if-no-files-found: error
+
+  reproducible:
+    name: release CLI built twice is equal
+    needs: release-cli
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download both builds
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-cli-*
+          path: ${{ runner.temp }}/builds
+
+      - name: Compare
+        working-directory: ${{ runner.temp }}/builds
+        run: |
+          (cd release-cli-first && sha256sum *) > first.sha256
+          (cd release-cli-again && sha256sum *) > again.sha256
+          cat first.sha256
+          if ! diff first.sha256 again.sha256; then
+            echo "::error::The two builds of the release CLI differ"
+            exit 1
+          fi
 
 # =================================
 #   Linux PostgreSQL Library Build
@@ -2073,7 +2201,7 @@ jobs:
             --types "$TYPES" --nodejs "$NODEJS" --mcp "$MCP" --python "$PYTHON"
 
   all-ok:
-    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
+    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, release-cli, reproducible, build-linux-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
     if: always()
     runs-on: ubuntu-latest
     steps:

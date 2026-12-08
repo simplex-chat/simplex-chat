@@ -30,6 +30,7 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 |---|---|---|
 | `tests` | empty | hspec match patterns, one per line (`\n` in JSON); `/` runs the whole suite, and an empty value builds without tests |
 | `base` | `master` | the branch that the changes are compared with:<br>`stable` for a branch cut from stable<br>the parent branch for a stacked branch |
+| `reproduce` | `false` | `true` also builds the release CLI twice ([reproducible](#reproducible)) |
 
 When a newer dispatch on the same branch starts build-linux, test-postgres or build-ios, GitHub cancels the unfinished job of the older one (`cancel-in-progress`).
 
@@ -150,6 +151,18 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   python3 scripts/ci/vlc-test.py check apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/vlc tests/fixtures/vlc
   python3 scripts/ci/vlc-test.py audio apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/vlc tests/fixtures/vlc
   ```
+
+#### reproducible
+
+- Globs: `BUILD_CHANGES["reproducible"]` in packages_release.py: Dockerfile.build, cabal.project, build.yml and scripts/desktop/build-cli-deb.sh.
+- CI: release-cli builds the CLI and its deb for ubuntu-22.04 x86_64 twice, each on its own runner, with the steps of a tag: Dockerfile.build without the image cache, without cabal caches, at -O2, with the commands of the steps "Start container", "Prepare cabal.project.local" and "Build CLI" of build-linux, then scripts/desktop/build-cli-deb.sh. The build `first` runs on the runner's disk; the build `again` puts Docker's storage, the cabal directory and the project on ext4 with another directory hash seed, which lists the entries of each directory in another order. reproducible fails when the CLI or its deb differs between the two builds. Each build takes 48–59 minutes.
+
+  | Trigger | Reproducibility check |
+  |---|---|
+  | a push to master or stable in simplex-chat/simplex-chat<br>a push of a v* tag | always |
+  | the merge queue | with a change of the core globs |
+  | a pull request ready for review, and later pushes to it | with a change of these globs |
+  | a dispatch | with the input `reproduce` |
 
 #### badge-web
 

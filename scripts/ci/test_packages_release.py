@@ -503,7 +503,7 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("flake.lock", "scripts/nix/sha256map.nix"), {"android"})
 
     def test_dependency_change_builds_the_core_and_runs_the_android_workflow(self):
-        self.assertEqual(self.builds("cabal.project"), {"haskell", "android", "store-service"})
+        self.assertEqual(self.builds("cabal.project"), {"haskell", "android", "store-service", "reproducible"})
 
     def test_app_test_docs_and_shared_ci_files_build_nothing(self):
         self.assertEqual(self.builds("scripts/ci/android/README.md", "scripts/ci/desktop-linux/README.md", "scripts/ci/ios-sim/README.md", "scripts/ci/snapshots-compare.py", "scripts/ci/README.md"), set())
@@ -526,11 +526,14 @@ class ChangesTest(GitRepoTest):
     def test_other_desktop_script_does_not_test_the_vlc_bundles(self):
         self.assertEqual(self.builds("scripts/desktop/build-lib-linux.sh"), {"haskell"})
 
+    def test_cli_deb_script_change_builds_the_core_and_the_release_cli_twice(self):
+        self.assertEqual(self.builds("scripts/desktop/build-cli-deb.sh"), {"haskell", "reproducible"})
+
     def test_build_image_change_builds_the_core_and_kotlin(self):
-        self.assertEqual(self.builds("Dockerfile.build"), {"haskell", "kotlin"})
+        self.assertEqual(self.builds("Dockerfile.build"), {"haskell", "kotlin", "reproducible"})
 
     def test_workflow_change_builds_the_core_and_kotlin(self):
-        self.assertEqual(self.builds(".github/workflows/build.yml"), {"haskell", "kotlin", "store-service"})
+        self.assertEqual(self.builds(".github/workflows/build.yml"), {"haskell", "kotlin", "store-service", "reproducible"})
 
     def test_build_action_change_builds_the_core_and_kotlin(self):
         self.assertEqual(self.builds(".github/actions/prepare-build/action.yml"), {"haskell", "kotlin"})
