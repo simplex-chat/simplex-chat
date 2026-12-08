@@ -940,12 +940,13 @@ describe("turn hooks", () => {
     }
   })
 
-  it("send an agent's delivered SendMessage as its message in full without a step, its approved shutdown as shutdown, in its message or in the input, and nothing for another structured message, a refused one or a blank one", async () => {
+  it("send an agent's delivered SendMessage as its message in full without a step, with the name of a recipient that is another agent of the session's records, its approved shutdown as shutdown, in its message or in the input, and nothing for another structured message, a refused one or a blank one", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-agents-"))
     try {
       const subagents = join(folder, "s1", "subagents")
       mkdirSync(subagents, {recursive: true})
       writeFileSync(join(subagents, "agent-t1.meta.json"), JSON.stringify({agentType: "reviewer", name: "reviewer", description: "Review", taskKind: "in_process_teammate"}))
+      writeFileSync(join(subagents, "agent-t2.meta.json"), JSON.stringify({agentType: "tester", description: "Test", taskKind: "in_process_teammate"}))
       const {client, requests} = turnClient()
       const sent = (event: string, input: object, success = true) => turn(toolUse(event, "SendMessage", input, {agent_id: "t1", transcript_path: join(folder, "s1.jsonl"), tool_response: {success}}), {}, client, 0, 1, 1)
       const long = "x".repeat(300_000)
@@ -961,7 +962,7 @@ describe("turn hooks", () => {
       const agent = {role: "teammate", name: "reviewer", description: "Review", transcript: join(subagents, "agent-t1.jsonl")}
       expect(requests.map(request => (request as {body: unknown}).body)).toEqual([
         {id, at: 1, agent: {id: "t1", agent, message: {to: "team-lead", text: "Two issues.\nDetails.", summary: "Review done"}}},
-        {id, at: 1, agent: {id: "t1", agent, message: {to: "tester", text: `${"x".repeat(250_000)}…`}}},
+        {id, at: 1, agent: {id: "t1", agent, message: {to: "tester", toAgent: "tester", text: `${"x".repeat(250_000)}…`}}},
         {id, at: 1, agent: {id: "t1", agent, shutdown: true}},
         {id, at: 1, agent: {id: "t1", agent, shutdown: true}},
       ])
@@ -970,29 +971,51 @@ describe("turn hooks", () => {
     }
   })
 
-  it("send the step of the lead's SendMessage as → @TO: SUMMARY to an agent's name, with the message's first line without a summary, and as 🔧 SendMessage to another recipient or for a structured message", async () => {
-    const {client, requests} = turnClient()
-    const inputs = [
-      {to: "tester", message: "Run the iOS snapshot tests.\nThen report.", summary: "Run the snapshot tests"},
-      {to: "tester-2", message: "\nRerun them."},
-      {to: "uds:/tmp/cc.sock", message: "Hello", summary: "Greet"},
-      {to: "*", message: "Stop now.", summary: "Stop"},
-      {to: "tester", message: {type: "shutdown_request"}},
-    ]
-    for (const input of inputs) await turn(toolUse("PreToolUse", "SendMessage", input), {}, client, 0, 1)
-    expect(requests.map(request => (request as {body: {step: {text: string}}}).body.step.text)).toEqual(["!- → @tester: Run the snapshot tests!", "!- → @tester-2: Rerun them.!", "!- 🔧 SendMessage!", "!- 🔧 SendMessage!", "!- 🔧 SendMessage!"])
+  it("send the step of the lead's SendMessage as → @NAME: SUMMARY to a named agent or a teammate of the session's records, by its name in any letter case or its ID, with the message's first line without a summary, and as 🔧 SendMessage to another recipient, as a session, or for a structured message", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-agents-"))
+    try {
+      const subagents = join(folder, "s1", "subagents")
+      mkdirSync(subagents, {recursive: true})
+      writeFileSync(join(subagents, "agent-t2.meta.json"), JSON.stringify({agentType: "tester", description: "Test", taskKind: "in_process_teammate"}))
+      writeFileSync(join(subagents, "agent-n9.meta.json"), JSON.stringify({agentType: "fork", name: "mapper", description: "Map"}))
+      writeFileSync(join(subagents, "agent-a1.meta.json"), JSON.stringify({agentType: "Explore", description: "Find"}))
+      const {client, requests} = turnClient()
+      const inputs = [
+        {to: "tester", message: "Run the iOS snapshot tests.\nThen report.", summary: "Run the snapshot tests"},
+        {to: "Tester", message: "\nRerun them."},
+        {to: "n9", message: "Map hub.ts", summary: "Map hub.ts"},
+        {to: "other-session", message: "Hello", summary: "Greet"},
+        {to: "a1", message: "Hello", summary: "Greet"},
+        {to: "uds:/tmp/cc.sock", message: "Hello", summary: "Greet"},
+        {to: "*", message: "Stop now.", summary: "Stop"},
+        {to: "tester", message: {type: "shutdown_request"}},
+      ]
+      for (const input of inputs) await turn(toolUse("PreToolUse", "SendMessage", input, {transcript_path: join(folder, "s1.jsonl")}), {}, client, 0, 1)
+      expect(requests.map(request => (request as {body: {step: {text: string}}}).body.step.text)).toEqual(["!- → @tester: Run the snapshot tests!", "!- → @tester: Rerun them.!", "!- → @mapper: Map hub.ts!", "!- 🔧 SendMessage!", "!- 🔧 SendMessage!", "!- 🔧 SendMessage!", "!- 🔧 SendMessage!", "!- 🔧 SendMessage!"])
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
   })
 
   it("send no step for the hooks module's own SendMessage to an agent, and a step for another plugin's SendMessage and for Claude's passing on of the same text", async () => {
-    const {client, requests} = turnClient()
-    const forwarded = {to: "tester", message: "A member of the SimpleX group of this session wrote to you:\n<channel source=\"plugin:simplex:simplex\" from=\"alice\" item=\"7\" to=\"tester\">\nRun it\n</channel>"}
-    for (const event of ["PreToolUse", "PostToolUse"]) await turn(toolUse(event, "SendMessage", forwarded, {tool_use_id: "toolu_plugin_0b1c"}), {}, client, 0, 1)
-    await turn(toolUse("PreToolUse", "SendMessage", {to: "tester", message: "Run it", summary: "Run it"}, {tool_use_id: "toolu_plugin_9f2e"}), {}, client, 0, 1)
-    await turn(toolUse("PreToolUse", "SendMessage", forwarded, {tool_use_id: "toolu_01Ab"}), {}, client, 0, 1)
-    expect(requests.map(request => (request as {body: {step: unknown}}).body.step)).toEqual([
-      {id: "toolu_plugin_9f2e", text: "!- → @tester: Run it!"},
-      {id: "toolu_01Ab", text: "!- → @tester: A member of the SimpleX group of this session wrote to you:!"},
-    ])
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-agents-"))
+    try {
+      const subagents = join(folder, "s1", "subagents")
+      mkdirSync(subagents, {recursive: true})
+      writeFileSync(join(subagents, "agent-t2.meta.json"), JSON.stringify({agentType: "tester", description: "Test", taskKind: "in_process_teammate"}))
+      const {client, requests} = turnClient()
+      const transcript_path = join(folder, "s1.jsonl")
+      const forwarded = {to: "tester", message: "A member of the SimpleX group of this session wrote to you:\n<channel source=\"plugin:simplex:simplex\" from=\"alice\" item=\"7\" to=\"tester\">\nRun it\n</channel>"}
+      for (const event of ["PreToolUse", "PostToolUse"]) await turn(toolUse(event, "SendMessage", forwarded, {tool_use_id: "toolu_plugin_0b1c", transcript_path}), {}, client, 0, 1)
+      await turn(toolUse("PreToolUse", "SendMessage", {to: "tester", message: "Run it", summary: "Run it"}, {tool_use_id: "toolu_plugin_9f2e", transcript_path}), {}, client, 0, 1)
+      await turn(toolUse("PreToolUse", "SendMessage", forwarded, {tool_use_id: "toolu_01Ab", transcript_path}), {}, client, 0, 1)
+      expect(requests.map(request => (request as {body: {step: unknown}}).body.step)).toEqual([
+        {id: "toolu_plugin_9f2e", text: "!- → @tester: Run it!"},
+        {id: "toolu_01Ab", text: "!- → @tester: A member of the SimpleX group of this session wrote to you:!"},
+      ])
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
   })
 
   it("send the end of an agent from its result or its task notification with the figures, a workflow's run from its result, and no step for either", async () => {

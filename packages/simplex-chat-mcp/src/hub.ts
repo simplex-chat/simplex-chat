@@ -537,8 +537,8 @@ export class Session {
       return undefined
     }
     if ("message" in event) {
-      const to = this.agents.named(event.message.to)
-      if (agent.role !== "subagent" && to !== undefined && to.id !== id) this.postBetween(agent.name, to.name, event.message)
+      const {toAgent} = event.message
+      if (agent.role !== "subagent" && toAgent !== undefined) this.postBetween(agent.name, toAgent, event.message)
       else this.postMarked(id, event.message.text)
       return undefined
     }

@@ -4334,14 +4334,12 @@ describe("named agents", () => {
     expect([marked.length, parts.length, parts.every(part => part.startsWith("*@a2a-plan:* ") && tools.fitsMessage({type: "text", text: part}, undefined, undefined)), parts.map(part => part.slice("*@a2a-plan:* ".length)).join("")]).toEqual([3, 2, true, long])
   })
 
-  it("posts an agent's message to another agent with a card as @FROM → @TO: SUMMARY, small and silent, and its message to an agent without a card in full", async () => {
+  it("posts an agent's message to another agent of the session as @FROM → @TO: SUMMARY, small and silent, also when that agent has no card, and its message to a recipient that is no agent in full", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const session = await openSession(hub, id1, stored(1, "one"))
-    const tester = {role: "teammate" as const, name: "tester", description: "Run the tests", transcript: "/t/agent-t2.jsonl"}
-    await session.turn({id: id1, agent: {id: "t2", agent: tester, start: true}})
-    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "tester", text: "Run the iOS snapshot tests.\nThen report.", summary: "Run the snapshot tests"}}})
-    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "t2", text: "Then the Android ones."}}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "tester", toAgent: "tester", text: "Run the iOS snapshot tests.\nThen report.", summary: "Run the snapshot tests"}}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "t2", toAgent: "tester", text: "Then the Android ones."}}})
     await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "ghost", text: "Are you there?"}}})
     expect(sentTo(chat, 20).slice(-3)).toEqual(["!- @reviewer → @tester: Run the snapshot tests!", "!- @reviewer → @tester: Then the Android ones.!", "*@reviewer:* Are you there?"])
     expect(chat.sent.at(-2)?.messages[0].priority).toBe(-1)

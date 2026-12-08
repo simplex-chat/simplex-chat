@@ -136,6 +136,7 @@ export type AgentChange = {start: true} | {step: Step} | {report: string} | {sto
 // spec: spec/architecture.md#protocol-agentevent
 export interface AgentMessage {
   to: string
+  toAgent?: string
   text: string
   summary?: string
 }

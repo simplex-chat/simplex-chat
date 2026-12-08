@@ -1,11 +1,11 @@
-import {open, readFile} from "fs/promises"
+import {open, readFile, readdir} from "fs/promises"
 import {homedir} from "os"
 import {isAbsolute, join, relative} from "path"
 import {ServiceClient} from "./client"
 import {interactive, interactiveEntrypoint, readConfig} from "./config"
 import {dataRoot} from "./files"
 import {errorText, logError, oneLine} from "./log"
-import {duration, firstLine, shortened, small} from "./messages"
+import {duration, firstLine, shortened, small, viewName} from "./messages"
 import {AgentChange, AgentRole, AgentStart, AskLine, Decision, Failure, MonitorEvent, Prompt, Question, Step, TaskEnd, TaskStatus, TeammateFailure, TitleReply, TurnRequest} from "./protocol"
 import {qrCodeText} from "./qr"
 import {claudePid} from "./service-request"
@@ -50,8 +50,6 @@ const teammateMessage = /<teammate-message teammate_id="([^"]*)"([^>]*)>\n([\s\S
 const pluginTools = "mcp__plugin_simplex_simplex__"
 const stepFields = ["description", "query", "url", "file_path", "path", "pattern", "command"]
 // spec: spec/architecture.md#hook-stepof
-const agentName = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
-// spec: spec/architecture.md#hook-stepof
 const pluginToolUse = "toolu_plugin_"
 // spec: spec/architecture.md#hook-stepof
 const forwardedLine = "A member of the SimpleX group of this session wrote to you:"
@@ -71,6 +69,8 @@ const agentRecordReads = 20
 const taskStatuses: TaskStatus[] = ["completed", "failed", "killed", "stopped"]
 // spec: spec/architecture.md#hook-agentstart
 const teammateKind = "in_process_teammate"
+// spec: spec/architecture.md#hook-agentstart
+const agentRecordFile = /^agent-(.+)\.meta\.json$/
 // spec: spec/architecture.md#hook-limitstop
 const limitStop = /^(.+) failed: .*?API error: (.+?) \(error type rate_limit\b/
 // spec: spec/architecture.md#hook-limitstop
@@ -367,7 +367,7 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
     case "PostToolUseFailure": {
       if (input.agent_id !== undefined) return agentEvent(input, readMs)
       if (input.tool_name === "Agent" || input.tool_name === "Workflow") return leadTask(input)
-      const step = stepOf(input)
+      const step = stepOf(input, input.tool_name === "SendMessage" ? await recipientOf(input.tool_input?.to, input.transcript_path) : undefined)
       return step === undefined ? undefined : {step, monitor: monitorStart(input)}
     }
     case "SubagentStart":
@@ -640,9 +640,9 @@ function peerName(origin: Origin): string {
 }
 
 // spec: spec/architecture.md#hook-stepof
-function stepOf({tool_use_id: id, tool_name: tool, agent_id: agent, hook_event_name: event, tool_input: fields = {}, cwd, is_interrupt: interrupted, duration_ms: ms}: TurnInput): Step | undefined {
+function stepOf({tool_use_id: id, tool_name: tool, agent_id: agent, hook_event_name: event, tool_input: fields = {}, cwd, is_interrupt: interrupted, duration_ms: ms}: TurnInput, recipient?: string): Step | undefined {
   if (id === undefined || tool === undefined || agent !== undefined || tool.startsWith(pluginTools) || forwarded(tool, id, fields)) return undefined
-  const text = shortened(stepText(tool, fields, cwd))
+  const text = shortened(stepText(tool, fields, cwd, recipient))
   if (event === "PreToolUse") return {id, text: small(text)}
   if (event === "PostToolUse" && (fields.run_in_background === true || tool === "Monitor")) return {id, text: small(`${text} (in background)`), end: true}
   const outcome = event === "PostToolUse" ? "" : interrupted === true ? " ⏹️" : " ❌"
@@ -659,7 +659,33 @@ async function agentEvent(input: TurnInput, readMs: number): Promise<Partial<Tur
   const change = agentChange(input)
   if (input.agent_id === undefined || change === undefined) return undefined
   const agent = await agentRecord(input, input.hook_event_name === "SubagentStart" ? agentRecordReads : 1, readMs)
-  return agent === undefined ? undefined : {agent: {id: input.agent_id, agent, ...change}}
+  if (agent === undefined) return undefined
+  const message = "message" in change ? change.message : undefined
+  const toAgent = message === undefined ? undefined : await recipientOf(message.to, input.transcript_path, input.agent_id)
+  return {agent: {id: input.agent_id, agent, ...(message === undefined || toAgent === undefined ? change : {message: {...message, toAgent}})}}
+}
+
+// spec: spec/architecture.md#hook-agentstart
+async function recipientOf(to: unknown, path: string | undefined, sender?: string): Promise<string | undefined> {
+  if (typeof to !== "string") return undefined
+  const ref = to.toLowerCase()
+  return (await sessionAgents(path)).find(({id, name}) => id !== sender && (id === to || name.toLowerCase() === ref))?.name
+}
+
+// spec: spec/architecture.md#hook-agentstart
+async function sessionAgents(path: string | undefined): Promise<{id: string; name: string}[]> {
+  if (!path) return []
+  const folder = join(path.replace(/\.jsonl$/, ""), "subagents")
+  const files = await readdir(folder).catch((): string[] => [])
+  const agents = await Promise.all(
+    files.map(async file => {
+      const id = agentRecordFile.exec(file)?.[1]
+      const record = id === undefined ? null : await readFile(join(folder, file), "utf8").then(text => JSON.parse(text) as AgentRecord | null).catch(() => null)
+      const role = record === null ? undefined : agentRole(record, stringOf(record.agentType))
+      return id === undefined || role === undefined || role.role === "subagent" ? [] : [{id, name: role.name}]
+    }),
+  )
+  return agents.flat()
 }
 
 // spec: spec/architecture.md#hook-agentstart
@@ -748,7 +774,7 @@ function runningMonitors(tasks: unknown): MonitorEvent | undefined {
 }
 
 // spec: spec/architecture.md#hook-stepof
-function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string | undefined): string {
+function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string | undefined, recipient?: string): string {
   const field = (name: string): string => firstLine(stringOf(fields[name]) ?? "")
   const path = (name: string): string => displayPath(field(name), cwd)
   switch (tool) {
@@ -775,7 +801,7 @@ function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string 
       return `🤖 Agent: ${field("description")}`
     case "SendMessage": {
       const summary = field("summary") || field("message")
-      return agentName.test(field("to")) && summary !== "" ? `→ @${field("to")}: ${summary}` : "🔧 SendMessage"
+      return recipient !== undefined && summary !== "" ? `→ @${viewName(recipient)}: ${summary}` : "🔧 SendMessage"
     }
     default: {
       const value = stepFields.map(field).find(text => text !== "")
