@@ -1120,6 +1120,12 @@ window.addEventListener('click',(e)=>{
 </code></pre>
 <pre><code class="language-sh">wget -qO- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
 </code></pre>
+<p>The SHA-256 hash of the downloaded binary will be compared by the install script with the hash in the GitHub API, and the binary will be installed only if the hashes match. To compare the Git blob SHA-1 hash of the install script with the hash in the GitHub API before running the script:</p>
+<pre><code class="language-sh">curl -fsSL -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh
+expected=$(curl -fsSL &quot;https://api.github.com/repos/simplex-chat/simplex-chat/contents/install.sh?ref=stable&quot; | grep '&quot;sha&quot;' | cut -d'&quot;' -f4)
+actual=$( (printf 'blob %s\0' &quot;$(wc -c &lt; install.sh | tr -d ' ')&quot;; cat install.sh) | shasum -a 1 | cut -d' ' -f1)
+if [ &quot;$actual&quot; = &quot;$expected&quot; ]; then bash install.sh; else echo &quot;install.sh hash mismatch&quot;; fi
+</code></pre>
 <p>Once the chat client downloads, you can run it with <code>simplex-chat</code> command in your terminal.</p>
 <p>Alternatively, you can manually download the chat binary for your system from the <a href="https://github.com/simplex-chat/simplex-chat/releases">latest stable release</a> and make it executable as shown below.</p>
 <pre><code class="language-sh">chmod +x &lt;binary&gt;

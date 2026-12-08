@@ -944,8 +944,11 @@ passphrase…</strong> and <strong>Confirm new passphrase…</strong>, and tap <
 passphrase</strong>. To change a passphrase that you set before, also enter it in
 <strong>Current passphrase…</strong>.</p>
 <p>The app saves the passphrase on the device, in iOS Keychain, in Android Keystore,
-or in the app settings as plaintext on desktop. After you set your own
-passphrase, you can turn off <strong>Save passphrase in Keychain</strong> (iOS), <strong>Save
+or in the app settings as base64 text on desktop. The desktop
+settings file is <code>settings.properties</code>, in <code>$XDG_CONFIG_HOME/simplex/</code> (by
+default <code>~/.config/simplex/</code>) on Linux and macOS, and in <code>%AppData%\SimpleX\</code>
+on Windows.</p>
+<p>After you set your own passphrase, you can turn off <strong>Save passphrase in Keychain</strong> (iOS), <strong>Save
 passphrase in Keystore</strong> (Android) or <strong>Save passphrase in settings</strong> (desktop).
 The app then asks for the passphrase each time it starts, and notifications on
 iOS and Android are limited (see

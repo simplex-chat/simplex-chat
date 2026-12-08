@@ -829,7 +829,8 @@ window.addEventListener('click',(e)=>{
 <p>Please note that your search queries can be kept by the bot as the conversation history, but you can use incognito mode when connecting to the bot, to avoid correlation with any other communications. See <a href="https://github.com/simplex-chat/simplex-chat/blob/stable/PRIVACY.md">Privacy policy</a> for more details.</p>
 <h2 id="adding-groups-to-the-directory" tabindex="-1">Adding groups to the directory</h2>
 <h3 id="how-to-add-a-group" tabindex="-1">How to add a group</h3>
-<p>To add a group you must be its owner. Once you connect to the directory service and send <code>/help</code>, the service will guide you through the process.</p>
+<p>To add a group you must be its owner. How to create a group is described in <a href="/docs/guide/secret-groups.html#creating-a-group">Creating a group</a>.</p>
+<p>To add a group, you need to connect to the directory service via <a href="https://smp4.simplex.im/a#lXUjJW5vHYQzoLYgmi8GbxkGP41_kjefFvBrdwg-0Ok">this address</a> from the profile in which you are the group owner: under &quot;Your profile&quot;, you need to select that profile, not &quot;Incognito&quot;. The app cannot invite a contact connected incognito to groups, so if you connected to the directory service incognito before, you need to delete that contact and connect again. A group created with Incognito on, or joined incognito, cannot be added: you cannot invite contacts to it. Once connected, you can send <code>/help</code>, and the service will guide you through the process.</p>
 <ol>
 <li>Invite SimpleX Service Directory to the group as <code>admin</code> member. You can also set the role to <code>admin</code> after inviting the directory service. The member who invited the directory service will be the owner of the group record in the directory service.</li>
 </ol>
