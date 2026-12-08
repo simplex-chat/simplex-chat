@@ -343,7 +343,7 @@ In step 1, a packed build is laid out in the same way.
     A message whose leading names include an agent, in any letter case, beside mentions and the names of members or Claude, and a reply to an agent's post, also without its card, are passed as a prompt line with `to`, followed by `forwarded to @NAME` quoting the message.
     A name of no agent, member or mention, a reaction and a reply to another post are passed to Claude without `to`; an edit is routed by its new text; a message to agents is not pushed and resumes no goal.
 - `test/unit/agents.test.ts`: the cards of agents and workflows, the runs of named agents and teammates, `named`, and `agentsLine` with the names of working agents.
-- `test/unit/delivery.test.ts`: the hooks module sends a message with `to` to each agent, appends Claude's copy and drops the prompt; it passes on the prompt with the context line of a refused send or copy, and other prompts unchanged.
+- `test/unit/delivery.test.ts`: the hooks module sends a message with `to` to each agent whose send Claude Code's permission check allows, appends Claude's copy and drops the prompt; it passes on the prompt with the context line of a send that the check asks about, denies or fails, of a refused send or of a refused copy, and other prompts unchanged.
 - `test/unit/hook.test.ts`: the hooks.
   - In these tests, the Stop hook reads the model of its answer from the end of a sparse 3 GiB transcript.
     It finds the model even when the answer's entry is written after the hook started.
@@ -370,7 +370,7 @@ In step 1, a packed build is laid out in the same way.
     The PostModelSwitch hook marks its model as a switch.
   - The hook tests check `toolUses` of a Stop hook, counted by the tool results with its prompt ID, also for a blank answer and after a prompt added to the turn with its own prompt ID, and without the tool uses of a later turn, `compacted` before the search for the note of PostCompact, `newContext` after `/clear` and `/resume`, the task ID of a monitor of a WebSocket at the lead's PostToolUse of `Monitor`, and none for a monitor of a command, a result without a task ID or a subagent's monitor, and the IDs of the monitors among the background tasks of the lead's Stop, also none, and nothing without the list or for a teammate.
   - The hooks send the events of a named agent and a teammate with its record at each event: its messages, report and stop in full, its approved shutdown, and nothing for another structured message or without a record.
-    The lead's `SendMessage` step is `→ @TO: SUMMARY` for an agent's name.
+    The lead's `SendMessage` step is `→ @TO: SUMMARY` for an agent's name; the hooks module's own `SendMessage` sends no step.
     A row of Claude's copy, made by the hooks module, is no prompt.
 - `test/unit/display.test.ts`: the display hook posts each batch with the session, the process and the batch, returns at once when no service runs and starts none, gives up after 1 s when the service does not answer, and loads only Node modules, `paths.ts` and `service-request.ts`.
 - `test/unit/plugin.test.ts`: the plugin files.

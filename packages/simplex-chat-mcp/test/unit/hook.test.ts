@@ -299,7 +299,7 @@ describe("turn hooks", () => {
           resolve(message.content[0].text)
           return {}
         }
-        void hook({session: {send: async () => ({isDelivered: true}), append: appendCopy}}, {text: '<channel source="plugin:simplex:simplex" from="alice" item="1" to="reviewer">\nhi\n</channel>', origin: {kind: "channel"}}, async () => ({}))
+        void hook({tool: {check: async () => ({decision: "allow"})}, session: {send: async () => ({isDelivered: true}), append: appendCopy}}, {text: '<channel source="plugin:simplex:simplex" from="alice" item="1" to="reviewer">\nhi\n</channel>', origin: {kind: "channel"}}, async () => ({}))
       }),
     )
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-transcript-"))
@@ -981,6 +981,18 @@ describe("turn hooks", () => {
     ]
     for (const input of inputs) await turn(toolUse("PreToolUse", "SendMessage", input), {}, client, 0, 1)
     expect(requests.map(request => (request as {body: {step: {text: string}}}).body.step.text)).toEqual(["!- → @tester: Run the snapshot tests!", "!- → @tester-2: Rerun them.!", "!- 🔧 SendMessage!", "!- 🔧 SendMessage!", "!- 🔧 SendMessage!"])
+  })
+
+  it("send no step for the hooks module's own SendMessage to an agent, and a step for another plugin's SendMessage and for Claude's passing on of the same text", async () => {
+    const {client, requests} = turnClient()
+    const forwarded = {to: "tester", message: "A member of the SimpleX group of this session wrote to you:\n<channel source=\"plugin:simplex:simplex\" from=\"alice\" item=\"7\" to=\"tester\">\nRun it\n</channel>"}
+    for (const event of ["PreToolUse", "PostToolUse"]) await turn(toolUse(event, "SendMessage", forwarded, {tool_use_id: "toolu_plugin_0b1c"}), {}, client, 0, 1)
+    await turn(toolUse("PreToolUse", "SendMessage", {to: "tester", message: "Run it", summary: "Run it"}, {tool_use_id: "toolu_plugin_9f2e"}), {}, client, 0, 1)
+    await turn(toolUse("PreToolUse", "SendMessage", forwarded, {tool_use_id: "toolu_01Ab"}), {}, client, 0, 1)
+    expect(requests.map(request => (request as {body: {step: unknown}}).body.step)).toEqual([
+      {id: "toolu_plugin_9f2e", text: "!- → @tester: Run it!"},
+      {id: "toolu_01Ab", text: "!- → @tester: A member of the SimpleX group of this session wrote to you:!"},
+    ])
   })
 
   it("send the end of an agent from its result or its task notification with the figures, a workflow's run from its result, and no step for either", async () => {

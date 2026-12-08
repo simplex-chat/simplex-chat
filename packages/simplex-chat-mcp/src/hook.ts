@@ -51,6 +51,10 @@ const pluginTools = "mcp__plugin_simplex_simplex__"
 const stepFields = ["description", "query", "url", "file_path", "path", "pattern", "command"]
 // spec: spec/architecture.md#hook-stepof
 const agentName = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+// spec: spec/architecture.md#hook-stepof
+const pluginToolUse = "toolu_plugin_"
+// spec: spec/architecture.md#hook-stepof
+const forwardedLine = "A member of the SimpleX group of this session wrote to you:"
 // spec: spec/architecture.md#hook-ask
 const maxPreview = 15_000
 // spec: spec/architecture.md#hook-ask
@@ -631,12 +635,17 @@ function peerName(origin: Origin): string {
 
 // spec: spec/architecture.md#hook-stepof
 function stepOf({tool_use_id: id, tool_name: tool, agent_id: agent, hook_event_name: event, tool_input: fields = {}, cwd, is_interrupt: interrupted, duration_ms: ms}: TurnInput): Step | undefined {
-  if (id === undefined || tool === undefined || agent !== undefined || tool.startsWith(pluginTools)) return undefined
+  if (id === undefined || tool === undefined || agent !== undefined || tool.startsWith(pluginTools) || forwarded(tool, id, fields)) return undefined
   const text = shortened(stepText(tool, fields, cwd))
   if (event === "PreToolUse") return {id, text: small(text)}
   if (event === "PostToolUse" && (fields.run_in_background === true || tool === "Monitor")) return {id, text: small(`${text} (in background)`), end: true}
   const outcome = event === "PostToolUse" ? "" : interrupted === true ? " ⏹️" : " ❌"
   return {id, text: small(`${text}${outcome}${ms === undefined ? "" : ` ${duration(ms)}`}`), end: true}
+}
+
+// spec: spec/architecture.md#hook-stepof
+function forwarded(tool: string, id: string, {message}: {[field: string]: unknown}): boolean {
+  return tool === "SendMessage" && id.startsWith(pluginToolUse) && stringOf(message)?.startsWith(forwardedLine) === true
 }
 
 // spec: spec/architecture.md#hook-agentstart

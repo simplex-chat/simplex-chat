@@ -8,16 +8,25 @@ const tag = (to: string) => `<channel source="plugin:simplex:simplex" from="alic
 const agentText = (to: string) => `A member of the SimpleX group of this session wrote to you:\n${tag(to)}`
 const copy = (to: string) => `The SimpleX plugin sent this message to the agents in its to attribute. Do not pass it on.\n${tag(to)}`
 
-function hooked(answers: {[name: string]: unknown} = {}, append: unknown = {message: {}, uuid: "u1"}) {
+function hooked(answers: {[name: string]: unknown} = {}, append: unknown = {message: {}, uuid: "u1"}, verdicts: {[name: string]: unknown} = {}) {
   let hook: Hook | undefined
   register((event, registered) => {
     expect(event).toBe("prompt.submit")
     hook = registered
   })
+  const checked: unknown[] = []
   const sent: {to: string; text: string}[] = []
   const appended: unknown[] = []
   const passed: Submitted[] = []
   const $ = {
+    tool: {
+      check: async (args: {input: {to: string}}) => {
+        checked.push(args)
+        const verdict = verdicts[args.input.to] ?? {decision: "allow"}
+        if (verdict instanceof Error) throw verdict
+        return verdict
+      },
+    },
     session: {
       send: async (args: {to: string; text: string}) => {
         sent.push(args)
@@ -37,7 +46,7 @@ function hooked(answers: {[name: string]: unknown} = {}, append: unknown = {mess
       passed.push(next)
       return {text: next.text}
     })
-  return {sent, appended, passed, submit}
+  return {checked, sent, appended, passed, submit}
 }
 
 describe("delivery hooks module", () => {
@@ -65,6 +74,14 @@ describe("delivery hooks module", () => {
     await submit({text: tag("reviewer, tester, coder"), origin: {kind: "channel"}, context: ["earlier"]})
     expect([sent.map(({to}) => to), appended]).toEqual([["reviewer", "tester", "coder"], []])
     expect(passed).toEqual([{text: tag("reviewer, tester, coder"), origin: {kind: "channel"}, context: ["earlier", "The plugin could not send this message to tester (No agent named tester), coder (not running). Send it to them. It was sent to reviewer."]}])
+  })
+
+  it("checks each send before it and sends nothing to an agent whose send Claude Code would ask about or deny, or when the check rejects, and passes on the prompt with the context line", async () => {
+    const {checked, sent, passed, submit} = hooked({}, undefined, {tester: {decision: "ask", reason: "Message to another agent requires classifier review."}, coder: {decision: "deny"}, writer: new Error("no tool.check")})
+    await submit({text: tag("reviewer, tester, coder, writer"), origin: {kind: "channel"}})
+    expect(checked).toEqual(["reviewer", "tester", "coder", "writer"].map(to => ({tool: "SendMessage", input: {to, message: agentText("reviewer, tester, coder, writer")}})))
+    expect(sent.map(({to}) => to)).toEqual(["reviewer"])
+    expect(passed.map(({context}) => context)).toEqual([["The plugin could not send this message to tester (Message to another agent requires classifier review.), coder (deny), writer (no tool.check). Send it to them. It was sent to reviewer."]])
   })
 
   it("passes on the prompt with a context line that the agents got the message when Claude Code denies or rejects the copy", async () => {
