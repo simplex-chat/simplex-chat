@@ -946,7 +946,7 @@ private let framedFlatQuote = String(repeating: "Loremipsumdolorsitamet", count:
 
 private func framedVoiceLine(_ image: UIImage) throws -> (top: Int, quoteEnd: Int, line: UIImage) {
     let pixels = try VoicePixels(image)
-    let circleX = try XCTUnwrap((0..<pixels.width).first { x in (0..<pixels.height).contains { pixels.drawn(x, $0) } }) + 28
+    let circleX = try XCTUnwrap((0..<pixels.width).first { x in (0..<pixels.height).contains { pixels.drawn(x, $0) } }) + 10
     let bottom = try XCTUnwrap((0..<pixels.height).last { pixels.drawn(circleX, $0) })
     let top = try XCTUnwrap((0..<bottom).last { !pixels.drawn(circleX, $0) }) + 1
     let quoteEnd = try XCTUnwrap((0..<pixels.width).last { x in (0..<top).contains { pixels.text(x, $0) } })
