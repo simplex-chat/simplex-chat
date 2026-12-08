@@ -1,7 +1,6 @@
 import {open, readFile, readdir} from "fs/promises"
 import {homedir} from "os"
 import {isAbsolute, join, relative} from "path"
-import {lastApiError} from "./claude-code"
 import {ServiceClient} from "./client"
 import {interactive, interactiveEntrypoint, readConfig} from "./config"
 import {dataRoot} from "./files"
@@ -352,8 +351,10 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
       const {model, figures} = await answerRecord(input, readMs)
       return {model: input.to_model ?? model, usage: figures?.usage, toolUses: figures?.toolUses, monitor: input.agent_id === undefined ? runningMonitors(input.background_tasks) : undefined}
     }
-    case "StopFailure":
-      return {answer: undefined, failure: await failureOf(input, readMs, env)}
+    case "StopFailure": {
+      const event = input.agent_id === undefined ? undefined : await agentEvent(input, readMs)
+      return event?.agent?.agent.role === "teammate" ? event : {answer: undefined, failure: await failureOf(input, readMs, env)}
+    }
     case "Notification":
       return input.notification_type === undefined ? undefined : {waiting: {kind: input.notification_type, text: shortened(firstLine(input.message ?? ""))}}
     case "UserPromptSubmit": {
@@ -653,20 +654,10 @@ async function agentEvent(input: TurnInput, readMs: number): Promise<Partial<Tur
   const change = agentChange(input)
   if (input.agent_id === undefined || change === undefined) return undefined
   const agent = await agentRecord(input, input.hook_event_name === "SubagentStart" ? agentRecordReads : 1, readMs)
-  return agent === undefined ? undefined : {agent: {id: input.agent_id, agent, ...(await withDetails(change, agent, input))}}
-}
-
-// spec: spec/architecture.md#hook-agentstart
-async function withDetails(change: AgentChange, agent: AgentStart, {transcript_path: path, agent_id: sender}: TurnInput): Promise<AgentChange> {
-  if ("message" in change) {
-    const toAgent = await recipientOf(change.message.to, path, sender)
-    return toAgent === undefined ? change : {message: {...change.message, toAgent}}
-  }
-  if ("stop" in change && agent.role === "teammate") {
-    const error = await lastApiError(agent.transcript)
-    return error === undefined ? change : {...change, error}
-  }
-  return change
+  if (agent === undefined) return undefined
+  const message = "message" in change ? change.message : undefined
+  const toAgent = message === undefined ? undefined : await recipientOf(message.to, input.transcript_path, input.agent_id)
+  return {agent: {id: input.agent_id, agent, ...(message === undefined || toAgent === undefined ? change : {message: {...message, toAgent}})}}
 }
 
 // spec: spec/architecture.md#hook-agentstart
@@ -719,9 +710,10 @@ function agentRole({agentType, toolUseId, taskKind, name}: AgentRecord, type: st
 }
 
 // spec: spec/architecture.md#hook-agentstart
-function agentChange({hook_event_name: event, tool_use_id: toolUse, tool_name: tool, tool_input: fields = {}, tool_response: response = {}, cwd, last_assistant_message: answer}: TurnInput): AgentChange | undefined {
+function agentChange({hook_event_name: event, tool_use_id: toolUse, tool_name: tool, tool_input: fields = {}, tool_response: response = {}, cwd, last_assistant_message: answer, error}: TurnInput): AgentChange | undefined {
   if (event === "SubagentStart") return {start: true}
   if (event === "SubagentStop") return {stop: cut(answer ?? "")}
+  if (event === "StopFailure") return {stop: cut(answer ?? ""), error: error ?? "unknown"}
   if (toolUse === undefined || tool === undefined) return undefined
   if (tool === handbackTool) return event === "PreToolUse" ? {report: cut(stringOf(fields.message) ?? "")} : undefined
   if (tool === "SendMessage") return event === "PostToolUse" && response.success === true ? messageOf(fields) : undefined

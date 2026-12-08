@@ -975,24 +975,18 @@ describe("turn hooks", () => {
     }
   })
 
-  it("send a teammate's turn end with the type of the API error that ends its transcript, and none for another end or another agent", async () => {
+  it("send a teammate's StopFailure as its stop with the error type, and the session's failure for another agent's", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-agents-"))
     try {
       const subagents = join(folder, "s1", "subagents")
       mkdirSync(subagents, {recursive: true})
-      const apiError = (error: string) => `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error, message: {model: "<synthetic>", content: [{type: "text", text: "API Error: 529 Overloaded"}]}})}\n`
       writeFileSync(join(subagents, "agent-t1.meta.json"), JSON.stringify({agentType: "reviewer", name: "reviewer", description: "Review", taskKind: "in_process_teammate"}))
-      writeFileSync(join(subagents, "agent-t1.jsonl"), apiError("overloaded"))
-      writeFileSync(join(subagents, "agent-t2.meta.json"), JSON.stringify({agentType: "tester", name: "tester", description: "Test", taskKind: "in_process_teammate"}))
-      writeFileSync(join(subagents, "agent-t2.jsonl"), `${apiError("overloaded")}${JSON.stringify({type: "assistant", message: {model: "claude-opus-5-5", content: [{type: "text", text: "Done."}]}})}\n`)
-      writeFileSync(join(subagents, "agent-n1.meta.json"), JSON.stringify({agentType: "fork", name: "mapper", description: "Map"}))
-      writeFileSync(join(subagents, "agent-n1.jsonl"), apiError("overloaded"))
+      writeFileSync(join(subagents, "agent-a1.meta.json"), JSON.stringify({agentType: "Explore", description: "Find it"}))
       const {client, requests} = turnClient()
-      for (const agent of ["t1", "t2", "n1"]) await turn(JSON.stringify({session_id: id, hook_event_name: "SubagentStop", agent_id: agent, transcript_path: join(folder, "s1.jsonl"), last_assistant_message: "API Error: 529 Overloaded"}), {}, client, 0, 1)
-      expect(requests.map(request => (request as {body: {agent: {stop: string; error?: string}}}).body.agent).map(({stop, error}) => [stop, error])).toEqual([
-        ["API Error: 529 Overloaded", "overloaded"],
-        ["API Error: 529 Overloaded", undefined],
-        ["API Error: 529 Overloaded", undefined],
+      for (const agent of ["t1", "a1"]) await turn(JSON.stringify({session_id: id, hook_event_name: "StopFailure", agent_id: agent, error: "overloaded", transcript_path: join(folder, "s1.jsonl"), last_assistant_message: "API Error: 529 Overloaded"}), {}, client, 0, 1, 1)
+      expect(requests.map(request => (request as {body: unknown}).body)).toEqual([
+        {id, at: 1, agent: {id: "t1", agent: {role: "teammate", name: "reviewer", description: "Review", transcript: join(subagents, "agent-t1.jsonl")}, stop: "API Error: 529 Overloaded", error: "overloaded"}},
+        {id, at: 1, failure: {error: "overloaded", text: "API Error: 529 Overloaded", autoContinue: false, menu: false}},
       ])
     } finally {
       rmSync(folder, {recursive: true, force: true})

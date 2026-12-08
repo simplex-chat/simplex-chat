@@ -550,7 +550,7 @@ export class Session {
   private stopAtError(id: string, name: string, reason: string, error: string, at: number): Agent | undefined {
     if (error !== usageLimit) return this.agents.fail(id, reason, at)
     const stopped = this.agents.stop(id, "", at)
-    if (stopped === undefined) return undefined
+    if (stopped === undefined || stopped.alerted === true) return stopped
     stopped.alerted = true
     this.post([{text: small(teammateStopLine(name, reason)), priority: 1}]).catch(error => this.postRefusal(error, noteRefused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
     return stopped
@@ -561,7 +561,11 @@ export class Session {
     const teammate = this.agents.named(name)
     if (teammate?.role !== "teammate") return undefined
     if (teammate.run.state === "ended" && teammate.run.end.status === "failed") return teammate
-    if ((await lastApiError(teammate.transcript)) === usageLimit) return teammate.alerted === true ? teammate : undefined
+    if ((await lastApiError(teammate.transcript)) === usageLimit) {
+      if (teammate.alerted === true) return teammate
+      teammate.alerted = true
+      return undefined
+    }
     const failed = this.agents.fail(teammate.id, reason, at)
     if (failed !== undefined) void this.showCard(failed, Date.now())
     return failed

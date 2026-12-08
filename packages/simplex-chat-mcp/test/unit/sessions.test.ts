@@ -4307,29 +4307,37 @@ describe("named agents", () => {
     }
   })
 
-  it("ends a teammate's progress message with ❌ at a turn end at an API error, posts the alert at a usage limit with the teammate idle, and posts neither as its message nor again for its failed idle notification", async () => {
+  it("ends a teammate's progress message with ❌ at its StopFailure, keeps it idle with one alert at a usage limit, and posts neither its error as its message nor a second note for its failed idle notification, before or after it", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-teammates-"))
     try {
       const chat = new FakeChat()
       const hub = await hubWith(chat)
       const session = await openSession(hub, id1, stored(1, "one"))
-      const transcript = (agent: string) => {
+      const transcript = (agent: string, error: string) => {
         const path = join(folder, `agent-${agent}.jsonl`)
-        writeFileSync(path, `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error: "rate_limit", message: {model: "<synthetic>", content: [{type: "text", text: "Limit"}]}})}\n`)
+        writeFileSync(path, `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error, message: {model: "<synthetic>", content: [{type: "text", text: "API Error"}]}})}\n`)
         return path
       }
-      const reviewing = {...reviewer, transcript: transcript("t1")}
-      const testing = {...tester, transcript: transcript("t2")}
-      await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewing, start: true}})
-      await session.turn({id: id1, at: 1_000, agent: {id: "t2", agent: testing, start: true}})
-      await session.turn({id: id1, at: 2_000, agent: {id: "t1", agent: reviewing, stop: "API Error: 529 Overloaded", error: "overloaded"}})
-      await session.turn({id: id1, at: 2_000, agent: {id: "t2", agent: testing, stop: "You've hit your weekly limit", error: "rate_limit"}})
-      await session.turn({id: id1, at: 3_000, prompt: "teammate tester", typed: false, midTurn: true, note: `!- ⛔ Teammate "tester" stopped: You've hit your weekly limit!`, alert: true, teammateFailure: {name: "tester", reason: "You've hit your weekly limit"}})
-      await until(() => chat.updates.some(({text}) => text.includes("❌")))
-      const texts = chat.sent.flatMap(({messages}) => messages.map(({msgContent, priority}) => [msgContent.text, priority]))
-      expect(texts.filter(([text]) => String(text).includes("⛔") || String(text).startsWith("*@"))).toEqual([['!- ⛔ Teammate "tester" stopped: You\'ve hit your weekly limit!', 1]])
-      expect(chat.updates.find(({text}) => text.includes("❌"))?.text).toBe("!- 🤖 @reviewer · Review the diff · ❌ 0:01 · 0 steps!\n!- API Error: 529 Overloaded!")
-      expect(session["agents"].named("tester")?.run).toEqual({state: "idle", since: 2_000})
+      const agents = {
+        t1: {...reviewer, transcript: transcript("t1", "overloaded")},
+        t2: {...tester, transcript: transcript("t2", "rate_limit")},
+        t3: {role: "teammate" as const, name: "checker", description: "Check the docs", transcript: transcript("t3", "rate_limit")},
+      }
+      const overloaded = "API Error: 529 Overloaded"
+      const limit = "You've hit your weekly limit"
+      const failed = (name: string, reason: string, at: number) => session.turn({id: id1, at, prompt: `teammate ${name}`, typed: false, midTurn: true, note: `!- ⛔ Teammate "${name}" stopped: ${reason}!`, alert: true, teammateFailure: {name, reason}})
+      for (const [id, agent] of Object.entries(agents)) await session.turn({id: id1, at: 1_000, agent: {id, agent, start: true}})
+      await session.turn({id: id1, at: 2_000, agent: {id: "t1", agent: agents.t1, stop: overloaded, error: "overloaded"}})
+      await session.turn({id: id1, at: 2_000, agent: {id: "t2", agent: agents.t2, stop: limit, error: "rate_limit"}})
+      await failed("reviewer", overloaded, 3_000)
+      await failed("tester", limit, 3_000)
+      await failed("checker", limit, 3_000)
+      await session.turn({id: id1, at: 3_500, agent: {id: "t3", agent: agents.t3, stop: limit, error: "rate_limit"}})
+      const posts = () => chat.sent.flatMap(({messages}) => messages.map(({msgContent, priority}) => [msgContent.text, priority]))
+      await until(() => posts().filter(([text]) => String(text).includes("⛔")).length >= 2 && chat.updates.some(({text}) => text.includes("❌")))
+      expect(posts().filter(([text]) => String(text).includes("⛔") || String(text).startsWith("*@")).sort()).toEqual([[`!- ⛔ Teammate "checker" stopped: ${limit}!`, 1], [`!- ⛔ Teammate "tester" stopped: ${limit}!`, 1]])
+      expect(chat.updates.find(({text}) => text.includes("❌"))?.text).toBe(`!- 🤖 @reviewer · Review the diff · ❌ 0:01 · 0 steps!\n!- ${overloaded}!`)
+      expect([session["agents"].named("tester")?.run, session["agents"].named("checker")?.run]).toEqual([{state: "idle", since: 2_000}, {state: "idle", since: 3_500}])
     } finally {
       rmSync(folder, {recursive: true, force: true})
     }
