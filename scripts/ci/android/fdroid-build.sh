@@ -29,6 +29,22 @@ on_runner() {
   cp -r "$work/out/." "$out/"
 }
 
+build_entry() {
+  local wait
+  for wait in 0 300 600; do
+    sleep "$wait"
+    apt-get install -y sudo
+    rm -rf "$home_vagrant/build" "$ANDROID_HOME/ndk" /nix
+    if $fdroid build --verbose --test --refresh-scanner --on-server --no-tarball "$appid:$1" 2>&1 | tee "/work/out/build-$1.log"; then
+      return 0
+    fi
+    if grep -q 'supplied reference binary but failed' "/work/out/build-$1.log"; then
+      return 1
+    fi
+  done
+  return 1
+}
+
 in_container() {
   . /etc/profile.d/bsenv.sh
   local code_arm64=$((VERSION_CODE + 1)) code signer fdroid status=0 binaries=https://localhost:8443
@@ -82,10 +98,7 @@ server.serve_forever()
   fdroid="sudo --preserve-env --user vagrant env PATH=$fdroidserver:$(sudo --user vagrant -i printenv PATH) PYTHONPATH=$fdroidserver:$fdroidserver/examples PYTHONUNBUFFERED=true HOME=$home_vagrant GRADLE_USER_HOME=$home_vagrant/.gradle fdroid"
   cd "$home_vagrant"
   for code in "$VERSION_CODE" "$code_arm64"; do
-    apt-get install -y sudo
-    $fdroid build --verbose --test --refresh-scanner --on-server --no-tarball "$appid:$code" 2>&1 | tee "/work/out/build-$code.log" || status=1
-    apt-get install -y sudo
-    rm -rf "$home_vagrant/build" "$ANDROID_HOME/ndk" /nix
+    build_entry "$code" || status=1
     cp "tmp/${appid}_$code.apk" /work/out/ || status=1
     grep -q 'compared built binary to supplied reference binary successfully' "/work/out/build-$code.log" || status=1
     grep -q 'supplied reference binary has allowed signer' "/work/out/build-$code.log" || status=1
@@ -93,12 +106,12 @@ server.serve_forever()
   sha256sum /work/out/*.apk /work/binaries/*.apk
   [ $status = 0 ] || return $status
 
+  apt-get install -y sudo
   mkdir -p unsigned/binaries
   cp tmp/"$appid"_*.apk unsigned/
   cp tmp/binaries/*.apk unsigned/binaries/
   chown -R vagrant:vagrant unsigned
   $fdroid publish --verbose --error-on-failed "$appid" 2>&1 | tee /work/out/publish-binaries.log || status=1
-  apt-get install -y sudo
 
   rm -rf repo unsigned
   mkdir unsigned
@@ -106,7 +119,6 @@ server.serve_forever()
   grep -v '^    binary:' "/work/out/$appid.yml" > "metadata/$appid.yml"
   chown -R vagrant:vagrant unsigned metadata
   $fdroid signatures --verbose /work/binaries/simplex.apk /work/binaries/simplex-armv7a.apk
-  apt-get install -y sudo
   $fdroid publish --verbose --error-on-failed "$appid" 2>&1 | tee /work/out/publish-signatures.log || status=1
   for apk in "$VERSION_CODE:simplex-armv7a" "$code_arm64:simplex"; do
     code=${apk%%:*}
