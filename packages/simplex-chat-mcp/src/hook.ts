@@ -1,11 +1,12 @@
 import {open, readFile, readdir} from "fs/promises"
 import {homedir} from "os"
 import {isAbsolute, join, relative} from "path"
+import {lastApiError} from "./claude-code"
 import {ServiceClient} from "./client"
 import {interactive, interactiveEntrypoint, readConfig} from "./config"
 import {dataRoot} from "./files"
 import {errorText, logError, oneLine} from "./log"
-import {duration, firstLine, shortened, small, viewName} from "./messages"
+import {duration, firstLine, shortened, small, stopMark, teammateStopLine, usageLimit, viewName} from "./messages"
 import {AgentChange, AgentRole, AgentStart, AskLine, Decision, Failure, MonitorEvent, Prompt, Question, Step, TaskEnd, TaskStatus, TeammateFailure, TitleReply, TurnRequest} from "./protocol"
 import {qrCodeText} from "./qr"
 import {claudePid} from "./service-request"
@@ -73,8 +74,6 @@ const teammateKind = "in_process_teammate"
 const agentRecordFile = /^agent-(.+)\.meta\.json$/
 // spec: spec/architecture.md#hook-limitstop
 const limitStop = /^(.+) failed: .*?API error: (.+?) \(error type rate_limit\b/
-// spec: spec/architecture.md#hook-limitstop
-const stopMark = "⛔"
 
 // spec: spec/architecture.md#hook-agentstart
 interface AgentRecord {
@@ -367,7 +366,8 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
     case "PostToolUseFailure": {
       if (input.agent_id !== undefined) return agentEvent(input, readMs)
       if (input.tool_name === "Agent" || input.tool_name === "Workflow") return leadTask(input)
-      const step = stepOf(input, input.tool_name === "SendMessage" ? await recipientOf(input.tool_input?.to, input.transcript_path) : undefined)
+      const sends = input.tool_name === "SendMessage" && !forwarded(input.tool_name, input.tool_use_id ?? "", input.tool_input ?? {})
+      const step = stepOf(input, sends ? await recipientOf(input.tool_input?.to, input.transcript_path) : undefined)
       return step === undefined ? undefined : {step, monitor: monitorStart(input)}
     }
     case "SubagentStart":
@@ -384,7 +384,7 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
 
 // spec: spec/architecture.md#hook-failureof
 async function failureOf({error = "unknown", last_assistant_message: message = "", transcript_path: path}: TurnInput, readMs: number, env: NodeJS.ProcessEnv): Promise<Failure> {
-  const limit = error === "rate_limit"
+  const limit = error === usageLimit
   const autoContinue = limit && path !== undefined && (await findInTranscript(path, "", answerReads, readMs, tail => (continued(tail.toString()) ? true : undefined))) === true
   const menu = limit && !autoContinue && (await menuOpen(env, recordReadFactor * readMs))
   return {error, text: shortened(firstLine(message)), autoContinue, menu}
@@ -570,9 +570,9 @@ function recordText(entry: TranscriptEntry): string | undefined {
 // spec: spec/architecture.md#hook-answermodel
 function recordKind(record: TranscriptEntry, id: string | undefined, text: string): PromptKind {
   const origin = record.type === "attachment" ? (record.attachment?.origin ?? (record.attachment?.commandMode === "task-notification" ? {kind: "task-notification"} : undefined)) : record.origin
-  const note = noteOf(origin, record.turnOrigin, text)
-  const peer = origin?.kind === "peer" ? (stringOf(origin.from) ?? stringOf(origin.name)) : undefined
   const failure = origin?.kind === undefined && record.turnOrigin !== "scheduled" ? teammateFailure(text) : undefined
+  const note = noteOf(origin, record.turnOrigin, text) ?? (failure === undefined ? undefined : teammateStopLine(failure.name, failure.reason))
+  const peer = origin?.kind === "peer" ? (stringOf(origin.from) ?? stringOf(origin.name)) : undefined
   const midTurn = record.type !== "user" || (id !== undefined && record.promptId !== id)
   const takenAt = record.type === "user" && midTurn ? timeOf(record) : NaN
   return {typed: origin?.kind === "human", ...(note === undefined ? {} : {note: small(shortened(note))}), ...(note?.startsWith(stopMark) ? {alert: true} : {}), ...(peer === undefined ? {} : {peer}), ...(failure === undefined ? {} : {teammateFailure: failure}), ...(midTurn ? {midTurn} : {}), ...(Number.isNaN(takenAt) ? {} : {takenAt})}
@@ -593,7 +593,7 @@ function noteOf(origin: Origin | null | undefined, turnOrigin: unknown, text: st
     case "auto-continuation":
       return `🔄 Automatic prompt: ${firstLine(text)}`
     case undefined:
-      return turnOrigin === "scheduled" ? `⏰ Scheduled prompt: ${firstLine(text)}` : teammateNote(text)
+      return turnOrigin === "scheduled" ? `⏰ Scheduled prompt: ${firstLine(text)}` : undefined
     default:
       return typeof origin?.kind === "string" ? `⚙️ Claude Code: ${firstLine(text)}` : undefined
   }
@@ -610,12 +610,6 @@ function taskNote(text: string): string {
   const event = field("event")
   const emoji = statusEmoji.get(field("status")) ?? (event === "" ? "🔔" : "📡")
   return `${emoji} ${summary}${event === "" ? "" : `: ${event}`}`
-}
-
-// spec: spec/architecture.md#hook-noteof
-function teammateNote(text: string): string | undefined {
-  const failure = teammateFailure(text)
-  return failure === undefined ? undefined : `${stopMark} Teammate "${oneLine(failure.name)}" stopped${failure.reason === "" ? "" : `: ${failure.reason}`}`
 }
 
 // spec: spec/architecture.md#hook-limitstop
@@ -659,10 +653,20 @@ async function agentEvent(input: TurnInput, readMs: number): Promise<Partial<Tur
   const change = agentChange(input)
   if (input.agent_id === undefined || change === undefined) return undefined
   const agent = await agentRecord(input, input.hook_event_name === "SubagentStart" ? agentRecordReads : 1, readMs)
-  if (agent === undefined) return undefined
-  const message = "message" in change ? change.message : undefined
-  const toAgent = message === undefined ? undefined : await recipientOf(message.to, input.transcript_path, input.agent_id)
-  return {agent: {id: input.agent_id, agent, ...(message === undefined || toAgent === undefined ? change : {message: {...message, toAgent}})}}
+  return agent === undefined ? undefined : {agent: {id: input.agent_id, agent, ...(await withDetails(change, agent, input))}}
+}
+
+// spec: spec/architecture.md#hook-agentstart
+async function withDetails(change: AgentChange, agent: AgentStart, {transcript_path: path, agent_id: sender}: TurnInput): Promise<AgentChange> {
+  if ("message" in change) {
+    const toAgent = await recipientOf(change.message.to, path, sender)
+    return toAgent === undefined ? change : {message: {...change.message, toAgent}}
+  }
+  if ("stop" in change && agent.role === "teammate") {
+    const error = await lastApiError(agent.transcript)
+    return error === undefined ? change : {...change, error}
+  }
+  return change
 }
 
 // spec: spec/architecture.md#hook-agentstart

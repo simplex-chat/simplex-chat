@@ -975,6 +975,30 @@ describe("turn hooks", () => {
     }
   })
 
+  it("send a teammate's turn end with the type of the API error that ends its transcript, and none for another end or another agent", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-agents-"))
+    try {
+      const subagents = join(folder, "s1", "subagents")
+      mkdirSync(subagents, {recursive: true})
+      const apiError = (error: string) => `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error, message: {model: "<synthetic>", content: [{type: "text", text: "API Error: 529 Overloaded"}]}})}\n`
+      writeFileSync(join(subagents, "agent-t1.meta.json"), JSON.stringify({agentType: "reviewer", name: "reviewer", description: "Review", taskKind: "in_process_teammate"}))
+      writeFileSync(join(subagents, "agent-t1.jsonl"), apiError("overloaded"))
+      writeFileSync(join(subagents, "agent-t2.meta.json"), JSON.stringify({agentType: "tester", name: "tester", description: "Test", taskKind: "in_process_teammate"}))
+      writeFileSync(join(subagents, "agent-t2.jsonl"), `${apiError("overloaded")}${JSON.stringify({type: "assistant", message: {model: "claude-opus-5-5", content: [{type: "text", text: "Done."}]}})}\n`)
+      writeFileSync(join(subagents, "agent-n1.meta.json"), JSON.stringify({agentType: "fork", name: "mapper", description: "Map"}))
+      writeFileSync(join(subagents, "agent-n1.jsonl"), apiError("overloaded"))
+      const {client, requests} = turnClient()
+      for (const agent of ["t1", "t2", "n1"]) await turn(JSON.stringify({session_id: id, hook_event_name: "SubagentStop", agent_id: agent, transcript_path: join(folder, "s1.jsonl"), last_assistant_message: "API Error: 529 Overloaded"}), {}, client, 0, 1)
+      expect(requests.map(request => (request as {body: {agent: {stop: string; error?: string}}}).body.agent).map(({stop, error}) => [stop, error])).toEqual([
+        ["API Error: 529 Overloaded", "overloaded"],
+        ["API Error: 529 Overloaded", undefined],
+        ["API Error: 529 Overloaded", undefined],
+      ])
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
+  })
+
   it("send the step of the lead's SendMessage as → @NAME: SUMMARY to a named agent or a teammate of the session's records, by its name in any letter case or its ID, with the message's first line without a summary, and as 🔧 SendMessage to another recipient, as a session, or for a structured message", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-agents-"))
     try {
@@ -1009,13 +1033,22 @@ describe("turn hooks", () => {
       writeFileSync(join(subagents, "agent-t2.meta.json"), JSON.stringify({agentType: "tester", description: "Test", taskKind: "in_process_teammate"}))
       const {client, requests} = turnClient()
       const transcript_path = join(folder, "s1.jsonl")
-      const forwarded = {to: "tester", message: "A member of the SimpleX group of this session wrote to you:\n<channel source=\"plugin:simplex:simplex\" from=\"alice\" item=\"7\" to=\"tester\">\nRun it\n</channel>"}
+      const sentByModule = await new Promise<string>(resolve =>
+        register((_, hook) => {
+          const send = async ({text}: {text: string}) => {
+            resolve(text)
+            return {isDelivered: true as const}
+          }
+          void hook({tool: {check: async () => ({decision: "allow"})}, session: {send, append: async () => ({})}}, {text: '<channel source="plugin:simplex:simplex" from="alice" item="7" to="tester">\nRun it\n</channel>', origin: {kind: "channel"}}, async () => ({}))
+        }),
+      )
+      const forwarded = {to: "tester", message: sentByModule}
       for (const event of ["PreToolUse", "PostToolUse"]) await turn(toolUse(event, "SendMessage", forwarded, {tool_use_id: "toolu_plugin_0b1c", transcript_path}), {}, client, 0, 1)
       await turn(toolUse("PreToolUse", "SendMessage", {to: "tester", message: "Run it", summary: "Run it"}, {tool_use_id: "toolu_plugin_9f2e", transcript_path}), {}, client, 0, 1)
       await turn(toolUse("PreToolUse", "SendMessage", forwarded, {tool_use_id: "toolu_01Ab", transcript_path}), {}, client, 0, 1)
       expect(requests.map(request => (request as {body: {step: unknown}}).body.step)).toEqual([
         {id: "toolu_plugin_9f2e", text: "!- → @tester: Run it!"},
-        {id: "toolu_01Ab", text: "!- → @tester: A member of the SimpleX group of this session wrote to you:!"},
+        {id: "toolu_01Ab", text: `!- → @tester: ${sentByModule.split("\n")[0]}!`},
       ])
     } finally {
       rmSync(folder, {recursive: true, force: true})

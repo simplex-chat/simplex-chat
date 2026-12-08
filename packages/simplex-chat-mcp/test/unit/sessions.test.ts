@@ -4307,6 +4307,34 @@ describe("named agents", () => {
     }
   })
 
+  it("ends a teammate's progress message with ❌ at a turn end at an API error, posts the alert at a usage limit with the teammate idle, and posts neither as its message nor again for its failed idle notification", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-teammates-"))
+    try {
+      const chat = new FakeChat()
+      const hub = await hubWith(chat)
+      const session = await openSession(hub, id1, stored(1, "one"))
+      const transcript = (agent: string) => {
+        const path = join(folder, `agent-${agent}.jsonl`)
+        writeFileSync(path, `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error: "rate_limit", message: {model: "<synthetic>", content: [{type: "text", text: "Limit"}]}})}\n`)
+        return path
+      }
+      const reviewing = {...reviewer, transcript: transcript("t1")}
+      const testing = {...tester, transcript: transcript("t2")}
+      await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewing, start: true}})
+      await session.turn({id: id1, at: 1_000, agent: {id: "t2", agent: testing, start: true}})
+      await session.turn({id: id1, at: 2_000, agent: {id: "t1", agent: reviewing, stop: "API Error: 529 Overloaded", error: "overloaded"}})
+      await session.turn({id: id1, at: 2_000, agent: {id: "t2", agent: testing, stop: "You've hit your weekly limit", error: "rate_limit"}})
+      await session.turn({id: id1, at: 3_000, prompt: "teammate tester", typed: false, midTurn: true, note: `!- ⛔ Teammate "tester" stopped: You've hit your weekly limit!`, alert: true, teammateFailure: {name: "tester", reason: "You've hit your weekly limit"}})
+      await until(() => chat.updates.some(({text}) => text.includes("❌")))
+      const texts = chat.sent.flatMap(({messages}) => messages.map(({msgContent, priority}) => [msgContent.text, priority]))
+      expect(texts.filter(([text]) => String(text).includes("⛔") || String(text).startsWith("*@"))).toEqual([['!- ⛔ Teammate "tester" stopped: You\'ve hit your weekly limit!', 1]])
+      expect(chat.updates.find(({text}) => text.includes("❌"))?.text).toBe("!- 🤖 @reviewer · Review the diff · ❌ 0:01 · 0 steps!\n!- API Error: 529 Overloaded!")
+      expect(session["agents"].named("tester")?.run).toEqual({state: "idle", since: 2_000})
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
+  })
+
   it("edits an idle teammate's progress message in place, and a working one as new", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)

@@ -79,20 +79,22 @@ describe("agents", () => {
     expect([later === reviewer, later.run, later.postedAt]).toEqual([false, {state: "working"}, 1_000 + 23 * 3_600_000])
   })
 
-  it("starts a new card for a named agent or a teammate whose card ended, at a newer event, as for a subagent, and keeps the ended card at an older event and at a turn end or a shutdown that follows its own end, unless the plugin closed the card", () => {
+  it("starts a new card for a named agent or a teammate whose card ended, at any newer event, as for a subagent, and keeps the ended card at an older event and at the one turn end that follows a teammate's shutdown", () => {
     const agents = new Agents()
     const mapper = agents.start("n1", named("mapper"), 1_000)
     agents.stop("n1", "Mapped.", 2_000)
-    expect([agents.start("n1", named("mapper"), 1_500), agents.start("n1", named("mapper"), 2_500, true)]).toEqual([mapper, mapper])
-    const resumed = agents.start("n1", named("mapper"), 3_000)
-    expect([resumed === mapper, resumed.run, resumed.postedAt, mapper.run.state]).toEqual([false, {state: "working"}, 3_000, "ended"])
+    expect(agents.start("n1", named("mapper"), 1_500)).toBe(mapper)
+    const resumed = agents.start("n1", named("mapper"), 2_500, true)
+    expect([resumed === mapper, resumed.run, resumed.postedAt, mapper.run.state]).toEqual([false, {state: "working"}, 2_500, "ended"])
     const reviewer = agents.start("t1", teammate("reviewer"), 1_000)
     agents.shutdown("t1", 2_000)
     expect(agents.start("t1", teammate("reviewer"), 2_100, true)).toBe(reviewer)
+    agents.stop("t1", "Bye.", 2_100)
+    const answered = agents.start("t1", teammate("reviewer"), 9_000, true)
+    expect([answered === reviewer, answered.run, reviewer.run]).toEqual([false, {state: "working"}, {state: "ended", end: {status: "completed", at: 2_000}}])
     const tester = agents.start("t2", teammate("tester"), 1_000)
     agents.endAll(3_000)
-    const after = agents.start("t2", teammate("tester"), 4_000, true)
-    expect([after === tester, after.run, tester.run]).toEqual([false, {state: "working"}, {state: "ended", end: {status: "stopped", at: 3_000, closed: true}}])
+    expect(agents.start("t2", teammate("tester"), 4_000, true) === tester).toBe(false)
   })
 
   it("keeps a named agent's or a teammate's text to post as its result, none for a blank or repeated text or a subagent's, and ends a teammate at its shutdown, also before a later stop, with its last text", () => {

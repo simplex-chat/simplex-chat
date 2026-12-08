@@ -22,6 +22,10 @@ const maxNote = 200
 export const missingFile = "The received file is not in the agent's files folder."
 // spec: spec/api.md#session-groups
 export const liveLineMs = 23 * 3_600_000
+// spec: spec/architecture.md#hook-limitstop
+export const stopMark = "⛔"
+// spec: spec/api.md#named-agents
+export const usageLimit = "rate_limit"
 
 // spec: spec/api.md#message-object
 export interface Message {
@@ -463,6 +467,11 @@ export function firstLine(text: string): string {
 export function shortened(note: string): string {
   const chars = [...note]
   return chars.length <= maxNote ? note : `${chars.slice(0, maxNote - 1).join("")}…`
+}
+
+// spec: spec/architecture.md#hook-limitstop
+export function teammateStopLine(name: string, reason: string): string {
+  return `${stopMark} Teammate "${oneLine(name)}" stopped${reason === "" ? "" : `: ${reason}`}`
 }
 
 // spec: spec/architecture.md#messages-validname

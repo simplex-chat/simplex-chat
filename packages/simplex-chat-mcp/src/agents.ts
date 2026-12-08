@@ -27,7 +27,7 @@ export interface End {
   tokens?: number
   steps?: number
   ms?: number
-  closed?: true
+  awaitsStop?: true
 }
 
 // spec: spec/architecture.md#agents-agents
@@ -47,6 +47,7 @@ export type Agent = Live & AgentStart & {
   last?: string
   tokens?: number
   result?: string
+  alerted?: true
 } & ({role: "subagent" | "named"; run: Run} | {role: "teammate"; run: Run | Idle})
 
 // spec: spec/architecture.md#agents-agents
@@ -99,11 +100,12 @@ export class Agents {
 
   start(id: string, start: AgentStart, at: number, ends = false): Agent {
     const known = this.newest(id)
-    if (known !== undefined && isNamed(known) && (known.run.state === "ended" ? !newer(known, at) || (ends && known.run.end.closed !== true) : at - known.postedAt < liveLineMs)) {
+    if (known !== undefined && isNamed(known) && continues(known, at, ends)) {
       if (known.run.state === "idle" && !ends && newer(known, at)) {
         known.run = {state: "working"}
         known.startedAt = at
         known.lastEventAt = at
+        delete known.alerted
       }
       return known
     }
@@ -144,7 +146,7 @@ export class Agents {
   shutdown(id: string, at: number): Agent | undefined {
     const agent = this.newest(id)
     if (agent?.role !== "teammate" || agent.run.state === "ended") return undefined
-    agent.run = {state: "ended", end: {status: "completed", at}}
+    agent.run = {state: "ended", end: {status: "completed", at, awaitsStop: true}}
     return agent
   }
 
@@ -158,6 +160,7 @@ export class Agents {
 
   stop(id: string, text: string, at: number): Agent | undefined {
     const agent = this.newest(id)
+    if (agent?.run.state === "ended") delete agent.run.end.awaitsStop
     if (agent === undefined || agent.run.state === "ended" || !newer(agent, at)) return undefined
     if (text !== "") agent.result ??= text
     if (agent.role === "teammate") {
@@ -176,7 +179,7 @@ export class Agents {
 
   endAll(now: number): Card[] {
     const ended = this.live()
-    for (const card of ended) card.run = {state: "ended", end: {status: "stopped", at: now, closed: true}}
+    for (const card of ended) card.run = {state: "ended", end: {status: "stopped", at: now}}
     return ended
   }
 
@@ -203,6 +206,12 @@ export class Agents {
 // spec: spec/architecture.md#agents-agents
 function isNamed(card: Card): card is NamedAgent {
   return card.kind === "agent" && card.role !== "subagent"
+}
+
+// spec: spec/architecture.md#agents-agents
+function continues(card: NamedAgent, at: number, ends: boolean): boolean {
+  const {run} = card
+  return run.state === "ended" ? !newer(card, at) || (ends && run.end.awaitsStop === true) : at - card.postedAt < liveLineMs
 }
 
 // spec: spec/architecture.md#agents-agents
