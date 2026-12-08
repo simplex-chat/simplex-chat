@@ -99,7 +99,11 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - tests/fixtures/api/**
   - scripts/ci/ios-stub-libs.sh
 - CI: build-ios: stub libraries, then xcodebuild for the iOS Simulator without signing (step "Build iOS app"), then the target SimpleX Unit Tests, hosted by the app, in a new simulator (step "Run iOS unit tests"). The stubs of `chat_migrate_init` and `chat_migrate_init_key` return an empty string, so the app opens its database error screen and calls the core no more.
-- CI, previews: some previews call the core, so build.yml runs ios-sim with the input `previews`, also for a change of `CORE_SOURCES` of packages_release.py, except on pushes: its smoke test with only `testPreviews` of SimpleX Snapshots, at the three content sizes. A render that differs from its reference fails the job; the renders and diff images are in the artifact `ios-sim-smoke-test`, in `snapshots/` and `snapshots-diff/`.
+- CI, previews: some previews call the core, so build.yml runs ios-sim with the input `previews`,
+  also for a change of `CORE_SOURCES` of packages_release.py, except on pushes:
+  its smoke test with only `testPreviews` and `VoicePlaybackTests` of SimpleX Snapshots, at the three content sizes.
+  A render that differs from its reference fails the job;
+  the renders and diff images are in the artifact `ios-sim-smoke-test`, in `snapshots/` and `snapshots-diff/`.
 - Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of the steps "Build iOS app" and "Run iOS unit tests" of build-ios.
 
 #### app workflows
@@ -140,7 +144,10 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   | build-windows | windows-latest x86_64 | `check` |
 
   - `vlc-test.py check`: it fails on a plugin outside the allowlist and on other files in the plugins directory; it checks, with the bundled libVLC and the arguments of `vlcPreviewFactory`, that each test file and each call sound of the desktop app is parsed, that its video is shown in frame callbacks as the previews show it, upright for a rotated video, and that its audio is recorded into an AAC M4A file by the voice message chain of RecAndPlay.desktop.kt; it fails when a libVLC log message comes from a container module outside `VLC_DEMUX` or from a stream module other than these containers, filesystem, cache_read and skiptags;
-  - `vlc-test.py audio`, on Linux, where the action starts PulseAudio: the plugin checks, then the voice message test file and the call sounds played with the arguments of `vlcFactory`, with decoded and played audio.
+  - `vlc-test.py audio`, on Linux, where the action starts PulseAudio: the plugin checks,
+    then the voice message test file and the call sounds played with the arguments of `vlcFactory`,
+    with decoded and played audio; the voice message test file is played again at rate 2,
+    which ends within three quarters of the time at rate 1 and loads the `scaletempo` filter, which keeps the pitch.
   - build-linux, and in the full matrix build-linux-full, run for a change of the vlc scope alone; build-macos and build-windows run when the core changed, so a change of only vlc-test.py or RecAndPlay.desktop.kt is tested on macOS and Windows at the next push to master or stable.
   - On Ubuntu 22.04 the avcodec plugin of the Linux bundle does not load: the bundled libpango-1.0.so.0 requires a HarfBuzz newer than that of Ubuntu 22.04, which the bundle takes from the system. There the step runs only `vlc-test.py audio`.
 - Test media: tests/fixtures/vlc, 2-second files of the formats the apps send and an FLV file, made with FFmpeg by `python3 scripts/ci/vlc-test.py media tests/fixtures/vlc`.

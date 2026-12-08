@@ -22,8 +22,9 @@ struct FramedCIVoiceView: View {
     let duration: Int
 
     @State var audioPlayer: AudioPlayer? = nil
-    @State var playbackState: VoiceMessagePlaybackState = .noPlayback
-    @State var playbackTime: TimeInterval? = nil
+    @Binding var playbackState: VoiceMessagePlaybackState
+    @Binding var playbackTime: TimeInterval?
+    @Binding var playbackSpeed: PlaybackSpeed
 
     @Binding var allowMenu: Bool
 
@@ -41,6 +42,7 @@ struct FramedCIVoiceView: View {
                 audioPlayer: $audioPlayer,
                 playbackState: $playbackState,
                 playbackTime: $playbackTime,
+                playbackSpeed: $playbackSpeed,
                 allowMenu: $allowMenu,
                 sizeMultiplier: 1
             )
@@ -50,7 +52,8 @@ struct FramedCIVoiceView: View {
                 playbackTime: $playbackTime
             )
             .foregroundColor(theme.colors.secondary)
-            .frame(width: 50, alignment: .leading)
+            .fixedSize()
+            .frame(minWidth: 50, alignment: .leading)
             if .playing == playbackState || (playbackTime ?? 0) > 0 || !allowMenu {
                 playbackSlider()
             }

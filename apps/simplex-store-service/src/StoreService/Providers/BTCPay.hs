@@ -21,7 +21,9 @@ module StoreService.Providers.BTCPay
 where
 
 import StoreService.Catalog (catalogCurrency)
-import StoreService.Config (BTCPayConfig (..), SpeedPolicy (..))
+import StoreService.Config (BTCPayConfig (..), NodeConfig, SpeedPolicy (..))
+import StoreService.Providers.BitcoinNode (payerHashes)
+import StoreService.Sanctions (ListedHash)
 import StoreService.Providers
   ( Confirmation (..),
     CryptoReceived (..),
@@ -248,13 +250,14 @@ instance J.FromJSON GPaymentMethod where
 data GPayment = GPayment
   { gpStatus :: BTCPayPaymentStatus,
     gpReceivedDate :: WireNum,
-    gpValue :: Maybe WireNum
+    gpValue :: Maybe WireNum,
+    gpId :: Maybe Text
   }
   deriving (Show)
 
 instance J.FromJSON GPayment where
   parseJSON = J.withObject "payment" $ \o ->
-    GPayment <$> o J..: "status" <*> o J..: "receivedDate" <*> o J..:? "value"
+    GPayment <$> o J..: "status" <*> o J..: "receivedDate" <*> o J..:? "value" <*> o J..:? "id"
 
 data GRate = GRate
   { grPair :: Text,
@@ -299,8 +302,22 @@ btcpayProvider cfg = do
         pCancelInvoice = cancelInvoice env,
         pListOpen = listOpen env,
         pCurrentRate = Just (currentRate env),
-        pVerifyWebhook = \_ hdrs body -> fmap WEPayment <$> verifyBTCPaySig (bWebhookSecret cfg) hdrs body
+        pVerifyWebhook = \_ hdrs body -> fmap WEPayment <$> verifyBTCPaySig (bWebhookSecret cfg) hdrs body,
+        pPayers = invoicePayers env <$> bNode cfg
       }
+
+invoicePayers :: BTCPayEnv -> NodeConfig -> Text -> UTCTime -> IO (Either ProviderError (Maybe [ListedHash]))
+invoicePayers env@BTCPayEnv {beCfg, beManager} node ref since =
+  greenfield env what methodGet ["invoices", ref, "payment-methods"] [] Nothing >>= \case
+    Left e -> pure (Left e)
+    Right body -> case findMethod what ref btcMethodId body of
+      Left e -> pure (Left e)
+      Right GPaymentMethod {gpmPayments} -> case mapM gpId gpmPayments of
+        Just ids@(_ : _) -> payerHashes beManager (bTimeoutMicros beCfg) node since [fst (T.breakOn "-" i) | i <- ids]
+        Just [] -> pure $ Left $ ProviderError $ what <> " " <> ref <> ": BTCPay lists no payment"
+        Nothing -> pure $ Left $ ProviderError $ what <> " " <> ref <> ": BTCPay lists a payment without an id"
+  where
+    what = "read the payers of invoice"
 
 -- enabledOnly returns only enabled methods, so the boot log shows what the store can actually use.
 logStoreMethods :: BTCPayEnv -> IO ()

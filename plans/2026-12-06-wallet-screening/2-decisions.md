@@ -64,8 +64,8 @@ The owner's decisions of 2026-12-06.
 ## Held orders and refunds
 
 ### D10. What the buyer sees
-- Decision: a held order's page says "We are reviewing this order. Please contact support."
-- Shapes: R2
+- Decision: a held payment's page stays as before the settlement, at "payment received"; the service records the hold on the invoice.
+- Shapes: R2, U2, U8
 
 ### D15 (Q3). What ends a held order
 - Decision: a held order stays held in the service; the operators act outside it.
