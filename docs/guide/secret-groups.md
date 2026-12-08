@@ -45,10 +45,10 @@ When you receive the invitation to join the group you can accept it both from th
 To join a group via its link, open the link in the app, tap "Open group", then
 "Join group" (see [Join some user groups](./README.md#join-some-user-groups)).
 
-Joining completes while the app of the member who invited you, or of the member
-who created the link, is running and connected. When "Review members" in
-"Member admission" is set to "all", a moderator, admin or owner of the group
-also approves members who join by a link.
+You will join the group when the app of the member who invited you, or of the
+member who created the link, is running and connected. When "Review members" in
+"Member admission" is set to "all", members who join via a link will also need
+to be approved by a moderator, admin or owner of the group.
 
 ## Leaving a group
 
@@ -112,13 +112,13 @@ If you are a group owner or admin, you can create a link that can be used by any
 
 Once the link is created, you can also change the role assigned to members when they join.
 
-When a group is listed in [SimpleX Directory](../DIRECTORY.md), members who
-join by the directory service link connect while you are offline. When "Review
-members" is "all", each of them then waits for approval by a moderator, admin or
-owner. A listed group
-is public: the directory service is an admin member and receives the group's
-messages, and the conditions of [Which groups can be
-added](../DIRECTORY.md#which-groups-can-be-added) apply.
+When a group is listed in [SimpleX Directory](../DIRECTORY.md), members can
+join it via the directory service link while you are offline. When "Review
+members" is "all", each of them will have to wait for approval by a moderator,
+admin or owner. A listed group will be public: the directory service will be an
+admin member and will receive the group's messages, and the group must meet the
+conditions of [Which groups can be
+added](../DIRECTORY.md#which-groups-can-be-added).
 
 ## Welcome message
 

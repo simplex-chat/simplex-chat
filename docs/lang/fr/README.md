@@ -42,7 +42,7 @@
 
 ## Se connecter aux développeurs via l'app
 
-Vous pouvez vous connecter à l'équipe avec l'option "Envoyez vos questions et idées" dans les paramètres de l'application, ou via notre [adresse SimpleX](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw). Écrivez-nous :
+Vous pouvez vous connecter à l'équipe avec l'option "Envoyez vos questions et idées" dans les paramètres de l'application, ou via notre [adresse SimpleX](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw). Vous pouvez nous écrire :
 
 - pour poser des questions
 - pour suggérer des améliorations
@@ -265,7 +265,7 @@ Vous pouvez :
 
 Si vous envisagez de développer avec la plateforme SimpleX, n'hésitez pas à nous contacter pour obtenir des conseils et de l'aide.
 
-Rejoignez également le groupe [#simplex-devs](https://smp6.simplex.im/g#Drx3efC-n418AuSpzTspw9SER0iJwrQTmKBafQHwkKM) pour poser vos questions et partager vos réussites.
+Vous pouvez également rejoindre le groupe [#simplex-devs](https://smp6.simplex.im/g#Drx3efC-n418AuSpzTspw9SER0iJwrQTmKBafQHwkKM) pour poser vos questions et partager vos réussites.
 
 ## Feuille de route
 

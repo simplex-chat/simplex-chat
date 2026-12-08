@@ -42,7 +42,7 @@
 
 ## Połącz się z naszym zespołem
 
-Możesz połączyć się z naszym zespołem za pośrednictwem opcji "Wyślij pytania i pomysły" w ustawieniach aplikacji lub za pośrednictwem naszego [adresu SimpleX](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw). Połącz się z nami:
+Możesz połączyć się z naszym zespołem za pośrednictwem opcji "Wyślij pytania i pomysły" w ustawieniach aplikacji lub za pośrednictwem naszego [adresu SimpleX](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw). Możesz się z nami skontaktować:
 
 - by zadać dowolne pytania
 - by zasugerować dowolne ulepszenia
@@ -319,7 +319,7 @@ Możesz:
 
 Jeśli chcesz rozwijać platformę SimpleX, skontaktuj się z nami, aby uzyskać porady i wsparcie.
 
-Dołącz również do grupy [#simplex-devs](https://smp6.simplex.im/g#Drx3efC-n418AuSpzTspw9SER0iJwrQTmKBafQHwkKM), aby zadawać pytania i dzielić się swoimi sukcesami.
+Możesz również dołączyć do grupy [#simplex-devs](https://smp6.simplex.im/g#Drx3efC-n418AuSpzTspw9SER0iJwrQTmKBafQHwkKM), aby zadawać pytania i dzielić się swoimi sukcesami.
 
 ## Roadmapa
 

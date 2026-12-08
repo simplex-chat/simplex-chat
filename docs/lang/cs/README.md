@@ -171,7 +171,7 @@ Můžete:
 
 Pokud uvažujete o vývoji s platformou SimpleX, obraťte se na nás pro případné rady a podporu.
 
-Připojte se také ke skupině [#simplex-devs](https://smp6.simplex.im/g#Drx3efC-n418AuSpzTspw9SER0iJwrQTmKBafQHwkKM), kde můžete klást otázky a sdílet své úspěchy.
+Můžete se také připojit ke skupině [#simplex-devs](https://smp6.simplex.im/g#Drx3efC-n418AuSpzTspw9SER0iJwrQTmKBafQHwkKM) a klást tam otázky a sdílet své úspěchy.
 
 ## Plán postupu
 
@@ -231,7 +231,7 @@ Připojte se také ke skupině [#simplex-devs](https://smp6.simplex.im/g#Drx3efC
 
 ## Spojte se s týmem
 
-S týmem se můžete spojit volbou "Zaslat otázky a nápady" v nastavení aplikace nebo prostřednictvím naší [adresy SimpleX](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw). Napište nám:
+S týmem se můžete spojit volbou "Zaslat otázky a nápady" v nastavení aplikace nebo prostřednictvím naší [adresy SimpleX](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw). Můžete nám napsat:
 
 - s jakýmkoli dotazem
 - s návrhem na vylepšení
