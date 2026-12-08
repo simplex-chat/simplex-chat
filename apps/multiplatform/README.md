@@ -24,6 +24,19 @@ git submodule update --init --recursive
 # Android release APK, distributed via F-Droid and GitHub
 ./gradlew assembleFossRelease
 
+# The APKs of a GitHub release, which F-Droid's builds of the release must equal: with
+# compression.level=5 in local.properties, both cores in common/src/commonMain/cpp/android/libs and
+# build tools 35 or later, compressApk signs the APKs in android/build/outputs/apk/foss/release;
+# simplex-armv7a.apk is taken from the first build, with android.version_code, and simplex.apk from
+# the second, with android.version_code + 1, the version code of F-Droid's arm64-v8a build
+./gradlew -Psimplex.assets.dir=../../assets -Pandroid.injected.signing.store.file=<keystore> \
+  -Pandroid.injected.signing.store.password=<password> -Pandroid.injected.signing.key.alias=<alias> \
+  -Pandroid.injected.signing.key.password=<password> clean :android:assembleFossRelease
+./gradlew -Psimplex.assets.dir=../../assets -Pandroid.version_code=<android.version_code + 1> \
+  -Pandroid.injected.signing.store.file=<keystore> -Pandroid.injected.signing.store.password=<password> \
+  -Pandroid.injected.signing.key.alias=<alias> -Pandroid.injected.signing.key.password=<password> \
+  clean :android:assembleFossRelease
+
 # Android app bundle, distributed via Google Play, includes Play Billing
 ./gradlew bundleGoogleRelease
 
