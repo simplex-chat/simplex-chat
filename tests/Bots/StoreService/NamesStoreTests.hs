@@ -562,12 +562,12 @@ testQueueSettledHeld = withServiceStore $ \st -> do
   write st r1 {nrPhase = OQueued} `shouldReturn` Written 2
   placePaid st "r2" ownerB (order "alicebakery" 2) (at 60) `shouldReturn` Right ()
   r2 <- reg st "r2"
-  withTransaction st (\db -> (,) <$> queueSettled db r2 (at 1) <*> updateRegistration db r2 {nrPhase = OTaken (at 1)} (at 1))
+  withTransaction st (\db -> (,) <$> queueSettled db r2 OQueued (at 1) <*> updateRegistration db r2 {nrPhase = OTaken (at 1)} (at 1))
     `shouldReturn` (Nothing, Written 2)
   nrPhase <$> reg st "r2" `shouldReturn` OTaken (at 1)
   placePaid st "r3" ownerB (order "bobsbakery" 3) (at 60) `shouldReturn` Right ()
   r3 <- reg st "r3"
-  withTransaction st (\db -> queueSettled db r3 (at 1)) `shouldReturn` Just (Written 2)
+  withTransaction st (\db -> queueSettled db r3 OQueued (at 1)) `shouldReturn` Just (Written 2)
   nrPhase <$> reg st "r3" `shouldReturn` OQueued
 
 testLatePayment :: IO ()
