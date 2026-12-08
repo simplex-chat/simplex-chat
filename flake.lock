@@ -247,16 +247,16 @@
         "stackage": "stackage"
       },
       "locked": {
-        "lastModified": 1796600169,
+        "lastModified": 1796770896,
         "narHash": "sha256-xt4/gpw+7wue0AVH/dDYK50zJuM7ZoO42CRfXCpFTDs=",
-        "owner": "evgeny-simplex",
+        "owner": "simplex-chat",
         "repo": "haskell.nix",
-        "rev": "64dfc251493c772e2dee29118f71745bbe57dfed",
+        "rev": "98d89d7fac75368dfda907f753a896c57062b6de",
         "type": "github"
       },
       "original": {
-        "owner": "evgeny-simplex",
-        "ref": "ep/ghc-deterministic-link-order",
+        "owner": "simplex-chat",
+        "ref": "simplex",
         "repo": "haskell.nix",
         "type": "github"
       }
