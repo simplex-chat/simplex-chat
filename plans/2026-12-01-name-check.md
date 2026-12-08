@@ -19,15 +19,20 @@ on chain is refused without the service.
 POST /api/name/check
 content-type text/plain
 
-{"label": "alicebakery"}
+{"label": "alicebakery", "wallet": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "declaration": 1}
 ```
+
+`wallet` is the name's owner; `declaration` is the version of the sanctions restrictions text the buyer
+accepted. The owner is screened as in plans/2026-12-06-wallet-screening (U3, R3, R8).
 
 | Answer | When |
 |---|---|
-| `200 {"unavailable": true}` | the label matches an entry of the list<br>a paid order of the store holds the label<br>the label is longer than 63 characters |
-| `200 {"unavailable": false}` | any other label |
+| `200 {"unavailable": true, ...}` | the label matches an entry of the list<br>a paid order of the store holds the label<br>the label is longer than 63 characters |
+| `200 {"unavailable": false, ...}` | any other label |
+| `200 {..., "walletRefused": true}` | the owner's 20-byte hash is in `[sanctions] addresses_file`; the check is not recorded |
+| `200 {..., "walletRefused": false}` | any other owner; the check is recorded once per owner, label and declaration, with the lists' read time |
 | `403 {"type": "forbidden"}` | the request has an `Origin` other than `https://app.simplex.domains`; answered before the method and the limit |
-| `400 {"type": "bad_request"}` | the body is over 8192 bytes, is not a JSON object, or its `label` is not a string |
+| `400 {"type": "bad_request"}` | the body is over 8192 bytes, is not a JSON object, its `label` is not a string, its `wallet` not an address, or its `declaration` not an integer of 1 or more |
 | `405 {"type": "method_not_allowed"}` | another method |
 | `429 {"type": "rate_limited", "retryAfter": <seconds>}` | over the limit `check`, 60 a minute per client network |
 | `404 {"type": "not_found"}` | a service without `[names]` |
@@ -43,7 +48,7 @@ content-type text/plain
 - The service with this route is deployed before the pages that ask it, and an earlier build is not deployed
   while they are in use: without an answer, the pages begin no registration.
 - A `text/plain` request with `POST` is sent by browsers without a preflight.
-- The label and the body are not logged.
+- The label, the owner and the body are not logged.
 
 ```mermaid
 sequenceDiagram
@@ -51,11 +56,13 @@ sequenceDiagram
   participant W as Web API
   participant L as Unavailable list
   participant S as Store database
-  D->>W: POST /api/name/check, the label
+  D->>W: POST /api/name/check, the label, the owner, the declaration
   W->>W: Origin, method, limit, body
   W->>L: the label against the entries, as for an order
   W->>S: the label's hash against the paid orders, when the list does not refuse it
-  W-->>D: unavailable, true when either holds it
+  W->>W: the owner against the sanctions list
+  W->>S: the check of an unlisted owner recorded
+  W-->>D: unavailable, true when either holds it; walletRefused
 ```
 
 ## Threat model
@@ -74,10 +81,17 @@ StoreService.Web.Http
   nameCheckLimit Limit, "check", 60 a minute
 
 StoreService.Web.Names
-  NameCheck      ncLabel Text, the request, JSON by defaultJSON
+  NameCheck      ncLabel Text, ncWallet Address, ncDeclaration Int, the request, JSON by defaultJSON
   NameCheckAnswer
-                 ncaUnavailable Bool, the answer, JSON by defaultJSON
-  nameCheckApp   HttpEnv -> OrdersEnv -> Application, with unavailableName and labelHolder
+                 ncaUnavailable Bool, ncaWalletRefused Bool, the answer, JSON by defaultJSON
+  nameCheckApp   HttpEnv -> OrdersEnv -> Application, with unavailableName, labelHolder, screenOwner and recordNameCheck
+
+StoreService.Names.Store
+  recordNameCheck
+                 the owner, label and declaration with the lists' read time, one row per owner, label and declaration
+
+Migration 20261208_name_checks
+  name_checks    wallet, label, declaration, sanctions_read_at; primary key (wallet, label, declaration)
 
 StoreService.Web.Server
   siteApp        ["api", "name", "check"], above the names routes, with weOrders
@@ -94,3 +108,4 @@ StoreService.Web.Server
 | 60 requests with another `Origin` refused 403, the network's next check answered; the pages' `Origin` answered | GroupIntegrationTests |
 | a listed label free while `unavailable_file` is unset; 404 without `[names]`; the route in the table of limits | GroupIntegrationTests |
 | the label of an unpaid order free, of a paid order unavailable, also in capitals, and free again once its month ends | GroupIntegrationTests |
+| a listed owner refused, with a free and an unavailable label, in checksum and lower case, and listed for another chain under the same hash; an unlisted owner's checks recorded once per label and declaration with the lists' read time, a listed owner's not recorded; a body without an owner or a declaration, a malformed owner, a wrong checksum and declaration 0 refused 400; the owner absent from the log; a listed owner not refused without `[sanctions]` | GroupIntegrationTests |

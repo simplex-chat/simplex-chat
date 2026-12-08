@@ -38,10 +38,11 @@ import StoreService.Names.Orders (OrdersEnv (..), SentFields, ordersEnv)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Reveal (RevealRequest)
 import StoreService.Names.Signatures (NameCommandTag (..), RequestKeyBinding (..), checkBinding, requestMessage)
-import StoreService.Names.Store (labelHolder)
+import StoreService.Names.Store (labelHolder, recordNameCheck)
 import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Names.View (NameRefusal (..))
+import StoreService.Sanctions (Screening (..), screenOwner)
 import StoreService.Web.Http (HttpEnv, Limit, Respond, badRequest, codeLimit, createLimit, findLimit, holdMicros, jsonError, jsonResponse, limited, limitedWith, liveSession, maxBodyBytes, nameBodyBytes, nameCheckLimit, newSession, only, previewLimit, readBoundedBody, readLimit, recordsLimit, requestToken, searchLimit)
 import StoreService.Web.Names.Codes (codeCheckHandler)
 import StoreService.Web.Names.Orders (Requester (..), legacyCodeOrderHandler, refusalResponse)
@@ -81,24 +82,28 @@ namesApp http routes req respond = serve <$> routes (pathInfo req)
     serve Route {rMethod, rLimit, rHandler} =
       only rMethod req respond $ limitedWith (refusalResponse . NRRateLimited) http rLimit req respond $ rHandler req respond
 
-newtype NameCheck = NameCheck {ncLabel :: Text}
+data NameCheck = NameCheck {ncLabel :: Text, ncWallet :: Address, ncDeclaration :: Int}
 
-newtype NameCheckAnswer = NameCheckAnswer {ncaUnavailable :: Bool}
+data NameCheckAnswer = NameCheckAnswer {ncaUnavailable :: Bool, ncaWalletRefused :: Bool}
 
 $(JQ.deriveFromJSON defaultJSON {J.fieldLabelModifier = dropPrefix "nc"} ''NameCheck)
 
 $(JQ.deriveToJSON defaultJSON {J.fieldLabelModifier = dropPrefix "nca"} ''NameCheckAnswer)
 
 nameCheckApp :: HttpEnv -> OrdersEnv -> Application
-nameCheckApp http OrdersEnv {oeStore, oeUnavailable} req respond = case lookup "Origin" (requestHeaders req) of
+nameCheckApp http OrdersEnv {oeStore, oeUnavailable, oeSanctions} req respond = case lookup "Origin" (requestHeaders req) of
   Just origin | origin /= dappOrigin -> answer $ jsonError status403 "forbidden"
   _ -> only "POST" req answer $ limited http nameCheckLimit req answer $ do
     body <- readBoundedBody maxBodyBytes req
     case body >>= J.decode of
-      Nothing -> answer badRequest
-      Just NameCheck {ncLabel} -> do
+      Just NameCheck {ncLabel, ncWallet, ncDeclaration} | ncDeclaration >= 1 -> do
         unavailable <- if T.length ncLabel > maxNameLength then pure True else listedOrHeld ncLabel
-        answer $ jsonResponse status200 NameCheckAnswer {ncaUnavailable = unavailable}
+        walletRefused <-
+          screenOwner oeSanctions ncWallet >>= \case
+            Listed _ -> pure True
+            Screened listsAt -> False <$ withTransaction oeStore (\db -> recordNameCheck db ncWallet ncLabel ncDeclaration listsAt)
+        answer $ jsonResponse status200 NameCheckAnswer {ncaUnavailable = unavailable, ncaWalletRefused = walletRefused}
+      _ -> answer badRequest
   where
     dappOrigin = "https://app.simplex.domains"
     answer = respond . mapResponseHeaders (("Access-Control-Allow-Origin", dappOrigin) :)

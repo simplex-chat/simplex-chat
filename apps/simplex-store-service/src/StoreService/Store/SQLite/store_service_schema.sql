@@ -302,6 +302,13 @@ CREATE TABLE sx_badge_service_name_terms(
   terms_text BLOB NOT NULL
 ) STRICT;
 CREATE TABLE sx_badge_service_name_sale(sale_on INTEGER NOT NULL) STRICT;
+CREATE TABLE sx_badge_service_name_checks(
+  wallet BLOB NOT NULL,
+  label TEXT NOT NULL,
+  declaration INTEGER NOT NULL,
+  sanctions_read_at TEXT,
+  PRIMARY KEY(wallet, label, declaration)
+) STRICT;
 CREATE INDEX sx_badge_service_idx_payments_invoice ON sx_badge_service_payments(
   invoice_id
 );

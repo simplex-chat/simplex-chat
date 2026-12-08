@@ -83,6 +83,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (mkPrivateKey)
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Encoding.String (strDecode)
+import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Eth.Transaction (Eip1559Tx (..))
 import Simplex.Messaging.Util (tshow)
 import System.Directory (createDirectoryIfMissing)
@@ -169,7 +170,7 @@ namesBootTests = do
   it "boots codes-only, refusing a malformed name order 400 and answering code orders and code checks, the badges shell as built and /api/config in codes mode" testNamesBootCodesOnly
   it "boots with [names] and [chain], routing fixed /api/name paths ahead of a search, find ahead of registrations, the community terms, the signing read and registrations to GET, the selection of a name, a reveal and a retry to POST, a path no route knows and a taken order's code to 404, and each route under its limit, shared by the routes of that limit" testNamesBoot
   it "searches with the configured price floor, answering a price at it and 503 to one cent under it" testNamesBootPriceFloor
-  it "checks a name against the list and the paid orders for the pages of app.simplex.domains, as the list is changed while the service runs, refusing another Origin, a listed name free without a list, and 404 without [names], and logs no label" testNameCheck
+  it "checks a name against the list and the paid orders, and its owner against the sanctions list, for the pages of app.simplex.domains, as the list is changed while the service runs, recording each unlisted owner's name and declaration once, refusing another Origin, a body without an owner or a declaration, a listed name free without a list, and 404 without [names], and logs no label or owner" testNameCheck
 
 testDevKeysWarned :: HasCallStack => TestParams -> IO ()
 testDevKeysWarned _ = do
@@ -389,15 +390,33 @@ testNameCheck ps@TestParams {tmpPath} = do
           action cc $ \extraHeaders verb path client body -> do
             req <- parseRequest $ "http://127.0.0.1:" <> show port <> path
             httpLbs req {method = verb, requestBody = RequestBodyLBS body, requestHeaders = extraHeaders <> [("X-Forwarded-For", fromString $ "203.0." <> show (client :: Int) <> ".1"), ("Content-Type", "text/plain;charset=UTF-8")]} mgr
-      labelBody label = J.encode $ J.object ["label" J..= (label :: Text)]
-      answered listed = (200, Just $ KM.singleton "unavailable" $ J.Bool listed)
+      sanctions = tmpPath </> "sanctioned-addresses.txt"
+      checkBody label wallet declaration = J.encode $ J.object ["label" J..= (label :: Text), "wallet" J..= (wallet :: Text), "declaration" J..= (declaration :: Int)]
+      labelBody label = checkBody label unlistedWallet 1
+      answered unavailable = answeredFor unavailable False
+      answeredFor unavailable walletRefused = (200, Just $ KM.fromList [("unavailable", J.Bool unavailable), ("walletRefused", J.Bool walletRefused)])
       originOf r = [v | (k, v) <- responseHeaders r, k == "Access-Control-Allow-Origin"]
       forDapp status = (status, ["https://app.simplex.domains"])
+      unlistedWallet = "0x1111111111111111111111111111111111111111"
+      recordedWallet = "0x4444444444444444444444444444444444444444"
+      listedWallet = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
+      tronListedWallet = "0x3333333333333333333333333333333333333333"
+      listsAt = UTCTime (fromGregorian 2026 12 5) 36000
   B.writeFile list "bakery\nisis\n"
-  service (namesSection <> ["unavailable_file = " <> T.pack list] <> sepoliaChain) $ \cc sendWith -> do
+  B.writeFile sanctions $
+    encodeUtf8 $
+      T.unlines
+        [ "# ofac 2026-12-06T10:00:00Z 2",
+          "# seco 2026-12-05T10:00:00Z 1",
+          "# uk 2026-12-07T10:00:00Z 0",
+          "evm:5aaeb6053f3e94c9b9a09f33669435e7ef1beaed\t" <> listedWallet <> "\tofac:1 seco:2",
+          "evm:3333333333333333333333333333333333333333\tT3333333333333333333333333333333333\tofac:3"
+        ]
+  service (namesSection <> ["unavailable_file = " <> T.pack list] <> sepoliaChain <> ["[sanctions]", "addresses_file = " <> T.pack sanctions]) $ \cc sendWith -> do
     let send' = sendWith []
         post = send' "POST" "/api/name/check"
         check client label = answerOf <$> post client (labelBody label)
+        checkOwner client label wallet declaration = answerOf <$> post client (checkBody label wallet declaration)
         labels =
           [ ("bakery", True),
             ("alicebak3ry", True),
@@ -416,10 +435,27 @@ testNameCheck ps@TestParams {tmpPath} = do
     check 20 "alicebakery" `shouldReturn` answered False
     operatorCmd cc "//unavailable Alice Bakery" `shouldReturn` Right "Added alicebakery. Sold names containing it: none. Waiting orders closed: 0."
     check 21 "alicebakery" `shouldReturn` answered True
-    forM_ ["", "not json", "[\"alicebakery\"]", "{}", "{\"label\": 7}", labelBody (T.replicate 8192 "x")] $ \body ->
+    let walletless = J.encode $ J.object ["label" J..= ("alicebakery" :: Text), "declaration" J..= (1 :: Int)]
+        undeclared = J.encode $ J.object ["label" J..= ("alicebakery" :: Text), "wallet" J..= unlistedWallet]
+        malformedBodies =
+          [ "",
+            "not json",
+            "[\"alicebakery\"]",
+            "{}",
+            "{\"label\": 7}",
+            labelBody (T.replicate 8192 "x"),
+            "{\"label\": \"alicebakery\"}",
+            walletless,
+            undeclared,
+            checkBody "alicebakery" "0x11" 1,
+            checkBody "alicebakery" "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed" 1,
+            checkBody "alicebakery" unlistedWallet 0
+          ]
+    forM_ malformedBodies $ \body ->
       (body,) . answerOf <$> post 22 body `shouldReturn` (body, refusedWith 400 "bad_request")
-    logs <- capturingStderr $ forM_ ["{\"label\": \"secretlabel\"", "{\"label\": [\"secretlabel\"]}", labelBody "secretlabel"] $ post 23
+    logs <- capturingStderr $ forM_ ["{\"label\": \"secretlabel\"", "{\"label\": [\"secretlabel\"]}", labelBody "secretlabel", checkBody "secretlabel" listedWallet 1] $ post 23
     logs `shouldNotSatisfy` T.isInfixOf "secretlabel"
+    T.toLower logs `shouldNotSatisfy` (\l -> any (`T.isInfixOf` l) [T.drop 2 $ T.toLower listedWallet, T.drop 2 unlistedWallet])
     free <- post 24 $ labelBody "alicebakers"
     malformed <- post 24 "{}"
     byGet <- send' "GET" "/api/name/check" 24 ""
@@ -445,7 +481,21 @@ testNameCheck ps@TestParams {tmpPath} = do
     failed <- reg st "heldname"
     write st failed {nrPhase = OFailed t0 FRMonthEnded} `shouldReturn` Written 3
     check 26 "heldname" `shouldReturn` answered False
-  service (namesSection <> sepoliaChain) $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` answered False
+    checkOwner 29 "alicebakers" listedWallet 1 `shouldReturn` answeredFor False True
+    checkOwner 29 "bakery" listedWallet 1 `shouldReturn` answeredFor True True
+    checkOwner 29 "alicebakers" (T.toLower listedWallet) 1 `shouldReturn` answeredFor False True
+    checkOwner 29 "alicebakers" tronListedWallet 1 `shouldReturn` answeredFor False True
+    checkOwner 30 "alicebakers" recordedWallet 1 `shouldReturn` answered False
+    checkOwner 30 "alicebakers" recordedWallet 1 `shouldReturn` answered False
+    checkOwner 30 "alicebakers" recordedWallet 2 `shouldReturn` answered False
+    checkOwner 30 "bakery" recordedWallet 1 `shouldReturn` answered True
+    let recorded wallet =
+          withTransaction st $ \db ->
+            DB.query db "SELECT label, declaration, sanctions_read_at FROM sx_badge_service_name_checks WHERE wallet = ? ORDER BY label, declaration" (Only $ addressOf wallet) :: IO [(Text, Int, Maybe UTCTime)]
+        addressOf = either error id . strDecode . encodeUtf8 :: Text -> Address
+    recorded recordedWallet `shouldReturn` [("alicebakers", 1, Just listsAt), ("alicebakers", 2, Just listsAt), ("bakery", 1, Just listsAt)]
+    mapM recorded [listedWallet, tronListedWallet] `shouldReturn` [[], []]
+  service (namesSection <> sepoliaChain) $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (checkBody "bakery" listedWallet 1) `shouldReturn` answered False
   service [] $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` refusedWith 404 "not_found"
 
 -- | [names] with codes_only on, as an investors' launch runs.

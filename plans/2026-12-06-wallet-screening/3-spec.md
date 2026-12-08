@@ -151,8 +151,8 @@ ALTER TABLE @name_registrations DROP COLUMN sanctions_read_at;
 1. This pull request: the list, the owner check, the record, the alerts.
 2. simplex.domains: `address_refused` shown as "Please contact support."
 3. Bitcoin payers of name and badge invoices, held orders and invoices: needs each BTCPay's node (section 9).
-4. The dApp check with the wallet (#8405).
-5. The daily check of wallet registrations within the dispute period.
+4. The dApp check with the owner (#8405 continued, with the dApp's pull request): section 10.
+5. The daily check of wallet registrations within the dispute period, after the launch (D19).
 
 ## 9. Bitcoin payers
 
@@ -255,4 +255,77 @@ ALTER TABLE @invoices ADD COLUMN held_for TEXT;            -- the listed hashes,
 | R1 | the node unreachable: the order stays screening, its name held, the group told at once; released when the node answers |
 | R1 | a second order's settlement for a name being screened ends taken |
 | R1 | the node client against a fake node: the block walk, the prevouts, basic auth |
+
+## 10. The dApp check
+
+### Types
+
+```haskell
+-- StoreService.Web.Names
+data NameCheck = NameCheck {ncLabel :: Text, ncWallet :: Address, ncDeclaration :: Int} -- {"label", "wallet", "declaration"}
+data NameCheckAnswer = NameCheckAnswer {ncaUnavailable :: Bool, ncaWalletRefused :: Bool} -- {"unavailable", "walletRefused"}
+
+-- StoreService.Names.Store
+recordNameCheck :: DB.Connection -> Address -> Text -> Int -> Maybe UTCTime -> IO ()
+```
+
+```ts
+// simplex-domains-app-v3, src/hooks/useNameCheck.ts
+type NameCheckAnswer = { unavailable: boolean; walletRefused: boolean }
+type NameCheckStatus = 'unasked' | 'loading' | 'error' | 'walletRefused' | 'unavailable' | 'available'
+```
+
+### State machines
+
+The service, for a body with an address and a declaration of 1 or more; any other body is `400 bad_request`:
+
+```
+unavailable   <- label over 63 characters, or listed, or held by a paid order    -- as #8405
+screening     <- screenOwner sanctions wallet
+Listed _      -> walletRefused = true
+Screened at   -> walletRefused = false; upsert name_checks (wallet, label, declaration) with sanctions_read_at = at
+```
+
+The dApp, by step; the owner is the registration's owner (`credit.owner`, else the connected account):
+
+| Step | Answer | Shown |
+|---|---|---|
+| register page | walletRefused | the refusal in place of Next |
+| register page | unavailable | "<name> is not available", as #46 |
+| register page | none | "The name could not be checked." with Try Again, as #46 |
+| commit request | walletRefused | the refusal; Send disabled, also with the commit on chain |
+| commit request | unavailable, or none | refused unless the commit is on chain and not expired, as #46 |
+| register request | walletRefused | the refusal; Send disabled |
+| register request | none | "could not be checked", asked again at the next block |
+| register request | unavailable | sent, as #46 |
+
+An answer with both false is kept 5 minutes per label, owner and declaration.
+
+### Protocol and API
+
+- `POST /api/name/check` with `{"label", "wallet", "declaration"}`; the answer `{"unavailable", "walletRefused"}`.
+- A refused owner is neither logged, recorded nor told to the group.
+
+### Database
+
+```sql
+CREATE TABLE @name_checks(
+  wallet BLOB NOT NULL,                   -- PostgreSQL: BYTEA
+  label TEXT NOT NULL,
+  declaration INTEGER NOT NULL,
+  sanctions_read_at TEXT,                 -- PostgreSQL: TIMESTAMPTZ
+  PRIMARY KEY (wallet, label, declaration)
+) STRICT;                                 -- SQLite only
+-- down
+DROP TABLE @name_checks;
+```
+
+### Tests
+
+| Rule | Test |
+|---|---|
+| R3, R6 | a listed owner refused with a free and an unavailable label, in checksum and lower case, and listed for another chain under the same hash |
+| R3 | a body without an owner or a declaration, a malformed owner, a wrong checksum and declaration 0 answered 400; the owner absent from the log; a listed owner not refused without `[sanctions]` |
+| R8 | an unlisted owner's checks recorded once per label and declaration with the lists' read time; a listed owner's not recorded |
+| R3 | the dApp: the request's body; the answers kept per label, owner and declaration; each row of the table above, in unit tests and the screens of the three refusals |
 

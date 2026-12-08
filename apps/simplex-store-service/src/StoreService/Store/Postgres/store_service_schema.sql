@@ -215,6 +215,15 @@ CREATE TABLE test_store_service_schema.sx_badge_service_name_balances (
 
 
 
+CREATE TABLE test_store_service_schema.sx_badge_service_name_checks (
+    wallet bytea NOT NULL,
+    label text NOT NULL,
+    declaration integer NOT NULL,
+    sanctions_read_at timestamp with time zone
+);
+
+
+
 CREATE TABLE test_store_service_schema.sx_badge_service_name_invoices (
     invoice_id text NOT NULL,
     registration_id text NOT NULL,
@@ -534,6 +543,11 @@ ALTER TABLE ONLY test_store_service_schema.sx_badge_service_invoices
 
 ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_balances
     ADD CONSTRAINT sx_badge_service_name_balances_pkey PRIMARY KEY (registration_id);
+
+
+
+ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_checks
+    ADD CONSTRAINT sx_badge_service_name_checks_pkey PRIMARY KEY (wallet, label, declaration);
 
 
 

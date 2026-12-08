@@ -1327,20 +1327,23 @@ The pages of app.simplex.domains ask the service before they send a registration
 POST /api/name/check
 Content-Type: text/plain
 
-{"label": "alicebakery"}
+{"label": "alicebakery", "wallet": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "declaration": 1}
 ```
 
-It answers `200 {"unavailable": true}` for a label that an order would refuse by the list, for one that a
-paid order here holds, as an order's check and the search's `taken` find it, and for one over 63 characters,
-else `{"unavailable": false}`. A paid order holds its label from its payment until it is registered, taken,
-ended or cancelled on a reversal of its payment, or its month ends. A name registered on chain is refused by
-the pages' own chain reads.
-A body that is not such an object answers `400 bad_request`. A request with an `Origin` other than
+`wallet` is the name's owner, and `declaration` the version, 1 or more, of the sanctions restrictions text
+the buyer accepted. It answers `200 {"unavailable": true, "walletRefused": false}`, with `unavailable` true
+for a label that an order would refuse by the list, for one that a paid order here holds, as an order's
+check and the search's `taken` find it, and for one over 63 characters. A paid order holds its label from
+its payment until it is registered, taken, ended or cancelled on a reversal of its payment, or its month
+ends. A name registered on chain is refused by the pages' own chain reads. `walletRefused` is true for an
+owner on the sanctions lists (see [Sanctioned addresses](#sanctioned-addresses)).
+A body that is not such an object, with an owner that is not an address or a declaration under 1, answers
+`400 bad_request`. A request with an `Origin` other than
 `https://app.simplex.domains`, which browsers set for another site's page, answers `403 forbidden` and takes
 none of the checks of its network. Its answers have
 `Access-Control-Allow-Origin: https://app.simplex.domains`, and a `text/plain` request is sent by browsers
-without a preflight. A client's network has 60 checks a minute, and the label is not logged. Without
-`[names]`, the route is not found.
+without a preflight. A client's network has 60 checks a minute, and the label and the owner are not
+logged. Without `[names]`, the route is not found.
 
 The pages of app.simplex.domains begin no registration without its answer, also while the service is stopped
 for the console. A service with this route is deployed before them, and an earlier build is not
@@ -1359,6 +1362,13 @@ The owner address of a name order, paid or with a code, is matched by its key ha
 made: a listed owner is answered `403 address_refused` before any invoice or code reservation, and
 the group is told the owner and the list entries. Each order records the oldest read time of the
 list's sources it was screened against, `sanctions_read_at`.
+
+The owner of a name check from the pages of app.simplex.domains (see
+[Unavailable names](#unavailable-names)) is matched in the same way: a listed owner is answered
+`walletRefused: true`, and the check is neither logged, recorded nor told to the group. Each check of an
+owner that is not listed is recorded in `name_checks`, one row per owner, label and declaration, with the
+oldest read time of the lists of its last check, `sanctions_read_at`. The pages refuse a listed owner on the
+register page and before the commit and the register.
 
 The payers of a name or badge invoice paid in Bitcoin are screened once the payment settles, when
 the BTCPay section sets `node_rpc_url`, `node_rpc_user` and `node_rpc_password` (a Bitcoin Core
