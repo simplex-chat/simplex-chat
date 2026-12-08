@@ -26,7 +26,7 @@ schemaMigrations =
     ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale),
     ("20261206_sanctions", m20261206_sanctions, Just down_m20261206_sanctions),
     ("20261207_payer_screening", m20261207_payer_screening, Just down_m20261207_payer_screening),
-    ("20261208_name_checks", m20261208_name_checks, Just down_m20261208_name_checks)
+    ("20261209_name_checks", m20261209_name_checks, Just down_m20261209_name_checks)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -636,22 +636,23 @@ ALTER TABLE @invoices DROP COLUMN screened_at;
 ALTER TABLE @invoices DROP COLUMN screening_since;
 |]
 
-m20261208_name_checks :: Query
-m20261208_name_checks =
+m20261209_name_checks :: Query
+m20261209_name_checks =
   withPrefix
     servicePrefix
     [sql|
 CREATE TABLE @name_checks(
   wallet BLOB NOT NULL,
   label TEXT NOT NULL,
-  declaration INTEGER NOT NULL,
+  declaration_version INTEGER NOT NULL,
   sanctions_read_at TEXT,
-  PRIMARY KEY (wallet, label, declaration)
+  checked_at TEXT NOT NULL,
+  PRIMARY KEY (wallet, label, declaration_version)
 ) STRICT;
 |]
 
-down_m20261208_name_checks :: Query
-down_m20261208_name_checks =
+down_m20261209_name_checks :: Query
+down_m20261209_name_checks =
   withPrefix
     servicePrefix
     [sql|

@@ -155,7 +155,7 @@ import Control.Monad (when)
 import Data.Aeson (ToJSON (toJSON))
 import qualified Data.Aeson.TH as JQ
 import Data.ByteString (ByteString)
-import Data.Int (Int64)
+import Data.Int (Int32, Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (isJust, isNothing, listToMaybe)
@@ -1212,17 +1212,17 @@ labelHolder db lh =
   maybeFirstRow (RegistrationId . fromOnly) $
     DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE label_hash = ? AND live = 1 AND phase NOT IN (?,?) LIMIT 1") (lh, PWaiting, PUnpaid)
 
-recordNameCheck :: DB.Connection -> Address -> Text -> Int -> Maybe UTCTime -> IO ()
-recordNameCheck db wallet label declaration listsAt =
+recordNameCheck :: DB.Connection -> Address -> Text -> Int32 -> Maybe UTCTime -> UTCTime -> IO ()
+recordNameCheck db wallet label declaration listsAt now =
   DB.execute
     db
     ( prefixQuery
         [sql|
-      INSERT INTO @name_checks (wallet, label, declaration, sanctions_read_at) VALUES (?,?,?,?)
-      ON CONFLICT (wallet, label, declaration) DO UPDATE SET sanctions_read_at = excluded.sanctions_read_at
+      INSERT INTO @name_checks (wallet, label, declaration_version, sanctions_read_at, checked_at) VALUES (?,?,?,?,?)
+      ON CONFLICT (wallet, label, declaration_version) DO UPDATE SET sanctions_read_at = excluded.sanctions_read_at
     |]
     )
-    (wallet, label, declaration, listsAt)
+    (wallet, label, declaration, listsAt, now)
 
 setSettledAt :: DB.Connection -> RegistrationId -> UTCTime -> IO ()
 setSettledAt db (RegistrationId rid) settledAt =

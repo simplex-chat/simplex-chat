@@ -170,7 +170,7 @@ namesBootTests = do
   it "boots codes-only, refusing a malformed name order 400 and answering code orders and code checks, the badges shell as built and /api/config in codes mode" testNamesBootCodesOnly
   it "boots with [names] and [chain], routing fixed /api/name paths ahead of a search, find ahead of registrations, the community terms, the signing read and registrations to GET, the selection of a name, a reveal and a retry to POST, a path no route knows and a taken order's code to 404, and each route under its limit, shared by the routes of that limit" testNamesBoot
   it "searches with the configured price floor, answering a price at it and 503 to one cent under it" testNamesBootPriceFloor
-  it "checks a name against the list and the paid orders, and its owner against the sanctions list, for the pages of app.simplex.domains, as the list is changed while the service runs, recording each unlisted owner's name and declaration once, refusing another Origin, a body without an owner or a declaration, a listed name free without a list, and 404 without [names], and logs no label or owner" testNameCheck
+  it "checks a name against the list and the paid orders, and its owner against the sanctions list, for the pages of app.simplex.domains, as the list is changed while the service runs, recording each unlisted owner's available, valid name and declaration once with the time of its first check, refusing another Origin, a body without an owner or a declaration, a listed name free without a list, and 404 without [names], and logs no label or owner" testNameCheck
 
 testDevKeysWarned :: HasCallStack => TestParams -> IO ()
 testDevKeysWarned _ = do
@@ -449,7 +449,8 @@ testNameCheck ps@TestParams {tmpPath} = do
             undeclared,
             checkBody "alicebakery" "0x11" 1,
             checkBody "alicebakery" "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed" 1,
-            checkBody "alicebakery" unlistedWallet 0
+            checkBody "alicebakery" unlistedWallet 0,
+            checkBody "alicebakery" unlistedWallet 2147483648
           ]
     forM_ malformedBodies $ \body ->
       (body,) . answerOf <$> post 22 body `shouldReturn` (body, refusedWith 400 "bad_request")
@@ -485,15 +486,22 @@ testNameCheck ps@TestParams {tmpPath} = do
     checkOwner 29 "alicebakery" listedWallet 1 `shouldReturn` answeredFor True True
     checkOwner 29 "alicebakers" (T.toLower listedWallet) 1 `shouldReturn` answeredFor False True
     checkOwner 29 "alicebakers" tronListedWallet 1 `shouldReturn` answeredFor False True
+    let recorded wallet =
+          withTransaction st $ \db ->
+            DB.query db "SELECT label, declaration_version, sanctions_read_at, checked_at FROM sx_badge_service_name_checks WHERE wallet = ? ORDER BY label, declaration_version" (Only $ addressOf wallet) :: IO [(Text, Int, Maybe UTCTime, UTCTime)]
+        addressOf = either error id . strDecode . encodeUtf8 :: Text -> Address
+        firstChecks rows = [checkedAt | ("alicebakers", 1, _, checkedAt) <- rows]
     checkOwner 30 "alicebakers" recordedWallet 1 `shouldReturn` answered False
+    firstCheck <- firstChecks <$> recorded recordedWallet
+    length firstCheck `shouldBe` 1
+    threadDelay 1100000
     checkOwner 30 "alicebakers" recordedWallet 1 `shouldReturn` answered False
     checkOwner 30 "alicebakers" recordedWallet 2 `shouldReturn` answered False
     checkOwner 30 "alicebakery" recordedWallet 1 `shouldReturn` answered True
-    let recorded wallet =
-          withTransaction st $ \db ->
-            DB.query db "SELECT label, declaration, sanctions_read_at FROM sx_badge_service_name_checks WHERE wallet = ? ORDER BY label, declaration" (Only $ addressOf wallet) :: IO [(Text, Int, Maybe UTCTime)]
-        addressOf = either error id . strDecode . encodeUtf8 :: Text -> Address
-    recorded recordedWallet `shouldReturn` [("alicebakers", 1, Just listsAt), ("alicebakers", 2, Just listsAt), ("alicebakery", 1, Just listsAt)]
+    checkOwner 30 "AliceBakers" recordedWallet 1 `shouldReturn` answered False
+    map (\(l, d, at, _) -> (l, d, at)) <$> recorded recordedWallet
+      `shouldReturn` [("alicebakers", 1, Just listsAt), ("alicebakers", 2, Just listsAt)]
+    firstChecks <$> recorded recordedWallet `shouldReturn` firstCheck
     mapM recorded [listedWallet, tronListedWallet] `shouldReturn` [[], []]
   service (namesSection <> sepoliaChain) $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (checkBody "bakery" listedWallet 1) `shouldReturn` answered False
   service [] $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` refusedWith 404 "not_found"
