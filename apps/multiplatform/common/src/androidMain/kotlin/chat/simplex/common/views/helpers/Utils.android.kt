@@ -1,7 +1,9 @@
 package chat.simplex.common.views.helpers
 
 import android.app.ActivityManager
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.*
 import android.graphics.Typeface
@@ -27,8 +29,8 @@ import androidx.core.text.HtmlCompat
 import chat.simplex.common.helpers.*
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.*
-import chat.simplex.common.views.chat.item.clearImageViewCache
 import chat.simplex.res.*
+import coil.memory.MemoryCache
 import coil.size.Size
 import dev.icerock.moko.resources.StringResource
 import java.io.*
@@ -175,40 +177,52 @@ private fun spannableStringToAnnotatedString(
 actual fun getAppFileUri(fileName: String): URI =
   FileProvider.getUriForFile(androidAppContext, "$APPLICATION_ID.provider", if (File(fileName).isAbsolute) File(fileName) else File(getAppFilePath(fileName))).toURI()
 
+internal val imageMemoryCache by lazy { MemoryCache.Builder(androidAppContext).build() }
+
+internal fun loadedImageKey(file: CIFile): String = "${file.fileId} ${file.fileSource?.filePath}"
+
 private val loadedImageCache by lazy {
   val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
-  object : LruCache<String, Pair<ImageBitmap, ByteArray>>(memoryClassMB * 1024 * 1024 / 8) {
-    override fun sizeOf(key: String, value: Pair<ImageBitmap, ByteArray>): Int = loadedImageBytes(value)
+  object : LruCache<String, ByteArray>(memoryClassMB * 1024 * 1024 / 8) {
+    override fun sizeOf(key: String, value: ByteArray): Int = value.size
+  }.also { cache ->
+    androidAppContext.registerComponentCallbacks(object : ComponentCallbacks2 {
+      override fun onTrimMemory(level: Int) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) cache.evictAll()
+        else if (level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW until ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) cache.trimToSize(cache.size() / 2)
+      }
+      override fun onConfigurationChanged(newConfig: Configuration) {}
+      override fun onLowMemory() = cache.evictAll()
+    })
   }
 }
 
-private fun loadedImageBytes(image: Pair<ImageBitmap, ByteArray>): Int = image.first.asAndroidBitmap().allocationByteCount + image.second.size
-
 actual fun clearImageCaches() {
   loadedImageCache.evictAll()
-  clearImageViewCache()
+  imageMemoryCache.clear()
 }
 
 // https://developer.android.com/training/data-storage/shared/documents-files#bitmap
 actual suspend fun getLoadedImage(file: CIFile?): Pair<ImageBitmap, ByteArray>? {
   val filePath = getLoadedFilePath(file)
   return if (filePath != null && file != null) {
-    val key = "${file.fileId} $filePath"
-    loadedImageCache[key] ?: try {
-      val data = if (file.fileSource?.cryptoArgs != null) {
-        try {
-          readCryptoFile(getAppFilePath(file.fileSource.filePath), file.fileSource.cryptoArgs)
-        } catch (e: Exception) {
-          Log.e(TAG, "Unable to read crypto file: " + e.stackTraceToString())
-          return null
+    val key = loadedImageKey(file)
+    try {
+      val data = loadedImageCache[key] ?: run {
+        val data = if (file.fileSource?.cryptoArgs != null) {
+          try {
+            readCryptoFile(getAppFilePath(file.fileSource.filePath), file.fileSource.cryptoArgs)
+          } catch (e: Exception) {
+            Log.e(TAG, "Unable to read crypto file: " + e.stackTraceToString())
+            return null
+          }
+        } else {
+          File(getAppFilePath(file.fileName)).readBytes()
         }
-      } else {
-        File(getAppFilePath(file.fileName)).readBytes()
+        if (!isImageFile(data)) return null
+        data.also { if (it.size <= loadedImageCache.maxSize() / 2) loadedImageCache.put(key, it) }
       }
-      if (!isImageFile(data)) return null
-      (decodeSampledBitmapFromByteArray(data, 1000, 1000).asImageBitmap() to data).also {
-        if (loadedImageBytes(it) <= loadedImageCache.maxSize() / 2) loadedImageCache.put(key, it)
-      }
+      (imageMemoryCache[MemoryCache.Key(key)]?.bitmap ?: decodeSampledBitmapFromByteArray(data, 1000, 1000)).asImageBitmap() to data
     } catch (e: Exception) {
       Log.e(TAG, e.stackTraceToString())
       null

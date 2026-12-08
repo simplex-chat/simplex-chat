@@ -3654,7 +3654,7 @@ private suspend fun tryBlockAndSetLoadingMore(loadingMoreItems: MutableState<Boo
 }
 
 sealed class ProviderMedia {
-  data class Image(val data: ByteArray, val image: ImageBitmap): ProviderMedia()
+  data class Image(val data: ByteArray, val image: ImageBitmap, val file: CIFile? = null): ProviderMedia()
   data class Video(val uri: URI, val fileSource: CryptoFile?, val preview: String): ProviderMedia()
 }
 
@@ -3698,7 +3698,7 @@ fun providerForGallery(
           val filePath = getLoadedFilePath(item.file)
           if (res != null && filePath != null) {
             val (imageBitmap: ImageBitmap, data: ByteArray) = res
-            ProviderMedia.Image(data, imageBitmap)
+            ProviderMedia.Image(data, imageBitmap, item.file)
           } else null
         }
         is MsgContent.MCVideo -> {
