@@ -215,7 +215,7 @@ Every user of the four indexes: the SQLite plan changes for 74 of 1,011 statemen
 
 Adopted parts of #7969:
 - `GROUP BY user_id` of `getFirstUnreadItemId_` on SQLite: kept (D2, section 9); the text of master on PostgreSQL.
-- `testUsersUnreadCountQueryPlans`: the expected plans of the tables above; the first unread lookup is recorded by its `GROUP BY user_id`, as in #7969; the silent count of #8314 (its text contains `item_priority`) is excluded from the recorded queries of the test.
+- `testUsersUnreadCountQueryPlans`: removed, its check stays a manual verification step; the plans of its three queries are kept in `chat_query_plans.txt`, which "verify and overwrite query plans" checks in CI.
 - `skipComparisonForDownMigrations` (SchemaDump.hs): `20261124_chat_list_indexes` in place of `20261101_chat_items_unread_index`.
 - `plans/2026-11-01-profile-switch-unread-counts*.md`: kept, with a first line that points to this section; their sections Fix and Scope are superseded by this plan.
 
@@ -230,7 +230,7 @@ Adopted parts of #7969:
         rangeQuery (c <> " AND (" <> f <> ", chat_item_id) < (?, ?) ") (p :. (ts, itemId)) (" ORDER BY " <> f <> " DESC, chat_item_id DESC ")
 ```
 
-`orCond`, `orParams` and their comment are removed. The saved plans of the OR texts are removed from `chat_query_plans.txt`.
+`orCond`, `orParams` and their comment are removed. The saved plans of the 8 OR texts stay in `chat_query_plans.txt`: "verify and overwrite query plans" keeps a saved query that the run did not record while its text is still explained without an error (SchemaDump.hs:201), and the file is changed only as CI writes it.
 
 ```mermaid
 flowchart LR
