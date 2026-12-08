@@ -28,6 +28,8 @@ const leadingNamesPattern = /^\s*(?:@(?:'[^'\n]+'|[^\s,:@']+)(?:[,:]?\s+|[,:](?=
 // spec: spec/architecture.md#control-leadingnames
 const leadingName = /@(?:'([^'\n]+)'|([^\s,:@']+))/g
 // spec: spec/architecture.md#control-leadingnames
+const trailingPunctuation = /\p{P}+$/u
+// spec: spec/architecture.md#control-leadingnames
 const postName = String.raw`@(?:'[^'\n]+'|[^\s,:@'!*]+)`
 // spec: spec/architecture.md#control-leadingnames
 const postForms = new RegExp(`^(?:\\*(${postName}):\\*|!- 🤖 (${postName})(?: · |!)|!- → (${postName}): |!- ${postName} → (${postName}): |!- forwarded to (${postName}(?:, ${postName})*)!)`)
@@ -857,7 +859,7 @@ export function parseGoal(text: string): GoalCommand | undefined {
 // spec: spec/architecture.md#control-leadingnames
 export function leadingNames(text: string): string[] {
   const names = leadingNamesPattern.exec(text)?.[0] ?? ""
-  return [...names.matchAll(leadingName)].map(([, quoted, word]) => quoted ?? word)
+  return [...names.matchAll(leadingName)].map(([, quoted, word]) => quoted ?? word.replace(trailingPunctuation, ""))
 }
 
 // spec: spec/architecture.md#control-leadingnames

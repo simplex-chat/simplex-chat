@@ -99,6 +99,11 @@ describe("leadingNames", () => {
     const texts = ["@reviewer explain xyz", "@alice @reviewer, check it", "@reviewer,@tester run it", "@'Jane Doe' look", "@reviewer: done?", "  @reviewer\nnext line", "@reviewer", "What did @reviewer find?", "@reviewer's report", "email@reviewer here"]
     expect(texts.map(leadingNames)).toEqual([["reviewer"], ["alice", "reviewer"], ["reviewer", "tester"], ["Jane Doe"], ["reviewer"], ["reviewer"], ["reviewer"], [], [], []])
   })
+
+  it("ends an unquoted name before its trailing punctuation, as the core's mention does, and keeps it in a quoted name", () => {
+    const texts = ["@reviewer! check", "@reviewer. please check", "@reviewer? ok", "@reviewer)", "@reviewer!?, @tester… go", "@'tester!' run", "@re-view_er done"]
+    expect(texts.map(leadingNames)).toEqual([["reviewer"], ["reviewer"], ["reviewer"], ["reviewer"], ["reviewer", "tester"], ["tester!"], ["re-view_er"]])
+  })
 })
 
 describe("postNames", () => {
