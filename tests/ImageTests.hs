@@ -560,9 +560,12 @@ netpbmMd5 :: DynamicImage -> Maybe String
 netpbmMd5 img = show . (hashlazy :: LB.ByteString -> Digest MD5) . BB.toLazyByteString <$> netpbm
   where
     netpbm = case img of
-      ImageRGB8 rgb@(Image w h _) -> Just $ BB.string7 ("P6\n" <> show w <> " " <> show h <> "\n255\n") <> pixelFoldMap (\(PixelRGB8 r g b) -> foldMap BB.word8 [r, g, b]) rgb
-      ImageRGBA8 rgba@(Image w h _) -> Just $ BB.string7 ("P7\nWIDTH " <> show w <> "\nHEIGHT " <> show h <> "\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n") <> pixelFoldMap (\(PixelRGBA8 r g b a) -> foldMap BB.word8 [r, g, b, a]) rgba
+      ImageRGB8 rgb -> Just $ ppm rgb
+      ImageRGBA8 rgba@(Image w h _)
+        | pixelFold (\opaque _ _ (PixelRGBA8 _ _ _ a) -> opaque && a == 255) True rgba -> Just $ ppm $ convertRGB8 img
+        | otherwise -> Just $ BB.string7 ("P7\nWIDTH " <> show w <> "\nHEIGHT " <> show h <> "\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n") <> pixelFoldMap (\(PixelRGBA8 r g b a) -> foldMap BB.word8 [r, g, b, a]) rgba
       _ -> Nothing
+    ppm rgb@(Image w h _) = BB.string7 ("P6\n" <> show w <> " " <> show h <> "\n255\n") <> pixelFoldMap (\(PixelRGB8 r g b) -> foldMap BB.word8 [r, g, b]) rgb
 
 webpAnimation :: (Int, Int) -> [((Int, Int), (Int, Int), B.ByteString)] -> B.ByteString
 webpAnimation size frames = webpContainer $ [webpVp8x 0x12 size, webpChunk "ANIM" $ B.replicate 6 0] <> map frame frames
@@ -895,7 +898,7 @@ pngWithProfile img = \case
   CPNone -> png
   CPDisplayP3 -> pngWithIccProfile p3Profile png
   where
-    png = either error LB.toStrict $ encodeDynamicPng img
+    png = LB.toStrict $ either (const $ encodePng $ convertRGB8 img) id $ encodeDynamicPng img
 
 resizedProfile :: LB.ByteString -> IO ColourProfile
 resizedProfile = pure . outputProfile
