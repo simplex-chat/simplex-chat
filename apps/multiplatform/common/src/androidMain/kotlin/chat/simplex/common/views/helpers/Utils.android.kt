@@ -27,6 +27,7 @@ import androidx.core.text.HtmlCompat
 import chat.simplex.common.helpers.*
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.*
+import chat.simplex.common.views.chat.item.clearImageViewCache
 import chat.simplex.res.*
 import coil.size.Size
 import dev.icerock.moko.resources.StringResource
@@ -185,6 +186,7 @@ private fun loadedImageBytes(image: Pair<ImageBitmap, ByteArray>): Int = image.f
 
 actual fun clearImageCaches() {
   loadedImageCache.evictAll()
+  clearImageViewCache()
 }
 
 // https://developer.android.com/training/data-storage/shared/documents-files#bitmap

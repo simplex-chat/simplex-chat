@@ -58,3 +58,7 @@ private val imageLoader = ImageLoader.Builder(androidAppContext)
     }
   }
   .build()
+
+internal fun clearImageViewCache() {
+  imageLoader.memoryCache?.clear()
+}
