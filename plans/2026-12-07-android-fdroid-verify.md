@@ -58,5 +58,7 @@ flowchart LR
 |---|---|---|---|
 | 47944500274 | one Gradle build, arm64-v8a output with the version code plus one | armeabi-v7a equal, arm64-v8a differs | armeabi-v7a verified |
 | 47949491051 | two Gradle builds, 401 and 402 | both equal | both builds verified (41118ee4…, 30d95d83…, equal to the CI builds); both ways of publishing pass, and the released signature implanted in F-Droid's build gives the released APK byte for byte |
+| 47953026169 | the same, with the scripts of this pull request | both equal | the same results |
 
+- The arm64 core built as build-android.sh configures Nix, with only Nix's default cache, on the branch ep/android-repro-nocache-probe: run 47961877543, 166 min, libsimplex.so ae7699cc…, equal to the core built with cache.zw3rk.com.
 - The build of this pull request runs android-emu with `reproduce` and `armv7a`.
