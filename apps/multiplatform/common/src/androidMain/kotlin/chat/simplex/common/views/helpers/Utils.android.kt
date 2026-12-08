@@ -1,5 +1,7 @@
 package chat.simplex.common.views.helpers
 
+import android.app.ActivityManager
+import android.content.Context
 import android.content.res.Resources
 import android.graphics.*
 import android.graphics.Typeface
@@ -11,6 +13,7 @@ import android.text.Spanned
 import android.text.SpannedString
 import android.text.style.*
 import android.util.Base64
+import android.util.LruCache
 import android.view.WindowManager
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
@@ -171,13 +174,25 @@ private fun spannableStringToAnnotatedString(
 actual fun getAppFileUri(fileName: String): URI =
   FileProvider.getUriForFile(androidAppContext, "$APPLICATION_ID.provider", if (File(fileName).isAbsolute) File(fileName) else File(getAppFilePath(fileName))).toURI()
 
-actual fun clearImageCaches() {}
+private val loadedImageCache by lazy {
+  val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
+  object : LruCache<String, Pair<ImageBitmap, ByteArray>>(memoryClassMB * 1024 * 1024 / 8) {
+    override fun sizeOf(key: String, value: Pair<ImageBitmap, ByteArray>): Int = loadedImageBytes(value)
+  }
+}
+
+private fun loadedImageBytes(image: Pair<ImageBitmap, ByteArray>): Int = image.first.asAndroidBitmap().allocationByteCount + image.second.size
+
+actual fun clearImageCaches() {
+  loadedImageCache.evictAll()
+}
 
 // https://developer.android.com/training/data-storage/shared/documents-files#bitmap
 actual suspend fun getLoadedImage(file: CIFile?): Pair<ImageBitmap, ByteArray>? {
   val filePath = getLoadedFilePath(file)
   return if (filePath != null && file != null) {
-    try {
+    val key = "${file.fileId} $filePath"
+    loadedImageCache[key] ?: try {
       val data = if (file.fileSource?.cryptoArgs != null) {
         try {
           readCryptoFile(getAppFilePath(file.fileSource.filePath), file.fileSource.cryptoArgs)
@@ -189,7 +204,9 @@ actual suspend fun getLoadedImage(file: CIFile?): Pair<ImageBitmap, ByteArray>? 
         File(getAppFilePath(file.fileName)).readBytes()
       }
       if (!isImageFile(data)) return null
-      decodeSampledBitmapFromByteArray(data, 1000, 1000).asImageBitmap() to data
+      (decodeSampledBitmapFromByteArray(data, 1000, 1000).asImageBitmap() to data).also {
+        if (loadedImageBytes(it) <= loadedImageCache.maxSize() / 2) loadedImageCache.put(key, it)
+      }
     } catch (e: Exception) {
       Log.e(TAG, e.stackTraceToString())
       null
