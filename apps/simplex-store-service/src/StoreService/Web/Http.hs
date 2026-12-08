@@ -418,12 +418,13 @@ expiryMoment InvoiceRow {irStatus, irExpiresAt, irPayment}
 
 -- | The fields every invoice view has, a badge's and a name's.
 invoicePairs :: Maybe Int -> InvoiceRow -> [Pair]
-invoicePairs confirmations InvoiceRow {irAmount, irCurrency, irDestination, irExpiresAt, irStatus, irPayment} =
+invoicePairs confirmations InvoiceRow {irAmount, irCurrency, irDestination, irExpiresAt, irStatus, irPayment, irScreening} =
   [ "status" .= (textEncode irStatus :: Text),
     "amount" .= amountJSON irAmount,
     "currency" .= irCurrency,
     "expiresAt" .= irExpiresAt
   ]
+    <> ["screening" .= True | irScreening]
     <> destinationPairs confirmations irDestination
     <> maybe [] paymentPairs irPayment
   where

@@ -7,6 +7,7 @@
 module StoreService.Config
   ( ListenerConfig (..),
     BTCPayConfig (..),
+    NodeConfig (..),
     StripeConfig (..),
     SpeedPolicy (..),
     PollConfig (..),
@@ -112,6 +113,7 @@ data BTCPayConfig = BTCPayConfig
     bExpiryMinutes :: Int,
     bSpeedPolicy :: SpeedPolicy,
     bPaymentTolerance :: Double,
+    bNode :: Maybe NodeConfig,
     bTimeoutMicros :: Int,
     bCheckoutTimeoutMicros :: Int
   }
@@ -120,6 +122,12 @@ data BTCPayConfig = BTCPayConfig
 -- Hand-written to keep the api key and webhook secret out of logs.
 instance Show BTCPayConfig where
   show BTCPayConfig {bHost, bStoreId} = "btcpay " <> T.unpack bHost <> " store " <> T.unpack bStoreId
+
+data NodeConfig = NodeConfig {ncUrl :: Text, ncUser :: Text, ncPassword :: Text}
+  deriving (Eq)
+
+instance Show NodeConfig where
+  show NodeConfig {ncUrl, ncUser} = "bitcoin node " <> T.unpack ncUrl <> " user " <> T.unpack ncUser
 
 data StripeConfig = StripeConfig
   { sSecretKey :: Text,
@@ -447,7 +455,7 @@ knownSettings =
   ]
 
 btcpayKeys, stripeKeys :: [Text]
-btcpayKeys = ["host", "api_key", "store_id", "webhook_secret", "expiry_minutes", "speed_policy", "payment_tolerance"]
+btcpayKeys = ["host", "api_key", "store_id", "webhook_secret", "expiry_minutes", "speed_policy", "payment_tolerance", "node_rpc_url", "node_rpc_user", "node_rpc_password"]
 stripeKeys = ["secret_key", "publishable_key", "webhook_secret", "session_minutes"]
 
 -- | A mistyped [names], [chain] or [sanctions] setting, such as codes_only, would change what is sold, so it is refused rather than ignored.
@@ -602,7 +610,14 @@ parseConfig now ini = do
           bExpiryMinutes <- num s "expiry_minutes" 1 maxBound defaultExpiryMinutes
           bSpeedPolicy <- speedPolicy s
           bPaymentTolerance <- tolerance s
-          pure (Just BTCPayConfig {bHost, bApiKey, bStoreId, bWebhookSecret, bExpiryMinutes, bSpeedPolicy, bPaymentTolerance, bTimeoutMicros = providerTimeoutMicros, bCheckoutTimeoutMicros = providerCheckoutTimeoutMicros})
+          bNode <- nodeSettings s
+          pure (Just BTCPayConfig {bHost, bApiKey, bStoreId, bWebhookSecret, bExpiryMinutes, bSpeedPolicy, bPaymentTolerance, bNode, bTimeoutMicros = providerTimeoutMicros, bCheckoutTimeoutMicros = providerCheckoutTimeoutMicros})
+    nodeSettings s = case (present s "node_rpc_url", present s "node_rpc_user", present s "node_rpc_password") of
+      (Nothing, Nothing, Nothing) -> Right Nothing
+      (Just url, Just ncUser, Just ncPassword) -> case httpUrl url of
+        Just req | HTTP.secure req || onLoopback req -> Right (Just NodeConfig {ncUrl = url, ncUser, ncPassword})
+        _ -> Left (T.unpack s <> ".node_rpc_url must be an https URL, or http to a node on loopback: 127.0.0.1, ::1 or localhost")
+      _ -> Left (T.unpack s <> ".node_rpc_url, node_rpc_user and node_rpc_password are set together or not at all")
     speedPolicy s = case look s "speed_policy" of
       Nothing -> Right MediumSpeed
       Just v -> case textDecode (T.strip v) of

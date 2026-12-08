@@ -24,7 +24,8 @@ schemaMigrations =
     ("20261012_badge_subscriptions", m20261012_badge_subscriptions, Just down_m20261012_badge_subscriptions),
     ("20261013_names", m20261013_names, Just down_m20261013_names),
     ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale),
-    ("20261206_sanctions", m20261206_sanctions, Just down_m20261206_sanctions)
+    ("20261206_sanctions", m20261206_sanctions, Just down_m20261206_sanctions),
+    ("20261207_payer_screening", m20261207_payer_screening, Just down_m20261207_payer_screening)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -608,6 +609,30 @@ down_m20261206_sanctions =
     servicePrefix
     [sql|
 ALTER TABLE @name_registrations DROP COLUMN sanctions_read_at;
+|]
+
+m20261207_payer_screening :: Query
+m20261207_payer_screening =
+  withPrefix
+    servicePrefix
+    [sql|
+ALTER TABLE @invoices ADD COLUMN screening_since TEXT;
+ALTER TABLE @invoices ADD COLUMN screened_at TEXT;
+ALTER TABLE @invoices ADD COLUMN sanctions_read_at TEXT;
+ALTER TABLE @invoices ADD COLUMN held_for TEXT;
+CREATE INDEX @idx_invoices_screening ON @invoices(screening_since) WHERE screening_since IS NOT NULL AND screened_at IS NULL;
+|]
+
+down_m20261207_payer_screening :: Query
+down_m20261207_payer_screening =
+  withPrefix
+    servicePrefix
+    [sql|
+DROP INDEX @idx_invoices_screening;
+ALTER TABLE @invoices DROP COLUMN held_for;
+ALTER TABLE @invoices DROP COLUMN sanctions_read_at;
+ALTER TABLE @invoices DROP COLUMN screened_at;
+ALTER TABLE @invoices DROP COLUMN screening_since;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.

@@ -77,6 +77,7 @@ export interface InvoiceView {
   cryptoCurrency?: Chain;
   paidInFull?: boolean;
   requiredConfirmations?: number;
+  screening?: boolean;
 }
 
 export function inferMethod(view: Pick<InvoiceView, "clientSecret" | "cryptoCurrency">): Method | undefined {
@@ -148,7 +149,7 @@ export function parseInvoiceView(body: unknown): InvoiceView | null {
     take("currency", text) && take("expiresAt", text) &&
     take("clientSecret", text) && take("address", text) && take("cryptoAmount", text) &&
     take("cryptoCurrency", readChain) && take("paidInFull", flag) &&
-    take("requiredConfirmations", nonNegativeInteger);
+    take("requiredConfirmations", nonNegativeInteger) && take("screening", flag);
   return read ? { status, ...rest } : null;
 }
 

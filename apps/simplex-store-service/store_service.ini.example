@@ -31,6 +31,10 @@ webhook_secret = replace-me
 expiry_minutes = 60
 speed_policy = MediumSpeed
 payment_tolerance = 0.5
+; the Bitcoin Core JSON-RPC endpoint that reads the payers of a paid invoice for the sanctions screening; all three or none
+; node_rpc_url = https://btcpay.example.org/node-rpc
+; node_rpc_user = replace-me
+; node_rpc_password = replace-me
 
 ; badge orders' Stripe account; omit this whole section to disable card payments for badges (the browser shows the provider-unavailable screen)
 [stripe]
@@ -156,6 +160,9 @@ idle_seconds = 60
 ;expiry_minutes = 60
 ;speed_policy = MediumSpeed
 ;payment_tolerance = 0.5
+;node_rpc_url = https://btcpay.example.org/node-rpc
+;node_rpc_user = replace-me
+;node_rpc_password = replace-me
 ;
 ;[names_stripe]
 ;secret_key = rk_test_replace-me

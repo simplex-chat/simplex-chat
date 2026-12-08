@@ -11,18 +11,17 @@ Names are paid for in Bitcoin and Monero at the store, by card, and from the buy
 | | Who, when | Outcome |
 |---|---|---|
 | U1 | A buyer paying in Bitcoin at the store | The order registers as before when none of the paying hashes is listed |
-| U2 | A buyer whose paying hash is listed | The order page says "We are reviewing this order. Please contact support."; the name is not registered and nothing is returned |
+| U2 | A buyer whose paying hash is listed | The order page stays at "payment received", as while the payment confirms; the name is not registered and nothing is returned |
 | U3 | A buyer registering from a wallet in the dApp | The dApp asks the service once the name is chosen, and before each transaction; a listed wallet sees "We cannot register a name to this address. Please contact support." |
 | U4 | The operators | Are told in their group of each held order, and of each name registered from a listed wallet in the last 14 days, with the list entries |
 | U5 | The operators | Are told when a list has not been read for more than 2 days; sales continue |
 | U6 | Support | Refunds crypto only to the paying address, after a new match against the lists |
 | U7 | A buyer ordering at the store with a listed owner key | The order is refused when it is made, before any payment, with "Please contact support." |
-| U8 | A buyer paying for a badge in Bitcoin | The badge code is shown as before when none of the paying hashes is listed; on a match, no code is shown, and the order is held as a name order is |
+| U8 | A buyer paying for a badge in Bitcoin | The badge code is shown as before when none of the paying hashes is listed; on a match, the page stays at "payment received" and no code is shown |
 
 ## 3. Product surface
 
-- The order page: a new state, "We are reviewing this order. Please contact support."
-- The badge checkout: a held invoice shows no code (its text is Q6).
+- The order page and the badge checkout: unchanged; a held payment stays at "payment received".
 - The store's order: a refusal, "Please contact support.", when the owner address is listed.
 - The dApp: the name check sends the wallet; a listed wallet sees "We cannot register a name to this address. Please contact support."
 - The operators' group: messages about held orders, names registered from listed wallets, and old lists.
@@ -48,7 +47,7 @@ sequenceDiagram
     P-->>B: the name is registered
   else a hash is listed
     S->>O: held order, with the list entries
-    P-->>B: We are reviewing this order. Please contact support.
+    P-->>B: payment received, as before the settlement
   end
 ```
 
@@ -75,7 +74,7 @@ sequenceDiagram
 | | Rule |
 |---|---|
 | R1 (U1, U2, U8) | A Bitcoin payment is screened before its name is registered or its badge code is shown: every input of the paying transaction, read from the Bitcoin node of the BTCPay that took it. |
-| R2 (U2, U4, U8) | A match holds the order: it is not registered, refunded or credited, no badge code is shown, and its money stays; the operators are told. A held order stays held in the service; the operators act outside it. |
+| R2 (U2, U4, U8) | The settlement is recorded; screening is a separate stage that releases the product. A match holds the payment: the buyer sees "payment received", as while it confirms; nothing is registered, credited or shown; its money stays; the hold is recorded on the invoice, and the operators are told. The operators act outside the service. |
 | R3 (U3) | The dApp's name check includes the wallet, which is also the owner; a listed wallet is refused before any transaction. Searches are not screened. |
 | R4 (U4) | Once a day, the names registered from wallets in the last 14 days are checked; a listed wallet is told to the operators, who can end the registration within its dispute period. |
 | R5 (U5) | The lists are refreshed every 6 hours outside the service; a list that cannot be read keeps its last hashes; the service tells the operators when one is more than 2 days old, and sales continue. |
@@ -96,24 +95,21 @@ flowchart LR
   A --> SB["Bitcoin payment settled: name or badge"]
   A --> DC["dApp name check"]
   A --> RC["Daily check of wallet registrations"]
-  SB --> H["Held order"]
+  SB --> H["Held payment"]
   H --> G["Operators' group"]
   RC --> G
   A --> G
 ```
 
-The order's states, with the new one:
+A Bitcoin invoice's states as the buyer sees them; a held payment stays in the second:
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Waiting
-  Waiting --> Unpaid
-  Unpaid --> Queued: settled, nothing listed
-  Unpaid --> Held: settled, a hash listed
-  Queued --> Committing
-  Committing --> Registering
-  Registering --> Registered
-  Unpaid --> Closed
+  [*] --> WaitingForPayment
+  WaitingForPayment --> PaymentReceived: paid, confirming
+  PaymentReceived --> PaymentReceived: settled, screening
+  PaymentReceived --> Released: screened, nothing listed
+  PaymentReceived --> PaymentReceived: screened, a hash listed: held, recorded
 ```
 
 ## 7. Core types
@@ -130,6 +126,9 @@ POST /api/name/check
   request   {"label": text, "wallet": address}
   answer    {"unavailable": bool, "walletRefused": bool}
 
-order phase
-  Held [listed hash and its entries]
+invoice
+  screening_since     when the settlement started screening
+  screened_at         when screening ended
+  held_for            the listed addresses and entries; set once, never cleared by the service
+  sanctions_read_at   the oldest read time of the lists it was screened against
 ```
