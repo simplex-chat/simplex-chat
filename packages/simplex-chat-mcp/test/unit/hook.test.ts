@@ -460,10 +460,10 @@ describe("turn hooks", () => {
   const userEntry = (promptId: string, content: unknown, extra: object = {}) => `${JSON.stringify({type: "user", promptId, ...extra, message: {role: "user", content}})}\n`
   const queuedEntry = (prompt: string, origin: object) => `${JSON.stringify({type: "attachment", attachment: {type: "queued_command", prompt, origin, commandMode: "prompt"}})}\n`
   const enqueueEntry = (content: string) => `${JSON.stringify({type: "queue-operation", operation: "enqueue", content})}\n`
-  const notes = (requests: unknown[]) => requests.map(request => (request as {body: {note?: string; typed: boolean; midTurn?: boolean; takenAt?: number}}).body)
+  const notes = (requests: unknown[]) => requests.map(request => (request as {body: {note?: string; typed: boolean; midTurn?: boolean; takenAt?: number; peer?: string}}).body)
   const kinds = (requests: unknown[]) => notes(requests).map(({note, typed, midTurn}) => [note?.replace(/^!- ([\s\S]*)!$/, "$1"), typed, midTurn])
 
-  it("send a one-line note of each kind of Claude Code's own prompt, from the origin of its transcript entry, and none for a typed or a channel prompt", async () => {
+  it("send a one-line note of each kind of Claude Code's own prompt, from the origin of its transcript entry, with the sender of a peer prompt, and none for a typed or a channel prompt", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-transcript-"))
     try {
       const transcript = join(folder, "session.jsonl")
@@ -508,6 +508,7 @@ describe("turn hooks", () => {
       ])
       expect(notes(requests).flatMap(({note}) => (note === undefined ? [] : [note.startsWith("!- ") && note.endsWith("!")]))).toEqual(Array(12).fill(true))
       expect(notes(requests)[5].note).toBe("!- ✉️ Message from mcp-impl2: I read the evidence.!")
+      expect(notes(requests).map(({peer}) => peer)).toEqual([undefined, undefined, undefined, undefined, undefined, "mcp-impl2", "a43be993e71d0a22f", "ios-terminal", undefined, undefined, undefined, undefined, undefined, undefined, "reviewer"])
     } finally {
       rmSync(folder, {recursive: true, force: true})
     }
@@ -554,7 +555,7 @@ describe("turn hooks", () => {
     }
   })
 
-  it("send a note of a teammate's message with its sender and summary, or the first line without a summary, from the first tag that is not an idle notification, and none for idle notifications only", async () => {
+  it("send no note for a teammate's message, whose text the teammate's own hook sends, nor for its idle notifications", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-transcript-"))
     try {
       const transcript = join(folder, "session.jsonl")
@@ -571,13 +572,7 @@ describe("turn hooks", () => {
       writeFileSync(transcript, prompts.map(([promptId, content]) => userEntry(promptId, content)).join(""))
       const {client, requests} = turnClient()
       for (const [promptId, content] of prompts) await turn(JSON.stringify({session_id: id, hook_event_name: "UserPromptSubmit", transcript_path: transcript, prompt_id: promptId, prompt: content}), {}, client, 0, 1, 1)
-      expect(kinds(requests)).toEqual([
-        ['✉️ Message from lookalikes-builder: X Ads look-alike seed file "v2" written', false, undefined],
-        ["✉️ Message from lookalikes-builder: The seed file is written.", false, undefined],
-        [undefined, false, undefined],
-        ["✉️ Message from lookalikes-builder: Handles checked", false, undefined],
-        [undefined, false, undefined],
-      ])
+      expect(kinds(requests)).toEqual(Array(5).fill([undefined, false, undefined]))
     } finally {
       rmSync(folder, {recursive: true, force: true})
     }
@@ -590,7 +585,7 @@ describe("turn hooks", () => {
       const prompts: [string, string, object][] = [
         ["p1", 'Another Claude session sent a message:\n<agent-message from="a1">\nDone.\n</agent-message>', {origin: {kind: "peer", from: "a1", name: "mcp-impl2\n‮reviewer", body: "Done."}}],
         ["p2", 'Another Claude session sent a message:\n<agent-message from="a2">\nAll done.\n</agent-message>', {origin: {kind: "peer", from: "a2", name: "ios\r\nterminal", body: "All done.", handback: true, handbackReportText: "All done."}}],
-        ["p3", 'Another Claude session sent a message:\n<teammate-message teammate_id="lookalikes\nbuilder" color="green">\nThe seed file is written.\n</teammate-message>', {}],
+        ["p3", 'Another Claude session sent a message:\n<teammate-message teammate_id="lookalikes\nbuilder" color="green">\n{"type":"idle_notification","idleReason":"failed","failureReason":"Overloaded"}\n</teammate-message>', {}],
       ]
       writeFileSync(transcript, prompts.map(([promptId, content, extra]) => userEntry(promptId, content, extra)).join(""))
       const {client, requests} = turnClient()
@@ -598,7 +593,7 @@ describe("turn hooks", () => {
       expect(kinds(requests)).toEqual([
         ["✉️ Message from mcp-impl2 reviewer: Done.", false, undefined],
         ["📋 Report from subagent ios terminal: All done.", false, undefined],
-        ["✉️ Message from lookalikes builder: The seed file is written.", false, undefined],
+        ['⛔ Teammate "lookalikes builder" stopped: Overloaded', false, undefined],
       ])
     } finally {
       rmSync(folder, {recursive: true, force: true})
@@ -879,6 +874,49 @@ describe("turn hooks", () => {
     }
   })
 
+  it("send an agent's delivered SendMessage as its message in full without a step, its approved shutdown as shutdown, in its message or in the input, and nothing for another structured message, a refused one or a blank one", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-agents-"))
+    try {
+      const subagents = join(folder, "s1", "subagents")
+      mkdirSync(subagents, {recursive: true})
+      writeFileSync(join(subagents, "agent-t1.meta.json"), JSON.stringify({agentType: "reviewer", name: "reviewer", description: "Review", taskKind: "in_process_teammate"}))
+      const {client, requests} = turnClient()
+      const sent = (event: string, input: object, success = true) => turn(toolUse(event, "SendMessage", input, {agent_id: "t1", transcript_path: join(folder, "s1.jsonl"), tool_response: {success}}), {}, client, 0, 1, 1)
+      const long = "x".repeat(300_000)
+      await sent("PreToolUse", {to: "team-lead", message: "Two issues.", summary: "Review done"})
+      await sent("PostToolUse", {to: "team-lead", message: "Two issues.\nDetails.", summary: "Review done"})
+      await sent("PostToolUse", {to: "tester", message: long})
+      await sent("PostToolUse", {to: "team-lead", message: "Refused."}, false)
+      await sent("PostToolUse", {to: "team-lead", message: " \n"})
+      await sent("PostToolUse", {to: "team-lead", message: {type: "plan_approval_response", request_id: "r1", approve: true}})
+      await sent("PostToolUse", {to: "team-lead", message: {type: "shutdown_response", request_id: "r2", approve: false}})
+      await sent("PostToolUse", {to: "team-lead", message: {type: "shutdown_response", request_id: "r3", approve: true}})
+      await sent("PostToolUse", {to: "team-lead", type: "shutdown_response", request_id: "r4", approve: true})
+      const agent = {role: "teammate", name: "reviewer", description: "Review", transcript: join(subagents, "agent-t1.jsonl")}
+      expect(requests.map(request => (request as {body: unknown}).body)).toEqual([
+        {id, at: 1, agent: {id: "t1", agent, message: {to: "team-lead", text: "Two issues.\nDetails.", summary: "Review done"}}},
+        {id, at: 1, agent: {id: "t1", agent, message: {to: "tester", text: `${"x".repeat(250_000)}…`}}},
+        {id, at: 1, agent: {id: "t1", agent, shutdown: true}},
+        {id, at: 1, agent: {id: "t1", agent, shutdown: true}},
+      ])
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
+  })
+
+  it("send the step of the lead's SendMessage as → @TO: SUMMARY to an agent's name, with the message's first line without a summary, and as 🔧 SendMessage to another recipient or for a structured message", async () => {
+    const {client, requests} = turnClient()
+    const inputs = [
+      {to: "tester", message: "Run the iOS snapshot tests.\nThen report.", summary: "Run the snapshot tests"},
+      {to: "tester-2", message: "\nRerun them."},
+      {to: "uds:/tmp/cc.sock", message: "Hello", summary: "Greet"},
+      {to: "*", message: "Stop now.", summary: "Stop"},
+      {to: "tester", message: {type: "shutdown_request"}},
+    ]
+    for (const input of inputs) await turn(toolUse("PreToolUse", "SendMessage", input), {}, client, 0, 1)
+    expect(requests.map(request => (request as {body: {step: {text: string}}}).body.step.text)).toEqual(["!- → @tester: Run the snapshot tests!", "!- → @tester-2: Rerun them.!", "!- 🔧 SendMessage!", "!- 🔧 SendMessage!", "!- 🔧 SendMessage!"])
+  })
+
   it("send the end of an agent from its result or its task notification with the figures, a workflow's run from its result, and no step for either", async () => {
     const {client, requests} = turnClient()
     await turn(toolUse("PreToolUse", "Agent", {description: "Review"}), {}, client, 0, 1)
@@ -917,7 +955,7 @@ describe("turn hooks", () => {
     }
   })
 
-  it("send the stop of a teammate from its failed idle notification as the note of who stopped and why, marked to alert, followed by the line of its message on the next line, and none for an idle notification that did not fail", async () => {
+  it("send the stop of a teammate from its failed idle notification as the note of who stopped and why, marked to alert, without a line of its message, and none for an idle notification that did not fail", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-transcript-"))
     try {
       const transcript = join(folder, "session.jsonl")
@@ -936,7 +974,7 @@ describe("turn hooks", () => {
       const stopped = "⛔ Teammate \"wasm-sandbox\" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)"
       expect(requests.map(request => (request as {body: {note?: string; alert?: boolean}}).body).map(({note, alert}) => [note, alert])).toEqual([
         [`!- ${stopped}!`, true],
-        [`!- ${stopped}\n✉️ Message from wasm-sandbox: The build passes.!`, true],
+        [`!- ${stopped}!`, true],
         [undefined, undefined],
       ])
     } finally {

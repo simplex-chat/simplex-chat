@@ -47,6 +47,8 @@ const teammatePrompt = /^Another Claude session sent a message[^:\n]*:\n<teammat
 const teammateMessage = /<teammate-message teammate_id="([^"]*)"([^>]*)>\n([\s\S]*?)\n<\/teammate-message>/g
 const pluginTools = "mcp__plugin_simplex_simplex__"
 const stepFields = ["description", "query", "url", "file_path", "path", "pattern", "command"]
+// spec: spec/architecture.md#hook-stepof
+const agentName = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 // spec: spec/architecture.md#hook-ask
 const maxPreview = 15_000
 // spec: spec/architecture.md#hook-ask
@@ -181,6 +183,7 @@ interface PromptKind {
   typed: boolean
   alert?: boolean
   note?: string
+  peer?: string
   midTurn?: boolean
   takenAt?: number
 }
@@ -560,9 +563,10 @@ function recordText(entry: TranscriptEntry): string | undefined {
 function recordKind(record: TranscriptEntry, id: string | undefined, text: string): PromptKind {
   const origin = record.type === "attachment" ? (record.attachment?.origin ?? (record.attachment?.commandMode === "task-notification" ? {kind: "task-notification"} : undefined)) : record.origin
   const note = noteOf(origin, record.turnOrigin, text)
+  const peer = origin?.kind === "peer" ? (stringOf(origin.from) ?? stringOf(origin.name)) : undefined
   const midTurn = record.type !== "user" || (id !== undefined && record.promptId !== id)
   const takenAt = record.type === "user" && midTurn ? timeOf(record) : NaN
-  return {typed: origin?.kind === "human", ...(note === undefined ? {} : {note: small(shortened(note))}), ...(note?.startsWith(stopMark) ? {alert: true} : {}), ...(midTurn ? {midTurn} : {}), ...(Number.isNaN(takenAt) ? {} : {takenAt})}
+  return {typed: origin?.kind === "human", ...(note === undefined ? {} : {note: small(shortened(note))}), ...(note?.startsWith(stopMark) ? {alert: true} : {}), ...(peer === undefined ? {} : {peer}), ...(midTurn ? {midTurn} : {}), ...(Number.isNaN(takenAt) ? {} : {takenAt})}
 }
 
 // spec: spec/architecture.md#hook-noteof
@@ -602,23 +606,7 @@ function taskNote(text: string): string {
 // spec: spec/architecture.md#hook-noteof
 function teammateNote(text: string): string | undefined {
   if (!teammatePrompt.test(text)) return undefined
-  const tags = [...text.matchAll(teammateMessage)]
-  const stop = tags.map(teammateStop).find(line => line !== undefined)
-  const match = tags.find(([, , , body]) => !idleNotification(body))
-  if (match === undefined) return stop
-  const [, sender, attributes, body] = match
-  const summary = /\ssummary="([^"]*)"/.exec(attributes)?.[1]
-  const message = `✉️ Message from ${oneLine(decoded(sender))}: ${firstLine(summary === undefined ? body : decoded(summary))}`
-  return stop === undefined ? message : `${stop}\n${message}`
-}
-
-// spec: spec/architecture.md#hook-noteof
-function idleNotification(body: string): boolean {
-  try {
-    return (JSON.parse(body) as {type?: unknown} | null)?.type === "idle_notification"
-  } catch {
-    return false
-  }
+  return [...text.matchAll(teammateMessage)].map(teammateStop).find(line => line !== undefined)
 }
 
 // spec: spec/architecture.md#hook-limitstop
@@ -683,12 +671,21 @@ function agentRole({agentType, toolUseId, taskKind, name}: AgentRecord, type: st
 }
 
 // spec: spec/architecture.md#hook-agentstart
-function agentChange({hook_event_name: event, tool_use_id: toolUse, tool_name: tool, tool_input: fields = {}, cwd, last_assistant_message: answer}: TurnInput): AgentChange | undefined {
+function agentChange({hook_event_name: event, tool_use_id: toolUse, tool_name: tool, tool_input: fields = {}, tool_response: response = {}, cwd, last_assistant_message: answer}: TurnInput): AgentChange | undefined {
   if (event === "SubagentStart") return {start: true}
   if (event === "SubagentStop") return {stop: cut(answer ?? "")}
   if (toolUse === undefined || tool === undefined) return undefined
   if (tool === handbackTool) return event === "PreToolUse" ? {report: cut(stringOf(fields.message) ?? "")} : undefined
+  if (tool === "SendMessage") return event === "PostToolUse" && response.success === true ? messageOf(fields) : undefined
   return {step: {id: toolUse, text: shortened(stepText(tool, fields, cwd)), ...(event === "PreToolUse" ? {} : {end: true})}}
+}
+
+// spec: spec/architecture.md#hook-agentstart
+function messageOf({to, message, summary, ...input}: {[field: string]: unknown}): AgentChange | undefined {
+  const request = typeof message === "object" && message !== null ? (message as {[field: string]: unknown}) : input
+  if (request.type === "shutdown_response") return request.approve === true ? {shutdown: true} : undefined
+  const text = stringOf(message) ?? ""
+  return typeof to === "string" && text.trim() !== "" ? {message: {to, text: cut(text), ...(typeof summary === "string" ? {summary} : {})}} : undefined
 }
 
 // spec: spec/architecture.md#hook-agentstart
@@ -746,6 +743,10 @@ function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string 
       return `🔍 Search ${field("query")}`
     case "Agent":
       return `🤖 Agent: ${field("description")}`
+    case "SendMessage": {
+      const summary = field("summary") || field("message")
+      return agentName.test(field("to")) && summary !== "" ? `→ @${field("to")}: ${summary}` : "🔧 SendMessage"
+    }
     default: {
       const value = stepFields.map(field).find(text => text !== "")
       const icon = /search/i.test(tool.split("__").at(-1) ?? "") ? "🔍" : "🔧"

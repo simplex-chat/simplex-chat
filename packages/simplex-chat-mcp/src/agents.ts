@@ -133,6 +133,20 @@ export class Agents {
     if (agent !== undefined && text !== "") agent.result = text
   }
 
+  text(id: string, text: string): NamedAgent | undefined {
+    const agent = this.newest(id)
+    if (agent === undefined || !isNamed(agent) || text.trim() === "" || text.trim() === agent.result?.trim()) return undefined
+    agent.result = text
+    return agent
+  }
+
+  shutdown(id: string, at: number): Agent | undefined {
+    const agent = this.newest(id)
+    if (agent?.role !== "teammate" || agent.run.state === "ended") return undefined
+    agent.run = {state: "ended", end: {status: "completed", at}}
+    return agent
+  }
+
   stop(id: string, text: string, at: number): Agent | undefined {
     const agent = this.newest(id)
     if (agent === undefined || agent.run.state === "ended" || !newer(agent, at)) return undefined

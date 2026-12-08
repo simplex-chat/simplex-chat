@@ -90,6 +90,7 @@ export interface TurnRequest {
   typed?: boolean
   note?: string
   alert?: boolean
+  peer?: string
   midTurn?: boolean
   takenAt?: number
   answer?: string
@@ -128,7 +129,14 @@ export interface Waiting {
 export type AgentEvent = {id: string; agent: AgentStart} & AgentChange
 
 // spec: spec/architecture.md#protocol-agentevent
-export type AgentChange = {start: true} | {step: Step} | {report: string} | {stop: string}
+export type AgentChange = {start: true} | {step: Step} | {report: string} | {stop: string} | {message: AgentMessage} | {shutdown: true}
+
+// spec: spec/architecture.md#protocol-agentevent
+export interface AgentMessage {
+  to: string
+  text: string
+  summary?: string
+}
 
 // spec: spec/architecture.md#protocol-agentevent
 export type AgentStart = {description: string; transcript: string} & AgentRole

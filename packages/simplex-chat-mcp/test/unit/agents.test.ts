@@ -81,6 +81,18 @@ describe("agents", () => {
     expect([later === mapper, later.run, later.postedAt]).toEqual([false, {state: "working"}, 1_000 + 23 * 3_600_000])
   })
 
+  it("keeps a named agent's or a teammate's text to post as its result, none for a blank or repeated text or a subagent's, and ends a teammate at its shutdown, also before a later stop, with its last text", () => {
+    const agents = new Agents()
+    const reviewer = agents.start("t1", teammate("reviewer"), 0)
+    agents.start("a1", start, 0)
+    expect([agents.text("t1", "Two issues."), agents.text("t1", " Two issues.\n"), agents.text("t1", " \n"), agents.text("a1", "Found it."), agents.text("t2", "Hi")]).toEqual([reviewer, undefined, undefined, undefined, undefined])
+    expect(agents.text("t1", "Fixed both.")).toBe(reviewer)
+    expect(agents.shutdown("t1", 2_000)).toBe(reviewer)
+    agents.stop("t1", "Bye.", 3_000)
+    expect(cardText(reviewer, 4_000)).toBe("!- 🤖 @reviewer · Review the diff · ✅ 0:02 · 0 steps!\n!- Fixed both.!")
+    expect([agents.shutdown("t1", 5_000), agents.shutdown("a1", 5_000)]).toEqual([undefined, undefined])
+  })
+
   it("names the working named agents and teammates, then counts the working subagents and the agents of workflows, and names or counts no idle teammate, also not as stalled", () => {
     const agents = new Agents()
     agents.start("t1", teammate("topics-plan"), 0)

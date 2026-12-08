@@ -3955,7 +3955,7 @@ describe("named agents", () => {
     const session = await openSession(hub, id1, stored(1, "one"))
     await session.turn({id: id1, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
     await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}, step: {id: "s1", text: "📖 Read hub.ts"}}})
-    expect(chat.sent.slice(-2)).toMatchObject(["!- 🤖 @reviewer · Review the diff!\n!- 0 steps · 0:00!", "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!"].map(text => ({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text}, priority: -1}]})))
+    expect(chat.sent.filter(({live}) => live)).toMatchObject(["!- 🤖 @reviewer · Review the diff!\n!- 0 steps · 0:00!", "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!"].map(text => ({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text}, priority: -1}]})))
   })
 
   it("edits an idle teammate's progress message in place, and a working one as new", async () => {
@@ -3971,6 +3971,49 @@ describe("named agents", () => {
     await until(() => chat.updatePriorities.length === 2)
     expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- idle since 00:00 UTC · 0 steps!", "!- 0 steps · 0:00!"])
     expect(chat.updatePriorities.map(({asNew}) => asNew === true)).toEqual([false, true])
+  })
+
+  it("posts an agent's message to team-lead or to * and its report in full as *@NAME:* TEXT, silent, every part of a long text marked, the result of its turn unless it repeats its last text, and nothing for an unnamed subagent's report and stop", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    const subagent = {role: "subagent" as const, type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}
+    const long = "y".repeat(20_000)
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, start: true}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "team-lead", text: "Two issues in hub.ts.\nThe second has no test.", summary: "Two issues"}}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "*", text: "Stop editing hub.ts."}}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, stop: "Stop editing hub.ts.\n"}})
+    await session.turn({id: id1, agent: {id: "n1", agent: mapper, report: long}})
+    await session.turn({id: id1, agent: {id: "a1", agent: subagent, start: true}})
+    await session.turn({id: id1, agent: {id: "a1", agent: subagent, report: "Found 6 callers."}})
+    await session.turn({id: id1, agent: {id: "a1", agent: subagent, stop: "Done."}})
+    const marked = chat.sent.filter(({messages: [{msgContent}]}) => msgContent.text.startsWith("*@"))
+    expect(marked.slice(0, 2)).toEqual(["*@reviewer:* Two issues in hub.ts.\nThe second has no test.", "*@reviewer:* Stop editing hub.ts."].map(text => ({chat: [T.ChatType.Group, 20], messages: [{msgContent: {type: "text", text}, mentions: {}, priority: -1}]})))
+    const parts = marked[2].messages.map(({msgContent}) => msgContent.text)
+    expect([marked.length, parts.length, parts.every(part => part.startsWith("*@a2a-plan:* ") && tools.fitsMessage({type: "text", text: part}, undefined, undefined)), parts.map(part => part.slice("*@a2a-plan:* ".length)).join("")]).toEqual([3, 2, true, long])
+  })
+
+  it("posts an agent's message to another agent with a card as @FROM → @TO: SUMMARY, small and silent, and its message to an agent without a card in full", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    const tester = {role: "teammate" as const, name: "tester", description: "Run the tests", transcript: "/t/agent-t2.jsonl"}
+    await session.turn({id: id1, agent: {id: "t2", agent: tester, start: true}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "tester", text: "Run the iOS snapshot tests.\nThen report.", summary: "Run the snapshot tests"}}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "t2", text: "Then the Android ones."}}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "ghost", text: "Are you there?"}}})
+    expect(sentTo(chat, 20).slice(-3)).toEqual(["!- @reviewer → @tester: Run the snapshot tests!", "!- @reviewer → @tester: Then the Android ones.!", "*@reviewer:* Are you there?"])
+    expect(chat.sent.at(-2)?.messages[0].priority).toBe(-1)
+  })
+
+  it("posts no note of a peer prompt from a named agent or a teammate with a card, whose text is posted in full, and keeps it for an unnamed subagent and another session", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    await session.turn({id: id1, agent: {id: "n1", agent: mapper, start: true}})
+    await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}, start: true}})
+    for (const peer of ["a2a-plan", "n1", "a1", "uds:/tmp/cc.sock"]) await session.turn({id: id1, prompt: "Another Claude session sent a message: …", typed: false, note: `!- 📋 Report from subagent ${peer}!`, peer})
+    expect(sentTo(chat, 20).filter(text => text.startsWith("!- 📋"))).toEqual(["!- 📋 Report from subagent a1!", "!- 📋 Report from subagent uds:/tmp/cc.sock!"])
   })
 
   it("names the working named agents and teammates in the session's board message", async () => {
