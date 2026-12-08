@@ -197,6 +197,9 @@ balancePaymentColumns = ["confirmed_amount", "received_units", "confirmed_units"
 invoiceProductColumns :: [Text]
 invoiceProductColumns = ["product", "provider_ref"]
 
+invoiceScreeningColumns :: [Text]
+invoiceScreeningColumns = ["screening_since", "screened_at", "sanctions_read_at", "held_for"]
+
 badgeTables :: [Text]
 badgeTables = map ("sx_badge_service_" <>) ["invoices", "payments", "badge_prices", "badge_offers", "badge_purchases", "badge_ledger", "badge_issuances", "badge_codes", "badge_code_invoices", "group"]
 
@@ -218,7 +221,7 @@ testNamesDownUp = withServiceStore $ \st -> do
   runMigrations st $ MTRDown (mapMaybe toDownMigration names)
   mapM (columnsOf st) namesTables `shouldReturn` map (const []) namesTables
   mapM (invoiceCount st) ["inv-r2", "inv-r3"] `shouldReturn` [0, 1]
-  badgeColumns `shouldReturn` zipWith (\t -> filter (`notElem` if t == "sx_badge_service_invoices" then invoiceProductColumns else balancePaymentColumns)) badgeTables badgeBefore
+  badgeColumns `shouldReturn` zipWith (\t -> filter (`notElem` if t == "sx_badge_service_invoices" then invoiceProductColumns <> invoiceScreeningColumns else balancePaymentColumns)) badgeTables badgeBefore
   withTransaction st (\db -> DB.query db "SELECT provider_ref FROM sx_badge_service_badge_code_invoices WHERE invoice_id = ?" (Only badgeInvoice)) `shouldReturn` [Only badgeRef]
   runMigrations st $ MTRUp names
   mapM (fmap null . columnsOf st) namesTables `shouldReturn` map (const False) namesTables
