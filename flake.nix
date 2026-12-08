@@ -498,6 +498,7 @@
                   "chat_resize_image_fd_uri"
                   "chat_resize_image_fd"
                   "chat_image_prepare"
+                  "chat_image_prepare_fd"
                   "chat_image_open_file"
                   "chat_image_open_picked_file"
                   "chat_image_open_data_uri"

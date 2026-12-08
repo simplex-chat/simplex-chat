@@ -474,6 +474,10 @@ testImagePrepareCApi ps = do
     preview <- peekCAString =<< withCString path (`cChatResizeImageFileUri` 14000)
     prepared <- peekCAString =<< withCString path (\p -> cChatImagePrepare p 0 261120 14000 0)
     jDecode prepared `shouldReturn` Just (PIResult image preview)
+    fd <- openFd path
+    (peekCAString =<< cChatImagePrepareFd fd 0 261120 14000 0) `shouldReturn` prepared
+    piped <- pipeFd =<< B.readFile path
+    (peekCAString =<< cChatImagePrepareFd piped 0 261120 14000 0) `shouldReturn` prepared
   let photo = tmpPath ps </> "photo.jpg"
   B.writeFile photo =<< encodeRGB 90 Nothing (generateImage (\_ _ -> PixelRGB8 128 128 128) 4032 3024)
   shared <- peekCAString =<< withCString photo (\p -> cChatImagePrepare p 1 261120 14000 60)
@@ -512,13 +516,17 @@ testResizeImageFdCApi ps = do
   (peekCAString =<< cChatResizeImageFdUri oversized 14000) `shouldReturn` ""
   isOpen oversized oversizedFile `shouldReturn` False
   where
-    openFd path = FD.fdFD . fst <$> FD.openFile path ReadMode False
     isOpen fd file = either (const False) (== file) <$> tryIOError (fdStat fd)
-    pipeFd s = do
-      (r, w) <- createPipeFd
-      h <- fdToHandle w
-      _ <- forkIO $ B.hPut h s >> hClose h
-      pure r
+
+openFd :: FilePath -> IO CInt
+openFd path = FD.fdFD . fst <$> FD.openFile path ReadMode False
+
+pipeFd :: ByteString -> IO CInt
+pipeFd s = do
+  (r, w) <- createPipeFd
+  h <- fdToHandle w
+  _ <- forkIO $ B.hPut h s >> hClose h
+  pure r
 
 oversizedJpegFile :: TestParams -> IO FilePath
 oversizedJpegFile ps = do

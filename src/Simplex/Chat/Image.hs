@@ -23,7 +23,9 @@ module Simplex.Chat.Image
     closeDisplayImage,
     resizePremultiplied,
     prepareImage,
+    prepareImageFrom,
     prepareOne,
+    preparedOne,
     maxDecodeMemoryMB,
   )
 where
@@ -91,9 +93,15 @@ data PreparedOutput = PreparedBytes (Maybe ImageFormat) Int64 | PreparedDataUri 
 data PrepareBox = DisplayBox | ShareBox
 
 prepareImage :: ImageLimits -> PrepareBox -> Bool -> [PreparedOutput] -> ByteString -> IO (Either String [Either String LB.ByteString])
-prepareImage ImageLimits {maxPixels, memoryLimitMB} box square outputs s
-  | not (sandboxDecodable s) = pure $ Left "unsupported image format"
-  | otherwise = fmap (zipWith encoded outputs) <$> Sandbox.prepareImage options s
+prepareImage limits box square outputs s
+  | sandboxDecodable s = prepareWith (`Sandbox.prepareImage` s) limits box square outputs
+  | otherwise = pure $ Left "unsupported image format"
+
+prepareImageFrom :: ImageLimits -> PrepareBox -> Bool -> [PreparedOutput] -> Sandbox.Input -> IO (Either String [Either String LB.ByteString])
+prepareImageFrom limits box square outputs input = prepareWith (`Sandbox.prepareImageFrom` input) limits box square outputs
+
+prepareWith :: (Sandbox.PrepareOptions -> IO (Either String [Either String Sandbox.Prepared])) -> ImageLimits -> PrepareBox -> Bool -> [PreparedOutput] -> IO (Either String [Either String LB.ByteString])
+prepareWith prepare ImageLimits {maxPixels, memoryLimitMB} box square outputs = fmap (zipWith encoded outputs) <$> prepare options
   where
     options =
       Sandbox.PrepareOptions
@@ -117,11 +125,13 @@ prepareImage ImageLimits {maxPixels, memoryLimitMB} box square outputs s
       PreparedDataUri _ -> "data:image/" <> (if format == Sandbox.PNG then "png" else "jpg") <> ";base64," <> LB64.encode (LB.fromStrict preparedBytes)
 
 prepareOne :: ImageLimits -> Bool -> PreparedOutput -> ByteString -> IO (Either String LB.ByteString)
-prepareOne limits square output s =
-  prepareImage limits DisplayBox square [output] s >>= \case
-    Right [prepared] -> pure prepared
-    Right _ -> pure $ Left "invalid prepared image"
-    Left e -> pure $ Left e
+prepareOne limits square output s = preparedOne <$> prepareImage limits DisplayBox square [output] s
+
+preparedOne :: Either String [Either String a] -> Either String a
+preparedOne = \case
+  Right [prepared] -> prepared
+  Right _ -> Left "invalid prepared image"
+  Left e -> Left e
 
 decodeOptions :: ImageLimits -> (Sandbox.ImageHeader -> Either String (Int, Int)) -> Sandbox.DecodeOptions
 decodeOptions limits outputSize =

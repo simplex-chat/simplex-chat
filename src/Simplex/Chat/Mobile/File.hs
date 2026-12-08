@@ -1,5 +1,6 @@
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
@@ -17,6 +18,7 @@ module Simplex.Chat.Mobile.File
     cChatResizeImageFdUri,
     cChatResizeImageFd,
     cChatImagePrepare,
+    cChatImagePrepareFd,
     cChatImageOpenFile,
     cChatImageOpenPickedFile,
     cChatImageOpenDataUri,
@@ -59,7 +61,7 @@ import Foreign.StablePtr
 import Foreign.Storable (Storable (..))
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), PrepareBox (..), PreparedOutput (..), ShownFrames (..), closeDisplayImage, maxDecodeMemoryMB, openDisplayImage, openPickedImage, pickedImageLimits, prepareImage, prepareOne, receivedImageLimits, sandboxDecodable, writeDisplayFrame)
+import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), PrepareBox (..), PreparedOutput (..), ShownFrames (..), closeDisplayImage, maxDecodeMemoryMB, openDisplayImage, openPickedImage, pickedImageLimits, prepareImage, prepareImageFrom, preparedOne, receivedImageLimits, sandboxDecodable, writeDisplayFrame)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
@@ -173,30 +175,48 @@ chatDecryptFile fromPath keyStr nonceStr toPath = fromLeft "" <$> runCatchExcept
       when (size' > 0) $ decryptChunks r w size'
 
 cChatResizeImageUri :: Ptr Word8 -> CInt -> CInt -> IO CString
-cChatResizeImageUri ptr len = cResizeImageUri $ getByteString ptr len
+cChatResizeImageUri ptr len = cResizeImageUri $ bytesSource $ getByteString ptr len
 
 cChatResizeImage :: Ptr Word8 -> CInt -> CInt -> CInt -> IO CString
-cChatResizeImage ptr len = cResizeImageData $ getByteString ptr len
+cChatResizeImage ptr len = cResizeImageData $ bytesSource $ getByteString ptr len
 
 cChatResizeImageFileUri :: CString -> CInt -> IO CString
-cChatResizeImageFileUri = cResizeImageUri . readFilePath
+cChatResizeImageFileUri = cResizeImageUri . pathSource
 
 cChatResizeImageFile :: CString -> CInt -> CInt -> IO CString
-cChatResizeImageFile = cResizeImageData . readFilePath
+cChatResizeImageFile = cResizeImageData . pathSource
 
 cChatResizeImageFdUri :: CInt -> CInt -> IO CString
-cChatResizeImageFdUri = cResizeImageUri . readFd
+cChatResizeImageFdUri = cResizeImageUri . fdSource
 
 cChatResizeImageFd :: CInt -> CInt -> CInt -> IO CString
-cChatResizeImageFd = cResizeImageData . readFd
+cChatResizeImageFd = cResizeImageData . fdSource
 
-readFilePath :: CString -> IO ByteString
-readFilePath cPath = do
+type ImageSource = ImageLimits -> PrepareBox -> [PreparedOutput] -> IO (Either String [Either String LB.ByteString])
+
+bytesSource :: IO ByteString -> ImageSource
+bytesSource input limits box outputs = prepareImage limits box False outputs =<< input
+
+pathSource :: CString -> ImageSource
+pathSource cPath limits box outputs = do
   path <- peekCString cPath
-  withBinaryFile path ReadMode $ hGetImage maxDecodeMemoryMB
+  withBinaryFile path ReadMode $ prepareFromHandle limits box outputs
 
-readFd :: CInt -> IO ByteString
-readFd fd = bracket (fdToHandle fd `onException` c_close fd) hClose $ hGetImage maxDecodeMemoryMB
+fdSource :: CInt -> ImageSource
+fdSource fd limits box outputs = bracket (fdToHandle fd `onException` c_close fd) hClose $ prepareFromHandle limits box outputs
+
+prepareFromHandle :: ImageLimits -> PrepareBox -> [PreparedOutput] -> Handle -> IO (Either String [Either String LB.ByteString])
+prepareFromHandle limits box outputs h =
+  tryIO (hFileSize h) >>= \case
+    Right size
+      | size > fromIntegral maxDecodeMemoryMB * 1048576 -> pure $ Left "image file is too large"
+      | otherwise -> do
+          start <- B.hGet h 12
+          if
+            | any (`B.isPrefixOf` start) ["II*\0", "MM\0*"] -> prepareImage limits box False outputs . (start <>) =<< B.hGet h (fromIntegral size - B.length start)
+            | sandboxDecodable start -> prepareImageFrom limits box False outputs =<< Sandbox.handleInput h
+            | otherwise -> pure $ Left "unsupported image format"
+    Left _ -> prepareImage limits box False outputs =<< hGetImage maxDecodeMemoryMB h
 
 hGetImage :: Int -> Handle -> IO ByteString
 hGetImage limitMB h =
@@ -211,11 +231,11 @@ hGetImage limitMB h =
     maxSize = limitMB * 1048576
     tooLarge = fail "image file is too large"
 
-cResizeImageUri :: IO ByteString -> CInt -> IO CString
-cResizeImageUri input maxSize = cResizeImage id (PreparedDataUri $ fromIntegral maxSize) input
+cResizeImageUri :: ImageSource -> CInt -> IO CString
+cResizeImageUri source maxSize = cResizeImage id (PreparedDataUri $ fromIntegral maxSize) source
 
-cResizeImageData :: IO ByteString -> CInt -> CInt -> IO CString
-cResizeImageData input maxSize png = cResizeImage LB64.encode (PreparedBytes format $ fromIntegral maxSize) input
+cResizeImageData :: ImageSource -> CInt -> CInt -> IO CString
+cResizeImageData source maxSize png = cResizeImage LB64.encode (PreparedBytes format $ fromIntegral maxSize) source
   where
     format = case compare png 0 of
       LT -> Nothing
@@ -223,22 +243,26 @@ cResizeImageData input maxSize png = cResizeImage LB64.encode (PreparedBytes for
       GT -> Just IFPng
 
 cChatImagePrepare :: CString -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
-cChatImagePrepare cPath share maxSize previewMaxSize memoryMB = do
-  r <- runCatchExceptT $ ExceptT . prepare =<< liftIO (readFilePath cPath)
+cChatImagePrepare = cPrepareImage . pathSource
+
+cChatImagePrepareFd :: CInt -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
+cChatImagePrepareFd = cPrepareImage . fdSource
+
+cPrepareImage :: ImageSource -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
+cPrepareImage source share maxSize previewMaxSize memoryMB = do
+  r <- runCatchExceptT $ ExceptT $ source limits box outputs <&> \case
+    Right [Right img, Right uri] -> Right $ PIResult (LB'.unpack $ LB64.encode img) (LB'.unpack uri)
+    Right rs -> Left $ fromLeft "invalid prepared image" $ sequence_ rs
+    Left e -> Left e
   newCStringFromLazyBS $ J.encode $ either PIError id r
   where
     limits = pickedImageLimits {memoryLimitMB = if memoryMB > 0 then min maxDecodeMemoryMB (fromIntegral memoryMB) else maxDecodeMemoryMB}
     box = if share /= 0 then ShareBox else DisplayBox
     outputs = [PreparedBytes Nothing (fromIntegral maxSize), PreparedDataUri (fromIntegral previewMaxSize)]
-    prepare s =
-      prepareImage limits box False outputs s <&> \case
-        Right [Right img, Right uri] -> Right $ PIResult (LB'.unpack $ LB64.encode img) (LB'.unpack uri)
-        Right rs -> Left $ fromLeft "invalid prepared image" $ sequence_ rs
-        Left e -> Left e
 
-cResizeImage :: (LB.ByteString -> LB.ByteString) -> PreparedOutput -> IO ByteString -> IO CString
-cResizeImage encode output input = do
-  r <- runCatchExceptT $ ExceptT . prepareOne pickedImageLimits False output =<< liftIO input
+cResizeImage :: (LB.ByteString -> LB.ByteString) -> PreparedOutput -> ImageSource -> IO CString
+cResizeImage encode output source = do
+  r <- runCatchExceptT $ ExceptT $ preparedOne <$> source pickedImageLimits DisplayBox [output]
   newCStringFromLazyBS $ either (const "") encode r
 
 data OpenedImage = OIOpened ImageInfo | OIUnsupported | OIRefused
