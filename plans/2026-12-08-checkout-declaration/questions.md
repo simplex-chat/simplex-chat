@@ -68,3 +68,14 @@ Only test orders: paid orders are taken from the presale, which opens after the 
 | B. The order's page shows the box | One more screen state of the order's page |
 
 Recommendation: A.
+
+## Q7. Check your order when the second box does not fit
+
+In common states both boxes fit the step's frame, and nothing moves. They do not fit with the notice of changed terms, or with a long name, a refused code and an unavailable method.
+
+| Option | Consequence for buyers |
+|---|---|
+| A. The step grows below its frame only then, as the name code step does with its QR code | Pay moves down by up to 32 px on a laptop and 16 px on a phone, and the page scrolls by up to 31 px, in those states only |
+| B. The note "After paying, keep this page open until the name is registered. Pay with ETH" hidden while a notice or refusal line shows | Pay stays in place; the link to pay with ETH is hidden when a method is unavailable |
+
+Recommendation: A.
