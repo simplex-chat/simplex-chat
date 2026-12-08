@@ -17,7 +17,7 @@
 <text x="50.0" y="122.8" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
 <text x="118.6" y="122.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
 <text x="50.0" y="143.2" font-size="13" fill="#868b92" xml:space="preserve">🤖 @planner · Plan the CI matrix</text>
-<text x="50.0" y="162.2" font-size="13" fill="#868b92" xml:space="preserve">idle since 13:52 · 31 steps · 104k tokens</text>
+<text x="50.0" y="162.2" font-size="13" fill="#868b92" xml:space="preserve">idle since 13:52 UTC · 31 steps · 104k tokens</text>
 <text x="378.0" y="162.2" font-size="12" fill="#8b8786" text-anchor="end">13:52</text>
 <use href="#person" x="10" y="171.7" width="30" height="30"/>
 <text x="50.0" y="192.0" font-size="17" fill="#0088ff" font-weight="600">alice</text>

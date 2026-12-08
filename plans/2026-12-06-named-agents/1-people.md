@@ -185,16 +185,15 @@ States of a named agent's progress message:
 ```mermaid
 stateDiagram-v2
   [*] --> working: its first event, also after a restart of the plugin's service (D32)
-  working --> idle: a teammate's turn end
+  working --> idle: a teammate's turn end, also when the teammate is stopped in the terminal
   idle --> working: a message, or a tool step
   working --> stalled: no step for 2 min, 10 min during a tool call
   stalled --> working: a tool step
-  stalled --> idle: a teammate's turn end
-  working --> ended: it finishes, stops or shuts down, Claude Code ends, or 23 hours after its post
-  idle --> ended: it finishes, stops or shuts down, Claude Code ends, or 23 hours after its post
-  stalled --> ended: it finishes, stops or shuts down, Claude Code ends, or 23 hours after its post
-  ended --> working: a stopped teammate or a finished named agent, resumed with a message (D35)
-  ended --> [*]: 23 hours after its post: the agent's next event posts a new progress message (D33)
+  stalled --> idle: a teammate's turn end, also when the teammate is stopped in the terminal
+  working --> ended: a named agent finishes, a teammate shuts down or fails, Claude Code ends, or 23 hours after its post
+  idle --> ended: a teammate shuts down or fails, Claude Code ends, or 23 hours after its post
+  stalled --> ended: a named agent finishes, a teammate shuts down or fails, Claude Code ends, or 23 hours after its post
+  ended --> [*]: a newer event of the agent, as its resumption with a message (D35), or its next event after 23 hours (D33), posts a new progress message
 ```
 
 ## 5. Principles and rules
@@ -266,26 +265,38 @@ export type AgentEvent = {id: string; agent: AgentStart} & ( // changed: each ev
   | {start: true} // changed: the record moves to agent
   | {step: Step}
   | {report: string} // changed: the full text
-  | {stop: string} // changed: the full text; a teammate's turn end
+  | {stop: string; error?: string} // changed: the full text; a teammate's turn end; error: the type of the API error of a teammate's StopFailure (D33)
   | {message: AgentMessage} // new
   | {shutdown: true} // new: a teammate's approved shutdown
 )
 
 export interface AgentMessage { // new: an agent's SendMessage, in full
   to: string
+  toAgent?: string // the name of the session's agent that `to` names, for the line between agents (D29)
   text: string
   summary?: string
+}
+
+export interface TeammateFailure { // new: a teammate's failed idle notification
+  name: string
+  reason: string
 }
 
 export interface TurnRequest {
   // master's fields
   peer?: string // new: the sender of a peer prompt; its note is not posted for a known agent, whose text is posted in full
+  teammateFailure?: TeammateFailure // new: beside its note, which a teammate's card takes the place of at an API error (D33)
 }
 
 // agents.ts: service
 
 export interface Live { // changed: end moves into Agent.run and Workflow.run
   // master's fields, without end
+}
+
+export interface End {
+  // master's fields
+  awaitsStop?: true // new: a teammate's shutdown, until the end of the turn that approved it
 }
 
 type Run = {state: "working"} | {state: "ended"; end: End} // new
@@ -301,6 +312,7 @@ export type Agent = Live & AgentStart & { // changed
   last?: string
   tokens?: number
   result?: string // changed: a named agent's last posted text
+  alerted?: true // new: a teammate's stop at a usage limit got its alert, once (D33)
 } & ({role: "subagent" | "named"; run: Run} | {role: "teammate"; run: Run | Idle}) // new: idle only for a teammate
 
 export type NamedAgent = Agent & {role: "named" | "teammate"} // new

@@ -32,14 +32,14 @@ What these sources do not state is recorded in a real session before the code th
 | the result in a progress message | `shortened(firstLine(result))` | R9 |
 | texts of the hook | a report, a turn's result and a message in full, cut at 250,000 characters (`cut`) | D14 |
 | marked message | `*@NAME:* TEXT`, the mark bold; every part of a long text marked, each cut to fit with its mark; priority -1 | D5, D14, R10 |
-| a repeated text | a text of a named agent or a teammate equal, trimmed, to its `result` is not posted | D14 |
+| a repeated text | a turn's result of a named agent or a teammate equal, trimmed, to its `result`, the last posted text, is not posted; a message or a report is posted each time | D14 |
 | the session's agents | the named agents and teammates of the records `subagents/agent-ID.meta.json` beside the session's transcript, read by the hook at each `SendMessage` of the lead or of an agent; a recipient is one of them when `to` is its ID or its name in any letter case | R10, D29, D32: the posts name only the session's named agents and teammates; review of 2026-12-08 |
 | an agent's message | to another agent of the session, with a card or without one: `@FROM → @TO: SUMMARY`, small, priority -1; to any other recipient, the lead's `team-lead` and `*` included: a marked message | D14, D29, R10 |
 | SUMMARY | the message's `summary`, else its first line, `shortened` | D14 |
 | Claude's message to an agent | the step line of the lead's `SendMessage` is `→ @TO: SUMMARY` when `to` is an agent of the session, TO its name, and SUMMARY is not empty, also when Claude passes on a member's message; else master's `🔧 SendMessage`, so a session's or an unnamed subagent's name is in no post | R4, R10 |
 | members' messages to agents | master's prompt path, unchanged: every message reaches Claude; the channel instructions have the two lines of D35 before the goal paragraph of `channelInstructions` | R2, R4, D35 |
 | an agent's `SendMessage` | no step; at its PostToolUse with success: `message` for a non-blank string, `shutdown` for `shutdown_response` with `approve` true, in `message` or in the input; nothing for another structured message | F1 |
-| stops | master's notes at a usage limit: `⛔ Agent "…" stopped: REASON` of a task notification, `⛔ Teammate "NAME" stopped: REASON`, both priority 1; a teammate's StopFailure, which Claude Code runs with its `agent_id` in place of SubagentStop at a turn that ends at an API error (section 9, check 12), and its failed idle notification, read by the lead's prompt hook, end its card `❌` with REASON, the error's first line, as its last line, and post no note, no marked text of the error and no `⛔ Claude Code stopped` line; at a usage limit, an API error of type `rate_limit`, the card goes idle and the note is posted once (`Agent.alerted`), whichever of the two comes first; a teammate without a card keeps the note; a teammate killed in its turn runs SubagentStop without a text, as at Esc, and goes idle; one killed while idle runs no hook (section 9, check 8) | D33 |
+| stops | master's notes at a usage limit: `⛔ Agent "…" stopped: REASON` of a task notification, `⛔ Teammate "NAME" stopped: REASON`, both priority 1; a teammate's StopFailure, which Claude Code runs with its `agent_id` in place of SubagentStop at a turn that ends at an API error (section 9, check 12), and its failed idle notification, read by the lead's prompt hook, end its card `❌` with REASON, the error's first line, as its last line, and post no note, no marked text of the error and no `⛔ Claude Code stopped` line; at a usage limit, an API error of type `rate_limit`, the card goes idle and the note is posted once (`Agent.alerted`), whichever of the two comes first; a failed idle notification of a teammate whose transcript ends without an API error, as after an exception in its loop, ends its card `❌` and keeps master's note; a teammate without a card keeps the note; a teammate killed in its turn runs SubagentStop without a text, as at Esc, and goes idle; one killed while idle runs no hook (section 9, check 8) | D33 |
 | notes of agents' prompts | a teammate's message gets no `✉️ Message from NAME` note, as its text is posted in full; the note of a peer prompt is not posted when its sender, `origin.from` else `origin.name`, is a named agent or a teammate with a card | D14, R10; F2 |
 | goal reminders | held while a card is working; an idle teammate holds none | D9 and D34 of `plans/2026-12-06-plugin-goal` |
 | the board | `agentsLine`: `🤖`, then the names of the working named agents and teammates, `viewName` of each, in the order of their cards, then `N agents working` of the working subagents and the working agents of workflows, then the stalls among all working agents and the workflows' phases, as on master; all joined by ` · `, as `🤖 topics-plan · a2a-plan · 2 agents working · 1 stalled 2:10 · ⚙️ review-changes Verify 3/8` | R14, D34 |
@@ -136,6 +136,7 @@ export class Agents {
   workflow(run: WorkflowRun, at: number): Workflow
   step(id: string, step: Step, at: number): void
   newText(id: string, text: string): NamedAgent | undefined
+  repeats(id: string, text: string): boolean
   report(id: string, text: string): void
   fail(id: string, reason: string, at: number): Agent | undefined
   stop(id: string, text: string, at: number): Agent | undefined
@@ -244,7 +245,8 @@ stateDiagram-v2
 | working, idle | `shutdown` | teammate | | ended `completed` at `at`, `awaitsStop` | edited, as new, live off |
 | working | `stop` with an `error` other than `rate_limit` | teammate | `at` newer than `startedAt` | ended `failed` at `at`, result the error's first line | edited, as new, live off; no note, no marked text |
 | working | `stop` with the `error` `rate_limit` | teammate | `at` newer than `startedAt` | idle since `at`, `alerted` | edited in place; the note, priority 1, unless `alerted`; no marked text |
-| working, idle | `teammateFailure`, not a usage limit | teammate | `at` newer than `startedAt` or `since` | ended `failed` at `at`, result the reason | edited, as new, live off; no note |
+| working, idle | `teammateFailure` at another API error | teammate | `at` newer than `startedAt` or `since` | ended `failed` at `at`, result the reason | edited, as new, live off; no note |
+| working, idle | `teammateFailure` without an API error in the transcript | teammate | `at` newer than `startedAt` or `since` | ended `failed` at `at`, result the reason | edited, as new, live off; the note, priority 1 |
 | working, idle, not `alerted` | `teammateFailure` at a usage limit | teammate | | `alerted` | the note, priority 1 |
 | ended `failed`, or `alerted` at a usage limit | `teammateFailure` | teammate | | unchanged | no note |
 | working, idle | `task` | any | `at` newer than `startedAt` or `since` | ended with its status and figures | edited, as new, live off |
@@ -271,8 +273,9 @@ continues(a, at, ends) ← a ended ? not newer(a, at) or (ends and a.run.end.awa
 step(id, step, at): a ← newest(id), working; none → nothing; master's step with at
 newText(id, text):
   a ← newest(id), a named agent or a teammate; none → none
-  text blank, or text.trim() = a.result?.trim() → none
+  text blank → none
   result ← text; return a
+repeats(id, text): newest(id).result?.trim() = text.trim()
 report(id, text): a ← newest(id), working; none → nothing; text not empty → result ← text          (master)
 fail(id, reason, at): a ← newest(id), not ended, newer(a, at); none → none; result ← reason; run ← ended failed at at; return a
 stop(id, text, at):
@@ -314,7 +317,7 @@ changeAgent(event, at):
              none
   shutdown → agents.shutdown(id, at)
   stop     → error and a teammate → stopAtError(id, name, the first line of stop, error, at)
-             else → postMarked(id, stop); agents.stop(id, stop, at)
+             else → (not agents.repeats(id, stop) → postMarked(id, stop)); agents.stop(id, stop, at)
 
 stopAtError(id, name, reason, error, at):
   error ≠ "rate_limit" → agents.fail(id, reason, at)
@@ -329,8 +332,10 @@ turn(request):
 failTeammate({name, reason}, at):
   t ← agents.named(name), a teammate; none → none
   t ended failed → t
-  lastApiError(t.transcript) = "rate_limit" → (t.alerted ? t : (t.alerted ← true; none))
-  f ← agents.fail(t.id, reason, at); f → showCard(f, now); return f
+  error ← lastApiError(t.transcript)
+  error = "rate_limit" → (t.alerted ? t : (t.alerted ← true; none))
+  f ← agents.fail(t.id, reason, at); f → showCard(f, now)
+  return error ? f : none
 
 afterAnswer: the reminder held while agents.working() is not empty
 
@@ -450,7 +455,7 @@ sequenceDiagram
 
 ### 4.1 Socket protocol
 
-`protocolVersion` stays 1. The new fields are optional.
+`protocolVersion` stays 1. The new fields of `TurnRequest` are optional; the agent events changed shape: each has `agent`, the record, and `start` is `true`. No release sends agent events: `TurnRequest` of 0.3.1 has none, so the version needs no change.
 
 | Route, line | Field | Sender |
 |---|---|---|
@@ -520,10 +525,12 @@ Each new declaration in `src/` gets its `// spec: spec/FILE.md#ANCHOR` line, whi
 | R2 | `session.test.ts` | tells Claude in the channel instructions, before the goals, to send a message for its agents to them | the lines of 4.2 in `instructions` |
 | R5 | review | the diff changes no file outside `packages/simplex-chat-mcp` and `plans/` | `git diff --stat` of the pull request |
 | R6, R10 | `sessions.test.ts` | posts an agent's message to team-lead or to * and its report in full as *@NAME:* TEXT, silent, every part of a long text marked, and the result of its turn unless it repeats its last text | `*@reviewer:* …` priority -1; two marked parts within the message limit; the repeated result not posted |
+| R10, D14 | `sessions.test.ts` | posts an agent's message equal to its last posted text again | two marked posts |
 | R6, R10 | `sessions.test.ts` | posts no note for a named agent's peer prompt, and keeps it for an unnamed subagent and for another session | the notes |
 | R7 | `agents.test.ts`, `sessions.test.ts` | the subagent tests of master, with the record at each event: an unnamed subagent's report and stop post no marked message, and its card keeps its report over its stop's text | the card texts of master; no marked post |
 | R8 | `hook.test.ts` | sends the stop note of a teammate's failed idle notification without a line of its message, with the teammate's name and reason, and no note for a teammate's message | request bodies |
 | R8, D33 | `sessions.test.ts` | shows a teammate's API error in its own progress message with ❌ and posts no alert, and keeps the alert for a usage limit, read from the teammate's transcript, and for a teammate without a progress message | the notes; the card's text |
+| R8, D33 | `sessions.test.ts` | ends a teammate's progress message with ❌ and posts the alert for a failed idle notification without an API error in its transcript | the note, priority 1; the card's text |
 | R8, D33 | `hook.test.ts` | send a teammate's StopFailure as its stop with the error type, and the session's failure for another agent's | request bodies |
 | R8, D33 | `sessions.test.ts` | ends a teammate's progress message with ❌ at its StopFailure, keeps it idle with one alert at a usage limit, and posts neither its error as its message nor a second note for its failed idle notification, before or after it | the notes; the card's text; `run` |
 | R9 | `agents.test.ts` | shows a named agent and a teammate with @NAME, an idle teammate with idle since HH:MM UTC without a clock or a stall, and an ended one with ✅ and the first line of its last text | `cardText` |
@@ -564,18 +571,17 @@ The end-to-end harness runs the hooks and the session server without Claude Code
 
 ## 8. Order of work
 
-One pull request, `mcp: named agents in session groups`, from `ep/named-agents`, on master, as one topic. Each commit passes `npm test` and `tsc` of `-p .` and `-p test`:
+One pull request, `mcp: named agents in session groups`, from `ep/named-agents`, on master, as one topic. Each commit passes `npm test` and `tsc` of `-p .` and `-p test`. Its content against master:
 
-| Commit | Content | Tests |
+| Part | Content | Tests |
 |---|---|---|
-| 1 | the plan folder, parts 1 to 3 | |
-| 2 | `mcp: progress messages of named agents and teammates`: `protocol.ts` roles and events, `hook.ts` records at each event, `agents.ts` runs, resumption, idle state, cards, names and the board's names of working agents, the hub's cards, the 23-hour rule and the goal's reminder, `firstLine`, `shortened` and `liveLineMs` moved | R7, R9, R14, R15, D32, D34, goal plan D9 |
-| 3 | `mcp: named agents' messages and results in full`: `hook.ts` messages, shutdown, texts in full, `peer`, notes, the lead's `SendMessage` step; the hub's marked messages and lines between agents | R6, R8, R10 |
-| 4 | `mcp: messages to named agents by reply and @name`: `leadingNames`, `postNames`, `isMemberName`, addressing, `route`, `deliver` with `to`, `forwarded to`, the channel's `to` and instructions, the hooks module, `modules` of `hooks.json`, `isPrompt`, the end-to-end test; on the evidence of section 9 | R1 to R4, R11, R16, D20, D27 |
-| 5 | `mcp: document named agents`: `spec/`, `REFERENCE.md`, `TESTING.md` | `spec.test.ts` |
-| 6 to 11 | the review's fixes, each with its tests and docs: the plugin's own send without a step and without a wait for approval; a leading name without trailing punctuation; a new card for a resumed or closed agent; a teammate's API error in its card; names in posts from the session's records; a test of User's message | 1, 3, 4, 5, 2, 7, 8 and 9 of the review |
-| 12 to 15 | the second review's fixes: the module's calls inside its promise; a quoted leading name before punctuation; a teammate's StopFailure in its card and the shutdown's one turn end; the docs of auto mode, versions and kills | N3, N5, N6 and N7 of the second review |
-| 16 to 18 | D35: the hooks module, the routing of members' messages, `to` and `forwarded to` removed, with their tests; the channel instructions' two lines; the docs and parts 1 to 3 | D35 |
+| plan | the plan folder, parts 1 to 3 | |
+| progress messages | `protocol.ts` roles and events, `hook.ts` records at each event and a teammate's StopFailure, `agents.ts` runs, resumption, idle state, cards, names and the board's names of working agents, the hub's cards, a teammate's errors, the 23-hour rule and the goal's reminder; `firstLine`, `shortened`, `liveLineMs`, `stopMark`, `usageLimit` and `teammateStopLine` in `messages.ts` | R7, R8, R9, R14, R15, D32, D33, D34, goal plan D9 |
+| messages and results | `hook.ts` messages, shutdown, texts in full, `peer`, notes, the lead's `SendMessage` step to an agent of the session's records; the hub's marked messages and lines between agents | R6, R10 |
+| messages to agents | the two lines of the channel instructions | R2, D35 |
+| docs | `spec/`, `REFERENCE.md`, `TESTING.md` | `spec.test.ts` |
+
+The branch's history also holds the plugin's own delivery of members' messages, built before D35 and removed by it.
 
 ## 9. Checks
 
