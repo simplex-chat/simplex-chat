@@ -45,7 +45,7 @@ import chat.simplex.common.views.chat.group.ChatTTLOption
 import chat.simplex.common.views.chat.group.FOREVER_CONFIRMATION_WORD
 import chat.simplex.common.views.chat.group.showBanDialog
 import chat.simplex.common.views.chat.group.showTypedConfirmationDialog
-import chat.simplex.common.views.chat.item.LocalTerminalLayout
+import chat.simplex.common.views.chat.item.LocalChatLayout
 import chat.simplex.common.views.chat.item.MarkdownText
 import chat.simplex.common.views.chatlist.updateChatSettings
 import chat.simplex.common.views.newchat.*
@@ -1300,7 +1300,7 @@ fun ModalData.ChatWallpaperEditorModal(chat: Chat) {
     globalThemeUsed.value = preferred == null
     preferred ?: ThemeManager.defaultActiveTheme(chatModel.currentUser.value?.uiThemes, appPrefs.themeOverrides.get())
   }
-  CompositionLocalProvider(LocalTerminalLayout provides (chat.chatInfo.activeChatLayout(chatModel.currentUser.value) == ChatLayoutMode.Terminal)) {
+  CompositionLocalProvider(LocalChatLayout provides chat.chatInfo.activeChatLayout(chatModel.currentUser.value)) {
     ChatWallpaperEditor(
       initialTheme,
       applyToMode = if (themes.light == themes.dark) null else initialTheme.mode,

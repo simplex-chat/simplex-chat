@@ -41,7 +41,7 @@ import chat.simplex.common.ui.theme.ThemeManager.colorFromReadableHex
 import chat.simplex.common.ui.theme.ThemeManager.toReadableHex
 import chat.simplex.common.views.chat.item.ChatItemSender
 import chat.simplex.common.views.chat.item.LocalBubbleLayout
-import chat.simplex.common.views.chat.item.LocalTerminalLayout
+import chat.simplex.common.views.chat.item.LocalChatLayout
 import chat.simplex.common.views.chat.item.PreviewChatItemView
 import chat.simplex.common.views.chat.item.TerminalChatItemRow
 import chat.simplex.common.views.chat.item.terminalRowGap
@@ -285,10 +285,10 @@ object AppearanceScope {
     val themeBackgroundColor = MaterialTheme.colors.background
     val backgroundColor =  backgroundColor ?: wallpaperType?.defaultBackgroundColor(theme, MaterialTheme.colors.background)
     val tintColor = tintColor ?: wallpaperType?.defaultTintColor(theme)
-    val terminal = LocalTerminalLayout.current
+    val layout = LocalChatLayout.current
     Column(Modifier
       .drawWithCache {
-        if (wallpaperImage != null && wallpaperType != null && backgroundColor != null && tintColor != null && !terminal) {
+        if (wallpaperImage != null && wallpaperType != null && backgroundColor != null && tintColor != null && layout != ChatLayoutMode.Terminal) {
           chatViewBackground(wallpaperImage, wallpaperType, backgroundColor, tintColor, null, null)
         } else {
           onDrawBehind {
@@ -313,7 +313,7 @@ object AppearanceScope {
         }
 
         PreviewInEitherLayout(
-          terminal,
+          layout,
           classic = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = if (chatItemTail.value) Modifier else Modifier.padding(horizontal = msgTailWidthDp)) {
               PreviewChatItemView(alice)
@@ -334,13 +334,13 @@ object AppearanceScope {
   }
 
   @Composable
-  private fun PreviewInEitherLayout(terminal: Boolean, classic: @Composable () -> Unit, terminalRows: @Composable () -> Unit) {
+  private fun PreviewInEitherLayout(chatLayout: ChatLayoutMode, classic: @Composable () -> Unit, terminalRows: @Composable () -> Unit) {
     Layout({
-      CompositionLocalProvider(LocalTerminalLayout provides false, LocalBubbleLayout provides true, content = classic)
-      CompositionLocalProvider(LocalTerminalLayout provides true, content = terminalRows)
+      CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Classic, LocalBubbleLayout provides true, content = classic)
+      CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal, content = terminalRows)
     }) { measurables, constraints ->
       val placeables = measurables.map { it.measure(constraints) }
-      val shown = placeables[if (terminal) 1 else 0]
+      val shown = placeables[if (chatLayout == ChatLayoutMode.Terminal) 1 else 0]
       val height = placeables.maxOf { it.height }
       layout(placeables.maxOf { it.width }, height) {
         shown.placeRelative(0, (height - shown.height) / 2)
@@ -365,7 +365,7 @@ object AppearanceScope {
     }
 
     val backgrounds = PresetWallpaper.entries.toList()
-    val terminal = LocalTerminalLayout.current
+    val layout = LocalChatLayout.current
 
     fun LazyGridScope.gridContent(width: Dp, height: Dp) {
       @Composable
@@ -438,7 +438,7 @@ object AppearanceScope {
       items(items = backgrounds) { background ->
         BackgroundItem(background)
       }
-      if (!terminal) {
+      if (layout != ChatLayoutMode.Terminal) {
         item {
           OwnBackgroundItem(selectedWallpaper)
         }
@@ -459,7 +459,7 @@ object AppearanceScope {
       val gridPadding = 12.dp
       val cardPadding = if (LocalCardScreen.current) CARD_PADDING * 2 else 0.dp
       val itemSize = (DEFAULT_START_MODAL_WIDTH * fontSizeSqrtMultiplier - cardPadding - gridPadding * 5) / 4
-      val rows = ceil((PresetWallpaper.entries.size + if (terminal) 1 else 2) / 4f).roundToInt()
+      val rows = ceil((PresetWallpaper.entries.size + if (layout == ChatLayoutMode.Terminal) 1 else 2) / 4f).roundToInt()
       LazyVerticalGrid(
         columns = GridCells.Fixed(4),
         Modifier.height(itemSize * rows + gridPadding * (rows + 1)),
@@ -578,7 +578,7 @@ object AppearanceScope {
         if (to != null) onImport(to)
       }
 
-      CompositionLocalProvider(LocalTerminalLayout provides profileLayoutIsTerminal(if (themeUserDestination.value == null) null else chatModel.currentUser.value)) {
+      CompositionLocalProvider(LocalChatLayout provides profileChatLayout(if (themeUserDestination.value == null) null else chatModel.currentUser.value)) {
         WallpaperPresetSelector(
           selectedWallpaper = wallpaperType,
           baseTheme = currentTheme.base,
@@ -641,7 +641,7 @@ object AppearanceScope {
             val importWallpaperLauncher = rememberFileChooserLauncher(true) { to: URI? ->
               if (to != null) onImport(to)
             }
-            CompositionLocalProvider(LocalTerminalLayout provides profileLayoutIsTerminal(null)) {
+            CompositionLocalProvider(LocalChatLayout provides profileChatLayout(null)) {
               CustomizeThemeView { onChooseType(it, importWallpaperLauncher) }
             }
           }
@@ -666,13 +666,13 @@ object AppearanceScope {
       val wallpaperType = MaterialTheme.wallpaper.type
       val baseTheme = CurrentColors.collectAsState().value.base
 
-      val terminal = LocalTerminalLayout.current
+      val layout = LocalChatLayout.current
       val editColor = { name: ThemeColor ->
         editColor(
           name,
           wallpaperType,
           wallpaperImage,
-          terminal,
+          layout,
           onColorChange = { color ->
             ThemeManager.saveAndApplyThemeColor(baseTheme, name, color)
             saveThemeToDatabase(null)
@@ -836,7 +836,7 @@ object AppearanceScope {
     }
   }
 
-  fun editColor(name: ThemeColor, wallpaperType: WallpaperType, wallpaperImage: ImageBitmap?, terminal: Boolean, onColorChange: (Color?) -> Unit) {
+  fun editColor(name: ThemeColor, wallpaperType: WallpaperType, wallpaperImage: ImageBitmap?, layout: ChatLayoutMode, onColorChange: (Color?) -> Unit) {
     ModalManager.start.showModal {
       val baseTheme = CurrentColors.collectAsState().value.base
       val wallpaperBackgroundColor = MaterialTheme.wallpaper.background ?: wallpaperType.defaultBackgroundColor(baseTheme, MaterialTheme.colors.background)
@@ -857,7 +857,7 @@ object AppearanceScope {
         ThemeColor.RECEIVED_MESSAGE -> MaterialTheme.appColors.receivedMessage
         ThemeColor.RECEIVED_QUOTE -> MaterialTheme.appColors.receivedQuote
       }
-      CompositionLocalProvider(LocalTerminalLayout provides terminal) {
+      CompositionLocalProvider(LocalChatLayout provides layout) {
         ColorEditor(name, initialColor, baseTheme, MaterialTheme.wallpaper.type, wallpaperImage, currentColors = { CurrentColors.value },
           onColorChange = onColorChange
         )
@@ -874,7 +874,7 @@ object AppearanceScope {
       globalThemeUsed.value = preferred == null
       preferred ?: ThemeManager.defaultActiveTheme(chatModel.currentUser.value?.uiThemes, appPrefs.themeOverrides.get())
     }
-    CompositionLocalProvider(LocalTerminalLayout provides profileLayoutIsTerminal(chatModel.currentUser.value)) {
+    CompositionLocalProvider(LocalChatLayout provides profileChatLayout(chatModel.currentUser.value)) {
       UserWallpaperEditor(
         initialTheme,
         applyToMode = if (themes.value.light == themes.value.dark) null else initialTheme.mode,
@@ -942,9 +942,6 @@ object AppearanceScope {
       }
     }
   }
-
-  private fun profileLayoutIsTerminal(user: User?): Boolean =
-    profileChatLayout(user) == ChatLayoutMode.Terminal
 
   @Composable
   private fun ChatLayoutRow(themeUserDestination: MutableState<Pair<Long, ThemeModeOverrides?>?>) {
@@ -1285,11 +1282,11 @@ fun WallpaperSetupView(
   firstSectionTitle: String? = null,
 ) {
   val hasWallpaperSettings = wallpaperType is WallpaperType.Preset || wallpaperType is WallpaperType.Image
-  val terminal = LocalTerminalLayout.current
+  val layout = LocalChatLayout.current
 
   if (hasWallpaperSettings) {
     SectionView(firstSectionTitle) {
-      if (wallpaperType is WallpaperType.Image && !terminal) {
+      if (wallpaperType is WallpaperType.Image && layout != ChatLayoutMode.Terminal) {
         val state = remember(wallpaperType.scaleType, initialWallpaper?.type) { mutableStateOf(wallpaperType.scaleType ?: (initialWallpaper?.type as? WallpaperType.Image)?.scaleType ?: WallpaperScaleType.FILL) }
         val values = remember {
           WallpaperScaleType.entries.map { it to generalGetString(it.text) }
@@ -1304,7 +1301,7 @@ fun WallpaperSetupView(
         )
       }
 
-      if ((wallpaperType is WallpaperType.Preset || (wallpaperType is WallpaperType.Image && wallpaperType.scaleType == WallpaperScaleType.REPEAT)) && !terminal) {
+      if ((wallpaperType is WallpaperType.Preset || (wallpaperType is WallpaperType.Image && wallpaperType.scaleType == WallpaperScaleType.REPEAT)) && layout != ChatLayoutMode.Terminal) {
         val state = remember(wallpaperType, initialWallpaper?.type?.scale) { mutableStateOf(wallpaperType.scale ?: initialWallpaper?.type?.scale ?: 1f) }
         Row(Modifier.padding(horizontal = DEFAULT_PADDING), verticalAlignment = Alignment.CenterVertically) {
           Text("${state.value}".substring(0, min("${state.value}".length, 4)), Modifier.width(50.dp))
@@ -1328,7 +1325,7 @@ fun WallpaperSetupView(
         Text(title)
         Icon(painterResource(MR.images.ic_circle_filled), title, tint = wallpaperBackgroundColor)
       }
-      if (!terminal) {
+      if (layout != ChatLayoutMode.Terminal) {
         val wallpaperTintColor = initialWallpaper?.tint ?: wallpaperType.defaultTintColor(theme)
         SectionItemViewSpaceBetween({ editColor(ThemeColor.WALLPAPER_TINT) }) {
           val title = generalGetString(MR.strings.color_wallpaper_tint)

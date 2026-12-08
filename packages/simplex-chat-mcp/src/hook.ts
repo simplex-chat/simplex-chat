@@ -6,7 +6,7 @@ import {interactive, interactiveEntrypoint, readConfig} from "./config"
 import {dataRoot} from "./files"
 import {errorText, logError, oneLine} from "./log"
 import {duration, firstLine, shortened, small} from "./messages"
-import {AgentChange, AgentRole, AgentStart, AskLine, Decision, Failure, Prompt, Question, Step, TaskEnd, TaskStatus, TitleReply, TurnRequest} from "./protocol"
+import {AgentChange, AgentRole, AgentStart, AskLine, Decision, Failure, MonitorEvent, Prompt, Question, Step, TaskEnd, TaskStatus, TitleReply, TurnRequest} from "./protocol"
 import {qrCodeText} from "./qr"
 import {claudePid} from "./service-request"
 import {SocketError, isNotRunning} from "./socket"
@@ -113,6 +113,7 @@ interface TurnInput {
   error?: string
   notification_type?: string
   message?: string
+  background_tasks?: unknown
 }
 
 // spec: spec/api.md#plugin-options
@@ -345,7 +346,7 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
   switch (input.hook_event_name) {
     case "Stop": {
       const {model, figures} = await answerRecord(input, readMs)
-      return {model: input.to_model ?? model, usage: figures?.usage, toolUses: figures?.toolUses}
+      return {model: input.to_model ?? model, usage: figures?.usage, toolUses: figures?.toolUses, monitor: input.agent_id === undefined ? runningMonitors(input.background_tasks) : undefined}
     }
     case "StopFailure":
       return {answer: undefined, failure: await failureOf(input, readMs, env)}
@@ -362,7 +363,7 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
       if (input.agent_id !== undefined) return agentEvent(input, readMs)
       if (input.tool_name === "Agent" || input.tool_name === "Workflow") return leadTask(input)
       const step = stepOf(input)
-      return step === undefined ? undefined : {step}
+      return step === undefined ? undefined : {step, monitor: monitorStart(input)}
     }
     case "SubagentStart":
     case "SubagentStop":
@@ -633,7 +634,7 @@ function stepOf({tool_use_id: id, tool_name: tool, agent_id: agent, hook_event_n
   if (id === undefined || tool === undefined || agent !== undefined || tool.startsWith(pluginTools)) return undefined
   const text = shortened(stepText(tool, fields, cwd))
   if (event === "PreToolUse") return {id, text: small(text)}
-  if (event === "PostToolUse" && fields.run_in_background === true) return {id, text: small(`${text} (in background)`), end: true}
+  if (event === "PostToolUse" && (fields.run_in_background === true || tool === "Monitor")) return {id, text: small(`${text} (in background)`), end: true}
   const outcome = event === "PostToolUse" ? "" : interrupted === true ? " ⏹️" : " ❌"
   return {id, text: small(`${text}${outcome}${ms === undefined ? "" : ` ${duration(ms)}`}`), end: true}
 }
@@ -717,6 +718,18 @@ function taskOf(prompt: string | undefined): TaskEnd | undefined {
 function figures(tokens: unknown, steps: unknown, ms: unknown): Pick<TaskEnd, "tokens" | "steps" | "ms"> {
   const of = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined)
   return {tokens: of(tokens), steps: of(steps), ms: of(ms)}
+}
+
+// spec: spec/architecture.md#hook-monitors
+function monitorStart({hook_event_name: event, tool_name: tool, tool_input: fields = {}, tool_response: response = {}}: TurnInput): MonitorEvent | undefined {
+  const {taskId} = response
+  return event === "PostToolUse" && tool === "Monitor" && fields.ws !== undefined && typeof taskId === "string" ? {start: taskId} : undefined
+}
+
+// spec: spec/architecture.md#hook-monitors
+function runningMonitors(tasks: unknown): MonitorEvent | undefined {
+  if (!Array.isArray(tasks)) return undefined
+  return {running: tasks.flatMap((task: {id?: unknown; type?: unknown} | null) => (task?.type === "monitor" && typeof task.id === "string" ? [task.id] : []))}
 }
 
 // spec: spec/architecture.md#hook-stepof
