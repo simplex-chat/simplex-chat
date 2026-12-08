@@ -869,6 +869,7 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(preparedFiles.map(\.maxSize), [Int32(MAX_IMAGE_SIZE)])
         XCTAssertEqual(preparedFiles.map(\.previewMaxSize), [14000])
         XCTAssertEqual(preparedFiles.map(\.memoryMB), [60])
+        XCTAssertFalse(images.requests.contains(ImageRequest(.pickedFile(fixtureURL("test.jpg")), maxWidth: 1024, maxHeight: 1024)), "opened before it was prepared")
         XCTAssertEqual(animation.preview, "data:image/png;base64,frame-14000")
         XCTAssertEqual(try Data(contentsOf: getAppFilePath(animation.file.filePath)), try Data(contentsOf: fixtureURL("webp/animated.webp")))
         XCTAssertEqual(try Data(contentsOf: getAppFilePath(outsideTheBounds.file.filePath)), try Data(contentsOf: fixtureURL("webp/animated-4097x128.webp")))

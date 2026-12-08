@@ -507,6 +507,13 @@ public enum SharedImage {
 }
 
 public func saveSharedImage(_ url: URL, maxSize: Int64, previewMaxSize: Int64, memoryMB: Int32) -> SharedImage? {
+    let start = (try? FileHandle(forReadingFrom: url)).flatMap { handle in
+        defer { try? handle.close() }
+        return try? handle.read(upToCount: 8)
+    } ?? Data()
+    if ImageFileType.jpeg.matches(start) || ImageFileType.png.matches(start) {
+        return preparedSharedImage(url, previewMaxSize: previewMaxSize, memoryMB: memoryMB)
+    }
     var still = false
     let saved: SharedImage? = autoreleasepool {
         func picture(_ image: UIImage, _ file: CryptoFile?) -> SharedImage? {
@@ -521,7 +528,11 @@ public func saveSharedImage(_ url: URL, maxSize: Int64, previewMaxSize: Int64, m
         }
     }
     guard still else { return saved }
-    return prepareImageFile(url, share: true, previewMaxSize: previewMaxSize, memoryMB: memoryMB).flatMap { prepared in
+    return preparedSharedImage(url, previewMaxSize: previewMaxSize, memoryMB: memoryMB)
+}
+
+private func preparedSharedImage(_ url: URL, previewMaxSize: Int64, memoryMB: Int32) -> SharedImage? {
+    prepareImageFile(url, share: true, previewMaxSize: previewMaxSize, memoryMB: memoryMB).flatMap { prepared in
         savePreparedImage(prepared.data).map { .picture(prepared.preview, $0) }
     }
 }
