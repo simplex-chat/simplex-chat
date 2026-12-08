@@ -13,6 +13,7 @@ import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
 import Codec.Picture (DynamicImage (ImageRGBA8), GifLooping (..), Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, encodeTiff, generateImage)
+import qualified Codec.Picture as JP
 import Codec.Picture.Gif (GifFrame (..))
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
@@ -114,6 +115,7 @@ mobileTests = do
       it "should choose image format by transparency via C API" testResizeImageAutoFormatCApi
       it "should resize JPEG with a side above 16384 via C API" testResizeLargeJpegCApi
       it "should resize image from a file path via C API" testResizeImageFileCApi
+      it "should prepare a picture and its preview from a file in one call via C API" testImagePrepareCApi
       it "should resize image from a file descriptor via C API" testResizeImageFdCApi
       it "should refuse malformed PNG via C API" testResizeMalformedPngCApi
     describe "Image API" $ do
@@ -288,6 +290,9 @@ instance FromJSON WriteFileResult where
 instance FromJSON ReadFileResult where
   parseJSON = $(JQ.mkParseJSON (sumTypeJSON $ dropPrefix "RF") ''ReadFileResult)
 
+instance FromJSON PreparedImageResult where
+  parseJSON = $(JQ.mkParseJSON (sumTypeJSON $ dropPrefix "PI") ''PreparedImageResult)
+
 testFileCApi :: FilePath -> TestParams -> IO ()
 testFileCApi fileName ps = do
   let tmp = tmpPath ps
@@ -461,6 +466,23 @@ testResizeImageFileCApi ps = do
   (peekCAString =<< withCString "./tests/fixtures/missing.jpg" (`cChatResizeImageFileUri` 14000)) `shouldReturn` ""
   oversized <- oversizedJpegFile ps
   (peekCAString =<< withCString oversized (`cChatResizeImageFileUri` 14000)) `shouldReturn` ""
+
+testImagePrepareCApi :: TestParams -> IO ()
+testImagePrepareCApi ps = do
+  forM_ ["./tests/fixtures/test.jpg", "./tests/fixtures/logo-large-rgba.png"] $ \path -> do
+    image <- peekCAString =<< withCString path (\p -> cChatResizeImageFile p 261120 (-1))
+    preview <- peekCAString =<< withCString path (`cChatResizeImageFileUri` 14000)
+    prepared <- peekCAString =<< withCString path (\p -> cChatImagePrepare p 0 261120 14000 0)
+    jDecode prepared `shouldReturn` Just (PIResult image preview)
+  let photo = tmpPath ps </> "photo.jpg"
+  B.writeFile photo =<< encodeRGB 90 Nothing (generateImage (\_ _ -> PixelRGB8 128 128 128) 4032 3024)
+  shared <- peekCAString =<< withCString photo (\p -> cChatImagePrepare p 1 261120 14000 60)
+  Just (PIResult image _) <- jDecode shared
+  Right bytes <- pure $ B64.decode $ BS.pack image
+  fmap (\img -> (JP.dynamicMap JP.imageWidth img, JP.dynamicMap JP.imageHeight img)) (JP.decodeImage bytes) `shouldBe` Right (2000, 1500)
+  missing <- peekCAString =<< withCString "./tests/fixtures/missing.jpg" (\p -> cChatImagePrepare p 0 261120 14000 0)
+  Just (PIError _) <- jDecode missing
+  pure ()
 
 testResizeImageFdCApi :: TestParams -> IO ()
 testResizeImageFdCApi ps = do

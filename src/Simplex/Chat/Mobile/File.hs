@@ -16,6 +16,7 @@ module Simplex.Chat.Mobile.File
     cChatResizeImageFile,
     cChatResizeImageFdUri,
     cChatResizeImageFd,
+    cChatImagePrepare,
     cChatImageOpenFile,
     cChatImageOpenPickedFile,
     cChatImageOpenDataUri,
@@ -27,6 +28,7 @@ module Simplex.Chat.Mobile.File
     OpenedImage (..),
     WriteFileResult (..),
     ReadFileResult (..),
+    PreparedImageResult (..),
     chatWriteFile,
     chatReadFile,
   )
@@ -46,6 +48,7 @@ import qualified Data.ByteString.Lazy as LB
 import qualified Data.ByteString.Lazy.Char8 as LB'
 import Data.Char (chr)
 import Data.Either (fromLeft)
+import Data.Functor ((<&>))
 import Data.Int (Int32)
 import Data.Word (Word32, Word8)
 import Foreign.C
@@ -56,7 +59,7 @@ import Foreign.StablePtr
 import Foreign.Storable (Storable (..))
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), PreparedOutput (..), ShownFrames (..), closeDisplayImage, maxDecodeMemoryMB, openDisplayImage, openPickedImage, pickedImageLimits, prepareOne, receivedImageLimits, sandboxDecodable, writeDisplayFrame)
+import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), PrepareBox (..), PreparedOutput (..), ShownFrames (..), closeDisplayImage, maxDecodeMemoryMB, openDisplayImage, openPickedImage, pickedImageLimits, prepareImage, prepareOne, receivedImageLimits, sandboxDecodable, writeDisplayFrame)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
@@ -211,6 +214,27 @@ cResizeImageData input maxSize png = cResizeImage LB64.encode (PreparedBytes for
       LT -> Nothing
       EQ -> Just IFJpeg
       GT -> Just IFPng
+
+data PreparedImageResult
+  = PIResult {preparedImage :: String, preparedPreview :: String}
+  | PIError {prepareError :: String}
+  deriving (Eq, Show)
+
+$(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "PI") ''PreparedImageResult)
+
+cChatImagePrepare :: CString -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
+cChatImagePrepare cPath share maxSize previewMaxSize memoryMB = do
+  r <- runCatchExceptT $ ExceptT . prepare =<< liftIO (readFilePath cPath)
+  newCStringFromLazyBS $ J.encode $ either PIError id r
+  where
+    limits = pickedImageLimits {memoryLimitMB = if memoryMB > 0 then min maxDecodeMemoryMB (fromIntegral memoryMB) else maxDecodeMemoryMB}
+    box = if share /= 0 then ShareBox else DisplayBox
+    outputs = [PreparedBytes Nothing (fromIntegral maxSize), PreparedDataUri (fromIntegral previewMaxSize)]
+    prepare s =
+      prepareImage limits box False outputs s <&> \case
+        Right [Right img, Right uri] -> Right $ PIResult (LB'.unpack $ LB64.encode img) (LB'.unpack uri)
+        Right rs -> Left $ fromLeft "invalid prepared image" $ sequence_ rs
+        Left e -> Left e
 
 cResizeImage :: (LB.ByteString -> LB.ByteString) -> PreparedOutput -> IO ByteString -> IO CString
 cResizeImage encode output input = do

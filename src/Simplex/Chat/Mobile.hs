@@ -176,6 +176,8 @@ foreign export ccall "chat_resize_image_fd_uri" cChatResizeImageFdUri :: CInt ->
 
 foreign export ccall "chat_resize_image_fd" cChatResizeImageFd :: CInt -> CInt -> CInt -> IO CString
 
+foreign export ccall "chat_image_prepare" cChatImagePrepare :: CString -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
+
 foreign export ccall "chat_image_open_file" cChatImageOpenFile :: CString -> CString -> CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
 
 foreign export ccall "chat_image_open_picked_file" cChatImageOpenPickedFile :: CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
