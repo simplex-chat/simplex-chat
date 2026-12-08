@@ -11,7 +11,7 @@ module StoreService.Providers.BitcoinNode
 where
 
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
-import Crypto.Hash (Digest, RIPEMD160, SHA256, hashWith)
+import Crypto.Hash (Digest, RIPEMD160 (..), SHA256 (..), hashWith)
 import Data.Aeson ((.:), (.:?), (.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Types as JT
@@ -64,6 +64,7 @@ payerHashes manager micros node txids = runExceptT $ concat <$> mapM inputHashes
           if txid `elem` txs
             then pure hash
             else maybe (throwError $ ProviderError $ "bitcoin node: transaction " <> txid <> " is in no block") (\p -> blockOf txid p (n - 1 :: Int)) previous
+    blockTxs :: J.Value -> JT.Parser ([Text], Maybe Text)
     blockTxs = J.withObject "block" $ \o -> (,) <$> o .: "tx" <*> o .:? "previousblockhash"
     prevoutScripts = J.withObject "transaction" $ \o -> o .: "vin" >>= fmap catMaybes . mapM vinScript
     vinScript = J.withObject "input" $ \i ->
