@@ -1,6 +1,8 @@
 # Read more for long messages
 
-Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
+Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md). Specification: [3-spec.md](3-spec.md).
+
+A rule with a question in its source is a proposal until that question is answered: it states the recommended option.
 
 Paths: Kotlin `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, iOS `apps/ios/`.
 
@@ -77,7 +79,7 @@ flowchart LR
 
 | | Rule | Source |
 |---|---|---|
-| R1 (U1) | In the classic layout, a message over 24 lines is shown as its first 16 lines; a line is 32 characters on phones and 80 on desktop. When the cut falls inside a line, the 16th line ends with "…". Below it, on a line of its own, in the style of links: "Read more", with the time on that line and a diagonal expand icon beside the time. | D1, D2, D3, D5, D7 |
+| R1 (U1) | In the classic layout, a message over 24 lines is shown as its first 16 lines; a line is 32 characters on phones and 80 on desktop. When the cut falls inside a line, the 16th line ends with "…". Below it, on a line of its own, in the style of links: "Read more", with the time on that line and a diagonal expand icon beside the time. | D1, D2, D3, D5, D7; tablets: Q7 |
 | R2 (U3) | In the terminal layout, a message over 500 lines is shown as its first 400 lines, with the mark, "Read more" and the icon as in R1. | D1, D2, D3, D5, D7 |
 | R3 (U2) | After a tap on "Read more", the whole message is shown in place in the chat, with the expand icon beside its time, until the chat is opened again. | D4, D7 |
 | R4 (U4) | A live message is folded while it is updated. | D2 |
