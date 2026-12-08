@@ -1,8 +1,12 @@
 package chat.simplex.common.platform
 
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import chat.simplex.common.model.*
 import kotlinx.coroutines.CoroutineScope
+import java.text.NumberFormat
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 interface RecorderInterface {
   companion object {
@@ -20,6 +24,24 @@ enum class TrackState {
   PLAYING, PAUSED, REPLACED
 }
 
+enum class PlaybackSpeed(private val step: Int) {
+  X0_5(-4), X0_6(-3), X0_7(-2), X0_85(-1), X1(0), X1_2(1), X1_4(2), X1_7(3), X2(4);
+
+  val rate: Float get() = 2f.pow(step / 4f)
+
+  val next: PlaybackSpeed get() = when (this) {
+    X1 -> X1_4
+    X1_4 -> X0_7
+    else -> X1
+  }
+
+  val text: String get() = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format((rate * 20).roundToInt() / 20.0) + "×"
+
+  companion object {
+    val main = listOf(X0_5, X0_7, X1, X1_4, X2)
+  }
+}
+
 data class CurrentlyPlayingState(
   val fileSource: CryptoFile,
   val onProgressUpdate: (position: Int?, state: TrackState) -> Unit,
@@ -33,6 +55,7 @@ interface AudioPlayerInterface {
     audioPlaying: MutableState<Boolean>,
     progress: MutableState<Int>,
     duration: MutableState<Int>,
+    speed: MutableState<PlaybackSpeed> = mutableStateOf(PlaybackSpeed.X1),
     resetOnEnd: Boolean,
     smallView: Boolean,
   )
@@ -41,6 +64,7 @@ interface AudioPlayerInterface {
   fun stop(fileName: String?)
   fun pause(audioPlaying: MutableState<Boolean>, pro: MutableState<Int>)
   fun seekTo(ms: Int, pro: MutableState<Int>, filePath: String?)
+  fun setSpeed(speed: PlaybackSpeed, state: MutableState<PlaybackSpeed>, filePath: String?)
   fun duration(unencryptedFilePath: String): Int?
 }
 

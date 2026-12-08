@@ -48,6 +48,7 @@ fun FramedItemView(
   scrollToItemId: MutableState<Long?>,
   scrollToQuotedItemFromItem: (Long) -> Unit = {},
   endButton: (@Composable () -> Unit)? = null,
+  voicePlayback: VoicePlayback? = null,
 ) {
   val chatInfo = chat.chatInfo
   val sent = ci.chatDir.sent
@@ -269,8 +270,25 @@ fun FramedItemView(
       }
     )) {
     var metaColor = MaterialTheme.colors.secondary
+    val voiceSpeed = voicePlayback?.takeIf { (ci.content.msgContent as? MsgContent.MCVoice)?.text == "" }
     ItemWithMeta(
-      meta = { CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp) },
+      meta = {
+        if (voiceSpeed != null) {
+          val onSpeedChanged: (PlaybackSpeed) -> Unit = { AudioPlayer.setSpeed(it, voiceSpeed.speed, ci.file?.fileSource?.filePath) }
+          if (layout == ChatLayoutMode.Terminal) {
+            TerminalVoiceMeta(ci, chatTTL, showViaProxy, showTimestamp, voiceSpeed, onSpeedChanged, keepsWidth = true)
+          } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              if (voiceSpeed.inProgress) {
+                PlaybackSpeedButton(voiceSpeed.speed, Alignment.CenterEnd, onSpeedChanged) { AllSpeeds() }
+              }
+              CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp, statusSpacer = !voiceSpeed.inProgress)
+            }
+          }
+        } else {
+          CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+        }
+      },
       overlayMeta = if (captionlessMedia) { { Box(Modifier.padding(end = CHAT_ITEM_TEXT_PADDING)) { CIMetaView(ci, chatTTL, Color.White, showViaProxy = showViaProxy, showTimestamp = showTimestamp, lineHeightColor = messageTextColor()) } } } else null,
       metaReserved = metaReserved,
       gapBelowCard = terminalReactionsGap(ci).toDp(),
@@ -420,7 +438,7 @@ fun FramedItemView(
                   }
                 }
                 is MsgContent.MCVoice -> {
-                  CIVoiceView(mc.duration, ci.file, ci.meta.itemEdited, ci.chatDir.sent, hasText = true, ci, timedMessagesTTL = chatTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, longClick = { onLinkLongClick("") }, receiveFile = receiveFile)
+                  CIVoiceView(mc.duration, ci.file, ci.meta.itemEdited, ci.chatDir.sent, hasText = true, ci, timedMessagesTTL = chatTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, playback = voicePlayback, longClick = { onLinkLongClick("") }, receiveFile = receiveFile)
                   if (mc.text != "") {
                     CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
                   }
