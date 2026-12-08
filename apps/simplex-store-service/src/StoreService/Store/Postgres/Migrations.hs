@@ -24,7 +24,8 @@ schemaMigrations =
     ("20261013_names", m20261013_names, Just down_m20261013_names),
     ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale),
     ("20261206_sanctions", m20261206_sanctions, Just down_m20261206_sanctions),
-    ("20261207_payer_screening", m20261207_payer_screening, Just down_m20261207_payer_screening)
+    ("20261207_payer_screening", m20261207_payer_screening, Just down_m20261207_payer_screening),
+    ("20261208_declaration", m20261208_declaration, Just down_m20261208_declaration)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -632,6 +633,22 @@ ALTER TABLE @invoices DROP COLUMN held_for;
 ALTER TABLE @invoices DROP COLUMN sanctions_read_at;
 ALTER TABLE @invoices DROP COLUMN screened_at;
 ALTER TABLE @invoices DROP COLUMN screening_since;
+|]
+
+m20261208_declaration :: Text
+m20261208_declaration =
+  withPrefix
+    servicePrefix
+    [r|
+ALTER TABLE @name_registrations ADD COLUMN declaration_version INTEGER;
+|]
+
+down_m20261208_declaration :: Text
+down_m20261208_declaration =
+  withPrefix
+    servicePrefix
+    [r|
+ALTER TABLE @name_registrations DROP COLUMN declaration_version;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.
