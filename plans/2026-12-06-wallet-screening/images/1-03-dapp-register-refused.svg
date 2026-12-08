@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="560" viewBox="0 0 640 560" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <rect width="640" height="560" fill="#dedede"/>
+  <rect x="80" y="20" width="480" height="520" rx="22" fill="#ffffff"/>
+  <text x="320" y="64" font-size="20" font-weight="600" fill="#1e1e1e" text-anchor="middle">Confirm Details</text>
+  <path d="M532 50 l10 10 M542 50 l-10 10" stroke="#9b9ba7" stroke-width="2"/>
+  <rect x="296" y="86" width="48" height="36" rx="6" fill="#5e9bff"/>
+  <circle cx="336" cy="104" r="4" fill="#ffffff"/>
+  <text x="320" y="152" font-size="14" fill="#1e1e1e" text-anchor="middle">Double check these details before confirming in your wallet.</text>
+  <rect x="104" y="170" width="432" height="96" rx="8" fill="#f9e5e5" stroke="#c6301b"/>
+  <path d="M320 186 l12 22 h-24 z" fill="none" stroke="#c6301b" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="319" y="193" width="2" height="8" fill="#c6301b"/>
+  <rect x="319" y="203" width="2" height="2" fill="#c6301b"/>
+  <text x="320" y="232" font-size="14" fill="#1e1e1e" text-anchor="middle">We cannot register a name to this address.</text>
+  <text x="320" y="252" font-size="14" fill="#1e1e1e" text-anchor="middle">Please contact support.</text>
+  <rect x="104" y="282" width="432" height="48" rx="10" fill="#ffffff" stroke="#e4e4e4"/>
+  <text x="124" y="311" font-size="14" fill="#6b6b6b">Name</text>
+  <text x="516" y="311" font-size="14" font-weight="600" fill="#1e1e1e" text-anchor="end">alicebakery.simplex</text>
+  <rect x="104" y="338" width="432" height="48" rx="10" fill="#ffffff" stroke="#e4e4e4"/>
+  <text x="124" y="367" font-size="14" fill="#6b6b6b">Action</text>
+  <text x="516" y="367" font-size="14" font-weight="600" fill="#1e1e1e" text-anchor="end">Register name</text>
+  <rect x="104" y="394" width="432" height="48" rx="10" fill="#ffffff" stroke="#e4e4e4"/>
+  <text x="124" y="423" font-size="14" fill="#6b6b6b">Duration</text>
+  <text x="516" y="423" font-size="14" font-weight="600" fill="#1e1e1e" text-anchor="end">2 years</text>
+  <rect x="104" y="466" width="432" height="48" rx="10" fill="#e8e8e8"/>
+  <text x="320" y="496" font-size="15" font-weight="600" fill="#9b9ba7" text-anchor="middle">Open Wallet</text>
+</svg>

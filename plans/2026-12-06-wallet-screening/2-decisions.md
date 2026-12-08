@@ -1,6 +1,6 @@
 # Wallet screening: decisions
 
-The owner's decisions of 2026-12-06.
+The owner's decisions of 2026-12-06, and of 2026-12-08 from D19.
 
 ## The lists
 
@@ -45,8 +45,16 @@ The owner's decisions of 2026-12-06.
 - Decision: the dApp screens before a registration; registrations are also screened afterwards, within the dispute period.
 - Shapes: R3, R4
 
+### D19. The daily check at the launch
+- Decision: the daily check of wallet registrations is left out of the launch.
+- Shapes: R4
+
 ### D9. The dApp check waits for screening
 - Decision: the name check for the dApp (#8405) is merged together with the wallet in the check.
+- Shapes: R3
+
+### D20. The pull requests of the dApp check
+- Decision: the wallet in the check amends #8405 and the dApp's pull request (simplex-domains-app-v3#46) together; both are continued in new pull requests that supersede them.
 - Shapes: R3
 
 ### D14 (Q2). The dApp's refusal
