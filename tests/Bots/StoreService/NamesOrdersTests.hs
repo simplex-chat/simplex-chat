@@ -178,7 +178,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads a name's letters and digits in lower case, each digit as the letter it stands for, and matches an entry of 5 letters or more anywhere in it, a shorter one only as the whole name" testNormalizedNames
     it "keeps the list in its file: an entry added is appended, one removed is left out, a repeat, one without letters or no file is refused, and a line without letters stops the start" testUnavailableFile
     it "answers address_refused for an owner on the sanctions list, at a paid and a code order, before any provider call or code reservation, and records the list's oldest read time with another owner's order" testOwnerListed
-    it "refuses a paid and a code order, of the old and the new form, without the version of the sanctions restrictions or with 0, before any provider call or code reservation, and stores the version sent" testDeclarationRequired
+    it "refuses a paid and a code order, of the old and the new form, without the version of the sanctions restrictions, with 0 or with 2^31, before any provider call or code reservation, and stores the version sent" testDeclarationRequired
     it "reads the sanctions file: source lines, evm and btc hashes, several addresses of one hash, and refuses a malformed line, naming its line" testSanctionsFile
     it "re-reads a changed sanctions file, alerting once for a missing or malformed file, which keeps the last list, and for a source read more than 2 days ago" testSanctionsPass
     it "maps the output scripts that paid an invoice to the hashes of the sanctions file" testScriptHash
@@ -2790,7 +2790,8 @@ testDeclarationRequired = withOrders $ \ctx@Ctx {cNode = node, cRandom, cStore} 
   byA <- namesAs ctx keyA ownerA
   let codeOrdered = ["type" .= ("codeOrder" :: Text), "order" .= fieldsJSON (fieldsOf bakersOrder), "code" .= code, "reveal" .= rv]
   calls <- stubCalls (cStub ctx)
-  forM_ [(KM.delete "declaration", []), (KM.insert "declaration" (J.Number 0), ["declaration" .= (0 :: Int)])] $ \(oldForm, newForm) -> do
+  let outside v = (KM.insert "declaration" (J.Number $ fromIntegral v), ["declaration" .= v])
+  forM_ [(KM.delete "declaration", []), outside (0 :: Integer), outside 2147483648] $ \(oldForm, newForm) -> do
     postOrder ctx (oldForm invoiceBody) `shouldReturn` refusedWith 400 "bad_request"
     postRegister ctx (oldForm codeBody) `shouldReturn` refusedWith 400 "bad_request"
     byA (ordered <> newForm) `shouldReturn` refusedWith 400 "bad_request"
