@@ -112,10 +112,10 @@ If you are a group owner or admin, you can create a link that can be used by any
 
 Once the link is created, you can also change the role assigned to members when they join.
 
-When a group is listed in [SimpleX Directory](../DIRECTORY.md), members can
-join it via the directory service link while you are offline. When "Review
-members" is "all", each of them will have to wait for approval by a moderator,
-admin or owner. A listed group will be public: the directory service will be an
+When a group is listed in [SimpleX Directory](../DIRECTORY.md), new members can
+join it via the link of the directory service while you are offline; when
+"Review members" is "all", each new member will have to wait for approval by a
+moderator, admin or owner. A listed group will be public: the directory service will be an
 admin member and will receive the group's messages, and the group must meet the
 conditions of [Which groups can be
 added](../DIRECTORY.md#which-groups-can-be-added).

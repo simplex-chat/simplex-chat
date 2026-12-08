@@ -64,7 +64,7 @@ curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/inst
 wget -qO- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
 ```
 
-The SHA-256 hash of the downloaded binary can be checked by the install script against the hash in the GitHub API. To verify the hash of the install script against the GitHub API before running it:
+The SHA-256 hash of the downloaded binary is compared by the install script with the hash in the GitHub API, and the binary is installed only if the hashes match. To compare the Git blob SHA-1 hash of the install script with the hash in the GitHub API before running the script:
 
 ```sh
 curl -fsSL -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh

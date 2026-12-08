@@ -48,7 +48,7 @@ Invest in SimpleX Chat. [Learn more on Wefunder](https://wefunder.com/simplex.ch
 
 ## Connect to the team
 
-You can connect to the team via the "Ask SimpleX Team" contact, added to each new profile, "Send questions and ideas" in the app settings, or our [SimpleX address](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw). Please connect to:
+You can connect to the team via the "Ask SimpleX Team" contact (added to each new profile), "Send questions and ideas" in the app settings or our [SimpleX address](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw), to:
 
 - to ask any questions
 - to suggest any improvements
@@ -261,7 +261,7 @@ Recent and important updates:
 curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
 ```
 
-The SHA-256 hash of the downloaded binary can be checked by the install script against the hash in the GitHub API. To verify the hash of the install script against the GitHub API before running it:
+The SHA-256 hash of the downloaded binary is compared by the install script with the hash in the GitHub API, and the binary is installed only if the hashes match. To compare the Git blob SHA-1 hash of the install script with the hash in the GitHub API before running the script:
 
 ```sh
 curl -fsSL -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh
@@ -335,7 +335,7 @@ You can:
 
 If you are considering developing with SimpleX platform please get in touch for any advice and support.
 
-You can also join [#simplex-devs](https://smp6.simplex.im/g#Drx3efC-n418AuSpzTspw9SER0iJwrQTmKBafQHwkKM) group to ask any questions and share your success stories.
+You can also join the [#simplex-devs](https://smp6.simplex.im/g#Drx3efC-n418AuSpzTspw9SER0iJwrQTmKBafQHwkKM) group to ask questions and share your success stories.
 
 ## Develop a chat bot
 
