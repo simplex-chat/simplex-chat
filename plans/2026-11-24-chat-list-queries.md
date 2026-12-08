@@ -230,7 +230,7 @@ Adopted parts of #7969:
         rangeQuery (c <> " AND (" <> f <> ", chat_item_id) < (?, ?) ") (p :. (ts, itemId)) (" ORDER BY " <> f <> " DESC, chat_item_id DESC ")
 ```
 
-`orCond`, `orParams` and their comment are removed. The saved plans of the 8 OR texts stay in `chat_query_plans.txt`: "verify and overwrite query plans" keeps a saved query that the run did not record while its text is still explained without an error (SchemaDump.hs:201), and the file is changed only as CI writes it.
+`orCond`, `orParams` and their comment are removed. The saved plans of the 8 OR texts stay in `chat_query_plans.txt`: "verify and overwrite query plans" keeps a saved query that the run did not record while its text is still explained without an error (SchemaDump.hs:201 at a50a0fee3), and the file is changed only as CI writes it.
 
 ```mermaid
 flowchart LR
@@ -415,6 +415,8 @@ CI of the reduced build:
 31. `core: member cleanup moved to a separate pull request`: its code, tests and plan sections removed; `chat_query_plans.txt` as on master
 32. `core: update the SQLite query plans`, from the CI artifact of the generated files of commit 31
 33. `docs: decisions D1 and D3 in the chat list plan`
+34. `tests: remove the unread counts plan test and correct the docs`
+35. `docs: saved query plans in TESTS.md and the chat list plan`
 
 Tests of the reduced build:
 
