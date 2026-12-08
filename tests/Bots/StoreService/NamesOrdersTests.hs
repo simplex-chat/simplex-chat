@@ -2779,16 +2779,16 @@ testNewFormCodeOrder = withOrders $ \ctx -> do
 testDeclarationRequired :: IO ()
 testDeclarationRequired = withOrders $ \ctx@Ctx {cNode = node, cRandom, cStore} -> do
   let LabelHash bakersHash = labelHash "alicebakers"
-      bakers = aliceOrder {oLabel = "alicebakers", oSecret = secretOf 3}
+      bakersOrder = aliceOrder {oLabel = "alicebakers", oSecret = secretOf 3}
   answerCall node (registrarOf node) (selector "nameExpires(uint256)" <> bakersHash) $ Returns $ uint256 (0 :: Int)
   answerCall node fakeNamePolicy (selector "reservedNames(bytes32)" <> bakersHash) $ Returns $ uint256 (0 :: Int)
   (code, issued) <- issueCode ctx 8 2 id
   invoiceBody <- signedBody cRandom aliceOrder
-  codeBody <- signedCodeBody ctx code bakers
+  codeBody <- signedCodeBody ctx code bakersOrder
   ordered <- filter ((/= "declaration") . fst) <$> orderCommand ctx aliceOrder
-  rv <- revealOf cRandom bakers
+  rv <- revealOf cRandom bakersOrder
   byA <- namesAs ctx keyA ownerA
-  let codeOrdered = ["type" .= ("codeOrder" :: Text), "order" .= fieldsJSON (fieldsOf bakers), "code" .= code, "reveal" .= rv]
+  let codeOrdered = ["type" .= ("codeOrder" :: Text), "order" .= fieldsJSON (fieldsOf bakersOrder), "code" .= code, "reveal" .= rv]
   calls <- stubCalls (cStub ctx)
   forM_ [(KM.delete "declaration", []), (KM.insert "declaration" (J.Number 0), ["declaration" .= (0 :: Int)])] $ \(oldForm, newForm) -> do
     postOrder ctx (oldForm invoiceBody) `shouldReturn` refusedWith 400 "bad_request"
