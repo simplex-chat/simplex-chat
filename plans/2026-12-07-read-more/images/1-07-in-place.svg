@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="868" height="896" viewBox="0 0 868 896">
-<rect width="868" height="896" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="874" viewBox="0 0 868 874">
+<rect width="868" height="874" fill="#ffffff"/>
 <text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Android and desktop app</text>
-<rect x="20" y="44" width="402" height="776" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<rect x="20" y="44" width="402" height="754" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
 <rect x="32" y="60" width="231.79" height="34" rx="13.5" fill="#F5F5F6"/>
 <text x="46" y="83" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Here is the log:</text>
 <text x="249.79" y="83" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:41 AM</text>
-<rect x="32" y="96" width="312.93" height="672" rx="13.5" fill="#F5F5F6"/>
+<rect x="32" y="96" width="312.93" height="650" rx="13.5" fill="#F5F5F6"/>
 <text x="46" y="119" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
 <text x="46" y="141" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
 <text x="46" y="163" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; jest --ci</text>
@@ -35,17 +35,17 @@
 <text x="46" y="691" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Snapshots: 0 total</text>
 <text x="46" y="713" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 48.213 s</text>
 <text x="46" y="735" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Ran all test suites.</text>
-<path d="M 46 754 L 56 754 L 51 748 Z" fill="#0088FF"/><text x="61" y="757" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Less</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 121.05 744 L 121.05 758"/><path d="M 117.55 747.5 L 121.05 744 L 124.55 747.5"/><path d="M 117.55 754.5 L 121.05 758 L 124.55 754.5"/></g><text x="131.05" y="757" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
-<text x="330.93" y="757" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
-<rect x="32" y="770" width="302.74" height="34" rx="13.5" fill="#F5F5F6"/>
-<text x="46" y="793" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Same in the second run.</text>
-<text x="320.74" y="793" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:43 AM</text>
+<text x="330.93" y="735" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<path transform="translate(259.42 737.6) scale(0.014583333333333334)" d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z" fill="#0088FF"/>
+<rect x="32" y="748" width="302.74" height="34" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="771" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Same in the second run.</text>
+<text x="320.74" y="771" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:43 AM</text>
 <text x="446" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">iOS app</text>
-<rect x="446" y="44" width="402" height="776" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<rect x="446" y="44" width="402" height="754" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
 <rect x="462" y="60" width="217.7" height="31.5" rx="13.5" fill="#F5F5F6"/>
 <text x="474" y="82" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Here is the log:</text>
 <text x="667.7" y="82" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:41 AM</text>
-<rect x="462" y="93.5" width="307.51" height="669.5" rx="13.5" fill="#F5F5F6"/>
+<rect x="462" y="93.5" width="307.51" height="647.5" rx="13.5" fill="#F5F5F6"/>
 <text x="474" y="115.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
 <text x="474" y="137.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
 <text x="474" y="159.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; jest --ci</text>
@@ -75,10 +75,10 @@
 <text x="474" y="687.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Snapshots: 0 total</text>
 <text x="474" y="709.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 48.213 s</text>
 <text x="474" y="731.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Ran all test suites.</text>
-<path d="M 474 750.31 L 484.63 750.31 L 479.31 743.94 Z" fill="#0088FF"/><text x="489.63" y="753.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Less</text><g fill="none" stroke="#0088FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M 550.84 739.69 L 550.84 754.56"/><path d="M 547.12 743.41 L 550.84 739.69 L 554.56 743.41"/><path d="M 547.12 750.84 L 550.84 754.56 L 554.56 750.84"/></g><text x="561.16" y="753.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">View</text>
-<text x="757.51" y="753.5" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
-<rect x="462" y="765" width="287.64" height="31.5" rx="13.5" fill="#F5F5F6"/>
-<text x="474" y="787" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Same in the second run.</text>
-<text x="737.64" y="787" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:43 AM</text>
-<text x="20" y="846" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">After a tap on "▼ More" (Q5 A, recommended): the whole of a received log of over 24 lines, in place in the chat (D4),</text><text x="20" y="864" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">between the messages before and after it; "▲ Less" folds it again, "↕ View" opens it full screen.</text><text x="20" y="882" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro. Consecutive bubbles 2 px apart, as in the apps.</text>
+<text x="757.51" y="731.5" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M 691.15 721 L 702.15 732"/><path d="M 691.15 725.62 L 691.15 721 L 695.77 721"/><path d="M 697.53 732 L 702.15 732 L 702.15 727.38"/></g>
+<rect x="462" y="743" width="287.64" height="31.5" rx="13.5" fill="#F5F5F6"/>
+<text x="474" y="765" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Same in the second run.</text>
+<text x="737.64" y="765" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:43 AM</text>
+<text x="20" y="824" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">After a tap on "Read more": the whole of a received log of over 24 lines, in place in the chat between the messages before and after it (D4, D7);</text><text x="20" y="842" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">the expand icon beside the time opens the full-screen view; the message is folded again when the chat is opened again.</text><text x="20" y="860" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro. Consecutive bubbles 2 px apart, as in the apps.</text>
 </svg>

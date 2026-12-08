@@ -1,64 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="868" height="556" viewBox="0 0 868 556">
-<rect width="868" height="556" fill="#ffffff"/>
-<text x="20" y="60" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Android and desktop app</text>
-<text x="20" y="34" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">A. "…" when the cut falls inside a line (decided, D5)</text>
-<clipPath id="cut-0-A"><rect x="20" y="70" width="402" height="190" rx="8"/></clipPath>
-<rect x="20" y="70" width="402" height="190" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
-<g clip-path="url(#cut-0-A)">
-<rect x="32" y="-147" width="313.61" height="386" rx="13.5" fill="#F5F5F6"/>
-<text x="46" y="96" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">restarted before the test, so I think</text>
-<text x="46" y="118" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">the queue is drained twice after the</text>
-<text x="46" y="140" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">resubscription. I also checked the</text>
-<text x="46" y="162" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">logs of the relay, and they show the</text>
-<text x="46" y="184" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">same message forwarded twice</text>
-<text x="46" y="206" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">within a few milliseconds, which…</text>
-<text x="46" y="228" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
-<text x="331.61" y="228" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="292" viewBox="0 0 868 292">
+<rect width="868" height="292" fill="#ffffff"/>
+<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Android and desktop app</text>
+<clipPath id="cut-0"><rect x="20" y="44" width="402" height="190" rx="8"/></clipPath>
+<rect x="20" y="44" width="402" height="190" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<g clip-path="url(#cut-0)">
+<rect x="32" y="-173" width="313.61" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="70" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">restarted before the test, so I think</text>
+<text x="46" y="92" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">the queue is drained twice after the</text>
+<text x="46" y="114" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">resubscription. I also checked the</text>
+<text x="46" y="136" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">logs of the relay, and they show the</text>
+<text x="46" y="158" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">same message forwarded twice</text>
+<text x="46" y="180" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">within a few milliseconds, which…</text>
+<text x="46" y="202" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
+<text x="331.61" y="202" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<path transform="translate(260.11 204.6) scale(0.014583333333333334)" d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z" fill="#0088FF"/>
 </g>
-<text x="412" y="252" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="end">lines 11 to 16 of 26 in the bubble</text>
-<text x="446" y="34" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">B. No mark</text>
-<clipPath id="cut-0-B"><rect x="446" y="70" width="402" height="190" rx="8"/></clipPath>
-<rect x="446" y="70" width="402" height="190" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
-<g clip-path="url(#cut-0-B)">
-<rect x="458" y="-147" width="313.61" height="386" rx="13.5" fill="#F5F5F6"/>
-<text x="472" y="96" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">restarted before the test, so I think</text>
-<text x="472" y="118" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">the queue is drained twice after the</text>
-<text x="472" y="140" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">resubscription. I also checked the</text>
-<text x="472" y="162" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">logs of the relay, and they show the</text>
-<text x="472" y="184" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">same message forwarded twice</text>
-<text x="472" y="206" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">within a few milliseconds, which</text>
-<text x="472" y="228" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
-<text x="757.61" y="228" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="412" y="226" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="end">lines 11 to 16 of 26 in the bubble</text>
+<text x="446" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">iOS app</text>
+<clipPath id="cut-1"><rect x="446" y="44" width="402" height="190" rx="8"/></clipPath>
+<rect x="446" y="44" width="402" height="190" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<g clip-path="url(#cut-1)">
+<rect x="462" y="-172" width="310.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="474" y="70" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">restarted before the test, so I think the</text>
+<text x="474" y="92" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">queue is drained twice after the</text>
+<text x="474" y="114" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">resubscription. I also checked the</text>
+<text x="474" y="136" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">logs of the relay, and they show the</text>
+<text x="474" y="158" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">same message forwarded twice</text>
+<text x="474" y="180" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">within a few milliseconds, which…</text>
+<text x="474" y="202" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
+<text x="760.33" y="202" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M 693.96 191.5 L 704.96 202.5"/><path d="M 693.96 196.12 L 693.96 191.5 L 698.58 191.5"/><path d="M 700.34 202.5 L 704.96 202.5 L 704.96 197.88"/></g>
 </g>
-<text x="838" y="252" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="end">lines 11 to 16 of 26 in the bubble</text>
-<text x="20" y="294" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">iOS app</text>
-<clipPath id="cut-1-A"><rect x="20" y="304" width="402" height="190" rx="8"/></clipPath>
-<rect x="20" y="304" width="402" height="190" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
-<g clip-path="url(#cut-1-A)">
-<rect x="36" y="88" width="310.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
-<text x="48" y="330" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">restarted before the test, so I think the</text>
-<text x="48" y="352" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">queue is drained twice after the</text>
-<text x="48" y="374" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">resubscription. I also checked the</text>
-<text x="48" y="396" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">logs of the relay, and they show the</text>
-<text x="48" y="418" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">same message forwarded twice</text>
-<text x="48" y="440" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">within a few milliseconds, which…</text>
-<text x="48" y="462" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
-<text x="334.33" y="462" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
-</g>
-<text x="412" y="486" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="end">lines 11 to 16 of 26 in the bubble</text>
-<clipPath id="cut-1-B"><rect x="446" y="304" width="402" height="190" rx="8"/></clipPath>
-<rect x="446" y="304" width="402" height="190" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
-<g clip-path="url(#cut-1-B)">
-<rect x="462" y="88" width="310.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
-<text x="474" y="330" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">restarted before the test, so I think the</text>
-<text x="474" y="352" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">queue is drained twice after the</text>
-<text x="474" y="374" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">resubscription. I also checked the</text>
-<text x="474" y="396" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">logs of the relay, and they show the</text>
-<text x="474" y="418" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">same message forwarded twice</text>
-<text x="474" y="440" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">within a few milliseconds, which</text>
-<text x="474" y="462" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
-<text x="760.33" y="462" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
-</g>
-<text x="838" y="486" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="end">lines 11 to 16 of 26 in the bubble</text>
-<text x="20" y="524" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A message of one line of 907 characters, wrapped in the bubble; folded to its first 16 lines and "Read more" on a line of its own (D3).</text><text x="20" y="542" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
+<text x="838" y="226" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="end">lines 11 to 16 of 26 in the bubble</text>
+<text x="20" y="260" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A message of one line of 907 characters, wrapped in the bubble, folded to its first 16 lines; the cut falls inside the line, so "…" ends the 16th line (D5).</text><text x="20" y="278" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
 </svg>
