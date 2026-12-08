@@ -367,6 +367,12 @@ fun MutableState<ComposeState>.processPickedFile(uri: URI?, text: String?) {
   }
 }
 
+fun preparedPicture(uri: URI, bitmapPreview: () -> String?): Pair<String, UploadContent>? {
+  val prepared = prepareImageFile(uri, MAX_IMAGE_SIZE, 14000)?.let { p -> savePreparedImageInTmp(p.data)?.let { it to p.preview } }
+  return if (prepared != null) prepared.second to UploadContent.PreparedImage(prepared.first)
+  else bitmapPreview()?.let { it to UploadContent.SimpleImage(uri) }
+}
+
 suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text: String?) {
   val maxFileSize = value.maxFileSize
   val content = ArrayList<UploadContent>()
@@ -389,8 +395,9 @@ suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text:
             null
           }
         } else {
-          preview = resizeImageFileToStrSize(uri, maxDataSize = 14000) ?: bitmapPreview()
-          UploadContent.SimpleImage(uri)
+          val picture = preparedPicture(uri, ::bitmapPreview)
+          preview = picture?.first
+          picture?.second
         }
       }
       else -> {
@@ -931,6 +938,9 @@ fun ComposeView(
               is UploadContent.SimpleImage ->
                 if (remoteHost == null) saveImage(it.uri)
                 else desktopSaveImageInTmp(it.uri)
+              is UploadContent.PreparedImage ->
+                if (remoteHost == null) savePreparedImage(it.uri)
+                else CryptoFile.desktopPlain(it.uri)
               is UploadContent.AnimatedImage ->
                 if (remoteHost == null) saveAnimImage(it.uri)
                 else CryptoFile.desktopPlain(it.uri)

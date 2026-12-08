@@ -206,8 +206,42 @@ fun getThemeFromUri(uri: URI, withAlertOnException: Boolean = true): ThemeOverri
 
 fun saveImage(uri: URI): CryptoFile? {
   return try {
-    val encrypted = chatController.appPrefs.privacyEncryptLocalFiles.get()
     val (dataResized, ext) = resizeImageFromUri(uri) ?: return null
+    saveImageData(dataResized, ext)
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt saveImage error: ${e.stackTraceToString()}")
+    null
+  }
+}
+
+fun savePreparedImageInTmp(data: ByteArray): URI? =
+  try {
+    tmpDir.mkdirs()
+    val file = File(tmpDir, generateNewFileName("IMG", resizedImageExtension(data), tmpDir))
+    file.writeBytes(data)
+    file.toURI()
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt savePreparedImageInTmp error: ${e.stackTraceToString()}")
+    null
+  }
+
+fun savePreparedImage(uri: URI): CryptoFile? {
+  val file = uri.toFile()
+  return try {
+    saveImageData(file.readBytes(), file.extension)
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt savePreparedImage error: ${e.stackTraceToString()}")
+    null
+  } finally {
+    file.delete()
+  }
+}
+
+private fun resizedImageExtension(data: ByteArray): String = if (data.firstOrNull() == 0x89.toByte()) "png" else "jpg"
+
+private fun saveImageData(dataResized: ByteArray, ext: String): CryptoFile? {
+  return try {
+    val encrypted = chatController.appPrefs.privacyEncryptLocalFiles.get()
     val destFileName = generateNewFileName("IMG", ext, File(getAppFilePath("")))
     val destFile = File(getAppFilePath(destFileName))
     if (encrypted) {
@@ -227,7 +261,7 @@ fun saveImage(uri: URI): CryptoFile? {
       CryptoFile.plain(destFileName)
     }
   } catch (e: Exception) {
-    Log.e(TAG, "Util.kt saveImage error: ${e.stackTraceToString()}")
+    Log.e(TAG, "Util.kt saveImageData error: ${e.stackTraceToString()}")
     null
   }
 }
@@ -251,8 +285,7 @@ fun desktopSaveImageInTmp(uri: URI): CryptoFile? {
 private fun resizeImageFromUri(uri: URI): Pair<ByteArray, String>? {
   val data = resizeImageFileToDataSize(uri, MAX_IMAGE_SIZE)
   if (data != null) {
-    val ext = if (data.firstOrNull() == 0x89.toByte()) "png" else "jpg"
-    return data to ext
+    return data to resizedImageExtension(data)
   }
   val image = getBitmapFromUri(uri) ?: return null
   val ext = if (image.hasAlpha()) "png" else "jpg"

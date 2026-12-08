@@ -45,6 +45,9 @@ extern char *chat_resize_image_file(char *path, int maxSize, int png);
 // chat_resize_image_file_uri is chat_resize_image_uri with the image read from the file at path
 extern char *chat_resize_image_file_uri(char *path, int maxSize);
 
+// chat_image_prepare decodes the picture of the file at path once and returns JSON of PreparedImageResult: the outputs of chat_resize_image_file with png -1 and of chat_resize_image_file_uri, from the picture fitted within 2000 when share is 1, within memoryMB when it is above 0
+extern char *chat_image_prepare(char *path, int share, int maxSize, int previewMaxSize, int memoryMB);
+
 // chat_write_file returns null-terminated string with JSON of WriteFileResult
 extern char *chat_write_file(chat_ctrl ctl, char *path, char *data, int len);
 

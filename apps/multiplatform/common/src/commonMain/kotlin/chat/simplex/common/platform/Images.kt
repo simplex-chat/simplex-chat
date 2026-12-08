@@ -20,9 +20,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
 import boofcv.struct.image.GrayU8
 import chat.simplex.common.model.CryptoFileArgs
+import chat.simplex.common.model.json
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.File
@@ -175,6 +178,29 @@ private fun ascii(s: String): List<Int?> = s.map { it.code }
 
 expect fun resizeImageFileUri(uri: URI, maxSize: Int): String
 expect fun resizeImageFileData(uri: URI, maxSize: Int): String
+expect fun prepareImageFileJson(uri: URI, maxSize: Int, previewMaxSize: Int): String
+
+class PreparedImage(val data: ByteArray, val preview: String)
+
+@Serializable
+sealed class PreparedImageResult {
+  @Serializable @SerialName("result") class Result(val preparedImage: String, val preparedPreview: String): PreparedImageResult()
+  @Serializable @SerialName("error") class Error(val prepareError: String): PreparedImageResult()
+}
+
+fun prepareImageFile(uri: URI, maxDataSize: Long, previewMaxSize: Long): PreparedImage? =
+  try {
+    when (val r = json.decodeFromString(PreparedImageResult.serializer(), prepareImageFileJson(uri, maxDataSize.toInt(), previewMaxSize.toInt()))) {
+      is PreparedImageResult.Result -> PreparedImage(Base64.getDecoder().decode(r.preparedImage), r.preparedPreview)
+      is PreparedImageResult.Error -> {
+        Log.d(TAG, "prepareImageFile: ${r.prepareError}")
+        null
+      }
+    }
+  } catch (e: Exception) {
+    Log.d(TAG, "prepareImageFile: ${e.message}")
+    null
+  }
 
 fun resizeImageFileToStrSize(uri: URI, maxDataSize: Long): String? =
   resizeImageFileUri(uri, maxDataSize.toInt()).ifEmpty {

@@ -162,6 +162,8 @@ actual fun resizeImageFileUri(uri: URI, maxSize: Int): String = chatResizeImageF
 
 actual fun resizeImageFileData(uri: URI, maxSize: Int): String = chatResizeImageFile(uri.toFile().absolutePath, maxSize, -1)
 
+actual fun prepareImageFileJson(uri: URI, maxSize: Int, previewMaxSize: Int): String = chatImagePrepare(uri.toFile().absolutePath, 0, maxSize, previewMaxSize, 0)
+
 // https://stackoverflow.com/a/68926993
 fun BufferedImage.rotate(angle: Double): BufferedImage {
   val sin = Math.abs(Math.sin(Math.toRadians(angle)))

@@ -328,6 +328,7 @@ func chatItemPreview(chatItem: ChatItem) -> ComposePreview {
 enum UploadContent: Equatable {
     case simpleImage(image: UIImage)
     case imageFile(image: UIImage, url: URL)
+    case preparedImage(image: UIImage, data: Data)
     case animatedImage(image: UIImage, data: Data)
     case animationFile(image: UIImage, data: Data)
     case video(image: UIImage, url: URL, duration: Int)
@@ -336,17 +337,24 @@ enum UploadContent: Equatable {
         switch self {
         case let .simpleImage(image): return image
         case let .imageFile(image, _): return image
+        case let .preparedImage(image, _): return image
         case let .animatedImage(image, _): return image
         case let .animationFile(image, _): return image
         case let .video(image, _, _): return image
         }
     }
 
-    func imagePreview() async -> String? {
-        if case let .imageFile(_, url) = self, let preview = resizeImageFileToStrSize(url, maxDataSize: 14000) {
-            return preview
+    func prepared() async -> (String, UploadContent)? {
+        if case let .imageFile(image, url) = self {
+            let preparedImage = prepareImageFile(url, share: false, previewMaxSize: 14000, memoryMB: 0)
+            removeFile(url)
+            ChatModel.shared.filesToDelete.remove(url)
+            if let preparedImage {
+                return (preparedImage.preview, .preparedImage(image: image, data: preparedImage.data))
+            }
+            return await resizeImageToStrSize(image, maxDataSize: 14000).map { ($0, .simpleImage(image: image)) }
         }
-        return await resizeImageToStrSize(uiImage, maxDataSize: 14000)
+        return await resizeImageToStrSize(uiImage, maxDataSize: 14000).map { ($0, self) }
     }
 
     func composedContent(preview: String, text: String) -> (CryptoFile?, MsgContent) {
@@ -355,6 +363,8 @@ enum UploadContent: Equatable {
             (saveImage(image), .image(text: text, image: preview))
         case let .imageFile(image, url):
             (Self.imageCryptoFile(url, image), .image(text: text, image: preview))
+        case let .preparedImage(_, data):
+            (savePreparedImage(data), .image(text: text, image: preview))
         case let .animatedImage(_, data):
             (saveAnimImage(data), .image(text: text, image: preview))
         case let .animationFile(_, data):
@@ -739,8 +749,8 @@ struct ComposeView: View {
             Task {
                 var media: [(String, UploadContent)] = []
                 for content in selected {
-                    if let img = await content.imagePreview() {
-                        media.append((img, content))
+                    if let (img, prepared) = await content.prepared() {
+                        media.append((img, prepared))
                         await MainActor.run {
                             composeState = composeState.copy(preview: .mediaPreviews(mediaPreviews: media))
                         }
@@ -1352,13 +1362,13 @@ struct ComposeView: View {
 
     // Spec: spec/client/compose.md#addMediaContent
     private func addMediaContent(_ content: UploadContent) async {
-        if let img = await content.imagePreview() {
+        if let (img, prepared) = await content.prepared() {
             var newMedia: [(String, UploadContent?)] = []
             if case var .mediaPreviews(media) = composeState.preview {
-                media.append((img, content))
+                media.append((img, prepared))
                 newMedia = media
             } else {
-                newMedia = [(img, content)]
+                newMedia = [(img, prepared)]
             }
             await MainActor.run {
                 composeState = composeState.copy(preview: .mediaPreviews(mediaPreviews: newMedia))

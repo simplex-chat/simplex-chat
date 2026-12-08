@@ -99,6 +99,7 @@ extern char *chat_resize_image_uri(char *ptr, int length, int max_size);
 extern char *chat_resize_image(char *ptr, int length, int max_size, int png);
 extern char *chat_resize_image_fd_uri(int fd, int max_size);
 extern char *chat_resize_image_fd(int fd, int max_size, int png);
+extern char *chat_image_prepare_fd(int fd, int share, int max_size, int preview_max_size, int memory_mb);
 extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
 extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
 extern void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image_info *info);
@@ -317,6 +318,11 @@ Java_chat_simplex_common_platform_CoreKt_chatResizeImageFdUri(JNIEnv *env, jclas
 JNIEXPORT jstring JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatResizeImageFd(JNIEnv *env, jclass clazz, jint fd, jint maxSize, jint png) {
     return decode_and_free(env, chat_resize_image_fd(fd, maxSize, png));
+}
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatImagePrepareFd(JNIEnv *env, jclass clazz, jint fd, jint share, jint maxSize, jint previewMaxSize, jint memoryMB) {
+    return decode_and_free(env, chat_image_prepare_fd(fd, share, maxSize, previewMaxSize, memoryMB));
 }
 
 static jlong opened_image(JNIEnv *env, void *image, chat_image_info *info, jintArray result) {

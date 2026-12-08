@@ -6,6 +6,7 @@ import SwiftUI
 final class ImageDecodingTests: XCTestCase {
     private let api = chatImageAPI
     private let resize = (chatResizeImage, chatResizeImageUri, chatResizeImageFile, chatResizeImageFileUri)
+    private let prepare = chatImagePrepare
     private var images = FakeImages(recording: [:])
     private var windows: [UIWindow] = []
     private var scrollViews: [EndlessScrollView<PictureRow>] = []
@@ -30,6 +31,7 @@ final class ImageDecodingTests: XCTestCase {
         windows = []
         chatImageAPI = api
         (chatResizeImage, chatResizeImageUri, chatResizeImageFile, chatResizeImageFileUri) = resize
+        chatImagePrepare = prepare
         images.requests.forEach(DecodedImages.shared.remove)
         XCTAssertEqual(images.openSessions, 0, "sessions left open after \(images.requests.count) opens")
         XCTAssertEqual(images.unrecorded, [], "opened without a recording")
@@ -837,24 +839,84 @@ final class ImageDecodingTests: XCTestCase {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let jpeg = try imageData(2, 2, "public.jpeg")
         chatResizeImage = { _, _, _ in jpeg.base64EncodedString() }
+        var frames: [CGSize] = []
+        chatResizeImageUri = { data, maxSize in
+            frames.append(UIImage(data: data)?.size ?? .zero)
+            return "data:image/png;base64,frame-\(maxSize)"
+        }
+        let prepared = try imageData(3, 3, "public.jpeg")
+        var preparedFiles: [(path: String, share: Int32, maxSize: Int32, previewMaxSize: Int32, memoryMB: Int32)] = []
+        chatImagePrepare = { path, share, maxSize, previewMaxSize, memoryMB in
+            preparedFiles.append((path, share, maxSize, previewMaxSize, memoryMB))
+            return #"{"result":{"preparedImage":"\#(prepared.base64EncodedString())","preparedPreview":"data:image/jpg;base64,preview"}}"#
+        }
         let avif = fixtureURL("avif/white_1x1.avif")
         images.add(.pickedFile(avif), .unsupported)
-        func picture(_ url: URL) -> (image: UIImage, file: CryptoFile)? {
-            if case let .picture(image, file)? = saveSharedImage(url, maxSize: 1024) { (image, file) } else { nil }
+        func picture(_ url: URL) -> (preview: String, file: CryptoFile)? {
+            if case let .picture(preview, file)? = saveSharedImage(url, maxSize: 1024, previewMaxSize: 14000, memoryMB: 60) { (preview, file) } else { nil }
         }
         let still = try XCTUnwrap(picture(fixtureURL("test.jpg")))
         let animation = try XCTUnwrap(picture(fixtureURL("webp/animated.webp")))
         let outsideTheBounds = try XCTUnwrap(picture(fixtureURL("webp/animated-4097x128.webp")))
         let converted = try XCTUnwrap(picture(avif))
         defer { [still.file, animation.file, outsideTheBounds.file, converted.file].forEach { try? FileManager.default.removeItem(at: getAppFilePath($0.filePath)) } }
-        XCTAssertNil(saveSharedImage(fixtureURL("missing.jpg"), maxSize: 1024))
-        XCTAssertEqual(still.image.size, CGSize(width: 1024, height: 576))
-        XCTAssertEqual(try Data(contentsOf: getAppFilePath(still.file.filePath)), jpeg)
-        XCTAssertEqual(animation.image.size, CGSize(width: 160, height: 128))
+        XCTAssertNil(saveSharedImage(fixtureURL("missing.jpg"), maxSize: 1024, previewMaxSize: 14000, memoryMB: 60))
+        XCTAssertEqual(still.preview, "data:image/jpg;base64,preview")
+        XCTAssertEqual(try Data(contentsOf: getAppFilePath(still.file.filePath)), prepared)
+        XCTAssertEqual((still.file.filePath as NSString).pathExtension, "jpg")
+        XCTAssertEqual(preparedFiles.map(\.path), [fixtureURL("test.jpg").path])
+        XCTAssertEqual(preparedFiles.map(\.share), [1])
+        XCTAssertEqual(preparedFiles.map(\.maxSize), [Int32(MAX_IMAGE_SIZE)])
+        XCTAssertEqual(preparedFiles.map(\.previewMaxSize), [14000])
+        XCTAssertEqual(preparedFiles.map(\.memoryMB), [60])
+        XCTAssertEqual(animation.preview, "data:image/png;base64,frame-14000")
         XCTAssertEqual(try Data(contentsOf: getAppFilePath(animation.file.filePath)), try Data(contentsOf: fixtureURL("webp/animated.webp")))
-        XCTAssertEqual(outsideTheBounds.image.size, CGSize(width: 1024, height: 32))
         XCTAssertEqual(try Data(contentsOf: getAppFilePath(outsideTheBounds.file.filePath)), try Data(contentsOf: fixtureURL("webp/animated-4097x128.webp")))
-        XCTAssertEqual(converted.image.size, CGSize(width: 1, height: 1))
+        XCTAssertEqual(try Data(contentsOf: getAppFilePath(converted.file.filePath)), jpeg)
+        XCTAssertEqual(frames, [CGSize(width: 160, height: 128), CGSize(width: 1024, height: 32), CGSize(width: 1, height: 1)])
+    }
+
+    @MainActor
+    func testPickedImageFileIsPreparedByTheCoreInOneCall() async throws {
+        let encrypt = privacyEncryptLocalFilesGroupDefault.get()
+        privacyEncryptLocalFilesGroupDefault.set(false)
+        defer { privacyEncryptLocalFilesGroupDefault.set(encrypt) }
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let png = try imageData(3, 3, "public.png")
+        var preparedFiles: [(path: String, share: Int32, maxSize: Int32, previewMaxSize: Int32, memoryMB: Int32)] = []
+        chatImagePrepare = { path, share, maxSize, previewMaxSize, memoryMB in
+            preparedFiles.append((path, share, maxSize, previewMaxSize, memoryMB))
+            return #"{"result":{"preparedImage":"\#(png.base64EncodedString())","preparedPreview":"data:image/png;base64,preview"}}"#
+        }
+        guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: fixtureURL("test.jpg")) else { return XCTFail("image file") }
+        let result = await UploadContent.imageFile(image: image, url: copy).prepared()
+        let (preview, content) = try XCTUnwrap(result)
+        XCTAssertEqual(preview, "data:image/png;base64,preview")
+        XCTAssertEqual(content, .preparedImage(image: image, data: png))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertEqual(preparedFiles.map(\.path), [copy.path])
+        XCTAssertEqual(preparedFiles.map(\.share), [0])
+        XCTAssertEqual(preparedFiles.map(\.maxSize), [Int32(MAX_IMAGE_SIZE)])
+        XCTAssertEqual(preparedFiles.map(\.previewMaxSize), [14000])
+        XCTAssertEqual(preparedFiles.map(\.memoryMB), [0])
+        let (file, msgContent) = content.composedContent(preview: preview, text: "caption")
+        let saved = try XCTUnwrap(file)
+        defer { try? FileManager.default.removeItem(at: getAppFilePath(saved.filePath)) }
+        XCTAssertEqual(msgContent, .image(text: "caption", image: preview))
+        XCTAssertEqual(try Data(contentsOf: getAppFilePath(saved.filePath)), png)
+        XCTAssertEqual((saved.filePath as NSString).pathExtension, "png")
+    }
+
+    @MainActor
+    func testPickedImageFileRefusedByTheCoreIsPreparedFromItsPicture() async throws {
+        chatImagePrepare = { _, _, _, _, _ in #"{"error":{"prepareError":"image does not fit"}}"# }
+        chatResizeImageUri = { _, maxSize in "data:image/jpg;base64,picture-\(maxSize)" }
+        guard case let .imageFile(image, copy)? = UploadContent.loadImageFileFromURL(url: fixtureURL("test.jpg")) else { return XCTFail("image file") }
+        let result = await UploadContent.imageFile(image: image, url: copy).prepared()
+        let (preview, content) = try XCTUnwrap(result)
+        XCTAssertEqual(preview, "data:image/jpg;base64,picture-14000")
+        XCTAssertEqual(content, .simpleImage(image: image))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
     }
 
     func testAnimationFilesKeepTheirFormatExtension() throws {

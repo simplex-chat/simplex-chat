@@ -9,6 +9,7 @@
 import UniformTypeIdentifiers
 import AVFoundation
 import SwiftUI
+import os
 import SimpleXChat
 
 /// Maximum size of hex encoded media previews
@@ -16,6 +17,11 @@ private let MAX_DATA_SIZE: Int64 = 14000
 
 /// Maximum dimension (width or height) of an image, before passed for processing
 private let MAX_DOWNSAMPLE_SIZE: Int64 = 2000
+
+private func pictureMemoryMB() -> Int32 {
+    let available = Int64(os_proc_available_memory())
+    return available == 0 ? 0 : Int32(clamping: max(1, (available - 16 << 20) >> 20))
+}
 
 class ShareModel: ObservableObject {
     @Published var sharedContent: SharedContent?
@@ -422,10 +428,8 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
             // Prepare Image message
         case .image:
             switch await sharedImage() {
-            case let .picture(image, cryptoFile)?:
-                if let preview = await resizeImageToStrSize(image, maxDataSize: MAX_DATA_SIZE) {
-                    return .success(.image(preview: preview, cryptoFile: cryptoFile))
-                }
+            case let .picture(preview, cryptoFile)?:
+                return .success(.image(preview: preview, cryptoFile: cryptoFile))
             case let .file(cryptoFile)?:
                 return .success(.data(cryptoFile: cryptoFile))
             case nil: ()
@@ -509,14 +513,14 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
 
     func sharedImage() async -> SharedImage? {
         if let url = try? await inPlaceUrl(type: .image) {
-            return saveSharedImage(url, maxSize: MAX_DOWNSAMPLE_SIZE)
+            return saveSharedImage(url, maxSize: MAX_DOWNSAMPLE_SIZE, previewMaxSize: MAX_DATA_SIZE, memoryMB: pictureMemoryMB())
         }
         /// Fallback to loading image data from `ItemProvider`
         /// in case loading from disk is not possible. Required for sharing screenshots.
         guard let data = await imageData() else { return nil }
         let url = getTempFilesDirectory().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
-        return (try? data.write(to: url)) != nil ? saveSharedImage(url, maxSize: MAX_DOWNSAMPLE_SIZE) : nil
+        return (try? data.write(to: url)) != nil ? saveSharedImage(url, maxSize: MAX_DOWNSAMPLE_SIZE, previewMaxSize: MAX_DATA_SIZE, memoryMB: pictureMemoryMB()) : nil
     }
 
     func imageData() async -> Data? {

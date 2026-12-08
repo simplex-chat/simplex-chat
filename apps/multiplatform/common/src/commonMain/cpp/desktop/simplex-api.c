@@ -60,6 +60,7 @@ extern char *chat_resize_image_uri(char *ptr, int length, int max_size);
 extern char *chat_resize_image(char *ptr, int length, int max_size, int png);
 extern char *chat_resize_image_file_uri(const char *path, int max_size);
 extern char *chat_resize_image_file(const char *path, int max_size, int png);
+extern char *chat_image_prepare(const char *path, int share, int max_size, int preview_max_size, int memory_mb);
 extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
 extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
 extern void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image_info *info);
@@ -321,6 +322,14 @@ JNIEXPORT jstring JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatResizeImageFile(JNIEnv *env, jclass clazz, jstring path, jint maxSize, jint png) {
     const char *_path = encode_to_utf8_chars(env, path);
     jstring res = decode_to_utf8_string(env, chat_resize_image_file(_path, maxSize, png));
+    (*env)->ReleaseStringUTFChars(env, path, _path);
+    return res;
+}
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatImagePrepare(JNIEnv *env, jclass clazz, jstring path, jint share, jint maxSize, jint previewMaxSize, jint memoryMB) {
+    const char *_path = encode_to_utf8_chars(env, path);
+    jstring res = decode_to_utf8_string(env, chat_image_prepare(_path, share, maxSize, previewMaxSize, memoryMB));
     (*env)->ReleaseStringUTFChars(env, path, _path);
     return res;
 }

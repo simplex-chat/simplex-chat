@@ -462,24 +462,67 @@ public var chatResizeImageFileUri: (String, Int32) -> String = { path, maxSize i
     return fromCString(chat_resize_image_file_uri(&cPath, maxSize)!)
 }
 
+public var chatImagePrepare: (String, Int32, Int32, Int32, Int32) -> String = { path, share, maxSize, previewMaxSize, memoryMB in
+    var cPath = path.cString(using: .utf8)!
+    return fromCString(chat_image_prepare(&cPath, share, maxSize, previewMaxSize, memoryMB)!)
+}
+
+enum PreparedImageResult: Decodable {
+    case result(preparedImage: String, preparedPreview: String)
+    case error(prepareError: String)
+}
+
+public struct PreparedImage: Equatable {
+    public let data: Data
+    public let preview: String
+}
+
+public func prepareImageFile(_ url: URL, share: Bool, previewMaxSize: Int64, memoryMB: Int32) -> PreparedImage? {
+    let json = chatImagePrepare(url.path, share ? 1 : 0, Int32(MAX_IMAGE_SIZE), Int32(previewMaxSize), memoryMB)
+    switch try? jsonDecoder.decode(PreparedImageResult.self, from: Data(json.utf8)) {
+    case let .result(image, preview)?:
+        guard let data = Data(base64Encoded: image), !data.isEmpty else { return nil }
+        return PreparedImage(data: data, preview: preview)
+    case let .error(error)?:
+        logger.error("prepareImageFile error: \(error)")
+        return nil
+    case nil:
+        return nil
+    }
+}
+
 public func saveImageFile(_ url: URL) -> CryptoFile? {
     guard let data = Data(base64Encoded: chatResizeImageFile(url.path, Int32(MAX_IMAGE_SIZE), -1)), !data.isEmpty else { return nil }
+    return savePreparedImage(data)
+}
+
+public func savePreparedImage(_ data: Data) -> CryptoFile? {
     let ext = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "png" : "jpg"
     return saveFile(data, generateNewFileName("IMG", ext), encrypted: privacyEncryptLocalFilesGroupDefault.get())
 }
 
 public enum SharedImage {
-    case picture(UIImage, CryptoFile)
+    case picture(String, CryptoFile)
     case file(CryptoFile)
 }
 
-public func saveSharedImage(_ url: URL, maxSize: Int64) -> SharedImage? {
-    switch decodeImage(ImageRequest(.pickedFile(url), maxWidth: Int(maxSize), maxHeight: Int(maxSize))) {
-    case let .still(image): saveImage(image).map { SharedImage.picture(image, $0) }
-    case let .animated(image), let .firstFrameOfAnimation(image): (try? Data(contentsOf: url)).flatMap(saveAnimImage).map { SharedImage.picture(image, $0) }
-    case .firstFrameBeyondReceivedLimits: (try? Data(contentsOf: url)).flatMap(saveAnimImage).map(SharedImage.file)
-    case .unsupported: downsampleImage(at: url, to: maxSize).flatMap { image in saveImage(image).map { SharedImage.picture(image, $0) } }
-    case .refused: nil
+public func saveSharedImage(_ url: URL, maxSize: Int64, previewMaxSize: Int64, memoryMB: Int32) -> SharedImage? {
+    var still = false
+    let saved: SharedImage? = autoreleasepool {
+        func picture(_ image: UIImage, _ file: CryptoFile?) -> SharedImage? {
+            file.flatMap { file in resizeImageToStrSizeSync(image, maxDataSize: previewMaxSize).map { .picture($0, file) } }
+        }
+        switch decodeImage(ImageRequest(.pickedFile(url), maxWidth: Int(maxSize), maxHeight: Int(maxSize))) {
+        case .still: still = true; return nil
+        case let .animated(image), let .firstFrameOfAnimation(image): return picture(image, (try? Data(contentsOf: url)).flatMap(saveAnimImage))
+        case .firstFrameBeyondReceivedLimits: return (try? Data(contentsOf: url)).flatMap(saveAnimImage).map(SharedImage.file)
+        case .unsupported: return downsampleImage(at: url, to: maxSize).flatMap { picture($0, saveImage($0)) }
+        case .refused: return nil
+        }
+    }
+    guard still else { return saved }
+    return prepareImageFile(url, share: true, previewMaxSize: previewMaxSize, memoryMB: memoryMB).flatMap { prepared in
+        savePreparedImage(prepared.data).map { .picture(prepared.preview, $0) }
     }
 }
 

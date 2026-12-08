@@ -1,12 +1,17 @@
 package chat.simplex.app
 
 import androidx.compose.runtime.mutableStateOf
+import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.model.json
 import chat.simplex.common.platform.ImageFileType
 import chat.simplex.common.platform.MAX_PICTURE_SIZE
 import chat.simplex.common.platform.PREVIEW_PICTURE_SIZE
 import chat.simplex.common.platform.PictureKey
 import chat.simplex.common.platform.PictureSource
+import chat.simplex.common.platform.PreparedImageResult
+import chat.simplex.common.platform.appFilesDir
 import chat.simplex.common.platform.chatImageBmpHeader
+import chat.simplex.common.platform.chatImagePrepare
 import chat.simplex.common.platform.chatResizeImageFileUri
 import chat.simplex.common.platform.chatResizeImageUri
 import chat.simplex.common.platform.clipboardPictureFile
@@ -18,6 +23,8 @@ import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.processPickedMedia
 import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.UploadContent
+import chat.simplex.common.views.helpers.savePreparedImage
+import chat.simplex.common.views.helpers.savePreparedImageInTmp
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -32,11 +39,13 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
 import java.nio.file.Path
+import java.util.Base64
 import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -45,12 +54,14 @@ import kotlin.test.assertTrue
 class ImageFileTypeTest {
   private val resizeImageUri = chatResizeImageUri
   private val resizeImageFileUri = chatResizeImageFileUri
+  private val imagePrepare = chatImagePrepare
   private val imageBmpHeader = chatImageBmpHeader
 
   @AfterTest
   fun tearDown() {
     chatResizeImageUri = resizeImageUri
     chatResizeImageFileUri = resizeImageFileUri
+    chatImagePrepare = imagePrepare
     chatImageBmpHeader = imageBmpHeader
     AlertManager.shared.hideAllAlerts()
   }
@@ -140,35 +151,37 @@ class ImageFileTypeTest {
 
   @Test
   fun testPickedWebpOfOneFrameIsSentAsAnImage() = withFakeCoreImages { core ->
-    chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
+    preparedBy { _, maxSize -> "file preview $maxSize" }
     assertSentAsImage(core, fixtureFile("webp/lossless-alpha.webp").toURI(), "file preview 14000")
   }
 
   @Test
   fun testPickedDeflateTiffIsSentAsAnImageWithThePreviewOfTheCore() = withFakeCoreImages { core ->
     val preview = recordedPreview("tiff/deflate.tiff")
-    chatResizeImageFileUri = { _, _ -> preview }
+    preparedBy { _, _ -> preview }
     assertSentAsImage(core, fixtureFile("tiff/deflate.tiff").toURI(), preview)
   }
 
   @Test
   fun testPickedJpegAndPngAreSentAsImagesWithoutReadingTheirFrameCount() = withFakeCoreImages { core ->
-    val jpeg = fixtureFile("test.jpg").toURI()
-    val png = fixtureFile("logo-large-rgba.png").toURI()
-    chatResizeImageFileUri = { path, maxSize -> "file preview ${File(path).name} $maxSize" }
-    val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(jpeg, png))
+    val jpeg = fixtureFile("test.jpg")
+    val png = fixtureFile("logo-large-rgba.png")
+    val requests = preparedBy { path, maxSize -> "file preview ${File(path).name} $maxSize" }
+    val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(jpeg.toURI(), png.toURI()))
     assertEquals(listOf("file preview test.jpg 14000", "file preview logo-large-rgba.png 14000"), picked.images)
-    assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(jpeg), UploadContent.SimpleImage(png)), picked.content)
+    assertPreparedImages(listOf(jpeg.readBytes(), png.readBytes()), picked.content)
+    assertEquals(listOf(listOf(jpeg.path, "0", "261120", "14000", "0"), listOf(png.path, "0", "261120", "14000", "0")), requests)
     assertEquals(listOf(), core.opened.toList())
   }
 
   @Test
   fun testPickedFileWithTheTwoBytesOfTheJpegSignatureIsSentAsAnImageWithoutReadingItsFrameCount() = withFakeCoreImages { core ->
     withTempDir { dir ->
-      val jpeg = dir.fileUri("image.jpg", byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + ByteArray(10))
-      chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
+      val bytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + ByteArray(10)
+      val jpeg = dir.fileUri("image.jpg", bytes)
+      preparedBy { _, maxSize -> "file preview $maxSize" }
       val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(jpeg))
-      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(jpeg)), picked.content)
+      assertPreparedImages(listOf(bytes), picked.content)
       assertEquals(listOf(), core.opened.toList())
     }
   }
@@ -177,8 +190,44 @@ class ImageFileTypeTest {
   fun testPickedPictureThatIsRefusedIsNotAdded() = withFakeCoreImages {
     withTempDir { dir ->
       val png = dir.fileUri("image.png", encoded("png").copyOf(40))
-      chatResizeImageFileUri = { _, _ -> "" }
+      chatImagePrepare = { _, _, _, _, _ -> json.encodeToString(PreparedImageResult.serializer(), PreparedImageResult.Error("image does not fit")) }
       assertEquals(ComposePreview.NoPreview, pickedMedia(png))
+    }
+  }
+
+  @Test
+  fun testPickedPictureThatTheCoreDoesNotPrepareIsSentFromItsBitmap() = withFakeCoreImages {
+    withTempDir { dir ->
+      val jpeg = dir.fileUri("image.jpg", encoded("jpg"))
+      chatImagePrepare = { _, _, _, _, _ -> json.encodeToString(PreparedImageResult.serializer(), PreparedImageResult.Error("image does not fit")) }
+      val bitmapRequests = mutableListOf<Int>()
+      chatResizeImageUri = { _, maxSize -> bitmapRequests += maxSize; "bitmap preview" }
+      val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(jpeg))
+      assertEquals(listOf("bitmap preview"), picked.images)
+      assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(jpeg)), picked.content)
+      assertEquals(listOf(14000), bitmapRequests)
+    }
+  }
+
+  @Test
+  fun testPreparedPictureIsSavedAsItsBytes() {
+    val encrypt = appPrefs.privacyEncryptLocalFiles.get()
+    appPrefs.privacyEncryptLocalFiles.set(false)
+    try {
+      appFilesDir.mkdirs()
+      val png = encoded("png")
+      val prepared = assertNotNull(savePreparedImageInTmp(png))
+      val saved = assertNotNull(savePreparedImage(prepared))
+      val file = File(appFilesDir, saved.filePath)
+      try {
+        assertTrue(saved.filePath.endsWith(".png"))
+        assertContentEquals(png, file.readBytes())
+        assertFalse(File(prepared).exists())
+      } finally {
+        file.delete()
+      }
+    } finally {
+      appPrefs.privacyEncryptLocalFiles.set(encrypt)
     }
   }
 
@@ -227,7 +276,7 @@ class ImageFileTypeTest {
   fun testPastedWindowsBitmapIsSentAsAnImage() = withFakeCoreImages { core ->
     val bmp = encoded("bmp")
     chatImageBmpHeader = { bmp.copyOf(14) }
-    chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
+    preparedBy { _, maxSize -> "file preview $maxSize" }
     assertPastedAsImage(core, offeredAs("DIB", jdkWindowsBitmap(bmp.copyOfRange(14, bmp.size))), "file preview 14000")
   }
 
@@ -245,14 +294,14 @@ class ImageFileTypeTest {
 
   @Test
   fun testPastedTiffIsSentAsAnImage() = withFakeCoreImages { core ->
-    chatResizeImageFileUri = { _, maxSize -> "file preview $maxSize" }
+    preparedBy { _, maxSize -> "file preview $maxSize" }
     assertPastedAsImage(core, offeredAs("TIFF", fixtureFile("test.tiff").readBytes()), "file preview 14000")
   }
 
   @Test
   fun testPastedDeflateTiffIsSentAsAnImageWithThePreviewOfTheCore() = withFakeCoreImages { core ->
     val preview = recordedPreview("tiff/deflate.tiff")
-    chatResizeImageFileUri = { _, _ -> preview }
+    preparedBy { _, _ -> preview }
     assertPastedAsImage(core, offeredAs("TIFF", fixtureFile("tiff/deflate.tiff").readBytes()), preview)
   }
 
@@ -298,8 +347,29 @@ class ImageFileTypeTest {
   private fun assertSentAsImage(core: FakeCoreImages, uri: URI, preview: String) {
     val picked = assertIs<ComposePreview.MediaPreview>(pickedMedia(uri))
     assertEquals(listOf(preview), picked.images)
-    assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(uri)), picked.content)
+    assertPreparedImages(listOf(File(uri).readBytes()), picked.content)
     assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(uri)), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+  }
+
+  private fun preparedBy(preview: (String, Int) -> String): List<List<String>> {
+    val requests = mutableListOf<List<String>>()
+    chatImagePrepare = { path, share, maxSize, previewMaxSize, memoryMB ->
+      requests += listOf(path, "$share", "$maxSize", "$previewMaxSize", "$memoryMB")
+      val image = Base64.getEncoder().encodeToString(File(path).readBytes())
+      json.encodeToString(PreparedImageResult.serializer(), PreparedImageResult.Result(image, preview(path, previewMaxSize)))
+    }
+    return requests
+  }
+
+  private fun assertPreparedImages(bytes: List<ByteArray>, content: List<UploadContent>) {
+    try {
+      assertEquals(bytes.size, content.size)
+      bytes.zip(content).forEach { (expected, uploaded) ->
+        assertContentEquals(expected, File(assertIs<UploadContent.PreparedImage>(uploaded).uri).readBytes())
+      }
+    } finally {
+      content.forEach { if (it is UploadContent.PreparedImage) File(it.uri).delete() }
+    }
   }
 
   private fun transferable(vararg offered: Pair<DataFlavor, () -> Any>): Transferable = object : Transferable {

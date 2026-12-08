@@ -256,8 +256,7 @@ final class SnapshotTests: XCTestCase {
             defer { try? FileManager.default.removeItem(at: url) }
             var shared: SharedImage?
             let memory = footprintPeak {
-                shared = saveSharedImage(url, maxSize: 2000)
-                if case let .picture(image, _)? = shared { _ = resizeImageToStrSizeSync(image, maxDataSize: 14000) }
+                shared = saveSharedImage(url, maxSize: 2000, previewMaxSize: 14000, memoryMB: 0)
             }
             if case let .picture(_, file)? = shared { try? FileManager.default.removeItem(at: getAppFilePath(file.filePath)) }
             XCTAssertNotNil(shared, name)

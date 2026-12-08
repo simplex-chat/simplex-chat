@@ -97,6 +97,9 @@ actual fun resizeImageFileUri(uri: URI, maxSize: Int): String =
 actual fun resizeImageFileData(uri: URI, maxSize: Int): String =
   imageFileDescriptor(uri)?.let { chatResizeImageFd(it, maxSize, -1) } ?: ""
 
+actual fun prepareImageFileJson(uri: URI, maxSize: Int, previewMaxSize: Int): String =
+  imageFileDescriptor(uri)?.let { chatImagePrepareFd(it, 0, maxSize, previewMaxSize, 0) } ?: ""
+
 private fun imageFileDescriptor(uri: URI): Int? =
   try {
     androidAppContext.contentResolver.openFileDescriptor(uri.toUri(), "r")?.detachFd()

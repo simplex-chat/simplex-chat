@@ -59,6 +59,9 @@ external fun chatImageNextFramePixels(image: Long, pixels: Long, rowBytes: Int, 
 @JvmName("chatImageClose") external fun nativeChatImageClose(image: Long)
 @JvmName("chatImageBmpHeader") external fun nativeChatImageBmpHeader(dib: ByteArray): ByteArray
 var chatImageBmpHeader: (ByteArray) -> ByteArray = ::nativeChatImageBmpHeader
+@JvmName("chatImagePrepare") external fun nativeChatImagePrepare(path: String, share: Int, maxSize: Int, previewMaxSize: Int, memoryMB: Int): String
+external fun chatImagePrepareFd(fd: Int, share: Int, maxSize: Int, previewMaxSize: Int, memoryMB: Int): String
+var chatImagePrepare: (String, Int, Int, Int, Int) -> String = ::nativeChatImagePrepare
 
 // the code in core's canonical form (prefix and 20 characters, no separators), or null when core rejects it.
 // The check character is verified by core via FFI, not re-implemented here, so the two cannot disagree.
