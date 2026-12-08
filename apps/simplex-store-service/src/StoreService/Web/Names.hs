@@ -15,7 +15,7 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.ByteString.Lazy as LB
 import Data.Either (isRight)
-import Data.Int (Int32, Int64)
+import Data.Int (Int64)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -85,7 +85,7 @@ namesApp http routes req respond = serve <$> routes (pathInfo req)
     serve Route {rMethod, rLimit, rHandler} =
       only rMethod req respond $ limitedWith (refusalResponse . NRRateLimited) http rLimit req respond $ rHandler req respond
 
-data NameCheck = NameCheck {ncLabel :: Text, ncWallet :: Address, ncDeclaration :: Int32}
+data NameCheck = NameCheck {ncLabel :: Text, ncWallet :: Address, ncDeclaration :: DeclarationVersion}
 
 data NameCheckAnswer = NameCheckAnswer {ncaUnavailable :: Bool, ncaWalletRefused :: Bool}
 
@@ -99,7 +99,8 @@ nameCheckApp http OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeNow, oeUn
   _ -> only "POST" req answer $ limited http nameCheckLimit req answer $ do
     body <- readBoundedBody maxBodyBytes req
     case body >>= J.decode of
-      Just NameCheck {ncLabel, ncWallet, ncDeclaration} | ncDeclaration >= 1 -> do
+      Nothing -> answer badRequest
+      Just NameCheck {ncLabel, ncWallet, ncDeclaration} -> do
         unavailable <- if T.length ncLabel > maxNameLength then pure True else listedOrHeld ncLabel
         let recorded = not unavailable && isRight (validLabel nTLD ncLabel)
         walletRefused <-
@@ -107,7 +108,6 @@ nameCheckApp http OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeNow, oeUn
             Listed _ -> pure True
             Screened listsAt -> False <$ when recorded (oeNow >>= \now -> withTransaction oeStore $ \db -> recordNameCheck db ncWallet ncLabel ncDeclaration listsAt now)
         answer $ jsonResponse status200 NameCheckAnswer {ncaUnavailable = unavailable, ncaWalletRefused = walletRefused}
-      _ -> answer badRequest
   where
     dappOrigin = "https://app.simplex.domains"
     answer = respond . mapResponseHeaders (("Access-Control-Allow-Origin", dappOrigin) :)

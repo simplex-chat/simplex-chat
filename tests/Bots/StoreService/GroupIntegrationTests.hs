@@ -449,8 +449,7 @@ testNameCheck ps@TestParams {tmpPath} = do
             undeclared,
             checkBody "alicebakery" "0x11" 1,
             checkBody "alicebakery" "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed" 1,
-            checkBody "alicebakery" unlistedWallet 0,
-            checkBody "alicebakery" unlistedWallet 2147483648
+            checkBody "alicebakery" unlistedWallet 0
           ]
     forM_ malformedBodies $ \body ->
       (body,) . answerOf <$> post 22 body `shouldReturn` (body, refusedWith 400 "bad_request")

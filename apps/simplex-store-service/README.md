@@ -1330,8 +1330,8 @@ Content-Type: text/plain
 {"label": "alicebakery", "wallet": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "declaration": 1}
 ```
 
-`wallet` is the name's owner, and `declaration` the version, from 1 to 2147483647, of the sanctions
-restrictions text the buyer accepted. It answers `200 {"unavailable": true, "walletRefused": false}`, with `unavailable` true
+`wallet` is the name's owner, and `declaration` the version, 1 or more, of the sanctions restrictions text
+the buyer accepted. It answers `200 {"unavailable": true, "walletRefused": false}`, with `unavailable` true
 for a label that an order would refuse by the list, for one that a paid order here holds, as an order's
 check and the search's `taken` find it, and for one over 63 characters. A paid order holds its label from
 its payment until it is registered, taken, ended or cancelled on a reversal of its payment, or its month

@@ -159,7 +159,7 @@ import Data.Aeson (ToJSON (toJSON))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import Data.ByteString (ByteString)
-import Data.Int (Int32, Int64)
+import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (isJust, isNothing, listToMaybe)
@@ -1226,7 +1226,7 @@ labelHolder db lh =
   maybeFirstRow (RegistrationId . fromOnly) $
     DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE label_hash = ? AND live = 1 AND phase NOT IN (?,?) LIMIT 1") (lh, PWaiting, PUnpaid)
 
-recordNameCheck :: DB.Connection -> Address -> Text -> Int32 -> Maybe UTCTime -> UTCTime -> IO ()
+recordNameCheck :: DB.Connection -> Address -> Text -> DeclarationVersion -> Maybe UTCTime -> UTCTime -> IO ()
 recordNameCheck db wallet label declaration listsAt now =
   DB.execute
     db
