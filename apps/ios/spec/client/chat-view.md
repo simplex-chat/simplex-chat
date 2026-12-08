@@ -466,7 +466,26 @@ MarkdownBlocksView    all gaps have zero width: the column is as wide as its wid
 emoji                 EmojiItemView: 0 above, terminalCardBottomGap below; MessageLastLine
                       FramedItemView: terminalCardTopGap above, terminalCardBottomGap below; MessageLastLine
 voice                 CIVoiceView: received layout for both directions, 0 above, terminalCardBottomGap below
-                      FramedCIVoiceView: terminalCardTopGap above, 0 below, player background
+                      slider 8pt after the time on the line of the controls,
+                      under them when less than 44pt remains beside them;
+                      then the stopped row keeps the slider's 44pt line too (VoiceControlsLayout keepsSliderLine,
+                      iOS 16 and later); with the time hidden it decides with the width of the speed's box
+                      and the caption space that the meta takes while playing (hasMetaGrowth); bubbles keep none
+                      while playing or paused mid-way (VoiceMessagePlaybackState.inProgress):
+                      PlaybackSpeedButton in the meta in place of the time, on its line (TerminalVoiceMeta),
+                      after the status, edited mark and timer (CIMetaView timestampReplaced) and one caption space,
+                      at the start of the time's box, as wide as the time (PlaybackSpeedButton reserve);
+                      a wider speed extends past the box into the padding after the meta, never truncated;
+                      with the time hidden: one caption space before the status, edited mark and timer,
+                      at the end of a box as wide as the widest speed (AllPlaybackSpeeds, SpeedBeforeMeta),
+                      so that they keep their places
+                      FramedCIVoiceView: terminalCardTopGap above, 0 below, player background;
+                      without text (a reply or a forwarded message)
+                      the speed in the meta of FramedItemView as in CIVoiceView (TerminalVoiceMeta);
+                      with the time hidden that meta keeps the speed's box while stopped too (keepsWidth),
+                      so that the quote and the header keep their width when playback starts;
+                      with text no speed (bubbles: the speed 7pt before the meta of a framed voice message without text,
+                      which leaves out its invisible status spacer: CIMetaView statusSpacer)
                       VoiceMessagePlayer circle in the quote colour (chatItemFrameContextColor); classic: the bubble colour
 files                 CIFileView: 0 above, icon without top padding; FramedItemView: terminalCardTopGap above
 events                terminalEventPadding: chatItemTextPadding at the sides, 0 above and below; line box, line limit removed

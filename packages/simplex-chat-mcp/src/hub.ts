@@ -5,15 +5,15 @@ import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Action, Actions, HostTexts, Mode, NewAction, PlanAction, QuestionAction, ToolError, isDecided, maxPending} from "./actions"
 import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardText, journalPath, workflowAgentTranscript} from "./agents"
-import {AccountReader, TranscriptReader, TranscriptState, lastUsage} from "./claude-code"
+import {AccountReader, TranscriptReader, TranscriptState, lastApiError, lastUsage} from "./claude-code"
 import {Config} from "./config"
 import {Control, GoalCommand, canSend, controlDataOf, createGroup, isControlEvent, isGroupMessage, maxGoal, parseCommand, parseGoal, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
 import {openCore} from "./core"
 import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile} from "./files"
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
-import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, getChat, isLive, nextChange, quoteLine, small, storedName, toReplyTo, validName} from "./messages"
-import {AgentEvent, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
+import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, firstLine, getChat, isLive, liveLineMs, nextChange, quoteLine, shortened, small, storedName, teammateStopLine, toReplyTo, usageLimit, validName, viewName} from "./messages"
+import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
 import {Machine, limitParts, machineParts, machineState} from "./status-line"
 import {AgentTools, GoalReport, ToolName, featureOff, fitsMessage, maxMessageLength, ownerOf, refusedFeature, sessionKey} from "./tools"
@@ -47,8 +47,6 @@ const reactionEmoji = ["👍", "👎", "😀", "😂", "😢", "❤", "🚀", "�
 const unsupportedReaction = "This reaction is not supported."
 const noteRefused = "Claude's note was not posted"
 const maxFinished = 100
-// spec: spec/api.md#session-groups
-const liveLineMs = 23 * 3_600_000
 // spec: spec/api.md#session-groups
 const stepCheckMs = 60_000
 // spec: spec/architecture.md#hub-constants
@@ -500,25 +498,96 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-readagents
-  private onAgents(agent: AgentEvent | undefined, task: TaskEnd | undefined, workflow: WorkflowRun | undefined): boolean {
+  private onAgents(event: AgentEvent | undefined, task: TaskEnd | undefined, workflow: WorkflowRun | undefined, at: number): boolean {
     const now = Date.now()
     if (workflow !== undefined) this.postCard(this.agents.workflow(workflow, now))
-    if (agent !== undefined && "start" in agent) this.postCard(this.agents.start(agent.id, agent.start, now))
-    if (agent !== undefined && "step" in agent) this.agents.step(agent.id, agent.step, now)
-    if (agent !== undefined && "report" in agent) this.agents.report(agent.id, agent.report)
-    const stopped = agent !== undefined && "stop" in agent ? this.agents.stop(agent.id, agent.stop, now) : undefined
-    if (stopped !== undefined) void this.showCard(stopped, now)
-    const ended = task === undefined ? undefined : this.agents.task(task, now)
+    if (event !== undefined) this.onAgent(event, at, now)
+    const ended = task === undefined ? undefined : this.agents.task(task, at)
     if (ended?.kind === "workflow") void this.readWorkflow(ended).then(() => this.showCard(ended, Date.now()))
     else if (ended !== undefined) void this.showCard(ended, now)
     return ended !== undefined
   }
 
   // spec: spec/architecture.md#hub-session-readagents
+  private onAgent(event: AgentEvent, at: number, now: number): void {
+    const {id, agent} = event
+    const ends = "stop" in event || "shutdown" in event
+    const card = agent.role !== "subagent" || "start" in event || !this.agents.has(id) ? this.agents.start(id, agent, at, ends) : undefined
+    if (card !== undefined && card.item === undefined) this.postCard(card)
+    const shown = this.changeAgent(event, at) ?? card
+    if (shown !== undefined) void this.showCard(shown, now)
+  }
+
+  // spec: spec/architecture.md#hub-session-readagents
+  private changeAgent(event: AgentEvent, at: number): Agent | undefined {
+    const {id, agent} = event
+    if ("start" in event) return undefined
+    if ("step" in event) {
+      this.agents.step(id, event.step, at)
+      return undefined
+    }
+    if ("report" in event) {
+      this.postMarked(id, event.report)
+      this.agents.report(id, event.report)
+      return undefined
+    }
+    if ("message" in event) {
+      const {toAgent} = event.message
+      if (agent.role !== "subagent" && toAgent !== undefined) this.postBetween(agent.name, toAgent, event.message)
+      else this.postMarked(id, event.message.text)
+      return undefined
+    }
+    if ("shutdown" in event) return this.agents.shutdown(id, at)
+    if (event.error !== undefined && agent.role === "teammate") return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
+    if (!this.agents.repeats(id, event.stop)) this.postMarked(id, event.stop)
+    return this.agents.stop(id, event.stop, at)
+  }
+
+  // spec: spec/architecture.md#hub-session-readagents
+  private stopAtError(id: string, name: string, reason: string, error: string, at: number): Agent | undefined {
+    if (error !== usageLimit) return this.agents.fail(id, reason, at)
+    const stopped = this.agents.stop(id, "", at)
+    if (stopped === undefined || stopped.alerted === true) return stopped
+    stopped.alerted = true
+    this.post([{text: small(teammateStopLine(name, reason)), priority: 1}]).catch(error => this.postRefusal(error, noteRefused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
+    return stopped
+  }
+
+  // spec: spec/architecture.md#hub-session-readagents
+  private async failTeammate({name, reason}: TeammateFailure, at: number): Promise<Agent | undefined> {
+    const teammate = this.agents.named(name)
+    if (teammate?.role !== "teammate") return undefined
+    if (teammate.run.state === "ended" && teammate.run.end.status === "failed") return teammate
+    const error = await lastApiError(teammate.transcript)
+    if (error === usageLimit) {
+      if (teammate.alerted === true) return teammate
+      teammate.alerted = true
+      return undefined
+    }
+    const failed = this.agents.fail(teammate.id, reason, at)
+    if (failed !== undefined) void this.showCard(failed, Date.now())
+    return error === undefined ? undefined : failed
+  }
+
+  // spec: spec/architecture.md#hub-session-readagents
+  private postMarked(id: string, text: string): void {
+    const said = this.agents.newText(id, text)
+    if (said === undefined) return
+    const mark = `*@${viewName(said.name)}:* `
+    this.post(textParts(text, undefined, mark).map(part => ({text: `${mark}${part}`, priority: -1}))).catch(error => this.postRefusal(error, textLines.refused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
+  }
+
+  // spec: spec/architecture.md#hub-session-readagents
+  private postBetween(from: string, to: string, {text, summary}: AgentMessage): void {
+    const line = small(`@${viewName(from)} → @${viewName(to)}: ${shortened(firstLine(summary || text))}`)
+    this.post([{text: line, priority: -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
+  }
+
+  // spec: spec/architecture.md#hub-session-readagents
   private async readAgents(): Promise<void> {
     await Promise.all(this.agents.live().map(card => (card.kind === "agent" ? this.readAgent(card) : this.readWorkflow(card))))
     const now = Date.now()
-    for (const card of this.agents.live()) if (now - card.postedAt >= liveLineMs) card.end = {status: "stopped", at: now}
+    for (const card of this.agents.live()) if (now - card.postedAt >= liveLineMs) card.run = {state: "ended", end: {status: "stopped", at: now}}
     for (const card of this.agents.all()) void this.showCard(card, now)
   }
 
@@ -556,12 +625,12 @@ export class Session {
   // spec: spec/architecture.md#hub-session-readagents
   private showCard(card: Card, now: number): Promise<unknown> | undefined {
     const text = cardText(card, now)
-    const live = card.end === undefined
+    const live = card.run.state !== "ended"
     if (card.item === undefined || text === card.sent || (live && now - card.sentAt < cardEditMs)) return undefined
     card.sent = text
     card.sentAt = now
     card.item = card.item.then(async itemId => {
-      if (itemId !== undefined) await this.updateItem(itemId, text, live, -1, true).catch(error => logError(`agents of session ${this.number}`, error))
+      if (itemId !== undefined) await this.updateItem(itemId, text, live, -1, card.run.state !== "idle").catch(error => logError(`agents of session ${this.number}`, error))
       return itemId
     })
     return card.item
@@ -764,8 +833,8 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-turn
-  async turn({at, prompt, typed, note, alert, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, monitor, failure, waiting}: TurnRequest): Promise<void> {
-    const owned = this.onAgents(agent, task, workflow)
+  async turn({at, prompt, typed, note, alert, peer, teammateFailure, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, monitor, failure, waiting}: TurnRequest): Promise<void> {
+    const owned = this.onAgents(agent, task, workflow, at ?? Date.now())
     if (monitor !== undefined) this.onMonitor(monitor, at ?? Date.now())
     if (compacted === true) this.resendGoal()
     const startsTurn = prompt !== undefined && midTurn !== true
@@ -803,7 +872,8 @@ export class Session {
       if (switches.length > 0) await this.post(switches).catch(error => this.postRefusal(error, noteRefused, featureOff))
       if (text !== undefined) this.text(text, at ?? Date.now())
       if (step !== undefined) await this.step(step, at ?? Date.now())
-      if (note !== undefined && (!owned || alert === true)) await this.post([{text: note, priority: alert === true ? 1 : -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
+      const shown = teammateFailure === undefined ? undefined : await this.failTeammate(teammateFailure, at ?? Date.now())
+      if (note !== undefined && shown === undefined && (!owned || alert === true) && (peer === undefined || this.agents.named(peer) === undefined)) await this.post([{text: note, priority: alert === true ? 1 : -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
       const typedPrompt = prompt !== undefined && typed !== false && prompt.replace(channelPrompt, "").trim() !== "" && matched.length === 0 && parseCommand(prompt) === undefined
       const userPost = typedPrompt ? this.hub.user?.post(this.number, textParts(prompt)).catch(error => this.postRefusal(error, "User's prompt was not posted", notAllowedForUser)) : undefined
       if (startsTurn && (typedPrompt || matched.length > 0) && (at ?? Date.now()) >= this.answeredAt) {
@@ -954,7 +1024,7 @@ export class Session {
       this.saveGoal({...fields, state: "paused", resend: goal.resend})
       return this.goalLine(goal, goalPausedLine, 1)
     }
-    const held = this.agents.live().length > 0
+    const held = this.agents.working().length > 0
     this.saveGoal({...goal, turns: fields.turns, answersWithoutTools, reminder: held ? undefined : {state: "due", checkIns: reminder?.checkIns ?? 0, answeredAt: this.answeredAt}})
   }
 
@@ -1825,7 +1895,7 @@ export class Hub implements SessionGroups {
 function failureLine({error, text, autoContinue, menu}: Failure): string {
   const lifted = "Send a message here when the limit is lifted."
   const menuLine = "Claude Code shows its usage menu in its terminal. It holds messages from this group until someone closes the menu there."
-  const next = error === "rate_limit"
+  const next = error === usageLimit
     ? autoContinue ? "Claude Code continues by itself at the reset. When the limit is lifted earlier, send a message here." : menu ? `${lifted}\n${menuLine}` : lifted
     : error === "authentication_failed" ? "Sign in again in a terminal on this computer, with `/login` in Claude Code or with `claude auth login`, then send a message here." : "Send a message here to try again."
   return `⛔ Claude Code stopped: ${text === "" ? error : text}\n${next}`
@@ -1895,12 +1965,12 @@ function notRunningLine(names: string[], shown: number): string {
 }
 
 // spec: spec/architecture.md#hub-textparts
-function textParts(text: string, quote?: Parameters<typeof fitsMessage>[2]): string[] {
+function textParts(text: string, quote?: Parameters<typeof fitsMessage>[2], mark = ""): string[] {
   const chars = [...text]
   const parts: string[] = []
   let start = 0
   do {
-    const fits = (end: number): boolean => fitsMessage({type: "text", text: chars.slice(start, end).join("")}, undefined, parts.length === 0 ? quote : undefined)
+    const fits = (end: number): boolean => fitsMessage({type: "text", text: mark + chars.slice(start, end).join("")}, undefined, parts.length === 0 ? quote : undefined)
     let low = start + 1
     let high = Math.min(chars.length, start + maxMessageLength)
     while (low < high) {
