@@ -32,7 +32,7 @@ accepted. The owner is screened as in plans/2026-12-06-wallet-screening (U3, R3,
 | `200 {..., "walletRefused": true}` | the owner's 20-byte hash is in `[sanctions] addresses_file`; the check is not recorded |
 | `200 {..., "walletRefused": false}` | any other owner; the check of an available, valid label is recorded once per owner, label and declaration, with the lists' read time and the time of its first check |
 | `403 {"type": "forbidden"}` | the request has an `Origin` other than `https://app.simplex.domains`; answered before the method and the limit |
-| `400 {"type": "bad_request"}` | the body is over 8192 bytes, is not a JSON object, its `label` is not a string, its `wallet` not an address, or its `declaration` not an integer of 1 or more |
+| `400 {"type": "bad_request"}` | the body is over 8192 bytes, is not a JSON object, its `label` is not a string, its `wallet` not an address, or its `declaration` not an integer from 1 to 2147483647 |
 | `405 {"type": "method_not_allowed"}` | another method |
 | `429 {"type": "rate_limited", "retryAfter": <seconds>}` | over the limit `check`, 60 a minute per client network |
 | `404 {"type": "not_found"}` | a service without `[names]` |
@@ -110,4 +110,4 @@ StoreService.Web.Server
 | 60 requests with another `Origin` refused 403, the network's next check answered; the pages' `Origin` answered | GroupIntegrationTests |
 | a listed label free while `unavailable_file` is unset; 404 without `[names]`; the route in the table of limits | GroupIntegrationTests |
 | the label of an unpaid order free, of a paid order unavailable, also in capitals, and free again once its month ends | GroupIntegrationTests |
-| a listed owner refused, with a free and an unavailable label, in checksum and lower case, and listed for another chain under the same hash; an unlisted owner's checks of an available, valid label recorded once per label and declaration with the lists' read time, keeping the first check's time; an unavailable or invalid label and a listed owner's checks not recorded; a body without an owner or a declaration, a malformed owner, a wrong checksum and declaration 0 refused 400; the owner absent from the log; a listed owner not refused without `[sanctions]` | GroupIntegrationTests |
+| a listed owner refused, with a free and an unavailable label, in checksum and lower case, and listed for another chain under the same hash; an unlisted owner's checks of an available, valid label recorded once per label and declaration with the lists' read time, keeping the first check's time; an unavailable or invalid label and a listed owner's checks not recorded; a body without an owner or a declaration, a malformed owner, a wrong checksum, declaration 0 and 2^31 refused 400; the owner absent from the log; a listed owner not refused without `[sanctions]` | GroupIntegrationTests |
