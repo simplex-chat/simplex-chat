@@ -24,7 +24,7 @@ export const maxGoal = 4_000
 // spec: spec/architecture.md#control-parsegoal
 const clearWords = ["clear", "stop", "off", "reset", "none", "cancel"]
 // spec: spec/architecture.md#control-leadingnames
-const leadingNamesPattern = /^\s*(?:@(?:'[^'\n]+'|[^\s,:@']+)(?:[,:]?\s+|[,:](?=@)|[,:]?$))+/
+const leadingNamesPattern = /^\s*(?:@(?:'[^'\n]+'\p{P}*|[^\s,:@']+)(?:[,:]?\s+|[,:](?=@)|[,:]?$))+/u
 // spec: spec/architecture.md#control-leadingnames
 const leadingName = /@(?:'([^'\n]+)'|([^\s,:@']+))/g
 // spec: spec/architecture.md#control-leadingnames
