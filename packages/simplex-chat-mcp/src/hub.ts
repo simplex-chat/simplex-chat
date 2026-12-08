@@ -12,7 +12,7 @@ import {openCore} from "./core"
 import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile} from "./files"
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
-import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, getChat, isLive, nextChange, quoteLine, small, storedName, toReplyTo, validName} from "./messages"
+import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, getChat, isLive, liveLineMs, nextChange, quoteLine, small, storedName, toReplyTo, validName} from "./messages"
 import {AgentEvent, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
 import {Machine, limitParts, machineParts, machineState} from "./status-line"
@@ -47,8 +47,6 @@ const reactionEmoji = ["👍", "👎", "😀", "😂", "😢", "❤", "🚀", "�
 const unsupportedReaction = "This reaction is not supported."
 const noteRefused = "Claude's note was not posted"
 const maxFinished = 100
-// spec: spec/api.md#session-groups
-const liveLineMs = 23 * 3_600_000
 // spec: spec/api.md#session-groups
 const stepCheckMs = 60_000
 // spec: spec/architecture.md#hub-constants
@@ -463,15 +461,22 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-readagents
-  private onAgents(agent: AgentEvent | undefined, task: TaskEnd | undefined, workflow: WorkflowRun | undefined): boolean {
+  private onAgents(event: AgentEvent | undefined, task: TaskEnd | undefined, workflow: WorkflowRun | undefined, at: number): boolean {
     const now = Date.now()
     if (workflow !== undefined) this.postCard(this.agents.workflow(workflow, now))
-    if (agent !== undefined && "start" in agent) this.postCard(this.agents.start(agent.id, agent.start, now))
-    if (agent !== undefined && "step" in agent) this.agents.step(agent.id, agent.step, now)
-    if (agent !== undefined && "report" in agent) this.agents.report(agent.id, agent.report)
-    const stopped = agent !== undefined && "stop" in agent ? this.agents.stop(agent.id, agent.stop, now) : undefined
-    if (stopped !== undefined) void this.showCard(stopped, now)
-    const ended = task === undefined ? undefined : this.agents.task(task, now)
+    if (event !== undefined) {
+      const {id, agent} = event
+      if ("start" in event || !this.agents.has(id) || (agent.role !== "subagent" && !("stop" in event))) {
+        const card = this.agents.start(id, agent, at)
+        if (card.item === undefined) this.postCard(card)
+        else void this.showCard(card, now)
+      }
+      if ("step" in event) this.agents.step(id, event.step, at)
+      if ("report" in event) this.agents.report(id, event.report)
+      const stopped = "stop" in event ? this.agents.stop(id, event.stop, at) : undefined
+      if (stopped !== undefined) void this.showCard(stopped, now)
+    }
+    const ended = task === undefined ? undefined : this.agents.task(task, at)
     if (ended?.kind === "workflow") void this.readWorkflow(ended).then(() => this.showCard(ended, Date.now()))
     else if (ended !== undefined) void this.showCard(ended, now)
     return ended !== undefined
@@ -481,7 +486,7 @@ export class Session {
   private async readAgents(): Promise<void> {
     await Promise.all(this.agents.live().map(card => (card.kind === "agent" ? this.readAgent(card) : this.readWorkflow(card))))
     const now = Date.now()
-    for (const card of this.agents.live()) if (now - card.postedAt >= liveLineMs) card.end = {status: "stopped", at: now}
+    for (const card of this.agents.live()) if (now - card.postedAt >= liveLineMs) card.run = {state: "ended", end: {status: "stopped", at: now}}
     for (const card of this.agents.all()) void this.showCard(card, now)
   }
 
@@ -519,12 +524,12 @@ export class Session {
   // spec: spec/architecture.md#hub-session-readagents
   private showCard(card: Card, now: number): Promise<unknown> | undefined {
     const text = cardText(card, now)
-    const live = card.end === undefined
+    const live = card.run.state !== "ended"
     if (card.item === undefined || text === card.sent || (live && now - card.sentAt < cardEditMs)) return undefined
     card.sent = text
     card.sentAt = now
     card.item = card.item.then(async itemId => {
-      if (itemId !== undefined) await this.updateItem(itemId, text, live, -1, true).catch(error => logError(`agents of session ${this.number}`, error))
+      if (itemId !== undefined) await this.updateItem(itemId, text, live, -1, card.run.state !== "idle").catch(error => logError(`agents of session ${this.number}`, error))
       return itemId
     })
     return card.item
@@ -728,7 +733,7 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-turn
   async turn({at, prompt, typed, note, alert, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, failure, waiting}: TurnRequest): Promise<void> {
-    const owned = this.onAgents(agent, task, workflow)
+    const owned = this.onAgents(agent, task, workflow, at ?? Date.now())
     if (compacted === true) this.resendGoal()
     const startsTurn = prompt !== undefined && midTurn !== true
     if (answer !== undefined) this.failedText = undefined
@@ -915,7 +920,7 @@ export class Session {
       this.saveGoal({...fields, state: "paused", resend: goal.resend})
       return this.goalLine(goal, goalPausedLine, 1)
     }
-    const held = this.agents.live().length > 0
+    const held = this.agents.working().length > 0
     this.saveGoal({...goal, turns: fields.turns, answersWithoutTools, reminder: held ? undefined : {state: "due", checkIns: reminder?.checkIns ?? 0, answeredAt: this.answeredAt}})
   }
 

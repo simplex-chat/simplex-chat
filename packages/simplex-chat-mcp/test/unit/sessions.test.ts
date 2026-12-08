@@ -3009,7 +3009,7 @@ describe("goals", () => {
     const chat = new FakeChat()
     const {hub, session, lines, send, remind} = await goalSession(chat)
     await send(message(40, "/goal Fix the build"))
-    await session.turn({id: id1, agent: {id: "a1", start: {type: "Explore", description: "Find the tests", toolUse: "toolu_1", transcript: join(root, "a1.jsonl")}}})
+    await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "Find the tests", toolUse: "toolu_1", transcript: join(root, "a1.jsonl")}, start: true}})
     await session.turn({id: id1, workflow: {toolUse: "toolu_2", run: "r1", name: "review", folder: root}})
     await session.turn({id: id1, answer: "Started both.", toolUses: 2})
     await session.turn({id: id1, task: {toolUse: "toolu_1", status: "completed"}})
@@ -3018,6 +3018,21 @@ describe("goals", () => {
     expect(lines).toHaveLength(1)
     await session.turn({id: id1, task: {toolUse: "toolu_2", status: "completed"}})
     await session.turn({id: id1, answer: "The workflow ended.", toolUses: 0})
+    await remind()
+    expect(lines[1].prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
+  })
+
+  it("sends no reminder after an answer while a teammate works, and one after the next answer once it is idle", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    const reviewer = {role: "teammate" as const, name: "reviewer", description: "Review the diff", transcript: join(root, "t1.jsonl")}
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, start: true}})
+    await session.turn({id: id1, answer: "Started reviewer.", toolUses: 1})
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
+    await session.turn({id: id1, answer: "reviewer is idle.", toolUses: 0})
     await remind()
     expect(lines[1].prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
   })
@@ -3820,9 +3835,10 @@ describe("Main group", () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const session = await openSession(hub, id1, stored(1, "one"))
-    await session.turn({id: id1, agent: {id: "a1", start: {type: "Explore", description: "find callers", toolUse: "toolu_1", transcript: join(root, "agent-a1.jsonl")}}})
+    const agent = {role: "subagent" as const, type: "Explore", description: "find callers", toolUse: "toolu_1", transcript: join(root, "agent-a1.jsonl")}
+    await session.turn({id: id1, agent: {id: "a1", agent, start: true}})
     expect(chat.sent.at(-1)).toMatchObject({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text: "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!"}, priority: -1}]})
-    await session.turn({id: id1, agent: {id: "a1", stop: "Found 6 callers."}})
+    await session.turn({id: id1, agent: {id: "a1", agent, stop: "Found 6 callers.\nThey are in hub.ts."}})
     await session.turn({id: id1, prompt: "<task-notification>…</task-notification>", typed: false, note: "!- ✅ Agent finished!", task: {toolUse: "toolu_1", status: "completed", tokens: 61_500, steps: 22, ms: 160_000}})
     await until(() => chat.updates.length === 2)
     expect([chat.updates, sentTo(chat, 20).filter(text => text.includes("finished"))]).toEqual([[{chatId: 20, itemId: chat.nextItemId - 1, text: "!- 🤖 Explore · find callers · ✅ 0:00 · 0 steps!\n!- Found 6 callers.!"}, {chatId: 20, itemId: chat.nextItemId - 1, text: "!- 🤖 Explore · find callers · ✅ 2:40 · 22 steps · 61.5k tokens!\n!- Found 6 callers.!"}], []])
@@ -3834,7 +3850,7 @@ describe("Main group", () => {
     const hub = await hubWith(chat)
     const session = await openSession(hub, id1, stored(1, "one"))
     session.onLine = () => undefined
-    await session.turn({id: id1, agent: {id: "a1", start: {type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}}})
+    await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}, start: true}})
     await hub.showSessions()
     expect(sentTo(chat, 10).at(-2)).toBe("▶️ 1 · one: running\n🤖 1 agent working")
     await session.endLive()
@@ -3845,7 +3861,7 @@ describe("Main group", () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const session = await openSession(hub, id1, stored(1, "one"))
-    await session.turn({id: id1, agent: {id: "a1", start: {type: "Plan", description: "Plan the asMember switch", toolUse: "toolu_1", transcript: join(root, "agent-a1.jsonl")}}})
+    await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Plan", description: "Plan the asMember switch", toolUse: "toolu_1", transcript: join(root, "agent-a1.jsonl")}, start: true}})
     const agent = "!- ⛔ Agent \"Plan the asMember switch\" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)!"
     const teammate = "!- ⛔ Teammate \"wasm-sandbox\" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)!"
     await session.turn({id: id1, prompt: "<task-notification>…</task-notification>", typed: false, note: agent, alert: true, task: {toolUse: "toolu_1", status: "failed"}})
@@ -3926,6 +3942,46 @@ describe("Main group", () => {
     expect(chat.removed).toEqual([])
     expect(chat.roles).toEqual([])
     expect(chat.invitations.filter(({groupId}) => groupId === 20)).toHaveLength(3)
+  })
+})
+
+describe("named agents", () => {
+  const reviewer = {role: "teammate" as const, name: "reviewer", description: "Review the diff", transcript: "/t/agent-t1.jsonl"}
+  const mapper = {role: "named" as const, name: "a2a-plan", description: "Plan the protocol", toolUse: "toolu_9", transcript: "/t/agent-n1.jsonl"}
+
+  it("posts the progress message of an agent at the first event of an ID without a card, as after a restart of the service: a teammate's stop, titled @NAME, and a subagent's step", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
+    await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}, step: {id: "s1", text: "📖 Read hub.ts"}}})
+    expect(chat.sent.slice(-2)).toMatchObject(["!- 🤖 @reviewer · Review the diff!\n!- 0 steps · 0:00!", "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!"].map(text => ({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text}, priority: -1}]})))
+  })
+
+  it("edits an idle teammate's progress message in place, and a working one as new", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000)
+    await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, start: true}})
+    now.mockReturnValue(7_000)
+    await session.turn({id: id1, at: 7_000, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
+    now.mockReturnValue(13_000)
+    await session.turn({id: id1, at: 13_000, agent: {id: "t1", agent: reviewer, step: {id: "s1", text: "📖 Read hub.ts"}}})
+    await until(() => chat.updatePriorities.length === 2)
+    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- idle since 00:00 UTC · 0 steps!", "!- 0 steps · 0:00!"])
+    expect(chat.updatePriorities.map(({asNew}) => asNew === true)).toEqual([false, true])
+  })
+
+  it("names the working named agents and teammates in the session's board message", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    session.onLine = () => undefined
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, start: true}})
+    await session.turn({id: id1, agent: {id: "n1", agent: mapper, start: true}})
+    await hub.showSessions()
+    expect(sentTo(chat, 10).at(-2)).toBe("▶️ 1 · one: running\n🤖 reviewer · a2a-plan")
   })
 })
 

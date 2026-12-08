@@ -125,15 +125,16 @@ export interface Waiting {
 }
 
 // spec: spec/architecture.md#protocol-agentevent
-export type AgentEvent = {id: string} & ({start: AgentStart} | {step: Step} | {report: string} | {stop: string})
+export type AgentEvent = {id: string; agent: AgentStart} & AgentChange
 
 // spec: spec/architecture.md#protocol-agentevent
-export interface AgentStart {
-  type: string
-  description: string
-  toolUse?: string
-  transcript: string
-}
+export type AgentChange = {start: true} | {step: Step} | {report: string} | {stop: string}
+
+// spec: spec/architecture.md#protocol-agentevent
+export type AgentStart = {description: string; transcript: string} & AgentRole
+
+// spec: spec/architecture.md#protocol-agentevent
+export type AgentRole = {role: "subagent"; type: string; toolUse?: string} | {role: "named"; name: string; toolUse?: string} | {role: "teammate"; name: string}
 
 // spec: spec/architecture.md#protocol-agentevent
 export type TaskStatus = "completed" | "failed" | "killed" | "stopped"

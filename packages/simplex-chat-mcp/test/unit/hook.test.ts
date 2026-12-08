@@ -827,35 +827,56 @@ describe("turn hooks", () => {
     expect(ensured()).toBe(10)
   })
 
-  it("send the start of a subagent with its type, the description and tool use of its record and its transcript, and nothing for a teammate or without a record", async () => {
+  it("send the start of an agent with its record: a subagent with its type, a named agent and a teammate with their names, the description and tool use of the record and the transcript, and nothing for another task kind or without a record", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-agents-"))
     try {
       const subagents = join(folder, "s1", "subagents")
       mkdirSync(subagents, {recursive: true})
       writeFileSync(join(subagents, "agent-a1.meta.json"), JSON.stringify({agentType: "general-purpose", description: "Audit the call stack", toolUseId: "toolu_9"}))
       writeFileSync(join(subagents, "agent-a2.meta.json"), JSON.stringify({agentType: "reviewer", description: "Review", taskKind: "in_process_teammate"}))
+      writeFileSync(join(subagents, "agent-a3.meta.json"), JSON.stringify({agentType: "fork", name: " mapper ", description: "Map\nthe callers", toolUseId: "toolu_7"}))
+      writeFileSync(join(subagents, "agent-a4.meta.json"), JSON.stringify({agentType: "reviewer", name: "tester", description: "Test", taskKind: "in_process_teammate"}))
+      writeFileSync(join(subagents, "agent-a5.meta.json"), JSON.stringify({agentType: "remote", description: "Run remotely", taskKind: "remote_agent"}))
       const {client, requests} = turnClient()
-      const started = (agent: string) => turn(JSON.stringify({session_id: id, hook_event_name: "SubagentStart", transcript_path: join(folder, "s1.jsonl"), agent_id: agent, agent_type: "Explore"}), {}, client, 0, 1, 1)
-      for (const agent of ["a1", "a2", "a3"]) await started(agent)
-      expect(requests).toEqual([{method: "POST", route: "/turn", body: {id, at: 1, agent: {id: "a1", start: {type: "Explore", description: "Audit the call stack", toolUse: "toolu_9", transcript: join(subagents, "agent-a1.jsonl")}}}}])
+      const started = (agent: string, type?: string) => turn(JSON.stringify({session_id: id, hook_event_name: "SubagentStart", transcript_path: join(folder, "s1.jsonl"), agent_id: agent, agent_type: type}), {}, client, 0, 1, 1)
+      for (const agent of ["a1", "a3", "a4", "a5", "a6"]) await started(agent, "Explore")
+      await started("a2", "reviewer")
+      const transcript = (agent: string) => join(subagents, `agent-${agent}.jsonl`)
+      expect(requests.map(request => (request as {body: unknown}).body)).toEqual([
+        {id, at: 1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "Audit the call stack", toolUse: "toolu_9", transcript: transcript("a1")}, start: true}},
+        {id, at: 1, agent: {id: "a3", agent: {role: "named", name: "mapper", description: "Map", toolUse: "toolu_7", transcript: transcript("a3")}, start: true}},
+        {id, at: 1, agent: {id: "a4", agent: {role: "teammate", name: "tester", description: "Test", transcript: transcript("a4")}, start: true}},
+        {id, at: 1, agent: {id: "a2", agent: {role: "teammate", name: "reviewer", description: "Review", transcript: transcript("a2")}, start: true}},
+      ])
     } finally {
       rmSync(folder, {recursive: true, force: true})
     }
   })
 
-  it("send a subagent's tool uses as its steps, its hand-back as its report and its stop with the first line of its answer, without effort and answer", async () => {
-    const {client, requests} = turnClient()
-    const bash = {command: "npm test", description: "Run the tests"}
-    await turn(toolUse("PreToolUse", "Bash", bash, {agent_id: "a1"}), {}, client, 0, 1)
-    await turn(toolUse("PostToolUse", "Bash", bash, {agent_id: "a1"}), {}, client, 0, 1)
-    await turn(toolUse("PreToolUse", "SubagentHandback", {message: "Found 6 callers.\nDetails."}, {agent_id: "a1"}), {}, client, 0, 1)
-    await turn(JSON.stringify({session_id: id, hook_event_name: "SubagentStop", agent_id: "a1", last_assistant_message: "Done.\nMore.", effort: {level: "high"}}), {}, client, 0, 1)
-    expect(requests.map(request => (request as {body: unknown}).body)).toEqual([
-      {id, at: 1, agent: {id: "a1", step: {id: "toolu_Bash", text: "💻 Run the tests"}}},
-      {id, at: 1, agent: {id: "a1", step: {id: "toolu_Bash", text: "💻 Run the tests", end: true}}},
-      {id, at: 1, agent: {id: "a1", report: "Found 6 callers."}},
-      {id, at: 1, agent: {id: "a1", stop: "Done."}},
-    ])
+  it("send an agent's tool uses as its steps, its hand-back as its report and its stop with its whole answer, each with the agent's record read once, without effort and answer, and nothing for an agent without a record", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-agents-"))
+    try {
+      const subagents = join(folder, "s1", "subagents")
+      mkdirSync(subagents, {recursive: true})
+      writeFileSync(join(subagents, "agent-a1.meta.json"), JSON.stringify({agentType: "Explore", description: "Find callers"}))
+      const {client, requests} = turnClient()
+      const transcript_path = join(folder, "s1.jsonl")
+      const bash = {command: "npm test", description: "Run the tests"}
+      await turn(toolUse("PreToolUse", "Bash", bash, {agent_id: "a1", transcript_path}), {}, client, 0, 1, 10_000)
+      await turn(toolUse("PostToolUse", "Bash", bash, {agent_id: "a1", transcript_path}), {}, client, 0, 1)
+      await turn(toolUse("PreToolUse", "SubagentHandback", {message: "Found 6 callers.\nDetails."}, {agent_id: "a1", transcript_path}), {}, client, 0, 1)
+      await turn(JSON.stringify({session_id: id, hook_event_name: "SubagentStop", agent_id: "a1", transcript_path, last_assistant_message: "Done.\nMore.", effort: {level: "high"}}), {}, client, 0, 1)
+      await turn(toolUse("PreToolUse", "Bash", bash, {agent_id: "w1", transcript_path}), {}, client, 0, 1, 10_000)
+      const agent = {role: "subagent", type: "Explore", description: "Find callers", transcript: join(subagents, "agent-a1.jsonl")}
+      expect(requests.map(request => (request as {body: unknown}).body)).toEqual([
+        {id, at: 1, agent: {id: "a1", agent, step: {id: "toolu_Bash", text: "💻 Run the tests"}}},
+        {id, at: 1, agent: {id: "a1", agent, step: {id: "toolu_Bash", text: "💻 Run the tests", end: true}}},
+        {id, at: 1, agent: {id: "a1", agent, report: "Found 6 callers.\nDetails."}},
+        {id, at: 1, agent: {id: "a1", agent, stop: "Done.\nMore."}},
+      ])
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
   })
 
   it("send the end of an agent from its result or its task notification with the figures, a workflow's run from its result, and no step for either", async () => {
