@@ -5,28 +5,35 @@
 
 module ImageTests where
 
-import Codec.Picture (DynamicImage (..), GifDelay, GifLooping (..), Image (..), Palette, Pixel8, PixelCMYK8 (..), PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeTiff, generateImage, pixelAt, pixelMap)
+import ChatTests.Utils (writeFixture)
+import Codec.Picture (DynamicImage (..), GifDelay, GifLooping (..), Image (..), Palette, Pixel8, PixelCMYK8 (..), PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), PixelYA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeTiff, generateImage, pixelAt, pixelMap)
 import Codec.Picture.Gif (GifDisposalMethod (..), GifEncode (..), GifFrame (..), encodeComplexGifImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
 import Codec.Picture.Png (encodeDynamicPng, encodePng)
 import Codec.Picture.Types (convertImage, extractLumaPlane, pixelFold, pixelFoldMap)
 import Control.Exception (bracket)
-import Control.Monad (forM, forM_, when)
+import Control.Monad (forM, forM_, when, (<=<))
 import Control.Monad.Except (runExceptT)
-import Crypto.Hash (Digest, MD5, hashlazy)
+import Crypto.Hash (Digest, MD5, hash, hashlazy)
+import qualified Data.Aeson as J
 import Data.Bits (complement, shiftR, testBit, xor)
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Builder as BB
+import qualified Data.ByteString.Char8 as BS
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
 import Data.Int (Int64)
-import Data.List (sortOn)
+import Data.List (isSuffixOf, sortOn)
+import qualified Data.Map.Strict as M
 import qualified Data.Text as T
 import Data.Word (Word32, Word8)
+import Foreign.C (peekCAString, withCString)
 import Simplex.Chat.Image
-import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
+import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview, loadImageData)
+import Simplex.Chat.Mobile.File (cChatResizeImageFile, cChatResizeImageFileUri)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
@@ -54,6 +61,7 @@ imageTests = do
     it "should halve image to at most 4320 pixels per side" testDisplaySide
     it "should fill 97-100% of the limit" testFill
     it "should raise JPEG quality when the image fits at its size" testFullSizeQuality
+    it "should record the pictures prepared for sending and for profiles" testPreparedPictures
   describe "image preview" $ do
     it "should generate preview of an image file" $ testFilePreview $ CryptoFile "tests/fixtures/test.jpg" Nothing
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
@@ -195,6 +203,45 @@ testFullSizeQuality = do
   Right jpeg <- resizeImage IFJpeg limit (ImageRGB8 rgb) CPNone
   LB.length jpeg `shouldSatisfy` (\n -> n > fromIntegral (B.length q65) && n <= limit)
   imageSize <$> decodeImage (LB.toStrict jpeg) `shouldBe` Right (64, 48)
+
+testPreparedPictures :: IO ()
+testPreparedPictures = withTempDirectory "tests/tmp" "prepared" $ \dir -> do
+  mozjpeg <- encodeRGB 90 Nothing $ generateImage shades 1600 1200
+  let generated =
+        [ ("shades-4321x3001.jpg", baselineJpeg $ generateImage shades 4321 3001),
+          ("rotated-640x480.jpg", let jpeg = baselineJpeg (generateImage shades 640 480) in B.take 2 jpeg <> orientation6 <> B.drop 2 jpeg),
+          ("mozjpeg-1600x1200.jpg", mozjpeg),
+          ("grey-301x203.jpg", LB.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (generateImage (\x y -> fromIntegral $ x * 3 + y * 5) 301 203 :: Image Pixel8)),
+          ("alpha-4400x1200.png", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGBA8 (fromIntegral x) (fromIntegral y) 200 (fromIntegral $ x + y)) 4400 1200),
+          ("opaque-900x700.png", LB.toStrict $ encodePng $ generateImage (\x y -> let PixelRGB8 r g b = shades x y in PixelRGBA8 r g b 255) 900 700),
+          ("rgb16-300x200.png", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB16 (fromIntegral $ x * 211) (fromIntegral $ y * 307) 40000) 300 200),
+          ("grey-alpha-300x200.png", LB.toStrict $ encodePng $ generateImage (\x y -> PixelYA8 (fromIntegral x) (fromIntegral $ x + y)) 300 200)
+        ]
+  written <- forM generated $ \(name, picture) -> (name, dir </> name) <$ B.writeFile (dir </> name) picture
+  let files = [(name, "tests/fixtures" </> name) | name <- ["test.jpg", "logo.jpg", "logo-large-rgba.png", "preview-issue1.png"]] <> written
+  recorded <- forM files $ \(name, path) -> do
+    input <- B.readFile path
+    outputs <- forM (prepared path) $ \(call, prepare) -> (,) call <$> prepare
+    pure (name, M.fromList $ ("input", describedPicture input) : outputs)
+  writeFixture "prepared-pictures" $ J.toJSON $ M.fromList recorded
+  where
+    shades x y = PixelRGB8 (fromIntegral $ x * 7 + y * 13) (fromIntegral $ x * y `mod` 251) (fromIntegral $ x + 3 * y `div` 2)
+    orientation6 = B.concat ["\xFF\xE1", bigEndian 2 34, "Exif\0\0MM", bigEndian 2 42, bigEndian 4 8, bigEndian 2 1, bigEndian 2 0x0112, bigEndian 2 3, bigEndian 4 1, bigEndian 2 6, bigEndian 2 0, bigEndian 4 0]
+    prepared :: FilePath -> [(String, IO String)]
+    prepared path =
+      [ ("file", describedOutput <$> resized (\p -> cChatResizeImageFile p 261120 (-1))),
+        ("preview", describedOutput <$> resized (`cChatResizeImageFileUri` 14000)),
+        ("profile", either (const "Left") (\(ImageData t) -> describedOutput $ T.unpack t) <$> loadImageData path)
+      ]
+        <> [("png", describedOutput <$> resized (\p -> cChatResizeImageFile p 261120 1)) | ".png" `isSuffixOf` path]
+      where
+        resized prepare = withCString path $ peekCAString <=< prepare
+    describedOutput s = case break (== ',') s of
+      ("", "") -> ""
+      (prefix, _ : b64) -> prefix <> " " <> fromBase64 b64
+      _ -> fromBase64 s
+    fromBase64 = either ("invalid base64: " <>) describedPicture . B64.decode . BS.pack
+    describedPicture s = unwords [either (const "undecodable") (\img -> let (w, h) = imageSize img in show w <> "x" <> show h) (decodeImage s), show (B.length s), show (hash s :: Digest MD5)]
 
 testFilePreview :: CryptoFile -> IO ()
 testFilePreview f = do

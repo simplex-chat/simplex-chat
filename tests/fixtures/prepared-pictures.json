@@ -1,0 +1,80 @@
+{
+  "alpha-4400x1200.png": {
+    "file": "2200x600 128386 5fe42793d0d6cd959e0eb1e31eb09293",
+    "input": "4400x1200 1122207 25e512e7be9d00021064fe6572a5d271",
+    "png": "2200x600 128386 5fe42793d0d6cd959e0eb1e31eb09293",
+    "preview": "data:image/png;base64 108x29 10220 758f02d87b6c02787c17bb8ecfa241e4",
+    "profile": "data:image/png;base64 64x64 9304 caa0a9610d26baf0825208cdbb4a9a8e"
+  },
+  "grey-301x203.jpg": {
+    "file": "301x203 13382 bd26f56edb49fdd6445805b7d01e0cb5",
+    "input": "301x203 15908 2c0081d891eacfe08bac64348147b566",
+    "preview": "data:image/jpg;base64 301x203 10408 dbb4f8cf95f2a16d77cea8ef2ed75792",
+    "profile": "data:image/jpg;base64 203x203 8423 cc288a597f835b035548d28d0a8473f0"
+  },
+  "grey-alpha-300x200.png": {
+    "file": "300x200 576 c96799ea94d60222ff13f1b8c4ef4f26",
+    "input": "300x200 89303 753803299edd077a2a6d8b5a37ad0dcd",
+    "png": "300x200 576 c96799ea94d60222ff13f1b8c4ef4f26",
+    "preview": "data:image/png;base64 157x105 10111 042a2496b026bece998e253fdce3e702",
+    "profile": "data:image/png;base64 115x115 9312 f6367de4b1c5f00316855fcef11e2c78"
+  },
+  "logo-large-rgba.png": {
+    "file": "1630x466 23613 3f2c844bfded7635a3142311dd85282f",
+    "input": "1630x466 28676 46031a8cd3793b7c3ad1eced93e0ab68",
+    "png": "1630x466 23613 3f2c844bfded7635a3142311dd85282f",
+    "preview": "data:image/png;base64 539x154 9306 8cabf0ca7d88d7a76fe8b514d0f07192",
+    "profile": "data:image/png;base64 466x466 3770 2d06824b0697e2962135df31bb7bcd15"
+  },
+  "logo.jpg": {
+    "file": "200x200 9595 1e8db61dbd488163606e49f61dae80c8",
+    "input": "200x200 32080 cc0bbce2c9b058c61ead1fa2fc67c12b",
+    "preview": "data:image/jpg;base64 200x200 9595 1e8db61dbd488163606e49f61dae80c8",
+    "profile": "data:image/jpg;base64 200x200 9032 bbeef4b1bdcf0afd605b6e30cf1708e3"
+  },
+  "mozjpeg-1600x1200.jpg": {
+    "file": "1104x828 257015 038a5b288ccfabb49c882689a8619222",
+    "input": "1600x1200 1288701 d7b7df4abf4f20ff87c904451d1c80db",
+    "preview": "data:image/jpg;base64 438x329 10255 3ae27366b8f590b7706960a645176a73",
+    "profile": "data:image/jpg;base64 359x359 9194 1ad079fc6634006faf03362b8cb8e06f"
+  },
+  "opaque-900x700.png": {
+    "file": "900x700 258585 c3251dc7099826c77c538bd1ae1b764f",
+    "input": "900x700 1765588 c39721bb825c33026afda9b2e84589f7",
+    "png": "900x700 200995 23f59e41cd78760701ea7c1cc4bcebaf",
+    "preview": "data:image/jpg;base64 389x303 10348 49b0d763a522bc98b0dbcdb5ee2e3cb4",
+    "profile": "data:image/jpg;base64 316x316 9316 593c2cfdfca2318240593dc3f86c04f8"
+  },
+  "preview-issue1.png": {
+    "file": "1200x600 64294 302c332dfcf5fbb0f5fb41cdc46fbeb7",
+    "input": "1200x600 82731 7c45c0966ccd9870e9d2098d01e22b60",
+    "png": "1200x600 88856 58135e86e5cb162a14a7ac3b007e0191",
+    "preview": "data:image/jpg;base64 922x461 10215 5caec3dfd0625c330cfd83b7ea2ee963",
+    "profile": "data:image/jpg;base64 600x600 9143 b29c158d039e82518ecfe6838f817274"
+  },
+  "rgb16-300x200.png": {
+    "file": "300x200 3613 bf4a7d1a1a5a56fa03971aaa9004c4c6",
+    "input": "300x200 154807 e8f8daf3edc9c25fec7315c7cd43f52e",
+    "png": "300x200 795 6db8d04656866410b45e913fe681b2de",
+    "preview": "data:image/jpg;base64 300x200 3613 bf4a7d1a1a5a56fa03971aaa9004c4c6",
+    "profile": "data:image/jpg;base64 200x200 2590 914c6d986b584e471f9ea5422c34e287"
+  },
+  "rotated-640x480.jpg": {
+    "file": "480x640 229676 3d07c76667820071a02a8338f40e2510",
+    "input": "640x480 236196 fa1ecba5a259e92be6a47f0a205813f4",
+    "preview": "data:image/jpg;base64 284x379 10379 f86853bcd13d562ad98ba56127fcf85e",
+    "profile": "data:image/jpg;base64 304x304 8793 bd7f9bb13b60bb952b2bfa7473e2f446"
+  },
+  "shades-4321x3001.jpg": {
+    "file": "1292x897 258559 7c1f8cb0826cdc24a80a0dbd803ef6a9",
+    "input": "4321x3001 9961740 1da6f4fa22d9446c29531dedbb91600c",
+    "preview": "data:image/jpg;base64 603x419 10284 440c5237a9ba21c6b4700d890484d69e",
+    "profile": "data:image/jpg;base64 472x472 8470 22bfe24a04b7fbe5f19fb32df0135ed0"
+  },
+  "test.jpg": {
+    "file": "1280x720 158657 dec280a015d9ef183a5f8e5fc9a070bf",
+    "input": "1280x720 139737 b8349ecb5f35d3f55fda26e1478c1b5b",
+    "preview": "data:image/jpg;base64 518x291 10414 8cc6afb0a49965bf48c34317b3722d15",
+    "profile": "data:image/jpg;base64 379x379 9202 8b2e4aaca060cbcceada26e19220a61d"
+  }
+}
