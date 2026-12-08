@@ -483,7 +483,7 @@ testMigrationOrder = do
   [(a, b) | (a, b) <- zip declared (drop 1 declared), a >= b] `shouldBe` []
   let (badges, ours) = span (`elem` badgeMigrations) (map name storeServiceSchemaMigrations)
   badges `shouldBe` badgeMigrations
-  ours `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening", "20261209_name_checks"]
+  ours `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening", "20261208_declaration", "20261209_name_checks"]
   length (mapMaybe toDownMigration storeServiceSchemaMigrations) `shouldBe` length storeServiceSchemaMigrations
   where
     badgeMigrations = ["20260915_badge_service_schema", "20260918_badge_group_ops", "20260925_badge_store_receipts", "20261012_badge_subscriptions"]

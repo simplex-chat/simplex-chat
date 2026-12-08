@@ -385,7 +385,8 @@ CREATE TABLE test_store_service_schema.sx_badge_service_name_registrations (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     tester_opens_at timestamp with time zone,
-    sanctions_read_at timestamp with time zone
+    sanctions_read_at timestamp with time zone,
+    declaration_version integer
 );
 
 
