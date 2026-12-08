@@ -45,6 +45,7 @@ function readOrder(value: unknown): OrderRecord | undefined {
       cryptoAmountPaid: text(o.cryptoAmountPaid),
       cryptoAmountDue: text(o.cryptoAmountDue),
       paidInFull: flag(o.paidInFull),
+      screening: flag(o.screening),
       address: text(o.address),
       cryptoAmount: text(o.cryptoAmount),
       cryptoCurrency: readChain(o.cryptoCurrency),
