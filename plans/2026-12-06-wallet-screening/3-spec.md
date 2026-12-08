@@ -221,7 +221,7 @@ Node reads, for each Bitcoin payment of the invoice (BTCPay's payment id is `<tx
 no payments, or a payment without an id      -> Left
 getrawtransaction txid 1                       -- the node holds it: in the mempool or indexed
   with blockhash    -> getrawtransaction txid 2 blockhash
-  without blockhash -> gettxout spent_txid vout false for each input; an output not in the chain -> not yet: retried next pass, no alert
+  without blockhash -> gettxout spent_txid vout false for each input; an output not in the chain -> not yet: retried next pass, alerted once after an hour of screening
   refused           -> walk back from getbestblockhash with getblock (verbosity 1) to the block that lists the txid,
                        stopping 11 blocks past the first block older than the invoice's created_at less 2 hours -> Left
                        then getrawtransaction txid 2 block

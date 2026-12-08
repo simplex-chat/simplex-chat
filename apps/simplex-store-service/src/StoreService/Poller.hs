@@ -352,23 +352,29 @@ runScreening env = forever $ do
 screeningInterval :: Int
 screeningInterval = 5 * 1000000
 
+unconfirmedAlertAfter :: NominalDiffTime
+unconfirmedAlertAfter = 3600
+
 screenPass :: PollerEnv -> UTCTime -> IO ()
 screenPass env@PollerEnv {peStore, pePhases, peSanctions, peReport, peScreenAlerted} now = do
   waiting <- screeningInvoices peStore
-  unread <- catMaybes <$> mapM (\i -> screenOne i `catchOwn'` \e -> pure (Just (unreadOf i "an error", tshow e))) waiting
+  unread <- catMaybes <$> mapM (\i -> screenOne i `catchOwn'` \e -> pure (Just (waitsFor i "its screening failed", tshow e))) waiting
   new <- atomically $ do
     seen <- readTVar peScreenAlerted
     writeTVar peScreenAlerted $ S.fromList $ map fst unread
     pure $ filter ((`S.notMember` seen) . fst) unread
-  forM_ new $ \(msg, detail) -> logError (msg <> "; " <> detail) >> peReport msg
+  forM_ new $ \(msg, detail) -> logError (if T.null detail then msg else msg <> "; " <> detail) >> peReport msg
   where
-    unreadOf (_, _, _, ref, _) reason = "payments: invoice " <> ref <> " waits for payer screening, as its payers cannot be read: " <> reason
-    screenOne i@(invId, kind, provider, ref, createdAt) = case pPayers =<< accountProvider env (kind, provider) of
+    waitsFor (_, _, _, ref, _, _) reason = "payments: invoice " <> ref <> " waits for payer screening, as " <> reason
+    unreadOf i reason = waitsFor i $ "its payers cannot be read: " <> reason
+    screenOne i@(invId, kind, provider, ref, createdAt, since) = case pPayers =<< accountProvider env (kind, provider) of
       Nothing -> pure $ Just (unreadOf i "its provider reads no payers", "")
       Just payers ->
         payers ref createdAt >>= \case
           Left e -> pure $ Just (unreadOf i $ alertReason e, providerErrorText e)
-          Right Nothing -> pure Nothing
+          Right Nothing
+            | diffUTCTime now since > unconfirmedAlertAfter -> pure $ Just (waitsFor i "it spends an output not yet confirmed, for over an hour", "")
+            | otherwise -> pure Nothing
           Right (Just hashes) -> do
             (listsAt, screening) <- screenHashes peSanctions hashes
             finishScreening peStore pePhases invId listsAt screening now >>= mapM_ (reported ref screening)

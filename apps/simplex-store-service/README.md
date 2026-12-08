@@ -1338,8 +1338,8 @@ JSON-RPC endpoint with basic auth, https or http on loopback) and `[sanctions] a
 set; with the file set, a BTCPay section without a node is warned about at startup and told to the
 group. Every 5 seconds the service reads the payments of each invoice under screening from BTCPay
 and each transaction from the node: from `getrawtransaction` when the node holds it, unmined with the
-outputs it spends read by `gettxout` (one spending an unconfirmed output waits, without an alert,
-until it is mined), or otherwise in a block found by `getblock` back to 11 blocks past the first one
+outputs it spends read by `gettxout` (one spending an unconfirmed output waits until it is mined,
+and is told to the group once it has waited an hour), or otherwise in a block found by `getblock` back to 11 blocks past the first one
 older than two hours before the invoice was created, then its inputs' spent output scripts by
 `getrawtransaction` verbosity 2. It matches their key or script hashes. Until then the invoice is paid and
 `screening_since` is set; a name order is in phase `screening`, holding its name, an order taken at

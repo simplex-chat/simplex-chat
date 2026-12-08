@@ -720,14 +720,14 @@ setScreeningSince :: DB.Connection -> InvoiceId -> UTCTime -> IO ()
 setScreeningSince db (InvoiceId invId) now =
   DB.execute db (mkQuery "UPDATE @invoices SET screening_since = ? WHERE invoice_id = ? AND screening_since IS NULL") (truncateToSecond now, invId)
 
-screeningInvoices :: DBStore -> IO [(InvoiceId, InvoiceKind, PaymentProvider, Text, UTCTime)]
+screeningInvoices :: DBStore -> IO [(InvoiceId, InvoiceKind, PaymentProvider, Text, UTCTime, UTCTime)]
 screeningInvoices st = do
   rows <- withConnection st $ \db -> DB.query_ db qScreeningInvoices
-  pure [(InvoiceId i, kind, p, ref, createdAt) | (i, kind, providerTxt, ref, createdAt) <- rows, Just p <- [textDecode providerTxt]]
+  pure [(InvoiceId i, kind, p, ref, createdAt, since) | (i, kind, providerTxt, ref, createdAt, since) <- rows, Just p <- [textDecode providerTxt]]
 
 qScreeningInvoices :: Query
 qScreeningInvoices =
-  mkQuery "SELECT invoice_id, product, provider, provider_ref, created_at FROM @invoices WHERE screening_since IS NOT NULL AND screened_at IS NULL ORDER BY screening_since, invoice_id"
+  mkQuery "SELECT invoice_id, product, provider, provider_ref, created_at, screening_since FROM @invoices WHERE screening_since IS NOT NULL AND screened_at IS NULL ORDER BY screening_since, invoice_id"
 
 invoiceScreening :: DB.Connection -> InvoiceId -> IO Bool
 invoiceScreening db (InvoiceId invId) =

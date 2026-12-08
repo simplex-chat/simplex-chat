@@ -3070,7 +3070,7 @@ settledSignal = SigSettled (rcv 500 (Just "0.00050000")) settleAt
 testPayerScreeningPass :: IO ()
 testPayerScreeningPass = bounded "payer screening" $ do
   payers <- newIORef (Left (ProviderError "the node is down"))
-  withStubPollerOf (\ref -> (stubProvider ref) {pPayers = Just $ \_ _ -> fmap Just <$> readIORef payers}) raceHold $ \ref poller0 env client ->
+  withStubPollerOf (\ref -> (stubProvider ref) {pPayers = Just $ \_ _ -> readIORef payers}) raceHold $ \ref poller0 env client ->
     withTempDirectory "tests/tmp" "payer-sanctions" $ \dir -> do
       let file = dir <> "/sanctioned-addresses.txt"
           st = weStore env
@@ -3095,13 +3095,18 @@ testPayerScreeningPass = bounded "payer screening" $ do
       writeIORef payers (Left (ProviderError "the node refuses the password"))
       pass
       alerted `shouldReturn` [unread "the node refuses the password"]
-      writeIORef payers (Right [LHBtc $ BC.replicate 20 '\x22'])
+      writeIORef payers (Right Nothing)
+      pass
+      alerted `shouldReturn` []
+      currentSecond >>= screenPass poller . addUTCTime 3601
+      alerted `shouldReturn` ["payments: invoice p-1 waits for payer screening, as it spends an output not yet confirmed, for over an hour"]
+      writeIORef payers (Right (Just [LHBtc $ BC.replicate 20 '\x22']))
       pass
       bcPaymentStatus <$> settledCode st paid `shouldReturn` CPSPaid
       screeningOf paid `shouldReturn` Nothing
       held <- seedOpenRef st 2 "p-2" someExpiry
       setSignals ref [("p-2", settledSignal)]
-      writeIORef payers (Right [LHBtc $ BC.replicate 20 '\x22', LHBtc $ BC.replicate 20 '\x11'])
+      writeIORef payers (Right (Just [LHBtc $ BC.replicate 20 '\x22', LHBtc $ BC.replicate 20 '\x11']))
       pass
       bcPaymentStatus <$> settledCode st held `shouldReturn` CPSUnpaid
       screeningOf held `shouldReturn` Just (J.Bool True)
