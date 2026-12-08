@@ -69,6 +69,7 @@ import StoreService.Poller
 import StoreService.Providers
 import StoreService.Providers.BTCPay (btcpayProvider, listPageSize, maxListPages)
 import StoreService.Providers.Stripe (stripeProvider)
+import StoreService.Sanctions (ListedHash (..), newSanctions)
 import StoreService.Store (CreditedPurchase (..), FundingCredit (..), KeyPurchase (..), KeyRedemption (..), ManagedGroup (..), NewCodePurchase (..), NewStorePurchase (..), PaymentRebind (..), PurchaseSubscription (..), RevokeResult (..), appendLedgerPlan, createCodePurchase, createStorePurchase, getCodePurchaseForKey, getLedgerEntries, getLedgerTip, getManagedGroup, getMovedFromExpiry, getPurchaseByKey, getPurchaseSubscription, getStorePaymentCredit, insertBadgeCode, insertManagedGroup, insertSubscriptionCharge, markOwnerBootstrapped, rebindStorePayment, revokeCode)
 import StoreService.StoreReceipts (StoreCharge (..))
 import StoreService.Store.Invoices
@@ -337,6 +338,7 @@ badgeWebTests = do
     it "settles a payment with no webhook delivered anywhere" testSettlesWithNoWebhookAtAll
     it "reads only the invoices it is waiting on, and lists on the stray cadence, recording when the provider's list succeeded" testPassReadsWhatItAwaits
     it "asks the provider nothing when it is waiting on nothing" testIdlePassAsksNothing
+    it "issues a badge code paid in bitcoin once its payers are screened, alerting once while they cannot be read, and never for a listed payer" testPayerScreeningPass
     it "lists instead of reading once too many invoices are open" testManyOpenInvoicesList
     it "sweeps nothing when no provider can account for the rows" testNoProviderAccountsForNothing
     it "holds the sweep for one row a configured provider does not own" testMixedProvidersHoldTheSweep
@@ -481,7 +483,7 @@ testMigrationOrder = do
   [(a, b) | (a, b) <- zip declared (drop 1 declared), a >= b] `shouldBe` []
   let (badges, ours) = span (`elem` badgeMigrations) (map name storeServiceSchemaMigrations)
   badges `shouldBe` badgeMigrations
-  ours `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions"]
+  ours `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening"]
   length (mapMaybe toDownMigration storeServiceSchemaMigrations) `shouldBe` length storeServiceSchemaMigrations
   where
     badgeMigrations = ["20260915_badge_service_schema", "20260918_badge_group_ops", "20260925_badge_store_receipts", "20261012_badge_subscriptions"]
@@ -1159,7 +1161,8 @@ stubProvider ref =
       pCurrentRate = Just $ \cc -> do
         record ref (StubRate cc)
         ssRate <$> readIORef ref,
-      pVerifyWebhook = \_ hdrs body -> fmap WEPayment <$> verifyRecording ref hdrs body
+      pVerifyWebhook = \_ hdrs body -> fmap WEPayment <$> verifyRecording ref hdrs body,
+      pPayers = Nothing
     }
 
 -- | 'pVerifyWebhook' is pure by design, so recording its arguments needs 'unsafePerformIO',
@@ -2162,6 +2165,7 @@ testBTCPayConfig =
       bExpiryMinutes = testExpiryMinutes,
       bSpeedPolicy = MediumSpeed,
       bPaymentTolerance = 0.5,
+      bNode = Nothing,
       bTimeoutMicros = providerTimeoutMicros,
       bCheckoutTimeoutMicros = providerCheckoutTimeoutMicros
     }
@@ -3062,6 +3066,53 @@ seedOtherProvider st i providerRef = do
 
 settledSignal :: PaymentSignal
 settledSignal = SigSettled (rcv 500 (Just "0.00050000")) settleAt
+
+testPayerScreeningPass :: IO ()
+testPayerScreeningPass = bounded "payer screening" $ do
+  payers <- newIORef (Left (ProviderError "the node is down"))
+  withStubPollerOf (\ref -> (stubProvider ref) {pPayers = Just $ \_ _ -> readIORef payers}) raceHold $ \ref poller0 env client ->
+    withTempDirectory "tests/tmp" "payer-sanctions" $ \dir -> do
+      let file = dir <> "/sanctioned-addresses.txt"
+          st = weStore env
+          screeningOf iid = (`fieldOf` "screening") <$> (jsonObject =<< webGet client (invoicePath iid))
+      T.writeFile file $ T.unlines ["# ofac 2026-12-06T10:00:00Z 1", "btc:" <> T.replicate 20 "11" <> "\tbc1qlisted\tofac:7"]
+      sanctions <- newSanctions (Just file)
+      alerts <- newIORef []
+      let poller = poller0 {peSanctions = sanctions, peReport = \a -> modifyIORef' alerts (a :)}
+          alerted = reverse <$> atomicModifyIORef' alerts (\as -> ([], as))
+          pass = runOnePass poller >> (currentSecond >>= screenPass poller)
+          unread reason = "payments: invoice p-1 waits for payer screening, as its payers cannot be read: " <> reason
+      seedBadgePrice st "price1"
+      paid <- seedOpenRef st 1 "p-1" someExpiry
+      setSignals ref [("p-1", settledSignal)]
+      pass
+      invoiceStatus st paid `shouldReturn` ISPaid
+      bcPaymentStatus <$> settledCode st paid `shouldReturn` CPSUnpaid
+      screeningOf paid `shouldReturn` Just (J.Bool True)
+      alerted `shouldReturn` [unread "the node is down"]
+      pass
+      alerted `shouldReturn` []
+      writeIORef payers (Left (ProviderError "the node refuses the password"))
+      pass
+      alerted `shouldReturn` [unread "the node refuses the password"]
+      writeIORef payers (Right Nothing)
+      pass
+      alerted `shouldReturn` []
+      currentSecond >>= screenPass poller . addUTCTime 3601
+      alerted `shouldReturn` ["payments: invoice p-1 waits for payer screening, as it spends an output not yet confirmed, for over an hour"]
+      writeIORef payers (Right (Just [LHBtc $ BC.replicate 20 '\x22']))
+      pass
+      bcPaymentStatus <$> settledCode st paid `shouldReturn` CPSPaid
+      screeningOf paid `shouldReturn` Nothing
+      held <- seedOpenRef st 2 "p-2" someExpiry
+      setSignals ref [("p-2", settledSignal)]
+      writeIORef payers (Right (Just [LHBtc $ BC.replicate 20 '\x22', LHBtc $ BC.replicate 20 '\x11']))
+      pass
+      bcPaymentStatus <$> settledCode st held `shouldReturn` CPSUnpaid
+      screeningOf held `shouldReturn` Just (J.Bool True)
+      alerted `shouldReturn` ["payments: invoice p-2 was paid from a listed address, so its badge code is not issued: bc1qlisted: ofac:7"]
+      pass
+      alerted `shouldReturn` []
 
 testSettlesWithNoWebhookAtAll :: IO ()
 testSettlesWithNoWebhookAtAll = bounded "no webhook at all" $ withFakePoller $ \fake poller env client -> do

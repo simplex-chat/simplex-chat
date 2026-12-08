@@ -600,7 +600,21 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
 3 sessions 🟠 🟢 ⚪
 ```
 
-- A session's message shows its state, Claude Code's title of the conversation when it differs from the session's name, the Claude account, the model, the effort level, the state of the group's goal, or whether the goal of Claude Code's own `/goal` is set, met or failed, a line such as `🤖 2 agents working · 1 stalled 2:10 · ⚙️ review-changes Verify 3/8` while subagents or workflows work, and Claude Code's latest recap. The account is the email of the login in Claude Code's global config, `CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`; the goal, the recap and the title come from the session's transcript.
+- A session's message shows:
+  - its state;
+  - Claude Code's title of the conversation when it differs from the session's name;
+  - the Claude account;
+  - the model;
+  - the effort level;
+  - the state of the group's goal, or whether the goal of Claude Code's own `/goal` is set, met or failed;
+  - while agents or workflows work, a line such as
+    `🤖 reviewer · tester · 2 agents working · 1 stalled 2:10 · ⚙️ review-changes Verify 3/8`,
+    with the names of the working named agents and teammates, see [Named agents](#named-agents);
+  - Claude Code's latest recap.
+
+  The account is the email of the login in Claude Code's global config,
+  `CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`.
+  The goal, the recap and the title come from the session's transcript.
 - The summary has the state of each session on the board, by number. Claude edits it after the sessions' messages and moves it to the end with them, so it stays the last message of the board; an invitation or a reply posted later follows it until the next change.
 - A session is running while its Claude Code runs, or while cards wait for a decision in its group. Green is the state to keep:
   - `🟢 N · NAME: working`: Claude Code works on a turn, or the reminder of a goal follows an answer.
@@ -677,19 +691,23 @@ With the channel, a message from a member of a session's group, other than `User
 - Claude posts one line in small print for each of Claude Code's own prompts, without a quote, so it reads apart from the prompts of people. A `!` in it is shown as `ǃ`, because `!` would end the small print. The line starts with an emoji for the prompt's kind:
   - a notification of a background task, a subagent, a workflow or a monitor: its summary, such as `✅ Background command "Build" completed (exit code 0)`, and the first line of its event, when it has one, such as `📡 Monitor event: "Builds": serverpg exit 0`. The emoji is ✅ for a task that completed, ❌ for one that failed and ⏹️ for one that was stopped or killed. A notification without a status gets 📡 when it has an event, as a monitor event or the end of an artifact watch, and 🔔 otherwise. A notification in plain text, such as `3 background agents were stopped by the user: ...`, gets 🔔 and its first line;
   - a message of another Claude session: `✉️ Message from NAME: ` and its first line;
-  - a message of a teammate in an agent team: `✉️ Message from NAME: ` and its summary, or its first line without one. A prompt with several teammate messages gets the line of the first one that is not an idle notification, and a prompt of idle notifications only gets no line;
   - the report of a subagent: `📋 Report from subagent NAME: ` and its first line;
   - a scheduled prompt: `⏰ Scheduled prompt: ` and its first line;
   - an automatic prompt, such as the one after a usage limit resets: `🔄 Automatic prompt: ` and its first line;
   - another kind: `⚙️ Claude Code: ` and its first line.
 
-  A line over 200 characters is cut there and ends with `…`. Prompts typed in the terminal and channel prompts get no line. When one of Claude Code's own prompts starts a turn, Claude's answer to it is posted without a quote.
+  A line over 200 characters is cut there and ends with `…`.
+  Prompts typed in the terminal and channel prompts get no line.
+  Neither do the messages and reports of named agents and teammates, which are posted in full,
+  see [Named agents](#named-agents).
+  When one of Claude Code's own prompts starts a turn, Claude's answer to it is posted without a quote.
 - When Claude Code summarises the session's conversation, Claude posts one line without a quote, once the summary has replaced the conversation. A summary made by Claude Code at the context limit or in an idle session gets `⚙️ Context summarised automatically: 968K → 35K tokens`, and one after `/compact` or "Summarize from here" gets `⚙️ Context summarised on request: 399K → 25K tokens`. The numbers are the size of the context before and after the summary. The summary of a subagent's conversation posts nothing. Claude Code writes a summary made during a turn to the transcript with its next request, so the line can follow such a summary by a few seconds. It writes the summary of `/compact` and of an idle session at once.
 - Claude posts one line for each step of its work, a tool use of the main conversation, when the step starts:
   - Bash: `💻 ` and the command's description, or its first line without one, such as `💻 Run the tests`;
   - Read, Edit, NotebookEdit and Write: `📖 Read PATH`, `✏️ Edit PATH` for a file or a notebook, and `✏️ Write PATH`, with PATH relative to the session's folder when it is inside it;
   - Grep and Glob: `🔍 Grep PATTERN in PATH` and `🔍 Glob PATTERN in PATH`, with PATH as for Read, and without ` in PATH` when the search has no path;
   - WebFetch and WebSearch: `🌐 Fetch URL` and `🔍 Search QUERY`;
+  - SendMessage to an agent: `→ @reviewer: ` and the message's summary, or its first line;
   - another tool: `🔧 TOOL`, and `: ` with the first of its description, query, URL, file path, path, pattern and command that is not blank. A tool whose name has `search`, such as ToolSearch or an MCP tool `search_threads`, gets `🔍` in place of `🔧`.
 
   The line is a live message while the step runs. The whole line is in small print. When the step ends, Claude completes it with the step's duration, after ❌ for a failure or ⏹️ for an interruption, such as `!- 💻 Run the tests 2.0 s!`. A `!` in the text of a step is shown as `ǃ`, which looks the same, because `!` would end the small print. Claude Code reports the end of a command or an agent run in the background, and of the Monitor tool, when it is started, so its line is completed with `(in background)`, such as `!- 💻 Run the tests (in background)!`; its completion is posted later as the line of its notification. The completed line has no edited mark. A step refused at approval has no end; its line is completed without an outcome when the turn ends, when a prompt starts the next turn, or when the session ends. A line still live 23 hours after its start is completed without an outcome, because SimpleX allows edits of a message for 24 hours; the step's later end is posted as a new line. The text of a step is cut at 200 characters. Tool uses of this plugin get no line, and the starts of subagents and workflows get their own messages, below.
@@ -699,7 +717,21 @@ With the channel, a message from a member of a session's group, other than `User
   🤖 Explore · find the suspend callers
   14 steps · 38.2k tokens · 1:05 · now: 📖 Read SuspendChat.swift
   ```
-  Each line is in small print, with `!` shown as `ǃ`, as in the lines of steps. A subagent with no step for 2 minutes, or 10 minutes while a step runs, shows `⚠️ no step for 2:10 · last: 💻 cabal build` instead of `now:`. When it ends, the message is completed with its time, steps and tokens and the first line of its result, such as `🤖 Explore · find the suspend callers · ✅ 2:40 · 22 steps · 61.5k tokens`, with ❌ for a failure and ⏹️ for a stop. A workflow shows its phases, done agents of all started: `⚙️ review-changes · Review 4/4 ✅ · Verify 3/8 · 2 working · 412k tokens · 6:30`, and ends as `⚙️ review-changes · ✅ 6:30 · Review 4/4 · Verify 8/8 · 412k tokens`. The notification of a finished subagent or workflow gets no line, because its message shows the end. Tokens are those of the agent's latest request, as the terminal shows them, read from its transcript every 2 seconds. Teammates of an agent team, the agents of a workflow and Claude Code's internal agents get no message of their own. Each edit moves the message to the end of the chat, unread and silent. Live messages still live when the session ends are completed with ⏹️.
+  Each line is in small print, with `!` shown as `ǃ`, as in the lines of steps.
+  A subagent with no step for 2 minutes, or 10 minutes while a step runs,
+  shows `⚠️ no step for 2:10 · last: 💻 cabal build` instead of `now:`.
+  When it ends, the message is completed with its time, steps and tokens and the first line of its result,
+  such as `🤖 Explore · find the suspend callers · ✅ 2:40 · 22 steps · 61.5k tokens`,
+  with ❌ for a failure and ⏹️ for a stop.
+  A workflow shows its phases, done agents of all started:
+  `⚙️ review-changes · Review 4/4 ✅ · Verify 3/8 · 2 working · 412k tokens · 6:30`,
+  and ends as `⚙️ review-changes · ✅ 6:30 · Review 4/4 · Verify 8/8 · 412k tokens`.
+  The notification of a finished subagent or workflow gets no line, because its message shows the end.
+  Tokens are those of the agent's latest request, as the terminal shows them, read from its transcript every 2 seconds.
+  The agents of a workflow and Claude Code's internal agents get no message of their own.
+  Named agents and teammates are shown by name, see [Named agents](#named-agents).
+  Each edit moves the message to the end of the chat, unread and silent.
+  Live messages still live when the session ends are completed with ⏹️.
 - Claude marks the turn's empty live message, its texts and answers, the lines of steps, and the lines of Claude Code's own prompts, of summaries of the context and of model and effort switches as silent. The answer's last message, with its line, is important, so a turn alerts once, at its end. When the line completes a live message or the turn's empty live message, the edit marks it important; SimpleX apps alert for such an edit once they support it. Whatever leaves Claude stopped until a person acts is important too: cards that wait for a decision, the lines of a stop or a wait of Claude Code, the end of its process when no new one follows, and `Session N is not running.` A card's edit at its decision makes it normal. A SimpleX app that supports silent messages shows them without an alert; other apps alert for them as for any message.
 - A text too long for one message is posted as several messages, each as long as a message can be, measured as for `send`. The first part of an answer carries the quote. A part without a quote holds up to 14,962 Latin, 7,481 Cyrillic or 4,987 CJK characters. A prompt or an answer over 250,000 characters is cut there and ends with `…`.
 - The `reply` tool sends a message or a file to the group at once, without approval, with its text as the caption of a file, under the file rules of `send`. It returns the message as `item`. A caption too long for a message with the file's preview is refused with `text: too long for a message with this TYPE; shorten it.`
@@ -718,11 +750,61 @@ alice: /goal Finish step 4 of plans/roadmap.md, then step 5.
 - Claude reports with the plugin's tool `goal`: `completed`, `blocked` when it can't continue until someone answers, or `failed`, with an optional reason. After the answer of that turn, Claude posts `goal completed`, `goal blocked` or `goal failed`, with `: ` and the reason, in small print with an alert, as a reply to the goal's message, and sends no reminder.
 - A completed or failed goal ends: later answers get no reminder. A blocked goal gets reminders again after your next message, reply, reaction or edit in the group, or a prompt typed in the terminal; Claude posts `▶️ Goal resumed`.
 - After three answers in a row to reminders without a tool use, Claude pauses the goal with `⏸️ Goal paused: 3 turns without a tool use. Send a message here to continue.`, with an alert. A turn with a tool use starts the count again, and a message resumes the goal.
-- No reminder is sent while subagents or workflows work, after a turn that ends in an error, or after a turn without an answer, as after Esc. While Claude Code's own goal is set, the reminder is kept, and Claude sends it after the end of that goal. While a background command, or a monitor that Claude started with its Monitor tool, runs, the board shows `⚙️ working in the background`, and the reminder waits: it is sent as a check-in, which asks Claude to check the command, after 30 minutes, then after 1 hour, then every 2 hours. When the command or the monitor ends, Claude Code starts a turn with its result, and the reminder follows that answer.
+- No reminder is sent:
+  - while agents or workflows work, an idle teammate aside;
+  - after a turn that ends in an error;
+  - after a turn without an answer, as after Esc.
+
+  While Claude Code's own goal is set, the reminder is kept, and Claude sends it after the end of that goal.
+  While a background command, or a monitor that Claude started with its Monitor tool, runs,
+  the board shows `⚙️ working in the background`, and the reminder waits.
+  It is sent as a check-in, which asks Claude to check the command.
+  The check-ins come after 30 minutes, then after 1 hour, then every 2 hours.
+  When the command or the monitor ends, Claude Code starts a turn with its result, and the reminder follows that answer.
 - `/goal` alone replies with the goal's state as a reply to the goal's message, such as `goal active · 2 h 4 min · 9 turns`, or `No goal set`. `/goal clear` clears the goal, with ✅, or `✅ Goal cleared` while reactions are off; `stop`, `off`, `reset`, `none` and `cancel` work as `clear`.
 - A new `/goal TEXT` replaces the goal. An edit of the goal's message into another `/goal TEXT` changes the goal, with `✅ Goal set` as a reply to it; an edit into other text, or its deletion, clears the goal with `✅ Goal cleared`.
 - `/goal TEXT` is refused with `A goal is limited to 4000 characters (got N).`, with `Session N is not running.` while Claude Code doesn't run, and every `/goal` with `Claude Code's own goal is set; clear it in its terminal with /goal clear.` while the goal of Claude Code's own `/goal` is set in the terminal.
 - The goal is kept in the group across restarts of the service and of Claude Code; after a restart, no turn starts by itself. On the board, a blocked or paused goal shows `🟠 N · NAME: goal blocked` or `goal paused`, and otherwise the session's details show `goal active`, `goal completed` or `goal failed`.
+
+### Named agents
+
+Claude can start an agent with a name, such as a background agent `reviewer`, or the teammates of an agent team.
+Each has a live message, as a subagent has, with its name:
+
+```
+🤖 @reviewer · Review the diff
+14 steps · 38.2k tokens · 1:05 · now: 📖 Read src/hub.ts
+```
+
+What the agent says is posted in full, as `@reviewer: The diff is fine…` with the name in bold, silent:
+- its messages to Claude or to all teammates;
+- its report;
+- the result of each of its turns.
+
+A result that repeats the agent's last message is not posted again.
+A message to another named agent is one line in small print: `@reviewer → @tester: check the edge cases`.
+
+How an agent's message shows its state:
+- A teammate waits between its turns.
+  Its message shows `idle since 10:15 UTC · 14 steps · 38.2k tokens`, edited in place.
+  It works again at its next message.
+- A named background agent ends with ✅ and its result.
+- A teammate that stops at an API error other than a usage limit ends with ❌ and the error.
+- At a usage limit, a teammate waits, and Claude posts the alert of [When Claude Code waits](#when-claude-code-waits).
+- A teammate stopped in the terminal shows idle, as one interrupted with Esc does.
+  Claude Code gives the plugin no other sign of it.
+- A message that resumes a finished agent posts a new message for it, as for a subagent.
+- After a restart of the service, or 23 hours after its message, the agent's next event posts a new message.
+
+The board names the working agents: `🤖 reviewer · tester · 2 agents working`.
+The other subagents and the agents of workflows are counted.
+An idle teammate is left out.
+
+To write to agents, start your message with their names, such as `@reviewer what about Android?`,
+or reply to one of their messages.
+Your message reaches Claude, as any message does.
+Claude sends it on to the agents, shown as the step `→ @reviewer: …`.
+When a name looks misspelt, Claude asks.
 
 ### Group preferences
 
@@ -800,10 +882,13 @@ Claude: ⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 
 | A turn ends at a refused login | `⛔ Claude Code stopped: TEXT` with how to sign in again: `/login` in Claude Code or `claude auth login` in a terminal on that computer. Claude Code takes the new login at its next request. |
 | A turn ends at another API error | `⛔ Claude Code stopped: TEXT` with `Send a message here to try again.` |
 | A subagent or a workflow stops at a usage limit | `⛔ Agent "Plan the switch" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`, in small print, alerting as the session's own stop line does, also when the agent's own message shows its end with ❌. |
-| A teammate of an agent team stops at an error | `⛔ Teammate "wasm-sandbox" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`, in small print, alerting as the session's own stop line does, with Claude Code's reason, and the line of the teammate's message below it when the same notice brings one. |
+| A teammate of an agent team stops at a usage limit, or fails without an API error | `⛔ Teammate "wasm-sandbox" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`, in small print, alerting as the session's own stop line does, with Claude Code's reason. |
 | The limit has reset, and Claude Code waits for a key | `🔄 The usage limit has reset. Send a message here to continue.` |
 | The automatic continue is turned off | `⛔ Claude Code will not continue by itself after the usage limit. Send a message here when the limit has reset.` |
 | A dialog without a card waits in the terminal, such as a prompt for you only, a form of an MCP server, a sandboxed command's network access or `Session paused` | `⏸️ Claude Code waits in its terminal: MESSAGE`, with Claude Code's notification text. It comes about 6 seconds after the dialog, and not when a card was posted in the 30 seconds before. |
+
+A teammate that stops at another API error shows the error in its own message, see [Named agents](#named-agents).
+The message of a teammate that fails without an API error ends with ❌, beside the line above.
 
 The same stop line is posted once until an answer or your next prompt, and again when other messages came after it, such as a scheduled prompt's line. The service log, `service.log`, has a line for each stop and each wait of Claude Code, with the time and whether its line was posted. Dialogs at the start, such as the workspace trust, and menus opened in the terminal, such as `/model`, post nothing.
 

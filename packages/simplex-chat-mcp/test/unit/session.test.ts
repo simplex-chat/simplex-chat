@@ -312,6 +312,16 @@ describe("session server", () => {
     ])
   })
 
+  it("tells Claude in the channel instructions, before the goals, to send a message for its agents to them", async () => {
+    await fakeService(async res => endWithResult(res, listResult))
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    stdins.push(stdin)
+    await startSession({CLAUDE_CODE_SESSION_ID: id, CLAUDE_PROJECT_DIR: "/p/app", SIMPLEX_MCP_HOME: root}, {stdin, stdout, spawnService: noSpawn, version: "0.2.0"})
+    const {instructions} = await new LineClient(stdin, stdout).initialize()
+    expect(instructions).toContain("\n\nA message that starts with your agents' `@names`, or replies to an agent's post, is for those agents: send it to them.\nIf a name looks misspelt, ask.\n\nA member can give you a goal with /goal.")
+  })
+
   it("registers, attaches and forwards a call with progress", async () => {
     await fakeService(async res => {
       startLines(res)({progress: "Action 1 waits for an approver until 10:00 UTC."})

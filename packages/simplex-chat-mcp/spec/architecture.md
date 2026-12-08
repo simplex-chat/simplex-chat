@@ -799,9 +799,11 @@ flowchart LR
   PL --> D
   L --> D
   F[StopFailure hook] --> TU[POST /turn failure]
+  F -- a teammate's --> TS[POST /turn agent stop with error]
   O[Notification hook] --> TW[POST /turn waiting]
   TU --> LN[line in the session group]
   TW --> LN
+  TS --> AC[teammate's progress message ❌, or idle with the alert]
 ```
 
 Data flow of a prompt from the session group:
@@ -817,7 +819,7 @@ Data flow of a prompt from the session group:
 
 | Symbol | Contents |
 |---|---|
-| <a id="session-unattendedrun"></a>`unattendedRun`, `channelInstructions`, `permissionRequest` | the text of a run that is not interactive; instructions of the channel, with the paragraph on goals; schema of a permission request |
+| <a id="session-unattendedrun"></a>`unattendedRun`, `channelInstructions`, `permissionRequest` | the text of a run that is not interactive; instructions of the channel, with the lines on messages for Claude's agents and the paragraph on goals; schema of a permission request |
 | <a id="session-startsession"></a>`startSession` | The session ID and the options are checked. Every call is answered with a text when the run is not interactive or the options are invalid. The `McpServer` gets the instructions, the capabilities `claude/channel` and `claude/channel/permission`, the tools with `reply` and `goal`, `pre_tool_use`, the permission request handler and a stdio transport. `pre_tool_use`, with the description and schema of `hookTool`, answers with `hookOutput` of `ServiceLink.approvedBy`, also when the run is not interactive or the options are invalid ([API 4.1](api.md#41-tools-in-the-plugin)). Without such a text, the session process connects to the service in the background. Its `POST /session` has `record`, the absolute path of Claude Code's record of the parent process: `CLAUDE_CONFIG_DIR` or `~/.claude`, then `sessions/PID.json`, and `globalConfig`, the absolute path of Claude Code's global config: `CLAUDE_CONFIG_DIR` or `~`, then `.claude.json`. |
 | <a id="session-servicelink-approvedby"></a>`ServiceLink.approvedBy` | the approver of a tool in the approved tools of the current attachment, or none without an attachment |
 | <a id="session-servicelink-connect"></a>`ServiceLink.connect`, `start`, `close`, `reconnect` | one shared connect promise, refused at once after a 403 of `/session`. After that refusal, and after `close`, `start` neither logs nor reconnects. Otherwise `start` logs a failure on stderr, and connects again later unless the failure is a `ProtocolError`. `close` ends the attachment and the retries. `reconnect` sets one timer that starts the connection again after the delay. The delay is 1 s at first, and doubles each time the timer fires, up to 30 s. |
@@ -861,13 +863,31 @@ Data flow of a prompt from the session group:
 | <a id="protocol-askrequest"></a>`AskRequest`, `Prompt`, `Question`, `Decision`, `AskLine` | `/ask`: a prompt of the PermissionRequest or Elicitation hook, of kind `tool` with the tool, the input's `description`, the preview, the subagent's type and `terminalOnly`, `question` with Claude's questions, `plan` with the plan, or `link` with the MCP server, its message and URL; the decision `allow`, with the answers of a question, or `deny` with its message; the stream's last line, with or without a decision |
 | <a id="protocol-failure"></a>`Failure`, `Waiting` | `failure` of `/turn`: the error type of StopFailure, the first line of Claude Code's text, and whether the automatic continue was armed or the usage menu open; `waiting` of `/turn`: the notification's type and text |
 | <a id="protocol-step"></a>`Step` | `step` of `/turn`: the tool use's ID, the line's text, and `end` at the tool use's end |
-| <a id="protocol-agentevent"></a>`AgentEvent`, `AgentStart`, `TaskEnd`, `TaskStatus`, `WorkflowRun` | `agent` of `/turn`: the subagent's ID and one of `start` `{type, description, toolUse?, transcript}`, `step` (a `Step`), `report` and `stop`, each the first line of the text. `task`: the lead's tool use of an agent or a workflow, its status `completed`, `failed`, `killed` or `stopped`, and `tokens`, `steps` and `ms` when known. `workflow`: the lead's tool use of `Workflow`, the run's ID, the workflow's name and its transcript folder |
+| <a id="protocol-agentevent"></a>`AgentEvent`, `AgentChange`, `AgentStart`, `AgentRole`, `AgentMessage`, `TeammateFailure`, `TaskEnd`, `TaskStatus`, `WorkflowRun` | `agent`, `teammateFailure`, `task` and `workflow` of `/turn`, [below](#protocol-agentevent-details) |
 | <a id="protocol-monitorevent"></a>`MonitorEvent` | `monitor` of `/turn`: `start`, the task ID of a monitor of a WebSocket that the lead's `Monitor` tool started, from PostToolUse; or `running`, the IDs of the monitors among Claude Code's background tasks at the end of the lead's turn, from Stop |
 | <a id="protocol-textbatch"></a>`TextBatch` | `text` of `/turn`: the `message_id` of Claude's text, the batch's index, `final` at the text's last batch, and the batch's text |
 | <a id="protocol-limits"></a>`Limits`, `LimitWindow` | `limits` of `/turn`: the plan's 5-hour and weekly windows of the status line command, each the share used in percent and the reset time in Unix seconds |
 | <a id="protocol-attachline"></a>`AttachLine`, `ApprovedTool` | `{prompt}` lines, with the `replyTo` of a reply or a reaction and `edited` of an edit, `{permission}` and `{tools}` lines of `/attach`; an approved tool with its approver's name |
 | <a id="protocol-titlereply"></a>`TitleReply`, `SessionReply`, `AttachRequest`, `CallRequest`, `CallLine` | replies, `/attach` with the session server's parent process ID, and `/call` |
 | <a id="protocol-statusreply"></a>`StatusReply`, `ResetReply` | `/status`, `/reset-owners` |
+
+<a id="protocol-agentevent-details"></a>The agent events of `/turn`:
+- `agent`:
+  - the agent's ID;
+  - its record `agent` `{description, transcript}` with its role:
+    a subagent `{type, toolUse?}`, a named agent `{name, toolUse?}` or a teammate `{name}`;
+  - one of:
+    - `start: true`;
+    - `step` (a `Step`);
+    - `report` and `stop` in full;
+    - a teammate's `stop` with the `error` type of an API error;
+    - `message` `{to, toAgent?, text, summary?}`, a delivered `SendMessage` in full,
+      `toAgent` the name of the session's agent that it goes to;
+    - `shutdown: true`.
+- `teammateFailure`: the name and the reason of a teammate's failed idle notification.
+- `task`: the lead's tool use of an agent or a workflow, its status `completed`, `failed`, `killed` or `stopped`,
+  and `tokens`, `steps` and `ms` when known.
+- `workflow`: the lead's tool use of `Workflow`, the run's ID, the workflow's name and its transcript folder.
 
 #### [`service.ts`](../src/service.ts)
 
@@ -907,7 +927,7 @@ Data flow of a prompt from the session group:
 | <a id="hub-session-onmonitor"></a>`Session.onMonitor`, `dropMonitors` | The monitors of WebSockets that the lead started, by task ID, each with the `at` of its `/turn`, kept in memory in `Session.monitors`. `monitor.start` of `/turn` adds one. `monitor.running` of the Stop hook that started last is kept with its `at` in `Session.listed`, and after each `monitor` each monitor that is not in that list and started no later than its `at` is dropped. So a monitor is kept by the list of a Stop hook that started before the monitor's start, also when that list arrives after the start, and a start that arrives after the list of a later Stop hook without it is dropped at once. A monitor is dropped at the lead's next Stop hook after its socket closed, its time ran out or `TaskStop` stopped it. Claude Code runs no Stop hook for a turn ended with Esc, and StopFailure has no list, so after such a turn the monitor is kept until the next Stop hook. An artifact's watch, which Claude Code lists as a monitor too, is never kept. `dropMonitors` clears the monitors and `Session.listed` when another Claude Code process registers the session, from `Service.onSession`, as a new process runs none; they are kept when the same process attaches again, and lost at a restart of the service. While a monitor is kept, `status` reads Claude Code's `idle` as `shell`, as Claude Code itself does while a background shell task runs, so the session shows `⚙️ working in the background` and `followReminder` holds the goal's reminder with its check-ins. |
 | <a id="hub-session-readclaudecode"></a>`Session.readClaudeCode`, `ClaudeState`, `globalConfig`, `transcript` | the account by `AccountReader` from `globalConfig`, and the goal state, the recap and the title by `TranscriptReader` from `transcript`, each kept when its path is unknown. The values start from `session.json`. When one changes, they and the transcript path are stored in `session.json`, and the group's descriptions are set by `Session.describe`; a failure of that update is logged as `description of session N: ERROR`. |
 | <a id="hub-session-boardsession"></a>`Session.boardSession`, `details`, `describe`, `stoppedState`, `workingStates` | `boardSession` is the session's number, whether it runs, its state emoji, `working` for a state of `workingStates`, `🟢` or `🤖`, and the text of its message on the board ([api.md](api.md#session-board)). `details` is the short description: the account, the model, `effort LEVEL` and a given goal part, the known ones joined by ` · `. `goalParts` gives the goal part of the board and of the short description, by the rules of [api.md](api.md#session-board): the group's goal, or Claude Code's `goal STATE` while the group has none or Claude Code's own goal is set. `describe` sets the short description to `details`, none when empty, and the description to the recap, or none, once for each change of either; after an update that changed the profile, the next one waits until `Hub.profileMs`, 1 minute, has passed, with the values at that time. `boardSession` adds the line of `agentsLine` while subagents or workflows work. |
-| <a id="hub-session-readagents"></a>`Session.onAgents`, `readAgents`, `readAgent`, `readWorkflow`, `postCard`, `showCard`, `stopDescribing`, `cardEditMs` | `onAgents`, before the first await of `Session.turn`: a `workflow` or an `agent.start` posts a live message with priority -1; `step`, `report` and `stop` change the subagent's state; a `stop` and a `task` of a known agent or workflow edit its message at once with `liveMessage: false`, after a read of the workflow's journal, and the note of that request is not posted. `readAgents`, in `readRecord`: the tokens of each working subagent from `lastUsage` of its transcript, the journal and the tokens of each working workflow, ⏹️ for a message 23 hours old, then `showCard` of every message. `showCard` edits a live message when its text changed and 5 s passed since its last edit, and an ended one when its text changed, each edit with priority -1 and as new; the edits of one message are chained in order. `endLive` ends every live message with ⏹️. `stopDescribing` cancels a waiting description update at the hub's stop. |
+| <a id="hub-session-readagents"></a>`Session.onAgents`, `onAgent`, `changeAgent`, `stopAtError`, `failTeammate`, `postMarked`, `postBetween`, `readAgents`, `readAgent`, `readWorkflow`, `postCard`, `showCard`, `stopDescribing`, `cardEditMs` | the messages of a session's agents and workflows, [below](#hub-session-readagents-details) |
 | <a id="hub-session-requestmode"></a>`Session.requestMode`, `askMode` | `requests` applies at once. The hub then ends pending `mode` cards and clears `hostDeclined`. `host` is remembered and asked as a `mode` action while an approver is in the group and `hostDeclined` is unset. The request is forgotten after a rejected or expired card, and `hostDeclined` is set after a rejection. |
 | <a id="hub-session-online"></a>`Session.onLine` | the writer of the session's attachments. The approved tools are sent to a new writer, the reminder of the goal is dropped, and the held prompts are woken at each change. |
 | <a id="hub-session-onmessage"></a>`Session.onMessage`, `pass`, `repliedCard`, `replyTo` | A reply of an approver to a pending question or plan card, found by `repliedCard`, answers the card through `Control.reply` and is no prompt; a reply of another member is a prompt. A new message of a member first passes that member's pending live messages by `passLive`. A message typed in live mode is kept by `keepLive` and waits for its final version. Other messages go to `pass`. `pass` answers a `/` command or a `/goal` message from a member who is not an approver with the one refusal, found by `refusesCommand` and posted on the `delivery` chain. A `/goal` message of `User` is dropped, and an approver's goes to `goalCommand` on the `delivery` chain ([api.md](api.md#goals)). The remaining one-line `/` texts go to `Control`, and other messages go to `prompt` on the `delivery` chain, in arrival order. The `replyTo` of a reply is computed here from its quote, with the hub's profile name as Claude's name and Claude's own text without its end line by `withoutEndLine`, and passed with the message and its file. |
@@ -919,8 +939,10 @@ Data flow of a prompt from the session group:
 | <a id="hub-session-fail"></a>`Session.fail`, `postFailure`, `lastItemId`, `failureItem`, `waits`, `failureLine` | At a failure, the goal's reminder is dropped, the texts started before it are ended, and the turn's opening message gets `⏹️ Stopped`. `fail` then runs `postFailure` after the earlier failures, on the `failureItem` chain, which holds the item ID of the last failure line. `postFailure` posts the failure's line with priority 1 and keeps its ID, unless its text is that of the last failure line and no other item follows that line: `lastItemId`, the ID of the group's last item read by `getChat`, is that line's or none, after a failed read, which is logged as `group of session N`, or the line has no ID. The last text is cleared at an answer and at a prompt that gets an opening message. At a notification, Claude posts the line of its type with priority 1: the reset and no-continue lines, and the ⏸️ line for the waiting types when no card was created in the 30 s before the hook's start. Each failure and each notification is logged with the time, the session's number, the error or type, the text, and `posted`, `repeated` or `skipped`. A refused line is replaced by Claude's post with the preference's name. |
 | <a id="hub-session-postnote"></a>`Session.postNote` | a line of the service, such as a Claude Code process that started or ended, posted in small print with a given priority, -1 when none is given; a refused line is replaced as a note is |
 | <a id="hub-session-goal"></a>`Session.resendGoal`, `onDeleted`, `report`, `afterAnswer`, `resumeGoal`, `saveGoal`, `resumable`, `ended` | `resendGoal` sets `resend` of an active, blocked or paused goal, at `compacted` of `/turn` and at a `/title` with `newContext`. `onDeleted` queues on the `delivery` chain the end of the goal whose message was deleted, by `dropGoal`. `report` takes a report of the tool `goal`: it is refused without a goal and after its end; a report made in a turn whose start, the newest turn record not marked as added, is before the time the goal was set is accepted and dropped, as it was made for the goal that this one replaced; any other is kept as the goal's `report`, replacing an earlier one, and accepted. `afterAnswer` runs after the post of each answer, also a blank one and one whose post failed. For a goal that has not ended, `turns` grows by 1. A report blocks the goal, keeping `resend`, or ends it as `completed` or `failed` at the answer's time, and its line is posted; a blocked or paused goal without a report is otherwise unchanged. For an active goal, an answer with `toolUses` 0 to the reminder or check-in sent last adds 1 to `answersWithoutTools`, `toolUses` above 0 sets it to 0, and an answer without `toolUses` leaves it; at 3 the goal is paused with the pause line. Otherwise the reminder becomes `due` with the check-ins of the reminder before and the latest answer's hook start, unless subagents or workflows work, when the goal has no reminder. `resumeGoal` makes a blocked or paused goal active with `answersWithoutTools` 0, keeping `resend` and `report`, and posts `▶️ Goal resumed`. `saveGoal` sets the goal, or none, and writes it into the group's custom data with `saveData` only when `storedData` changes, so nothing is written for a change of the reminder alone; then it sets the descriptions with `describe`. `resumable` is true for a blocked or paused goal, and `ended` for a completed or failed one. |
+| <a id="hub-session-goal-agents"></a>`Session.afterAnswer` | a working named agent or teammate holds the reminder too; an idle teammate holds none |
 | <a id="hub-session-reminder"></a>`Session.followReminder`, `sendReminder`, `dropReminder` | `followReminder` runs after each read of Claude Code's record, so only while the session is attached. A `due` or `held` reminder is dropped when the turn under way has a report, when a later answer's hook started after its `answeredAt`, when a prompt was pushed after it, or when a turn record not marked as added has a time after it, also the record of a typed prompt that Claude Code took after the answered turn, as the next reminder is made at the answer of that turn, and none after a turn ended with Esc. A `due` reminder is kept while the state is `busy` or `waiting`, or while Claude Code's own goal is set; for `shell` it becomes `held` until the time of the next check-in, 30 minutes, 1 hour or 2 hours after the read, by `checkInWaits` and the check-ins sent; otherwise the reminder is sent. A `held` reminder is kept until its time, and also while the state is `waiting` or Claude Code's own goal is set; then it is dropped while the state is `busy`, sent as a check-in with one more check-in while it is `shell`, and sent as a plain reminder with 0 otherwise. So the reminder of the last answer of Claude Code's own goal is sent at the first read after the end of that goal. A `sent` reminder becomes `started` at the first read after the send, whatever the state, so the board shows Claude Code's own state from then, also after an Esc between two reads and in a session without the channel. `sendReminder` makes the reminder `sending`, and `↻ goal reminder` is posted in small print with priority -1, quoting the goal's message. When the post succeeds and the goal still has that reminder, which a detach drops, the prompt, made by `reminderPrompt`, is pushed and written as a prompt line from the hub's profile name, with the line's item and `replyTo` the goal's message and sender; the reminder is then `sent` and `resend` is cleared. A failed post drops the reminder, a refusal for a group preference is replaced as a note is, and another failure is logged as `goal of session N: ERROR`. `dropReminder` drops the reminder of an active goal at each change of the session's writer, `Session.onLine`, at an attachment and at the last detach, and at a failure of a turn. |
 | <a id="hub-session-turn"></a>`Session.turn` | Before any await, the request's `monitor` goes to `onMonitor` with the request's `at`. At an answer or a prompt that is not mid-turn, the permissions created before its hook started are ended, and so are the steps. At a prompt that is not mid-turn, each opening message without an end gets the hook's start as its end. At an answer, the turn's start is the newest turn record not marked as added whose hook started no later than the answer's hook. At both, `endTexts` is queued with the hook's start, and with the answer and the turn's start for an answer. An answer's quote is chosen, and its hook's start is recorded as the latest answer's hook start. A turn record is added for a prompt whose hook started no earlier than the latest answer's hook, unless the prompt is mid-turn and matched no pushed prompt. The record of a mid-turn prompt is marked as added. For a prompt with `takenAt` no earlier than the latest answer's hook, a record is added at `takenAt` without an item, not marked as added, as Claude Code took the prompt as a turn of its own. The model of a request with an answer that equals the shown model without a final `[1m]` counts as the shown model. The model and the effort level of the request are taken only when its `at` is not older than the `at` of the value taken last, kept apart for each (`newer`). After the first request with `statusLine`, the effort level is taken only from requests with `statusLine`. A `/title` passes its model with the `at` of its SessionStart hook. A request without `at` counts as the current time. A switch line is made for a model of a request with `switched` that differs from the shown model, and for an effort level that differs from a known shown level. A changed description is recorded in `session.json`. The request's `limits` are kept when its `at` is not older than that of the limits kept. After these steps, Claude posts the switch lines in one silent send in small print, the request's `text` goes to `text`, its `step` to `step`, Claude posts the request's `note` without a quote, silent, unless `onAgents` ended a known agent or workflow by the request's `task`; a note with `alert`, a stop line, is posted also then, with priority 1, and `User` posts the terminal prompt unless its `typed` is false, or it is blank, made only of this plugin's channel tags, pushed or a command. A prompt without `typed` is posted as typed. The turn record of a prompt is kept whatever its `typed`. A prompt that is not mid-turn, that `User` posts or that matched a pushed prompt, and whose hook started no earlier than the latest answer's hook, gets the opening message from `openTurn`, kept before `User`'s post and sent after it. An answer goes to `answer`, with the result of the claim of `endTexts` and the request's `usage`, and then, also when its post fails, to `afterAnswer` with its quote and `toolUses`. A request with `compacted` sets `resend` of the goal by `resendGoal` before the posts, and a typed prompt resumes a blocked or paused goal after `User`'s post. The changed short description is set, even after a failed post. A prompt, a note, a step's line, a text or an answer that the core refuses for a group preference is replaced by Claude's post with the preference's name. |
+| <a id="hub-session-turn-agents"></a>`Session.turn` | no `note`, also with `alert`, for a `peer` with a card (`Agents.named`) or a `teammateFailure` that `failTeammate` returns a card for |
 | <a id="hub-session-endpermissions"></a>`Session.endPermissions`, `endSteps`, `endLive`, `fileDone` | the end of pending permissions, questions, plans and links created before a time, other than the permissions of a subagent's prompt; the end of the steps started before a time, each removed by `endStep`, its ID kept as finished and its line updated with its own text, live off; it returns the promise of all updates started so far. `endLive` ends every step, closes every opening message, queues the end of every text, and returns the promise of all updates started once that end has run. The end of a prompt's file |
 | <a id="hub-session-endtoolapprovals"></a>`Session.endToolApprovals`, `sendTools` | the approvals of tools dropped when the session closes or another process registers it, a process with another ID, another start time or an unknown one; the approved tools of `Control` written to the attachments as a `{tools}` line when they differ from the list sent last, which a new writer resets to empty |
 | <a id="hub-session-invite"></a>`Session.invite`, `announceRights` | invitation through the Main group. At a member's join or role change, other than `User`'s, the rights of the member's role are posted. The `/observer` command is added only for a role that can send, other than owner. |
@@ -945,6 +967,50 @@ Data flow of a prompt from the session group:
 | <a id="hub-textparts"></a>`textParts` | the longest runs of whole characters that each fit in one message by `fitsMessage`, the first with the given quote. Each part is found by a binary search among the next `maxMessageLength` characters. |
 | <a id="hub-quoteof"></a>`quoteOf`, `endLine`, `withoutEndLine`, `withLine`, `keepLast` | the quote of a received or sent message, when it fits with the first character of a text; `Done in FIGURES`, or `Done` without figures, followed by `limitParts` of the windows whose `resetsAt` has not passed and `machineParts` of the given machine state, `Hub.machine` at the turn, in small print by `small`; the content of a sent message, `groupSnd`, without a last line `!- Done…!` after a line break, and other content unchanged; the parts with a given line appended to the last part after a line break, or, when that does not fit one message, with the last part's last N + 1 characters, N the line's length, moved into a new last part before the line; a set of IDs that keeps its last 100 |
 | <a id="hub-isrefusedquote"></a>`isRefusedQuote` | `errorStore` `invalidQuote`, `chatItemNotFound` or `largeMsg` |
+
+<a id="hub-session-readagents-details"></a>The messages of a session's agents and workflows:
+- `onAgents` runs before the first await of `Session.turn`, with the request's `at`:
+  - a `workflow` posts a live message with priority -1;
+  - an agent event goes to `onAgent`;
+  - a `task` of a known agent or workflow edits its message at once with `liveMessage: false`,
+    after a read of the workflow's journal, and the note of that request is not posted.
+- `onAgent` calls `Agents.start`:
+  - for every event of a named agent or a teammate, with `ends` for a stop or a shutdown;
+  - for a subagent's start, and for an event of an ID without a card.
+
+  It posts a new card live with priority -1.
+  Then `changeAgent` applies the event, and the card that changed, or the card of `start`, is shown.
+- `changeAgent`:
+  - `step` and `report` change the agent's state;
+  - what a named agent or a teammate says, its report, message and stop text, goes to `postMarked`,
+    a stop text that `Agents.repeats` excepted;
+  - its message with `toAgent`, to another agent of the session, with a card or without one, goes to `postBetween`;
+  - a `stop` and a `shutdown` change its run.
+- `stopAtError` takes a teammate's stop with an API error in place of its marked text:
+  - `rate_limit` (`usageLimit`) makes it idle and, unless it is `alerted`,
+    marks it `alerted` and posts `teammateStopLine` with priority 1;
+  - another type ends its card `failed` with the error's first line by `Agents.fail`.
+- `failTeammate` finds the teammate of a `teammateFailure` by its name:
+  - a card ended `failed`, and an `alerted` card at a usage limit, take the request's note's place;
+  - at a usage limit, read by `lastApiError` of its transcript, the card is marked `alerted` and the note is posted;
+  - otherwise it ends its card `failed` with the reason and shows it.
+    The card takes the note's place only when the transcript ends with an API error,
+    so a failure without one keeps the note.
+- `postMarked` posts `*@NAME:* TEXT` in parts of `textParts` with the mark, each with priority -1,
+  when `Agents.newText` returns the agent's card.
+- `postBetween` posts `@FROM → @TO: SUMMARY` small with priority -1.
+- A post the core refuses is replaced by the refusal, as for Claude's texts and notes.
+- `readAgents`, in `readRecord`:
+  - the tokens of each live card from `lastUsage` of its transcript;
+  - the journal and the tokens of each working workflow;
+  - ⏹️ for a message 23 hours old;
+  - then `showCard` of every message.
+- `showCard` edits a message not ended when its text changed and 5 s passed since its last edit,
+  and an ended one when its text changed.
+  Each edit has priority -1, as new except an idle teammate's.
+  The edits of one message are chained in order.
+- `endLive` ends every live message with ⏹️.
+- `stopDescribing` cancels a waiting description update at the hub's stop.
 
 #### [`main-group.ts`](../src/main-group.ts)
 
@@ -986,15 +1052,57 @@ Data flow of a prompt from the session group:
 | <a id="claude-code-transcriptreader"></a>`TranscriptReader`, `GoalState`, `TranscriptState`, `goalOf`, `recapOf` | `read(path)` returns the goal state, the recap and the title of a transcript. It reads the bytes from the end of the last complete line read to the end of the file; at a new path, for a file shorter than that offset, and for more than 4 MiB appended, it reads the last 4 MiB and drops the first partial line. A new path clears the state. Only complete lines that contain `"goal_status"`, `"away_summary"` or `"ai-title"` are parsed, without entries with `isSidechain: true`. `goalOf` makes the state of a `goal_status` attachment: `met` with `sentinel` none, as after `/goal clear`; `met` `met`; `failed` `failed`; otherwise `set`. `recapOf` takes the `content` of an `away_summary` entry without a final `(disable recaps in /config)`, trimmed, none when empty, cut to 1,000 characters with `…`. The title is the trimmed `aiTitle` of an `ai-title` entry. A failed read keeps the state. |
 | <a id="claude-code-appendedlines"></a>`AppendedLines`, `readRange` | `read(path)` returns the complete lines appended since its last read, by the rule of `TranscriptReader`, and none for a failed read. |
 | <a id="claude-code-lastusage"></a>`lastUsage`, `usageTailBytes` | the tokens of the last request in the last 256 KiB of an agent's transcript: input, cache creation, cache read and output tokens of the last `assistant` entry with `message.usage` and a model other than `<synthetic>`; none without one or for a failed read. |
+| <a id="claude-code-taillines"></a>`tailLines` | the lines of the last 256 KiB of an agent's transcript; none for a failed read or another kind of file |
+| <a id="claude-code-lastapierror"></a>`lastApiError` | the `error` of the last `assistant` entry with `isApiErrorMessage`, as `rate_limit` for a usage limit |
 
 #### [`agents.ts`](../src/agents.ts)
 
 | Symbol | Contents |
 |---|---|
-| <a id="agents-agents"></a>`Agents`, `Card`, `Agent`, `Workflow`, `Live`, `End`, `JournalEntry`, `stalledFor`, `stallMs`, `stallCallMs`, `maxEnded` | the session's subagents and workflows, in memory, the last 100 ended ones kept. `start` adds a subagent, also for an ID that ended (a resumed agent gets a new message). `step` counts a tool use at its start, keeps it open until its end and then as the last step. `report` keeps the hand-back's first line as the result; `stop` ends the agent `completed`, with its answer's first line when no report came. `task` ends the newest agent or workflow of its tool use, keeping the time of an earlier stop. `endAll` ends the live ones `stopped`. A subagent is stalled when its last event is over 2 minutes old with no open step, or over 10 minutes with one. |
+| <a id="agents-agents"></a>`Agents`, `Card`, `Agent`, `NamedAgent`, `Workflow`, `Live`, `End`, `Run`, `Idle`, `JournalEntry`, `isNamed`, `continues`, `newer`, `stalledFor`, `stallMs`, `stallCallMs`, `maxEnded` | the session's agents and workflows, in memory, [below](#agents-agents-details) |
 | <a id="agents-applyjournal"></a>`applyJournal`, `journalPath`, `workflowAgentTranscript` | the `started`, `result` and `failed` lines of a workflow's `journal.jsonl`, the last per `key`, with the phase of its first line; phases in the order of their first agent. |
 | <a id="agents-agenttext"></a>`cardText`, `agentText`, `workflowText`, `tokensText`, `clock`, `statusEmoji` | the texts of [api.md](api.md#agent-messages), in small print by `small`. `tokensText`: `850 tokens`, `38.2k tokens` with one decimal rounded down under 100k, `412k tokens`, `1.2M tokens`. `clock`: `M:SS`, `H:MM:SS` from 1 hour; times of live messages in 5 s steps. |
-| <a id="agents-agentsline"></a>`agentsLine` | the line of the session's board message: `🤖 N agents working`, counting subagents and working agents of workflows, `K stalled M:SS` with the longest stall, and `⚙️ NAME PHASE d/t` for each working workflow's last phase; none while nothing works. |
+| <a id="agents-agentsline"></a>`agentsLine` | the line of the session's board message, [below](#agents-agentsline-details) |
+
+<a id="agents-agents-details"></a>The session's agents and workflows, in memory:
+- Named agents' and teammates' cards are kept for the service's life.
+  Of the ended subagents and workflows, the last 100 are kept.
+- A card's `run` is working or ended with its `End`; a teammate's is also idle, with the time of its last turn's end.
+- The `End` of a teammate's shutdown `awaitsStop`, the end of its turn,
+  until `start` takes the first turn end or shutdown no older than that `End`.
+- `alerted` marks a teammate whose stop at a usage limit got its alert, until it works again.
+- `start` returns the newest card of a named agent or a teammate that the event `continues`:
+  - a card not ended and posted less than 23 hours before,
+    working again when it is idle and the event, not a turn end or a shutdown (`ends`), is no older than its idle time;
+  - an ended card at an event older than its end, or at the turn end it `awaitsStop`.
+
+  It returns the working card of a subagent.
+  Otherwise it adds a card, also for an ID whose card ended (a resumed agent gets a new message).
+- `step` counts a tool use of a working card at its start, keeps it open until its end and then as the last step.
+- `report` keeps a working card's hand-back as the result.
+- `newText` keeps a named agent's or a teammate's text as its result, and returns its card when the text is not blank.
+- `repeats` is true for a text equal, trimmed, to the agent's result.
+- `fail`, no older than the card's start or idle time, ends a card that has not ended `failed`,
+  with the reason as its result.
+- `stop`, no older than the card's start or idle time, makes a teammate idle and ends another agent `completed`,
+  with its answer as the result when none came.
+- `shutdown` ends a teammate.
+- `task` ends the newest agent or workflow of its tool use when no older than its start,
+  keeping the time of an earlier end.
+- `endAll` ends the live ones `stopped`.
+- `newer` is true for a time at or after the card's start, idle time or end.
+- `named` finds the newest named agent or teammate by its name in any letter case or by its ID.
+- An agent is stalled when it works and its last event is over 2 minutes old with no open step,
+  or over 10 minutes with one.
+
+<a id="agents-agentsline-details"></a>The line of the session's board message, none while nothing works:
+- `🤖`;
+- the names of the working named agents and teammates;
+- `N agents working`, counting the working subagents and working agents of workflows;
+- `K stalled M:SS` with the longest stall among working agents;
+- `⚙️ NAME PHASE d/t` for each working workflow's last phase.
+
+So an idle teammate counts nowhere.
 
 #### [`hook.ts`](../src/hook.ts), [`display.ts`](../src/display.ts), [`service-request.ts`](../src/service-request.ts), [`status-line.ts`](../src/status-line.ts), [`owner.ts`](../src/owner.ts), [`qr.ts`](../src/qr.ts)
 
@@ -1005,14 +1113,15 @@ Data flow of a prompt from the session group:
 | <a id="hook-turn"></a>[`turn`, `eventFields`, `postTurn`](../src/hook.ts) | The output is `{}`. `eventFields` makes the fields of the hook's event: the model of Stop's answer, the usage and tool uses of its turn and the monitors that run at its end, the kind of UserPromptSubmit's prompt, the `step` of a tool hook with the start of a monitor of a WebSocket, and the `note` of PostCompact. The PostCompact hook of the main conversation first sends `compacted: true`, before `eventFields` searches the transcript for the summary's boundary, so the next reminder has the goal's text. In a run that is not interactive, for a tool use of a subagent or of this plugin, or without `tool_use_id` or `tool_name`, and for PostCompact without a note, the hook sends nothing more. Otherwise `postTurn` calls `ensureService`, then sends `POST /turn` with the fields of [8.6](#86-channel-and-mirroring). The request is tried up to 15 times, 1 s apart, while the service returns status 409. |
 | <a id="hook-ask"></a>[`ask`, `promptOf`, `userPrompt`, `questionOf`, `askOutput`, `inputPreview`, `maxPreview`, `artifactUrl`](../src/hook.ts) | The PermissionRequest and Elicitation hooks. `promptOf` makes the prompt from the input. An Elicitation of mode `url` with a URL is a `link`, and any other Elicitation gets nothing, so Claude Code shows its form. AskUserQuestion of the main conversation is a `question`, made by `userPrompt` and `questionOf` from questions with a text and options with labels, and nothing when one is malformed; ExitPlanMode of the main conversation is a `plan`, its text cut as a prompt is; both get nothing in a subagent. Another tool is a `tool` prompt: the tool, the input's `description` or an empty one, the preview of `inputPreview` cut to 15,000 characters, `agent`, the `agent_type` or else the `agent_id` of a subagent's prompt, and `terminalOnly` for the tool `Artifact` and for `WebFetch` of a URL that starts with `https://claude.ai/artifact/` or `https://claude.ai/code/artifact/`. `inputPreview` is the command of Bash and PowerShell, the `file_path` of Read, Write and Edit, the `notebook_path` of NotebookEdit, and otherwise one line `FIELD: VALUE` per top-level field other than `description`, a string as it is and another value as JSON. The hook sends nothing and prints nothing in a run that is not interactive, for this plugin's tools, and for a subagent's prompt with `terminalOnly`, whose dialog Claude Code shows once the hook returns. Otherwise it calls `ensureService` and sends `POST /ask` with the hook's start, holding the stream until its last line. `askOutput` prints the output of the line's decision: for a link, the Elicitation action `accept` or `decline`; for a question, `allow` with the input and its `answers`; for a plan, `allow` with the input as it came; otherwise the decision. It prints nothing for a line without one or on a failure, which it logs. |
 | <a id="hook-failureof"></a>[`failureOf`, `continued`, `menuOpen`, `recordReadFactor`, `continueNotice`](../src/hook.ts) | `failureOf` makes the `failure` of StopFailure: the error type, `unknown` when absent, the first line of `last_assistant_message` cut by `shortened`, and for `rate_limit` whether the limit armed the automatic continue and whether the usage menu is open. `continued` finds, after the last API error entry of the main conversation in the tail, a `system` entry whose text contains `continuing automatically`, read as an answer is. Without it, `menuOpen` reads Claude Code's record of `CLAUDE_PID`, `CLAUDE_CONFIG_DIR/sessions/PID.json` or `~/.claude/sessions/PID.json`, 1 s after the hook started its read, and reports `waitingFor` `dialog open`; a missing or unreadable record reports no menu. The Notification hook sends `waiting` with the type and the first line of `message`, and nothing without a type. |
-| <a id="hook-limitstop"></a>[`limitStop`, `stopMark`, `teammateStop`](../src/hook.ts) | `limitStop`: the `<summary>` of a task notification of an agent or a workflow stopped at a usage limit: `WHAT failed: `, the last one before `API error: REASON (error type rate_limit`. `taskNote` makes the note `⛔ WHAT stopped: REASON` of it. `stopMark`, `⛔`, starts the stop lines and no other note, and `recordKind` sends `alert: true` with a note that starts with it, so the hub posts the note with priority 1, also for a known agent or workflow. `teammateStop`: the note `⛔ Teammate "NAME" stopped: REASON` of a `<teammate-message>` tag whose message is an idle notification with `idleReason` `failed`, REASON the first line of its `failureReason`, left out with `: ` when empty; `teammateNote` gives the first such note of a prompt, and the line of a message of the same prompt on the next line of the note |
+| <a id="hook-limitstop"></a>[`limitStop`, `teammateFailure`, `teammateStop`](../src/hook.ts), [`stopMark`, `usageLimit`, `teammateStopLine`](../src/messages.ts) | the stop lines, [below](#hook-limitstop-details) |
 | <a id="hook-answermodel"></a>[`answerRecord`, `promptKind`, `findInTranscript`, `readTail`, `lastAnswer`, `promptRecord`, `isPrompt`, `recordText`, `recordKind`](../src/hook.ts) | `answerRecord` finds the model of Stop's answer and the figures of its turn. The model is the `message.model` of the last entry of type `assistant` without `isSidechain` in the tail of `transcript_path`, once that entry's text is the answer. No model and no usage are sent for `<synthetic>`, an answer without text, an empty path, an unreadable transcript, or an entry not written within the reads. The figures are sent when the hook has `prompt_id` and the turn's first entry is found, also for a blank answer; their usage only when the answer's entry, not `<synthetic>`, has `message.usage` and a `timestamp`. `promptKind` finds whether a person typed the prompt of UserPromptSubmit, its note and whether it is mid-turn. Its record, found by `promptRecord`, is the newest user entry or `queued_command` attachment whose text is the prompt, without subagent entries and tool results: the entry with the hook's `prompt_id` as `promptId`, or a record after the first user entry with that ID, a tool result included. Until such an entry is in the tail, `promptRecord` waits; at the last read, and at once without `prompt_id`, it takes any record with the prompt's text. It also waits while an `enqueue` entry with the prompt's text follows the record. The prompt is typed when the record's `origin.kind` is `human`, and mid-turn when the record is not the entry with `prompt_id`; for a record that is a user entry with another `promptId`, its `timestamp` is sent as `takenAt`, the start of the prompt's own turn. A `queued_command` attachment without origin and with the `commandMode` `task-notification` is a task notification. At the last read, a record with an `enqueue` entry after it is classified by its origin, and a typed one is mid-turn. Without a record, an `enqueue` entry with the prompt's text makes the prompt typed and mid-turn; otherwise an entry with `prompt_id` and the origin `human` makes it typed. `findInTranscript` reads the tail of the size its caller gives, plus twice the bytes of the answer or the prompt: the last 1 MiB, 100 ms apart, at most 20 times for an answer and 600 times for a prompt, and the last 4 MiB, 1 s apart, at most 120 times for a compaction. It gives its search the tail's bytes, tells it which read is the last, and treats a failed read, as of a missing file, as an empty tail. |
-| <a id="hook-noteof"></a>[`noteOf`, `taskNote`, `teammateNote`, `idleNotification`, `peerName`, `firstLine`, `decoded`, `stringOf`, `shortened`](../src/hook.ts) | `noteOf` makes the note of a record from its origin, its `turnOrigin` and the prompt, as [api.md](api.md#48-plugin-options-files-and-hook-output) lists the lines. `taskNote` reads `<summary>`, `<event>` and `<status>` of the first `<task-notification>` block, and takes the first line of a prompt without one. `teammateNote` reads the sender, the `summary` and the message of the first `<teammate-message>` tag of a prompt without origin whose message is not an idle notification; `idleNotification` checks whether a message's JSON `type` is `idle_notification`. `firstLine`, `peerName` and `teammateNote` replace control and format characters with spaces in each first line and in the sender's name, as `oneLine` does, so a note is one line. `shortened` cuts a note to 200 characters, counted in code points. |
+| <a id="hook-recordkind"></a>[`recordKind`](../src/hook.ts) | the sender of a prompt of origin `peer` as `peer`: `origin.from`, else `origin.name` |
+| <a id="hook-noteof"></a>[`noteOf`, `taskNote`, `peerName`, `decoded`, `stringOf`](../src/hook.ts), [`firstLine`, `shortened`](../src/messages.ts) | the notes of prompts, [below](#hook-noteof-details) |
 | <a id="hook-turnusage"></a>[`turnUsage`, `usageOf`, `TurnFigures`, `toolResultIds`, `startsTurn`, `timeOf`, `count`](../src/hook.ts) | `turnUsage` looks for the turn's first entry in the tail of the answer's read, an empty one for a blank answer, and then in the last 4, 16 and 64 MiB, and returns the figures of the first tail that has it. `usageOf` finds the first entry, a user entry of the main conversation with the turn's `promptId` that is not a tool result (`startsTurn`), parsing only the lines with that ID. After the first entry, without subagent entries, it counts the distinct `tool_use_id` of the `tool_result` parts of the user entries with the turn's `promptId` (`toolResultIds`), parsing only the lines with that ID and a tool result, so a later turn's results and a prompt added to the turn with its own `promptId` change nothing; over the assistant entries, parsing only their lines, it sums `output_tokens` over the distinct `message.id`, without `<synthetic>` entries. Its `TurnFigures` are `toolUses`, and, with the answer's usage and time, `usage`: `DURATION · OUTPUT output tokens · CONTEXT tokens in context`, DURATION from the first entry's `timestamp` to the answer's by `duration`, and CONTEXT the input, cache write and cache read tokens of the answer's usage, both counts by `tokenCount`, as `861`, `16K`, `673K` or `1.2M`. `timeOf` parses a `timestamp`; `count` is a number or 0. |
 | <a id="hook-compactionnote"></a>[`compactionNote`, `recentBoundary`](../src/hook.ts) | `compactionNote` makes the line of PostCompact, `⚙️ Context summarised automatically` or `on request`, with the token counts of the boundary that `recentBoundary` finds: the last entry of type `system` and subtype `compact_boundary` without `isSidechain`, created from 60 s before the hook's start to 5 s after it. A tail is decoded only when its bytes contain `"compact_boundary"`. It makes no line for an input with `agent_id`, or without such a boundary within the reads, as [api.md](api.md#48-plugin-options-files-and-hook-output) states. |
-| <a id="hook-agentstart"></a>[`agentStart`, `agentStep`, `leadTask`, `taskOf`, `figures`, `AgentRecord`, `handbackTool`, `agentRecordReads`, `taskStatuses`](../src/hook.ts) | `agentStart`, at SubagentStart: the record `TRANSCRIPT/subagents/agent-ID.meta.json`, TRANSCRIPT the hook's `transcript_path` without `.jsonl`, read every 100 ms up to 20 times; `start` with `agent_type`, the record's first line of `description` and `toolUseId`, and the agent's transcript beside the record. A teammate's record, with `taskKind`, and no record send nothing, so workflow agents, whose records are in `subagents/workflows/RUN/`, send nothing. `agentStep`, at a tool hook with `agent_id`: the `step` with the text of `stepText`, without small print, and `end` after the tool use; `SubagentHandback` sends its message's first line as `report` at its start. SubagentStop sends `stop`, its answer's first line. A request with `agent_id` has no `answer` and no `effort`. `leadTask`, at the lead's tool hooks of `Agent` and `Workflow`, which send no step: a completed `Agent` result sends `task` with `totalTokens`, `totalToolUseCount` and `totalDurationMs`; a failed one `failed`, or `killed` when interrupted; a `Workflow` result sends `workflow` with `runId`, `workflowName` and `transcriptDir`. `taskOf`, at UserPromptSubmit: `task` of a `<task-notification>` with `<tool-use-id>`, a known `<status>` and the counts of `<usage>`. |
+| <a id="hook-agentstart"></a>[`agentEvent`, `agentRecord`, `agentRole`, `agentChange`, `messageOf`, `recipientOf`, `sessionAgents`, `leadTask`, `taskOf`, `figures`, `AgentRecord`, `handbackTool`, `agentRecordReads`, `taskStatuses`, `teammateKind`, `agentRecordFile`](../src/hook.ts) | the events of agents, [below](#hook-agentstart-details) |
 | <a id="hook-monitors"></a>[`monitorStart`, `runningMonitors`](../src/hook.ts) | `monitorStart`, at the lead's PostToolUse of `Monitor` with `ws` in `tool_input` and a string `taskId` in `tool_response`: `monitor` `{start: taskId}`, sent with the step. A monitor of a command is a background shell task, which Claude Code's record shows as `shell` itself, so it is not sent. `runningMonitors`, at a Stop without `agent_id` whose `background_tasks` is an array: `monitor` `{running}`, the string `id` of each entry whose `type` is `monitor`, an empty list included; without the array, and at a teammate's Stop, `monitor` is left out. |
-| <a id="hook-stepof"></a>[`stepOf`, `stepText`, `displayPath`](../src/hook.ts) | `stepOf` makes the `step` of a tool hook: `{id, text}` at PreToolUse, and the text with the outcome and `duration_ms` formatted by `duration`, or with `(in background)` for a launch in the background and for `Monitor`, and `end: true` at PostToolUse and PostToolUseFailure, as [api.md](api.md#48-plugin-options-files-and-hook-output) lists them. It gives no step without `tool_use_id` or `tool_name`, with `agent_id` or for this plugin's tools, and the hook then sends nothing; a tool hook with `agent_id` goes to `agentStep`, and the lead's `Agent` and `Workflow` to `leadTask`. `stepText` makes the text from the tool's name and input, cut by `shortened` in `stepOf`. `displayPath` gives a path relative to `cwd`, unless the relative path is absolute or starts with `..`. |
+| <a id="hook-stepof"></a>[`stepOf`, `stepText`, `displayPath`](../src/hook.ts) | the steps of tool hooks, [below](#hook-stepof-details) |
 | <a id="display-display"></a>[`display`](../src/display.ts) | The MessageDisplay hook. Without a string `session_id` and `message_id` and an integer `index`, it sends nothing. Otherwise it sends `POST /turn` with `id`, `pid`, its start time `at` and `text` `{message, index, final, delta}`, where `final` is true only for `true` and `delta` is empty when it is not a string. It waits for the reply at most 1 s, starts no service, makes no retry and logs nothing. The process prints `{}` after the request. |
 | <a id="service-request-posttoservice"></a>[`postToService`, `claudePid`](../src/service-request.ts) | `postToService` sends one request with the token of `ROOT/service.token` to the socket of ROOT, and resolves when the reply ends, at a failure, without a token file, or when the wait ends without a reply. `claudePid` is `CLAUDE_PID` when it is a positive integer. `display.ts`, `service-request.ts` and `paths.ts` import only Node modules and each other, so the display hook loads no `simplex-chat`. |
 | <a id="status-line-statusline"></a>[`statusLine`, `limitParts`, `Machine`, `machineState`, `machineParts`, `lowMemoryShare`, `lowDiskBytes`, `highUsagePercent`, `warningMark`, `runStatusLine`](../src/status-line.ts) | The status line command, which `ROOT/status-line.js` runs. `statusLine` writes the line of the parts known: `model.display_name`, `effort LEVEL`, `N% context`, `limitParts` of `rate_limits.five_hour` and `seven_day`, and `machineParts` of `machineState` of the data root, joined by ` · `. `machineState` reads `process.availableMemory()`, the memory total as the smaller of `process.constrainedMemory()`, when it is positive, and `os.totalmem()`, and the free disk `bavail * bsize` of `statfsSync` of the data root, or of its nearest parent that it reads, none when no folder up to the root is read; it is synchronous, so the hub reads it in `Session.turn` before its first await, through `Hub.machine` with the hub's root. `machineParts` makes `RAM SIZE free` and `disk SIZE free`, none without a state, the disk part only when known, each followed by `❗️` when the memory is below 5% of the total or the disk below 5 GB. SIZE is in TB, GB or MB, the largest unit not above the value, with one decimal below 10 and none from 10, rounded down; below 1 MB it is in MB. The command does not send the machine's state; the hub reads its own for the end line. Then, with a string `session_id` and an effort level or a window, it sends `POST /turn` with `id`, `pid`, its start time `at`, `effort`, `limits` `{fiveHour?, week?}`, each `{percent, resetsAt}`, and `statusLine: true`, by `postToService`, waiting at most 1 s. `limitParts` makes `5 h: N%` and `week: N%`, N rounded down, each followed by `❗️` at 95% or more; the hub uses it for the end line. `runStatusLine` reads stdin and prints the line. `status-line.ts` imports only Node modules, `paths.ts` and `service-request.ts`. |
@@ -1020,6 +1129,97 @@ Data flow of a prompt from the session group:
 | <a id="owner-linktext"></a>[`linkText`, `resetOwnersText`](../src/owner.ts) | the Main group's name with the owners, or with the link and a QR code on a terminal only |
 | <a id="owner-showlink"></a>[`showLink`, `resetOwners`](../src/owner.ts) | `link` takes the link from `GET /link` while no owner is in the Main group. `reset-owners` replaces the Main group at once, and shows the new link on a terminal only. |
 | <a id="qr-qrcodetext"></a>[`qrCodeText`](../src/qr.ts) | `small` and `large` with ANSI colors for terminals, `plain` for the hook message |
+
+<a id="hook-limitstop-details"></a>The stop lines:
+- `limitStop`: the `<summary>` of a task notification of an agent or a workflow stopped at a usage limit:
+  `WHAT failed: `, the last one before `API error: REASON (error type rate_limit`.
+  `taskNote` makes the note `⛔ WHAT stopped: REASON` of it.
+- `stopMark`, `⛔`, starts the stop lines and no other note.
+  `recordKind` sends `alert: true` with a note that starts with it,
+  so the hub posts the note with priority 1, also for a known agent or workflow.
+- `teammateStop`: the teammate's NAME and REASON of a `<teammate-message>` tag
+  whose message is an idle notification with `idleReason` `failed`, REASON the first line of its `failureReason`.
+- `teammateFailure` gives the first of a prompt.
+  `recordKind` reads it once for a prompt without origin that is not scheduled, and sends it as `teammateFailure`
+  with the note that `teammateStopLine` makes of it:
+  - `⛔ Teammate "NAME" stopped: REASON`;
+  - `: ` left out with an empty REASON;
+  - no line of its message, as the teammate's own hook sends the message in full.
+- `usageLimit`, `rate_limit`, is the error type of a usage limit for the hook and the hub alike.
+
+<a id="hook-noteof-details"></a>The notes of prompts:
+- `noteOf` makes the note of a record from its origin, its `turnOrigin` and the prompt,
+  as [api.md](api.md#48-plugin-options-files-and-hook-output) lists the lines.
+- `taskNote` reads `<summary>`, `<event>` and `<status>` of the first `<task-notification>` block,
+  and takes the first line of a prompt without one.
+- A prompt without origin that is not scheduled gets no note from `noteOf`.
+  `recordKind` gives it the stop line of a failed idle notification ([`hook-limitstop`](#hook-limitstop)),
+  and no note of a teammate's message.
+- `firstLine`, `peerName` and `teammateStopLine` replace control and format characters with spaces
+  in each first line and in the sender's name, as `oneLine` does, so a note is one line.
+- `shortened` cuts a note to 200 characters, counted in code points.
+- `firstLine` and `shortened` are in `messages.ts`, as the cards of agents use them too.
+
+<a id="hook-agentstart-details"></a>The events of agents:
+- `agentEvent` runs at SubagentStart, SubagentStop, StopFailure and a tool hook with `agent_id`.
+  It sends the event of `agentChange` with the agent's record of `agentRecord`.
+  At StopFailure it sends only a teammate's.
+  Another agent's StopFailure sends the session's `failure`, as the lead's does.
+- `agentRecord` reads the record `TRANSCRIPT/subagents/agent-ID.meta.json`,
+  TRANSCRIPT the hook's `transcript_path` without `.jsonl`:
+  - every 100 ms up to 20 times at SubagentStart;
+  - once at other events.
+
+  It gives the record's first line of `description` and the agent's transcript beside the record.
+- `agentRole`:
+  - a record with `taskKind` `in_process_teammate` is a teammate, named by its `name`, else `agent_type`;
+  - another `taskKind` sends nothing;
+  - a non-blank `name` makes a named agent with `toolUseId`;
+  - else a subagent with `agent_type`, else the record's `agentType`, and `toolUseId`.
+
+  No record sends nothing, so workflow agents, whose records are in `subagents/workflows/RUN/`, send nothing.
+- `agentChange`:
+  - `start` at SubagentStart;
+  - `stop` with the answer at SubagentStop;
+  - `stop` with the error text, and `error` with its type, at StopFailure;
+  - `report` with the message of `SubagentHandback` at its start;
+  - for `SendMessage`, the event of `messageOf` at a PostToolUse with `success`, and nothing at its other hooks;
+  - for another tool, the `step` with the text of `stepText`, without small print, and `end` after the tool use.
+
+  The answer, the error text and the message are cut to 250000 characters by `cut`.
+- `messageOf`:
+  - `shutdown` for a `shutdown_response` with `approve` true, in `message` or in the input;
+  - `message` with `to`, the whole string `message` and `summary`, for a non-blank one;
+  - nothing otherwise.
+- `sessionAgents`: the named agents and teammates of the records `TRANSCRIPT/subagents/agent-ID.meta.json`
+  (`agentRecordFile`), each ID with its name by `agentRole`, read at each call.
+  Unnamed subagents and unreadable records are left out.
+- `recipientOf`: the name of the session's agent whose ID is `to`, or whose name is `to` in any letter case,
+  other than the sender.
+  `agentEvent` adds it to a message as `toAgent`.
+- A request with `agent_id` has no `answer` and no `effort`.
+- `leadTask` runs at the lead's tool hooks of `Agent` and `Workflow`, which send no step:
+  - a completed `Agent` result sends `task` with `totalTokens`, `totalToolUseCount` and `totalDurationMs`;
+  - a failed one `failed`, or `killed` when interrupted;
+  - a `Workflow` result sends `workflow` with `runId`, `workflowName` and `transcriptDir`.
+- `taskOf`, at UserPromptSubmit: `task` of a `<task-notification>` with `<tool-use-id>`, a known `<status>`
+  and the counts of `<usage>`.
+
+<a id="hook-stepof-details"></a>The steps of tool hooks:
+- `stepOf` makes the `step` of a tool hook, as [api.md](api.md#48-plugin-options-files-and-hook-output) lists them:
+  - `{id, text}` at PreToolUse;
+  - at PostToolUse and PostToolUseFailure, `end: true`
+    and the text with the outcome and `duration_ms` formatted by `duration`,
+    or with `(in background)` for a launch in the background and for `Monitor`.
+- It gives no step without `tool_use_id` or `tool_name`, with `agent_id` or for this plugin's tools,
+  and the hook then sends nothing.
+  A tool hook with `agent_id` goes to `agentEvent`, and the lead's `Agent` and `Workflow` to `leadTask`.
+- `stepText` makes the text from the tool's name and input, cut by `shortened` in `stepOf`.
+- `stepText` of the lead's `SendMessage`:
+  - `→ @TO: SUMMARY` for a recipient that `recipientOf` finds among the session's agents, read only for a `SendMessage`;
+    TO is its name as `viewName` shows it, SUMMARY its `summary`, else the first line of its string `message`;
+  - otherwise `🔧 SendMessage`.
+- `displayPath` gives a path relative to `cwd`, unless the relative path is absolute or starts with `..`.
 
 #### [`config.ts`](../src/config.ts), [`files.ts`](../src/files.ts), [`paths.ts`](../src/paths.ts)
 
@@ -1476,13 +1676,15 @@ Sources: [`Session.onMessage`, `turn`, `endPermissions`, `prompt`, `deliver`, `r
 | attempts of a turn the service refuses with status 409 | 15, 1 s apart | [`unknownSession`, `turnAttempts`, `turnRetryMs`](../src/hook.ts) |
 | reads of the transcript for the model of Stop's answer and the origin of a prompt | 20 for the answer and 600 for the prompt, 100 ms apart, each of the last 1 MiB and twice the bytes of the answer or the prompt | [`answerReads`, `promptReads`, `transcriptReadMs`, `transcriptTailBytes`, `findInTranscript`, `readTail`](../src/hook.ts) |
 | reads of the transcript for the boundary of a compaction, and the boundary's time | 120, 1 s apart, each of the last 4 MiB; a boundary created from 60 s before the hook's start to 5 s after it | [`compactionReads`, `compactionReadFactor`, `compactionAge`, `compactionSkew`, `compactionTailBytes`](../src/hook.ts) |
-| length of a note of Claude Code's own prompt | 200 characters, the last one `…` when cut | [`maxNote`, `shortened`](../src/hook.ts) |
+| length of a note of Claude Code's own prompt | 200 characters, the last one `…` when cut | [`maxNote`, `shortened`](../src/messages.ts) |
 | attachment retries of a session server | 1 s, doubled up to 30 s | [`firstRetry`, `lastRetry`](../src/session.ts) |
 | part of an answer or a terminal prompt | one message by `fitsMessage`: 15602 bytes with the 600-byte envelope; 14962 bytes of text without a quote | [`textParts`](../src/hub.ts), [`maxMessageLength`, `messageEnvelope`, `fitsMessage`](../src/tools.ts) |
 | cancelled cards wait at stop | 10 s | [`cardsWait`](../src/hub.ts) |
 | updates of a live text | one per 3 s, after its first post | [`textUpdateMs`, `showText`](../src/hub.ts) |
 | complete text | finalized 10 s after its final batch, unless a step, the next text or Stop ends it first | [`textEndMs`, `completeText`](../src/hub.ts) |
-| live text, opening message | finalized 23 hours after the send of its message by the wall clock, checked every minute while one is live | [`liveLineMs`, `expireLive`, `watchLive`](../src/hub.ts) |
+| live text, opening message | finalized 23 hours after the send of its message by the wall clock, checked every minute while one is live | [`liveLineMs`](../src/messages.ts), [`expireLive`, `watchLive`](../src/hub.ts) |
+| an agent's message | finalized 23 hours after its send, at each read of the agents | [`liveLineMs`](../src/messages.ts), [`readAgents`](../src/hub.ts) |
+| resume of a named agent's or a teammate's card | within 23 hours after the send of its message | [`liveLineMs`](../src/messages.ts), [`Agents.start`](../src/agents.ts) |
 | part of a live text | one message by `fitsMessage`, as a part of an answer without a quote | [`showText`, `textParts`](../src/hub.ts) |
 | ended texts | the last 100 `message_id`s; the last 20 texts for the claim of an answer | [`maxFinished`, `maxRecentTexts`, `keepLast`](../src/hub.ts) |
 | wait of the display hook for the service | 1 s, without retries; Claude Code's timeout of the hook is 2 s | [`requestWaitMs`](../src/display.ts), [`hooks.json`](../hooks/hooks.json) |
