@@ -177,7 +177,10 @@ private fun spannableStringToAnnotatedString(
 actual fun getAppFileUri(fileName: String): URI =
   FileProvider.getUriForFile(androidAppContext, "$APPLICATION_ID.provider", if (File(fileName).isAbsolute) File(fileName) else File(getAppFilePath(fileName))).toURI()
 
-internal val imageMemoryCache by lazy { MemoryCache.Builder(androidAppContext).build() }
+internal val imageMemoryCache by lazy {
+  val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
+  MemoryCache.Builder(androidAppContext).maxSizeBytes(memoryClassMB * 1024 * 1024 / 8).build()
+}
 
 internal fun loadedImageKey(file: CIFile): String = "${file.fileId} ${file.fileSource?.filePath}"
 
