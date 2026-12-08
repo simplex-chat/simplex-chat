@@ -1,0 +1,36 @@
+# Release CLI built twice in CI
+
+## Problem
+
+A change of Dockerfile.build, cabal.project, build.yml, GHC or a dependency can make the Linux CLI differ between machines again, as GHC 9.14.1 did before the preload of Dockerfile.build. Each CI run builds it once, so a difference shows only when a release is reproduced on another machine.
+
+## Decisions
+
+- Job `release-cli` of build.yml builds the CLI and its deb for Ubuntu 22.04 x86-64 twice, each on its own runner, with the steps of a tag: the Docker image without cache, no cabal caches, the GHC options of a push.
+  - `first`: on the runner's disk, as a release.
+  - `again`: Docker's storage, the cabal directory and the project on ext4 with the directory hash seed 5e1f0c2a-7d3b-4f6e-9a81-2c4b6d8e0f13.
+- The steps "Start container", "Prepare cabal.project.local" and "Build CLI" run the commands of build-linux, through YAML anchors.
+- Job `reproducible` compares the two builds and fails when the CLI or its deb differs.
+- The desktop packages are left out: their build takes 17–29 minutes more per build.
+- Both jobs run:
+  - on a push of master or stable in simplex-chat/simplex-chat, and of a tag;
+  - in the merge queue, when the core is built;
+  - on a pull request ready for review that changes Dockerfile.build, cabal.project, build.yml or scripts/desktop/build-cli-deb.sh (`BUILD_CHANGES["reproducible"]` of packages_release.py);
+  - on a manual run with the input `reproduce`.
+- all-ok needs both jobs.
+
+```mermaid
+flowchart LR
+  M["maybe-release<br>reproducible: changed files"] --> F["release-cli, first<br>runner's disk"]
+  M --> A["release-cli, again<br>ext4, hash seed 5e1f0c2a"]
+  F --> R["reproducible<br>sha256 of the CLI and its deb"]
+  A --> R
+  R --> OK["all-ok"]
+```
+
+## Tests
+
+- test_packages_release.py: the changed files that select the check.
+- A manual run with `reproduce` on this branch: the job `reproducible` passes.
+- The same on this branch without the preload of Dockerfile.build: the job `reproducible` fails.
+- The reduced build of this branch.
