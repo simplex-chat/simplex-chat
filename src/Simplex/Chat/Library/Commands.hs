@@ -1503,8 +1503,8 @@ processChatCommand cxt nm = \case
       filesInfo <- withFastStore' $ \db -> getGroupFileInfo db user gInfo
       deleteCIFiles user filesInfo
       withFastStore' $ \db -> deleteGroupChatItemsMessages db user gInfo
-      membersToDelete <- withFastStore' $ \db -> getGroupMembersForExpiration db cxt user gInfo
-      forM_ membersToDelete $ \m -> withFastStore' $ \db -> deleteGroupMember db user m
+      batch <- asks $ memberCleanupBatchSize . config
+      withFastStore' $ \db -> getGroupMembersForExpiration db cxt user gInfo batch >>= mapM_ (deleteGroupMember db user)
       pure $ CRChatCleared user (AChatInfo SCTGroup $ GroupChat gInfo Nothing)
     CTLocal -> do
       nf <- withFastStore $ \db -> getNoteFolder db user chatId
@@ -6853,8 +6853,8 @@ expireGroupChatItems user cxt globalTTL createdAtCutoff groupId =
         filesInfo <- withStore' $ \db -> getGroupExpiredFileInfo db user gInfo expirationDate createdAtCutoff
         deleteCIFiles user filesInfo
         withStore' $ \db -> deleteGroupExpiredCIs db user gInfo expirationDate createdAtCutoff
-        membersToDelete <- withStore' $ \db -> getGroupMembersForExpiration db cxt user gInfo
-        forM_ membersToDelete $ \m -> withStore' $ \db -> deleteGroupMember db user m
+        batch <- asks $ memberCleanupBatchSize . config
+        withStore' $ \db -> getGroupMembersForExpiration db cxt user gInfo batch >>= mapM_ (deleteGroupMember db user)
 
 withExpirationDate :: Int64 -> Maybe Int64 -> (UTCTime -> CM ()) -> CM ()
 withExpirationDate globalTTL chatItemTTL action = do

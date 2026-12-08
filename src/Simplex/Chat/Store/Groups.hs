@@ -238,6 +238,7 @@ import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime (..), addUTCTime, getCurrentTime)
 import Data.Text.Encoding (encodeUtf8)
 import Simplex.Chat.Badges (BadgeProof, BadgeRow, ProofPresHeader, acceptedBadge, badgeProofToRow, badgeToRow, sameBadgeProof, verifyBadge)
+import Simplex.Chat.Delivery (DeliveryJobStatus (..), DeliveryTaskStatus (..), DeliveryWorkerScope (..))
 import Simplex.Chat.Names (SimplexDomainClaim (..), mkDomainClaim)
 import Simplex.Chat.Messages
 import Simplex.Chat.Operators
@@ -1358,8 +1359,8 @@ getGroupRelayMembers db cxt user@User {userId, userContactId} GroupInfo {groupId
       (groupMemberQuery <> " WHERE m.user_id = ? AND m.group_id = ? AND m.contact_id IS DISTINCT FROM ? AND m.member_role = ?")
       (userId, groupId, userContactId, GRRelay)
 
-getGroupMembersForExpiration :: DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]
-getGroupMembersForExpiration db cxt user@User {userId, userContactId} GroupInfo {groupId} = do
+getGroupMembersForExpiration :: DB.Connection -> StoreCxt -> User -> GroupInfo -> Int -> IO [GroupMember]
+getGroupMembersForExpiration db cxt user@User {userId, userContactId} GroupInfo {groupId} count = do
   currentTs <- getCurrentTime
   map (toContactMember currentTs cxt user)
     <$> DB.query
@@ -1368,13 +1369,28 @@ getGroupMembersForExpiration db cxt user@User {userId, userContactId} GroupInfo 
           <> " "
           <> [sql|
                 WHERE m.group_id = ? AND m.user_id = ? AND (m.contact_id IS NULL OR m.contact_id != ?)
-                  AND m.member_status IN (?, ?, ?, ?)
-                  AND m.group_member_id NOT IN (
-                    SELECT DISTINCT group_member_id FROM chat_items
+                  AND m.member_status IN (?, ?, ?)
+                  AND m.removed_at IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.group_member_id = m.group_member_id)
+                  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.item_deleted_by_group_member_id = m.group_member_id)
+                  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.forwarded_by_group_member_id = m.group_member_id)
+                  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.item_signed_by_group_member_id = m.group_member_id)
+                  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.group_scope_group_member_id = m.group_member_id)
+                  AND NOT EXISTS (SELECT 1 FROM chat_item_reactions r WHERE r.group_member_id = m.group_member_id)
+                  AND NOT EXISTS (SELECT 1 FROM group_snd_item_statuses s WHERE s.group_member_id = m.group_member_id)
+                  AND NOT EXISTS (
+                    SELECT 1 FROM delivery_tasks t
+                    WHERE t.sender_group_member_id = m.group_member_id AND t.failed = 0 AND t.task_status = ?
                   )
+                  AND NOT EXISTS (
+                    SELECT 1 FROM delivery_jobs j
+                    WHERE j.group_id = m.group_id AND j.worker_scope IN (?, ?) AND j.failed = 0 AND j.job_status = ?
+                      AND ',' || j.sender_group_member_ids || ',' LIKE '%,' || m.group_member_id || ',%'
+                  )
+                LIMIT ?
               |]
       )
-      (groupId, userId, userContactId, GSMemRemoved, GSMemLeft, GSMemGroupDeleted, GSMemUnknown)
+      ((groupId, userId, userContactId, GSMemRemoved, GSMemLeft, GSMemGroupDeleted) :. (DTSNew, DWSGroup, DWSMemberSupport, DJSPending, count))
 
 getRemovedMembersToCleanup :: DB.Connection -> StoreCxt -> User -> UTCTime -> IO [GroupMember]
 getRemovedMembersToCleanup db cxt user@User {userId} cutoffTs = do
