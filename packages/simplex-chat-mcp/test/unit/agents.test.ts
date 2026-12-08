@@ -97,11 +97,12 @@ describe("agents", () => {
     expect(agents.start("t2", teammate("tester"), 4_000, true) === tester).toBe(false)
   })
 
-  it("keeps a named agent's or a teammate's text to post as its result, none for a blank or repeated text or a subagent's, and ends a teammate at its shutdown, also before a later stop, with its last text", () => {
+  it("keeps a named agent's or a teammate's text to post as its result, none for a blank text or a subagent's, tells a text that repeats it, and ends a teammate at its shutdown, also before a later stop, with its last text", () => {
     const agents = new Agents()
     const reviewer = agents.start("t1", teammate("reviewer"), 0)
     agents.start("a1", start, 0)
-    expect([agents.newText("t1", "Two issues."), agents.newText("t1", " Two issues.\n"), agents.newText("t1", " \n"), agents.newText("a1", "Found it."), agents.newText("t2", "Hi")]).toEqual([reviewer, undefined, undefined, undefined, undefined])
+    expect([agents.newText("t1", "Two issues."), agents.newText("t1", " \n"), agents.newText("a1", "Found it."), agents.newText("t2", "Hi")]).toEqual([reviewer, undefined, undefined, undefined])
+    expect([agents.repeats("t1", " Two issues.\n"), agents.repeats("t1", "Three issues.")]).toEqual([true, false])
     expect(agents.newText("t1", "Fixed both.")).toBe(reviewer)
     expect(agents.shutdown("t1", 2_000)).toBe(reviewer)
     agents.stop("t1", "Bye.", 3_000)

@@ -4183,6 +4183,16 @@ describe("named agents", () => {
     }
   })
 
+  it("ends a teammate's progress message with ❌ and posts the alert for a failed idle notification without an API error in its transcript", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    await session.turn({id: id1, at: 1_000, agent: {id: "t2", agent: tester, start: true}})
+    await session.turn({id: id1, at: 2_000, prompt: "teammate tester", typed: false, midTurn: true, note: '!- ⛔ Teammate "tester" stopped: Agent loop failed!', alert: true, teammateFailure: {name: "tester", reason: "Agent loop failed"}})
+    await until(() => chat.updates.some(({text}) => text.includes("❌")))
+    expect(chat.sent.flatMap(({messages}) => messages.filter(({msgContent}) => msgContent.text.includes("⛔")).map(({msgContent, priority}) => [msgContent.text, priority]))).toEqual([['!- ⛔ Teammate "tester" stopped: Agent loop failed!', 1]])
+  })
+
   it("ends a teammate's progress message with ❌ at its StopFailure, keeps it idle with one alert at a usage limit, and posts neither its error as its message nor a second note for its failed idle notification, before or after it", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-teammates-"))
     try {
@@ -4252,6 +4262,15 @@ describe("named agents", () => {
     expect(marked.slice(0, 2)).toEqual(["*@reviewer:* Two issues in hub.ts.\nThe second has no test.", "*@reviewer:* Stop editing hub.ts."].map(text => ({chat: [T.ChatType.Group, 20], messages: [{msgContent: {type: "text", text}, mentions: {}, priority: -1}]})))
     const parts = marked[2].messages.map(({msgContent}) => msgContent.text)
     expect([marked.length, parts.length, parts.every(part => part.startsWith("*@a2a-plan:* ") && tools.fitsMessage({type: "text", text: part}, undefined, undefined)), parts.map(part => part.slice("*@a2a-plan:* ".length)).join("")]).toEqual([3, 2, true, long])
+  })
+
+  it("posts an agent's message equal to its last posted text again", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, start: true}})
+    for (let i = 0; i < 2; i++) await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "team-lead", text: "Yes."}}})
+    expect(chat.sent.filter(({messages: [{msgContent}]}) => msgContent.text === "*@reviewer:* Yes.").length).toBe(2)
   })
 
   it("posts an agent's message to another agent of the session as @FROM → @TO: SUMMARY, small and silent, also when that agent has no card, and its message to a recipient that is no agent in full", async () => {

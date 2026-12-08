@@ -139,9 +139,13 @@ export class Agents {
 
   newText(id: string, text: string): NamedAgent | undefined {
     const agent = this.newest(id)
-    if (agent === undefined || !isNamed(agent) || text.trim() === "" || text.trim() === agent.result?.trim()) return undefined
+    if (agent === undefined || !isNamed(agent) || text.trim() === "") return undefined
     agent.result = text
     return agent
+  }
+
+  repeats(id: string, text: string): boolean {
+    return this.newest(id)?.result?.trim() === text.trim()
   }
 
   shutdown(id: string, at: number): Agent | undefined {

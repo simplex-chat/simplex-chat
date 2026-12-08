@@ -539,7 +539,7 @@ export class Session {
     }
     if ("shutdown" in event) return this.agents.shutdown(id, at)
     if (event.error !== undefined && agent.role === "teammate") return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
-    this.postMarked(id, event.stop)
+    if (!this.agents.repeats(id, event.stop)) this.postMarked(id, event.stop)
     return this.agents.stop(id, event.stop, at)
   }
 
@@ -558,14 +558,15 @@ export class Session {
     const teammate = this.agents.named(name)
     if (teammate?.role !== "teammate") return undefined
     if (teammate.run.state === "ended" && teammate.run.end.status === "failed") return teammate
-    if ((await lastApiError(teammate.transcript)) === usageLimit) {
+    const error = await lastApiError(teammate.transcript)
+    if (error === usageLimit) {
       if (teammate.alerted === true) return teammate
       teammate.alerted = true
       return undefined
     }
     const failed = this.agents.fail(teammate.id, reason, at)
     if (failed !== undefined) void this.showCard(failed, Date.now())
-    return failed
+    return error === undefined ? undefined : failed
   }
 
   // spec: spec/architecture.md#hub-session-readagents
