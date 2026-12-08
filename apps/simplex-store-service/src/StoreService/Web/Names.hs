@@ -33,6 +33,7 @@ import StoreService.Names.Orders (SentFields, ordersEnv)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Reveal (RevealRequest)
 import StoreService.Names.Signatures (NameCommandTag (..), RequestKeyBinding (..), checkBinding, requestMessage)
+import StoreService.Names.Store (DeclarationVersion)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Names.View (NameRefusal (..))
 import StoreService.Web.Http (HttpEnv, Limit, Respond, codeLimit, createLimit, findLimit, holdMicros, jsonResponse, limitedWith, liveSession, nameBodyBytes, newSession, only, previewLimit, readBoundedBody, readLimit, recordsLimit, requestToken, searchLimit)
@@ -83,12 +84,12 @@ data NameRequest = NameRequest
   }
 
 data NameCommand
-  = NCOrder {order :: SentFields, method :: ServicePaymentMethod, price :: Word32, reveal :: RevealRequest, testingToken :: Maybe Text, testingOpensAt :: Maybe SystemSeconds}
-  | NCCodeOrder {order :: SentFields, code :: Text, reveal :: RevealRequest}
+  = NCOrder {order :: SentFields, method :: ServicePaymentMethod, price :: Word32, reveal :: RevealRequest, declaration :: DeclarationVersion, testingToken :: Maybe Text, testingOpensAt :: Maybe SystemSeconds}
+  | NCCodeOrder {order :: SentFields, code :: Text, reveal :: RevealRequest, declaration :: DeclarationVersion}
   | NCFind
   | NCReadRegistration {registrationId :: RegistrationId, seenVersion :: Maybe Int64}
   | NCReadInvoice {invoiceId :: InvoiceId, wait :: Maybe InvoiceStatus, seenVersion :: Maybe Int64, seenPaid :: Maybe Text, seenFull :: Maybe Bool}
-  | NCSelectName {registrationId :: RegistrationId, order :: SentFields, reveal :: RevealRequest}
+  | NCSelectName {registrationId :: RegistrationId, order :: SentFields, reveal :: RevealRequest, declaration :: DeclarationVersion}
   | NCReveal {registrationId :: RegistrationId, reveal :: RevealRequest}
   | NCRetry {registrationId :: RegistrationId}
   | NCCancel {invoiceId :: InvoiceId}

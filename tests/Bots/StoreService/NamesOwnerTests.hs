@@ -93,6 +93,7 @@ namesOwnerTests = describe "StoreService names: owner" $ do
     it "selects a name for a taken order however long after its reset, its taken phase in the view having no other field" testSelectAnyTime
     it "selects a name for a taken order at its price, spending its balance, its own name too, and no name another paid order holds" testSelectAccepted
     it "selects a name for a taken order its owner sends in the new form" testSelectNewForm
+    it "refuses a selection of the old and the new form without the version of the sanctions restrictions or with 0, and stores the version a selection sends" testSelectDeclaration
     it "takes a stored link the link check now refuses, as accepted at the order, and refuses another such link" testSelectStoredLink
     it "cancels another buyer's open invoice for the name once a selection holds it" testSelectHoldsName
     it "answers a body equal to the current fields with the view unchanged, signed within the timestamp window" testSelectRepeat
@@ -270,7 +271,7 @@ selectionBodyAt ctx@Ctx {cRandom} key rid o timestamp = do
   let signed = o {oKey = key, oOwner = addressText owner, oTimestamp = timestamp}
       fields = fieldsOf signed
   sig <- signWith ctx key $ selectionMessage rid fields timestamp
-  withReveal cRandom signed $ KM.fromList [("fields", fieldsJSON fields), ("timestamp", J.toJSON timestamp), ("signature", J.String sig)]
+  withReveal cRandom signed $ KM.fromList [("fields", fieldsJSON fields), ("timestamp", J.toJSON timestamp), ("signature", J.String sig), ("declaration", J.Number 1)]
 
 postSelection :: Ctx -> RegistrationId -> J.Object -> IO (Int, Maybe J.Object)
 postSelection ctx rid = post ctx (registrationPath rid <> "/name") . J.encode
@@ -317,7 +318,7 @@ testFind = withOwner $ \ctx@Ctx {cStore} -> do
   forM_ [1 .. 50 :: Int] $ \i -> do
     (_, code) <- issueCode ctx 8 2 id
     let o = order ("alicebakery" <> tshow i) (fromIntegral i)
-        new = NewRegistration {nrgId = oldOrder i, nrgOwner = ownerA, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerA o (OTCode $ pcCodeHash code), nrgListsAt = Nothing}
+        new = NewRegistration {nrgId = oldOrder i, nrgOwner = ownerA, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerA o (OTCode $ pcCodeHash code), nrgListsAt = Nothing, nrgDeclaration = DeclarationVersion 1}
     withTransaction cStore (\db -> createCodeRegistration db new code (addUTCTime (fromIntegral i) t0)) `shouldReturn` Right ()
   answerFree ctx "alicebakers"
   answerFree ctx "alicebakeri"
@@ -362,7 +363,7 @@ testFind = withOwner $ \ctx@Ctx {cStore} -> do
   forM_ [1, 2] $ \i -> do
     (_, code) <- issueCode ctx 8 2 id
     let o = order ("bobbakery" <> tshow i) (fromIntegral $ 100 + i)
-        new = NewRegistration {nrgId = listedOrder i, nrgOwner = ownerB, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB o (OTCode $ pcCodeHash code), nrgListsAt = Nothing}
+        new = NewRegistration {nrgId = listedOrder i, nrgOwner = ownerB, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB o (OTCode $ pcCodeHash code), nrgListsAt = Nothing, nrgDeclaration = DeclarationVersion 1}
     withTransaction cStore (\db -> createCodeRegistration db new code (addUTCTime (fromIntegral i) t0)) `shouldReturn` Right ()
   void $ registrationById ctx (listedOrder 1) >>= \r -> rewrite ctx r failedPhase
   listed <- findBody ctx keyB ownerBText (seconds orderTime) >>= postFind ctx
@@ -457,9 +458,26 @@ testSelectNewForm = withOwner $ \ctx -> do
   rv <- revealOf (cRandom ctx) to
   byA <- namesAs ctx keyA ownerA
   let RegistrationId rid = nrId takenOrder
-  (200, Just v) <- byA ["type" J..= ("selectName" :: Text), "registrationId" J..= rid, "order" J..= fieldsJSON (fieldsOf to), "reveal" J..= rv]
+  (200, Just v) <- byA ["type" J..= ("selectName" :: Text), "registrationId" J..= rid, "order" J..= fieldsJSON (fieldsOf to), "reveal" J..= rv, "declaration" J..= (1 :: Int)]
   fieldsIn v [("phase", phaseValue "queued" []), ("label", J.String "alicebakers"), ("price", J.Number 10000)]
   nrPhase <$> stored ctx takenOrder `shouldReturn` OQueued
+
+testSelectDeclaration :: IO ()
+testSelectDeclaration = withOwner $ \ctx -> do
+  answerFree ctx "alicebakers"
+  takenOrder <- takenIn ctx aliceOrder id
+  to <- selectionOf ctx "alicebakers" 10
+  body <- selectionBody ctx keyA (nrId takenOrder) to
+  rv <- revealOf (cRandom ctx) to
+  byA <- namesAs ctx keyA ownerA
+  let RegistrationId rid = nrId takenOrder
+      selection = ["type" J..= ("selectName" :: Text), "registrationId" J..= rid, "order" J..= fieldsJSON (fieldsOf to), "reveal" J..= rv]
+  forM_ [(KM.delete "declaration", []), (KM.insert "declaration" (J.Number 0), ["declaration" J..= (0 :: Int)])] $ \(oldForm, newForm) -> do
+    postSelection ctx (nrId takenOrder) (oldForm body) `shouldReturn` refusedWith 400 "bad_request"
+    byA (selection <> newForm) `shouldReturn` refusedWith 400 "bad_request"
+  (nrVersion &&& nrPhase) <$> stored ctx takenOrder `shouldReturn` (nrVersion &&& nrPhase) takenOrder
+  fst <$> postSelection ctx (nrId takenOrder) (KM.insert "declaration" (J.Number 2) body) `shouldReturn` 200
+  (nrPhase &&& nrDeclaration) <$> stored ctx takenOrder `shouldReturn` (OQueued, Just (DeclarationVersion 2))
 
 testSelectAccepted :: IO ()
 testSelectAccepted = withOwner $ \ctx -> do
