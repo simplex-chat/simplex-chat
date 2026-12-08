@@ -11,7 +11,7 @@ A change of Dockerfile.build, cabal.project, build.yml, GHC or a dependency can 
   - `again`: Docker's storage, the cabal directory and the project on ext4 with the directory hash seed 5e1f0c2a-7d3b-4f6e-9a81-2c4b6d8e0f13.
 - The steps "Start container", "Prepare cabal.project.local" and "Build CLI" run the commands of build-linux, through YAML anchors.
 - Job `reproducible` compares the two builds and fails when the CLI or its deb differs.
-- The desktop packages are left out: their build takes 17–29 minutes more per build.
+- The desktop packages are left out.
 - Both jobs run:
   - on a push of master or stable in simplex-chat/simplex-chat, and of a tag;
   - in the merge queue, when the core is built;
