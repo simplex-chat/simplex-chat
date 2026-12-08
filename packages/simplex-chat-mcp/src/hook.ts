@@ -6,23 +6,7 @@ import {interactive, interactiveEntrypoint, readConfig} from "./config"
 import {dataRoot} from "./files"
 import {errorText, logError, oneLine} from "./log"
 import {duration, firstLine, shortened, small, stopMark, teammateStopLine, usageLimit, viewName} from "./messages"
-import {
-  AgentChange,
-  AgentRole,
-  AgentStart,
-  AskLine,
-  Decision,
-  Failure,
-  MonitorEvent,
-  Prompt,
-  Question,
-  Step,
-  TaskEnd,
-  TaskStatus,
-  TeammateFailure,
-  TitleReply,
-  TurnRequest,
-} from "./protocol"
+import {AgentChange, AgentRole, AgentStart, AskLine, Decision, Failure, MonitorEvent, Prompt, Question, Step, TaskEnd, TaskStatus, TeammateFailure, TitleReply, TurnRequest} from "./protocol"
 import {qrCodeText} from "./qr"
 import {claudePid} from "./service-request"
 import {SocketError, isNotRunning} from "./socket"
@@ -363,8 +347,7 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
     }
     case "StopFailure": {
       const event = input.agent_id === undefined ? undefined : await agentEvent(input, readMs)
-      if (event?.agent?.agent.role === "teammate") return event
-      return {answer: undefined, failure: await failureOf(input, readMs, env)}
+      return event?.agent?.agent.role === "teammate" ? event : {answer: undefined, failure: await failureOf(input, readMs, env)}
     }
     case "Notification":
       return input.notification_type === undefined ? undefined : {waiting: {kind: input.notification_type, text: shortened(firstLine(input.message ?? ""))}}
@@ -378,8 +361,7 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
     case "PostToolUseFailure": {
       if (input.agent_id !== undefined) return agentEvent(input, readMs)
       if (input.tool_name === "Agent" || input.tool_name === "Workflow") return leadTask(input)
-      const sends = input.tool_name === "SendMessage"
-      const step = stepOf(input, sends ? await recipientOf(input.tool_input?.to, input.transcript_path) : undefined)
+      const step = stepOf(input, input.tool_name === "SendMessage" ? await recipientOf(input.tool_input?.to, input.transcript_path) : undefined)
       return step === undefined ? undefined : {step, monitor: monitorStart(input)}
     }
     case "SubagentStart":
@@ -583,20 +565,11 @@ function recordText(entry: TranscriptEntry): string | undefined {
 function recordKind(record: TranscriptEntry, id: string | undefined, text: string): PromptKind {
   const origin = record.type === "attachment" ? (record.attachment?.origin ?? (record.attachment?.commandMode === "task-notification" ? {kind: "task-notification"} : undefined)) : record.origin
   const failure = origin?.kind === undefined && record.turnOrigin !== "scheduled" ? teammateFailure(text) : undefined
-  const stopLine = failure === undefined ? undefined : teammateStopLine(failure.name, failure.reason)
-  const note = noteOf(origin, record.turnOrigin, text) ?? stopLine
+  const note = noteOf(origin, record.turnOrigin, text) ?? (failure === undefined ? undefined : teammateStopLine(failure.name, failure.reason))
   const peer = origin?.kind === "peer" ? (stringOf(origin.from) ?? stringOf(origin.name)) : undefined
   const midTurn = record.type !== "user" || (id !== undefined && record.promptId !== id)
   const takenAt = record.type === "user" && midTurn ? timeOf(record) : NaN
-  return {
-    typed: origin?.kind === "human",
-    ...(note === undefined ? {} : {note: small(shortened(note))}),
-    ...(note?.startsWith(stopMark) ? {alert: true} : {}),
-    ...(peer === undefined ? {} : {peer}),
-    ...(failure === undefined ? {} : {teammateFailure: failure}),
-    ...(midTurn ? {midTurn} : {}),
-    ...(Number.isNaN(takenAt) ? {} : {takenAt}),
-  }
+  return {typed: origin?.kind === "human", ...(note === undefined ? {} : {note: small(shortened(note))}), ...(note?.startsWith(stopMark) ? {alert: true} : {}), ...(peer === undefined ? {} : {peer}), ...(failure === undefined ? {} : {teammateFailure: failure}), ...(midTurn ? {midTurn} : {}), ...(Number.isNaN(takenAt) ? {} : {takenAt})}
 }
 
 // spec: spec/architecture.md#hook-noteof
@@ -643,8 +616,7 @@ function teammateFailure(text: string): TeammateFailure | undefined {
 function teammateStop([, sender, , body]: RegExpMatchArray): TeammateFailure | undefined {
   try {
     const {type, idleReason, failureReason} = (JSON.parse(body) ?? {}) as {type?: unknown; idleReason?: unknown; failureReason?: unknown}
-    if (type !== "idle_notification" || idleReason !== "failed") return undefined
-    return {name: decoded(sender), reason: firstLine(stringOf(failureReason) ?? "")}
+    return type === "idle_notification" && idleReason === "failed" ? {name: decoded(sender), reason: firstLine(stringOf(failureReason) ?? "")} : undefined
   } catch {
     return undefined
   }
@@ -656,19 +628,7 @@ function peerName(origin: Origin): string {
 }
 
 // spec: spec/architecture.md#hook-stepof
-function stepOf(
-  {
-    tool_use_id: id,
-    tool_name: tool,
-    agent_id: agent,
-    hook_event_name: event,
-    tool_input: fields = {},
-    cwd,
-    is_interrupt: interrupted,
-    duration_ms: ms,
-  }: TurnInput,
-  recipient?: string,
-): Step | undefined {
+function stepOf({tool_use_id: id, tool_name: tool, agent_id: agent, hook_event_name: event, tool_input: fields = {}, cwd, is_interrupt: interrupted, duration_ms: ms}: TurnInput, recipient?: string): Step | undefined {
   if (id === undefined || tool === undefined || agent !== undefined || tool.startsWith(pluginTools)) return undefined
   const text = shortened(stepText(tool, fields, cwd, recipient))
   if (event === "PreToolUse") return {id, text: small(text)}
@@ -684,18 +644,15 @@ async function agentEvent(input: TurnInput, readMs: number): Promise<Partial<Tur
   const agent = await agentRecord(input, input.hook_event_name === "SubagentStart" ? agentRecordReads : 1, readMs)
   if (agent === undefined) return undefined
   const message = "message" in change ? change.message : undefined
-  const toAgent =
-    message === undefined ? undefined : await recipientOf(message.to, input.transcript_path, input.agent_id)
-  const event = message === undefined || toAgent === undefined ? change : {message: {...message, toAgent}}
-  return {agent: {id: input.agent_id, agent, ...event}}
+  const toAgent = message === undefined ? undefined : await recipientOf(message.to, input.transcript_path, input.agent_id)
+  return {agent: {id: input.agent_id, agent, ...(message === undefined || toAgent === undefined ? change : {message: {...message, toAgent}})}}
 }
 
 // spec: spec/architecture.md#hook-agentstart
 async function recipientOf(to: unknown, path: string | undefined, sender?: string): Promise<string | undefined> {
   if (typeof to !== "string") return undefined
   const ref = to.toLowerCase()
-  const agents = await sessionAgents(path)
-  return agents.find(({id, name}) => id !== sender && (id === to || name.toLowerCase() === ref))?.name
+  return (await sessionAgents(path)).find(({id, name}) => id !== sender && (id === to || name.toLowerCase() === ref))?.name
 }
 
 // spec: spec/architecture.md#hook-agentstart
@@ -706,12 +663,7 @@ async function sessionAgents(path: string | undefined): Promise<{id: string; nam
   const agents = await Promise.all(
     files.map(async file => {
       const id = agentRecordFile.exec(file)?.[1]
-      const record =
-        id === undefined
-          ? null
-          : await readFile(join(folder, file), "utf8")
-              .then(text => JSON.parse(text) as AgentRecord | null)
-              .catch(() => null)
+      const record = id === undefined ? null : await readFile(join(folder, file), "utf8").then(text => JSON.parse(text) as AgentRecord | null).catch(() => null)
       const role = record === null ? undefined : agentRole(record, stringOf(record.agentType))
       return id === undefined || role === undefined || role.role === "subagent" ? [] : [{id, name: role.name}]
     }),
@@ -720,11 +672,7 @@ async function sessionAgents(path: string | undefined): Promise<{id: string; nam
 }
 
 // spec: spec/architecture.md#hook-agentstart
-async function agentRecord(
-  {agent_id: id, agent_type: type, transcript_path: path}: TurnInput,
-  reads: number,
-  readMs: number,
-): Promise<AgentStart | undefined> {
+async function agentRecord({agent_id: id, agent_type: type, transcript_path: path}: TurnInput, reads: number, readMs: number): Promise<AgentStart | undefined> {
   if (id === undefined || !path) return undefined
   const folder = join(path.replace(/\.jsonl$/, ""), "subagents")
   for (let read = 1; read <= reads; read++) {
@@ -740,40 +688,24 @@ async function agentRecord(
 }
 
 // spec: spec/architecture.md#hook-agentstart
-function agentRole(
-  {agentType, toolUseId, taskKind, name}: AgentRecord,
-  type: string | undefined,
-): AgentRole | undefined {
+function agentRole({agentType, toolUseId, taskKind, name}: AgentRecord, type: string | undefined): AgentRole | undefined {
   const named = typeof name === "string" ? name.trim() : ""
   const toolUse = typeof toolUseId === "string" ? {toolUse: toolUseId} : {}
   const teammate = named || type
   if (taskKind === teammateKind) return teammate ? {role: "teammate", name: teammate} : undefined
   if (taskKind !== undefined) return undefined
-  if (named !== "") return {role: "named", name: named, ...toolUse}
-  return {role: "subagent", type: type ?? (typeof agentType === "string" ? agentType : "agent"), ...toolUse}
+  return named !== "" ? {role: "named", name: named, ...toolUse} : {role: "subagent", type: type ?? (typeof agentType === "string" ? agentType : "agent"), ...toolUse}
 }
 
 // spec: spec/architecture.md#hook-agentstart
-function agentChange({
-  hook_event_name: event,
-  tool_use_id: toolUse,
-  tool_name: tool,
-  tool_input: fields = {},
-  tool_response: response = {},
-  cwd,
-  last_assistant_message: answer,
-  error,
-}: TurnInput): AgentChange | undefined {
+function agentChange({hook_event_name: event, tool_use_id: toolUse, tool_name: tool, tool_input: fields = {}, tool_response: response = {}, cwd, last_assistant_message: answer, error}: TurnInput): AgentChange | undefined {
   if (event === "SubagentStart") return {start: true}
   if (event === "SubagentStop") return {stop: cut(answer ?? "")}
   if (event === "StopFailure") return {stop: cut(answer ?? ""), error: error ?? "unknown"}
   if (toolUse === undefined || tool === undefined) return undefined
   if (tool === handbackTool) return event === "PreToolUse" ? {report: cut(stringOf(fields.message) ?? "")} : undefined
-  if (tool === "SendMessage") {
-    return event === "PostToolUse" && response.success === true ? messageOf(fields) : undefined
-  }
-  const text = shortened(stepText(tool, fields, cwd))
-  return {step: {id: toolUse, text, ...(event === "PreToolUse" ? {} : {end: true})}}
+  if (tool === "SendMessage") return event === "PostToolUse" && response.success === true ? messageOf(fields) : undefined
+  return {step: {id: toolUse, text: shortened(stepText(tool, fields, cwd)), ...(event === "PreToolUse" ? {} : {end: true})}}
 }
 
 // spec: spec/architecture.md#hook-agentstart
@@ -781,8 +713,7 @@ function messageOf({to, message, summary, ...input}: {[field: string]: unknown})
   const request = typeof message === "object" && message !== null ? (message as {[field: string]: unknown}) : input
   if (request.type === "shutdown_response") return request.approve === true ? {shutdown: true} : undefined
   const text = stringOf(message) ?? ""
-  if (typeof to !== "string" || text.trim() === "") return undefined
-  return {message: {to, text: cut(text), ...(typeof summary === "string" ? {summary} : {})}}
+  return typeof to === "string" && text.trim() !== "" ? {message: {to, text: cut(text), ...(typeof summary === "string" ? {summary} : {})}} : undefined
 }
 
 // spec: spec/architecture.md#hook-agentstart
@@ -827,12 +758,7 @@ function runningMonitors(tasks: unknown): MonitorEvent | undefined {
 }
 
 // spec: spec/architecture.md#hook-stepof
-function stepText(
-  tool: string,
-  fields: {[field: string]: unknown},
-  cwd: string | undefined,
-  recipient?: string,
-): string {
+function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string | undefined, recipient?: string): string {
   const field = (name: string): string => firstLine(stringOf(fields[name]) ?? "")
   const path = (name: string): string => displayPath(field(name), cwd)
   switch (tool) {

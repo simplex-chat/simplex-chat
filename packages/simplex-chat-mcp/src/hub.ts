@@ -12,49 +12,8 @@ import {openCore} from "./core"
 import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile} from "./files"
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
-import {
-  Changes,
-  ChatItemsWatch,
-  ReplyTo,
-  ToolCall,
-  duration,
-  firstLine,
-  getChat,
-  isLive,
-  liveLineMs,
-  nextChange,
-  quoteLine,
-  shortened,
-  small,
-  storedName,
-  teammateStopLine,
-  toReplyTo,
-  usageLimit,
-  validName,
-  viewName,
-} from "./messages"
-import {
-  AgentEvent,
-  AgentMessage,
-  AskRequest,
-  AttachLine,
-  Decision,
-  Failure,
-  LimitWindow,
-  Limits,
-  MonitorEvent,
-  OwnerState,
-  PermissionRequest,
-  Prompt,
-  ResetReply,
-  Step,
-  TaskEnd,
-  TeammateFailure,
-  TextBatch,
-  TurnRequest,
-  Waiting,
-  WorkflowRun,
-} from "./protocol"
+import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, firstLine, getChat, isLive, liveLineMs, nextChange, quoteLine, shortened, small, storedName, teammateStopLine, toReplyTo, usageLimit, validName, viewName} from "./messages"
+import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
 import {Machine, limitParts, machineParts, machineState} from "./status-line"
 import {AgentTools, GoalReport, ToolName, featureOff, fitsMessage, maxMessageLength, ownerOf, refusedFeature, sessionKey} from "./tools"
@@ -539,12 +498,7 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-readagents
-  private onAgents(
-    event: AgentEvent | undefined,
-    task: TaskEnd | undefined,
-    workflow: WorkflowRun | undefined,
-    at: number,
-  ): boolean {
+  private onAgents(event: AgentEvent | undefined, task: TaskEnd | undefined, workflow: WorkflowRun | undefined, at: number): boolean {
     const now = Date.now()
     if (workflow !== undefined) this.postCard(this.agents.workflow(workflow, now))
     if (event !== undefined) this.onAgent(event, at, now)
@@ -558,8 +512,7 @@ export class Session {
   private onAgent(event: AgentEvent, at: number, now: number): void {
     const {id, agent} = event
     const ends = "stop" in event || "shutdown" in event
-    const startsCard = agent.role !== "subagent" || "start" in event || !this.agents.has(id)
-    const card = startsCard ? this.agents.start(id, agent, at, ends) : undefined
+    const card = agent.role !== "subagent" || "start" in event || !this.agents.has(id) ? this.agents.start(id, agent, at, ends) : undefined
     if (card !== undefined && card.item === undefined) this.postCard(card)
     const shown = this.changeAgent(event, at) ?? card
     if (shown !== undefined) void this.showCard(shown, now)
@@ -585,9 +538,7 @@ export class Session {
       return undefined
     }
     if ("shutdown" in event) return this.agents.shutdown(id, at)
-    if (event.error !== undefined && agent.role === "teammate") {
-      return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
-    }
+    if (event.error !== undefined && agent.role === "teammate") return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
     if (!this.agents.repeats(id, event.stop)) this.postMarked(id, event.stop)
     return this.agents.stop(id, event.stop, at)
   }
@@ -598,9 +549,7 @@ export class Session {
     const stopped = this.agents.stop(id, "", at)
     if (stopped === undefined || stopped.alerted === true) return stopped
     stopped.alerted = true
-    this.post([{text: small(teammateStopLine(name, reason)), priority: 1}])
-      .catch(error => this.postRefusal(error, noteRefused, featureOff))
-      .catch(error => logError(`agents of session ${this.number}`, error))
+    this.post([{text: small(teammateStopLine(name, reason)), priority: 1}]).catch(error => this.postRefusal(error, noteRefused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
     return stopped
   }
 
@@ -625,26 +574,20 @@ export class Session {
     const said = this.agents.newText(id, text)
     if (said === undefined) return
     const mark = `*@${viewName(said.name)}:* `
-    this.post(textParts(text, undefined, mark).map(part => ({text: `${mark}${part}`, priority: -1})))
-      .catch(error => this.postRefusal(error, textLines.refused, featureOff))
-      .catch(error => logError(`agents of session ${this.number}`, error))
+    this.post(textParts(text, undefined, mark).map(part => ({text: `${mark}${part}`, priority: -1}))).catch(error => this.postRefusal(error, textLines.refused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
   }
 
   // spec: spec/architecture.md#hub-session-readagents
   private postBetween(from: string, to: string, {text, summary}: AgentMessage): void {
     const line = small(`@${viewName(from)} → @${viewName(to)}: ${shortened(firstLine(summary || text))}`)
-    this.post([{text: line, priority: -1}])
-      .catch(error => this.postRefusal(error, noteRefused, featureOff))
-      .catch(error => logError(`agents of session ${this.number}`, error))
+    this.post([{text: line, priority: -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
   }
 
   // spec: spec/architecture.md#hub-session-readagents
   private async readAgents(): Promise<void> {
     await Promise.all(this.agents.live().map(card => (card.kind === "agent" ? this.readAgent(card) : this.readWorkflow(card))))
     const now = Date.now()
-    for (const card of this.agents.live()) {
-      if (now - card.postedAt >= liveLineMs) card.run = {state: "ended", end: {status: "stopped", at: now}}
-    }
+    for (const card of this.agents.live()) if (now - card.postedAt >= liveLineMs) card.run = {state: "ended", end: {status: "stopped", at: now}}
     for (const card of this.agents.all()) void this.showCard(card, now)
   }
 
@@ -687,10 +630,7 @@ export class Session {
     card.sent = text
     card.sentAt = now
     card.item = card.item.then(async itemId => {
-      if (itemId !== undefined) {
-        await this.updateItem(itemId, text, live, -1, card.run.state !== "idle")
-          .catch(error => logError(`agents of session ${this.number}`, error))
-      }
+      if (itemId !== undefined) await this.updateItem(itemId, text, live, -1, card.run.state !== "idle").catch(error => logError(`agents of session ${this.number}`, error))
       return itemId
     })
     return card.item
@@ -893,34 +833,7 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-turn
-  async turn({
-    at,
-    prompt,
-    typed,
-    note,
-    alert,
-    peer,
-    teammateFailure,
-    midTurn,
-    takenAt,
-    answer,
-    model,
-    switched,
-    effort,
-    step,
-    text,
-    usage,
-    toolUses,
-    compacted,
-    limits,
-    statusLine,
-    agent,
-    task,
-    workflow,
-    monitor,
-    failure,
-    waiting,
-  }: TurnRequest): Promise<void> {
+  async turn({at, prompt, typed, note, alert, peer, teammateFailure, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, monitor, failure, waiting}: TurnRequest): Promise<void> {
     const owned = this.onAgents(agent, task, workflow, at ?? Date.now())
     if (monitor !== undefined) this.onMonitor(monitor, at ?? Date.now())
     if (compacted === true) this.resendGoal()
@@ -959,13 +872,8 @@ export class Session {
       if (switches.length > 0) await this.post(switches).catch(error => this.postRefusal(error, noteRefused, featureOff))
       if (text !== undefined) this.text(text, at ?? Date.now())
       if (step !== undefined) await this.step(step, at ?? Date.now())
-      const shown =
-        teammateFailure === undefined ? undefined : await this.failTeammate(teammateFailure, at ?? Date.now())
-      const agentPeer = peer !== undefined && this.agents.named(peer) !== undefined
-      if (note !== undefined && shown === undefined && (!owned || alert === true) && !agentPeer) {
-        await this.post([{text: note, priority: alert === true ? 1 : -1}])
-          .catch(error => this.postRefusal(error, noteRefused, featureOff))
-      }
+      const shown = teammateFailure === undefined ? undefined : await this.failTeammate(teammateFailure, at ?? Date.now())
+      if (note !== undefined && shown === undefined && (!owned || alert === true) && (peer === undefined || this.agents.named(peer) === undefined)) await this.post([{text: note, priority: alert === true ? 1 : -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
       const typedPrompt = prompt !== undefined && typed !== false && prompt.replace(channelPrompt, "").trim() !== "" && matched.length === 0 && parseCommand(prompt) === undefined
       const userPost = typedPrompt ? this.hub.user?.post(this.number, textParts(prompt)).catch(error => this.postRefusal(error, "User's prompt was not posted", notAllowedForUser)) : undefined
       if (startsTurn && (typedPrompt || matched.length > 0) && (at ?? Date.now()) >= this.answeredAt) {
@@ -2062,10 +1970,7 @@ function textParts(text: string, quote?: Parameters<typeof fitsMessage>[2], mark
   const parts: string[] = []
   let start = 0
   do {
-    const fits = (end: number): boolean => {
-      const text = mark + chars.slice(start, end).join("")
-      return fitsMessage({type: "text", text}, undefined, parts.length === 0 ? quote : undefined)
-    }
+    const fits = (end: number): boolean => fitsMessage({type: "text", text: mark + chars.slice(start, end).join("")}, undefined, parts.length === 0 ? quote : undefined)
     let low = start + 1
     let high = Math.min(chars.length, start + maxMessageLength)
     while (low < high) {

@@ -131,13 +131,7 @@ export interface Waiting {
 export type AgentEvent = {id: string; agent: AgentStart} & AgentChange
 
 // spec: spec/architecture.md#protocol-agentevent
-export type AgentChange =
-  | {start: true}
-  | {step: Step}
-  | {report: string}
-  | {stop: string; error?: string}
-  | {message: AgentMessage}
-  | {shutdown: true}
+export type AgentChange = {start: true} | {step: Step} | {report: string} | {stop: string; error?: string} | {message: AgentMessage} | {shutdown: true}
 
 // spec: spec/architecture.md#protocol-agentevent
 export interface AgentMessage {
@@ -157,10 +151,7 @@ export interface TeammateFailure {
 export type AgentStart = {description: string; transcript: string} & AgentRole
 
 // spec: spec/architecture.md#protocol-agentevent
-export type AgentRole =
-  | {role: "subagent"; type: string; toolUse?: string}
-  | {role: "named"; name: string; toolUse?: string}
-  | {role: "teammate"; name: string}
+export type AgentRole = {role: "subagent"; type: string; toolUse?: string} | {role: "named"; name: string; toolUse?: string} | {role: "teammate"; name: string}
 
 // spec: spec/architecture.md#protocol-agentevent
 export type TaskStatus = "completed" | "failed" | "killed" | "stopped"

@@ -127,16 +127,10 @@ export async function lastUsage(path: string): Promise<number | undefined> {
   const lines = await tailLines(path)
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i].includes('"assistant"') || !lines[i].includes('"usage"')) continue
-    const {type, message} = (entryOf(lines[i]) ?? {}) as {
-      type?: unknown
-      message?: {model?: unknown; usage?: {[field: string]: unknown}}
-    }
+    const {type, message} = (entryOf(lines[i]) ?? {}) as {type?: unknown; message?: {model?: unknown; usage?: {[field: string]: unknown}}}
     const usage = message?.usage
     if (type !== "assistant" || usage === undefined || message?.model === syntheticModel) continue
-    return ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].reduce(
-      (sum, field) => sum + (typeof usage[field] === "number" ? (usage[field] as number) : 0),
-      0,
-    )
+    return ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].reduce((sum, field) => sum + (typeof usage[field] === "number" ? (usage[field] as number) : 0), 0)
   }
   return undefined
 }
@@ -146,11 +140,7 @@ export async function lastApiError(path: string): Promise<string | undefined> {
   const lines = await tailLines(path)
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i].includes('"assistant"')) continue
-    const {type, isApiErrorMessage, error} = (entryOf(lines[i]) ?? {}) as {
-      type?: unknown
-      isApiErrorMessage?: unknown
-      error?: unknown
-    }
+    const {type, isApiErrorMessage, error} = (entryOf(lines[i]) ?? {}) as {type?: unknown; isApiErrorMessage?: unknown; error?: unknown}
     if (type === "assistant") return isApiErrorMessage === true && typeof error === "string" ? error : undefined
   }
   return undefined
@@ -162,8 +152,7 @@ async function tailLines(path: string): Promise<string[]> {
     const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
     try {
       const stat = await file.stat()
-      if (!stat.isFile()) return []
-      return (await readRange(file, Math.max(0, stat.size - usageTailBytes), stat.size)).toString("utf8").split("\n")
+      return stat.isFile() ? (await readRange(file, Math.max(0, stat.size - usageTailBytes), stat.size)).toString("utf8").split("\n") : []
     } finally {
       await file.close()
     }
