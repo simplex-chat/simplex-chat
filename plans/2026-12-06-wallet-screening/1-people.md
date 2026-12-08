@@ -141,7 +141,7 @@ sanctioned-addresses.txt
 POST /api/name/check
   request   {"label": text, "wallet": address, "declaration": version}
     wallet        the name's owner
-    declaration   the version of the sanctions restrictions text the buyer accepted, 1 or more
+    declaration   the version of the sanctions restrictions text the buyer accepted, from 1 to 2147483647
   answer    {"unavailable": bool, "walletRefused": bool}
 
 name check                one per owner, label and declaration; an available name, an owner that is not listed
