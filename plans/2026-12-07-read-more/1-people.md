@@ -2,8 +2,6 @@
 
 Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md). Specification: [3-spec.md](3-spec.md).
 
-A rule with a question in its source is a proposal until that question is answered: it states the recommended option.
-
 Paths: Kotlin `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, iOS `apps/ios/`.
 
 ## 1. Problem
@@ -26,7 +24,7 @@ The apps draw every message whole. A message is limited to about 15,000 characte
 | Where | Today | After |
 |---|---|---|
 | Chat, classic layout | Every message drawn whole (Kotlin `views/chat/item/FramedItemView.kt:488-532`, iOS `Shared/Views/Chat/ChatItem/FramedItemView.swift:422-458`) | Over 24 lines: the first 16 lines, "…" when the cut falls inside a line, "Read more" on a line of its own, and the expand icon beside the time (D2, D3, D5, D7) |
-| Chat, terminal layout | As above; Claude Code session groups are created with this layout (`packages/simplex-chat-mcp/src/hub.ts:1739`) | Over 500 lines: the first 400 lines, with the mark, "Read more" and the icon as above (D2, D3, D5, D7) |
+| Chat, terminal layout | As above; Claude Code session groups are created with this layout (`packages/simplex-chat-mcp/src/hub.ts:1778`) | Over 500 lines: the first 400 lines, with the mark, "Read more" and the icon as above (D2, D3, D5, D7) |
 | Live message | Drawn whole while it is updated | Folded while it is updated (D2) |
 | "Read more" | Messages are never folded. "Read more" is drawn only after a profile description; a tap on it shows the whole description on a screen of its own, without Copy (Kotlin `views/chat/ChatInfoView.kt:780-815`, `views/chat/item/TextItemView.kt:75-96`; iOS `Shared/Views/Chat/ChatItem/MsgContentView.swift:428-482, 513-549`) | The whole message in place in the chat, with the expand icon beside the time, until the chat is opened again (D4, D7) |
 | The expand icon | None. A Markdown file is shown on a screen of its own, with a copy button in its bar; on desktop over the chat (Kotlin `views/chat/item/MarkdownFileView.kt:85-111, 163-194`; iOS `Shared/Views/Chat/ChatItem/MarkdownFileView.swift:199-249`) | The whole message on a screen of its own, with Copy; on desktop over the chat (D6, D7, D8) |
@@ -54,7 +52,7 @@ The full-screen view after a tap on the expand icon, on phones and on desktop:
 
 ![The full-screen view on desktop](images/1-05-viewer-desktop.svg)
 
-Unchanged: Copy, Share, Edit and Forward in the message menu are applied to the whole message (Kotlin `views/chat/item/ChatItemView.kt:432-484`; iOS `Shared/Views/Chat/ChatView.swift:2671-2684`), and on desktop each message inside a drag selection is copied whole (Kotlin `views/chat/TextSelection.kt:215-258`).
+Unchanged: Copy, Share, Edit and Forward in the message menu are applied to the whole message (Kotlin `views/chat/item/ChatItemView.kt:432-484`; iOS `Shared/Views/Chat/ChatView.swift:2666-2678`), and on desktop each message inside a drag selection is copied whole (Kotlin `views/chat/TextSelection.kt:215-258`).
 
 ## 4. Flows
 
@@ -79,7 +77,7 @@ flowchart LR
 
 | | Rule | Source |
 |---|---|---|
-| R1 (U1) | In the classic layout, a message over 24 lines is shown as its first 16 lines; a line is 32 characters on phones and 80 on desktop. When the cut falls inside a line, the 16th line ends with "…". Below it, on a line of its own, in the style of links: "Read more", with the time on that line and a diagonal expand icon beside the time. | D1, D2, D3, D5, D7; tablets: Q7 |
+| R1 (U1) | In the classic layout, a message over 24 lines is shown as its first 16 lines; a line is 32 characters on phones and 80 on desktop. When the cut falls inside a line, the 16th line ends with "…". Below it, on a line of its own, in the style of links: "Read more", with the time on that line and a diagonal expand icon beside the time. | D1, D2, D3, D5, D7 |
 | R2 (U3) | In the terminal layout, a message over 500 lines is shown as its first 400 lines, with the mark, "Read more" and the icon as in R1. | D1, D2, D3, D5, D7 |
 | R3 (U2) | After a tap on "Read more", the whole message is shown in place in the chat, with the expand icon beside its time, until the chat is opened again. | D4, D7 |
 | R4 (U4) | A live message is folded while it is updated. | D2 |

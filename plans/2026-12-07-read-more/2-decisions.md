@@ -44,7 +44,7 @@ The owner's decisions, each with its date and place. D1 and D2 were made in the 
 - Date: 2026-12-07
 - Place: the SimpleX group of the Claude Code session, items 40725 and 40748.
 - Shapes: R6
-- Note: the control is the expand icon beside the time (D7); on desktop the view is shown over the chat (D8). Copy is also in the message menu, as now (Kotlin `views/chat/item/ChatItemView.kt:450-455`; iOS `Shared/Views/Chat/ChatView.swift:2671-2684`).
+- Note: the control is the expand icon beside the time (D7); on desktop the view is shown over the chat (D8). Copy is also in the message menu, as now (Kotlin `views/chat/item/ChatItemView.kt:450-455`; iOS `Shared/Views/Chat/ChatView.swift:2666-2678`).
 
 ### D7 (Q5). "Read more", and an expand icon beside the time
 - Decision: the fold line has "Read more", which shows the whole message in place. An expand icon beside the time opens the full-screen view; it is shown on folded messages and on messages extended in place. An extended message is folded again only when the chat is opened again. The icon is diagonal, the common expand symbol, not a vertical arrow.
