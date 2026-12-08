@@ -52,7 +52,11 @@ The full-screen view after a tap on the expand icon, on phones and on desktop:
 
 ![The full-screen view on desktop](images/1-05-viewer-desktop.svg)
 
-Unchanged: Copy, Share, Edit and Forward in the message menu are applied to the whole message (Kotlin `views/chat/item/ChatItemView.kt:432-484`; iOS `Shared/Views/Chat/ChatView.swift:2666-2678`), and on desktop each message inside a drag selection is copied whole (Kotlin `views/chat/TextSelection.kt:215-258`).
+Unchanged: Copy, Share, Edit and Forward in the message menu are applied to the whole message (Kotlin `views/chat/item/ChatItemView.kt:432-484`; iOS `Shared/Views/Chat/ChatView.swift:2666-2678`), and item info shows every version whole.
+
+On desktop, a drag selection copies a folded message as it is shown, up to "…" (Kotlin `views/chat/TextSelection.kt:215-258`). Search results are folded as other messages, so a match below the fold is shown after "Read more". The full-screen view of an image, video, file or link preview shows its caption.
+
+The plan of long messages places its signs, the dots of parts on their way and a lost part, after "Read more" in a folded message (its D29 and D33, `plans/2026-12-05-message-parts/` on `ep/message-parts`); the time stays at the end of the message's last line.
 
 ## 4. Flows
 
@@ -77,9 +81,9 @@ flowchart LR
 
 | | Rule | Source |
 |---|---|---|
-| R1 (U1) | In the classic layout, a message over 24 lines is shown as its first 16 lines; a line is 32 characters on phones and 80 on desktop. When the cut falls inside a line, the 16th line ends with "…". Below it, on a line of its own, in the style of links: "Read more", with the time on that line and a diagonal expand icon beside the time. | D1, D2, D3, D5, D7 |
+| R1 (U1) | In the classic layout, a message over 24 lines is shown as its first 16 lines. Lines are counted as drawn: text wraps at 32 characters a line on phones and 80 on desktop, and a line of a code block or a table row is drawn unwrapped and counts as one. When the cut falls inside a line, the 16th line ends with "…". Below it, on a line of its own, in the style of links: "Read more", with the time on that line and a diagonal expand icon beside the time. | D1, D2, D3, D5, D7 |
 | R2 (U3) | In the terminal layout, a message over 500 lines is shown as its first 400 lines, with the mark, "Read more" and the icon as in R1. | D1, D2, D3, D5, D7 |
-| R3 (U2) | After a tap on "Read more", the whole message is shown in place in the chat, with the expand icon beside its time, until the chat is opened again. | D4, D7 |
+| R3 (U2) | After a tap on "Read more", the whole message is shown in place in the chat: the part on the screen stays where it is, and the rest appears below it. The expand icon stays beside its time, until the chat is opened again. | D4, D7 |
 | R4 (U4) | A live message is folded while it is updated. | D2 |
 | R5 (U5) | In chat previews, quotes, the compose context and notifications, the first 1,000 characters of a message are used. | D2 |
 | R6 (U6) | After a tap on the expand icon, the whole message is shown on a screen of its own, drawn as in the chat, with Copy: on Android full screen, on iOS a sheet, on desktop over the chat. | D6, D7, D8 |
