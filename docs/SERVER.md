@@ -367,7 +367,7 @@ This configuration provides quick and easy way to setup your SMP server: Caddy w
 
 2. Create `docker-compose.yml` file with the following content:
 
-  You can also grab it from here - [docker-compose-smp-complete.yml](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp-complete.yml). Don't forget to rename it to `docker-compose.yml`.
+  This file can also be downloaded from [docker-compose-smp-complete.yml](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp-complete.yml); the downloaded file must be renamed to `docker-compose.yml`.
 
   ```yaml
   name: SimpleX Chat - smp-server
@@ -473,7 +473,7 @@ This configuration allows you to retain the ability to manage 80 and 443 ports y
 
 2. Create `docker-compose.yml` file with the following content:
 
-  You can also grab it from here - [docker-compose-smp-manual.yml](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp-manual.yml). Don't forget to rename it to `docker-compose.yml`.
+  This file can also be downloaded from [docker-compose-smp-manual.yml](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp-manual.yml); the downloaded file must be renamed to `docker-compose.yml`.
 
   ```yaml
   name: SimpleX Chat - smp-server
