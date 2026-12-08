@@ -13,10 +13,14 @@ In each major collection, the RTS writes the static link field of every reachabl
   - `initStorage` sets `keepCAFs`, the variable of the link option `-fkeep-cafs`: `newCAF` puts each entered CAF on `dyn_caf_list`, and every collection evacuates the values of the CAFs on that list (`markCAFs`);
   - `evacuate` returns at a static closure in every collection, as it does in minor collections.
 - `haskell_init_nse` passes `--keep-cafs` on iOS 16 and newer.
+- The Nix build of the iOS core fails when its RTS lacks `--keep-cafs`, because a process whose RTS lacks the option exits at the unknown option.
 - flake.nix pins the haskell.nix branch until its pull request is merged.
 
 ```mermaid
 flowchart TD
+  B["Nix build of the iOS core"] --> C{"--keep-cafs in the RTS options of the core archive?"}
+  C -->|no| F["build fails"]
+  C -->|yes| N
   N["NSE: haskell_init_nse"] --> Q{"iOS 16 or newer?"}
   Q -->|yes| K["+RTS -A256k -H512k -F0.5 -Fd0.3 -c --keep-cafs"]
   Q -->|no| O["+RTS -A256k -H512k -F0.5 -Fd0.3 -c"]
@@ -31,5 +35,5 @@ flowchart TD
 ## Tests
 
 - The Nix-built iOS core in the macOS harness of the NSE flow, with one notification and with five notifications of text, group and file messages over more than two minutes: 9.6.3, 9.14.1 as on master-914, this core without the option and with it.
-- The core tests, built with this compiler, run with `+RTS --keep-cafs` and the other options of the NSE.
+- The core tests, built with this compiler: the whole suite with `+RTS --keep-cafs`; the Mobile API and direct chat tests with the options of the NSE, with and without `--keep-cafs`.
 - On one device with iOS 16 or newer: page-in linking active in the NSE process.
