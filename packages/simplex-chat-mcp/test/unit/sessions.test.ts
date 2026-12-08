@@ -4275,6 +4275,30 @@ describe("named agents", () => {
     expect(chat.sent.filter(({live}) => live).map(({messages: [{msgContent}]}) => msgContent.text.split("\n")[0])).toEqual(["!- 🤖 @a2a-plan · Plan the protocol!", "!- 🤖 @a2a-plan · Plan the protocol!", "!- 🤖 @reviewer · Review the diff!", "!- 🤖 @tester · Run the tests!", "!- 🤖 @tester · Run the tests!"])
   })
 
+  it("shows a teammate's API error in its own progress message with ❌ and posts no alert, and keeps the alert for a usage limit, read from the teammate's transcript, and for a teammate without a progress message", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-teammates-"))
+    try {
+      const chat = new FakeChat()
+      const hub = await hubWith(chat)
+      const session = await openSession(hub, id1, stored(1, "one"))
+      const transcript = (agent: string, error: string) => {
+        const path = join(folder, `agent-${agent}.jsonl`)
+        writeFileSync(path, `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error, message: {model: "<synthetic>", content: [{type: "text", text: "API Error"}]}})}\n`)
+        return path
+      }
+      await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: {...reviewer, transcript: transcript("t1", "overloaded")}, start: true}})
+      await session.turn({id: id1, at: 1_000, agent: {id: "t2", agent: {...tester, transcript: transcript("t2", "rate_limit")}, start: true}})
+      for (const [name, reason] of [["reviewer", "Overloaded"], ["tester", "You've hit your weekly limit"], ["ghost", "Overloaded"]]) {
+        await session.turn({id: id1, at: 2_000, prompt: `teammate ${name}`, typed: false, midTurn: true, note: `!- ⛔ Teammate "${name}" stopped: ${reason}!`, alert: true, teammateFailure: {name, reason}})
+      }
+      await until(() => chat.updates.some(({text}) => text.includes("❌")))
+      expect(chat.sent.flatMap(({messages}) => messages.filter(({msgContent}) => msgContent.text.includes("⛔")).map(({msgContent, priority}) => [msgContent.text, priority]))).toEqual([['!- ⛔ Teammate "tester" stopped: You\'ve hit your weekly limit!', 1], ['!- ⛔ Teammate "ghost" stopped: Overloaded!', 1]])
+      expect(chat.updates.find(({text}) => text.includes("❌"))?.text).toBe("!- 🤖 @reviewer · Review the diff · ❌ 0:01 · 0 steps!\n!- Overloaded!")
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
+  })
+
   it("edits an idle teammate's progress message in place, and a working one as new", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)

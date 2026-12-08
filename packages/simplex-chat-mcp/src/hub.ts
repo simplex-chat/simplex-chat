@@ -5,7 +5,7 @@ import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Action, Actions, HostTexts, Mode, NewAction, PlanAction, QuestionAction, ToolError, isDecided, maxPending} from "./actions"
 import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardText, journalPath, workflowAgentTranscript} from "./agents"
-import {AccountReader, TranscriptReader, TranscriptState, lastUsage} from "./claude-code"
+import {AccountReader, TranscriptReader, TranscriptState, lastApiError, lastUsage} from "./claude-code"
 import {Config} from "./config"
 import {Control, GoalCommand, canSend, controlDataOf, createGroup, isControlEvent, isGroupMessage, leadingNames, maxGoal, parseCommand, parseGoal, postNames, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
 import {openCore} from "./core"
@@ -13,7 +13,7 @@ import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
 import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, firstLine, getChat, isLive, liveLineMs, nextChange, quoteLine, shortened, small, storedName, toReplyTo, validName, viewName} from "./messages"
-import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
+import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
 import {Machine, limitParts, machineParts, machineState} from "./status-line"
 import {AgentTools, GoalReport, ToolName, featureOff, fitsMessage, maxMessageLength, ownerOf, refusedFeature, sessionKey} from "./tools"
@@ -91,6 +91,8 @@ const stoppedState: [string, string] = ["⚪", "stopped"]
 const profileEveryMs = 60_000
 // spec: spec/api.md#agent-messages
 const cardEditMs = 5_000
+// spec: spec/api.md#named-agents
+const usageLimit = "rate_limit"
 // spec: spec/api.md#goals
 const goalReminderLine = "↻ goal reminder"
 // spec: spec/api.md#goals
@@ -546,6 +548,15 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-readagents
+  private async failTeammate({name, reason}: TeammateFailure, at: number): Promise<Agent | undefined> {
+    const teammate = this.agents.named(name)
+    if (teammate?.role !== "teammate" || (await lastApiError(teammate.transcript)) === usageLimit) return undefined
+    const failed = this.agents.fail(teammate.id, reason, at)
+    if (failed !== undefined) void this.showCard(failed, Date.now())
+    return failed
+  }
+
+  // spec: spec/architecture.md#hub-session-readagents
   private postMarked(id: string, text: string): void {
     const said = this.agents.newText(id, text)
     if (said === undefined) return
@@ -834,7 +845,7 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-turn
-  async turn({at, prompt, typed, note, alert, peer, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, monitor, failure, waiting}: TurnRequest): Promise<void> {
+  async turn({at, prompt, typed, note, alert, peer, teammateFailure, midTurn, takenAt, answer, model, switched, effort, step, text, usage, toolUses, compacted, limits, statusLine, agent, task, workflow, monitor, failure, waiting}: TurnRequest): Promise<void> {
     const owned = this.onAgents(agent, task, workflow, at ?? Date.now())
     if (monitor !== undefined) this.onMonitor(monitor, at ?? Date.now())
     if (compacted === true) this.resendGoal()
@@ -873,7 +884,8 @@ export class Session {
       if (switches.length > 0) await this.post(switches).catch(error => this.postRefusal(error, noteRefused, featureOff))
       if (text !== undefined) this.text(text, at ?? Date.now())
       if (step !== undefined) await this.step(step, at ?? Date.now())
-      if (note !== undefined && (!owned || alert === true) && (peer === undefined || this.agents.named(peer) === undefined)) await this.post([{text: note, priority: alert === true ? 1 : -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
+      const shown = teammateFailure === undefined ? undefined : await this.failTeammate(teammateFailure, at ?? Date.now())
+      if (note !== undefined && shown === undefined && (!owned || alert === true) && (peer === undefined || this.agents.named(peer) === undefined)) await this.post([{text: note, priority: alert === true ? 1 : -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
       const typedPrompt = prompt !== undefined && typed !== false && prompt.replace(channelPrompt, "").trim() !== "" && matched.length === 0 && parseCommand(prompt) === undefined
       const userPost = typedPrompt ? this.hub.user?.post(this.number, textParts(prompt)).catch(error => this.postRefusal(error, "User's prompt was not posted", notAllowedForUser)) : undefined
       if (startsTurn && (typedPrompt || matched.length > 0) && (at ?? Date.now()) >= this.answeredAt) {

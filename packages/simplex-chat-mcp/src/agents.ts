@@ -148,6 +148,14 @@ export class Agents {
     return agent
   }
 
+  fail(id: string, reason: string, at: number): Agent | undefined {
+    const agent = this.newest(id)
+    if (agent === undefined || agent.run.state === "ended" || !newer(agent, at)) return undefined
+    agent.result = reason
+    agent.run = {state: "ended", end: {status: "failed", at}}
+    return agent
+  }
+
   stop(id: string, text: string, at: number): Agent | undefined {
     const agent = this.newest(id)
     if (agent === undefined || agent.run.state === "ended" || !newer(agent, at)) return undefined

@@ -735,7 +735,7 @@ Claude can start an agent with a name, such as a background agent `reviewer`, or
 ```
 
 - What the agent says to Claude or to all teammates, its report and the result of each of its turns are posted in full, as `@reviewer: The diff is fine…` with the name in bold, silent. A result that repeats the agent's last message is not posted again. A message to another named agent is one line in small print: `@reviewer → @tester: check the edge cases`.
-- A teammate waits between its turns: its message shows `idle since 10:15 UTC · 14 steps · 38.2k tokens`, edited in place, and it works again at its next message. A named background agent ends with ✅ and its result, and a message resumes it in the same live message. After a restart of the service, or 23 hours after its message, the agent's next step, message or end posts a new message.
+- A teammate waits between its turns: its message shows `idle since 10:15 UTC · 14 steps · 38.2k tokens`, edited in place, and it works again at its next message. A named background agent ends with ✅ and its result. A teammate that stops at an API error other than a usage limit ends with ❌ and the error. A message that resumes a finished agent posts a new message for it, as for a subagent. After a restart of the service, or 23 hours after its message, the agent's next event posts a new message.
 - The board names the working agents: `🤖 reviewer · tester · 2 agents working`, with the other subagents and the agents of workflows counted. An idle teammate is left out.
 
 To write to agents, start your message with their names, or reply to one of their messages:
@@ -829,7 +829,7 @@ Claude: ⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 
 | A turn ends at a refused login | `⛔ Claude Code stopped: TEXT` with how to sign in again: `/login` in Claude Code or `claude auth login` in a terminal on that computer. Claude Code takes the new login at its next request. |
 | A turn ends at another API error | `⛔ Claude Code stopped: TEXT` with `Send a message here to try again.` |
 | A subagent or a workflow stops at a usage limit | `⛔ Agent "Plan the switch" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`, in small print, alerting as the session's own stop line does, also when the agent's own message shows its end with ❌. |
-| A teammate of an agent team stops at an error | `⛔ Teammate "wasm-sandbox" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`, in small print, alerting as the session's own stop line does, with Claude Code's reason. |
+| A teammate of an agent team stops at a usage limit | `⛔ Teammate "wasm-sandbox" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`, in small print, alerting as the session's own stop line does, with Claude Code's reason. A teammate that stops at another error shows it in its own message, see [Named agents](#named-agents). |
 | The limit has reset, and Claude Code waits for a key | `🔄 The usage limit has reset. Send a message here to continue.` |
 | The automatic continue is turned off | `⛔ Claude Code will not continue by itself after the usage limit. Send a message here when the limit has reset.` |
 | A dialog without a card waits in the terminal, such as a prompt for you only, a form of an MCP server, a sandboxed command's network access or `Session paused` | `⏸️ Claude Code waits in its terminal: MESSAGE`, with Claude Code's notification text. It comes about 6 seconds after the dialog, and not when a card was posted in the 30 seconds before. |

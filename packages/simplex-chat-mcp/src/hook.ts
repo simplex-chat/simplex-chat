@@ -6,7 +6,7 @@ import {interactive, interactiveEntrypoint, readConfig} from "./config"
 import {dataRoot} from "./files"
 import {errorText, logError, oneLine} from "./log"
 import {duration, firstLine, shortened, small} from "./messages"
-import {AgentChange, AgentRole, AgentStart, AskLine, Decision, Failure, MonitorEvent, Prompt, Question, Step, TaskEnd, TaskStatus, TitleReply, TurnRequest} from "./protocol"
+import {AgentChange, AgentRole, AgentStart, AskLine, Decision, Failure, MonitorEvent, Prompt, Question, Step, TaskEnd, TaskStatus, TeammateFailure, TitleReply, TurnRequest} from "./protocol"
 import {qrCodeText} from "./qr"
 import {claudePid} from "./service-request"
 import {SocketError, isNotRunning} from "./socket"
@@ -191,6 +191,7 @@ interface PromptKind {
   alert?: boolean
   note?: string
   peer?: string
+  teammateFailure?: TeammateFailure
   midTurn?: boolean
   takenAt?: number
 }
@@ -571,9 +572,10 @@ function recordKind(record: TranscriptEntry, id: string | undefined, text: strin
   const origin = record.type === "attachment" ? (record.attachment?.origin ?? (record.attachment?.commandMode === "task-notification" ? {kind: "task-notification"} : undefined)) : record.origin
   const note = noteOf(origin, record.turnOrigin, text)
   const peer = origin?.kind === "peer" ? (stringOf(origin.from) ?? stringOf(origin.name)) : undefined
+  const failure = origin?.kind === undefined && record.turnOrigin !== "scheduled" ? teammateFailure(text) : undefined
   const midTurn = record.type !== "user" || (id !== undefined && record.promptId !== id)
   const takenAt = record.type === "user" && midTurn ? timeOf(record) : NaN
-  return {typed: origin?.kind === "human", ...(note === undefined ? {} : {note: small(shortened(note))}), ...(note?.startsWith(stopMark) ? {alert: true} : {}), ...(peer === undefined ? {} : {peer}), ...(midTurn ? {midTurn} : {}), ...(Number.isNaN(takenAt) ? {} : {takenAt})}
+  return {typed: origin?.kind === "human", ...(note === undefined ? {} : {note: small(shortened(note))}), ...(note?.startsWith(stopMark) ? {alert: true} : {}), ...(peer === undefined ? {} : {peer}), ...(failure === undefined ? {} : {teammateFailure: failure}), ...(midTurn ? {midTurn} : {}), ...(Number.isNaN(takenAt) ? {} : {takenAt})}
 }
 
 // spec: spec/architecture.md#hook-noteof
@@ -612,17 +614,21 @@ function taskNote(text: string): string {
 
 // spec: spec/architecture.md#hook-noteof
 function teammateNote(text: string): string | undefined {
-  if (!teammatePrompt.test(text)) return undefined
-  return [...text.matchAll(teammateMessage)].map(teammateStop).find(line => line !== undefined)
+  const failure = teammateFailure(text)
+  return failure === undefined ? undefined : `${stopMark} Teammate "${oneLine(failure.name)}" stopped${failure.reason === "" ? "" : `: ${failure.reason}`}`
 }
 
 // spec: spec/architecture.md#hook-limitstop
-function teammateStop([, sender, , body]: RegExpMatchArray): string | undefined {
+function teammateFailure(text: string): TeammateFailure | undefined {
+  if (!teammatePrompt.test(text)) return undefined
+  return [...text.matchAll(teammateMessage)].map(teammateStop).find(failure => failure !== undefined)
+}
+
+// spec: spec/architecture.md#hook-limitstop
+function teammateStop([, sender, , body]: RegExpMatchArray): TeammateFailure | undefined {
   try {
     const {type, idleReason, failureReason} = (JSON.parse(body) ?? {}) as {type?: unknown; idleReason?: unknown; failureReason?: unknown}
-    if (type !== "idle_notification" || idleReason !== "failed") return undefined
-    const reason = firstLine(stringOf(failureReason) ?? "")
-    return `${stopMark} Teammate "${oneLine(decoded(sender))}" stopped${reason === "" ? "" : `: ${reason}`}`
+    return type === "idle_notification" && idleReason === "failed" ? {name: decoded(sender), reason: firstLine(stringOf(failureReason) ?? "")} : undefined
   } catch {
     return undefined
   }

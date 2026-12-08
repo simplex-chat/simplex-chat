@@ -1033,7 +1033,7 @@ describe("turn hooks", () => {
     }
   })
 
-  it("send the stop of a teammate from its failed idle notification as the note of who stopped and why, marked to alert, without a line of its message, and none for an idle notification that did not fail", async () => {
+  it("send the stop of a teammate from its failed idle notification as the note of who stopped and why, marked to alert, without a line of its message, with the teammate's name and reason, and none for an idle notification that did not fail", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-transcript-"))
     try {
       const transcript = join(folder, "session.jsonl")
@@ -1050,10 +1050,11 @@ describe("turn hooks", () => {
       const {client, requests} = turnClient()
       for (const [promptId, content] of prompts) await turn(JSON.stringify({session_id: id, hook_event_name: "UserPromptSubmit", transcript_path: transcript, prompt_id: promptId, prompt: content}), {}, client, 0, 1, 1)
       const stopped = "⛔ Teammate \"wasm-sandbox\" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)"
-      expect(requests.map(request => (request as {body: {note?: string; alert?: boolean}}).body).map(({note, alert}) => [note, alert])).toEqual([
-        [`!- ${stopped}!`, true],
-        [`!- ${stopped}!`, true],
-        [undefined, undefined],
+      const failure = {name: "wasm-sandbox", reason: "You've hit your weekly limit · resets Nov 28, 1am (UTC)"}
+      expect(requests.map(request => (request as {body: {note?: string; alert?: boolean; teammateFailure?: unknown}}).body).map(({note, alert, teammateFailure}) => [note, alert, teammateFailure])).toEqual([
+        [`!- ${stopped}!`, true, failure],
+        [`!- ${stopped}!`, true, failure],
+        [undefined, undefined, undefined],
       ])
     } finally {
       rmSync(folder, {recursive: true, force: true})

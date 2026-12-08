@@ -91,6 +91,7 @@ export interface TurnRequest {
   note?: string
   alert?: boolean
   peer?: string
+  teammateFailure?: TeammateFailure
   midTurn?: boolean
   takenAt?: number
   answer?: string
@@ -137,6 +138,12 @@ export interface AgentMessage {
   to: string
   text: string
   summary?: string
+}
+
+// spec: spec/architecture.md#protocol-agentevent
+export interface TeammateFailure {
+  name: string
+  reason: string
 }
 
 // spec: spec/architecture.md#protocol-agentevent
