@@ -1,6 +1,7 @@
 # SimpleX MCP server: flows
 
-> Sequence diagrams of the main flows of `@simplex-chat/mcp` 0.3.0, each with notes and source locations. `serve` is shown in flows 1-16, and the Claude Code plugin in flows 17-45.
+> Sequence diagrams of the main flows of `@simplex-chat/mcp` 0.3.0, each with notes and source locations.
+> `serve` is shown in flows 1-16, and the Claude Code plugin in flows 17-45.
 >
 > Related specs: [README](README.md) | [Architecture](architecture.md) | [API](api.md)
 
@@ -1057,13 +1058,26 @@ Notes:
 - No turn record is made for a prompt request whose hook started before an answer that was already handled. So that prompt is not quoted in a later answer ([`Session.turn`](../src/hub.ts)).
 - The UserPromptSubmit hook runs for every prompt of the session that queries the model, also for Claude Code's own prompts. It marks a prompt as typed only when the prompt's record in the transcript has the origin `human`. Task notifications, messages of other sessions and channel prompts have other origins. The record is the newest one whose text is the prompt: a user entry, or a `queued_command` attachment of a prompt that Claude Code added to a running turn. It is the entry with `prompt_id` as `promptId`, or a record after the first entry with that ID, tool results included, so a long turn whose first entry is out of the tail is found by its tool results. While a `queue-operation` `enqueue` entry with the prompt's text follows the record, the hook waits: the prompt is a later one with that text, still queued. Claude Code writes the entry only after the synchronous UserPromptSubmit hooks end, such as a slow hook in the user's settings, and it creates the transcript file with the session's first entry. So the hook reads the transcript up to 600 times, 100 ms apart, and it treats a missing file as empty. Until the entry with `prompt_id` is in the tail, the hook waits for it; at the last read it takes any record with the prompt's text, and without `prompt_id` it does so at once. Claude Code runs the hook of a person's prompt when it is submitted, and of its own prompts only when they are taken. So at the last read, the hook classifies a record still followed by such an `enqueue` entry by the record, and marks a typed one mid-turn: the queued prompt is the typed prompt itself, or a later prompt with the text of Claude Code's own prompt, as a repeated monitor event. When no record is written within the reads, an `enqueue` entry with the prompt's text after the entry with `prompt_id`, or anywhere without that entry, makes the prompt typed and mid-turn. Otherwise the prompt is typed when an entry with `prompt_id` has the origin `human` ([`promptReads`, `transcriptReadMs`, `turn`, `promptKind`, `findInTranscript`, `promptRecord`, `isPrompt`, `recordText`, `recordKind`](../src/hook.ts)).
 - Claude Code adds a prompt that arrives during a turn to that turn, and gives its hook the running turn's prompt ID. The hook sends `midTurn: true` for a prompt whose record is not the entry with `prompt_id`. A mid-turn prompt ends no tool-use card. A prompt adds a turn record only when its hook started no earlier than the hook of the last answer handled (`answeredAt`), and a mid-turn prompt only when it also matched a pushed prompt. So the answer of the turn quotes the turn's prompt, or an owner's prompt added to the turn ([`Session.turn`](../src/hub.ts)).
-- The hook sends `note`, a line about one of Claude Code's own prompts, and Claude posts it without a quote, silent ([`recordKind`, `noteOf`, `taskNote`, `limitStop`, `teammateFailure`, `teammateStop`, `peerName`](../src/hook.ts), [`shortened`, `teammateStopLine`](../src/messages.ts), [`Session.turn`](../src/hub.ts)). A typed prompt, a channel prompt and a teammate's prompt without a failed idle notification have no note, nor has another record without origin that is not scheduled. The line is cut to 200 characters and ends with `…`. A note that a group preference refuses is replaced by `Claude's note was not posted: ` and the preference's text.
+- The hook sends `note`, a line about one of Claude Code's own prompts, and Claude posts it without a quote, silent.
+  Source:
+  - [`recordKind`, `noteOf`, `taskNote`, `limitStop`, `teammateFailure`, `teammateStop`, `peerName`](../src/hook.ts)
+  - [`shortened`, `teammateStopLine`](../src/messages.ts)
+  - [`Session.turn`](../src/hub.ts)
+
+  These have no note:
+  - a typed prompt;
+  - a channel prompt;
+  - a teammate's prompt without a failed idle notification;
+  - another record without origin that is not scheduled.
+
+  The line is cut to 200 characters and ends with `…`.
+  A note that a group preference refuses is replaced by `Claude's note was not posted: ` and the preference's text.
 
   | Kind | Record | Line |
   |---|---|---|
   | task notification | origin `task-notification`, or a `queued_command` attachment without origin whose `commandMode` is `task-notification` | an emoji, the first line of `<summary>`, and `: ` with the first line of `<event>` when there is one, with entities decoded. The emoji is ✅ for `<status>` completed, ❌ for failed, ⏹️ for stopped or killed, and without a status 📡 with an event or 🔔 without. Without a `<task-notification>` block: 🔔 and the first line. A summary `WHAT failed: …API error: REASON (error type rate_limit…` gets `⛔ WHAT stopped: REASON` |
   | message of another session | origin `peer` | `✉️ Message from NAME: ` and the first line of `body` |
-  | message of a teammate | no origin, a `<teammate-message teammate_id="NAME" ...>` tag after `Another Claude session sent a message` | nothing, as the teammate's own hook sends its message (flow 45). An idle notification with `idleReason` `failed` gets `⛔ Teammate "NAME" stopped: ` and the first line of its `failureReason` |
+  | message of a teammate | no origin, a `<teammate-message teammate_id="NAME" ...>` tag after `Another Claude session sent a message` | nothing: the teammate's own hook sends it (flow 45). A failed idle notification: `⛔ Teammate "NAME" stopped: ` and the first line of its `failureReason` |
   | subagent report | origin `peer` with `handback` | `📋 Report from subagent NAME: ` and the first line of `handbackReportText`, or of `body` |
   | scheduled prompt | no origin, `turnOrigin` `scheduled` | `⏰ Scheduled prompt: ` and the first line |
   | automatic prompt | origin `auto-continuation` | `🔄 Automatic prompt: ` and the first line |
@@ -1487,7 +1501,10 @@ Notes:
 - A mid-turn prompt ends no tool-use card. A prompt adds a turn record only when its hook started no earlier than the hook of the last answer handled (`answeredAt`), and a mid-turn prompt only when it also matched a pushed prompt, an owner's prompt from the group. So the answer quotes the turn's prompt, or an owner's prompt added to the turn ([`Session.turn`, `turnQuote`](../src/hub.ts)).
 - A person's prompt typed during a turn runs its hook at once. Its record is written later, as a `queued_command` attachment when Claude Code adds it to the running turn, or as the entry of the next turn. `User` posts it as typed and mid-turn. For the entry of the next turn, the hook also sends that entry's time as `takenAt`, and the hub adds a turn record at that time, so a goal's reminder of the answer before it is not sent, also when that turn ends with Esc ([`promptRecord`, `recordKind`](../src/hook.ts), [`Session.turn`](../src/hub.ts)).
 
-Source: [`promptKind`, `promptRecord` to `peerName`, `decoded`, `stringOf`](../src/hook.ts), [`firstLine`, `shortened`](../src/messages.ts), [`Session.turn`](../src/hub.ts).
+Source:
+- [`promptKind`, `promptRecord` to `peerName`, `decoded`, `stringOf`](../src/hook.ts)
+- [`firstLine`, `shortened`](../src/messages.ts)
+- [`Session.turn`](../src/hub.ts)
 
 ---
 
@@ -1943,11 +1960,21 @@ sequenceDiagram
 
 Notes:
 
-- Workflow agents and Claude Code's internal agents get no message: their hooks find no record beside the transcript, or a record with a `taskKind` other than a teammate's, and send nothing ([`agentEvent`, `agentRole`](../src/hook.ts)). Teammates and named agents are in flow 45.
-- The state is in memory: after a service restart, the messages keep their last edit, and an agent's next event posts a new message ([`Session.onAgent`](../src/hub.ts)). The last detach and the hub's stop end the live ones with ⏹️ ([`Session.endLive`](../src/hub.ts)).
+- Workflow agents and Claude Code's internal agents get no message.
+  Their hooks find no record beside the transcript, or a record with a `taskKind` other than a teammate's,
+  and send nothing ([`agentEvent`, `agentRole`](../src/hook.ts)).
+  Teammates and named agents are in flow 45.
+- The state is in memory.
+  After a service restart, the messages keep their last edit, and an agent's next event posts a new message
+  ([`Session.onAgent`](../src/hub.ts)).
+  The last detach and the hub's stop end the live ones with ⏹️ ([`Session.endLive`](../src/hub.ts)).
 - Edits leave the messages where they were posted.
 
-Source: [`agentEvent`, `agentChange`, `leadTask`, `taskOf`](../src/hook.ts), [`Agents`, `cardText`, `agentsLine`, `applyJournal`](../src/agents.ts), [`lastUsage`, `AppendedLines`](../src/claude-code.ts), [`Session.onAgents`, `readAgents`, `showCard`](../src/hub.ts).
+Source:
+- [`agentEvent`, `agentChange`, `leadTask`, `taskOf`](../src/hook.ts)
+- [`Agents`, `cardText`, `agentsLine`, `applyJournal`](../src/agents.ts)
+- [`lastUsage`, `AppendedLines`](../src/claude-code.ts)
+- [`Session.onAgents`, `readAgents`, `showCard`](../src/hub.ts)
 
 ---
 
@@ -2234,9 +2261,21 @@ sequenceDiagram
 
 Notes:
 
-- The cards of named agents and teammates stay in memory for the service's life. After a service restart, the first event of an agent posts a new card from its record ([`Session.onAgent`](../src/hub.ts)).
-- A teammate goes idle at each stop and works again at a newer event; a shutdown ends it. The board names working named agents and teammates, and counts working subagents ([`Agents`, `agentsLine`](../src/agents.ts)).
-- The lead's prompt with the teammate's failed idle notification follows its StopFailure, or comes first; its note is posted only when the StopFailure did not alert or end the card ([`Session.stopAtError`, `failTeammate`](../src/hub.ts)).
-- A teammate killed in its turn runs SubagentStop without `last_assistant_message` at its next streamed event, as one interrupted by Esc does, and goes idle; one killed while idle runs no hook, and its card stays idle.
+- The cards of named agents and teammates stay in memory for the service's life.
+  After a service restart, the first event of an agent posts a new card from its record
+  ([`Session.onAgent`](../src/hub.ts)).
+- A teammate goes idle at each stop and works again at a newer event; a shutdown ends it.
+- The board names working named agents and teammates, and counts working subagents
+  ([`Agents`, `agentsLine`](../src/agents.ts)).
+- The lead's prompt with the teammate's failed idle notification follows its StopFailure, or comes first.
+  Its note is posted only when the StopFailure did not alert or end the card
+  ([`Session.stopAtError`, `failTeammate`](../src/hub.ts)).
+- A teammate killed in its turn runs SubagentStop without `last_assistant_message` at its next streamed event,
+  as one interrupted by Esc does, and goes idle.
+  One killed while idle runs no hook, and its card stays idle.
 
-Source: [`agentEvent`, `agentRole`, `agentChange`, `messageOf`, `stepText`, `recipientOf`](../src/hook.ts), [`Agents`, `agentText`, `agentsLine`](../src/agents.ts), [`Session.onAgent`, `postMarked`, `postBetween`](../src/hub.ts), [`channelInstructions`](../src/session.ts).
+Source:
+- [`agentEvent`, `agentRole`, `agentChange`, `messageOf`, `stepText`, `recipientOf`](../src/hook.ts)
+- [`Agents`, `agentText`, `agentsLine`](../src/agents.ts)
+- [`Session.onAgent`, `postMarked`, `postBetween`](../src/hub.ts)
+- [`channelInstructions`](../src/session.ts)
