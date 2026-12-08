@@ -75,6 +75,7 @@ void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image
 int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
 void chat_image_close(void *image);
 void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
+char *chat_image_prepare(const char *path, int share, int max_size, int preview_max_size, int memory_mb);
 ```
 
 - `open_file`: a file of a chat item, decrypted by the core when `key` and `nonce` are given, or the website picture of a link preview; the limits of pictures from others.
@@ -87,6 +88,7 @@ void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 - `colour_profile`: 1 when the ICC profile of the pixels, after the sandbox converted their colours, has the primaries of Display P3, 0 otherwise, for sRGB; the apps tag their bitmaps with the profile, and the core embeds Display P3 in the pictures it makes from such pixels when the profile takes at most a tenth of their size limit.
 - `next_frame` writes the next frame, premultiplied, as RGBA (`format` 0) or BGRA (1) rows of `row_bytes` into a buffer of at least (`height` - 1) x `row_bytes` + `width` x 4 bytes, and returns its duration in milliseconds as the file declares it, 0 for a still picture, or -1 for an error; a frame after the first that fails to decode, and each frame after it, is written as the last frame decoded, with duration 0. After the last frame the first follows; a still picture is written again at each call.
 - `close` frees the handle, once, after the last `next_frame` of it has returned. Each function may be called from any thread, with different handles at the same time.
+- `prepare` decodes a picked file once and returns, as JSON, the picture to send, of at most `max_size` bytes, in base64 (`preparedImage`), and its preview, a data URI of at most `preview_max_size` bytes (`preparedPreview`), or `prepareError`; both are made in the sandbox by the core's resize code of master, ported to C, from the picture halved until both sides are at most 4320, or, with `share` 1, fitted within 2000 as the share extension's thumbnail; `memory_mb`, when above 0, lowers the memory limit of picked pictures. The outputs equal those of `chat_resize_image_file` and `chat_resize_image_file_uri`.
 - `bmp_header` writes the 14-byte file header of a BMP file whose remaining `len` bytes are `dib`, a BMP without its file header, as in the Windows clipboard formats CF_DIB and CF_DIBV5. The desktop app writes the header and the DIB of a pasted bitmap into a file, which it opens and sends as a picked file; for a DIB without that header, the core returns status 1.
 
 ```mermaid
