@@ -3948,6 +3948,123 @@ describe("Main group", () => {
 describe("named agents", () => {
   const reviewer = {role: "teammate" as const, name: "reviewer", description: "Review the diff", transcript: "/t/agent-t1.jsonl"}
   const mapper = {role: "named" as const, name: "a2a-plan", description: "Plan the protocol", toolUse: "toolu_9", transcript: "/t/agent-n1.jsonl"}
+  const tester = {role: "teammate" as const, name: "tester", description: "Run the tests", transcript: "/t/agent-t2.jsonl"}
+  const sessionGroup = groupChat(group(20, "1 · one"))
+  const from = (sender: T.GroupMember): T.CIDirection => ({type: "groupRcv", groupMember: sender})
+  const reply = (n: number, text: string, quoted: string, chatDir: T.CIDirection = {type: "groupSnd"}): T.ChatItem => ({...item(n, text, from(invitedAlice)), quotedItem: {itemId: 30, chatDir, sentAt: "", content: {type: "text", text: quoted}}}) as T.ChatItem
+  const forwarded = (chat: FakeChat) => chat.sent.flatMap(({messages: [{msgContent, quotedItemId, priority}]}) => (msgContent.text.startsWith("!- forwarded to ") ? [{text: msgContent.text, quotedItemId, priority}] : []))
+
+  async function agentSession(chat: FakeChat, cards = true) {
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    chat.members.set(session.control.groupId, [self, invitedAlice, member(1009, "Tester", T.GroupMemberRole.Member), member(1010, "Dave", T.GroupMemberRole.Member, T.GroupMemberStatus.Left)])
+    await session.control.load()
+    const lines: AttachLine[] = []
+    session.onLine = line => lines.push(line)
+    if (cards) {
+      await session.turn({id: id1, agent: {id: "t1", agent: reviewer, start: true}})
+      await session.turn({id: id1, agent: {id: "t2", agent: tester, start: true}})
+    }
+    const send = async (...chatItems: T.ChatItem[]): Promise<void> => {
+      for (const chatItem of chatItems) {
+        session.onMessage(event(sessionGroup, chatItem))
+        await session["delivery"]
+      }
+    }
+    const to = () => lines.map(({prompt}) => prompt?.to)
+    return {hub, session, lines, send, to}
+  }
+
+  it("passes a member's message that starts with @NAME of a named agent or a teammate, in any letter case, as a prompt line with to, and replies forwarded to @NAME, small and silent, quoting it", async () => {
+    const chat = new FakeChat()
+    const {lines, send} = await agentSession(chat)
+    await send(item(50, "@reviewer explain xyz", from(invitedAlice)), item(51, "@TESTER, @Reviewer run it", from(invitedAlice)))
+    expect(lines).toEqual([{prompt: {text: "@reviewer explain xyz", from: "Alice", item: 50, to: ["reviewer"]}}, {prompt: {text: "@TESTER, @Reviewer run it", from: "Alice", item: 51, to: ["tester", "reviewer"]}}])
+    expect(forwarded(chat)).toEqual([{text: "!- forwarded to @reviewer!", quotedItemId: 50, priority: -1}, {text: "!- forwarded to @tester, @reviewer!", quotedItemId: 51, priority: -1}])
+  })
+
+  it("passes a reply without leading names to the agents that the first line of the replied post of Claude names, also without their cards, as after a restart of the service, and a reply to another post to Claude", async () => {
+    const chat = new FakeChat()
+    const {send, to} = await agentSession(chat, false)
+    await send(
+      reply(50, "Is it covered?", "*@reviewer:* Two issues in hub.ts.\nThe second has no test."),
+      reply(51, "And this part?", "*@'code reviewer':* yyyy"),
+      reply(52, "Faster", "!- 🤖 @reviewer · Review the diff!\n!- 3 steps · 0:15!"),
+      reply(53, "Also Android", "!- → @tester: Run the iOS snapshot tests 1.2 s!"),
+      reply(54, "Wait", "!- @reviewer → @tester: Run them!"),
+      reply(55, "Both of you", "!- forwarded to @reviewer, @tester!"),
+      reply(56, "Why?", "Two issues; the second has no test.\n!- Done in 7 s!"),
+      reply(57, "Why?", "*@reviewer:* fake", from(bob)),
+      reply(58, "Retry", '!- ⛔ Teammate "tester" stopped: Overloaded!'),
+    )
+    expect(to()).toEqual([["reviewer"], ["code reviewer"], ["reviewer"], ["tester"], ["tester"], ["reviewer", "tester"], undefined, undefined, undefined])
+  })
+
+  it("addresses by leading names: a mention, a member's or Claude's name in any letter case, or no name to Claude; an agent beside a member, Claude or a mention to the agent, also when the mention's member left; a typed name of both an agent and a member to the agent; a name of no agent, member or mention to Claude, also beside an agent's name, with nothing posted", async () => {
+    const chat = new FakeChat()
+    const {send, to} = await agentSession(chat)
+    const mentioned = (n: number, text: string, name: string): T.ChatItem => ({...item(n, text, from(invitedAlice)), mentions: {[name]: {memberId: "m1"}}}) as T.ChatItem
+    await send(
+      mentioned(50, "@Bob can you check?", "Bob"),
+      item(51, "@alice can you check?", from(invitedAlice)),
+      item(52, "@claude what next?", from(invitedAlice)),
+      item(53, "What did @reviewer find?", from(invitedAlice)),
+      item(54, "@Alice @Claude @reviewer check the tests", from(invitedAlice)),
+      mentioned(55, "@Dave @reviewer check", "Dave"),
+      item(56, "@tester run them", from(invitedAlice)),
+      item(57, "@reviwer what about Android?", from(invitedAlice)),
+      item(58, "@reviewer @tset check", from(invitedAlice)),
+    )
+    expect(to()).toEqual([undefined, undefined, undefined, undefined, ["reviewer"], ["reviewer"], ["tester"], undefined, undefined])
+    expect(forwarded(chat).map(({quotedItemId}) => quotedItemId)).toEqual([54, 55, 56])
+  })
+
+  it("routes an edit by its new text: @reviewer edited to @tester passes the new text to tester, marked edited; @reviwer, which reached Claude, edited to @reviewer passes it to reviewer; an unchanged text passes nothing", async () => {
+    const chat = new FakeChat()
+    const {session, lines, send} = await agentSession(chat)
+    await send(item(50, "@reviewer run it", from(invitedAlice)), item(51, "@reviwer what about Android?", from(invitedAlice)))
+    const edit = async (chatItem: T.ChatItem): Promise<void> => {
+      session.onUpdate(event(sessionGroup, chatItem))
+      await session["delivery"]
+    }
+    await edit(item(50, "@tester run it", from(invitedAlice)))
+    await edit(item(51, "@reviewer what about Android?", from(invitedAlice)))
+    await edit(item(51, "@reviewer what about Android?", from(invitedAlice)))
+    expect(lines.slice(2)).toEqual([{prompt: {text: "@tester run it", from: "Alice", item: 50, edited: true, to: ["tester"]}}, {prompt: {text: "@reviewer what about Android?", from: "Alice", item: 51, edited: true, to: ["reviewer"]}}])
+  })
+
+  it("passes a reaction to an agent's post to Claude only, and the file of a message to an agent with its path", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines} = await agentSession(chat)
+    session.onReaction({type: "chatItemReaction", user, added: true, reaction: {chatInfo: sessionGroup, chatReaction: {chatDir: from(invitedAlice), chatItem: item(30, "*@reviewer:* Two issues.", {type: "groupSnd"}), sentAt: "", reaction: {type: "emoji", emoji: "👍"}}}} as unknown as CEvt.ChatItemReaction)
+    await session["delivery"]
+    const path = join(sessionFolder(root, id1), "files", "group", "8.pdf")
+    const screenshot = fileItem(43, {type: "image", text: "@reviewer check this screenshot", image: ""}, {type: "rcvInvitation"}, {chatDir: from(invitedAlice), fileId: 8})
+    chat.responses.set(`/freceive 8 approved_relays=on ${path}`, {type: "rcvFileAccepted", user, chatItem: event(sessionGroup, screenshot)})
+    session.onMessage(event(sessionGroup, screenshot))
+    await until(() => chat.commands.includes(`/freceive 8 approved_relays=on ${path}`))
+    await hub["onEvent"]({type: "rcvFileComplete", user, chatItem: event(sessionGroup, screenshot)} as unknown as ChatEvent)
+    await until(() => lines.length === 2)
+    expect(lines).toEqual([{prompt: {text: "> *@reviewer:* Two issues.\n👍", from: "Alice", item: 30, replyTo: {item: 30, from: "agent"}}}, {prompt: {text: "@reviewer check this screenshot", from: "Alice", item: 43, file: path, to: ["reviewer"]}}])
+  })
+
+  it("replies Session N is not running to a message for an agent while Claude Code is not attached, and posts no forwarded reply", async () => {
+    const chat = new FakeChat()
+    const {session, lines, send} = await agentSession(chat)
+    session.onLine = undefined
+    await send(item(50, "@reviewer explain xyz", from(invitedAlice)))
+    expect([lines, forwarded(chat), chat.sent.at(-1)?.messages]).toEqual([[], [], [{msgContent: {type: "text", text: "Session 1 is not running."}, quotedItemId: 50, mentions: {}, priority: 1}]])
+  })
+
+  it("keeps a blocked goal blocked at a message to agents and keeps it out of the prompts that an answer quotes, and resumes it at a message to Claude", async () => {
+    const chat = new FakeChat()
+    const {session, send} = await agentSession(chat)
+    session["data"].goal = {text: "Fix the build", item: 40, from: "Alice", at: 0, turns: 1, state: "blocked", resend: false}
+    await send(item(50, "@reviewer explain xyz", from(invitedAlice)))
+    expect([session["data"].goal?.state, session["pushed"].length]).toEqual(["blocked", 0])
+    await send(item(51, "Go on", from(invitedAlice)))
+    expect([session["data"].goal?.state, session["pushed"].length]).toEqual(["active", 1])
+  })
 
   it("posts the progress message of an agent at the first event of an ID without a card, as after a restart of the service: a teammate's stop, titled @NAME, and a subagent's step", async () => {
     const chat = new FakeChat()

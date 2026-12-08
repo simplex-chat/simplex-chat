@@ -20,7 +20,7 @@ describe("spec", () => {
   })
 
   it("places each spec comment directly above a declaration and points it to an anchor", () => {
-    const pointers = filesIn("src", ".ts").flatMap(file => {
+    const pointers = [...filesIn("src", ".ts"), ...filesIn("hooks", ".ts")].flatMap(file => {
       const text = read(file)
       const declared = declarationLines(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true))
       return text.split("\n").flatMap((line, i) => (/\/\/\s*spec\b/i.test(line) ? [{at: `${file}:${i + 1}`, target: /^[ \t]*\/\/ spec: (spec\/[\w-]+\.md#[a-z0-9-]+)$/.exec(line)?.[1], declaration: declared.has(i + 1)}] : []))

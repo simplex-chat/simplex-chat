@@ -5,7 +5,7 @@ import {CallToolResult} from "@modelcontextprotocol/server"
 import {ChatEvent, T} from "@simplex-chat/types"
 import {core} from "simplex-chat"
 import {Action, Actions, Mode, NewAction, ToolError} from "../../src/actions"
-import {Control, cardText, parseCommand, parseGoal} from "../../src/control"
+import {Control, cardText, leadingNames, parseCommand, parseGoal, postNames} from "../../src/control"
 import {ChatItemsWatch, Collected, utcMinutes} from "../../src/messages"
 import {OwnerEntry, waitForCancelledCards} from "../../src/serve"
 import {AgentTools} from "../../src/tools"
@@ -91,6 +91,31 @@ describe("parseGoal", () => {
     expect(parseGoal("/goal clear the cache")).toEqual({kind: "set", text: "clear the cache"})
     expect([parseGoal(`/goal ${"a".repeat(4000)}`), parseGoal(`/goal ${"a".repeat(4001)}`)]).toEqual([{kind: "set", text: "a".repeat(4000)}, {kind: "tooLong", length: 4001}])
     expect([parseGoal("/goals"), parseGoal("x /goal"), parseGoal("goal")]).toEqual([undefined, undefined, undefined])
+  })
+})
+
+describe("leadingNames", () => {
+  it("reads the @names at the start of a text, separated by spaces, commas or colons, quoted names included, and none when a name does not end there", () => {
+    const texts = ["@reviewer explain xyz", "@alice @reviewer, check it", "@reviewer,@tester run it", "@'Jane Doe' look", "@reviewer: done?", "  @reviewer\nnext line", "@reviewer", "What did @reviewer find?", "@reviewer's report", "email@reviewer here"]
+    expect(texts.map(leadingNames)).toEqual([["reviewer"], ["alice", "reviewer"], ["reviewer", "tester"], ["Jane Doe"], ["reviewer"], ["reviewer"], ["reviewer"], [], [], []])
+  })
+})
+
+describe("postNames", () => {
+  it("reads the agents' names from the first line of the plugin's posts: a marked message, a progress message, Claude's → line, the second name of a line between agents and each name of forwarded to, and none from other posts", () => {
+    const posts = [
+      "*@reviewer:* Two issues in hub.ts\nmore",
+      "*@'code reviewer':* Two issues",
+      "!- 🤖 @reviewer · Review the diff!\n!- 3 steps!",
+      "!- 🤖 @reviewer!",
+      "!- → @tester: Run the snapshot tests 1.2 s!",
+      "!- @reviewer → @tester: Run the snapshot tests!",
+      "!- forwarded to @reviewer, @tester!",
+      "!- 🤖 general-purpose · Explore the code!",
+      '!- ⛔ Teammate "tester" stopped: weekly limit!',
+      "Two issues.\n*@reviewer:* quoted",
+    ]
+    expect(posts.map(postNames)).toEqual([["reviewer"], ["code reviewer"], ["reviewer"], ["reviewer"], ["tester"], ["tester"], ["reviewer", "tester"], [], [], []])
   })
 })
 

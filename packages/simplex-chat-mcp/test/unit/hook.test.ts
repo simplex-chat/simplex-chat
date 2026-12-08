@@ -1,6 +1,7 @@
 import {appendFileSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync} from "fs"
 import {tmpdir} from "os"
 import {join} from "path"
+import {register} from "../../hooks/delivery"
 import {ServiceClient} from "../../src/client"
 import {HookDeps, ask, sessionStart, turn} from "../../src/hook"
 import {linkText, resetOwners, resetOwnersText, showLink} from "../../src/owner"
@@ -286,6 +287,37 @@ describe("turn hooks", () => {
         {method: "POST", route: "/turn", body: {id, at: 1, prompt: "fix the build", typed: false}},
         {method: "POST", route: "/turn", body: {id, at: 1, model: "claude-opus-5", switched: true}},
       ])
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
+  })
+
+  it("read a row of Claude's copy that the hooks module appends as no prompt, so the usage of a turn whose prompt is more than 1 MiB back counts from the turn's prompt", async () => {
+    const copy = await new Promise<string>(resolve =>
+      register((_, hook) => {
+        const appendCopy = async ({message}: {message: {content: {text: string}[]}}) => {
+          resolve(message.content[0].text)
+          return {}
+        }
+        void hook({session: {send: async () => ({isDelivered: true}), append: appendCopy}}, {text: '<channel source="plugin:simplex:simplex" from="alice" item="1" to="reviewer">\nhi\n</channel>', origin: {kind: "channel"}}, async () => ({}))
+      }),
+    )
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-transcript-"))
+    try {
+      const line = (entry: object) => `${JSON.stringify(entry)}\n`
+      const time = (seconds: number) => new Date(Date.UTC(2026, 10, 13, 10) + seconds * 1_000).toISOString()
+      const usage = {input_tokens: 2, cache_creation_input_tokens: 1_099, cache_read_input_tokens: 534_289}
+      const transcript = join(folder, "session.jsonl")
+      writeFileSync(transcript, [
+        line({type: "user", promptId: "p1", timestamp: time(0), origin: {kind: "human"}, message: {role: "user", content: "Fix the build"}}),
+        line({type: "assistant", timestamp: time(2), message: {id: "msg_1", model: "claude-opus-5", content: [{type: "tool_use", id: "t1", name: "Bash", input: {}}], usage: {...usage, output_tokens: 1_000}}}),
+        line({type: "user", promptId: "p1", timestamp: time(5), message: {role: "user", content: [{type: "tool_result", tool_use_id: "t1", content: "x".repeat(1_600_000)}]}}),
+        line({type: "user", promptId: "p1", timestamp: time(100), isMeta: true, message: {role: "user", content: [{type: "text", text: copy}]}}),
+        line({type: "assistant", timestamp: time(133.4), message: {id: "msg_3", model: "claude-opus-5", content: [{type: "text", text: "Fixed."}], usage: {...usage, output_tokens: 580}}}),
+      ].join(""))
+      const {client, requests} = turnClient()
+      await turn(JSON.stringify({session_id: id, hook_event_name: "Stop", transcript_path: transcript, prompt_id: "p1", last_assistant_message: "Fixed."}), {}, client, 0, 1, 10)
+      expect(requests.map(request => (request as {body: object}).body)).toEqual([{id, at: 1, answer: "Fixed.", model: "claude-opus-5", usage: "2 min 13 s · 1.6K output tokens · 535K tokens in context", toolUses: 1}])
     } finally {
       rmSync(folder, {recursive: true, force: true})
     }

@@ -312,6 +312,23 @@ describe("session server", () => {
     ])
   })
 
+  it("passes the agents of a prompt for agents to Claude Code as to, and describes the addressing of agents in the channel instructions before the goals", async () => {
+    await fakeService(async res => endWithResult(res, listResult), res => {
+      attachLine(res)
+      res.write(`${JSON.stringify({prompt: {text: "@reviewer @tester run it", from: "Alice", item: 46, to: ["reviewer", "tester"]}})}\n`)
+    })
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    stdins.push(stdin)
+    await startSession({CLAUDE_CODE_SESSION_ID: id, CLAUDE_PROJECT_DIR: "/p/app", SIMPLEX_MCP_HOME: root}, {stdin, stdout, spawnService: noSpawn, version: "0.2.0"})
+    const client = new LineClient(stdin, stdout)
+    const {instructions} = await client.initialize()
+    expect(instructions).toContain("\n\nMembers can write to your named agents and teammates:\n- A message that starts with `@NAME` (one or more names of your agents), or that replies to an agent's message in the group, goes to those agents. The plugin sends it to them itself. You get a copy marked as already delivered: do not pass it on.\n- When the plugin cannot send it, you get the message with the agents' names to pass it on: send it to them.\n- A message that starts with an `@name` of no agent and no member comes to you. It may be a misspelt agent's name: ask who was meant, or pass it on when the agent is clear.\n- Your agents' messages are posted in the group as `@NAME: …`.\n\nA member can give you a goal with /goal.")
+    const channel = () => client.notifications.filter(({method}) => method === "notifications/claude/channel").map(({params}) => params)
+    await until(() => channel().length === 1)
+    expect(channel()).toEqual([{content: "@reviewer @tester run it", meta: {from: "Alice", item: "46", to: "reviewer, tester"}}])
+  })
+
   it("registers, attaches and forwards a call with progress", async () => {
     await fakeService(async res => {
       startLines(res)({progress: "Action 1 waits for an approver until 10:00 UTC."})

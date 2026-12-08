@@ -39,6 +39,8 @@ const usageTailBytes = [4, 16, 64].map(mebibytes => mebibytes * 1_048_576)
 const compactionTailBytes = 4 * transcriptTailBytes
 // spec: spec/api.md#plugin-options
 const boundaryMarker = '"compact_boundary"'
+// spec: spec/architecture.md#hook-answermodel
+const deliveredCopy = "The SimpleX plugin sent this message to the agents in its to attribute. Do not pass it on."
 // spec: spec/api.md#plugin-options
 const tokenCount = new Intl.NumberFormat("en", {notation: "compact"})
 const syntheticModel = "<synthetic>"
@@ -549,7 +551,7 @@ function promptRecord(tail: string, id: string | undefined, text: string, last: 
 function isPrompt(entry: TranscriptEntry): boolean {
   const content = entry.message?.content
   const toolResult = Array.isArray(content) && content.some((part: {type?: unknown} | null) => part?.type === "tool_result")
-  return entry.type === "user" && entry.isSidechain !== true && !toolResult
+  return entry.type === "user" && entry.isSidechain !== true && !toolResult && !textOf(content).startsWith(deliveredCopy)
 }
 
 // spec: spec/architecture.md#hook-answermodel

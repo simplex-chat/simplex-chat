@@ -53,6 +53,11 @@ describe("plugin", () => {
     expect(hooks.Notification).toEqual([{matcher: "permission_prompt|worker_permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|quota_auto_resume_stale|quota_auto_resume_disabled", hooks: [{type: "command", command: cli("hook turn"), async: true}]}])
   })
 
+  it("loads the hooks module delivery.ts of the package's hooks folder", () => {
+    expect(read("hooks/hooks.json").modules).toEqual(["./delivery.ts"])
+    expect(readFileSync(join(__dirname, "../../hooks/delivery.ts"), "utf8")).toMatch(/^export function register\(/m)
+  })
+
   it("ships the build, its bundled dependencies and the plugin files in the package, without a lockfile", () => {
     expect(packageJson.files).toEqual(["dist", "README.md", ".claude-plugin", ".mcp.json", "hooks", "plugin"])
     expect(packageJson.bundleDependencies).toBe(true)

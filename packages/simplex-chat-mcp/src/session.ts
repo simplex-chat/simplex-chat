@@ -49,6 +49,12 @@ A reaction is delivered as a reply to the reacted message: the quote line, then 
 The text of your turn is posted to the group as you write it.
 \`reply\` sends them a file, or a message that quotes a message of the group.
 
+Members can write to your named agents and teammates:
+- A message that starts with \`@NAME\` (one or more names of your agents), or that replies to an agent's message in the group, goes to those agents. The plugin sends it to them itself. You get a copy marked as already delivered: do not pass it on.
+- When the plugin cannot send it, you get the message with the agents' names to pass it on: send it to them.
+- A message that starts with an \`@name\` of no agent and no member comes to you. It may be a misspelt agent's name: ask who was meant, or pass it on when the agent is clear.
+- Your agents' messages are posted in the group as \`@NAME: …\`.
+
 A member can give you a goal with /goal. You receive the goal as a message.
 Work on the goal step by step. Do not wait for more messages.
 After each of your answers, you receive a reminder to continue. The reminder is a reply to the goal message.
@@ -267,7 +273,7 @@ function hookOutput(approvedBy: string | undefined): string {
 
 // spec: spec/architecture.md#session-channelnotification
 function channelNotification({prompt, permission}: AttachLine): {method: string; params: {[key: string]: unknown}} | undefined {
-  if (prompt !== undefined) return {method: "notifications/claude/channel", params: {content: prompt.text, meta: {from: prompt.from, item: String(prompt.item), ...(prompt.file === undefined ? {} : {file: prompt.file}), ...(prompt.replyTo?.item === undefined ? {} : {reply_to: String(prompt.replyTo.item)}), ...(prompt.replyTo?.from === undefined ? {} : {reply_to_from: prompt.replyTo.from}), ...(prompt.edited === true ? {edited: "true"} : {})}}}
+  if (prompt !== undefined) return {method: "notifications/claude/channel", params: {content: prompt.text, meta: {from: prompt.from, item: String(prompt.item), ...(prompt.file === undefined ? {} : {file: prompt.file}), ...(prompt.replyTo?.item === undefined ? {} : {reply_to: String(prompt.replyTo.item)}), ...(prompt.replyTo?.from === undefined ? {} : {reply_to_from: prompt.replyTo.from}), ...(prompt.edited === true ? {edited: "true"} : {}), ...(prompt.to === undefined ? {} : {to: prompt.to.join(", ")})}}}
   if (permission !== undefined) return {method: "notifications/claude/channel/permission", params: {request_id: permission.requestId, behavior: permission.behavior}}
   return undefined
 }
