@@ -11,12 +11,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.isVisible
-import chat.simplex.common.model.CIFile
 import chat.simplex.common.platform.VideoPlayer
 import chat.simplex.common.platform.androidAppContext
 import chat.simplex.common.views.helpers.boundedImageSize
-import chat.simplex.common.views.helpers.imageMemoryCache
-import chat.simplex.common.views.helpers.loadedImageKey
 import chat.simplex.res.*
 import coil.ImageLoader
 import coil.compose.rememberAsyncImagePainter
@@ -28,13 +25,13 @@ import com.google.android.exoplayer2.ui.StyledPlayerView
 import dev.icerock.moko.resources.compose.stringResource
 
 @Composable
-actual fun FullScreenImageView(modifier: Modifier, data: ByteArray, imageBitmap: ImageBitmap, file: CIFile?) {
+actual fun FullScreenImageView(modifier: Modifier, data: ByteArray, imageBitmap: ImageBitmap) {
   val size = remember(data) { boundedImageSize(data) }
   // I'm using a new private instance of imageLoader here because if I use one instance in multiple places
   // after end of composition here a GIF from the first instance will be paused automatically which isn't what I want
   Image(
     rememberAsyncImagePainter(
-      ImageRequest.Builder(LocalContext.current).data(data = data).size(size).memoryCacheKey(file?.let(::loadedImageKey)).build(),
+      ImageRequest.Builder(LocalContext.current).data(data = data).size(size).build(),
       placeholder = BitmapPainter(imageBitmap), // show original image while it's still loading by coil
       imageLoader = imageLoader
     ),
@@ -70,7 +67,6 @@ actual fun FullScreenVideoView(player: VideoPlayer, modifier: Modifier, close: (
 
 private val imageLoader = ImageLoader.Builder(androidAppContext)
   .networkObserverEnabled(false)
-  .memoryCache { imageMemoryCache }
   .components {
     if (Build.VERSION.SDK_INT >= 28) {
       add(ImageDecoderDecoder.Factory())
