@@ -158,7 +158,7 @@ import Data.Aeson (ToJSON (toJSON))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import Data.ByteString (ByteString)
-import Data.Int (Int64)
+import Data.Int (Int32, Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (isJust, isNothing, listToMaybe)
@@ -414,7 +414,7 @@ data NameRegistrationOrder = NameRegistrationOrder
   }
   deriving (Eq, Show)
 
-newtype DeclarationVersion = DeclarationVersion Int
+newtype DeclarationVersion = DeclarationVersion Int32
   deriving (Eq, Show)
   deriving newtype (FromField, ToField, ToJSON)
 

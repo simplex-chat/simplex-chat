@@ -1363,11 +1363,12 @@ startup.
 
 The names page's Check your order has the box "I confirm that the sanctions restrictions do not
 apply to me.", whose words open the restrictions' text with its version, and every order of a name
-is sent with the version of the text its buyer confirmed, `declaration`, an integer from 1: the
-commands `order`, `codeOrder` and `selectName` of `POST /api/names`, and the bodies of `POST
-/api/invoice` (name), `POST /api/name/register` and `POST /api/registration/ID/name`. A request
-without it, or with a version below 1, is answered `400 bad_request`, as a malformed request, before
-any other check, invoice or code reservation.
+is sent with the version of the text its buyer confirmed, `declaration`, an integer from 1 to
+2147483647, as the column is a 32-bit integer in PostgreSQL: the commands `order`, `codeOrder` and
+`selectName` of `POST /api/names`, and the bodies of `POST /api/invoice` (name), `POST
+/api/name/register` and `POST /api/registration/ID/name`. A request without it, or with a version
+outside that range, is answered `400 bad_request`, as a malformed request, before any other check,
+invoice or code reservation.
 
 The version is stored with the order, `declaration_version`: at a paid order, waiting or invoiced, at
 a code order, at a waiting order sent again with another method, and at the selection of a name
