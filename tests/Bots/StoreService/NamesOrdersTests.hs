@@ -1016,7 +1016,7 @@ testBitcoinNodeClient = do
           ok result = reply status200 $ J.object ["result" .= result, "error" .= J.Null, "id" .= ("store" :: Text)]
           unknown = reply status500 $ J.object ["result" .= J.Null, "error" .= J.object ["code" .= (-5 :: Int), "message" .= ("No such transaction" :: Text)], "id" .= ("store" :: Text)]
           spending prev = ok $ J.object ["vin" .= [J.object ["txid" .= (prev :: Text), "vout" .= (0 :: Int)]]]
-          script hex = J.object ["scriptPubKey" .= J.object ["hex" .= (hex :: Text)]]
+          script scriptHex = J.object ["scriptPubKey" .= J.object ["hex" .= (scriptHex :: Text)]]
       if lookup "Authorization" (requestHeaders req) /= Just "Basic c3RvcmU6c2VjcmV0"
         then reply status401 J.Null
         else case J.decode body >>= parseMaybe (J.withObject "call" $ \o -> (,) <$> o J..: "method" <*> o J..: "params") :: Maybe (Text, [J.Value]) of
