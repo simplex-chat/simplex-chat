@@ -261,7 +261,7 @@ Recent and important updates:
 curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
 ```
 
-The SHA-256 hash of the downloaded binary is compared by the install script with the hash in the GitHub API, and the binary is installed only if the hashes match. To compare the Git blob SHA-1 hash of the install script with the hash in the GitHub API before running the script:
+The SHA-256 hash of the downloaded binary will be compared by the install script with the hash in the GitHub API, and the binary will be installed only if the hashes match. To compare the Git blob SHA-1 hash of the install script with the hash in the GitHub API before running the script:
 
 ```sh
 curl -fsSL -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh
