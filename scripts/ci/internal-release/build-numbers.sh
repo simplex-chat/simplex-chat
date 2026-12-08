@@ -78,7 +78,7 @@ approval_summary() {
     "### Internal release of \(.commit)",
     "",
     "- Started by \($actor), event \($event)",
-    (if $since == "" then "- The first internal release" else "- Changes since the last release: \($compare)/\($since)...\(.commit)" end),
+    (if $since == "" then "- No approved release to compare with" else "- Changes since the last approved release: \($compare)/\($since)...\(.commit)" end),
     "- Android \(.android.version_name) (\(.android.version_code)), desktop \(.desktop.version_name) (\(.desktop.version_code)), iOS \(.ios.version_name) (\(.ios.build))"' <<< "$1"
 }
 
@@ -134,15 +134,15 @@ case "${1:-}" in
     last=$(last_release)
     commit=$(git rev-parse HEAD)
     numbers=$(raise 1 "$last" | jq -c --arg commit "$commit" '. + {commit: $commit}')
-    since=$(jq -r '.release.commit // ""' <<< "${last:-null}")
+    released=$(jq -r '.release.commit // ""' <<< "${last:-null}")
     new=false
-    if [ "$since" != "$commit" ] && ! offered "$commit"; then
+    if [ "$released" != "$commit" ] && ! offered "$commit"; then
       new=true
     fi
     echo "numbers=$numbers"
     echo "new=$new"
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-      approval_summary "$numbers" "$since" >> "$GITHUB_STEP_SUMMARY"
+      approval_summary "$numbers" "${SINCE:-}" >> "$GITHUB_STEP_SUMMARY"
     fi
     ;;
   set)
