@@ -940,7 +940,7 @@ describe("turn hooks", () => {
     }
   })
 
-  it("send an agent's delivered SendMessage as its message in full without a step, with the name of a recipient that is another agent of the session's records, its approved shutdown as shutdown, in its message or in the input, and nothing for another structured message, a refused one or a blank one", async () => {
+  it("send an agent's delivered SendMessage as its message in full without a step, with the name of a recipient that is another agent of the session's records, by name or ID, and none for another recipient, as a session, its approved shutdown as shutdown, in its message or in the input, and nothing for another structured message, a refused one or a blank one", async () => {
     const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-agents-"))
     try {
       const subagents = join(folder, "s1", "subagents")
@@ -953,6 +953,8 @@ describe("turn hooks", () => {
       await sent("PreToolUse", {to: "team-lead", message: "Two issues.", summary: "Review done"})
       await sent("PostToolUse", {to: "team-lead", message: "Two issues.\nDetails.", summary: "Review done"})
       await sent("PostToolUse", {to: "tester", message: long})
+      await sent("PostToolUse", {to: "t2", message: "Then Android."})
+      await sent("PostToolUse", {to: "other-session", message: "Hello."})
       await sent("PostToolUse", {to: "team-lead", message: "Refused."}, false)
       await sent("PostToolUse", {to: "team-lead", message: " \n"})
       await sent("PostToolUse", {to: "team-lead", message: {type: "plan_approval_response", request_id: "r1", approve: true}})
@@ -963,6 +965,8 @@ describe("turn hooks", () => {
       expect(requests.map(request => (request as {body: unknown}).body)).toEqual([
         {id, at: 1, agent: {id: "t1", agent, message: {to: "team-lead", text: "Two issues.\nDetails.", summary: "Review done"}}},
         {id, at: 1, agent: {id: "t1", agent, message: {to: "tester", toAgent: "tester", text: `${"x".repeat(250_000)}…`}}},
+        {id, at: 1, agent: {id: "t1", agent, message: {to: "t2", toAgent: "tester", text: "Then Android."}}},
+        {id, at: 1, agent: {id: "t1", agent, message: {to: "other-session", text: "Hello."}}},
         {id, at: 1, agent: {id: "t1", agent, shutdown: true}},
         {id, at: 1, agent: {id: "t1", agent, shutdown: true}},
       ])
