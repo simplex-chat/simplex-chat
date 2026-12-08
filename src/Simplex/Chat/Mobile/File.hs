@@ -233,7 +233,7 @@ tiffFirstDirectory h start size
   | otherwise = do
       hSeek h AbsoluteSeek offset
       count <- B.hGet h 2
-      (header <> count <>) <$> B.hGet h (12 * fromInteger (number count))
+      ((header <> count) <>) <$> B.hGet h (12 * fromInteger (number count))
   where
     littleEndian = "II" `B.isPrefixOf` start
     number = B.foldl' (\n b -> n * 256 + toInteger b) 0 . (if littleEndian then B.reverse else id)
