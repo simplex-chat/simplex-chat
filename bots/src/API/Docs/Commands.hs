@@ -475,6 +475,7 @@ undocumentedCommands =
     "CustomChatCommand",
     "DebugEvent",
     "DebugLocks",
+    "DebugPQ",
     "DeleteRemoteCtrl",
     "DeleteRemoteHost",
     "ExecAgentStoreSQL",

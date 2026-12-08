@@ -3853,6 +3853,9 @@ processChatCommand cxt nm = \case
         CLFile fId -> "File " <> tshow fId
         CLBadgeUser uId -> "BadgeUser " <> tshow uId
         CLUserProfile -> "UserProfile"
+  DebugPQ n -> do
+    g <- asks random
+    liftIO (runExceptT $ measurePQCost g n) >>= either (throwChatError . CEException . show) (pure . CRDebugPQ)
   DebugEvent event -> toView event >> ok_
   GetAgentSubsTotal userId -> withUserId userId $ \user -> do
     users <- withStore' $ \db -> getUsers db
@@ -7278,6 +7281,7 @@ chatCommandP =
       ("/quit" <|> "/q" <|> "/exit") $> QuitChat,
       ("/version" <|> "/v") $> ShowVersion,
       "/debug locks" $> DebugLocks,
+      "/debug pq " *> (DebugPQ <$> A.decimal),
       "/debug event " *> (DebugEvent <$> jsonP),
       "/get subs total " *> (GetAgentSubsTotal <$> A.decimal),
       "/get servers summary " *> (GetAgentServersSummary <$> A.decimal),

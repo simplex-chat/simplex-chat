@@ -364,6 +364,26 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Build app beside the released app
+        id: build-debug
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: apps/multiplatform
+        run: |
+          printf 'application_id.suffix=.debug\napp.name=SimpleX Debug\n' > local.properties
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug
+          mkdir -p "$RUNNER_TEMP/apk-debug"
+          cp "android/build/intermediates/apk/foss/debug/$APK" "$RUNNER_TEMP/apk-debug"
+
+      - name: Upload app beside the released app
+        if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-app-arm64-v8a
+          path: ${{ runner.temp }}/apk-debug/${{ env.APK }}
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
       - name: Check core imports
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python3 scripts/ci/android/check-imports.py "$RUNNER_TEMP/apk/$APK" arm64-v8a "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26"
