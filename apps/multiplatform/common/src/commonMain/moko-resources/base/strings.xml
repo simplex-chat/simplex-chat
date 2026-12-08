@@ -756,6 +756,8 @@
   <string name="voice_message">Voice message</string>
   <string name="voice_message_with_duration">Voice message (%1$s)</string>
   <string name="voice_message_send_text">Voice message…</string>
+  <string name="voice_playback_speed">Playback speed</string>
+  <string name="voice_playback_speed_more">More…</string>
 
   <!-- Chat Info Settings - ChatInfoView.kt -->
   <string name="notifications">Notifications</string>
