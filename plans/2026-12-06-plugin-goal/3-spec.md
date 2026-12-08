@@ -2,9 +2,9 @@
 
 Part 3 of the plan, for the agents who implement the change and the reviewers of its code. Rules: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
 
-The open questions are specified with their recommended answers: Q23 A, Q24 B, Q25 B, Q26 A. A line that depends on one of them names it. Q24 B is the second pull request (section 8); until then the reminder is sent as in Q24 A.
+The owner answered Q23 to Q26 with the options specified here: Q23 A (D29), Q24 B (D30), Q25 B (D31) and Q26 A (D32). A line that follows one of them names it. Q24 B is the second pull request (section 8); in the first, the reminder is sent as in Q24 A.
 
-The details of section 0 marked "branch" were decided by the lead after the check of this part, and each is one separate piece of the code: the confirmation of an accepted edit, `/goal clear` without a goal, the refusal of every `/goal` while Claude Code's own goal is set, the goal's text after `/resume`, and no turn after a restart. Teammates hold no reminder, as the owner's words of D21 name none.
+The details of section 0 marked "branch" were decided by the lead after the check of this part, and each is one separate piece of the code: the confirmation of an accepted edit, `/goal clear` without a goal, the refusal of every `/goal` while Claude Code's own goal is set, the goal's text after `/resume`, and no turn after a restart. The owner accepted the confirmation of an accepted edit with Q27 A (D33), and the others in D34. Teammates hold no reminder until the plugin follows teammates (D34).
 
 Code is in `packages/simplex-chat-mcp`. Claude Code 2.1.311 is the version read for this part.
 
@@ -36,7 +36,7 @@ Code is in `packages/simplex-chat-mcp`. Claude Code 2.1.311 is the version read 
 | the reminder while Claude Code's own goal is set | due, and sent at the first read after the end of that goal | D15, R3 |
 | the reminder at an attachment, at the last detach, at a failed turn and at a failed post of its line | dropped, so a new Claude Code process starts no turn, and the board shows Claude Code's own state | D17, D20 |
 | a restart of the service | the goal is stored without its reminder, which is kept in memory only: no turn starts, and the next answer makes the next reminder; nothing is written for a change of the reminder alone | branch, D20, D22 |
-| teammates | hold no reminder | D21 |
+| teammates | hold no reminder, until the plugin follows teammates | D34 |
 | rollout | package version unchanged; the box's service and Claude Code sessions are started again after the sync (section 8) | task |
 
 ## 1. Types
@@ -757,11 +757,147 @@ Pull request 1, `mcp: /goal in session groups, worked on until Claude reports th
 | 2 | the code of section 6, with its `spec/` rows and anchors | the unit tests of section 7, `spec.test.ts` |
 | 3 | `REFERENCE.md`, `TESTING.md`, the end-to-end test | the end-to-end test |
 
-The answers to Q23, Q25 and Q26 other than the recommended ones change the lines that name them, in this pull request. After the merge and the box's sync, the running service of the same version stays, because `ServiceClient.ensureService` replaces only an older one (`compareVersions(...) < 0`). It is stopped, as TESTING.md states after a change in `src/`, and each Claude Code session is started again, so that its session process has the tool `goal` and the paragraph of D28.
+The owner chose the specified answers to Q23, Q25 and Q26 (D29, D31, D32), so the lines that name them stand. After the merge and the box's sync, the running service of the same version stays, because `ServiceClient.ensureService` replaces only an older one (`compareVersions(...) < 0`). It is stopped, as TESTING.md states after a change in `src/`, and each Claude Code session is started again, so that its session process has the tool `goal` and the paragraph of D28.
 
-Pull request 2, Q24 B, after the owner's answer, with these checks in Claude Code first:
+Pull request 2, Q24 B (D30), `mcp: WebSocket monitors shown as background work, goal reminders held`, from a branch `ep/plugin-goal-monitors` stacked on `ep/plugin-goal`:
 
-1. The PostToolUse of `Monitor` with `ws`, and of the tool that starts a `monitor_mcp` task: its `tool_input` and `tool_response` (`{taskId, timeoutMs, persistent}` in 2.1.311).
-2. A hook input at each end of such a monitor: the socket's close, its timeout, `TaskStop`, the session's end.
+| Commit | Content | Tests |
+|---|---|---|
+| 1 | the code below, with its `spec/` rows and anchors, `REFERENCE.md`, this section, and the lines of this part that the answers to Q23 to Q27 changed | the unit tests below, `spec.test.ts` |
+| 2 | the review's fixes: the start time of each monitor, the state derived at each use, the monitors dropped only for another process, a turn without a Stop hook in the docs, `TESTING.md` | the unit tests below |
+| 3 | the second review's fixes: the list of the latest Stop hook kept, so a start that arrives after that list without it is not counted; the 🟢 and 🔴 rows of the list of sessions without a monitor; tests of a check-in, of a process with the PID of an ended one and of a result without a task ID | the unit tests below |
+| 4 | the checks in Claude Code, recorded at the end of this section | |
 
-With both, `hook turn` sends `monitor: {start: TASK}` and `monitor: {end: TASK}` in `TurnRequest`, the running task IDs are kept in `Session`, in memory, and the condition of `held` in `followReminder` and `checkIn` is `shell` or a running monitor. When an end reaches no hook, option B is entered in `questions.md` again with that finding.
+Claude Code 2.1.311, as read from its code:
+- its record says `shell` in place of `idle` while a background shell task runs, a monitor of a command included, and `idle` while only a monitor of a WebSocket runs;
+- it reports a monitor's end, at the socket's close, at its timeout or at `TaskStop`, only with a task notification without a status;
+- the Stop hook's `background_tasks` lists the session's tasks that run or wait, a monitor of a WebSocket with the type `monitor`, the watch of an artifact included, and a monitor of a command with the type `shell`;
+- it creates monitors of commands and of WebSockets only, so a monitor of an MCP server, `monitor_mcp`, is not followed.
+
+Types:
+
+```ts
+// protocol.ts
+export type MonitorEvent = {start: string} | {running: string[]}
+
+export interface TurnRequest {
+  // pull request 1
+  monitor?: MonitorEvent
+}
+
+// hook.ts
+interface TurnInput {
+  // pull request 1
+  background_tasks?: unknown
+}
+function monitorStart(input: TurnInput): MonitorEvent | undefined
+function runningMonitors(tasks: unknown): MonitorEvent | undefined
+
+// hub.ts
+class Session {
+  private readonly monitors: Map<string, number>
+  private listed: {at: number; running: string[]}
+  private get status(): string | undefined
+  private onMonitor(monitor: MonitorEvent, at: number): void
+  dropMonitors(): void
+}
+
+// service.ts
+interface SessionLike {
+  dropMonitors(): void
+}
+```
+
+| Type, field | Values |
+|---|---|
+| `monitor.start` | PostToolUse of `Monitor` without `agent_id`, with `tool_input.ws` and a string `tool_response.taskId`: that task ID |
+| `monitor.running` | Stop without `agent_id`, with a `background_tasks` array: the string `id` of each entry whose `type` is `monitor`, an empty list included |
+| `Session.monitors` | the started monitors, by task ID, with the `at` of the start's `/turn`, in memory; after each `monitor`, those that `Session.listed` does not list and that started no later than its `at` are dropped; cleared when another Claude Code process registers the session |
+| `Session.listed` | `monitor.running` of the Stop hook that started last, with its `at`; `{at: -Infinity, running: []}` before the first and after another Claude Code process registers the session |
+| `Session.status` | `claudeStatus`, the status last read, with `idle` as `shell` while a monitor is kept, derived at each use |
+
+Pseudocode:
+
+```
+hook, lead's PostToolUse of Monitor:   step "TEXT (in background)", as for run_in_background
+                                       monitor = monitorStart(input)
+hook, lead's Stop:                     monitor = runningMonitors(background_tasks)
+Session.turn, before any await:        monitor, at → onMonitor
+onMonitor({start}, at):                monitors + (start, at)
+onMonitor({running}, at):              listed = (at, running) when at is later than listed's at
+onMonitor, after either:               monitors − each ID started at or before listed's at and not in its running
+Service.onSession, another process:    dropMonitors: monitors and listed cleared
+readStatus:                            claudeStatus = status
+status:                                claudeStatus idle and monitors not empty ? shell : claudeStatus
+Session.state, followReminder:         read status: shell shows ⚙️ working in the background, and holds the reminder
+                                       with the check-ins of D22 and D27
+```
+
+A task ID in `Session.monitors`:
+
+```mermaid
+stateDiagram-v2
+  [*] --> kept: lead's PostToolUse of Monitor with ws, monitor.start
+  kept --> kept: lead's Stop, the ID in monitor.running or started after the Stop's hook
+  kept --> [*]: the list of the lead's latest Stop, also one received before the start, without the ID, and the ID started no later than that Stop's hook
+  kept --> [*]: another Claude Code process registers the session
+```
+
+```mermaid
+sequenceDiagram
+  participant C as Claude Code
+  participant H as hook turn
+  participant S as service, Session
+  participant R as record of Claude Code
+  participant K as core of Claude
+  C->>H: PostToolUse of Monitor, tool_input.ws, tool_response.taskId
+  H->>S: POST /turn, step in background, monitor start
+  C->>H: Stop, background_tasks
+  H->>S: POST /turn, answer, monitor running
+  S->>S: onMonitor: the IDs not listed dropped
+  S->>R: readStatus, every 2 s
+  R-->>S: idle
+  S->>S: idle read as shell: reminder held, check-ins
+  S->>K: the board: ⚙️ N · NAME: working in the background
+  Note over C: the socket's close, the timeout or TaskStop: a task notification starts a turn
+  C->>H: Stop of that turn, the monitor not in background_tasks
+  H->>S: POST /turn, answer, monitor running
+  S->>S: the monitor dropped: idle, the reminder after that answer
+```
+
+Claude Code skips the Stop hook of a turn ended with Esc, and StopFailure, at an API error, has no `background_tasks`, so a monitor that ended in such a turn is dropped at the next Stop. The monitors are lost at a restart of the service. The check-in's text of D28 is unchanged.
+
+| Rule | File | `it` | Checks |
+|---|---|---|---|
+| D30 | `hook.test.ts` | send the end of the Monitor tool as a step in background, with the task ID of a monitor of a WebSocket that the lead started, and without it for a monitor of a command, a result without a task ID or a subagent's monitor | `(in background)`; `monitor: {start: "s1"}` for `ws` with a task ID only |
+| D30 | `hook.test.ts` | send the IDs of the monitors among the background tasks at the end of the lead's turn, also none, and nothing without the list or for a teammate | `{running: ["s1", "s3"]}`, `{running: []}`, none, none |
+| D30, D22 | `sessions.test.ts` | holds the reminder while a monitor of a WebSocket that Claude started runs and Claude Code is idle, showing working in the background, and sends it after the answer of a turn whose end lists the monitor no more, counting no monitor that Claude did not start | `⚙️ 1 · auth: working in the background`; reminder `held`; the reminder after a Stop without the monitor |
+| D30 | `sessions.test.ts` | keeps a monitor whose start came after the start of the Stop hook of an earlier turn, when that hook's list arrives later | `⚙️ 1 · auth: working in the background` |
+| D30 | `sessions.test.ts` | counts no monitor whose start arrives after the list of a later Stop hook without it | `🔴 1 · auth: idle` |
+| D30, D22 | `sessions.test.ts` | sends a check-in after 30 minutes while only a monitor of a WebSocket that Claude started holds the reminder | the check-in's text |
+| D30, D22 | `sessions.test.ts` | sends the reminder after the answer of a turn whose Stop hook lists the monitor no more, also from a read of Claude Code's record made before that answer | reminder `sending` |
+| D30 | `sessions.test.ts` | keeps the monitors when the Claude Code process attaches again, and clears them at dropMonitors, which the service calls for another process | `⚙️`, then `🔴 1 · auth: idle` |
+| D30 | `service.test.ts` | drops the monitors of a session when another process registers it, also one with the PID of an ended process and another start time, and keeps them when its process registers again | `dropMonitors` at the first registration and at another process only, by PID or by start time |
+
+The checks in Claude Code of D30, made before the pull request is marked ready, as recorded with Claude Code 2.1.311 on 2026-12-07.
+
+Method: a session `claude -p --input-format stream-json --output-format stream-json`, with Agent SDK hook callbacks for PostToolUse of `Monitor` and `TaskStop`, UserPromptSubmit and Stop, and a WebSocket server on `127.0.0.1`. Claude Code passes the hook input to a callback as the object whose JSON a command hook reads from stdin. On the machine of the checks, Claude Code runs no hooks of user or project settings, because its managed settings set `strictPluginOnlyCustomization` to `["hooks"]`. The record was read in an interactive session.
+
+1. The PostToolUse of `Monitor` with `ws`, without `agent_id`:
+
+   ```json
+   "tool_input": {"description": "close", "timeout_ms": 600000, "ws": {"url": "ws://127.0.0.1:18765/close"}},
+   "tool_response": {"taskId": "s7jud1dzx", "timeoutMs": 600000, "persistent": false}
+   ```
+
+2. The Stop input, without `agent_id`, at the monitor's start and at its end:
+
+   | End | `background_tasks` at the Stop of the start's turn | `background_tasks` at the Stop of the end's turn |
+   |---|---|---|
+   | the socket's close | `[{"id": "s7jud1dzx", "type": "monitor", "status": "running", "description": "close"}]`, also at the Stop of the turn of a frame's notification | `[]`, in the turn of the notification `[WebSocket closed: 1000]` |
+   | the timeout of 30 s | the entry of `sf9v1d1cq`, type `monitor` | `[]`, in the turn of the notification `[Monitor expired after 30s …]` |
+   | `TaskStop` | the entry of `s2w76nuif`, type `monitor` | `[]`, in the turn of `TaskStop`, into which the notification `[Monitor stopped]` is queued as a prompt |
+
+   The record's status in the interactive session is `idle` while only the monitor runs, `busy` in the turn of the notification of the socket's close, and `idle` after it. In a `-p` session, the status is `busy` while the monitor runs, as it is written from the state of the SDK session.
+
+Both match the code: `monitorStart` returns `{start: taskId}` for a string `tool_response.taskId` when `tool_input.ws` is present, `runningMonitors` returns the string `id` of each entry of type `monitor`, the ID is removed by `Session.onMonitor` at the list `[]` of a later Stop, and `Session.status` returns `shell` for `idle` while a monitor is kept.
