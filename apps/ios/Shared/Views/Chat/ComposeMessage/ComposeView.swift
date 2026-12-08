@@ -346,10 +346,10 @@ enum UploadContent: Equatable {
 
     func prepared() async -> (String, UploadContent)? {
         if case let .imageFile(image, url) = self {
-            let preparedImage = prepareImageFile(url, share: false, previewMaxSize: 14000, memoryMB: 0)
+            let preparation = prepareImageFile(url, share: false, previewMaxSize: 14000, memoryMB: 0)
             removeFile(url)
             ChatModel.shared.filesToDelete.remove(url)
-            if let preparedImage {
+            if case let .prepared(preparedImage) = preparation {
                 return (preparedImage.preview, .preparedImage(image: image, data: preparedImage.data))
             }
             return await resizeImageToStrSize(image, maxDataSize: 14000).map { ($0, .simpleImage(image: image)) }

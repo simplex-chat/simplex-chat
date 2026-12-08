@@ -477,17 +477,23 @@ public struct PreparedImage: Equatable {
     public let preview: String
 }
 
-public func prepareImageFile(_ url: URL, share: Bool, previewMaxSize: Int64, memoryMB: Int32) -> PreparedImage? {
+public enum ImagePreparation: Equatable {
+    case prepared(PreparedImage)
+    case unsupported
+    case refused
+}
+
+public func prepareImageFile(_ url: URL, share: Bool, previewMaxSize: Int64, memoryMB: Int32) -> ImagePreparation {
     let json = chatImagePrepare(url.path, share ? 1 : 0, Int32(MAX_IMAGE_SIZE), Int32(previewMaxSize), memoryMB)
     switch try? jsonDecoder.decode(PreparedImageResult.self, from: Data(json.utf8)) {
     case let .result(image, preview)?:
-        guard let data = Data(base64Encoded: image), !data.isEmpty else { return nil }
-        return PreparedImage(data: data, preview: preview)
+        guard let data = Data(base64Encoded: image), !data.isEmpty else { return .refused }
+        return .prepared(PreparedImage(data: data, preview: preview))
     case let .error(error)?:
         logger.error("prepareImageFile error: \(error)")
-        return nil
+        return error == "unsupported image format" ? .unsupported : .refused
     case nil:
-        return nil
+        return .refused
     }
 }
 
@@ -509,10 +515,14 @@ public enum SharedImage {
 public func saveSharedImage(_ url: URL, maxSize: Int64, previewMaxSize: Int64, memoryMB: Int32) -> SharedImage? {
     let start = (try? FileHandle(forReadingFrom: url)).flatMap { handle in
         defer { try? handle.close() }
-        return try? handle.read(upToCount: 8)
+        return try? handle.read(upToCount: 12)
     } ?? Data()
-    if ImageFileType.jpeg.matches(start) || ImageFileType.png.matches(start) {
-        return preparedSharedImage(url, previewMaxSize: previewMaxSize, memoryMB: memoryMB)
+    if !(ImageFileType.gif.matches(start) || ImageFileType.webp.matches(start)) {
+        switch prepareImageFile(url, share: true, previewMaxSize: previewMaxSize, memoryMB: memoryMB) {
+        case let .prepared(prepared): return sharedPicture(prepared)
+        case .refused: return nil
+        case .unsupported: break
+        }
     }
     var still = false
     let saved: SharedImage? = autoreleasepool {
@@ -527,14 +537,12 @@ public func saveSharedImage(_ url: URL, maxSize: Int64, previewMaxSize: Int64, m
         case .refused: return nil
         }
     }
-    guard still else { return saved }
-    return preparedSharedImage(url, previewMaxSize: previewMaxSize, memoryMB: memoryMB)
+    guard still, case let .prepared(prepared) = prepareImageFile(url, share: true, previewMaxSize: previewMaxSize, memoryMB: memoryMB) else { return saved }
+    return sharedPicture(prepared)
 }
 
-private func preparedSharedImage(_ url: URL, previewMaxSize: Int64, memoryMB: Int32) -> SharedImage? {
-    prepareImageFile(url, share: true, previewMaxSize: previewMaxSize, memoryMB: memoryMB).flatMap { prepared in
-        savePreparedImage(prepared.data).map { .picture(prepared.preview, $0) }
-    }
+private func sharedPicture(_ prepared: PreparedImage) -> SharedImage? {
+    savePreparedImage(prepared.data).map { .picture(prepared.preview, $0) }
 }
 
 public func resizeImageFileToStrSize(_ url: URL, maxDataSize: Int64) -> String? {

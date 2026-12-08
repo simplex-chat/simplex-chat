@@ -848,7 +848,9 @@ final class ImageDecodingTests: XCTestCase {
         var preparedFiles: [(path: String, share: Int32, maxSize: Int32, previewMaxSize: Int32, memoryMB: Int32)] = []
         chatImagePrepare = { path, share, maxSize, previewMaxSize, memoryMB in
             preparedFiles.append((path, share, maxSize, previewMaxSize, memoryMB))
-            return #"{"result":{"preparedImage":"\#(prepared.base64EncodedString())","preparedPreview":"data:image/jpg;base64,preview"}}"#
+            return path.hasSuffix("test.jpg")
+                ? #"{"result":{"preparedImage":"\#(prepared.base64EncodedString())","preparedPreview":"data:image/jpg;base64,preview"}}"#
+                : #"{"error":{"prepareError":"unsupported image format"}}"#
         }
         let avif = fixtureURL("avif/white_1x1.avif")
         images.add(.pickedFile(avif), .unsupported)
@@ -864,11 +866,11 @@ final class ImageDecodingTests: XCTestCase {
         XCTAssertEqual(still.preview, "data:image/jpg;base64,preview")
         XCTAssertEqual(try Data(contentsOf: getAppFilePath(still.file.filePath)), prepared)
         XCTAssertEqual((still.file.filePath as NSString).pathExtension, "jpg")
-        XCTAssertEqual(preparedFiles.map(\.path), [fixtureURL("test.jpg").path])
-        XCTAssertEqual(preparedFiles.map(\.share), [1])
-        XCTAssertEqual(preparedFiles.map(\.maxSize), [Int32(MAX_IMAGE_SIZE)])
-        XCTAssertEqual(preparedFiles.map(\.previewMaxSize), [14000])
-        XCTAssertEqual(preparedFiles.map(\.memoryMB), [60])
+        XCTAssertEqual(preparedFiles.map(\.path), [fixtureURL("test.jpg"), avif, fixtureURL("missing.jpg")].map(\.path))
+        XCTAssertEqual(preparedFiles.map(\.share), [1, 1, 1])
+        XCTAssertEqual(preparedFiles.map(\.maxSize), Array(repeating: Int32(MAX_IMAGE_SIZE), count: 3))
+        XCTAssertEqual(preparedFiles.map(\.previewMaxSize), [14000, 14000, 14000])
+        XCTAssertEqual(preparedFiles.map(\.memoryMB), [60, 60, 60])
         XCTAssertFalse(images.requests.contains(ImageRequest(.pickedFile(fixtureURL("test.jpg")), maxWidth: 1024, maxHeight: 1024)), "opened before it was prepared")
         XCTAssertEqual(animation.preview, "data:image/png;base64,frame-14000")
         XCTAssertEqual(try Data(contentsOf: getAppFilePath(animation.file.filePath)), try Data(contentsOf: fixtureURL("webp/animated.webp")))
