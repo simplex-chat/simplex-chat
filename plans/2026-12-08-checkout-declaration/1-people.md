@@ -12,7 +12,7 @@ The apps' Conditions of Use (PRIVACY.md, "Changes to the conditions") state "You
 
 | | Who, when | Outcome |
 |---|---|---|
-| U1 | A buyer on Check your order, paying by card, Bitcoin or Monero | Ticks "I confirm that the sanctions restrictions do not apply to me."; Pay stays off until it is ticked |
+| U1 | A buyer on Check your order, paying by card, Bitcoin or Monero | Ticks "I confirm that sanctions do not apply to me."; Pay stays off until it is ticked |
 | U2 | A person registering a name with a code | The same box on Check your order; Register with your code stays off until it is ticked |
 | U3 | An owner selecting a name for an order whose name was taken | The same box on Check your order |
 | U4 | A buyer registering from a wallet in the dApp | The same box on the Pricing step; Next stays off until it is ticked |
@@ -28,7 +28,7 @@ Check your order on simplex.domains: the box under the terms box; for a communit
 |---|---|
 | ![Check your order with the box](images/1-01-check-your-order-desktop.png) | ![Check your order with the box, phone](images/1-01-check-your-order-phone.png) |
 
-The text, at simplex.domains/#/restrictions, which the box's words link in a new tab:
+The text, at simplex.domains/#/restrictions, which the box's word "sanctions" links in a new tab:
 
 | Desktop | Phone |
 |---|---|
@@ -93,7 +93,7 @@ sequenceDiagram
 | | Rule |
 |---|---|
 | R1 (U1, U2, U3, U4) | An order, a code order, a selection of a name and a dApp registration are sent only with the box ticked; the box is unticked when the checkout opens. |
-| R2 (U5) | The box's words link the text, and the text states its version. |
+| R2 (U5) | The box's word "sanctions" links the text, and the text states its version. |
 | R3 (U6) | The service stores the version sent with each order, code order, change of method of a waiting order, selection of a name and dApp name check. |
 | R4 (U7) | An order, a code order or a selection of a name without a version is refused, and nothing is written; every other request is answered as before. |
 | R5 (U1) | An order placed again from an order's page sends the version stored with that order. |
