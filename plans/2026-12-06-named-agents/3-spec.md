@@ -792,4 +792,6 @@ What the design depends on in Claude Code. A probe in a real session can't run o
 | 4 | `$.session.send` by name reaches an idle teammate and resumes a finished named agent | stated by `claude-code.d.ts` 2.1.311 (`SessionSendAddress`), not traced in the code |
 | 5 | the row of `$.session.append` starts no turn | stated by `reference.md` 2.1.311, line 181, not traced in the code |
 
-Hook modules exist from Claude Code 2.1.287 (its changelog: "Added Claude Mods: plugins may now modify deeper behavior"). A version without `$.session.send` or `$.session.append` rejects the call, and the module passes the message to Claude (2.3).
+Hook modules exist from Claude Code 2.1.287 (its changelog: "Added Claude Mods: plugins may now modify deeper behavior"). A version without `$.session.send` or `$.session.append` rejects the call, and the module passes the message to Claude (2.3). The plugin keeps master's support of every Claude Code version, with no version gate (D27).
+
+Untested risk: a Claude Code version from 2.1.214, the plugin's minimum, to 2.1.286 may reject `hooks/hooks.json` for the unknown key `modules`, and then load none of the plugin's hooks. Its handling of an unknown key was read in no version before 2.1.287 and checked in no session.
