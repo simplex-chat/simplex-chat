@@ -61,7 +61,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
 import Simplex.Messaging.Protocol (AProtoServerWithAuth (..), AProtocolType (..), BasicAuth (..), ProtoServerWithAuth (..), ProtocolServer (..))
-import Simplex.Messaging.Util (catchAll, catchOwn', liftEitherWith, safeDecodeUtf8)
+import Simplex.Messaging.Util (catchAll, liftEitherWith, safeDecodeUtf8)
 import System.IO (utf8)
 import System.Timeout (timeout)
 import qualified URI.ByteString as U
@@ -352,7 +352,7 @@ chatMigrateInitKey chatDbOpts keepKey confirm backgroundMode queueSize = runExce
   agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey []) migrationConfig `closeOnError` [chatStore]
   ExceptT (initialize chatStore ChatDatabase {chatStore, agentStore}) `closeOnError` [chatStore, agentStore]
   where
-    a `closeOnError` stores = ExceptT (runExceptT a `catchOwn'` \e -> closeStores >> throwIO e) `catchError` \e -> liftIO closeStores >> throwError e
+    a `closeOnError` stores = ExceptT (runExceptT a `catchAll` \e -> closeStores >> throwIO e) `catchError` \e -> liftIO closeStores >> throwError e
       where
         closeStores = mapM_ closeDBStore stores
     opts = mobileChatOpts (removeDbKey chatDbOpts) (fromIntegral queueSize)
