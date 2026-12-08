@@ -93,7 +93,7 @@ For some complex features we create feature branches that will be merged once re
 2. Select the core tests in a `ci-tests` block in the description, one hspec match pattern per line. `/` runs all tests; without a block, the reduced build runs no core tests.
 3. Push further changes to the same branch; on a draft, each push runs the reduced build.
 4. Mark the pull request ready for review once it is ready. CI then runs the full matrix on each push, and the code owners are requested for review.
-5. Mark it as a draft again when more work is needed. After the approval, the pull request is merged by squash once CI passes.
+5. Mark it as a draft again when more work is needed. After the approval, Merge when ready adds the pull request to the branch's merge queue once its required check `all-ok` passes; the queue runs the full matrix on the pull request merged with the branch, and merges it by squash when that run passes.
 6. A change to a scope without CI tests adds its build and tests to CI in the same pull request.
 7. A change of the apps' code adds, in the same pull request, app tests of all its changes on the core's real responses: core tests record the responses and events in tests/fixtures/api, and the Kotlin and iOS tests run the app code on them, with any platform service the code calls mocked (CI guide: "App test fixtures").
 8. Files that tests generate (schema dumps, query plans, API docs) are committed as CI generates them: when a test changes one, the step "Check generated files" fails, and the run's artifact `generated-files-<job>` holds the change as a patch.
