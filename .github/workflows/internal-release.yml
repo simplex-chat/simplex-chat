@@ -198,29 +198,6 @@ jobs:
           NUMBERS: ${{ needs.start.outputs.numbers }}
         run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
 
-      - name: Core library name
-        id: core
-        env:
-          IMAGE: ${{ matrix.hash }}
-        run: echo "name=desktop-linux-core-ubuntu-${{ matrix.os }}-${{ matrix.arch }}-${IMAGE:7:16}-ghc$GHC_VER-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh', 'scripts/ci/desktop-linux/build-core.sh', 'Dockerfile.build') }}" >> "$GITHUB_OUTPUT"
-
-      - name: Find core library
-        id: approved
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
-
-      - name: Download core library
-        id: download
-        if: steps.approved.outputs.run-id != ''
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: ${{ steps.core.outputs.name }}
-          path: core
-          run-id: ${{ steps.approved.outputs.run-id }}
-          github-token: ${{ github.token }}
-
       - name: Free disk space
         run: scripts/ci/linux_util_free_space.sh
 
@@ -240,28 +217,23 @@ jobs:
 
       - name: Compute cache key prefixes
         id: keys
-        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         run: |
           toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
           target=ubuntu-${{ matrix.os }}-${{ matrix.arch }}-ghc$GHC_VER-$toolchain
           echo "deps=deps-$target" >> "$GITHUB_OUTPUT"
           echo "dist=dist-core-$target" >> "$GITHUB_OUTPUT"
 
-      - name: Restore dependencies from cache
-        id: restore-deps
-        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - name: Cache dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cabal/store
-          key: ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-${{ github.sha }}
+          key: ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
           restore-keys: |
             ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-
             ${{ steps.keys.outputs.deps }}-
 
-      - name: Restore build directory from cache
-        id: restore-build
-        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - name: Cache build directory
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             dist-newstyle/*
@@ -272,44 +244,12 @@ jobs:
             ${{ steps.keys.outputs.dist }}-
 
       - name: Build core library
-        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         shell: docker exec -t builder sh -eu {0}
         run: |
           cabal update
           scripts/ci/prune-old-builds.sh dist-newstyle
           rm -rf dist-newstyle/build/*/ghc-*/simplex-chat-*/build/deps
           scripts/ci/desktop-linux/build-core.sh core/desktop-core.tar.gz
-
-      - name: Compute dependency cache key
-        id: hash-deps
-        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
-        run: echo "hash=$(ls ~/.cabal/store/ghc-*/ | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-
-      - name: Save dependencies to cache
-        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.keys.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash)
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: ~/.cabal/store
-          key: ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-${{ steps.hash-deps.outputs.hash }}
-
-      - name: Save build directory to cache
-        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-build.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            dist-newstyle/*
-            !dist-newstyle/src
-          key: ${{ steps.keys.outputs.dist }}-${{ github.ref_name }}-${{ github.sha }}
-
-      - name: Upload core library
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: ${{ steps.core.outputs.name }}
-          path: core/desktop-core.tar.gz
-          compression-level: 0
-          retention-days: 30
-          if-no-files-found: error
-          overwrite: true
 
       - name: Restore Gradle dependencies from cache
         id: restore-gradle
@@ -422,10 +362,9 @@ jobs:
           run-id: ${{ steps.approved.outputs.run-id }}
           github-token: ${{ github.token }}
 
-      - name: Restore toolchain from cache
-        id: restore-toolchain
+      - name: Cache toolchain
         if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ~/.ghcup/ghc/${{ env.GHC_VER }}
@@ -441,31 +380,19 @@ jobs:
           ghc-version: ${{ env.GHC_VER }}
           cabal-version: ${{ env.CABAL_VER }}
 
-      - name: Save toolchain to cache
-        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-toolchain.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            ~/.ghcup/ghc/${{ env.GHC_VER }}
-            ~/.ghcup/bin/*-${{ env.GHC_VER }}
-            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
-          key: ${{ steps.core.outputs.ghcup }}
-
-      - name: Restore dependencies from cache
-        id: restore-deps
+      - name: Cache dependencies
         if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ steps.haskell.outputs.cabal-store }}
-          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ github.sha }}
+          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
           restore-keys: |
             ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-
             ${{ steps.core.outputs.deps }}-
 
-      - name: Restore libffi from cache
-        id: restore-libffi
+      - name: Cache libffi
         if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: /tmp/libffi-*/*-apple-darwin*/.libs
           key: ${{ steps.core.outputs.libffi }}
@@ -473,25 +400,6 @@ jobs:
       - name: Build core library
         if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         run: scripts/ci/internal-release/build-core.sh mac ${{ matrix.arch }}
-
-      - name: Compute dependency cache key
-        id: hash-deps
-        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
-        run: echo "hash=$(ls '${{ steps.haskell.outputs.cabal-store }}'/ghc-*/ | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
-
-      - name: Save dependencies to cache
-        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.core.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash)
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: ${{ steps.haskell.outputs.cabal-store }}
-          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ steps.hash-deps.outputs.hash }}
-
-      - name: Save libffi to cache
-        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-libffi.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: /tmp/libffi-*/*-apple-darwin*/.libs
-          key: ${{ steps.core.outputs.libffi }}
 
       - name: Upload core library
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -508,16 +416,10 @@ jobs:
         with:
           distribution: corretto
           java-version: 17
-
-      - name: Restore Gradle dependencies from cache
-        id: restore-gradle
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ matrix.runner }}-${{ matrix.arch }}-${{ needs.start.outputs.gradle-hash }}
-          restore-keys: gradle-${{ matrix.runner }}-${{ matrix.arch }}-
+          cache: gradle
+          cache-dependency-path: |
+            apps/multiplatform/**/*.gradle*
+            apps/multiplatform/gradle/wrapper/gradle-wrapper.properties
 
       - name: Build the dmg, signed and notarized on master, and the UI update
         env:
@@ -527,15 +429,6 @@ jobs:
           ASSETS_DIR: ../../assets
           SKIP_LIB: 1
         run: scripts/ci/internal-release/build-macos-dmg.sh "${{ matrix.arch }}" "${{ matrix.compose }}" "${{ needs.start.outputs.core-hash }}"
-
-      - name: Save Gradle dependencies to cache
-        if: steps.restore-gradle.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ steps.restore-gradle.outputs.cache-primary-key }}
 
       - name: Upload the dmg
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -581,36 +474,16 @@ jobs:
             cmake:p
             python:p
 
-      - name: Core library name and cache keys
-        id: core
+      - name: Compute cache key prefixes
+        id: keys
         shell: msys2 {0}
         run: |
           toolchain=$(gcc --version | sha256sum | cut -c1-16)
-          echo "name=desktop-windows-core-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'scripts/desktop/build-lib-windows.sh', 'scripts/desktop/prepare-openssl-windows.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
           echo "deps=deps-windows-x86_64-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
           echo "openssl=openssl-windows-x86_64-$toolchain-${{ hashFiles('scripts/desktop/prepare-openssl-windows.sh') }}" >> "$GITHUB_OUTPUT"
 
-      - name: Find core library
-        id: approved
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
-
-      - name: Download core library
-        id: download
-        if: steps.approved.outputs.run-id != ''
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: ${{ steps.core.outputs.name }}
-          path: core
-          run-id: ${{ steps.approved.outputs.run-id }}
-          github-token: ${{ github.token }}
-
       - name: Setup Haskell
         id: haskell
-        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
         with:
           ghc-version: ${{ env.GHC_VER }}
@@ -623,75 +496,34 @@ jobs:
           maximum-size: 16GB
           disk-root: "C:"
 
-      - name: Restore dependencies from cache
-        id: restore-deps
-        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - name: Cache dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ steps.haskell.outputs.cabal-store }}
-          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ github.sha }}
+          key: ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
           restore-keys: |
-            ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-
-            ${{ steps.core.outputs.deps }}-
+            ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-
+            ${{ steps.keys.outputs.deps }}-
 
-      - name: Restore OpenSSL from cache
-        id: restore-openssl
-        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - name: Cache OpenSSL
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: dist-newstyle/openssl-*
-          key: ${{ steps.core.outputs.openssl }}
+          key: ${{ steps.keys.outputs.openssl }}
 
       - name: Build core library
-        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         shell: msys2 {0}
         run: scripts/ci/internal-release/build-core.sh windows x86_64
-
-      - name: Compute dependency cache key
-        id: hash-deps
-        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
-        shell: msys2 {0}
-        run: echo "hash=$(ls "$(cygpath -u '${{ steps.haskell.outputs.cabal-store }}')"/ghc-*/ | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-
-      - name: Save dependencies to cache
-        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.core.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash)
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: ${{ steps.haskell.outputs.cabal-store }}
-          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ steps.hash-deps.outputs.hash }}
-
-      - name: Save OpenSSL to cache
-        if: (steps.approved.outputs.run-id == '' || steps.download.outcome != 'success') && steps.restore-openssl.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: dist-newstyle/openssl-*
-          key: ${{ steps.core.outputs.openssl }}
-
-      - name: Upload core library
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: ${{ steps.core.outputs.name }}
-          path: core/desktop-core.tar.gz
-          compression-level: 0
-          retention-days: 30
-          if-no-files-found: error
-          overwrite: true
 
       - name: Setup Java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: corretto
           java-version: 17
-
-      - name: Restore Gradle dependencies from cache
-        id: restore-gradle
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-windows-x86_64-${{ needs.start.outputs.gradle-hash }}
-          restore-keys: gradle-windows-x86_64-
+          cache: gradle
+          cache-dependency-path: |
+            apps/multiplatform/**/*.gradle*
+            apps/multiplatform/gradle/wrapper/gradle-wrapper.properties
 
       - name: Build numbers of the release
         shell: bash
@@ -716,15 +548,6 @@ jobs:
           cp apps/multiplatform/release/main/msi/*imple*.msi out/simplex-desktop-windows-x86_64.msi
           app=apps/multiplatform/release/main/app/SimpleX
           python scripts/ci/internal-release/ui-zip.py "$app/app" "$app/runtime/release" out
-
-      - name: Save Gradle dependencies to cache
-        if: steps.restore-gradle.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ steps.restore-gradle.outputs.cache-primary-key }}
 
       - name: Build numbers of the msi and the UI update
         shell: bash
@@ -772,16 +595,10 @@ jobs:
         with:
           distribution: corretto
           java-version: 17
-
-      - name: Restore Gradle dependencies from cache
-        id: restore-gradle
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-android-${{ needs.start.outputs.gradle-hash }}
-          restore-keys: gradle-android-
+          cache: gradle
+          cache-dependency-path: |
+            apps/multiplatform/**/*.gradle*
+            apps/multiplatform/gradle/wrapper/gradle-wrapper.properties
 
       - name: Download core library
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -813,15 +630,6 @@ jobs:
           cp android/build/outputs/apk/foss/release/android-foss-arm64-v8a-release-unsigned.apk "$RUNNER_TEMP/apk/simplex-aarch64.apk"
           cp android/build/outputs/apk/foss/release/android-foss-armeabi-v7a-release-unsigned.apk "$RUNNER_TEMP/apk/simplex-armv7a.apk"
           cp android/build/outputs/bundle/googleRelease/*.aab "$RUNNER_TEMP/bundle/simplex.aab"
-
-      - name: Save Gradle dependencies to cache
-        if: steps.restore-gradle.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ steps.restore-gradle.outputs.cache-primary-key }}
 
       - name: Upload the APKs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

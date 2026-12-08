@@ -25,6 +25,7 @@ The owner's decisions, made in the SimpleX group of the work on 1–2 Dec 2026; 
 - D8. When the core sources are unchanged, a release reuses the core libraries of the last release the owner approved. 2 Dec. "If we have cached cores from the earlier builds, we of course must use them - they are identical to master's"; then "obv both" to "A. Reuse cores only from your approved releases" and "B. Cache the Haskell dependencies".
 - D9. Internal releases also use the Haskell caches, and every release build saves its own, for platforms that build.yml does not build. 2 Dec. "obv both"; "we should add it then"
 - D10. Tagged releases, beta and production, keep building without caches. 2 Dec. "ok, yes, it's lower risk of reproducible builds diverging. Ok, keep it for tagged releases (beta and production), and use caches for internal"
+- D17. Linux and Windows build their core libraries each time; Android, macOS and iOS reuse theirs as D8 states. 7 Dec. "this is a very large change in 8459 - what does it achieve for us and can it be simpler?"
 
 ## Release files
 

@@ -1,4 +1,5 @@
 import base64
+import fnmatch
 import hashlib
 import io
 import json
@@ -276,6 +277,10 @@ def sha256(file: Path) -> str:
 def workflow_jobs(workflow: str) -> list[str]:
     jobs = (ROOT / workflow).read_text().split("\njobs:\n", 1)[1]
     return re.split(r"^  [A-Za-z0-9_-]+:\n", jobs, flags=re.M)[1:]
+
+
+def glob_matches(patterns: list[str], file: str) -> bool:
+    return any(fnmatch.fnmatch(file, pattern) or fnmatch.fnmatch(file, pattern.replace("**/", "")) for pattern in patterns)
 
 
 def macos_scripts() -> set[str]:
@@ -1879,6 +1884,18 @@ class GooglePlayTest(ScriptTest):
         self.assertEqual((result.returncode, result.stdout), (0, notice))
         self.assertEqual(self.calls(), [])
         self.assertFalse(self.output.exists())
+
+
+class GradleCacheTest(unittest.TestCase):
+    def test_gradle_caches_hash_the_gradle_files_without_the_build_numbers(self):
+        jobs = workflow_jobs(".github/workflows/internal-release.yml")
+        blocks = [block for job in jobs for block in re.findall(r"^ +cache: gradle\n +cache-dependency-path: \|\n((?: {12}\S+\n)+)", job, re.M)]
+        self.assertEqual(len(blocks), 3)
+        for block in blocks:
+            patterns = block.split()
+            self.assertTrue(glob_matches(patterns, "apps/multiplatform/android/build.gradle.kts"))
+            self.assertTrue(glob_matches(patterns, "apps/multiplatform/gradle/wrapper/gradle-wrapper.properties"))
+            self.assertFalse(glob_matches(patterns, PROPERTIES))
 
 
 class MacosScriptsTest(unittest.TestCase):
