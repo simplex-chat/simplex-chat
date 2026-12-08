@@ -267,9 +267,13 @@ finishScreening st phases invId listsAt screening now' = do
             updateRegistration db r {nrPhase = if held then OHeld else OQueued} now >>= \case
               Written v -> pure ([(rid, v)], if held then "its name order is held and its name is free" else "its name order is queued")
               _ -> E.throwIO (RegistrationChanged rid)
-          Just NameRegistrationOrder {nrPhase = OTaken _, nrPrice}
+          Just r@NameRegistrationOrder {nrPhase = OTaken _, nrPrice}
             | held -> pure ([], "its taken order is credited nothing")
-            | otherwise -> ([], "its taken order is credited its price") <$ creditBalance db rid nrPrice now
+            | otherwise -> do
+                creditBalance db rid nrPrice now
+                updateRegistration db r now >>= \case
+                  Written v -> pure ([(rid, v)], "its taken order is credited its price")
+                  _ -> E.throwIO (RegistrationChanged rid)
           _ -> pure ([], "its order is left as it was")
       Just InvoiceRow {irProduct = IPBadge {}}
         | held -> pure ([], "its badge code is not issued")

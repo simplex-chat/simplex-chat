@@ -306,7 +306,7 @@ btcpayProvider cfg = do
         pPayers = invoicePayers env <$> bNode cfg
       }
 
-invoicePayers :: BTCPayEnv -> NodeConfig -> Text -> UTCTime -> IO (Either ProviderError [ListedHash])
+invoicePayers :: BTCPayEnv -> NodeConfig -> Text -> UTCTime -> IO (Either ProviderError (Maybe [ListedHash]))
 invoicePayers env@BTCPayEnv {beCfg, beManager} node ref since =
   greenfield env what methodGet ["invoices", ref, "payment-methods"] [] Nothing >>= \case
     Left e -> pure (Left e)

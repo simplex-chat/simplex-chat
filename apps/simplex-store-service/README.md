@@ -1338,15 +1338,18 @@ JSON-RPC endpoint with basic auth, https or http on loopback) and `[sanctions] a
 set; with the file set, a BTCPay section without a node is warned about at startup and told to the
 group. Every 5 seconds the service reads the payments of each invoice under screening from BTCPay
 and each transaction from the node: from `getrawtransaction` when the node holds it, unmined with the
-outputs it spends read by `gettxout`, or otherwise in a block found by `getblock` back to two hours
-before the invoice was created, then its inputs' spent output scripts by `getrawtransaction`
-verbosity 2. It matches their key or script hashes. Until then the invoice is paid and
+outputs it spends read by `gettxout` (one spending an unconfirmed output waits, without an alert,
+until it is mined), or otherwise in a block found by `getblock` back to 11 blocks past the first one
+older than two hours before the invoice was created, then its inputs' spent output scripts by
+`getrawtransaction` verbosity 2. It matches their key or script hashes. Until then the invoice is paid and
 `screening_since` is set; a name order is in phase `screening`, holding its name, an order taken at
 settlement is credited nothing, and a badge code is not paid. Unlisted payers release the product:
 the name order is queued, the taken order is credited its price, and the badge code is paid. A
 listed payer holds it: the name order is in phase `held`, not live, and its name is free; a taken
-order and a badge code get nothing; the invoice records `held_for` and the group is told. The views
-show a held order as `screening`, and the pages show both as payment received. Each screened
+order and a badge code get nothing; the invoice records `held_for` and the group is told. The
+registration view shows a held order, and a taken one whose invoice is not released, as
+`screening`, the order list shows a held order as `screening`, and the pages show them as payment
+received. Each screened
 invoice records `screened_at` and the list's read time, `sanctions_read_at`. Payers that cannot be
 read are retried each pass, and each invoice's reason is told to the group once while it lasts.
 

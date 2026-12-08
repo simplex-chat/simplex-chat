@@ -1001,10 +1001,12 @@ testBitcoinNodeClient = do
         payers n = payerHashes manager providerTimeoutMicros n since
         keyHash = LHBtc $ BC.replicate 20 '\x11'
         program = LHBtc $ BC.replicate 20 '\x22'
-    payers node ["tx-a"] `shouldReturn` Right [keyHash]
-    payers node ["tx-m"] `shouldReturn` Right [program]
-    payers node ["tx-a", "tx-m", "tx-a"] `shouldReturn` Right [keyHash, program]
-    payers node ["tx-u"] `shouldReturn` Left (ProviderError "bitcoin node: transaction tx-u spends an output the chain does not hold yet; it is screened once mined")
+    payers node ["tx-a"] `shouldReturn` Right (Just [keyHash])
+    payers node ["tx-m"] `shouldReturn` Right (Just [program])
+    payers node ["tx-a", "tx-m", "tx-a"] `shouldReturn` Right (Just [keyHash, program])
+    payers node ["tx-late"] `shouldReturn` Right (Just [LHBtc $ BC.replicate 20 '\x33'])
+    payers node ["tx-u"] `shouldReturn` Right Nothing
+    payers node ["tx-a", "tx-u"] `shouldReturn` Right Nothing
     payers node ["tx-gone"] `shouldReturn` Left (ProviderError "bitcoin node: transaction tx-gone is in no block since its invoice was created")
     Left (ProviderError refused) <- payers node {ncPassword = "wrong"} ["tx-a"]
     refused `shouldSatisfy` T.isPrefixOf "bitcoin node getbestblockhash failed: HTTP 401"
@@ -1026,10 +1028,14 @@ testBitcoinNodeClient = do
           Just ("getrawtransaction", [J.String "tx-u", _]) -> spending "prev-u"
           Just ("getrawtransaction", [J.String "tx-a", J.Number 2, J.String "b1"]) ->
             ok $ J.object ["vin" .= [J.object ["prevout" .= script ("76a914" <> T.replicate 20 "11" <> "88ac")], J.object ["coinbase" .= ("03" :: Text)]]]
+          Just ("getrawtransaction", [J.String "tx-late", J.Number 2, J.String "o5"]) ->
+            ok $ J.object ["vin" .= [J.object ["prevout" .= script ("a914" <> T.replicate 20 "33" <> "87")]]]
           Just ("gettxout", [J.String "prev-m", J.Number 0, J.Bool False]) -> ok $ script ("0014" <> T.replicate 20 "22")
           Just ("gettxout", _) -> ok J.Null
           _ -> unknown
-    blocks = [("b2", block 1796500900 [] (Just "b1")), ("b1", block 1796500300 ["tx-a"] (Just "b0")), ("b0", block 1796489000 [] Nothing)]
+    blocks = [("b2", block 1796500900 [] (Just "b1")), ("b1", block 1796500300 ["tx-a"] (Just "o12"))] <> [(old n, block (1796489000 - n) ["tx-late" | n == 5] (if n > 0 then Just (old (n - 1)) else Nothing)) | n <- [0 .. 12]]
+    old :: Int -> Text
+    old n = "o" <> tshow n
     block :: Int -> [Text] -> Maybe Text -> J.Value
     block time txs previous = J.object $ ["time" .= time, "tx" .= txs] <> maybe [] (\p -> ["previousblockhash" .= p]) previous
 
@@ -1059,18 +1065,25 @@ testPayerScreening = do
     withTransaction cStore (`labelHolder` nrLabelHash r) `shouldReturn` Nothing
     viewOf ctx invId `shouldReturn` (Just "screening", Just (J.Bool True))
     screeningOf cStore `shouldReturn` [(Just t0, Just "1BgG: seco:4; bc1q: ofac:1")]
-  forM_ [(Screened (Just t0), "its taken order is credited its price", Just alicePrice), (Listed [ListedAddress "1BgG" "seco:4"], "its taken order is credited nothing", Nothing)] $ \(screening, outcome, credited) ->
+    session <- newSessionOf ctx
+    (pk, binding) <- bindingOf ctx keyA ownerA [] 3600
+    foundPhases . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("find" :: Text)]) `shouldReturn` [J.String "screening"]
+  forM_ [(Screened (Just t0), "its taken order is credited its price", Just alicePrice, Just "taken"), (Listed [ListedAddress "1BgG" "seco:4"], "its taken order is credited nothing", Nothing, Just "screening")] $ \(screening, outcome, credited, shown) ->
     withOrders $ \ctx@Ctx {cStore, cOrders = OrdersEnv {oePhases}} -> do
       (aliceInv, _) <- placed ctx aliceOrder
       (bobInv, _) <- placed ctx (bobOrder 2)
       settleScreened ctx aliceInv `shouldReturn` ISPaid
       settleScreened ctx bobInv `shouldReturn` ISPaid
-      NameRegistrationOrder {nrId, nrPhase} <- invoiceRegistration ctx bobInv
+      NameRegistrationOrder {nrId, nrPhase, nrVersion = takenVersion} <- invoiceRegistration ctx bobInv
       nrPhase `shouldBe` OTaken orderTime
       fmap blAmount <$> withTransaction cStore (`getBalance` nrId) `shouldReturn` Nothing
+      fst <$> viewOf ctx bobInv `shouldReturn` Just "screening"
       now <- readIORef (cClock ctx)
       finishScreening cStore (Just oePhases) bobInv (Just t0) screening now `shouldReturn` Just outcome
       fmap blAmount <$> withTransaction cStore (`getBalance` nrId) `shouldReturn` credited
+      fst <$> viewOf ctx bobInv `shouldReturn` shown
+      released <- invoiceRegistration ctx bobInv
+      (nrVersion released > takenVersion) `shouldBe` isJust credited
   where
     settleScreened Ctx {cStore, cWeb, cOrders, cClock} invId = readIORef cClock >>= settleOrderAs Screen cStore (weWaiters cWeb) (Just $ oePhases cOrders) invId settled
     viewOf ctx invId = do
@@ -1078,6 +1091,9 @@ testPayerScreening = do
       pure (phaseOf . registrationOf =<< view, (`fieldOf` "screening") =<< view)
     screeningOf st = withConnection st (\db -> DB.query_ db "SELECT sanctions_read_at, held_for FROM sx_badge_service_invoices WHERE screened_at IS NOT NULL" :: IO [(Maybe UTCTime, Maybe Text)])
     invoiceText (InvoiceId t) = t
+    foundPhases = \case
+      Just o | Just (J.Array rs) <- fieldOf o "registrations" -> [p | J.Object r <- foldr (:) [] rs, Just p <- [fieldOf r "phase"]]
+      _ -> []
 
 testSanctionsPass :: IO ()
 testSanctionsPass = do

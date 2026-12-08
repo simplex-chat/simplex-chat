@@ -355,20 +355,21 @@ screeningInterval = 5 * 1000000
 screenPass :: PollerEnv -> UTCTime -> IO ()
 screenPass env@PollerEnv {peStore, pePhases, peSanctions, peReport, peScreenAlerted} now = do
   waiting <- screeningInvoices peStore
-  unread <- catMaybes <$> mapM (\i -> screenOne i `catchOwn'` \e -> pure (Just $ unreadOf i $ tshow e)) waiting
+  unread <- catMaybes <$> mapM (\i -> screenOne i `catchOwn'` \e -> pure (Just (unreadOf i "an error", tshow e))) waiting
   new <- atomically $ do
     seen <- readTVar peScreenAlerted
-    writeTVar peScreenAlerted $ S.fromList unread
-    pure $ filter (`S.notMember` seen) unread
-  forM_ new $ \msg -> logError msg >> peReport msg
+    writeTVar peScreenAlerted $ S.fromList $ map fst unread
+    pure $ filter ((`S.notMember` seen) . fst) unread
+  forM_ new $ \(msg, detail) -> logError (msg <> "; " <> detail) >> peReport msg
   where
     unreadOf (_, _, _, ref, _) reason = "payments: invoice " <> ref <> " waits for payer screening, as its payers cannot be read: " <> reason
     screenOne i@(invId, kind, provider, ref, createdAt) = case pPayers =<< accountProvider env (kind, provider) of
-      Nothing -> pure $ Just $ unreadOf i "its provider reads no payers"
+      Nothing -> pure $ Just (unreadOf i "its provider reads no payers", "")
       Just payers ->
         payers ref createdAt >>= \case
-          Left e -> pure $ Just $ unreadOf i $ providerErrorText e
-          Right hashes -> do
+          Left e -> pure $ Just (unreadOf i $ alertReason e, providerErrorText e)
+          Right Nothing -> pure Nothing
+          Right (Just hashes) -> do
             (listsAt, screening) <- screenHashes peSanctions hashes
             finishScreening peStore pePhases invId listsAt screening now >>= mapM_ (reported ref screening)
             pure Nothing
@@ -378,6 +379,13 @@ screenPass env@PollerEnv {peStore, pePhases, peSanctions, peReport, peScreenAler
         logError msg
         peReport msg
       Screened _ -> logNote ("payments: the payers of invoice " <> ref <> " are not listed, so " <> outcome)
+    alertReason e
+      | T.null after = full
+      | otherwise = before <> T.take (T.length httpFailed + 3) after
+      where
+        full = providerErrorText e
+        (before, after) = T.breakOn httpFailed full
+        httpFailed = " failed: HTTP "
 
 serveHint :: PollerEnv -> Text -> IO ()
 serveHint env ref = do

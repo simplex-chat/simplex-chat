@@ -46,6 +46,7 @@ module StoreService.Store.Invoices
     markCodePaid,
     setScreeningSince,
     screeningInvoices,
+    invoiceScreening,
     recordScreening,
   )
 where
@@ -727,6 +728,13 @@ screeningInvoices st = do
 qScreeningInvoices :: Query
 qScreeningInvoices =
   mkQuery "SELECT invoice_id, product, provider, provider_ref, created_at FROM @invoices WHERE screening_since IS NOT NULL AND screened_at IS NULL ORDER BY screening_since, invoice_id"
+
+invoiceScreening :: DB.Connection -> InvoiceId -> IO Bool
+invoiceScreening db (InvoiceId invId) =
+  not . null
+    <$> ( DB.query db (mkQuery "SELECT 1 FROM @invoices WHERE invoice_id = ? AND screening_since IS NOT NULL AND (screened_at IS NULL OR held_for IS NOT NULL)") (Only invId) ::
+            IO [Only Int]
+        )
 
 recordScreening :: DB.Connection -> InvoiceId -> Maybe UTCTime -> Maybe Text -> UTCTime -> IO Bool
 recordScreening db (InvoiceId invId) listsAt heldFor now =

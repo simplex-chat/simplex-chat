@@ -221,9 +221,9 @@ Node reads, for each Bitcoin payment of the invoice (BTCPay's payment id is `<tx
 no payments, or a payment without an id      -> Left
 getrawtransaction txid 1                       -- the node holds it: in the mempool or indexed
   with blockhash    -> getrawtransaction txid 2 blockhash
-  without blockhash -> gettxout spent_txid vout false for each input; an output not in the chain -> Left, screened once mined
+  without blockhash -> gettxout spent_txid vout false for each input; an output not in the chain -> not yet: retried next pass, no alert
   refused           -> walk back from getbestblockhash with getblock (verbosity 1) to the block that lists the txid,
-                       stopping at a block older than the invoice's created_at less 2 hours -> Left
+                       stopping 11 blocks past the first block older than the invoice's created_at less 2 hours -> Left
                        then getrawtransaction txid 2 block
 hashes = mapMaybe scriptHash spent scripts     -- a script of another kind is of no address, so of no list
 ```
@@ -231,7 +231,7 @@ hashes = mapMaybe scriptHash spent scripts     -- a script of another kind is of
 ### Protocol and API
 
 - The node: Bitcoin Core JSON-RPC 1.0 over https, HTTP basic auth.
-- The registration view: `phase: {"type": "screening"}` for a screening and a held order; the names page shows it as "payment received".
+- The registration view: `screening` for a screening and a held order, and for a taken order whose invoice is screening or held; the order list: `screening` for a screening and a held order; the names page shows it as "payment received".
 - The badge invoice view: `screening: true` while screening or held; the badge page shows "payment received" in place of the code.
 
 ### Database

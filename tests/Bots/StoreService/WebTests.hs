@@ -3070,7 +3070,7 @@ settledSignal = SigSettled (rcv 500 (Just "0.00050000")) settleAt
 testPayerScreeningPass :: IO ()
 testPayerScreeningPass = bounded "payer screening" $ do
   payers <- newIORef (Left (ProviderError "the node is down"))
-  withStubPollerOf (\ref -> (stubProvider ref) {pPayers = Just $ \_ _ -> readIORef payers}) raceHold $ \ref poller0 env client ->
+  withStubPollerOf (\ref -> (stubProvider ref) {pPayers = Just $ \_ _ -> fmap Just <$> readIORef payers}) raceHold $ \ref poller0 env client ->
     withTempDirectory "tests/tmp" "payer-sanctions" $ \dir -> do
       let file = dir <> "/sanctioned-addresses.txt"
           st = weStore env
