@@ -505,7 +505,7 @@ The plugin adds:
 | PreToolUse hook of every tool, of type `mcp_tool` | Calls the tool `pre_tool_use` of the session's MCP server, which allows a tool approved for the rest of the session, see [Tool use](#tool-use). It waits up to 5 seconds. |
 | PermissionRequest and Elicitation hooks | Post the tool prompts that the channel doesn't relay, Claude's questions, plans and MCP servers' links as cards, and answer them with the decision in the group, see [Tool use](#tool-use). They wait for the decision up to 24 hours. |
 | StopFailure and Notification hooks | Post a line when a turn fails or Claude Code waits in its terminal, see [When Claude Code waits](#when-claude-code-waits). They run in the background. |
-| Hooks module `hooks/delivery.ts` | Sends your messages to named agents and teammates, see [Named agents](#named-agents). Claude Code versions with hook modules load it; earlier versions ignore it. |
+| Hooks module `hooks/delivery.ts` | Sends your messages to named agents and teammates, see [Named agents](#named-agents). Claude Code loads it from 2.1.242, the first version with hook modules, and it sends from 2.1.285; earlier versions ignore it. |
 
 The server and hooks run `node ${CLAUDE_PLUGIN_ROOT}/dist/cli.js`. The PreToolUse hook of the plugin's tools runs `node ${CLAUDE_PLUGIN_ROOT}/plugin/allow.js` instead. The package, a 4 MB download, bundles its dependencies and has no lockfile, so Claude Code installs nothing after unpacking it. Node.js loads the modules from the plugin's folder, so a project's `node_modules` can't replace them. The first session start downloads the SimpleX core library. Claude Code waits up to 600 seconds for the SessionStart hook.
 
@@ -735,7 +735,7 @@ Claude can start an agent with a name, such as a background agent `reviewer`, or
 ```
 
 - What the agent says to Claude or to all teammates, its report and the result of each of its turns are posted in full, as `@reviewer: The diff is fine…` with the name in bold, silent. A result that repeats the agent's last message is not posted again. A message to another named agent is one line in small print: `@reviewer → @tester: check the edge cases`.
-- A teammate waits between its turns: its message shows `idle since 10:15 UTC · 14 steps · 38.2k tokens`, edited in place, and it works again at its next message. A named background agent ends with ✅ and its result. A teammate that stops at an API error other than a usage limit ends with ❌ and the error. A message that resumes a finished agent posts a new message for it, as for a subagent. After a restart of the service, or 23 hours after its message, the agent's next event posts a new message.
+- A teammate waits between its turns: its message shows `idle since 10:15 UTC · 14 steps · 38.2k tokens`, edited in place, and it works again at its next message. A named background agent ends with ✅ and its result. A teammate that stops at an API error other than a usage limit ends with ❌ and the error; at a usage limit it waits, and Claude posts the alert of [When Claude Code waits](#when-claude-code-waits). A message that resumes a finished agent posts a new message for it, as for a subagent. After a restart of the service, or 23 hours after its message, the agent's next event posts a new message.
 - The board names the working agents: `🤖 reviewer · tester · 2 agents working`, with the other subagents and the agents of workflows counted. An idle teammate is left out.
 
 To write to agents, start your message with their names, or reply to one of their messages:
@@ -749,9 +749,10 @@ Claude: forwarded to @reviewer
 - A reply without names to an agent's message, its live message, Claude's `→ @reviewer` line, a line between agents or `forwarded to @reviewer` goes to the agents that message names, also after a restart of the service. A reaction goes to Claude.
 - Claude replies `forwarded to @reviewer` in small print, silent. Claude Code sends the message to each agent and adds a copy to Claude's conversation without starting a turn, so Claude knows what you asked.
 - A name of no agent and no member, such as a misspelt `@reviwer`, sends the whole message to Claude, as before. Claude asks whom you meant, or passes it on. When you edit the name to `@reviewer`, the message goes to reviewer.
-- When Claude Code can't send the message, Claude gets it and sends it on, shown as the step `→ @reviewer: …`.
+- When Claude Code can't send the message, or would ask about it, Claude gets it and sends it on, with a turn, shown as the step `→ @reviewer: …`.
+- In auto mode, Claude Code puts the plugin's send to its classifier, so the plugin does not send: Claude gets every message to agents and passes it on, with a turn. In the other modes the plugin sends the message itself.
 - A message to agents doesn't resume a blocked or paused goal.
-- The plugin's hooks module sends these messages, in the Claude Code versions with hook modules. Earlier versions, from 2.1.214, ignore the module and load the plugin's other hooks; there Claude gets each message with the agents' names and passes it on.
+- The plugin's hooks module sends these messages from Claude Code 2.1.285. Claude Code loads hook modules from 2.1.242, and has all the module needs from 2.1.285; versions 2.1.214 to 2.1.241 ignore the module and load the plugin's other hooks. Before 2.1.285, Claude gets each message with the agents' names and passes it on.
 
 ### Group preferences
 

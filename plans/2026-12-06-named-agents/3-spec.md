@@ -25,8 +25,8 @@ What these sources do not state is recorded in a real session before the code th
 | idle line | `idle since HH:MM UTC · N steps · X tokens`, HH:MM of `Idle.since` | D13, D29 |
 | edits of a progress message | master's: at most every 5 s while not ended, priority -1; in place while idle, else as new | D13, R9 |
 | order of an agent's events | by the request's `at`, the start of the hook's process; "newer" is at or after; a start, step, report or message newer than an idle teammate's `since` resumes it in its card; a stop or a shutdown resumes none; a stop, a failure and a task end of a card not ended apply only when newer than the card's `startedAt`, or `since` while idle | R9; `hooks.json`: the agents' hooks run `async` |
-| a resumed agent | an event newer than the end of a named agent's or a teammate's ended card starts a new card, as master does for a resumed subagent: a start, step, report or message; a stop or a shutdown only when the plugin closed the card (`End.closed`: 23 hours, the last detach, the hub's stop), so the turn end that follows a shutdown posts none | R9 "as subagents"; review of 2026-12-08 |
-| a card 23 hours old | master's rule ends every card not ended 23 hours after its post, `⏹️`, `closed`; every event of a named agent or a teammate after that, a turn end and a shutdown included, starts a new card, and so does an event whose `at` is 23 hours after the post of a card not ended | D33 "the agent's next event"; review of 2026-12-08 |
+| a resumed agent | any event newer than the end of a named agent's or a teammate's ended card starts a new card, as master does for a resumed subagent, a turn end included, so a teammate resumed by a message that answers with text alone gets a card; except the one turn end that follows a teammate's shutdown, the end of the turn that approved it (`End.awaitsStop`) | R9 "as subagents"; review of 2026-12-08 |
+| a card 23 hours old | master's rule ends every card not ended 23 hours after its post, `⏹️`; every event of a named agent or a teammate after that, a turn end and a shutdown included, starts a new card, and so does an event whose `at` is 23 hours after the post of a card not ended | D33 "the agent's next event"; review of 2026-12-08 |
 | a card at a first event | an event of an ID without a card starts a card from the event's record, for every role | D32 |
 | cards kept | named agents' and teammates' cards for the service's life; ended subagents and workflows, the newest 100, as on master | R15 |
 | the result in a progress message | `shortened(firstLine(result))` | R9 |
@@ -38,9 +38,9 @@ What these sources do not state is recorded in a real session before the code th
 | SUMMARY | the message's `summary`, else its first line, `shortened` | D14 |
 | Claude's message to an agent | the step line of the lead's `SendMessage` is `→ @TO: SUMMARY` when `to` is an agent of the session, TO its name, and SUMMARY is not empty; else master's `🔧 SendMessage`, so a session's or an unnamed subagent's name is in no post | R10 |
 | the plugin's own send | Claude Code runs `$.session.send` as a `SendMessage` tool use with the hooks (section 9); its step, an ID that starts with `toolu_plugin_` and a message that starts with the module's first line, is not posted | R10 |
-| approval of the plugin's send | the module asks `$.tool.check` for each `SendMessage` first, and sends only at `allow`; `ask`, `deny` or a rejected check counts as a refused send, so the module never waits for a dialog, and Claude gets the message (D17, D27); in auto mode Claude Code's check answers `ask` for the classifier, so there Claude passes every message on | D17, D27; review of 2026-12-08 |
+| approval of the plugin's send | the module asks `$.tool.check` for each `SendMessage` first, and sends only at `allow`; `ask`, `deny` or a rejected check counts as a refused send, so the module never waits for a dialog, and Claude gets the message (D17, D27); in auto mode Claude Code's check answers `ask` for the classifier, so there Claude passes every message on, with a turn; a send without the check in auto mode can open a dialog (section 9, check 11), so this is the owner's question (Q24 in `questions.md`) | D17, D27; review of 2026-12-08 |
 | an agent's `SendMessage` | no step; at its PostToolUse with success: `message` for a non-blank string, `shutdown` for `shutdown_response` with `approve` true, in `message` or in the input; nothing for another structured message | F1 |
-| stops | master's notes at a usage limit: `⛔ Agent "…" stopped: REASON` of a task notification, `⛔ Teammate "NAME" stopped: REASON` of a failed idle notification, both priority 1; a teammate's failed idle notification at another error ends its card `❌` with REASON as its last line, and posts no note; the usage limit is read from the teammate's transcript, its last `assistant` entry an API error of type `rate_limit`; a teammate without a card keeps the note | D33 |
+| stops | master's notes at a usage limit: `⛔ Agent "…" stopped: REASON` of a task notification, `⛔ Teammate "NAME" stopped: REASON`, both priority 1; a teammate's StopFailure, which Claude Code runs with its `agent_id` in place of SubagentStop at a turn that ends at an API error (section 9, check 12), and its failed idle notification, read by the lead's prompt hook, end its card `❌` with REASON, the error's first line, as its last line, and post no note, no marked text of the error and no `⛔ Claude Code stopped` line; at a usage limit, an API error of type `rate_limit`, the card goes idle and the note is posted once (`Agent.alerted`), whichever of the two comes first; a teammate without a card keeps the note; a teammate killed in its turn runs SubagentStop without a text, as at Esc, and goes idle; one killed while idle runs no hook (section 9, check 8) | D33 |
 | notes of agents' prompts | a teammate's message gets no `✉️ Message from NAME` note, as its text is posted in full; the note of a peer prompt is not posted when its sender, `origin.from` else `origin.name`, is a named agent or a teammate with a card | D14, R10; F2 |
 | leading names | the grammar of 4.4; an unquoted name ends before its trailing punctuation, as the core's mention (`displayNameTextP_`, `splitPunctuation` in `Markdown.hs`); names compared in lower case | D15, D21, R11: a leading name reads as the core reads a mention; review of 2026-12-08 |
 | order of the checks of one leading name | a mention, then a named agent or teammate with a card, then a member's or Claude's name, else unknown | R11, D18, D21, D30 |
@@ -73,7 +73,7 @@ export type AgentEvent = {id: string; agent: AgentStart} & (
   | {start: true}
   | {step: Step}
   | {report: string}
-  | {stop: string}
+  | {stop: string; error?: string}
   | {message: AgentMessage}
   | {shutdown: true}
 )
@@ -115,7 +115,7 @@ export interface Live {
 
 export interface End {
   // master
-  closed?: true
+  awaitsStop?: true
 }
 
 type Run = {state: "working"} | {state: "ended"; end: End}
@@ -131,6 +131,7 @@ export type Agent = Live & AgentStart & {
   last?: string
   tokens?: number
   result?: string
+  alerted?: true
 } & ({role: "subagent" | "named"; run: Run} | {role: "teammate"; run: Run | Idle})
 
 export type NamedAgent = Agent & {role: "named" | "teammate"}
@@ -241,7 +242,9 @@ export function register(on: On): void
 | `TurnRequest.peer` | the sender of a prompt of origin `peer`: `origin.from`, else `origin.name`, beside the prompt's note |
 | `TurnRequest.teammateFailure` | the teammate's name and the first line of `failureReason` of a failed idle notification, beside its note |
 | `AgentMessage.toAgent` | the name of the session's agent that `to` names, by ID or by name in any letter case, other than the sender |
-| `End.closed` | set when the plugin ended the card: 23 hours after its post, the last detach, the hub's stop |
+| `End.awaitsStop` | set at a teammate's shutdown, cleared by its next stop, the end of the turn that approved the shutdown |
+| `Agent.alerted` | set when a teammate's stop at a usage limit got its note, from its StopFailure or its failed idle notification; cleared when it works again |
+| `AgentEvent.stop.error` | a teammate's StopFailure: its `error`; `stop` its `last_assistant_message` |
 | `AttachLine.prompt.to` | the agents of `Addressing`, each once, in the order of the leading names or of the replied post's names |
 | `Idle.since` | the `at` of the teammate's newest stop |
 | `Agent.result` | a subagent's report, else the first text of its stop, as on master; a named agent's or teammate's last posted text |
@@ -272,9 +275,8 @@ stateDiagram-v2
 |---|---|---|---|---|---|
 | no card | any | any | | working | posted live, priority -1 |
 | ended | `start` | subagent | | working, a new card | posted, as on master |
-| ended | `start`, `step`, `report`, `message` | named, teammate | `at` newer than `end.at` | working, a new card | posted live, priority -1 |
-| ended | `stop`, `shutdown` | named, teammate | `at` newer than `end.at`, `end.closed` | working, a new card, then the event | posted live, priority -1 |
-| ended | any | named, teammate | `at` not newer, or a `stop` or `shutdown` of a card not closed | unchanged | its text posted unless repeated |
+| ended | any | named, teammate | `at` newer than `end.at`, and not the `stop` that `end.awaitsStop` | working, a new card, then the event | posted live, priority -1 |
+| ended | any | named, teammate | `at` not newer, or the `stop` that `end.awaitsStop` | unchanged; `awaitsStop` cleared by the stop | its text posted unless repeated |
 | working, idle | any | named, teammate | the card posted 23 hours or more before `at` | working, a new card, then the event | posted live, priority -1 |
 | working | `step`, `report`, `message` | any | | working | edited as new, at most every 5 s |
 | idle | `start`, `step`, `report`, `message` | teammate | `at` newer than `since` | working, `startedAt` its `at` | edited as new, at most every 5 s |
@@ -282,12 +284,16 @@ stateDiagram-v2
 | ended | `step`, `report`, `stop` | subagent | | ended | none, as on master |
 | working, idle | `stop` | teammate | `at` newer than `startedAt` or `since` | idle since `at` | edited in place |
 | working | `stop` | subagent, named | `at` newer than `startedAt` | ended `completed` at `at` | edited, as new, live off |
-| working, idle | `shutdown` | teammate | | ended `completed` at `at` | edited, as new, live off |
+| working, idle | `shutdown` | teammate | | ended `completed` at `at`, `awaitsStop` | edited, as new, live off |
+| working | `stop` with an `error` other than `rate_limit` | teammate | `at` newer than `startedAt` | ended `failed` at `at`, result the error's first line | edited, as new, live off; no note, no marked text |
+| working | `stop` with the `error` `rate_limit` | teammate | `at` newer than `startedAt` | idle since `at`, `alerted` | edited in place; the note, priority 1, unless `alerted`; no marked text |
 | working, idle | `teammateFailure`, not a usage limit | teammate | `at` newer than `startedAt` or `since` | ended `failed` at `at`, result the reason | edited, as new, live off; no note |
+| working, idle, not `alerted` | `teammateFailure` at a usage limit | teammate | | `alerted` | the note, priority 1 |
+| ended `failed`, or `alerted` at a usage limit | `teammateFailure` | teammate | | unchanged | no note |
 | working, idle | `task` | any | `at` newer than `startedAt` or `since` | ended with its status and figures | edited, as new, live off |
 | ended | `task` | any | | ended, its figures added, keeping its end's time | edited, as new |
-| working, idle | last detach, hub stop | any | | ended `stopped`, `closed` | edited |
-| working, idle | 23 hours after its post | any | | ended `stopped`, `closed` | edited, as on master |
+| working, idle | last detach, hub stop | any | | ended `stopped` | edited |
+| working, idle | 23 hours after its post | any | | ended `stopped` | edited, as on master |
 
 Pseudocode of `Agents`:
 
@@ -299,11 +305,12 @@ working(): cards working
 has(id): newest(id) is not none
 start(id, start, at, ends):
   a ← newest(id)
-  a is a named agent or a teammate, and
-    (a ended ? not newer(a, at) or (ends and not a.run.end.closed) : at - a.postedAt < liveLineMs)
-    → (a idle, not ends, newer(a, at) → run ← working, startedAt ← at); return a
+  a is a named agent or a teammate, and continues(a, at, ends)
+    → (a idle, not ends, newer(a, at) → run ← working, startedAt ← at, alerted cleared)
+      (a ended, newer(a, at) → awaitsStop cleared); return a
   a is a working subagent → return a
   else → push a new card: run working, startedAt, lastEventAt and postedAt at; prune; return it
+continues(a, at, ends) ← a ended ? not newer(a, at) or (ends and a.run.end.awaitsStop) : at - a.postedAt < liveLineMs
 step(id, step, at): a ← newest(id), working; none → nothing; master's step with at
 newText(id, text):
   a ← newest(id), a named agent or a teammate; none → none
@@ -316,9 +323,9 @@ stop(id, text, at):
   a is a teammate → run ← idle since at; open emptied
   else → text not empty → result ??= text; run ← ended completed at at
   return a
-shutdown(id, at): a ← newest(id), a teammate not ended → run ← ended completed at at; return a
+shutdown(id, at): a ← newest(id), a teammate not ended → run ← ended completed at at, awaitsStop; return a
 task(end, at): c ← the newest card of end.toolUse; c not ended and not newer(c, at) → none; else master's, on run
-endAll(at): every live card → ended stopped, closed, at at
+endAll(at): every live card → ended stopped at at
 named(ref): the newest named agent or teammate whose name in lower case equals ref in lower case, or whose id equals ref
 prune: drop the oldest ended subagent or workflow while more than 100 of them ended
 ```
@@ -349,7 +356,13 @@ changeAgent(event, at):
              else → postMarked(id, message.text)
              none
   shutdown → agents.shutdown(id, at)
-  stop     → postMarked(id, stop); agents.stop(id, stop, at)
+  stop     → error and a teammate → stopAtError(id, name, the first line of stop, error, at)
+             else → postMarked(id, stop); agents.stop(id, stop, at)
+
+stopAtError(id, name, reason, error, at):
+  error ≠ "rate_limit" → agents.fail(id, reason, at)
+  t ← agents.stop(id, "", at); none or t.alerted → t
+  t.alerted ← true; post teammateStopLine(name, reason), small, priority 1; return t
 
 turn(request):
   owned ← onAgents(agent, task, workflow, at ?? now)
@@ -358,14 +371,15 @@ turn(request):
 
 failTeammate({name, reason}, at):
   t ← agents.named(name), a teammate; none → none
-  lastApiError(t.transcript) = "rate_limit" → none
+  t ended failed → t
+  lastApiError(t.transcript) = "rate_limit" → (t.alerted ? t : (t.alerted ← true; none))
   f ← agents.fail(t.id, reason, at); f → showCard(f, now); return f
 
 afterAnswer: the reminder held while agents.working() is not empty
 
 readAgents:
   tokens of each live card, as on master
-  a live card posted 23 hours ago → ended stopped, closed
+  a live card posted 23 hours ago → ended stopped
   showCard of every card
 
 showCard(card, now):
@@ -733,13 +747,14 @@ Nothing new is stored (D32). The cards are kept in the service's memory, as on m
 | `src/protocol.ts` | `AgentRole`, `AgentStart`, `AgentEvent`, `AgentMessage`, `TeammateFailure`, `TurnRequest`, `AttachLine` | section 1 |
 | `src/claude-code.ts` | `lastApiError`, `tailLines`, `lastUsage` | the error type of a teammate's last API error; the tail read shared with `lastUsage` |
 | `src/messages.ts`, `src/hook.ts`, `src/hub.ts` | `firstLine`, `shortened`, `maxNote`, `liveLineMs` | moved to `messages.ts`, exported |
-| `src/hook.ts` | `AgentRecord`, `agentRecord`, `agentEvent`, `agentChange`, `messageOf`, `eventFields` | the record at every event of an agent; `agentStart` and `agentStep` replaced; the role of section 0; `report`, `stop` and `message` in full; `SendMessage` of an agent: no step |
+| `src/hook.ts` | `AgentRecord`, `agentRecord`, `agentEvent`, `agentChange`, `messageOf`, `eventFields` | the record at every event of an agent; `agentStart` and `agentStep` replaced; the role of section 0; `report`, `stop` and `message` in full; `SendMessage` of an agent: no step; a teammate's StopFailure: its `stop` with `error`, in place of the session's `failure` |
+| `src/messages.ts`, `src/hook.ts`, `src/hub.ts` | `stopMark`, `usageLimit`, `teammateStopLine` | moved to `messages.ts`, exported; `teammateNote` replaced by `teammateStopLine`, so `recordKind` reads a failed idle notification once |
 | `src/hook.ts` | `stepOf`, `stepText`, `forwarded`, `sessionAgents`, `recipientOf` | `SendMessage`: `→ @TO: SUMMARY` for an agent of the session's records; no step for the hooks module's own send; `toAgent` of an agent's message (section 0) |
-| `src/hook.ts` | `PromptKind`, `recordKind`, `teammateNote`, `teammateFailure`, `teammateStop` | `peer` of a peer prompt; `teammateFailure` beside the stop line of a failed idle notification; a teammate's message gets no note; `idleNotification` removed |
+| `src/hook.ts` | `PromptKind`, `recordKind`, `teammateFailure`, `teammateStop` | `peer` of a peer prompt; `teammateFailure` beside the stop line of a failed idle notification; a teammate's message gets no note; `idleNotification` removed |
 | `src/hook.ts` | `isPrompt` | a user row that starts with the first line of Claude's copy (4.5) is no prompt |
 | `src/agents.ts` | `Live`, `Run`, `Idle`, `Agent`, `NamedAgent`, `Workflow`, `Agents`, `cardText`, `agentText`, `workflowText`, `agentsLine` | section 2.1 |
 | `src/control.ts` | `leadingNames`, `postNames`, `Control.isMemberName` | 4.4 |
-| `src/hub.ts` | `Session.onAgents`, `onAgent`, `changeAgent`, `failTeammate`, `readAgents`, `showCard`, `postMarked`, `postBetween`, `turn`, `afterAnswer` | 2.1 |
+| `src/hub.ts` | `Session.onAgents`, `onAgent`, `changeAgent`, `stopAtError`, `failTeammate`, `readAgents`, `showCard`, `postMarked`, `postBetween`, `turn`, `afterAnswer` | 2.1 |
 | `src/hub.ts` | `Addressing`, `Session.pass`, `onUpdate`, `route`, `addressing`, `deliver`, `textParts` | 2.2 |
 | `src/session.ts` | `channelNotification`, `channelInstructions` | 4.2 |
 | `hooks/delivery.ts` | new | 2.3, 4.3, 4.5 |
@@ -781,14 +796,16 @@ Each new declaration in `src/` and `hooks/` gets its `// spec: spec/FILE.md#ANCH
 | R7 | `agents.test.ts`, `sessions.test.ts` | the subagent tests of master, with the record at each event: an unnamed subagent's report and stop post no marked message, and its card keeps its report over its stop's text | the card texts of master; no marked post |
 | R8 | `hook.test.ts` | sends the stop note of a teammate's failed idle notification without a line of its message, with the teammate's name and reason, and no note for a teammate's message | request bodies |
 | R8, D33 | `sessions.test.ts` | shows a teammate's API error in its own progress message with ❌ and posts no alert, and keeps the alert for a usage limit, read from the teammate's transcript, and for a teammate without a progress message | the notes; the card's text |
+| R8, D33 | `hook.test.ts` | send a teammate's StopFailure as its stop with the error type, and the session's failure for another agent's | request bodies |
+| R8, D33 | `sessions.test.ts` | ends a teammate's progress message with ❌ at its StopFailure, keeps it idle with one alert at a usage limit, and posts neither its error as its message nor a second note for its failed idle notification, before or after it | the notes; the card's text; `run` |
 | R9 | `agents.test.ts` | shows a named agent and a teammate with @NAME, an idle teammate with idle since HH:MM UTC without a clock or a stall, and an ended one with ✅ and the first line of its last text | `cardText` |
 | R9 | `agents.test.ts` | resumes an idle teammate at a newer event on the same card, keeps it at an older one and at a stop, refreshes since at a newer stop, and starts a new card for one posted 23 hours earlier | `run`; the card returned by `start` |
-| R9 | `agents.test.ts` | starts a new card for a named agent or a teammate whose card ended, at a newer event, and keeps the ended card at an older event and at a turn end or a shutdown that follows its own end, unless the plugin closed the card | the card returned by `start` |
+| R9 | `agents.test.ts` | starts a new card for a named agent or a teammate whose card ended, at any newer event, as for a subagent, and keeps the ended card at an older event and at the one turn end that follows a teammate's shutdown | the card returned by `start` |
 | R9, D33 | `sessions.test.ts` | posts a new progress message for a finished named agent resumed by a newer event, and for a teammate's turn end after its message was closed at 23 hours, and none for a turn end after a shutdown | the posted cards |
 | R9 | `sessions.test.ts` | edits an idle teammate's progress message in place and a working one as new | `updatePriorities` `asNew` |
 | R9, D32 | `sessions.test.ts` | posts a named agent's progress message at its first event in a session without its card, as after a restart of the service | the posted card |
 | R10 | `hook.test.ts` | sends the lead's SendMessage step as → @NAME: SUMMARY to a named agent or a teammate of the session's records, by name in any letter case or ID, and as 🔧 SendMessage to another recipient, as a session, or for a structured message | the step texts |
-| R10 | `hook.test.ts` | sends no step for the hooks module's own SendMessage, and a step for another plugin's and for Claude's passing on of the same text | the steps |
+| R10 | `hook.test.ts` | sends no step for the hooks module's own SendMessage, and a step for another plugin's and for Claude's passing on of the same text | the steps, with the text that the module's `register` sends |
 | R10 | `hook.test.ts` | sends a teammate's start with its role and name and the record at each event, its SendMessage as message without a step, with the name of a recipient that is another agent of the records, its approved shutdown as shutdown, nothing for another structured message, its report and stop in full, and nothing for an agent without a record | request bodies |
 | R10 | `sessions.test.ts` | posts an agent's message to another agent of the session as @FROM → @TO: SUMMARY, also when that agent has no card (D29) | the post; a reply to it passed to TO |
 | R11 | `commands.test.ts`, `describe("leadingNames")` | reads the names of the first table of 4.4, an unquoted name without its trailing punctuation | the names |
@@ -842,6 +859,7 @@ One pull request, `mcp: named agents in session groups, addressed by reply and @
 | 4 | `mcp: messages to named agents by reply and @name`: `leadingNames`, `postNames`, `isMemberName`, addressing, `route`, `deliver` with `to`, `forwarded to`, the channel's `to` and instructions, the hooks module, `modules` of `hooks.json`, `isPrompt`, the end-to-end test; on the evidence of section 9 | R1 to R4, R11, R16, D20, D27 |
 | 5 | `mcp: document named agents`: `spec/`, `REFERENCE.md`, `TESTING.md` | `spec.test.ts` |
 | 6 to 11 | the review's fixes, each with its tests and docs: the plugin's own send without a step and without a wait for approval; a leading name without trailing punctuation; a new card for a resumed or closed agent; a teammate's API error in its card; names in posts from the session's records; a test of User's message | 1, 3, 4, 5, 2, 7, 8 and 9 of the review |
+| 12 to 15 | the second review's fixes: the module's calls inside its promise; a quoted leading name before punctuation; a teammate's StopFailure in its card and the shutdown's one turn end; the docs of auto mode, versions and kills | N3, N5, N6 and N7 of the second review |
 
 After the merge and the box's sync, each Claude Code session is started again, so that Claude Code loads the hooks module.
 
@@ -858,8 +876,10 @@ What the design depends on in Claude Code. A probe in a real session can't run o
 | 5 | the row of `$.session.append` starts no turn | stated by `reference.md` 2.1.311, line 181, not traced in the code |
 | 6 | the hooks module's send runs the plugin's hooks | yes, read 2026-12-08: `session.send` runs `Pko` with `s2`, `$.tool.call` (offsets 252423935, 252368066), which runs the tool through `lV` with the permission check, its PreToolUse hooks included (offset 252296500), under an ID `toolu_plugin_` and a UUID (offset 252135365); so `hook turn` gets its `SendMessage` and skips it (`forwarded`) |
 | 7 | the permission of that `SendMessage` | read 2026-12-08: its `checkPermissions` (offset 271224200) allows a local recipient, answers `passthrough` "Message to another agent requires classifier review." in auto mode, and asks for a recipient on another machine under `isolatePeerMachines`; the module asks `$.tool.check` first, which runs no dialog and no classifier, and sends only at `allow` |
-| 8 | task notifications of in-process teammates | none, read 2026-12-08: a kill marks the teammate's task `killed` with `notified: true` (`f$n`, offset 256960300), and a shutdown marks it `completed` with `notified: true` and puts `teammate_terminated` in the lead's inbox (offset 276032800); the plugin ends a teammate's card at its approved `shutdown_response`; a killed teammate's card stays until 23 hours or the last detach |
+| 8 | task notifications of in-process teammates, and the hooks of a kill | no notification, read 2026-12-08: a kill marks the teammate's task `killed` with `notified: true` and aborts its lifecycle controller, not the controller of its current work (`f$n`, offset 256960569); a shutdown marks it `completed` with `notified: true` and puts `teammate_terminated` in the lead's inbox (offset 276032800). The runner leaves a turn at its next streamed event when the lifecycle is aborted (offset 272560000, `lifecycle aborted`), as at Esc (`current work aborted`); the closed turn's `finally` runs SubagentStop without `last_assistant_message`, because its completion flag is set only when the query ends or a SubagentStop ran (`runAgent cleanup`, offsets 256654890, 256656670, 256657446). So a teammate killed in its turn goes idle on its card, as at Esc, and one killed while idle runs no hook; the plugin ends a teammate's card at its approved `shutdown_response` |
 | 9 | the error type of a teammate's API error | the teammate's transcript: its last `assistant` entry has `isApiErrorMessage` and `error`, `rate_limit` for a usage limit, as a subagent transcript on this machine shows (`"error":"rate_limit"`, `"apiErrorStatus":429`); the failed idle notification carries only the text (`OHe` and `izs`, offset 253260438) |
 | 10 | `allowManagedModsOnly` and this plugin | read 2026-12-08: the policy refuses the hooks module of a plugin of the tier `user` at `plugin.register` (offset 278366000), and only the module: the plugin's other hooks are read apart (offset 252936400); a plugin that managed settings enable gets the tier `prepend` (`Cor`, offset 242835699), as the SimpleX plugin on this machine, enabled in `/etc/claude-code/managed-settings.d/product.json` |
+| 11 | a send without `$.tool.check` in auto mode | read 2026-12-08: the check answers `ask` for the classifier (check 7), and such a send would wait for whatever the permission check gives: after 3 blocks in a row or 20 in a session (`CG={maxConsecutive:3,maxTotal:20}`, offset 249751819) auto mode opens a dialog; and it falls back to the permission dialog for a safety check that the classifier may not approve, an ask rule, the plan mode floor or the organization's ask ceiling (`tengu_auto_mode_fallback_to_ask`, offsets 251380528, 251381292), and for a tool that requires the person (offset 251381585). So the module keeps the check, and Claude passes every message on in auto mode (Q24) |
+| 12 | the hooks of a teammate's turn that ends at an API error | read 2026-12-08: the query loop returns `{reason: "api_error"}` after `uze`, the StopFailure runner, and before the stop hooks (offset 257513695); `uze` skips only an isolated agent context (`Os`, which `isIsolated` names at offset 250568341) and builds the input with `tf`, which adds `agent_id` and `agent_type` (offset 251843438); `runAgent` sets its completion flag when the query ends, so its cleanup runs no SubagentStop (offset 256656670). Observed on this machine: in session 4 (`9527ede7`), each API error of an agent on 2026-12-08, at 02:47:44, 02:47:49, 02:48:23 and 02:52:19, has a `session 4 stop rate_limit` line in `service.log` about 3.5 s later, two per pair of agents. So a teammate's API error comes as StopFailure with its `agent_id`, and master posts it as the session's `⛔ Claude Code stopped` line; the plugin now sends a teammate's to its card |
 
-The schema of `hooks/hooks.json` has `modules` from Claude Code 2.1.242, read in the npm packages `@anthropic-ai/claude-code-linux-x64` without running them, on 2026-12-08: every version from 2.1.214, the plugin's minimum, to 2.1.241 (2.1.230 is not published) builds the schema as a plain zod object `{description, hooks}`, which drops an unknown key, so these versions ignore `modules` and load the plugin's other hooks (2.1.214: `t$n().parse(n).hooks`); 2.1.242, 2.1.243, 2.1.246, 2.1.250 and 2.1.286 read `modules`, an array of one string. Claude Code's changelog announces hook modules in 2.1.287; whether 2.1.242 to 2.1.286 load them was not read. A version without hook modules, `$.session.send`, `$.session.append` or `$.tool.check` gives Claude the message to pass on (D27, 2.3). The plugin keeps master's support of every Claude Code version, with no version gate (D27).
+The schema of `hooks/hooks.json` has `modules` from Claude Code 2.1.242, read in the npm packages `@anthropic-ai/claude-code-linux-x64` without running them, on 2026-12-08: every version from 2.1.214, the plugin's minimum, to 2.1.241 (2.1.230 is not published) builds the schema as a plain zod object `{description, hooks}`, which drops an unknown key, so these versions ignore `modules` and load the plugin's other hooks (2.1.214: `t$n().parse(n).hooks`); 2.1.242, 2.1.243, 2.1.246, 2.1.250 and 2.1.286 read `modules`, an array of one string. 2.1.244 is not published, and 2.1.245 was not read. 2.1.242 loads hook modules: its code has the hooks module that the engine loads from a plugin's folder (offset 167924050). The calls of the module, counted as strings in each package: `"tool.check"` in 2.1.276 and later, none in 2.1.260; `"session.send"` from 2.1.280, none in 2.1.278; `"session.append"` from 2.1.285, none in 2.1.284. So the module sends from 2.1.285. Before that, a call that Claude Code does not have rejects inside the module's promise and counts as a refused send, so Claude gets the message to pass on (D27, 2.3); in 2.1.280 to 2.1.284 the sends run before the copy's call rejects, and the context line names the agents that got it, `Do not pass it on.` The plugin keeps master's support of every Claude Code version, with no version gate (D27).
