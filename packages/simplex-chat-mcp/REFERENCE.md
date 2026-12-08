@@ -505,7 +505,7 @@ The plugin adds:
 | PreToolUse hook of every tool, of type `mcp_tool` | Calls the tool `pre_tool_use` of the session's MCP server, which allows a tool approved for the rest of the session, see [Tool use](#tool-use). It waits up to 5 seconds. |
 | PermissionRequest and Elicitation hooks | Post the tool prompts that the channel doesn't relay, Claude's questions, plans and MCP servers' links as cards, and answer them with the decision in the group, see [Tool use](#tool-use). They wait for the decision up to 24 hours. |
 | StopFailure and Notification hooks | Post a line when a turn fails or Claude Code waits in its terminal, see [When Claude Code waits](#when-claude-code-waits). They run in the background. |
-| Hooks module `hooks/delivery.ts` | Sends your messages to named agents and teammates, see [Named agents](#named-agents). Claude Code loads it from 2.1.287. |
+| Hooks module `hooks/delivery.ts` | Sends your messages to named agents and teammates, see [Named agents](#named-agents). Claude Code versions with hook modules load it; earlier versions ignore it. |
 
 The server and hooks run `node ${CLAUDE_PLUGIN_ROOT}/dist/cli.js`. The PreToolUse hook of the plugin's tools runs `node ${CLAUDE_PLUGIN_ROOT}/plugin/allow.js` instead. The package, a 4 MB download, bundles its dependencies and has no lockfile, so Claude Code installs nothing after unpacking it. Node.js loads the modules from the plugin's folder, so a project's `node_modules` can't replace them. The first session start downloads the SimpleX core library. Claude Code waits up to 600 seconds for the SessionStart hook.
 
@@ -746,12 +746,12 @@ Claude: forwarded to @reviewer
 ```
 
 - `@reviewer @tester check this` goes to both. Names match in any letter case. Mentions and names of members or Claude beside an agent's name are skipped: `@bob @reviewer look` goes to reviewer.
-- A reply without names to an agent's message, its live message, a line between agents or `forwarded to @reviewer` goes to the agents that message names, also after a restart of the service. A reaction goes to Claude.
+- A reply without names to an agent's message, its live message, Claude's `→ @reviewer` line, a line between agents or `forwarded to @reviewer` goes to the agents that message names, also after a restart of the service. A reaction goes to Claude.
 - Claude replies `forwarded to @reviewer` in small print, silent. Claude Code sends the message to each agent and adds a copy to Claude's conversation without starting a turn, so Claude knows what you asked.
 - A name of no agent and no member, such as a misspelt `@reviwer`, sends the whole message to Claude, as before. Claude asks whom you meant, or passes it on. When you edit the name to `@reviewer`, the message goes to reviewer.
 - When Claude Code can't send the message, Claude gets it and sends it on, shown as the step `→ @reviewer: …`.
-- A message to agents doesn't resume a blocked or paused goal, and no answer replies to it.
-- The plugin's hooks module sends these messages. Claude Code loads it from 2.1.287; with an earlier version, Claude gets each message with the agents' names and passes it on.
+- A message to agents doesn't resume a blocked or paused goal.
+- The plugin's hooks module sends these messages, in the Claude Code versions with hook modules. Earlier versions, from 2.1.214, ignore the module and load the plugin's other hooks; there Claude gets each message with the agents' names and passes it on.
 
 ### Group preferences
 

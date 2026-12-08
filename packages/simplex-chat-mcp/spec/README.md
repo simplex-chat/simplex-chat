@@ -210,6 +210,7 @@ Claude Code uses these files of the plugin, described in [API 4.8](api.md#48-plu
 - [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json)
 - [`.mcp.json`](../.mcp.json)
 - [`hooks/hooks.json`](../hooks/hooks.json)
+- [`hooks/delivery.ts`](../hooks/delivery.ts), the hooks module, loaded from source
 - [`plugin/allow.js`](../plugin/allow.js)
 - the production packages bundled in the package's `node_modules` ([`bundleDependencies`](../package.json))
 - the marketplace [`/.claude-plugin/marketplace.json`](../../../.claude-plugin/marketplace.json)
@@ -221,7 +222,7 @@ Claude Code uses these files of the plugin, described in [API 4.8](api.md#48-plu
 | Document | Contents |
 |---|---|
 | [Architecture](architecture.md) | system diagram, modules and types, state, process lifecycle, approval model, security boundaries, limits. Section 8 covers the plugin. |
-| [Flows](flows.md) | sequence diagrams of the main flows with source locations. Flows 17-44 cover the plugin. |
+| [Flows](flows.md) | sequence diagrams of the main flows with source locations. Flows 17-45 cover the plugin. |
 | [API](api.md) | the seven tools, the control chat commands, replies and cards, the CLI. Section 4 covers the plugin's tools, groups, channel, socket protocol, commands and files. |
 
 ---

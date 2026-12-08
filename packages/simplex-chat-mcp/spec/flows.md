@@ -2220,10 +2220,11 @@ sequenceDiagram
   N->>A: !- forwarded to @reviewer!, priority -1, quoting the message
   S->>M: notifications/claude/channel, meta to "reviewer"
   Note over M: prompt.submit, origin channel, a channel tag with to
-  M->>R: $.session.send to reviewer: the member's message
+  M->>M: $.tool.check of SendMessage to reviewer: allow
+  M->>R: $.session.send to reviewer: the member's message; its hook steps not posted
   M->>L: $.session.append: Claude's copy, a user row that starts no turn
   M-->>M: drop: forwarded to @reviewer
-  alt a send refused or rejected
+  alt a check other than allow, or a send refused or rejected
     M->>L: next: the prompt with the context line, Send it to them.
     L->>R: SendMessage; the step line !- → @reviewer: SUMMARY!
   else the copy denied or rejected
