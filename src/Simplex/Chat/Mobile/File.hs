@@ -32,7 +32,6 @@ module Simplex.Chat.Mobile.File
   )
 where
 
-import Codec.Picture (DynamicImage)
 import qualified Codec.Picture.Sandbox as Sandbox
 import Control.Monad
 import Control.Monad.Except
@@ -57,7 +56,7 @@ import Foreign.StablePtr
 import Foreign.Storable (Storable (..))
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), ShownFrames (..), closeDisplayImage, decodeResizable, imageFormat, maxDecodeMemoryMB, openDisplayImage, openPickedImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, sandboxDecodable, writeDisplayFrame)
+import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), PreparedOutput (..), ShownFrames (..), closeDisplayImage, maxDecodeMemoryMB, openDisplayImage, openPickedImage, pickedImageLimits, prepareOne, receivedImageLimits, sandboxDecodable, writeDisplayFrame)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
@@ -203,20 +202,19 @@ hGetImage limitMB h =
     tooLarge = fail "image file is too large"
 
 cResizeImageUri :: IO ByteString -> CInt -> IO CString
-cResizeImageUri input maxSize = cResizeImage id (resizeImageDataUri $ fromIntegral maxSize) input
+cResizeImageUri input maxSize = cResizeImage id (PreparedDataUri $ fromIntegral maxSize) input
 
 cResizeImageData :: IO ByteString -> CInt -> CInt -> IO CString
-cResizeImageData input maxSize png = cResizeImage LB64.encode resize input
+cResizeImageData input maxSize png = cResizeImage LB64.encode (PreparedBytes format $ fromIntegral maxSize) input
   where
-    resize img = resizeImage (format img) (fromIntegral maxSize) img
-    format img = case compare png 0 of
-      LT -> imageFormat img
-      EQ -> IFJpeg
-      GT -> IFPng
+    format = case compare png 0 of
+      LT -> Nothing
+      EQ -> Just IFJpeg
+      GT -> Just IFPng
 
-cResizeImage :: (LB.ByteString -> LB.ByteString) -> (DynamicImage -> ColourProfile -> IO (Either String LB.ByteString)) -> IO ByteString -> IO CString
-cResizeImage encode resize input = do
-  r <- runCatchExceptT $ ExceptT . uncurry resize =<< ExceptT (decodeResizable pickedImageLimits =<< input)
+cResizeImage :: (LB.ByteString -> LB.ByteString) -> PreparedOutput -> IO ByteString -> IO CString
+cResizeImage encode output input = do
+  r <- runCatchExceptT $ ExceptT . prepareOne pickedImageLimits False output =<< liftIO input
   newCStringFromLazyBS $ either (const "") encode r
 
 data OpenedImage = OIOpened ImageInfo | OIUnsupported | OIRefused

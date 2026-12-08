@@ -71,7 +71,7 @@ import Simplex.Chat.Call
 import Simplex.Chat.Controller
 import Simplex.Chat.Delivery (DeliveryJobScope (..), DeliveryJobSpec (..), DeliveryWorkerScope (..))
 import Simplex.Chat.Files
-import Simplex.Chat.Image (ImageLimits, cropToSquare, decodeResizable, pickedImageLimits, receivedImageLimits, resizeImageDataUri)
+import Simplex.Chat.Image (ImageLimits, PreparedOutput (..), pickedImageLimits, prepareOne, receivedImageLimits)
 import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
 import Simplex.Chat.Messages.Batch (BatchMode, encodeBatchElement)
@@ -219,9 +219,7 @@ loadImageData path = case map toLower (takeExtension path) of
           if B.null bs
             then pure $ Left $ "image file is empty: " <> path
             else first (\e -> "image file cannot be resized: " <> path <> " (" <> e <> ")") <$> (runExceptT (resize bs) `catchOwn'` (pure . Left . show))
-    resize bs = do
-      (img, profile) <- ExceptT $ decodeResizable pickedImageLimits bs
-      ImageData . safeDecodeUtf8 . LB.toStrict <$> ExceptT (resizeImageDataUri (fromIntegral maxProfileImageSize) (cropToSquare img) profile)
+    resize bs = ImageData . safeDecodeUtf8 . LB.toStrict <$> ExceptT (prepareOne pickedImageLimits True (PreparedDataUri $ fromIntegral maxProfileImageSize) bs)
 
 readProfileImageFile :: FilePath -> CM ImageData
 readProfileImageFile path = liftIO (loadImageData path) >>= either throwCmdError pure
@@ -234,8 +232,7 @@ imagePreview limits f = either (const fixedImagePreview) (ImageData . safeDecode
   where
     preview = do
       s <- withExceptT show $ CF.readFile f
-      (img, profile) <- ExceptT $ decodeResizable limits $ LB.toStrict s
-      ExceptT $ resizeImageDataUri maxImagePreviewSize img profile
+      ExceptT $ prepareOne limits False (PreparedDataUri maxImagePreviewSize) $ LB.toStrict s
 
 imageFilePrefix :: String
 imageFilePrefix = "IMG_"

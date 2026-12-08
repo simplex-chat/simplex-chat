@@ -12,7 +12,7 @@ module MobileTests (mobileTests) where
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import Codec.Picture (DynamicImage (ImageRGB8, ImageRGBA8), GifLooping (..), Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, encodeTiff, generateImage)
+import Codec.Picture (DynamicImage (ImageRGBA8), GifLooping (..), Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodePng, encodeTiff, generateImage)
 import Codec.Picture.Gif (GifFrame (..))
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
@@ -50,7 +50,7 @@ import JSONFixtures
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatDatabase (..))
-import Simplex.Chat.Image (ColourProfile (..), ImageFormat (..), ShownFrames (..), maxDecodeMemoryMB, resizeImage)
+import Simplex.Chat.Image (ColourProfile (..), ImageFormat (..), PreparedOutput (..), ShownFrames (..), maxDecodeMemoryMB, pickedImageLimits, prepareOne)
 import Simplex.Chat.Mobile hiding (error)
 import Simplex.Chat.Mobile.Badges hiding (error)
 import Simplex.Chat.Mobile.File
@@ -859,7 +859,7 @@ testImageFullSizeCApi ps = do
       gradient = generateImage (\x y -> PixelRGB8 (fromIntegral $ x `div` 17) (fromIntegral $ y `div` 17) 128) 4320 4320
       noise = (gifFrame (4320, 4320) 0 $ \x y -> fromIntegral $ (x * 1103515245 + y * 12345 + x * y * 2654435761) `shiftR` 11) {gfPalette = Just palette}
       palette = generateImage (\i _ -> PixelRGB8 (fromIntegral i) (fromIntegral $ i * 7) (fromIntegral $ i * 13)) 256 1
-  Right resized <- resizeImage IFJpeg 261120 (ImageRGB8 gradient) CPNone
+  Right resized <- prepareOne pickedImageLimits False (PreparedBytes (Just IFJpeg) 261120) $ LB.toStrict $ encodePng gradient
   forM_
     [ ("photo.jpg", baselineJpeg photo, False),
       ("resized.jpg", LB.toStrict resized, False),
