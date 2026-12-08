@@ -57,6 +57,7 @@ import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Types (AgentUserId (..), Profile (..))
 import Simplex.Messaging.Agent.Client (AgentClient (..))
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..), Env (..))
+import Simplex.Messaging.Agent.Protocol (AgentErrorType (..))
 import Simplex.Messaging.Agent.Store.Interface (DBOpts (..), closeDBStore, createDBStore)
 import Simplex.Messaging.Agent.Store.Migrations.App (appMigrations)
 import Simplex.Messaging.Agent.Store.Shared (Migration (..), MigrationConfig (..), MigrationConfirmation (..))
@@ -258,7 +259,10 @@ testChatMigrateInitException ps = do
   Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) migrations (MigrationConfig MCError Nothing)
   withTransaction chatSt (`DB.execute_` "DROP TABLE users")
   closeDBStore chatSt
-  chatMigrateInitKey (ChatDbOpts dbPrefix "" DB.TQOff True) False "error" True mobileQueueSize `shouldThrow` (\(_ :: SQL.SQLError) -> True)
+  Left e <- chatMigrateInitKey (ChatDbOpts dbPrefix "" DB.TQOff True) False "error" True mobileQueueSize
+  case e of
+    DBMAgentError INTERNAL {} -> pure ()
+    _ -> expectationFailure $ show e
   when (os == "linux") $ mapM openedFiles [chatDb, dbPrefix <> agentSuffix] `shouldReturn` [0, 0]
 
 openedFiles :: FilePath -> IO Int

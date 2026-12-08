@@ -11,7 +11,7 @@
 module Simplex.Chat.Mobile where
 
 import Control.Concurrent.STM
-import Control.Exception (SomeException, catch, throwIO)
+import Control.Exception (SomeException, catch)
 import Control.Monad
 import Control.Monad.Except
 import Control.Monad.Reader
@@ -54,14 +54,14 @@ import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Types
 import Simplex.Messaging.Agent.Client (agentClientStore)
 import Simplex.Messaging.Agent.Env.SQLite (createAgentStore)
-import Simplex.Messaging.Agent.Protocol (AgentErrorType)
+import Simplex.Messaging.Agent.Protocol (AgentErrorType (..))
 import Simplex.Messaging.Agent.Store.Interface (closeDBStore, reopenDBStore)
 import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConfirmation (..), MigrationError)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
 import Simplex.Messaging.Protocol (AProtoServerWithAuth (..), AProtocolType (..), BasicAuth (..), ProtoServerWithAuth (..), ProtocolServer (..))
-import Simplex.Messaging.Util (catchAll, liftEitherWith, safeDecodeUtf8)
+import Simplex.Messaging.Util (AnyError (..), catchAll, catchAllErrors, liftEitherWith, safeDecodeUtf8)
 import System.IO (utf8)
 import System.Timeout (timeout)
 import qualified URI.ByteString as U
@@ -83,6 +83,9 @@ data DBMigrationResult
   deriving (Show)
 
 $(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "DBM") ''DBMigrationResult)
+
+instance AnyError DBMigrationResult where
+  fromSomeException = DBMAgentError . INTERNAL . show
 
 data APIResult r
   = APIResult  {remoteHostId :: Maybe RemoteHostId, result :: r}
@@ -352,9 +355,7 @@ chatMigrateInitKey chatDbOpts keepKey confirm backgroundMode queueSize = runExce
   agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey []) migrationConfig `closeOnError` [chatStore]
   ExceptT (initialize chatStore ChatDatabase {chatStore, agentStore}) `closeOnError` [chatStore, agentStore]
   where
-    a `closeOnError` stores = ExceptT (runExceptT a `catchAll` \e -> closeStores >> throwIO e) `catchError` \e -> liftIO closeStores >> throwError e
-      where
-        closeStores = mapM_ closeDBStore stores
+    a `closeOnError` stores = a `catchAllErrors` \e -> liftIO (mapM_ closeDBStore stores) >> throwError e
     opts = mobileChatOpts (removeDbKey chatDbOpts) (fromIntegral queueSize)
     initialize st db = do
       user_ <- liftIO $ getActiveUser_ st
