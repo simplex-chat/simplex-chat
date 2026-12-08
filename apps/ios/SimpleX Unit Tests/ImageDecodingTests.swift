@@ -642,7 +642,7 @@ final class ImageDecodingTests: XCTestCase {
         defer { privacyEncryptLocalFilesGroupDefault.set(encrypt) }
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let url = fixtureURL("gif/animated-4320x4321.gif")
-        guard case let .file(file)? = saveSharedImage(url, maxSize: 1024) else { return XCTFail("file") }
+        guard case let .file(file)? = saveSharedImage(url, maxSize: 1024, previewMaxSize: 14000, memoryMB: 0) else { return XCTFail("file") }
         defer { try? FileManager.default.removeItem(at: getAppFilePath(file.filePath)) }
         XCTAssertEqual(try Data(contentsOf: getAppFilePath(file.filePath)), try Data(contentsOf: url))
     }
