@@ -270,7 +270,7 @@ Read more in [Managing data](./managing-data.md) page.
 
 In the app settings, it is labelled **Help & support**.
 
-This section has information on how to use the app and the links to connect to the team. Please use [Send questions and ideas](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw) to connect to us via the chat to ask any questions, make any suggestions and report any issues.
+This section has information on how to use the app and the links to connect to the team. You can use [Send questions and ideas](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw) to connect to us via the chat to ask questions, make suggestions and report issues.
 
 ## Support SimpleX Chat
 
