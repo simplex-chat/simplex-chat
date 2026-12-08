@@ -81,6 +81,8 @@ storeTest("store: newestOpen finds the resumable order", () => {
   s.saveOrder(order("2", { status: "open" }));
   s.saveOrder(order("3", { status: "paid", code: "C" }));
   assert.equal(s.newestOpen()?.orderId, "2");
+  s.saveOrder(order("4", { status: "paid", code: "D", screening: true }));
+  assert.equal(s.newestOpen()?.orderId, "4", "a paid order whose payers are being screened is still in progress");
 });
 
 storeTest("store: shape-corrupted but parseable entries are dropped, not thrown", () => {

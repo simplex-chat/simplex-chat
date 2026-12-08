@@ -56,6 +56,7 @@ export interface OrderServerState {
   cryptoAmountPaid: string | undefined;
   cryptoAmountDue: string | undefined;
   paidInFull: boolean | undefined;
+  screening: boolean | undefined;
   address: string | undefined;
   cryptoAmount: string | undefined;
   cryptoCurrency: Chain | undefined;

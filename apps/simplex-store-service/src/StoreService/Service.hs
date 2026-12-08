@@ -43,7 +43,7 @@ module StoreService.Service
 where
 
 import StoreService.Catalog (StoreProduct (..), defaultCatalog, storeProduct)
-import StoreService.Config (AppleStoreConfig (..), BadgeIssuerKey (..), ChainConfig (..), GroupConfig (..), ListenerConfig (..), NamesConfig (..), PlayStoreConfig (..), SaleConfig (..), ServiceConfig (..), localChainId, readServiceConfig)
+import StoreService.Config (AppleStoreConfig (..), BTCPayConfig (..), BadgeIssuerKey (..), ChainConfig (..), GroupConfig (..), ListenerConfig (..), NamesConfig (..), PlayStoreConfig (..), SaleConfig (..), ServiceConfig (..), localChainId, readServiceConfig)
 import StoreService.Group (GroupEvent, ensureManagedGroup, fmtTime, groupEvent, hasTracker, joinerAcceptance, refreshTracker, reportToGroup, runCmd, runGroupLane)
 import StoreService.Group.Command (MoneyCmd (..), NameListCmd (..), SaleCmd (..), consoleCmd, spelledCmd)
 import StoreService.Metrics (MetricsEnv (..), runMetrics)
@@ -63,7 +63,7 @@ import StoreService.Names.Unavailable (ListRefusal (..), Unavailable, addUnavail
 import StoreService.Names.View (addressText)
 import StoreService.Names.Worker (CloseRefusal (..), Closed (..), closeRegistration, newWorker, runEndedSweep, runMonthEnds, runUnregisteredAlerts, runWorkers)
 import StoreService.Options
-import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk), newPollerEnv, newReadHints, runPoller)
+import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk, peReport, peSanctions), newPollerEnv, newReadHints, runPoller, runScreening)
 import StoreService.Providers (Provider (pProvider))
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Providers.Stripe (stripeProvider)
@@ -329,7 +329,7 @@ storeService opts serviceCfg baseCfg env = do
       namesEnv <- forM (names sc) (startNames cc turns phases ws nameProviders report unavailable sanctions)
       waitingAtStart <- maybe (pure 0) (\_ -> withTransaction chatStore (`phaseCount` PWaiting)) namesEnv
       webEnv <- newWebEnv chatStore sc ws hints badgeProviders nameProviders namesEnv
-      pollerEnv <- newPollerEnv chatStore ws (nePhases <$> namesEnv) hints badgeProviders nameProviders (poll sc)
+      pollerEnv <- (\e -> e {peSanctions = sanctions, peReport = report}) <$> newPollerEnv chatStore ws (nePhases <$> namesEnv) hints badgeProviders nameProviders (poll sc)
       monthPassAt <- newTVarIO =<< getCurrentTime
       endedPassAt <- newTVarIO =<< getCurrentTime
       nameLanes <- maybe (pure []) (namesLanes monthPassAt endedPassAt) namesEnv
@@ -337,7 +337,12 @@ storeService opts serviceCfg baseCfg env = do
           metricsLane = [runMetrics (listener sc) port metricsEnv | Just port <- [lMetricsPort $ listener sc]]
           queueLane = [runInvoiceQueue (ordersEnv ne) (weHttp webEnv) sc nameProviders sale | Just ne@NamesEnv {neConfig = NamesConfig {nCodesOnly = False, nSale}} <- [namesEnv], Just sale <- [maybe (openSale <$ guard (waitingAtStart > 0)) Just nSale]]
           sanctionsLane = [runSanctionsReads s report | Just s <- [sanctions]]
-      pure $ [runWebListeners webEnv, runPoller pollerEnv] <> nameLanes <> metricsLane <> queueLane <> sanctionsLane
+          unscreened = [section | isJust sanctions, (section, Just BTCPayConfig {bNode = Nothing}) <- [("[btcpay]", btcpay sc), ("[names_btcpay]", nBTCPay =<< names sc)]]
+      forM_ unscreened $ \section -> do
+        let msg = "sanctions: " <> section <> " sets no node_rpc_url, so the payers of its Bitcoin invoices are not screened"
+        logWarn msg
+        report msg
+      pure $ [runWebListeners webEnv, runPoller pollerEnv, runScreening pollerEnv] <> nameLanes <> metricsLane <> queueLane <> sanctionsLane
 
 startNames :: ChatController -> Turns -> Phases -> Waiters -> [Provider] -> (T.Text -> IO ()) -> Unavailable -> Maybe Sanctions -> NamesConfig -> IO NamesEnv
 startNames cc@ChatController {chatStore} turns phases waiters providers report unavailable sanctions nc@NamesConfig {nTLD, nCodesOnly, nMinPriceCentsPerYear, nChain = ChainConfig {cChainId}} =

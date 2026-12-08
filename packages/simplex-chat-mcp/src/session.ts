@@ -49,6 +49,9 @@ A reaction is delivered as a reply to the reacted message: the quote line, then 
 The text of your turn is posted to the group as you write it.
 \`reply\` sends them a file, or a message that quotes a message of the group.
 
+A message that starts with your agents' \`@names\`, or replies to an agent's post, is for those agents: send it to them.
+If a name looks misspelt, ask.
+
 A member can give you a goal with /goal. You receive the goal as a message.
 Work on the goal step by step. Do not wait for more messages.
 After each of your answers, you receive a reminder to continue. The reminder is a reply to the goal message.
