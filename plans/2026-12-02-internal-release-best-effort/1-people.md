@@ -10,7 +10,7 @@ A daily internal release goes out only when all its 22 jobs pass, on four kinds 
 - U2. The owner approves a release knowing what passed, what failed and what changed since the last release.
 - U3. The owner can hold a release back to repeat a failed build, when that platform matters that day.
 - U4. Testers have the day's builds at the start of the working day.
-- U5. A release of a change that leaves the core library unchanged builds no core library.
+- U5. A release of a change that leaves the core library unchanged compiles no core library again.
 - U6. Release files are not kept downloadable after the owner's decision.
 
 ## Flow

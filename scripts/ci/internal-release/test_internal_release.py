@@ -1395,7 +1395,7 @@ class CleanUpTest(ScriptTest):
             {"id": 5, "name": "android-core-arm64-v8a-0f1e"},
             {"id": 6, "name": "android-app"},
             {"id": 7, "name": "desktop-test-report"},
-            {"id": 8, "name": "desktop-macos-core-aarch64-ghc9.6.3-cabal3.10.2.0-5c8b2c0a6c745bc1-0f1e"},
+            {"id": 8, "name": "desktop-macos-core-aarch64-ghc9.6.3-cabal3.10.2.0-5c8b2c0a6c745bc1-6a62a4157b8775ea-0f1e"},
         ]
     }
     APPROVALS = ["api", f"repos/{REPOSITORY}/actions/runs/9/approvals", "--jq", '[.[] | select(.state == "rejected")] | length']
