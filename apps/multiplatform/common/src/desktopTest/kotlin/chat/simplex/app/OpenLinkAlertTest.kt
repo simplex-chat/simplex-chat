@@ -1,8 +1,6 @@
 package chat.simplex.app
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,12 +35,8 @@ class OpenLinkAlertTest {
   private fun copiesLink(uri: String, sanitizedUri: String?) = runComposeUiTest {
     val clipboard = TestClipboard()
     val browser = TestBrowser()
-    setContent {
-      CompositionLocalProvider(LocalClipboardManager provides clipboard) {
-        AlertManager.shared.showInView()
-      }
-    }
-    showOpenWebLinkAlert(uri, sanitizedUri, browser)
+    setContent { AlertManager.shared.showInView() }
+    showOpenWebLinkAlert(uri, sanitizedUri, browser, clipboard)
     onNodeWithContentDescription("Copy").performClick()
     waitForIdle()
     assertEquals(listOf(uri), clipboard.copied)
@@ -59,7 +53,7 @@ private class TestBrowser : UriHandler {
 }
 
 @Composable
-fun OpenWebLinkAlertPreview() = AlertPreview { showOpenWebLinkAlert(LINK, null, TestBrowser()) }
+fun OpenWebLinkAlertPreview() = AlertPreview { showOpenWebLinkAlert(LINK, null, TestBrowser(), TestClipboard()) }
 
 @Composable
-fun OpenCleanWebLinkAlertPreview() = AlertPreview { showOpenWebLinkAlert(TRACKED_LINK, LINK, TestBrowser()) }
+fun OpenCleanWebLinkAlertPreview() = AlertPreview { showOpenWebLinkAlert(TRACKED_LINK, LINK, TestBrowser(), TestClipboard()) }

@@ -1781,9 +1781,10 @@ object ChatController {
             buttons = {
               Column {
                 val uriHandler = LocalUriHandler.current
+                val clipboard = LocalClipboardManager.current
                 SectionItemView({
                   AlertManager.shared.hideAlert()
-                  openBrowserAlert("https://simplex.domains", uriHandler)
+                  openBrowserAlert("https://simplex.domains", uriHandler, clipboard)
                 }) {
                   Text(stringResource(MR.strings.open_simplex_domains), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
                 }

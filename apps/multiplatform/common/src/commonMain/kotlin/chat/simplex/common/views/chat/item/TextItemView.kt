@@ -514,7 +514,7 @@ fun MarkdownText (
               annotatedText.getStringAnnotations(tag, start = offset, end = offset).firstOrNull()?.let(f)
             }
             if (hasLinks && uriHandler != null) {
-              withAnnotation("WEB_URL") { a -> openBrowserAlert(a.item, uriHandler) }
+              withAnnotation("WEB_URL") { a -> openBrowserAlert(a.item, uriHandler, clipboard) }
               withAnnotation("OTHER_URL") { a -> safeOpenUri(a.item, uriHandler) }
               withAnnotation("SIMPLEX_URL") { a -> uriHandler.openVerifiedSimplexUri(a.item) }
               withAnnotation("SIMPLEX_NAME") { a ->
@@ -708,18 +708,22 @@ private fun selectionHighlight(selectionRange: IntRange?, textLength: Int, layou
     }
   } else Modifier
 
-fun openBrowserAlert(uri: String, uriHandler: UriHandler) {
+fun openBrowserAlert(uri: String, uriHandler: UriHandler, clipboard: ClipboardManager) {
   val (res, err) = sanitizeUri(uri)
   if (res == null) {
     showInvalidLinkAlert(uri, err)
   } else {
-    showOpenWebLinkAlert(uri, res.second, uriHandler)
+    showOpenWebLinkAlert(uri, res.second, uriHandler, clipboard)
   }
 }
 
-fun showOpenWebLinkAlert(uri: String, sanitizedUri: String?, uriHandler: UriHandler) {
+fun showOpenWebLinkAlert(uri: String, sanitizedUri: String?, uriHandler: UriHandler, clipboard: ClipboardManager) {
   val shownUri = displayedUri(uri)
   val message = if (shownUri.count() > 160) shownUri.substring(0, 159) + "…" else shownUri
+  val copy = {
+    clipboard.setText(AnnotatedString(uri))
+    showToast(generalGetString(MR.strings.copied))
+  }
   if (sanitizedUri == null) {
     AlertManager.shared.showAlertDialog(
       generalGetString(MR.strings.privacy_chat_list_open_web_link_question),
@@ -727,14 +731,14 @@ fun showOpenWebLinkAlert(uri: String, sanitizedUri: String?, uriHandler: UriHand
       confirmText = generalGetString(MR.strings.open_verb),
       onConfirm = { safeOpenUri(uri, uriHandler) },
       parseHtml = false,
-      copyText = uri
+      onCopy = copy
     )
   } else {
     AlertManager.shared.showAlertDialogButtonsColumn(
       generalGetString(MR.strings.privacy_chat_list_open_web_link_question),
       message,
       parseHtml = false,
-      copyText = uri,
+      onCopy = copy,
       buttons = {
       Column {
         SectionItemView({
