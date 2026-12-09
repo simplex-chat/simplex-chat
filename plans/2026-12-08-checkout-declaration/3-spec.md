@@ -85,7 +85,7 @@ ALTER TABLE @name_registrations ADD COLUMN declaration_version INTEGER;
 ALTER TABLE @name_registrations DROP COLUMN declaration_version;
 ```
 
-Written by `insertRegistration` (paid, waiting and code orders), `rechooseWaiting` (the new request's version) and `selectRegistration` (the selection's version); read with the order's row.
+Written by `insertRegistration` (paid, waiting and code orders), `rechooseWaiting` (the new request's version) and `selectRegistration` (the selection's version); read with the order's row. Orders and code registrations made before this change keep `declaration_version` NULL until a name selected for them after a take writes the selection's version (`selectRegistration`); a new invoice or another method chosen on such an order's page is sent without a version, and refused (Q6).
 
 ## 6. Changes by module
 
