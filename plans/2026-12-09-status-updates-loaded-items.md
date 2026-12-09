@@ -217,7 +217,8 @@ Kotlin desktopTest; "fails on master" and "guard", a test that passes on master:
     "later" received, then the status event of "hello", then the recorded send response;
     "hello" is shown with the received status; it fails without the kept statuses;
   - `statusInANewerPageWithASplitInsertsNothing`, fails on master: two loaded ranges, each with a split after it:
-    an older item (1970, a lower id), then "hi"; a newer preview;
+    an older item (1970, a lower id), then "hi"; the splits in the loader's order, oldest first: [older item, "hi"]
+    (ChatItemsLoader.kt:142-145, 258-269); a newer preview;
     the status of "hello", after "hi" in the bottom gap; nothing is added;
   - `statusAddedBeforeTheLivePlaceholder`, fails on master: "hi" loaded and the preview, then the live placeholder;
     the status event of "hello"; the items are "hi", "hello", the placeholder;
