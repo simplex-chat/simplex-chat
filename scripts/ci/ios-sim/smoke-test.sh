@@ -6,6 +6,8 @@
 # folder of the output dir (snapshots.sh).
 # With "images" it then turns off the encryption of local files, creates a group and sends tests/fixtures/test.jpg and
 # logo-large-rgba.png picked in the photo library, and checks the pixel sizes of the sent files.
+# Last, with the app stopped and marked suspended in the app group's defaults, it sends a push and waits for the notification
+# service's log line after haskell_init_nse, then relaunches the app.
 # Usage: scripts/ci/ios-sim/smoke-test.sh <path to SimpleX.app> <output dir> [images]
 # Each step saves a screenshot and an accessibility tree to the output dir and prints the tree to the log.
 # Later steps of the job get SIM_UDID and UI_OUT, with the simulator still running.
@@ -229,3 +231,25 @@ if [ "$cases" = images ]; then
   send_image png "$logo_x" 1630x466
   echo "smoke test passed: images"
 fi
+
+xcrun simctl terminate "$SIM_UDID" "$bundle_id" 2> /dev/null || true
+xcrun simctl spawn "$SIM_UDID" defaults write "$prefs" appState -string suspended
+xcrun simctl spawn "$SIM_UDID" log stream --level debug --style compact --predicate 'process == "SimpleX NSE"' > "$UI_OUT/nse.log" 2>&1 &
+nse_log_pid=$!
+sleep 2
+echo '{"aps": {"alert": {"title": "smoke test", "body": "notification service"}, "mutable-content": 1}, "notificationData": {"nonce": "smoke-test", "message": "smoke-test"}}' > "$UI_OUT/nse-push.json"
+xcrun simctl push "$SIM_UDID" "$bundle_id" "$UI_OUT/nse-push.json"
+nse_deadline=$((SECONDS + 60))
+until grep -q 'NotificationService: doStartChat .' "$UI_OUT/nse.log"; do
+  if [ "$SECONDS" -ge "$nse_deadline" ]; then
+    kill "$nse_log_pid" || true
+    cat "$UI_OUT/nse.log"
+    pgrep -fl "SimpleX NSE" || echo "no notification service process"
+    fail "the notification service did not start the core within 60 s after the push"
+  fi
+  sleep 2
+done
+kill "$nse_log_pid" || true
+grep -F NotificationService "$UI_OUT/nse.log"
+"$ui" relaunch
+echo "smoke test passed: the notification service started the core for a push while the app was suspended"
