@@ -52,13 +52,14 @@ flowchart LR
 ## Verification
 
 - The F-Droid builds and the GitHub assets of v7.1.6, compared entry by entry: the table of the problem.
-- The workflow .github/workflows/fdroid-probe.yml of the branch ep/android-fdroid-probe runs `release-apk`, the comparison of `reproducible` and `fdroid` with the cores of android-emu run 47770356805, on each push to that branch, with the branch checked out:
+- The workflow .github/workflows/fdroid-probe.yml of the branch ep/android-fdroid-probe runs on each push to that branch, with the cores of android-emu run 47770356805. In runs 47944500274, 47949491051 and 47953026169 it ran `release-apk`, the comparison of `reproducible` and `fdroid` with the branch checked out; in run 48276625135, at 789730b54, it ran `again` and `fdroid` with `refs/pull/8493/merge` of simplex-chat/simplex-chat checked out, b027da4, detached and shallow, as the pull request's run checks it out:
 
 | Run | Release APKs | Signature copied to the build-android.sh APK | F-Droid |
 |---|---|---|---|
 | 47944500274 | one Gradle build, arm64-v8a output with the version code plus one | armeabi-v7a equal, arm64-v8a differs | armeabi-v7a verified |
 | 47949491051 | two Gradle builds, 401 and 402 | both equal | both builds verified (41118ee4…, 30d95d83…, equal to the CI builds); both ways of publishing pass, and the released signature implanted in F-Droid's build gives the released APK byte for byte |
 | 47953026169 | the same, with the scripts of this pull request | both equal | the same results |
+| 48276625135 | `again` only, from the merge commit b027da4 | not compared | the same results |
 
 - The cores built as build-android.sh configures Nix, with only Nix's default cache, on the branch ep/android-repro-nocache-probe: arm64 in run 47961877543, 166 min, libsimplex.so ae7699cc…; armv7a in run 48167942825, 246 min, 26c0ac33…; both equal to the cores built with cache.zw3rk.com. The runs kept the build logs and the hashes, not the libraries. F-Droid's builds of v7.1.6 compiled GHC 9.6.3 with the same Nix configuration; F-Droid builds a GHC 9.14 core first for the first stable tag with master-914's code.
 - The build of this pull request runs android-emu with `reproduce` and `armv7a`; its job `fdroid` builds the merge commit that the pull request's run checks out, detached.
