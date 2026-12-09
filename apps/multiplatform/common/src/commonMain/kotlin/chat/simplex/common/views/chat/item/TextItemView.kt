@@ -726,13 +726,15 @@ fun showOpenWebLinkAlert(uri: String, sanitizedUri: String?, uriHandler: UriHand
       message,
       confirmText = generalGetString(MR.strings.open_verb),
       onConfirm = { safeOpenUri(uri, uriHandler) },
-      parseHtml = false
+      parseHtml = false,
+      copyText = uri
     )
   } else {
     AlertManager.shared.showAlertDialogButtonsColumn(
       generalGetString(MR.strings.privacy_chat_list_open_web_link_question),
       message,
       parseHtml = false,
+      copyText = uri,
       buttons = {
       Column {
         SectionItemView({

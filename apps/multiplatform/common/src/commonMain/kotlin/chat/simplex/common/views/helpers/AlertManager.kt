@@ -82,6 +82,7 @@ class AlertManager {
     belowTextContent: @Composable (() -> Unit) = {},
     // When false, [text] is rendered as literal text — use for user-controlled content.
     parseHtml: Boolean = true,
+    copyText: String? = null,
     buttons: @Composable () -> Unit,
   ) {
     showAlert {
@@ -90,11 +91,11 @@ class AlertManager {
         title = alertTitle(title),
         buttons = {
           if (parseHtml) {
-            AlertContent(text, hostDevice, extraPadding = true, textAlign = textAlign, belowTextContent = belowTextContent) {
+            AlertContent(text, hostDevice, extraPadding = true, textAlign = textAlign, belowTextContent = belowTextContent, copyText = copyText) {
               buttons()
             }
           } else {
-            AlertContent(text?.let { AnnotatedString(it) }, hostDevice, extraPadding = true) {
+            AlertContent(text?.let { AnnotatedString(it) }, hostDevice, extraPadding = true, copyText = copyText) {
               buttons()
             }
           }
@@ -137,6 +138,7 @@ class AlertManager {
     hostDevice: Pair<Long?, String>? = null,
     // When false, [text] is rendered as literal text — use for user-controlled content.
     parseHtml: Boolean = true,
+    copyText: String? = null,
   ) {
     showAlert {
       AlertDialogWithUriHandler(
@@ -165,9 +167,9 @@ class AlertManager {
             }
           }
           if (parseHtml) {
-            AlertContent(text, hostDevice, true, content = buttonRow)
+            AlertContent(text, hostDevice, true, copyText = copyText, content = buttonRow)
           } else {
-            AlertContent(text?.let { AnnotatedString(it) }, hostDevice, true, content = buttonRow)
+            AlertContent(text?.let { AnnotatedString(it) }, hostDevice, true, copyText = copyText, content = buttonRow)
           }
         },
         shape = RoundedCornerShape(corner = CornerSize(25.dp))
@@ -471,6 +473,7 @@ private fun AlertContent(
   extraPadding: Boolean = false,
   textAlign: TextAlign = TextAlign.Center,
   belowTextContent: @Composable (() -> Unit) = {},
+  copyText: String? = null,
   content: @Composable (() -> Unit)
 ) {
   BoxWithConstraints {
@@ -489,14 +492,17 @@ private fun AlertContent(
             .padding(start = DEFAULT_PADDING, end = DEFAULT_PADDING)
             .verticalScroll(rememberScrollState())
           ) {
-            SelectionContainer {
-              Text(
-                escapedHtmlToAnnotatedString(text, LocalDensity.current),
-                Modifier.fillMaxWidth(),
-                fontSize = 16.sp,
-                textAlign = textAlign,
-                color = MaterialTheme.colors.secondary
-              )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              SelectionContainer(Modifier.weight(1f)) {
+                Text(
+                  escapedHtmlToAnnotatedString(text, LocalDensity.current),
+                  Modifier.fillMaxWidth(),
+                  fontSize = 16.sp,
+                  textAlign = textAlign,
+                  color = MaterialTheme.colors.secondary
+                )
+              }
+              if (copyText != null) AlertCopyButton(copyText)
             }
             belowTextContent()
             Spacer(Modifier.height(DEFAULT_PADDING * 1.5f))
@@ -509,7 +515,7 @@ private fun AlertContent(
 }
 
 @Composable
-private fun AlertContent(text: AnnotatedString?, hostDevice: Pair<Long?, String>?, extraPadding: Boolean = false, content: @Composable (() -> Unit)) {
+private fun AlertContent(text: AnnotatedString?, hostDevice: Pair<Long?, String>?, extraPadding: Boolean = false, copyText: String? = null, content: @Composable (() -> Unit)) {
   BoxWithConstraints {
     Column(
       Modifier
@@ -527,20 +533,34 @@ private fun AlertContent(text: AnnotatedString?, hostDevice: Pair<Long?, String>
             Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * 0.7f)
               .verticalScroll(rememberScrollState())
           ) {
-            SelectionContainer {
-              Text(
-                text,
-                Modifier.fillMaxWidth().padding(start = DEFAULT_PADDING, end = DEFAULT_PADDING, bottom = DEFAULT_PADDING * 1.5f),
-                fontSize = 16.sp,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colors.secondary
-              )
+            Row(Modifier.padding(start = DEFAULT_PADDING, end = DEFAULT_PADDING, bottom = DEFAULT_PADDING * 1.5f), verticalAlignment = Alignment.CenterVertically) {
+              SelectionContainer(Modifier.weight(1f)) {
+                Text(
+                  text,
+                  Modifier.fillMaxWidth(),
+                  fontSize = 16.sp,
+                  textAlign = TextAlign.Center,
+                  color = MaterialTheme.colors.secondary
+                )
+              }
+              if (copyText != null) AlertCopyButton(copyText)
             }
           }
         }
       }
       content()
     }
+  }
+}
+
+@Composable
+private fun AlertCopyButton(copyText: String) {
+  val clipboard = LocalClipboardManager.current
+  IconButton({
+    clipboard.setText(AnnotatedString(copyText))
+    showToast(generalGetString(MR.strings.copied))
+  }) {
+    Icon(painterResource(MR.images.ic_content_copy), stringResource(MR.strings.copy_verb), tint = MaterialTheme.colors.primary)
   }
 }
 
