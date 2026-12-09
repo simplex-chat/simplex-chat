@@ -11,7 +11,7 @@ The owner's decisions of 2026-12-08.
 ## How it looks
 
 ### D2. Disabled, with a tooltip on hover
-- Decision: an unavailable method is a disabled button, with no text under its name and no separate line. On hover, a tooltip says that it is unavailable right now. A phone has no hover, so there the method is only disabled.
+- Decision: an unavailable method is a disabled button, with no text under its name and no separate line. On hover, a tooltip says that it is unavailable right now.
 - Shapes: R5
 
 ### D3. No labels for unavailability

@@ -75,7 +75,7 @@ sequenceDiagram
 | R2 (U1, U3, U4) | The service checks the configured names providers, 15 seconds after each check ends. The methods of a failed check are unavailable; the methods a check reports are available. A provider that refuses the check for its API key keeps its methods available, and the group is told once. |
 | R3 (U5) | After a failed invoice call, its method is unavailable until the end of the first check that starts after the failure. |
 | R4 (U1, U2, U4) | Check your order and a queued order read the available methods when they open, every 30 seconds while the tab is in view, and once when it comes back into view. |
-| R5 (U1, U2, U6) | An unavailable method is disabled, with no text added; on hover a tooltip says that it is unavailable right now. A phone has no hover, so there it is only disabled. |
+| R5 (U1, U2, U6) | An unavailable method is disabled, with no text added; on hover a tooltip says that it is unavailable right now. On a touch screen, see Q7. |
 | R6 (U1) | The checkout keeps the buyer's method and pays with it while it is available, else with another available method. |
 | R7 (U3) | With no method available, Pay is disabled, with no text added; on hover its tooltip says that payments are unavailable. Codes and ETH stay open. |
 | R8 (U5) | A refusal at Pay is shown as today, until a later read lists the method again. |

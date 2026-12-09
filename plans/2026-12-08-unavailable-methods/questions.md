@@ -1,5 +1,12 @@
 # Unavailable payment methods: open questions
 
+## Q7. The tooltip on a phone
+- Open: how a buyer on a touch screen learns why a method, or Pay, is disabled, as a phone has no hover.
+- Around it: D2 and D3, a tooltip on hover and no labels.
+- Options:
+  - A, recommended: a tap on a disabled method or on the disabled Pay shows its tooltip, with the hover's text, and a tap elsewhere hides it. Still no labels or lines.
+  - B: on a phone, the method and Pay are only disabled.
+
 ## Q3. The chosen method becomes unavailable
 - Open: what Check your order chooses when the stored choice, or the choice on the open page, becomes unavailable.
 - Options:

@@ -121,6 +121,8 @@ sequenceDiagram
 
 Tooltip: a `span.tip` with `role=tooltip` inside the disabled element, named by its `aria-describedby`, shown by `.tipped:hover > .tip`, as the `.bonus > .tip` of the free days on the order card. The e2e tests hover it in Chromium, Firefox and WebKit.
 
+Tap, Q7's option A, in its own page commit: a `pointerdown` of a pointer other than a mouse on a `.tipped` element adds `tapped`, shown as `:hover`; one elsewhere removes it. A tap on a disabled button gives `pointerdown` and no `click` in Chromium and Firefox.
+
 ## 4. Protocol and API
 
 `GET /api/config`, `names.methods`: a list of `"card"`, `"btc"`, `"xmr"`, always present from this version. A page reading no `methods` offers every method; a page before this version ignores the field.
