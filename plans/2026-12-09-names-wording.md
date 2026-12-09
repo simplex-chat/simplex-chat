@@ -53,16 +53,38 @@ Files under `apps/simplex-store-service/src/StoreService/`. The command `/sale` 
 
 | Where | Text |
 |---|---|
-| What's new, v7.1.5, "SimpleX public names"<br>iOS `WhatsNewView.swift:726`<br>Android and desktop `v7_1_simplex_names_descr` | Registration opens December 12. |
+| What's new, v7.1.5, "SimpleX public names", before 2026-12-12 18:00 UTC<br>iOS `WhatsNewView.swift`<br>Android and desktop `v7_1_simplex_names_descr` | Registration opens December 12. |
+| The same entry, from 2026-12-12 18:00 UTC<br>iOS `WhatsNewView.swift`<br>Android and desktop `v7_1_simplex_names_open_descr` | Registration is open. |
 | Alert about an expired name of another user<br>iOS `NewChatView.swift:1379`<br>Android and desktop `simplex_name_expired_desc` | ‹name› expired on ‹date›. It can be renewed until ‹date›. |
+
+The What's new entry is chosen when the screen is shown:
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  opens: "Registration opens December 12."
+  open: "Registration is open."
+  [*] --> opens: now before simplexNamesRegistrationStart
+  [*] --> open: now at or after simplexNamesRegistrationStart
+```
+
+- `simplexNamesRegistrationStart`, 2026-12-12 18:00 UTC, one constant per platform: `WhatsNewView.swift` (iOS) and `WhatsNewView.kt` (Android and desktop).
+- The feature description takes an optional later description with its start time: `descriptionFrom` (iOS), `descrFrom` (Kotlin).
+- `WhatsNewView` takes `now`, the current time by default; the previews pass fixed times.
 
 The English strings change, and translations arrive through Weblate:
 
 - iOS: the English text is the key, so each language shows the new English text until it is translated; the 11 translations of "Sale starts on December 12." stay unused until the next update of iOS translations removes them.
 - Android and desktop: the keys stay, so the 19 translations of `v7_1_simplex_names_descr` show the earlier text until they are updated in Weblate.
+- "Registration is open." is a new string on all platforms, in English until it is translated.
 - The expired-name alert is in English only on all platforms.
 
-The snapshot references of What's new are recorded again from the CI renders: `apps/multiplatform/common/src/desktopTest/snapshots/WhatsNewView.PreviewWhatsNewView-*.png` and `apps/ios/SimpleX Snapshots/References/NewFeaturesView-*.png`.
+The snapshot references of What's new are recorded from the CI renders, in both states:
+
+| State | Preview time | Desktop, `apps/multiplatform/common/src/desktopTest/snapshots/` | iOS, `apps/ios/SimpleX Snapshots/References/` |
+|---|---|---|---|
+| Registration opens December 12. | `previewDate` | `WhatsNewView.PreviewWhatsNewView-*.png` | `NewFeaturesView-*.png` |
+| Registration is open. | `simplexNamesRegistrationStart` | `WhatsNewView.PreviewWhatsNewViewNamesOpen-*.png` | `NewFeaturesView_NamesOpen-*.png` |
 
 ## Tests
 
