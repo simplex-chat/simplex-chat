@@ -1376,7 +1376,9 @@ Every 5 minutes the service counts the checks first recorded in the last 24 hour
 over `[names] name_checks_per_day` (5000 by default, at least 1), it logs a warning and tells the group
 the count once, and again only after the count has fallen to that number and gone over it again; the
 group is told again after a restart while the count is over it. The metric `simplex_store_names_checks`
-counts the table's rows.
+counts the table's rows. A build without this setting refuses an unknown `[names]` key and does not
+start, so `name_checks_per_day` is set only with this build or a later one, and removed before an
+earlier build is deployed.
 
 The payers of a name or badge invoice paid in Bitcoin are screened once the payment settles, when
 the BTCPay section sets `node_rpc_url`, `node_rpc_user` and `node_rpc_password` (a Bitcoin Core
