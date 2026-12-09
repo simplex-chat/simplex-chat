@@ -493,7 +493,6 @@ private fun AlertContent(
             .verticalScroll(rememberScrollState())
           ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-              if (onCopy != null) Spacer(Modifier.width(COPY_BUTTON_SIZE))
               SelectionContainer(Modifier.weight(1f)) {
                 Text(
                   escapedHtmlToAnnotatedString(text, LocalDensity.current),
@@ -535,7 +534,6 @@ private fun AlertContent(text: AnnotatedString?, hostDevice: Pair<Long?, String>
               .verticalScroll(rememberScrollState())
           ) {
             Row(Modifier.padding(start = DEFAULT_PADDING, end = DEFAULT_PADDING, bottom = DEFAULT_PADDING * 1.5f), verticalAlignment = Alignment.CenterVertically) {
-              if (onCopy != null) Spacer(Modifier.width(COPY_BUTTON_SIZE))
               SelectionContainer(Modifier.weight(1f)) {
                 Text(
                   text,
@@ -555,11 +553,9 @@ private fun AlertContent(text: AnnotatedString?, hostDevice: Pair<Long?, String>
   }
 }
 
-private val COPY_BUTTON_SIZE = 48.dp
-
 @Composable
 private fun AlertCopyButton(onCopy: () -> Unit) {
-  IconButton(onCopy, Modifier.size(COPY_BUTTON_SIZE)) {
+  IconButton(onCopy) {
     Icon(painterResource(MR.images.ic_content_copy), stringResource(MR.strings.copy_verb), tint = MaterialTheme.colors.primary)
   }
 }
