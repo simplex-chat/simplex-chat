@@ -159,10 +159,12 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
   | Trigger | Reproducibility check |
   |---|---|
-  | a push to master or stable in simplex-chat/simplex-chat<br>a push of a v* tag | always |
+  | a push to master, master-914 or stable in simplex-chat/simplex-chat<br>a push of a v* tag | always |
   | the merge queue | with a change of the core globs |
   | a pull request ready for review, and later pushes to it | with a change of these globs |
   | a dispatch | with the input `reproduce` |
+
+  On a push to master-914, maybe-release prints no `haskell`, so only release-cli builds the core, and in a fork no job does.
 
 #### badge-web
 

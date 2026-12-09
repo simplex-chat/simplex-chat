@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - master-914
       - stable
     tags:
       - "v*"
@@ -141,7 +142,7 @@ jobs:
               python3 scripts/ci/packages_release.py changes "$base"
               ;;
             *)
-              echo "haskell=true"
+              [ "$GITHUB_REF" = refs/heads/master-914 ] || echo "haskell=true"
               if [ -n "$release_branch" ]; then
                 echo "kotlin=true"
                 echo "ios=true"
@@ -867,7 +868,7 @@ jobs:
   build-linux-push:
     name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && github.event_name == 'push'
+    if: needs.maybe-release.outputs.reduced != 'true' && github.event_name == 'push' && needs.maybe-release.outputs.haskell == 'true'
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write

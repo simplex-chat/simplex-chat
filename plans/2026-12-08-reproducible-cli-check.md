@@ -13,15 +13,17 @@ A change of Dockerfile.build, cabal.project, build.yml, GHC or a dependency can 
 - Job `reproducible` compares the two builds and fails when the CLI or its deb differs.
 - The desktop packages are left out.
 - Both jobs run:
-  - on a push of master or stable in simplex-chat/simplex-chat, and of a tag;
+  - on a push of master, master-914 or stable in simplex-chat/simplex-chat, and of a tag;
   - in the merge queue, when the core is built;
   - on a pull request ready for review that changes Dockerfile.build, cabal.project, build.yml or scripts/desktop/build-cli-deb.sh (`BUILD_CHANGES["reproducible"]` of packages_release.py);
   - on a manual run with the input `reproduce`.
+- On a push of master-914, maybe-release prints no `haskell`, and build-linux-push requires it: only these jobs build the core.
 - all-ok needs both jobs.
 
 ```mermaid
 flowchart LR
-  M["maybe-release<br>reproducible: changed files"] --> F["release-cli, first<br>runner's disk"]
+  E["push of master, master-914 or stable<br>tag, merge queue building the core<br>ready pull request changing the build files<br>manual run with reproduce"] --> M["maybe-release<br>reproducible: changed files"]
+  M --> F["release-cli, first<br>runner's disk"]
   M --> A["release-cli, again<br>ext4, hash seed 5e1f0c2a"]
   F --> R["reproducible<br>sha256 of the CLI and its deb"]
   A --> R
