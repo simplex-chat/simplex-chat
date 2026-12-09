@@ -273,6 +273,17 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Start app with OpenGL on Debian 13
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          mkdir -p "$RUNNER_TEMP/opengl-test"
+          docker run --rm \
+            -v "$PWD/apps/multiplatform/release/main/app/simplex:/app:ro" \
+            -v "$PWD/scripts/ci/desktop-linux:/scripts:ro" \
+            -v "$RUNNER_TEMP/opengl-test:/out" \
+            debian:trixie /scripts/opengl-test.sh /app /out
+
       - name: Run desktop tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: apps/multiplatform
@@ -309,6 +320,15 @@ jobs:
         with:
           name: desktop-smoke-test
           path: ${{ runner.temp }}/smoke-test
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Upload OpenGL test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-opengl-test
+          path: ${{ runner.temp }}/opengl-test
           retention-days: 3
           if-no-files-found: warn
 
