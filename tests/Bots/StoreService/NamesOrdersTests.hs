@@ -239,7 +239,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "answers 503 for a name invoice while names are off, cancelling nothing" testNamesOff
     it "makes a name invoice with a names provider and a badge invoice with a badges provider, and refuses a name order without a names provider while badges sell" testOrdersUseTheirProductsProviders
   describe "payment methods" $ do
-    it "answers names.methods in the config, recorded for the page, without the method of a failed invoice call until a later check reports it" testConfigMethods
+    it "answers names.methods in the config, recorded for the page with the names Stripe account's publishable key and codes only, without the method of a failed invoice call until a later check reports it" testConfigMethods
     it "lists the methods that the providers' checks report, without those of a failed check or of an invoice call failed during the check, and the methods of a provider that refuses the check, alerting the group once" testMethodChecks
   describe "codes only" $ do
     it "answers a name invoice 403 codes_only after its format and signature checks, reaching no provider and writing nothing" testInvoiceCodesOnly
@@ -2201,7 +2201,7 @@ testBadgeCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx@Ct
 
 testConfigMethods :: IO ()
 testConfigMethods = withOrdersVia refusingCard $ \ctx@Ctx {cClient, cStub, cOrders = OrdersEnv {oeMethods}} -> do
-  webGet cClient "/api/config" >>= responseFixture "config"
+  withSettings (\cfg -> cfg {nStripe = Just namesTestStripe}) ctx $ \Ctx {cClient = cardClient} -> webGet cardClient "/api/config" >>= responseFixture "config"
   withSettings codesOnly ctx $ \Ctx {cClient = codesClient} -> webGet codesClient "/api/config" >>= responseFixture "config-codes-only"
   let methodsShown = configMethods . responseBody <$> webGet cClient "/api/config"
   methodsShown `shouldReturn` Just ["btc", "xmr", "card"]

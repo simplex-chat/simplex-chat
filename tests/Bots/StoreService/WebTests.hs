@@ -45,6 +45,7 @@ module Bots.StoreService.WebTests
     answerFixture,
     stableRegistration,
     siteConfigJson,
+    namesTestStripe,
     rcv,
     bounded,
     blockedInSTM,

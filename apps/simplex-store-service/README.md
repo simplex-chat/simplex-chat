@@ -1406,7 +1406,24 @@ the startup log line `btcpay: store <id> has enabled …` names BTC-CHAIN and XM
 After a failed call to create a name invoice, its method is unlisted until the end of the first check
 that starts after the failure. Each change is logged: `payments: btc is unavailable: <reason>` and
 `payments: btc is unavailable until the next check, after a failed invoice call` as warnings, and
-`payments: btc is available again` at note.
+`payments: btc is available again` at note. The first BTCPay check after the start, and each one whose
+facts differ from the last logged, logs at note what each BTCPay method's decision read, as `btcpay:
+the method check reads BTC-CHAIN: enabled true, available true, synced absent, listed; XMR-CHAIN: …`.
+
+The BTCPay answers of the tests (`test-fixtures/btcpay/store-payment-methods.json` and
+`server-info.json`) are written from BTCPay v2.4.5's and the Monero plugin v1.4.0's source, not
+recorded. Before the first deploy with the method check, with the production key of `[names_btcpay]`:
+
+1. Read both answers:
+   ```sh
+   curl -fsS -H "Authorization: token $KEY" "$HOST/api/v1/stores/$STORE/payment-methods?onlyEnabled=true"
+   curl -fsS -H "Authorization: token $KEY" "$HOST/api/v1/server/info"
+   ```
+2. Compare them with the fixtures' `response`: each method's `paymentMethodId` and `enabled`, and in
+   `syncStatus` each entry's `paymentMethodId`, `available` and, for XMR-CHAIN, `summary.synced`.
+3. Replace each fixture's `response` with the recorded body and its `_fixture` line with where and
+   when it was recorded, and run the BTCPay tests (`/badge btcpay adapter/`).
+4. After the deploy, read the `btcpay: the method check reads …` line: both methods must be listed.
 
 The page shows a change at most about 65 seconds after it: 15 seconds between checks, up to 20
 seconds for a check whose BTCPay calls time out after 10 seconds each, and 30 seconds between the

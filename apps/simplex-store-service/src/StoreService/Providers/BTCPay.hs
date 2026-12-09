@@ -48,7 +48,7 @@ import StoreService.Providers
     WebhookEvent (..),
   )
 import Control.Logger.Simple (logError, logNote, logWarn)
-import Control.Monad (unless, (<=<))
+import Control.Monad (unless, when, (<=<))
 import Crypto.Hash (Digest, SHA256)
 import Crypto.MAC.HMAC (HMAC, hmac, hmacGetDigest)
 import qualified Data.Aeson as J
@@ -61,6 +61,7 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as B8
 import qualified Data.ByteString.Lazy as LB
 import Data.Char (toLower)
+import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Data.Int (Int64)
 import Data.List (find)
 import Data.Maybe (fromMaybe, mapMaybe)
@@ -281,16 +282,18 @@ data GStoreMethod = GStoreMethod {gsmId :: Text, gsmEnabled :: Bool}
 instance J.FromJSON GStoreMethod where
   parseJSON = J.withObject "store payment method" $ \o -> GStoreMethod <$> o J..: "paymentMethodId" <*> o J..:? "enabled" J..!= True
 
-newtype GServerInfo = GServerInfo {gsiSyncStatus :: [(Text, Bool)]}
+newtype GServerInfo = GServerInfo {gsiSyncStatus :: [GSyncStatus]}
+
+data GSyncStatus = GSyncStatus {gssMethodId :: Text, gssAvailable :: Bool, gssSynced :: Maybe Bool}
 
 instance J.FromJSON GServerInfo where
   parseJSON = J.withObject "server info" $ \o -> GServerInfo . mapMaybe (JT.parseMaybe syncStatus) . fromMaybe [] <$> o J..:? "syncStatus"
     where
       syncStatus = J.withObject "sync status" $ \s -> do
-        methodId <- s J..: "paymentMethodId"
-        available <- s J..: "available"
-        synced <- maybe (pure True) (J.withObject "summary" (\m -> m J..:? "synced" J..!= True)) =<< s J..:? "summary"
-        pure (methodId, available && synced)
+        gssMethodId <- s J..: "paymentMethodId"
+        gssAvailable <- s J..: "available"
+        gssSynced <- maybe (pure Nothing) (J.withObject "summary" (J..:? "synced")) =<< s J..:? "summary"
+        pure GSyncStatus {gssMethodId, gssAvailable, gssSynced}
 
 data GEvent = GEvent {geType :: Text, geInvoiceId :: Text}
   deriving (Show)
@@ -298,12 +301,13 @@ data GEvent = GEvent {geType :: Text, geInvoiceId :: Text}
 instance J.FromJSON GEvent where
   parseJSON = J.withObject "webhook event" $ \o -> GEvent <$> o J..: "type" <*> o J..: "invoiceId"
 
-data BTCPayEnv = BTCPayEnv {beCfg :: BTCPayConfig, beManager :: Manager}
+data BTCPayEnv = BTCPayEnv {beCfg :: BTCPayConfig, beManager :: Manager, beMethodFacts :: IORef [Text]}
 
 btcpayProvider :: BTCPayConfig -> IO Provider
 btcpayProvider cfg = do
   beManager <- newTlsManager
-  let env = BTCPayEnv {beCfg = cfg, beManager}
+  beMethodFacts <- newIORef []
+  let env = BTCPayEnv {beCfg = cfg, beManager, beMethodFacts}
   logStoreMethods env
   pure
     Provider
@@ -348,20 +352,29 @@ logStoreMethods env@BTCPayEnv {beCfg} =
             <> ", which the store has not enabled; every checkout on those will be refused"
 
 enabledMethods :: BTCPayEnv -> IO (Either ProviderError [Text])
-enabledMethods env = (>>= fmap (map gsmId . filter gsmEnabled) . decodeAnswer what) <$> greenfield env what methodGet ["payment-methods"] [("onlyEnabled", Just "true")] Nothing
+enabledMethods env = fmap (map gsmId . filter gsmEnabled) <$> storeMethods env
+
+storeMethods :: BTCPayEnv -> IO (Either ProviderError [GStoreMethod])
+storeMethods env = (>>= decodeAnswer what) <$> greenfield env what methodGet ["payment-methods"] [("onlyEnabled", Just "true")] Nothing
   where
     what = "read store payment methods"
 
 methodsNow :: BTCPayEnv -> IO (Either ProviderError [ServicePaymentMethod])
-methodsNow env = do
-  enabled <- enabledMethods env
+methodsNow env@BTCPayEnv {beMethodFacts} = do
+  stored <- storeMethods env
   synced <- (>>= decodeAnswer what) <$> greenfieldAt env what methodGet ["server", "info"] [] Nothing
-  pure $ do
-    ids <- enabled
-    GServerInfo {gsiSyncStatus} <- synced
-    pure [SPMCrypto cc | (methodId, cc) <- methodCurrencies, methodId `elem` ids, lookup methodId gsiSyncStatus /= Just False]
+  case (,) <$> stored <*> synced of
+    Left e -> pure $ Left e
+    Right (methods, GServerInfo {gsiSyncStatus}) -> do
+      let checked = [(methodId, cc, gsmEnabled <$> find ((== methodId) . gsmId) methods, find ((== methodId) . gssMethodId) gsiSyncStatus) | (methodId, cc) <- methodCurrencies]
+          listed (_, _, enabled, status) = enabled == Just True && all (\GSyncStatus {gssAvailable, gssSynced} -> gssAvailable && gssSynced /= Just False) status
+          facts = [methodId <> ": enabled " <> fact enabled <> ", available " <> fact (gssAvailable <$> status) <> ", synced " <> fact (gssSynced =<< status) <> if listed c then ", listed" else ", unlisted" | c@(methodId, _, enabled, status) <- checked]
+      changed <- atomicModifyIORef' beMethodFacts $ \was -> (facts, was /= facts)
+      when changed $ logNote ("btcpay: the method check reads " <> T.intercalate "; " facts)
+      pure $ Right [SPMCrypto cc | c@(_, cc, _, _) <- checked, listed c]
   where
     what = "read server info"
+    fact = maybe "absent" (T.toLower . tshow)
 
 createInvoice :: BTCPayEnv -> ServicePaymentMethod -> OrderDraft -> IO (Either ProviderError ProviderInvoice)
 createInvoice env@BTCPayEnv {beCfg} spm OrderDraft {odAmount, odCurrency, odReference} =
