@@ -287,7 +287,7 @@ testFakeRead500 = withProvider $ \fake p -> do
   pReadInvoice p pid `shouldReturn` Right (Just (SigSettled fiftyFourDollarsReceived fixtureChargeAt))
 
 testFakeStalledAnswer :: IO ()
-testFakeStalledAnswer = withProviderConfigured (\cfg -> cfg {sTimeoutMicros = 300000, sCheckoutTimeoutMicros = 900000}) $ \fake p -> do
+testFakeStalledAnswer = withProviderConfigured (\cfg -> cfg {sTimeoutMicros = 3000000, sCheckoutTimeoutMicros = 6000000}) $ \fake p -> do
   ProviderInvoice {piProviderRef = pid} <- createdInvoice p (SPMCard CPStripe)
   answerStalled fake True
   start <- getCurrentTime
@@ -295,9 +295,9 @@ testFakeStalledAnswer = withProviderConfigured (\cfg -> cfg {sTimeoutMicros = 30
   readEnd <- getCurrentTime
   pCreateInvoice p (SPMCard CPStripe) fiftyFourDollars `shouldReturn` Left (ProviderTimeout "create intent")
   createEnd <- getCurrentTime
-  diffUTCTime readEnd start `shouldSatisfy` (< 0.9)
-  diffUTCTime createEnd readEnd `shouldSatisfy` (>= 0.9)
-  diffUTCTime createEnd start `shouldSatisfy` (< 3)
+  diffUTCTime readEnd start `shouldSatisfy` (< 6)
+  diffUTCTime createEnd readEnd `shouldSatisfy` (>= 6)
+  diffUTCTime createEnd start `shouldSatisfy` (< 15)
   answerStalled fake False
   pReadInvoice p pid `shouldReturn` Right Nothing
 

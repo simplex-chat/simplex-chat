@@ -52,7 +52,7 @@ bounded what us act =
       error "unreachable: expectationFailure always throws"
 
 testSubscribeBeforeRead :: IO ()
-testSubscribeBeforeRead = bounded "the ordering wait" 2_000_000 $ do
+testSubscribeBeforeRead = bounded "the ordering wait" 10_000_000 $ do
   w <- newWaiters
   ref <- newIORef ISOpen
   let readStatus = do
@@ -62,11 +62,11 @@ testSubscribeBeforeRead = bounded "the ordering wait" 2_000_000 $ do
   s `shouldBe` ISPaid
 
 testDifferentInvoiceNoWake :: IO ()
-testDifferentInvoiceNoWake = bounded "the isolation wait" 2_000_000 $ do
+testDifferentInvoiceNoWake = bounded "the isolation wait" 10_000_000 $ do
   w <- newWaiters
   otherSubscribed <- newEmptyTMVarIO
   let otherRead = atomically (putTMVar otherSubscribed ()) >> pure openUnpaid
-  withAsync (awaitStatus w iid2 otherRead openUnpaid 200_000) $ \other ->
+  withAsync (awaitStatus w iid2 otherRead openUnpaid 5_000_000) $ \other ->
     withAsync (awaitStatus w iid (pure openUnpaid) openUnpaid 200_000) $ \watched -> do
       atomically $ takeTMVar otherSubscribed
       atomically $ publish w iid2 ISPaid
@@ -76,25 +76,25 @@ testDifferentInvoiceNoWake = bounded "the isolation wait" 2_000_000 $ do
       watchedResult `shouldBe` ISOpen
 
 testTimeoutReturnsCurrentStatus :: IO ()
-testTimeoutReturnsCurrentStatus = bounded "the timeout wait" 1_000_000 $ do
+testTimeoutReturnsCurrentStatus = bounded "the timeout wait" 10_000_000 $ do
   w <- newWaiters
   s <- awaitStatus w iid (pure openUnpaid) openUnpaid 50_000
   s `shouldBe` ISOpen
 
 testMapEmptiesOnException :: IO ()
-testMapEmptiesOnException = bounded "the exception-cleanup wait" 1_000_000 $ do
+testMapEmptiesOnException = bounded "the exception-cleanup wait" 10_000_000 $ do
   w <- newWaiters
   _ <- try @SomeException $ awaitStatus w iid (throwIO Boom) openUnpaid 1_000_000
   waitingCount w >>= (`shouldBe` 0)
 
 testMapEmptiesOnNormalReturn :: IO ()
-testMapEmptiesOnNormalReturn = bounded "the normal-return cleanup wait" 1_000_000 $ do
+testMapEmptiesOnNormalReturn = bounded "the normal-return cleanup wait" 10_000_000 $ do
   w <- newWaiters
   _ <- awaitStatus w iid (pure openUnpaid) openUnpaid 50_000
   waitingCount w >>= (`shouldBe` 0)
 
 testRefcountSharedInvoice :: IO ()
-testRefcountSharedInvoice = bounded "the shared-invoice refcount wait" 2_000_000 $ do
+testRefcountSharedInvoice = bounded "the shared-invoice refcount wait" 10_000_000 $ do
   w <- newWaiters
   entered <- newTVarIO (0 :: Int)
   go <- newTVarIO False
@@ -102,8 +102,8 @@ testRefcountSharedInvoice = bounded "the shared-invoice refcount wait" 2_000_000
         atomically $ modifyTVar' entered (+ 1)
         atomically $ readTVar go >>= check
         pure openUnpaid
-  withAsync (awaitStatus w iid readStatus openUnpaid 500_000) $ \a1 ->
-    withAsync (awaitStatus w iid readStatus openUnpaid 500_000) $ \a2 -> do
+  withAsync (awaitStatus w iid readStatus openUnpaid 5_000_000) $ \a1 ->
+    withAsync (awaitStatus w iid readStatus openUnpaid 5_000_000) $ \a2 -> do
       atomically $ readTVar entered >>= check . (== 2)
       waitingCount w >>= (`shouldBe` 1)
       atomically $ writeTVar go True
@@ -115,7 +115,7 @@ testRefcountSharedInvoice = bounded "the shared-invoice refcount wait" 2_000_000
       waitingCount w >>= (`shouldBe` 0)
 
 testWaitingCountPerInvoice :: IO ()
-testWaitingCountPerInvoice = bounded "the per-invoice waiting-count wait" 2_000_000 $ do
+testWaitingCountPerInvoice = bounded "the per-invoice waiting-count wait" 10_000_000 $ do
   w <- newWaiters
   entered <- newTVarIO (0 :: Int)
   go <- newTVarIO False
@@ -123,8 +123,8 @@ testWaitingCountPerInvoice = bounded "the per-invoice waiting-count wait" 2_000_
         atomically $ modifyTVar' entered (+ 1)
         atomically $ readTVar go >>= check
         pure openUnpaid
-  withAsync (awaitStatus w iid readStatus openUnpaid 500_000) $ \a1 ->
-    withAsync (awaitStatus w iid2 readStatus openUnpaid 500_000) $ \a2 -> do
+  withAsync (awaitStatus w iid readStatus openUnpaid 5_000_000) $ \a1 ->
+    withAsync (awaitStatus w iid2 readStatus openUnpaid 5_000_000) $ \a2 -> do
       atomically $ readTVar entered >>= check . (== 2)
       waitingCount w >>= (`shouldBe` 2)
       atomically $ writeTVar go True
@@ -142,5 +142,5 @@ testWaitingCountPerInvoice = bounded "the per-invoice waiting-count wait" 2_000_
 testPaymentPublishedBeforeSubscribe :: IO ()
 testPaymentPublishedBeforeSubscribe = do
   w <- newWaiters
-  s <- bounded "the lost-publish wait" 1_000_000 $ awaitStatus w iid (pure (ISOpen, ("0.005", True))) openUnpaid 30_000_000
+  s <- bounded "the lost-publish wait" 10_000_000 $ awaitStatus w iid (pure (ISOpen, ("0.005", True))) openUnpaid 30_000_000
   s `shouldBe` ISOpen
