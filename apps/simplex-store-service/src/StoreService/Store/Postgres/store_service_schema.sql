@@ -218,7 +218,6 @@ CREATE TABLE test_store_service_schema.sx_badge_service_name_balances (
 CREATE TABLE test_store_service_schema.sx_badge_service_name_checks (
     wallet bytea NOT NULL,
     label text NOT NULL,
-    declaration_version integer NOT NULL,
     sanctions_read_at timestamp with time zone,
     checked_at timestamp with time zone NOT NULL
 );
@@ -385,8 +384,7 @@ CREATE TABLE test_store_service_schema.sx_badge_service_name_registrations (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     tester_opens_at timestamp with time zone,
-    sanctions_read_at timestamp with time zone,
-    declaration_version integer
+    sanctions_read_at timestamp with time zone
 );
 
 
@@ -549,7 +547,7 @@ ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_balances
 
 
 ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_checks
-    ADD CONSTRAINT sx_badge_service_name_checks_pkey PRIMARY KEY (wallet, label, declaration_version);
+    ADD CONSTRAINT sx_badge_service_name_checks_pkey PRIMARY KEY (wallet, label);
 
 
 

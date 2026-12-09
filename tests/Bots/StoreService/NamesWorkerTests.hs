@@ -1344,7 +1344,7 @@ testNameCheckAlert = withWorker $ \W {wCtx = ctx@Ctx {cStore, cOrders}, wSender}
   alerted <- newTVarIO False
   let checked labels = do
         now <- nowOf ctx
-        withTransaction cStore $ \db -> forM_ labels $ \label -> recordNameCheck db ownerA label (DeclarationVersion 1) Nothing now
+        withTransaction cStore $ \db -> forM_ labels $ \label -> recordNameCheck db ownerA label Nothing now
       over = "names: 3 name checks of the dApp were first recorded in the last 24 hours, more than [names] name_checks_per_day, 2"
   checked ["alicebakery", "bobsbakery"]
   alertNameChecks worker alerted

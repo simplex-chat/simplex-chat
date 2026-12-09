@@ -9,9 +9,6 @@
   <circle cx="96" cy="196" r="10" fill="#3889ff"/>
   <path d="M91 196 l4 4 l7 -8" stroke="#ffffff" stroke-width="2" fill="none"/>
   <text x="116" y="201" font-size="13" font-weight="600" fill="#1e1e1e">I accept the SimpleX general terms</text>
-  <circle cx="96" cy="240" r="10" fill="#3889ff"/>
-  <path d="M91 240 l4 4 l7 -8" stroke="#ffffff" stroke-width="2" fill="none"/>
-  <text x="116" y="245" font-size="13" fill="#1e1e1e">I confirm that <tspan fill="#3889ff" text-decoration="underline">sanctions</tspan> don't apply to me.</text>
   <rect x="64" y="272" width="512" height="56" rx="28" fill="#ffffff" stroke="#e4e4e4"/>
   <circle cx="92" cy="300" r="16" fill="#9b9ba7"/>
   <rect x="85" y="299" width="14" height="2" fill="#ffffff"/>

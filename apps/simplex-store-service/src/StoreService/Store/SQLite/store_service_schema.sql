@@ -227,7 +227,6 @@ CREATE TABLE sx_badge_service_name_registrations(
   updated_at TEXT NOT NULL,
   tester_opens_at TEXT,
   sanctions_read_at TEXT,
-  declaration_version INTEGER,
   UNIQUE(registration_id)
 ) STRICT;
 CREATE TABLE sx_badge_service_name_balances(
@@ -306,10 +305,9 @@ CREATE TABLE sx_badge_service_name_sale(sale_on INTEGER NOT NULL) STRICT;
 CREATE TABLE sx_badge_service_name_checks(
   wallet BLOB NOT NULL,
   label TEXT NOT NULL,
-  declaration_version INTEGER NOT NULL,
   sanctions_read_at TEXT,
   checked_at TEXT NOT NULL,
-  PRIMARY KEY(wallet, label, declaration_version)
+  PRIMARY KEY(wallet, label)
 ) STRICT;
 CREATE INDEX sx_badge_service_idx_payments_invoice ON sx_badge_service_payments(
   invoice_id

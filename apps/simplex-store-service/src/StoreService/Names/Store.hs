@@ -1,6 +1,4 @@
 {-# LANGUAGE CPP #-}
-{-# LANGUAGE DerivingStrategies #-}
-{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -28,7 +26,6 @@ module StoreService.Names.Store
     paymentInvoice,
     NameReveal (..),
     NameRegistrationOrder (..),
-    DeclarationVersion (..),
     NewRegistration (..),
     PaidOrder (..),
     CodeInsertRefused (..),
@@ -157,10 +154,9 @@ where
 import qualified Control.Exception as E
 import Control.Monad (when)
 import Data.Aeson (ToJSON (toJSON))
-import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import Data.ByteString (ByteString)
-import Data.Int (Int32, Int64)
+import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (isJust, isNothing, listToMaybe)
@@ -411,17 +407,9 @@ data NameRegistrationOrder = NameRegistrationOrder
     nrReadAt :: UTCTime,
     nrSettledAt :: Maybe UTCTime,
     nrSelectedAt :: Maybe UTCTime,
-    nrLastAttempt :: Maybe NameAttempt,
-    nrDeclaration :: Maybe DeclarationVersion
+    nrLastAttempt :: Maybe NameAttempt
   }
   deriving (Eq, Show)
-
-newtype DeclarationVersion = DeclarationVersion Int32
-  deriving (Eq, Show)
-  deriving newtype (FromField, ToField, ToJSON)
-
-instance J.FromJSON DeclarationVersion where
-  parseJSON v = J.parseJSON v >>= \n -> if n >= 1 then pure $ DeclarationVersion n else fail "a declaration version below 1"
 
 data NewRegistration = NewRegistration
   { nrgId :: RegistrationId,
@@ -430,8 +418,7 @@ data NewRegistration = NewRegistration
     nrgReveal :: NameReveal,
     nrgYears :: Int,
     nrgOrderHash :: OrderHash,
-    nrgListsAt :: Maybe UTCTime,
-    nrgDeclaration :: DeclarationVersion
+    nrgListsAt :: Maybe UTCTime
   }
 
 -- | The invoice row is inserted by the caller, in the same transaction and before the registration.
@@ -824,9 +811,9 @@ createWaitingRegistration db new method price testerOpens =
   insertRegistration db new PWaiting price (Just method) Nothing (methodDisputeDays method) testerOpens
 
 rechooseWaiting :: DB.Connection -> NameRegistrationOrder -> NewRegistration -> ServicePaymentMethod -> UTCTime -> IO VersionWrite
-rechooseWaiting db r@NameRegistrationOrder {nrId = RegistrationId rid} NewRegistration {nrgOrder, nrgReveal, nrgOrderHash, nrgListsAt, nrgDeclaration} method now =
+rechooseWaiting db r@NameRegistrationOrder {nrId = RegistrationId rid} NewRegistration {nrgOrder, nrgReveal, nrgOrderHash, nrgListsAt} method now =
   updateRegistration db r {nrDuration = ofDuration, nrCommitment = ofCommitment, nrSealed = ofSealed, nrReveal = Just nrgReveal} now >>= \case
-    w@(Written _) -> w <$ DB.execute db (mkQuery "UPDATE @name_registrations SET method = ?, dispute_days = ?, order_hash = ?, sanctions_read_at = ?, declaration_version = ? WHERE registration_id = ?") (method, unDisputeDays $ methodDisputeDays method, nrgOrderHash, nrgListsAt, nrgDeclaration, rid)
+    w@(Written _) -> w <$ DB.execute db (mkQuery "UPDATE @name_registrations SET method = ?, dispute_days = ?, order_hash = ?, sanctions_read_at = ? WHERE registration_id = ?") (method, unDisputeDays $ methodDisputeDays method, nrgOrderHash, nrgListsAt, rid)
     w -> pure w
   where
     OrderFields {ofDuration, ofCommitment, ofSealed} = nrgOrder
@@ -855,7 +842,7 @@ createCodeRegistration db new@NewRegistration {nrgId = regId} PrepaidCode {pcId}
 
 -- | False when the registration would be a second live one for its commitment, or for its owner and label hash.
 insertRegistration :: DB.Connection -> NewRegistration -> NamePhase -> USDCents -> Maybe ServicePaymentMethod -> Maybe CodeId -> DisputeDays -> Maybe UTCTime -> UTCTime -> IO Bool
-insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal, nrgYears, nrgOrderHash, nrgListsAt, nrgDeclaration} phase price method codeId days testerOpens now =
+insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal, nrgYears, nrgOrderHash, nrgListsAt} phase price method codeId days testerOpens now =
   (> 0)
     <$> executeChanging
       db
@@ -863,15 +850,15 @@ insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrg
           [sql|
         INSERT INTO @name_registrations
           (registration_id, version, label_hash, length, duration, owner, commitment, sealed, phase, years,
-           price, method, name_prepaid_code_id, dispute_days, live, order_hash, created_at, updated_at, agreed_terms, settled_at, selected_at, read_at, tester_opens_at, sanctions_read_at, declaration_version,
+           price, method, name_prepaid_code_id, dispute_days, live, order_hash, created_at, updated_at, agreed_terms, settled_at, selected_at, read_at, tester_opens_at, sanctions_read_at,
            label, secret, contact_link, channel_link, intent_nonce, intent_deadline, intent_signature, accept_terms, accept_nonce, accept_signature)
-        VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?)
+        VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT DO NOTHING
       |]
       )
       ( (rid, initialVersion, ofLabelHash, nameLengthInt ofLength, int64 ofDuration, nrgOwner, ofCommitment, ofSealed, phase, nrgYears)
           :. (price, method, codeId, unDisputeDays days, BI True, nrgOrderHash, now, now)
-          :. (ofAgreedTerms, placedAt, placedAt, now, testerOpens, nrgListsAt, nrgDeclaration)
+          :. (ofAgreedTerms, placedAt, placedAt, now, testerOpens, nrgListsAt)
           :. revealRow (Just nrgReveal)
       )
   where
@@ -886,7 +873,7 @@ registrationColumns =
       r.intent_signature, r.commit_tx, r.commit_block, r.register_tx, r.reveal_after, r.reveal_before, r.expires_at, r.registered_at, r.failed_at, r.fail_reason,
       r.taken_at, r.closed_by, r.order_hash, r.created_at, r.updated_at, r.agreed_terms, r.accept_terms,
       r.accept_nonce, r.accept_signature, r.read_at, r.settled_at, r.selected_at, r.last_attempt_tx, r.last_attempt_stage, r.last_attempt_reason, r.last_attempt_at,
-      r.dispute_days, r.dispute_until, r.declaration_version
+      r.dispute_days, r.dispute_until
   |]
 
 registrationFrom :: Query
@@ -907,7 +894,7 @@ type RegistrationRow =
     :. (Maybe RecoverableSignature, Maybe TxHash, Maybe Int64, Maybe TxHash, Maybe Int64, Maybe Int64, Maybe Int64, Maybe UTCTime, Maybe UTCTime, Maybe FailReason)
     :. (Maybe UTCTime, Maybe InvoiceClose, OrderHash, UTCTime, UTCTime, AgreedTerms, Maybe TermsHash)
     :. (Maybe Int64, Maybe RecoverableSignature, UTCTime, Maybe UTCTime, Maybe UTCTime, Maybe RegistrationTx, Maybe AttemptStage, Maybe Text, Maybe UTCTime)
-    :. (Int, Maybe Int64, Maybe DeclarationVersion)
+    :. (Int, Maybe Int64)
 
 toRegistration :: RegistrationRow -> Either Text NameRegistrationOrder
 toRegistration
@@ -916,7 +903,7 @@ toRegistration
       :. (signature_, commitTx, commitBlock, registerTx, revealAfter, revealBefore, expiresAt, registeredAt, failedAt, failReason)
       :. (takenAt, closedBy, nrOrderHash, nrCreatedAt, nrUpdatedAt, nrAgreedTerms, acceptTerms_)
       :. (acceptNonce_, acceptSignature_, nrReadAt, nrSettledAt, nrSelectedAt, attemptTx_, attemptStage_, attemptReason_, attemptAt_)
-      :. (days, disputeUntil, nrDeclaration)
+      :. (days, disputeUntil)
     ) = do
     nrLength <- note ("name_registrations.length: " <> rid) $ nameLength len
     nrDisputeDays <- note ("name_registrations.dispute_days: " <> rid) $ mkDisputeDays days
@@ -991,8 +978,7 @@ toRegistration
           nrReadAt,
           nrSettledAt,
           nrSelectedAt,
-          nrLastAttempt,
-          nrDeclaration
+          nrLastAttempt
         }
 
 getRegistration :: DB.Connection -> RegistrationId -> IO (Maybe NameRegistrationOrder)
@@ -1157,8 +1143,8 @@ revealRow rv =
 
 -- | A name selected for the order, with the terms agreed for it and its reveal: queued with the transactions, reveal times and failed attempts cleared,
 -- its month and 3-hour alert counted from the selection. The order hash stays the original order's, so a resend of that order still finds it.
-selectRegistration :: DB.Connection -> NameRegistrationOrder -> OrderFields -> NameReveal -> DeclarationVersion -> UTCTime -> IO VersionWrite
-selectRegistration db r@NameRegistrationOrder {nrId = RegistrationId rid} OrderFields {ofLabelHash, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} reveal declaration now =
+selectRegistration :: DB.Connection -> NameRegistrationOrder -> OrderFields -> NameReveal -> UTCTime -> IO VersionWrite
+selectRegistration db r@NameRegistrationOrder {nrId = RegistrationId rid} OrderFields {ofLabelHash, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} reveal now =
   updateRegistration
     db
     r
@@ -1174,7 +1160,7 @@ selectRegistration db r@NameRegistrationOrder {nrId = RegistrationId rid} OrderF
       }
     now
     >>= \case
-      w@(Written _) -> w <$ DB.execute db (mkQuery "UPDATE @name_registrations SET failed_dry_runs = 0, failed_sends = 0, last_attempt_tx = NULL, last_attempt_stage = NULL, last_attempt_reason = NULL, last_attempt_at = NULL, selected_at = ?, unregistered_alerted_at = NULL, declaration_version = ? WHERE registration_id = ?") (now, declaration, rid)
+      w@(Written _) -> w <$ DB.execute db (mkQuery "UPDATE @name_registrations SET failed_dry_runs = 0, failed_sends = 0, last_attempt_tx = NULL, last_attempt_stage = NULL, last_attempt_reason = NULL, last_attempt_at = NULL, selected_at = ?, unregistered_alerted_at = NULL WHERE registration_id = ?") (now, rid)
       w -> pure w
 
 -- | Newest first: findLimit of them, then every older one holding a balance above 0, since a balance never expires.
@@ -1228,17 +1214,17 @@ labelHolder db lh =
   maybeFirstRow (RegistrationId . fromOnly) $
     DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE label_hash = ? AND live = 1 AND phase NOT IN (?,?) LIMIT 1") (lh, PWaiting, PUnpaid)
 
-recordNameCheck :: DB.Connection -> Address -> Text -> DeclarationVersion -> Maybe UTCTime -> UTCTime -> IO ()
-recordNameCheck db wallet label declaration listsAt now =
+recordNameCheck :: DB.Connection -> Address -> Text -> Maybe UTCTime -> UTCTime -> IO ()
+recordNameCheck db wallet label listsAt now =
   DB.execute
     db
     ( prefixQuery
         [sql|
-      INSERT INTO @name_checks (wallet, label, declaration_version, sanctions_read_at, checked_at) VALUES (?,?,?,?,?)
-      ON CONFLICT (wallet, label, declaration_version) DO UPDATE SET sanctions_read_at = excluded.sanctions_read_at
+      INSERT INTO @name_checks (wallet, label, sanctions_read_at, checked_at) VALUES (?,?,?,?)
+      ON CONFLICT (wallet, label) DO UPDATE SET sanctions_read_at = excluded.sanctions_read_at
     |]
     )
-    (wallet, label, declaration, listsAt, now)
+    (wallet, label, listsAt, now)
 
 nameChecksSince :: DB.Connection -> UTCTime -> IO Int
 nameChecksSince db since = maybeFirstRow' 0 fromOnly (DB.query db (mkQuery "SELECT COUNT(*) FROM @name_checks WHERE checked_at >= ?") (Only since))

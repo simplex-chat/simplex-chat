@@ -270,7 +270,7 @@ testNamesCounts = withServiceStore $ \st -> do
     settleRecordEdit db mined (EOApplied Nothing) `shouldReturn` True
   withTransaction st $ \db -> forM_ [("c1", 2), ("rg", 1), ("f", 0), ("me", -1)] $ \(rid, minute) -> setSettledAt db (RegistrationId rid) (at minute)
   withTransaction st $ \db -> forM_ [(ownerA, "alicebakery"), (ownerA, "bobsbakery"), (ownerB, "alicebakery"), (ownerA, "alicebakery")] $ \(owner, label) ->
-    recordNameCheck db owner label (DeclarationVersion 1) Nothing t0
+    recordNameCheck db owner label Nothing t0
   counts <- withTransaction st namesCounts
   typedSamples (namesText fakeMaxFeePerGas counts noChainRead PassTimes {ptMonthPass = at 10, ptCreditPass = at 11, ptEndedPass = at 12})
     `shouldBe` [ "simplex_store_names_orders{phase=\"waiting\"} 0",

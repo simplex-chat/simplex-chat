@@ -63,7 +63,7 @@ namesStoreTests = describe "StoreService names: store" $ do
     it "is equal for the same order fields, and differs when any one field differs" testOrderHashFields
     it "keeps field boundaries, so moving a byte between two fields changes it" testOrderHashBoundaries
   describe "registrations" $ do
-    it "creates a paid order unpaid and live at version 1, linked to its invoice, with its reveal and the version of the sanctions restrictions confirmed, and reads a row without one as none" testCreatePaid
+    it "creates a paid order unpaid and live at version 1, linked to its invoice, with its reveal" testCreatePaid
     it "creates a code order queued with its code reserved" testCreateCode
     it "stores the dispute days of the order's payment: card 120, crypto and prepaid codes 14" testOrderDays
     it "refuses a second live order for one owner and label hash, or for one commitment" testLiveUnique
@@ -79,7 +79,7 @@ namesStoreTests = describe "StoreService names: store" $ do
     it "refuses to queue a closed order, also when a newer live order holds its name" testLatePayment
     it "queues a settled order in a savepoint, and answers Nothing when another order holds its name, so the same transaction writes it taken" testQueueSettledHeld
     it "refuses a write that would meet another live order, writing nothing" testWriteMeetsLiveOrder
-    it "writes a name selected, with its fields, reveal and version of the sanctions restrictions, clearing the transactions, reveal times and failed attempts, its month counted from the selection" testSelectRegistration
+    it "writes a name selected, with its fields and reveal, clearing the transactions, reveal times and failed attempts, its month counted from the selection" testSelectRegistration
     it "finds registrations made in the same second, and an exact resend's newest order, newest first, and orders the rest by their id" testSameSecondOrder
     it "names the order holding a label from queued to registering and failed, one at a time, and none for an unpaid, taken or registered one" testLabelRegistering
     it "lists the registrations a worker moves on" testActive
@@ -133,7 +133,7 @@ order label n =
     }
 
 newReg :: Text -> Address -> OrderFields -> NewRegistration
-newReg rid nrgOwner nrgOrder = NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal = reveal, nrgYears = twoYears, nrgOrderHash = orderHash nrgOwner nrgOrder (OTInvoice btc price), nrgListsAt = Nothing, nrgDeclaration = DeclarationVersion 1}
+newReg rid nrgOwner nrgOrder = NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal = reveal, nrgYears = twoYears, nrgOrderHash = orderHash nrgOwner nrgOrder (OTInvoice btc price), nrgListsAt = Nothing}
 
 btc :: ServicePaymentMethod
 btc = SPMCrypto CCBtc
@@ -207,7 +207,7 @@ testNamesDownUp :: IO ()
 testNamesDownUp = withServiceStore $ \st -> do
   let names = dropWhile ((/= "20261013_names") . name) storeServiceSchemaMigrations
       badgeColumns = mapM (fmap sort . columnsOf st) badgeTables
-  map name names `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening", "20261208_declaration", "20261209_name_checks"]
+  map name names `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening", "20261209_name_checks"]
   seedBadgePrice st "price1"
   createInvoiceRows st sampleInvoice `shouldReturn` Right ()
   let NewInvoice {niInvoiceId = InvoiceId badgeInvoice, niProviderRef = badgeRef} = sampleInvoice
@@ -366,11 +366,8 @@ testCreatePaid = withServiceStore $ \st -> do
         nrReadAt = t0,
         nrSettledAt = Nothing,
         nrSelectedAt = Nothing,
-        nrLastAttempt = Nothing,
-        nrDeclaration = Just $ DeclarationVersion 1
+        nrLastAttempt = Nothing
       }
-  withTransaction st $ \db -> DB.execute_ db "UPDATE sx_badge_service_name_registrations SET declaration_version = NULL WHERE registration_id = 'r1'"
-  nrDeclaration <$> reg st "r1" `shouldReturn` Nothing
 
 testCreateCode :: IO ()
 testCreateCode = withServiceStore $ \st -> do
@@ -538,7 +535,7 @@ testLiveFollowsPhase = withServiceStore $ \st -> do
   step "r1" failedPhase True
   step "r1" (OTaken $ at 1) False
   r1 <- reg st "r1"
-  withTransaction st (\db -> selectRegistration db r1 (order "alicebakers" 4) reveal (DeclarationVersion 1) (at 2)) `shouldReturn` Written (nrVersion r1 + 1)
+  withTransaction st (\db -> selectRegistration db r1 (order "alicebakers" 4) reveal (at 2)) `shouldReturn` Written (nrVersion r1 + 1)
   orderLive <$> reg st "r1" `shouldReturn` True
   step "r2" (ORegistering commitFixture $ TxHash $ hashFixture 9) True
   step "r2" (OTaken $ at 1) False
@@ -601,7 +598,7 @@ testWriteMeetsLiveOrder = withServiceStore $ \st -> do
   r1 <- reg st "r1"
   write st r1 {nrPhase = OFailed (at 1) FRRegistryRefused} `shouldReturn` Written 2
   failed <- reg st "r1"
-  let select o = withTransaction st $ \db -> selectRegistration db failed o reveal (DeclarationVersion 1) (at 6)
+  let select o = withTransaction st $ \db -> selectRegistration db failed o reveal (at 6)
   select held {ofCommitment = hashFixture 4} `shouldReturn` LiveOrderExists
   r3 <- reg st "r3"
   select (order "carolsbakery" 5) {ofCommitment = nrCommitment r3} `shouldReturn` LiveOrderExists
@@ -626,7 +623,7 @@ testSelectRegistration = withServiceStore $ \st -> do
       failedSend = withTransaction st $ \db -> recordAttempt db (RegistrationId "r1") True attempt
   failedSend `shouldReturn` 1
   failedSend `shouldReturn` 2
-  withTransaction st (\db -> selectRegistration db failed {nrVersion = 2} o' selected (DeclarationVersion 2) (at 6)) `shouldReturn` Written 3
+  withTransaction st (\db -> selectRegistration db failed {nrVersion = 2} o' selected (at 6)) `shouldReturn` Written 3
   nrLastAttempt <$> reg st "r1" `shouldReturn` Nothing
   failedSend `shouldReturn` 1
   nrLastAttempt <$> reg st "r1" `shouldReturn` Just attempt
@@ -642,10 +639,9 @@ testSelectRegistration = withServiceStore $ \st -> do
         nrReveal = Just selected,
         nrUpdatedAt = at 6,
         nrSelectedAt = Just (at 6),
-        nrLastAttempt = Just attempt,
-        nrDeclaration = Just $ DeclarationVersion 2
+        nrLastAttempt = Just attempt
       }
-  withTransaction st (\db -> selectRegistration db failed {nrVersion = 2} o reveal (DeclarationVersion 1) (at 7)) `shouldReturn` VersionChanged
+  withTransaction st (\db -> selectRegistration db failed {nrVersion = 2} o reveal (at 7)) `shouldReturn` VersionChanged
 
 testSameSecondOrder :: IO ()
 testSameSecondOrder = withServiceStore $ \st -> do

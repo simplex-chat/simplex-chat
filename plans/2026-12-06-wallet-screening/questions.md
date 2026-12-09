@@ -30,9 +30,9 @@ Principles first, then details. Answered questions are entered in [2-decisions.m
 ## Q10. The record of a dApp sale
 
 - Open: what the service records of a registration in the dApp.
-- Around it: each sale records the time of the lists (R8); the service sees a dApp registration only as its checks; the daily check comes after the launch (D19).
+- Around it: each sale records the time of the lists (R8); the service sees a dApp registration only as its checks; the daily check comes after the launch (D19); the checks carry no declaration, as the restrictions go into the amended terms.
 - Options:
-  - ★ each check of an available, valid label for an owner that is not listed, once per owner, label and declaration version, with the lists' time of its last check and the time of its first check: the record exists before the registration, also for names never registered;
+  - ★ each check of an available, valid label for an owner that is not listed, once per owner and label, with the lists' time of its last check and the time of its first check: the record exists before the registration, also for names never registered;
   - no record until the daily check.
 
 ## Q11. A contract address listed for another chain

@@ -41,7 +41,7 @@ import StoreService.Names.Orders (OrdersEnv (..), SentFields, ordersEnv)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Reveal (RevealRequest)
 import StoreService.Names.Signatures (NameCommandTag (..), RequestKeyBinding (..), checkBinding, requestMessage)
-import StoreService.Names.Store (DeclarationVersion, labelHolder, recordNameCheck)
+import StoreService.Names.Store (labelHolder, recordNameCheck)
 import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Names.View (NameRefusal (..))
@@ -85,7 +85,7 @@ namesApp http routes req respond = serve <$> routes (pathInfo req)
     serve Route {rMethod, rLimit, rHandler} =
       only rMethod req respond $ limitedWith (refusalResponse . NRRateLimited) http rLimit req respond $ rHandler req respond
 
-data NameCheck = NameCheck {ncLabel :: Text, ncWallet :: Address, ncDeclaration :: DeclarationVersion}
+data NameCheck = NameCheck {ncLabel :: Text, ncWallet :: Address}
 
 data NameCheckAnswer = NameCheckAnswer {ncaUnavailable :: Bool, ncaWalletRefused :: Bool}
 
@@ -100,13 +100,13 @@ nameCheckApp http OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeNow, oeUn
     body <- readBoundedBody maxBodyBytes req
     case body >>= J.decode of
       Nothing -> answer badRequest
-      Just NameCheck {ncLabel, ncWallet, ncDeclaration} -> do
+      Just NameCheck {ncLabel, ncWallet} -> do
         unavailable <- if T.length ncLabel > maxNameLength then pure True else listedOrHeld ncLabel
         let recorded = not unavailable && isRight (validLabel nTLD ncLabel)
         walletRefused <-
           screenOwner oeSanctions ncWallet >>= \case
             Listed _ -> pure True
-            Screened listsAt -> False <$ when recorded (oeNow >>= \now -> withTransaction oeStore $ \db -> recordNameCheck db ncWallet ncLabel ncDeclaration listsAt now)
+            Screened listsAt -> False <$ when recorded (oeNow >>= \now -> withTransaction oeStore $ \db -> recordNameCheck db ncWallet ncLabel listsAt now)
         answer $ jsonResponse status200 NameCheckAnswer {ncaUnavailable = unavailable, ncaWalletRefused = walletRefused}
   where
     dappOrigin = "https://app.simplex.domains"
@@ -122,12 +122,12 @@ data NameRequest = NameRequest
   }
 
 data NameCommand
-  = NCOrder {order :: SentFields, method :: ServicePaymentMethod, price :: Word32, reveal :: RevealRequest, declaration :: DeclarationVersion, testingToken :: Maybe Text, testingOpensAt :: Maybe SystemSeconds}
-  | NCCodeOrder {order :: SentFields, code :: Text, reveal :: RevealRequest, declaration :: DeclarationVersion}
+  = NCOrder {order :: SentFields, method :: ServicePaymentMethod, price :: Word32, reveal :: RevealRequest, testingToken :: Maybe Text, testingOpensAt :: Maybe SystemSeconds}
+  | NCCodeOrder {order :: SentFields, code :: Text, reveal :: RevealRequest}
   | NCFind
   | NCReadRegistration {registrationId :: RegistrationId, seenVersion :: Maybe Int64}
   | NCReadInvoice {invoiceId :: InvoiceId, wait :: Maybe InvoiceStatus, seenVersion :: Maybe Int64, seenPaid :: Maybe Text, seenFull :: Maybe Bool}
-  | NCSelectName {registrationId :: RegistrationId, order :: SentFields, reveal :: RevealRequest, declaration :: DeclarationVersion}
+  | NCSelectName {registrationId :: RegistrationId, order :: SentFields, reveal :: RevealRequest}
   | NCReveal {registrationId :: RegistrationId, reveal :: RevealRequest}
   | NCRetry {registrationId :: RegistrationId}
   | NCCancel {invoiceId :: InvoiceId}

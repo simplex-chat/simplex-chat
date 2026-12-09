@@ -4,7 +4,6 @@
     "commitTx": "0xb8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7",
     "commitment": "0xbd3ab23bccfdbcb0ac4f8445afd1b34eb67b0c8274b89e6870fa7e084ed4b184",
     "community": null,
-    "declaration": 1,
     "disputeDays": 14,
     "duration": 69259500,
     "id": "registration",

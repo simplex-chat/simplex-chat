@@ -23,7 +23,7 @@ Names are paid for in Bitcoin and Monero at the store, by card, and from the buy
 
 - The order page and the badge checkout: unchanged; a held payment stays at "payment received".
 - The store's order: a refusal, "Please contact support.", when the owner address is listed.
-- The dApp: on the register page, under the terms, an unticked box, "I confirm that sanctions don't apply to me.", whose word "sanctions" opens the restrictions with their version in a dialog; Next waits until it is ticked. Once it is ticked, the name check sends the name's owner and the version of the declaration; a listed owner sees "We cannot register a name to this address. Please contact support." in place of Next on the register page, and in the commit and register dialogs, whose button is disabled.
+- The dApp: the name check sends the name's owner; a listed owner sees "We cannot register a name to this address. Please contact support." in place of Next on the register page, and in the commit and register dialogs, whose button is disabled.
 - The operators' group: messages about held orders, names registered from listed wallets, and old lists.
 - The server: a timer refreshes the lists' hashes in a file that the service reads.
 
@@ -66,8 +66,8 @@ sequenceDiagram
   participant S as Store service
   participant C as Contracts
   participant O as Operators
-  B->>D: terms accepted, declaration ticked
-  D->>S: check on the register page: label, owner, declaration
+  B->>D: terms accepted
+  D->>S: check on the register page: label, owner
   S->>S: the owner matched against the lists; an available name of an unlisted owner recorded with the lists' time
   S-->>D: unavailable, walletRefused
   alt the owner is listed
@@ -95,7 +95,7 @@ sequenceDiagram
 | R5 (U5) | The lists are refreshed every 6 hours outside the service; a list that cannot be read keeps its last hashes; the service tells the operators when one is more than 2 days old, and sales continue. |
 | R6 (U1–U4, U7) | Each listed address is reduced to the hash it encodes: the 20-byte key hash of EVM and TRON addresses, the key or script hash of Bitcoin-family addresses. A payer or owner matches when its hash equals a listed one, whichever chain the list names. |
 | R7 (U6) | A crypto refund goes only to the paying address, after a new match against the lists. |
-| R8 (U1–U3, U7) | Each sale records the time of the lists it was screened against. A dApp check of an available name for an owner that is not listed is recorded once per owner, name and declaration version, with that time and the time of its first check. |
+| R8 (U1–U3, U7) | Each sale records the time of the lists it was screened against. A dApp check of an available name for an owner that is not listed is recorded once per owner and name, with that time and the time of its first check. |
 | R9 (U7) | A store order's owner address is checked once, when the order is made; a listed one is refused before any invoice. A Monero payer's address cannot be seen, and card and app store purchases have no wallet. |
 | R10 | The service keeps no client IP address, only salted hashes in memory. |
 
@@ -139,15 +139,13 @@ sanctioned-addresses.txt
     entries  ofac:<uid> uk:<UniqueID> seco:<ssid>
 
 POST /api/name/check
-  request   {"label": text, "wallet": address, "declaration": version}
+  request   {"label": text, "wallet": address}
     wallet        the name's owner
-    declaration   the version of the sanctions restrictions text the buyer accepted, from 1 to 2147483647
   answer    {"unavailable": bool, "walletRefused": bool}
 
-name check                one per owner, label and declaration; an available name, an owner that is not listed
+name check                one per owner and label; an available name, an owner that is not listed
   wallet
   label
-  declaration_version
   sanctions_read_at       the oldest read time of the lists of its last check
   checked_at              the time of its first check
 

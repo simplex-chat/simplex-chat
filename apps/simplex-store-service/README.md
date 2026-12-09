@@ -1010,7 +1010,7 @@ warning. When the metrics port cannot be listened on, the failure is logged as a
 | `simplex_store_names_invoices_open` | open invoices of name orders |
 | `simplex_store_names_record_edits_pending` | record edits relayed and not settled |
 | `simplex_store_names_record_edits_oldest_pending_timestamp_seconds` | when the oldest of them was made; absent when none is pending |
-| `simplex_store_names_checks` | the dApp's name checks recorded in `name_checks`, one per owner, label and declaration version (see [Sanctioned addresses](#sanctioned-addresses)) |
+| `simplex_store_names_checks` | the dApp's name checks recorded in `name_checks`, one per owner and label (see [Sanctioned addresses](#sanctioned-addresses)) |
 | `simplex_store_names_registrar_balance_wei` | the registrar key's ETH balance, as last read |
 | `simplex_store_names_sponsor_allowance_cents` | its allowance left on the sponsor, in cents, rounded down, as last read |
 | `simplex_store_names_chain_head_block` | the node's latest block number, as last read |
@@ -1328,18 +1328,16 @@ The pages of app.simplex.domains ask the service before they send a registration
 POST /api/name/check
 Content-Type: text/plain
 
-{"label": "alicebakery", "wallet": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "declaration": 1}
+{"label": "alicebakery", "wallet": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"}
 ```
 
-`wallet` is the name's owner, and `declaration` the version, from 1 to 2147483647, of the sanctions
-restrictions text the buyer accepted. It answers `200 {"unavailable": true, "walletRefused": false}`, with `unavailable` true
+`wallet` is the name's owner. It answers `200 {"unavailable": true, "walletRefused": false}`, with `unavailable` true
 for a label that an order would refuse by the list, for one that a paid order here holds, as an order's
 check and the search's `taken` find it, and for one over 63 characters. A paid order holds its label from
 its payment until it is registered, taken, ended or cancelled on a reversal of its payment, or its month
 ends. A name registered on chain is refused by the pages' own chain reads. `walletRefused` is true for an
 owner on the sanctions lists (see [Sanctioned addresses](#sanctioned-addresses)).
-A body that is not such an object, with an owner that is not an address or a declaration out of that range,
-answers `400 bad_request`. A request with an `Origin` other than
+A body that is not such an object, or with an owner that is not an address, answers `400 bad_request`. A request with an `Origin` other than
 `https://app.simplex.domains`, which browsers set for another site's page, answers `403 forbidden` and takes
 none of the checks of its network. Its answers have
 `Access-Control-Allow-Origin: https://app.simplex.domains`, and a `text/plain` request is sent by browsers
@@ -1368,7 +1366,7 @@ The owner of a name check from the pages of app.simplex.domains (see
 [Unavailable names](#unavailable-names)) is matched in the same way: a listed owner is answered
 `walletRefused: true`, and the check is neither logged, recorded nor told to the group. Each check of an
 owner that is not listed, for a valid label answered as available, is recorded in `name_checks`, one row
-per owner, label and declaration version, with the oldest read time of the lists of its last check,
+per owner and label, with the oldest read time of the lists of its last check,
 `sanctions_read_at`, and the time of its first check, `checked_at`. The pages refuse a listed owner on the
 register page and before the commit and the register.
 
@@ -1406,26 +1404,6 @@ the last list read in use. Such a file, a source read more than 2 days ago, one 
 absent from the file, and no list read are each told to the group once while they last; sales
 continue. Without the setting no address is screened, and the service logs a warning at
 startup.
-
-### Checkout declaration
-
-The names page's Check your order has the box "I confirm that sanctions don't apply to me.", whose
-word "sanctions" opens the restrictions' text with its version in a dialog, and every order of a name
-is sent with the version of the text its buyer confirmed, `declaration`, an integer from 1 to
-2147483647, as the column is a 32-bit integer in PostgreSQL: the commands `order`, `codeOrder` and
-`selectName` of `POST /api/names`, and the bodies of `POST /api/invoice` (name), `POST
-/api/name/register` and `POST /api/registration/ID/name`. A request without it, or with a version
-outside that range, is answered `400 bad_request`, as a malformed request, before any other check,
-invoice or code reservation.
-
-The version is stored with the order, `declaration_version`: at a paid order, waiting or invoiced, at
-a code order, at a waiting order sent again with another method, and at the selection of a name
-after a reset, each the version its request sent. The registration view includes it as
-`declaration`, null for an order placed before the version was stored. The page sends that version
-with a new invoice, or another method, chosen on an order's page. Orders and code registrations made
-before this change keep `declaration_version` NULL until a name selected for them after a take writes
-the selection's version (`selectRegistration`); a new invoice or another method chosen on such an
-order's page is sent without a version, and refused.
 
 ### Dispute days
 

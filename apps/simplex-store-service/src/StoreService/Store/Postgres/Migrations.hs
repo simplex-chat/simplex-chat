@@ -25,7 +25,6 @@ schemaMigrations =
     ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale),
     ("20261206_sanctions", m20261206_sanctions, Just down_m20261206_sanctions),
     ("20261207_payer_screening", m20261207_payer_screening, Just down_m20261207_payer_screening),
-    ("20261208_declaration", m20261208_declaration, Just down_m20261208_declaration),
     ("20261209_name_checks", m20261209_name_checks, Just down_m20261209_name_checks)
   ]
 
@@ -636,22 +635,6 @@ ALTER TABLE @invoices DROP COLUMN screened_at;
 ALTER TABLE @invoices DROP COLUMN screening_since;
 |]
 
-m20261208_declaration :: Text
-m20261208_declaration =
-  withPrefix
-    servicePrefix
-    [r|
-ALTER TABLE @name_registrations ADD COLUMN declaration_version INTEGER;
-|]
-
-down_m20261208_declaration :: Text
-down_m20261208_declaration =
-  withPrefix
-    servicePrefix
-    [r|
-ALTER TABLE @name_registrations DROP COLUMN declaration_version;
-|]
-
 m20261209_name_checks :: Text
 m20261209_name_checks =
   withPrefix
@@ -660,10 +643,9 @@ m20261209_name_checks =
 CREATE TABLE @name_checks(
   wallet BYTEA NOT NULL,
   label TEXT NOT NULL,
-  declaration_version INTEGER NOT NULL,
   sanctions_read_at TIMESTAMPTZ,
   checked_at TIMESTAMPTZ NOT NULL,
-  PRIMARY KEY (wallet, label, declaration_version)
+  PRIMARY KEY (wallet, label)
 );
 CREATE INDEX @idx_name_checks_checked_at ON @name_checks(checked_at);
 |]

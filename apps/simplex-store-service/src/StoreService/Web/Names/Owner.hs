@@ -32,7 +32,7 @@ import StoreService.Names.Orders
 import StoreService.Names.Phases (RegistrationId (..), publish)
 import StoreService.Names.Reveal (RevealRequest)
 import StoreService.Names.Signatures (OrderFields (..), findMessage, parseAnyCaseAddress, personalDigest, selectionMessage)
-import StoreService.Names.Store (DeclarationVersion, NamePhase (..), NameRegistrationOrder (..), OrderPhase (..), findRegistrations, getRegistration, namePhase, paymentInvoice)
+import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), OrderPhase (..), findRegistrations, getRegistration, namePhase, paymentInvoice)
 import StoreService.Names.Turns (withRegistrationTurns)
 import StoreService.Names.View (NameRefusal (..), registrationView)
 import StoreService.Web.Http (Respond, jsonResponse, maxBodyBytes, nameBodyBytes, readBoundedBody)
@@ -65,10 +65,10 @@ $(JQ.deriveToJSON defaultJSON {J.omitNothingFields = False} ''FoundOrder)
 
 $(JQ.deriveToJSON defaultJSON ''FindAnswer)
 
-data SelectionRequest = SelectionRequest {srSigned :: SignedFields, srReveal :: RevealRequest, srDeclaration :: DeclarationVersion}
+data SelectionRequest = SelectionRequest {srSigned :: SignedFields, srReveal :: RevealRequest}
 
 instance J.FromJSON SelectionRequest where
-  parseJSON = J.withObject "selection" $ \o -> SelectionRequest <$> J.parseJSON (J.Object o) <*> o J..: "reveal" <*> o J..: "declaration"
+  parseJSON = J.withObject "selection" $ \o -> SelectionRequest <$> J.parseJSON (J.Object o) <*> o J..: "reveal"
 
 legacyFindHandler :: OrdersEnv -> Request -> Respond -> IO ResponseReceived
 legacyFindHandler env@OrdersEnv {oeNow} req respond =
@@ -108,18 +108,18 @@ legacySelectNameHandler env@OrdersEnv {oeNow} providers waiters rid req respond 
   readBoundedBody nameBodyBytes req >>= requested >>= sendAnswer respond
   where
     requested = \case
-      Just body | Just v <- J.decode body -> either refuse signed (parseBody "selection" v >>= \SelectionRequest {srSigned, srReveal, srDeclaration} -> (,srReveal,srDeclaration) <$> signedFields srSigned)
+      Just body | Just v <- J.decode body -> either refuse signed (parseBody "selection" v >>= \SelectionRequest {srSigned, srReveal} -> (,srReveal) <$> signedFields srSigned)
       _ -> refuse $ ORBadRequest "a malformed selection"
-    signed ((fields, timestamp, signature), reveal, declaration) = do
+    signed ((fields, timestamp, signature), reveal) = do
       now <- oeNow
       recoverAddress signature (personalDigest $ selectionMessage rid fields timestamp) >>= \case
         Left _ -> refuse $ ORBadRequest "the signature is not readable"
-        Right signer -> either refuse (\() -> selectNameHandler env providers waiters rid signer (refuse $ ORBadRequest "the order is another owner's") fields reveal declaration) $ checkTimestamp now timestamp
+        Right signer -> either refuse (\() -> selectNameHandler env providers waiters rid signer (refuse $ ORBadRequest "the order is another owner's") fields reveal) $ checkTimestamp now timestamp
     refuse = refused "POST /api/registration/:id/name"
 
 -- | POST /api/registration/:id/name, a name selected for a taken order, under the turns of both names, with a new order's checks.
-selectNameHandler :: OrdersEnv -> [Provider] -> Waiters -> RegistrationId -> Address -> IO Answer -> OrderFields -> RevealRequest -> DeclarationVersion -> IO Answer
-selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow} providers waiters rid@(RegistrationId ridText) owner otherOwner order reveal declaration =
+selectNameHandler :: OrdersEnv -> [Provider] -> Waiters -> RegistrationId -> Address -> IO Answer -> OrderFields -> RevealRequest -> IO Answer
+selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow} providers waiters rid@(RegistrationId ridText) owner otherOwner order reveal =
   withTransaction oeStore (`getRegistration` rid) >>= \case
     Nothing -> pure $ refusalAnswer NRNotFound
     Just r@NameRegistrationOrder {nrOwner}
@@ -142,7 +142,7 @@ selectNameHandler env@OrdersEnv {oeStore, oeConfig, oeContracts, oeTurns, oeNow}
                 Right rv -> write now r takenAt rv
       | otherwise = refuse $ ORBadRequest "the order's name is selected"
     write now r takenAt rv =
-      selectName env owner order r takenAt rv declaration >>= \case
+      selectName env owner order r takenAt rv >>= \case
         Right closed -> selectedAnswer now closed
         Left WRChanged -> changed
         Left (WRRefused refusal) -> refuse refusal

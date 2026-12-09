@@ -387,15 +387,15 @@ namesHandler env@WebEnv {weConfig, weNameProviders, weWaiters, weHttp, weHoldMic
     nameRequest weHttp now req >>= \case
       Left refusal -> respond $ refusalResponse refusal
       Right (owner, command) -> case command of
-        NCOrder {order, method, price, reveal, declaration, testingToken, testingOpensAt} ->
+        NCOrder {order, method, price, reveal, testingToken, testingOpensAt} ->
           let testing = (,roundedToUTCTime <$> testingOpensAt) <$> testingToken
-           in ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weNameProviders weWaiters owner fields method (fromIntegral price) reveal declaration testing
-        NCCodeOrder {order, code, reveal, declaration} -> ordered order $ \fields -> codeOrderHandler orders weNameProviders weWaiters owner fields code reveal declaration
+           in ordered order $ \fields -> nameInvoiceHandler orders weHttp (checkoutClient weHttp req) weConfig weNameProviders weWaiters owner fields method (fromIntegral price) reveal testing
+        NCCodeOrder {order, code, reveal} -> ordered order $ \fields -> codeOrderHandler orders weNameProviders weWaiters owner fields code reveal
         NCFind -> findHandler orders owner >>= sendAnswer respond
         NCReadRegistration {registrationId, seenVersion} -> registrationHandler orders weHttp weHoldMicros (RBound owner) registrationId seenVersion respond
         NCReadInvoice {invoiceId, wait, seenVersion, seenPaid, seenFull} ->
           readInvoiceHandler env (RBound owner) invoiceId InvoiceSeen {wait, seenVersion, seenPayment = (,fromMaybe False seenFull) <$> seenPaid} respond
-        NCSelectName {registrationId, order, reveal, declaration} -> ordered order $ \fields -> selectNameHandler orders weNameProviders weWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal declaration
+        NCSelectName {registrationId, order, reveal} -> ordered order $ \fields -> selectNameHandler orders weNameProviders weWaiters registrationId owner (pure $ refusalAnswer NRNotFound) fields reveal
         NCReveal {registrationId, reveal} -> revealHandler orders (RBound owner) registrationId reveal respond
         NCRetry {registrationId} -> retryHandler orders (RBound owner) registrationId respond
         NCCancel {invoiceId} -> cancelInvoiceHandler env (RBound owner) invoiceId respond
