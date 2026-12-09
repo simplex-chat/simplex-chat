@@ -53,7 +53,7 @@ Files under `apps/simplex-store-service/src/StoreService/`. The command `/sale` 
 
 | Where | Text |
 |---|---|
-| What's new, v7.1.5, "SimpleX public names"<br>iOS `WhatsNewView.swift:726`<br>Android and desktop `v7_1_simplex_names_descr` | Registration opens on December 12. |
+| What's new, v7.1.5, "SimpleX public names"<br>iOS `WhatsNewView.swift:726`<br>Android and desktop `v7_1_simplex_names_descr` | Registration opens December 12. |
 | Alert about an expired name of another user<br>iOS `NewChatView.swift:1379`<br>Android and desktop `simplex_name_expired_desc` | ‹name› expired on ‹date›. It can be renewed until ‹date›. |
 
 The English strings change, and translations arrive through Weblate:

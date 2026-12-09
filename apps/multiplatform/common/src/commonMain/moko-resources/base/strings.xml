@@ -3475,7 +3475,7 @@
   <string name="v7_1_supporter_badge_get">Support SimpleX and get a badge.</string>
   <string name="v7_1_supporter_badge_have">You already have a badge!</string>
   <string name="v7_1_simplex_names">SimpleX public names</string>
-  <string name="v7_1_simplex_names_descr">Registration opens on December 12.</string>
+  <string name="v7_1_simplex_names_descr">Registration opens December 12.</string>
   <string name="v7_1_channels">Safer channels</string>
   <string name="v7_1_channels_descr">Add moderators and sign every message.</string>
   <string name="v7_1_flat_layout">Flat layout and markdown</string>
