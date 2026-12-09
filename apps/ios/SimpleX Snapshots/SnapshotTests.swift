@@ -1149,6 +1149,8 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(OnboardingStepsView_Previews.self),
         SnapshotScene(OneHandUICard_Previews.self),
         SnapshotScene(OpenInWalletAlert_Previews.self, alert: true),
+        SnapshotScene(OpenLinkAlert_CleanLink_Previews.self, alert: true),
+        SnapshotScene(OpenLinkAlert_Previews.self, alert: true),
         SnapshotScene(OperatorView_Previews.self),
         SnapshotScene(PasscodeEntry_Previews.self),
         SnapshotScene(PasscodeViewView_Previews.self),
@@ -1644,6 +1646,22 @@ struct LinkNoticeContactAlert_Previews: PreviewProvider {
     static var previews: some View {
         Color.clear.background(AlertControllerPreview {
             linkNoticeAlert(.contact, expiresAt: nil, cleanup: nil)
+        })
+    }
+}
+
+struct OpenLinkAlert_Previews: PreviewProvider {
+    static var previews: some View {
+        Color.clear.background(AlertControllerPreview {
+            openLinkAlert((uri: URL(string: "https://simplex.chat/blog")!, sanitizedUri: nil))
+        })
+    }
+}
+
+struct OpenLinkAlert_CleanLink_Previews: PreviewProvider {
+    static var previews: some View {
+        Color.clear.background(AlertControllerPreview {
+            openLinkAlert((uri: URL(string: "https://simplex.chat/blog?utm_source=newsletter")!, sanitizedUri: URL(string: "https://simplex.chat/blog")))
         })
     }
 }

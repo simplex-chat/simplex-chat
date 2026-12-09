@@ -52,46 +52,49 @@ struct CILinkView: View {
 func openBrowserAlert(uri: String) {
     let (url, err) = sanitizeUri(uri)
     if let url {
-        let uriStr = displayedUri(url.uri.absoluteString)
-        showAlert(
-            NSLocalizedString("Open link?", comment: "alert title"),
-            message: uriStr.count > 160 ? "\(uriStr.prefix(160))…" : uriStr,
-            actions: {
-                if let sanitizedUri = url.sanitizedUri {
-                    [
-                        cancelAlertAction,
-                        UIAlertAction(
-                            title: NSLocalizedString("Open full link", comment: "alert action"),
-                            style: .default,
-                            handler: { _ in UIApplication.shared.open(url.uri) }
-                        ),
-                        UIAlertAction(
-                            title: NSLocalizedString("Open clean link", comment: "alert action"),
-                            style: .default,
-                            handler: { _ in UIApplication.shared.open(sanitizedUri) }
-                        ),
-                        UIAlertAction(title: NSLocalizedString("Copy", comment: "alert button"), style: .default) { _ in
-                            UIPasteboard.general.string = url.uri.absoluteString
-                        }
-                    ]
-                } else {
-                    [
-                        cancelAlertAction,
-                        UIAlertAction(
-                            title: NSLocalizedString("Open", comment: "alert action"),
-                            style: .default,
-                            handler: { _ in UIApplication.shared.open(url.uri) }
-                        ),
-                        UIAlertAction(title: NSLocalizedString("Copy", comment: "alert button"), style: .default) { _ in
-                            UIPasteboard.general.string = url.uri.absoluteString
-                        }
-                    ]
-                }
-            }
-        )
+        getTopViewController()?.present(openLinkAlert(url), animated: true)
     } else {
         showInvalidLinkAlert(uri, error: err)
     }
+}
+
+func openLinkAlert(_ url: (uri: URL, sanitizedUri: URL?)) -> UIAlertController {
+    let uriStr = displayedUri(url.uri.absoluteString)
+    let actions: [UIAlertAction] = if let sanitizedUri = url.sanitizedUri {
+        [
+            cancelAlertAction,
+            UIAlertAction(
+                title: NSLocalizedString("Open full link", comment: "alert action"),
+                style: .default,
+                handler: { _ in UIApplication.shared.open(url.uri) }
+            ),
+            UIAlertAction(
+                title: NSLocalizedString("Open clean link", comment: "alert action"),
+                style: .default,
+                handler: { _ in UIApplication.shared.open(sanitizedUri) }
+            ),
+            UIAlertAction(title: NSLocalizedString("Copy", comment: "alert button"), style: .default) { _ in
+                UIPasteboard.general.string = url.uri.absoluteString
+            }
+        ]
+    } else {
+        [
+            cancelAlertAction,
+            UIAlertAction(
+                title: NSLocalizedString("Open", comment: "alert action"),
+                style: .default,
+                handler: { _ in UIApplication.shared.open(url.uri) }
+            ),
+            UIAlertAction(title: NSLocalizedString("Copy", comment: "alert button"), style: .default) { _ in
+                UIPasteboard.general.string = url.uri.absoluteString
+            }
+        ]
+    }
+    return alertController(
+        NSLocalizedString("Open link?", comment: "alert title"),
+        message: uriStr.count > 160 ? "\(uriStr.prefix(160))…" : uriStr,
+        actions: actions
+    )
 }
 
 func showInvalidLinkAlert(_ uri: String, error: String? = nil) {
