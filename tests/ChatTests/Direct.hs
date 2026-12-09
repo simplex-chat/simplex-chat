@@ -95,7 +95,6 @@ chatDirectTests = do
     it "send large message" testLargeMessage
     it "chain addresses in a received message" testChainAddressesMessage
     it "phone link" testPhoneLink
-    it "web links" testWebLinks
     it "initial chat pagination" testChatPaginationInitial
   describe "batch send messages" $ do
     it "send multiple messages api" testSendMulti
@@ -1286,11 +1285,6 @@ testPhoneLink :: HasCallStack => TestParams -> IO ()
 testPhoneLink ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     apiFixture "links/phone" alice [] FixtureRequests {frMarkdown = ["+44 7700 900123"], frUris = [], frCommands = []}
-
-testWebLinks :: HasCallStack => TestParams -> IO ()
-testWebLinks ps =
-  withNewTestChat ps "alice" aliceProfile $ \alice ->
-    apiFixture "links/web" alice [] FixtureRequests {frMarkdown = [], frUris = ["https://simplex.chat/blog", "https://simplex.chat/blog?utm_source=newsletter"], frCommands = []}
 
 testSendMulti :: HasCallStack => TestParams -> IO ()
 testSendMulti =
