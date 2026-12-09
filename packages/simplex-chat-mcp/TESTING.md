@@ -314,12 +314,22 @@ In step 1, a packed build is laid out in the same way.
     A record being written keeps the last state; a missing record or another status shows `running`.
     Every pending card counts, a tool-use card also while the record says `busy`, as for a subagent's card without a dialog, and a card cancelled by a stop never; the stop's edit comes before the wait for the cancelled cards.
     A FIFO as the record shows `running`, and a read that stalls keeps the last state, ends the render within a second and is not repeated while it stalls.
-    A session's message is edited only when its text changes, as new: normal at a change of its state other than one between working and agents working, and silent otherwise.
-    After such an edit, the summary is edited as new and silent, also with the same text, a set time later, so that its move is in a later second.
+    A session's message is edited only when its text changes:
+    normal at a change of its state other than one between working and agents working, and silent otherwise.
+    It is edited in place while only the board follows it,
+    and as new once another message follows it, when that can't be read, at a change into ⛔️, 🟠, 🔴 or ⚪,
+    not into 🟢, ⚙️, ▶️ or 🤖,
+    and 23 hours after its post or last move, also with the same text, whose time is kept.
+    After such a move, the summary is edited as new and silent, also with the same text, a set time later,
+    so that its move is in a later second.
+    Without such a move, the summary is edited as new when another message follows it,
+    and 23 hours after its post or last move, also with the same text.
     A message or the summary whose edit the core refuses is deleted for everyone and posted again, a session's message with priority 0 at a change of its state.
-    The message of a stopped session is deleted 23 hours after its post, and so is the message of a session the hub does not have.
+    The message of a stopped session is deleted 23 hours after its post or last move,
+    and so is the message of a session the hub does not have.
     Messages of the board that can't be saved in the Main group's data are deleted and posted again at the next render.
-    A new service edits the messages kept in the Main group's data once, silent, as new, and the new Main group of a reset gets a new board once an owner joins.
+    A new service edits the messages kept in the Main group's data once, silent, in place,
+    and the new Main group of a reset gets a new board once an owner joins.
     The list of the earlier version is deleted for everyone, and its key is removed with the save of the board.
     In the reply to `/sessions`, the other sessions share the last line, newest first; with 400 sessions of 50 four-byte characters, it keeps the names that fit one message and counts the rest, also with the quote of `/sessions`, and at least 62 lines of running sessions fit.
   - The goal tests check `/goal` in a session group: an admin's or owner's goal, on one line or more, reaches the session and gets ✅, or `✅ Goal set` while reactions are off, and is kept in the group's custom data; a member's gets the one refusal and `User`'s nothing.
@@ -349,6 +359,12 @@ In step 1, a packed build is laid out in the same way.
   - The goal's text follows the first reminder after a summary and a new context only, and a new hub keeps the goal without a reminder and posts nothing.
     `/goal` alone replies with the goal's state quoting the goal, or `No goal set`; the clear words clear it with ✅, also without Claude Code; the refusals of a long goal, of Claude Code's own goal and of a stopped session keep the goal; a new goal replaces it in every state, an edit of its message into another goal changes it with `✅ Goal set`, Claude refuses an edit by an author who is no longer an admin or owner and the goal is unchanged, and the goal is cleared at an edit into other text or into `/goal clear` and at its deletion.
     The board and the short description show the goal by the rows of the plan.
+  - An agent's live message is edited at most once in 30 s while it works, and at once when it goes idle.
+    It is edited in place while only the messages of the session's agents follow it, ended ones included,
+    and as new once another message follows it.
+    The hub's stop waits for the edit of a message that ended before the stop,
+    and closes the core when the last render of the board and the last edits do not end within the wait.
+    It sets the descriptions of a session's group that wait for the minute, and no other.
   - The live message of a named agent or a teammate is titled `@NAME`.
     A teammate:
     - is idle between its turns, edited in place;
@@ -760,3 +776,14 @@ In a session started as in step 2 above:
     - Stop the teammate from the terminal while it works: its message shows it idle.
       Record whether a SubagentStop without `last_assistant_message` ran.
 32. Stop the service: `kill $(cat /tmp/simplex-mcp-test/service.lock)`.
+33. Ask Claude, in one message, for two foreground Explore agents that each run `sleep 5` with Bash ten times.
+    - While they run, Claude posts nothing else.
+      Each agent's message is edited at most every 30 seconds.
+      The two messages keep their order at the end of the group and stay read.
+    - Send `hi` in the group: at its next edit, each agent's message moves below the last other message.
+    - With nothing after the board in "Claude Control", ask Claude to run `sleep 20` with Bash:
+      the session's message shows 🟢 in place, without a notification,
+      and at the end of the turn 🔴, moved to the end of the group, with a notification.
+      Send `Run ls with Bash.` in the group: the message moves to the end with 🟠 and notifies.
+    - Run `/model` twice within a minute, start an agent, and stop the service as in check 32 while it works:
+      its message ends with ⏹️ and its latest steps, and the group's short description shows the second model.
