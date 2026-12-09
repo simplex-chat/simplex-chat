@@ -122,20 +122,15 @@ let newToChat = chatId == cInfo.id && cInfo.groupChatScope() == nil
     && (getChat(cInfo.id)?.chatItems.last).map { cItem.isAfter($0, cInfo.chatType) } ?? true
 // the preview (line 801)
 if pItem.id == cItem.id || newToChat {
-// the current scope (line 816); the result is as on master: true for an item not loaded, added or not
+// the current scope (line 816)
 if let ciIM = getCIItemsModel(cInfo, cItem) {
-    if getChatItemIndex(ciIM, cItem) != nil {
-        _ = _upsertChatItem(ciIM, cInfo, cItem)
-    } else {
-        itemAdded = true
-        if newToChat || ciIM.newestPageAfter(cInfo, cItem) {
-            _ = _upsertChatItem(ciIM, cInfo, cItem)
-        } else if cItem.chatDir.sent, let oldest = ciIM.reversedChatItems.last, cItem.isAfter(oldest, cInfo.chatType) {
-            ciIM.keepSndStatus(cItem)
-        }
+    if newToChat || getChatItemIndex(ciIM, cItem) != nil || ciIM.newestPageAfter(cInfo, cItem) {
+        itemAdded = _upsertChatItem(ciIM, cInfo, cItem)
+    } else if cItem.chatDir.sent, let oldest = ciIM.reversedChatItems.last, cItem.isAfter(oldest, cInfo.chatType) {
+        ciIM.keepSndStatus(cItem)
     }
 }
-// the result (line 819): unchanged, `itemAdded`
+// the result (line 819): unchanged, `itemAdded`: true when the item is added, or the chat is not listed
 
 // ItemsModel
 func newestPageAfter(_ cInfo: ChatInfo, _ cItem: ChatItem) -> Bool {
@@ -151,10 +146,11 @@ var sndStatusesNotAdded: [(itemId: Int64, status: CIStatus)] = []
 
 - The preview of an open chat changes to an item new to the chat;
   an older item not loaded no longer becomes it.
-- The result of `upsertChatItem` is as on master:
-  true for an item not loaded in the open chat or scope, added or not, and for a chat not listed.
-  `chatItemSimpleUpdate` notifies on it (SimpleXAPI.swift:3287-3290),
-  so the `rcvFileAccepted` item of an open chat is notified as on master, whatever page is open.
+- The result of `upsertChatItem` is true when the item is added, or the chat is not listed, as on master,
+  where every item not loaded is added. `chatItemSimpleUpdate` notifies on it (SimpleXAPI.swift:3287-3290):
+  - an item new to the open chat is added and notified, whatever page is open;
+  - an item that is not added is not notified: on master it was appended and notified once,
+    and its later file events (`rcvFileProgressXFTP` for each RFPROG, Subscriber.hs:408-413) replaced it.
 - A closed chat is as on master: its preview changes only to the same item, and only a chat not listed notifies.
 
 `applyChatItemUpdate` is unchanged, and `addChatItem` changes only by the kept status:
@@ -178,7 +174,7 @@ the receipts of messages older than the loaded page, the cause of this problem, 
 | Kotlin SimpleXAPI.kt:3177, 3180<br>iOS SimpleXAPI.swift:2801<br>`chatItemsStatusesUpdated` | a sent item | added only at the end: an older one is no longer appended |
 | Kotlin SimpleXAPI.kt:3228, 3238<br>iOS SimpleXAPI.swift:2842<br>`chatItemsDeleted` event | the item deleted by another member | added only at the end: an older one is no longer appended as deleted |
 | Kotlin SimpleXAPI.kt:3831, 3834<br>iOS SimpleXAPI.swift:3287<br>`chatItemSimpleUpdate`: file events, `receiveFiles`, `cancelFile` | the file's item | added only at the end: an older file's progress is no longer appended |
-| iOS SimpleXAPI.swift:3014-3015<br>`rcvFileAccepted` event | an item received by the notification service, whose file it marked to receive; the app's core accepts the file and reports it on resume (Commands.hs:371-376, 624-632) | in the open chat: notified as on master, whatever page is open; previewed and added at the end when new to the chat; a closed chat as on master |
+| iOS SimpleXAPI.swift:3014-3015<br>`rcvFileAccepted` event | an item received by the notification service, whose file it marked to receive; the app's core accepts the file and reports it on resume (Commands.hs:371-376, 624-632) | when new to the open chat: notified, previewed and added at the end, whatever page is open; an older one is neither added nor notified; a closed chat as on master |
 | Kotlin SimpleXAPI.kt:3871, 3888<br>iOS SimpleXAPI.swift:3347<br>`groupChatItemsDeleted` | taken from the loaded items | replaced; unchanged |
 | Kotlin ChatView.kt:592, 604, 3484, 3501, 3538<br>iOS ChatView.swift:3002, 3204, 3242<br>deletion by the user | an item the user selected | replaced; unchanged |
 | Kotlin ComposeView.kt:872<br>iOS ComposeView.swift:1689<br>edit, live message | the item being edited | replaced; unchanged |
@@ -240,7 +236,7 @@ iOS, ChatItemUpdateTests and FileUploadTests: the same cases without the screen 
 - `testAcceptedFileWithAnOlderPageOpenNotifies`, guard: an older page open with a split after it, an older preview;
   it is notified, previewed and added last;
 - `testAcceptedFileOfAnOlderItemIsNotAdded`, fails on master: newer items loaded, and a newer preview;
-  it is notified, as on master, and neither added nor previewed; on master it is appended.
+  it is neither added, previewed nor notified; on master it is appended and notified.
 
 ## Measurement
 
