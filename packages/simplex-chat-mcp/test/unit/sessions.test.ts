@@ -3965,6 +3965,21 @@ describe("Main group", () => {
     expect([chat.updatePriorities, moves]).toEqual([[{itemId: 301, priority: -1, asNew: true}, {itemId: 300, priority: -1, asNew: true}], [true, true]])
   })
 
+  it("edits an unchanged message of the board and the summary as new 23 hours after their post or last move", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: Date.now()}, sessions: [{session: 1, item: 301, at: Date.now()}]}})
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    await hub.showSessions()
+    const edits = chat.updatePriorities.length
+    const old = Date.now() - 23 * 3_600_000
+    hub.main["board"].sessions[0].at = old
+    await hub.showSessions()
+    hub.main["board"].summary!.at = old
+    await hub.showSessions()
+    expect(chat.updatePriorities.slice(edits)).toEqual([{itemId: 301, priority: -1, asNew: true}, {itemId: 300, priority: -1, asNew: true}, {itemId: 300, priority: -1, asNew: true}])
+  })
+
   it("edits the summary as new when no session's message moved and another message follows it", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: Date.now()}, sessions: [{session: 9, item: 302, at: Date.now()}]}})

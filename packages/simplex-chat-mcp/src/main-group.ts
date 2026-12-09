@@ -197,7 +197,7 @@ export class MainGroup {
   private async renderEntry(entry: BoardEntry, session: BoardSession, posted: number[], moved: number[]): Promise<BoardEntry | undefined> {
     if (!session.running && entry.at <= Date.now() - boardAge) return this.deleteEntry(entry)
     const shown = this.shown.get(entry.session)
-    if (session.text === shown?.text) return entry
+    if (session.text === shown?.text && entry.at > Date.now() - boardAge) return entry
     const priority = shown !== undefined && shown.emoji !== session.emoji && !(shown.working && session.working) ? 0 : -1
     const asNew = (priority === 0 && session.waiting) || (await this.mustMove(entry, posted))
     if (await this.edited(entry.item, session.text, priority, asNew)) {
@@ -227,7 +227,7 @@ export class MainGroup {
   // spec: spec/architecture.md#main-group-maingroup-showboard
   private async renderSummary(text: string, postable: boolean, posted: number[], followed: boolean): Promise<BoardItem | undefined> {
     const {summary} = this.board
-    if (summary !== undefined && text === this.shownSummary && !followed) return summary
+    if (summary !== undefined && text === this.shownSummary && !followed && summary.at > Date.now() - boardAge) return summary
     const asNew = followed || (summary !== undefined && (await this.mustMove(summary, posted)))
     if (summary !== undefined && (await this.edited(summary.item, text, -1, asNew))) {
       this.shownSummary = text

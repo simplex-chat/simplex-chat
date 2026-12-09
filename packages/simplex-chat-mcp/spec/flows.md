@@ -1764,7 +1764,8 @@ Notes:
   in a group without edits allowed
   (`memberEditTimeLimit`, `senderEditTimeLimit` in [`Messages.hs`](../../../src/Simplex/Chat/Messages.hs)),
   and an edit as new sets that time again; an edit in place does not.
-  So an edit of a message of the board 23 hours after its post or last move, by the wall clock, is sent as new.
+  So a message of the board is edited as new 23 hours after its post or last move, by the wall clock,
+  also without a change.
   A message whose edit is refused is deleted for everyone and posted again,
   and a stopped session's message is deleted 23 hours after its post or last move;
   a refused deletion is logged ([`MainGroup.renderEntry`, `mustMove`](../src/main-group.ts)).
@@ -1962,7 +1963,7 @@ sequenceDiagram
   end
   A->>K: SubagentStop last_assistant_message
   K->>D: POST /turn agent {id, agent, stop}
-  N->>G: edit at once, liveMessage false, as new after such a message: ✅ M:SS · N steps · X tokens, result
+  N->>G: edit at once, liveMessage false, priority -1, as new after such a message: ✅ M:SS · N steps · X tokens, result
   L->>K: UserPromptSubmit task notification, or PostToolUse Agent
   K->>D: POST /turn task {toolUse, status, tokens, steps, ms}, with its note, and alert for a stop line
   alt alert: the summary has an API error of type rate_limit

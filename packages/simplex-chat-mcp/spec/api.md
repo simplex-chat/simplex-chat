@@ -801,7 +801,8 @@ Posts:
     ([`waitingEmoji`](../src/hub.ts));
   - when a message that is not of the board follows it
     ([`MainGroup.mustMove`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts));
-  - 23 hours after its post or last move, so that SimpleX still allows its edits and its deletion,
+  - 23 hours after its post or last move, also without a change,
+    so that SimpleX still allows its edits and its deletion,
     which it refuses 30 hours after the message's time while edits are off in the group.
 
   Other edits leave the message in place, so the board at the end of the group keeps its order,
@@ -812,7 +813,7 @@ Posts:
   the core gives every move within one second the same time and orders those moves by item ID
   ([`asNewItemTs`](../../../src/Simplex/Chat/Library/Internal.hs)).
   Otherwise it is edited as new only when a message that is not of the board follows it,
-  or 23 hours after its post or last move.
+  or 23 hours after its post or last move, also without a change.
   A message whose edit is refused is deleted for everyone and, for a running session,
   posted again with the priority of that edit; a refused summary is deleted and posted again.
   Posts that follow the summary, such as an invitation or a reply, leave it above them

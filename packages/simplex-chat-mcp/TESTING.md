@@ -318,10 +318,11 @@ In step 1, a packed build is laid out in the same way.
     normal at a change of its state other than one between working and agents working, and silent otherwise.
     It is edited in place while only the board follows it,
     and as new once another message follows it, when that can't be read, at a change into ⛔️ or 🟠,
-    and 23 hours after its post or last move, whose time is kept.
+    and 23 hours after its post or last move, also with the same text, whose time is kept.
     After such a move, the summary is edited as new and silent, also with the same text, a set time later,
     so that its move is in a later second.
-    Without such a move, the summary is edited as new when another message follows it.
+    Without such a move, the summary is edited as new when another message follows it,
+    and 23 hours after its post or last move, also with the same text.
     A message or the summary whose edit the core refuses is deleted for everyone and posted again, a session's message with priority 0 at a change of its state.
     The message of a stopped session is deleted 23 hours after its post or last move,
     and so is the message of a session the hub does not have.

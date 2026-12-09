@@ -631,7 +631,7 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
 - Claude edits a message within 2 seconds of a change.
   A change into ⛔️ or 🟠, which wait for you, moves the message to the end of the group, unread, and notifies.
   Once a message that is not of the board follows it, any edit moves it too,
-  and so does any edit 23 hours after its post or last move.
+  and 23 hours after its post or last move, Claude moves it also without a change.
   Otherwise the edit leaves it in place, so the board keeps its order.
   A moved message notifies at a change of its state, except between 🟢 and 🤖, which both mean working;
   the other edits are silent.
