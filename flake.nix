@@ -112,7 +112,7 @@
         (cd tmp; ${pkgs.tree}/bin/tree .; ar x libHS*.a; for o in *.o; do if /usr/bin/otool -xv $o|grep ldadd ; then echo $o; fi; done; cd ..; rm -fR tmp)
 
         sha256sum $out/_pkg/*.a
-        grep -a -q -- --keep-cafs $out/_pkg/libHS*-ghc*.a || { echo "the RTS of the core lacks --keep-cafs, which haskell_init_nse passes on iOS 16 and newer"; exit 1; }
+        grep -a -q rtsSupportsKeepCAFs $out/_pkg/libHS*-ghc*.a || { echo "the RTS of the core lacks rtsSupportsKeepCAFs, so the NSE would start without --keep-cafs"; exit 1; }
 
         (cd $out/_pkg; ${pkgs.zip}/bin/zip -r -9 $out/${bundleName}.zip *)
         rm -fR $out/_pkg

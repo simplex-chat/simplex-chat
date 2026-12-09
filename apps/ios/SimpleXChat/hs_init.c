@@ -7,8 +7,11 @@
 //
 
 #include "hs_init.h"
+#include <stdbool.h>
 
 extern void hs_init_with_rtsopts(int * argc, char **argv[]);
+
+__attribute__((weak)) bool rtsSupportsKeepCAFs(void) { return false; }
 
 void haskell_init(void) {
     int argc = 5;
@@ -38,7 +41,7 @@ void haskell_init_nse(void) {
         0
     };
     if (__builtin_available(iOS 16, *)) {
-        argv[argc++] = "--keep-cafs";
+        if (rtsSupportsKeepCAFs()) argv[argc++] = "--keep-cafs";
     }
     char **pargv = argv;
     hs_init_with_rtsopts(&argc, &pargv);

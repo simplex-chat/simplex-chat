@@ -11,19 +11,22 @@ In each major collection, the RTS writes the static link field of every reachabl
 - RTS option `--keep-cafs`, a GHC patch in simplex-chat/haskell.nix for the darwin targets of GHC 9.14:
   - `RtsFlags.GcFlags.keepCAFs`, set by the option;
   - `initStorage` sets `keepCAFs`, the variable of the link option `-fkeep-cafs`: `newCAF` puts each entered CAF on `dyn_caf_list`, and every collection evacuates the values of the CAFs on that list (`markCAFs`);
-  - `evacuate` returns at a static closure in every collection, as it does in minor collections.
-- `haskell_init_nse` passes `--keep-cafs` on iOS 16 and newer.
-- The Nix build of the iOS core fails when its RTS lacks `--keep-cafs`, because a process whose RTS lacks the option exits at the unknown option.
+  - `evacuate` returns at a static closure in every collection, as it does in minor collections;
+  - `rtsSupportsKeepCAFs()` returns true.
+- `haskell_init_nse` passes `--keep-cafs` on iOS 16 and newer when `rtsSupportsKeepCAFs()` returns true. hs_init.c defines `rtsSupportsKeepCAFs` as a weak function that returns false; the definition of a patched RTS replaces it at link time. A core whose RTS lacks the patch starts without the option; with it, such an RTS exits at the unknown option (rts/RtsFlags.c, `errorUsage`). The ios-sim core, built by cabal with the GHC of setup-haskell-action, is such a core.
+- The Nix build of the iOS core fails when its RTS lacks `rtsSupportsKeepCAFs`.
 - flake.nix pins the haskell.nix branch until its pull request is merged.
 
 ```mermaid
 flowchart TD
-  B["Nix build of the iOS core"] --> C{"--keep-cafs in the RTS options of the core archive?"}
+  B["Nix build of the iOS core"] --> C{"rtsSupportsKeepCAFs in the core archive?"}
   C -->|no| F["build fails"]
   C -->|yes| N
   N["NSE: haskell_init_nse"] --> Q{"iOS 16 or newer?"}
-  Q -->|yes| K["+RTS -A256k -H512k -F0.5 -Fd0.3 -c --keep-cafs"]
-  Q -->|no| O["+RTS -A256k -H512k -F0.5 -Fd0.3 -c"]
+  Q -->|no| O
+  Q -->|yes| S{"rtsSupportsKeepCAFs()"}
+  S -->|"true: patched RTS"| K["+RTS -A256k -H512k -F0.5 -Fd0.3 -c --keep-cafs"]
+  S -->|"false: weak definition of hs_init.c"| O["+RTS -A256k -H512k -F0.5 -Fd0.3 -c"]
   K --> R1["newCAF: entered CAF on dyn_caf_list"]
   R1 --> G1["each collection: values of the listed CAFs evacuated;<br>static closures skipped"]
   G1 --> P1["static closures other than entered CAFs: unwritten"]
@@ -35,5 +38,7 @@ flowchart TD
 ## Tests
 
 - The Nix-built iOS core in the macOS harness of the NSE flow, with one notification and with five notifications of text, group and file messages over more than two minutes: 9.6.3, 9.14.1 as on master-914, this core without the option and with it.
+- The macOS harness with hs_init.c compiled with LTO, as the SimpleXChat framework: the RTS's `keepCAFs` after `haskell_init_nse`, true with this core and false with the 9.14.1 core.
 - The core tests, built with this compiler: the whole suite with `+RTS --keep-cafs`; the Mobile API and direct chat tests with the options of the NSE, with and without `--keep-cafs`.
+- ios-sim smoke test, with the ios-sim core: a push to the app, stopped and marked suspended, starts the NSE, which logs its line after `haskell_init_nse`.
 - On one device with iOS 16 or newer: page-in linking active in the NSE process.
