@@ -11,6 +11,8 @@ import chat.simplex.common.views.helpers.withBGApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -39,6 +41,7 @@ class ChatItemUpdateTest {
     }
     ChatModel.chatsContext.chats.value.clear()
     ChatModel.chatsContext.chatItems.value.clear()
+    ChatModel.chatsContext.chatState.clear()
     ChatModel.chatId.value = null
     ChatModel.currentUser.value = null
     ChatModel.users.clear()
@@ -208,6 +211,154 @@ class ChatItemUpdateTest {
     receive(updated)
     assertNotified("status", "hi", "status 2")
     assertEquals(3, ChatModel.users[0].unreadCount)
+  }
+
+  @Test
+  fun statusOfOlderItemInsertsNothing() = recorded("updates/group-statuses") { events ->
+    openWithNewer(events)
+    receive(statusOf(events, "hello"))
+    assertEquals(listOf("newer"), loadedTexts())
+    assertEquals("newer", previewText())
+  }
+
+  @Test
+  fun statusInAGapInsertsNothing() = recorded("updates/group-statuses") { events ->
+    val hi = open(events)
+    load(hi)
+    ChatModel.chatsContext.chatState.splits.value = listOf(hi.id)
+    showPreview(newer("newer"))
+    receive(statusOf(events, "hello"))
+    assertEquals(listOf("hi"), loadedTexts())
+  }
+
+  @Test
+  fun statusInANewerPageWithASplitInsertsNothing() = recorded("updates/group-statuses") { events ->
+    val hi = open(events)
+    val older = ChatItem.getSampleData(1, CIDirection.GroupRcv(GroupMember.sampleData), Instant.fromEpochSeconds(0), "older", CIStatus.RcvRead())
+    load(older, hi)
+    ChatModel.chatsContext.chatState.splits.value = listOf(older.id, hi.id)
+    showPreview(newer("newer"))
+    receive(statusOf(events, "hello"))
+    assertEquals(listOf("older", "hi"), loadedTexts())
+  }
+
+  @Test
+  fun statusBeforeSendResponseShowsTheStatus() = recorded("updates/group-statuses") { events ->
+    val hi = open(events)
+    load(hi)
+    showPreview(hi)
+    receive(statusOf(events, "hello"))
+    addSentHello()
+    assertEquals(listOf("hi", "hello"), loadedTexts())
+    assertTrue(loaded("hello").meta.itemStatus is CIStatus.SndRcvd)
+  }
+
+  @Test
+  fun statusBeforeSendResponseWithAnOlderPageShowsTheStatus() = recorded("updates/group-statuses") { events ->
+    val hi = open(events)
+    load(hi)
+    ChatModel.chatsContext.chatState.splits.value = listOf(hi.id)
+    showPreview(hi)
+    receive(statusOf(events, "hello"))
+    addSentHello()
+    assertEquals(listOf("hi", "hello"), loadedTexts())
+    assertTrue(loaded("hello").meta.itemStatus is CIStatus.SndRcvd)
+  }
+
+  @Test
+  fun statusBeforeSendResponseAfterANewerMessageShowsTheStatus() = recorded("updates/group-statuses") { events ->
+    val hi = open(events)
+    load(hi)
+    showPreview(hi)
+    receive(newItemEvent(events, "later"))
+    assertEventually(listOf("hi", "later")) { loadedTexts() }
+    receive(statusOf(events, "hello"))
+    addSentHello()
+    assertEquals(listOf("hi", "later", "hello"), loadedTexts())
+    assertTrue(loaded("hello").meta.itemStatus is CIStatus.SndRcvd)
+  }
+
+  @Test
+  fun statusAddedBeforeTheLivePlaceholder() = recorded("updates/group-statuses") { events ->
+    val hi = open(events)
+    load(hi)
+    showPreview(hi)
+    ChatModel.addLiveDummy(chatInfo(newItemEvent(events, "hi")))
+    receive(statusOf(events, "hello"))
+    assertEquals(listOf(hi.id, sentHello().second.id, ChatItem.TEMP_LIVE_CHAT_ITEM_ID), ChatModel.chatsContext.chatItems.value.map { it.id })
+  }
+
+  @Test
+  fun statusReplacesLoadedItemAndPreview() = recorded("updates/group-statuses") { events ->
+    open(events)
+    val hello = sentHello().second
+    load(hello)
+    showPreview(hello)
+    receive(statusOf(events, "hello"))
+    assertTrue(loaded("hello").meta.itemStatus is CIStatus.SndRcvd)
+    assertTrue(chat().chatItems.last().meta.itemStatus is CIStatus.SndRcvd)
+  }
+
+  @Test
+  fun deletionOfOlderItemInsertsNothing() = recorded("updates/group-statuses") { events ->
+    openWithNewer(events)
+    receive(events.single { it.result is CR.ChatItemsDeleted })
+    assertEquals(listOf("newer"), loadedTexts())
+    assertEquals("newer", previewText())
+  }
+
+  @Test
+  fun fileEventOfOlderItemInsertsNothing() = recorded("files/upload-complete") { (complete) ->
+    val cInfo = (complete.result as CR.SndFileCompleteXFTP).chatItem.chatInfo
+    withContext(Dispatchers.Main) { ChatModel.chatsContext.updateChat(null, cInfo) }
+    ChatModel.chatId.value = cInfo.id
+    val newer = ChatItem.getSampleData(100_000, CIDirection.DirectRcv(), Clock.System.now(), "newer", CIStatus.RcvRead())
+    load(newer)
+    showPreview(newer)
+    receive(complete)
+    assertEquals(listOf("newer"), loadedTexts())
+  }
+
+  private suspend fun open(events: List<API>): ChatItem {
+    val hi = newItemEvent(events, "hi")
+    listChat(hi)
+    openChat(hi)
+    return newItem(hi)
+  }
+
+  private suspend fun openWithNewer(events: List<API>) {
+    open(events)
+    val newer = newer("newer")
+    load(newer)
+    showPreview(newer)
+  }
+
+  private fun newer(text: String): ChatItem =
+    ChatItem.getSampleData(100_000, CIDirection.GroupRcv(GroupMember.sampleData), Clock.System.now(), text, CIStatus.RcvRead())
+
+  private fun load(vararg items: ChatItem) = ChatModel.chatsContext.chatItems.replaceAll(items.toList())
+
+  private suspend fun showPreview(item: ChatItem) = withContext(Dispatchers.Main) {
+    ChatModel.chatsContext.chats.value[0] = chat().copy(chatItems = listOf(item))
+  }
+
+  private fun loaded(text: String): ChatItem = ChatModel.chatsContext.chatItems.value.single { it.text == text }
+
+  private fun newItemEvent(events: List<API>, text: String): API =
+    events.first { (it.result as? CR.NewChatItems)?.chatItems?.singleOrNull()?.chatItem?.text == text }
+
+  private fun statusOf(events: List<API>, text: String): API =
+    events.last { (it.result as? CR.ChatItemsStatusesUpdated)?.chatItems?.any { ci -> ci.chatItem.text == text } == true }
+
+  private fun sentHello(): Pair<ChatInfo, ChatItem> {
+    val response = Json.parseToJsonElement(fixtureText("updates/group-statuses-sent")).jsonObject.getValue("commands").jsonObject.getValue("/_send #1 text hello")
+    val item = (json.decodeFromString<API>(response.toString()).result as CR.NewChatItems).chatItems.single()
+    return item.chatInfo to item.chatItem
+  }
+
+  private suspend fun addSentHello() {
+    val (cInfo, sent) = sentHello()
+    withContext(Dispatchers.Main) { ChatModel.chatsContext.addChatItem(null, cInfo, sent) }
   }
 
   private suspend fun readItemUpdatedAsNew(events: List<API>, expected: Triple<Int, Int, Int>) {
