@@ -26,6 +26,7 @@ import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (NominalDiffTime, UTCTime (..), addUTCTime)
 import Data.Time.Calendar (fromGregorian)
+import Simplex.Chat.PaymentService.Types (ServicePaymentMethod)
 import StoreService.Config (SaleConfig (..), defaultInvoicesAtOnce)
 import StoreService.Names.Phases (RegistrationId)
 
@@ -36,11 +37,12 @@ data SaleState = SaleState
   { ssWaiting :: TVar (Map Text [RegistrationId]),
     ssTesterOrders :: TVar Int,
     ssKept :: TVar (Map RegistrationId UTCTime),
-    ssView :: TVar (Maybe (Bool, Int))
+    ssView :: TVar (Maybe (Bool, Int)),
+    ssUnprovided :: TVar [ServicePaymentMethod]
   }
 
 newSaleState :: IO SaleState
-newSaleState = SaleState <$> newTVarIO M.empty <*> newTVarIO 0 <*> newTVarIO M.empty <*> newTVarIO Nothing
+newSaleState = SaleState <$> newTVarIO M.empty <*> newTVarIO 0 <*> newTVarIO M.empty <*> newTVarIO Nothing <*> newTVarIO []
 
 waitingPerAddress :: Int
 waitingPerAddress = 7

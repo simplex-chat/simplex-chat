@@ -261,6 +261,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "passes over a waiting order of an unavailable method without a provider call or a rate token, and keeps one whose method is unlisted at its turn" testUnlistedOrderSkipped
     it "invoices an order behind more orders of an unavailable method than a pass takes in the first pass, and those orders in their turn once their method is available again" testUnlistedOrderWaits
     it "invoices an order behind 14 waiting orders of an unavailable method, more than 13 times what a pass takes, in the first pass" testUnlistedOrdersLeaveWindow
+    it "warns and tells the group once of the waiting orders of a method without a provider, which the queue passes over" testUnprovidedOrdersAlerted
     it "queues an order meeting the invoice ceiling while the sale is open and nothing waits" testCeilingQueues
     it "refuses an address's waiting order past 7 waiting, until one of them leaves the queue" testWaitingPerAddress
     it "refuses a network's waiting order past 100 waiting, until one of them leaves the queue" testWaitingPerNetwork
@@ -2104,6 +2105,17 @@ testUnlistedOrdersLeaveWindow = withOrders $ \ctx -> withSettings (saleAtOnce 1 
   queueOnce ctx' `shouldReturn` [QSDone INWritten]
   void $ invoiceOf ctx' rid
   nrPhase <$> registrationById ctx' (filler 14) `shouldReturn` OWaiting
+
+testUnprovidedOrdersAlerted :: IO ()
+testUnprovidedOrdersAlerted = withOrdersVia (\p -> p {pProvider = PPCrypto}) $ \ctx@Ctx {cStore, cOrders} -> do
+  reports <- newTVarIO []
+  withSettings (saleAtOnce 1 3600) ctx {cOrders = cOrders {oeReport = \r -> atomically $ modifyTVar' reports (r :)}} $ \ctx' -> do
+    withTransaction cStore $ \db -> forM_ [1, 2] $ waitingFiller db (SPMCard CPStripe)
+    advance ctx' 3600
+    queueOnce ctx' `shouldReturn` []
+    queueOnce ctx' `shouldReturn` []
+    readTVarIO reports `shouldReturn` ["names queue: 2 waiting orders of card are passed over, as no provider is configured for it"]
+    nrPhase <$> registrationById ctx' (filler 1) `shouldReturn` OWaiting
 
 testCeilingQueues :: IO ()
 testCeilingQueues = withOrders $ \ctx -> withSettings (saleIn (-60)) ctx $ \ctx'@Ctx {cWeb} -> do

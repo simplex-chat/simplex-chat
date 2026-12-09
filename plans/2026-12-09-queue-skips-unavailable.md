@@ -16,6 +16,7 @@ In the presale queue, an order of an unavailable method takes a token of the BTC
 | Q4 | Once its method is listed again, the next pass takes it in its turn. |
 | Q5 | An order whose method is unlisted between the pass's read and its turn is kept as an order whose invoice is not made, and tried again a minute later. |
 | Q6 | A method unlisted by mistake holds only its own waiting orders. |
+| Q7 | Waiting orders of a method without a configured provider are passed over too; the first pass that finds them logs their count as a warning and tells the group, once while they wait. |
 
 ## Flow
 
@@ -49,7 +50,7 @@ Unchanged here.
 ## Change
 
 - `nextWaiting` in `Names/Store.hs`: `method IN` the listed methods; none listed reads nothing.
-- `queuePass` in `Web/Names/Queue.hs`: passes `msAvailable` to `nextWaiting`.
+- `queuePass` in `Web/Names/Queue.hs`: passes `msAvailable` to `nextWaiting`; counts the waiting orders by method (`waitingByMethod`, in place of the waiting count it read) and alerts the methods without a provider not alerted while their orders wait (`ssUnprovided` in `SaleState`).
 - `invoiceWaiting` in `Web/Names/Orders.hs`: answers `INKept` for a method unlisted after the read, before `takeToken`.
 - README, Presale and Payment methods; `docs/names.md` 3.14.
 
@@ -61,3 +62,4 @@ Unchanged here.
 | Q2–Q4 | `testUnlistedOrderWaits`: with two unlisted orders ahead and one order a pass, the order behind is invoiced in the first pass; once the method is listed, the two are invoiced in their order |
 | Q3 | `testUnlistedOrdersLeaveWindow`: with 14 unlisted orders ahead, more than 13 times what a pass takes, the order behind is invoiced in the first pass |
 | Q5 | `testKeptOrderPassed`: an order whose invoice was not made is tried again a minute later once its method is listed |
+| Q7 | `testUnprovidedOrdersAlerted`: two waiting card orders without a card provider are passed over, with one report in two passes |

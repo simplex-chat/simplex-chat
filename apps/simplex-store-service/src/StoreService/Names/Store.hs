@@ -86,6 +86,7 @@ module StoreService.Names.Store
     findRegistrations,
     waitingPlace,
     phaseCount,
+    waitingByMethod,
     nextWaiting,
     testOrdersDue,
     getSaleOn,
@@ -1203,6 +1204,9 @@ waitingPlace db (RegistrationId rid) =
 
 phaseCount :: DB.Connection -> NamePhase -> IO Int
 phaseCount db phase = maybeFirstRow' 0 fromOnly $ DB.query db (mkQuery "SELECT COUNT(*) FROM @name_registrations WHERE phase = ?") (Only phase)
+
+waitingByMethod :: DB.Connection -> IO [(Maybe ServicePaymentMethod, Int)]
+waitingByMethod db = DB.query db (mkQuery "SELECT method, COUNT(*) FROM @name_registrations WHERE phase = ? GROUP BY method") (Only PWaiting)
 
 nextWaiting :: DB.Connection -> [ServicePaymentMethod] -> Int -> IO [RegistrationId]
 nextWaiting _ [] _ = pure []

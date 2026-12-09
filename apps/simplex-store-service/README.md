@@ -1253,7 +1253,10 @@ With `sale_start` set and `codes_only = off`:
   gets its invoice at once while nothing waits. A waiting order whose method is unavailable
   ([Payment methods](#payment-methods)) keeps its place and is passed over, without a provider call
   or a checkout of the ceiling; the orders behind it get their invoices in their turn, and it gets its
-  invoice in its turn once its method is available again.
+  invoice in its turn once its method is available again. Waiting orders of a method without its
+  provider's section are passed over too: the first pass that finds them logs their count as a warning,
+  `names queue: <n> waiting orders of <method> are passed over, as no provider is configured for it`,
+  and tells the group once.
 
 The group's owners show and switch the sale:
 
