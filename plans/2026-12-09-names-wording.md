@@ -24,7 +24,8 @@ Texts about SimpleX names call registration a sale and the registrant an owner. 
 - `:89`: "…from the registrant's wallet…", "…held as an ordinary token in the registrant's wallet…", "Subnames are created by the name's registrant…", "…the same model as DNS subdomains."
 - `:135`: "Only the registrant's wallet key can set this."
 - `:182`: "We plan to add name registration to the SimpleX apps…"
-- `:237`: "…the registrant's profile claim no longer matches the record…", "Protecting the registration key is the registrant's responsibility…", "A name whose resolution is not extended can also be registered by someone else, so the key must be backed up and resolution extended on time."
+- `:235`: "Compromise of the registrant's wallet key"
+- `:237`: "…the registrant's profile claim no longer matches the record, so clients verifying the registrant's profile see a failure…", "Protecting the registration key is the registrant's responsibility…", "A name whose resolution is not extended can also be registered by someone else, so the key must be backed up and resolution extended on time."
 
 ## Store service docs
 

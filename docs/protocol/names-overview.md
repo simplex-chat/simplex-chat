@@ -232,9 +232,9 @@ This threat model assumes the [SimpleX network threat model](https://github.com/
 - Register a visually identical variant of an existing name using other scripts or invisible characters.
 - Achieve verified status for a name pointing to someone else's address, or for an address whose name points elsewhere.
 
-**Compromise of the owner's wallet key**
+**Compromise of the registrant's wallet key**
 
-An attacker holding the registration key can repoint or transfer the name. New lookups then resolve to the attacker's links; the registrant's profile claim no longer matches the record, so clients verifying the owner's profile see a failure. Existing connections are unaffected. Protecting the registration key is the registrant's responsibility, the same as protecting the channel's own keys. A name whose resolution is not extended can also be registered by someone else, so the key must be backed up and resolution extended on time.
+An attacker holding the registration key can repoint or transfer the name. New lookups then resolve to the attacker's links; the registrant's profile claim no longer matches the record, so clients verifying the registrant's profile see a failure. Existing connections are unaffected. Protecting the registration key is the registrant's responsibility, the same as protecting the channel's own keys. A name whose resolution is not extended can also be registered by someone else, so the key must be backed up and resolution extended on time.
 
 **A passive network observer**
 
