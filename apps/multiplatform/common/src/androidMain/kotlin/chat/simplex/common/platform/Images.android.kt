@@ -102,7 +102,7 @@ actual fun prepareImageFileJson(uri: URI, maxSize: Int, previewMaxSize: Int): St
 
 private fun imageFileDescriptor(uri: URI): Int? =
   try {
-    androidAppContext.contentResolver.openFileDescriptor(uri.toUri(), "r")?.detachFd()
+    androidAppContext.contentResolver.openFileDescriptor(uri.toUri(), "r")?.use { it.detachFd() }
   } catch (e: Exception) {
     Log.e(TAG, "imageFileDescriptor error: ${e.stackTraceToString()}")
     null
