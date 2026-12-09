@@ -77,6 +77,16 @@ class TerminalViewTest {
   }
 
   @Test
+  fun itemsMadeOnSeveralThreadsHaveDistinctKeys() {
+    val items = (0 until 4).map { w ->
+      val made = ArrayList<TerminalItem>(100_000)
+      thread { repeat(100_000) { n -> made += TerminalItem.cmd(null, CC.Console("$w $n")) } } to made
+    }.flatMap { (writer, made) -> writer.join(); made }
+    val keys = items.groupBy { it.id to it.createdAtNanos }.filterValues { it.size > 1 }
+    assertEquals(0, keys.size, "keys shared by different items, first: ${keys.entries.take(3).map { (k, v) -> "$k ${v.map { it.label }}" }}")
+  }
+
+  @Test
   fun itemsReadOnAnotherThreadAreWholeWhileItemsArrive() {
     appPrefs.developerTools.set(true)
     ChatModel.terminalsVisible = setOf()
@@ -110,8 +120,8 @@ class TerminalViewTest {
     writers.forEach { it.join() }
     running.set(false)
     reader.join()
-    println("TerminalViewTest: reads with equal keys of different items: ${keyCollisions.get()}")
     assertEquals(listOf(), failures.map { it.stackTraceToString() })
+    assertEquals(0, keyCollisions.get(), "reads with equal keys of different items")
     assertEquals(500, ChatModel.terminalItems.value.size)
   }
 }
