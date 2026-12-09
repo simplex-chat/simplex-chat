@@ -1375,7 +1375,7 @@ a code order, at a waiting order sent again with another method, and at the sele
 after a reset, each the version its request sent. The registration view includes it as
 `declaration`, null for an order placed before the version was stored. The page sends that version
 with a new invoice, or another method, chosen on an order's page. Orders and code registrations made
-before this change keep `declaration_version` NULL, and are not sales under the declaration rule.
+before this change keep `declaration_version` NULL.
 
 ### Dispute days
 
