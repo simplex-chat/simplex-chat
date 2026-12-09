@@ -70,7 +70,7 @@ import StoreService.Names.Turns (withLabelTurn)
 import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Names.View (NameRefusal (..), addressText, registrationView)
 import StoreService.Orders (cancelNameInvoices, closeWaiting, publishRegistration)
-import StoreService.Providers (Methods, OrderDraft (..), Provider (..), ProviderInvoice (..), expiresItself, methodFailed, providerErrorText, providerNamed)
+import StoreService.Providers (Methods (..), OrderDraft (..), Provider (..), ProviderInvoice (..), expiresItself, methodFailed, providerErrorText, providerNamed)
 import StoreService.Sanctions (ListedAddress (..), Screening (..), screenOwner)
 import StoreService.Store.Invoices (InvoiceKind (..), InvoiceRow (..), NewNameInvoice (..), getInvoice, insertNameInvoice, newInvoiceId)
 import StoreService.Waiters (Waiters, publish)
@@ -310,7 +310,8 @@ data Invoicing = INWritten | INClosed | INKept | INLimited Int
   deriving (Eq, Show)
 
 invoiceWaiting :: OrdersEnv -> HttpEnv -> ServiceConfig -> [Provider] -> ServicePaymentMethod -> NameRegistrationOrder -> IO Invoicing
-invoiceWaiting OrdersEnv {oeStore, oeContracts, oePhases, oeNow, oeUnavailable, oeMethods} http cfg providers method r@NameRegistrationOrder {nrId = rid@(RegistrationId ridText), nrLabelHash, nrPrice, nrOrderHash, nrReveal} =
+invoiceWaiting OrdersEnv {oeStore, oeContracts, oePhases, oeNow, oeUnavailable, oeMethods} http cfg providers method r@NameRegistrationOrder {nrId = rid@(RegistrationId ridText), nrLabelHash, nrPrice, nrOrderHash, nrReveal} = do
+  listed <- readTVarIO $ msAvailable oeMethods
   maybe (pure False) (unavailableName oeUnavailable . rvLabel) nrReveal >>= \case
     True -> close ICUnavailable
     False ->
@@ -319,7 +320,7 @@ invoiceWaiting OrdersEnv {oeStore, oeContracts, oePhases, oeNow, oeUnavailable, 
         Left _ -> pure INKept
         Right () -> case providerFor providers method of
           Nothing -> INKept <$ logNote (what <> " kept: no provider configured for " <> tshow method)
-          Just provider ->
+          Just provider | method `elem` listed ->
             takeToken http (invoicesLimit method) "" >>= \case
               Just seconds -> pure $ INLimited seconds
               Nothing -> do
@@ -330,6 +331,7 @@ invoiceWaiting OrdersEnv {oeStore, oeContracts, oePhases, oeNow, oeUnavailable, 
                   Just (NewNameInvoice {nniProviderRef}, _) -> do
                     logWarn (what <> " changed meanwhile, so invoice " <> nniProviderRef <> " is cancelled at the provider")
                     INKept <$ cancelAtProvider provider nniProviderRef
+          Just _ -> pure INKept
   where
     what = "names queue: order " <> ridText
     close reason = do

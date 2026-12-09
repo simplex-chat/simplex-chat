@@ -1250,7 +1250,10 @@ With `sale_start` set and `codes_only = off`:
   most 7 orders from one address (an IPv4 address or an IPv6 /64) and 100 from one network (an IPv4 /24
   or an IPv6 /48) wait at once, counted in memory;
 - once the sale is open, the waiting orders get invoices in the order they were placed, and a new order
-  gets its invoice at once while nothing waits.
+  gets its invoice at once while nothing waits. A waiting order whose method is unavailable
+  ([Payment methods](#payment-methods)) keeps its place and is skipped, without a provider call or a
+  checkout of the ceiling; the orders behind it get their invoices meanwhile, and it is tried again
+  each minute and gets its invoice in its turn once its method is available again.
 
 The group's owners show and switch the sale:
 
