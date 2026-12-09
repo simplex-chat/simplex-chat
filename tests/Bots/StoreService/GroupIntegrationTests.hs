@@ -10,7 +10,7 @@
 -- Members' messages reach a console over separate connections in no fixed order, so gating is asserted from the bot's store.
 module Bots.StoreService.GroupIntegrationTests (badgeGroupIntegrationTests, namesBootTests, namesCodesChatTests, namesRefundChatTests, namesWorkerBootTests) where
 
-import StoreService.Config (BadgeIssuerKey (..), ChainConfig (cChainId, cController, cServiceKey), GroupConfig (..), ListenerConfig (lBadgesPort), NamesConfig (nChain), ServiceConfig (devAcceptUnverifiedStoreReceipts, listener, names), readServiceConfig)
+import StoreService.Config (BadgeIssuerKey (..), ChainConfig (cChainId, cController, cServiceKey), GroupConfig (..), ListenerConfig (lBadgesPort), NamesConfig (nBTCPay, nChain), ServiceConfig (devAcceptUnverifiedStoreReceipts, listener, names), readServiceConfig)
 import StoreService.Group (GroupAction (..), GroupEvent (..), codeInTracker, ensureManagedGroup, fmtTime, joinerAcceptance)
 import StoreService.Group.Command (maxUses)
 import StoreService.Names.Codes (issueNameCode, prepaidCodeHash, revokeNameCode)
@@ -26,6 +26,7 @@ import StoreService.Store (ManagedGroup (..), getManagedGroup)
 import StoreService.Store.Migrate (withInstanceLock)
 import Bots.StoreService.BotTests (badgeBotName, badgeCmdUsage, badgeProfile, consoleIssueUsage, badgeTypeOf, credentialOf, devKeysIni, entryOf, issueCode, issueRaw, mkStoreServiceOpts, newPurchaseKeys, operatorCmd, redeemWithQueue, requestObject, revokeNamed, revokeRaw, serviceDbPrefix, shouldAnswerError, statementOf, stopStoreService, testIssuerKeyIdx, withStoreService)
 import Bots.StoreService.ConfigTests (chainSection, controllerAddr, namesSection, registrarAddr, withChainId, withRpcUrl)
+import Bots.StoreService.FakeBTCPay (FakeBTCPay (fbConfig), useServerInfoFixture, withFakeBTCPay)
 import Bots.StoreService.FakeEthNode (CallAnswer (..), FakeEthNode (..), Fault (..), address, answerCall, awaitSent, fakeNamePolicy, linkTermsOnNode, mine, setFault, withFakeEthNode)
 import Bots.StoreService.NamesContractsTests (nameExpiresCall, rentPriceAnswer, rentPriceCall, reservedNamesCall)
 import Bots.StoreService.WebTests (answerOf, blockedInSTM, capturingStderr, digestFixture, refusedWith, siteConfigJson, statusOf)
@@ -43,6 +44,7 @@ import Control.Concurrent.STM (TQueue, atomically, newTMVarIO, newTQueueIO, orEl
 import Control.Exception (IOException, bracket, catch, finally, throwIO, try)
 import Control.Monad (forM_, guard, mfilter, replicateM_, unless, void, when)
 import qualified Data.Aeson as J
+import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteArray as BA
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as LB
@@ -166,6 +168,7 @@ namesBootTests = do
   it "refuses a second instance on the same Postgres database until the first ends, exits when the lock's connection fails, and takes no lock on SQLite" testInstanceLock
   it "exits before the chat core starts while a pending transaction was signed by another key" testOtherKeyPendingStops
   it "boots codes-only, refusing a malformed name order 400 and answering code orders and code checks, the badges shell as built and /api/config in codes mode" testNamesBootCodesOnly
+  it "runs the method checks with the names lanes, so /api/config stops listing a method its provider reports unavailable" testMethodCheckLane
   it "boots with [names] and [chain], routing fixed /api/name paths ahead of a search, find ahead of registrations, the community terms, the signing read and registrations to GET, the selection of a name, a reveal and a retry to POST, a path no route knows and a taken order's code to 404, and each route under its limit, shared by the routes of that limit" testNamesBoot
   it "searches with the configured price floor, answering a price at it and 503 to one cent under it" testNamesBootPriceFloor
 
@@ -350,6 +353,23 @@ testNamesBootCodesOnly ps = withFakeEthNode $ \FakeEthNode {fnUrl} -> do
     (statusOf badgesShell, responseBody badgesShell) `shouldBe` (200, LB.fromStrict shell)
     config <- parseRequest ("http://127.0.0.1:" <> show port <> "/api/config") >>= (`httpLbs` mgr)
     (statusOf config, J.decode $ responseBody config) `shouldBe` (200, siteConfigJson (Just True) Nothing Nothing)
+    poll t >>= (`shouldSatisfy` isNothing)
+
+testMethodCheckLane :: HasCallStack => TestParams -> IO ()
+testMethodCheckLane ps = withFakeEthNode $ \FakeEthNode {fnUrl} -> withFakeBTCPay $ \fake -> do
+  useServerInfoFixture fake "server-info-xmr-wallet-down"
+  svc <- prepareGroupService ps
+  let fakeProvider cfg = cfg {names = (\n -> n {nBTCPay = Just (fbConfig fake)}) <$> names cfg}
+  (t, cc, _, port) <- startGroupService svc {gsIniSections = "" : codesOnlyNames <> withRpcUrl (T.pack fnUrl), gsConfigure = fakeProvider} Nothing
+  flip finally (stopGroupService t cc) $ do
+    pollUntilTrue (listening port)
+    mgr <- newManager defaultManagerSettings
+    let listed = do
+          config <- parseRequest ("http://127.0.0.1:" <> show port <> "/api/config") >>= (`httpLbs` mgr)
+          pure $ case J.decode (responseBody config) of
+            Just (J.Object o) | Just (J.Object n) <- KM.lookup "names" o -> KM.lookup "methods" n
+            _ -> Nothing
+    pollUntilTrue $ (== Just (J.toJSON ["btc" :: Text])) <$> listed
     poll t >>= (`shouldSatisfy` isNothing)
 
 testNamesBootPriceFloor :: HasCallStack => TestParams -> IO ()
@@ -712,6 +732,7 @@ data GroupSvc = GroupSvc
     gsIniSections :: [Text],
     -- | settings added to [listener]
     gsListener :: [Text],
+    gsConfigure :: ServiceConfig -> ServiceConfig,
     gsPs :: TestParams
   }
 
@@ -725,7 +746,7 @@ prepareGroupService ps@TestParams {tmpPath} =
           gsStaticDir = tmpPath </> "badge_group_static"
       createDirectoryIfMissing True gsStaticDir
       withNewTestChatCfg ps gsCfg serviceDbPrefix badgeProfile $ \_ -> pure ()
-      pure GroupSvc {gsCfg, gsKey, gsStaticDir, gsIniSections = [], gsListener = [], gsPs = ps}
+      pure GroupSvc {gsCfg, gsKey, gsStaticDir, gsIniSections = [], gsListener = [], gsConfigure = id, gsPs = ps}
 
 runGroupService :: HasCallStack => GroupSvc -> (ChatController -> ServiceState -> Int64 -> IO a) -> IO a
 runGroupService svc = runGroupServiceAs svc (Just testGroupConfig)
@@ -746,10 +767,10 @@ settleServingLane cc env gid = do
 
 -- It returns once chat has started, while group start-up may still run; the Int is its web listener's port.
 startGroupService :: HasCallStack => GroupSvc -> Maybe GroupConfig -> IO (Async (), ChatController, ServiceState, Int)
-startGroupService svc@GroupSvc {gsCfg, gsPs} groupCfg = do
+startGroupService svc@GroupSvc {gsCfg, gsConfigure, gsPs} groupCfg = do
   (opts, serviceCfg, port) <- groupServiceOpts svc groupCfg
   env <- newServiceState
-  t <- async $ storeService opts (Just serviceCfg) (fst $ testPortsCfg gsPs gsCfg testOpts) env
+  t <- async $ storeService opts (Just $ gsConfigure serviceCfg) (fst $ testPortsCfg gsPs gsCfg testOpts) env
   -- A service that ends before it is ready fails the test with its own error, not the timeout.
   cc <-
     timeout waitLimit (atomically $ (Right <$> readTMVar (serviceCC env)) `orElse` (Left <$> waitCatchSTM t)) >>= \case
