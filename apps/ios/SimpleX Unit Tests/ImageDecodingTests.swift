@@ -492,8 +492,15 @@ final class ImageDecodingTests: XCTestCase {
     func testCancelledAnimationOpensNothing() async throws {
         let animation = try gifRequest()
         let decoders = DispatchSemaphore(value: 0)
-        let blocking = (0 ..< 2).map { _ in Task.detached { await onAnimationDecoder { decoders.wait() } } }
-        try await Task.sleep(nanoseconds: 100_000_000)
+        let started = DispatchSemaphore(value: 0)
+        let blocking = (0 ..< 2).map { _ in Task.detached { await onAnimationDecoder { started.signal(); decoders.wait() } } }
+        await withCheckedContinuation { cont in
+            DispatchQueue.global().async {
+                started.wait()
+                started.wait()
+                cont.resume()
+            }
+        }
         let playing = Task { await playAnimation(animation) { _ in } }
         try await Task.sleep(nanoseconds: 100_000_000)
         playing.cancel()
