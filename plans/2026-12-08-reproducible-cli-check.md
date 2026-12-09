@@ -6,7 +6,7 @@ A change of Dockerfile.build, cabal.project, build.yml, GHC or a dependency can 
 
 ## Decisions
 
-- Job `release-cli` of build.yml builds the CLI and its deb for Ubuntu 22.04 x86-64 twice, each on its own runner, with the steps of a tag: the Docker image without cache, no cabal caches, the GHC options of a push.
+- Job `release-cli` of build.yml builds the CLI and its deb for Ubuntu 22.04 x86-64 twice, each on its own runner, with the steps of a tag: the Docker image without cache, no cabal caches, the GHC options of a push. The deb's version is taken from simplex-chat.cabal in place of the tag's name.
   - `first`: on the runner's disk, as a release.
   - `again`: Docker's storage, the cabal directory and the project on ext4 with the directory hash seed 5e1f0c2a-7d3b-4f6e-9a81-2c4b6d8e0f13.
 - The steps "Start container", "Prepare cabal.project.local" and "Build CLI" run the commands of build-linux, through YAML anchors.
@@ -17,6 +17,7 @@ A change of Dockerfile.build, cabal.project, build.yml, GHC or a dependency can 
   - in the merge queue, when the core is built;
   - on a pull request ready for review that changes Dockerfile.build, cabal.project, build.yml or scripts/desktop/build-cli-deb.sh (`BUILD_CHANGES["reproducible"]` of packages_release.py);
   - on a manual run with the input `reproduce`.
+- Other changes, simplex-chat.cabal included, are checked in the merge queue when the core is built, or at the push of the branch they are merged into.
 - On a push of master-914, maybe-release prints no `haskell`, and build-linux-push requires it: only these jobs build the core.
 - all-ok needs both jobs.
 
