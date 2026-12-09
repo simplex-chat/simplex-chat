@@ -17,7 +17,7 @@ import StoreService.Names.Codes (issueNameCode, prepaidCodeHash, revokeNameCode)
 import StoreService.Names.Abi (addressWord, selector, uint256)
 import StoreService.Names.Chain (Hex32 (..), SignedTx (..), TxHash (..), newChainClient, signTransaction)
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Store (CmdSource (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OFailed), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode)
+import StoreService.Names.Store (CmdSource (..), DeclarationVersion (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OFailed), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, insertTransaction, namePhase, recordNameCheck, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode)
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.View (addressText)
 import StoreService.Options (StoreServiceOpts (..))
@@ -171,6 +171,7 @@ namesBootTests = do
   it "boots with [names] and [chain], routing fixed /api/name paths ahead of a search, find ahead of registrations, the community terms, the signing read and registrations to GET, the selection of a name, a reveal and a retry to POST, a path no route knows and a taken order's code to 404, and each route under its limit, shared by the routes of that limit" testNamesBoot
   it "searches with the configured price floor, answering a price at it and 503 to one cent under it" testNamesBootPriceFloor
   it "checks a name against the list and the paid orders, and its owner against the sanctions list, for the pages of app.simplex.domains, as the list is changed while the service runs, recording each unlisted owner's available, valid name and declaration once with the time of its first check, refusing another Origin, a body without an owner or a declaration, a listed name free without a list, and 404 without [names], and logs no label or owner" testNameCheck
+  it "tells the group from the names lane at the start when the dApp's name checks first recorded in 24 hours are over name_checks_per_day" testNameCheckAlertLane
 
 testDevKeysWarned :: HasCallStack => TestParams -> IO ()
 testDevKeysWarned _ = do
@@ -505,6 +506,17 @@ testNameCheck ps@TestParams {tmpPath} = do
     mapM recorded [listedWallet, tronListedWallet] `shouldReturn` [[], []]
   service (namesSection <> sepoliaChain) $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (checkBody "bakery" listedWallet 1) `shouldReturn` answered False
   service [] $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` refusedWith 404 "not_found"
+
+testNameCheckAlertLane :: HasCallStack => TestParams -> IO ()
+testNameCheckAlertLane ps = do
+  svc <- prepareGroupService ps
+  let checksPerDay n = svc {gsIniSections = "" : codesOnlyNames <> ["name_checks_per_day = " <> n] <> sepoliaChain}
+      wallet = either error id $ strDecode "0x1111111111111111111111111111111111111111" :: Address
+  runGroupService (checksPerDay "5000") $ \cc _ _ -> do
+    now <- getCurrentTime
+    withTransaction (chatStore cc) $ \db -> forM_ ["alicebakery", "bobsbakery"] $ \label -> recordNameCheck db wallet label (DeclarationVersion 1) Nothing now
+  runGroupService (checksPerDay "1") $ \cc _ _ ->
+    waitStoredItem cc "names: 2 name checks of the dApp were first recorded in the last 24 hours, more than [names] name_checks_per_day, 1"
 
 -- | [names] with codes_only on, as an investors' launch runs.
 codesOnlyNames :: [Text]
