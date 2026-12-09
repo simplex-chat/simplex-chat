@@ -34,12 +34,22 @@ Older messages deleted by other members and older files in transfer are appended
 
 ## Fix
 
-`upsertChatItem` adds an item that is not loaded only when the item belongs at the end:
-- the item is new to the open chat: it is after the chat's preview item, or the chat has no preview; main scope only;
-- or the newest page is loaded and the item is after the newest loaded item;
-  the newest page is loaded when the newest loaded item has no split after it (`chatState.splits`).
+`upsertChatItem` places an item that is not loaded by the newest loaded item before it,
+in the order of the chat's pages:
 
-An item new to the chat is added at the end also while an older page is open, as `addChatItem` adds a new message.
+| Place of the item | Result |
+|---|---|
+| no loaded item before it: older than the loaded items | not added |
+| after a loaded item with no split after it: inside a loaded range, or after the newest loaded item of the newest page | inserted at its place |
+| after a loaded item with a split after it: in a gap | not added; its page brings it when loaded |
+| after the newest loaded item while a split follows that item (an older page open), and new to the open chat: after the chat's preview item, main scope only | added at the end, as `addChatItem` adds a new message |
+| an empty list | added, as on master |
+
+A split marks a loaded item after which newer items are not loaded (`chatState.splits`, ChatItemsLoader.kt:65, 145).
+
+The live message placeholder is not compared, and an item is inserted before it,
+so that it stays the last item, which `removeLiveDummy` removes (Kotlin ChatModel.kt:1266-1268);
+iOS inserts before it already (ChatModel.swift:880).
 
 "After" is the order of the chat's pages (Store/Messages.hs:1608-1623):
 
@@ -48,23 +58,16 @@ An item new to the chat is added at the end also while an older page is open, as
 | group | `item_ts`, then `chat_item_id` |
 | direct, notes | `created_at`, then `chat_item_id` |
 
-The live message placeholder is not compared.
-
 ```mermaid
 flowchart LR
   U["upsertChatItem"] --> L{"item loaded"}
   L -->|yes| R["item replaced, an older status kept as before"]
-  L -->|no| C{"new to the chat"}
-  C -->|yes| A["item added at the end"]
-  C -->|no| E{"newest page loaded and item after the newest loaded item"}
-  E -->|yes| A
-  E -->|no| S{"sent item after the oldest loaded item"}
-  S -->|yes| K["its status kept for the send response"]
-  S -->|no| N["nothing added"]
-  K --> N
-  R2["addChatItem, send response"] --> K2{"status kept for the item"}
-  K2 -->|yes| A2["item added with the kept status, unless older (shouldKeepOldSndCIStatus)"]
-  K2 -->|no| A3["item added as before"]
+  L -->|no| B{"newest loaded item before it"}
+  B -->|none| N["not added"]
+  B -->|"no split after it"| I["inserted at its place, before the live placeholder"]
+  B -->|"split after it"| C{"it is the newest loaded item, and the item is new to the open chat"}
+  C -->|yes| E["added at the end, before the live placeholder"]
+  C -->|no| G["not added: in a gap"]
 ```
 
 Kotlin:
@@ -80,26 +83,24 @@ fun isAfter(other: ChatItem, chatType: ChatType): Boolean {
 val newToChat = cInfo.groupChatScope() == null && getChat(cInfo.id)?.chatItems?.lastOrNull().let { it == null || cItem.isAfter(it, cInfo.chatType) }
 // ChatModel.ChatsContext.upsertChatItem, the current scope
 if (chatItemBelongsToScope(cInfo, cItem) && !replaceLoadedChatItem(cItem)) {
-  if (newToChat || newestPageAfter(cInfo, cItem)) {
-    addToChatItems(cItem)
+  val i = placeOfItemNotLoaded(cInfo, cItem, newToChat)
+  if (i != null) {
+    addToChatItems(i, cItem)
     itemAdded = true
-  } else if (cItem.chatDir.sent && chatItems.value.firstOrNull()?.let { cItem.isAfter(it, cInfo.chatType) } == true) {
-    keepSndStatus(cItem)
   }
 }
 
 // ChatModel.ChatsContext
-private fun newestPageAfter(cInfo: ChatInfo, cItem: ChatItem): Boolean {
-  val newest = chatItems.value.lastOrNull { !it.isLiveDummy } ?: return true
-  return newest.id !in chatState.splits.value && cItem.isAfter(newest, cInfo.chatType)
+private fun placeOfItemNotLoaded(cInfo: ChatInfo, cItem: ChatItem, newToChat: Boolean): Int? {
+  val items = chatItems.value
+  val before = items.indexOfLast { !it.isLiveDummy && cItem.isAfter(it, cInfo.chatType) }
+  return when {
+    before < 0 -> if (items.all { it.isLiveDummy }) 0 else null
+    items[before].id !in chatState.splits.value -> before + 1
+    newToChat && items.drop(before + 1).all { it.isLiveDummy } -> before + 1
+    else -> null
+  }
 }
-
-// ChatModel.ChatsContext: the newest status of at most 32 sent items not added, the oldest dropped
-private val sndStatusesNotAdded = LinkedHashMap<Long, CIStatus>()
-
-// ChatModel.ChatsContext.addChatItem, before the item is added
-val kept = sndStatusesNotAdded.remove(cItem.id)
-val item = if (kept != null && shouldKeepOldSndCIStatus(kept, cItem.meta.itemStatus)) cItem.copy(meta = cItem.meta.copy(itemStatus = kept)) else cItem
 ```
 
 - The chat list update is unchanged.
@@ -119,56 +120,57 @@ let newToChat = chatId == cInfo.id && cInfo.groupChatScope() == nil
     && (getChat(cInfo.id)?.chatItems.last).map { cItem.isAfter($0, cInfo.chatType) } ?? true
 // the preview (line 801)
 if pItem.id == cItem.id || newToChat {
-// the current scope (line 816)
+// the current scope (line 816): an item not loaded is placed by the rule; the result is as on master
 if let ciIM = getCIItemsModel(cInfo, cItem) {
-    if newToChat || getChatItemIndex(ciIM, cItem) != nil || ciIM.newestPageAfter(cInfo, cItem) {
-        itemAdded = _upsertChatItem(ciIM, cInfo, cItem)
-    } else if cItem.chatDir.sent, let oldest = ciIM.reversedChatItems.last, cItem.isAfter(oldest, cInfo.chatType) {
-        ciIM.keepSndStatus(cItem)
+    if getChatItemIndex(ciIM, cItem) != nil {
+        _ = _upsertChatItem(ciIM, cInfo, cItem)
+    } else {
+        itemAdded = true
+        if let i = ciIM.placeOfItemNotLoaded(cInfo, cItem, newToChat) {
+            _ = _upsertChatItem(ciIM, cInfo, cItem, at: i)
+        }
     }
 }
-// the result (line 819)
-return itemAdded || newToChat
 
-// ItemsModel
-func newestPageAfter(_ cInfo: ChatInfo, _ cItem: ChatItem) -> Bool {
-    guard let newest = reversedChatItems.first(where: { !$0.isLiveDummy }) else { return true }
-    return !chatState.splits.contains(newest.id) && cItem.isAfter(newest, cInfo.chatType)
+// ChatModel._upsertChatItem: `at: Int? = nil`, the insertion index; nil inserts as before, at `hasLiveDummy ? 1 : 0`
+
+// ItemsModel; reversedChatItems are newest first
+func placeOfItemNotLoaded(_ cInfo: ChatInfo, _ cItem: ChatItem, _ newToChat: Bool) -> Int? {
+    guard let before = reversedChatItems.firstIndex(where: { !$0.isLiveDummy && cItem.isAfter($0, cInfo.chatType) }) else {
+        return reversedChatItems.allSatisfy(\.isLiveDummy) ? reversedChatItems.count : nil
+    }
+    let noSplit = !chatState.splits.contains(reversedChatItems[before].id)
+    let newestLoaded = reversedChatItems[..<before].allSatisfy(\.isLiveDummy)
+    return noSplit || (newToChat && newestLoaded) ? before : nil
 }
-// ItemsModel: the newest status of at most 32 sent items not added, the oldest dropped
-var sndStatusesNotAdded: [(itemId: Int64, status: CIStatus)] = []
-
-// ChatModel.addChatItem, before `_upsertChatItem`: the kept status, unless older (shouldKeepOldSndCIStatus)
 ```
 
 - The preview of an open chat changes to an item new to the chat;
   an older item not loaded no longer becomes it.
-- `chatItemSimpleUpdate` notifies when `upsertChatItem` returns true (SimpleXAPI.swift:3287-3290):
-  for an item new to the open chat, whatever page is open.
-- A closed chat is as on master: its preview changes only to the same item, and only a chat not listed notifies.
+- The result of `upsertChatItem` is as on master:
+  true for an item not loaded in the open chat or scope, inserted or not, and for a chat not listed.
+  `chatItemSimpleUpdate` notifies on it (SimpleXAPI.swift:3287-3290),
+  so the `rcvFileAccepted` item of an open chat is notified whatever page is open, and a closed chat is not.
 
-`applyChatItemUpdate` is unchanged, and `addChatItem` changes only by the kept status:
-a new item and an item updated as new are added as before.
+`addChatItem` and `applyChatItemUpdate` are unchanged: a new item and an item updated as new are added as before.
 
-A status update processed before the send response of its item:
-- when the item belongs at the end, it is added with that status, as on master,
-  and the response keeps that status: Kotlin `addChatItem` finds the item present (ChatModel.kt:645);
-  iOS `_replaceChatItem` keeps a sent or received status over `sndNew`
-  (`shouldKeepOldSndCIStatus`, ChatTypes.swift:4763-4772);
-- when it does not, as after a newer message arrived in between or in a group scope with an older page open,
-  its status is kept, and the response adds the item with it.
-
-The kept statuses are of sent items after the oldest loaded item only:
-the receipts of messages older than the loaded page, the cause of this problem, are not kept.
+A status update processed before the send response of its item is inserted at its place,
+also behind a newer message, and with an older page open when it is new to the chat.
+The response then finds it present and keeps its status:
+Kotlin `addChatItem` skips an item present (ChatModel.kt:645);
+iOS `_replaceChatItem` keeps a sent or received status over `sndNew`
+(`shouldKeepOldSndCIStatus`, ChatTypes.swift:4763-4772).
+In a group scope with an older page open, the item is in the gap after the loaded page and is not added:
+the response adds it with its own status, shown until the item's next status update.
 
 ## Callers of upsertChatItem
 
 | Caller | Item | Result |
 |---|---|---|
-| Kotlin SimpleXAPI.kt:3177, 3180<br>iOS SimpleXAPI.swift:2801<br>`chatItemsStatusesUpdated` | a sent item | added only at the end: an older one is no longer appended |
-| Kotlin SimpleXAPI.kt:3228, 3238<br>iOS SimpleXAPI.swift:2842<br>`chatItemsDeleted` event | the item deleted by another member | added only at the end: an older one is no longer appended as deleted |
-| Kotlin SimpleXAPI.kt:3831, 3834<br>iOS SimpleXAPI.swift:3287<br>`chatItemSimpleUpdate`: file events, `receiveFiles`, `cancelFile` | the file's item | added only at the end: an older file's progress is no longer appended |
-| iOS SimpleXAPI.swift:3014-3015<br>`rcvFileAccepted` event | an item received by the notification service, whose file it marked to receive; the app's core accepts the file and reports it on resume (Commands.hs:371-376, 624-632) | when new to the open chat: notified, previewed and added at the end, whatever page is open; a closed chat as on master |
+| Kotlin SimpleXAPI.kt:3177, 3180<br>iOS SimpleXAPI.swift:2801<br>`chatItemsStatusesUpdated` | a sent item | placed by the rule: an older one is no longer appended |
+| Kotlin SimpleXAPI.kt:3228, 3238<br>iOS SimpleXAPI.swift:2842<br>`chatItemsDeleted` event | the item deleted by another member | placed by the rule: an older one is no longer appended as deleted |
+| Kotlin SimpleXAPI.kt:3831, 3834<br>iOS SimpleXAPI.swift:3287<br>`chatItemSimpleUpdate`: file events, `receiveFiles`, `cancelFile` | the file's item | placed by the rule: an older file's progress is no longer appended |
+| iOS SimpleXAPI.swift:3014-3015<br>`rcvFileAccepted` event | an item received by the notification service, whose file it marked to receive; the app's core accepts the file and reports it on resume (Commands.hs:371-376, 624-632) | in the open chat: notified as on master, whatever page is open; previewed when new to the chat; placed by the rule; a closed chat as on master |
 | Kotlin SimpleXAPI.kt:3871, 3888<br>iOS SimpleXAPI.swift:3347<br>`groupChatItemsDeleted` | taken from the loaded items | replaced; unchanged |
 | Kotlin ChatView.kt:592, 604, 3484, 3501, 3538<br>iOS ChatView.swift:3002, 3204, 3242<br>deletion by the user | an item the user selected | replaced; unchanged || Kotlin ComposeView.kt:872<br>iOS ComposeView.swift:1689<br>edit, live message | the item being edited | replaced; unchanged |
 
@@ -206,11 +208,15 @@ Kotlin desktopTest; "fails on master" and "guard", a test that passes on master:
     the status event of "hello", then the recorded send response;
     "hello" is shown once, last, with the received status;
   - `statusBeforeSendResponseWithAnOlderPageShowsTheStatus`, guard: as above, with a split after "hi";
-  - `statusBeforeSendResponseAfterANewerMessageShowsTheStatus`, guard: "hi" loaded and the preview;
+  - `statusBeforeSendResponseAfterANewerMessageShowsTheStatus`, fails on master: "hi" loaded and the preview;
     "later" received, then the status event of "hello", then the recorded send response;
-    "hello" is shown with the received status; it fails without the kept statuses;
-  - `statusInANewerPageWithASplitInsertsNothing`, fails on master: two splits, the second after the newest loaded item,
-    and a newer preview;
+    the items are "hi", "hello", "later", and "hello" has the received status;
+    on master "hello" is appended after "later";
+  - `statusIsInsertedBeforeTheLivePlaceholder`, fails on master: "hi" loaded, then the live placeholder;
+    the status event of "hello"; the items are "hi", "hello", the placeholder;
+    on master "hello" is after the placeholder;
+  - `statusInAnInteriorGapInsertsNothing`, fails on master: two loaded ranges, with a split after the older one,
+    and the status of an item between them;
   - `statusReplacesLoadedItemAndPreview`, guard: "hello" loaded and the chat's last item;
     its status is replaced in both;
   - `deletionOfOlderItemInsertsNothing`, fails on master: the `chatItemsDeleted` event of "hi",
@@ -218,14 +224,14 @@ Kotlin desktopTest; "fails on master" and "guard", a test that passes on master:
   - `fileEventOfOlderItemInsertsNothing`, fails on master: files/upload-complete.json,
     newer items loaded and a newer preview.
 
-iOS, ChatItemUpdateTests and FileUploadTests: the same nine cases without the screen position,
+iOS, ChatItemUpdateTests and FileUploadTests: the same ten cases without the screen position,
 and the `rcvFileAccepted` event replayed:
 - `testAcceptedFileInAClosedChatIsNotNotified`, guard: the chat closed, an older preview;
   nothing is notified, and the preview is unchanged;
 - `testAcceptedFileWithAnOlderPageOpenNotifies`, guard: an older page open with a split after it, an older preview;
   it is notified, previewed and added last;
-- `testAcceptedFileOfAnOlderItemDoesNotNotify`, fails on master: newer items loaded, and a newer preview;
-  nothing is notified, added or previewed; on master it is appended and notified.
+- `testAcceptedFileOfAnOlderItemIsNotAdded`, fails on master: newer items loaded, and a newer preview;
+  it is notified, as on master, and neither added nor previewed; on master it is appended.
 
 ## Measurement
 
