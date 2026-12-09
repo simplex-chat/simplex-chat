@@ -787,7 +787,32 @@ Posts:
   - the agents line while subagents or workflows work ([4.3](#agent-messages));
   - the recap: the description of the session group.
 - The summary is `N sessions` and the state emoji of each session with a message, by number, separated by spaces, as `4 sessions 🟠 🟢 ⛔️ ⚪`; `1 session` for one; `No sessions.` without a message.
-- Every 2 s, and once at the service's stop before the wait for the cancelled cards, the hub renders the board by session number. A message is edited only when its text differs from its text last posted or edited; the first render after a start edits each once. Each edit is sent as new, so the message moves to the end of the group: a session's message with priority 0 when the emoji of its first line differs from the one last posted or edited in this run of the service, unless the two are `🟢` and `🤖`, which both mean working, and -1 otherwise. The summary is edited as new with priority -1 after the sessions' messages, when its text differs or a session's message was posted or edited in the render, so it stays the last message of the board. After such a post or edit it waits 1 s, because the core gives every move within one second the same time and orders those moves by item ID ([`asNewItemTs`](../../../src/Simplex/Chat/Library/Internal.hs)). A message whose edit is refused is deleted for everyone and, for a running session, posted again with the priority of that edit; a refused summary is deleted and posted again. Posts that follow the summary, such as an invitation or a reply, leave it above them until the next render that posts or edits a message. A refused deletion is logged as `old message of the board: ERROR` or `old summary of the board: ERROR`.
+- Every 2 s, and once at the service's stop before the wait for the cancelled cards,
+  the hub renders the board by session number.
+  A message is edited only when its text differs from its text last posted or edited;
+  the first render after a start edits each once.
+  A session's message is edited with priority 0 when the emoji of its first line differs
+  from the one last posted or edited in this run of the service,
+  unless the two are `🟢` and `🤖`, which both mean working, and with -1 otherwise.
+  Its edit is sent as new, so the message moves to the end of the group, unread:
+  - with priority 0, when the new emoji is `⛔️` or `🟠`, a state that waits for a person
+    ([`waitingEmoji`](../src/hub.ts));
+  - when a message that is not of the board follows it
+    ([`MainGroup.followedOffBoard`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts)).
+
+  Other edits leave the message in place, so the board at the end of the group keeps its order,
+  and a change into another state there does not notify.
+  The summary is edited with priority -1 after the sessions' messages, when its text differs
+  or a session's message was posted or moved in the render.
+  After such a post or move it waits 1 s and is edited as new, so it stays the last message of the board:
+  the core gives every move within one second the same time and orders those moves by item ID
+  ([`asNewItemTs`](../../../src/Simplex/Chat/Library/Internal.hs)).
+  Otherwise it is edited as new only when a message that is not of the board follows it.
+  A message whose edit is refused is deleted for everyone and, for a running session,
+  posted again with the priority of that edit; a refused summary is deleted and posted again.
+  Posts that follow the summary, such as an invitation or a reply, leave it above them
+  until the next render that posts or moves a message or changes the summary's text.
+  A refused deletion is logged as `old message of the board: ERROR` or `old summary of the board: ERROR`.
 - The items and their post times are kept in the Main group's custom data as `simplexMcpBoard`. When they can't be saved, the messages posted in that render are deleted for everyone, the failure is logged as `board of sessions: ERROR`, and the next render tries again. A message of a session the hub does not have is deleted.
 - The list of the earlier version, `simplexMcpList`, is deleted for everyone at the first render, and its key is removed with the save of the board.
 
@@ -951,7 +976,8 @@ TEXT is the first line of Claude Code's text, cut at 200 characters with `…`, 
 
 `mode`, `permission`, `question`, `plan` and `link` are exempt from the card size check ([`Control.refusal`, `requestLines`, `questionLines`, `commandsLine`](../src/control.ts)). In `/pending`, their WHAT is `run in mode MODE`, `use TOOL`, `answer a question`, `approve a plan` and `open a link of SERVER` ([`summary`](../src/actions.ts)). `/approve N` and `/approve N all` of a `terminalOnly` card get `Action N is approved only in Claude Code's terminal.` ([`Control.ownerCommand`](../src/control.ts)). A `permission` card comes from the channel ([4.5](#45-channel)) or from the PermissionRequest hook ([4.6](#46-socket-protocol), [flow 41](flows.md#41-a-tool-prompt-of-the-permissionrequest-hook)). The last line of a `mode` or `permission` card is `Ended.` when the hub ends the card, and `Expired.` when it expires. The hub ends a `permission` card at an answer, or at a prompt that is not mid-turn, whose hook started after the card was created, and at the last detach, except the card of a subagent's prompt; it ends a card of the PermissionRequest hook when the hook's request closes, and a `mode` card at the option `requests` ([`Session.requestMode`, `turn`, `endPermissions`](../src/hub.ts), [`Service.onAttach`](../src/service.ts), [`Actions.end`](../src/actions.ts), [`cardText`](../src/control.ts)).
 
-Posts. Claude updates its posts with priority -1 unless a row names another priority, and sends only the updates of subagent and workflow messages as new ([`Session.updateItem`](../src/hub.ts)):
+Posts. Claude updates its posts with priority -1, unless a row names another ([`Session.updateItem`](../src/hub.ts)).
+Only edits of the messages of agents and workflows are sent as new, [below](#agent-messages):
 
 | Poster | Text | Code |
 |---|---|---|
@@ -1011,9 +1037,17 @@ Posts. Claude updates its posts with priority -1 unless a row names another prio
   - M:SS is the time since its start or its resumption, in 5 s steps while live;
   - HH:MM is the time of an idle teammate's last turn's end; its message has no clock and no stall;
   - RESULT of a failed teammate is its error.
-- A live message is edited at most every 5 s while its text changes; its end is edited at once with `liveMessage: false`, and again when the task's figures arrive. The note of a task notification of a known agent or workflow is not posted. A subagent resumed after its end gets a new message.
+- A working message is edited at most once in 30 s while its text changes.
+  A change held by that wait is edited at the next read of the agents, every 2 s while the session is attached.
+  A teammate's idle state is edited at once.
+  Its end is edited at once with `liveMessage: false`, and again when the task's figures arrive.
+  The note of a task notification of a known agent or workflow is not posted.
+  A subagent resumed after its end gets a new message.
 - Each edit has priority -1.
-  It is sent as new, so the message moves to the end of the group, except an idle teammate's, which stays in place.
+  It is sent as new, so the message moves to the end of the group, unread,
+  when a message follows it that is not of the session's agents and workflows, ended ones included (`followedByOthers`).
+  Otherwise it stays in place, so the agents' messages at the end of the group keep their order.
+  An idle teammate's message always stays in place.
 - A teammate goes idle at the end of each of its turns, and ends at its approved shutdown.
   An idle teammate works again in its own message at a start, step, report or message no older than its idle time.
 - An agent whose message ended gets a new message, as a subagent does, at any event no older than that end.
@@ -1199,6 +1233,7 @@ at = performance.timeOrigin of the hook process; absent: Infinity for an answer'
 | peer types | `Claude` `agent`; `User` `human`, set at each service start ([`User.open`](../src/user.ts), [`updatedUser`](../src/core.ts)). A member who joined while `User` had `agent`, as in 0.3.0, gets `human` with `User`'s next post in the group, with the event `updated profile`: the core sends a member's profile to a group before the next message after a change of its name, full name, short description, description, image or peer type |
 
 Claude makes the profile updates one at a time. It starts each from the group's current profile in the chat database and changes only the display name, the short description, the description or the command menu. So a rename and a model change that overlap both stay. The short description and the description are set together, when the model, the effort level, the account, the goal state or the recap changes; so a description an owner wrote, or the one of an earlier version, is replaced then. After an update that changed the profile, the next one waits until a minute has passed and then sets the values of that time, because each update shows `updated group profile` to every member ([`Session.describe`, `profileEveryMs`](../src/hub.ts)).
+At the service's stop, a waiting update is set at once ([`Session.endDescribing`, `Hub.stop`](../src/hub.ts)).
 
 The hub reads the account, the goal state, the recap and the title of each attached session every 2 s, with its record, by `AccountReader` and `TranscriptReader` ([architecture](architecture.md#claude-code-transcriptreader)), and keeps them in the session's `session.json` ([`Session.readClaudeCode`](../src/hub.ts)).
 

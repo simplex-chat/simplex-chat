@@ -2,6 +2,7 @@ import {ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Command, createGroup, deleteGroup, isLost, joinedText, losesControl, parseCommand, safeName, updateGroupProfile} from "./control"
 import {chatErrorOf, log, logError, oneLine} from "./log"
+import {followedByOthers} from "./messages"
 import {resetCommand} from "./owner"
 import {isActive, mainKey} from "./tools"
 
@@ -44,6 +45,7 @@ export interface BoardSession {
   running: boolean
   emoji: string
   working: boolean
+  waiting: boolean
   text: string
 }
 
@@ -197,9 +199,10 @@ export class MainGroup {
     const shown = this.shown.get(entry.session)
     if (session.text === shown?.text) return entry
     const priority = shown !== undefined && shown.emoji !== session.emoji && !(shown.working && session.working) ? 0 : -1
-    if (await this.edited(entry.item, session.text, priority)) {
+    const asNew = (priority === 0 && session.waiting) || (await this.followedOffBoard(entry.item, posted))
+    if (await this.edited(entry.item, session.text, priority, asNew)) {
       this.shown.set(entry.session, session)
-      moved.push(entry.item)
+      if (asNew) moved.push(entry.item)
       return entry
     }
     await this.deleteEntry(entry)
@@ -223,7 +226,7 @@ export class MainGroup {
   // spec: spec/architecture.md#main-group-maingroup-showboard
   private async renderSummary(text: string, postable: boolean, posted: number[], followed: boolean): Promise<BoardItem | undefined> {
     const {summary} = this.board
-    if (summary !== undefined && ((text === this.shownSummary && !followed) || (await this.edited(summary.item, text, -1)))) {
+    if (summary !== undefined && ((text === this.shownSummary && !followed) || (await this.edited(summary.item, text, -1, followed || (await this.followedOffBoard(summary.item, posted)))))) {
       this.shownSummary = text
       return summary
     }
@@ -234,14 +237,20 @@ export class MainGroup {
   }
 
   // spec: spec/architecture.md#main-group-maingroup-showboard
-  private async edited(item: number, text: string, priority: number): Promise<boolean> {
+  private async edited(item: number, text: string, priority: number, asNew: boolean): Promise<boolean> {
     try {
-      await this.chat.apiUpdateChatItem(T.ChatType.Group, this.groupId, item, {type: "text", text}, false, priority, true)
+      await this.chat.apiUpdateChatItem(T.ChatType.Group, this.groupId, item, {type: "text", text}, false, priority, asNew)
       return true
     } catch (error) {
       if (!isRefusedEdit(error)) throw error
       return false
     }
+  }
+
+  // spec: spec/architecture.md#main-group-maingroup-showboard
+  private followedOffBoard(item: number, posted: number[]): Promise<boolean> {
+    const {summary, sessions} = this.board
+    return followedByOthers(this.chat, `#${this.groupId}`, item, [...sessions.map(entry => entry.item), ...(summary === undefined ? [] : [summary.item]), ...posted])
   }
 
   // spec: spec/architecture.md#main-group-maingroup-showboard

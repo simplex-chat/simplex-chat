@@ -15,6 +15,7 @@ const statusEmoji: {[status in TaskStatus]: string} = {completed: "✅", failed:
 // spec: spec/architecture.md#agents-agents
 export interface Live {
   item?: Promise<number | undefined>
+  edits: Promise<void>
   sent: string
   sentAt: number
   postedAt: number
@@ -111,13 +112,13 @@ export class Agents {
       return known
     }
     if (known?.role === "subagent" && known.run.state === "working") return known
-    const agent: Agent = {kind: "agent", id, ...start, startedAt: at, lastEventAt: at, steps: 0, open: new Map(), sent: "", sentAt: -Infinity, postedAt: at, run: {state: "working"}}
+    const agent: Agent = {kind: "agent", id, ...start, startedAt: at, lastEventAt: at, steps: 0, open: new Map(), edits: Promise.resolve(), sent: "", sentAt: -Infinity, postedAt: at, run: {state: "working"}}
     this.add(agent)
     return agent
   }
 
   workflow({toolUse, name, folder}: WorkflowRun, now: number): Workflow {
-    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), counted: new Set(), lines: new AppendedLines(), sent: "", sentAt: -Infinity, postedAt: now, run: {state: "working"}}
+    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), counted: new Set(), lines: new AppendedLines(), edits: Promise.resolve(), sent: "", sentAt: -Infinity, postedAt: now, run: {state: "working"}}
     this.add(workflow)
     return workflow
   }

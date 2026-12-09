@@ -1731,9 +1731,12 @@ sequenceDiagram
   CC->>S: permission_request
   S->>D: POST /permission
   D->>M: showBoard: 🟠 N · NAME: waiting for you, 1 approval
-  M->>C: apiUpdateChatItem #35;M the message of N, priority 0 at a new emoji other than between 🟢 and 🤖, as new
+  M->>C: apiUpdateChatItem #35;M the message of N, priority 0 at a new emoji, as new at 🟠 or ⛔️
   M->>C: 1 s later: apiUpdateChatItem #35;M the summary, priority -1, as new
   C->>O: both moved to the end, unread; a notification for the message of N
+  Note over D,M: another edit: as new only after a message that is not of the board
+  M->>C: apiGetChat #35;M after the message, one more item than the board has
+  M->>C: apiUpdateChatItem #35;M the message, in place at the end of the board
   Note over D,M: an edit refused, as 30 hours after the post or the last move
   M->>C: apiDeleteChatItems #35;M the old item, broadcast
   M->>C: apiSendMessages #35;M the message again, priority -1, and the items saved
@@ -1744,13 +1747,26 @@ sequenceDiagram
 Notes:
 
 - The session process sends the absolute paths of Claude Code's record of its parent process, `CLAUDE_CONFIG_DIR` or `~/.claude`, then `sessions/PID.json`, and of Claude Code's global config, `CLAUDE_CONFIG_DIR` or `~`, then `.claude.json`. The SessionStart hook sends the transcript's path. The service keeps them in the session ([`startSession`](../src/session.ts), [`sessionStart`](../src/hook.ts), [`Service.onSession`, `applyTitle`](../src/service.ts)).
-- The summary is edited as new in each render that posts or edits a session's message, 1 s after them, so it stays the last message of the board: the core gives moves within one second the same time and orders them by item ID; an invitation or a reply follows it until the next such render ([`MainGroup.showBoard`, `renderSummary`](../src/main-group.ts)).
+- The summary is edited as new in each render that posts or moves a session's message, 1 s after them,
+  so it stays the last message of the board:
+  the core gives moves within one second the same time and orders them by item ID;
+  an invitation or a reply follows it until the next such render
+  ([`MainGroup.showBoard`, `renderSummary`](../src/main-group.ts)).
+- A session's message is moved by an edit as new at a new emoji `⛔️` or `🟠`, and at any edit once a message
+  that is not of the board follows it; otherwise it is edited in place, so the board at the end keeps its order.
+  The hub reads what follows by `apiGetChat` after the message, as the core sends no event of the hub's own posts
+  ([`MainGroup.renderEntry`, `followedOffBoard`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts)).
 - Claude Code writes `status` in its record at each change of its state: `busy` while a query runs or delegated work is active, `waiting` while a dialog or another request waits for the person, `idle` otherwise, and `shell` in place of `idle` while a background Bash task runs, a monitor of a command included. The hub also reads `idle` as `shell` while a monitor of a WebSocket that Claude started runs ([flow 44](#44-a-goal-in-the-session-group)). Claude Code writes the file in place, so a read can find it half written; the hub then keeps the last status. The hub opens the record without blocking and reads only a regular file, and a render waits at most 1 s for a read; a slower read keeps the last status ([`Session.readRecord`, `recordStatus`](../src/hub.ts)).
 - Every pending card counts, whatever the status: a subagent's tool-use card has no dialog in the terminal, so the status stays `busy` while it waits. A card answered in the terminal stays, and counts, until the turn ends ([`Session.state`](../src/hub.ts)).
 - When the session process detaches, the session's permissions end and its message shows `⚪ N · NAME: stopped`. At the service's stop, the hub renders the board once more, with every session stopped, before it waits for the cancelled cards ([`Hub.stop`](../src/hub.ts)).
 - The first messages wait for an owner, so they follow the greeting. The items and their times are kept in the Main group's custom data, so a new service edits the same messages. A reset of the owners creates a new Main group, which gets its own board once an owner joins ([`MainGroup.showBoard`, `saveBoard`, `replace`](../src/main-group.ts)).
 - SimpleX allows its sender to edit a message and to delete it for everyone for 30 hours after its time, in a group without edits allowed (`memberEditTimeLimit`, `senderEditTimeLimit` in [`Messages.hs`](../../../src/Simplex/Chat/Messages.hs)), and an edit as new sets that time again. A message whose edit is refused is deleted for everyone and posted again, and a stopped session's message is deleted 23 hours after its post, by the wall clock; a refused deletion is logged ([`MainGroup.renderEntry`](../src/main-group.ts)).
-- The core sends an edit as new with an SMP notification unless its priority is -1 (`updateHasNotification` in [`Protocol.hs`](../../../src/Simplex/Chat/Protocol.hs)), so of the board's edits only that of a session's message at a new emoji notifies, and not one between 🟢 and 🤖. The board's posts carry `priority: -1`; an app without silent messages alerts for them.
+- The core sends an edit as new with an SMP notification unless its priority is -1,
+  and an edit in place only when it raises the priority to 1
+  (`updateHasNotification` in [`Protocol.hs`](../../../src/Simplex/Chat/Protocol.hs)).
+  So of the board's edits only that of a session's message at a new emoji notifies, and not one between 🟢 and 🤖;
+  at the end of the board, only one at `⛔️` or `🟠`.
+  The board's posts carry `priority: -1`; an app without silent messages alerts for them.
 
 Source: [`Hub.showSessions`, `Hub.sessionsText`, `Session.readRecord`, `Session.stateLine`](../src/hub.ts), [`MainGroup.showList`](../src/main-group.ts).
 
@@ -1934,12 +1950,12 @@ sequenceDiagram
   end
   loop every 2 s, attached
     N->>F: last 256 KiB of agent-ID.jsonl: tokens
-    N->>G: edit when the text changed, at most every 5 s, priority -1, as new
+    N->>G: edit when the text changed, at most every 30 s, priority -1, as new after a message not of the agents
     N->>M: the session's board message: 🤖 N agents working
   end
   A->>K: SubagentStop last_assistant_message
   K->>D: POST /turn agent {id, agent, stop}
-  N->>G: edit, liveMessage false, priority -1, as new: ✅ M:SS · N steps · X tokens, result
+  N->>G: edit at once, liveMessage false, priority -1, as new after such a message: ✅ M:SS · N steps · X tokens, result
   L->>K: UserPromptSubmit task notification, or PostToolUse Agent
   K->>D: POST /turn task {toolUse, status, tokens, steps, ms}, with its note, and alert for a stop line
   alt alert: the summary has an API error of type rate_limit
@@ -1968,7 +1984,11 @@ Notes:
   After a service restart, the messages keep their last edit, and an agent's next event posts a new message
   ([`Session.onAgent`](../src/hub.ts)).
   The last detach and the hub's stop end the live ones with ⏹️ ([`Session.endLive`](../src/hub.ts)).
-- Edits leave the messages where they were posted.
+  The hub's stop awaits the edits of every message, up to 10 s ([`Hub.stop`](../src/hub.ts)).
+- An edit leaves a message in place while only the messages of the session's agents and workflows follow it,
+  ended ones included, so they keep their order at the end of the group.
+  Once another message follows it, an edit moves it to the end, unread, except an idle teammate's
+  ([`Session.showCard`](../src/hub.ts), [`followedByOthers`](../src/messages.ts)).
 
 Source:
 - [`agentEvent`, `agentChange`, `leadTask`, `taskOf`](../src/hook.ts)
@@ -2221,7 +2241,7 @@ sequenceDiagram
   N->>G: live !- 🤖 @reviewer · TASK!, priority -1
   R->>K: PreToolUse and PostToolUse with agent_id
   K->>N: POST /turn agent {id, agent, step}
-  N->>G: edit as new, at most every 5 s
+  N->>G: edit at most every 30 s, as new after a message not of the agents
   R->>K: PostToolUse SendMessage to team-lead, success
   K->>N: POST /turn agent {id, agent, message}, in full
   N->>G: *@reviewer:* TEXT, priority -1
@@ -2236,7 +2256,7 @@ sequenceDiagram
     alt error rate_limit
       N->>G: edit in place: idle; !- ⛔ Teammate "reviewer" stopped: TEXT!, priority 1, once
     else another error
-      N->>G: edit as new: ❌ and the first line of TEXT
+      N->>G: edit, as new after a message not of the agents: ❌ and the first line of TEXT
     end
   end
 ```
