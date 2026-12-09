@@ -47,9 +47,10 @@ sequenceDiagram
   C->>C: follow-up pull request: the upgrade test from the deployed tag
   C->>S: candidates of SimplexController and SimplexSponsor
   S->>S: one batch: controller upgrade, then sponsor upgrade
+  X->>X: #8506 merged into names-launch, apps/simplex-domains at 4ec9057
   S->>S: owner's and guardian's templates on setDirectRegistrationOpen
-  X->>X: apps/simplex-domains pinned to the merged page commit, merged after the batch
-  X->>V: deploy, which reads resolutionPriceUSD
+  X->>X: names-launch merged into master after both batches
+  X->>V: deploy from master, which reads resolutionPriceUSD
   A->>A: new names read, both reverts decoded, deploy
   C->>S: a later controller upgrade drops the old names
 ```
@@ -57,13 +58,13 @@ sequenceDiagram
 1. Precondition: the batch of #56, the controller's implementation with `setGeneralTerms` and `setCommunityTerms` of the Names Conditions version that states the dispute period of a paid registration, as #56 states; this upgrade's candidate contains #56.
 2. ens-contracts: simplex-network/ens-contracts#59, merged as f404e32. A follow-up pull request in ens-contracts adds the upgrade test (D1) before the batch. The admin Safe executes one batch: the controller's upgrade, then the sponsor's, whose new code calls `resolutionPriceUSD`. `INTENDED` of the controller: `setPublicSalesOpen(bool)` and `PublicSalesOpenChanged(bool)`. From the batch's execution, the owner's and the guardian's transaction templates call `setDirectRegistrationOpen`; `setPublicSalesOpen` reverts without data.
 3. simplex-chat/simplex.domains#59: the dev contracts pinned to f404e32; merged into `names-launch` as 4ec9057, without waiting for the batch, since it changes only the dev backend and the browser tests. The merge of `names-launch` into master carries the guard.
-4. simplex-chat/simplex-chat#8506, on master: `apps/simplex-domains` pinned to 4ec9057, the merge of simplex.domains#59 into `names-launch`, with the README's Caddy hash of simplex.domains#60 if the pin at merge time contains it; merged after the batch is executed; the store service deployed.
+4. simplex-chat/simplex-chat#8506: merged into `names-launch` of simplex-chat, with `apps/simplex-domains` at 4ec9057, the merge of simplex.domains#59 into `names-launch`. The merge of simplex-chat `names-launch` into master happens only after the batch of #56 with the signed-off Names Conditions and the batch of step 2 have executed; the store service is deployed from that master. At that merge, `apps/simplex-domains` follows simplex.domains `names-launch`, with the README's Caddy hash of simplex.domains#60 if that pin contains it.
 5. dApp: `directRegistrationOpen()` and `resolutionPriceUSD` read, `DirectRegistrationClosed()` decoded beside `PublicSalesClosed()`, its visual tests' chain on `setDirectRegistrationOpen` when it takes the new contracts; deployed.
 6. A later controller upgrade: `rentPriceUSD` and `publicSalesOpen()` dropped, `PublicSalesClosed()` renamed `DirectRegistrationClosed()`; its `INTENDED` names the three. The store service names `DirectRegistrationClosed()` among its reverts in the same release as that upgrade.
 
 ## Merge order
 
-- simplex-chat: #8497, then #8505 (`ep/names-wording`), then #8506. The merge of master into #8506 after both has two conflicts, resolved at that merge:
+- simplex-chat: #8497, then #8505 (`ep/names-wording`), then #8506, into the branch each targets. Merging #8506 after both has two conflicts, resolved at that merge:
   - `apps/simplex-store-service/README.md`, the first lines of "Price floor" (1276-1278 on master, 1279-1281 after the three lines #8497 adds above them): the first line from #8506 (`resolutionPriceUSD`), the next two from #8505. The other changes of #8497 and #8505 to the README merge without conflict.
   - `apps/simplex-domains`: the pin #8497 sets against #8506's 4ec9057; resolved to a commit that contains 4ec9057.
 - simplex.domains: #55, #58, #59 and #60 are independent and merge in any order, into `names-launch`; #59 is merged there as 4ec9057.
@@ -80,7 +81,7 @@ sequenceDiagram
 - D2 (Q2). `PublicSalesClosed()` is kept in this upgrade and renamed `DirectRegistrationClosed()` in the later one.
 - D3 (Q5). `PublicSalesOpenChanged(bool)` is renamed in this upgrade, without a second event.
 - D4. `setPublicSalesOpen` is removed in this upgrade; the owner's and the guardian's templates call `setDirectRegistrationOpen` from the batch. `rentPriceUSD` calls the public `resolutionPriceUSD`.
-- D5. simplex-chat/simplex.domains#59 is merged into `names-launch`; #8506 stays on master and pins that merge commit.
+- D5. simplex-chat/simplex.domains#59 and simplex-chat/simplex-chat#8506 are merged into the `names-launch` branches. The merge of simplex-chat `names-launch` into master waits for the batch of #56 with the signed-off Names Conditions and the batch of simplex-network/ens-contracts#59.
 
 ## Questions
 
