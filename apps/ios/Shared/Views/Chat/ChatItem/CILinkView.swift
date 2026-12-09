@@ -69,7 +69,10 @@ func openBrowserAlert(uri: String) {
                             title: NSLocalizedString("Open clean link", comment: "alert action"),
                             style: .default,
                             handler: { _ in UIApplication.shared.open(sanitizedUri) }
-                        )
+                        ),
+                        UIAlertAction(title: NSLocalizedString("Copy", comment: "alert button"), style: .default) { _ in
+                            UIPasteboard.general.string = url.uri.absoluteString
+                        }
                     ]
                 } else {
                     [
@@ -78,7 +81,10 @@ func openBrowserAlert(uri: String) {
                             title: NSLocalizedString("Open", comment: "alert action"),
                             style: .default,
                             handler: { _ in UIApplication.shared.open(url.uri) }
-                        )
+                        ),
+                        UIAlertAction(title: NSLocalizedString("Copy", comment: "alert button"), style: .default) { _ in
+                            UIPasteboard.general.string = url.uri.absoluteString
+                        }
                     ]
                 }
             }
