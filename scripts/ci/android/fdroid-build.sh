@@ -116,7 +116,7 @@ server.serve_forever()
   rm -rf repo unsigned
   mkdir unsigned
   cp tmp/"$appid"_*.apk unsigned/
-  grep -v '^    binary:' "/work/out/$appid.yml" > "metadata/$appid.yml"
+  grep -v -e '^    binary:' -e '^AllowedAPKSigningKeys:' "/work/out/$appid.yml" > "metadata/$appid.yml"
   chown -R vagrant:vagrant unsigned metadata
   $fdroid signatures --verbose /work/binaries/simplex.apk /work/binaries/simplex-armv7a.apk
   $fdroid publish --verbose --error-on-failed "$appid" 2>&1 | tee /work/out/publish-signatures.log || status=1
