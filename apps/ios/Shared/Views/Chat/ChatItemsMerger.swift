@@ -313,6 +313,7 @@ class ActiveChatState {
     var unreadAfter: Int = 0
     // exclusive
     var unreadAfterNewestLoaded: Int = 0
+    var sndStatusesNotAdded: [(itemId: Int64, status: CIStatus)] = []
 
     func moveUnreadAfterItem(_ toItemId: Int64?, _ nonReversedItems: [ChatItem]) {
         guard let toItemId else { return }
@@ -346,6 +347,7 @@ class ActiveChatState {
         unreadTotal = 0
         unreadAfter = 0
         unreadAfterNewestLoaded = 0
+        sndStatusesNotAdded = []
     }
 
     func itemsRead(_ itemIds: Set<Int64>?, _ newItems: [ChatItem]) {

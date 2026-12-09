@@ -605,6 +605,7 @@ object ChatModel {
       } else {
         chatInfo
       }
+      val item = withKeptSndStatus(cItem)
       updateChatInfo(rhId, cInfo)
       // update chat list
       val i = getChatIndex(rhId, cInfo.id)
@@ -615,7 +616,7 @@ object ChatModel {
         if (cInfo.inMainChatList) {
           val wasUnread = chat.unreadTag
           chats[i] = chat.copy(
-            chatItems = arrayListOf(previewItem(cInfo, chat, cItem)),
+            chatItems = arrayListOf(previewItem(cInfo, chat, item)),
             chatStats =
             if (cItem.meta.itemStatus is CIStatus.RcvNew && secondaryContextFilter == null) {
               if (cInfo.countedForUser(cItem)) increaseUnreadCounter(rhId, currentUser.value!!)
@@ -643,7 +644,7 @@ object ChatModel {
         if (chatItemBelongsToScope(cInfo, cItem)) {
           // Prevent situation when chat item already in the list received from backend
           if (chatItems.value.none { it.id == cItem.id }) {
-            addLastChatItem(cItem)
+            addLastChatItem(item)
           }
         }
       }
@@ -693,6 +694,7 @@ object ChatModel {
 
     suspend fun upsertChatItem(rhId: Long?, cInfo: ChatInfo, cItem: ChatItem): Boolean {
       var itemAdded = false
+      val newToChat = cInfo.groupChatScope() == null && getChat(cInfo.id)?.chatItems?.lastOrNull().let { it == null || cItem.isAfter(it, cInfo.chatType) }
       // update chat list
       if (cInfo.groupChatScope() == null) {
         val i = getChatIndex(rhId, cInfo.id)
@@ -715,11 +717,32 @@ object ChatModel {
       // update current scope
       withContext(Dispatchers.Main) {
         if (chatItemBelongsToScope(cInfo, cItem) && !replaceLoadedChatItem(cItem)) {
-          addToChatItems(cItem)
-          itemAdded = true
+          if (newToChat || newestPageAfter(cInfo, cItem)) {
+            addLastChatItem(cItem)
+            itemAdded = true
+          } else if (cItem.chatDir.sent && chatItems.value.firstOrNull { !it.isLiveDummy }?.let { cItem.isAfter(it, cInfo.chatType) } == true) {
+            keepSndStatus(cItem)
+          }
         }
       }
       return  itemAdded
+    }
+
+    private fun newestPageAfter(cInfo: ChatInfo, cItem: ChatItem): Boolean {
+      val newest = chatItems.value.lastOrNull { !it.isLiveDummy } ?: return true
+      return newest.id !in chatState.splits.value && cItem.isAfter(newest, cInfo.chatType)
+    }
+
+    private fun keepSndStatus(cItem: ChatItem) {
+      val statuses = chatState.sndStatusesNotAdded
+      val kept = statuses.remove(cItem.id)
+      statuses[cItem.id] = if (kept != null && shouldKeepOldSndCIStatus(kept, cItem.meta.itemStatus)) kept else cItem.meta.itemStatus
+      if (statuses.size > 32) statuses.remove(statuses.keys.first())
+    }
+
+    private fun withKeptSndStatus(cItem: ChatItem): ChatItem {
+      val kept = chatState.sndStatusesNotAdded.remove(cItem.id)
+      return if (kept != null && shouldKeepOldSndCIStatus(kept, cItem.meta.itemStatus)) cItem.copy(meta = cItem.meta.copy(itemStatus = kept)) else cItem
     }
 
     suspend fun applyChatItemUpdate(rhId: Long?, cInfo: ChatInfo, cItem: ChatItem, prevItem: ChatItem): Boolean {
@@ -3734,6 +3757,11 @@ data class ChatItem (
   val isRcvNew: Boolean get() = meta.isRcvNew
 
   fun isAsNew(prevItem: ChatItem): Boolean = meta.itemTs != prevItem.meta.itemTs
+
+  fun isAfter(other: ChatItem, chatType: ChatType): Boolean {
+    val (ts, otherTs) = if (chatType == ChatType.Group) meta.itemTs to other.meta.itemTs else meta.createdAt to other.meta.createdAt
+    return ts > otherTs || ts == otherTs && id > other.id
+  }
 
   val allowAddReaction: Boolean get() =
     meta.itemDeleted == null && !isLiveDummy && (reactions.count { it.userReacted } < 3)
