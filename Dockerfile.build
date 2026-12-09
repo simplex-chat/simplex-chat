@@ -40,7 +40,6 @@ RUN apt-get update --error-on=any && \
                        sqlite3 \
                        libsqlite3-dev \
                        build-essential \
-                       clang \
                        libgmp3-dev \
                        zlib1g-dev \
                        llvm \
@@ -163,5 +162,10 @@ RUN printf '%s\n' \
     rm /tmp/requirements.txt
 
 ENV PATH="$HOME/.venv/bin:$PATH"
+
+USER root
+RUN apt-get update --error-on=any -o Acquire::Retries=10 && \
+    apt-get install -y -o Acquire::Retries=10 clang
+USER ${USER_NAME}
 
 WORKDIR /project
