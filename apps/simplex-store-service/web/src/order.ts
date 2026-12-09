@@ -34,6 +34,7 @@ export interface PaymentProgress {
   status: OrderStatus;
   cryptoAmountPaid?: string | undefined;
   paidInFull?: boolean | undefined;
+  screening?: boolean | undefined;
 }
 
 export type HistoryRow =
@@ -93,7 +94,7 @@ function destinationOf(from: Partial<OrderServerState> | undefined): Destination
   return { address, cryptoAmount, cryptoCurrency, expiresAt };
 }
 
-type Paid = Pick<OrderServerState, "amountPaid" | "cryptoAmountPaid" | "cryptoAmountDue" | "paidInFull">;
+type Paid = Pick<OrderServerState, "amountPaid" | "cryptoAmountPaid" | "cryptoAmountDue" | "paidInFull" | "screening">;
 
 function paidOf(from: Partial<OrderServerState> | undefined): Paid {
   return {
@@ -101,6 +102,7 @@ function paidOf(from: Partial<OrderServerState> | undefined): Paid {
     cryptoAmountPaid: from?.cryptoAmountPaid,
     cryptoAmountDue: from?.cryptoAmountDue,
     paidInFull: from?.paidInFull,
+    screening: from?.screening,
   };
 }
 
@@ -181,7 +183,7 @@ export function viewFor(
   // The payment is read from the invoice when present, since a held response knows about a payment
   // before the record is written from it.
   const seen = invoice ?? record;
-  switch (orderPhase({ status: record.status, cryptoAmountPaid: seen.cryptoAmountPaid, paidInFull: seen.paidInFull })) {
+  switch (orderPhase({ status: record.status, cryptoAmountPaid: seen.cryptoAmountPaid, paidInFull: seen.paidInFull, screening: seen.screening })) {
     case "paid":
       return record.code !== undefined
         ? { screen: "codeIssued", order: record, invoice, code: record.code, savedLocally: opts.savedLocally }
@@ -211,7 +213,7 @@ export function viewFor(
 export type OrderPhase = "awaiting" | "partPaid" | "processing" | "paid" | "expired";
 
 export function orderPhase(o: PaymentProgress): OrderPhase {
-  if (o.status === "paid") return "paid";
+  if (o.status === "paid") return o.screening === true ? "processing" : "paid";
   if (o.status === "expired") return "expired";
   // Monero reports a payment as confirming while the paid amount is still zero, so the paidInFull
   // verdict must be checked before any figure.

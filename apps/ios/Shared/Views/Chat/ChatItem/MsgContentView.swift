@@ -29,7 +29,7 @@ struct MsgContentView: View {
     @ObservedObject var chat: Chat
     @Environment(\.showTimestamp) var showTimestamp: Bool
     @Environment(\.containerBackground) var containerBackground: UIColor
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     @EnvironmentObject var theme: AppTheme
     var text: String
     var formattedText: [FormattedText]? = nil
@@ -118,8 +118,8 @@ struct MsgContentView: View {
                 rightToLeft: rightToLeft,
                 blockText: { index, range, font, secretStart, last, textAlpha in blockTextView(fts, blocks, index, range, font, secretStart, last, textAlpha) },
                 metaLine: { metaLineView() },
-                marksLastBlock: terminal && meta?.isLive != true,
-                ruleWidthText: terminal ? meta.map { reserveSpaceForMeta($0) } : nil,
+                marksLastBlock: chatLayout == .terminal && meta?.isLive != true,
+                ruleWidthText: chatLayout == .terminal ? meta.map { reserveSpaceForMeta($0) } : nil,
                 ruleMinWidth: ruleMinWidth,
                 chatHeadings: true
             )
@@ -158,13 +158,13 @@ struct MsgContentView: View {
             t = Text(AttributedString(s))
         }
         let bodyFont = UIFont.preferredFont(forTextStyle: textStyle)
-        let box = terminal ? terminalLineBox(font, messageColor.opacity(textAlpha), theme, capsOf: font.pointSize > bodyFont.pointSize ? bodyFont : nil) : nil
+        let box = chatLayout == .terminal ? terminalLineBox(font, messageColor.opacity(textAlpha), theme, capsOf: font.pointSize > bodyFont.pointSize ? bodyFont : nil) : nil
         return msgTextView(r, t, box)
     }
 
     @ViewBuilder
     private func metaLineView() -> some View {
-        if let mt = meta, !terminal || mt.isLive {
+        if let mt = meta, chatLayout != .terminal || mt.isLive {
             (mt.isLive ? Text(AttributedString(typingIndicator(mt.recent))) : Text(verbatim: "")) + reserveSpaceForMeta(mt, newLine: false)
         }
     }
@@ -197,7 +197,7 @@ struct MsgContentView: View {
         } else {
             t = Text(AttributedString(s))
         }
-        let box = terminal ? terminalLineBox(UIFont.preferredFont(forTextStyle: textStyle), messageColor, theme) : nil
+        let box = chatLayout == .terminal ? terminalLineBox(UIFont.preferredFont(forTextStyle: textStyle), messageColor, theme) : nil
         return msgTextView(r, t, box)
     }
 
@@ -223,9 +223,9 @@ struct MsgContentView: View {
 
     @inline(__always)
     private func reserveSpaceForMeta(_ mt: CIMeta, newLine: Bool = true) -> Text {
-        if terminal {
+        if chatLayout == .terminal {
             let separator = rightToLeft && newLine ? textNewLine : Text(verbatim: (rightToLeft ? "\u{200F}" : "\u{200E}") + "   ")
-            return separator + ciMetaText(mt, chatTTL: chat.chatInfo.timedMessagesTTL, encrypted: encrypted, colorMode: .transparent, showStatus: terminalShowsStatus(mt.itemStatus, showTimestamp: showTimestamp), showViaProxy: showSentViaProxy, showTimesamp: showTimestamp, signedFileVerified: signedFileVerified, showSignature: showSignature, showFileEncryption: showFileEncryption, unbreakable: true)
+            return separator + ciMetaText(mt, chatTTL: chat.chatInfo.timedMessagesTTL, encrypted: encrypted, colorMode: .transparent, showStatus: terminalShowsStatus(mt.itemStatus, showTimestamp: showTimestamp), showViaProxy: showSentViaProxy, showTimesamp: showTimestamp, layout: chatLayout, signedFileVerified: signedFileVerified, showSignature: showSignature, showFileEncryption: showFileEncryption, unbreakable: true)
         }
         return (rightToLeft && newLine ? textNewLine : Text(verbatim: "   ")) + ciMetaText(mt, chatTTL: chat.chatInfo.timedMessagesTTL, encrypted: nil, colorMode: .transparent, showViaProxy: showSentViaProxy, showTimesamp: showTimestamp, showSignature: showSignature)
     }
@@ -891,7 +891,7 @@ private struct BlocksLayout {
 
 struct MarkdownBlocksView<BlockText: View, MetaLine: View>: View {
     @AppStorage(DEFAULT_CHAT_ITEM_ROUNDNESS) private var roundness = defaultChatItemRoundness
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var formattedText: [FormattedText]
     var blocks: [MarkdownBlock]
     var text: String
@@ -906,16 +906,16 @@ struct MarkdownBlocksView<BlockText: View, MetaLine: View>: View {
     var chatHeadings = false
 
     var body: some View {
-        let l = BlocksLayout(formattedText, blocks, textStyle, text: text, terminal: terminal)
+        let l = BlocksLayout(formattedText, blocks, textStyle, text: text, terminal: chatLayout == .terminal)
         VStack(alignment: .leading, spacing: 0) {
             emptyLinesGap(leadingEmptyLines(formattedText, blocks), l, between: false)
             ForEach(Array(blocks.enumerated()), id: \.offset) { k, block in
                 let emptyHeight = k > 0 ? emptyLinesHeight(emptyLines(formattedText, blocks[k - 1].endIndex, block.startIndex, between: true), l) : 0
-                if k > 0 && terminal && (blocks[k - 1].isCard || block.isCard) {
+                if k > 0 && chatLayout == .terminal && (blocks[k - 1].isCard || block.isCard) {
                     Color.clear.frame(width: 0, height: max(terminalParagraphGap, emptyHeight))
-                } else if k > 0 && terminal && blocks[k - 1].isHeading && !block.isHeading {
+                } else if k > 0 && chatLayout == .terminal && blocks[k - 1].isHeading && !block.isHeading {
                     Color.clear.frame(width: 0, height: terminalHeadingBottomGap + emptyHeight)
-                } else if k > 0 && terminal && block.isHeading {
+                } else if k > 0 && chatLayout == .terminal && block.isHeading {
                     Color.clear.frame(width: 0, height: terminalLevelStep + emptyHeight)
                 } else if emptyHeight > 0 {
                     Color.clear.frame(width: 0, height: emptyHeight)
@@ -940,7 +940,7 @@ struct MarkdownBlocksView<BlockText: View, MetaLine: View>: View {
         case let .paragraph(content):
             text(start, content, l.font, l)
         case let .heading(level, content):
-            text(start, content, terminal || chatHeadings ? terminalHeadingFont(l.font, level) : headingFont(l.font, level), l)
+            text(start, content, chatLayout == .terminal || chatHeadings ? terminalHeadingFont(l.font, level) : headingFont(l.font, level), l)
         case let .quote(content):
             HStack(alignment: .top, spacing: 10) {
                 quoteBar()
@@ -963,12 +963,12 @@ struct MarkdownBlocksView<BlockText: View, MetaLine: View>: View {
             CodeBlockCard(color: cardColor, radius: 12 * roundness, copyText: codeText(content)) {
                 text(start, content, monospacedFont(l.font), l).fixedSize(horizontal: true, vertical: false)
             }
-            .if(terminal) { cardMargins($0.alignmentGuide(.lastTextBaseline) { d in d[explicit: .lastTextBaseline] ?? d[.bottom] - 8 + monospacedFont(l.font).descender }, last) }
+            .if(chatLayout == .terminal) { cardMargins($0.alignmentGuide(.lastTextBaseline) { d in d[explicit: .lastTextBaseline] ?? d[.bottom] - 8 + monospacedFont(l.font).descender }, last) }
         case let .table(columns, header, rows):
             tableView(columns, [header] + rows, start, l)
-                .if(terminal) { cardMargins($0.alignmentGuide(.lastTextBaseline) { d in d[explicit: .lastTextBaseline] ?? d[.bottom] - 4 + l.font.descender }, last) }
+                .if(chatLayout == .terminal) { cardMargins($0.alignmentGuide(.lastTextBaseline) { d in d[explicit: .lastTextBaseline] ?? d[.bottom] - 4 + l.font.descender }, last) }
         case .rule:
-            if terminal {
+            if chatLayout == .terminal {
                 cardMargins(terminalRule(), last)
             } else {
                 Rectangle().fill(Color(uiColor: .secondaryLabel).opacity(0.35)).frame(height: 1).padding(.vertical, 6)
@@ -1045,7 +1045,7 @@ struct MarkdownBlocksView<BlockText: View, MetaLine: View>: View {
     }
 
     private func emptyLinesHeight(_ lines: Int, _ l: BlocksLayout, between: Bool = true) -> CGFloat {
-        if terminal { return CGFloat(lines) * terminalParagraphGap }
+        if chatLayout == .terminal { return CGFloat(lines) * terminalParagraphGap }
         let height = CGFloat(lines) * (l.font.lineHeight + l.font.leading)
         return between && lines > 0 ? height + l.font.leading : height
     }
@@ -1134,7 +1134,7 @@ private func cellAlignment(_ align: TableAlign) -> Alignment {
 
 private struct CodeBlockCard<Content: View>: View {
     @EnvironmentObject var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var color: Color
     var radius: CGFloat
     var copyText: String
@@ -1147,7 +1147,7 @@ private struct CodeBlockCard<Content: View>: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
         }
-        .if(!terminal) { $0.frame(maxWidth: .infinity, alignment: .leading) }
+        .if(chatLayout != .terminal) { $0.frame(maxWidth: .infinity, alignment: .leading) }
         .overlay(alignment: .topTrailing) {
             if showCopy {
                 Button {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
@@ -482,7 +483,7 @@ private fun BoxScope.ChatListWithLoadingScreen(searchText: MutableState<TextFiel
     if (!chatModel.desktopNoUserNoRemote) {
       ChatList(searchText = searchText, listState)
     }
-    if (chatModel.chats.value.isEmpty() && !chatModel.switchingUsersAndHosts.value && !chatModel.desktopNoUserNoRemote) {
+    if (chatsShownInList().isEmpty() && !chatModel.switchingUsersAndHosts.value && !chatModel.desktopNoUserNoRemote) {
       Text(stringResource(MR.strings.you_have_no_chats), Modifier.align(Alignment.Center), color = MaterialTheme.colors.secondary)
     }
   }
@@ -874,7 +875,7 @@ private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState
         }
       } else {
         val padding = if (appPlatform.isDesktop) 0.dp else 7.dp
-        if (chatModel.chats.value.isNotEmpty()) {
+        if (chatsShownInList().isNotEmpty()) {
           ToggleFilterEnabledButton()
         }
         Spacer(Modifier.width(padding))
@@ -964,6 +965,15 @@ private fun ErrorSettingsView() {
 private var lazyListState = 0 to 0
 private var noticesShown = false
 
+val LocalChatListHidden = compositionLocalOf { false }
+
+@Composable
+internal fun chatsShownInList(): List<Chat> {
+  val hidden = LocalChatListHidden.current
+  val hiddenChats = remember(hidden) { if (hidden) Snapshot.withoutReadObservation { chatModel.chats.value.toList() } else null }
+  return hiddenChats ?: chatModel.chats.value
+}
+
 enum class ScrollDirection {
   Up, Down, Idle
 }
@@ -1036,7 +1046,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   DisposableEffect(Unit) {
     onDispose { lazyListState = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
   }
-  val allChats = remember { chatModel.chats }
+  val allChats = chatsShownInList()
   // In some not always reproducible situations this code produce IndexOutOfBoundsException on Compose's side
   // which is related to [derivedStateOf]. Using safe alternative instead
   // val chats by remember(search, showUnreadAndFavorites) { derivedStateOf { filteredChats(showUnreadAndFavorites, search, allChats.toList()) } }
@@ -1044,7 +1054,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   val searchChatFilteredBySimplexLink = remember { mutableStateOf<Set<String>>(emptySet()) }
   val connectNameCandidate = remember { mutableStateOf<String?>(null) }
   val showLocalChats: (List<ChatInfo>) -> Unit = { localChats -> searchChatFilteredBySimplexLink.value += localChats.map { it.id } }
-  val chats = filteredChats(searchShowingSimplexLink, searchChatFilteredBySimplexLink, searchText.value.text, allChats.value.toList(), activeFilter.value)
+  val chats = filteredChats(searchShowingSimplexLink, searchChatFilteredBySimplexLink, searchText.value.text, allChats.toList(), activeFilter.value)
   val topPaddingToContent = topPaddingToContent(false)
   val blankSpaceSize = if (oneHandUI.value) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier else topPaddingToContent
   LazyColumnWithScrollBar(
@@ -1131,7 +1141,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
           }
         }
       }
-    } else if (chatModel.bannerSlotFree(ChatListBanner.BadgePitch) && !supporterBannerShown.value && noShownBadge() && chatModel.chats.value.size > 3) {
+    } else if (chatModel.bannerSlotFree(ChatListBanner.BadgePitch) && !supporterBannerShown.value && noShownBadge() && allChats.size > 3) {
       item {
         SideEffect { chatModel.chatListBanner = ChatListBanner.BadgePitch }
         Box(Modifier.zIndex(1f).padding(16.dp)) {
@@ -1150,7 +1160,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
         SideEffect { chatModel.chatListBanner = ChatListBanner.GetStake }
         Box(Modifier.zIndex(1f).padding(16.dp)) {
           GetStakeBanner(
-            showDismiss = getStakeBannerTapped.value && chatModel.chats.value.isNotEmpty(),
+            showDismiss = getStakeBannerTapped.value && allChats.isNotEmpty(),
             onTap = { openGetStake(ModalManager.start) },
             onDismiss = { appPrefs.getStakeBannerDismissed.set(true) }
           )
@@ -1172,7 +1182,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
       item { Spacer(if (oneHandUI.value) Modifier.windowInsetsTopHeight(WindowInsets.statusBars) else Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
     }
   }
-  if (chats.isEmpty() && chatModel.chats.value.isNotEmpty()) {
+  if (chats.isEmpty() && allChats.isNotEmpty()) {
     Box(Modifier.fillMaxSize().imePadding().padding(horizontal = DEFAULT_PADDING), contentAlignment = Alignment.Center) {
       NoChatsView(searchText = searchText)
     }
@@ -1307,7 +1317,7 @@ private fun NoChatsView(searchText: MutableState<TextFieldValue>) {
 private fun ChatListFeatureCards() {
   val addressCreationCardShown = remember { appPrefs.addressCreationCardShown.state }
 
-  if (!addressCreationCardShown.value && hasConversations(chatModel.chats.value)) {
+  if (!addressCreationCardShown.value && hasConversations(chatsShownInList())) {
     Column(modifier = Modifier.padding(16.dp)) {
       ConnectBannerCard()
     }

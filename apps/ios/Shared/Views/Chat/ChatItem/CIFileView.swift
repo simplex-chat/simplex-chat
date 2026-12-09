@@ -15,7 +15,7 @@ struct CIFileView: View {
     @EnvironmentObject var m: ChatModel
     @EnvironmentObject var theme: AppTheme
     @Environment(\.showTimestamp) var showTimestamp: Bool
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     @AppStorage(DEFAULT_SHOW_SENT_VIA_RPOXY) private var showSentViaProxy = false
     @AppStorage(DEFAULT_PRIVACY_SHOW_SIGNATURE) private var showSignature = true
     @AppStorage(DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION) private var showFileEncryption = true
@@ -31,10 +31,10 @@ struct CIFileView: View {
         } else {
             // reserve exact space for the overlaid meta (timestamp + all icons), rendered transparently - matches MsgContentView
             let encrypted: Bool? = if let fileSource = file?.fileSource { fileSource.cryptoArgs != nil } else { nil }
-            let metaReserve = Text(verbatim: "   ") + ciMetaText(meta, chatTTL: chat.chatInfo.timedMessagesTTL, encrypted: encrypted, colorMode: .transparent, showStatus: !terminal || terminalShowsStatus(meta.itemStatus, showTimestamp: showTimestamp), showViaProxy: showSentViaProxy, showTimesamp: showTimestamp, signedFileVerified: file?.loaded, showSignature: showSignature, showFileEncryption: showFileEncryption)
+            let metaReserve = Text(verbatim: "   ") + ciMetaText(meta, chatTTL: chat.chatInfo.timedMessagesTTL, encrypted: encrypted, colorMode: .transparent, showStatus: chatLayout != .terminal || terminalShowsStatus(meta.itemStatus, showTimestamp: showTimestamp), showViaProxy: showSentViaProxy, showTimesamp: showTimestamp, layout: chatLayout, signedFileVerified: file?.loaded, showSignature: showSignature, showFileEncryption: showFileEncryption)
             HStack(alignment: .bottom, spacing: 6) {
                 fileIndicator()
-                    .padding(.top, terminal ? 0 : 5)
+                    .padding(.top, chatLayout == .terminal ? 0 : 5)
                     .padding(.bottom, 3)
                 if let file = file {
                     let prettyFileSize = ByteCountFormatter.string(fromByteCount: file.fileSize, countStyle: .binary)
@@ -53,8 +53,8 @@ struct CIFileView: View {
                     metaReserve.font(.caption)
                 }
             }
-            .padding(.top, terminal ? 0 : 4)
-            .padding(.bottom, terminal ? 0 : 6)
+            .padding(.top, chatLayout == .terminal ? 0 : 4)
+            .padding(.bottom, chatLayout == .terminal ? 0 : 6)
             .padding(.leading, 10)
             .padding(.trailing, 12)
             .simultaneousGesture(TapGesture().onEnded { fileAction(file) })

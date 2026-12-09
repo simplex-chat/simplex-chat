@@ -4,7 +4,7 @@ import SimpleXChat
 struct CIChatLinkHeader: View {
     @EnvironmentObject var theme: AppTheme
     @Environment(\.showTimestamp) var showTimestamp: Bool
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var chatItem: ChatItem
     var chatLink: MsgChatLink
     var ownerSig: LinkOwnerSig?
@@ -33,7 +33,7 @@ struct CIChatLinkHeader: View {
                     .foregroundColor(theme.colors.secondary)
                     .padding(.bottom, 2)
                 let t = Text("Tap to open").foregroundColor(theme.colors.primary).font(.callout)
-                if hasText || terminal {
+                if hasText || chatLayout == .terminal {
                     t
                 } else {
                     t

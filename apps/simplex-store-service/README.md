@@ -394,8 +394,8 @@ the service's operators.
 | Route | Answers |
 |---|---|
 | `POST /api/invoice` | `{invoiceId, badgeType, months, amount, currency, expiresAt}` plus a destination: `clientSecret` for a card, or `address`, `cryptoAmount`, `cryptoCurrency`. Refuses with `code_conflict`, `catalog_changed`, `bad_request`, `provider_unavailable` or `rate_limited`. |
-| `GET /api/invoice/:id` | `{status, badgeType, months, amount, currency, expiresAt}` and the same destination — no `invoiceId`, since the caller already has it — plus `amountPaid`, `cryptoAmountPaid`, `cryptoAmountDue`, `paidInFull`, `settledAt` and `requiredConfirmations` once each has a value. Never the code, which this service has never seen. |
-| `GET /api/invoice/:id?wait=<status>&seenPaid=<figure>&seenFull=<0\|1>` | The same, held for up to 30 seconds while the invoice's status is still `<status>` **and** its payment is the one the caller says it has rendered. `wait=paid` and any value that is not a status answer at once, since neither can change. A status the caller has not seen, or a payment it has not seen, answers at once — the provider's verdict counts as much as the figure, because Monero reports an invoice as confirming while its figures are still zero. A request that omits `seenPaid` holds on the status alone. |
+| `GET /api/invoice/:id` | `{status, badgeType, months, amount, currency, expiresAt}` and the same destination — no `invoiceId`, since the caller already has it — plus `amountPaid`, `cryptoAmountPaid`, `cryptoAmountDue`, `paidInFull`, `settledAt` and `requiredConfirmations` once each has a value, and `screening: true` on a paid invoice whose product is not released: its payers are being screened, or one of them is listed (Sanctioned addresses). The page shows such an invoice as confirming and reads it again every 5 seconds. Never the code, which this service has never seen. |
+| `GET /api/invoice/:id?wait=<status>&seenPaid=<figure>&seenFull=<0\|1>` | The same, held for up to 30 seconds while the invoice's status is still `<status>` **and** its payment is the one the caller says it has rendered. `wait=paid` and any value that is not a status answer at once; a paid invoice changes only by losing `screening`, which the page reads again every 5 seconds. A status the caller has not seen, or a payment it has not seen, answers at once — the provider's verdict counts as much as the figure, because Monero reports an invoice as confirming while its figures are still zero. A request that omits `seenPaid` holds on the status alone. |
 | `POST /api/invoice/:id/cancel` | Invalidates an open invoice at the provider and expires it here. Refuses a settled or expired one with `not_open`, and one that already holds a payment with `funded`. The provider is told first, and a payment landing in between does not keep the invoice open: nothing can reach that address any more, so the row is expired either way and the poller settles or reports what arrived. |
 | `POST /webhooks/btcpay` | Verifies `BTCPay-Sig` over the bytes as received and queues a read. A hint only: the poller is what carries authority, so an unverified or unreadable delivery costs nothing but a log line. |
 | `POST /webhooks/stripe` | Verifies `Stripe-Signature` over the bytes as received and queues a read. The card lane's equivalent of the row above, and a hint just the same: the poller carries authority, so an unverified or unreadable delivery costs nothing but a log line. |
@@ -1000,7 +1000,7 @@ warning. When the metrics port cannot be listened on, the failure is logged as a
 | `simplex_store_badges_purchases{status}` | badge purchases by status: `acquiring`, `issued`, `superseded` or `failed`, each 0 when it has none |
 | `simplex_store_badges_subscriptions{state}` | App Store and Google Play subscriptions paying for badges, by state: `renewing`, `cancelled`, `billingRetry` or `ended`, each 0 when it has none |
 | `simplex_store_badges_codes_open` | badge codes paid or free, not revoked or expired, with redemptions left |
-| `simplex_store_names_orders{phase,reason}` | name orders in the phase: `unpaid`, `closed`, `queued`, `committing`, `committed`, `registering`, `registered`, `taken`, `ended` or `failed`; the queue is `queued` to `registering`, while `closed` counts unpaid orders closed with their invoice, kept for 30 days, and `failed` every failed order not tried again, by `reason`: `registry_refused`, `signature_refused`, `month_ended` or `unread`, each 0 when it has none |
+| `simplex_store_names_orders{phase,reason}` | name orders in the phase: `unpaid`, `closed`, `queued`, `committing`, `committed`, `registering`, `registered`, `taken`, `ended`, `screening`, `held` or `failed`; the queue is `queued` to `registering`, while `closed` counts unpaid orders closed with their invoice, kept for 30 days, and `failed` every failed order not tried again, by `reason`: `registry_refused`, `signature_refused`, `month_ended` or `unread`, each 0 when it has none |
 | `simplex_store_names_queue_oldest_change_timestamp_seconds` | the last change, in Unix seconds, of the order unchanged longest among those the service moves on: `queued`, `committing`, `registering`, and `committed` with the page's reveal stored; absent when there is none |
 | `simplex_store_names_unregistered_oldest_selected_timestamp_seconds` | the oldest selection of a name among the live orders `queued`, `committing`, `committed`, `registering` or `failed`: a payment's settlement, a code order's placement, or a selection after a reset; a month-ended order not counted; absent when there is none |
 | `simplex_store_names_transactions_pending` | registrar transactions sent and not settled, one per nonce, so a fee replacement counts once |
@@ -1331,6 +1331,27 @@ The owner address of a name order, paid or with a code, is matched by its key ha
 made: a listed owner is answered `403 address_refused` before any invoice or code reservation, and
 the group is told the owner and the list entries. Each order records the oldest read time of the
 list's sources it was screened against, `sanctions_read_at`.
+
+The payers of a name or badge invoice paid in Bitcoin are screened once the payment settles, when
+the BTCPay section sets `node_rpc_url`, `node_rpc_user` and `node_rpc_password` (a Bitcoin Core
+JSON-RPC endpoint with basic auth, https or http on loopback) and `[sanctions] addresses_file` is
+set; with the file set, a BTCPay section without a node is warned about at startup and told to the
+group. Every 5 seconds the service reads the payments of each invoice under screening from BTCPay
+and each transaction from the node: from `getrawtransaction` when the node holds it, unmined with the
+outputs it spends read by `gettxout` (one spending an unconfirmed output waits until it is mined,
+and is told to the group once it has waited an hour), or otherwise in a block found by `getblock` back to 11 blocks past the first one
+older than two hours before the invoice was created, then its inputs' spent output scripts by
+`getrawtransaction` verbosity 2. It matches their key or script hashes. Until then the invoice is paid and
+`screening_since` is set; a name order is in phase `screening`, holding its name, an order taken at
+settlement is credited nothing, and a badge code is not paid. Unlisted payers release the product:
+the name order is queued, the taken order is credited its price, and the badge code is paid. A
+listed payer holds it: the name order is in phase `held`, not live, and its name is free; a taken
+order and a badge code get nothing; the invoice records `held_for` and the group is told. The
+registration view shows a held order, and a taken one whose invoice is not released, as
+`screening`, the order list shows a held order as `screening`, and the pages show them as payment
+received. Each screened
+invoice records `screened_at` and the list's read time, `sanctions_read_at`. Payers that cannot be
+read are retried each pass, and each invoice's reason is told to the group once while it lasts.
 
 A file that is missing, unreadable, not UTF-8, without a source line or with a malformed line leaves
 the last list read in use. Such a file, a source read more than 2 days ago, one of ofac, seco and uk

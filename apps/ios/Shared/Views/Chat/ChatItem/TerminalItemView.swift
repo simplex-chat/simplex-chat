@@ -2,13 +2,13 @@ import SwiftUI
 import SimpleXChat
 
 extension EnvironmentValues {
-    struct TerminalLayout: EnvironmentKey {
-        static let defaultValue: Bool = false
+    struct ChatLayoutKey: EnvironmentKey {
+        static let defaultValue: ChatLayout = .classic
     }
 
-    var terminalLayout: Bool {
-        get { self[TerminalLayout.self] }
-        set { self[TerminalLayout.self] = newValue }
+    var chatLayout: ChatLayout {
+        get { self[ChatLayoutKey.self] }
+        set { self[ChatLayoutKey.self] = newValue }
     }
 }
 
@@ -129,15 +129,15 @@ private func sameSender(_ item: ChatItem, _ older: ChatItem) -> Bool {
 
 func terminalRowGap(_ item: ChatItem, _ older: ChatItem?, separated: Bool, largeGap: Bool, hasSenderRow: Bool) -> CGFloat {
     guard let older, !separated else { return 0 }
-    return largeGap || hasSenderRow || !item.isOneLine || !older.isOneLine
+    return largeGap || hasSenderRow || !item.isOneLine(layout: .terminal) || !older.isOneLine(layout: .terminal)
     ? terminalParagraphGap
     : 0
 }
 
 func terminalItemStartsWithCard(_ item: ChatItem, revealed: Bool) -> Bool {
     if item.meta.itemDeleted != nil && (!revealed || item.isDeletedContent) { return true }
-    if item.quotedItem != nil { return !item.hasHeaderAboveQuote }
-    if item.hasQuoteOrHeader { return false }
+    if item.quotedItem != nil { return !item.hasHeaderAboveQuote(layout: .terminal) }
+    if item.hasQuoteOrHeader(layout: .terminal) { return false }
     guard let mc = item.content.msgContent else {
         switch item.content {
         case .sndCall, .rcvCall: return false
@@ -148,7 +148,7 @@ func terminalItemStartsWithCard(_ item: ChatItem, revealed: Bool) -> Bool {
 }
 
 func terminalCardTopGap(_ item: ChatItem) -> CGFloat {
-    item.hasQuoteOrHeader ? terminalParagraphGap : 0
+    item.hasQuoteOrHeader(layout: .terminal) ? terminalParagraphGap : 0
 }
 
 func terminalCardBottomGap(_ item: ChatItem) -> CGFloat {
@@ -156,7 +156,7 @@ func terminalCardBottomGap(_ item: ChatItem) -> CGFloat {
 }
 
 func terminalTextTopGap(_ item: ChatItem) -> CGFloat {
-    if item.textAtItemTop {
+    if item.textAtItemTop(layout: .terminal) {
         0
     } else if item.quotedItem != nil || terminalMediaCard(item) || item.markdownBlocks?.first?.isCard == true {
         startsWithEmptyLine(item) ? 0 : terminalParagraphGap
@@ -222,7 +222,7 @@ func terminalShowsStatus(_ status: CIStatus, showTimestamp: Bool) -> Bool {
 
 struct ItemWithMeta<Meta: View, Content: View>: View {
     @EnvironmentObject private var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var showMeta = true
     var metaReserved = false
     var overlayMeta: AnyView? = nil
@@ -232,10 +232,10 @@ struct ItemWithMeta<Meta: View, Content: View>: View {
     @ViewBuilder var content: (_ inlineMeta: Meta?) -> Content
 
     var body: some View {
-        if terminal && showMeta {
+        if chatLayout == .terminal && showMeta {
             terminalBody
         } else {
-            content(showMeta && !terminal ? meta() : nil)
+            content(showMeta && chatLayout != .terminal ? meta() : nil)
         }
     }
 

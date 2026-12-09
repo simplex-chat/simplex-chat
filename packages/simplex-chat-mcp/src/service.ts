@@ -63,6 +63,7 @@ export interface SessionLike {
   endPermissions(): void
   endLive(): Promise<void>
   endToolApprovals(): void
+  dropMonitors(): void
   resendGoal(): void
 }
 
@@ -262,9 +263,12 @@ export class Service {
     const folder = this.folder(id)
     if (changed) writeSessionFile(folder, {...readSessionFile(folder)!, claudeProcess: request.pid === undefined ? undefined : {pid: request.pid, started}})
     const another = previous.pid !== request.pid || (previous.started !== undefined && started !== undefined && previous.started !== started)
-    if (started !== undefined && another) {
-      if (previous.pid !== undefined && previous.started !== undefined) await agent.postNote(`⏹️ Claude Code ended (process ${previous.pid}).`).catch(error => logError(`session ${agent.number}`, error))
-      await agent.postNote(`▶️ Claude Code started (process ${request.pid}).`).catch(error => logError(`session ${agent.number}`, error))
+    if (another) {
+      agent.dropMonitors()
+      if (started !== undefined) {
+        if (previous.pid !== undefined && previous.started !== undefined) await agent.postNote(`⏹️ Claude Code ended (process ${previous.pid}).`).catch(error => logError(`session ${agent.number}`, error))
+        await agent.postNote(`▶️ Claude Code started (process ${request.pid}).`).catch(error => logError(`session ${agent.number}`, error))
+      }
     }
     if (entry.attached === 0) this.scheduleIdle(id, entry)
     await this.hub.configure(request.config)

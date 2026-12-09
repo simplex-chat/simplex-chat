@@ -35,30 +35,31 @@ import kotlin.time.Duration.Companion.days
 private val singleThreadDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
 
 fun withApi(action: suspend CoroutineScope.() -> Unit): Job =
-  Exception().let {
+  (if (appPreferences.developerTools.get()) Exception() else null).let {
     CoroutineScope(Dispatchers.Main).launch(block = { wrapWithLogging(action, it) })
   }
 
 fun withBGApi(action: suspend CoroutineScope.() -> Unit): Job =
-  Exception().let {
+  (if (appPreferences.developerTools.get()) Exception() else null).let {
     CoroutineScope(singleThreadDispatcher).launch(block = { wrapWithLogging(action, it) })
   }
 
 fun withLongRunningApi(slow: Long = Long.MAX_VALUE, action: suspend CoroutineScope.() -> Unit): Job =
-  Exception().let {
+  (if (slow < Long.MAX_VALUE && appPreferences.developerTools.get()) Exception() else null).let {
     CoroutineScope(Dispatchers.Default).launch(block = { wrapWithLogging(action, it, slow = slow) })
   }
 
-private suspend fun wrapWithLogging(action: suspend CoroutineScope.() -> Unit, exception: java.lang.Exception, slow: Long = 20_000) = coroutineScope {
+private suspend fun wrapWithLogging(action: suspend CoroutineScope.() -> Unit, exception: java.lang.Exception?, slow: Long = 20_000) = coroutineScope {
   val start = System.currentTimeMillis()
   action()
   val end = System.currentTimeMillis()
   if (end - start > slow) {
-    Log.e(TAG, "Possible problem with execution of the thread, took ${(end - start) / 1000}s:\n${exception.stackTraceToString()}")
+    val trace = exception?.stackTraceToString() ?: ""
+    Log.e(TAG, "Possible problem with execution of the thread, took ${(end - start) / 1000}s:\n$trace")
     if (appPreferences.developerTools.get() && appPreferences.showSlowApiCalls.get()) {
       AlertManager.shared.showAlertMsg(
         title = generalGetString(MR.strings.possible_slow_function_title),
-        text = generalGetString(MR.strings.possible_slow_function_desc).format((end - start) / 1000, exception.stackTraceToString()),
+        text = generalGetString(MR.strings.possible_slow_function_desc).format((end - start) / 1000, trace),
         shareText = true
       )
     }

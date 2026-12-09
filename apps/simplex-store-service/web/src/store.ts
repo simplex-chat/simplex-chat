@@ -45,6 +45,7 @@ function readOrder(value: unknown): OrderRecord | undefined {
       cryptoAmountPaid: text(o.cryptoAmountPaid),
       cryptoAmountDue: text(o.cryptoAmountDue),
       paidInFull: flag(o.paidInFull),
+      screening: flag(o.screening),
       address: text(o.address),
       cryptoAmount: text(o.cryptoAmount),
       cryptoCurrency: readChain(o.cryptoCurrency),
@@ -164,7 +165,7 @@ export class Store {
   }
 
   newestOpen(): OrderRecord | undefined {
-    return this.orders().find((o) => o.status === "open");
+    return this.orders().find((o) => o.status === "open" || o.screening === true);
   }
 
   theme(): Theme {

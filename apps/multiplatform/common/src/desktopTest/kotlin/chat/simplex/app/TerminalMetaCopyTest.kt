@@ -21,10 +21,12 @@ import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.*
 import chat.simplex.common.ui.theme.Inter
 import chat.simplex.common.ui.theme.SimpleXTheme
-import chat.simplex.common.views.chat.item.LocalTerminalLayout
+import chat.simplex.common.views.chat.item.LocalChatLayout
 import chat.simplex.common.views.chat.item.MarkdownText
 import chat.simplex.common.views.chat.item.metaReserveCopy
 import chat.simplex.common.views.chat.item.reserveSpaceForMeta
+import chat.simplex.common.views.helpers.generalGetString
+import chat.simplex.res.*
 import kotlinx.datetime.Clock
 import kotlin.math.abs
 import kotlin.test.Test
@@ -37,11 +39,10 @@ class TerminalMetaCopyTest {
   private val sentEdited = CIMeta.getSample(1, Clock.System.now(), "", status = CIStatus.SndSent(SndCIStatusProgress.Complete), itemEdited = true)
   private val receivedTimed = CIMeta.getSample(2, Clock.System.now(), "", status = CIStatus.RcvRead(), itemTimed = CITimed(30, null))
   private val sentViaProxy = CIMeta.getSample(3, Clock.System.now(), "", status = CIStatus.SndSent(SndCIStatusProgress.Complete), sentViaProxy = true)
-  private val sentEditedHighPriority = CIMeta.getSample(4, Clock.System.now(), "", status = CIStatus.SndSent(SndCIStatusProgress.Complete), itemEdited = true, priority = 1)
 
-  private fun copy(meta: CIMeta, density: Density, direction: LayoutDirection, showViaProxy: Boolean = false, breakBefore: Boolean = false) =
+  private fun copy(meta: CIMeta, density: Density, direction: LayoutDirection, showViaProxy: Boolean = false, breakBefore: Boolean = false, showTimestamp: Boolean = true, layout: ChatLayoutMode = ChatLayoutMode.Classic) =
     metaReserveCopy(
-      meta, null, null, null, Color.Gray, showStatus = true, showEdited = true, showViaProxy = showViaProxy, showTimestamp = true,
+      meta, null, null, null, Color.Gray, showStatus = true, showEdited = true, showViaProxy = showViaProxy, showTimestamp = showTimestamp, layout = layout,
       density = density, bodyFontSize = 16.sp, direction = direction, breakBefore = breakBefore
     )
 
@@ -77,11 +78,20 @@ class TerminalMetaCopyTest {
   }
 
   @Test
+  fun liveCopyHasLiveBeforeTheTime() {
+    val live = sentEdited.copy(itemLive = true)
+    val ltr = copy(live, Density(1f), LayoutDirection.Ltr, layout = ChatLayoutMode.Terminal)
+    assertTrue(ltr.text.endsWith(generalGetString(MR.strings.live) + " " + live.timestampText.replace(' ', ' ')), ltr.text)
+    val withoutTime = copy(live, Density(1f), LayoutDirection.Ltr, showTimestamp = false, layout = ChatLayoutMode.Terminal)
+    assertTrue(withoutTime.text.endsWith(generalGetString(MR.strings.live)), withoutTime.text)
+  }
+
+  @Test
   fun iconSpacesKeepWidthAcrossFontScales() {
-    val ts = sentEditedHighPriority.timestampText
+    val ts = sentEdited.timestampText
     val widths = listOf(0.7f, 0.75f, 1f, 1.3f).associateWith { s ->
       val density = Density(1f, s)
-      val text = copy(sentEditedHighPriority, density, LayoutDirection.Ltr)
+      val text = copy(sentEdited, density, LayoutDirection.Ltr)
       val p = paragraph(text, density, TextDirection.Ltr, 1000)
       val timeStart = text.length - ts.length
       assertTrue(p.getHorizontalPosition(2, true) < 0.5f, "marks at scale $s: ${p.getHorizontalPosition(2, true)} px")
@@ -101,7 +111,7 @@ class TerminalMetaCopyTest {
     val placed = mutableMapOf<String, Placed>()
     renderScene {
       SimpleXTheme {
-        CompositionLocalProvider(LocalTerminalLayout provides true, LocalDensity provides Density(1f)) {
+        CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal, LocalDensity provides Density(1f)) {
           Box(Modifier.width(IntrinsicSize.Max)) {
             MarkdownText(
               "---", listOf(FormattedText("---")), listOf(MarkdownBlock.Rule(SegmentRange(0, 1))), meta = sentEdited,
