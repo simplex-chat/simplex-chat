@@ -1,0 +1,41 @@
+{
+  "_fixture": "GET /api/v1/server/info -- as server-info.json, with an entry of another plugin that lacks the available field. NOT captured from a live instance; replace `response` with a recorded body and rewrite this line.",
+  "response": {
+    "version": "2.4.5",
+    "onion": null,
+    "supportedPaymentMethods": ["BTC-CHAIN", "BTC-LN", "XMR-CHAIN", "LTC-CHAIN"],
+    "fullySynched": true,
+    "syncStatus": [
+      {
+        "paymentMethodId": "BTC-CHAIN",
+        "chainHeight": 925000,
+        "syncHeight": 925000,
+        "nodeInformation": {
+          "headers": 925000,
+          "blocks": 925000,
+          "verificationProgress": 0.9999987
+        },
+        "available": true
+      },
+      {
+        "paymentMethodId": "XMR-CHAIN",
+        "summary": {
+          "synced": true,
+          "currentHeight": 3540000,
+          "walletHeight": 3540000,
+          "targetHeight": 3540000,
+          "updatedAt": "2026-12-08T22:00:00Z",
+          "daemonAvailable": true,
+          "daemonVersion": "0.18.4.3",
+          "restricted": false,
+          "walletAvailable": true
+        },
+        "available": true
+      },
+      {
+        "paymentMethodId": "LTC-CHAIN",
+        "chainHeight": 2900000
+      }
+    ]
+  }
+}

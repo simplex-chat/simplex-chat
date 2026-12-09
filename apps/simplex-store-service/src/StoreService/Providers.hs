@@ -34,6 +34,8 @@ module StoreService.Providers
     Provider (..),
     providerNamed,
     providerMethods,
+    Methods (..),
+    newMethods,
     checkMethods,
     runMethodChecks,
     methodFailed,
@@ -42,7 +44,7 @@ where
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (forConcurrently)
-import Control.Concurrent.STM (TVar, atomically, swapTVar)
+import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVar, swapTVar, writeTVar)
 import Control.Exception (try)
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (forM_, forever, when)
@@ -53,6 +55,7 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
 import Data.List (find)
+import Data.Maybe (fromMaybe)
 import Data.Scientific (Scientific)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -68,7 +71,7 @@ import StoreService.Sanctions (ListedHash)
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
 
-data ProviderError = ProviderError Text | ProviderTimeout Text
+data ProviderError = ProviderError Text | ProviderTimeout Text | ProviderDenied Text
   deriving (Eq, Show)
 
 instance AnyError ProviderError where
@@ -78,11 +81,13 @@ providerErrorText :: ProviderError -> Text
 providerErrorText = \case
   ProviderError e -> e
   ProviderTimeout what -> what <> " failed: timed out"
+  ProviderDenied e -> e
 
 isTimeout :: ProviderError -> Bool
 isTimeout = \case
   ProviderTimeout _ -> True
   ProviderError _ -> False
+  ProviderDenied _ -> False
 
 -- BTCPay puts the refusal reason at the end of an inline log, so keep enough bytes to reach it.
 maxErrorBytes :: Int64
@@ -112,7 +117,10 @@ providerCall manager micros what url prepare = do
           Left . ProviderError $
             what <> " failed: HTTP " <> tshow code <> ", and the answer is over " <> tshow maxProviderBytes <> " bytes"
       | code >= 200 && code < 300 = Right taken
-      | otherwise = Left . ProviderError $ what <> " failed: HTTP " <> tshow code <> " " <> safeDecodeUtf8 (LB.toStrict (LB.take maxErrorBytes taken))
+      | code == 401 || code == 403 = Left $ ProviderDenied refusal
+      | otherwise = Left $ ProviderError refusal
+      where
+        refusal = what <> " failed: HTTP " <> tshow code <> " " <> safeDecodeUtf8 (LB.toStrict (LB.take maxErrorBytes taken))
 
 decodeAnswer :: J.FromJSON a => Text -> LB.ByteString -> Either ProviderError a
 decodeAnswer what body = case J.eitherDecode' body of
@@ -279,33 +287,60 @@ providerMethods :: PaymentProvider -> [ServicePaymentMethod]
 providerMethods = \case
   PPStripe -> [SPMCard CPStripe]
   PPCrypto -> [SPMCrypto CCBtc, SPMCrypto CCXmr]
-  _ -> []
+  PPApple -> []
+  PPGoogle -> []
+  PPCode -> []
+  PPReceipt -> []
+
+data Methods = Methods
+  { msAvailable :: TVar [ServicePaymentMethod],
+    msFailed :: TVar [ServicePaymentMethod],
+    msDenied :: TVar [PaymentProvider]
+  }
+
+newMethods :: [Provider] -> IO Methods
+newMethods providers = Methods <$> newTVarIO (concatMap (providerMethods . pProvider) providers) <*> newTVarIO [] <*> newTVarIO []
 
 methodCheckMicros :: Int
 methodCheckMicros = 15 * 1000000
 
-runMethodChecks :: [Provider] -> TVar [ServicePaymentMethod] -> IO ()
-runMethodChecks providers available = forever $ do
-  checkMethods providers available `catchOwn'` \e -> logError ("payments: the method check failed; the next check will run: " <> tshow e)
+runMethodChecks :: (Text -> IO ()) -> [Provider] -> Methods -> IO ()
+runMethodChecks report providers methods = forever $ do
+  checkMethods report providers methods `catchOwn'` \e -> logError ("payments: the method check failed; the next check will run: " <> tshow e)
   threadDelay methodCheckMicros
 
-checkMethods :: [Provider] -> TVar [ServicePaymentMethod] -> IO ()
-checkMethods providers available = do
-  checked <- concat <$> forConcurrently providers (\p -> methodStates (pProvider p) <$> pMethodsNow p)
-  before <- atomically $ swapTVar available [m | (m, Nothing) <- checked]
-  forM_ checked $ \case
-    (m, Just why) | m `elem` before -> logWarn ("payments: " <> textEncode m <> " cannot take payments: " <> why)
-    (m, Nothing) | m `notElem` before -> logNote ("payments: " <> textEncode m <> " takes payments again")
-    _ -> pure ()
+checkMethods :: (Text -> IO ()) -> [Provider] -> Methods -> IO ()
+checkMethods report providers Methods {msAvailable, msFailed, msDenied} = do
+  atomically $ writeTVar msFailed []
+  answers <- forConcurrently providers $ \p -> (\answer -> (pProvider p, answer)) <$> pMethodsNow p
+  denied <- atomically $ do
+    alerted <- readTVar msDenied
+    let refused = [(provider, e) | (provider, Left (ProviderDenied e)) <- answers]
+    writeTVar msDenied $ map fst refused
+    pure $ filter ((`notElem` alerted) . fst) refused
+  forM_ denied $ \(provider, e) -> do
+    let alert = "payments: " <> textEncode provider <> " refused the method check, so its methods stay available; its API key needs the permission that the README names: " <> e
+    logError alert
+    report alert
+  let checked = concat [[(m, unavailable m answer) | m <- providerMethods provider] | (provider, answer) <- answers]
+  (before, now) <- atomically $ do
+    failed <- readTVar msFailed
+    let listed = [m | (m, Nothing) <- checked, m `notElem` failed]
+    (\was -> (was, listed)) <$> swapTVar msAvailable listed
+  forM_ checked $ \(m, why) -> do
+    when (m `elem` before && m `notElem` now) $ logWarn ("payments: " <> textEncode m <> " is unavailable: " <> fromMaybe "an invoice call failed during the check" why)
+    when (m `notElem` before && m `elem` now) $ logNote ("payments: " <> textEncode m <> " is available again")
   where
-    methodStates provider answer = [(m, unavailable m answer) | m <- providerMethods provider]
     unavailable m = \case
+      Left (ProviderDenied _) -> Nothing
       Left e -> Just (providerErrorText e)
       Right ms
         | m `elem` ms -> Nothing
         | otherwise -> Just "its provider does not offer it now"
 
-methodFailed :: TVar [ServicePaymentMethod] -> ServicePaymentMethod -> IO ()
-methodFailed available m = do
-  was <- atomically $ stateTVar' available $ \ms -> (m `elem` ms, filter (/= m) ms)
-  when was $ logWarn ("payments: " <> textEncode m <> " cannot take payments until the next check, as an invoice call failed")
+methodFailed :: Methods -> ServicePaymentMethod -> IO ()
+methodFailed Methods {msAvailable, msFailed} m = do
+  was <- atomically $ do
+    modifyTVar' msFailed (m :)
+    stateTVar' msAvailable $ \ms -> (m `elem` ms, filter (/= m) ms)
+  when was $ logWarn ("payments: " <> textEncode m <> " is unavailable until the next check, after a failed invoice call")

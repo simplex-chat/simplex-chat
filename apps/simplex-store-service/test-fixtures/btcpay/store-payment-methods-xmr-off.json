@@ -1,0 +1,15 @@
+{
+  "_fixture": "GET /api/v1/stores/{storeId}/payment-methods -- as store-payment-methods.json, with XMR-CHAIN switched off in the store: BTCPay v2.4.5's GetStorePaymentMethods answers it with enabled false unless onlyEnabled is true. NOT captured from a live instance; replace `response` with a recorded body and rewrite this line.",
+  "response": [
+    {
+      "paymentMethodId": "BTC-CHAIN",
+      "enabled": true,
+      "config": null
+    },
+    {
+      "paymentMethodId": "XMR-CHAIN",
+      "enabled": false,
+      "config": null
+    }
+  ]
+}

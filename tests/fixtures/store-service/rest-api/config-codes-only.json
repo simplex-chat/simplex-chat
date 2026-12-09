@@ -3,11 +3,15 @@
     "names": {
       "chainId": 31337,
       "codesOnly": true,
-      "methods": [],
-      "resolver": "0x8A791620dd6260079BF849Dc5567aDC3F2FdC318",
-      "sponsor": "0x0B306BF915C4d645ff596e518fAf3F9669b97016",
+      "methods": [
+        "btc",
+        "xmr",
+        "card"
+      ],
+      "resolver": "0x2279B7A0a67DB372996a5FaB50D91eAA73d2eBe6",
+      "sponsor": "0x9A676e781A523b5d0C0e43731313A708CB607508",
       "termStart": 1798761600,
-      "tld": "testing"
+      "tld": "simplex"
     },
     "stripePublishableKey": null
   },

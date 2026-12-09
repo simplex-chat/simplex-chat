@@ -213,7 +213,7 @@ wait for a slot and all its reads within 10 seconds; past that it names its chai
 The BTCPay API key needs four permissions, each scoped to the one store:
 `cancreateinvoice` and `canviewinvoices` for checkout and the poller,
 `canviewstoresettings` to log the store's live payment methods at startup, to check them for the
-names page every 15 seconds, and to read the store's rates for late crypto credits, and
+names page ([Payment methods](#payment-methods)), and to read the store's rates for late crypto credits, and
 `canmodifyinvoices` so `POST /api/invoice/:id/cancel` can invalidate an invoice at BTCPay
 rather than only in this store.
 
@@ -325,17 +325,7 @@ the names page's is `names.stripePublishableKey`, `[names_stripe]`'s, absent wit
 (`web/mock/server.py`) answers the same route from `$STRIPE_PUBLISHABLE_KEY`, since it runs
 without an ini.
 
-`names.methods` lists the payment methods of name orders that can take a payment now, of `card`,
-`btc` and `xmr`, and the names page offers only those. A method without its `[names_btcpay]` or
-`[names_stripe]` section is never listed. Every 15 seconds the service checks each of the two
-providers: BTCPay's store must enable the method (`GET payment-methods`, the `canviewstoresettings`
-permission above) and its server must not report it unavailable (`GET /api/v1/server/info`, which any
-API key reads: a Bitcoin node not synced, or the Monero plugin's wallet not answering), and Stripe must
-list payment intents. A failed check leaves the provider's methods out until a check succeeds, and a
-name invoice the provider fails to create leaves its method out until the next check. Each change is
-logged: `payments: btc cannot take payments: <reason>` as a warning, and `payments: btc takes payments
-again` at note. Listed from the start are the methods of both sections, so a restart offers them until
-its first check, as before.
+`names.methods` is described in [Payment methods](#payment-methods).
 
 `POST /webhooks/stripe` verifies `Stripe-Signature` against `webhook_secret` and queues a
 read, the same hint-only role as `POST /webhooks/btcpay`: the poller carries authority, so
@@ -1386,6 +1376,41 @@ a code order, at a waiting order sent again with another method, and at the sele
 after a reset, each the version its request sent. The registration view includes it as
 `declaration`, null for an order placed before the version was stored. The page sends that version
 with a new invoice, or another method, chosen on an order's page.
+
+### Payment methods
+
+`names.methods` of `GET /api/config` lists the payment methods of name orders by which a payment can
+be made now, of `card`, `btc` and `xmr`, and the names page disables the others. A method without its
+`[names_btcpay]` or `[names_stripe]` section is never listed. From the start until the first check,
+the methods of both sections are listed.
+
+The service checks both providers at once, and starts the next check 15 seconds after one ends:
+
+- BTCPay, with two calls: `GET /api/v1/stores/<store>/payment-methods?onlyEnabled=true` must list the
+  method with `enabled` true, and in `GET /api/v1/server/info` the method's entry of `syncStatus`
+  must have neither `available` false nor, for Monero, `summary.synced` false. The Monero plugin sets
+  `available` from its wallet alone, and refuses an invoice while its daemon is not synced. An entry
+  that lacks `paymentMethodId` or `available` is skipped. When either call fails, other than as
+  below, Bitcoin and Monero are both unlisted.
+- Stripe: `GET /v1/payment_intents?limit=1` must succeed.
+
+The BTCPay key needs `canviewstoresettings` for the first call, as listed above; any valid key reads
+the server's information. The Stripe key's **PaymentIntents: write** includes the read. When a
+provider answers a check with 401 or 403, its key lacks a permission: the service keeps that
+provider's methods listed, so orders go on and an invoice the provider refuses is refused at Pay, as
+before. It logs `payments: crypto refused the method check, so its methods stay available; …` as an
+error and reports it to the group once for each run of refused checks. Before deploying, check that
+the startup log line `btcpay: store <id> has enabled …` names BTC-CHAIN and XMR-CHAIN.
+
+After a failed call to create a name invoice, its method is unlisted until the end of the first check
+that starts after the failure. Each change is logged: `payments: btc is unavailable: <reason>` and
+`payments: btc is unavailable until the next check, after a failed invoice call` as warnings, and
+`payments: btc is available again` at note.
+
+The page shows a change at most about 65 seconds after it: 15 seconds between checks, up to 20
+seconds for a check whose BTCPay calls time out after 10 seconds each, and 30 seconds between the
+page's reads. Meanwhile an order of an unavailable method is refused at Pay, as before, and its
+method is unlisted at once.
 
 ### Dispute days
 

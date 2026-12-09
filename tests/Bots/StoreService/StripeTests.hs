@@ -58,7 +58,7 @@ badgeStripeTests = describe "badge stripe adapter" $ do
     it "creates again without the key when the key replays an intent cancelled since" testFakeReplayedCancelIsNotPassedOn
     it "keeps a replayed intent that succeeded since, creating no other" testFakeReplayedSuccessIsKept
     it "answers an error, creating no other intent, when a replayed intent cannot be read" testFakeReplayedUnreadIsKept
-    it "is refused when the secret key is wrong, rather than passing silently" testFakeWrongSecretKey
+    it "is refused when the secret key is wrong, rather than passing silently, and its method check is refused for the key" testFakeWrongSecretKey
     it "walks requires_payment_method through processing to succeeded, then refuses a cancel" testFakeLifecycle
     it "cancels an open intent once, then refuses a second cancel" testFakeCancel
     it "refuses to cancel an intent while it is processing" testFakeCancelRefusedWhileProcessing
@@ -215,6 +215,8 @@ testFakeWrongSecretKey = bounded $ withFakeStripe $ \fake -> do
   r <- pCreateInvoice p (SPMCard CPStripe) fiftyFourDollars
   r `shouldSatisfy` namesInError "401"
   fakeIntentIds fake `shouldReturn` []
+  Left (ProviderDenied refused) <- pMethodsNow p
+  refused `shouldSatisfy` T.isPrefixOf "check intents failed: HTTP 401"
   where
     bounded act = timeout exampleCeiling act >>= maybe (failWith "the fake stripe did not answer within 20s") pure
 

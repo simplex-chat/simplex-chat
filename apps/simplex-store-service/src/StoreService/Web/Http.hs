@@ -81,7 +81,7 @@ import qualified Data.ByteString as BS
 import qualified Data.ByteString.Base64.URL as B64U
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as LB
-import Data.List (sortOn)
+import Data.List (find, sortOn)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Text (Text)
@@ -93,13 +93,13 @@ import Network.HTTP.Types (Header, Method, Status, hCacheControl, hContentType, 
 import Network.Socket (SockAddr (..), hostAddressToTuple)
 import Network.Wai
 import Numeric (showHex)
-import Simplex.Chat.PaymentService.Types (CardProvider (..), CurrencyAmount (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
+import Simplex.Chat.PaymentService.Types (CardProvider (..), CurrencyAmount (..), InvoiceStatus (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
 import Simplex.Messaging.Crypto (sha256Hash)
 import Simplex.Messaging.Encoding.String (strDecode, strEncode, textEncode)
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, stateTVar', tshow)
 import StoreService.Config (BTCPayConfig (..), ListenerConfig (..), NamesConfig (..), ServiceConfig (..), SpeedPolicy (..), StripeConfig (..), defaultExpiryMinutes, defaultSessionMinutes)
-import StoreService.Providers (Provider (..), providerNamed)
+import StoreService.Providers (Provider (..), providerMethods)
 import StoreService.Store.Invoices (InvoiceKind, InvoicePayment (..), InvoiceRow (..), byKind, paymentHolds)
 
 data HttpEnv = HttpEnv
@@ -478,9 +478,4 @@ paymentConfigs :: ServiceConfig -> InvoiceKind -> (Maybe BTCPayConfig, Maybe Str
 paymentConfigs ServiceConfig {btcpay, stripe, names} = byKind (btcpay, stripe) (nBTCPay =<< names, nStripe =<< names)
 
 providerFor :: [Provider] -> ServicePaymentMethod -> Maybe Provider
-providerFor providers method = providerNamed providers (providerOf method)
-
-providerOf :: ServicePaymentMethod -> PaymentProvider
-providerOf = \case
-  SPMCard CPStripe -> PPStripe
-  SPMCrypto _ -> PPCrypto
+providerFor providers method = find (elem method . providerMethods . pProvider) providers

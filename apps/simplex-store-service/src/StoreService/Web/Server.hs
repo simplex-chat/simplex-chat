@@ -32,7 +32,7 @@ import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), get
 import StoreService.Names.View (NameRefusal (..), lapseMoment, registrationVersion)
 import StoreService.Orders (RegistrationChanged (..), cancelOpenInvoice)
 import StoreService.Poller (ReadHints, queueReadHint)
-import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), WebhookError (..), WebhookEvent (..), providerErrorText, providerNamed)
+import StoreService.Providers (Methods (..), OrderDraft (..), Provider (..), ProviderInvoice (..), WebhookError (..), WebhookEvent (..), providerErrorText, providerNamed)
 import StoreService.Store.Invoices (CreateError (..), InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), byKind, codeHashExists, createInvoiceRows, currentSecond, getInvoice, getInvoiceByProviderRef, newInvoiceId, paymentHolds, productKind, readCatalogRows, truncateToSecond)
 import StoreService.Waiters (Seen, Waiters, awaitStatus)
 import StoreService.Web.Http
@@ -210,7 +210,7 @@ siteConfig st orders_ ServiceConfig {names, stripe} = do
   where
     namesSite NamesConfig {nCodesOnly, nTLD, nTermStart, nSale, nStripe, nChain = ChainConfig {cChainId, cResolver, cSponsor}} = do
       sale <- mapM saleView nSale
-      methods <- maybe (pure []) (readTVarIO . oeMethods) orders_
+      methods <- maybe (pure []) (readTVarIO . msAvailable . oeMethods) orders_
       pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale, stripePublishableKey = sPublishableKey <$> nStripe, methods}
     saleView sc@SaleConfig {scStart} = do
       now <- maybe getCurrentTime oeNow orders_

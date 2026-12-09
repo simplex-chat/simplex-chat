@@ -379,9 +379,9 @@ logNamePolicy NamesConfig {nCommunity} ct =
 
 -- | The workers resume every registration in their phases, and the ended sweep and the terms fetch run at the start and then hourly.
 namesLanes :: TVar UTCTime -> TVar UTCTime -> NamesEnv -> IO [IO ()]
-namesLanes monthPassAt endedPassAt ne@NamesEnv {neContracts, neSender, neRecords, neProviders, neMethods} = do
+namesLanes monthPassAt endedPassAt ne@NamesEnv {neContracts, neSender, neRecords, neProviders, neMethods, neReport} = do
   worker <- newWorker (ordersEnv ne) neSender
-  pure [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts, runMethodChecks neProviders neMethods]
+  pure [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts, runMethodChecks neReport neProviders neMethods]
 
 seedServiceCatalog :: DBStore -> IO ()
 seedServiceCatalog st = do

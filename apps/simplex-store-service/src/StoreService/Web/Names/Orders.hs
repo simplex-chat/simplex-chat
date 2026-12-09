@@ -27,7 +27,7 @@ module StoreService.Web.Names.Orders
   )
 where
 
-import Control.Concurrent.STM (TVar, atomically, modifyTVar', readTVar, readTVarIO, writeTVar)
+import Control.Concurrent.STM (atomically, modifyTVar', readTVar, readTVarIO, writeTVar)
 import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (filterM, forM_, mfilter, unless)
@@ -70,7 +70,7 @@ import StoreService.Names.Turns (withLabelTurn)
 import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Names.View (NameRefusal (..), addressText, registrationView)
 import StoreService.Orders (cancelNameInvoices, closeWaiting, publishRegistration)
-import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), expiresItself, methodFailed, providerErrorText, providerNamed)
+import StoreService.Providers (Methods, OrderDraft (..), Provider (..), ProviderInvoice (..), expiresItself, methodFailed, providerErrorText, providerNamed)
 import StoreService.Sanctions (ListedAddress (..), Screening (..), screenOwner)
 import StoreService.Store.Invoices (InvoiceKind (..), InvoiceRow (..), NewNameInvoice (..), getInvoice, insertNameInvoice, newInvoiceId)
 import StoreService.Waiters (Waiters, publish)
@@ -286,7 +286,7 @@ createAtProvider env@OrdersEnv {oeStore, oeConfig, oeMethods} http client cfg pr
             _ -> Left NRInternal <$ logError (what <> ": the order of invoice " <> nniProviderRef <> " is not readable after its commit")
           pure Answer {aResponse = response, aAfter = announceClosed env providers waiters closed}
 
-providerInvoice :: Text -> ServiceConfig -> TVar [ServicePaymentMethod] -> Provider -> ServicePaymentMethod -> USDCents -> OrderHash -> UTCTime -> (NewNameInvoice -> IO a) -> IO (Maybe (NewNameInvoice, a))
+providerInvoice :: Text -> ServiceConfig -> Methods -> Provider -> ServicePaymentMethod -> USDCents -> OrderHash -> UTCTime -> (NewNameInvoice -> IO a) -> IO (Maybe (NewNameInvoice, a))
 providerInvoice what cfg methods provider method price hash now write = do
   invId <- newInvoiceId
   let amount = CurrencyAmount $ fromIntegral price

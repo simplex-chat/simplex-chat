@@ -1397,9 +1397,6 @@ testServesSiteConfig = bounded "site config" $ do
   answers (\cfg -> cfg {names = Just open {nStripe = Just namesTestStripe}, stripe = Just publishTestStripe}) (siteConfigJson (Just False) (Just "pk_test_injected") (Just "pk_test_names"))
   answers (\cfg -> cfg {names = Just open {nStripe = Just namesTestStripe}}) (siteConfigJson (Just False) Nothing (Just "pk_test_names"))
   answers (\cfg -> cfg {names = Nothing}) (siteConfigJson Nothing Nothing Nothing)
-  let fixture name settings = withBothSitesAs settings $ \_ namesSite -> webGet namesSite "/api/config" >>= responseFixture name
-  fixture "config" (\cfg -> cfg {names = Just open {nStripe = Just namesTestStripe}, stripe = Just publishTestStripe})
-  fixture "config-codes-only" (\cfg -> cfg {names = Just codesOnly})
 
 testServesShellsAsBuilt :: IO ()
 testServesShellsAsBuilt = bounded "shells as built" $ do

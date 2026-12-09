@@ -47,7 +47,7 @@ module StoreService.Names.Orders
   )
 where
 
-import Control.Concurrent.STM (TVar, atomically)
+import Control.Concurrent.STM (atomically)
 import qualified Control.Exception as E
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (forM, unless, when)
@@ -65,7 +65,6 @@ import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Data.Word (Word64)
 import Simplex.Chat.Badges.Code (NameLength, nameLength)
-import Simplex.Chat.PaymentService.Types (ServicePaymentMethod)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
@@ -90,6 +89,7 @@ import StoreService.Names.Store (BrokenInvariant (..), CodeInsertRefused (..), D
 import StoreService.Names.Turns (Turns, withBalanceTurn, withCodeTurn, withRegistrationTurn)
 import StoreService.Names.Unavailable (Unavailable, matchesEntry, normalizedName)
 import StoreService.Orders (RegistrationChanged (..), closeWaiting, publishRegistration)
+import StoreService.Providers (Methods)
 import StoreService.Sanctions (Sanctions)
 import StoreService.Store.Invoices (currentSecond)
 
@@ -104,7 +104,7 @@ data OrdersEnv = OrdersEnv
     oeUnavailable :: Unavailable,
     oeSanctions :: Maybe Sanctions,
     oeSale :: SaleState,
-    oeMethods :: TVar [ServicePaymentMethod]
+    oeMethods :: Methods
   }
 
 ordersEnv :: NamesEnv -> OrdersEnv

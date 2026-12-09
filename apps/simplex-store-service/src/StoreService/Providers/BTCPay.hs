@@ -275,18 +275,22 @@ newtype GCreated = GCreated {gcId :: Text}
 instance J.FromJSON GCreated where
   parseJSON = J.withObject "created invoice" $ \o -> GCreated <$> o J..: "id"
 
-newtype GStoreMethod = GStoreMethod {gsmId :: Text}
+data GStoreMethod = GStoreMethod {gsmId :: Text, gsmEnabled :: Bool}
   deriving (Show)
 
 instance J.FromJSON GStoreMethod where
-  parseJSON = J.withObject "store payment method" $ \o -> GStoreMethod <$> o J..: "paymentMethodId"
+  parseJSON = J.withObject "store payment method" $ \o -> GStoreMethod <$> o J..: "paymentMethodId" <*> o J..:? "enabled" J..!= True
 
 newtype GServerInfo = GServerInfo {gsiSyncStatus :: [(Text, Bool)]}
 
 instance J.FromJSON GServerInfo where
-  parseJSON = J.withObject "server info" $ \o -> GServerInfo <$> (mapM syncStatus . fromMaybe [] =<< o J..:? "syncStatus")
+  parseJSON = J.withObject "server info" $ \o -> GServerInfo . mapMaybe (JT.parseMaybe syncStatus) . fromMaybe [] <$> o J..:? "syncStatus"
     where
-      syncStatus = J.withObject "sync status" $ \s -> (,) <$> s J..: "paymentMethodId" <*> s J..: "available"
+      syncStatus = J.withObject "sync status" $ \s -> do
+        methodId <- s J..: "paymentMethodId"
+        available <- s J..: "available"
+        synced <- maybe (pure True) (J.withObject "summary" (\m -> m J..:? "synced" J..!= True)) =<< s J..:? "summary"
+        pure (methodId, available && synced)
 
 data GEvent = GEvent {geType :: Text, geInvoiceId :: Text}
   deriving (Show)
@@ -327,7 +331,7 @@ invoicePayers env@BTCPayEnv {beCfg, beManager} node ref since =
   where
     what = "read the payers of invoice"
 
--- enabledOnly returns only enabled methods, so the boot log shows what the store can actually use.
+-- onlyEnabled returns only enabled methods, so the boot log shows what the store can actually use.
 logStoreMethods :: BTCPayEnv -> IO ()
 logStoreMethods env@BTCPayEnv {beCfg} =
   enabledMethods env >>= \case
@@ -344,7 +348,7 @@ logStoreMethods env@BTCPayEnv {beCfg} =
             <> ", which the store has not enabled; every checkout on those will be refused"
 
 enabledMethods :: BTCPayEnv -> IO (Either ProviderError [Text])
-enabledMethods env = (>>= fmap (map gsmId) . decodeAnswer what) <$> greenfield env what methodGet ["payment-methods"] [("enabledOnly", Just "true")] Nothing
+enabledMethods env = (>>= fmap (map gsmId . filter gsmEnabled) . decodeAnswer what) <$> greenfield env what methodGet ["payment-methods"] [("onlyEnabled", Just "true")] Nothing
   where
     what = "read store payment methods"
 

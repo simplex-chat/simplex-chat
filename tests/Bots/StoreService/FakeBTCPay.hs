@@ -16,6 +16,7 @@ module Bots.StoreService.FakeBTCPay
     useListFixture,
     usePaymentMethodsFixture,
     useServerInfoFixture,
+    useStoreMethodsFixture,
     ignoreListPaging,
     answerOversize,
     answerStalled,
@@ -126,6 +127,7 @@ data FakeState = FakeState
     fsList :: Text,
     fsMethods :: Maybe Text,
     fsServerInfo :: Text,
+    fsStoreMethods :: Text,
     fsIgnorePaging :: Bool,
     fsOversize :: Bool,
     fsStalled :: Bool,
@@ -142,6 +144,7 @@ initialState =
       fsList = "invoice-list",
       fsMethods = Nothing,
       fsServerInfo = "server-info",
+      fsStoreMethods = "store-payment-methods",
       fsIgnorePaging = False,
       fsOversize = False,
       fsStalled = False,
@@ -342,12 +345,12 @@ fakeApp stv req respond = do
           pure Nothing
         _ -> pure (Just "_fail takes {\"calls\": <n>, \"status\": <http status>, \"skip\": <n>}")
 
-    setFixtures o = case unknownKeys ["list", "paymentMethods", "serverInfo"] o of
+    setFixtures o = case unknownKeys ["list", "paymentMethods", "serverInfo", "storeMethods"] o of
       Just message -> pure (Just message)
-      Nothing -> case sequence [named "list" "invoice-list" fsListOf, named "paymentMethods" "payment-methods" fsMethodsOf, named "serverInfo" "server-info" fsServerInfoOf] of
+      Nothing -> case sequence [named "list" "invoice-list" fsListOf, named "paymentMethods" "payment-methods" fsMethodsOf, named "serverInfo" "server-info" fsServerInfoOf, named "storeMethods" "store-payment-methods" fsStoreMethodsOf] of
         Left message -> pure (Just message)
         Right sets
-          | null (KM.keys o) -> pure (Just "_fixtures takes a `list`, a `paymentMethods` or a `serverInfo` fixture name")
+          | null (KM.keys o) -> pure (Just "_fixtures takes a `list`, a `paymentMethods`, a `serverInfo` or a `storeMethods` fixture name")
           | otherwise -> do
               atomically (modifyTVar' stv (foldr (.) id sets))
               pure Nothing
@@ -360,6 +363,7 @@ fakeApp stv req respond = do
         fsListOf name st = st {fsList = name}
         fsMethodsOf name st = st {fsMethods = Just name}
         fsServerInfoOf name st = st {fsServerInfo = name}
+        fsStoreMethodsOf name st = st {fsStoreMethods = name}
 
     setRatesAnswer body = case J.decode body of
       Just v -> atomically (modifyTVar' stv (\st -> st {fsRates = Just v})) >> ok
@@ -409,7 +413,7 @@ fakeApp stv req respond = do
         Nothing -> act
 
     greenfield body = \case
-      ["payment-methods"] | isGet -> serve "store-payment-methods" id
+      ["payment-methods"] | isGet -> readTVarIO stv >>= \st -> serve (fsStoreMethods st) id
       ["rates"] | isGet -> rates
       ["invoices"] | isPost -> createInvoice body
       ["invoices"] | isGet -> listInvoices
@@ -583,6 +587,9 @@ usePaymentMethodsFixture fake name = controlPost fake "/_fixtures" (J.object ["p
 
 useServerInfoFixture :: FakeBTCPay -> Text -> IO ()
 useServerInfoFixture fake name = controlPost fake "/_fixtures" (J.object ["serverInfo" J..= name])
+
+useStoreMethodsFixture :: FakeBTCPay -> Text -> IO ()
+useStoreMethodsFixture fake name = controlPost fake "/_fixtures" (J.object ["storeMethods" J..= name])
 
 ignoreListPaging :: FakeBTCPay -> IO ()
 ignoreListPaging fake = controlPost fake "/_paging" (J.object ["ignore" J..= True])
