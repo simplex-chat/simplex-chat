@@ -222,7 +222,7 @@
   <string name="simplex_name_no_valid_link">No valid link</string>
   <string name="simplex_name_no_valid_link_desc">The SimpleX name %1$s is registered, but it has no valid link.</string>
   <string name="simplex_name_expired">Name expired</string>
-  <string name="simplex_name_expired_desc">%1$s expired on %2$s. Its owner can renew it until %3$s.</string>
+  <string name="simplex_name_expired_desc">%1$s expired on %2$s. It can be renewed until %3$s.</string>
   <string name="simplex_name_expired_no_date_desc">%1$s expired on %2$s.</string>
   <string name="simplex_name_own_expired">Your name has expired</string>
   <string name="simplex_name_own_expired_desc">Your name %1$s expired on %2$s. Renew it before %3$s.</string>
@@ -3475,7 +3475,7 @@
   <string name="v7_1_supporter_badge_get">Support SimpleX and get a badge.</string>
   <string name="v7_1_supporter_badge_have">You already have a badge!</string>
   <string name="v7_1_simplex_names">SimpleX public names</string>
-  <string name="v7_1_simplex_names_descr">Sale starts on December 12.</string>
+  <string name="v7_1_simplex_names_descr">Registration opens on December 12.</string>
   <string name="v7_1_channels">Safer channels</string>
   <string name="v7_1_channels_descr">Add moderators and sign every message.</string>
   <string name="v7_1_flat_layout">Flat layout and markdown</string>

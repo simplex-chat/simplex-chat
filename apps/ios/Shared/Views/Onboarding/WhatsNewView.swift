@@ -723,7 +723,7 @@ private let versionDescriptions: [VersionDescription] = [
             .feature(Description(
                 icon: "at",
                 title: "SimpleX public names",
-                description: "Sale starts on December 12.",
+                description: "Registration opens on December 12.",
                 learnMore: URL(string: "https://simplex.domains/?utm_source=app_ios")
             )),
             .feature(Description(
