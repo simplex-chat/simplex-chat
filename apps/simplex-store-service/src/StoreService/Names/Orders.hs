@@ -85,7 +85,7 @@ import StoreService.Names.Chain (Block (..), BlockTag (..), Hex32 (..), TxHash, 
 import StoreService.Names.Registration (Commitment, LinkKind, disputeSeconds)
 import StoreService.Names.Sale (SaleState)
 import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), parseChecksumAddress, personalDigest)
-import StoreService.Names.Store (BrokenInvariant (..), CodeInsertRefused (..), DeclarationVersion, InvoiceClose (..), LiveOrder (..), NamePhase (..), NameRegistrationOrder (..), NameReveal, NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), PrepaidCode (..), TxHistory (..), NameTransaction (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxState (..), VersionWrite (..), closeOverdue, createCodeRegistration, getLiveOrders, getPrepaidCode, getPrepaidCodeById, getRegistration, getRegistrationByOrderHash, labelHolder, markRead, registrationTransactions, reservePrepaidCode, selectRegistration, spendBalance, updateRegistration)
+import StoreService.Names.Store (BrokenInvariant (..), CodeInsertRefused (..), InvoiceClose (..), LiveOrder (..), NamePhase (..), NameRegistrationOrder (..), NameReveal, NewRegistration (..), OrderHash, OrderPayment (..), OrderPhase (..), PrepaidCode (..), TxHistory (..), NameTransaction (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxState (..), VersionWrite (..), closeOverdue, createCodeRegistration, getLiveOrders, getPrepaidCode, getPrepaidCodeById, getRegistration, getRegistrationByOrderHash, labelHolder, markRead, registrationTransactions, reservePrepaidCode, selectRegistration, spendBalance, updateRegistration)
 import StoreService.Names.Turns (Turns, withBalanceTurn, withCodeTurn, withRegistrationTurn)
 import StoreService.Names.Unavailable (Unavailable, matchesEntry, normalizedName)
 import StoreService.Orders (RegistrationChanged (..), closeWaiting, publishRegistration)
@@ -341,8 +341,8 @@ orderFieldsOf NameRegistrationOrder {nrLabelHash, nrLength, nrDuration, nrCommit
 -- | A name selected for a taken order, written as a new order is placed, a compare-and-set on the version read: a paid order's price
 -- is spent from its own balance in the balance's turn, and a code order's code is checked and reserved in the code's turn, good past its expiry
 -- until a month after the take.
-selectName :: OrdersEnv -> Address -> OrderFields -> NameRegistrationOrder -> UTCTime -> NameReveal -> DeclarationVersion -> IO (Either WriteRefusal [ClosedOrder])
-selectName env@OrdersEnv {oeStore, oeTurns, oeNow} owner fields@OrderFields {ofLength} r@NameRegistrationOrder {nrId, nrPayment, nrPrice} takenAt reveal declaration =
+selectName :: OrdersEnv -> Address -> OrderFields -> NameRegistrationOrder -> UTCTime -> NameReveal -> IO (Either WriteRefusal [ClosedOrder])
+selectName env@OrdersEnv {oeStore, oeTurns, oeNow} owner fields@OrderFields {ofLength} r@NameRegistrationOrder {nrId, nrPayment, nrPrice} takenAt reveal =
   E.handle (\(RegistrationChanged _) -> pure $ Left WRChanged) $
     first WRRefused <$> case nrPayment of
       OPAwaiting _ -> pure $ Left $ ORBadRequest "the order has no invoice yet"
@@ -353,7 +353,7 @@ selectName env@OrdersEnv {oeStore, oeTurns, oeNow} owner fields@OrderFields {ofL
         code <- withTransaction oeStore (`getPrepaidCodeById` codeId)
         placeCodeOrder env owner fields nrId (Just takenAt) code $ \PrepaidCode {pcId, pcCodeHash} db at -> write db at $>>= \() -> reserved db at pcId pcCodeHash
   where
-    write db at = selectRegistration db r fields reveal declaration at >>= either changed (\_ -> pure $ Right ()) . versionWritten
+    write db at = selectRegistration db r fields reveal at >>= either changed (\_ -> pure $ Right ()) . versionWritten
     changed = \case
       WRChanged -> E.throwIO $ RegistrationChanged nrId
       WRRefused refusal -> pure $ Left refusal

@@ -52,7 +52,7 @@ import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Profiles (deadlineIn, withSlot)
 import StoreService.Names.Registration (DisputeDays, LinkKind)
 import StoreService.Names.Signatures (AgreedTerms (..))
-import StoreService.Names.Store (Balance (..), Commit (..), DeclarationVersion, FailReason, InvoiceClose, LateWait, NameRegistrationOrder (..), NameReveal (..), OrderPayment (..), OrderPhase (..), TxHistory (..), getBalance, getRegistration, lateWait, orderLive, paymentInvoice, waitingPlace)
+import StoreService.Names.Store (Balance (..), Commit (..), FailReason, InvoiceClose, LateWait, NameRegistrationOrder (..), NameReveal (..), OrderPayment (..), OrderPhase (..), TxHistory (..), getBalance, getRegistration, lateWait, orderLive, paymentInvoice, waitingPlace)
 import StoreService.Store.Invoices (invoiceScreening)
 
 data PaidWith
@@ -104,8 +104,7 @@ data RegistrationView = RegistrationView
     vwCommitTx :: Maybe TxHash,
     vwRegisterTx :: Maybe TxHash,
     vwCommunity :: Maybe Community,
-    vwTerms :: AgreedTerms,
-    vwDeclaration :: Maybe DeclarationVersion
+    vwTerms :: AgreedTerms
   }
   deriving (Eq, Show)
 
@@ -219,12 +218,11 @@ toRegistrationView cfg r balance late phase =
       vwCommitTx = thCommitTx,
       vwRegisterTx = thRegisterTx,
       vwCommunity = communityOf cfg (nrLabelHash r) (communityName nrAgreedTerms),
-      vwTerms = nrAgreedTerms,
-      vwDeclaration = nrDeclaration
+      vwTerms = nrAgreedTerms
     }
   where
     NameRegistrationOrder {nrId = RegistrationId rid, nrVersion, nrLabelHash = LabelHash lh, nrReveal, nrOwner, nrCommitment, nrSealed} = r
-    NameRegistrationOrder {nrYears, nrDuration, nrPrice, nrPayment, nrDisputeDays, nrAgreedTerms, nrHistory = TxHistory {thCommitTx, thRegisterTx}, nrSettledAt, nrDeclaration} = r
+    NameRegistrationOrder {nrYears, nrDuration, nrPrice, nrPayment, nrDisputeDays, nrAgreedTerms, nrHistory = TxHistory {thCommitTx, thRegisterTx}, nrSettledAt} = r
 
 paidWith :: OrderPayment -> PaidWith
 paidWith = \case

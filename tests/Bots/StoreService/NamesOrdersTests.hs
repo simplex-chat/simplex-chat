@@ -178,7 +178,6 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads a name's letters and digits in lower case, each digit as the letter it stands for, and matches an entry of 5 letters or more anywhere in it, a shorter one only as the whole name" testNormalizedNames
     it "keeps the list in its file: an entry added is appended, one removed is left out, a repeat, one without letters or no file is refused, and a line without letters stops the start" testUnavailableFile
     it "answers address_refused for an owner on the sanctions list, at a paid and a code order, before any provider call or code reservation, and records the list's oldest read time with another owner's order" testOwnerListed
-    it "refuses a paid and a code order, of the old and the new form, without the version of the sanctions restrictions, with 0 or with 2^31, before any provider call or code reservation, and stores the version sent" testDeclarationRequired
     it "reads the sanctions file: source lines, evm and btc hashes, several addresses of one hash, and refuses a malformed line, naming its line" testSanctionsFile
     it "re-reads a changed sanctions file, alerting once for a missing or malformed file, which keeps the last list, and for a source read more than 2 days ago" testSanctionsPass
     it "maps the output scripts that paid an invoice to the hashes of the sanctions file" testScriptHash
@@ -269,7 +268,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "counts the testing token as none past 20 test orders" testTesterOrdersCap
     it "closes the waiting orders of a name made unavailable, at once, with its own reason" testUnavailableClosesWaiting
     it "invoices the waiting orders of a service whose sale_start was removed, the sale switched off or on" testQueueWithoutSale
-    it "changes a waiting order's method in its place in the queue, with the order built anew and the version of the sanctions restrictions sent last, and refuses another name secret with order_exists" testRechooseMethod
+    it "changes a waiting order's method in its place in the queue, with the order built anew, and refuses another name secret with order_exists" testRechooseMethod
     it "cancels a waiting order for its owner only, and answers registration_changed once it no longer waits" testCancelWaiting
     it "answers names.sale in the config, with the waiting count of the queue's last pass and the orders placed since" testConfigSale
     it "answers a waiting order's place among all waiting orders, at least 1 once it has left them" testWaitingPlaces
@@ -279,7 +278,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "reads and sweeps name invoices with the badge ones" testPollerQueries
     it "agrees between the sweep and the overdue close on which invoices hold money" testFundedAgreement
   describe "registration view" $ do
-    it "has the contract's fields, its view in each phase recorded for the page, and the version of the sanctions restrictions, null for an order without one" testViewFields
+    it "has the contract's fields, its view in each phase recorded for the page" testViewFields
     it "answers every field of a failed, a requeued and a taken order" testViewStates
     it "has the terms the order signed" testViewTerms
     it "reads the intent nonce and the acceptance of the terms of the name's kind only while a committed order awaits its signature, unread when either read fails" testViewReads
@@ -435,8 +434,7 @@ unsignedBody o@Order {oOwner, oMethod, oPrice, oTimestamp} =
     [ ("kind", "name"),
       ("order", J.object ["owner" J..= oOwner, "fields" J..= fieldsJSON (fieldsOf o), "timestamp" J..= oTimestamp]),
       ("method", J.String oMethod),
-      ("price", J.toJSON oPrice),
-      ("declaration", J.Number 1)
+      ("price", J.toJSON oPrice)
     ]
 
 fieldsJSON :: OrderFields -> J.Value
@@ -2145,7 +2143,7 @@ waitingFiller :: DB.Connection -> ServicePaymentMethod -> Int -> IO Bool
 waitingFiller db method n = createWaitingRegistration db fillerReg method 10000 Nothing orderTime
   where
     fillerOrder = order ("fillername" <> tshow n) (fromIntegral n)
-    fillerReg = NewRegistration {nrgId = filler n, nrgOwner = ownerB, nrgOrder = fillerOrder, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB fillerOrder (OTInvoice method 10000), nrgListsAt = Nothing, nrgDeclaration = DeclarationVersion 1}
+    fillerReg = NewRegistration {nrgId = filler n, nrgOwner = ownerB, nrgOrder = fillerOrder, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB fillerOrder (OTInvoice method 10000), nrgListsAt = Nothing}
 
 waitingCapped :: Int -> Text -> IO ()
 waitingCapped cap counted = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cIps, cWeb, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
@@ -2189,7 +2187,7 @@ testQueueWithoutSale = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ct
   void $ invoiceOf ctx' rid
 
 testRechooseMethod :: IO ()
-testRechooseMethod = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cRandom} -> do
+testRechooseMethod = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore} -> do
   [aliceRid, _] <- mapM (waited ctx') [aliceOrder, bobOrder 2]
   placeOrder ctx' aliceOrder {oMethod = "card"} `shouldReturn` registrationAnswer aliceRid
   r <- registrationById ctx' aliceRid
@@ -2199,10 +2197,6 @@ testRechooseMethod = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'
   placeOrder ctx' aliceOrder {oSealed = "sealed-alicebakery-2"} `shouldReturn` registrationAnswer aliceRid
   placeOrder ctx' aliceOrder {oMethod = "card", oSecret = secretOf 2} `shouldReturn` refusedWith 409 "order_exists"
   (nrPayment &&& nrSealed) <$> registrationById ctx' aliceRid `shouldReturn` (OPAwaiting (SPMCrypto CCBtc), "sealed-alicebakery-2")
-  nrDeclaration <$> registrationById ctx' aliceRid `shouldReturn` Just (DeclarationVersion 1)
-  sentAgain <- signedBody cRandom aliceOrder {oSealed = "sealed-alicebakery-3"}
-  postOrder ctx' (KM.insert "declaration" (J.Number 2) sentAgain) `shouldReturn` registrationAnswer aliceRid
-  nrDeclaration <$> registrationById ctx' aliceRid `shouldReturn` Just (DeclarationVersion 2)
   stubCalls (cStub ctx') `shouldReturn` []
 
 testCancelWaiting :: IO ()
@@ -2576,15 +2570,9 @@ testViewFields = withServiceStore $ \st -> withFakeEthNode $ \node -> do
         vwCommitTx = Nothing,
         vwRegisterTx = Nothing,
         vwCommunity = Nothing,
-        vwTerms = agreed plainTerms,
-        vwDeclaration = Just $ DeclarationVersion 1
+        vwTerms = agreed plainTerms
       }
   vwLabel (toRegistrationView (testNamesConfig node) r {nrSettledAt = Just t0} Nothing Nothing PVTaken) `shouldBe` Just "alicebakery"
-  let declarationOf view = case J.toJSON view of
-        J.Object o -> KM.lookup "declaration" o
-        _ -> Nothing
-  declarationOf (viewWith Nothing PVUnpaid) `shouldBe` Just (J.Number 1)
-  declarationOf (toRegistrationView (testNamesConfig node) r {nrDeclaration = Nothing} Nothing Nothing PVUnpaid) `shouldBe` Just J.Null
   map (\w -> J.toJSON (vwLatePayment $ viewWith (Just w) PVUnpaid)) [LWConfirming, LWCrediting, LWSupport] `shouldBe` ["confirming", "crediting", "support"]
   let acceptance c h = AcceptanceAsked {community = c, policy = fakeNamePolicy, termsHash = Hex32 h, nonce = 2}
       committed = PVCommitted (RoundedSystemTime 1) (RoundedSystemTime 2)
@@ -2673,8 +2661,7 @@ testViewStates = withServiceStore $ \st -> withFakeEthNode $ \node -> do
               ("latePayment", J.Null),
               ("commitTx", txText 8),
               ("community", J.Null),
-              ("terms", J.toJSON $ agreed plainTerms),
-              ("declaration", J.Number 1)
+              ("terms", J.toJSON $ agreed plainTerms)
             ]
 
 testViewTerms :: IO ()
@@ -2796,7 +2783,7 @@ sendNamesSigned ctx@Ctx {cClient} session sign v = do
 orderCommand :: Ctx -> Order -> IO [Pair]
 orderCommand Ctx {cRandom} o@Order {oMethod, oPrice} = do
   rv <- revealOf cRandom o
-  pure ["type" .= ("order" :: Text), "order" .= fieldsJSON (fieldsOf o), "method" .= oMethod, "price" .= oPrice, "reveal" .= rv, "declaration" .= (1 :: Int)]
+  pure ["type" .= ("order" :: Text), "order" .= fieldsJSON (fieldsOf o), "method" .= oMethod, "price" .= oPrice, "reveal" .= rv]
 
 addressOf :: Text -> Address
 addressOf = either (error . show) id . parseChecksumAddress
@@ -2826,11 +2813,11 @@ testNewFormOwner = withOrders $ \ctx -> do
       ["type" .= ("readRegistration" :: Text), "registrationId" .= rid],
       ["type" .= ("retry" :: Text), "registrationId" .= rid],
       ["type" .= ("reveal" :: Text), "registrationId" .= rid, "reveal" .= rv],
-      ["type" .= ("selectName" :: Text), "registrationId" .= rid, "order" .= fieldsJSON (fieldsOf aliceOrder), "reveal" .= rv, "declaration" .= (1 :: Int)],
+      ["type" .= ("selectName" :: Text), "registrationId" .= rid, "order" .= fieldsJSON (fieldsOf aliceOrder), "reveal" .= rv],
       ["type" .= ("cancel" :: Text), "invoiceId" .= invId],
       ["type" .= ("readInvoice" :: Text), "invoiceId" .= ("unknown" :: Text)],
       ["type" .= ("readRegistration" :: Text), "registrationId" .= ("unknown" :: Text)],
-      ["type" .= ("selectName" :: Text), "registrationId" .= ("unknown" :: Text), "order" .= fieldsJSON (fieldsOf aliceOrder), "reveal" .= rv, "declaration" .= (1 :: Int)]
+      ["type" .= ("selectName" :: Text), "registrationId" .= ("unknown" :: Text), "order" .= fieldsJSON (fieldsOf aliceOrder), "reveal" .= rv]
     ]
     $ \command -> byB command `shouldReturn` refusedWith 404 "not_found"
   textOf "status" . snd <$> sendNames ctx session pk (namesRequest binding ["type" .= ("readInvoice" :: Text), "invoiceId" .= invId]) `shouldReturn` "open"
@@ -2876,38 +2863,10 @@ testNewFormCodeOrder = withOrders $ \ctx -> do
   (code, PrepaidCode {pcId}) <- issueCode ctx 8 2 id
   rv <- revealOf (cRandom ctx) aliceOrder
   byA <- namesAs ctx keyA ownerA
-  (status, v) <- byA ["type" .= ("codeOrder" :: Text), "order" .= fieldsJSON (fieldsOf aliceOrder), "code" .= code, "reveal" .= rv, "declaration" .= (1 :: Int)]
+  (status, v) <- byA ["type" .= ("codeOrder" :: Text), "order" .= fieldsJSON (fieldsOf aliceOrder), "code" .= code, "reveal" .= rv]
   status `shouldBe` 200
   r <- registrationById ctx $ RegistrationId $ textOf "registrationId" v
   (nrPhase r, nrOwner r, nrPayment r) `shouldBe` (OQueued, ownerA, OPCode pcId)
-
-testDeclarationRequired :: IO ()
-testDeclarationRequired = withOrders $ \ctx@Ctx {cNode = node, cRandom, cStore} -> do
-  let LabelHash bakersHash = labelHash "alicebakers"
-      bakersOrder = aliceOrder {oLabel = "alicebakers", oSecret = secretOf 3}
-  answerCall node (registrarOf node) (selector "nameExpires(uint256)" <> bakersHash) $ Returns $ uint256 (0 :: Int)
-  answerCall node fakeNamePolicy (selector "reservedNames(bytes32)" <> bakersHash) $ Returns $ uint256 (0 :: Int)
-  (code, issued) <- issueCode ctx 8 2 id
-  invoiceBody <- signedBody cRandom aliceOrder
-  codeBody <- signedCodeBody ctx code bakersOrder
-  ordered <- filter ((/= "declaration") . fst) <$> orderCommand ctx aliceOrder
-  rv <- revealOf cRandom bakersOrder
-  byA <- namesAs ctx keyA ownerA
-  let codeOrdered = ["type" .= ("codeOrder" :: Text), "order" .= fieldsJSON (fieldsOf bakersOrder), "code" .= code, "reveal" .= rv]
-  calls <- stubCalls (cStub ctx)
-  let outside v = (KM.insert "declaration" (J.Number $ fromIntegral v), ["declaration" .= v])
-  forM_ [(KM.delete "declaration", []), outside (0 :: Integer), outside (2147483648 :: Integer)] $ \(oldForm, newForm) -> do
-    postOrder ctx (oldForm invoiceBody) `shouldReturn` refusedWith 400 "bad_request"
-    postRegister ctx (oldForm codeBody) `shouldReturn` refusedWith 400 "bad_request"
-    byA (ordered <> newForm) `shouldReturn` refusedWith 400 "bad_request"
-    byA (codeOrdered <> newForm) `shouldReturn` refusedWith 400 "bad_request"
-  stubCalls (cStub ctx) `shouldReturn` calls
-  pcReservedBy <$> readCode ctx issued `shouldReturn` Nothing
-  registrationsOf ctx ownerA `shouldReturn` []
-  void $ placed ctx aliceOrder
-  fst <$> byA (codeOrdered <> ["declaration" .= (2 :: Int)]) `shouldReturn` 200
-  withConnection cStore (\db -> DB.query_ db "SELECT label, declaration_version FROM sx_badge_service_name_registrations ORDER BY label" :: IO [(Text, Maybe Int)])
-    `shouldReturn` [("alicebakers", Just 2), ("alicebakery", Just 1)]
 
 testNewFormScope :: IO ()
 testNewFormScope = withOrders $ \ctx -> do
