@@ -78,10 +78,10 @@ object ImageCacheCheck {
     }
     ntfManager = recordingNtfManager {}
     FakeCoreImages().install()
-    val name = "image.png"
+    val name = "image.bmp"
     val image = File(appFilesDir, name).also { it.parentFile.mkdirs() }
-    val first = png(Color.RED)
-    val second = png(Color.BLUE)
+    val first = bmp(Color.RED)
+    val second = bmp(Color.BLUE)
     check(first.size == second.size) { "the images have one length" }
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
     fun loaded(): Int? = (runBlocking { getLoadedImage(file, PREVIEW_PICTURE_SIZE) } as? PictureResult.Opened)?.value?.decoded?.bitmap?.toAwtImage()?.getRGB(0, 0)
@@ -104,13 +104,13 @@ object ImageCacheCheck {
     check(loaded() == Color.BLUE.rgb) { "the cache is emptied" }
   }
 
-  private fun png(color: Color): ByteArray {
+  private fun bmp(color: Color): ByteArray {
     val image = BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)
     image.createGraphics().apply {
       this.color = color
       fillRect(0, 0, 2, 2)
       dispose()
     }
-    return ByteArrayOutputStream().also { ImageIO.write(image, "png", it) }.toByteArray()
+    return ByteArrayOutputStream().also { ImageIO.write(image, "bmp", it) }.toByteArray()
   }
 }
