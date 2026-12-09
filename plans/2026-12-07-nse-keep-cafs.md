@@ -40,5 +40,5 @@ flowchart TD
 - The Nix-built iOS core in the macOS harness of the NSE flow, with one notification and with five notifications of text, group and file messages over more than two minutes: 9.6.3, 9.14.1 as on master-914, this core without the option and with it.
 - The macOS harness with hs_init.c compiled with LTO, as the SimpleXChat framework: the RTS's `keepCAFs` after `haskell_init_nse`, true with this core and false with the 9.14.1 core.
 - The core tests, built with this compiler: the whole suite with `+RTS --keep-cafs`; the Mobile API and direct chat tests with the options of the NSE, with and without `--keep-cafs`.
-- ios-sim smoke test, with the ios-sim core: a push to the app, stopped and marked suspended, starts the NSE, which logs its line after `haskell_init_nse`.
+- ios-sim smoke test, with the ios-sim core: `haskell_init_nse` of the app's framework, run in a process of the simulator, returns.
 - On one device with iOS 16 or newer: page-in linking active in the NSE process.
