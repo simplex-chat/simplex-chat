@@ -23,6 +23,18 @@ export interface TranscriptState {
   title?: string
 }
 
+// spec: spec/architecture.md#claude-code-lastapierror
+export interface UsageLimit {
+  kind: string
+  resetsAt: number
+}
+
+// spec: spec/architecture.md#claude-code-lastapierror
+export interface ApiError {
+  error: string
+  limit?: UsageLimit
+}
+
 interface Entry {
   type?: unknown
   subtype?: unknown
@@ -136,14 +148,21 @@ export async function lastUsage(path: string): Promise<number | undefined> {
 }
 
 // spec: spec/architecture.md#claude-code-lastapierror
-export async function lastApiError(path: string): Promise<string | undefined> {
+export async function lastApiError(path: string): Promise<ApiError | undefined> {
   const lines = await tailLines(path)
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i].includes('"assistant"')) continue
-    const {type, isApiErrorMessage, error} = (entryOf(lines[i]) ?? {}) as {type?: unknown; isApiErrorMessage?: unknown; error?: unknown}
-    if (type === "assistant") return isApiErrorMessage === true && typeof error === "string" ? error : undefined
+    const {type, isApiErrorMessage, error, quotaLimits} = (entryOf(lines[i]) ?? {}) as {type?: unknown; isApiErrorMessage?: unknown; error?: unknown; quotaLimits?: unknown}
+    if (type === "assistant") return isApiErrorMessage === true && typeof error === "string" ? {error, limit: limitOf(quotaLimits)} : undefined
   }
   return undefined
+}
+
+// spec: spec/architecture.md#claude-code-lastapierror
+function limitOf(quotaLimits: unknown): UsageLimit | undefined {
+  const {status, resetsAt, rateLimitType} = (quotaLimits ?? {}) as {status?: unknown; resetsAt?: unknown; rateLimitType?: unknown}
+  if (status !== "rejected" || typeof resetsAt !== "number") return undefined
+  return {kind: typeof rateLimitType === "string" ? rateLimitType : "", resetsAt: resetsAt * 1_000}
 }
 
 // spec: spec/architecture.md#claude-code-taillines

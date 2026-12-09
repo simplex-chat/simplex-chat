@@ -1,7 +1,7 @@
 import {appendFileSync, mkdtempSync, rmSync, utimesSync, writeFileSync} from "fs"
 import {tmpdir} from "os"
 import {join} from "path"
-import {AccountReader, TranscriptReader, lastUsage} from "../../src/claude-code"
+import {AccountReader, TranscriptReader, lastApiError, lastUsage} from "../../src/claude-code"
 
 let folder: string
 
@@ -35,6 +35,18 @@ describe("Claude Code agent transcript", () => {
     const assistant = (model: string, usage: object): string => `${JSON.stringify({type: "assistant", message: {model, usage}})}\n`
     writeFileSync(transcript, `${assistant("claude-opus-5", {input_tokens: 2, cache_creation_input_tokens: 700, cache_read_input_tokens: 110_000, output_tokens: 1_783})}${assistant("<synthetic>", {input_tokens: 0, output_tokens: 0})}{"type":"assistant","message":{"usage":`)
     expect(await lastUsage(transcript)).toBe(112_485)
+  })
+
+  it("gives the API error of the last assistant entry with the kind and the reset of a rejected usage limit, and none after an answer", async () => {
+    const transcript = join(folder, "agent-a1.jsonl")
+    const quotaLimits = {status: "rejected", resetsAt: 1796950800, rateLimitType: "seven_day"}
+    const failed = (fields: object): string => `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error: "rate_limit", ...fields})}\n`
+    writeFileSync(transcript, failed({quotaLimits}))
+    const limited = await lastApiError(transcript)
+    writeFileSync(transcript, failed({quotaLimits: {...quotaLimits, status: "allowed"}}))
+    const allowed = await lastApiError(transcript)
+    appendFileSync(transcript, `${JSON.stringify({type: "assistant", message: {model: "claude-opus-5"}})}\n`)
+    expect([limited, allowed, await lastApiError(transcript)]).toEqual([{error: "rate_limit", limit: {kind: "seven_day", resetsAt: 1796950800_000}}, {error: "rate_limit"}, undefined])
   })
 })
 

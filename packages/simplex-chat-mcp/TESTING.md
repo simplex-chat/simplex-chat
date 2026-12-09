@@ -314,10 +314,14 @@ In step 1, a packed build is laid out in the same way.
     A record being written keeps the last state; a missing record or another status shows `running`.
     Every pending card counts, a tool-use card also while the record says `busy`, as for a subagent's card without a dialog, and a card cancelled by a stop never; the stop's edit comes before the wait for the cancelled cards.
     A FIFO as the record shows `running`, and a read that stalls keeps the last state, ends the render within a second and is not repeated while it stalls.
+    A usage limit in the last entry of the lead's transcript shows ⏱️ with its name and its reset in UTC,
+    over waiting for you in Claude Code and under waiting for you.
+    Without it, the earliest limit of the live agents, a workflow's started agent included, shows with their count,
+    a limit without a known type as `usage limit`; Claude Code's state returns once the resets passed.
     A session's message is edited only when its text changes:
     normal at a change of its state other than one between working and agents working, and silent otherwise.
     It is edited in place while only the board follows it,
-    and as new once another message follows it, when that can't be read, at a change into ⛔️, 🟠, 🔴 or ⚪,
+    and as new once another message follows it, when that can't be read, at a change into ⛔️, 🟠, ⏱️, 🔴 or ⚪,
     not into 🟢, ⚙️, ▶️ or 🤖,
     and 23 hours after its post or last move, also with the same text, whose time is kept.
     After such a move, the summary is edited as new and silent, also with the same text, a set time later,
@@ -787,3 +791,9 @@ In a session started as in step 2 above:
       Send `Run ls with Bash.` in the group: the message moves to the end with 🟠 and notifies.
     - Run `/model` twice within a minute, start an agent, and stop the service as in check 32 while it works:
       its message ends with ⏹️ and its latest steps, and the group's short description shows the second model.
+34. Reach a usage limit of a Claude subscription in a session.
+    - The session's message shows `⏱️ N · NAME: LIMIT until YYYY-MM-DD HH:MM UTC`, as `weekly limit`,
+      moved to the end of "Claude Control", with a notification.
+    - With only an agent at the limit, it shows `LIMIT of 1 agent until …`.
+    - After the reset, or after Claude's next answer, it shows Claude Code's state again.
+    - Record `quotaLimits` of the last entry of the transcript.

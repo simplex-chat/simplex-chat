@@ -3766,7 +3766,7 @@ describe("Main group", () => {
     ])
   })
 
-  it("edits a session's message at the end of the board as new at a change into ⛔️, 🟠, 🔴 or ⚪, and in place at a change into 🟢, ⚙️, ▶️ or 🤖", async () => {
+  it("edits a session's message at the end of the board as new at a change into ⛔️, 🟠, ⏱️, 🔴 or ⚪, and in place at a change into 🟢, ⚙️, ▶️ or 🤖", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat, [self, alice])
     const one = await openSession(hub, id1, stored(1, "one"))
@@ -3787,10 +3787,57 @@ describe("Main group", () => {
     states.push(await show("idle"), await show("busy"), await show("shell"), await show("compacting"))
     await one.turn({id: id1, at: now - 5_000, answer: "Two agents review the diff."})
     states.push(await show("busy", now - 6_000))
+    one.transcript = join(root, "t.jsonl")
+    writeFileSync(one.transcript, `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error: "rate_limit", quotaLimits: {status: "rejected", resetsAt: now / 1_000 + 3_600}})}\n`)
+    states.push(await show("busy"))
     one.onLine = undefined
     await hub.showSessions()
     const edits = chat.updatePriorities.filter(({itemId}) => itemId === message).map(({asNew}) => asNew === true)
-    expect([states, edits]).toEqual([["🟢", "⛔", "🟠", "🔴", "🟢", "⚙", "▶", "🤖"], [true, true, true, false, false, false, false, true]])
+    expect([states, edits]).toEqual([["🟢", "⛔", "🟠", "🔴", "🟢", "⚙", "▶", "🤖", "⏱"], [true, true, true, false, false, false, false, true, true]])
+  })
+
+  it("shows ⏱️ with Claude's usage limit and its reset in UTC, else with the earliest of its live agents' limits and their count, over ⛔️ and under 🟠, and Claude Code's state once the resets passed", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    await withOwner(chat, one)
+    one.record = join(root, "claude-1.json")
+    writeFileSync(one.record, JSON.stringify({status: "waiting"}))
+    one.onLine = () => undefined
+    let now = Date.UTC(2026, 11, 10, 12)
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    const limited = (path: string, resetsAt: number, rateLimitType?: string) => writeFileSync(path, `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error: "rate_limit", quotaLimits: {status: "rejected", resetsAt: resetsAt / 1_000, rateLimitType}})}\n`)
+    const states: (string | undefined)[] = []
+    const show = async (): Promise<void> => {
+      await hub.showSessions()
+      states.push(one.stateLine())
+    }
+    one.transcript = join(root, "t.jsonl")
+    limited(one.transcript, Date.UTC(2026, 11, 10, 14), "seven_day")
+    await show()
+    one.permission({id: id1, requestId: "abcde", toolName: "Bash", description: "Run shell command", inputPreview: "ls"})
+    await show()
+    one.endPermissions()
+    const folder = join(root, "r1")
+    mkdirSync(folder)
+    limited(join(root, "agent-a1.jsonl"), Date.UTC(2026, 11, 11, 1))
+    limited(join(folder, "agent-w1.jsonl"), Date.UTC(2026, 11, 10, 18), "five_hour")
+    writeFileSync(join(folder, "journal.jsonl"), `${JSON.stringify({type: "started", key: "k1", agentId: "w1", phase: "Review"})}\n`)
+    await one.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}, start: true}})
+    await one.turn({id: id1, workflow: {toolUse: "toolu_2", run: "r1", name: "review", folder}})
+    await show()
+    for (const at of [Date.UTC(2026, 11, 10, 15), Date.UTC(2026, 11, 10, 19), Date.UTC(2026, 11, 11, 2)]) {
+      now = at
+      await show()
+    }
+    expect(states).toEqual([
+      "⏱️ 1 · one: weekly limit until 2026-12-10 14:00 UTC",
+      "🟠 1 · one: waiting for you, 1 approval",
+      "⏱️ 1 · one: weekly limit until 2026-12-10 14:00 UTC",
+      "⏱️ 1 · one: session limit of 2 agents until 2026-12-10 18:00 UTC",
+      "⏱️ 1 · one: usage limit of 1 agent until 2026-12-11 01:00 UTC",
+      "⛔️ 1 · one: waiting for you in Claude Code",
+    ])
   })
 
   it("shows the title, the account, the model, the effort, the goal state and the recap of a session in its message, and the details and the recap in its group's descriptions", async () => {
