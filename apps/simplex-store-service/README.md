@@ -1251,9 +1251,9 @@ With `sale_start` set and `codes_only = off`:
   or an IPv6 /48) wait at once, counted in memory;
 - once the sale is open, the waiting orders get invoices in the order they were placed, and a new order
   gets its invoice at once while nothing waits. A waiting order whose method is unavailable
-  ([Payment methods](#payment-methods)) keeps its place and is skipped, without a provider call or a
-  checkout of the ceiling; the orders behind it get their invoices meanwhile, and it is tried again
-  each minute and gets its invoice in its turn once its method is available again.
+  ([Payment methods](#payment-methods)) keeps its place and is passed over, without a provider call
+  or a checkout of the ceiling; the orders behind it get their invoices in their turn, and it gets its
+  invoice in its turn once its method is available again.
 
 The group's owners show and switch the sale:
 
@@ -1415,7 +1415,10 @@ the method check reads BTC-CHAIN: enabled true, available true, synced absent, l
 
 The BTCPay answers of the tests (`test-fixtures/btcpay/store-payment-methods.json` and
 `server-info.json`) are written from BTCPay v2.4.5's and the Monero plugin v1.4.0's source, not
-recorded. Before the first deploy with the method check, with the production key of `[names_btcpay]`:
+recorded. The list decides what the page offers and which waiting orders the presale queue invoices,
+so a method unlisted by mistake is disabled for every buyer and its waiting orders wait; the other
+methods' orders are invoiced as usual. Before the first deploy with the method check, with the
+production key of `[names_btcpay]`:
 
 1. Read both answers:
    ```sh

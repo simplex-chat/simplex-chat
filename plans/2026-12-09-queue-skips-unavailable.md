@@ -10,19 +10,21 @@ In the presale queue, an order of an unavailable method takes a token of the BTC
 
 | | Rule |
 |---|---|
-| Q1 | At its turn, after the name checks, an order whose method is not in `names.methods` is kept: no provider call and no ceiling token. |
+| Q1 | A pass reads only waiting orders whose method is in `names.methods`: an order of an unlisted method makes no provider call and takes no ceiling token. |
 | Q2 | It keeps its place: its `created_at` and its place on its page are unchanged. |
-| Q3 | The orders behind it are invoiced in their turn meanwhile, as behind an order whose invoice was not made. |
-| Q4 | A minute later it is due again, first among the due orders, so it is invoiced in its turn once its method is listed again. |
+| Q3 | The orders behind it are invoiced in their turn, in the same pass, however many unlisted orders are ahead. |
+| Q4 | Once its method is listed again, the next pass takes it in its turn. |
+| Q5 | An order whose method is unlisted between the pass's read and its turn is kept as an order whose invoice is not made, and tried again a minute later. |
+| Q6 | A method unlisted by mistake holds only its own waiting orders. |
 
 ## Flow
 
 ```mermaid
 flowchart TD
-  P[queue pass: earliest waiting orders, past the kept ones] --> N{name checks}
+  P[queue pass: earliest waiting orders of the listed methods, past the kept ones] --> N{name checks}
   N -->|name unavailable or taken| C[closed]
   N -->|chain read failed| K[kept a minute]
-  N -->|free| M{method in names.methods}
+  N -->|free| M{method still listed}
   M -->|no| K
   M -->|yes| T{ceiling token}
   T -->|none| L[pass waits the ceiling]
@@ -33,12 +35,15 @@ flowchart TD
 
 ## Change
 
-- `invoiceWaiting` in `Web/Names/Orders.hs`: reads `msAvailable` and answers `INKept` for an unlisted method before `takeToken`.
-- README, Presale; `docs/names.md` 3.14.
+- `nextWaiting` in `Names/Store.hs`: `method IN` the listed methods; none listed reads nothing.
+- `queuePass` in `Web/Names/Queue.hs`: passes `msAvailable` to `nextWaiting`.
+- `invoiceWaiting` in `Web/Names/Orders.hs`: answers `INKept` for a method unlisted after the read, before `takeToken`.
+- README, Presale and Payment methods; `docs/names.md` 3.14.
 
 ## Tests
 
 | Rule | Test (NamesOrdersTests) |
 |---|---|
-| Q1 | `testUnlistedOrderSkipped`: with the ceiling spent, the pass keeps the order, makes no provider call, and the order waits |
-| Q2–Q4 | `testUnlistedOrderWaits`: the order behind is invoiced, nothing is due within the minute after the method returns, then the skipped order is invoiced |
+| Q1, Q5 | `testUnlistedOrderSkipped`: with the ceiling spent, the pass takes nothing and makes no provider call, the order waits, and `invoiceWaiting` for its unlisted method answers `INKept` before the ceiling |
+| Q2–Q4 | `testUnlistedOrderWaits`: with two unlisted orders ahead and one order a pass, the order behind is invoiced in the first pass; once the method is listed, the two are invoiced in their order |
+| Q5 | `testKeptOrderPassed`: an order whose invoice was not made is tried again a minute later once its method is listed |

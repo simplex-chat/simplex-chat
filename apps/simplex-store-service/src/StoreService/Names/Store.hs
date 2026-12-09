@@ -1204,10 +1204,11 @@ waitingPlace db (RegistrationId rid) =
 phaseCount :: DB.Connection -> NamePhase -> IO Int
 phaseCount db phase = maybeFirstRow' 0 fromOnly $ DB.query db (mkQuery "SELECT COUNT(*) FROM @name_registrations WHERE phase = ?") (Only phase)
 
-nextWaiting :: DB.Connection -> Int -> IO [RegistrationId]
-nextWaiting db n =
+nextWaiting :: DB.Connection -> [ServicePaymentMethod] -> Int -> IO [RegistrationId]
+nextWaiting _ [] _ = pure []
+nextWaiting db methods n =
   map (RegistrationId . fromOnly)
-    <$> DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE phase = ? ORDER BY created_at, name_registration_id LIMIT ?") (PWaiting, n)
+    <$> DB.query db (mkQuery $ "SELECT registration_id FROM @name_registrations WHERE phase = ? AND method IN (" <> T.intercalate "," ("?" <$ methods) <> ") ORDER BY created_at, name_registration_id LIMIT ?") (Only PWaiting :. methods :. Only n)
 
 testOrdersDue :: DB.Connection -> UTCTime -> IO [RegistrationId]
 testOrdersDue db now =

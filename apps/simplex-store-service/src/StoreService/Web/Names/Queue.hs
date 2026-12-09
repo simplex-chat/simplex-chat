@@ -22,7 +22,7 @@ import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Sale (SaleState (..), keptRetrySeconds, saleOpen)
 import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), OrderPayment (..), OrderPhase (..), getRegistration, getSaleOn, nextWaiting, phaseCount, testOrdersDue)
 import StoreService.Names.Turns (withRegistrationTurn)
-import StoreService.Providers (Provider)
+import StoreService.Providers (Methods (..), Provider)
 import StoreService.Web.Http (HttpEnv)
 import StoreService.Web.Names.Orders (Invoicing (..), invoiceWaiting)
 
@@ -53,16 +53,17 @@ runInvoiceQueue env http cfg providers sale =
       _ -> True
 
 queuePass :: OrdersEnv -> HttpEnv -> ServiceConfig -> [Provider] -> SaleConfig -> IO [QueueStep]
-queuePass env@OrdersEnv {oeStore, oeNow, oeConfig = NamesConfig {nSale}, oeSale = SaleState {ssKept, ssView}} http cfg providers sale@SaleConfig {scInvoicesAtOnce, scTestingToken} = do
+queuePass env@OrdersEnv {oeStore, oeNow, oeConfig = NamesConfig {nSale}, oeSale = SaleState {ssKept, ssView}, oeMethods = Methods {msAvailable}} http cfg providers sale@SaleConfig {scInvoicesAtOnce, scTestingToken} = do
   now <- oeNow
   kept <- M.filter (> now) <$> readTVarIO ssKept
+  listed <- readTVarIO msAvailable
   let due = take scInvoicesAtOnce . filter (`M.notMember` kept)
   batch <- withTransaction oeStore $ \db -> do
     saleOn <- getSaleOn db
     waiting <- phaseCount db PWaiting
     atomically $ writeTVar ssView $ Just (saleOn, waiting)
     if
-      | saleOpen sale (saleOn || isNothing nSale) now -> due <$> nextWaiting db (scInvoicesAtOnce + M.size kept)
+      | saleOpen sale (saleOn || isNothing nSale) now -> due <$> nextWaiting db listed (scInvoicesAtOnce + M.size kept)
       | isNothing scTestingToken -> pure []
       | otherwise -> due <$> testOrdersDue db now
   steps <- forConcurrently batch $ \rid -> queueStep env http cfg providers rid `catchOwn'` \e -> QSDone INKept <$ logError ("names queue: order " <> ridText rid <> " failed: " <> tshow e)

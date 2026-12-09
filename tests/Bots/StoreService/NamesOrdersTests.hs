@@ -148,7 +148,7 @@ import StoreService.Waiters (Waiters, newWaiters)
 import StoreService.Web.Http (HttpEnv (..), Limit (..), codeLimit, invoicesLimit, saltedKey, takeToken)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Codes (codeCheckHandler)
-import StoreService.Web.Names.Orders (Invoicing (..), legacyCodeOrderHandler)
+import StoreService.Web.Names.Orders (Invoicing (..), invoiceWaiting, legacyCodeOrderHandler)
 import StoreService.Web.Names.Queue (QueueStep (..), queuePass)
 import StoreService.Web.Server (WebEnv (..), newWebEnv, webApp, webSettings)
 import System.Directory (createDirectoryIfMissing, removeFile, setModificationTime)
@@ -258,8 +258,8 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "makes a test order's invoice while earlier orders wait for the sale" testTesterBehindWaiting
     it "refuses a waiting order for a method no provider serves" testWaitingUnserved
     it "tries an order whose invoice was not made again a minute later, invoicing the next orders meanwhile, with its method unavailable until the next check" testKeptOrderPassed
-    it "skips a waiting order of an unavailable method without a provider call or a rate token" testUnlistedOrderSkipped
-    it "invoices the orders behind a skipped order meanwhile, and the skipped one in its turn once its method is available again" testUnlistedOrderWaits
+    it "passes over a waiting order of an unavailable method without a provider call or a rate token, and keeps one whose method is unlisted at its turn" testUnlistedOrderSkipped
+    it "invoices an order behind more orders of an unavailable method than a pass takes in the first pass, and those orders in their turn once their method is available again" testUnlistedOrderWaits
     it "queues an order meeting the invoice ceiling while the sale is open and nothing waits" testCeilingQueues
     it "refuses an address's waiting order past 7 waiting, until one of them leaves the queue" testWaitingPerAddress
     it "refuses a network's waiting order past 100 waiting, until one of them leaves the queue" testWaitingPerNetwork
@@ -2059,6 +2059,7 @@ testKeptOrderPassed = withOrdersVia refusingCard $ \ctx -> withSettings (saleAtO
   void $ invoiceOf ctx' bobRid
   queueOnce ctx' `shouldReturn` []
   nrPhase <$> registrationById ctx' cardRid `shouldReturn` OWaiting
+  atomically $ writeTVar (msAvailable $ oeMethods $ cOrders ctx') [btc, SPMCrypto CCXmr, SPMCard CPStripe]
   advance ctx' 61
   queueOnce ctx' `shouldReturn` [QSDone INKept]
   where
@@ -2073,23 +2074,25 @@ testUnlistedOrderSkipped = withOrders $ \ctx -> withSettings (saleAtOnce 1 3600)
   advance ctx' 3600
   let spend = takeToken (weHttp cWeb) (invoicesLimit btc) "" >>= maybe spend (\_ -> pure ())
   spend
-  queueOnce ctx' `shouldReturn` [QSDone INKept]
+  queueOnce ctx' `shouldReturn` []
+  r <- registrationById ctx' rid
+  invoiceWaiting (cOrders ctx') (weHttp cWeb) (weConfig cWeb) (weNameProviders cWeb) (SPMCrypto CCXmr) r `shouldReturn` INKept
   stubCalls cStub >>= \calls -> [method | StubCreate method _ <- calls] `shouldBe` []
   nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
 
 testUnlistedOrderWaits :: IO ()
 testUnlistedOrderWaits = withOrders $ \ctx -> withSettings (saleAtOnce 1 3600) ctx $ \ctx'@Ctx {cOrders = OrdersEnv {oeMethods = Methods {msAvailable}}} -> do
-  [xmrRid, btcRid] <- mapM (waited ctx') [aliceOrder {oMethod = "xmr"}, bobOrder 2]
+  [xmrRid, dynamisRid, btcRid] <- mapM (waited ctx') [aliceOrder {oMethod = "xmr"}, dynamisOrder {oMethod = "xmr"}, bobOrder 2]
   atomically $ writeTVar msAvailable [btc, SPMCard CPStripe]
   advance ctx' 3600
-  queueOnce ctx' `shouldReturn` [QSDone INKept]
   queueOnce ctx' `shouldReturn` [QSDone INWritten]
   void $ invoiceOf ctx' btcRid
-  atomically $ writeTVar msAvailable [btc, SPMCrypto CCXmr, SPMCard CPStripe]
   queueOnce ctx' `shouldReturn` []
-  advance ctx' 61
+  atomically $ writeTVar msAvailable [btc, SPMCrypto CCXmr, SPMCard CPStripe]
   queueOnce ctx' `shouldReturn` [QSDone INWritten]
   void $ invoiceOf ctx' xmrRid
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' dynamisRid
 
 testCeilingQueues :: IO ()
 testCeilingQueues = withOrders $ \ctx -> withSettings (saleIn (-60)) ctx $ \ctx'@Ctx {cWeb} -> do
