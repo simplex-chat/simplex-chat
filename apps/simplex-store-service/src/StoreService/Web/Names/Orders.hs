@@ -70,7 +70,7 @@ import StoreService.Names.Turns (withLabelTurn)
 import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Names.View (NameRefusal (..), addressText, registrationView)
 import StoreService.Orders (cancelNameInvoices, closeWaiting, publishRegistration)
-import StoreService.Providers (Methods, OrderDraft (..), Provider (..), ProviderInvoice (..), expiresItself, methodFailed, providerErrorText, providerNamed)
+import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), expiresItself, providerErrorText, providerNamed)
 import StoreService.Sanctions (ListedAddress (..), Screening (..), screenOwner)
 import StoreService.Store.Invoices (InvoiceKind (..), InvoiceRow (..), NewNameInvoice (..), getInvoice, insertNameInvoice, newInvoiceId)
 import StoreService.Waiters (Waiters, publish)
@@ -263,7 +263,7 @@ unservedOrder :: Text -> ServicePaymentMethod -> IO Answer
 unservedOrder what method = refusalAnswer NRProviderUnavailable <$ logNote (what <> " refused: no provider configured for " <> tshow method)
 
 createAtProvider :: OrdersEnv -> HttpEnv -> CheckoutClient -> ServiceConfig -> [Provider] -> Waiters -> Text -> UTCTime -> InvoicedOrder -> IO Answer
-createAtProvider env@OrdersEnv {oeStore, oeConfig, oeMethods} http client cfg providers waiters what now InvoicedOrder {ivOwner = owner, ivOrder = order, ivReveal, ivOrderHash, ivListsAt, ivMethod, ivPrice, ivInsert, ivLimited} =
+createAtProvider env@OrdersEnv {oeStore, oeConfig} http client cfg providers waiters what now InvoicedOrder {ivOwner = owner, ivOrder = order, ivReveal, ivOrderHash, ivListsAt, ivMethod, ivPrice, ivInsert, ivLimited} =
   case providerFor providers ivMethod of
     Nothing -> unservedOrder what ivMethod
     Just provider -> limitedCheckout http client ivMethod ivLimited $ do
@@ -271,7 +271,7 @@ createAtProvider env@OrdersEnv {oeStore, oeConfig, oeMethods} http client cfg pr
       let registration = NewRegistration {nrgId = rid, nrgOwner = owner, nrgOrder = order, nrgReveal = ivReveal, nrgYears = nYears oeConfig, nrgOrderHash = ivOrderHash, nrgListsAt = ivListsAt}
           write invoice@NewNameInvoice {nniInvoiceId} =
             placeOrder env now owner order (\db at -> insertNameInvoice db invoice >> ivInsert registration PaidOrder {poMethod = ivMethod, poPrice = ivPrice, poInvoiceId = nniInvoiceId} db at)
-      providerInvoice what cfg oeMethods provider ivMethod ivPrice ivOrderHash now write >>= \case
+      providerInvoice what cfg provider ivMethod ivPrice ivOrderHash now write >>= \case
         Nothing -> pure $ refusalAnswer NRProviderUnavailable
         Just (NewNameInvoice {nniProviderRef}, Left refusal) -> do
           logWarn (what <> ": the order was refused, so invoice " <> nniProviderRef <> " is cancelled at the provider")
@@ -284,14 +284,12 @@ createAtProvider env@OrdersEnv {oeStore, oeConfig, oeMethods} http client cfg pr
             _ -> Left NRInternal <$ logError (what <> ": the order of invoice " <> nniProviderRef <> " is not readable after its commit")
           pure Answer {aResponse = response, aAfter = announceClosed env providers waiters closed}
 
-providerInvoice :: Text -> ServiceConfig -> Methods -> Provider -> ServicePaymentMethod -> USDCents -> OrderHash -> UTCTime -> (NewNameInvoice -> IO a) -> IO (Maybe (NewNameInvoice, a))
-providerInvoice what cfg methods provider method price hash now write = do
+providerInvoice :: Text -> ServiceConfig -> Provider -> ServicePaymentMethod -> USDCents -> OrderHash -> UTCTime -> (NewNameInvoice -> IO a) -> IO (Maybe (NewNameInvoice, a))
+providerInvoice what cfg provider method price hash now write = do
   invId <- newInvoiceId
   let amount = CurrencyAmount $ fromIntegral price
   pCreateInvoice provider method OrderDraft {odAmount = amount, odCurrency = catalogCurrency, odReference = "name:" <> safeDecodeUtf8 (strEncode hash)} >>= \case
-    Left e -> do
-      logError (what <> " failed at the provider: " <> providerErrorText e)
-      Nothing <$ methodFailed methods method
+    Left e -> Nothing <$ logError (what <> " failed at the provider: " <> providerErrorText e)
     Right ProviderInvoice {piProviderRef, piDestination} -> do
       let invoice = NewNameInvoice {nniInvoiceId = invId, nniProvider = pProvider provider, nniProviderRef = piProviderRef, nniAmount = amount, nniCurrency = catalogCurrency, nniDestination = piDestination, nniExpiresAt = addUTCTime (invoiceWindow cfg IKName method) now, nniCreatedAt = now}
       Just . (invoice,) <$> write invoice `E.catch` strandedBy piProviderRef
@@ -308,7 +306,7 @@ data Invoicing = INWritten | INClosed | INKept | INLimited Int
   deriving (Eq, Show)
 
 invoiceWaiting :: OrdersEnv -> HttpEnv -> ServiceConfig -> [Provider] -> ServicePaymentMethod -> NameRegistrationOrder -> IO Invoicing
-invoiceWaiting OrdersEnv {oeStore, oeContracts, oePhases, oeNow, oeUnavailable, oeMethods} http cfg providers method r@NameRegistrationOrder {nrId = rid@(RegistrationId ridText), nrLabelHash, nrPrice, nrOrderHash, nrReveal} =
+invoiceWaiting OrdersEnv {oeStore, oeContracts, oePhases, oeNow, oeUnavailable} http cfg providers method r@NameRegistrationOrder {nrId = rid@(RegistrationId ridText), nrLabelHash, nrPrice, nrOrderHash, nrReveal} =
   maybe (pure False) (unavailableName oeUnavailable . rvLabel) nrReveal >>= \case
     True -> close ICUnavailable
     False ->
@@ -322,7 +320,7 @@ invoiceWaiting OrdersEnv {oeStore, oeContracts, oePhases, oeNow, oeUnavailable, 
               Just seconds -> pure $ INLimited seconds
               Nothing -> do
                 now <- oeNow
-                providerInvoice what cfg oeMethods provider method nrPrice nrOrderHash now (\invoice -> withTransaction oeStore $ \db -> invoiceWaitingRegistration db r invoice now) >>= \case
+                providerInvoice what cfg provider method nrPrice nrOrderHash now (\invoice -> withTransaction oeStore $ \db -> invoiceWaitingRegistration db r invoice now) >>= \case
                   Nothing -> pure INKept
                   Just (_, Written v) -> INWritten <$ atomically (publishRegistration (Just oePhases) (rid, v))
                   Just (NewNameInvoice {nniProviderRef}, _) -> do

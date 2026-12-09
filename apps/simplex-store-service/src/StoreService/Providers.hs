@@ -33,21 +33,10 @@ module StoreService.Providers
     expiresItself,
     Provider (..),
     providerNamed,
-    providerMethods,
-    Methods (..),
-    newMethods,
-    checkMethods,
-    runMethodChecks,
-    methodFailed,
   )
 where
 
-import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (forConcurrently)
-import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVar, swapTVar, writeTVar)
 import Control.Exception (try)
-import Control.Logger.Simple (logError, logNote, logWarn)
-import Control.Monad (forM_, forever, when)
 import Control.Monad.Except (ExceptT (..))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
@@ -55,7 +44,6 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
 import Data.List (find)
-import Data.Maybe (fromMaybe)
 import Data.Scientific (Scientific)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -63,15 +51,14 @@ import Data.Time.Clock (NominalDiffTime, UTCTime)
 import Network.HTTP.Client (HttpException, Manager, Request, Response (..), brReadSome, parseRequest, withResponse)
 import Network.HTTP.Types (Status (..))
 import Network.HTTP.Types.Header (Header)
-import Simplex.Chat.PaymentService.Types (CardProvider (..), CryptoCurrency (..), CurrencyAmount (..), PaymentProvider (..), ServicePaymentDestination, ServicePaymentMethod (..))
+import Simplex.Chat.PaymentService.Types (CryptoCurrency (..), CurrencyAmount (..), PaymentProvider (..), ServicePaymentDestination, ServicePaymentMethod)
 import Simplex.Messaging.Agent.Store.DB (FromField (..), ToField (..), fromTextField_)
-import Simplex.Messaging.Encoding.String (textEncode)
-import Simplex.Messaging.Util (AnyError (..), catchOwn', safeDecodeUtf8, stateTVar', tryAllOwnErrors', tshow)
+import Simplex.Messaging.Util (AnyError (..), safeDecodeUtf8, tryAllOwnErrors', tshow)
 import StoreService.Sanctions (ListedHash)
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
 
-data ProviderError = ProviderError Text | ProviderTimeout Text | ProviderDenied Text
+data ProviderError = ProviderError Text | ProviderTimeout Text
   deriving (Eq, Show)
 
 instance AnyError ProviderError where
@@ -81,13 +68,11 @@ providerErrorText :: ProviderError -> Text
 providerErrorText = \case
   ProviderError e -> e
   ProviderTimeout what -> what <> " failed: timed out"
-  ProviderDenied e -> e
 
 isTimeout :: ProviderError -> Bool
 isTimeout = \case
   ProviderTimeout _ -> True
   ProviderError _ -> False
-  ProviderDenied _ -> False
 
 -- BTCPay puts the refusal reason at the end of an inline log, so keep enough bytes to reach it.
 maxErrorBytes :: Int64
@@ -117,10 +102,7 @@ providerCall manager micros what url prepare = do
           Left . ProviderError $
             what <> " failed: HTTP " <> tshow code <> ", and the answer is over " <> tshow maxProviderBytes <> " bytes"
       | code >= 200 && code < 300 = Right taken
-      | code == 401 || code == 403 = Left $ ProviderDenied refusal
-      | otherwise = Left $ ProviderError refusal
-      where
-        refusal = what <> " failed: HTTP " <> tshow code <> " " <> safeDecodeUtf8 (LB.toStrict (LB.take maxErrorBytes taken))
+      | otherwise = Left . ProviderError $ what <> " failed: HTTP " <> tshow code <> " " <> safeDecodeUtf8 (LB.toStrict (LB.take maxErrorBytes taken))
 
 decodeAnswer :: J.FromJSON a => Text -> LB.ByteString -> Either ProviderError a
 decodeAnswer what body = case J.eitherDecode' body of
@@ -276,71 +258,8 @@ data Provider = Provider
     -- | Nothing for a provider of card payments, which needs no rate.
     pCurrentRate :: Maybe (CryptoCurrency -> IO (Either ProviderError Rate)),
     pVerifyWebhook :: UTCTime -> [Header] -> ByteString -> Either WebhookError (Maybe WebhookEvent),
-    pPayers :: Maybe (Text -> UTCTime -> IO (Either ProviderError (Maybe [ListedHash]))),
-    pMethodsNow :: IO (Either ProviderError [ServicePaymentMethod])
+    pPayers :: Maybe (Text -> UTCTime -> IO (Either ProviderError (Maybe [ListedHash])))
   }
 
 providerNamed :: [Provider] -> PaymentProvider -> Maybe Provider
 providerNamed providers provider = find ((== provider) . pProvider) providers
-
-providerMethods :: PaymentProvider -> [ServicePaymentMethod]
-providerMethods = \case
-  PPStripe -> [SPMCard CPStripe]
-  PPCrypto -> [SPMCrypto CCBtc, SPMCrypto CCXmr]
-  PPApple -> []
-  PPGoogle -> []
-  PPCode -> []
-  PPReceipt -> []
-
-data Methods = Methods
-  { msAvailable :: TVar [ServicePaymentMethod],
-    msFailed :: TVar [ServicePaymentMethod],
-    msDenied :: TVar [PaymentProvider]
-  }
-
-newMethods :: [Provider] -> IO Methods
-newMethods providers = Methods <$> newTVarIO (concatMap (providerMethods . pProvider) providers) <*> newTVarIO [] <*> newTVarIO []
-
-methodCheckMicros :: Int
-methodCheckMicros = 15 * 1000000
-
-runMethodChecks :: (Text -> IO ()) -> [Provider] -> Methods -> IO ()
-runMethodChecks report providers methods = forever $ do
-  checkMethods report providers methods `catchOwn'` \e -> logError ("payments: the method check failed; the next check will run: " <> tshow e)
-  threadDelay methodCheckMicros
-
-checkMethods :: (Text -> IO ()) -> [Provider] -> Methods -> IO ()
-checkMethods report providers Methods {msAvailable, msFailed, msDenied} = do
-  atomically $ writeTVar msFailed []
-  answers <- forConcurrently providers $ \p -> (\answer -> (pProvider p, answer)) <$> pMethodsNow p
-  denied <- atomically $ do
-    alerted <- readTVar msDenied
-    let refused = [(provider, e) | (provider, Left (ProviderDenied e)) <- answers]
-    writeTVar msDenied $ map fst refused
-    pure $ filter ((`notElem` alerted) . fst) refused
-  forM_ denied $ \(provider, e) -> do
-    let alert = "payments: " <> textEncode provider <> " refused the method check, so its methods stay available; its API key needs the permission that the README names: " <> e
-    logError alert
-    report alert
-  let checked = concat [[(m, unavailable m answer) | m <- providerMethods provider] | (provider, answer) <- answers]
-  (before, now) <- atomically $ do
-    failed <- readTVar msFailed
-    let listed = [m | (m, Nothing) <- checked, m `notElem` failed]
-    (\was -> (was, listed)) <$> swapTVar msAvailable listed
-  forM_ checked $ \(m, why) -> do
-    when (m `elem` before && m `notElem` now) $ logWarn ("payments: " <> textEncode m <> " is unavailable: " <> fromMaybe "an invoice call failed during the check" why)
-    when (m `notElem` before && m `elem` now) $ logNote ("payments: " <> textEncode m <> " is available again")
-  where
-    unavailable m = \case
-      Left (ProviderDenied _) -> Nothing
-      Left e -> Just (providerErrorText e)
-      Right ms
-        | m `elem` ms -> Nothing
-        | otherwise -> Just "its provider does not offer it now"
-
-methodFailed :: Methods -> ServicePaymentMethod -> IO ()
-methodFailed Methods {msAvailable, msFailed} m = do
-  was <- atomically $ do
-    modifyTVar' msFailed (m :)
-    stateTVar' msAvailable $ \ms -> (m `elem` ms, filter (/= m) ms)
-  when was $ logWarn ("payments: " <> textEncode m <> " is unavailable until the next check, after a failed invoice call")

@@ -16,7 +16,7 @@ import StoreService.Names.Sale (SaleState, newSaleState)
 import StoreService.Names.Sender (Sender, newSender)
 import StoreService.Names.Turns (Turns)
 import StoreService.Names.Unavailable (Unavailable)
-import StoreService.Providers (Methods, Provider, newMethods)
+import StoreService.Providers (Provider)
 import StoreService.Sanctions (Sanctions)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Waiters (Waiters)
@@ -34,7 +34,6 @@ data NamesEnv = NamesEnv
     neRecords :: Records,
     neWaiters :: Waiters,
     neProviders :: [Provider],
-    neMethods :: Methods,
     neReport :: Text -> IO (),
     neUnavailable :: Unavailable,
     neSanctions :: Maybe Sanctions,
@@ -49,5 +48,4 @@ newNamesEnv neChat@ChatController {random} neUser neConfig@NamesConfig {nTLD, nC
   neSender <- newSender random chain neStore currentSecond
   neRecords <- newRecords neStore neTurns neContracts neSender nTLD nRecordEditsPerYear currentSecond
   neSale <- newSaleState
-  neMethods <- newMethods neProviders
-  pure NamesEnv {neChat, neUser, neConfig, neStore, nePhases, neTurns, neContracts, neProfiles, neSender, neRecords, neWaiters, neProviders, neMethods, neReport, neUnavailable, neSanctions, neSale}
+  pure NamesEnv {neChat, neUser, neConfig, neStore, nePhases, neTurns, neContracts, neProfiles, neSender, neRecords, neWaiters, neProviders, neReport, neUnavailable, neSanctions, neSale}

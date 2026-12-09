@@ -141,7 +141,7 @@ import StoreService.Providers.BitcoinNode (payerHashes, scriptHash)
 import StoreService.Poller (cleanupInterval, cleanupReadsPerPass, cleanupUnpaid, drainHints, newPollerEnv, newReadHints, queueReadHint, runOnePass, unpaidRetention)
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Service (runSaleCmd)
-import StoreService.Providers (Funded (..), Methods (..), OrderDraft (..), PaymentSignal (..), Provider (..), ProviderError (..), ProviderInvoice (..), checkMethods, methodFailed, newMethods)
+import StoreService.Providers (Funded (..), OrderDraft (..), PaymentSignal (..), Provider (..), ProviderError (..), ProviderInvoice (..))
 import StoreService.Sanctions (ListedAddress (..), ListedHash (..), Sanctions (..), SanctionsList (..), Screening (..), newSanctions, parseSanctions, sanctionsPass, screenOwner)
 import StoreService.Store.Invoices (CreateError (..), InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), OverdueInvoice (..), createInvoiceRows, getInvoice, getInvoiceByProviderRef, overdueInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, newWaiters)
@@ -237,9 +237,6 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "runs the day's cleanup again at the next pass when reading its orders fails" testCleanupReadFails
     it "answers 503 for a name invoice while names are off, cancelling nothing" testNamesOff
     it "makes a name invoice with a names provider and a badge invoice with a badges provider, and refuses a name order without a names provider while badges sell" testOrdersUseTheirProductsProviders
-  describe "payment methods" $ do
-    it "answers names.methods in the config, recorded for the page with the names Stripe account's publishable key and codes only, without the method of a failed invoice call until a later check reports it" testConfigMethods
-    it "lists the methods that the providers' checks report, without those of a failed check or of an invoice call failed during the check, and the methods of a provider that refuses the check, alerting the group once" testMethodChecks
   describe "codes only" $ do
     it "answers a name invoice 403 codes_only after its format and signature checks, reaching no provider and writing nothing" testInvoiceCodesOnly
     it "sells a badge as before" testBadgeCodesOnly
@@ -256,7 +253,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "takes a test order before the presale, invoiced at once without an opening time, else from it, while the token is in the settings" testTesterBeforePresale
     it "makes a test order's invoice while earlier orders wait for the sale" testTesterBehindWaiting
     it "refuses a waiting order for a method no provider serves" testWaitingUnserved
-    it "tries an order whose invoice was not made again a minute later, invoicing the next orders meanwhile, with its method unavailable until the next check" testKeptOrderPassed
+    it "tries an order whose invoice was not made again a minute later, invoicing the next orders meanwhile" testKeptOrderPassed
     it "queues an order meeting the invoice ceiling while the sale is open and nothing waits" testCeilingQueues
     it "refuses an address's waiting order past 7 waiting, until one of them leaves the queue" testWaitingPerAddress
     it "refuses a network's waiting order past 100 waiting, until one of them leaves the queue" testWaitingPerNetwork
@@ -529,11 +526,10 @@ withOrdersOn cOpenStore via action = cOpenStore >>= \cStore -> withFakeEthNode $
     staticDir <- prepareStaticDir root
     Right unavailable <- readUnavailable (Just $ root <> "/unavailable.txt")
     sanctions <- newSanctions (Just $ root <> "/sanctioned-addresses.txt")
-    let crypto = via $ freshRefs (stubProvider cStub)
-        card = via $ freshRefs (stubProvider cStub) {pProvider = PPStripe}
-    methods <- newMethods [crypto, card]
     let cfg = (testServiceConfig staticDir True) {btcpay = Just testBTCPayConfig, names = Just (testNamesConfig cNode)}
-        cOrders = OrdersEnv {oeStore = cStore, oeConfig = testNamesConfig cNode, oeContracts = ct, oeTurns = turns, oePhases = phases, oeNow = readIORef cClock, oeReport = \_ -> pure (), oeUnavailable = unavailable, oeSanctions = sanctions, oeSale = sale, oeMethods = methods}
+        cOrders = OrdersEnv {oeStore = cStore, oeConfig = testNamesConfig cNode, oeContracts = ct, oeTurns = turns, oePhases = phases, oeNow = readIORef cClock, oeReport = \_ -> pure (), oeUnavailable = unavailable, oeSanctions = sanctions, oeSale = sale}
+        crypto = via $ freshRefs (stubProvider cStub)
+        card = via $ freshRefs (stubProvider cStub) {pProvider = PPStripe}
     waiters <- newWaiters
     hints <- newReadHints
     built <- newWebEnv cStore cfg waiters hints [crypto, card] [crypto, card] Nothing
@@ -1012,7 +1008,7 @@ testBitcoinNodeClient = do
     payers node ["tx-u"] `shouldReturn` Right Nothing
     payers node ["tx-a", "tx-u"] `shouldReturn` Right Nothing
     payers node ["tx-gone"] `shouldReturn` Left (ProviderError "bitcoin node: transaction tx-gone is in no block since its invoice was created")
-    Left (ProviderDenied refused) <- payers node {ncPassword = "wrong"} ["tx-a"]
+    Left (ProviderError refused) <- payers node {ncPassword = "wrong"} ["tx-a"]
     refused `shouldSatisfy` T.isPrefixOf "bitcoin node getbestblockhash failed: HTTP 401"
   where
     fakeNode :: Application
@@ -2050,7 +2046,6 @@ testKeptOrderPassed = withOrdersVia refusingCard $ \ctx -> withSettings (saleAtO
   [cardRid, bobRid] <- mapM (waited ctx') [aliceOrder {oMethod = "card"}, bobOrder 2]
   advance ctx' 3600
   queueOnce ctx' `shouldReturn` [QSDone INKept]
-  readTVarIO (msAvailable $ oeMethods $ cOrders ctx') `shouldReturn` [btc, SPMCrypto CCXmr]
   queueOnce ctx' `shouldReturn` [QSDone INWritten]
   void $ invoiceOf ctx' bobRid
   queueOnce ctx' `shouldReturn` []
@@ -2192,47 +2187,6 @@ testBadgeCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx@Ct
   stubCalls (cStub ctx) >>= \case
     [StubCreate method OrderDraft {odReference}] -> (method, Just (J.String odReference)) `shouldBe` (btc, (`fieldOf` "invoiceId") =<< view)
     other -> expectationFailure ("provider calls: " <> show other)
-
-testConfigMethods :: IO ()
-testConfigMethods = withOrdersVia refusingCard $ \ctx@Ctx {cClient, cStub, cOrders = OrdersEnv {oeMethods}} -> do
-  withSettings (\cfg -> cfg {nStripe = Just namesTestStripe}) ctx $ \Ctx {cClient = cardClient} -> webGet cardClient "/api/config" >>= responseFixture "config"
-  withSettings codesOnly ctx $ \Ctx {cClient = codesClient} -> webGet codesClient "/api/config" >>= responseFixture "config-codes-only"
-  let methodsShown = configMethods . responseBody <$> webGet cClient "/api/config"
-  methodsShown `shouldReturn` Just ["btc", "xmr", "card"]
-  placeOrder ctx aliceOrder {oMethod = "card"} `shouldReturn` refusedWith 503 "provider_unavailable"
-  methodsShown `shouldReturn` Just ["btc", "xmr"]
-  checkMethods (\_ -> pure ()) [stubProvider cStub, (stubProvider cStub) {pProvider = PPStripe, pMethodsNow = pure $ Right [SPMCard CPStripe]}] oeMethods
-  methodsShown `shouldReturn` Just ["btc", "xmr", "card"]
-  where
-    refusingCard p = case pProvider p of
-      PPStripe -> p {pCreateInvoice = \_ _ -> pure $ Left $ ProviderError "refused"}
-      _ -> p
-    configMethods body = case J.decode body of
-      Just (J.Object o) | Just (J.Object n) <- KM.lookup "names" o, Just (J.Success ms) <- J.fromJSON <$> KM.lookup "methods" n -> Just (ms :: [Text])
-      _ -> Nothing
-
-testMethodChecks :: IO ()
-testMethodChecks = withOrders $ \Ctx {cStub, cOrders = OrdersEnv {oeMethods = methods@Methods {msAvailable}}} -> do
-  reports <- newTVarIO []
-  let crypto answer = (stubProvider cStub) {pMethodsNow = answer}
-      card answer = (stubProvider cStub) {pProvider = PPStripe, pMethodsNow = answer}
-      checked providers = checkMethods (\r -> atomically $ modifyTVar' reports (r :)) providers methods >> readTVarIO msAvailable
-      xmr = SPMCrypto CCXmr
-      cardMethod = SPMCard CPStripe
-      denied = pure $ Left $ ProviderDenied "read store payment methods failed: HTTP 403"
-  readTVarIO msAvailable `shouldReturn` [btc, xmr, cardMethod]
-  checked [crypto (pure $ Right [btc]), card (pure $ Left $ ProviderError "down")] `shouldReturn` [btc]
-  checked [crypto (pure $ Left $ ProviderError "down"), card (pure $ Right [cardMethod])] `shouldReturn` [cardMethod]
-  checked [crypto (pure $ Right [btc, xmr]), card (pure $ Right [cardMethod])] `shouldReturn` [btc, xmr, cardMethod]
-  checked [crypto (pure $ Right [btc, xmr]), card (methodFailed methods cardMethod >> pure (Right [cardMethod]))] `shouldReturn` [btc, xmr]
-  checked [crypto (pure $ Right [btc, xmr]), card (pure $ Right [cardMethod])] `shouldReturn` [btc, xmr, cardMethod]
-  checked [crypto denied, card (pure $ Right [cardMethod])] `shouldReturn` [btc, xmr, cardMethod]
-  checked [crypto denied, card (pure $ Right [cardMethod])] `shouldReturn` [btc, xmr, cardMethod]
-  length <$> readTVarIO reports `shouldReturn` 1
-  checked [crypto (pure $ Right [btc]), card (pure $ Right [cardMethod])] `shouldReturn` [btc, cardMethod]
-  checked [crypto denied, card (pure $ Right [cardMethod])] `shouldReturn` [btc, xmr, cardMethod]
-  readTVarIO reports >>= (`shouldSatisfy` \rs -> length rs == 2 && all ("payments: crypto refused the method check" `T.isPrefixOf`) rs)
-  checked [] `shouldReturn` []
 
 testOrdersUseTheirProductsProviders :: IO ()
 testOrdersUseTheirProductsProviders = withOrders $ \ctx0@Ctx {cStore} -> do

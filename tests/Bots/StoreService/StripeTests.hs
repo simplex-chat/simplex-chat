@@ -58,7 +58,7 @@ badgeStripeTests = describe "badge stripe adapter" $ do
     it "creates again without the key when the key replays an intent cancelled since" testFakeReplayedCancelIsNotPassedOn
     it "keeps a replayed intent that succeeded since, creating no other" testFakeReplayedSuccessIsKept
     it "answers an error, creating no other intent, when a replayed intent cannot be read" testFakeReplayedUnreadIsKept
-    it "is refused when the secret key is wrong, rather than passing silently, and its method check is refused for the key" testFakeWrongSecretKey
+    it "is refused when the secret key is wrong, rather than passing silently" testFakeWrongSecretKey
     it "walks requires_payment_method through processing to succeeded, then refuses a cancel" testFakeLifecycle
     it "cancels an open intent once, then refuses a second cancel" testFakeCancel
     it "refuses to cancel an intent while it is processing" testFakeCancelRefusedWhileProcessing
@@ -81,8 +81,6 @@ badgeStripeTests = describe "badge stripe adapter" $ do
     it "walks starting_after across pages, gathering every intent" testFakeListPages
     it "records an anomaly when a page ends with no cursor id" testFakeListCursorGap
     it "aborts the whole pass on a 429" testFakeList429
-  describe "the methods it takes now" $
-    it "reports card while Stripe lists intents, and fails while it answers an error" testFakeMethodsNow
   describe "verifying the webhook signature" $ do
     it "accepts a signed succeeded event and names its intent" testWebhookVerifies
     it "answers a valid but unhandled event with no intent" testWebhookUnhandled
@@ -215,8 +213,6 @@ testFakeWrongSecretKey = bounded $ withFakeStripe $ \fake -> do
   r <- pCreateInvoice p (SPMCard CPStripe) fiftyFourDollars
   r `shouldSatisfy` namesInError "401"
   fakeIntentIds fake `shouldReturn` []
-  Left (ProviderDenied refused) <- pMethodsNow p
-  refused `shouldSatisfy` T.isPrefixOf "check intents failed: HTTP 401"
   where
     bounded act = timeout exampleCeiling act >>= maybe (failWith "the fake stripe did not answer within 20s") pure
 
@@ -415,13 +411,6 @@ testFakeList429 :: IO ()
 testFakeList429 = withProvider $ \fake p -> do
   failNextCalls fake 1 429
   pListOpen p >>= (`shouldSatisfy` namesInError "429")
-
-testFakeMethodsNow :: IO ()
-testFakeMethodsNow = withProvider $ \fake p -> do
-  pMethodsNow p `shouldReturn` Right [SPMCard CPStripe]
-  failNextCalls fake 1 500
-  pMethodsNow p >>= (`shouldSatisfy` namesInError "check intents failed: HTTP 500")
-  pMethodsNow p `shouldReturn` Right [SPMCard CPStripe]
 
 testWebhookVerifies :: IO ()
 testWebhookVerifies = withProvider $ \fake p -> do

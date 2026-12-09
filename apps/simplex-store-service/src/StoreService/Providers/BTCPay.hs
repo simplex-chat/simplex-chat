@@ -48,7 +48,7 @@ import StoreService.Providers
     WebhookEvent (..),
   )
 import Control.Logger.Simple (logError, logNote, logWarn)
-import Control.Monad (unless, when, (<=<))
+import Control.Monad (unless, (<=<))
 import Crypto.Hash (Digest, SHA256)
 import Crypto.MAC.HMAC (HMAC, hmac, hmacGetDigest)
 import qualified Data.Aeson as J
@@ -61,7 +61,6 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as B8
 import qualified Data.ByteString.Lazy as LB
 import Data.Char (toLower)
-import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Data.Int (Int64)
 import Data.List (find)
 import Data.Maybe (fromMaybe, mapMaybe)
@@ -276,24 +275,11 @@ newtype GCreated = GCreated {gcId :: Text}
 instance J.FromJSON GCreated where
   parseJSON = J.withObject "created invoice" $ \o -> GCreated <$> o J..: "id"
 
-data GStoreMethod = GStoreMethod {gsmId :: Text, gsmEnabled :: Bool}
+newtype GStoreMethod = GStoreMethod {gsmId :: Text}
   deriving (Show)
 
 instance J.FromJSON GStoreMethod where
-  parseJSON = J.withObject "store payment method" $ \o -> GStoreMethod <$> o J..: "paymentMethodId" <*> o J..:? "enabled" J..!= True
-
-newtype GServerInfo = GServerInfo {gsiSyncStatus :: [GSyncStatus]}
-
-data GSyncStatus = GSyncStatus {gssMethodId :: Text, gssAvailable :: Bool, gssSynced :: Maybe Bool}
-
-instance J.FromJSON GServerInfo where
-  parseJSON = J.withObject "server info" $ \o -> GServerInfo . mapMaybe (JT.parseMaybe syncStatus) . fromMaybe [] <$> o J..:? "syncStatus"
-    where
-      syncStatus = J.withObject "sync status" $ \s -> do
-        gssMethodId <- s J..: "paymentMethodId"
-        gssAvailable <- s J..: "available"
-        gssSynced <- maybe (pure Nothing) (J.withObject "summary" (J..:? "synced")) =<< s J..:? "summary"
-        pure GSyncStatus {gssMethodId, gssAvailable, gssSynced}
+  parseJSON = J.withObject "store payment method" $ \o -> GStoreMethod <$> o J..: "paymentMethodId"
 
 data GEvent = GEvent {geType :: Text, geInvoiceId :: Text}
   deriving (Show)
@@ -301,13 +287,12 @@ data GEvent = GEvent {geType :: Text, geInvoiceId :: Text}
 instance J.FromJSON GEvent where
   parseJSON = J.withObject "webhook event" $ \o -> GEvent <$> o J..: "type" <*> o J..: "invoiceId"
 
-data BTCPayEnv = BTCPayEnv {beCfg :: BTCPayConfig, beManager :: Manager, beMethodFacts :: IORef [Text]}
+data BTCPayEnv = BTCPayEnv {beCfg :: BTCPayConfig, beManager :: Manager}
 
 btcpayProvider :: BTCPayConfig -> IO Provider
 btcpayProvider cfg = do
   beManager <- newTlsManager
-  beMethodFacts <- newIORef []
-  let env = BTCPayEnv {beCfg = cfg, beManager, beMethodFacts}
+  let env = BTCPayEnv {beCfg = cfg, beManager}
   logStoreMethods env
   pure
     Provider
@@ -318,8 +303,7 @@ btcpayProvider cfg = do
         pListOpen = listOpen env,
         pCurrentRate = Just (currentRate env),
         pVerifyWebhook = \_ hdrs body -> fmap WEPayment <$> verifyBTCPaySig (bWebhookSecret cfg) hdrs body,
-        pPayers = invoicePayers env <$> bNode cfg,
-        pMethodsNow = methodsNow env
+        pPayers = invoicePayers env <$> bNode cfg
       }
 
 invoicePayers :: BTCPayEnv -> NodeConfig -> Text -> UTCTime -> IO (Either ProviderError (Maybe [ListedHash]))
@@ -335,46 +319,25 @@ invoicePayers env@BTCPayEnv {beCfg, beManager} node ref since =
   where
     what = "read the payers of invoice"
 
--- onlyEnabled returns only enabled methods, so the boot log shows what the store can actually use.
+-- enabledOnly returns only enabled methods, so the boot log shows what the store can actually use.
 logStoreMethods :: BTCPayEnv -> IO ()
-logStoreMethods env@BTCPayEnv {beCfg} =
-  enabledMethods env >>= \case
+logStoreMethods env@BTCPayEnv {beCfg} = do
+  r <- greenfield env what methodGet ["payment-methods"] [("enabledOnly", Just "true")] Nothing
+  case r >>= decodeAnswer what of
     Left e -> do
       logWarn ("btcpay: could not read the payment methods of store " <> bStoreId beCfg <> ": " <> providerErrorText e)
       logNote ("btcpay: this build offers " <> T.intercalate ", " knownMethodIds)
-    Right enabled -> do
-      let missing = filter (`notElem` enabled) knownMethodIds
+    Right ms -> do
+      let enabled = map gsmId ms
+          missing = filter (`notElem` enabled) knownMethodIds
       logNote ("btcpay: store " <> bStoreId beCfg <> " has enabled " <> T.intercalate ", " enabled)
       unless (null missing) $
         logError $
           "btcpay: this build offers "
             <> T.intercalate ", " missing
             <> ", which the store has not enabled; every checkout on those will be refused"
-
-enabledMethods :: BTCPayEnv -> IO (Either ProviderError [Text])
-enabledMethods env = fmap (map gsmId . filter gsmEnabled) <$> storeMethods env
-
-storeMethods :: BTCPayEnv -> IO (Either ProviderError [GStoreMethod])
-storeMethods env = (>>= decodeAnswer what) <$> greenfield env what methodGet ["payment-methods"] [("onlyEnabled", Just "true")] Nothing
   where
     what = "read store payment methods"
-
-methodsNow :: BTCPayEnv -> IO (Either ProviderError [ServicePaymentMethod])
-methodsNow env@BTCPayEnv {beMethodFacts} = do
-  stored <- storeMethods env
-  synced <- (>>= decodeAnswer what) <$> greenfieldAt env what methodGet ["server", "info"] [] Nothing
-  case (,) <$> stored <*> synced of
-    Left e -> pure $ Left e
-    Right (methods, GServerInfo {gsiSyncStatus}) -> do
-      let checked = [(methodId, cc, gsmEnabled <$> find ((== methodId) . gsmId) methods, find ((== methodId) . gssMethodId) gsiSyncStatus) | (methodId, cc) <- methodCurrencies]
-          listed (_, _, enabled, status) = enabled == Just True && all (\GSyncStatus {gssAvailable, gssSynced} -> gssAvailable && gssSynced /= Just False) status
-          facts = [methodId <> ": enabled " <> fact enabled <> ", available " <> fact (gssAvailable <$> status) <> ", synced " <> fact (gssSynced =<< status) <> if listed c then ", listed" else ", unlisted" | c@(methodId, _, enabled, status) <- checked]
-      changed <- atomicModifyIORef' beMethodFacts $ \was -> (facts, was /= facts)
-      when changed $ logNote ("btcpay: the method check reads " <> T.intercalate "; " facts)
-      pure $ Right [SPMCrypto cc | c@(_, cc, _, _) <- checked, listed c]
-  where
-    what = "read server info"
-    fact = maybe "absent" (T.toLower . tshow)
 
 createInvoice :: BTCPayEnv -> ServicePaymentMethod -> OrderDraft -> IO (Either ProviderError ProviderInvoice)
 createInvoice env@BTCPayEnv {beCfg} spm OrderDraft {odAmount, odCurrency, odReference} =
@@ -651,10 +614,7 @@ verifyBTCPaySig secret hdrs body = do
       if geType `elem` actedOnEventTypes then Just geInvoiceId else Nothing
 
 greenfield :: BTCPayEnv -> Text -> Method -> [Text] -> Query -> Maybe J.Value -> IO (Either ProviderError LB.ByteString)
-greenfield env what verb segments = greenfieldAt env what verb ("stores" : bStoreId (beCfg env) : segments)
-
-greenfieldAt :: BTCPayEnv -> Text -> Method -> [Text] -> Query -> Maybe J.Value -> IO (Either ProviderError LB.ByteString)
-greenfieldAt BTCPayEnv {beCfg, beManager} what verb segments query body =
+greenfield BTCPayEnv {beCfg, beManager} what verb segments query body =
   snd <$> providerCall beManager (bTimeoutMicros beCfg) what url asked
   where
     asked req =
@@ -669,7 +629,7 @@ greenfieldAt BTCPayEnv {beCfg, beManager} what verb segments query body =
         }
     url =
       T.dropWhileEnd (== '/') (bHost beCfg)
-        <> "/api/v1/"
-        <> T.intercalate "/" (map escape segments)
+        <> "/api/v1/stores/"
+        <> T.intercalate "/" (map escape (bStoreId beCfg : segments))
         <> TE.decodeUtf8 (renderQuery True query)
     escape = TE.decodeUtf8 . urlEncode False . TE.encodeUtf8

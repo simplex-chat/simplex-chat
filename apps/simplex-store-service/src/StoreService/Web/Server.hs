@@ -32,7 +32,7 @@ import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), get
 import StoreService.Names.View (NameRefusal (..), lapseMoment, registrationVersion)
 import StoreService.Orders (RegistrationChanged (..), cancelOpenInvoice)
 import StoreService.Poller (ReadHints, queueReadHint)
-import StoreService.Providers (Methods (..), OrderDraft (..), Provider (..), ProviderInvoice (..), WebhookError (..), WebhookEvent (..), providerErrorText, providerNamed)
+import StoreService.Providers (OrderDraft (..), Provider (..), ProviderInvoice (..), WebhookError (..), WebhookEvent (..), providerErrorText, providerNamed)
 import StoreService.Store.Invoices (CreateError (..), InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), byKind, codeHashExists, createInvoiceRows, currentSecond, getInvoice, getInvoiceByProviderRef, newInvoiceId, paymentHolds, productKind, readCatalogRows, truncateToSecond)
 import StoreService.Waiters (Seen, Waiters, awaitStatus)
 import StoreService.Web.Http
@@ -68,7 +68,7 @@ import Network.Wai
 import qualified Network.Wai.Handler.Warp as Warp
 import Simplex.Chat.Badges (BadgeType)
 import Simplex.Chat.Badges.Types (BadgeOfferId (..), BadgePriceId (..))
-import Simplex.Chat.PaymentService.Types (InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
+import Simplex.Chat.PaymentService.Types (CardProvider (..), CryptoCurrency (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (textDecode, textEncode)
 import Simplex.Messaging.Eth.Address (Address)
@@ -208,9 +208,9 @@ siteConfig st orders_ ServiceConfig {names, stripe} = do
   names' <- mapM namesSite names
   pure SiteConfig {stripePublishableKey = sPublishableKey <$> stripe, names = names'}
   where
-    namesSite NamesConfig {nCodesOnly, nTLD, nTermStart, nSale, nStripe, nChain = ChainConfig {cChainId, cResolver, cSponsor}} = do
+    namesSite NamesConfig {nCodesOnly, nTLD, nTermStart, nSale, nStripe, nBTCPay, nChain = ChainConfig {cChainId, cResolver, cSponsor}} = do
       sale <- mapM saleView nSale
-      methods <- maybe (pure []) (readTVarIO . msAvailable . oeMethods) orders_
+      let methods = [SPMCard CPStripe | isJust nStripe] <> [SPMCrypto c | isJust nBTCPay, c <- [CCBtc, CCXmr]]
       pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale, stripePublishableKey = sPublishableKey <$> nStripe, methods}
     saleView sc@SaleConfig {scStart} = do
       now <- maybe getCurrentTime oeNow orders_

@@ -15,8 +15,6 @@ module Bots.StoreService.FakeBTCPay
     failAfterCalls,
     useListFixture,
     usePaymentMethodsFixture,
-    useServerInfoFixture,
-    useStoreMethodsFixture,
     ignoreListPaging,
     answerOversize,
     answerStalled,
@@ -126,8 +124,6 @@ data FakeState = FakeState
     fsFail :: FailPlan,
     fsList :: Text,
     fsMethods :: Maybe Text,
-    fsServerInfo :: Text,
-    fsStoreMethods :: Text,
     fsIgnorePaging :: Bool,
     fsOversize :: Bool,
     fsStalled :: Bool,
@@ -143,8 +139,6 @@ initialState =
       fsFail = FailPlan {fpSkip = 0, fpCalls = 0, fpStatus = 0},
       fsList = "invoice-list",
       fsMethods = Nothing,
-      fsServerInfo = "server-info",
-      fsStoreMethods = "store-payment-methods",
       fsIgnorePaging = False,
       fsOversize = False,
       fsStalled = False,
@@ -300,8 +294,7 @@ fakeApp stv req respond = do
     ["_oversize"] | isPost -> control body (setSwitch stv "_oversize" (\on st -> st {fsOversize = on}))
     ["_stalled"] | isPost -> control body (setSwitch stv "_stalled" (\on st -> st {fsStalled = on}))
     ["_rates"] | isPost -> setRatesAnswer body
-    ["api", "v1", "server", "info"] | isGet -> recorded body $ authorized $ readTVarIO stv >>= \st -> serve (fsServerInfo st) id
-    "api" : "v1" : "stores" : storeId : rest -> recorded body $ apiCall body storeId rest
+    "api" : "v1" : "stores" : storeId : rest -> apiCall body storeId rest
     _ -> refuse notFound404 "no such path on the fake btcpay"
   where
     verb = requestMethod req
@@ -345,14 +338,15 @@ fakeApp stv req respond = do
           pure Nothing
         _ -> pure (Just "_fail takes {\"calls\": <n>, \"status\": <http status>, \"skip\": <n>}")
 
-    setFixtures o = case unknownKeys ["list", "paymentMethods", "serverInfo", "storeMethods"] o of
+    setFixtures o = case unknownKeys ["list", "paymentMethods"] o of
       Just message -> pure (Just message)
-      Nothing -> case sequence [named "list" "invoice-list" fsListOf, named "paymentMethods" "payment-methods" fsMethodsOf, named "serverInfo" "server-info" fsServerInfoOf, named "storeMethods" "store-payment-methods" fsStoreMethodsOf] of
-        Left message -> pure (Just message)
-        Right sets
-          | null (KM.keys o) -> pure (Just "_fixtures takes a `list`, a `paymentMethods`, a `serverInfo` or a `storeMethods` fixture name")
+      Nothing -> case (named "list" "invoice-list" fsListOf, named "paymentMethods" "payment-methods" fsMethodsOf) of
+        (Left message, _) -> pure (Just message)
+        (_, Left message) -> pure (Just message)
+        (Right setL, Right setM)
+          | null (KM.keys o) -> pure (Just "_fixtures takes a `list` or a `paymentMethods` fixture name")
           | otherwise -> do
-              atomically (modifyTVar' stv (foldr (.) id sets))
+              atomically (modifyTVar' stv (setM . setL))
               pure Nothing
       where
         named k prefix set = case textField k o of
@@ -362,8 +356,6 @@ fakeApp stv req respond = do
             | otherwise -> Left ("not a " <> K.toText k <> " fixture: " <> name)
         fsListOf name st = st {fsList = name}
         fsMethodsOf name st = st {fsMethods = Just name}
-        fsServerInfoOf name st = st {fsServerInfo = name}
-        fsStoreMethodsOf name st = st {fsStoreMethods = name}
 
     setRatesAnswer body = case J.decode body of
       Just v -> atomically (modifyTVar' stv (\st -> st {fsRates = Just v})) >> ok
@@ -377,19 +369,15 @@ fakeApp stv req respond = do
           pure Nothing
         _ -> pure (Just "_paging takes {\"ignore\": <bool>}")
 
-    recorded body act = do
+    apiCall body storeId rest = do
       atomically $
         modifyTVar' stv $ \st ->
           st {fsRequests = FakeRequest verb (pathInfo req) (queryString req) (requestHeaders req) body : fsRequests st}
-      act
-
-    apiCall body storeId rest
-      | storeId /= fakeStoreId = refuse notFound404 ("no store " <> storeId <> " on the fake btcpay")
-      | otherwise = authorized (greenfield body rest)
-
-    authorized act = case lookup hAuthorization (requestHeaders req) of
-      Just given | given == expectedAuth -> unlessStalled (injectingFailure act)
-      _ -> refuse unauthorized401 "Authorization must be `token <api-key>`"
+      if storeId /= fakeStoreId
+        then refuse notFound404 ("no store " <> storeId <> " on the fake btcpay")
+        else case lookup hAuthorization (requestHeaders req) of
+          Just given | given == expectedAuth -> unlessStalled (injectingFailure (greenfield body rest))
+          _ -> refuse unauthorized401 "Authorization must be `token <api-key>`"
 
     expectedAuth = "token " <> TE.encodeUtf8 fakeApiKey
 
@@ -413,7 +401,7 @@ fakeApp stv req respond = do
         Nothing -> act
 
     greenfield body = \case
-      ["payment-methods"] | isGet -> readTVarIO stv >>= \st -> serve (fsStoreMethods st) id
+      ["payment-methods"] | isGet -> serve "store-payment-methods" id
       ["rates"] | isGet -> rates
       ["invoices"] | isPost -> createInvoice body
       ["invoices"] | isGet -> listInvoices
@@ -584,12 +572,6 @@ useListFixture fake name = controlPost fake "/_fixtures" (J.object ["list" J..= 
 
 usePaymentMethodsFixture :: FakeBTCPay -> Text -> IO ()
 usePaymentMethodsFixture fake name = controlPost fake "/_fixtures" (J.object ["paymentMethods" J..= name])
-
-useServerInfoFixture :: FakeBTCPay -> Text -> IO ()
-useServerInfoFixture fake name = controlPost fake "/_fixtures" (J.object ["serverInfo" J..= name])
-
-useStoreMethodsFixture :: FakeBTCPay -> Text -> IO ()
-useStoreMethodsFixture fake name = controlPost fake "/_fixtures" (J.object ["storeMethods" J..= name])
 
 ignoreListPaging :: FakeBTCPay -> IO ()
 ignoreListPaging fake = controlPost fake "/_paging" (J.object ["ignore" J..= True])

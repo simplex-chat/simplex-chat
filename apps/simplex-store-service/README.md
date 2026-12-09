@@ -212,8 +212,8 @@ wait for a slot and all its reads within 10 seconds; past that it names its chai
 
 The BTCPay API key needs four permissions, each scoped to the one store:
 `cancreateinvoice` and `canviewinvoices` for checkout and the poller,
-`canviewstoresettings` to log the store's live payment methods at startup, to check them for the
-names page ([Payment methods](#payment-methods)), and to read the store's rates for late crypto credits, and
+`canviewstoresettings` to log the store's live payment methods at startup and to read the store's
+rates for late crypto credits, and
 `canmodifyinvoices` so `POST /api/invoice/:id/cancel` can invalidate an invoice at BTCPay
 rather than only in this store.
 
@@ -318,14 +318,13 @@ cannot be tried on it one after another, and the buyer starts a new checkout. Ad
 Dashboard too, such as blocking a card fingerprint or IP address that has failed several times.
 
 Both pages read `publishable_key` from `GET /api/config`, which every port answers with
-`{"stripePublishableKey": "pk_…" | null, "names": {"codesOnly", "chainId", "resolver", "sponsor", "tld", "termStart", "stripePublishableKey", "methods"} | null}`, so the ini is the only place
+`{"stripePublishableKey": "pk_…" | null, "names": {"codesOnly", "chainId", "resolver", "sponsor", "tld", "termStart", "stripePublishableKey"} | null}`, so the ini is the only place
 the key is set and the built pages are served as they are. The badges site's key is `[stripe]`'s;
 the names page's is `names.stripePublishableKey`, `[names_stripe]`'s, absent without that section. With no `[stripe]` section the key is
 `null` and the page shows its development stand-in card form. The dev mock
 (`web/mock/server.py`) answers the same route from `$STRIPE_PUBLISHABLE_KEY`, since it runs
 without an ini.
-
-`names.methods` is described in [Payment methods](#payment-methods).
+`names.methods` lists the payment methods whose provider is configured: `card` with `[names_stripe]`, `btc` and `xmr` with `[names_btcpay]`.
 
 `POST /webhooks/stripe` verifies `Stripe-Signature` against `webhook_secret` and queues a
 read, the same hint-only role as `POST /webhooks/btcpay`: the poller carries authority, so
@@ -1360,58 +1359,6 @@ the last list read in use. Such a file, a source read more than 2 days ago, one 
 absent from the file, and no list read are each told to the group once while they last; sales
 continue. Without the setting no address is screened, and the service logs a warning at
 startup.
-
-### Payment methods
-
-`names.methods` of `GET /api/config` lists the payment methods of name orders by which a payment can
-be made now, of `card`, `btc` and `xmr`, and the names page disables the others. A method without its
-`[names_btcpay]` or `[names_stripe]` section is never listed. From the start until the first check,
-the methods of both sections are listed.
-
-The service checks both providers at once, and starts the next check 15 seconds after one ends:
-
-- BTCPay, with two calls: `GET /api/v1/stores/<store>/payment-methods?onlyEnabled=true` must list the
-  method with `enabled` true, and in `GET /api/v1/server/info` the method's entry of `syncStatus`
-  must have neither `available` false nor, for Monero, `summary.synced` false. The Monero plugin sets
-  `available` from its wallet alone, and refuses an invoice while its daemon is not synced. An entry
-  that lacks `paymentMethodId` or `available` is skipped. When either call fails, other than as
-  below, Bitcoin and Monero are both unlisted.
-- Stripe: `GET /v1/payment_intents?limit=1` must succeed.
-
-The BTCPay key needs `canviewstoresettings` for the first call, as listed above; any valid key reads
-the server's information. The Stripe key's **PaymentIntents: write** includes the read. When a
-provider answers a check with 401 or 403, its key lacks a permission: the service keeps that
-provider's methods listed, so orders go on and an invoice the provider refuses is refused at Pay, as
-before. It logs `payments: crypto refused the method check, so its methods stay available; …` as an
-error and reports it to the group once for each run of refused checks. Before deploying, check that
-the startup log line `btcpay: store <id> has enabled …` names BTC-CHAIN and XMR-CHAIN.
-
-After a failed call to create a name invoice, its method is unlisted until the end of the first check
-that starts after the failure. Each change is logged: `payments: btc is unavailable: <reason>` and
-`payments: btc is unavailable until the next check, after a failed invoice call` as warnings, and
-`payments: btc is available again` at note. The first BTCPay check after the start, and each one whose
-facts differ from the last logged, logs at note what each BTCPay method's decision read, as `btcpay:
-the method check reads BTC-CHAIN: enabled true, available true, synced absent, listed; XMR-CHAIN: …`.
-
-The BTCPay answers of the tests (`test-fixtures/btcpay/store-payment-methods.json` and
-`server-info.json`) are written from BTCPay v2.4.5's and the Monero plugin v1.4.0's source, not
-recorded. Before the first deploy with the method check, with the production key of `[names_btcpay]`:
-
-1. Read both answers:
-   ```sh
-   curl -fsS -H "Authorization: token $KEY" "$HOST/api/v1/stores/$STORE/payment-methods?onlyEnabled=true"
-   curl -fsS -H "Authorization: token $KEY" "$HOST/api/v1/server/info"
-   ```
-2. Compare them with the fixtures' `response`: each method's `paymentMethodId` and `enabled`, and in
-   `syncStatus` each entry's `paymentMethodId`, `available` and, for XMR-CHAIN, `summary.synced`.
-3. Replace each fixture's `response` with the recorded body and its `_fixture` line with where and
-   when it was recorded, and run the BTCPay tests (`/badge btcpay adapter/`).
-4. After the deploy, read the `btcpay: the method check reads …` line: both methods must be listed.
-
-The page shows a change at most about 65 seconds after it: 15 seconds between checks, up to 20
-seconds for a check whose BTCPay calls time out after 10 seconds each, and 30 seconds between the
-page's reads. Meanwhile an order of an unavailable method is refused at Pay, as before, and its
-method is unlisted at once.
 
 ### Dispute days
 
