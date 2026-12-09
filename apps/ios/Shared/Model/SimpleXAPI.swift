@@ -2608,7 +2608,7 @@ private func getUserChatDataAsync(keepingChatId: String?) async throws {
 
 // Spec: spec/architecture.md#ChatReceiver
 class ChatReceiver {
-    private var receiveLoop: Task<Void, Never>?
+    private(set) var receiveLoop: Task<Void, Never>?
     private var receiveMessages = true
     private var _lastMsgTime = Date.now
 

@@ -41,6 +41,8 @@ flowchart LR
 The core test `start chat recorded for the apps` records the responses to the start commands
 in tests/fixtures/api/database/start.json.
 `/_network` is recorded under `/_network NET_CFG`, as each app sends its own configuration.
+The tests replay it with `recorded` of RecordedApiTest (Kotlin) and RecordedAPITestCase (iOS),
+which look up each `/_network` command there.
 
 | Test | Start | Copies |
 |---|---|---|
@@ -56,3 +58,6 @@ so that they leave the app's own files unchanged.
 The iOS start functions start the receive loop.
 In the tests, `recvSimpleXMsgData` of SimpleXChat/API.swift replaces the core's receive function,
 as `sendSimpleXCmdStr` replaces its command function.
+Tear-down awaits the end of the loop, `ChatReceiver.receiveLoop`, before it restores the function.
+`testStartDeletesBackups` awaits the end of the badge check that `startChat` starts,
+before tear-down restores the command function.

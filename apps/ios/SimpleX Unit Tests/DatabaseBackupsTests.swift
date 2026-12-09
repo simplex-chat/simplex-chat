@@ -10,8 +10,6 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
     private var chatRunning: Bool?
     private var chatLastStart = Date.distantPast
     private var appState = AppState.active
-    private var commands: [String: Any] = [:]
-    private var unanswered: [String] = []
 
     @MainActor
     override func setUp() async throws {
@@ -24,19 +22,15 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
         for path in backups {
             XCTAssertTrue(FileManager.default.createFile(atPath: path, contents: Data("backup".utf8)))
         }
-        commands = try XCTUnwrap((try fixtureJSON("database/start") as? [String: [String: Any]])?["commands"])
-        sendSimpleXCmdStr = { [unowned self] cmd, _, _ in
-            let key = cmd.hasPrefix("/_network ") ? "/_network NET_CFG" : cmd
-            guard let response = self.commands[key] else { self.unanswered.append(key); return nil }
-            return try? JSONSerialization.data(withJSONObject: singleFieldJSON(response))
-        }
+        try recorded("database/start")
         recvSimpleXMsgData = { _, _ in nil }
     }
 
     @MainActor
     override func tearDown() async throws {
+        let receiveLoop = ChatReceiver.shared.receiveLoop
         ChatReceiver.shared.stop()
-        try await Task.sleep(nanoseconds: 100_000_000)
+        await receiveLoop?.value
         recvSimpleXMsgData = recvMsg
         ChatModel.shared.users = users
         ChatModel.shared.chatRunning = chatRunning
@@ -51,31 +45,29 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
     @MainActor
     func testStartDeletesBackups() async throws {
         try SimpleX.startChat()
-        XCTAssertEqual(unanswered, [])
         XCTAssertEqual(backupsExist(), [false, false])
         try await waitFor { !BadgeStore.shared.checkingPurchases }
     }
 
     @MainActor
-    func testFailedStartKeepsBackups() {
+    func testFailedStartKeepsBackups() async throws {
         commands["/users"] = nil
         XCTAssertThrowsError(try SimpleX.startChat())
-        XCTAssertEqual(unanswered, ["/users"])
+        try await assertRequested(["/users"])
         XCTAssertEqual(backupsExist(), [true, true])
     }
 
     @MainActor
     func testStartFromDatabaseViewDeletesBackups() {
         XCTAssertEqual(startFromDatabaseView(), true)
-        XCTAssertEqual(unanswered, [])
         XCTAssertEqual(backupsExist(), [false, false])
     }
 
     @MainActor
-    func testFailedStartFromDatabaseViewKeepsBackups() {
+    func testFailedStartFromDatabaseViewKeepsBackups() async throws {
         commands["/_start main=on snd_files=on"] = nil
         XCTAssertEqual(startFromDatabaseView(), false)
-        XCTAssertEqual(unanswered, ["/_start main=on snd_files=on"])
+        try await assertRequested(["/_start main=on snd_files=on"])
         XCTAssertEqual(backupsExist(), [true, true])
     }
 

@@ -43,7 +43,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.util.Locale
@@ -59,7 +59,7 @@ abstract class RecordedApiTest {
   private val timeZone = TimeZone.getDefault()
   protected val unrecorded = mutableListOf<String>()
   protected val shownLocalChats = mutableListOf<String>()
-  private var commands: JsonObject? = null
+  protected var commands: MutableMap<String, JsonElement> = mutableMapOf()
 
   @BeforeTest
   fun setUp() {
@@ -108,18 +108,17 @@ abstract class RecordedApiTest {
 
   protected fun recorded(fixture: String, test: ComposeUiTest.() -> Unit) = runComposeUiTest {
     val responses = Json.parseToJsonElement(fixtureText(fixture)).jsonObject
-    val commands = responses["commands"]?.jsonObject
     val markdown = responses["markdown"]?.jsonObject
     val uris = responses["uris"]?.jsonObject
-    this@RecordedApiTest.commands = commands
-    chatSendCmdRetry = { _, cmd, _ -> commands?.get(cmd)?.toString() ?: unrecordedRequest(cmd) }
+    commands = responses["commands"]?.jsonObject.orEmpty().toMutableMap()
+    chatSendCmdRetry = { _, cmd, _ -> commands[if (cmd.startsWith("/_network ")) "/_network NET_CFG" else cmd]?.toString() ?: unrecordedRequest(cmd) }
     chatParseMarkdown = { str -> markdown?.get(str)?.toString() ?: unrecordedRequest("markdown $str") }
     chatParseUri = { str, safe -> uris?.get(str)?.takeIf { safe == 0 }?.toString() ?: unrecordedRequest("uri $str") }
     test()
   }
 
   protected fun recordedResult(cmd: String): CR {
-    val response = assertNotNull(commands?.get(cmd), "no recorded response to $cmd")
+    val response = assertNotNull(commands[cmd], "no recorded response to $cmd")
     return assertIs<API.Result>(json.decodeFromString<API>(response.toString()), cmd).res
   }
 

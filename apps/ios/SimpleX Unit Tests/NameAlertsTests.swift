@@ -10,7 +10,7 @@ class RecordedAPITestCase: XCTestCase {
     private let parseUri = parseSanitizeUri
     private let lock = NSLock()
     private var unrecorded: [String] = []
-    private var commands: [String: Any] = [:]
+    var commands: [String: Any] = [:]
     var shownLocalChats: [String] = []
     var opened = 0
 
@@ -305,7 +305,7 @@ extension RecordedAPITestCase {
         let uris = responses["uris"] ?? [:]
         self.commands = commands
         sendSimpleXCmdStr = { [unowned self] cmd, _, _ in
-            guard let response = commands[cmd] else { self.unrecordedRequest(cmd); return nil }
+            guard let response = self.commands[cmd.hasPrefix("/_network ") ? "/_network NET_CFG" : cmd] else { self.unrecordedRequest(cmd); return nil }
             return try? JSONSerialization.data(withJSONObject: singleFieldJSON(response))
         }
         parseSimpleXMarkdownText = { [unowned self] str in
