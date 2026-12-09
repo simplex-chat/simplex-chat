@@ -2483,10 +2483,7 @@ func startChat(refreshInvitations: Bool = true, onboarding: Bool = false) throws
     m.chatRunning = true
     chatLastStartGroupDefault.set(Date.now)
     Task { await BadgeStore.shared.presentUnfinished() }
-    if shouldDeleteDatabaseBackupsDefault.get() {
-        deleteDatabaseBackups()
-        shouldDeleteDatabaseBackupsDefault.set(false)
-    }
+    deleteDatabaseBackups()
 }
 
 func startChatWithTemporaryDatabase(ctrl: chat_ctrl) throws -> User? {
