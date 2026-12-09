@@ -38,8 +38,9 @@ data NameCommand
 simplex.domains:
 
 ```ts
-// the restrictions page's module
-export const DECLARATION_VERSION = 1
+// views/terms.ts: the restrictions' one copy, which the dialog draws and the dApp copies
+export const RESTRICTIONS = { version: 1, title, intro, lead, restricted: [...] }
+export const DECLARATION_VERSION = RESTRICTIONS.version
 
 // session.ts, Checkout: the box on Check your order
 declared?: boolean
@@ -95,7 +96,7 @@ Written by `insertRegistration` (paid, waiting and code orders), `rechooseWaitin
 - `StoreService.Web.Names.Orders`, `StoreService.Web.Names.Owner`: the old bodies and the handlers.
 - Migrations and schema dumps; the recorded registration views in tests/fixtures/store-service/rest-api; README, a section "Checkout declaration" after "Sanctioned addresses"; docs/names.md, the order handlers, 3.1, 3.3, 3.6 and 3.13.
 - apps/simplex-domains: the submodule at the page's change, so that names-e2e runs its cases against this service.
-- simplex.domains: the restrictions page at `#/restrictions`; the box on Check your order; the field in the three commands; `placeAgain` sends the view's version; the mock and its old routes refuse a request without it, and its views answer it; the README.
+- simplex.domains: the box on Check your order and the restrictions' dialog its word "sanctions" opens; the field in the three commands; `placeAgain` sends the view's version; the mock and its old routes refuse a request without it, and its views answer it; the README.
 
 ## 7. Tests
 
@@ -105,7 +106,7 @@ Written by `insertRegistration` (paid, waiting and code orders), `rechooseWaitin
 | R3 | the column holds the version for a paid order, a waiting order, a code order, a waiting order's change of method and a selection |
 | R5 | the view answers the stored version, and none for a row without one; the page's `placeAgain` sends the view's version |
 | R1 | page unit tests: Pay stays off until the box is ticked; browser tests: the box with Card, Bitcoin, Monero, a code, codes-only and a selection |
-| R2 | browser test: the link opens simplex.domains/#/restrictions in a new tab, and the page shows the version |
+| R2 | browser test: the word "sanctions" opens the dialog with the version and the list, and Close takes the focus back to it, the box unticked |
 | R4 | browser test: the mock refuses an order without the field, as the service does |
 
 ## 8. Order of work
