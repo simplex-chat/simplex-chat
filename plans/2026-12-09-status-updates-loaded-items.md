@@ -94,11 +94,12 @@ private fun newestPageAfter(cInfo: ChatInfo, cItem: ChatItem): Boolean {
   return newest.id !in chatState.splits.value && cItem.isAfter(newest, cInfo.chatType)
 }
 
-// ChatModel.ChatsContext: the newest status of at most 32 sent items not added, the oldest dropped
-private val sndStatusesNotAdded = LinkedHashMap<Long, CIStatus>()
+// ActiveChatState (ChatsContext.chatState): the newest status of at most 32 sent items not added, the oldest dropped;
+// emptied by `clear()`, when another chat is opened
+val sndStatusesNotAdded = LinkedHashMap<Long, CIStatus>()
 
 // ChatModel.ChatsContext.addChatItem, first: `item` in place of `cItem` for the preview (line 618) and the list (646)
-val kept = sndStatusesNotAdded.remove(cItem.id)
+val kept = chatState.sndStatusesNotAdded.remove(cItem.id)
 val item = if (kept != null && shouldKeepOldSndCIStatus(kept, cItem.meta.itemStatus)) cItem.copy(meta = cItem.meta.copy(itemStatus = kept)) else cItem
 ```
 
@@ -137,7 +138,8 @@ func newestPageAfter(_ cInfo: ChatInfo, _ cItem: ChatItem) -> Bool {
     guard let newest = reversedChatItems.first(where: { !$0.isLiveDummy }) else { return true }
     return !chatState.splits.contains(newest.id) && cItem.isAfter(newest, cInfo.chatType)
 }
-// ItemsModel: the newest status of at most 32 sent items not added, the oldest dropped
+// ActiveChatState (ItemsModel.chatState): the newest status of at most 32 sent items not added, the oldest dropped;
+// emptied by `clear()`, when another chat is opened
 var sndStatusesNotAdded: [(itemId: Int64, status: CIStatus)] = []
 
 // ChatModel.addChatItem, first (before line 731): the kept status, unless older (shouldKeepOldSndCIStatus),
@@ -230,7 +232,7 @@ Kotlin desktopTest; "fails on master" and "guard", a test that passes on master:
   - `fileEventOfOlderItemInsertsNothing`, fails on master: files/upload-complete.json,
     newer items loaded and a newer preview.
 
-iOS, ChatItemUpdateTests and FileUploadTests: the same cases without the screen position and the placeholder
+iOS, ChatItemUpdateTests: the same cases without the screen position and the placeholder
 (iOS inserts before it on master), and the `rcvFileAccepted` event replayed:
 - `testAcceptedFileInAClosedChatIsNotNotified`, guard: the chat closed, an older preview;
   nothing is notified, and the preview is unchanged;
