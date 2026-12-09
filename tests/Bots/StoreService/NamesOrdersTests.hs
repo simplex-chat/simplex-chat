@@ -2129,7 +2129,7 @@ testWaitingStaleAddress = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ 
 filler :: Int -> RegistrationId
 filler n = RegistrationId $ "filler-" <> tshow n
 
-waitingFiller :: DB.Connection -> ServicePaymentMethod -> Int -> IO ()
+waitingFiller :: DB.Connection -> ServicePaymentMethod -> Int -> IO Bool
 waitingFiller db method n = createWaitingRegistration db fillerReg method 10000 Nothing orderTime
   where
     fillerOrder = order ("fillername" <> tshow n) (fromIntegral n)
