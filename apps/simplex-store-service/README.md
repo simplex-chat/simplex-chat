@@ -1361,8 +1361,8 @@ startup.
 
 ### Checkout declaration
 
-The names page's Check your order has the box "I confirm that sanctions do not apply to me.", whose
-word "sanctions" opens the restrictions' text with its version, and every order of a name
+The names page's Check your order has the box "I confirm that sanctions don't apply to me.", whose
+word "sanctions" opens the restrictions' text with its version in a dialog, and every order of a name
 is sent with the version of the text its buyer confirmed, `declaration`, an integer from 1 to
 2147483647, as the column is a 32-bit integer in PostgreSQL: the commands `order`, `codeOrder` and
 `selectName` of `POST /api/names`, and the bodies of `POST /api/invoice` (name), `POST

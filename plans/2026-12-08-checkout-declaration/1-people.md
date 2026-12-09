@@ -12,11 +12,11 @@ The apps' Conditions of Use (PRIVACY.md, "Changes to the conditions") state "You
 
 | | Who, when | Outcome |
 |---|---|---|
-| U1 | A buyer on Check your order, paying by card, Bitcoin or Monero | Ticks "I confirm that sanctions do not apply to me."; Pay stays off until it is ticked |
+| U1 | A buyer on Check your order, paying by card, Bitcoin or Monero | Ticks "I confirm that sanctions don't apply to me."; Pay stays off until it is ticked |
 | U2 | A person registering a name with a code | The same box on Check your order; Register with your code stays off until it is ticked |
 | U3 | An owner selecting a name for an order whose name was taken | The same box on Check your order |
 | U4 | A buyer registering from a wallet in the dApp | The same box on the Pricing step; Next stays off until it is ticked |
-| U5 | A buyer who opens the box's link | Reads the restrictions and their version |
+| U5 | A buyer who presses the box's word "sanctions" | Reads the restrictions and their version in a dialog |
 | U6 | The operators | Find the version each sale confirmed |
 | U7 | A buyer on a page opened before the change | The order is not placed; a reload shows the box |
 
@@ -28,13 +28,13 @@ Check your order on simplex.domains: the box under the terms box; for a communit
 |---|---|
 | ![Check your order with the box](images/1-01-check-your-order-desktop.png) | ![Check your order with the box, phone](images/1-01-check-your-order-phone.png) |
 
-The text, at simplex.domains/#/restrictions, which the box's word "sanctions" links in a new tab:
+The text, in a dialog on Check your order, which the box's word "sanctions" opens:
 
 | Desktop | Phone |
 |---|---|
-| ![The restrictions page](images/1-02-restrictions-desktop.png) | ![The restrictions page, phone](images/1-02-restrictions-phone.png) |
+| ![The restrictions dialog](images/1-02-restrictions-desktop.png) | ![The restrictions dialog, phone](images/1-02-restrictions-phone.png) |
 
-The text, version 1:
+The text, version 1, until the owner's amended text takes its place as version 1:
 
 > **Sanctions restrictions**
 >
@@ -50,7 +50,7 @@ The text, version 1:
 > - Cuban government and Communist Party officials;
 > - anyone on a sanctions list, or buying or registering a name for someone who is.
 
-app.simplex.domains, Pricing: the same box under the terms box, linking the same page.
+app.simplex.domains, Pricing: the same box under the terms box, opening the same dialog.
 
 ## 4. Flows
 
@@ -93,7 +93,7 @@ sequenceDiagram
 | | Rule |
 |---|---|
 | R1 (U1, U2, U3, U4) | An order, a code order, a selection of a name and a dApp registration are sent only with the box ticked; the box is unticked when the checkout opens. |
-| R2 (U5) | The box's word "sanctions" links the text, and the text states its version. |
+| R2 (U5) | The box's word "sanctions" opens the text, and the text states its version. |
 | R3 (U6) | The service stores the version sent with each order, code order, change of method of a waiting order, selection of a name and dApp name check. |
 | R4 (U7) | An order, a code order or a selection of a name without a version is refused, and nothing is written; every other request is answered as before. |
 | R5 (U1) | An order placed again from an order's page sends the version stored with that order. |
@@ -102,7 +102,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  T["Restrictions text, version N<br/>simplex.domains/#/restrictions"]
+  T["Restrictions text, version N<br/>a dialog on Check your order and on Pricing"]
   P["simplex.domains<br/>Check your order"]
   O["simplex.domains<br/>an order's page"]
   D["app.simplex.domains<br/>Pricing"]
