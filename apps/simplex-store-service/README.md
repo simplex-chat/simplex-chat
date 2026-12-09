@@ -1422,7 +1422,10 @@ The version is stored with the order, `declaration_version`: at a paid order, wa
 a code order, at a waiting order sent again with another method, and at the selection of a name
 after a reset, each the version its request sent. The registration view includes it as
 `declaration`, null for an order placed before the version was stored. The page sends that version
-with a new invoice, or another method, chosen on an order's page.
+with a new invoice, or another method, chosen on an order's page. Orders and code registrations made
+before this change keep `declaration_version` NULL until a name selected for them after a take writes
+the selection's version (`selectRegistration`); a new invoice or another method chosen on such an
+order's page is sent without a version, and refused.
 
 ### Dispute days
 
