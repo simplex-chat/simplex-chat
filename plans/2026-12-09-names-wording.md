@@ -75,4 +75,4 @@ The snapshot references of What's new are recorded again from the CI renders: `a
 
 ## Checks
 
-- Reduced build, tests `/SimpleX store service/` and `/StoreService names/`; the Kotlin and iOS unit tests and the snapshot comparisons of the kotlin and ios scopes.
+- Reduced build, tests `SimpleX store service` and `StoreService names`; the Kotlin and iOS unit tests and the snapshot comparisons of the kotlin and ios scopes.
