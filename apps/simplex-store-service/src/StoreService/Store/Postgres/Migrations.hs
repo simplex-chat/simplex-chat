@@ -665,6 +665,7 @@ CREATE TABLE @name_checks(
   checked_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (wallet, label, declaration_version)
 );
+CREATE INDEX @idx_name_checks_checked_at ON @name_checks(checked_at);
 |]
 
 down_m20261209_name_checks :: Text
@@ -672,6 +673,7 @@ down_m20261209_name_checks =
   withPrefix
     servicePrefix
     [r|
+DROP INDEX @idx_name_checks_checked_at;
 DROP TABLE @name_checks;
 |]
 

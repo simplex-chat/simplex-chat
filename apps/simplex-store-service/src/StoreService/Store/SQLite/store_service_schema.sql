@@ -447,3 +447,6 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON sx_bad
 CREATE INDEX sx_badge_service_idx_invoices_screening ON sx_badge_service_invoices(
   screening_since
 ) WHERE screening_since IS NOT NULL AND screened_at IS NULL;
+CREATE INDEX sx_badge_service_idx_name_checks_checked_at ON sx_badge_service_name_checks(
+  checked_at
+);

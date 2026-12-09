@@ -666,6 +666,7 @@ CREATE TABLE @name_checks(
   checked_at TEXT NOT NULL,
   PRIMARY KEY (wallet, label, declaration_version)
 ) STRICT;
+CREATE INDEX @idx_name_checks_checked_at ON @name_checks(checked_at);
 |]
 
 down_m20261209_name_checks :: Query
@@ -673,6 +674,7 @@ down_m20261209_name_checks =
   withPrefix
     servicePrefix
     [sql|
+DROP INDEX @idx_name_checks_checked_at;
 DROP TABLE @name_checks;
 |]
 

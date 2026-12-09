@@ -101,7 +101,8 @@ StoreService.Names.Worker
                  [names] name_checks_per_day, 5000 by default, and again after they fall to it
 
 Migration 20261209_name_checks
-  name_checks    wallet, label, declaration_version, sanctions_read_at, checked_at; primary key (wallet, label, declaration_version)
+  name_checks    wallet, label, declaration_version, sanctions_read_at, checked_at; primary key (wallet, label, declaration_version);
+                 index on checked_at, for the count of the last 24 hours
 
 StoreService.Web.Server
   siteApp        ["api", "name", "check"], above the names routes, with weOrders
@@ -121,4 +122,5 @@ StoreService.Web.Server
 | a listed owner refused, with a free and an unavailable label, in checksum and lower case, and listed for another chain under the same hash; an unlisted owner's checks of an available, valid label recorded once per label and declaration with the lists' read time, keeping the first check's time; an unavailable or invalid label and a listed owner's checks not recorded; a body without an owner or a declaration, a malformed owner, a wrong checksum, declaration 0 and 2^31 refused 400; the owner absent from the log; a listed owner not refused without `[sanctions]` | GroupIntegrationTests |
 | the metric of the rows of `name_checks`, a repeated check counted once | MetricsTests |
 | the group told once when the checks first recorded in 24 hours go over `name_checks_per_day`, and again after they fall to it and go over again | NamesWorkerTests |
+| the names lane tells the group at the start when the checks of the last 24 hours are over `name_checks_per_day` | GroupIntegrationTests |
 | `name_checks_per_day` read, 5000 when absent, refused below 1 | ConfigTests |

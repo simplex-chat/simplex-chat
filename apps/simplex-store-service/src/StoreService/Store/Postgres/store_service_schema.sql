@@ -704,6 +704,10 @@ CREATE INDEX sx_badge_service_idx_invoices_status_expires_at ON test_store_servi
 
 
 
+CREATE INDEX sx_badge_service_idx_name_checks_checked_at ON test_store_service_schema.sx_badge_service_name_checks USING btree (checked_at);
+
+
+
 CREATE UNIQUE INDEX sx_badge_service_idx_name_invoices_registration ON test_store_service_schema.sx_badge_service_name_invoices USING btree (registration_id);
 
 

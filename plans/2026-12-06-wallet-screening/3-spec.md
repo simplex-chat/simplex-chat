@@ -350,7 +350,9 @@ CREATE TABLE @name_checks(
   checked_at TEXT NOT NULL,               -- PostgreSQL: TIMESTAMPTZ
   PRIMARY KEY (wallet, label, declaration_version)
 ) STRICT;                                 -- SQLite only
+CREATE INDEX @idx_name_checks_checked_at ON @name_checks(checked_at);
 -- down
+DROP INDEX @idx_name_checks_checked_at;
 DROP TABLE @name_checks;
 ```
 
