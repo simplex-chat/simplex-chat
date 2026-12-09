@@ -80,18 +80,25 @@ object ImageCacheCheck {
     FakeCoreImages().install()
     val name = "image.png"
     val image = File(appFilesDir, name).also { it.parentFile.mkdirs() }
+    val first = png(Color.RED)
     val second = png(Color.BLUE)
+    check(first.size == second.size) { "the images have one length" }
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
     fun loaded(): Int? = (runBlocking { getLoadedImage(file, PREVIEW_PICTURE_SIZE) } as? PictureResult.Opened)?.value?.decoded?.bitmap?.toAwtImage()?.getRGB(0, 0)
-    image.writeBytes(png(Color.RED))
+    image.writeBytes(first)
+    val modified = image.lastModified()
+    fun rewrite() {
+      image.also { it.parentFile.mkdirs() }.writeBytes(second)
+      check(image.setLastModified(modified)) { "the file keeps its time" }
+    }
     check(loaded() == Color.RED.rgb) { "the first image is loaded" }
-    image.writeBytes(second)
+    rewrite()
     check(loaded() == Color.RED.rgb) { "the first image is cached" }
     when (step) {
       "clear" -> clearImageCaches()
       "delete" -> {
         deleteChatDatabaseFilesAndState()
-        image.also { it.parentFile.mkdirs() }.writeBytes(second)
+        rewrite()
       }
     }
     check(loaded() == Color.BLUE.rgb) { "the cache is emptied" }
