@@ -797,8 +797,8 @@ Posts:
   from the one last posted or edited in this run of the service,
   unless the two are `🟢` and `🤖`, which both mean working, and with -1 otherwise.
   Its edit is sent as new, so the message moves to the end of the group, unread:
-  - with priority 0, when the new emoji is `⛔️` or `🟠`, a state that waits for a person
-    ([`waitingEmoji`](../src/hub.ts));
+  - with priority 0, when the new emoji is `⛔️`, `🟠`, `🔴` or `⚪`:
+    Claude waits for a person, or the session stopped ([`attentionEmoji`](../src/hub.ts));
   - when a message that is not of the board follows it
     ([`MainGroup.mustMove`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts));
   - 23 hours after its post or last move, also without a change,

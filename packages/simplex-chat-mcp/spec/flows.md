@@ -1731,7 +1731,7 @@ sequenceDiagram
   CC->>S: permission_request
   S->>D: POST /permission
   D->>M: showBoard: 🟠 N · NAME: waiting for you, 1 approval
-  M->>C: apiUpdateChatItem #35;M the message of N, priority 0 at a new emoji, as new at 🟠 or ⛔️
+  M->>C: apiUpdateChatItem #35;M the message of N, priority 0 at a new emoji, as new at ⛔️, 🟠, 🔴 or ⚪
   M->>C: 1 s later: apiUpdateChatItem #35;M the summary, priority -1, as new
   C->>O: both moved to the end, unread; a notification for the message of N
   Note over D,M: another edit: as new only after a message that is not of the board
@@ -1752,7 +1752,7 @@ Notes:
   the core gives moves within one second the same time and orders them by item ID;
   an invitation or a reply follows it until the next such render
   ([`MainGroup.showBoard`, `renderSummary`](../src/main-group.ts)).
-- A session's message is moved by an edit as new at a new emoji `⛔️` or `🟠`, and at any edit once a message
+- A session's message is moved by an edit as new at a new emoji `⛔️`, `🟠`, `🔴` or `⚪`, and at any edit once a message
   that is not of the board follows it; otherwise it is edited in place, so the board at the end keeps its order.
   The hub reads what follows by `apiGetChat` after the message, as the core sends no event of the hub's own posts
   ([`MainGroup.renderEntry`, `mustMove`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts)).
@@ -1773,7 +1773,7 @@ Notes:
   and an edit in place only when it raises the priority to 1
   (`updateHasNotification` in [`Protocol.hs`](../../../src/Simplex/Chat/Protocol.hs)).
   So of the board's edits only that of a session's message at a new emoji notifies, and not one between 🟢 and 🤖;
-  at the end of the board, only one at `⛔️` or `🟠`.
+  at the end of the board, only one at `⛔️`, `🟠`, `🔴` or `⚪`.
   The board's posts carry `priority: -1`; an app without silent messages alerts for them.
 
 Source: [`Hub.showSessions`, `Hub.sessionsText`, `Session.readRecord`, `Session.stateLine`](../src/hub.ts), [`MainGroup.showList`](../src/main-group.ts).

@@ -317,7 +317,8 @@ In step 1, a packed build is laid out in the same way.
     A session's message is edited only when its text changes:
     normal at a change of its state other than one between working and agents working, and silent otherwise.
     It is edited in place while only the board follows it,
-    and as new once another message follows it, when that can't be read, at a change into ⛔️ or 🟠,
+    and as new once another message follows it, when that can't be read, at a change into ⛔️, 🟠, 🔴 or ⚪,
+    not into 🟢, ⚙️, ▶️ or 🤖,
     and 23 hours after its post or last move, also with the same text, whose time is kept.
     After such a move, the summary is edited as new and silent, also with the same text, a set time later,
     so that its move is in a later second.
@@ -781,7 +782,8 @@ In a session started as in step 2 above:
       The two messages keep their order at the end of the group and stay read.
     - Send `hi` in the group: at its next edit, each agent's message moves below the last other message.
     - With nothing after the board in "Claude Control", ask Claude to run `sleep 20` with Bash:
-      the session's message shows 🟢 and then 🔴 in place, without a notification.
+      the session's message shows 🟢 in place, without a notification,
+      and at the end of the turn 🔴, moved to the end of the group, with a notification.
       Send `Run ls with Bash.` in the group: the message moves to the end with 🟠 and notifies.
     - Run `/model` twice within a minute, start an agent, and stop the service as in check 32 while it works:
       its message ends with ⏹️ and its latest steps, and the group's short description shows the second model.

@@ -45,7 +45,7 @@ export interface BoardSession {
   running: boolean
   emoji: string
   working: boolean
-  waiting: boolean
+  attention: boolean
   text: string
 }
 
@@ -199,7 +199,7 @@ export class MainGroup {
     const shown = this.shown.get(entry.session)
     if (session.text === shown?.text && entry.at > Date.now() - boardAge) return entry
     const priority = shown !== undefined && shown.emoji !== session.emoji && !(shown.working && session.working) ? 0 : -1
-    const asNew = (priority === 0 && session.waiting) || (await this.mustMove(entry, posted))
+    const asNew = (priority === 0 && session.attention) || (await this.mustMove(entry, posted))
     if (await this.edited(entry.item, session.text, priority, asNew)) {
       this.shown.set(entry.session, session)
       if (!asNew) return entry

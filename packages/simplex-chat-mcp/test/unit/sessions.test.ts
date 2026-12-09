@@ -3762,32 +3762,35 @@ describe("Main group", () => {
     expect(chat.updatePriorities.filter(({itemId}) => itemId === message)).toEqual([
       {itemId: message, priority: -1},
       {itemId: message, priority: -1},
-      {itemId: message, priority: 0},
+      {itemId: message, priority: 0, asNew: true},
     ])
   })
 
-  it("edits a session's message at the end of the board as new at a change into waiting for you, ⛔️ or 🟠, and in place at another change of its state", async () => {
+  it("edits a session's message at the end of the board as new at a change into ⛔️, 🟠, 🔴 or ⚪, and in place at a change into 🟢, ⚙️, ▶️ or 🤖", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat, [self, alice])
     const one = await openSession(hub, id1, stored(1, "one"))
     await withOwner(chat, one)
     one.record = join(root, "claude-1.json")
-    writeFileSync(one.record, JSON.stringify({status: "busy"}))
     one.onLine = () => undefined
+    const now = Date.now()
+    const show = async (status: string, statusUpdatedAt?: number): Promise<string> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt}))
+      await hub.showSessions()
+      return [...one.stateLine()!][0]
+    }
     const message = chat.nextItemId
-    await hub.showSessions()
-    writeFileSync(one.record, JSON.stringify({status: "waiting"}))
-    await hub.showSessions()
+    const states = [await show("busy"), await show("waiting")]
     one.permission({id: id1, requestId: "abcde", toolName: "Bash", description: "Run shell command", inputPreview: "ls"})
-    await hub.showSessions()
+    states.push(await show("waiting"))
     one.endPermissions()
-    writeFileSync(one.record, JSON.stringify({status: "idle"}))
+    states.push(await show("idle"), await show("busy"), await show("shell"), await show("compacting"))
+    await one.turn({id: id1, at: now - 5_000, answer: "Two agents review the diff."})
+    states.push(await show("busy", now - 6_000))
+    one.onLine = undefined
     await hub.showSessions()
-    expect(chat.updatePriorities.filter(({itemId}) => itemId === message)).toEqual([
-      {itemId: message, priority: 0, asNew: true},
-      {itemId: message, priority: 0, asNew: true},
-      {itemId: message, priority: 0},
-    ])
+    const edits = chat.updatePriorities.filter(({itemId}) => itemId === message).map(({asNew}) => asNew === true)
+    expect([states, edits]).toEqual([["🟢", "⛔", "🟠", "🔴", "🟢", "⚙", "▶", "🤖"], [true, true, true, false, false, false, false, true]])
   })
 
   it("shows the title, the account, the model, the effort, the goal state and the recap of a session in its message, and the details and the recap in its group's descriptions", async () => {
@@ -4028,7 +4031,6 @@ describe("Main group", () => {
     const times: number[] = []
     const update = chat.apiUpdateChatItem.bind(chat)
     chat.apiUpdateChatItem = async (...args) => (times.push(Date.now()), update(...args))
-    chat.addItem("#10", item(chat.nextItemId++, "/sessions", {type: "groupRcv", groupMember: alice}))
     one.onLine = undefined
     await hub.showSessions()
     expect(times).toHaveLength(2)
