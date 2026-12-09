@@ -38,8 +38,9 @@ data NameCommand
 simplex.domains:
 
 ```ts
-// the restrictions page's module
-export const DECLARATION_VERSION = 1
+// views/terms.ts: the restrictions' one copy, which the dialog draws and the dApp copies
+export const RESTRICTIONS = { version: 1, title, intro, lead, restricted: [...] }
+export const DECLARATION_VERSION = RESTRICTIONS.version
 
 // session.ts, Checkout: the box on Check your order
 declared?: boolean
@@ -69,7 +70,7 @@ As in part 1, section 4. An order placed again from an order's page (`placeAgain
 
 ## 4. Protocol and API
 
-- `declaration`: a JSON integer from 1, in the commands `order`, `codeOrder` and `selectName` of `POST /api/names`, and in the bodies of `POST /api/invoice` (name), `POST /api/name/register` and `POST /api/registration/ID/name`. Missing, not an integer, or below 1: `400 {"type": "bad_request"}`, as the request's parse failure, before every other check of the order.
+- `declaration`: a JSON integer from 1 to 2147483647, the range of the PostgreSQL column, in the commands `order`, `codeOrder` and `selectName` of `POST /api/names`, and in the bodies of `POST /api/invoice` (name), `POST /api/name/register` and `POST /api/registration/ID/name`. Missing, not an integer, or outside that range: `400 {"type": "bad_request"}`, as the request's parse failure, before every other check of the order.
 - Unknown fields are ignored, so a page that sends the field works with a service built before it.
 - The registration view includes `declaration`, the stored version, null for an order without one; the page reads it as optional and nullable, as a service built before this change omits it.
 - The sanctions clause is in the apps' Conditions of Use, PRIVACY.md ("Changes to the conditions"); docs/NAMES-CONDITIONS.md has none. Neither file changes.
@@ -95,17 +96,17 @@ Written by `insertRegistration` (paid, waiting and code orders), `rechooseWaitin
 - `StoreService.Web.Names.Orders`, `StoreService.Web.Names.Owner`: the old bodies and the handlers.
 - Migrations and schema dumps; the recorded registration views in tests/fixtures/store-service/rest-api; README, a section "Checkout declaration" after "Sanctioned addresses"; docs/names.md, the order handlers, 3.1, 3.3, 3.6 and 3.13.
 - apps/simplex-domains: the submodule at the page's change, so that names-e2e runs its cases against this service.
-- simplex.domains: the restrictions page at `#/restrictions`; the box on Check your order; the field in the three commands; `placeAgain` sends the view's version; the mock and its old routes refuse a request without it, and its views answer it; the README.
+- simplex.domains: the box on Check your order and the restrictions' dialog its word "sanctions" opens; the field in the three commands; `placeAgain` sends the view's version; the mock and its old routes refuse a request without it, and its views answer it; the README.
 
 ## 7. Tests
 
 | Rule | Test |
 |---|---|
-| R4 | each of `order`, `codeOrder` and `selectName`, and each of the three old routes, without `declaration` and with 0: 400, no provider call, no code reservation, no row |
+| R4 | each of `order`, `codeOrder` and `selectName`, and each of the three old routes, without `declaration`, with 0 and with 2147483648: 400, no provider call, no code reservation, no row |
 | R3 | the column holds the version for a paid order, a waiting order, a code order, a waiting order's change of method and a selection |
 | R5 | the view answers the stored version, and none for a row without one; the page's `placeAgain` sends the view's version |
 | R1 | page unit tests: Pay stays off until the box is ticked; browser tests: the box with Card, Bitcoin, Monero, a code, codes-only and a selection |
-| R2 | browser test: the link opens simplex.domains/#/restrictions in a new tab, and the page shows the version |
+| R2 | browser test: the word "sanctions" opens the dialog with the version and the list, and Close takes the focus back to it, the box unticked |
 | R4 | browser test: the mock refuses an order without the field, as the service does |
 
 ## 8. Order of work
