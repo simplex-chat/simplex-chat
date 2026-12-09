@@ -33,6 +33,19 @@ flowchart TD
   I -->|failed| F[method unlisted, kept a minute]
 ```
 
+## Other kept orders
+
+A kept order is out of the pass's window until its minute ends, then first again. A pass that moves nothing waits 5 s, so kept orders that keep failing hold the window at about (60 s / 5 s + 1) × `invoices_at_once` orders deep, as on master:
+
+| Kept because | Effect |
+|---|---|
+| the provider failed the invoice | the method is unlisted at once (#8499), so its other orders leave the window until the next check |
+| the provider fails invoices while its check succeeds | each check, every 15 s, lets one pass take up to `invoices_at_once` of that method's orders; other methods' orders are invoiced between |
+| the chain read of the name failed | holds the window only when it fails for that many orders, that is, for nearly every name |
+| the order changed while its invoice was made | one order at a time |
+
+Unchanged here.
+
 ## Change
 
 - `nextWaiting` in `Names/Store.hs`: `method IN` the listed methods; none listed reads nothing.
@@ -46,4 +59,5 @@ flowchart TD
 |---|---|
 | Q1, Q5 | `testUnlistedOrderSkipped`: with the ceiling spent, the pass takes nothing and makes no provider call, the order waits, and `invoiceWaiting` for its unlisted method answers `INKept` before the ceiling |
 | Q2–Q4 | `testUnlistedOrderWaits`: with two unlisted orders ahead and one order a pass, the order behind is invoiced in the first pass; once the method is listed, the two are invoiced in their order |
+| Q3 | `testUnlistedOrdersLeaveWindow`: with 14 unlisted orders ahead, more than 13 times what a pass takes, the order behind is invoiced in the first pass |
 | Q5 | `testKeptOrderPassed`: an order whose invoice was not made is tried again a minute later once its method is listed |

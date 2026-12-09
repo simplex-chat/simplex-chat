@@ -260,6 +260,7 @@ namesOrdersTests = describe "StoreService names: orders" $ do
     it "tries an order whose invoice was not made again a minute later, invoicing the next orders meanwhile, with its method unavailable until the next check" testKeptOrderPassed
     it "passes over a waiting order of an unavailable method without a provider call or a rate token, and keeps one whose method is unlisted at its turn" testUnlistedOrderSkipped
     it "invoices an order behind more orders of an unavailable method than a pass takes in the first pass, and those orders in their turn once their method is available again" testUnlistedOrderWaits
+    it "invoices an order behind 14 waiting orders of an unavailable method, more than 13 times what a pass takes, in the first pass" testUnlistedOrdersLeaveWindow
     it "queues an order meeting the invoice ceiling while the sale is open and nothing waits" testCeilingQueues
     it "refuses an address's waiting order past 7 waiting, until one of them leaves the queue" testWaitingPerAddress
     it "refuses a network's waiting order past 100 waiting, until one of them leaves the queue" testWaitingPerNetwork
@@ -2094,6 +2095,16 @@ testUnlistedOrderWaits = withOrders $ \ctx -> withSettings (saleAtOnce 1 3600) c
   queueOnce ctx' `shouldReturn` [QSDone INWritten]
   void $ invoiceOf ctx' dynamisRid
 
+testUnlistedOrdersLeaveWindow :: IO ()
+testUnlistedOrdersLeaveWindow = withOrders $ \ctx -> withSettings (saleAtOnce 1 3600) ctx $ \ctx'@Ctx {cStore, cOrders = OrdersEnv {oeMethods = Methods {msAvailable}}} -> do
+  withTransaction cStore $ \db -> forM_ [1 .. 14] $ waitingFiller db (SPMCrypto CCXmr)
+  rid <- waited ctx' aliceOrder
+  atomically $ writeTVar msAvailable [btc, SPMCard CPStripe]
+  advance ctx' 3600
+  queueOnce ctx' `shouldReturn` [QSDone INWritten]
+  void $ invoiceOf ctx' rid
+  nrPhase <$> registrationById ctx' (filler 14) `shouldReturn` OWaiting
+
 testCeilingQueues :: IO ()
 testCeilingQueues = withOrders $ \ctx -> withSettings (saleIn (-60)) ctx $ \ctx'@Ctx {cWeb} -> do
   let spend = takeToken (weHttp cWeb) (invoicesLimit btc) "" >>= maybe spend (\_ -> pure ())
@@ -2115,19 +2126,25 @@ testWaitingStaleAddress = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ 
   rid <- writeIORef cIps 7 >> waited ctx' aliceOrder
   nrPhase <$> registrationById ctx' rid `shouldReturn` OWaiting
 
+filler :: Int -> RegistrationId
+filler n = RegistrationId $ "filler-" <> tshow n
+
+waitingFiller :: DB.Connection -> ServicePaymentMethod -> Int -> IO ()
+waitingFiller db method n = createWaitingRegistration db fillerReg method 10000 Nothing orderTime
+  where
+    fillerOrder = order ("fillername" <> tshow n) (fromIntegral n)
+    fillerReg = NewRegistration {nrgId = filler n, nrgOwner = ownerB, nrgOrder = fillerOrder, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB fillerOrder (OTInvoice method 10000), nrgListsAt = Nothing, nrgDeclaration = DeclarationVersion 1}
+
 waitingCapped :: Int -> Text -> IO ()
 waitingCapped cap counted = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ctx {cStore, cIps, cWeb, cOrders = OrdersEnv {oeSale = SaleState {ssWaiting}}} -> do
-  let filler n = RegistrationId $ "filler-" <> tshow n
-      fillerOrder n = order ("fillername" <> tshow n) (fromIntegral n)
-      fillerReg n = NewRegistration {nrgId = filler n, nrgOwner = ownerB, nrgOrder = fillerOrder n, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB (fillerOrder n) (OTInvoice btc 10000), nrgListsAt = Nothing, nrgDeclaration = DeclarationVersion 1}
-      fillers = [1 .. cap - 1]
+  let fillers = [1 .. cap - 1]
   aliceRid <- writeIORef cIps 7 >> waited ctx' aliceOrder
   let keys = [saltedKey (weHttp cWeb) counted]
-  withTransaction cStore $ \db -> forM_ fillers $ \n -> createWaitingRegistration db (fillerReg n) btc 10000 Nothing orderTime
+  withTransaction cStore $ \db -> forM_ fillers $ waitingFiller db btc
   atomically $ modifyTVar' ssWaiting $ \m -> foldr (\key -> M.insert key (map filler fillers <> [aliceRid])) m keys
   writeIORef cIps 7
   fmap (fmap (KM.delete "retryAfter")) <$> placeOrder ctx' (bobOrder 2) `shouldReturn` refusedWith 429 "rate_limited"
-  r <- registrationById ctx' (filler (1 :: Int))
+  r <- registrationById ctx' (filler 1)
   withTransaction cStore (\db -> updateRegistration db r {nrPhase = OClosed ICCancelled, nrReveal = Nothing} orderTime) `shouldReturn` Written 2
   bobRid <- writeIORef cIps 7 >> waited ctx' (bobOrder 2)
   nrPhase <$> registrationById ctx' bobRid `shouldReturn` OWaiting
