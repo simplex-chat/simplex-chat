@@ -127,7 +127,7 @@ chatDirectTests = do
     it "mark call invitation missed when the caller ends the call" testMissedCall
   describe "maintenance mode" $ do
     it "stop chat stops all threads, start chat restarts them" testStopStartChat
-    it "app fixtures: start chat" testStartChatFixture
+    it "start chat recorded for the apps" testStartChatFixture
 #if !defined(dbPostgres)
     it "start/stop/export/import chat" testMaintenanceMode
     it "export/import chat with files" testMaintenanceModeWithFiles

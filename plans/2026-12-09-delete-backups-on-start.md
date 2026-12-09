@@ -38,7 +38,7 @@ flowchart LR
 
 ## Tests
 
-The core test `app fixtures: start chat` records the responses to the start commands
+The core test `start chat recorded for the apps` records the responses to the start commands
 in tests/fixtures/api/database/start.json.
 `/_network` is recorded under `/_network NET_CFG`, as each app sends its own configuration.
 

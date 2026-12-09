@@ -5,11 +5,11 @@ import SwiftUI
 
 final class DatabaseBackupsTests: RecordedAPITestCase {
     private let recvMsg = recvSimpleXMsgData
-    private let users = ChatModel.shared.users
-    private let chatRunning = ChatModel.shared.chatRunning
-    private let chatLastStart = chatLastStartGroupDefault.get()
-    private let appState = AppChatState.shared.value
     private let backups = ["_chat.db.bak", "_agent.db.bak"].map { getAppDatabasePath().path + $0 }
+    private var users: [UserInfo] = []
+    private var chatRunning: Bool?
+    private var chatLastStart = Date.distantPast
+    private var appState = AppState.active
     private var commands: [String: Any] = [:]
     private var unanswered: [String] = []
 
@@ -17,6 +17,10 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
     override func setUp() async throws {
         try await super.setUp()
         ChatModel.shared.currentUser = nil
+        users = ChatModel.shared.users
+        chatRunning = ChatModel.shared.chatRunning
+        chatLastStart = chatLastStartGroupDefault.get()
+        appState = AppChatState.shared.value
         for path in backups {
             XCTAssertTrue(FileManager.default.createFile(atPath: path, contents: Data("backup".utf8)))
         }
@@ -45,10 +49,11 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
     }
 
     @MainActor
-    func testStartDeletesBackups() throws {
+    func testStartDeletesBackups() async throws {
         try SimpleX.startChat()
         XCTAssertEqual(unanswered, [])
         XCTAssertEqual(backupsExist(), [false, false])
+        try await waitFor { !BadgeStore.shared.checkingPurchases }
     }
 
     @MainActor

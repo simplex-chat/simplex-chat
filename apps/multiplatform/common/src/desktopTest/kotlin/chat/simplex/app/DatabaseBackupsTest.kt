@@ -15,6 +15,7 @@ import kotlin.test.*
 class DatabaseBackupsTest {
   private val sendCmd = chatSendCmdRetry
   private val chatStopped = appPrefs.chatStopped.get()
+  private val currentUser = ChatModel.currentUser.value
   private val users = ChatModel.users.toList()
   private val backups = listOf("_chat.db.bak", "_agent.db.bak").map { File(dbAbsolutePrefixPath + it) }
   private val commands = Json.parseToJsonElement(fixtureText("database/start")).jsonObject.getValue("commands").jsonObject.toMutableMap()
@@ -22,6 +23,7 @@ class DatabaseBackupsTest {
 
   @BeforeTest
   fun setUp() {
+    ChatModel.currentUser.value = null
     File(dbAbsolutePrefixPath).parentFile.mkdirs()
     backups.forEach { it.writeText("backup") }
     chatSendCmdRetry = { _, cmd, _ ->
@@ -34,6 +36,7 @@ class DatabaseBackupsTest {
   fun tearDown() {
     chatSendCmdRetry = sendCmd
     appPrefs.chatStopped.set(chatStopped)
+    ChatModel.currentUser.value = currentUser
     ChatModel.users.clear()
     ChatModel.users.addAll(users)
     backups.forEach { it.delete() }
