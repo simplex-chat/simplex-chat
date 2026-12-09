@@ -95,7 +95,7 @@ sequenceDiagram
 | R5 (U5) | The lists are refreshed every 6 hours outside the service; a list that cannot be read keeps its last hashes; the service tells the operators when one is more than 2 days old, and sales continue. |
 | R6 (U1–U4, U7) | Each listed address is reduced to the hash it encodes: the 20-byte key hash of EVM and TRON addresses, the key or script hash of Bitcoin-family addresses. A payer or owner matches when its hash equals a listed one, whichever chain the list names. |
 | R7 (U6) | A crypto refund goes only to the paying address, after a new match against the lists. |
-| R8 (U1–U3, U7) | Each sale records the time of the lists it was screened against. |
+| R8 (U1, U2, U7) | Each sale records the time of the lists it was screened against. |
 | R9 (U7) | A store order's owner address is checked once, when the order is made; a listed one is refused before any invoice. A Monero payer's address cannot be seen, and card and app store purchases have no wallet. |
 | R10 | The service keeps no client IP address, only salted hashes in memory. |
 
