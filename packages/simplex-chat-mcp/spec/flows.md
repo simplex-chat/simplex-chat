@@ -1758,8 +1758,10 @@ Notes:
   ([`MainGroup.renderEntry`, `mustMove`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts)).
 - Claude Code writes `status` in its record at each change of its state: `busy` while a query runs or delegated work is active, `waiting` while a dialog or another request waits for the person, `idle` otherwise, and `shell` in place of `idle` while a background Bash task runs, a monitor of a command included. The hub also reads `idle` as `shell` while a monitor of a WebSocket that Claude started runs ([flow 44](#44-a-goal-in-the-session-group)). Claude Code writes the file in place, so a read can find it half written; the hub then keeps the last status. The hub opens the record without blocking and reads only a regular file, and a render waits at most 1 s for a read; a slower read keeps the last status ([`Session.readRecord`, `recordStatus`](../src/hub.ts)).
 - Every pending card counts, whatever the status: a subagent's tool-use card has no dialog in the terminal, so the status stays `busy` while it waits. A card answered in the terminal stays, and counts, until the turn ends ([`Session.state`](../src/hub.ts)).
-- A usage limit follows the cards and precedes the status: Claude's, from the last entry of the lead's transcript,
-  else the earliest of the live agents' limits, until its reset ([`Session.readLimit`, `sessionLimit`](../src/hub.ts)).
+- A usage limit follows the cards, until its reset
+  ([`Session.readLimit`, `reachedLimit`, `sessionLimit`](../src/hub.ts)):
+  Claude's, from the last assistant entry of the lead's transcript, precedes the status;
+  else the earliest of the live agents' limits precedes every status except `waiting`.
 - When the session process detaches, the session's permissions end and its message shows `⚪ N · NAME: stopped`. At the service's stop, the hub renders the board once more, with every session stopped, before it waits for the cancelled cards ([`Hub.stop`](../src/hub.ts)).
 - The first messages wait for an owner, so they follow the greeting. The items and their times are kept in the Main group's custom data, so a new service edits the same messages. A reset of the owners creates a new Main group, which gets its own board once an owner joins ([`MainGroup.showBoard`, `saveBoard`, `replace`](../src/main-group.ts)).
 - SimpleX allows its sender to edit a message and to delete it for everyone for 30 hours after its time,

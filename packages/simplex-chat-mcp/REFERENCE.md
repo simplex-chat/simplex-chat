@@ -620,10 +620,13 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
   - `🟢 N · NAME: working`: Claude Code works on a turn, or the reminder of a goal follows an answer.
   - `🟠 N · NAME: goal blocked` or `goal paused`, with `, K approvals` while cards wait: the session's goal waits for your message, see [Goals](#goals).
   - `🟠 N · NAME: waiting for you, K approvals`: K cards wait in the session's group, for a decision in the chat, whatever Claude Code's state. A tool-use card answered in the terminal stays until the turn ends.
-  - `⏱️ N · NAME: weekly limit until 2026-12-11 01:00 UTC`: Claude's last request was refused at a usage limit, which resets at that time.
-    `weekly limit of 2 agents until …`: the last requests of 2 of the session's agents were refused, the earliest reset shown.
+  - `⏱️ N · NAME: weekly limit until 2026-12-11 01:00 UTC`: Claude reached a usage limit,
+    which resets at that time, whatever Claude Code's state.
+    `weekly limit of 2 agents until …`: 2 of the session's agents reached usage limits, the earliest reset shown,
+    unless Claude Code waits for you in its own window.
     The limit is named as in Claude Code: session, weekly, Opus, Sonnet, Fable or usage credit limit.
     The state ends at the reset, at Claude's next answer, or when those agents answer or end.
+    Claude's answer also ends an agent's session, weekly or usage credit limit: the account is no longer limited.
   - `⛔️ N · NAME: waiting for you in Claude Code`: Claude Code waits for an answer in its own window, such as a dialog, which the chat can't give.
   - `⚙️ N · NAME: working in the background`: Claude Code waits for the next prompt while a background command, or a monitor that Claude started with its Monitor tool, runs. The end of the command or the monitor starts a turn without a prompt.
   - `🤖 N · NAME: agents working`: Claude Code's turn has ended, and its agents still work. A turn that a teammate's message starts shows 🟢 from its first step in the session's group. The session shows 🟢 while its agents work, until Claude's next answer, after a turn ended by Esc or by an error, after a restart of the SimpleX service, and when an agent starts working while Claude Code is idle.

@@ -1,5 +1,5 @@
 import {execFileSync} from "child_process"
-import {appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "fs"
+import {appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync} from "fs"
 import {tmpdir} from "os"
 import {join} from "path"
 import {CallToolResult} from "@modelcontextprotocol/server"
@@ -3788,7 +3788,7 @@ describe("Main group", () => {
     await one.turn({id: id1, at: now - 5_000, answer: "Two agents review the diff."})
     states.push(await show("busy", now - 6_000))
     one.transcript = join(root, "t.jsonl")
-    writeFileSync(one.transcript, `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error: "rate_limit", quotaLimits: {status: "rejected", resetsAt: now / 1_000 + 3_600}})}\n`)
+    writeFileSync(one.transcript, `${JSON.stringify({type: "assistant", timestamp: new Date(now).toISOString(), isApiErrorMessage: true, error: "rate_limit", quotaLimits: {status: "rejected", resetsAt: now / 1_000 + 3_600}})}\n`)
     states.push(await show("busy"))
     one.onLine = undefined
     await hub.showSessions()
@@ -3796,48 +3796,83 @@ describe("Main group", () => {
     expect([states, edits]).toEqual([["🟢", "⛔", "🟠", "🔴", "🟢", "⚙", "▶", "🤖", "⏱"], [true, true, true, false, false, false, false, true, true]])
   })
 
-  it("shows ⏱️ with Claude's usage limit and its reset in UTC, else with the earliest of its live agents' limits and their count, over ⛔️ and under 🟠, and Claude Code's state once the resets passed", async () => {
+  it("shows ⏱️ with Claude's usage limit and its reset in UTC over ⛔️ and under 🟠, else with the earliest limit of the live agents and their count under ⛔️, until the reset, the agent's end or, for an account's limit, Claude's next answer", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat, [self, alice])
     const one = await openSession(hub, id1, stored(1, "one"))
     await withOwner(chat, one)
     one.record = join(root, "claude-1.json")
-    writeFileSync(one.record, JSON.stringify({status: "waiting"}))
     one.onLine = () => undefined
     let now = Date.UTC(2026, 11, 10, 12)
     jest.spyOn(Date, "now").mockImplementation(() => now)
-    const limited = (path: string, resetsAt: number, rateLimitType?: string) => writeFileSync(path, `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error: "rate_limit", quotaLimits: {status: "rejected", resetsAt: resetsAt / 1_000, rateLimitType}})}\n`)
+    const limited = (path: string, rateLimitType: string, resetsAt: number) => writeFileSync(path, `${JSON.stringify({type: "assistant", timestamp: new Date(now).toISOString(), isApiErrorMessage: true, error: "rate_limit", quotaLimits: {status: "rejected", resetsAt: resetsAt / 1_000, rateLimitType}})}\n`)
     const states: (string | undefined)[] = []
-    const show = async (): Promise<void> => {
+    const show = async (status: string): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status}))
       await hub.showSessions()
       states.push(one.stateLine())
     }
-    one.transcript = join(root, "t.jsonl")
-    limited(one.transcript, Date.UTC(2026, 11, 10, 14), "seven_day")
-    await show()
-    one.permission({id: id1, requestId: "abcde", toolName: "Bash", description: "Run shell command", inputPreview: "ls"})
-    await show()
-    one.endPermissions()
     const folder = join(root, "r1")
     mkdirSync(folder)
-    limited(join(root, "agent-a1.jsonl"), Date.UTC(2026, 11, 11, 1))
-    limited(join(folder, "agent-w1.jsonl"), Date.UTC(2026, 11, 10, 18), "five_hour")
-    writeFileSync(join(folder, "journal.jsonl"), `${JSON.stringify({type: "started", key: "k1", agentId: "w1", phase: "Review"})}\n`)
-    await one.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}, start: true}})
+    one.transcript = join(root, "t.jsonl")
+    limited(one.transcript, "seven_day", Date.UTC(2026, 11, 10, 14))
+    limited(join(root, "agent-a1.jsonl"), "seven_day_opus", Date.UTC(2026, 11, 11, 1))
+    limited(join(root, "agent-a2.jsonl"), "seven_day", Date.UTC(2026, 11, 10, 16))
+    limited(join(folder, "agent-w1.jsonl"), "five_hour", Date.UTC(2026, 11, 10, 18))
+    limited(join(folder, "agent-w2.jsonl"), "seven_day", Date.UTC(2026, 11, 10, 16))
+    writeFileSync(join(folder, "journal.jsonl"), [{type: "started", key: "k1", agentId: "w1"}, {type: "result", key: "k2", agentId: "w2"}].map(entry => `${JSON.stringify(entry)}\n`).join(""))
+    const explore = (id: string) => ({role: "subagent" as const, type: "Explore", description: `find ${id}`, transcript: join(root, `agent-${id}.jsonl`)})
+    for (const id of ["a1", "a2"]) await one.turn({id: id1, agent: {id, agent: explore(id), start: true}})
     await one.turn({id: id1, workflow: {toolUse: "toolu_2", run: "r1", name: "review", folder}})
-    await show()
-    for (const at of [Date.UTC(2026, 11, 10, 15), Date.UTC(2026, 11, 10, 19), Date.UTC(2026, 11, 11, 2)]) {
-      now = at
-      await show()
-    }
+    await show("waiting")
+    one.permission({id: id1, requestId: "abcde", toolName: "Bash", description: "Run shell command", inputPreview: "ls"})
+    await show("waiting")
+    one.endPermissions()
+    await one.turn({id: id1, agent: {id: "a2", agent: explore("a2"), stop: "Stopped at the limit."}})
+    now = Date.UTC(2026, 11, 10, 15)
+    await show("waiting")
+    await show("busy")
+    await one.turn({id: id1, at: now, answer: "The agents wait for their limits."})
+    await show("busy")
+    now = Date.UTC(2026, 11, 11, 2)
+    await show("busy")
     expect(states).toEqual([
       "⏱️ 1 · one: weekly limit until 2026-12-10 14:00 UTC",
       "🟠 1 · one: waiting for you, 1 approval",
-      "⏱️ 1 · one: weekly limit until 2026-12-10 14:00 UTC",
-      "⏱️ 1 · one: session limit of 2 agents until 2026-12-10 18:00 UTC",
-      "⏱️ 1 · one: usage limit of 1 agent until 2026-12-11 01:00 UTC",
       "⛔️ 1 · one: waiting for you in Claude Code",
+      "⏱️ 1 · one: session limit of 2 agents until 2026-12-10 18:00 UTC",
+      "⏱️ 1 · one: Opus limit of 1 agent until 2026-12-11 01:00 UTC",
+      "🟢 1 · one: working",
     ])
+  })
+
+  it("names each usage limit as Claude Code does, the Sonnet limit as weekly on the Pro and Enterprise plans of the account in Claude Code's global config", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    jest.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 10, 12))
+    const config = join(root, ".claude.json")
+    one.globalConfig = config
+    one.transcript = join(root, "t.jsonl")
+    const plan = (organizationType: string, mtime: number) => {
+      writeFileSync(config, JSON.stringify({oauthAccount: {emailAddress: "alice@example.com", organizationType}}))
+      utimesSync(config, new Date(mtime), new Date(mtime))
+    }
+    const lines: (string | undefined)[] = []
+    const show = async (rateLimitType?: string): Promise<void> => {
+      writeFileSync(one.transcript!, `${JSON.stringify({type: "assistant", timestamp: new Date(Date.now()).toISOString(), isApiErrorMessage: true, error: "rate_limit", quotaLimits: {status: "rejected", resetsAt: Date.UTC(2026, 11, 11, 1) / 1_000, rateLimitType}})}\n`)
+      await hub.showSessions()
+      lines.push(one.stateLine())
+    }
+    plan("claude_max", 1_000_000)
+    for (const kind of ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_overage_included", "overage", "seven_day_other", undefined]) await show(kind)
+    plan("claude_pro", 2_000_000)
+    await show("seven_day_sonnet")
+    plan("claude_enterprise", 3_000_000)
+    await show("seven_day_sonnet")
+    const names = ["session limit", "weekly limit", "Opus limit", "Sonnet limit", "Fable limit", "usage credit limit", "usage limit", "usage limit", "weekly limit", "weekly limit"]
+    expect(lines).toEqual(names.map(name => `⏱️ 1 · one: ${name} until 2026-12-11 01:00 UTC`))
   })
 
   it("shows the title, the account, the model, the effort, the goal state and the recap of a session in its message, and the details and the recap in its group's descriptions", async () => {

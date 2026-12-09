@@ -5,7 +5,7 @@ import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Action, Actions, HostTexts, Mode, NewAction, PlanAction, QuestionAction, ToolError, isDecided, maxPending} from "./actions"
 import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardText, journalPath, workflowAgentTranscript} from "./agents"
-import {AccountReader, TranscriptReader, TranscriptState, UsageLimit, lastApiError, lastUsage} from "./claude-code"
+import {AccountReader, QuotaLimit, TranscriptReader, TranscriptState, lastApiError, lastUsage, tailLines} from "./claude-code"
 import {Config} from "./config"
 import {Control, GoalCommand, canSend, controlDataOf, createGroup, isControlEvent, isGroupMessage, maxGoal, parseCommand, parseGoal, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
 import {openCore} from "./core"
@@ -95,6 +95,8 @@ const limitNames = new Map<string, string>([
   ["overage", "usage credit limit"],
 ])
 // spec: spec/api.md#list-of-sessions
+const accountLimits = ["five_hour", "seven_day", "overage"]
+// spec: spec/api.md#list-of-sessions
 const unknownState: [string, string] = ["▶️", "running"]
 // spec: spec/api.md#session-board
 const stoppedState: [string, string] = ["⚪", "stopped"]
@@ -171,7 +173,7 @@ interface RecordStatus {
 }
 
 // spec: spec/architecture.md#hub-session-readrecord
-type SessionLimit = UsageLimit & ({of: "claude"} | {of: "agents"; count: number})
+type SessionLimit = QuotaLimit & ({of: "claude"} | {of: "agents"; count: number})
 
 interface Part {
   text: string
@@ -274,7 +276,7 @@ export class Session {
   private profileShown?: string
   private profileAt = -Infinity
   private profileTimer?: NodeJS.Timeout
-  private reachedLimit?: SessionLimit
+  private claudeLimit?: QuotaLimit
 
   constructor(
     private readonly hub: Hub,
@@ -378,12 +380,15 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-readrecord
   private async readLimit(): Promise<void> {
-    const claude = this.transcript === undefined ? undefined : (await lastApiError(this.transcript))?.limit
-    const transcripts = this.agents.live().flatMap(card =>
-      card.kind === "agent" ? [card.transcript] : [...card.journal.values()].filter(({state}) => state === "started").map(({agentId}) => workflowAgentTranscript(card, agentId)),
+    this.claudeLimit = this.transcript === undefined ? undefined : lastApiError(await tailLines(this.transcript))?.limit
+  }
+
+  // spec: spec/architecture.md#hub-session-readrecord
+  private get reachedLimit(): SessionLimit | undefined {
+    const agents = this.agents.live().flatMap(card =>
+      card.kind === "agent" ? [card.limit] : [...card.journal.values()].filter(({state}) => state === "started").map(({agentId}) => card.limits.get(agentId)),
     )
-    const agents = await Promise.all(transcripts.map(async path => (await lastApiError(path))?.limit))
-    this.reachedLimit = sessionLimit(claude, agents, Date.now())
+    return sessionLimit(this.claudeLimit, agents, Date.now(), this.answeredAt)
   }
 
   // spec: spec/architecture.md#hub-session-readrecord
@@ -444,7 +449,9 @@ export class Session {
     if (waiting !== undefined) return ["🟠", `goal ${waiting.state}${cards > 0 ? `, ${approvals}` : ""}`]
     if (cards > 0) return ["🟠", `waiting for you, ${approvals}`]
     if (!this.attached) return undefined
-    if (this.reachedLimit !== undefined) return ["⏱️", limitText(this.reachedLimit)]
+    const limit = this.reachedLimit
+    const limited = limit !== undefined && (limit.of === "claude" || status !== "waiting")
+    if (limited) return ["⏱️", limitText(limit, this.accountReader.organizationType)]
     return state ?? unknownState
   }
 
@@ -588,7 +595,7 @@ export class Session {
     const teammate = this.agents.named(name)
     if (teammate?.role !== "teammate") return undefined
     if (teammate.run.state === "ended" && teammate.run.end.status === "failed") return teammate
-    const error = (await lastApiError(teammate.transcript))?.error
+    const error = lastApiError(await tailLines(teammate.transcript))?.error
     if (error === usageLimit) {
       if (teammate.alerted === true) return teammate
       teammate.alerted = true
@@ -623,8 +630,10 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-readagents
   private async readAgent(agent: Agent): Promise<void> {
-    const tokens = await lastUsage(agent.transcript)
+    const lines = await tailLines(agent.transcript)
+    const tokens = lastUsage(lines)
     if (tokens !== undefined) agent.tokens = tokens
+    agent.limit = lastApiError(lines)?.limit
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -632,8 +641,12 @@ export class Session {
     applyJournal(workflow, await workflow.lines.read(journalPath(workflow)))
     const reads = [...workflow.journal.values()].filter(({state, agentId}) => state === "started" || !workflow.counted.has(agentId))
     await Promise.all(reads.map(async ({state, agentId}) => {
-      const tokens = await lastUsage(workflowAgentTranscript(workflow, agentId))
+      const lines = await tailLines(workflowAgentTranscript(workflow, agentId))
+      const tokens = lastUsage(lines)
       if (tokens !== undefined) workflow.tokens.set(agentId, tokens)
+      const limit = lastApiError(lines)?.limit
+      if (limit === undefined) workflow.limits.delete(agentId)
+      else workflow.limits.set(agentId, limit)
       if (state !== "started") workflow.counted.add(agentId)
     }))
   }
@@ -1992,18 +2005,25 @@ async function withinTime(work: Promise<unknown>, ms: number): Promise<void> {
 }
 
 // spec: spec/architecture.md#hub-session-readrecord
-function sessionLimit(claude: UsageLimit | undefined, agents: (UsageLimit | undefined)[], now: number): SessionLimit | undefined {
+function sessionLimit(claude: QuotaLimit | undefined, agents: (QuotaLimit | undefined)[], now: number, answeredAt: number): SessionLimit | undefined {
   if (claude !== undefined && claude.resetsAt > now) return {...claude, of: "claude"}
-  const limited = agents.filter((limit): limit is UsageLimit => limit !== undefined && limit.resetsAt > now)
+  const answered = (limit: QuotaLimit): boolean => limit.kind !== undefined && accountLimits.includes(limit.kind) && limit.at < answeredAt
+  const limited = agents.filter((limit): limit is QuotaLimit => limit !== undefined && limit.resetsAt > now && !answered(limit))
   if (limited.length === 0) return undefined
   const earliest = limited.reduce((first, limit) => (limit.resetsAt < first.resetsAt ? limit : first))
   return {...earliest, of: "agents", count: limited.length}
 }
 
 // spec: spec/api.md#list-of-sessions
-function limitText(limit: SessionLimit): string {
+function limitText(limit: SessionLimit, organizationType: string | undefined): string {
   const of = limit.of === "agents" ? ` of ${limit.count} agent${limit.count === 1 ? "" : "s"}` : ""
-  return `${limitNames.get(limit.kind) ?? "usage limit"}${of} until ${utcMinutes(limit.resetsAt)}`
+  return `${limitName(limit.kind, organizationType)}${of} until ${utcMinutes(limit.resetsAt)}`
+}
+
+// spec: spec/api.md#list-of-sessions
+function limitName(kind: string | undefined, organizationType: string | undefined): string {
+  if (kind === "seven_day_sonnet" && (organizationType === "claude_pro" || organizationType === "claude_enterprise")) return "weekly limit"
+  return (kind === undefined ? undefined : limitNames.get(kind)) ?? "usage limit"
 }
 
 // spec: spec/api.md#list-of-sessions
