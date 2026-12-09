@@ -2791,7 +2791,7 @@ testDeclarationRequired = withOrders $ \ctx@Ctx {cNode = node, cRandom, cStore} 
   let codeOrdered = ["type" .= ("codeOrder" :: Text), "order" .= fieldsJSON (fieldsOf bakersOrder), "code" .= code, "reveal" .= rv]
   calls <- stubCalls (cStub ctx)
   let outside v = (KM.insert "declaration" (J.Number $ fromIntegral v), ["declaration" .= v])
-  forM_ [(KM.delete "declaration", []), outside (0 :: Integer), outside 2147483648] $ \(oldForm, newForm) -> do
+  forM_ [(KM.delete "declaration", []), outside (0 :: Integer), outside (2147483648 :: Integer)] $ \(oldForm, newForm) -> do
     postOrder ctx (oldForm invoiceBody) `shouldReturn` refusedWith 400 "bad_request"
     postRegister ctx (oldForm codeBody) `shouldReturn` refusedWith 400 "bad_request"
     byA (ordered <> newForm) `shouldReturn` refusedWith 400 "bad_request"
