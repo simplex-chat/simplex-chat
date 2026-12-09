@@ -35,7 +35,7 @@ Older messages deleted by other members and older files in transfer are appended
 ## Fix
 
 `upsertChatItem` adds an item that is not loaded only when the item belongs at the end:
-- the item is new to the chat: it is after the chat's preview item, or the chat has no preview; main scope only;
+- the item is new to the open chat: it is after the chat's preview item, or the chat has no preview; main scope only;
 - or the newest page is loaded (`lastItemsLoaded`) and the item is after the newest loaded item.
 
 An item new to the chat is added at the end also while an older page is open, as `addChatItem` adds a new message.
@@ -93,7 +93,8 @@ public func isAfter(_ other: ChatItem, _ chatType: ChatType) -> Bool {
 }
 
 // ChatModel.upsertChatItem, first line
-let newToChat = cInfo.groupChatScope() == nil && (getChat(cInfo.id)?.chatItems.last).map { cItem.isAfter($0, cInfo.chatType) } ?? true
+let newToChat = chatId == cInfo.id && cInfo.groupChatScope() == nil
+    && (getChat(cInfo.id)?.chatItems.last).map { cItem.isAfter($0, cInfo.chatType) } ?? true
 // the preview (line 801)
 if pItem.id == cItem.id || newToChat {
 // the current scope (line 816)
@@ -107,10 +108,11 @@ func newestPageAfter(_ cInfo: ChatInfo, _ cItem: ChatItem) -> Bool {
 }
 ```
 
-- The preview changes to an item new to the chat, in an open or a closed chat;
-  an older item not loaded no longer becomes the preview of an open chat.
+- The preview of an open chat changes to an item new to the chat;
+  an older item not loaded no longer becomes it.
 - `chatItemSimpleUpdate` notifies when `upsertChatItem` returns true (SimpleXAPI.swift:3287-3290):
-  for an item new to the chat, in an open or a closed chat, whatever page is open.
+  for an item new to the open chat, whatever page is open.
+- A closed chat is as on master: its preview changes only to the same item, and only a chat not listed notifies.
 
 `addChatItem` and `applyChatItemUpdate` are unchanged: a new item and an item updated as new are added as before.
 
@@ -128,7 +130,7 @@ iOS `_replaceChatItem` keeps a sent or received status over `sndNew`
 | Kotlin SimpleXAPI.kt:3177, 3180<br>iOS SimpleXAPI.swift:2801<br>`chatItemsStatusesUpdated` | a sent item | added only at the end: an older one is no longer appended |
 | Kotlin SimpleXAPI.kt:3228, 3238<br>iOS SimpleXAPI.swift:2842<br>`chatItemsDeleted` event | the item deleted by another member | added only at the end: an older one is no longer appended as deleted |
 | Kotlin SimpleXAPI.kt:3831, 3834<br>iOS SimpleXAPI.swift:3287<br>`chatItemSimpleUpdate`: file events, `receiveFiles`, `cancelFile` | the file's item | added only at the end: an older file's progress is no longer appended |
-| iOS SimpleXAPI.swift:3014-3015<br>`rcvFileAccepted` event | an item first seen by the app: its file was accepted by the notification service | when new to the chat: notified and previewed, in an open or a closed chat; added at the end of an open chat |
+| iOS SimpleXAPI.swift:3014-3015<br>`rcvFileAccepted` event | an item first seen by the app: its file was accepted by the notification service | when new to the open chat: notified, previewed and added at the end, whatever page is open; a closed chat as on master |
 | Kotlin SimpleXAPI.kt:3871, 3888<br>iOS SimpleXAPI.swift:3347<br>`groupChatItemsDeleted` | taken from the loaded items | replaced; unchanged |
 | Kotlin ChatView.kt:592, 604, 3484, 3501, 3538<br>iOS ChatView.swift:3002, 3204, 3242<br>deletion by the user | an item the user selected | replaced; unchanged |
 | Kotlin ComposeView.kt:872<br>iOS ComposeView.swift:1689<br>edit, live message | the item being edited | replaced; unchanged |
@@ -170,8 +172,8 @@ Kotlin desktopTest; "fails on master" and "guard", a test that passes on master:
 
 iOS, ChatItemUpdateTests and FileUploadTests: the same seven cases without the screen position,
 and the `rcvFileAccepted` event replayed:
-- `testAcceptedFileInAClosedChatNotifies`, fails on master: the chat closed, an older preview;
-  it is notified and previewed; on master nothing is notified;
+- `testAcceptedFileInAClosedChatIsNotNotified`, guard: the chat closed, an older preview;
+  nothing is notified, and the preview is unchanged;
 - `testAcceptedFileWithAnOlderPageOpenNotifies`, guard: an older page open with a split after it, an older preview;
   it is notified, previewed and added last;
 - `testAcceptedFileOfAnOlderItemDoesNotNotify`, fails on master: newer items loaded, and a newer preview;
