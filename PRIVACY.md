@@ -15,7 +15,7 @@ permalink: /privacy/index.html
 - [undelivered messages and files](#storage-of-messages-and-files-on-the-servers) stored on the servers.
 - [how users connect](#connections-with-other-users) without any user profile identifiers.
 - [iOS push notifications](#ios-push-notifications) privacy limitations.
-- [user support](#user-support), [SimpleX directory](#simplex-directory), [supporter badges](#supporter-badges) and [any other data](#another-information-stored-on-the-servers) that may be stored on the servers.
+- [user support](#user-support), [SimpleX directory](#simplex-directory), [supporter badges](#supporter-badges), [SimpleX names](#simplex-names) and [any other data](#another-information-stored-on-the-servers) that may be stored on the servers.
 - [preset server operators](#preset-server-operators) and the [information they may share](#information-preset-server-operators-may-share).
 - [source code license](#source-code-license) and [updates to this document](#updates).
 
@@ -156,6 +156,24 @@ A badge is a credential from the SimpleX Chat Ltd store service, kept on your de
 The store service has no user accounts: purchases are identified by random keys or codes from your device. The app sends requests end-to-end encrypted and without your profile. The store service never receives your IP address with these requests, and with private routing (the default), its servers do not see it either. Stripe (card), App Store and Google Play process payments; cryptocurrency payments are accepted directly to SimpleX Chat Ltd's addresses.
 
 For tax purposes, the store service keeps for 6 years each order's keys, badge type, months, dates, credentials and payment: amount, currency, reference, code hash, cryptocurrency address or store transaction.
+
+#### SimpleX names
+
+The names registry on the Ethereum blockchain is public, as described in the [Names Conditions](/docs/NAMES-CONDITIONS.md).
+
+To resolve a name, the app sends the name, or its hash, to a router of a preset server operator. By default, the app sends this request through another router, as with [private message delivery](#private-message-delivery), so the router that resolves the name does not receive your IP address. The router counts these requests, does not log the names, and passes each name to a resolver service, which reads the registry from an Ethereum node. The resolver logs each request with its time, the name or its hash, the status of the answer and the address of the router.
+
+The store service of SimpleX Chat Ltd registers the names ordered on the simplex.domains page and accepts the payments for their resolution. With each order, it keeps the address of the key that controls the name ("controlling address"), the name, its links, the accepted terms, the signed registration, the price, the payment or the prepaid code, and the state of the order with its transactions. An unpaid order is deleted 30 days after the expiry of its invoice. The store service keeps IP addresses only in memory, as hashes with a random salt made at each start, to limit requests. The page sends a search as the hash of the name and its length, and the store service does not keep searches.
+
+Card details are entered in Stripe's form and sent only to Stripe. Bitcoin and Monero are paid through BTCPay. Stripe and BTCPay receive the amount and a hash of the order, without the name. The store service keeps each invoice, the payments for it, the balance of the order and its refunds.
+
+The controlling address of each order is checked against the OFAC, SECO and UK sanctions lists, and the time the lists were read is kept with the order. An order with a listed address is refused, and the address with its list entries is logged and reported to the support of SimpleX Chat Ltd. The payer addresses of a Bitcoin payment are checked against the same lists once the payment is settled. Payer addresses that are not listed are not kept; a listed one is kept with its list entries and the invoice, and is reported. Disputed card payments and failed registrations are reported to the support of SimpleX Chat Ltd with the details of their orders.
+
+Before a registration, the dApp at app.simplex.domains sends the name and the controlling address to the store service, which checks them against its list of unavailable names, its paid orders and the sanctions lists. When neither a valid name nor its address is refused, the store service keeps the name, the address, the time of the first check and the time the lists were read. A check of a listed address is neither logged nor kept.
+
+The simplex.domains page keeps your orders in your browser, with the name codes from which the keys that control the names are derived, and with the prepaid codes you entered. You can remove them with "Forget everything in this browser" on the page. With an order, the page sends the store service the name, its links and the controlling address, and never the name code. It also sends a copy of the name and its links, encrypted with a key derived from the name code, so that the order can be restored in another browser with the name code. The page sends the email address you enter in the form for launch updates to the mailing list service at list-manage.com.
+
+The dApp reads the registry through Alchemy, or through dRPC and Tenderly when a request to Alchemy fails, and these services receive the reads and your IP address. The dApp keeps in your browser your searches, your recent transactions and your registrations in progress with the secrets of their commitments. It loads a font from Google Fonts. While a transaction sent by the dApp is pending, the dApp sends your wallet address to etherscan-api.ens-cf.workers.dev to find whether the transaction was replaced or dropped.
 
 ### Preset Server Operators
 
