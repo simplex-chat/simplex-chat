@@ -4,7 +4,7 @@ Texts about SimpleX names call registration a sale and the registrant an owner. 
 
 ## Blog and website
 
-- `blog/20260722-simplex-public-names.md:3`, `:11` and `blog/README.md:29`, the post's title: "SimpleX Public Names — a Name Only You Control". The file name and the link stay.
+- `blog/20260722-simplex-public-names.md:3`, `:11`, `blog/README.md:29` and `README.md:232`, the post's title: "SimpleX Public Names — a Name Only You Control". The file name and the link stay.
 - `blog/README.md:31`: "…a test SimpleX name that people can remember and only you control."
 - `blog/20260722-simplex-public-names.md:64`: "…one month after `.simplex` names launch."
 - `website/src/token.md:106`: "Community Credits will be used to pay for the infrastructure of large groups and memorable public names."
@@ -32,6 +32,7 @@ Texts about SimpleX names call registration a sale and the registrant an owner. 
 - `apps/simplex-store-service/README.md`:
   - `:1115`: "A listed name is registered under the community terms…"
   - `:1180`: "…which is registered as a plain name."
+  - `:1262`, the quoted reply: "Only owners can show or switch registration."
   - `:1277-1278`: "…is the lowest resolution price, in cents a year, that the service accepts for a name."
   - `:1290-1293`: "The default is the launch price of the service, $100 for 2 years, the same for every name. To lower the price on chain below the floor, lower the setting and restart first."
   - `:1314`: "…answers the registered names that match it…"
