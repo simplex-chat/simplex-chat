@@ -28,6 +28,9 @@ module Simplex.Chat.Image
     prepareImageFrom,
     prepareOne,
     preparedOne,
+    pixelTimeoutMs,
+    decodeNsPerPixel,
+    prepareNsPerPixel,
     maxDecodeMemoryMB,
   )
 where
@@ -96,18 +99,20 @@ data PrepareBox = DisplayBox | ShareBox
 
 prepareImage :: ImageLimits -> PrepareBox -> Bool -> [PreparedOutput] -> ByteString -> IO (Either String [Either String LB.ByteString])
 prepareImage limits box square outputs s
-  | sandboxDecodable s = prepareWith (`Sandbox.prepareImage` s) limits box square outputs
+  | sandboxDecodable s = prepareWith (`Sandbox.readImageHeader` s) (`Sandbox.prepareImage` s) limits box square outputs
   | otherwise = pure $ Left "unsupported image format"
 
 prepareImageFrom :: ImageLimits -> PrepareBox -> Bool -> [PreparedOutput] -> Sandbox.Input -> IO (Either String [Either String LB.ByteString])
-prepareImageFrom limits box square outputs input = prepareWith (`Sandbox.prepareImageFrom` input) limits box square outputs
+prepareImageFrom limits box square outputs input = prepareWith (`Sandbox.readImageHeaderFrom` input) (`Sandbox.prepareImageFrom` input) limits box square outputs
 
-prepareWith :: (Sandbox.PrepareOptions -> IO (Either String [Either String Sandbox.Prepared])) -> ImageLimits -> PrepareBox -> Bool -> [PreparedOutput] -> IO (Either String [Either String LB.ByteString])
-prepareWith prepare ImageLimits {maxPixels, memoryLimitMB} box square outputs = fmap (zipWith encoded outputs) <$> prepare options
+prepareWith :: (Sandbox.Limits -> IO (Either String Sandbox.ImageHeader)) -> (Sandbox.PrepareOptions -> IO (Either String [Either String Sandbox.Prepared])) -> ImageLimits -> PrepareBox -> Bool -> [PreparedOutput] -> IO (Either String [Either String LB.ByteString])
+prepareWith readHeader prepare limits@ImageLimits {maxPixels} box square outputs = runExceptT $ do
+  header <- ExceptT $ readHeader $ headerLimits limits
+  zipWith encoded outputs <$> ExceptT (prepare $ options header)
   where
-    options =
+    options header =
       Sandbox.PrepareOptions
-        { Sandbox.prepareLimits = Sandbox.defaultLimits {Sandbox.memoryLimitMB = memoryLimitMB, Sandbox.timeoutMs = prepareTimeoutMs},
+        { Sandbox.prepareLimits = pixelLimits prepareNsPerPixel limits header,
           Sandbox.prepareMaxPixels = maxPixels,
           Sandbox.prepareBox = case box of
             DisplayBox -> Sandbox.HalvedWithin maxDisplaySide
@@ -135,13 +140,23 @@ preparedOne = \case
   Right _ -> Left "invalid prepared image"
   Left e -> Left e
 
-decodeOptions :: ImageLimits -> (Sandbox.ImageHeader -> Either String (Int, Int)) -> Sandbox.DecodeOptions
-decodeOptions limits outputSize =
+decodeOptions :: ImageLimits -> Sandbox.ImageHeader -> (Sandbox.ImageHeader -> Either String (Int, Int)) -> Sandbox.DecodeOptions
+decodeOptions limits header outputSize =
   Sandbox.DecodeOptions
-    { Sandbox.limits = Sandbox.defaultLimits {Sandbox.memoryLimitMB = memoryLimitMB limits},
+    { Sandbox.limits = pixelLimits decodeNsPerPixel limits header,
       Sandbox.maxPixels = maxPixels limits,
       Sandbox.outputSize = outputSize
     }
+
+headerLimits :: ImageLimits -> Sandbox.Limits
+headerLimits ImageLimits {memoryLimitMB} = Sandbox.defaultLimits {Sandbox.memoryLimitMB = memoryLimitMB, Sandbox.timeoutMs = baseTimeoutMs}
+
+pixelLimits :: Integer -> ImageLimits -> Sandbox.ImageHeader -> Sandbox.Limits
+pixelLimits nsPerPixel limits Sandbox.ImageHeader {Sandbox.width, Sandbox.height} =
+  (headerLimits limits) {Sandbox.timeoutMs = pixelTimeoutMs nsPerPixel limits (width, height)}
+
+pixelTimeoutMs :: Integer -> ImageLimits -> (Int, Int) -> Int
+pixelTimeoutMs nsPerPixel ImageLimits {maxPixels} (w, h) = baseTimeoutMs + fromInteger (min (toInteger maxPixels) (toInteger w * toInteger h) * nsPerPixel `div` 1000000)
 
 dctScaled :: Int -> Int -> Int
 dctScaled scale side = (side + scale - 1) `div` scale
@@ -163,7 +178,8 @@ tiffCameraRaw start tiff = "CR\2" `B.isPrefixOf` B.drop 8 start || any rawEntry 
 
 openDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)
 openDisplayImage limits box s = runExceptT $ do
-  frames <- ExceptT $ Sandbox.openFrames (decodeOptions limits $ Right . snd . plan) (fst . plan) s
+  header <- ExceptT $ Sandbox.readImageHeader (headerLimits limits) s
+  frames <- ExceptT $ Sandbox.openFrames (decodeOptions limits header $ Right . snd . plan) (fst . plan) s
   let Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount, Sandbox.loopCount} = Sandbox.framesHeader frames
       Sandbox.Metadata {Sandbox.iccProfile, Sandbox.exif} = Sandbox.framesMetadata frames
       orientation = exifOrientation exif
@@ -345,8 +361,14 @@ maxDisplaySide = 4320
 maxSharedSide :: Int
 maxSharedSide = 2000
 
-prepareTimeoutMs :: Int
-prepareTimeoutMs = 120000
+baseTimeoutMs :: Int
+baseTimeoutMs = 10000
+
+decodeNsPerPixel :: Integer
+decodeNsPerPixel = 2000
+
+prepareNsPerPixel :: Integer
+prepareNsPerPixel = 50000
 
 maxImagePixels :: Int
 maxImagePixels = 2 ^ (28 :: Int)

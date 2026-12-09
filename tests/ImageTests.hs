@@ -62,6 +62,7 @@ imageTests = do
     it "should fill 97-100% of the limit" testFill
     it "should raise JPEG quality when the image fits at its size" testFullSizeQuality
     it "should record the pictures prepared for sending and for profiles" testPreparedPictures
+    it "should set the deadline of a call from the picture's pixels" testDeadlineFromPixels
   describe "image preview" $ do
     it "should generate preview of an image file" $ testFilePreview $ CryptoFile "tests/fixtures/test.jpg" Nothing
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
@@ -277,6 +278,15 @@ testEncryptedFilePreview = withTempDirectory "tests/tmp" "image-preview" $ \dir 
   let f = CryptoFile (dir </> "test.jpg") (Just args)
   Right () <- runExceptT . CF.writeFile f . LB.fromStrict =<< B.readFile "tests/fixtures/test.jpg"
   testFilePreview f
+
+testDeadlineFromPixels :: IO ()
+testDeadlineFromPixels = do
+  pixelTimeoutMs prepareNsPerPixel pickedImageLimits (1, 1) `shouldBe` 10000
+  pixelTimeoutMs prepareNsPerPixel pickedImageLimits (4267, 3039) `shouldBe` 658370
+  pixelTimeoutMs prepareNsPerPixel pickedImageLimits (65535, 65535) `shouldBe` 13431772
+  pixelTimeoutMs prepareNsPerPixel receivedImageLimits (4320, 4320) `shouldBe` 943120
+  pixelTimeoutMs decodeNsPerPixel receivedImageLimits (4320, 4320) `shouldBe` 47324
+  pixelTimeoutMs decodeNsPerPixel receivedImageLimits (65535, 65535) `shouldBe` 47324
 
 testImagePreviewTimeLimit :: IO ()
 testImagePreviewTimeLimit = withTempDirectory "tests/tmp" "image-preview" $ \dir -> do
