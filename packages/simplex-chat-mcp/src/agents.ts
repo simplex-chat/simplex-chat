@@ -1,5 +1,5 @@
 import {join} from "path"
-import {AppendedLines} from "./claude-code"
+import {AppendedLines, QuotaLimit} from "./claude-code"
 import {firstLine, liveLineMs, shortened, small, utcMinutes, viewName} from "./messages"
 import type {AgentStart, Step, TaskEnd, TaskStatus, WorkflowRun} from "./protocol"
 
@@ -47,6 +47,7 @@ export type Agent = Live & AgentStart & {
   open: Map<string, string>
   last?: string
   tokens?: number
+  limit?: QuotaLimit
   result?: string
   alerted?: true
 } & ({role: "subagent" | "named"; run: Run} | {role: "teammate"; run: Run | Idle})
@@ -71,6 +72,7 @@ export interface Workflow extends Live {
   journal: Map<string, JournalEntry>
   phases: string[]
   tokens: Map<string, number>
+  limits: Map<string, QuotaLimit>
   counted: Set<string>
   lines: AppendedLines
   run: Run
@@ -118,7 +120,7 @@ export class Agents {
   }
 
   workflow({toolUse, name, folder}: WorkflowRun, now: number): Workflow {
-    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), counted: new Set(), lines: new AppendedLines(), edits: Promise.resolve(), sent: "", sentAt: -Infinity, postedAt: now, run: {state: "working"}}
+    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), limits: new Map(), counted: new Set(), lines: new AppendedLines(), edits: Promise.resolve(), sent: "", sentAt: -Infinity, postedAt: now, run: {state: "working"}}
     this.add(workflow)
     return workflow
   }
