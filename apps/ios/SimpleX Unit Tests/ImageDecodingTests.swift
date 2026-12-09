@@ -885,7 +885,7 @@ final class ImageDecodingTests: XCTestCase {
             budgets.append(memoryMB)
             return #"{"error":{"prepareError":"image is too large"}}"#
         }
-        XCTAssertNil(saveSharedImage(fixtureURL("test.jpg"), maxSize: 1024, previewMaxSize: 14000, memoryMB: 4))
+        guard case .tooLarge? = saveSharedImage(fixtureURL("test.jpg"), maxSize: 1024, previewMaxSize: 14000, memoryMB: 4) else { return XCTFail("too large") }
         XCTAssertEqual(budgets, [4])
         XCTAssertEqual(images.requests, [])
     }

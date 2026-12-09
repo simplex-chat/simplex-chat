@@ -480,6 +480,7 @@ public struct PreparedImage: Equatable {
 public enum ImagePreparation: Equatable {
     case prepared(PreparedImage)
     case unsupported
+    case tooLarge
     case refused
 }
 
@@ -491,7 +492,11 @@ public func prepareImageFile(_ url: URL, share: Bool, previewMaxSize: Int64, mem
         return .prepared(PreparedImage(data: data, preview: preview))
     case let .error(error)?:
         logger.error("prepareImageFile error: \(error)")
-        return error == "unsupported image format" ? .unsupported : .refused
+        return switch error {
+        case "unsupported image format": .unsupported
+        case "image is too large", "image file is too large", "out of memory", "Memory limit exceeded": .tooLarge
+        default: .refused
+        }
     case nil:
         return .refused
     }
@@ -510,6 +515,7 @@ public func savePreparedImage(_ data: Data) -> CryptoFile? {
 public enum SharedImage {
     case picture(String, CryptoFile)
     case file(CryptoFile)
+    case tooLarge
 }
 
 public func saveSharedImage(_ url: URL, maxSize: Int64, previewMaxSize: Int64, memoryMB: Int32) -> SharedImage? {
@@ -520,6 +526,7 @@ public func saveSharedImage(_ url: URL, maxSize: Int64, previewMaxSize: Int64, m
     if !(ImageFileType.gif.matches(start) || ImageFileType.webp.matches(start)) {
         switch prepareImageFile(url, share: true, previewMaxSize: previewMaxSize, memoryMB: memoryMB) {
         case let .prepared(prepared): return sharedPicture(prepared)
+        case .tooLarge: return .tooLarge
         case .refused: return nil
         case .unsupported: break
         }
@@ -537,8 +544,12 @@ public func saveSharedImage(_ url: URL, maxSize: Int64, previewMaxSize: Int64, m
         case .refused: return nil
         }
     }
-    guard still, case let .prepared(prepared) = prepareImageFile(url, share: true, previewMaxSize: previewMaxSize, memoryMB: memoryMB) else { return saved }
-    return sharedPicture(prepared)
+    guard still else { return saved }
+    return switch prepareImageFile(url, share: true, previewMaxSize: previewMaxSize, memoryMB: memoryMB) {
+    case let .prepared(prepared): sharedPicture(prepared)
+    case .tooLarge: .tooLarge
+    case .unsupported, .refused: nil
+    }
 }
 
 private func sharedPicture(_ prepared: PreparedImage) -> SharedImage? {

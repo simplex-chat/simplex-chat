@@ -34,6 +34,7 @@ class ShareModel: ObservableObject {
     @Published var errorAlert: ErrorAlert?
     @Published var hasSimplexLink = false
     @Published var alertRequiresPassword = false
+    @Published var pictureAsFile: SharedContent?
     var networkTimeout = CFAbsoluteTimeGetCurrent()
 
     enum BottomBar {
@@ -117,13 +118,33 @@ class ShareModel: ObservableObject {
                                 self.bottomBar = .sendButton
                                 if case let .text(string) = chatItemContent { comment = string }
                             }
-                        case let .failure(errorAlert):
+                        case let .failure(.alert(errorAlert)):
                             await MainActor.run { self.errorAlert = errorAlert }
+                        case let .failure(.pictureTooLarge(file)):
+                            await MainActor.run {
+                                self.pictureAsFile = file
+                                self.errorAlert = ErrorAlert(
+                                    title: "Picture is too large",
+                                    message: "It is too large to prepare here. You can send it as a picture from SimpleX."
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    func sendPictureAsFile() {
+        sharedContent = pictureAsFile
+        pictureAsFile = nil
+        bottomBar = .sendButton
+    }
+
+    func cancelPictureAsFile() {
+        if let file = pictureAsFile?.cryptoFile { removeFile(file.filePath) }
+        pictureAsFile = nil
+        completion()
     }
 
     func loadChats(_ user: User) async {
@@ -422,7 +443,12 @@ enum SharedContent {
     }
 }
 
-fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile) async -> Result<SharedContent, ErrorAlert> {
+fileprivate enum ShareFailure: Error {
+    case alert(ErrorAlert)
+    case pictureTooLarge(SharedContent)
+}
+
+fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile) async -> Result<SharedContent, ShareFailure> {
     if let type = firstMatching(of: [.image, .movie, .fileURL, .url, .text]) {
         switch type {
             // Prepare Image message
@@ -432,9 +458,14 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
                 return .success(.image(preview: preview, cryptoFile: cryptoFile))
             case let .file(cryptoFile)?:
                 return .success(.data(cryptoFile: cryptoFile))
+            case .tooLarge?:
+                return switch await sharedFile() {
+                case let .success(file): .failure(.pictureTooLarge(file))
+                case let .failure(alert): .failure(.alert(alert))
+                }
             case nil: ()
             }
-            return .failure(ErrorAlert("Error preparing message"))
+            return .failure(.alert(ErrorAlert("Error preparing message")))
 
         // Prepare Movie message
         case .movie:
@@ -445,26 +476,11 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
                let cryptoFile = moveTempFileFromURL(trancodedUrl) {
                 try? FileManager.default.removeItem(at: trancodedUrl)
                 return .success(.movie(preview: preview, duration: duration, cryptoFile: cryptoFile))
-            } else { return .failure(ErrorAlert("Error preparing message")) }
+            } else { return .failure(.alert(ErrorAlert("Error preparing message"))) }
 
         // Prepare Data message
         case .fileURL:
-            if let url = try? await inPlaceUrl(type: .data) {
-                let size = Int64(fileSize(url) ?? 0)
-                let maxSize = getMaxFileSize(.xftp, senderProfile)
-                if size > maxSize {
-                    return .failure(
-                        ErrorAlert(
-                            title: "Large file!",
-                            message: LocalizedStringKey(largeFileMessage(size, badgeIssue: expiredBadgeReason(size, senderProfile)))
-                        )
-                    )
-                }
-                if let file = saveFileFromURL(url) {
-                    return .success(.data(cryptoFile: file))
-                }
-            }
-            return .failure(ErrorAlert("Error preparing file"))
+            return await sharedFile().mapError(ShareFailure.alert)
 
         // Prepare Link message
         case .url:
@@ -476,17 +492,36 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
                     content = .text(string: url.absoluteString)
                 }
                 return .success(content)
-            } else { return .failure(ErrorAlert("Error preparing message")) }
+            } else { return .failure(.alert(ErrorAlert("Error preparing message"))) }
 
         // Prepare Text message
         case .text:
             return if let text = try? await ip.loadItem(forTypeIdentifier: type.identifier) as? String {
                 .success(.text(string: text))
-            } else { .failure(ErrorAlert("Error preparing message")) }
-        default: return .failure(ErrorAlert("Unsupported format"))
+            } else { .failure(.alert(ErrorAlert("Error preparing message"))) }
+        default: return .failure(.alert(ErrorAlert("Unsupported format")))
         }
     } else {
-        return .failure(ErrorAlert("Unsupported format"))
+        return .failure(.alert(ErrorAlert("Unsupported format")))
+    }
+
+    func sharedFile() async -> Result<SharedContent, ErrorAlert> {
+        if let url = try? await inPlaceUrl(type: .data) {
+            let size = Int64(fileSize(url) ?? 0)
+            let maxSize = getMaxFileSize(.xftp, senderProfile)
+            if size > maxSize {
+                return .failure(
+                    ErrorAlert(
+                        title: "Large file!",
+                        message: LocalizedStringKey(largeFileMessage(size, badgeIssue: expiredBadgeReason(size, senderProfile)))
+                    )
+                )
+            }
+            if let file = saveFileFromURL(url) {
+                return .success(.data(cryptoFile: file))
+            }
+        }
+        return .failure(ErrorAlert("Error preparing file"))
     }
 
 

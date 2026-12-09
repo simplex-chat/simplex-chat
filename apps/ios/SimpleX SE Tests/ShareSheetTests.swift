@@ -45,6 +45,28 @@ final class ShareSheetTests: XCTestCase {
         try? await waitFor { Set(self.pictures.requests) == rowPictures }
         XCTAssertEqual(Set(pictures.requests), rowPictures)
     }
+
+    @MainActor
+    func testPictureTooLargeIsSentAsFileOrCancelled() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let fileName = "too-large.jpg"
+        try Data([0xFF, 0xD8, 0xFF]).write(to: getAppFilePath(fileName))
+        defer { try? FileManager.default.removeItem(at: getAppFilePath(fileName)) }
+        let model = ShareModel()
+        model.pictureAsFile = .data(cryptoFile: CryptoFile.plain(fileName))
+        model.sendPictureAsFile()
+        guard case let .data(file)? = model.sharedContent else { return XCTFail("file") }
+        XCTAssertEqual(file.filePath, fileName)
+        XCTAssertNil(model.pictureAsFile)
+        XCTAssertFalse(model.bottomBar.isLoading)
+        var completed = false
+        model.completion = { completed = true }
+        model.pictureAsFile = .data(cryptoFile: CryptoFile.plain(fileName))
+        model.cancelPictureAsFile()
+        XCTAssertTrue(completed)
+        XCTAssertNil(model.pictureAsFile)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: getAppFilePath(fileName).path))
+    }
 }
 
 private final class OpenedPictures {

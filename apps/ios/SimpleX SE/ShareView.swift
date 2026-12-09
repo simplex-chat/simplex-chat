@@ -76,6 +76,9 @@ struct ShareView: View {
                     password = String()
                 }
                 Button("Cancel", role: .cancel) { model.completion() }
+            } else if model.pictureAsFile != nil {
+                Button("Send as file") { model.sendPictureAsFile() }
+                Button("Cancel", role: .cancel) { model.cancelPictureAsFile() }
             } else {
                 Button("Ok") { model.completion() }
             }

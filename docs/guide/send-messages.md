@@ -46,6 +46,9 @@ On iOS you can also paste images from the clipboard.
 
 On iOS and Android, you can also share images, videos and files to a chat from
 other apps, with their share button.
+On iOS, an image too large to prepare in the share sheet shows "Picture is too
+large", with "Send as file" and "Cancel"; you can send it as a picture from the
+SimpleX app.
 
 On desktop, you can also paste images and files, or drag them into the chat.
 
