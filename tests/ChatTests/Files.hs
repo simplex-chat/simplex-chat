@@ -96,6 +96,7 @@ chatFileTests = do
     it "cancel receiving file, repeat receive" testXFTPCancelRcvRepeat
     it "receiving file from unknown relays resets it, the event has the previous item" testXFTPRcvRelaysNotApproved
     it "should accept file automatically with CLI option" testAutoAcceptFile
+    it "auto-accepted file recorded for the apps" testAutoAcceptRecording
     it "should prohibit file transfers in groups based on preference" testProhibitFiles
   describe "file transfer over XFTP without chat items" $ do
     it "send and receive small standalone file" testXFTPStandaloneSmall
@@ -1598,6 +1599,25 @@ testAutoAcceptFile =
     (bob </)
   where
     opts = (testOpts :: ChatOpts) {autoAcceptFileSize = 200000}
+
+testAutoAcceptRecording :: HasCallStack => TestParams -> IO ()
+testAutoAcceptRecording ps = do
+  events <- newTVarIO []
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordUpdateEvent events evt}} testOpts {autoAcceptFileSize = 200000, markRead = False} "bob" bobProfile $ \bob ->
+      withXFTPServer ps $ do
+        connectUsers alice bob
+        bob ##> ("/_files_folder " <> tmpFile ps "bob_files")
+        bob <## "ok"
+        eventsFixture "files/auto-accepted" events $ do
+          alice #> "/f @bob ./tests/fixtures/test.jpg"
+          alice <## "use /fc 1 to cancel sending"
+          alice <## "completed uploading file 1 (test.jpg) for bob"
+          bob <# "alice> sends file test.jpg (136.5 KiB / 139737 bytes)"
+          bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+          bob <## "saving file 1 from alice to test.jpg"
+          bob <## "started receiving file 1 (test.jpg) from alice"
+          bob <## "completed receiving file 1 (test.jpg) from alice"
 
 testProhibitFiles :: HasCallStack => TestParams -> IO ()
 testProhibitFiles =
