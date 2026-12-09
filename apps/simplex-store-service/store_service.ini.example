@@ -31,6 +31,10 @@ webhook_secret = replace-me
 expiry_minutes = 60
 speed_policy = MediumSpeed
 payment_tolerance = 0.5
+; the Bitcoin Core JSON-RPC endpoint that reads the payers of a paid invoice for the sanctions screening; all three or none
+; node_rpc_url = https://btcpay.example.org/node-rpc
+; node_rpc_user = replace-me
+; node_rpc_password = replace-me
 
 ; badge orders' Stripe account; omit this whole section to disable card payments for badges (the browser shows the provider-unavailable screen)
 [stripe]
@@ -156,6 +160,9 @@ idle_seconds = 60
 ;expiry_minutes = 60
 ;speed_policy = MediumSpeed
 ;payment_tolerance = 0.5
+;node_rpc_url = https://btcpay.example.org/node-rpc
+;node_rpc_user = replace-me
+;node_rpc_password = replace-me
 ;
 ;[names_stripe]
 ;secret_key = rk_test_replace-me
@@ -191,6 +198,12 @@ idle_seconds = 60
 ; the most wei per gas any transaction may pay (5 gwei), and never more than 0.01 ETH in all; a
 ; transaction that needs more waits
 ;max_fee_per_gas = 5000000000
+
+; the hashes of the wallet addresses on the SECO, OFAC and UK sanctions lists, which a timer on the
+; server writes; read at startup and within 5 minutes of each change. A name order whose owner is
+; listed is answered 403 address_refused before any invoice. Unset, no address is screened
+;[sanctions]
+;addresses_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt
 
 ; the lowest level of the lines printed: trace, debug, info, note, warn or error. The service's
 ; routine lines are note, so warn and error hide them, the group's join link included. The level

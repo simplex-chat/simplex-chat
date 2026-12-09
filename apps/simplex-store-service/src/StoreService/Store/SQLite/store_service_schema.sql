@@ -21,7 +21,11 @@ CREATE TABLE sx_badge_service_invoices(
   updated_at TEXT NOT NULL
   ,
   product TEXT NOT NULL DEFAULT 'badge',
-  provider_ref TEXT NOT NULL DEFAULT ''
+  provider_ref TEXT NOT NULL DEFAULT '',
+  screening_since TEXT,
+  screened_at TEXT,
+  sanctions_read_at TEXT,
+  held_for TEXT
 ) STRICT;
 CREATE TABLE sx_badge_service_payments(
   payment_id TEXT NOT NULL PRIMARY KEY,
@@ -222,6 +226,7 @@ CREATE TABLE sx_badge_service_name_registrations(
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   tester_opens_at TEXT,
+  sanctions_read_at TEXT,
   UNIQUE(registration_id)
 ) STRICT;
 CREATE TABLE sx_badge_service_name_balances(
@@ -430,3 +435,6 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON sx_bad
   'unpaid',
   'waiting'
 );
+CREATE INDEX sx_badge_service_idx_invoices_screening ON sx_badge_service_invoices(
+  screening_since
+) WHERE screening_since IS NOT NULL AND screened_at IS NULL;

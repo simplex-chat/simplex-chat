@@ -4293,29 +4293,29 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
         }
     }
 
-    public var hasHeaderAboveQuote: Bool {
-        isReport || meta.itemDeleted != nil || meta.isLive
+    public func hasHeaderAboveQuote(layout: ChatLayout) -> Bool {
+        isReport || meta.itemDeleted != nil || (layout != .terminal && meta.isLive)
     }
 
-    public var hasQuoteOrHeader: Bool {
-        quotedItem != nil || meta.itemForwarded != nil || hasHeaderAboveQuote
+    public func hasQuoteOrHeader(layout: ChatLayout) -> Bool {
+        quotedItem != nil || meta.itemForwarded != nil || hasHeaderAboveQuote(layout: layout)
     }
 
-    public var textAtItemTop: Bool {
+    public func textAtItemTop(layout: ChatLayout) -> Bool {
         let textContent = switch content.msgContent {
         case .text: true
         case .unknown: file == nil
         default: false
         }
-        return textContent && !hasQuoteOrHeader
+        return textContent && !hasQuoteOrHeader(layout: layout)
     }
 
     public var startsWithHeading: Bool {
         if case .heading = markdownBlocks?.first { true } else { false }
     }
 
-    public var isOneLine: Bool {
-        textAtItemTop && markdownBlocks == nil && !content.text.contains(where: \.isNewline)
+    public func isOneLine(layout: ChatLayout) -> Bool {
+        textAtItemTop(layout: layout) && markdownBlocks == nil && !content.text.contains(where: \.isNewline)
     }
 
     public static func getSample (_ id: Int64, _ dir: CIDirection, _ ts: Date, _ text: String, _ status: CIStatus = .sndNew, quotedItem: CIQuote? = nil, file: CIFile? = nil, itemDeleted: CIDeleted? = nil, itemEdited: Bool = false, itemLive: Bool = false, deletable: Bool = true, editable: Bool = true, priority: Int? = nil) -> ChatItem {
@@ -4703,7 +4703,7 @@ public enum CIStatus: Decodable, Hashable {
         }
     }
 
-    public func statusIcon(_ metaColor: Color, _ paleMetaColor: Color, _ primaryColor: Color = .accentColor) -> (Image, Color)? {
+    public func statusIcon(_ metaColor: Color, _ paleMetaColor: Color, _ primaryColor: Color = .accentColor, highPriority: Bool) -> (Image, Color)? {
         switch self {
         case .sndNew: nil
         case let .sndSent(sndProgress):
@@ -4716,8 +4716,8 @@ public enum CIStatus: Decodable, Hashable {
         case .sndErrorAuth: (Image(systemName: "multiply"), .red)
         case .sndError: (Image(systemName: "multiply"), .red)
         case .sndWarning: (Image(systemName: "exclamationmark.triangle.fill"), .orange)
-        case .rcvNew: (Image(systemName: "circlebadge.fill"), primaryColor)
-        case .rcvRead: nil
+        case .rcvNew: (Image(systemName: highPriority ? "bell.fill" : "circlebadge.fill"), primaryColor)
+        case .rcvRead: highPriority ? (Image(systemName: "bell.fill"), metaColor) : nil
         case .invalid: (Image(systemName: "questionmark"), metaColor)
         }
     }

@@ -95,7 +95,9 @@ foundOrder NameRegistrationOrder {nrId, nrPayment, nrPhase, nrCreatedAt, nrLabel
   FoundOrder
     { registrationId = nrId,
       invoiceId = paymentInvoice nrPayment,
-      phase = namePhase nrPhase,
+      phase = case namePhase nrPhase of
+        PHeld -> PScreening
+        other -> other,
       createdAt = nrCreatedAt,
       labelHash = Hex32 lh,
       sealed = nrSealed

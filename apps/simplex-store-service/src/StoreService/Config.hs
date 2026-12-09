@@ -7,6 +7,7 @@
 module StoreService.Config
   ( ListenerConfig (..),
     BTCPayConfig (..),
+    NodeConfig (..),
     StripeConfig (..),
     SpeedPolicy (..),
     PollConfig (..),
@@ -112,6 +113,7 @@ data BTCPayConfig = BTCPayConfig
     bExpiryMinutes :: Int,
     bSpeedPolicy :: SpeedPolicy,
     bPaymentTolerance :: Double,
+    bNode :: Maybe NodeConfig,
     bTimeoutMicros :: Int,
     bCheckoutTimeoutMicros :: Int
   }
@@ -120,6 +122,12 @@ data BTCPayConfig = BTCPayConfig
 -- Hand-written to keep the api key and webhook secret out of logs.
 instance Show BTCPayConfig where
   show BTCPayConfig {bHost, bStoreId} = "btcpay " <> T.unpack bHost <> " store " <> T.unpack bStoreId
+
+data NodeConfig = NodeConfig {ncUrl :: Text, ncUser :: Text, ncPassword :: Text}
+  deriving (Eq)
+
+instance Show NodeConfig where
+  show NodeConfig {ncUrl, ncUser} = "bitcoin node " <> T.unpack ncUrl <> " user " <> T.unpack ncUser
 
 data StripeConfig = StripeConfig
   { sSecretKey :: Text,
@@ -224,6 +232,7 @@ data ServiceConfig = ServiceConfig
     group :: Maybe GroupConfig,
     serviceLogLevel :: LogLevel,
     names :: Maybe NamesConfig,
+    sanctionsFile :: Maybe FilePath,
     -- Local testing only; anyone who can reach the service can mint badges with any well-formed receipt.
     devAcceptUnverifiedStoreReceipts :: Bool,
     -- Local testing only; every issue request for a subscription asks its store and banks the months it charges.
@@ -400,7 +409,7 @@ readServiceConfig path =
         let (sales, ignored) = partition salesKey (unknownKeys written)
             cfg
               | null sales = parseConfig now $ M.fromList $ map (fmap M.fromList) written
-              | otherwise = Left ("nothing reads " <> T.unpack (T.intercalate ", " sales) <> ", and a mistyped [names] or [chain] setting would change what is sold: correct or remove it")
+              | otherwise = Left ("nothing reads " <> T.unpack (T.intercalate ", " sales) <> ", and a mistyped [names], [chain] or [sanctions] setting would change what is sold: correct or remove it")
         mapM_ (\k -> logWarn (T.pack path <> ": nothing reads " <> k <> ", so it was ignored")) ignored
         forM_ (eitherToMaybe cfg >>= names) $ \NamesConfig {nCommunity} ->
           logNote ("names: " <> tshow (M.size nCommunity) <> " community names loaded")
@@ -441,16 +450,17 @@ knownSettings =
     ("names", ["tld", "years", "term_start", "term_slack_seconds", "reveal_margin_seconds", "max_dry_run_failures", "max_sent_failures", "codes_only", "record_edits_per_year", "min_price_cents_per_year", "unavailable_file"] <> saleKeys),
     ("names_btcpay", btcpayKeys),
     ("names_stripe", stripeKeys),
+    ("sanctions", ["addresses_file"]),
     ("chain", ["rpc_url", "chain_id", "controller", "sponsor", "base_registrar", "resolver", "service_key", "confirmations", "gas_limit_cap", "max_fee_per_gas"])
   ]
 
 btcpayKeys, stripeKeys :: [Text]
-btcpayKeys = ["host", "api_key", "store_id", "webhook_secret", "expiry_minutes", "speed_policy", "payment_tolerance"]
+btcpayKeys = ["host", "api_key", "store_id", "webhook_secret", "expiry_minutes", "speed_policy", "payment_tolerance", "node_rpc_url", "node_rpc_user", "node_rpc_password"]
 stripeKeys = ["secret_key", "publishable_key", "webhook_secret", "session_minutes"]
 
--- | A mistyped [names] or [chain] setting, such as codes_only, would change what is sold, so it is refused rather than ignored.
+-- | A mistyped [names], [chain] or [sanctions] setting, such as codes_only, would change what is sold, so it is refused rather than ignored.
 salesKey :: Text -> Bool
-salesKey k = any (`T.isPrefixOf` k) ["names.", "chain."]
+salesKey k = any (`T.isPrefixOf` k) ["names.", "chain.", "sanctions."]
 
 unknownKeys :: [(Text, [(Text, Text)])] -> [Text]
 unknownKeys written = beforeAnySection <> unknownSections <> settings
@@ -525,6 +535,7 @@ parseConfig now ini = do
         group = grp,
         serviceLogLevel,
         names = nms,
+        sanctionsFile = T.unpack <$> present "sanctions" "addresses_file",
         devAcceptUnverifiedStoreReceipts = devUnverifiedReceipts,
         devCheckStoreDuringCoverage,
         devCreditTestPurchases
@@ -599,7 +610,14 @@ parseConfig now ini = do
           bExpiryMinutes <- num s "expiry_minutes" 1 maxBound defaultExpiryMinutes
           bSpeedPolicy <- speedPolicy s
           bPaymentTolerance <- tolerance s
-          pure (Just BTCPayConfig {bHost, bApiKey, bStoreId, bWebhookSecret, bExpiryMinutes, bSpeedPolicy, bPaymentTolerance, bTimeoutMicros = providerTimeoutMicros, bCheckoutTimeoutMicros = providerCheckoutTimeoutMicros})
+          bNode <- nodeSettings s
+          pure (Just BTCPayConfig {bHost, bApiKey, bStoreId, bWebhookSecret, bExpiryMinutes, bSpeedPolicy, bPaymentTolerance, bNode, bTimeoutMicros = providerTimeoutMicros, bCheckoutTimeoutMicros = providerCheckoutTimeoutMicros})
+    nodeSettings s = case (present s "node_rpc_url", present s "node_rpc_user", present s "node_rpc_password") of
+      (Nothing, Nothing, Nothing) -> Right Nothing
+      (Just url, Just ncUser, Just ncPassword) -> case httpUrl url of
+        Just req | HTTP.secure req || onLoopback req -> Right (Just NodeConfig {ncUrl = url, ncUser, ncPassword})
+        _ -> Left (T.unpack s <> ".node_rpc_url must be an https URL, or http to a node on loopback: 127.0.0.1, ::1 or localhost")
+      _ -> Left (T.unpack s <> ".node_rpc_url, node_rpc_user and node_rpc_password are set together or not at all")
     speedPolicy s = case look s "speed_policy" of
       Nothing -> Right MediumSpeed
       Just v -> case textDecode (T.strip v) of

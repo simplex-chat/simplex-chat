@@ -1,12 +1,16 @@
 package chat.simplex.common.views.helpers
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -36,6 +40,16 @@ fun Modifier.badgeLayout() =
       placeable.place((width - placeable.width) / 2, 0)
     }
   }
+
+@Composable
+fun Modifier.unfocusableWhile(hidden: Boolean): Modifier {
+  val focusManager = LocalFocusManager.current
+  val hasFocus = remember { mutableStateOf(false) }
+  LaunchedEffect(hidden) { if (hidden && hasFocus.value) focusManager.clearFocus() }
+  return onFocusChanged { hasFocus.value = it.hasFocus }
+    .focusProperties { onEnter = { if (hidden) cancelFocusChange() } }
+    .focusGroup()
+}
 
 @Composable
 fun SwipeToDismissModifier(

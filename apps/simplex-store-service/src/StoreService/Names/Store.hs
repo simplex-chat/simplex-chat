@@ -223,6 +223,8 @@ data NamePhase
   | PTaken
   | PFailed
   | PEnded
+  | PScreening
+  | PHeld
   deriving (Eq, Show, Enum, Bounded)
 
 instance TextEncoding NamePhase where
@@ -238,6 +240,8 @@ instance TextEncoding NamePhase where
     PTaken -> "taken"
     PFailed -> "failed"
     PEnded -> "ended"
+    PScreening -> "screening"
+    PHeld -> "held"
   textDecode = \case
     "waiting" -> Just PWaiting
     "unpaid" -> Just PUnpaid
@@ -250,6 +254,8 @@ instance TextEncoding NamePhase where
     "taken" -> Just PTaken
     "failed" -> Just PFailed
     "ended" -> Just PEnded
+    "screening" -> Just PScreening
+    "held" -> Just PHeld
     _ -> Nothing
 
 instance FromField NamePhase where fromField = fromTextField_ textDecode
@@ -298,6 +304,8 @@ data OrderPhase
   | OTaken UTCTime
   | OFailed UTCTime FailReason
   | OEnded
+  | OScreening
+  | OHeld
   deriving (Eq, Show)
 
 namePhase :: OrderPhase -> NamePhase
@@ -313,6 +321,8 @@ namePhase = \case
   OTaken _ -> PTaken
   OFailed {} -> PFailed
   OEnded {} -> PEnded
+  OScreening -> PScreening
+  OHeld -> PHeld
 
 phaseCommit :: OrderPhase -> Maybe Commit
 phaseCommit = \case
@@ -405,7 +415,8 @@ data NewRegistration = NewRegistration
     nrgOrder :: OrderFields,
     nrgReveal :: NameReveal,
     nrgYears :: Int,
-    nrgOrderHash :: OrderHash
+    nrgOrderHash :: OrderHash,
+    nrgListsAt :: Maybe UTCTime
   }
 
 -- | The invoice row is inserted by the caller, in the same transaction and before the registration.
@@ -797,9 +808,9 @@ createWaitingRegistration db new method price testerOpens =
   insertRegistration db new PWaiting price (Just method) Nothing (methodDisputeDays method) testerOpens
 
 rechooseWaiting :: DB.Connection -> NameRegistrationOrder -> NewRegistration -> ServicePaymentMethod -> UTCTime -> IO VersionWrite
-rechooseWaiting db r@NameRegistrationOrder {nrId = RegistrationId rid} NewRegistration {nrgOrder, nrgReveal, nrgOrderHash} method now =
+rechooseWaiting db r@NameRegistrationOrder {nrId = RegistrationId rid} NewRegistration {nrgOrder, nrgReveal, nrgOrderHash, nrgListsAt} method now =
   updateRegistration db r {nrDuration = ofDuration, nrCommitment = ofCommitment, nrSealed = ofSealed, nrReveal = Just nrgReveal} now >>= \case
-    w@(Written _) -> w <$ DB.execute db (mkQuery "UPDATE @name_registrations SET method = ?, dispute_days = ?, order_hash = ? WHERE registration_id = ?") (method, unDisputeDays $ methodDisputeDays method, nrgOrderHash, rid)
+    w@(Written _) -> w <$ DB.execute db (mkQuery "UPDATE @name_registrations SET method = ?, dispute_days = ?, order_hash = ?, sanctions_read_at = ? WHERE registration_id = ?") (method, unDisputeDays $ methodDisputeDays method, nrgOrderHash, nrgListsAt, rid)
     w -> pure w
   where
     OrderFields {ofDuration, ofCommitment, ofSealed} = nrgOrder
@@ -828,7 +839,7 @@ createCodeRegistration db new@NewRegistration {nrgId = regId} PrepaidCode {pcId}
 
 -- | False when the registration would be a second live one for its commitment, or for its owner and label hash.
 insertRegistration :: DB.Connection -> NewRegistration -> NamePhase -> USDCents -> Maybe ServicePaymentMethod -> Maybe CodeId -> DisputeDays -> Maybe UTCTime -> UTCTime -> IO Bool
-insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal, nrgYears, nrgOrderHash} phase price method codeId days testerOpens now =
+insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal, nrgYears, nrgOrderHash, nrgListsAt} phase price method codeId days testerOpens now =
   (> 0)
     <$> executeChanging
       db
@@ -836,15 +847,15 @@ insertRegistration db NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrg
           [sql|
         INSERT INTO @name_registrations
           (registration_id, version, label_hash, length, duration, owner, commitment, sealed, phase, years,
-           price, method, name_prepaid_code_id, dispute_days, live, order_hash, created_at, updated_at, agreed_terms, settled_at, selected_at, read_at, tester_opens_at,
+           price, method, name_prepaid_code_id, dispute_days, live, order_hash, created_at, updated_at, agreed_terms, settled_at, selected_at, read_at, tester_opens_at, sanctions_read_at,
            label, secret, contact_link, channel_link, intent_nonce, intent_deadline, intent_signature, accept_terms, accept_nonce, accept_signature)
-        VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?)
+        VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT DO NOTHING
       |]
       )
       ( (rid, initialVersion, ofLabelHash, nameLengthInt ofLength, int64 ofDuration, nrgOwner, ofCommitment, ofSealed, phase, nrgYears)
           :. (price, method, codeId, unDisputeDays days, BI True, nrgOrderHash, now, now)
-          :. (ofAgreedTerms, placedAt, placedAt, now, testerOpens)
+          :. (ofAgreedTerms, placedAt, placedAt, now, testerOpens, nrgListsAt)
           :. revealRow (Just nrgReveal)
       )
   where
@@ -921,6 +932,8 @@ toRegistration
         (Just at, Just reason) -> fitting (OFailed at reason) (noCommit && noRegistered && noTaken && noClose)
         _ -> Left $ "name_registrations failed without failed_at or fail_reason: " <> rid
       PEnded -> fitting OEnded (noCommit && noRegistered && noTaken && noFailure && noClose)
+      PScreening -> fitting OScreening (noCommit && noRegistered && noTaken && noFailure && noClose)
+      PHeld -> fitting OHeld (noCommit && noRegistered && noTaken && noFailure && noClose)
     nrPayment <- case (method_, invoiceId_, codeId_) of
       (Just m, Nothing, Nothing) | phase `elem` [PWaiting, PClosed] -> Right $ OPAwaiting m
       (Just m, Just invId, Nothing) -> Right $ OPInvoice m (InvoiceId invId)
@@ -1044,6 +1057,8 @@ orderLive NameRegistrationOrder {nrPhase} = case nrPhase of
   OTaken _ -> False
   ORegistered {} -> False
   OEnded {} -> False
+  OScreening -> True
+  OHeld -> False
 
 -- | Writes every changeable field of a registration read at its nrVersion, unless it changed since, with live as orderLive decides.
 -- A closed order is never made live again, and a write that would make the order meet another live one changes nothing.
@@ -1097,9 +1112,9 @@ updateRegistration db r now = do
         [(version, BI storedLive, storedPhase)] | version == nrVersion -> pure $ if storedLive || storedPhase == PTaken then LiveOrderExists else NotLive
         _ -> pure VersionChanged
 
-queueSettled :: DB.Connection -> NameRegistrationOrder -> UTCTime -> IO (Maybe VersionWrite)
-queueSettled db r now =
-  withSavepoint db "queue_settled" (updateRegistration db r {nrPhase = OQueued} now) >>= \case
+queueSettled :: DB.Connection -> NameRegistrationOrder -> OrderPhase -> UTCTime -> IO (Maybe VersionWrite)
+queueSettled db r phase now =
+  withSavepoint db "queue_settled" (updateRegistration db r {nrPhase = phase} now) >>= \case
     Right w -> pure $ Just w
     Left e
       | heldLabelRefused e -> pure Nothing
@@ -1248,11 +1263,11 @@ openInvoicesOfHeldName db (RegistrationId rid) =
         JOIN @name_registrations o ON o.label_hash = r.label_hash AND o.registration_id <> r.registration_id
         JOIN @name_invoices ni ON ni.registration_id = o.registration_id
         JOIN @invoices i ON i.invoice_id = ni.invoice_id
-        WHERE r.registration_id = ? AND r.phase IN (?,?,?,?) AND o.phase = ? AND i.status = ?
+        WHERE r.registration_id = ? AND r.phase IN (?,?,?,?,?) AND o.phase = ? AND i.status = ?
         ORDER BY i.created_at, i.invoice_id
       |]
       )
-      (rid, PQueued, PCommitting, PCommitted, PRegistering, PUnpaid, ISOpen)
+      (rid, PScreening, PQueued, PCommitting, PCommitted, PRegistering, PUnpaid, ISOpen)
 
 waitingOfHeldName :: DB.Connection -> RegistrationId -> IO [RegistrationId]
 waitingOfHeldName db (RegistrationId rid) =
@@ -1264,11 +1279,11 @@ waitingOfHeldName db (RegistrationId rid) =
         SELECT o.registration_id
         FROM @name_registrations r
         JOIN @name_registrations o ON o.label_hash = r.label_hash AND o.registration_id <> r.registration_id
-        WHERE r.registration_id = ? AND r.phase IN (?,?,?,?) AND o.phase = ?
+        WHERE r.registration_id = ? AND r.phase IN (?,?,?,?,?) AND o.phase = ?
         ORDER BY o.created_at, o.registration_id
       |]
       )
-      (rid, PQueued, PCommitting, PCommitted, PRegistering, PWaiting)
+      (rid, PScreening, PQueued, PCommitting, PCommitted, PRegistering, PWaiting)
 
 -- | The registrations a worker moves on, oldest first, by id alone, so a row that does not decode stops only its own worker.
 activeRegistrations :: DB.Connection -> IO [RegistrationId]
