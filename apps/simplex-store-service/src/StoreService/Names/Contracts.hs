@@ -226,7 +226,7 @@ textRecordAt ct tag node key = callAt ct tag (resolver ct) ("text(bytes32,string
 
 -- | Cents for a label of this length and these years. The oracle prices by length only,
 -- so a placeholder label of that length keeps the label from the RPC node. A price under the floor for these years is refused: a node
--- answering one would sell names below it while the sponsor allowance pays their rent.
+-- answering one would sell names below it while the sponsor allowance pays their resolution price.
 chainPriceCents :: Contracts -> NameLength -> Int -> IO (Either ChainError USDCents)
 chainPriceCents ct@Contracts {ctMinPriceCentsPerYear} len years = fmap (>>= checkFloor) . call ct (controller ct) ("resolutionPriceUSD(string,uint256)", args) $ \ret -> do
   base <- decodeUint256 ret
