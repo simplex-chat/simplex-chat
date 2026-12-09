@@ -142,6 +142,7 @@ workerTests = describe "StoreService names: worker" $ do
     it "logs a failed check of orders whose name is not registered 3 hours after its selection, claiming no alert, so the next check alerts" testUnregisteredAlertsFail
     it "logs a month pass that fails, so a pass failing from the start keeps the start's time past the alert's age, until a pass completes" testMonthPassFails
     it "reports once each order whose name is not registered 3 hours after its selection, a failed one included" testUnregisteredAlert
+    it "reports once the dApp's name checks first recorded in 24 hours going over name_checks_per_day, and again once they go over after falling to it" testNameCheckAlert
     it "fails each order queued, committed or failed a calendar month after its payment or its code's reservation, once, reporting it, its name released, the money paid for a paid order added to its balance and a code order's code released" testMonthEnds
     it "counts the month and the 3-hour alert from the latest selection of a name, not from the payment" testMonthFromSelection
     it "ends the month on the last day of a shorter month" testMonthClipped
@@ -1335,6 +1336,31 @@ testUnregisteredAlert = withWorker $ \W {wCtx = ctx@Ctx {cOrders}, wSender} -> d
   let named NameRegistrationOrder {nrId = RegistrationId rid} = any (T.isInfixOf rid)
   sent' <- readTVarIO reports
   (length sent', named paid sent', named code sent', named failedOrder sent') `shouldBe` (3, True, True, True)
+
+testNameCheckAlert :: IO ()
+testNameCheckAlert = withWorker $ \W {wCtx = ctx@Ctx {cStore, cOrders}, wSender} -> do
+  reports <- newTVarIO []
+  worker <- newWorker cOrders {oeConfig = (oeConfig cOrders) {nNameChecksPerDay = 2}, oeReport = \t -> atomically $ modifyTVar' reports (t :)} wSender
+  alerted <- newTVarIO False
+  let checked labels = do
+        now <- nowOf ctx
+        withTransaction cStore $ \db -> forM_ labels $ \label -> recordNameCheck db ownerA label (DeclarationVersion 1) Nothing now
+      over = "names: 3 name checks of the dApp were first recorded in the last 24 hours, more than [names] name_checks_per_day, 2"
+  checked ["alicebakery", "bobsbakery"]
+  alertNameChecks worker alerted
+  readTVarIO reports `shouldReturn` []
+  checked ["alicebakery", "carolbakery"]
+  alertNameChecks worker alerted
+  alertNameChecks worker alerted
+  readTVarIO reports `shouldReturn` [over]
+  advance ctx $ 24 * 3600 + 1
+  alertNameChecks worker alerted
+  checked ["davebakery", "evebakery"]
+  alertNameChecks worker alerted
+  readTVarIO reports `shouldReturn` [over]
+  checked ["frankbakery"]
+  alertNameChecks worker alerted
+  readTVarIO reports `shouldReturn` [over, over]
 
 testMonthEnds :: IO ()
 testMonthEnds = withWorker $ \W {wCtx = ctx@Ctx {cStore, cOrders}, wSender} -> do

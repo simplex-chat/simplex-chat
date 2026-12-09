@@ -200,6 +200,7 @@ data NamesConfig = NamesConfig
     nCodesOnly :: Bool,
     -- | The owner record edits relayed for one name in any 365 days, each a transaction whose gas the service pays.
     nRecordEditsPerYear :: Int,
+    nNameChecksPerDay :: Int,
     nMinPriceCentsPerYear :: Int,
     -- | What each community name is for, keyed by the label hash, as search receives a name.
     nCommunity :: Map LabelHash Text,
@@ -314,6 +315,9 @@ defaultRecordEditsPerYear, minRecordEditsPerYear, maxRecordEditsPerYear :: Int
 defaultRecordEditsPerYear = 3
 minRecordEditsPerYear = 1
 maxRecordEditsPerYear = 100
+
+defaultNameChecksPerDay :: Int
+defaultNameChecksPerDay = 5000
 
 defaultMinPriceCentsPerYear :: Int
 defaultMinPriceCentsPerYear = 5000
@@ -447,7 +451,7 @@ knownSettings =
     ("dev", ["accept_unverified_store_receipts", "check_store_during_coverage", "credit_test_purchases"]),
     ("issuer", ["index", "private_key", "dev_keys"]),
     ("log", ["level"]),
-    ("names", ["tld", "years", "term_start", "term_slack_seconds", "reveal_margin_seconds", "max_dry_run_failures", "max_sent_failures", "codes_only", "record_edits_per_year", "min_price_cents_per_year", "unavailable_file"] <> saleKeys),
+    ("names", ["tld", "years", "term_start", "term_slack_seconds", "reveal_margin_seconds", "max_dry_run_failures", "max_sent_failures", "codes_only", "record_edits_per_year", "name_checks_per_day", "min_price_cents_per_year", "unavailable_file"] <> saleKeys),
     ("names_btcpay", btcpayKeys),
     ("names_stripe", stripeKeys),
     ("sanctions", ["addresses_file"]),
@@ -709,6 +713,7 @@ parseConfig now ini = do
           nMaxSentFailures <- num "names" "max_sent_failures" 1 maxBound 5
           nCodesOnly <- bool "names" "codes_only" False
           nRecordEditsPerYear <- num "names" "record_edits_per_year" minRecordEditsPerYear maxRecordEditsPerYear defaultRecordEditsPerYear
+          nNameChecksPerDay <- num "names" "name_checks_per_day" 1 maxBound defaultNameChecksPerDay
           nMinPriceCentsPerYear <- num "names" "min_price_cents_per_year" 1 maxBound defaultMinPriceCentsPerYear
           nCommunity <- communityList nTLD
           let nUnavailableFile = T.unpack <$> present "names" "unavailable_file"
@@ -718,7 +723,7 @@ parseConfig now ini = do
             Left "names_btcpay.speed_policy = HighSpeed settles an invoice with no confirmation, which a double spend would turn into a free name, so it is refused"
           nStripe <- stripeSection "names_stripe"
           nChain <- chainSection
-          pure (Just NamesConfig {nTLD, nYears, nTermStart, nTermSlackSeconds, nRevealMarginSeconds, nMaxDryRunFailures, nMaxSentFailures, nCodesOnly, nRecordEditsPerYear, nMinPriceCentsPerYear, nCommunity, nUnavailableFile, nSale, nBTCPay, nStripe, nChain})
+          pure (Just NamesConfig {nTLD, nYears, nTermStart, nTermSlackSeconds, nRevealMarginSeconds, nMaxDryRunFailures, nMaxSentFailures, nCodesOnly, nRecordEditsPerYear, nNameChecksPerDay, nMinPriceCentsPerYear, nCommunity, nUnavailableFile, nSale, nBTCPay, nStripe, nChain})
     saleSection = case present "names" "sale_start" of
       Nothing -> case filter (isJust . look "names") saleKeys of
         k : _ -> Left ("names." <> T.unpack k <> " is set but names.sale_start is absent, so nothing would use it")

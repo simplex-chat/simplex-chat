@@ -175,7 +175,7 @@ subscriptionStates :: [Text]
 subscriptionStates = map textEncode [SSRenewing, SSCancelled, SSBillingRetry, SSEnded]
 
 namesText :: Word64 -> NamesCounts -> ChainRead -> PassTimes -> Text
-namesText maxFeePerGas NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit, ncOldestUnregisteredSelected} ChainRead {crFunds, crHead, crTerms, crReadAt, crOk} PassTimes {ptMonthPass, ptCreditPass, ptEndedPass} =
+namesText maxFeePerGas NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit, ncOldestUnregisteredSelected, ncNameChecks} ChainRead {crFunds, crHead, crTerms, crReadAt, crOk} PassTimes {ptMonthPass, ptCreditPass, ptEndedPass} =
   T.concat
     [ gauge "simplex_store_names_orders" "Name orders by phase, and failed orders by reason" $
         [labelled "phase" (textEncode p) (value $ sum [n | (p', _, n) <- ncPhases, p' == p]) | p <- [minBound .. maxBound], p /= PFailed]
@@ -187,6 +187,7 @@ namesText maxFeePerGas NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTran
       gauge "simplex_store_names_invoices_open" "Open invoices of name orders" (Just $ value ncOpenInvoices),
       gauge "simplex_store_names_record_edits_pending" "Record edits relayed and not settled" (Just $ value ncPendingEdits),
       gauge "simplex_store_names_record_edits_oldest_pending_timestamp_seconds" "When the oldest pending record edit was made" (timestamp <$> ncOldestEdit),
+      gauge "simplex_store_names_checks" "The dApp's name checks recorded, one per owner, label and declaration version" (Just $ value ncNameChecks),
       gauge "simplex_store_names_registrar_balance_wei" "The registrar key's ETH balance, as last read" (value . rfBalanceWei <$> crFunds),
       gauge "simplex_store_names_sponsor_allowance_cents" "The registrar key's allowance left on the sponsor, as last read" (value . rfAllowanceCents <$> crFunds),
       gauge "simplex_store_names_chain_head_block" "The node's latest block number, as last read" (value . blockNumber <$> crHead),

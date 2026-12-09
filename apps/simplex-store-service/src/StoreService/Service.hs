@@ -61,7 +61,7 @@ import StoreService.Names.Store (Balance (..), BalanceLink (..), CmdSource (..),
 import StoreService.Names.Turns (Turns, newTurns)
 import StoreService.Names.Unavailable (ListRefusal (..), Unavailable, addUnavailable, matchesEntry, normalizedName, readUnavailable, removeUnavailable)
 import StoreService.Names.View (addressText)
-import StoreService.Names.Worker (CloseRefusal (..), Closed (..), closeRegistration, newWorker, runEndedSweep, runMonthEnds, runUnregisteredAlerts, runWorkers)
+import StoreService.Names.Worker (CloseRefusal (..), Closed (..), closeRegistration, newWorker, runEndedSweep, runMonthEnds, runNameCheckAlerts, runUnregisteredAlerts, runWorkers)
 import StoreService.Options
 import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk, peReport, peSanctions), newPollerEnv, newReadHints, runPoller, runScreening)
 import StoreService.Providers (Provider (pProvider))
@@ -381,7 +381,7 @@ logNamePolicy NamesConfig {nCommunity} ct =
 namesLanes :: TVar UTCTime -> TVar UTCTime -> NamesEnv -> IO [IO ()]
 namesLanes monthPassAt endedPassAt ne@NamesEnv {neContracts, neSender, neRecords} = do
   worker <- newWorker (ordersEnv ne) neSender
-  pure [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts]
+  pure [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runNameCheckAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts]
 
 seedServiceCatalog :: DBStore -> IO ()
 seedServiceCatalog st = do

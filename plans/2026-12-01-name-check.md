@@ -71,7 +71,7 @@ sequenceDiagram
 |---|---|---|
 | a client | ask about many labels | 60 checks a minute per client network |
 | a client | send large or malformed bodies | 8192 bytes; labels over 63 characters answered without a comparison and not recorded |
-| a client | add records of checks with owners and labels of its choice | only a valid label that is available, of an unlisted owner, one row per owner, label and declaration; 60 checks a minute per client network |
+| a client | add records of checks with owners and labels of its choice | only a valid label that is available, of an unlisted owner, one row per owner, label and declaration; 60 checks a minute per client network; the rows counted by the metric `simplex_store_names_checks`, and the group told once when more than `[names] name_checks_per_day` (5000 by default) are first recorded within 24 hours, counted every 5 minutes |
 | a third-party page | ask through its visitors' browsers, using up the checks of their networks | a request with another `Origin`, which browsers set and pages cannot change, refused before the limit; the answer given only to app.simplex.domains |
 | an admin or owner of the managed group | refuse names in the pages by an entry of the list, as for orders | the group's admins and owners are operators; each change of the list is logged |
 
@@ -91,6 +91,14 @@ StoreService.Names.Store
   recordNameCheck
                  the owner, label and declaration with the lists' read time, one row per owner, label and declaration;
                  the first check's time kept
+  nameChecksSince
+                 the rows first checked since a time
+  namesCounts    also the rows of name_checks, the metric simplex_store_names_checks
+
+StoreService.Names.Worker
+  alertNameChecks
+                 every 5 minutes, a names lane: the group told once when the rows first checked in 24 hours go over
+                 [names] name_checks_per_day, 5000 by default, and again after they fall to it
 
 Migration 20261209_name_checks
   name_checks    wallet, label, declaration_version, sanctions_read_at, checked_at; primary key (wallet, label, declaration_version)
@@ -111,3 +119,6 @@ StoreService.Web.Server
 | a listed label free while `unavailable_file` is unset; 404 without `[names]`; the route in the table of limits | GroupIntegrationTests |
 | the label of an unpaid order free, of a paid order unavailable, also in capitals, and free again once its month ends | GroupIntegrationTests |
 | a listed owner refused, with a free and an unavailable label, in checksum and lower case, and listed for another chain under the same hash; an unlisted owner's checks of an available, valid label recorded once per label and declaration with the lists' read time, keeping the first check's time; an unavailable or invalid label and a listed owner's checks not recorded; a body without an owner or a declaration, a malformed owner, a wrong checksum, declaration 0 and 2^31 refused 400; the owner absent from the log; a listed owner not refused without `[sanctions]` | GroupIntegrationTests |
+| the metric of the rows of `name_checks`, a repeated check counted once | MetricsTests |
+| the group told once when the checks first recorded in 24 hours go over `name_checks_per_day`, and again after they fall to it and go over again | NamesWorkerTests |
+| `name_checks_per_day` read, 5000 when absent, refused below 1 | ConfigTests |

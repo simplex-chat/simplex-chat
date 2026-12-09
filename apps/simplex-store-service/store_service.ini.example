@@ -125,6 +125,8 @@ idle_seconds = 60
 ; the owner's link edits relayed for one name in any 365 days, each a transaction whose gas the
 ; service pays; 1 to 100. A request refused, never sent or reverted on chain does not count
 ;record_edits_per_year = 3
+; the dApp's name checks first recorded in 24 hours over which the group is told once, at least 1
+;name_checks_per_day = 5000
 ; the lowest price a name is sold at, in cents a year, at least 1. Prices come from the chain, and
 ; this floor is the one exception: a chain price under it for a name's paid years answers 503 to the
 ; search, order or selection of a name. Lower it before lowering prices on chain below it

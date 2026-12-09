@@ -267,6 +267,15 @@ data NameCheckAnswer = NameCheckAnswer {ncaUnavailable :: Bool, ncaWalletRefused
 
 -- StoreService.Names.Store: the owner, the label, the declaration, the lists' read time, the check's time
 recordNameCheck :: DB.Connection -> Address -> Text -> DeclarationVersion -> Maybe UTCTime -> UTCTime -> IO ()
+nameChecksSince :: DB.Connection -> UTCTime -> IO Int
+data NamesCounts = NamesCounts {..., ncNameChecks :: Int}
+
+-- StoreService.Config: [names] name_checks_per_day, at least 1
+data NamesConfig = NamesConfig {..., nNameChecksPerDay :: Int} -- 5000 when absent
+
+-- StoreService.Names.Worker: every 5 minutes, a names lane
+alertNameChecks :: Worker -> TVar Bool -> IO ()
+runNameCheckAlerts :: Worker -> IO ()
 ```
 
 `DeclarationVersion` is #8498's.
@@ -290,6 +299,22 @@ Screened at   -> walletRefused = false; when recorded: upsert name_checks (walle
                  sanctions_read_at = at, checked_at = now on insert only
 ```
 
+The growth of `name_checks`, every 5 minutes:
+
+```
+checks  <- rows with checked_at >= now - 24 hours
+over    <- checks > name_checks_per_day
+alerted <- over                                    -- in memory, false at start
+over and not alerted before -> log a warning, tell the group the count
+```
+
+| alerted | checks | Next alerted | Told |
+|---|---|---|---|
+| false | at most name_checks_per_day | false | no |
+| false | over it | true | yes |
+| true | over it | true | no |
+| true | at most name_checks_per_day | false | no |
+
 The dApp, by step; the owner is the registration's owner (`credit.owner`, else the connected account). Every check needs the declaration box of the register page ticked; a registration without it, begun before the box, shows the box on its transactions step, and its commit and register wait for it:
 
 | Step | Answer | Shown |
@@ -310,6 +335,8 @@ An answer with both false is kept 5 minutes per label and owner; the declaration
 
 - `POST /api/name/check` with `{"label", "wallet", "declaration"}`; the answer `{"unavailable", "walletRefused"}`.
 - A refused owner is neither logged, recorded nor told to the group.
+- The metric `simplex_store_names_checks`: the rows of `name_checks`.
+- The group message: "names: <count> name checks of the dApp were first recorded in the last 24 hours, more than [names] name_checks_per_day, <number>".
 
 ### Database
 
@@ -334,5 +361,6 @@ DROP TABLE @name_checks;
 | R3, R6 | a listed owner refused with a free and an unavailable label, in checksum and lower case, and listed for another chain under the same hash |
 | R3 | a body without an owner or a declaration, a malformed owner, a wrong checksum, declaration 0 and 2^31 answered 400; the owner absent from the log; a listed owner not refused without `[sanctions]` |
 | R8 | an unlisted owner's checks of an available, valid label recorded once per label and declaration with the lists' read time, keeping the first check's time; an unavailable or invalid label and a listed owner not recorded |
+| R8 | the metric counts the rows of `name_checks`, a check repeated counted once; the group told once when the checks first recorded in 24 hours go over `name_checks_per_day`, and again after they fall to it and go over again; the setting 5000 when absent and refused below 1 |
 | R3 | the dApp: the request's body; the answers kept per label and owner; the box required on every path; each row of the table above, in unit tests and the screens of the three refusals, the box and its restrictions dialog |
 

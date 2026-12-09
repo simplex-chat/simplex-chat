@@ -92,6 +92,7 @@ module StoreService.Names.Store
     setSaleOn,
     labelHolder,
     recordNameCheck,
+    nameChecksSince,
     setSettledAt,
     unregisteredSelectedBefore,
     monthCandidates,
@@ -785,7 +786,8 @@ data NamesCounts = NamesCounts
     ncOpenInvoices :: Int,
     ncPendingEdits :: Int,
     ncOldestEdit :: Maybe UTCTime,
-    ncOldestUnregisteredSelected :: Maybe UTCTime
+    ncOldestUnregisteredSelected :: Maybe UTCTime,
+    ncNameChecks :: Int
   }
   deriving (Eq, Show)
 
@@ -1237,6 +1239,9 @@ recordNameCheck db wallet label declaration listsAt now =
     |]
     )
     (wallet, label, declaration, listsAt, now)
+
+nameChecksSince :: DB.Connection -> UTCTime -> IO Int
+nameChecksSince db since = maybeFirstRow' 0 fromOnly (DB.query db (mkQuery "SELECT COUNT(*) FROM @name_checks WHERE checked_at >= ?") (Only since))
 
 setSettledAt :: DB.Connection -> RegistrationId -> UTCTime -> IO ()
 setSettledAt db (RegistrationId rid) settledAt =
@@ -2079,13 +2084,14 @@ namesCounts db = do
         (SELECT COUNT(*) FROM @name_invoices ni JOIN @invoices i ON i.invoice_id = ni.invoice_id WHERE i.status = ?),
         (SELECT COUNT(*) FROM @name_record_edits WHERE state = ?),
         (SELECT MIN(created_at) FROM @name_record_edits WHERE state = ?),
-        (SELECT MIN(selected_at) FROM @name_registrations WHERE phase IN (?,?,?,?,?) AND live = 1)
+        (SELECT MIN(selected_at) FROM @name_registrations WHERE phase IN (?,?,?,?,?) AND live = 1),
+        (SELECT COUNT(*) FROM @name_checks)
     |]
     )
     ((PQueued, PCommitting, PRegistering, PCommitted, TSPending, TSPending, ISOpen, ETPending, ETPending) :. (PQueued, PCommitting, PCommitted, PRegistering, PFailed))
     >>= \case
-      [(ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit) :. Only ncOldestUnregisteredSelected] ->
-        pure NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit, ncOldestUnregisteredSelected}
+      [(ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit) :. (ncOldestUnregisteredSelected, ncNameChecks)] ->
+        pure NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit, ncOldestUnregisteredSelected, ncNameChecks}
       _ -> E.throwIO $ StoreDecodeError "names counts: not one row"
 
 int64 :: Word64 -> Int64
