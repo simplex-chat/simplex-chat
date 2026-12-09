@@ -81,3 +81,14 @@ In common states both boxes fit the step's frame, and nothing moves. They do not
 | B. The note "After paying, keep this page open until the name is registered. Pay with ETH" hidden while a notice or refusal line shows | Pay stays in place; the link to pay with ETH is hidden when a method is unavailable |
 
 Recommendation: A.
+
+## Q8. Code registrations made before this change
+
+They keep `declaration_version` NULL, as orders made before this change do. Option B already exists in part: a name selected for such an order after a take asks for the box on Check your order and writes the selection's version (`selectRegistration`).
+
+| Option | Consequence for their owners |
+|---|---|
+| A. A note in the records that they are not sales under the declaration | Nothing changes for them |
+| B. A later action of theirs asks for the box | They tick the box at their next order or selection; one more state of those screens |
+
+Recommendation: A.
