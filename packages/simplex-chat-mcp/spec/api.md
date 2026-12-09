@@ -779,7 +779,9 @@ Posts:
 
 <a id="session-board"></a>The board of sessions ([`Hub.showSessions`, `Session.boardSession`, `waitingGoal`, `reminding`, `answered`, `workingStates`, `stoppedState`](../src/hub.ts), [`MainGroup.showBoard`, `BoardSession`, `summaryText`, `boardAge`](../src/main-group.ts)):
 
-- Each running session has one message, and each session that stopped keeps its message until the message is 23 hours old, when it is deleted for everyone. A session is running while it has a line in the list of sessions below.
+- Each running session has one message, and each session that stopped keeps its message
+  until 23 hours after its post or last move, when it is deleted for everyone.
+  A session is running while it has a line in the list of sessions below.
 - The message of a session has these lines, the unknown ones left out:
   - the state: the session's line of the list of sessions below, or `⚪ N · NAME: stopped`;
   - the title: `*TITLE*`, Claude Code's title of the conversation, when it differs from NAME; without the bold marks when it has `*`;
@@ -798,7 +800,9 @@ Posts:
   - with priority 0, when the new emoji is `⛔️` or `🟠`, a state that waits for a person
     ([`waitingEmoji`](../src/hub.ts));
   - when a message that is not of the board follows it
-    ([`MainGroup.followedOffBoard`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts)).
+    ([`MainGroup.mustMove`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts));
+  - 23 hours after its post or last move, so that SimpleX still allows its edits and its deletion,
+    which it refuses 30 hours after the message's time while edits are off in the group.
 
   Other edits leave the message in place, so the board at the end of the group keeps its order,
   and a change into another state there does not notify.
@@ -807,13 +811,17 @@ Posts:
   After such a post or move it waits 1 s and is edited as new, so it stays the last message of the board:
   the core gives every move within one second the same time and orders those moves by item ID
   ([`asNewItemTs`](../../../src/Simplex/Chat/Library/Internal.hs)).
-  Otherwise it is edited as new only when a message that is not of the board follows it.
+  Otherwise it is edited as new only when a message that is not of the board follows it,
+  or 23 hours after its post or last move.
   A message whose edit is refused is deleted for everyone and, for a running session,
   posted again with the priority of that edit; a refused summary is deleted and posted again.
   Posts that follow the summary, such as an invitation or a reply, leave it above them
   until the next render that posts or moves a message or changes the summary's text.
   A refused deletion is logged as `old message of the board: ERROR` or `old summary of the board: ERROR`.
-- The items and their post times are kept in the Main group's custom data as `simplexMcpBoard`. When they can't be saved, the messages posted in that render are deleted for everyone, the failure is logged as `board of sessions: ERROR`, and the next render tries again. A message of a session the hub does not have is deleted.
+- The items and the times of their post or last move are kept in the Main group's custom data as `simplexMcpBoard`.
+  When they can't be saved, the messages posted in that render are deleted for everyone,
+  the failure is logged as `board of sessions: ERROR`, and the next render tries again.
+  A message of a session the hub does not have is deleted.
 - The list of the earlier version, `simplexMcpList`, is deleted for everyone at the first render, and its key is removed with the save of the board.
 
 <a id="list-of-sessions"></a>The list of sessions, the reply to `/sessions` ([`Hub.sessionsText`, `Session.stateLine`](../src/hub.ts)):
@@ -976,8 +984,7 @@ TEXT is the first line of Claude Code's text, cut at 200 characters with `…`, 
 
 `mode`, `permission`, `question`, `plan` and `link` are exempt from the card size check ([`Control.refusal`, `requestLines`, `questionLines`, `commandsLine`](../src/control.ts)). In `/pending`, their WHAT is `run in mode MODE`, `use TOOL`, `answer a question`, `approve a plan` and `open a link of SERVER` ([`summary`](../src/actions.ts)). `/approve N` and `/approve N all` of a `terminalOnly` card get `Action N is approved only in Claude Code's terminal.` ([`Control.ownerCommand`](../src/control.ts)). A `permission` card comes from the channel ([4.5](#45-channel)) or from the PermissionRequest hook ([4.6](#46-socket-protocol), [flow 41](flows.md#41-a-tool-prompt-of-the-permissionrequest-hook)). The last line of a `mode` or `permission` card is `Ended.` when the hub ends the card, and `Expired.` when it expires. The hub ends a `permission` card at an answer, or at a prompt that is not mid-turn, whose hook started after the card was created, and at the last detach, except the card of a subagent's prompt; it ends a card of the PermissionRequest hook when the hook's request closes, and a `mode` card at the option `requests` ([`Session.requestMode`, `turn`, `endPermissions`](../src/hub.ts), [`Service.onAttach`](../src/service.ts), [`Actions.end`](../src/actions.ts), [`cardText`](../src/control.ts)).
 
-Posts. Claude updates its posts with priority -1, unless a row names another ([`Session.updateItem`](../src/hub.ts)).
-Only edits of the messages of agents and workflows are sent as new, [below](#agent-messages):
+Posts. Claude updates its posts with priority -1 unless a row names another priority, and sends only the updates of subagent and workflow messages as new ([`Session.updateItem`](../src/hub.ts)):
 
 | Poster | Text | Code |
 |---|---|---|

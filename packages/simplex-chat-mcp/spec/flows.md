@@ -1740,7 +1740,7 @@ sequenceDiagram
   Note over D,M: an edit refused, as 30 hours after the post or the last move
   M->>C: apiDeleteChatItems #35;M the old item, broadcast
   M->>C: apiSendMessages #35;M the message again, priority -1, and the items saved
-  Note over D,M: Claude Code ends; 23 hours after the message's post
+  Note over D,M: Claude Code ends; 23 hours after the message's post or last move
   M->>C: apiDeleteChatItems #35;M the message of the stopped session, broadcast
 ```
 
@@ -1755,12 +1755,19 @@ Notes:
 - A session's message is moved by an edit as new at a new emoji `⛔️` or `🟠`, and at any edit once a message
   that is not of the board follows it; otherwise it is edited in place, so the board at the end keeps its order.
   The hub reads what follows by `apiGetChat` after the message, as the core sends no event of the hub's own posts
-  ([`MainGroup.renderEntry`, `followedOffBoard`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts)).
+  ([`MainGroup.renderEntry`, `mustMove`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts)).
 - Claude Code writes `status` in its record at each change of its state: `busy` while a query runs or delegated work is active, `waiting` while a dialog or another request waits for the person, `idle` otherwise, and `shell` in place of `idle` while a background Bash task runs, a monitor of a command included. The hub also reads `idle` as `shell` while a monitor of a WebSocket that Claude started runs ([flow 44](#44-a-goal-in-the-session-group)). Claude Code writes the file in place, so a read can find it half written; the hub then keeps the last status. The hub opens the record without blocking and reads only a regular file, and a render waits at most 1 s for a read; a slower read keeps the last status ([`Session.readRecord`, `recordStatus`](../src/hub.ts)).
 - Every pending card counts, whatever the status: a subagent's tool-use card has no dialog in the terminal, so the status stays `busy` while it waits. A card answered in the terminal stays, and counts, until the turn ends ([`Session.state`](../src/hub.ts)).
 - When the session process detaches, the session's permissions end and its message shows `⚪ N · NAME: stopped`. At the service's stop, the hub renders the board once more, with every session stopped, before it waits for the cancelled cards ([`Hub.stop`](../src/hub.ts)).
 - The first messages wait for an owner, so they follow the greeting. The items and their times are kept in the Main group's custom data, so a new service edits the same messages. A reset of the owners creates a new Main group, which gets its own board once an owner joins ([`MainGroup.showBoard`, `saveBoard`, `replace`](../src/main-group.ts)).
-- SimpleX allows its sender to edit a message and to delete it for everyone for 30 hours after its time, in a group without edits allowed (`memberEditTimeLimit`, `senderEditTimeLimit` in [`Messages.hs`](../../../src/Simplex/Chat/Messages.hs)), and an edit as new sets that time again. A message whose edit is refused is deleted for everyone and posted again, and a stopped session's message is deleted 23 hours after its post, by the wall clock; a refused deletion is logged ([`MainGroup.renderEntry`](../src/main-group.ts)).
+- SimpleX allows its sender to edit a message and to delete it for everyone for 30 hours after its time,
+  in a group without edits allowed
+  (`memberEditTimeLimit`, `senderEditTimeLimit` in [`Messages.hs`](../../../src/Simplex/Chat/Messages.hs)),
+  and an edit as new sets that time again; an edit in place does not.
+  So an edit of a message of the board 23 hours after its post or last move, by the wall clock, is sent as new.
+  A message whose edit is refused is deleted for everyone and posted again,
+  and a stopped session's message is deleted 23 hours after its post or last move;
+  a refused deletion is logged ([`MainGroup.renderEntry`, `mustMove`](../src/main-group.ts)).
 - The core sends an edit as new with an SMP notification unless its priority is -1,
   and an edit in place only when it raises the priority to 1
   (`updateHasNotification` in [`Protocol.hs`](../../../src/Simplex/Chat/Protocol.hs)).
@@ -1955,7 +1962,7 @@ sequenceDiagram
   end
   A->>K: SubagentStop last_assistant_message
   K->>D: POST /turn agent {id, agent, stop}
-  N->>G: edit at once, liveMessage false, priority -1, as new after such a message: ✅ M:SS · N steps · X tokens, result
+  N->>G: edit at once, liveMessage false, as new after such a message: ✅ M:SS · N steps · X tokens, result
   L->>K: UserPromptSubmit task notification, or PostToolUse Agent
   K->>D: POST /turn task {toolUse, status, tokens, steps, ms}, with its note, and alert for a stop line
   alt alert: the summary has an API error of type rate_limit

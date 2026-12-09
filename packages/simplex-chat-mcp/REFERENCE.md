@@ -625,11 +625,13 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
   - `🤖 N · NAME: agents working`: Claude Code's turn has ended, and its agents still work. A turn that a teammate's message starts shows 🟢 from its first step in the session's group. The session shows 🟢 while its agents work, until Claude's next answer, after a turn ended by Esc or by an error, after a restart of the SimpleX service, and when an agent starts working while Claude Code is idle.
   - `🔴 N · NAME: idle`: Claude Code waits for the next prompt, and nothing runs.
   - `▶️ N · NAME: running`: Claude Code's state can't be read.
-  - `⚪ N · NAME: stopped`: Claude Code of this session ended. Claude deletes the message 23 hours after its post.
+  - `⚪ N · NAME: stopped`: Claude Code of this session ended.
+    Claude deletes the message 23 hours after its post or last move.
 - The states are Claude Code's own: the plugin reads them from Claude Code's record of its process, `sessions/PID.json` in `CLAUDE_CONFIG_DIR` or `~/.claude`. Claude Code records a monitor of a WebSocket as `idle`, so the plugin shows working in the background itself while such a monitor that Claude started runs: from the end of Claude's Monitor tool until Claude's first answer after the monitor's end, as Claude Code lists the running monitors at each answer. A turn stopped with Esc or by an error has no answer, so after such a turn the state stays until Claude's next answer. A monitor started before a restart of the SimpleX service is not counted.
 - Claude edits a message within 2 seconds of a change.
   A change into ⛔️ or 🟠, which wait for you, moves the message to the end of the group, unread, and notifies.
-  Any edit moves it so once a message that is not of the board follows it.
+  Once a message that is not of the board follows it, any edit moves it too,
+  and so does any edit 23 hours after its post or last move.
   Otherwise the edit leaves it in place, so the board keeps its order.
   A moved message notifies at a change of its state, except between 🟢 and 🤖, which both mean working;
   the other edits are silent.

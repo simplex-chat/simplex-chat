@@ -317,11 +317,14 @@ In step 1, a packed build is laid out in the same way.
     A session's message is edited only when its text changes:
     normal at a change of its state other than one between working and agents working, and silent otherwise.
     It is edited in place while only the board follows it,
-    and as new once another message follows it and at a change into waiting for you.
+    and as new once another message follows it, when that can't be read, at a change into ⛔️ or 🟠,
+    and 23 hours after its post or last move, whose time is kept.
     After such a move, the summary is edited as new and silent, also with the same text, a set time later,
     so that its move is in a later second.
+    Without such a move, the summary is edited as new when another message follows it.
     A message or the summary whose edit the core refuses is deleted for everyone and posted again, a session's message with priority 0 at a change of its state.
-    The message of a stopped session is deleted 23 hours after its post, and so is the message of a session the hub does not have.
+    The message of a stopped session is deleted 23 hours after its post or last move,
+    and so is the message of a session the hub does not have.
     Messages of the board that can't be saved in the Main group's data are deleted and posted again at the next render.
     A new service edits the messages kept in the Main group's data once, silent, in place,
     and the new Main group of a reset gets a new board once an owner joins.
@@ -358,8 +361,8 @@ In step 1, a packed build is laid out in the same way.
     It is edited in place while only the messages of the session's agents follow it, ended ones included,
     and as new once another message follows it.
     The hub's stop waits for the edit of a message that ended before the stop,
-    and closes the core when the last edits do not end within the wait.
-    It sets the descriptions of a session's group that wait for the minute.
+    and closes the core when the last render of the board and the last edits do not end within the wait.
+    It sets the descriptions of a session's group that wait for the minute, and no other.
   - The live message of a named agent or a teammate is titled `@NAME`.
     A teammate:
     - is idle between its turns, edited in place;
@@ -771,10 +774,11 @@ In a session started as in step 2 above:
     - Stop the teammate from the terminal while it works: its message shows it idle.
       Record whether a SubagentStop without `last_assistant_message` ran.
 32. Stop the service: `kill $(cat /tmp/simplex-mcp-test/service.lock)`.
-33. Ask Claude for two background Explore agents that each run `sleep 5` with Bash ten times, and to wait for them.
-    - Each agent's message is edited at most every 30 seconds.
+33. Ask Claude, in one message, for two foreground Explore agents that each run `sleep 5` with Bash ten times.
+    - While they run, Claude posts nothing else.
+      Each agent's message is edited at most every 30 seconds.
       The two messages keep their order at the end of the group and stay read.
-    - Send `hi` in the group: at its next edit, each agent's message moves below it, once.
+    - Send `hi` in the group: at its next edit, each agent's message moves below the last other message.
     - With nothing after the board in "Claude Control", ask Claude to run `sleep 20` with Bash:
       the session's message shows 🟢 and then 🔴 in place, without a notification.
       Send `Run ls with Bash.` in the group: the message moves to the end with 🟠 and notifies.

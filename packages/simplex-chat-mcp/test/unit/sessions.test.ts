@@ -3766,19 +3766,28 @@ describe("Main group", () => {
     ])
   })
 
-  it("edits a session's message at the end of the board as new at a change into waiting for you, and in place at another change of its state", async () => {
+  it("edits a session's message at the end of the board as new at a change into waiting for you, ⛔️ or 🟠, and in place at another change of its state", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat, [self, alice])
     const one = await openSession(hub, id1, stored(1, "one"))
     await withOwner(chat, one)
+    one.record = join(root, "claude-1.json")
+    writeFileSync(one.record, JSON.stringify({status: "busy"}))
     one.onLine = () => undefined
     const message = chat.nextItemId
+    await hub.showSessions()
+    writeFileSync(one.record, JSON.stringify({status: "waiting"}))
     await hub.showSessions()
     one.permission({id: id1, requestId: "abcde", toolName: "Bash", description: "Run shell command", inputPreview: "ls"})
     await hub.showSessions()
     one.endPermissions()
+    writeFileSync(one.record, JSON.stringify({status: "idle"}))
     await hub.showSessions()
-    expect(chat.updatePriorities.filter(({itemId}) => itemId === message)).toEqual([{itemId: message, priority: 0, asNew: true}, {itemId: message, priority: 0}])
+    expect(chat.updatePriorities.filter(({itemId}) => itemId === message)).toEqual([
+      {itemId: message, priority: 0, asNew: true},
+      {itemId: message, priority: 0, asNew: true},
+      {itemId: message, priority: 0},
+    ])
   })
 
   it("shows the title, the account, the model, the effort, the goal state and the recap of a session in its message, and the details and the recap in its group's descriptions", async () => {
@@ -3797,7 +3806,7 @@ describe("Main group", () => {
     expect(readSessionFile(sessionFolder(root, id1))).toMatchObject({account: "alice@example.com", goal: "set", recap: "Built the board.", title: "Session board", transcript: one.transcript})
   })
 
-  it("deletes the message of a stopped session 23 hours after its post, and the message of a session the hub does not have", async () => {
+  it("deletes the message of a stopped session 23 hours after its post or last move, and the message of a session the hub does not have", async () => {
     const chat = new FakeChat()
     const old = Date.now() - 23 * 3_600_000
     const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: old}, sessions: [{session: 1, item: 301, at: old}, {session: 9, item: 302, at: Date.now()}]}})
@@ -3944,6 +3953,36 @@ describe("Main group", () => {
     expect(chat.updatePriorities).toEqual([{itemId: 301, priority: -1}, {itemId: 300, priority: -1}])
   })
 
+  it("edits a message of the board as new 23 hours after its post or last move, also while only the board follows it, and keeps the time of that move", async () => {
+    const chat = new FakeChat()
+    const old = Date.now() - 23 * 3_600_000
+    const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: old}, sessions: [{session: 1, item: 301, at: old}]}})
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    await hub.showSessions()
+    const {simplexMcpBoard} = chat.customData.at(-1)!.customData as {simplexMcpBoard: {summary: {at: number}; sessions: {at: number}[]}}
+    const moves = [simplexMcpBoard.sessions[0].at, simplexMcpBoard.summary.at].map(at => at > old)
+    expect([chat.updatePriorities, moves]).toEqual([[{itemId: 301, priority: -1, asNew: true}, {itemId: 300, priority: -1, asNew: true}], [true, true]])
+  })
+
+  it("edits the summary as new when no session's message moved and another message follows it", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: Date.now()}, sessions: [{session: 9, item: 302, at: Date.now()}]}})
+    chat.addItem("#10", item(303, "/sessions", {type: "groupRcv", groupMember: alice}))
+    await hub.showSessions()
+    expect(chat.updatePriorities).toEqual([{itemId: 300, priority: -1, asNew: true}])
+  })
+
+  it("edits a session's message as new when what follows it can't be read", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: Date.now()}, sessions: [{session: 1, item: 301, at: Date.now()}]}})
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    chat.responses.set("/_get chat #10 after=301 count=3", {type: "chatCmdError"})
+    await hub.showSessions()
+    expect(chat.updatePriorities).toEqual([{itemId: 301, priority: -1, asNew: true}, {itemId: 300, priority: -1, asNew: true}])
+  })
+
   it("edits a session's message in place while only the board follows it, and as new once another message follows it, and then the summary as new and silent, also with the same text", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat, [self, alice])
@@ -4082,11 +4121,13 @@ describe("Main group", () => {
     expect(events).toEqual(["updated", "closed"])
   })
 
-  it("closes the core at the hub's stop when the last edits do not end within the wait", async () => {
+  it("closes the core at the hub's stop when the last render of the board and the last edits do not end within the wait", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     hub.lastEditsMs = 100
     const session = await openSession(hub, id1, stored(1, "one"))
+    session.onLine = () => undefined
+    await hub.showSessions()
     await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}, start: true}})
     chat.apiUpdateChatItem = () => new Promise(() => undefined)
     const closed: boolean[] = []
@@ -4133,15 +4174,17 @@ describe("Main group", () => {
     expect(described()).toEqual(["claude-opus-5", "claude-haiku-5"])
   })
 
-  it("sets at the hub's stop the descriptions of a session's group that wait for the minute to pass", async () => {
+  it("sets at the hub's stop the descriptions of a session's group that wait for the minute to pass, and none of another group", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     hub.profileMs = 60_000
     const session = await openSession(hub, id1, stored(1, "one"))
+    await openSession(hub, id2, {...stored(2, "two"), model: "claude-opus-5"})
     await session.turn({id: id1, model: "claude-opus-5"})
     await session.turn({id: id1, model: "claude-haiku-5", switched: true})
     await hub.stop()
-    expect(chat.profiles.filter(({groupId}) => groupId === 20).map(({groupProfile}) => groupProfile.shortDescr)).toEqual(["claude-opus-5", "claude-haiku-5"])
+    const described = (groupId: number) => chat.profiles.filter(profile => profile.groupId === groupId).map(({groupProfile}) => groupProfile.shortDescr)
+    expect([described(20), described(21)]).toEqual([["claude-opus-5", "claude-haiku-5"], []])
   })
 
   it("replaces the Main group at once also while owners exist, without a post there, and answers /approve reset and /reject reset as unknown commands", async () => {

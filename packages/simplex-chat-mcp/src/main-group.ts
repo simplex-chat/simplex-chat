@@ -199,11 +199,12 @@ export class MainGroup {
     const shown = this.shown.get(entry.session)
     if (session.text === shown?.text) return entry
     const priority = shown !== undefined && shown.emoji !== session.emoji && !(shown.working && session.working) ? 0 : -1
-    const asNew = (priority === 0 && session.waiting) || (await this.followedOffBoard(entry.item, posted))
+    const asNew = (priority === 0 && session.waiting) || (await this.mustMove(entry, posted))
     if (await this.edited(entry.item, session.text, priority, asNew)) {
       this.shown.set(entry.session, session)
-      if (asNew) moved.push(entry.item)
-      return entry
+      if (!asNew) return entry
+      moved.push(entry.item)
+      return {...entry, at: Date.now()}
     }
     await this.deleteEntry(entry)
     return session.running ? this.postEntry(session, posted, priority) : undefined
@@ -226,9 +227,11 @@ export class MainGroup {
   // spec: spec/architecture.md#main-group-maingroup-showboard
   private async renderSummary(text: string, postable: boolean, posted: number[], followed: boolean): Promise<BoardItem | undefined> {
     const {summary} = this.board
-    if (summary !== undefined && ((text === this.shownSummary && !followed) || (await this.edited(summary.item, text, -1, followed || (await this.followedOffBoard(summary.item, posted)))))) {
+    if (summary !== undefined && text === this.shownSummary && !followed) return summary
+    const asNew = followed || (summary !== undefined && (await this.mustMove(summary, posted)))
+    if (summary !== undefined && (await this.edited(summary.item, text, -1, asNew))) {
       this.shownSummary = text
-      return summary
+      return asNew ? {...summary, at: Date.now()} : summary
     }
     if (summary !== undefined) await this.deleteItem(summary.item, "old summary of the board")
     else if (!postable) return undefined
@@ -248,9 +251,9 @@ export class MainGroup {
   }
 
   // spec: spec/architecture.md#main-group-maingroup-showboard
-  private followedOffBoard(item: number, posted: number[]): Promise<boolean> {
+  private async mustMove({item, at}: BoardItem, posted: number[]): Promise<boolean> {
     const {summary, sessions} = this.board
-    return followedByOthers(this.chat, `#${this.groupId}`, item, [...sessions.map(entry => entry.item), ...(summary === undefined ? [] : [summary.item]), ...posted])
+    return at <= Date.now() - boardAge || (await followedByOthers(this.chat, `#${this.groupId}`, item, [...sessions.map(entry => entry.item), ...(summary === undefined ? [] : [summary.item]), ...posted]))
   }
 
   // spec: spec/architecture.md#main-group-maingroup-showboard

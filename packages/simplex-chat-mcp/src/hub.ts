@@ -497,6 +497,7 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-readagents
   endDescribing(): Promise<void> {
+    if (this.profileTimer === undefined) return Promise.resolve()
     clearTimeout(this.profileTimer)
     this.profileTimer = undefined
     return this.describe()
@@ -509,7 +510,7 @@ export class Session {
     if (event !== undefined) this.onAgent(event, at, now)
     const ended = task === undefined ? undefined : this.agents.task(task, at)
     if (ended?.kind === "workflow") void this.readWorkflow(ended).then(() => this.showCard(ended, Date.now()))
-    else if (ended !== undefined) void this.showCard(ended, now)
+    else if (ended !== undefined) this.showCard(ended, now)
     return ended !== undefined
   }
 
@@ -520,7 +521,7 @@ export class Session {
     const card = agent.role !== "subagent" || "start" in event || !this.agents.has(id) ? this.agents.start(id, agent, at, ends) : undefined
     if (card !== undefined && card.item === undefined) this.postCard(card)
     const shown = this.changeAgent(event, at) ?? card
-    if (shown !== undefined) void this.showCard(shown, now)
+    if (shown !== undefined) this.showCard(shown, now)
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -570,7 +571,7 @@ export class Session {
       return undefined
     }
     const failed = this.agents.fail(teammate.id, reason, at)
-    if (failed !== undefined) void this.showCard(failed, Date.now())
+    if (failed !== undefined) this.showCard(failed, Date.now())
     return error === undefined ? undefined : failed
   }
 
@@ -593,7 +594,7 @@ export class Session {
     await Promise.all(this.agents.live().map(card => (card.kind === "agent" ? this.readAgent(card) : this.readWorkflow(card))))
     const now = Date.now()
     for (const card of this.agents.live()) if (now - card.postedAt >= liveLineMs) card.run = {state: "ended", end: {status: "stopped", at: now}}
-    for (const card of this.agents.all()) void this.showCard(card, now)
+    for (const card of this.agents.all()) this.showCard(card, now)
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -628,23 +629,22 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-readagents
-  private showCard(card: Card, now: number): Promise<unknown> | undefined {
+  private showCard(card: Card, now: number): void {
     const text = cardText(card, now)
     const {state} = card.run
     const live = state !== "ended"
-    if (card.item === undefined || text === card.sent || (state === "working" && now - card.sentAt < cardEditMs)) return undefined
+    if (card.item === undefined || text === card.sent || (state === "working" && now - card.sentAt < cardEditMs)) return
     card.sent = text
     card.sentAt = now
     card.edits = card.edits
       .then(async () => {
         const itemId = await card.item
         if (itemId === undefined) return
-        const cards = await Promise.all(this.agents.all().map(({item}) => item))
-        const asNew = state !== "idle" && (await followedByOthers(this.hub.chat, `#${this.control.groupId}`, itemId, cards.flatMap(id => id ?? [])))
+        const items = await Promise.all(this.agents.all().map(({item}) => item))
+        const asNew = state !== "idle" && (await followedByOthers(this.hub.chat, `#${this.control.groupId}`, itemId, items.flatMap(id => id ?? [])))
         await this.updateItem(itemId, text, live, -1, asNew)
       })
       .catch(error => logError(`agents of session ${this.number}`, error))
-    return card.edits
   }
 
   // spec: spec/architecture.md#hub-session-readrecord
@@ -1156,7 +1156,7 @@ export class Session {
     this.endSteps()
     this.closeOpenings(() => true)
     const now = Date.now()
-    for (const card of this.agents.endAll(now)) void this.showCard(card, now)
+    for (const card of this.agents.endAll(now)) this.showCard(card, now)
     return Promise.all([this.endTexts(Infinity), ...this.agents.all().map(({edits}) => edits)]).then(() => this.finalizing)
   }
 
