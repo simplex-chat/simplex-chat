@@ -302,13 +302,6 @@ CREATE TABLE sx_badge_service_name_terms(
   terms_text BLOB NOT NULL
 ) STRICT;
 CREATE TABLE sx_badge_service_name_sale(sale_on INTEGER NOT NULL) STRICT;
-CREATE TABLE sx_badge_service_name_checks(
-  wallet BLOB NOT NULL,
-  label TEXT NOT NULL,
-  sanctions_read_at TEXT,
-  checked_at TEXT NOT NULL,
-  PRIMARY KEY(wallet, label)
-) STRICT;
 CREATE INDEX sx_badge_service_idx_payments_invoice ON sx_badge_service_payments(
   invoice_id
 );
@@ -445,6 +438,3 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON sx_bad
 CREATE INDEX sx_badge_service_idx_invoices_screening ON sx_badge_service_invoices(
   screening_since
 ) WHERE screening_since IS NOT NULL AND screened_at IS NULL;
-CREATE INDEX sx_badge_service_idx_name_checks_checked_at ON sx_badge_service_name_checks(
-  checked_at
-);

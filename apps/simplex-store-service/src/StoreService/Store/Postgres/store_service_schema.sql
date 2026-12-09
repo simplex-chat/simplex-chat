@@ -215,15 +215,6 @@ CREATE TABLE test_store_service_schema.sx_badge_service_name_balances (
 
 
 
-CREATE TABLE test_store_service_schema.sx_badge_service_name_checks (
-    wallet bytea NOT NULL,
-    label text NOT NULL,
-    sanctions_read_at timestamp with time zone,
-    checked_at timestamp with time zone NOT NULL
-);
-
-
-
 CREATE TABLE test_store_service_schema.sx_badge_service_name_invoices (
     invoice_id text NOT NULL,
     registration_id text NOT NULL,
@@ -546,11 +537,6 @@ ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_balances
 
 
 
-ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_checks
-    ADD CONSTRAINT sx_badge_service_name_checks_pkey PRIMARY KEY (wallet, label);
-
-
-
 ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_invoices
     ADD CONSTRAINT sx_badge_service_name_invoices_pkey PRIMARY KEY (invoice_id);
 
@@ -699,10 +685,6 @@ CREATE INDEX sx_badge_service_idx_invoices_screening ON test_store_service_schem
 
 
 CREATE INDEX sx_badge_service_idx_invoices_status_expires_at ON test_store_service_schema.sx_badge_service_invoices USING btree (status, expires_at);
-
-
-
-CREATE INDEX sx_badge_service_idx_name_checks_checked_at ON test_store_service_schema.sx_badge_service_name_checks USING btree (checked_at);
 
 
 

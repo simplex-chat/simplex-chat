@@ -88,8 +88,6 @@ module StoreService.Names.Store
     getSaleOn,
     setSaleOn,
     labelHolder,
-    recordNameCheck,
-    nameChecksSince,
     setSettledAt,
     unregisteredSelectedBefore,
     monthCandidates,
@@ -773,8 +771,7 @@ data NamesCounts = NamesCounts
     ncOpenInvoices :: Int,
     ncPendingEdits :: Int,
     ncOldestEdit :: Maybe UTCTime,
-    ncOldestUnregisteredSelected :: Maybe UTCTime,
-    ncNameChecks :: Int
+    ncOldestUnregisteredSelected :: Maybe UTCTime
   }
   deriving (Eq, Show)
 
@@ -1213,21 +1210,6 @@ labelHolder :: DB.Connection -> LabelHash -> IO (Maybe RegistrationId)
 labelHolder db lh =
   maybeFirstRow (RegistrationId . fromOnly) $
     DB.query db (mkQuery "SELECT registration_id FROM @name_registrations WHERE label_hash = ? AND live = 1 AND phase NOT IN (?,?) LIMIT 1") (lh, PWaiting, PUnpaid)
-
-recordNameCheck :: DB.Connection -> Address -> Text -> Maybe UTCTime -> UTCTime -> IO ()
-recordNameCheck db wallet label listsAt now =
-  DB.execute
-    db
-    ( prefixQuery
-        [sql|
-      INSERT INTO @name_checks (wallet, label, sanctions_read_at, checked_at) VALUES (?,?,?,?)
-      ON CONFLICT (wallet, label) DO UPDATE SET sanctions_read_at = excluded.sanctions_read_at
-    |]
-    )
-    (wallet, label, listsAt, now)
-
-nameChecksSince :: DB.Connection -> UTCTime -> IO Int
-nameChecksSince db since = maybeFirstRow' 0 fromOnly (DB.query db (mkQuery "SELECT COUNT(*) FROM @name_checks WHERE checked_at >= ?") (Only since))
 
 setSettledAt :: DB.Connection -> RegistrationId -> UTCTime -> IO ()
 setSettledAt db (RegistrationId rid) settledAt =
@@ -2070,14 +2052,13 @@ namesCounts db = do
         (SELECT COUNT(*) FROM @name_invoices ni JOIN @invoices i ON i.invoice_id = ni.invoice_id WHERE i.status = ?),
         (SELECT COUNT(*) FROM @name_record_edits WHERE state = ?),
         (SELECT MIN(created_at) FROM @name_record_edits WHERE state = ?),
-        (SELECT MIN(selected_at) FROM @name_registrations WHERE phase IN (?,?,?,?,?) AND live = 1),
-        (SELECT COUNT(*) FROM @name_checks)
+        (SELECT MIN(selected_at) FROM @name_registrations WHERE phase IN (?,?,?,?,?) AND live = 1)
     |]
     )
     ((PQueued, PCommitting, PRegistering, PCommitted, TSPending, TSPending, ISOpen, ETPending, ETPending) :. (PQueued, PCommitting, PCommitted, PRegistering, PFailed))
     >>= \case
-      [(ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit) :. (ncOldestUnregisteredSelected, ncNameChecks)] ->
-        pure NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit, ncOldestUnregisteredSelected, ncNameChecks}
+      [(ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit) :. Only ncOldestUnregisteredSelected] ->
+        pure NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit, ncOldestUnregisteredSelected}
       _ -> E.throwIO $ StoreDecodeError "names counts: not one row"
 
 int64 :: Word64 -> Int64

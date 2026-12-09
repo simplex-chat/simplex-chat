@@ -27,14 +27,6 @@ Principles first, then details. Answered questions are entered in [2-decisions.m
   - ★ neither logged, recorded nor told to the group: the group is told only of orders the owner signed;
   - told to the group once per owner.
 
-## Q10. The record of a dApp sale
-
-- Open: what the service records of a registration in the dApp.
-- Around it: each sale records the time of the lists (R8); the service sees a dApp registration only as its checks; the daily check comes after the launch (D19); a check includes no declaration, as the restrictions go into the amended terms.
-- Options:
-  - ★ each check of an available, valid label for an owner that is not listed, once per owner and label, with the lists' time of its last check and the time of its first check: the record exists before the registration, also for names never registered;
-  - no record until the daily check.
-
 ## Q11. A contract address listed for another chain
 
 - Open: the answer when the owner's hash equals an address listed for another chain, and the owner is a contract, such as a Safe wallet.

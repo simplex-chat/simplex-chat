@@ -7,14 +7,13 @@
 module StoreService.Web.Names (Route (..), namesRoutes, namesApp, nameCheckApp, NameRequest (..), NameCommand (..), sessionHandler, nameRequest) where
 
 import Control.Logger.Simple (logNote)
-import Control.Monad (unless, when)
+import Control.Monad (unless)
 import Control.Monad.Except (ExceptT, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.ByteString.Lazy as LB
-import Data.Either (isRight)
 import Data.Int (Int64)
 import Data.Maybe (isJust)
 import Data.Text (Text)
@@ -34,14 +33,12 @@ import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, taggedObjec
 import Simplex.Messaging.SimplexName (labelHash)
 import Simplex.Messaging.SystemTime (SystemSeconds)
 import Simplex.Messaging.Util (anyM, eitherToMaybe, tshow)
-import StoreService.Config (NamesConfig (..))
 import StoreService.Names.Env (NamesEnv (..))
-import StoreService.Names.Label (validLabel)
 import StoreService.Names.Orders (OrdersEnv (..), SentFields, ordersEnv)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Reveal (RevealRequest)
 import StoreService.Names.Signatures (NameCommandTag (..), RequestKeyBinding (..), checkBinding, requestMessage)
-import StoreService.Names.Store (labelHolder, recordNameCheck)
+import StoreService.Names.Store (labelHolder)
 import StoreService.Names.Unavailable (unavailableName)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Names.View (NameRefusal (..))
@@ -94,7 +91,7 @@ $(JQ.deriveFromJSON defaultJSON {J.fieldLabelModifier = dropPrefix "nc"} ''NameC
 $(JQ.deriveToJSON defaultJSON {J.fieldLabelModifier = dropPrefix "nca"} ''NameCheckAnswer)
 
 nameCheckApp :: HttpEnv -> OrdersEnv -> Application
-nameCheckApp http OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeNow, oeUnavailable, oeSanctions} req respond = case lookup "Origin" (requestHeaders req) of
+nameCheckApp http OrdersEnv {oeStore, oeUnavailable, oeSanctions} req respond = case lookup "Origin" (requestHeaders req) of
   Just origin | origin /= dappOrigin -> answer $ jsonError status403 "forbidden"
   _ -> only "POST" req answer $ limited http nameCheckLimit req answer $ do
     body <- readBoundedBody maxBodyBytes req
@@ -102,11 +99,10 @@ nameCheckApp http OrdersEnv {oeStore, oeConfig = NamesConfig {nTLD}, oeNow, oeUn
       Nothing -> answer badRequest
       Just NameCheck {ncLabel, ncWallet} -> do
         unavailable <- if T.length ncLabel > maxNameLength then pure True else listedOrHeld ncLabel
-        let recorded = not unavailable && isRight (validLabel nTLD ncLabel)
         walletRefused <-
           screenOwner oeSanctions ncWallet >>= \case
             Listed _ -> pure True
-            Screened listsAt -> False <$ when recorded (oeNow >>= \now -> withTransaction oeStore $ \db -> recordNameCheck db ncWallet ncLabel listsAt now)
+            Screened _ -> pure False
         answer $ jsonResponse status200 NameCheckAnswer {ncaUnavailable = unavailable, ncaWalletRefused = walletRefused}
   where
     dappOrigin = "https://app.simplex.domains"

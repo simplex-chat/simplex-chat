@@ -68,7 +68,7 @@ sequenceDiagram
   participant O as Operators
   B->>D: terms accepted
   D->>S: check on the register page: label, owner
-  S->>S: the owner matched against the lists; an available name of an unlisted owner recorded with the lists' time
+  S->>S: the owner matched against the lists
   S-->>D: unavailable, walletRefused
   alt the owner is listed
     D-->>B: We cannot register a name to this address. Please contact support.
@@ -95,7 +95,7 @@ sequenceDiagram
 | R5 (U5) | The lists are refreshed every 6 hours outside the service; a list that cannot be read keeps its last hashes; the service tells the operators when one is more than 2 days old, and sales continue. |
 | R6 (U1–U4, U7) | Each listed address is reduced to the hash it encodes: the 20-byte key hash of EVM and TRON addresses, the key or script hash of Bitcoin-family addresses. A payer or owner matches when its hash equals a listed one, whichever chain the list names. |
 | R7 (U6) | A crypto refund goes only to the paying address, after a new match against the lists. |
-| R8 (U1–U3, U7) | Each sale records the time of the lists it was screened against. A dApp check of an available name for an owner that is not listed is recorded once per owner and name, with that time and the time of its first check. |
+| R8 (U1–U3, U7) | Each sale records the time of the lists it was screened against. |
 | R9 (U7) | A store order's owner address is checked once, when the order is made; a listed one is refused before any invoice. A Monero payer's address cannot be seen, and card and app store purchases have no wallet. |
 | R10 | The service keeps no client IP address, only salted hashes in memory. |
 
@@ -109,7 +109,6 @@ flowchart LR
   A --> OC["Order made: owner address"]
   A --> SB["Bitcoin payment settled: name or badge"]
   A --> DC["dApp name check"]
-  DC --> NC["Name check records"]
   A --> RC["Daily check of wallet registrations, after the launch"]
   SB --> H["Held payment"]
   H --> G["Operators' group"]
@@ -142,12 +141,6 @@ POST /api/name/check
   request   {"label": text, "wallet": address}
     wallet        the name's owner
   answer    {"unavailable": bool, "walletRefused": bool}
-
-name check                one per owner and label; an available name, an owner that is not listed
-  wallet
-  label
-  sanctions_read_at       the oldest read time of the lists of its last check
-  checked_at              the time of its first check
 
 invoice
   screening_since     when the settlement started screening

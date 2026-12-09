@@ -25,8 +25,7 @@ schemaMigrations =
     ("20261013_names", m20261013_names, Just down_m20261013_names),
     ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale),
     ("20261206_sanctions", m20261206_sanctions, Just down_m20261206_sanctions),
-    ("20261207_payer_screening", m20261207_payer_screening, Just down_m20261207_payer_screening),
-    ("20261209_name_checks", m20261209_name_checks, Just down_m20261209_name_checks)
+    ("20261207_payer_screening", m20261207_payer_screening, Just down_m20261207_payer_screening)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -634,30 +633,6 @@ ALTER TABLE @invoices DROP COLUMN held_for;
 ALTER TABLE @invoices DROP COLUMN sanctions_read_at;
 ALTER TABLE @invoices DROP COLUMN screened_at;
 ALTER TABLE @invoices DROP COLUMN screening_since;
-|]
-
-m20261209_name_checks :: Query
-m20261209_name_checks =
-  withPrefix
-    servicePrefix
-    [sql|
-CREATE TABLE @name_checks(
-  wallet BLOB NOT NULL,
-  label TEXT NOT NULL,
-  sanctions_read_at TEXT,
-  checked_at TEXT NOT NULL,
-  PRIMARY KEY (wallet, label)
-) STRICT;
-CREATE INDEX @idx_name_checks_checked_at ON @name_checks(checked_at);
-|]
-
-down_m20261209_name_checks :: Query
-down_m20261209_name_checks =
-  withPrefix
-    servicePrefix
-    [sql|
-DROP INDEX @idx_name_checks_checked_at;
-DROP TABLE @name_checks;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.

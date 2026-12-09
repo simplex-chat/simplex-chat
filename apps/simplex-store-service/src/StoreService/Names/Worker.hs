@@ -15,8 +15,6 @@ module StoreService.Names.Worker
     runWorkers,
     alertUnregisteredSelected,
     runUnregisteredAlerts,
-    alertNameChecks,
-    runNameCheckAlerts,
     endMonths,
     runMonthEnds,
     sweepEndedRegistrations,
@@ -48,7 +46,7 @@ import Data.Int (Int64)
 import qualified Data.Map.Strict as M
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime, nominalDay)
+import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (textEncode)
@@ -694,25 +692,6 @@ alertUnregisteredSelected Worker {wkOrders = OrdersEnv {oeStore, oeNow, oeReport
 
 runUnregisteredAlerts :: Worker -> IO ()
 runUnregisteredAlerts w = forever $ (alertUnregisteredSelected w `catchOwn'` \e -> logError ("names: the check of orders whose name is not registered 3 hours after its selection failed; the next pass will run: " <> tshow e)) >> threadDelay unregisteredCheckInterval
-
-nameChecksCheckInterval :: Int
-nameChecksCheckInterval = 300 * 1000000
-
-alertNameChecks :: Worker -> TVar Bool -> IO ()
-alertNameChecks Worker {wkOrders = OrdersEnv {oeStore, oeNow, oeReport, oeConfig = NamesConfig {nNameChecksPerDay}}} alerted = do
-  now <- oeNow
-  checks <- withTransaction oeStore (`nameChecksSince` addUTCTime (negate nominalDay) now)
-  let over = checks > nNameChecksPerDay
-  wasOver <- atomically $ swapTVar alerted over
-  when (over && not wasOver) $ do
-    let alert = "names: " <> tshow checks <> " name checks of the dApp were first recorded in the last 24 hours, more than [names] name_checks_per_day, " <> tshow nNameChecksPerDay
-    logWarn alert
-    oeReport alert
-
-runNameCheckAlerts :: Worker -> IO ()
-runNameCheckAlerts w = do
-  alerted <- newTVarIO False
-  forever $ (alertNameChecks w alerted `catchOwn'` \e -> logError ("names: the count of the dApp's name checks of the last 24 hours failed; the next pass will run: " <> tshow e)) >> threadDelay nameChecksCheckInterval
 
 shortestMonth :: NominalDiffTime
 shortestMonth = 28 * 86400

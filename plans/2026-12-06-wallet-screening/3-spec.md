@@ -264,18 +264,6 @@ ALTER TABLE @invoices ADD COLUMN held_for TEXT;            -- the listed hashes,
 -- StoreService.Web.Names
 data NameCheck = NameCheck {ncLabel :: Text, ncWallet :: Address} -- {"label", "wallet"}
 data NameCheckAnswer = NameCheckAnswer {ncaUnavailable :: Bool, ncaWalletRefused :: Bool} -- {"unavailable", "walletRefused"}
-
--- StoreService.Names.Store: the owner, the label, the lists' read time, the check's time
-recordNameCheck :: DB.Connection -> Address -> Text -> Maybe UTCTime -> UTCTime -> IO ()
-nameChecksSince :: DB.Connection -> UTCTime -> IO Int
-data NamesCounts = NamesCounts {..., ncNameChecks :: Int}
-
--- StoreService.Config: [names] name_checks_per_day, at least 1
-data NamesConfig = NamesConfig {..., nNameChecksPerDay :: Int} -- 5000 when absent
-
--- StoreService.Names.Worker: every 5 minutes, a names lane
-alertNameChecks :: Worker -> TVar Bool -> IO ()
-runNameCheckAlerts :: Worker -> IO ()
 ```
 
 ```ts
@@ -290,28 +278,10 @@ The service, for a body with a label and an address; any other body is `400 bad_
 
 ```
 unavailable   <- label over 63 characters, or listed, or held by a paid order    -- as #8405
-recorded      <- not unavailable, and validLabel tld label
 screening     <- screenOwner sanctions wallet
 Listed _      -> walletRefused = true
-Screened at   -> walletRefused = false; when recorded: upsert name_checks (wallet, label),
-                 sanctions_read_at = at, checked_at = now on insert only
+Screened _    -> walletRefused = false
 ```
-
-The growth of `name_checks`, every 5 minutes:
-
-```
-checks  <- rows with checked_at >= now - 24 hours
-over    <- checks > name_checks_per_day
-alerted <- over                                    -- in memory, false at start
-over and not alerted before -> log a warning, tell the group the count
-```
-
-| alerted | checks | Next alerted | Told |
-|---|---|---|---|
-| false | at most name_checks_per_day | false | no |
-| false | over it | true | yes |
-| true | over it | true | no |
-| true | at most name_checks_per_day | false | no |
 
 The dApp, by step; the owner is the registration's owner (`credit.owner`, else the connected account):
 
@@ -331,26 +301,7 @@ An answer with both false is kept 5 minutes per label and owner.
 ### Protocol and API
 
 - `POST /api/name/check` with `{"label", "wallet"}`; the answer `{"unavailable", "walletRefused"}`.
-- A refused owner is neither logged, recorded nor told to the group.
-- The metric `simplex_store_names_checks`: the rows of `name_checks`.
-- The group message: "names: <count> name checks of the dApp were first recorded in the last 24 hours, more than [names] name_checks_per_day, <number>".
-
-### Database
-
-```sql
--- 20261209_name_checks, after 20261207_payer_screening
-CREATE TABLE @name_checks(
-  wallet BLOB NOT NULL,                   -- PostgreSQL: BYTEA
-  label TEXT NOT NULL,
-  sanctions_read_at TEXT,                 -- PostgreSQL: TIMESTAMPTZ
-  checked_at TEXT NOT NULL,               -- PostgreSQL: TIMESTAMPTZ
-  PRIMARY KEY (wallet, label)
-) STRICT;                                 -- SQLite only
-CREATE INDEX @idx_name_checks_checked_at ON @name_checks(checked_at);
--- down
-DROP INDEX @idx_name_checks_checked_at;
-DROP TABLE @name_checks;
-```
+- A check is not recorded (D21); a refused owner is neither logged nor told to the group.
 
 ### Tests
 
@@ -358,7 +309,5 @@ DROP TABLE @name_checks;
 |---|---|
 | R3, R6 | a listed owner refused with a free and an unavailable label, in checksum and lower case, and listed for another chain under the same hash |
 | R3 | a body without an owner, a malformed owner and a wrong checksum answered 400; the owner absent from the log; a listed owner not refused without `[sanctions]` |
-| R8 | an unlisted owner's checks of an available, valid label recorded once per label with the lists' read time, keeping the first check's time; an unavailable or invalid label and a listed owner not recorded |
-| R8 | the metric counts the rows of `name_checks`, a check repeated counted once; the group told once when the checks first recorded in 24 hours go over `name_checks_per_day`, and again after they fall to it and go over again; the setting 5000 when absent and refused below 1 |
 | R3 | the dApp: the request's body; the answers kept per label and owner; each row of the table above, in unit tests and the screens of the three refusals |
 

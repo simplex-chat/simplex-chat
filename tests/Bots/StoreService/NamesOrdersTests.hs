@@ -482,7 +482,6 @@ testNamesConfig node =
       nMaxSentFailures = 5,
       nCodesOnly = False,
       nRecordEditsPerYear = 3,
-      nNameChecksPerDay = 5000,
       nMinPriceCentsPerYear = minPriceCentsPerYear,
       nCommunity = M.empty,
       nUnavailableFile = Nothing,

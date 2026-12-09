@@ -58,7 +58,7 @@ storeMetricsTests :: Spec
 storeMetricsTests = describe "StoreService: metrics" $ do
   g <- runIO C.newRandom
   it "counts open invoices by provider with those the sweep would expire, badge purchases by status, subscriptions by state and open badge codes, with the providers' last list and webhook, and 0 for a provider, status or state without rows" testServiceCounts
-  it "counts name orders by phase, the oldest change among the orders the service moves on, pending transactions by nonce, open name invoices, pending record edits and the dApp's name checks" testNamesCounts
+  it "counts name orders by phase, the oldest change among the orders the service moves on, pending transactions by nonce, open name invoices and pending record edits" testNamesCounts
   it "reads the registrar's funds, the latest block and which terms texts are held, and keeps each part while a read fails" $ testChainRead g
   it "answers GET /metrics with the service metrics alone without names, and with the names metrics while the node holds the chain read" $ testScrape g
   it "counts live names and owned subnames by level and records, with their label lengths, and keeps the last read while one fails" $ testRegisteredNames g
@@ -269,8 +269,6 @@ testNamesCounts = withServiceStore $ \st -> do
     insertRecordEdit db (newEdit ownerB 3 setChannel) (at 9) >>= (`shouldSatisfy` isJust)
     settleRecordEdit db mined (EOApplied Nothing) `shouldReturn` True
   withTransaction st $ \db -> forM_ [("c1", 2), ("rg", 1), ("f", 0), ("me", -1)] $ \(rid, minute) -> setSettledAt db (RegistrationId rid) (at minute)
-  withTransaction st $ \db -> forM_ [(ownerA, "alicebakery"), (ownerA, "bobsbakery"), (ownerB, "alicebakery"), (ownerA, "alicebakery")] $ \(owner, label) ->
-    recordNameCheck db owner label Nothing t0
   counts <- withTransaction st namesCounts
   typedSamples (namesText fakeMaxFeePerGas counts noChainRead PassTimes {ptMonthPass = at 10, ptCreditPass = at 11, ptEndedPass = at 12})
     `shouldBe` [ "simplex_store_names_orders{phase=\"waiting\"} 0",
@@ -296,7 +294,6 @@ testNamesCounts = withServiceStore $ \st -> do
                  "simplex_store_names_invoices_open 2",
                  "simplex_store_names_record_edits_pending 1",
                  "simplex_store_names_record_edits_oldest_pending_timestamp_seconds " <> seconds (at 9),
-                 "simplex_store_names_checks 3",
                  "simplex_store_names_max_fee_per_gas_wei 100000000000",
                  "simplex_store_names_chain_read_ok 0",
                  "simplex_store_names_month_pass_timestamp_seconds " <> seconds (at 10),
@@ -385,7 +382,7 @@ chainSamples :: ChainRead -> [Text]
 chainSamples = filter (\l -> any (`T.isPrefixOf` l) ["simplex_store_names_registrar_", "simplex_store_names_sponsor_", "simplex_store_names_chain_", "simplex_store_names_terms_"]) . typedSamples . (\cr -> namesText fakeMaxFeePerGas noCounts cr noPasses)
   where
     noPasses = PassTimes {ptMonthPass = t0, ptCreditPass = t0, ptEndedPass = t0}
-    noCounts = NamesCounts {ncPhases = [], ncQueueOldestChange = Nothing, ncPendingTransactions = 0, ncOldestPending = Nothing, ncOpenInvoices = 0, ncPendingEdits = 0, ncOldestEdit = Nothing, ncOldestUnregisteredSelected = Nothing, ncNameChecks = 0}
+    noCounts = NamesCounts {ncPhases = [], ncQueueOldestChange = Nothing, ncPendingTransactions = 0, ncOldestPending = Nothing, ncOpenInvoices = 0, ncPendingEdits = 0, ncOldestEdit = Nothing, ncOldestUnregisteredSelected = Nothing}
 
 seconds :: UTCTime -> Text
 seconds t = tshow (floor $ utcTimeToPOSIXSeconds t :: Integer)

@@ -746,7 +746,6 @@ namesConfigTests = describe "StoreService names: config" $ do
   it "reads codes_only on and off as a known setting, off when absent, and refuses any other value" testNamesCodesOnly
   it "reads the sale settings with their defaults, none without sale_start, and refuses one without sale_start, a bad time, a short token and testing_tokens" testNamesSale
   it "reads record_edits_per_year as a known setting, 3 when absent, and refuses a value outside 1-100" testNamesRecordEdits
-  it "reads name_checks_per_day as a known setting, 5000 when absent, and refuses a value below 1" testNamesChecksPerDay
   it "reads min_price_cents_per_year as a known setting, 5000 when absent, and refuses a value below 1" testNamesPriceFloor
   it "reads unavailable_file as a known setting, none when absent" testNamesUnavailable
   it "accepts [issuer] dev_keys on chain 31337 only, with [names] on" testDevKeysLocalChain
@@ -1047,17 +1046,6 @@ testNamesRecordEdits = do
   forM_ ["0", "101", "-3"] $ \v ->
     namesRefusal (namesSection <> ["record_edits_per_year = " <> v]) chainSection `shouldReturn` "names.record_edits_per_year must be a whole number from 1 to 100"
   namesRefusal (namesSection <> ["record_edits_per_year = three"]) chainSection `shouldReturn` "names.record_edits_per_year must be a whole number from 1 to 100"
-
-testNamesChecksPerDay :: IO ()
-testNamesChecksPerDay = do
-  NamesConfig {nNameChecksPerDay = absent} <- parsedNames namesSection chainSection
-  absent `shouldBe` 5000
-  let ns = namesSection <> ["name_checks_per_day = 20"]
-  unknownIn (namesIni ns chainSection) `shouldBe` []
-  NamesConfig {nNameChecksPerDay} <- parsedNames ns chainSection
-  nNameChecksPerDay `shouldBe` 20
-  forM_ ["0", "-3", "many"] $ \v ->
-    namesRefusal (namesSection <> ["name_checks_per_day = " <> v]) chainSection `shouldReturn` "names.name_checks_per_day must be a whole number of at least 1"
 
 testNamesPriceFloor :: IO ()
 testNamesPriceFloor = do

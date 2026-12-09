@@ -1,6 +1,6 @@
 # Wallet screening: decisions
 
-The owner's decisions of 2026-12-06, and of 2026-12-08 from D19.
+The owner's decisions of 2026-12-06, of 2026-12-08 for D19 and D20, and of 2026-12-09 for D21.
 
 ## The lists
 
@@ -30,6 +30,10 @@ The owner's decisions of 2026-12-06, and of 2026-12-08 from D19.
 ### D13 (Q1). Matching by hash
 - Decision: each listed address is reduced to the hash it encodes and matched whichever chain the list names for it.
 - Shapes: R6
+
+### D21 (Q10). The dApp's checks
+- Decision: the dApp's name checks are not recorded.
+- Shapes: R8
 
 ## What is screened
 

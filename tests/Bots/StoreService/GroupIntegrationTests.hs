@@ -17,7 +17,7 @@ import StoreService.Names.Codes (issueNameCode, prepaidCodeHash, revokeNameCode)
 import StoreService.Names.Abi (addressWord, selector, uint256)
 import StoreService.Names.Chain (Hex32 (..), SignedTx (..), TxHash (..), newChainClient, signTransaction)
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Store (CmdSource (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OFailed), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, insertTransaction, namePhase, recordNameCheck, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode)
+import StoreService.Names.Store (CmdSource (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OFailed), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode)
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.View (addressText)
 import StoreService.Options (StoreServiceOpts (..))
@@ -83,7 +83,6 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (mkPrivateKey)
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Encoding.String (strDecode)
-import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Eth.Transaction (Eip1559Tx (..))
 import Simplex.Messaging.Util (tshow)
 import System.Directory (createDirectoryIfMissing)
@@ -170,8 +169,7 @@ namesBootTests = do
   it "boots codes-only, refusing a malformed name order 400 and answering code orders and code checks, the badges shell as built and /api/config in codes mode" testNamesBootCodesOnly
   it "boots with [names] and [chain], routing fixed /api/name paths ahead of a search, find ahead of registrations, the community terms, the signing read and registrations to GET, the selection of a name, a reveal and a retry to POST, a path no route knows and a taken order's code to 404, and each route under its limit, shared by the routes of that limit" testNamesBoot
   it "searches with the configured price floor, answering a price at it and 503 to one cent under it" testNamesBootPriceFloor
-  it "checks a name against the list and the paid orders, and its owner against the sanctions list, for the pages of app.simplex.domains, as the list is changed while the service runs, recording each unlisted owner's available, valid name once with the time of its first check, refusing another Origin, a body without an owner, a listed name free without a list, and 404 without [names], and logs no label or owner" testNameCheck
-  it "tells the group from the names lane at the start when the dApp's name checks first recorded in 24 hours are over name_checks_per_day" testNameCheckAlertLane
+  it "checks a name against the list and the paid orders, and its owner against the sanctions list, for the pages of app.simplex.domains, as the list is changed while the service runs, refusing another Origin, a body without an owner, a listed name free without a list, and 404 without [names], and logs no label or owner" testNameCheck
 
 testDevKeysWarned :: HasCallStack => TestParams -> IO ()
 testDevKeysWarned _ = do
@@ -399,10 +397,8 @@ testNameCheck ps@TestParams {tmpPath} = do
       originOf r = [v | (k, v) <- responseHeaders r, k == "Access-Control-Allow-Origin"]
       forDapp status = (status, ["https://app.simplex.domains"])
       unlistedWallet = "0x1111111111111111111111111111111111111111"
-      recordedWallet = "0x4444444444444444444444444444444444444444"
       listedWallet = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
       tronListedWallet = "0x3333333333333333333333333333333333333333"
-      listsAt = UTCTime (fromGregorian 2026 12 5) 36000
   B.writeFile list "bakery\nisis\n"
   B.writeFile sanctions $
     encodeUtf8 $
@@ -481,34 +477,8 @@ testNameCheck ps@TestParams {tmpPath} = do
     checkOwner 29 "alicebakery" listedWallet `shouldReturn` answeredFor True True
     checkOwner 29 "alicebakers" (T.toLower listedWallet) `shouldReturn` answeredFor False True
     checkOwner 29 "alicebakers" tronListedWallet `shouldReturn` answeredFor False True
-    let recorded wallet =
-          withTransaction st $ \db ->
-            DB.query db "SELECT label, sanctions_read_at, checked_at FROM sx_badge_service_name_checks WHERE wallet = ? ORDER BY label" (Only $ addressOf wallet) :: IO [(Text, Maybe UTCTime, UTCTime)]
-        addressOf = either error id . strDecode . encodeUtf8 :: Text -> Address
-        firstChecks rows = [checkedAt | ("alicebakers", _, checkedAt) <- rows]
-    checkOwner 30 "alicebakers" recordedWallet `shouldReturn` answered False
-    firstCheck <- firstChecks <$> recorded recordedWallet
-    length firstCheck `shouldBe` 1
-    threadDelay 1100000
-    checkOwner 30 "alicebakers" recordedWallet `shouldReturn` answered False
-    checkOwner 30 "alicebakery" recordedWallet `shouldReturn` answered True
-    checkOwner 30 "AliceBakers" recordedWallet `shouldReturn` answered False
-    map (\(l, at, _) -> (l, at)) <$> recorded recordedWallet `shouldReturn` [("alicebakers", Just listsAt)]
-    firstChecks <$> recorded recordedWallet `shouldReturn` firstCheck
-    mapM recorded [listedWallet, tronListedWallet] `shouldReturn` [[], []]
   service (namesSection <> sepoliaChain) $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (checkBody "bakery" listedWallet) `shouldReturn` answered False
   service [] $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` refusedWith 404 "not_found"
-
-testNameCheckAlertLane :: HasCallStack => TestParams -> IO ()
-testNameCheckAlertLane ps = do
-  svc <- prepareGroupService ps
-  let checksPerDay n = svc {gsIniSections = "" : codesOnlyNames <> ["name_checks_per_day = " <> n] <> sepoliaChain}
-      wallet = either error id $ strDecode "0x1111111111111111111111111111111111111111" :: Address
-  runGroupService (checksPerDay "5000") $ \cc _ _ -> do
-    now <- getCurrentTime
-    withTransaction (chatStore cc) $ \db -> forM_ ["alicebakery", "bobsbakery"] $ \label -> recordNameCheck db wallet label Nothing now
-  runGroupService (checksPerDay "1") $ \cc _ _ ->
-    waitStoredItem cc "names: 2 name checks of the dApp were first recorded in the last 24 hours, more than [names] name_checks_per_day, 1"
 
 -- | [names] with codes_only on, as an investors' launch runs.
 codesOnlyNames :: [Text]

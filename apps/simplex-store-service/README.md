@@ -1010,7 +1010,6 @@ warning. When the metrics port cannot be listened on, the failure is logged as a
 | `simplex_store_names_invoices_open` | open invoices of name orders |
 | `simplex_store_names_record_edits_pending` | record edits relayed and not settled |
 | `simplex_store_names_record_edits_oldest_pending_timestamp_seconds` | when the oldest of them was made; absent when none is pending |
-| `simplex_store_names_checks` | the dApp's name checks recorded in `name_checks`, one per owner and label (see [Sanctioned addresses](#sanctioned-addresses)) |
 | `simplex_store_names_registrar_balance_wei` | the registrar key's ETH balance, as last read |
 | `simplex_store_names_sponsor_allowance_cents` | its allowance left on the sponsor, in cents, rounded down, as last read |
 | `simplex_store_names_chain_head_block` | the node's latest block number, as last read |
@@ -1364,19 +1363,8 @@ list's sources it was screened against, `sanctions_read_at`.
 
 The owner of a name check from the pages of app.simplex.domains (see
 [Unavailable names](#unavailable-names)) is matched in the same way: a listed owner is answered
-`walletRefused: true`, and the check is neither logged, recorded nor told to the group. Each check of an
-owner that is not listed, for a valid label answered as available, is recorded in `name_checks`, one row
-per owner and label, with the oldest read time of the lists of its last check,
-`sanctions_read_at`, and the time of its first check, `checked_at`. The pages refuse a listed owner on the
-register page and before the commit and the register.
-
-Every 5 minutes the service counts the checks first recorded in the last 24 hours. When the count goes
-over `[names] name_checks_per_day` (5000 by default, at least 1), it logs a warning and tells the group
-the count once, and again only after the count has fallen to that number and gone over it again; the
-group is told again after a restart while the count is over it. The metric `simplex_store_names_checks`
-counts the table's rows. A build without this setting refuses an unknown `[names]` key and does not
-start, so `name_checks_per_day` is set only with this build or a later one, and removed before an
-earlier build is deployed.
+`walletRefused: true`, and the check is neither logged nor told to the group. The pages refuse a listed
+owner on the register page and before the commit and the register.
 
 The payers of a name or badge invoice paid in Bitcoin are screened once the payment settles, when
 the BTCPay section sets `node_rpc_url`, `node_rpc_user` and `node_rpc_password` (a Bitcoin Core
