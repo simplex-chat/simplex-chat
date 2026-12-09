@@ -44,7 +44,7 @@ class ImageCacheTest {
       java, "-Djava.awt.headless=true", "-Djava.io.tmpdir=${dir.resolve("tmp")}",
       "-cp", System.getProperty("java.class.path"), ImageCacheCheck::class.java.name, dir.toString(), step
     )
-      .directory(dir.toFile())
+      .directory(File(System.getProperty("user.dir")))
       .redirectErrorStream(true)
       .redirectOutput(dir.resolve("output.log").toFile())
       .apply {
