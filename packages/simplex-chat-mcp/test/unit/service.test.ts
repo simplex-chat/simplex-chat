@@ -32,6 +32,8 @@ interface FakeSession extends SessionLike {
   calls: string[]
   turns: unknown[]
   notes: string[]
+  alerts: string[]
+  monitorDrops: number
 }
 
 function deferred<T = void>() {
@@ -75,6 +77,8 @@ function deps(root: string) {
         calls: [],
         turns: [],
         notes: [],
+        alerts: [],
+        monitorDrops: 0,
         busy: () => busy.has(number),
         rename: async (newName: string) => {
           agent.displayName = `${number} · ${newName}`
@@ -90,8 +94,9 @@ function deps(root: string) {
         turn: async request => {
           agent.turns.push(request)
         },
-        postNote: async text => {
+        postNote: async (text, priority) => {
           agent.notes.push(text)
+          if (priority === 1) agent.alerts.push(text)
         },
         endPermissions: () => {
           agent.turns.push("ended")
@@ -101,6 +106,12 @@ function deps(root: string) {
         },
         endToolApprovals: () => {
           agent.turns.push("tool approvals ended")
+        },
+        dropMonitors: () => {
+          agent.monitorDrops++
+        },
+        resendGoal: () => {
+          agent.turns.push("goal resent")
         },
         call: async (tool: string, _input: unknown, call: {signal: AbortSignal; progress: (m: string) => void}) => {
           agent.calls.push(tool)
@@ -245,6 +256,15 @@ describe("service", () => {
     await post("/session", {id: id1, project: "/p/app", config: defaultConfig, globalConfig: "/h/.claude.json"})
     await post("/title", {id: id1, project: "/p/app", transcript: "/c/projects/p/1.jsonl", config: defaultConfig})
     expect(agents[0]).toMatchObject({globalConfig: "/h/.claude.json", transcript: "/c/projects/p/1.jsonl"})
+  })
+
+  it("has the session resend its goal at a title with newContext, and not at one without it", async () => {
+    const {d, agents} = deps(root)
+    service = await Service.start(d, readDefaultConfig)
+    await register(id1)
+    await post("/title", {id: id1, project: "/p/app", config: defaultConfig})
+    await post("/title", {id: id1, project: "/p/app", config: defaultConfig, newContext: true})
+    expect(agents[0].turns.filter(turn => turn === "goal resent")).toHaveLength(1)
   })
 
   it("expires due actions at each request that touches sessions", async () => {
@@ -724,6 +744,22 @@ describe("service", () => {
     expect(approvalsEnded()).toBe(3)
   })
 
+  it("drops the monitors of a session when another process registers it, also one with the PID of an ended process and another start time, and keeps them when its process registers again", async () => {
+    storeSession(id1, 1, "app")
+    const {d, agents, starts} = deps(root)
+    service = await Service.start(d, readDefaultConfig)
+    const registerFrom = (pid: number) => post("/session", {id: id1, pid, project: "/p/app", config: defaultConfig})
+    await registerFrom(300)
+    await registerFrom(300)
+    const kept = agents[0].monitorDrops
+    starts.set(300, "200")
+    await registerFrom(300)
+    const restarted = agents[0].monitorDrops
+    starts.set(300, undefined)
+    await registerFrom(301)
+    expect([kept, restarted, agents[0].monitorDrops]).toEqual([1, 2, 3])
+  })
+
   it("sends the approved tools only to the attachments of the process that registered the session last, and an empty list to the others", async () => {
     storeSession(id1, 1, "app")
     const {d, agents, starts} = deps(root)
@@ -977,9 +1013,10 @@ describe("service", () => {
     restarted.starts.set(300, undefined)
     await registerFrom(301)
     expect([agents[0].notes, restarted.agents[0].notes]).toEqual([["▶️ Claude Code started (process 300)."], ["⏹️ Claude Code ended (process 300).", "▶️ Claude Code started (process 301)."]])
+    expect(restarted.agents[0].alerts).toEqual([])
   })
 
-  it("posts a line once when the Claude Code process of a session has ended after its attachment closed, and none when the process attaches again", async () => {
+  it("posts a line once with priority 1 when the Claude Code process of a session has ended after its attachment closed, and none when the process attaches again", async () => {
     storeSession(id1, 1, "app")
     const {d, agents, starts} = deps(root)
     service = await Service.start(d, readDefaultConfig)
@@ -998,6 +1035,7 @@ describe("service", () => {
     await until(() => agents[0].notes.length === 2)
     await registerFrom(301)
     expect(agents[0].notes).toEqual(["▶️ Claude Code started (process 300).", "⏹️ Claude Code ended (process 300).", "▶️ Claude Code started (process 301)."])
+    expect(agents[0].alerts).toEqual(["⏹️ Claude Code ended (process 300)."])
   })
 
   it("posts no ended line while the start time of the process of a session can't be read after its attachment closed, and posts it once the process is gone", async () => {

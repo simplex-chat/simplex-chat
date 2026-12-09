@@ -318,6 +318,7 @@ fun AndroidScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
     val cutout = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal).asPaddingValues()
     val direction = LocalLayoutDirection.current
     val hasCutout = cutout.calculateStartPadding(direction) + cutout.calculateEndPadding(direction) > 0.dp
+    val listHidden = remember(maxWidth) { derivedStateOf { currentChatId.value != null && !offset.isRunning && offset.value >= maxWidth.value } }
     Box(
       Modifier
         // clipping only for devices with cutout currently visible on sides. It prevents showing chat list with open chat view
@@ -329,8 +330,11 @@ fun AndroidScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
           // But offset is remembered already, so this is a better way than dropping a value of offset
           translationX = -minOf(offset.value.dp, maxWidth).toPx()
         }
+        .unfocusableWhile(listHidden.value)
     ) {
-      StartPartOfScreen(userPickerState)
+      CompositionLocalProvider(LocalChatListHidden provides listHidden.value) {
+        StartPartOfScreen(userPickerState)
+      }
     }
     val scope = rememberCoroutineScope()
     val onComposed: suspend (chatId: String?) -> Unit = { chatId ->
