@@ -227,7 +227,6 @@ CREATE TABLE sx_badge_service_name_registrations(
   updated_at TEXT NOT NULL,
   tester_opens_at TEXT,
   sanctions_read_at TEXT,
-  declaration_version INTEGER,
   UNIQUE(registration_id)
 ) STRICT;
 CREATE TABLE sx_badge_service_name_balances(

@@ -1361,26 +1361,6 @@ absent from the file, and no list read are each told to the group once while the
 continue. Without the setting no address is screened, and the service logs a warning at
 startup.
 
-### Checkout declaration
-
-The names page's Check your order has the box "I confirm that sanctions don't apply to me.", whose
-word "sanctions" opens the restrictions' text with its version in a dialog, and every order of a name
-is sent with the version of the text its buyer confirmed, `declaration`, an integer from 1 to
-2147483647, as the column is a 32-bit integer in PostgreSQL: the commands `order`, `codeOrder` and
-`selectName` of `POST /api/names`, and the bodies of `POST /api/invoice` (name), `POST
-/api/name/register` and `POST /api/registration/ID/name`. A request without it, or with a version
-outside that range, is answered `400 bad_request`, as a malformed request, before any other check,
-invoice or code reservation.
-
-The version is stored with the order, `declaration_version`: at a paid order, waiting or invoiced, at
-a code order, at a waiting order sent again with another method, and at the selection of a name
-after a reset, each the version its request sent. The registration view includes it as
-`declaration`, null for an order placed before the version was stored. The page sends that version
-with a new invoice, or another method, chosen on an order's page. Orders and code registrations made
-before this change keep `declaration_version` NULL until a name selected for them after a take writes
-the selection's version (`selectRegistration`); a new invoice or another method chosen on such an
-order's page is sent without a version, and refused.
-
 ### Payment methods
 
 `names.methods` of `GET /api/config` lists the payment methods of name orders by which a payment can
