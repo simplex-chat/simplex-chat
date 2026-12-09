@@ -84,7 +84,7 @@ Recommendation: A.
 
 ## Q8. Code registrations made before this change
 
-They keep `declaration_version` NULL, as orders made before this change do.
+They keep `declaration_version` NULL, as orders made before this change do. Option B already exists in part: a name selected for such an order after a take asks for the box on Check your order and writes the selection's version (`selectRegistration`).
 
 | Option | Consequence for their owners |
 |---|---|
