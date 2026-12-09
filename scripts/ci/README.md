@@ -49,6 +49,8 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - Docker image (step "Build and cache Docker image"), from the image cache that a push to master saved in the current week or the week before;
   - caches (the steps "Restore ... from cache");
   - `cabal build -j --enable-tests --ghc-options=-O0` (step "Build CLI");
+  - the `.comment` sections of the C objects of JuicyPixels-sandbox, printed and checked for clang's version line,
+    as cabal.project compiles that C with clang on Linux (step "Check that clang compiled the C of the picture sandbox");
   - the store service web app, `npm ci` and `npm run build` in apps/simplex-store-service/web with Node.js 22, for the test "serves the built web app" (step "Build badge web app for tests");
   - simplex-chat-test with the selected tests (step "Run tests"), each attempt limited to 35 minutes by `timeout`; an attempt that reaches the limit fails, and "Attempt <n> timed out." is printed;
   - step "Check generated files": it fails if a test changed a tracked file, and uploads the change as artifact `generated-files-<job>`. The tests "verify and overwrite schema dump", "verify and overwrite query plans" and the "generate ..." tests of the API docs overwrite their files, so a stale file fails here even when the test passes on retry.

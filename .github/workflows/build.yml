@@ -355,7 +355,7 @@ jobs:
         id: keys
         if: matrix.should_run == true && env.release != 'true'
         run: |
-          toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
+          toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'clang*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
           target=ubuntu-${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}-$toolchain
           echo "deps=deps-$target" >> "$GITHUB_OUTPUT"
           echo "dist=${{ env.dist_name || 'dist' }}-$target" >> "$GITHUB_OUTPUT"
@@ -462,6 +462,16 @@ jobs:
             cp "$bin" /out/
           done
           [ ! -f /out/simplex-chat ] || strip /out/simplex-chat
+
+      - name: Check that clang compiled the C of the picture sandbox
+        if: matrix.should_run == true && steps.build-cli.outcome == 'success'
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          id=$(grep -o '"id": *"JuicyPixels-sandbox-[^"]*"' dist-newstyle/cache/plan.json | cut -d '"' -f 4)
+          cd "$(mktemp -d)"
+          ar x "$CABAL_DIR/store/ghc-$(ghc --numeric-version)/$id/lib/libHS$id.a" aeabi.o clock.o host.o module.o wasm-rt-mem-impl.o
+          readelf -p .comment *.o
+          [ "$(readelf -p .comment *.o | grep -c 'clang version')" = 5 ]
 
       # Also for pull requests that change the chat core, for the package tests.
       - name: Build library
@@ -1008,7 +1018,7 @@ jobs:
       - name: Compute cache key prefix
         id: keys
         run: |
-          toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
+          toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'clang*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
           echo "deps=deps-ubuntu-22.04-x86_64-postgres-ghc${{ needs.variables.outputs.GHC_VER }}-$toolchain" >> "$GITHUB_OUTPUT"
 
       - name: Restore dependencies from cache

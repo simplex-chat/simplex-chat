@@ -21,7 +21,7 @@ ARG BACKEND
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential ca-certificates curl git libgmp3-dev libnuma-dev \
+        build-essential ca-certificates clang curl git libgmp3-dev libnuma-dev \
         libpq-dev libsqlite3-dev libssl-dev llvm patchelf pkg-config zlib1g-dev && \
     rm -rf /var/lib/apt/lists/*
 

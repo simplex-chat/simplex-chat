@@ -14,7 +14,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH="/root/.cabal/bin:/root/.ghcup/bin:$PATH"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl git build-essential \
+      ca-certificates curl git build-essential clang \
       libpq-dev libgmp3-dev zlib1g-dev libnuma-dev libssl-dev \
       llvm-12 llvm-12-dev \
     && rm -rf /var/lib/apt/lists/*

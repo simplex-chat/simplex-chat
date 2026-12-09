@@ -19,6 +19,10 @@ package cryptostore
 package zstd
     ghc-options: -optc-fvisibility=hidden -optc-DZSTDLIB_VISIBILITY= -optc-DZDICTLIB_VISIBILITY= -optc-DZSTDERRORLIB_VISIBILITY=
 
+if os(linux)
+    package JuicyPixels-sandbox
+        ghc-options: -pgmc clang
+
 constraints: zip +disable-bzip2 +disable-zstd
 
 source-repository-package

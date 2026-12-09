@@ -40,6 +40,7 @@ RUN apt-get update --error-on=any && \
                        sqlite3 \
                        libsqlite3-dev \
                        build-essential \
+                       clang \
                        libgmp3-dev \
                        zlib1g-dev \
                        llvm \
