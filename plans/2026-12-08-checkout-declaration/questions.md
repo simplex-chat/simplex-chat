@@ -4,6 +4,8 @@ Principles first, then details. Answered questions are entered in [2-decisions.m
 
 ## Q1. Where the text is published
 
+Answered by D5: the text opens in a dialog on Check your order, and the dApp shows the same dialog.
+
 The box's words link the text (D1).
 
 | Option | Consequence for buyers |
