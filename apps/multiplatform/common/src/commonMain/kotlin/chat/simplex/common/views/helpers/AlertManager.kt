@@ -447,10 +447,11 @@ class AlertManager {
 @Composable
 private fun AlertDialogWithUriHandler(onDismissRequest: () -> Unit, title: (@Composable () -> Unit)? = null, buttons: @Composable () -> Unit, shape: Shape) {
   val uriHandler = LocalUriHandler.current
+  val clipboard = LocalClipboardManager.current
   AlertDialog(
     onDismissRequest = onDismissRequest,
     title = title,
-    buttons = { CompositionLocalProvider(LocalUriHandler provides uriHandler, content = buttons) },
+    buttons = { CompositionLocalProvider(LocalUriHandler provides uriHandler, LocalClipboardManager provides clipboard, content = buttons) },
     shape = shape
   )
 }
