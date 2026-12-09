@@ -858,8 +858,10 @@ Posts:
     with their tokens ([`Session.readAgent`, `readWorkflow`](../src/hub.ts)).
   - A limit whose reset has passed is not shown.
   - An agent's limit of a type for the whole account, `five_hour`, `seven_day` or `overage`,
-    is not shown after an answer of Claude whose Stop hook started after the entry's `timestamp`:
-    Claude's answer shows that the account is no longer limited ([`accountLimits`](../src/hub.ts)).
+    is not shown after an answer of Claude to a request sent after the entry's `timestamp`:
+    the answer shows that the account is no longer limited ([`accountLimits`](../src/hub.ts)).
+    The request's time is that of the lead's latest step or prompt hook before the answer's Stop hook,
+    as both hooks start before Claude's request is sent (`Session.answerRequestAt`).
 - LIMIT follows Claude Code's names ([`limitNames`, `limitName`](../src/hub.ts)):
   - `session limit` for `five_hour`;
   - `weekly limit` for `seven_day`;

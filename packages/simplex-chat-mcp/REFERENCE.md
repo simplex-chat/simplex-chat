@@ -626,7 +626,8 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
     unless Claude Code waits for you in its own window.
     The limit is named as in Claude Code: session, weekly, Opus, Sonnet, Fable or usage credit limit.
     The state ends at the reset, at Claude's next answer, or when those agents answer or end.
-    Claude's answer also ends an agent's session, weekly or usage credit limit: the account is no longer limited.
+    Claude's answer to a request sent after an agent reached its session, weekly or usage credit limit
+    also ends that limit: the account is no longer limited.
   - `⛔️ N · NAME: waiting for you in Claude Code`: Claude Code waits for an answer in its own window, such as a dialog, which the chat can't give.
   - `⚙️ N · NAME: working in the background`: Claude Code waits for the next prompt while a background command, or a monitor that Claude started with its Monitor tool, runs. The end of the command or the monitor starts a turn without a prompt.
   - `🤖 N · NAME: agents working`: Claude Code's turn has ended, and its agents still work. A turn that a teammate's message starts shows 🟢 from its first step in the session's group. The session shows 🟢 while its agents work, until Claude's next answer, after a turn ended by Esc or by an error, after a restart of the SimpleX service, and when an agent starts working while Claude Code is idle.

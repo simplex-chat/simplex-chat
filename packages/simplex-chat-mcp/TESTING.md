@@ -318,7 +318,8 @@ In step 1, a packed build is laid out in the same way.
     over waiting for you in Claude Code and under waiting for you.
     Without it, the earliest limit of the live agents, a workflow's started agent included, shows with their count,
     under waiting for you in Claude Code; an ended agent and a workflow's finished agent are not counted.
-    Claude's answer ends an agent's weekly or session limit, and not its Opus limit.
+    Claude's answer ends an agent's session, weekly or usage credit limit reached before the lead's last step or prompt,
+    and not one reached after it or an Opus limit; an agent's and a workflow agent's own answer end theirs.
     Claude Code's state returns once the resets passed.
     Each limit type has Claude Code's name, the Sonnet limit `weekly limit` on the Pro and Enterprise plans,
     and another type or none `usage limit`.

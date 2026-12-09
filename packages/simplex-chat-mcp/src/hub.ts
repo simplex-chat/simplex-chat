@@ -243,6 +243,7 @@ export class Session {
   private statusLineReports = false
   private turns: {at: number; item: T.ChatItem | null; added?: true}[] = []
   private answeredAt = -Infinity
+  private answerRequestAt = -Infinity
   private steppedAt = -Infinity
   private requested?: Mode
   private hostDeclined: boolean
@@ -388,7 +389,7 @@ export class Session {
     const agents = this.agents.live().flatMap(card =>
       card.kind === "agent" ? [card.limit] : [...card.journal.values()].filter(({state}) => state === "started").map(({agentId}) => card.limits.get(agentId)),
     )
-    return sessionLimit(this.claudeLimit, agents, Date.now(), this.answeredAt)
+    return sessionLimit(this.claudeLimit, agents, Date.now(), this.answerRequestAt)
   }
 
   // spec: spec/architecture.md#hub-session-readrecord
@@ -895,6 +896,7 @@ export class Session {
     const started = answer === undefined ? undefined : this.turnStart(at ?? Infinity)
     const end = answer === undefined ? undefined : endLine(usage ?? (started === undefined ? undefined : duration((at ?? Date.now()) - started)), this.limits, this.hub.machine())
     const streamed = startsTurn || answer !== undefined ? this.endTexts(at ?? Infinity, answer, started, answer?.trim() === "" ? undefined : end) : undefined
+    if (answer !== undefined) this.answerRequestAt = Math.max(this.answerRequestAt, ...[this.steppedAt, ...this.turns.map(turn => turn.at)].filter(time => time <= (at ?? Date.now())))
     const quoted = answer === undefined ? undefined : this.turnQuote(at ?? Infinity)
     if (answer !== undefined) this.answeredAt = Math.max(this.answeredAt, at ?? Date.now())
     if (step !== undefined) this.steppedAt = Math.max(this.steppedAt, at ?? Date.now())
@@ -2005,9 +2007,9 @@ async function withinTime(work: Promise<unknown>, ms: number): Promise<void> {
 }
 
 // spec: spec/architecture.md#hub-session-readrecord
-function sessionLimit(claude: QuotaLimit | undefined, agents: (QuotaLimit | undefined)[], now: number, answeredAt: number): SessionLimit | undefined {
+function sessionLimit(claude: QuotaLimit | undefined, agents: (QuotaLimit | undefined)[], now: number, answerRequestAt: number): SessionLimit | undefined {
   if (claude !== undefined && claude.resetsAt > now) return {...claude, of: "claude"}
-  const answered = (limit: QuotaLimit): boolean => limit.kind !== undefined && accountLimits.includes(limit.kind) && limit.at < answeredAt
+  const answered = (limit: QuotaLimit): boolean => limit.kind !== undefined && accountLimits.includes(limit.kind) && limit.at < answerRequestAt
   const limited = agents.filter((limit): limit is QuotaLimit => limit !== undefined && limit.resetsAt > now && !answered(limit))
   if (limited.length === 0) return undefined
   const earliest = limited.reduce((first, limit) => (limit.resetsAt < first.resetsAt ? limit : first))

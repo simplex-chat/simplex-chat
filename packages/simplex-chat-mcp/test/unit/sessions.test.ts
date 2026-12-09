@@ -3796,7 +3796,7 @@ describe("Main group", () => {
     expect([states, edits]).toEqual([["🟢", "⛔", "🟠", "🔴", "🟢", "⚙", "▶", "🤖", "⏱"], [true, true, true, false, false, false, false, true, true]])
   })
 
-  it("shows ⏱️ with Claude's usage limit and its reset in UTC over ⛔️ and under 🟠, else with the earliest limit of the live agents and their count under ⛔️, until the reset, the agent's end or, for an account's limit, Claude's next answer", async () => {
+  it("shows ⏱️ with Claude's usage limit and its reset in UTC over ⛔️ and under 🟠, else with the earliest limit of the live agents and their count under ⛔️, until the reset, the agent's end or answer or, for an account's limit, Claude's next answer to a later request", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat, [self, alice])
     const one = await openSession(hub, id1, stored(1, "one"))
@@ -3805,24 +3805,30 @@ describe("Main group", () => {
     one.onLine = () => undefined
     let now = Date.UTC(2026, 11, 10, 12)
     jest.spyOn(Date, "now").mockImplementation(() => now)
+    const folder = join(root, "r1")
+    const agent = (id: string) => join(id.startsWith("w") ? folder : root, `agent-${id}.jsonl`)
     const limited = (path: string, rateLimitType: string, resetsAt: number) => writeFileSync(path, `${JSON.stringify({type: "assistant", timestamp: new Date(now).toISOString(), isApiErrorMessage: true, error: "rate_limit", quotaLimits: {status: "rejected", resetsAt: resetsAt / 1_000, rateLimitType}})}\n`)
+    const answered = (path: string) => appendFileSync(path, `${JSON.stringify({type: "assistant", timestamp: new Date(now).toISOString(), message: {model: "claude-opus-5"}})}\n`)
     const states: (string | undefined)[] = []
     const show = async (status: string): Promise<void> => {
       writeFileSync(one.record!, JSON.stringify({status}))
       await hub.showSessions()
       states.push(one.stateLine())
     }
-    const folder = join(root, "r1")
     mkdirSync(folder)
     one.transcript = join(root, "t.jsonl")
     limited(one.transcript, "seven_day", Date.UTC(2026, 11, 10, 14))
-    limited(join(root, "agent-a1.jsonl"), "seven_day_opus", Date.UTC(2026, 11, 11, 1))
-    limited(join(root, "agent-a2.jsonl"), "seven_day", Date.UTC(2026, 11, 10, 16))
-    limited(join(folder, "agent-w1.jsonl"), "five_hour", Date.UTC(2026, 11, 10, 18))
-    limited(join(folder, "agent-w2.jsonl"), "seven_day", Date.UTC(2026, 11, 10, 16))
-    writeFileSync(join(folder, "journal.jsonl"), [{type: "started", key: "k1", agentId: "w1"}, {type: "result", key: "k2", agentId: "w2"}].map(entry => `${JSON.stringify(entry)}\n`).join(""))
-    const explore = (id: string) => ({role: "subagent" as const, type: "Explore", description: `find ${id}`, transcript: join(root, `agent-${id}.jsonl`)})
-    for (const id of ["a1", "a2"]) await one.turn({id: id1, agent: {id, agent: explore(id), start: true}})
+    limited(agent("a1"), "seven_day_opus", Date.UTC(2026, 11, 11, 1))
+    limited(agent("a2"), "seven_day", Date.UTC(2026, 11, 10, 16))
+    limited(agent("a3"), "seven_day", Date.UTC(2026, 11, 11, 0))
+    limited(agent("a4"), "overage", Date.UTC(2026, 11, 10, 20))
+    limited(agent("w1"), "five_hour", Date.UTC(2026, 11, 10, 18))
+    limited(agent("w2"), "seven_day", Date.UTC(2026, 11, 10, 16))
+    limited(agent("w3"), "seven_day_opus", Date.UTC(2026, 11, 11, 0, 30))
+    const journal = [{type: "started", key: "k1", agentId: "w1"}, {type: "result", key: "k2", agentId: "w2"}, {type: "started", key: "k3", agentId: "w3"}]
+    writeFileSync(join(folder, "journal.jsonl"), journal.map(entry => `${JSON.stringify(entry)}\n`).join(""))
+    const explore = (id: string) => ({role: "subagent" as const, type: "Explore", description: `find ${id}`, transcript: agent(id)})
+    for (const id of ["a1", "a2", "a3", "a4", "a5", "a6"]) await one.turn({id: id1, agent: {id, agent: explore(id), start: true}})
     await one.turn({id: id1, workflow: {toolUse: "toolu_2", run: "r1", name: "review", folder}})
     await show("waiting")
     one.permission({id: id1, requestId: "abcde", toolName: "Bash", description: "Run shell command", inputPreview: "ls"})
@@ -3832,7 +3838,22 @@ describe("Main group", () => {
     now = Date.UTC(2026, 11, 10, 15)
     await show("waiting")
     await show("busy")
+    await one.turn({id: id1, at: now, step: {id: "s1", text: "💻 Wait for the agents"}})
+    now = Date.UTC(2026, 11, 10, 15, 0, 30)
+    limited(agent("a5"), "five_hour", Date.UTC(2026, 11, 10, 21))
+    now = Date.UTC(2026, 11, 10, 15, 1)
     await one.turn({id: id1, at: now, answer: "The agents wait for their limits."})
+    await show("busy")
+    now = Date.UTC(2026, 11, 10, 15, 2)
+    await one.turn({id: id1, at: now, prompt: "Check the agents.", typed: false})
+    now = Date.UTC(2026, 11, 10, 15, 2, 30)
+    limited(agent("a6"), "five_hour", Date.UTC(2026, 11, 10, 22))
+    now = Date.UTC(2026, 11, 10, 15, 3, 30)
+    await one.turn({id: id1, at: now, prompt: "Check them again.", typed: false})
+    await one.turn({id: id1, at: Date.UTC(2026, 11, 10, 15, 3), answer: "They still wait."})
+    await show("busy")
+    answered(agent("a6"))
+    answered(agent("w3"))
     await show("busy")
     now = Date.UTC(2026, 11, 11, 2)
     await show("busy")
@@ -3840,7 +3861,9 @@ describe("Main group", () => {
       "⏱️ 1 · one: weekly limit until 2026-12-10 14:00 UTC",
       "🟠 1 · one: waiting for you, 1 approval",
       "⛔️ 1 · one: waiting for you in Claude Code",
-      "⏱️ 1 · one: session limit of 2 agents until 2026-12-10 18:00 UTC",
+      "⏱️ 1 · one: session limit of 5 agents until 2026-12-10 18:00 UTC",
+      "⏱️ 1 · one: session limit of 3 agents until 2026-12-10 21:00 UTC",
+      "⏱️ 1 · one: session limit of 3 agents until 2026-12-10 22:00 UTC",
       "⏱️ 1 · one: Opus limit of 1 agent until 2026-12-11 01:00 UTC",
       "🟢 1 · one: working",
     ])
