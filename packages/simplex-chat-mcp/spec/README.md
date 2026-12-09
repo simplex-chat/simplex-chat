@@ -102,6 +102,7 @@ graph TD
   hub -.-> protocol
   mainGroup --> control
   mainGroup --> tools
+  mainGroup --> messages
   mainGroup --> log
   user --> core
   user --> tools
