@@ -174,7 +174,7 @@ sequenceDiagram
   P->>W: POST /api/invoice: kind name, method, price, signed order, reveal
   W->>W: owner's EIP-191 signature checked, name lock taken
   W->>D: identical earlier order looked up
-  W->>E: eth_call: terms of the name's kind, name status, rentPriceUSD
+  W->>E: eth_call: terms of the name's kind, name status, resolutionPriceUSD
   W->>E: reveal, checked over the method's disputeDays: sponsor nonce, current terms, policy nonce
   W->>V: create invoice for the price
   W->>D: one transaction: invoice open, registration unpaid with its reveal
@@ -331,7 +331,7 @@ sequenceDiagram
   W->>D: a paid order holding this label hash?
   W->>E: within 10 s: nameExpires, communityNames, then owner or reservedNames
   alt available
-    W->>E: rentPriceUSD, generalTermsLink, communityTermsLink
+    W->>E: resolutionPriceUSD, generalTermsLink, communityTermsLink
     W->>D: terms text stored for the hash, sha256 checked when the link has one
     W->>G: terms text when none is stored, once per hash, sha256 checked when the link has one, then stored
     W-->>P: found available: price, years, terms#59; community
@@ -351,7 +351,7 @@ Notes:
 
 - Only the label's hash and length are sent ([`Web/Names/Search.hs:53-57`](../src/StoreService/Web/Names/Search.hs#L53-L57)). 60 a minute per client network are allowed for searches and terms reads together; chain reads are run for at most 16 searches at once, for all clients together, and a 17th is answered `429` ([`Web/Names.hs:34-36`](../src/StoreService/Web/Names.hs#L34-L36), [`Web/Http.hs:128-149`](../src/StoreService/Web/Http.hs#L128-L149)).
 - The owner and resolver are read from the registry for a name registered or in its grace period (`nameExpires` plus `GRACE_PERIOD` not before the latest block's time); for any other name `reservedNames` is read ([`Names/Contracts.hs:149-162`](../src/StoreService/Names/Contracts.hs#L149-L162)).
-- An available name's price is `rentPriceUSD` for its paid years; a price under `min_price_cents_per_year` times those years fails the search with `503 provider_unavailable` ([`Names/Contracts.hs:190-202`](../src/StoreService/Names/Contracts.hs#L190-L202)).
+- An available name's price is `resolutionPriceUSD` for its paid years; a price under `min_price_cents_per_year` times those years fails the search with `503 provider_unavailable` ([`Names/Contracts.hs:190-202`](../src/StoreService/Names/Contracts.hs#L190-L202)).
 - A name shown available on chain while an order here holds it, its register in flight included, is answered `taken`, without a price, owner or records; a reserved name is answered `reserved` ([`Web/Names/Search.hs:66-72`](../src/StoreService/Web/Names/Search.hs#L66-L72), [`Web/Names/Search.hs:97-98`](../src/StoreService/Web/Names/Search.hs#L97-L98)).
 - Records, their nonce and the edits left are read only for a name on the default resolver, and at most 5 links of each record ([`Names/Contracts.hs:164-177`](../src/StoreService/Names/Contracts.hs#L164-L177), [`Web/Names/Search.hs:99-130`](../src/StoreService/Web/Names/Search.hs#L99-L130)).
 - A link whose host is, or resolves to, a non-public address is refused before it is read, and each DNS lookup is run in a thread of its own. Profiles are kept 600 s; 4 fetch slots are used by searches and 2 by previews ([`Names/Profiles.hs:98-110`](../src/StoreService/Names/Profiles.hs#L98-L110), [`Names/Profiles.hs:287-338`](../src/StoreService/Names/Profiles.hs#L287-L338)).
@@ -429,7 +429,7 @@ sequenceDiagram
     W->>W: signature and timestamp checked, the signer compared with the order's owner, both names' locks taken
     W->>D: the live orders the fields meet, as a new order meets them
     W->>E: terms, name available
-    W->>E: a paid order's rentPriceUSD at least the floor and equal to its price
+    W->>E: a paid order's resolutionPriceUSD at least the floor and equal to its price
     W->>E: reveal: sponsor nonce, current terms, policy nonce
     W->>D: one transaction: overdue orders of the same wallet and name closed, the name queued with its reveal and selected_at, a paid order's price spent from its balance in the balance's lock, or a code order's code checked and reserved in the code's lock
     W-->>P: 200 the order's view

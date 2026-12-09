@@ -1273,7 +1273,7 @@ waiting order and every waiting order closed without an invoice.
 
 ### Price floor
 
-Prices come from the chain, as the controller's `rentPriceUSD` answers them, with one exception:
+Prices come from the chain, as the controller's `resolutionPriceUSD` answers them, with one exception:
 `[names] min_price_cents_per_year` (default 5000, at least 1, read at startup) is the lowest price, in
 cents a year, at which the service sells a name. A chain price under it for the name's paid years
 fails the price read, and the service logs a warning with the price:
@@ -1405,6 +1405,8 @@ recorded: the chain could not be read; run //close again.` The view's phase of a
 
 This version runs against the contracts with the dispute period (ens-contracts #51): the service
 calls the sponsor's `registerWithCredit` with `disputeDays` and the registrar's `disputeUntil`.
+It reads prices with the controller's `resolutionPriceUSD`, so it is deployed after the controller
+upgrade that adds this function.
 
 ### Link edits
 
@@ -1440,7 +1442,7 @@ relayed requests per name still applies.
 `[chain] service_key` is the registrar key: an Ethereum account (EOA) that sends every names
 transaction, `commit` to the controller, each name's terms acceptance (`commitUnderGeneralTermsWithSig` or `commitUnderCommunityTermsWithSig`) to the name policy, `registerWithCredit` to the sponsor, and the owners' record
 edits (`setTextWithSig`, or a `multicall` of two) to the resolver. It pays
-only their gas, in ETH. The names' rent is spent from its allowance on the sponsor, in USD, which the
+only their gas, in ETH. The names' resolution price is spent from its allowance on the sponsor, in USD, which the
 guardian sets. It holds no names.
 
 The commands run from `scripts/store-service/` on the service host, with Foundry's `cast`
@@ -1540,12 +1542,12 @@ cast call $SPONSOR 'registrarAllowance(address)(uint256)' $REGISTRAR
   new total.
 - Zero is the kill switch: `setRegistrarAllowance($REGISTRAR, 0)` stops every register from that
   key in one transaction. A sender that is not the guardian is refused with `NotBeneficiary`.
-- Each register spends the name's list price (`rentPriceUSD`, base plus premium) for its whole
+- Each register spends the name's list price (`resolutionPriceUSD`, base plus premium) for its whole
   duration, the free days before `[names] term_start` included. For example, 2 years of a name of 8
   letters or more:
 
   ```
-  cast call $CONTROLLER 'rentPriceUSD(string,uint256)((uint256,uint256))' examplename 63072000
+  cast call $CONTROLLER 'resolutionPriceUSD(string,uint256)((uint256,uint256))' examplename 63072000
   ```
 
   ```

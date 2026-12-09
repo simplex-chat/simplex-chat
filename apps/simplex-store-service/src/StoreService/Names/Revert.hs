@@ -97,6 +97,7 @@ actedReverts =
 otherRevertSignatures :: [ByteString]
 otherRevertSignatures =
   [ "AlreadyFrozen()",
+    "DirectRegistrationClosed()",
     "Frozen()",
     "InsufficientValue()",
     "InvalidEVMAddress(bytes)",
@@ -119,7 +120,6 @@ otherRevertSignatures =
     "NotSubnameRegistrar()",
     "OffsetOutOfBoundsError(uint256,uint256)",
     "OwnerMustBeCaller()",
-    "PublicSalesClosed()",
     "ReasonRequired()",
     "RecipientMustBeCaller()",
     "TransferFailed()",
