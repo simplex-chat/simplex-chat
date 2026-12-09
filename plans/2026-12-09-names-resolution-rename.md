@@ -2,7 +2,7 @@
 
 ## Problem
 
-The names contracts call the price a name's rent (`rentPriceUSD`) and the switch of registration paid from the registrant's own wallet a public sale (`setPublicSalesOpen`, `publicSalesOpen`). The store service and the names page's dev backend read the price as `rentPriceUSD`. Master: e76b323e2 (2026-12-08). Branch: `ep/names-resolution-rename` in simplex-network/ens-contracts (base `simplex`), simplex-chat/simplex.domains and simplex-chat/simplex-chat.
+The names contracts call the price a name's rent (`rentPriceUSD`) and the switch of registration paid from the registrant's own wallet a public sale (`setPublicSalesOpen`, `publicSalesOpen`). The store service and the names page's dev backend read the price as `rentPriceUSD`. Master: e76b323e2 (2026-12-08). Branch: `ep/names-resolution-rename` in the forks evgeny-simplex/simplex-chat and evgeny-simplex/simplex.domains, for simplex-chat/simplex-chat and simplex-chat/simplex.domains; for simplex-network/ens-contracts, base `simplex`, in the fork evgeny-simplex/ens-contracts, which is pending.
 
 ## Renames
 
@@ -74,3 +74,6 @@ simplex-chat/simplex-chat#8505 (`ep/names-wording`) is merged first. Master is t
 - Q2. `PublicSalesClosed()` is kept in this upgrade because the deployed dApp decodes it and shows its name. Option: renamed in this upgrade, after a dApp release that decodes `DirectRegistrationClosed()`. Recommendation: kept, so this batch depends on no client release.
 - Q3. The comment of `chainPriceCents` (`Names/Contracts.hs:228-229`) says a node "would sell names below" the floor. Option: "would price names below" it. Recommendation: changed with the wording of the store service.
 - Q4. The resolver service (`snrc-resolve.py`) is outside these repositories and was not searched for the old names.
+- Q5. `PublicSalesOpenChanged(bool)` is renamed in this upgrade; no listener was found in these repositories or the dApps, and the runbooks' repository was not searched. Option: both events emitted until the later upgrade, at the cost of one more log per switch. Recommendation: renamed, unless the runbooks name a listener.
+- Q6. The deployed dApp says "Public sales are not open yet" and "Names can't be registered here until public sales open." (`Pricing.tsx:781-782`), texts outside the wording decisions. Recommendation: "Direct registration is not open yet" and "Names can't be registered here until direct registration opens.", with the dApp's switch to the new names (step 5).
+- Q7. The controller's deployed size against the 24,576-byte limit (`hardhat.config.ts:67`) is unknown until the contracts' CI runs: the change adds three external functions.
